@@ -47,10 +47,9 @@
  *   own (HarnessV3-ACP AC3-7)
  * @property {SignInFolders} signInFolders  where its program keeps its sign-in, as its makers' code or documentation
  *   says: credentials folders (core/secret-files.js `CREDENTIAL_FOLDERS`)
- * @property {boolean} [cancelKeepsWork]  a turn it cancels keeps what it did, as a drive saw (HarnessV3-ACP, AC3's
- *   drive C6): what is typed while it works can go in at its next step, as the prompt that carries the turn on (AC-D6)
  * @property {string} [cancelKeepsWorkFrom]  the version of its adapter from which a turn it cancels keeps what it did,
- *   as probed: that version and later ones keep it (`cancelKeepsWork`), an earlier one's is not known
+ *   as probed (HarnessV3-ACP, AC3's drive C6): what is typed while it works can go in at its next step, as the prompt
+ *   that carries the turn on (AC-D6); that version and later ones keep it, an earlier one's is not known
  * @property {true} [sessionHoldsLine]  its session is handed the chat's compaction line, drawn from its model's window,
  *   as it opens, and keeps it until it opens again (Claude Code's auto-compact window, acp/toolset.js
  *   `claudeCompactWindow`, and the step that makes room at it, acp/room-step.js): another of its models whose window is
@@ -215,63 +214,11 @@
 /** @type {KnownAgent[]} */
 export const KNOWN_AGENTS = [
   {
-    id: "cursor",
-    name: "Cursor (agent via ACP)",
-    prefix: "cursor",
-    command: "agent",
-    args: ["acp"],
-    // Retired for Grok Build / Cursor (the owner's of 12-10, `RETIRED_AGENTS`): Grok Build 2.0 signs in with the
-    // person's Cursor account and says what Cursor's CLI never did (its tokens, each model's window), so Settings →
-    // Coding agents offers this way no more, no install seeds it, and a saved connection of it moves onto Grok Build
-    // (app/cursor-moved.js). Kept here for one release, for a connection made by hand since. Its SDK is a second way
-    // behind Settings › Experimental (`CURSOR_SDK`).
-    listModelsArgs: ["--list-models"],
-    mode: "agent",
-    modeAliases: { agent: ["agent"], plan: ["plan"], ask: ["ask"] },
-    install: { script: { win32: "irm 'https://cursor.com/install?win32=true' | iex", posix: "curl https://cursor.com/install -fsS | bash" } },
-    about: "Cursor's CLI, retired for Grok Build / Cursor.",
-    registry: "cursor",
-    // Cursor's page on its ACP mode leads here now: Cursor is Grok Build's (grok-build below).
-    docs: "https://docs.grok.com/build/cli/headless-scripting#acp",
-    notes:
-      "Cursor's own CLI, which Filament no longer offers: Grok Build / Cursor signs in with your Cursor account, and a saved connection of this one moved there. Effort and speed are part of Cursor's model ids (…-xhigh, …-fast). Modes: agent, plan, ask. Signs in with `agent login`, or as whoever is signed in to the Cursor editor.",
-    login: "agent login",
-    signIn: ["agent", "login"],
-    // Its tokens, where its system's keychain does not hold them, as Cursor's staff said on its forum: auth.json in
-    // ~/.cursor on macOS (forum.cursor.com/t/167325), in ${XDG_CONFIG_HOME:-~/.config}/cursor on Linux
-    // (forum.cursor.com/t/173376). Where on Windows: none found in its docs or its forum. A project's .cursor holds its
-    // rules and hooks.
-    signInFolders: { folders: ["~/.cursor", "~/.config/cursor"], projects: [".cursor"] },
-    status: { cmd: "agent", args: ["status", "--format", "json"], parse: "cursor" },
-    cancelKeepsWork: true,
-    // Probed on 2026.09.10-fd3934a: CLAUDE.md, CLAUDE.local.md and AGENTS.md, alone or together.
-    ownInstructions: { files: ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"] },
-    // Probed on 2026.09.10-fd3934a: care with actions; of the environment its folder, date and system, not its model or git.
-    ownContext: { care: true, environment: false },
-    // Probed on 2026.09.10-fd3934a: no question tool in its agent mode (its AskQuestion is its plan mode's), so Filament's
-    // ask is served it.
-    servedAsk: true,
-    // Probed on 2026.09.10-fd3934a: its built-in canvas skill writes a .canvas.tsx under its own folder for lasting
-    // output (1 of 4 live sessions made one), which only Cursor's IDE opens; nothing over ACP turns the skill off.
-    ownArtifacts: { tool: "canvas", shownIn: "Cursor's IDE", files: ".cursor/projects/*/canvases/*.canvas.tsx" },
-    account: "Your Cursor subscription (Cursor login)",
-    guide: {
-      context:
-        "Fixed per model. Cursor picks the window of the model you name; there is no separate context setting. Ask Cursor's own /context (in its terminal) for details.",
-      effort:
-        "Part of the model id: pick …-low, …-high or …-xhigh (and …-fast for speed). Filament's -xhigh suffix and the client's effort picker are folded into the id when effortTemplate is set on this upstream.",
-      resume:
-        "Cursor lists its chats, so the #id model suffix continues one; Filament otherwise keeps one Cursor session per client chat.",
-      tokens:
-        "Cursor reports no usage: counts are the local class-weighted estimate and cost shows as “agent”.",
-    },
-  },
-  {
     // xAI's coding agent on Cursor's agent harness (Cursor is Grok Build's since 2026-11-30): its program `grok`, an ACP
     // server as `grok agent stdio`, as read offline on 1.0.96 — a process of its own (`--no-leader`), never its shared
     // leader, which a person's own `[cli] use_leader` would join: there a session takes no plugin of Filament's
     // (`askPlugin`), and the chat did not open (probed offline on 1.0.96). Its installer puts it in ~/.grok/bin under the
-    // name `agent` as well, which Cursor's entry no longer starts (adapters/agents/agent-process.js `cursorBuild`). Every
+    // name `agent` as well, the name of Cursor's retired CLI (adapters/agents/agent-process.js `programOfAnother`). Every
     // call comes to the chat's switch, by Filament's hook. Its model and its effort are options of its session. Its
     // unified build (2.0, x.ai/cli/unified: its own feed, which `grok update` then follows) runs on Cursor's harness:
     // read offline on 2.0.15, Filament meets it as it meets 1.0's (its version from its program, `versionArgs`; its
@@ -658,9 +605,10 @@ export const PROBED_AGENTS = Object.freeze([
 
 /**
  * Cursor through its official SDK, inside Filament's process (HarnessV3-ACP AC3-8): an entry of Settings → Coding agents
- * beside Cursor's CLI, and the way Cursor keeps more than one account — each is a key Cursor makes. Not a known agent:
- * nothing detects it or seeds it on a fresh install. Experimental since the owner's of 11-10 (`cursorSdkOn`): its agent
- * approves its own tools, which Filament can only swap for its own, where the CLI asks the chat's switch.
+ * beside Grok Build / Cursor, and the way Cursor keeps more than one account — each is a key Cursor makes. Not a known
+ * agent: nothing detects it or seeds it on a fresh install. Experimental since the owner's of 11-10 (`cursorSdkOn`): its
+ * agent approves its own tools, which Filament can only swap for its own, where Grok Build / Cursor asks the chat's
+ * switch. It is Cursor still (`agentKey`), as Cursor's retired CLI was.
  */
 export const CURSOR_SDK = {
   id: "cursor-sdk",
@@ -686,7 +634,7 @@ export const AGENT_CATALOGUE = ["claude-code", "codex", "grok-build", "cursor-sd
 );
 /**
  * Whether Cursor's SDK is a way of Cursor's here: Settings › Experimental's switch for it (`experimental.cursorSdk`, the
- * owner's of 11-10), off by default — Cursor is its CLI.
+ * owner's of 11-10), off by default — Cursor runs as Grok Build / Cursor.
  * @param {any} cfg
  */
 export const cursorSdkOn = (cfg) => cfg?.experimental?.cursorSdk === true;
@@ -757,15 +705,15 @@ export const viaRegistry = (a) => !!a?.install && "registry" in a.install;
  */
 export const RETIRED_AGENTS = Object.freeze({
   gemini: "Gemini CLI: Google retired it for Antigravity (June 2026), so Filament runs Google's models on Antigravity.",
-  // Its saved connections moved onto Grok Build / Cursor (app/cursor-moved.js); one made by hand since still runs, its
-  // entry kept in `KNOWN_AGENTS` for one release.
-  cursor: "Cursor's CLI: Cursor and Grok Build are one agent now, and Grok Build 2.0 signs in with your Cursor account, so Filament runs Cursor on Grok Build / Cursor. This connection runs until the next release.",
+  // Its saved connections moved onto Grok Build / Cursor (app/cursor-moved.js).
+  cursor: "Cursor's CLI: Cursor and Grok Build are one agent now, and Grok Build 2.0 signs in with your Cursor account, so Filament runs Cursor on Grok Build / Cursor.",
 });
 /**
  * Each retired agent as the catalogue knew it, so what an install seeded for it (`agentUpstream`, `agentRoute`) can be
  * told from what a person set on it since (services/config/store.js `retiredHolds`), and where it keeps its sign-in
- * (`signInFolders`), which stays on the person's computer after Filament drives it no more.
- * @type {Readonly<Record<string, Pick<KnownAgent, "id" | "name" | "prefix" | "command" | "args" | "mode" | "modeAliases" | "signInFolders">>>}
+ * (`signInFolders`), which stays on the person's computer after Filament drives it no more. Its program is still that
+ * agent's (`agentKey`), by its command or its other names (`programs`).
+ * @type {Readonly<Record<string, Pick<KnownAgent, "id" | "name" | "prefix" | "command" | "programs" | "args" | "listModelsArgs" | "mode" | "modeAliases" | "signInFolders">>>}
  */
 export const RETIRED_SEEDS = Object.freeze({
   gemini: {
@@ -780,10 +728,26 @@ export const RETIRED_SEEDS = Object.freeze({
     // `getOAuthCredsPath`); a project's .gemini/settings.json holds its settings (its docs/reference/configuration.md).
     signInFolders: { folders: ["~/.gemini"], projects: [".gemini"] },
   },
-  // Cursor's CLI (the owner's of 12-10): the connection an install seeded, off where its program was not found and
-  // holding nothing of the person's, goes as the settings are read, so a person who never ran it is moved and told
-  // nothing (app/cursor-moved.js moves the rest). Its entry stays among the known agents for one release.
-  cursor: /** @type {KnownAgent} */ (KNOWN_AGENTS.find((a) => a.id === "cursor")),
+  // Cursor's CLI (the owner's of 12-10), as 0.9.90 and the releases before it seeded it: the connection an install
+  // seeded, off where its program was not found and holding nothing of the person's, goes as the settings are read, so a
+  // person who never ran it is moved and told nothing (app/cursor-moved.js moves the rest). Its program was `agent`,
+  // `cursor-agent` too.
+  cursor: {
+    id: "cursor",
+    name: "Cursor (agent via ACP)",
+    prefix: "cursor",
+    command: "agent",
+    programs: ["cursor-agent"],
+    args: ["acp"],
+    listModelsArgs: ["--list-models"],
+    mode: "agent",
+    modeAliases: { agent: ["agent"], plan: ["plan"], ask: ["ask"] },
+    // Its tokens, where its system's keychain does not hold them, as Cursor's staff said on its forum: auth.json in
+    // ~/.cursor on macOS (forum.cursor.com/t/167325), in ${XDG_CONFIG_HOME:-~/.config}/cursor on Linux
+    // (forum.cursor.com/t/173376). Where on Windows: none found in its docs or its forum. A project's .cursor holds its
+    // rules and hooks.
+    signInFolders: { folders: ["~/.cursor", "~/.config/cursor"], projects: [".cursor"] },
+  },
 });
 /**
  * Every agent the catalogue names, each once, with where it keeps its sign-in (`signInFolders`): the known agents,
@@ -810,8 +774,9 @@ export function catalogueUpstream(a, { enabled } = {}) {
 }
 /**
  * The entry of Settings → Coding agents an agent upstream is a card of (HarnessV3-ACP AC3-8): Cursor's SDK route
- * apart from Cursor's CLI; a known agent's own upstream (its id, run the agent's way); one connected from ACP's
- * registry (its id is the registry's); else, as an account added beside one is, the agent its command runs.
+ * apart from Cursor's retired CLI; a known agent's own upstream (its id, run the agent's way), and a retired agent's
+ * seeded one (`RETIRED_SEEDS`, over ACP); one connected from ACP's registry (its id is the registry's); else, as an
+ * account added beside one is, the agent its command runs.
  * @param {{ id?: string, type?: string, acp?: { command?: string } } | null | undefined} u
  * @param {ReadonlySet<string>} registryIds
  * @returns {string}
@@ -820,7 +785,7 @@ export function entryOf(u, registryIds) {
   if (u?.type === "cursor-sdk") return CURSOR_SDK.id;
   const id = String(u?.id || "");
   const known = KNOWN_AGENTS.find((a) => a.id === id);
-  if ((known && (known.type || "acp") === u?.type) || registryIds.has(id)) return id;
+  if ((known && (known.type || "acp") === u?.type) || (Object.hasOwn(RETIRED_SEEDS, id) && u?.type === "acp") || registryIds.has(id)) return id;
   return agentKey(u);
 }
 
@@ -891,8 +856,9 @@ export function agentRoute(a, { enabled } = {}) {
 }
 /**
  * Which coding agent an upstream runs, whichever way it reaches it (HarnessV3-ACP AC3-6): Cursor through its SDK or its
- * CLI is Cursor, Qoder's two sites are Qoder, an ACP agent Filament doesn't know is its command. Two upstreams of one
- * agent are two of its logins: a turn one's plan stopped can go on in the other.
+ * retired CLI is Cursor, Qoder's two sites are Qoder, a retired agent's program is still that agent's (`RETIRED_SEEDS`),
+ * an ACP agent Filament doesn't know is its command. Two upstreams of one agent are two of its logins: a turn one's
+ * plan stopped can go on in the other.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
  * @returns {string}
  */
@@ -900,12 +866,9 @@ export function agentKey(u) {
   if (u?.type === "codex") return "codex";
   if (u?.type === "cursor-sdk") return "cursor";
   const cmd = programName(u);
-  if (cmd === "cursor-agent") return "cursor";
-  return (
-    KNOWN_AGENTS.find((a) => (a.type || "acp") === "acp" && [a.command, ...(a.programs || []), ...(a.formerPrograms || [])].some((n) => n.toLowerCase() === cmd))?.id ||
-    cmd ||
-    "agent"
-  );
+  /** @param {{ command: string, programs?: string[], formerPrograms?: string[] }} a */
+  const runs = (a) => [a.command, ...(a.programs || []), ...(a.formerPrograms || [])].some((n) => n.toLowerCase() === cmd);
+  return KNOWN_AGENTS.find((a) => (a.type || "acp") === "acp" && runs(a))?.id || Object.values(RETIRED_SEEDS).find(runs)?.id || cmd || "agent";
 }
 /** @type {readonly import("./switch-kind.js").SwitchPart[]} */
 const MODEL_AND_EFFORT = Object.freeze(["model", "effort"]);
@@ -916,13 +879,13 @@ const FOLLOWS_NONE = Object.freeze([]);
  * be able to switch models and efforts in a running turn"), as the parts of it its next step sends (core/switch-kind.js
  * `SwitchPart`): Codex names the model and the effort at each `turn/start` on a thread, so a turn interrupted at a quiet
  * step goes on in the same thread on another of its models or levels (app/acp-turn.js `followInTurn`); an agent over
- * ACP whose cancel keeps what its turn did (`cancelKeepsWork`: Cursor's CLI, Claude Code from the adapter probed first)
- * is cancelled at its next step, set on the change and carried on in the same session (acp/room-step.js `follow`). None
- * for every other agent: its next turn takes the change (`agentFollowsNoneWhy` says why). A move to another engine,
- * provider or account each one follows, by ending its turn there. `declared`: what its program declared at its last
- * start (acp/profile.js `readProfile`), its adapter's version read against the catalogue's (`cancelKeepsWork`), so an
- * adapter older than the first probed follows none; null where it never started here, the catalogue's word for the
- * program Filament installs standing in.
+ * ACP whose cancel keeps what its turn did (`cancelKeepsWorkFrom`: Claude Code and Grok Build / Cursor from the
+ * versions probed first) is cancelled at its next step, set on the change and carried on in the same session (acp/room-step.js
+ * `follow`). None for every other agent: its next turn takes the change (`agentFollowsNoneWhy` says why). A move to
+ * another engine, provider or account each one follows, by ending its turn there. `declared`: what its program declared
+ * at its last start (acp/profile.js `readProfile`), its adapter's version read against the catalogue's
+ * (`cancelKeepsWorkFrom`), so an adapter older than the first probed follows none; null where it never started here, the
+ * catalogue's word for the program Filament installs standing in.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
  * @param {{ cancelKeepsWork?: boolean } | null} [declared]
  * @returns {readonly import("./switch-kind.js").SwitchPart[]}
@@ -930,7 +893,7 @@ const FOLLOWS_NONE = Object.freeze([]);
 export function agentFollowsInTurn(u, declared = null) {
   if (u?.type === "codex") return MODEL_AND_EFFORT;
   const known = confirmedOf(u);
-  const keeps = declared ? declared.cancelKeepsWork === true : known.cancelKeepsWork || !!known.cancelKeepsWorkFrom;
+  const keeps = declared ? declared.cancelKeepsWork === true : !!known.cancelKeepsWorkFrom;
   return keeps ? MODEL_AND_EFFORT : FOLLOWS_NONE;
 }
 /**
@@ -956,7 +919,7 @@ export function agentFollowsNoneWhy(u, declared = null) {
  * Whether a coding agent's session keeps the chat's compaction line of the window its turn began in until it opens
  * again (`sessionHoldsLine`: Claude Code), so that inside its turn a model of a smaller window would be filled past
  * it with no room made, and one of a bigger made room at too low a line: such a change waits for its next turn, which
- * draws the line from the new window. Codex and Cursor's CLI size their own context to each of their models.
+ * draws the line from the new window. Codex sizes its own context to each of its models.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
  */
 export function agentHoldsLineInTurn(u) {
@@ -997,9 +960,8 @@ function folderVars(u) {
   return String(u?.acp?.home || "").trim() ? { ...(currentAgent(u)?.folderEnv || {}) } : {};
 }
 /**
- * What drives saw of an upstream's agent beyond what it declares (HarnessV3-ACP AC-D5): whether a turn it cancels
- * keeps what it did (`cancelKeepsWork`, AC3's drive C6), or the adapter version from which it does as probed
- * (`cancelKeepsWorkFrom`), whether its session keeps the chat's compaction line it was opened with (`sessionHoldsLine`),
+ * What drives saw of an upstream's agent beyond what it declares (HarnessV3-ACP AC-D5): the adapter version from
+ * which a turn it cancels keeps what it did, as probed (`cancelKeepsWorkFrom`, AC3's drive C6), whether its session keeps the chat's compaction line it was opened with (`sessionHoldsLine`),
  * the adapter version from which its Claude Code takes how
  * it shows its thinking (`thinkingDisplayFrom`, AC-R2), and the one from which its Claude Code tells its model of a
  * quiet stretch by itself (`ownQuietFrom`, MT-23), and the one from which its adapter keeps an idle session
@@ -1018,7 +980,7 @@ function folderVars(u) {
  * an agent over ACP that the catalogue knows, by its command; of a registry agent probed (`PROBED_AGENTS`), by its
  * program's name, its tool limits alone.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, cancelKeepsWorkFrom: string | null, sessionHoldsLine: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, usageCommandFrom: string | null, usageReads: "agy" | "grok" | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean, sessionsShareProcess: boolean, modelToolNames: { from: string, names: Record<string, string> } | null }}
+ * @returns {{ cancelKeepsWorkFrom: string | null, sessionHoldsLine: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, usageCommandFrom: string | null, usageReads: "agy" | "grok" | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean, sessionsShareProcess: boolean, modelToolNames: { from: string, names: Record<string, string> } | null }}
  */
 export function confirmedOf(u) {
   const acp = (u?.type || "acp") === "acp";
@@ -1027,7 +989,6 @@ export function confirmedOf(u) {
   /** A registry agent probed, where the catalogue knows none. */
   const probed = acp && !known ? currentAgent(u) : null;
   return {
-    cancelKeepsWork: known?.cancelKeepsWork === true,
     cancelKeepsWorkFrom: known?.cancelKeepsWorkFrom || null,
     sessionHoldsLine: known?.sessionHoldsLine === true,
     thinkingDisplayFrom: known?.thinkingDisplayFrom || null,
@@ -1059,7 +1020,7 @@ export function versionArgsOf(u) {
 }
 /**
  * The variable an upstream's agent reads its folder from (HarnessV3-ACP AC3-7): `CLAUDE_CONFIG_DIR` for Claude Code,
- * `CODEX_HOME` for Codex, `GEMINI_HOME` for Antigravity. Null for an agent that keeps one login on a computer (Cursor's CLI, Qoder, one
+ * `CODEX_HOME` for Codex, `GEMINI_HOME` for Antigravity. Null for an agent that keeps one login on a computer (Qoder, one
  * Filament doesn't know) and for Cursor's SDK route, whose account is its key.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
  * @returns {string | null}
@@ -1204,7 +1165,7 @@ export function accountStyle(u) {
 }
 /**
  * The id of an account added beside an agent's upstream (HarnessV3-ACP AC3-7): the agent's, then the account's name
- * (`claude-code-work`); Cursor's SDK route keeps its own (`cursor-sdk-work`), apart from Cursor's CLI.
+ * (`claude-code-work`); Cursor's SDK route keeps its own (`cursor-sdk-work`), apart from Cursor's retired CLI.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u @param {string} slug
  */
 export function accountId(u, slug) {
@@ -1329,13 +1290,13 @@ export function signInAdvice(u, platform) {
   const line = signInLine(u, platform);
   return `Sign in under Settings → Coding agents in Filament's harness${line ? `, or run \`${line}\` in a terminal` : ""}`;
 }
-// The arguments an ACP agent is started with. Only Cursor's CLI needs the `acp` subcommand when nothing is configured;
-// adapters such as claude-agent-acp take no arguments and reject unknown ones. An account's folder follows where its
-// program takes it on its command line (`homeArg`: Antigravity's `--gemini-dir`), never kept in its arguments: an
-// account added copies them, and an update replaces them.
+// The arguments an ACP agent is started with: its own, none where it names none (adapters such as claude-agent-acp take
+// no arguments and reject unknown ones). An account's folder follows where its program takes it on its command line
+// (`homeArg`: Antigravity's `--gemini-dir`), never kept in its arguments: an account added copies them, and an update
+// replaces them.
 /** @param {{ command?: string, args?: string[], home?: string }} [acp] */
 export function agentArgs(acp = {}) {
-  const own = Array.isArray(acp.args) && acp.args.length ? acp.args : /^(agent|cursor-agent)$/i.test(String(acp.command || "agent")) ? ["acp"] : [];
+  const own = Array.isArray(acp.args) ? acp.args : [];
   const folder = homeArgs({ acp });
   return folder.length ? [...own, ...folder] : own;
 }

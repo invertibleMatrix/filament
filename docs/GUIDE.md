@@ -1744,8 +1744,8 @@ says so as it starts a turn: the turn's record says it, not the chat. Its backgr
 a command in the background itself, and holding back the tools that read, stop and list them would leave what it
 started out of reach. Its session workspace (`files/`) and its tool search stay too: the first is words of its own, the
 second a setting of its own settings files, which are yours.
-Cursor's CLI and Antigravity take no such switch Filament gives: their words ask them to use Filament's tool in place
-of their own. Antigravity's (`invoke_subagent`, `run_workflow`, its `swarm`) stay, with its timer (`schedule`) and its
+Antigravity takes no such switch Filament gives: its words ask it to use Filament's tool in place of its own.
+Antigravity's (`invoke_subagent`, `run_workflow`, its `swarm`) stay, with its timer (`schedule`) and its
 question (`ask_question`): of the switches tried — its session's `disableBuiltInTools`, deny rules in its settings, a
 custom agent of its own — only the custom agent leaves them out, and that agent would stand in for Antigravity's own,
 its own prompt with it, so Filament keeps Antigravity as it is. Where come_back is offered, its words ask it to come back
@@ -1781,50 +1781,41 @@ post-checkout, for its code statistics); `aiCodeStatistics.enabled: false` in Qo
 
 ### Cursor, and its SDK behind Experimental
 
-Cursor is its CLI here (`cursor/…`, the `agent acp` command Filament starts): its permission questions come to your
-chat's switch, Filament's tools reach it over MCP, and it signs in with your Cursor login. Cursor's official SDK is a
-second way, behind **Settings › Experimental › Cursor through its SDK**, off by default. On, Settings › Coding agents
-offers it beside Cursor, its models stand in the pickers, and its template adds it. Off, an upstream on it stays in
-your settings, its models out of the pickers, and a turn sent to it says to turn the switch on.
+Cursor runs as Grok Build / Cursor here (`grok-build/…`, above), which signs in with your Cursor account. Cursor's
+official SDK is a second way, behind **Settings › Experimental › Cursor through its SDK**, off by default. On, Settings
+› Coding agents offers it beside Grok Build / Cursor, its models stand in the pickers, and its template adds it. Off, an
+upstream on it stays in your settings, its models out of the pickers, and a turn sent to it says to turn the switch on.
 
-| | `cursor/…` (Cursor CLI over ACP) | `cursor-sdk/…` (official `@cursor/sdk`) |
-|---|---|---|
-| What runs | the `agent acp` command Filament starts | Cursor's agent inside Filament's own process |
-| Login | the CLI's existing login (`agent login`) | a Cursor API key: Sign in on Cursor's page makes one, or paste one from cursor.com/dashboard → Integrations → API keys |
-| Billing | your Cursor plan | your Cursor plan (shows under the SDK tag in Cursor's usage) |
-| Effort and fast | `-xhigh`, `-fast` in the name, set through session options | `-xhigh`, `-fast` in the name, set as model parameters |
-| Permissions | Cursor's own allow list, then Filament's policy | the SDK approves Cursor's tools itself, so a Filament chat runs its shell, read, edit and delete off and Filament's checked tools work in their place, each call judged by the chat's switch as it stands then. Your MCP servers reach it through Filament's MCP door, which judges each call of theirs by the chat's switch before the server is called, in every mode; set to anything but Auto, Cursor keeps only its tools that read and plan and those servers, with no sub-agents of its own. Outside Filament's chats Filament's policy applies to the replaced tools |
-| Edits and commands through your chat tool | not possible (Cursor keeps its own hands) | client bridge `full`: Cursor's read, edit, shell and delete are replaced by Filament's Read, Write, Edit, Bash and Delete running through your tool's own cards |
-| Install | Cursor CLI | `npm install -g @cursor/sdk` once (about 50 MB), or the Install button on the upstream's card |
+| | `cursor-sdk/…` (official `@cursor/sdk`) |
+|---|---|
+| What runs | Cursor's agent inside Filament's own process |
+| Login | a Cursor API key: Sign in on Cursor's page makes one, or paste one from cursor.com/dashboard → Integrations → API keys |
+| Billing | your Cursor plan (shows under the SDK tag in Cursor's usage) |
+| Effort and fast | `-xhigh`, `-fast` in the name, set as model parameters |
+| Permissions | the SDK approves Cursor's tools itself, so a Filament chat runs its shell, read, edit and delete off and Filament's checked tools work in their place, each call judged by the chat's switch as it stands then. Your MCP servers reach it through Filament's MCP door, which judges each call of theirs by the chat's switch before the server is called, in every mode; set to anything but Auto, Cursor keeps only its tools that read and plan and those servers, with no sub-agents of its own. Outside Filament's chats Filament's policy applies to the replaced tools |
+| Edits and commands through your chat tool | client bridge `full`: Cursor's read, edit, shell and delete are replaced by Filament's Read, Write, Edit, Bash and Delete running through your tool's own cards |
+| Install | `npm install -g @cursor/sdk` once (about 50 MB), or the Install button on the upstream's card |
 
-Two things differ between the two while a turn runs:
+While a turn runs:
 
-- **Stop.** On the SDK route a Filament chat's commands run on Filament's own hands, and Stop ends them with
-  the turn. On the CLI route Cursor runs commands in a shell of its own, and its cancel ends that shell
-  but leaves the command the shell started. So when you press Stop while a command runs, Filament first reads
-  what Cursor's process has started for it (about half a second), then tells Cursor to cancel, and ends what
-  is still running of it afterwards, where that command was the only thing Cursor was doing. The turn says so
-  ("Cursor left the stopped command running, so Filament ended it"). Where Cursor was doing other work at the
-  time, Filament ends nothing and the turn names what still runs; where the system's processes cannot be read,
-  the turn says it cannot tell. The same holds for any agent over ACP that leaves a command behind.
-- **A message sent while it works.** The SDK takes it into the running turn (its own steer); if the turn has
-  just ended, the message goes as your next one. The CLI takes none into a running turn (a second prompt would
-  cancel it), so Filament waits for the running call to end, cancels there, and Cursor goes on with your words.
+- **Stop.** A Filament chat's commands run on Filament's own hands, and Stop ends them with the turn.
+- **A message sent while it works.** The SDK takes it into the running turn (its own steer); if the turn has just
+  ended, the message goes as your next one.
 
-Cursor's CLI has no question of its own outside its plan mode, so a chat's agent on it is served Filament's `ask`: its
-question comes to the chat as a card and its turn waits for your answer. Where you take longer than a call of
-Cursor's may last (a minute), the call hands back and Cursor calls again to go on waiting; an answer given between
-two calls reaches it as a note. On the SDK route Cursor's own question goes off, as its SDK refuses every one in a run
-on your machine, and Filament's `ask` stands in for it the same way. Its canvases (`.canvas.tsx` files under `~/.cursor/projects/…/canvases/`) open only
-in Cursor's IDE. A canvas it makes is said on the turn, with where the file lies. Where the chat gives it Filament's
-artifact tool, its words ask it for an artifact in a canvas's place, and a turn that made one anyway goes on, as it
-would end, to make what the canvas shows an artifact.
+An agent over ACP that runs commands in a shell of its own may leave one running when its turn is cancelled. So when
+you press Stop while a command runs, Filament first reads what the agent's process has started for it (about half a
+second), then tells the agent to cancel, and ends what is still running of it afterwards, where that command was the
+only thing the agent was doing; the turn says so. Where the agent was doing other work at the time, Filament ends
+nothing and the turn names what still runs; where the system's processes cannot be read, the turn says it cannot tell.
+
+Cursor's own question goes off on the SDK route, as its SDK refuses every one in a run on your machine, so a chat's
+agent on it is served Filament's `ask`: its question comes to the chat as a card and its turn waits for your answer.
 
 With its switch on, the SDK is optional: Filament never depends on it, loads it only when a `cursor-sdk` upstream is
 used, and answers in words when it is missing or when the key is wrong. Apply the template **Cursor through the
 official SDK** under
 Settings → Templates: it adds the upstream and a `cursor-sdk/*` route; then paste the key and press Test. Model names
-work as on the CLI route (`cursor-sdk/grok-4.6-xhigh`, `cursor-sdk/composer-2.5-fast`, `cursor-sdk/auto`, `@plan`).
+carry the effort and fast (`cursor-sdk/grok-4.6-xhigh`, `cursor-sdk/composer-2.5-fast`, `cursor-sdk/auto`, `@plan`).
 Sessions are Cursor agents: they resume across turns and Filament restarts; in a Filament chat `/sessions` lists them
 and `/resume <id>` attaches one, and another tool's chat continues one by the `#id` model suffix. `Filament doctor`
 checks the SDK install, the key and the model list. The card's install has no clock: while it runs, the card shows how
@@ -1850,8 +1841,8 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
   **Forget** under Home → Agents lets it go.
 - Switching models mid-chat works both ways: moving from an API model to an agent seeds the new session with the earlier
   turns; moving from an agent back to Claude strips the agent's unsigned thinking blocks so Anthropic accepts the history.
-- A switch made while an agent's turn runs: Codex, Claude Code (its adapter 0.93.0 or later) and Cursor's CLI go on on
-  another of their models or levels in the same session from the turn's next step; the rest take it at their next turn,
+- A switch made while an agent's turn runs: Codex, Claude Code (its adapter 0.93.0 or later) and Grok Build / Cursor (2.0 or later) go
+  on on another of their models or levels in the same session from the turn's next step; the rest take it at their next turn,
   and a move to another engine or account ends the turn at its next step for the next to start there ([Switching the
   model or effort while a turn runs](#switching-the-model-or-effort-while-a-turn-runs)).
 
@@ -1908,8 +1899,8 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
   with a message of Filament's saying which call and why. A bare no, or a question nobody answered, ends the turn
   there: its record and reply say it ended at that call, never that it was cancelled, and a sub-agent's run that ended
   so is done, not failed.
-- Any other agent whose session runs no hook of Filament's before its calls — Cursor's CLI, another ACP agent, Claude
-  Code where your own settings keep hooks off — meets Filament's own rules before a call at its ask the same way, on
+- Any other agent whose session runs no hook of Filament's before its calls — another ACP agent, Claude Code where
+  your own settings keep hooks off — meets Filament's own rules before a call at its ask the same way, on
   the calls it asks to run: your objection refuses the next one, your pre-tool hooks run on it, and a plain sleep while
   one of its background sub-agents runs is refused. A call it runs without asking meets none of them. Its model reads
   only that the user denied the call, so once its prompt ends its turn goes on with a message of Filament's saying
@@ -3046,7 +3037,7 @@ tools. Use those tools as agents through Filament instead (section 8).
 cost figure, which Filament shows when available.
 
 **Can two chats share one agent session?** Yes (`#id` or `/resume` in both). On an ACP agent (Claude Code, Antigravity,
-Cursor's CLI…) their turns are taken one at a time, and a stop of the chat that waits ends its turn at once. Codex
+Grok Build / Cursor…) their turns are taken one at a time, and a stop of the chat that waits ends its turn at once. Codex
 threads and Cursor SDK agents don't wait for each other's turns yet: send one chat's message at a time.
 
 **What happens when I change the model mid-chat?** The chat continues: an API model sees the whole history; an agent
@@ -3269,7 +3260,7 @@ own agent hears it right after its round's results, as Filament's words, never i
 a chat runs hears it once the call has said what it runs or which file it touches — which Claude's does a moment after
 it announces the call —, in one message with anything else Filament says then: Claude Code from Filament's hook after
 that call or its next, beside the call's result, as Filament's words (queued at its next step where your Claude
-settings keep its hooks out); Codex in its running turn as it takes its next step; Cursor's CLI, which takes words only
+settings keep its hooks out); Codex in its running turn as it takes its next step; Grok Build / Cursor, which takes words only
 once a step ended, and any other agent that takes none while it works, at the end of Filament's next tool answer to it, and not at all where it calls none of Filament's tools before its turn ends — by then the call was long past. A
 reminder that never reached the agent is not counted as said, and comes at the next call that walks into it:
 - **A pitfall:** a memory that says a command goes wrong here ("don't run `npm test` bare, run it with `env -u
@@ -4971,7 +4962,7 @@ branches, open the one you work from most as the project and add the others for 
 
 - **Settings › Permissions › Folders it may also read** lists the other repositories, for every chat or for this
   project alone (*Applies to*). The agent reads, greps and globs there without asking; Claude Code and Antigravity get
-  them as their sessions' added folders, and Codex and Cursor's CLI are told them in words.
+  them as their sessions' added folders, and Codex is told them in words.
 - **A write in one of them** is a write outside the project folder: in *edit* and *ask* it asks first, each time, and
   in Full access it asks nothing (see *How far the hands reach*). A command runs in a real shell, so `git` run with
   `-C` or after a `cd` works in each repository as it would for you.
@@ -5653,7 +5644,7 @@ an inherited one, *Edit for Work…*), **Plugin details…** for a plugin's, **U
 A change reaches each chat from its next message, and Filament's
 own agent is told on that message which servers' tools went or came, so it does not go on naming a server it
 no longer has. So is a coding agent whose session Filament opens again with the chat's servers as they are now (Claude
-Code, Cursor's CLI and the other ACP agents), once, after your words; one that cannot open its session again keeps
+Code and the other ACP agents), once, after your words; one that cannot open its session again keeps
 its servers until a new session, and is told nothing. A chat's servers connect side by side as its turn starts. One that does not answer is not waited for,
 and later turns — every chat's and agent's — do not wait for it again while it is asked again in the background:
 after 30 seconds, then twice as long each time it still does not answer, up to 5 minutes. A server that answered
@@ -6239,7 +6230,7 @@ but its screenshots are files in the temp folder, outside the project, which the
   come after that reply, and Codex goes on with it as yours — unless words you typed before it still wait, or it
   carries pictures: then it goes as your next message. Codex shows no call its hook refused, so Filament draws its
   card: vetoed, or refused by your pre-tool hook or a rule (a sleep while its sub-agents work), as the loop's are. In a
-  chat on Cursor's CLI or another ACP agent, in the mode in which it asks before it changes anything, it refuses the
+  chat on another ACP agent, in the mode in which it asks before it changes anything, it refuses the
   next call the agent asks to run, with your words, which its model reads once its prompt ends, as its turn goes on;
   one no ask took goes as its turn would end, marked as having come after its reply — unless it carries pictures or
   words you typed before it still wait: then it goes as your next message.
@@ -6295,7 +6286,7 @@ but its screenshots are files in the temp folder, outside the project, which the
   its next step — Filament's own loop reads it at its next step, and a coding agent's turn hands it over at the
   agent's next tool call. Until then its bubble has **Edit**, which puts its words and pictures back in the box to
   change and send again, and **Delete**, which takes it back: it is never sent. Once the agent has it, the buttons
-  go. **Interrupt and send** goes at once; Cursor's CLI takes it at its next step.
+  go. **Interrupt and send** goes at once; Grok Build / Cursor takes it at its next step.
 - **Messages that wait**: a message with files that the running turn does not take (any file but a picture; any
   file at all on a turn that takes no pictures), or one sent while nothing can steer the turn, waits in the queue
   over the composer and goes out, in order, when the turn ends — in another chat too: queue a message, go to another
@@ -6529,7 +6520,7 @@ so every later turn, even after Filament restarts, sends the same bytes and the 
 now or the folder's current state, the agent runs a command. A session that runs past midnight is told the new date
 once, in a short note at the next turn's start or on the next step's results, never in the prompt itself; it is told
 again only on another day, or after a compaction took the note. A coding agent Filament gives this section is told
-the new date the same way where its own program never says it (Cursor's CLI, Grok Build, GLM Agent, any other ACP
+the new date the same way where its own program never says it (Grok Build, GLM Agent, any other ACP
 agent): with the context
 Filament gives its session, ahead of its next prompt — again on another day, in a session that opens afresh, and after
 it compacts its own context. Claude Code, Codex, Antigravity and GitHub Copilot CLI tell their own models the date
@@ -6578,15 +6569,15 @@ none of them, as Filament's own sub-agents have no ask: nobody answers it mid-ta
 What an agent's own program leaves out as its session starts, Filament says beside its working rules, as its own agent's
 prompt has it: care with actions (what is hard to undo, git's safe ways, never a force-push) to Codex, Antigravity and
 GitHub Copilot CLI, and the environment Filament captured as the chat began (the date and time, the system, the tools
-on PATH, the folder's git state and project files) to Codex, Antigravity, Cursor's CLI, Grok Build and GLM Agent.
+on PATH, the folder's git state and project files) to Codex, Antigravity, Grok Build and GLM Agent.
 Claude Code's own program says both, and Copilot CLI's states its own environment (the date and time with each of your
 messages, the system, its model, the folder and its git root). GLM Agent and Copilot CLI, which
-have no question tool of their own over ACP, are served Filament's `ask` as Cursor's CLI is; GLM Agent is given the
+have no question tool of their own over ACP, are served Filament's `ask`; GLM Agent is given the
 chat's instruction files but its working folder's AGENTS.md, which it reads itself. The environment
 is captured once a chat and kept with it, so it reads the same at every turn and after a restart: ask the agent to check
 git or the clock for what holds now. A Read-only chat's Codex hears so as its thread opens, and again after it compacts.
 The folders you add for reading (Settings › Permissions, **Folders it may also read**) reach Claude Code and Antigravity
-as their sessions' own added folders; Codex and Cursor's CLI, which take none, are told them in words.
+as their sessions' own added folders; Codex, which takes none, is told them in words.
 Claude Code's own Edit and Write drop the spaces and tabs that end each line they write, in any file but .md and
 .mdx, the last line of a replacement too: so outside native mode, where they are its edits, it is told to end an
 edit's old and new text on a character that is no blank. In native mode its edits are Filament's, which write them as
@@ -6662,7 +6653,7 @@ What differs is how an agent takes your words while it works, and what it does n
     reports: your message wakes it at once instead, as its next prompt in the same turn, and the report wakes it
     again when it comes. A message with pictures waits for the turn's end, to go whole. The line under the turn says
     what the turn waits for: "waiting for its sub-agent “Map the code” to report".
-  - Cursor's CLI takes it at its next step: the turn is cancelled once a call ends, and goes on with your message.
+  - Grok Build / Cursor takes it at its next step: the turn is cancelled once a call ends, and goes on with your message.
     Two sent before that step both go, in their order, and what Filament says with them (which task of its own they
     came during, say) goes in at that step after them, said as Filament's. What Filament itself says to it while it works (a sub-agent's
     report, a watcher's guidance, a background command's end, a file it read that changed since) goes at the end of
@@ -6737,7 +6728,7 @@ What differs is how an agent takes your words while it works, and what it does n
 
   The turn-end hooks run for every coding agent, not only those: Antigravity's Stop hook keeps its turn going with a
   block's words where its session runs Filament's hooks folder, and where the agent has no hook of Filament's as its
-  turn ends (Antigravity without that folder, Cursor's CLI, a Codex thread without Filament's hooks, a Claude session
+  turn ends (Antigravity without that folder, a Codex thread without Filament's hooks, a Claude session
   whose settings keep them out), Filament runs them as its turn ends, with `loop.verify.readBackBeforeDone`, and a block keeps the turn going
   once with a prompt of the hook's words, in the same turn. So does a task of the agent's own it would leave running
   with nothing at work on it, told once.
@@ -6752,9 +6743,9 @@ What differs is how an agent takes your words while it works, and what it does n
   post-tool hooks run, the language server is asked of a file it edited, and what they say — with a file it read that
   someone changed since — goes with Filament's hook before its next model call; where its session runs no hooks
   folder of Filament's, at the end of Filament's next tool answer to it, nowhere where it calls none of Filament's
-  tools before its turn ends. Cursor's CLI and any other agent that takes none of Filament's words while it works go
+  tools before its turn ends. Grok Build / Cursor and any other agent that takes none of Filament's words while it works go
   the same way: once one of its own calls ended, its post-tool hooks run and the language server is asked of a file it
-  edited, and what they say goes at the end of Filament's next tool answer to it (Cursor's at its next step where
+  edited, and what they say goes at the end of Filament's next tool answer to it (Grok Build / Cursor's at its next step where
   another call of its own runs by then). A plugin Claude Code has on by itself (its `enabledPlugins`, in your settings, the folder's or your
   organization's, and installed for the account it runs with) runs its hooks, skills and connectors there itself: one on
   in both is left to Claude Code in a Claude chat, Filament joining none of its hooks, skills, commands or connectors
@@ -8142,7 +8133,7 @@ again then: a todo list it wrote in between lets the ask go.
 So does a todo list of its own that an earlier turn left open, for as long as the same session of the agent goes on:
 not after the agent compacted its own context, in a fresh session (after Filament's summary of the chat), or for
 another agent the chat moved to — none of those holds that list.
-Cursor's CLI, which takes words only once a step ended, is asked at the end of Filament's next tool answer to it.
+Grok Build / Cursor, which takes words only once a step ended, is asked at the end of Filament's next tool answer to it.
 A checklist left standing — items still doing or pending while the agent's own edits change three different files and
 the list never moves — is pointed out on the result of the edit that changes the third: tick what is done, or clean the
 list where it no longer matches the work. It is said once until the list moves; the list moves when the agent sends
@@ -9087,8 +9078,8 @@ it:
   Claude Code runs in a process of its own (one added by name that its list lacks) is offered the step, and the turn
   says at that step that it cannot follow it: its next turn runs on it. An adapter older than 0.93.0, as it said at its
   start, keeps no cancelled turn's work: the card says so from the change ("its adapter 0.92.0 is older than 0.93.0,
-  the first seen to keep a turn's work when paused at a step") and offers its next turn alone. Codex and Cursor's CLI
-  size their context to each model, so they follow a model of another window size. Claude Code takes a model set while
+  the first seen to keep a turn's work when paused at a step") and offers its next turn alone. Codex sizes its
+  context to each model, so it follows a model of another window size. Claude Code takes a model set while
   its turn runs from its next request, with no cancel (seen live on its adapter 0.114.0); Filament still cuts at the
   step, since the reply already on its way when the set lands goes on the old model, past the line that says the
   switch.
@@ -9120,7 +9111,7 @@ move switched elsewhere again before it went on starts nothing there.
 not the picker: the context ring, the meter, the coding agent named, the plan notice over the box, the Account
 widget and the Cache card's *next request goes where*. Hovering the model or effort chip says *This turn runs on …*
 and, before you change anything, whether a change can reach it at its next step (Filament's loop, Codex, Claude Code,
-Cursor's CLI: the card asks) or reaches only its next turn (every other coding agent); once you have changed it, when
+Grok Build / Cursor: the card asks) or reaches only its next turn (every other coding agent); once you have changed it, when
 the turn takes the change. Where the turn switched, the conversation has a quiet
 line between the two steps' work, *Switched to Claude Sonnet 5.5* or *Switched the effort from high to low*, folded
 under *Worked for* with the rest of the work. The settings row over the next turn says neither that switch again nor

@@ -1,12 +1,12 @@
 // @ts-check
 // A change of a chat's model or effort made while an ACP agent's turn runs (the owner's of 12-05: "i should be able to
 // switch models and efforts in a running turn"), on an agent whose cancel keeps what its turn did (the catalogue's
-// `cancelKeepsWork`: Cursor's CLI; Claude Code from its adapter 0.93.0): once a call of its own ended with none still
-// running and nothing of the person's on its way to it, its turn is cancelled there (acp/room-step.js `follow`), its
-// session set on the change as a turn's start sets its model and effort (configure.js), and the same turn goes on in the
-// same run, its agent told what moved (fixtures/fake-acp-agent.mjs `~steps`: a session that keeps a cancelled turn's
-// steps for the prompt that carries it on). A change the session cannot take there is said it cannot, and the agent's
-// next turn runs on it.
+// `cancelKeepsWorkFrom`: Claude Code from its adapter 0.93.0; Grok Build / Cursor from 2.0): once a call of its own
+// ended with none still running and nothing of the person's on its way to it, its turn is cancelled there
+// (acp/room-step.js `follow`), its session set on the change as a turn's start sets its model and effort
+// (configure.js), and the same turn goes on in the same run, its agent told what moved (fixtures/fake-acp-agent.mjs
+// `~steps`: a session that keeps a cancelled turn's steps for the prompt that carries it on). A change the session
+// cannot take there is said it cannot, and the agent's next turn runs on it.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -163,18 +163,18 @@ describe("the step a switch is followed at", () => {
   // (fails before: yes — the catalogue said Codex alone follows a change inside its turn)
   test("the catalogue: an agent whose cancel keeps its turn's work follows a model or an effort inside it", () => {
     assert.deepEqual(agentFollowsInTurn({ type: "acp", acp: { command: "claude-agent-acp" } }), ["model", "effort"]);
-    assert.deepEqual(agentFollowsInTurn({ type: "acp", acp: { command: "agent" } }), ["model", "effort"], "Cursor's CLI");
     assert.deepEqual(agentFollowsInTurn({ type: "acp", acp: { command: "grok" } }), ["model", "effort"], "Grok Build / Cursor, the 2.0 Filament installs");
     assert.deepEqual(agentFollowsInTurn({ type: "acp", acp: { command: "some-acp-agent" } }), [], "an agent no drive saw keep a paused turn's work");
+    assert.deepEqual(agentFollowsInTurn({ type: "acp", acp: { command: "agent" } }), [], "Cursor's retired CLI, an agent made by hand now");
     assert.deepEqual(agentFollowsInTurn({ type: "cursor-sdk" }), []);
     assert.ok(!SWITCH_GONE.includes("\u2014") && SWITCH_GONE.startsWith("[Filament: "), "an agent reads it: no em dash");
   });
 
   // (fails before: yes — no agent was said to keep its turn's compaction line, so every coding agent's model of another
   // window waited for its next turn, Codex's too)
-  test("the catalogue: Claude Code alone keeps its turn's compaction line, Codex and Cursor's CLI size their own context to each model", () => {
+  test("the catalogue: Claude Code alone keeps its turn's compaction line, Codex sizes its own context to each model", () => {
     assert.equal(agentHoldsLineInTurn({ type: "acp", acp: { command: "claude-agent-acp" } }), true);
-    assert.equal(agentHoldsLineInTurn({ type: "acp", acp: { command: "agent" } }), false, "Cursor's CLI");
+    assert.equal(agentHoldsLineInTurn({ type: "acp", acp: { command: "grok" } }), false, "Grok Build / Cursor");
     assert.equal(agentHoldsLineInTurn({ type: "codex" }), false);
     assert.equal(agentHoldsLineInTurn({ type: "cursor-sdk" }), false);
   });
@@ -183,13 +183,13 @@ describe("the step a switch is followed at", () => {
 describe("Claude Code's turn, its model or effort switched while it runs", () => {
   let dir = "";
   let program = "";
-  /** Cursor's CLI, by its program's name. */
-  let cursorProgram = "";
+  /** Grok Build / Cursor, by its program's name. */
+  let grokProgram = "";
   /** @type {AcpBridge} */ let bridge;
   before(() => {
     dir = mkdtempSync(join(tmpdir(), "filament-switch-acp-"));
     program = programNamed(dir, "claude-agent-acp");
-    cursorProgram = programNamed(dir, "agent");
+    grokProgram = programNamed(dir, "grok");
     bridge = new AcpBridge(/** @type {any} */ ({ log: quiet, stateFile: join(dir, "acp-sessions.json") }));
   });
   after(async () => {
@@ -210,10 +210,13 @@ describe("Claude Code's turn, its model or effort switched while it runs", () =>
       ...acp,
     },
   });
-  /** An upstream of the fake as Cursor's CLI: its model's parameters as its session's options (`FAKE_ACP_PARAMS`). @param {string} id */
-  const cursorUp = (id) => {
-    const u = up(id, { FAKE_ACP_CLAUDE: "", FAKE_ACP_CLAUDE_VERSION: "", FAKE_ACP_CONFIG: "", FAKE_ACP_PARAMS: "1" }, {});
-    return { ...u, acp: { ...u.acp, command: cursorProgram } };
+  /**
+   * An upstream of the fake as Grok Build / Cursor 2.0, which keeps a cancelled turn's work, its model's parameters as
+   * its session's options as Cursor's retired CLI offered them (`FAKE_ACP_PARAMS`). @param {string} id
+   */
+  const paramsUp = (id) => {
+    const u = up(id, { FAKE_ACP_CLAUDE: "", FAKE_ACP_CLAUDE_VERSION: "", FAKE_ACP_CONFIG: "", FAKE_ACP_GROK: "2", FAKE_ACP_PARAMS: "1" }, {});
+    return { ...u, acp: { ...u.acp, command: grokProgram } };
   };
   /** What an upstream's agent was sent, in order: each prompt's words, and its session's model and settings then. @param {string} id */
   const sentTo = (id) => lines(join(dir, `${id}-prompts.jsonl`)).map((p) => ({ text: String(p.text), model: p.model, config: p.config }));
@@ -341,8 +344,8 @@ describe("Claude Code's turn, its model or effort switched while it runs", () =>
 
   // (fails before: yes — a second read of the review of 12-06's fix: a model with no level setting at all was read as one
   // that refused the level, so a move to it was never followed inside the turn, while its next turn runs on it the same)
-  test("Cursor's CLI: another model with no level setting at all, the chat's level as it was: taken in the same run, its level said not applied", async () => {
-    const { out, seen } = await stepped(cursorUp("nolevels"), { modelId: "grok-4.6", effort: "high", ask: { id: 16, modelId: "composer-2.5", effort: "high" } });
+  test("model's parameters as options: another model with no level setting at all, the chat's level as it was: taken in the same run, its level said not applied", async () => {
+    const { out, seen } = await stepped(paramsUp("nolevels"), { modelId: "grok-4.6", effort: "high", ask: { id: 16, modelId: "composer-2.5", effort: "high" } });
     assert.deepEqual([seen.took, seen.cannot, out.stopReason], [[16], [], "end_turn"]);
     assert.deepEqual(sentTo("nolevels").map((s) => s.config?.model ?? null), [null, "composer-2.5"]);
     assert.ok(out.notes.some((/** @type {string} */ n) => /effort high not applied: composer-2\.5 has no effort setting/.test(n)), out.notes.join("\n"));
@@ -386,14 +389,14 @@ describe("Claude Code's turn, its model or effort switched while it runs", () =>
 
   // (fails before: yes — Cursor's CLI ran its turn to its end at the level it began on; and a guard: a change back to the
   // model's default level, which its session names none of, is said it cannot, the turn not cut for it)
-  test("Cursor's CLI: another level set as its model's parameter in the same run; one back to the model's default said it cannot", async () => {
-    const { out, seen, steer } = await stepped(cursorUp("cursor"), { modelId: "grok-4.6", effort: "high", ask: { id: 11, modelId: "grok-4.6", effort: "low" } });
+  test("model's parameters as options: another level set as its model's parameter in the same run; one back to the model's default said it cannot", async () => {
+    const { out, seen, steer } = await stepped(paramsUp("levels"), { modelId: "grok-4.6", effort: "high", ask: { id: 11, modelId: "grok-4.6", effort: "low" } });
     assert.equal(steer?.follows, "step");
-    assert.deepEqual(sentTo("cursor").map((s) => s.config?.effort ?? null), [null, "low"], "the session's own high, then low");
+    assert.deepEqual(sentTo("levels").map((s) => s.config?.effort ?? null), [null, "low"], "the session's own high, then low");
     assert.deepEqual([seen.took, out.stopReason], [[11], "end_turn"]);
-    const back = await stepped(cursorUp("cursorback"), { modelId: "grok-4.6", effort: "low", ask: { id: 12, modelId: "grok-4.6", effort: null } });
-    assert.deepEqual(sentTo("cursorback").map((s) => s.text), ["~steps"], "no cut");
-    assert.deepEqual(back.seen.cannot, [[12, "cursorback's session names no default level to go back to inside the turn"]]);
+    const back = await stepped(paramsUp("levelsback"), { modelId: "grok-4.6", effort: "low", ask: { id: 12, modelId: "grok-4.6", effort: null } });
+    assert.deepEqual(sentTo("levelsback").map((s) => s.text), ["~steps"], "no cut");
+    assert.deepEqual(back.seen.cannot, [[12, "levelsback's session names no default level to go back to inside the turn"]]);
   });
 
   // (fails before: no — a guard: an adapter older than the first one probed keeps no cancelled turn's work)

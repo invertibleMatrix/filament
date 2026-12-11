@@ -1,11 +1,11 @@
 // @ts-check
 // Settings → Coding agents (HarnessV3-ACP AC3-8): every coding agent Filament can drive, each an entry — the ones it
-// knows (Claude Code, Codex, Cursor's CLI and its SDK, Antigravity, Qoder CLI, Qoder CN), ACP's registry's, and any
-// agent upstream made by hand — and where each stands: connected (an upstream of it is on), turned off in Settings,
-// ready to connect (its program is here), or missing. Here an agent is installed in a terminal the person sees (the
-// ones Filament knows their makers' way, for the whole computer; the registry's into Filament's own folder, at the
-// registry's version), connected (its upstream and route made, or turned on, then its models asked for), turned off
-// and on again, updated, and removed from this computer. The open pages hear each change as `coding-agents`.
+// knows (Claude Code, Codex, Grok Build / Cursor and Cursor's SDK, Antigravity, Qoder CLI, Qoder CN), ACP's registry's,
+// and any agent upstream made by hand — and where each stands: connected (an upstream of it is on), turned off in
+// Settings, ready to connect (its program is here), or missing. Here an agent is installed in a terminal the person
+// sees (the ones Filament knows their makers' way, for the whole computer; the registry's into Filament's own folder,
+// at the registry's version), connected (its upstream and route made, or turned on, then its models asked for), turned
+// off and on again, updated, and removed from this computer. The open pages hear each change as `coding-agents`.
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";

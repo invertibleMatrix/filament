@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CURSOR_SDK, KNOWN_AGENTS, agentRoute, agentUpstream, catalogueUpstream } from "../src/core/catalogues.js";
+import { CURSOR_SDK, KNOWN_AGENTS, RETIRED_SEEDS, agentRoute, agentUpstream, catalogueUpstream } from "../src/core/catalogues.js";
 import { findRoute } from "../src/core/routing.js";
 import { prefixRouteOf } from "../src/core/providers.js";
 import { planVariant } from "../src/adapters/agents/acp/negotiate.js";
@@ -16,7 +16,8 @@ import { normalizeConfig, withCurrentNames, withoutRetiredAgents } from "../src/
 import { startApp } from "./helpers/app.js";
 import { scratchDir } from "./helpers/scratch.js";
 
-const CURSOR = /** @type {import("../src/core/catalogues.js").KnownAgent} */ (KNOWN_AGENTS.find((a) => a.id === "cursor"));
+/** Cursor's CLI as the releases before its retirement seeded it. */
+const CURSOR = RETIRED_SEEDS.cursor;
 const GROK = /** @type {import("../src/core/catalogues.js").KnownAgent} */ (KNOWN_AGENTS.find((a) => a.id === "grok-build"));
 
 /**
@@ -80,6 +81,19 @@ test("Cursor's SDK is no connection of its CLI's and stays, with its route; an a
   assert.deepEqual(r.ids, ["cursor", "cursor-work"]);
   assert.deepEqual(r.cfg.upstreams.map((/** @type {any} */ u) => u.id), ["openai", "grok-build", "cursor-sdk"], "Grok Build / Cursor's in the place of Cursor's CLI, its SDK kept");
   assert.equal(findRoute(r.cfg, "cursor-sdk/composer-2.5").upstream, "cursor-sdk");
+});
+
+// (fails before: yes — with Cursor's CLI gone from the known agents, `agent` and `cursor-agent` read as programs Filament
+// doesn't know, so a connection of it found nothing to move)
+test("with Cursor's CLI no known agent, its connections still move: its own by its id, whatever it runs, one made by hand by either of its programs", () => {
+  const base = settings();
+  const own = base.upstreams.find((/** @type {any} */ u) => u.id === "cursor");
+  own.acp = { ...own.acp, command: "C:\\Tools\\grok.exe" };
+  const byHand = { ...agentUpstream(CURSOR, { enabled: true }), id: "mine", acp: { ...agentUpstream(CURSOR).acp, command: "/home/ann/.local/bin/cursor-agent" } };
+  const other = { ...agentUpstream(CURSOR, { enabled: true }), id: "other", acp: { ...agentUpstream(CURSOR).acp, command: "my-agent" } };
+  const r = moved(normalizeConfig({ ...base, upstreams: [...base.upstreams, byHand, other] }));
+  assert.deepEqual(r.ids, ["cursor", "mine"]);
+  assert.ok(r.cfg.upstreams.some((/** @type {any} */ u) => u.id === "other"), "another agent's stays");
 });
 
 test("onto a Grok Build / Cursor connection there already: its own variables and models win, it turns on where Cursor's was, off stays off", () => {

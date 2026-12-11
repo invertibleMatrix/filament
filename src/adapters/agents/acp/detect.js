@@ -4,17 +4,14 @@
 import { spawn } from "node:child_process";
 import { delimiter } from "node:path";
 import { CANNOT_TELL, statusReading } from "../../../core/agent-limits.js";
-import { CURSOR_SDK, KNOWN_AGENTS, RETIRED_AGENTS, agentKey, agentLaunchEnv, agentUpstream, agentRoute, commandLine, seededOn, viaRegistry } from "../../../core/catalogues.js";
-import { agentEnv, commandExists, installDirsOf, ownBuild, packageVersion, resolveAgentCommand } from "../agent-process.js";
+import { CURSOR_SDK, KNOWN_AGENTS, agentKey, agentLaunchEnv, agentUpstream, agentRoute, commandLine, seededOn, viaRegistry } from "../../../core/catalogues.js";
+import { agentEnv, commandExists, installDirsOf, packageVersion, resolveAgentCommand } from "../agent-process.js";
 import { killTree } from "../../tools/kill-tree.js";
 import { findSdkDir, resetSdkCache } from "../cursor-sdk.js";
 
-/**
- * The known agents found on this computer's PATH: not one ACP's registry installs (`viaRegistry`), which no PATH holds,
- * nor one retired (`RETIRED_AGENTS`: Cursor's CLI, kept for a connection made by hand), which nothing seeds.
- */
+/** The known agents found on this computer's PATH: not one ACP's registry installs (`viaRegistry`), which no PATH holds. */
 export function detectAgents() {
-  return KNOWN_AGENTS.filter((a) => !viaRegistry(a) && !Object.hasOwn(RETIRED_AGENTS, a.id)).map((a) => ({ ...a, installed: commandExists(a.command), loggedIn: null }));
+  return KNOWN_AGENTS.filter((a) => !viaRegistry(a)).map((a) => ({ ...a, installed: commandExists(a.command), loggedIn: null }));
 }
 /**
  * Whether an agent of Settings → Coding agents' catalogue is on this computer (HarnessV3-ACP AC3-8): a known agent's
@@ -128,7 +125,7 @@ export function readLogin(a, { timeoutMs = 12000, env = {}, envRemove = [], comm
 }
 /**
  * An agent upstream's sign-in, read as its catalogue agent's is (`readLogin`): with the program it runs where the status
- * is that program's (a full path, `cursor-agent`), and the variables it starts with. Can't tell for an agent the
+ * is that program's (a full path), and the variables it starts with. Can't tell for an agent the
  * catalogue reads no sign-in of (one of ACP's registry, Cursor's SDK route), and for one whose program isn't here.
  * @param {any} u @param {{ timeoutMs?: number }} [o]
  */
@@ -138,17 +135,16 @@ export function upstreamLogin(u, o = {}) {
   return readLogin(known, { ...o, env: agentLaunchEnv(u), envRemove: u.acp?.envRemove, command: known.status.cmd === known.command ? u.acp?.command || "" : "" });
 }
 /**
- * How an agent's sign-in opens in a console of its own on `platform`: its catalogue command (`signIn`), or the program
- * that runs it where its name may start another's (`run`: Cursor's own build, `ownBuild`), with the agent's own
- * variables (Qoder CN's site) — a cmd window on Windows, given them as its environment, its words quoted for cmd and
- * passed as written (`verbatim`: Node's quoting is no cmd's); Terminal on macOS, which starts its own shell, set in the
- * line —, and the line a person runs in a terminal of their own. No program elsewhere; null where the catalogue names
- * no sign-in command.
- * @param {any} a  a catalogue agent @param {string} platform  `process.platform` @param {string[] | null} [run]
+ * How an agent's sign-in opens in a console of its own on `platform`: its catalogue command (`signIn`), with the
+ * agent's own variables (Qoder CN's site) — a cmd window on Windows, given them as its environment, its words quoted
+ * for cmd and passed as written (`verbatim`: Node's quoting is no cmd's); Terminal on macOS, which starts its own shell,
+ * set in the line —, and the line a person runs in a terminal of their own. No program elsewhere; null where the
+ * catalogue names no sign-in command.
+ * @param {any} a  a catalogue agent @param {string} platform  `process.platform`
  * @returns {{ program: string, args: string[], verbatim?: boolean, vars: Record<string, string>, line: string } | null}
  */
-export function loginLaunch(a, platform, run = null) {
-  const argv = run?.length ? run : Array.isArray(a?.signIn) ? a.signIn.map(String) : [];
+export function loginLaunch(a, platform) {
+  const argv = Array.isArray(a?.signIn) ? a.signIn.map(String) : [];
   if (!argv.length) return null;
   /** @type {Record<string, string>} */
   const vars = Object.fromEntries(Object.entries(a.env || {}).map(([k, v]) => [k, String(v)]));
@@ -174,11 +170,9 @@ export function loginEnv(a, vars) {
   return env;
 }
 // Open a visible console running the agent's sign-in so the user can follow the browser / code prompts; elsewhere the
-// line is returned for the user to run. Cursor's sign-in runs Cursor's own build, whatever `agent` starts now.
+// line is returned for the user to run.
 export function startAgentLogin(a) {
-  const argv = Array.isArray(a?.signIn) ? a.signIn.map(String) : [];
-  const own = argv.length ? ownBuild(argv[0]) : null;
-  const how = loginLaunch(a, process.platform, own ? [own.file, ...own.args, ...argv.slice(1)] : null);
+  const how = loginLaunch(a, process.platform);
   if (!how) throw new Error(`${a?.id || "agent"} has no login command`);
   if (!how.program) return { ok: false, command: how.line, note: `run this in a terminal yourself: ${how.line}` };
   const child = spawn(how.program, how.args, { detached: true, stdio: "ignore", windowsHide: false, shell: false, windowsVerbatimArguments: !!how.verbatim, env: loginEnv(a, how.vars) });

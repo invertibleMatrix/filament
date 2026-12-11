@@ -39,7 +39,7 @@ description: Load it when the person asks what Filament remembers, why it did or
   piece of a path, a link, a command or data.
 - Pitfalls and open threads (on a file or folder of the project, never the project's own folder) come with the tool
   call they concern: in Filament's loop as its own words right after that round's results, never inside a result,
-  before the next step; Claude Code hears them from Filament's hook after that call or the next, Codex at its next step, Cursor's CLI
+  before the next step; Claude Code hears them from Filament's hook after that call or the next, Codex at its next step,
   and any agent that takes no words while it works at the end of Filament's next tool answer. A procedure comes whole
   with a message that names its goal.
 - The engine (local embeddings) installs offline into the data folder (about 650 MB); until it is ready, recall

@@ -29,7 +29,7 @@ test("a name of no agent or part is refused with the names it takes; an agent's 
   assert.equal(unknownNames({ agents: "antigravity-acp" }), `agents has no antigravity-acp (the traits of antigravity): it takes ${AGENT_IDS}`);
   assert.equal(unknownNames({ agents: "codex,nobody", parts: "tools,toolz" }, "--agents", "--parts"), `--agents has no nobody: it takes ${AGENT_IDS}; --parts has no toolz: it takes ${PARTS.join(", ")}`);
   assert.equal(unknownNames({ parts: " , " }), `parts names none: it takes ${PARTS.join(", ")}`);
-  assert.equal(unknownNames({ agents: "native, cursor", parts: "start,tools" }), "");
+  assert.equal(unknownNames({ agents: "native, grok-build", parts: "start,tools" }), "");
   assert.equal(unknownNames({}), "");
 });
 

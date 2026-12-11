@@ -158,8 +158,8 @@ export function createAgentReply({
     : null;
   if (heartbeat) res.on("close", () => clearInterval(heartbeat));
   // Pacing: a chat client paints a thought block above the text only when the thought arrives a moment earlier.
-  // Cursor's CLI over ACP hands over a whole step at once (thought, text, tool call in the same instant), and then
-  // the text is painted first with the thought underneath. Text is held back briefly after a thought so the
+  // Cursor's CLI over ACP handed over a whole step at once (thought, text, tool call in the same instant), and then
+  // the text was painted first with the thought underneath. Text is held back briefly after a thought so the
   // thought paints first; order is always preserved, and the tail of the reply waits for the queue to drain.
   let paceUntil = 0;
   /** @type {(() => void)[]} */

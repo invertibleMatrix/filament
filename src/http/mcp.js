@@ -176,7 +176,7 @@ export const serverInstructions = (ctx) => {
   const hands = ctx.native === false ? "" : " Its file and shell tools run through the person's chat client, with its permission prompts, or on their machine; their paths are absolute.";
   // A plain chat given Filament's agent tool (HarnessV4_Tasks E12 step 2): told from the agent's own as it connects;
   // where Filament holds that one back (`held`: Claude Code's, Codex's, Qoder's, Cursor's SDK's, Grok Build's), said plainly
-  // (the owner's prompt pass of 11-08); where it can't (Cursor's CLI), asked in place of the agent's own (11-10).
+  // (the owner's prompt pass of 11-08); where it can't (Antigravity), asked in place of the agent's own (11-10).
   const launch =
     ctx.launch !== true
       ? ""

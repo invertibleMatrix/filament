@@ -3,7 +3,7 @@
 // runs on the agent's usual login; an added one has a folder of its own, which the agent's CLI reads its login,
 // settings and sessions from (`acp.home`), or, on Cursor's SDK route, a key of its own. Here accounts are added,
 // renamed and removed, and signed in and out the ways each agent's bridge names: a program run in a terminal the
-// harness shows (the ways Claude's adapter names; the CLI's own for Cursor's CLI and Qoder, and for Codex
+// harness shows (the ways Claude's adapter names; the CLI's own for Grok Build / Cursor and Qoder, and for Codex
 // where its app-server can't start), a page in the browser (Codex's app-server; Cursor's SDK, which makes a key; an ACP
 // agent's own, which it opens itself), or a key the person pastes (the review of 11-10: Codex's OpenAI API key, handed
 // to Codex, which keeps it in its folder; a key an ACP agent reads from a variable, kept sealed in the account's
@@ -11,7 +11,7 @@
 // held, or Sign out forgets it). The person signs in on the agent's own page or with their own key: Filament
 // never types a credential, keeps none but that variable, and says no key in a log, an operation or an answer.
 // One sign-in an account at a time, from the moment it is asked for: one asked for meanwhile is that one.
-// Where an agent doesn't say who it runs as itself (Cursor's CLI, Qoder, Antigravity; Claude's adapter before its first
+// Where an agent doesn't say who it runs as itself (Grok Build, Qoder, Antigravity; Claude's adapter before its first
 // start), whether someone is signed in is read without a turn — its CLI's status — at start, as a page reads the accounts, at Check now and
 // as a sign-in ends, and learnt from its turns and from the sessions it opens for its models: the model picker offers it
 // only while someone is (the owner's of 10-30). Where nothing says who, someone signed in is kept as that, and a sign-in

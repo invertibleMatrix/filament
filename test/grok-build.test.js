@@ -95,39 +95,30 @@ test("Grok Build / Cursor is a known agent in Cursor's CLI's place: its program,
   // (fails before: yes — `agent stdio` joined Grok's shared leader where the person's config says so, which takes no
   // plugin of Filament's: its process is its own, `--no-leader`)
   assert.deepEqual([u.enabled, u.acp.command, u.acp.args, u.acp.modelSelection, u.acp.authenticate], [false, "grok", ["agent", "--no-leader", "stdio"], "session", false], "added off; it signs in with what it holds");
-  // Cursor's page on its ACP mode leads to Grok Build's now.
-  assert.equal(KNOWN_AGENTS.find((a) => a.id === "cursor")?.docs, "https://docs.grok.com/build/cli/headless-scripting#acp");
+  assert.equal(KNOWN_AGENTS.some((a) => a.id === "cursor"), false, "Cursor's CLI is no known agent");
 });
 
-// (fails before: yes — off Windows `agent` was whatever the PATH started: Grok Build's program once its installer, or
-// Cursor's switch, took the name, so Cursor's connection drove Grok Build; and ~/.grok/bin was looked in nowhere)
-test("off Windows, Cursor's connection runs Cursor's own build whatever `agent` on the PATH starts; Grok Build is found in ~/.grok/bin", () => {
+// (fails before: yes — ~/.grok/bin was looked in nowhere) With Cursor's CLI retired, `agent` is a name like any other.
+test("off Windows, Grok Build is found in ~/.grok/bin; `agent` is what the PATH starts, never Grok Build's program under another connection", () => {
   const root = mkdtempSync(join(tmpdir(), "filament-grok-posix-"));
   const home = join(root, "home");
-  const versions = join(home, ".local", "share", "cursor-agent", "versions");
   try {
-    for (const v of ["2026.10.01-ffffff1", "2026.11.22-e9042b2", "2026.11.30-0a1b2c3.new"]) touch(join(versions, v, "cursor-agent"));
     touch(join(root, "onpath", "agent"));
     touch(join(home, ".grok", "bin", "grok"));
     // The PATH's one folder is named from the working folder: a Windows folder's whole name holds the ":" a PATH is
     // split at.
     withComputer({ HOME: home, USERPROFILE: home, PATH: "onpath" }, "linux", () => {
       process.chdir(root);
-      const cursor = join(versions, "2026.11.22-e9042b2", "cursor-agent");
-      assert.deepEqual(resolveAgentCommand("agent", ["acp"]), { file: cursor, args: ["acp"], resolved: "cursor-agent 2026.11.22-e9042b2" }, "its newest build, not the one its updater staged");
-      assert.equal(commandExists("cursor-agent"), true);
       assert.deepEqual(installDirsOf("grok"), [join(home, ".grok", "bin")]);
       const grok = join(home, ".grok", "bin", "grok");
       assert.equal(commandExists("grok"), true, "in its installer's folder, which the PATH lacks");
       assert.deepEqual(resolveAgentCommand("grok", ["agent", "stdio"]), { file: grok, args: ["agent", "stdio"], resolved: `grok (${grok})` });
-      // With no build of Cursor's kept, `agent` is what the PATH starts, as before.
-      rmSync(versions, { recursive: true, force: true });
       assert.deepEqual(resolveAgentCommand("agent", ["acp"]), { file: "agent", args: ["acp"], resolved: "agent" });
     });
     // (fails before: yes — review of t-grok-merge: with Cursor's CLI not installed, Grok Build's `agent` was taken for
     // Cursor's: detected as Cursor, turned on by a fresh install, and run under Cursor's connection)
     touch(join(home, ".grok", "bin", "agent"));
-    const refused = /^Error: `agent` on this computer is Grok Build \/ Cursor's program \(.+\), and Cursor's own isn't installed here$/;
+    const refused = /^Error: `agent` on this computer is Grok Build \/ Cursor's program \(.+\), and this agent's own isn't installed here$/;
     withComputer({ HOME: home, USERPROFILE: home, PATH: join("home", ".grok", "bin") }, "linux", () => {
       process.chdir(root);
       assert.equal(commandExists("agent"), false, "Grok Build's, on the PATH");
@@ -153,21 +144,18 @@ test("off Windows, Cursor's connection runs Cursor's own build whatever `agent` 
 });
 
 // (fails before: yes — on Windows a program that is no npm shim started through cmd.exe, which looks on the PATH alone:
-// Grok Build installed since Filament started wasn't found; and a build Cursor's updater staged could run)
-test("on Windows Grok Build's grok.exe starts itself, from the PATH or its installer's folder; a launcher first on the PATH goes through cmd.exe; Cursor's staged build is none", { skip: process.platform !== "win32" ? "Windows' own lookup" : false }, () => {
+// Grok Build installed since Filament started wasn't found)
+test("on Windows Grok Build's grok.exe starts itself, from the PATH or its installer's folder; a launcher first on the PATH goes through cmd.exe", { skip: process.platform !== "win32" ? "Windows' own lookup" : false }, () => {
   const root = mkdtempSync(join(tmpdir(), "filament-grok-win-"));
   const home = join(root, "home");
-  const local = join(root, "local");
   try {
     touch(join(home, ".grok", "bin", "grok.exe"));
     mkdirSync(join(root, "appdata"), { recursive: true });
     mkdirSync(join(root, "empty"), { recursive: true });
-    for (const v of ["2026.11.22-e9042b2", "2026.11.30-0a1b2c3.new"]) for (const f of ["node.exe", "index.js"]) touch(join(local, "cursor-agent", "versions", v, f));
     const own = join(home, ".grok", "bin", "grok.exe");
-    withComputer({ USERPROFILE: home, APPDATA: join(root, "appdata"), LOCALAPPDATA: local, PATH: join(root, "empty"), PATHEXT: ".COM;.EXE;.BAT;.CMD" }, null, () => {
+    withComputer({ USERPROFILE: home, APPDATA: join(root, "appdata"), PATH: join(root, "empty"), PATHEXT: ".COM;.EXE;.BAT;.CMD" }, null, () => {
       assert.equal(commandExists("grok"), true);
       assert.deepEqual(resolveAgentCommand("grok", ["agent", "stdio"]), { file: own, args: ["agent", "stdio"], resolved: `grok (${own})` }, "found where its installer put it");
-      assert.equal(resolveAgentCommand("agent", ["acp"]).resolved, "cursor-agent 2026.11.22-e9042b2", "not the build its updater staged");
     });
     // One on the PATH comes first, as cmd.exe would find it.
     touch(join(root, "onpath", "grok.exe"));
@@ -183,9 +171,9 @@ test("on Windows Grok Build's grok.exe starts itself, from the PATH or its insta
     // (fails before: yes — review of t-grok-merge: with Cursor's CLI not installed, Grok Build's agent.exe on the PATH was
     // taken for Cursor's, and started under Cursor's connection)
     touch(join(home, ".grok", "bin", "agent.exe"));
-    withComputer({ USERPROFILE: home, APPDATA: join(root, "appdata"), LOCALAPPDATA: join(root, "empty"), PATH: join(home, ".grok", "bin"), PATHEXT: ".COM;.EXE;.BAT;.CMD" }, null, () => {
+    withComputer({ USERPROFILE: home, APPDATA: join(root, "appdata"), PATH: join(home, ".grok", "bin"), PATHEXT: ".COM;.EXE;.BAT;.CMD" }, null, () => {
       assert.equal(commandExists("agent"), false);
-      assert.throws(() => resolveAgentCommand("agent", ["acp"]), { message: `\`agent\` on this computer is Grok Build / Cursor's program (${join(home, ".grok", "bin", "agent.exe")}), and Cursor's own isn't installed here` });
+      assert.throws(() => resolveAgentCommand("agent", ["acp"]), { message: `\`agent\` on this computer is Grok Build / Cursor's program (${join(home, ".grok", "bin", "agent.exe")}), and this agent's own isn't installed here` });
     });
   } finally {
     rmSync(root, { recursive: true, force: true });

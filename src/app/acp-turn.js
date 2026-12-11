@@ -2286,7 +2286,7 @@ export function createAcpTurn(deps) {
     /**
      * A call of the agent's own as Filament names it, by what ACP says of it, for an agent that names its tools its own
      * way and whose hooks name none of its calls (Antigravity's, whose hook before its next model call stands for one
-     * after a call: `beforeModel`; Cursor's CLI): a read or an edit of the one file its events
+     * after a call: `beforeModel`): a read or an edit of the one file its events
      * name (its `kind`, the paths it named), a command it runs (`execute`, its command as agents put it: `command`, `cmd`,
      * Antigravity's `CommandLine`). Null where that says no such call — or where the agent's hooks name its calls
      * themselves, or Filament knows its tool's name (Claude Code's, `filamentCall`).
@@ -2947,10 +2947,10 @@ export function createAcpTurn(deps) {
       bgIdleTimer.unref?.();
     };
     /**
-     * Where Filament cancels the agent's turn at its next step (`next`, Cursor's CLI) and one of its own calls runs, what
-     * waits for Filament's next tool answer to it goes at that call's end instead, said as Filament's (`byStep`) — the
-     * person's never wait so; `news`: with what its calls left to say, worked out first (`tailReady`), as a call of its
-     * own begins. Else that answer takes it. @param {Steer | null} steer @param {boolean} [news]
+     * Where Filament cancels the agent's turn at its next step (`next`, Grok Build / Cursor's from 2.0) and one of its own
+     * calls runs, what waits for Filament's next tool answer to it goes at that call's end instead, said as Filament's
+     * (`byStep`) — the person's never wait so; `news`: with what its calls left to say, worked out first (`tailReady`), as
+     * a call of its own begins. Else that answer takes it. @param {Steer | null} steer @param {boolean} [news]
      */
     const stepIfOwn = (steer, news = false) => {
       if (!steer || steer.at !== "next" || steer !== steerNow || !tailWords || !tailOnly(steer) || !ownCalls.size) return;
@@ -3409,7 +3409,7 @@ export function createAcpTurn(deps) {
      * What memory says at the agent's own call, none still on its way: asked at the event that says the call's input
      * (`remindAt`), with the files the event names beside it, where its agent names them apart (Cursor's SDK). A call that
      * runs a command is asked as a shell's ("bash", services/memory/triggers.js), whatever its agent names the tool: a
-     * pitfall is kept under the shell, and an agent that names none (Cursor's CLI, any plain ACP agent) titles the call
+     * pitfall is kept under the shell, and an agent that names none (any plain ACP agent) titles the call
      * with its command (the review of 11-11).
      * @param {any} ev @returns {{ id: string, line: string, fire?: any }[]}
      */

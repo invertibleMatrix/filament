@@ -1,7 +1,7 @@
 // @ts-check
 // The conformance harness's stage (the parity program, c3): one Filament with every kind of agent it runs, each a fake
 // that logs what its program was handed — Claude Code's adapter (fake-acp-agent.mjs under FAKE_ACP_CLAUDE), Codex's
-// app server, Cursor's CLI, Antigravity's agy and GLM Agent (the same fake behind a program of their name), an ACP agent
+// app server, Antigravity's agy and GLM Agent (the same fake behind a program of their name), an ACP agent
 // Filament knows nothing of, and Filament's own loop on a scripted model — and what each was handed read back as the harness's
 // observations (src/core/parity/harness.js): each at the boundary it crossed, in the session it went to. It keeps a
 // machine for its agents, a second Filament paired as the person's desktop app pairs one, so every chat's agent tool,
@@ -183,7 +183,7 @@ export function promptParts(text) {
 }
 
 /**
- * A Cursor-named program on Windows is an npm shim: the fake beside a `.cmd` of that name, whose script Filament runs
+ * A program named as an agent's on Windows is an npm shim: the fake beside a `.cmd` of that name, whose script Filament runs
  * with its own Node; elsewhere a script.
  * @param {string} root @param {string} name
  */
@@ -231,10 +231,10 @@ export async function openStage() {
   git("add", "-A");
   git("commit", "-q", "-m", "The stage's project");
   // Each coding agent's gates: the files a scripted turn of its fake waits for before its next step (`gate`) —
-  // Claude's `~queue` calls (q1, q2, end), Codex's and Antigravity's next call (tick), Cursor's `~steps` (step), and
-  // Cursor's and the ACP agents' `~mcpgate` call of Filament's tools (mcp).
+  // Claude's `~queue` calls (q1, q2, end), Codex's and Antigravity's next call (tick), and the ACP agents' `~mcpgate`
+  // call of Filament's tools (mcp).
   const gateOf = (/** @type {string} */ agent) => join(root, "gates", agent);
-  for (const a of ["claude-code", "codex", "cursor", "antigravity", "grok-build", "copilot", "glm", "acp"]) mkdirSync(gateOf(a), { recursive: true });
+  for (const a of ["claude-code", "codex", "antigravity", "grok-build", "copilot", "glm", "acp"]) mkdirSync(gateOf(a), { recursive: true });
   // The person's home stands in while the stage runs: its marketplace holds the plugin a chat turns on, and Claude Code's
   // account folder is its own (st1), so nothing of the stage reads the person's real ~/.claude.
   const home = join(root, "home");
@@ -283,7 +283,6 @@ export async function openStage() {
     native: { model: "agent/brain-model" },
     "claude-code": { model: "claude/fake-a" },
     codex: { model: "codex/gpt-5.5" },
-    cursor: { model: "cursor/fake-a" },
     antigravity: { model: "agy/fake-a" },
     "grok-build": { model: "grok/fake-a" },
     copilot: { model: "copilot/fake-a" },
@@ -293,7 +292,6 @@ export async function openStage() {
   // Claude's stand-in under Claude Code's adapter's name, so the catalogue knows it as Claude Code (st1): the files and
   // folders its own program reads, its question tool.
   const claudeProgram = programNamed(root, "claude-agent-acp");
-  const cursorProgram = programNamed(root, "cursor-agent");
   const agyProgram = programNamed(root, "agy");
   // Grok Build's, Copilot CLI's and GLM Agent's under their programs' names, as their installs run them: the catalogue
   // knows each one's probed traits by it.
@@ -327,12 +325,10 @@ export async function openStage() {
       overrides: { idleWakeMinuteMs: (/** @type {string} */ chat) => (checkingIn.has(chat) ? 400 : 60_000), stillOpenNow: () => Date.now() + ahead, today, callClock: stageClock },
       configure: (cfg) => {
         const at = { cwdDefault: projDir, permissions: "allow-all", hints: false };
-        // Claude runs its hook before each call and its Stop hook as every turn would end, as Claude Code does; Cursor
-        // announces a call of an MCP server's tool by its input, as Cursor's CLI does (FAKE_ACP_CURSOR).
+        // Claude runs its hook before each call and its Stop hook as every turn would end, as Claude Code does.
         cfg.upstreams = [
           { id: "claude", name: "Claude", type: "acp", acp: { command: claudeProgram, args: [], env: env("claude-code", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_STOP_HOOK: "1", FAKE_ACP_COMPACT_HOOK: "1", FAKE_ACP_QUEUE_GATE: gateOf("claude-code"), FAKE_ACP_TICK_DIR: gateOf("claude-code"), ...capsOf("claude-code"), ...clockOf("claude-code") }), ...at } },
           { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_SEEN: seenOf("codex"), FAKE_CODEX_CALLS: join(root, "codex-calls.jsonl"), FAKE_CODEX_TICK_DIR: gateOf("codex"), FAKE_CODEX_SERVED: "1", ...clockOf("codex") }, cwdDefault: projDir, permissions: "allow-all" } },
-          { id: "cursor", name: "Cursor", type: "acp", acp: { command: cursorProgram, args: [], env: env("cursor", { FAKE_ACP_CURSOR: "1", FAKE_ACP_STEP_GATE: join(gateOf("cursor"), "step"), FAKE_ACP_MCP_GATE: join(gateOf("cursor"), "mcp"), ...capsOf("cursor"), ...clockOf("cursor") }), ...at } },
           { id: "agy", name: "Antigravity", type: "acp", acp: { command: agyProgram, args: [], env: env("antigravity", { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: gateOf("antigravity"), ...capsOf("antigravity-acp"), ...agyHooksOf(), ...clockOf("antigravity-acp") }), ...at } },
           { id: "grok", name: "Grok Build", type: "acp", acp: { command: grokProgram, args: [], env: env("grok-build", { FAKE_ACP_TICK_DIR: gateOf("grok-build"), FAKE_ACP_MCP_GATE: join(gateOf("grok-build"), "mcp"), ...capsOf("grok-build"), ...clockOf("grok-build") }), ...at } },
           { id: "copilot", name: "Copilot CLI", type: "acp", acp: { command: copilotProgram, args: [], env: env("copilot", { FAKE_ACP_TICK_DIR: gateOf("copilot"), FAKE_ACP_MCP_GATE: join(gateOf("copilot"), "mcp"), ...capsOf("github-copilot-cli"), ...clockOf("github-copilot-cli") }), ...at } },
@@ -342,7 +338,7 @@ export async function openStage() {
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "brain-model": { input: 1, output: 1, contextTokens: 200000 }, "brain-plain": { input: 1, output: 1, contextTokens: 200000, tools: false } } },
         ];
         cfg.routes = [
-          ...["claude", "codex", "cursor", "agy", "grok", "copilot", "glm", "acp"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true })),
+          ...["claude", "codex", "agy", "grok", "copilot", "glm", "acp"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true })),
           { match: "brain-*", upstream: "m", upstreamModel: "{model}", enabled: true },
         ];
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };

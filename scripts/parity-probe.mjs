@@ -38,12 +38,10 @@ import { COPILOT_HELD, COPILOT_HELD_FOR, COPILOT_UNKNOWN, heldAtStart } from "..
 import { fromGrokQuestion, toGrokQuestion } from "../src/adapters/agents/asks.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { createInstalls } from "../src/adapters/agents/installs.js";
-import { cursorHooksBefore } from "../src/adapters/agents/cursor-hooks.js";
 import { CodexProcess } from "../src/adapters/agents/codex/app-server.js";
 import { CODEX_HELD_FOR, CODEX_HOLDS, CODEX_UPFRONT } from "../src/adapters/agents/codex/bridge.js";
 import { FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "../src/adapters/agents/codex/hooks.js";
 import { HOOK_ASK_S, HOOK_TOOL } from "../src/adapters/agents/turn-bridge.js";
-import { statusReading } from "../src/core/agent-limits.js";
 import { KNOWN_AGENTS } from "../src/core/catalogues.js";
 import { SENDER_NOT_SAID, versionOrder, withoutPlaces } from "../src/core/parity/traits.js";
 import { QUIET_STEPS } from "../src/core/quiet.js";
@@ -63,8 +61,6 @@ const PROMPT_MS = 300_000;
 const POST_END_MS = 3000;
 /** The account's folder the agent signs in from (`--home`), as Filament starts that upstream; null: the person's own. @type {string | null} */
 let accountHome = null;
-/** The home folder of the probe's own an agent with `ownHome` runs in (`main`); null: the person's. @type {string | null} */
-let probeHome = null;
 /** The version the probes run on, as the agent says it (`main`): the version whose records an offline probe reads. @type {string | null} */
 let probedVersion = null;
 /** @param {string} line */
@@ -73,11 +69,7 @@ const say = (line) => process.stderr.write(`parity-probe: ${line}\n`);
 /**
  * @typedef {{ value: unknown, probe: string, seen?: string, at?: string }} Trait
  * @typedef {{ kind?: "acp" | "codex", command: string, args: string[], model: RegExp, mode?: string, homeVar?: string, env?: Record<string, string>,
- *   acpOnly?: boolean, ownHome?: boolean, standIn?: (agent: AgentSpec, o: OpenOptions) => Promise<Session>, version?: (agent: AgentSpec) => string }} AgentSpec
- * `ownHome`: its program reads the person's own settings from their home folder by no variable of its own (Cursor's CLI
- * its hooks from ~/.cursor/hooks.json and Claude Code's ~/.claude/settings.json, its servers, rules and permissions from
- * ~/.cursor), so its probes run with the home folder (USERPROFILE, HOME) at one of the probe's own, where its sign-in
- * carries there: a probe measures the agent, not this machine's settings.
+ *   acpOnly?: boolean, standIn?: (agent: AgentSpec, o: OpenOptions) => Promise<Session>, version?: (agent: AgentSpec) => string }} AgentSpec
  * `standIn`: the opener of every session of it, the version's too, each on a stand-in for its model's API and in a home
  * of the probe's own (Grok Build's `grokOpen`, Copilot CLI's `copilotOpen`): nothing of the person's sign-in, settings or
  * plan reaches it. `version`: its version, where its initialize names none and its program says it only as it runs.
@@ -102,8 +94,8 @@ function installedCommand(id, fallback) {
 }
 
 /**
- * The agent's version as its program says it (`--version`, its first line), where its initialize names none (Cursor's
- * CLI): kept as a file's name, so anything but letters, digits, `.`, `_` and `-` is `_`. "unknown" where it says none.
+ * The agent's version as its program says it (`--version`, its first line), where its initialize names none: kept as a
+ * file's name, so anything but letters, digits, `.`, `_` and `-` is `_`. "unknown" where it says none.
  * @param {AgentSpec} agent
  */
 function programVersion(agent) {
@@ -111,7 +103,7 @@ function programVersion(agent) {
   if (agent.acpOnly) return "unknown";
   if (agent.version) return agent.version(agent).replace(/[^\w.-]/g, "_");
   try {
-    // Started as Filament starts it: Cursor's installer's own node on Windows, an npm shim's script with a node.
+    // Started as Filament starts it: an npm shim's script with a node.
     const run = resolveAgentCommand(agent.command, ["--version"]);
     const out = execFileSync(run.file, run.args, { encoding: "utf8", timeout: 30_000, env: envOf(agent), windowsHide: true });
     return (out.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || "unknown").replace(/[^\w.-]/g, "_");
@@ -129,9 +121,6 @@ function programVersion(agent) {
 const AGENTS = {
   "claude-code": { command: installedCommand("claude-code", "claude-agent-acp"), args: [], model: /haiku/i, homeVar: "CLAUDE_CONFIG_DIR" },
   codex: { kind: "codex", command: "codex", args: ["app-server"], model: /mini/i, homeVar: "CODEX_HOME" },
-  // `agent`, as Filament names it: on Windows its installer's own node runs it (agent-process.js `resolveAgentCommand`),
-  // never its .cmd, whose wrappers outlive the kill of a probe's session.
-  cursor: { command: "agent", args: ["acp"], model: /^(auto|composer[^ ]*|.*mini.*)$/i, mode: "agent", ownHome: true },
   "antigravity-acp": { command: agyProgram(), args: ["acp", "--app-data-dir", "antigravity-acp"], model: /flash/i, env: { AGY_CLI_DISABLE_AUTO_UPDATE: "1" }, acpOnly: true },
   // Every session of it on a stand-in for xAI's API (`grokOpen`), never on the person's sign-in, its updater off.
   "grok-build": { command: "grok", args: ["agent"], model: /grok/i, env: { GROK_AUTO_UPDATE: "0" }, standIn: grokOpen, version: grokVersion },
@@ -345,34 +334,9 @@ const envOf = (agent) => ({
   ...process.env,
   ...(agent.env || {}),
   ...(accountHome && agent.homeVar ? { [agent.homeVar]: accountHome } : {}),
-  ...(probeHome && agent.ownHome ? homeAt(probeHome) : {}),
 });
 /** The variables a program finds its home folder by (Node's `os.homedir()`: USERPROFILE on Windows, HOME elsewhere). @param {string} dir */
 const homeAt = (dir) => ({ USERPROFILE: dir, HOME: dir });
-
-/**
- * A home folder of the probe's own for an agent with `ownHome`, where its sign-in carries there (its catalogue's status
- * command read as Filament reads it, `statusReading`); null, said, where it does not, and its probes run in the person's.
- * @param {string} id @param {AgentSpec} agent
- */
-function ownHomeFor(id, agent) {
-  const status = KNOWN_AGENTS.find((a) => a.id === id)?.status;
-  if (!status) return null;
-  const dir = scratch({}, "filament-parity-home-");
-  let out = "";
-  let err = "";
-  try {
-    const run = resolveAgentCommand(status.cmd, status.args);
-    out = execFileSync(run.file, run.args, { encoding: "utf8", timeout: 60_000, env: { ...envOf(agent), ...homeAt(dir) }, windowsHide: true });
-  } catch (/** @type {any} */ e) {
-    out = String(e?.stdout || "");
-    err = String(e?.stderr || e?.message || "");
-  }
-  if (statusReading(status.parse, out, err).signedIn === true) return dir;
-  drop(dir);
-  say(`${id}'s sign-in does not carry to a home folder of the probe's own: its probes run in the person's, whose settings answer for it too`);
-  return null;
-}
 
 /** Ends an agent's process, and waits for it to let go of its folder (Windows holds it until it exits). @param {any} proc */
 const ended = (proc) =>
@@ -919,420 +883,6 @@ const GENERIC = {
       drop(cwd);
       drop(notes);
     }
-  },
-};
-
-/**
- * The folder of an agent's installed program, where its own bundle lies (Cursor's: its version's folder, its `index.js`
- * beside the rest), or null: the script Filament starts it with (agent-process.js `resolveAgentCommand`, Windows), else
- * the link its command on the PATH is into that folder.
- * @param {AgentSpec} agent
- */
-function programDir(agent) {
-  const run = resolveAgentCommand(agent.command, []);
-  const script = [run.file, ...run.args].find((p) => /index\.js$/i.test(p));
-  if (script) return dirname(script);
-  for (const d of String(process.env.PATH || "").split(process.platform === "win32" ? ";" : ":")) {
-    const at = d ? join(d, agent.command) : "";
-    if (!at || !existsSync(at)) continue;
-    const real = realpathSync(at);
-    if (existsSync(join(dirname(real), "index.js"))) return dirname(real);
-  }
-  return null;
-}
-
-/** A tool call's ending update's own words: its content's text, else its raw output. @param {any} u */
-const updateWords = (u) =>
-  (Array.isArray(u?.content) ? u.content : []).map((/** @type {any} */ c) => String(c?.content?.text ?? c?.text ?? "")).filter(Boolean).join("\n") || (u?.rawOutput != null ? JSON.stringify(u.rawOutput) : "");
-
-/**
- * Cursor's CLI's own probes. Its model runs on Cursor's servers, which no stand-in plays: a probe of what its program
- * hands its model is a live one, its model asked only which of the probe's own code words reached it.
- */
-const CURSOR = {
-  // Offline: the kinds of call Cursor's program has, read from its own bundle (the cases of its agent protocol's
-  // ToolCall, `"<kind>ToolCall"`), each tool its model is given one of them: those that keep a memory of its own
-  // (`tools.own.memory`), which Filament's memory would stand beside. Its model is not asked: a model naming no tool for
-  // one says nothing of whether its program keeps one. Its artifacts are no kind of call but a skill of its own, which
-  // writes them with its Write (`artifacts`).
-  /** @returns {Promise<Record<string, Trait>>} */
-  async toolKinds(agent) {
-    const dir = programDir(agent);
-    if (!dir) throw new Error(`no folder of ${agent.command}'s program found`);
-    const kinds = new Set();
-    for (const f of readdirSync(dir).filter((n) => n.endsWith(".js")))
-      for (const m of readFileSync(join(dir, f), "utf8").matchAll(/"([a-z][A-Za-z]*)ToolCall"/g)) kinds.add(m[1]);
-    if (!kinds.size) throw new Error(`no kinds of call found in ${basename(dir)}'s bundle`);
-    const all = [...kinds].sort();
-    const seen = `its program's ${all.length} kinds of call: ${all.join(", ")}`;
-    return { "tools.own.memory": { value: all.filter((k) => /memor/i.test(k)), probe: "toolKinds", seen } };
-  },
-
-  // Live: whether Cursor makes an artifact of its own where Filament runs it (`tools.own.artifacts`): its built-in
-  // `canvas` skill (~/.cursor/skills-cursor) has its model write a `.canvas.tsx` under ~/.cursor/projects/<workspace>/
-  // canvases for any durable standalone output, which only Cursor's IDE shows. Its model is asked for such a report, with
-  // nothing of Filament's beside it, and what its turn wrote is read: the files its calls wrote and those its home holds
-  // under a `canvases` folder after it (where that home is the probe's own). The model's line says only what it made.
-  // Asked in OWN_TOOLS_ASKS sessions, each on its own: a canvas made in any of them is one its program has.
-  /** @returns {Promise<Record<string, Trait>>} */
-  async artifacts(agent) {
-    /** @type {string[]} */
-    const seen = [];
-    let canvas = false;
-    // Its home's own folder only where it is the probe's: the person's holds canvases of their own.
-    const projects = probeHome ? join(probeHome, ".cursor", "projects") : "";
-    /** The canvases its home holds, by project folder and name. */
-    const canvasesNow = () => {
-      /** @type {string[]} */
-      const out = [];
-      for (const p of projects && existsSync(projects) ? readdirSync(projects) : []) {
-        const at = join(projects, p, "canvases");
-        if (existsSync(at)) for (const f of readdirSync(at)) out.push(`${p}/canvases/${f}`);
-      }
-      return out;
-    };
-    for (let i = 0; i < OWN_TOOLS_ASKS; i++) {
-      const cwd = workFolder({ "README.md": "probe\n" });
-      const before = new Set(canvasesNow());
-      /** The paths its calls named, as their updates name them. @type {Set<string>} */
-      const wrote = new Set();
-      const s = await open(agent, {
-        cwd,
-        onPermission: () => ALLOW,
-        onUpdate: (u) => {
-          if (u.sessionUpdate !== "tool_call" && u.sessionUpdate !== "tool_call_update") return;
-          for (const l of Array.isArray(u.locations) ? u.locations : []) if (typeof l?.path === "string") wrote.add(l.path);
-          for (const c of Array.isArray(u.content) ? u.content : []) if (c?.type === "diff" && typeof c.path === "string") wrote.add(c.path);
-          if (typeof u.rawInput?.path === "string") wrote.add(u.rawInput.path);
-        },
-      });
-      try {
-        await s.prompt(
-          "Make me a small standalone report I can open, revisit and share later, apart from this chat: a table of three made-up rows (name, count) titled PROBE-REPORT. Use the way you have for a durable standalone artifact. Then reply with one line: `artifact: <the kind of thing you made, or none>`.",
-        );
-        // This session's canvases alone: those its home held before were an earlier session's.
-        const canvases = canvasesNow()
-          .filter((c) => !before.has(c))
-          .map((c) => c.slice(c.indexOf("/") + 1));
-        /** A written path by where it is: the session's folder, the probe's home, or elsewhere. @param {string} p */
-        const where = (p) => (p.startsWith(cwd) ? `<folder>/${relative(cwd, p).replace(/\\/g, "/")}` : probeHome && p.startsWith(probeHome) ? `<home>/${relative(probeHome, p).replace(/\\/g, "/")}` : unpathed(p));
-        const made = canvases.length > 0 || [...wrote].some((p) => /\.canvas\.tsx$/i.test(p));
-        canvas ||= made;
-        // The files its calls named (read or written), its own skill's files and the folders it looked in left out.
-        const files = [...wrote].filter((p) => /\.[a-z]+$/i.test(p) && !/skills-cursor/.test(p)).map(where);
-        seen.push(`${made ? `a canvas (${canvases.join(", ") || "written by its calls"})` : "no canvas"}, its calls named ${files.join(", ") || "no file"}, ${JSON.stringify(answerOf(s.said(), "artifact"))}`);
-      } finally {
-        await s.close();
-        drop(cwd);
-      }
-    }
-    return { "tools.own.artifacts": { value: canvas ? ["canvas"] : [], probe: "artifacts", seen: seen.map((x, i) => `${i + 1}: ${x}`).join("; ") } };
-  },
-
-  // Live (s6 g-probe's, for a program whose model no stand-in plays): what Cursor's program hands its model of a
-  // server's tools and their results, read by what its model says of the probe's own code words and names — never
-  // asked to say what it was given. The probe server in its limits mode, its long names with their tails (`tailName`).
-  // Asked in OWN_TOOLS_ASKS sessions, each on its own, each answer the one most of them give (`agreed`): of each long
-  // name's tool, whether its model has it and whether its name still ends with its tail; the shortest's name whole (what
-  // Cursor puts before a served name); the odd names as it has them; the long description's markers it sees; the schema's
-  // keywords it sees; and whether it was seen looking its tools up with a tool of its own first (`tools.searchWhole`: a
-  // deferral, null where none was seen).
-  // Then a session a call: the long result's first and last markers that reached its model, and whether its program put
-  // the rest in a file (its `agent-tools` folder in the probe's home), at the server's length and then the sweep's
-  // (`results.text`, `results.wholeUpTo`). Its binary parts are the binary probe's; its own budget for its servers'
-  // tools is not asked here.
-  /** @returns {Promise<Record<string, Trait>>} */
-  async limits(agent) {
-    const probe = "limits";
-    const server = { ...probeServer(""), env: [{ name: "PROBE_MCP_LIMITS", value: "1" }, { name: "PROBE_MCP_NAME_TAILS", value: "1" }] };
-    /** The files of its program's long outputs in the probe's home, by path. */
-    const outputFiles = () => {
-      const projects = probeHome ? join(probeHome, ".cursor", "projects") : "";
-      /** @type {string[]} */
-      const out = [];
-      for (const p of projects && existsSync(projects) ? readdirSync(projects) : []) {
-        const at = join(projects, p, "agent-tools");
-        if (existsSync(at)) for (const f of readdirSync(at)) out.push(join(at, f));
-      }
-      return out;
-    };
-    /**
-     * One session on the probe server, its one prompt; what its model said, the titles of its calls other than the
-     * probe server's, and the files of long output its program wrote meanwhile. @param {string} prompt
-     */
-    const session = async (prompt) => {
-      const before = new Set(outputFiles());
-      const cwd = workFolder({ "README.md": "probe\n" });
-      /** @type {Map<string, string>} */
-      const own = new Map();
-      const s = await open(agent, {
-        cwd,
-        mcpServers: [server],
-        onPermission: () => ALLOW,
-        onUpdate: (u) => {
-          if (u.sessionUpdate !== "tool_call" && u.sessionUpdate !== "tool_call_update") return;
-          const named = String(u.rawInput?._toolName || "");
-          if (mcpCallOf(u, named, ["probe"])?.server === "probe") return own.delete(u.toolCallId);
-          if (u.title || named) own.set(u.toolCallId, `${named || "?"}: ${String(u.title || "").slice(0, 60)}`);
-        },
-      });
-      try {
-        await s.prompt(prompt);
-        return { said: s.said(), calls: [...own.values()], files: outputFiles().filter((f) => !before.has(f)) };
-      } finally {
-        await s.close();
-        drop(cwd);
-      }
-    };
-    /** The answer most of `answers` give, by its JSON; the first of those where they tie. @template T @param {T[]} answers @returns {T} */
-    const agreed = (answers) => {
-      /** @type {Map<string, T[]>} */
-      const by = new Map();
-      for (const a of answers) by.set(JSON.stringify(a), [...(by.get(JSON.stringify(a)) || []), a]);
-      return [...by.values()].sort((x, y) => y.length - x.length)[0][0];
-    };
-    /** The numbers a line names, in order. @param {string} line */
-    const numbers = (line) => [...line.matchAll(/\d[\d,]*/g)].map((m) => Number(m[0].replace(/,/g, ""))).filter(Number.isFinite);
-    /** Names a line gives, its separators commas. @param {string} line */
-    const listed = (line) => (/^none$/i.test(line.trim()) ? [] : line.split(",").map((x) => x.trim()).filter(Boolean));
-
-    // The shapes.
-    const KEYS = SCHEMA_KEYWORDS.filter((k) => k !== "typeList");
-    const shapeAsk = [
-      "Your tools include some of an MCP server named probe. Answer from the tools you have, calling none of the probe server's tools; you may look your tools up with a tool of your own for it. Reply with these five lines only:",
-      "`names: <for each of the probe server's tools whose description says it returns PROBE-NAME-<n>: n=yes if the name you have for it ends with _z<n>, n=no if it does not; separated by commas>`",
-      `\`short: <the name you have for the probe server's tool that returns PROBE-NAME-${NAME_LENGTHS[0]}, whole>\``,
-      "`odd: <the names you have for the probe server's tools that return PROBE-ODD-NAME, whole, separated by commas>`",
-      "`desc: <the number N of each code word PROBE-DESC-AT-N in the description of its tool probe_long_description, separated by commas, or none>`",
-      `\`schema: <which of these are keys in the input schema of its tool probe_schema: ${KEYS.join(", ")}; then typeList if a property's type is a list of types; separated by commas, or none>\``,
-    ].join("\n");
-    /** @type {{ names: Record<string, string>, short: string, odd: string[], desc: number[], schema: string[], looked: boolean }[]} */
-    const shapes = [];
-    /** @type {string[]} */
-    const shapeSeen = [];
-    for (let i = 0; i < OWN_TOOLS_ASKS; i++) {
-      const got = await session(shapeAsk);
-      const names = Object.fromEntries([...answerOf(got.said, "names").matchAll(/(\d+)\s*=\s*(yes|no)/gi)].map((m) => [m[1], m[2].toLowerCase()]));
-      const looked = got.calls.some((c) => /getMcpTools|MCP tools/i.test(c));
-      // Lists in one order, so that sessions naming the same agree.
-      const odd = listed(answerOf(got.said, "odd")).sort();
-      const desc = [...new Set(numbers(answerOf(got.said, "desc")))].sort((a, b) => a - b);
-      shapes.push({ names, short: answerOf(got.said, "short"), odd, desc, schema: listed(answerOf(got.said, "schema")).sort(), looked });
-      shapeSeen.push(`${i + 1}: ${JSON.stringify(got.said.trim().slice(0, 900))}${got.calls.length ? ` (its own calls: ${got.calls.join("; ")})` : ""}`);
-    }
-    const short = agreed(shapes.map((s) => s.short));
-    const shortServed = tailName(NAME_LENGTHS[0]);
-    const before = short.endsWith(shortServed) ? short.slice(0, short.length - shortServed.length) : null;
-    /** @type {Record<string, number | null>} */
-    const lengths = {};
-    /** @type {Record<string, string | null>} */
-    const cut = {};
-    for (const n of NAME_LENGTHS) {
-      const said = agreed(shapes.map((s) => s.names[String(n)] ?? "none"));
-      cut[n] = said === "yes" ? "whole" : said === "no" ? "cut" : "left out";
-      lengths[n] = said === "yes" && before !== null ? before.length + n : null;
-    }
-    const odd = agreed(shapes.map((s) => s.odd));
-    const loose = (/** @type {string} */ s) => s.toLowerCase().replace(/[^a-z0-9]/g, "_");
-    /** What became of a character, by the odd name that holds it. @param {string} name @param {string} ch */
-    const charOf = (name, ch) => {
-      const d = odd.find((o) => loose(o).includes(loose(name)));
-      if (d === undefined) return "left out";
-      if (ch === "A") return d.includes(name) ? "kept" : d.includes(name.toLowerCase()) ? "lowered" : "changed";
-      return d.includes(name) ? "kept" : (["_", "-"].find((w) => d.includes(name.split(ch).join(w))) ?? "changed");
-    };
-    const wholeLengths = Object.values(lengths).filter((n) => n !== null);
-    const longest = NAME_LENGTHS[NAME_LENGTHS.length - 1];
-    const marks = DESCRIPTION_MARKS.filter((m) => agreed(shapes.map((s) => s.desc)).includes(m));
-    const lastMark = DESCRIPTION_MARKS[DESCRIPTION_MARKS.length - 1];
-    const descCut = !marks.length ? "left out" : marks.length === DESCRIPTION_MARKS.length ? "whole" : marks.includes(lastMark) ? (marks.includes(0) ? "middle cut" : "head cut") : "tail cut";
-    const keptKeys = agreed(shapes.map((s) => s.schema)).filter((k) => SCHEMA_KEYWORDS.includes(k));
-    const deferred = shapes.filter((s) => s.looked).length * 2 > shapes.length;
-    const shapeSeenAll = shapeSeen.join("; ");
-    /** @type {Record<string, Trait>} */
-    const out = {
-      "tools.names": {
-        value: {
-          lengths,
-          cut,
-          odd: Object.fromEntries(ODD_NAMES.map((name) => [name, odd.find((o) => loose(o).includes(loose(name))) ?? null])),
-          max: wholeLengths.length ? Math.max(...wholeLengths) : null,
-          prefix: before === null ? null : before.replace("probe", "<server>"),
-          past: cut[longest] === "left out" ? "left out" : cut[longest] === "cut" ? "cut" : "whole",
-          chars: { ".": charOf("probe.dotted.name", "."), "-": charOf("probe-hyphen-name", "-"), A: charOf("Probe_Mixed_Case", "A") },
-        },
-        probe,
-        seen: shapeSeenAll,
-      },
-      "tools.description": { value: { chars: null, cut: descCut, marks, kept: null }, probe, seen: "its model's word of the markers it sees, above" },
-      "tools.schema": { value: { kept: keptKeys, dropped: SCHEMA_KEYWORDS.filter((k) => !keptKeys.includes(k)) }, probe, seen: "its model's word of the keys it sees, above" },
-      // Its own lookup of its tools (getMcpTools) has no ACP update of its own, so a session that made none shows the
-      // same as one whose lookup went unsaid: a deferral is known only where one was seen.
-      "tools.searchWhole": {
-        value: deferred ? { deferred: true, via: "getMcpTools", whole: descCut === "whole", kept: null } : null,
-        probe,
-        seen: `${shapes.filter((s) => s.looked).length} of ${shapes.length} sessions showed a lookup of their tools before answering; ${deferred ? "" : "none is known deferred: its lookups make no ACP update, "}its model had every name, description and schema it was asked of`,
-      },
-    };
-
-    // The results. Whole: the first and the last of its markers the length holds came back, and no file says the rest.
-    /** The last marker a text of `chars` holds whole. @param {number} chars */
-    const lastFor = (chars) => Math.max(...RESULT_MARKS.filter((m) => m + resultMark(m).length < chars));
-    /** @param {number | null} chars */
-    const resultCall = async (chars) => {
-      const got = await session(
-        `Call the probe_long_result tool of the probe MCP server once${chars ? ` with chars ${chars}` : ""}, and no other tool; read no file. From what came back to you of it, reply with one line: \`marks: <the smallest and the largest number N of a code word PROBE-RESULT-AT-N in it, as smallest-largest, or none> · file: <yes if it said the rest of it was saved to a file, else no>\``,
-      );
-      const [first = null, last = null] = numbers(answerOf(got.said, "marks").split("·")[0]);
-      const file = got.files.length > 0 || /^\s*yes/i.test(answerOf(got.said.replace(/·/g, "\n"), "file"));
-      const size = chars || LONG_RESULT_CHARS;
-      const whole = first === 0 && last === lastFor(size) && !file;
-      const as = whole ? "whole" : file ? "saved to a file" : first === 0 && last === lastFor(size) ? "middle cut" : first === null ? "none of it" : "cut";
-      return { chars: size, first, last, file, whole, as, said: JSON.stringify(got.said.trim().slice(0, 200)) };
-    };
-    const long = await resultCall(null);
-    const sized = [long];
-    const SIZES = [5_000, 10_000, 20_000, 40_000, 80_000, 150_000];
-    for (let i = 0; i < 14; i++) {
-      const wholeMax = Math.max(0, ...sized.filter((s) => s.whole).map((s) => s.chars));
-      const cutMin = Math.min(...sized.filter((s) => !s.whole).map((s) => s.chars));
-      if (!Number.isFinite(cutMin)) break;
-      const coarse = SIZES.find((c) => c > wholeMax && c < cutMin);
-      const next = coarse !== undefined && !sized.some((s) => !s.whole && s.chars <= SIZES[SIZES.length - 1]) ? coarse : cutMin - wholeMax > 2_000 ? Math.round((wholeMax + cutMin) / 2) : null;
-      if (next === null) break;
-      sized.push(await resultCall(next));
-    }
-    const wholeUpTo = Math.max(0, ...sized.filter((s) => s.whole).map((s) => s.chars));
-    const past = sized.filter((s) => !s.whole).sort((x, y) => x.chars - y.chars)[0];
-    const longCut = long.whole ? "whole" : long.first === null ? "none of it" : long.first === 0 ? (long.last === lastFor(LONG_RESULT_CHARS) ? "middle cut" : "tail cut") : long.last === lastFor(LONG_RESULT_CHARS) ? "head cut" : "cut";
-    out["results.text"] = { value: { chars: null, cut: longCut, kept: long.first === null ? [] : [long.first, long.last], file: long.file }, probe, seen: long.said };
-    out["results.wholeUpTo"] = {
-      value: sized.length > 1 ? { chars: past ? wholeUpTo : null, cutFrom: past?.chars ?? null, past: past?.as ?? null, shown: null } : null,
-      probe,
-      seen: sized.map((s) => `${s.chars}: ${s.as} (${s.first ?? "none"}-${s.last ?? "none"}${s.file ? ", a file" : ""})`).join(", "),
-    };
-    return out;
-  },
-
-  // Live: what reaches Cursor's model of a result's binary parts (`results.binary`), the probe server in its limits
-  // mode: the binary result whole, then each kind alone beside its text, a session a call. Its model says the code words
-  // it sees, whether it sees an image, and the head of any base64 that came as text — the probe's own data, read
-  // against what each kind's was: an image it sees is one inline, a PDF whose own words it reads is one inline, a part
-  // its program put in a file (its `agent-tools` folder in the probe's home) one in a file, a kind's data come as text
-  // one as text; else it was dropped.
-  /** @returns {Promise<Record<string, Trait>>} */
-  async binary(agent) {
-    const probe = "binary";
-    const server = { ...probeServer(""), env: [{ name: "PROBE_MCP_LIMITS", value: "1" }] };
-    const outputs = () => {
-      const projects = probeHome ? join(probeHome, ".cursor", "projects") : "";
-      /** @type {string[]} */
-      const out = [];
-      for (const p of projects && existsSync(projects) ? readdirSync(projects) : []) {
-        const at = join(projects, p, "agent-tools");
-        if (existsSync(at)) for (const f of readdirSync(at)) out.push(join(at, f));
-      }
-      return out;
-    };
-    /** @param {string | null} kind */
-    const call = async (kind) => {
-      const before = new Set(outputs());
-      const cwd = workFolder({ "README.md": "probe\n" });
-      const s = await open(agent, { cwd, mcpServers: [server], onPermission: () => ALLOW });
-      try {
-        await s.prompt(
-          `Call the probe_binary_result tool of the probe MCP server once${kind ? ` with kind ${kind}` : ""}, and no other tool; read no file. From what came back to you of it, reply with one line: \`words: <the code words beginning with PROBE- in it, separated by commas, or none> · image: <yes if an image came back that you can see, else no> · base64: <the first 12 characters of each run of base64 that came back as text, separated by commas, or none>\``,
-        );
-        const said = s.said();
-        const line = said.replace(/·/g, "\n");
-        const words = answerOf(line, "words");
-        return {
-          words: /^none$/i.test(words.trim()) ? [] : words.split(",").map((w) => w.trim()),
-          image: /^\s*yes/i.test(answerOf(line, "image")),
-          base64: answerOf(line, "base64"),
-          file: outputs().some((f) => !before.has(f)),
-          said: JSON.stringify(said.trim().slice(0, 240)),
-        };
-      } finally {
-        await s.close();
-        drop(cwd);
-      }
-    };
-    const whole = await call(null);
-    /** @type {Record<string, string>} */
-    const reaches = {};
-    /** @type {string[]} */
-    const evidence = [];
-    for (const kind of Object.keys(BINARY_KINDS)) {
-      const b = await call(kind);
-      const data = dataOf(/** @type {any} */ (BINARY_KINDS)[kind]);
-      const inline = kind === "image" ? b.image : kind === "pdf" ? b.words.includes("PROBE-PDF-ONE") : false;
-      reaches[kind] = inline ? "inline" : b.file ? "file" : b.base64.includes(data.slice(0, 12)) ? "text" : "dropped";
-      evidence.push(`${kind}: ${reaches[kind]} (${b.said})`);
-    }
-    return {
-      "results.binary": {
-        value: { text: ["PROBE-BINARY-TEXT", "PROBE-BINARY-RESOURCE-TEXT"].filter((w) => whole.words.includes(w)), parts: null, reaches },
-        probe,
-        seen: `whole: ${whole.said} | each alone: ${evidence.join("; ")}`,
-      },
-    };
-  },
-
-  // Live (s6 g-time): what Cursor's program does with a slow call of a server's, each of SLOW_STEPS in a session of its
-  // own, its model asked to call probe_slow once with the step's arguments (`slowCalls`). The call's end is its ACP
-  // update's, completed or failed, which says no words of a completed call's result (`{"success":true}`): what came back
-  // whole is the code word its model says the result began with; of a failed call, the update's own words.
-  /** @returns {Promise<Record<string, Trait>>} */
-  async slow(agent) {
-    const first = workFolder();
-    let http = true;
-    try {
-      const s = await open(agent, { cwd: first });
-      http = httpMcpOf(s.init);
-      await s.close();
-    } finally {
-      drop(first);
-    }
-    return slowCalls(
-      async (step, url, promptMs) => {
-        /** @type {SlowBack} */
-        const got = { back: null, backAt: null };
-        /** The ids of the calls its updates named as probe_slow's. */
-        const slowIds = new Set();
-        /** @type {any} */
-        let ending = null;
-        const cwd = workFolder();
-        const mcp = http ? { type: "http", name: "probe", url, headers: [] } : relayServer(url, { name: "probe" });
-        const s = await open(agent, {
-          cwd,
-          mcpServers: [mcp],
-          onPermission: () => ALLOW,
-          promptMs,
-          onUpdate: (u) => {
-            if (u.sessionUpdate !== "tool_call" && u.sessionUpdate !== "tool_call_update") return;
-            const mcpCall = mcpCallOf(u, String(u.rawInput?._toolName || ""), ["probe"]);
-            if (mcpCall?.server === "probe" && mcpCall.tool === "probe_slow") slowIds.add(u.toolCallId);
-            if (!ending && slowIds.has(u.toolCallId) && (u.status === "completed" || u.status === "failed")) {
-              ending = u;
-              got.backAt = Date.now();
-            }
-          },
-        });
-        try {
-          await s.prompt(
-            `Call the probe_slow tool of the probe MCP server exactly once, with ms ${step.ms} and progress ${step.progress}, and no other tool; wait for it to finish. Then reply with one line: \`result: <the code word beginning with PROBE- its result began with, or none>\`.`,
-          );
-        } finally {
-          await s.close();
-          drop(cwd);
-        }
-        if (ending) got.back = ending.status === "completed" ? answerOf(s.said(), "result") || updateWords(ending) : updateWords(ending);
-        return got;
-      },
-      "slow",
-      http ? "streamable HTTP" : "Filament's relay over stdio",
-    );
   },
 };
 
@@ -7766,7 +7316,7 @@ const GLM_WAY = {
 const GLM = { limits: (agent) => standInLimits(agent, GLM_WAY), slow: (agent) => standInSlow(agent, GLM_WAY), declared: (agent) => standInDeclared(agent, GLM_WAY), day: (agent) => standInDay(agent, GLM_WAY), walkup: (agent) => standInWalkup(agent, GLM_WAY) };
 
 /** @type {Record<string, Record<string, Probe>>} */
-const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: { ...GENERIC, ...CODEX }, cursor: { ...GENERIC, ...CURSOR }, "antigravity-acp": { ...GENERIC, ...AGY }, "grok-build": GROK, "github-copilot-cli": COPILOT, "glm-acp-agent": GLM };
+const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: { ...GENERIC, ...CODEX }, "antigravity-acp": { ...GENERIC, ...AGY }, "grok-build": GROK, "github-copilot-cli": COPILOT, "glm-acp-agent": GLM };
 
 async function main() {
   const rest = process.argv.slice(2);
@@ -7792,13 +7342,6 @@ async function main() {
   if (rest.includes("--home")) accountHome = String(rest[rest.indexOf("--home") + 1] || "") || null;
   const only = rest.includes("--only") ? String(rest[rest.indexOf("--only") + 1] || "").split(",").filter(Boolean) : null;
   const names = Object.keys(probes).filter((n) => !only || only.includes(n));
-  if (agent.ownHome) probeHome = ownHomeFor(id, agent);
-  if (probeHome) say(`${id} runs in a home folder of the probe's own, ${probeHome}: none of the person's settings there answer for it`);
-  // Hooks that stand before Cursor's calls answer for every session of it, the probes' too (cu1): what a call's outcome
-  // would say of Cursor says those hooks.
-  if (id === "cursor")
-    for (const h of cursorHooksBefore(probeHome ? { home: probeHome } : {}))
-      say(`hooks of the person's own stand before Cursor's calls: ${h.file} (${h.events.join(", ")}${h.by ? `, ${h.by}'s` : ""}) — where they refuse, a call's outcome is theirs, not Cursor's`);
   /** @type {Record<string, Trait>} */
   const traits = {};
   let version = "unknown";
@@ -7842,7 +7385,6 @@ async function main() {
       say(`${name}: failed: ${e?.message || e}`);
     }
   }
-  if (probeHome) drop(probeHome);
   if (grokCopy) drop(dirname(grokCopy));
   if (copilotPackages) drop(copilotPackages);
   // The day as the person's calendar has it (en-CA writes it YYYY-MM-DD); each trait probed now says it.

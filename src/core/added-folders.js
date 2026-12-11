@@ -2,7 +2,7 @@
 // The folders a chat adds to its working folder for reading (`loop.addedFolders`, HarnessV4_Overnight_Plan OV-D22), for a
 // coding agent whose session takes none of its own (the parity contract's SS-02): the loop's system prompt names them
 // after its working folder, and Claude Code and Antigravity open their sessions with them (ACP's
-// `additionalDirectories`, OV-D23); an agent that takes none — Codex, Cursor's CLI — hears them in its standing context.
+// `additionalDirectories`, OV-D23); an agent that takes none — Codex — hears them in its standing context.
 // Filament's file tools and its judge of a command that only reads let it reach them as the loop's do.
 
 /** The words ahead of them. */

@@ -1,5 +1,5 @@
 // @ts-check
-// ACP bridge: drive an Agent Client Protocol agent (Cursor CLI `agent acp`, Claude Code, Antigravity, Qoder CLI…)
+// ACP bridge: drive an Agent Client Protocol agent (Grok Build / Cursor, Claude Code, Antigravity, Qoder CLI…)
 // as if it were a chat model. Filament plays the editor role: it spawns the agent, opens one session per
 // conversation, forwards the newest user message, auto-answers permission requests, and streams the agent's
 // text back. The agent runs its own tools (read/edit/shell/MCP) inside the working directory.

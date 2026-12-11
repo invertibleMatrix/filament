@@ -28,7 +28,7 @@
  * session workspace (files/) is words of its own, no tool, and its tool search (`toolSearch`) a setting of its settings
  * files alone, the person's: neither is Filament's to hold.
  *
- * Others take no such switch at start. Cursor's CLI and Antigravity none Filament takes, so they are asked in words.
+ * Others take no such switch at start. Antigravity none Filament takes, so it is asked in words.
  * Antigravity 1.5.15 (scripts/parity-probe.mjs `heldBack`, offline): its `invoke_subagent`, `run_workflow` and `swarm`
  * stay offered under session/new's `disableBuiltInTools` (its program's own words: "not supported by the default agent
  * yet") and under deny rules in its settings; of the switches tried, only a custom main agent's `tools` list leaves them

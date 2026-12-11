@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RETIRED_AGENTS, viaRegistry } from "../src/core/catalogues.js";
+import { viaRegistry } from "../src/core/catalogues.js";
 import { KNOWN_AGENTS, CURSOR_SDK, detectAgents, seededOn, agentUpstream, agentRoute, installCommand, resolveMode, readSessionOffer, modelLabels, listedModels, matchOffered, planVariant, commandLine, loginLaunch } from "../src/acp.js";
 import { defaultConfig, validateConfig, normalizeConfig, loadConfig } from "../src/config.js";
 import { TEMPLATES } from "../src/templates.js";
@@ -16,9 +16,8 @@ test("known agents catalog: every entry is complete and produces valid upstream 
   assert.ok(KNOWN_AGENTS.length >= 5);
   // An agent installed from ACP's registry names its modes itself once signed in (Antigravity): no aliases of Filament's.
   for (const a of KNOWN_AGENTS) { assert.ok(a.id && a.prefix && a.command && Array.isArray(a.args) && a.mode && a.install && ((a.type || "acp") !== "acp" || a.modeAliases || viaRegistry(a)), a.id); }
-  // It is on no PATH either: Settings → Coding agents downloads and connects it, so detection and the seed leave it out;
-  // nor one retired (Cursor's CLI, kept for a connection made by hand), which nothing seeds.
-  const onPath = KNOWN_AGENTS.filter((a) => !viaRegistry(a) && !Object.hasOwn(RETIRED_AGENTS, a.id));
+  // It is on no PATH either: Settings → Coding agents downloads and connects it, so detection and the seed leave it out.
+  const onPath = KNOWN_AGENTS.filter((a) => !viaRegistry(a));
   const det = detectAgents(); assert.equal(det.length, onPath.length); assert.ok(det.every((a) => typeof a.installed === "boolean"));
   const cfg = defaultConfig({ withAgents: true });
   assert.equal(cfg.upstreams.length, onPath.length); assert.equal(cfg.routes.length, onPath.length);
@@ -49,14 +48,14 @@ test("a fresh install turns on Claude Code, Codex and Grok Build / Cursor where 
 
 test("one template per agent, generated from the catalog", () => {
   assert.equal(TEMPLATES.some((x) => x.id === "cursor-via-acp"), false, "none for Cursor's CLI, retired");
-  for (const a of KNOWN_AGENTS.filter((x) => !viaRegistry(x) && !Object.hasOwn(RETIRED_AGENTS, x.id))) { const t = TEMPLATES.find((x) => x.id === (a.type === "codex" ? a.id : `${a.id}-via-acp`)); assert.ok(t, a.id); assert.equal(t.patch.upstreams[0].id, a.id); assert.equal(t.patch.upstreams[0].enabled, true); assert.equal(t.patch.routes[0].match, `${a.prefix}/*`); assert.ok(t.effects.some((e) => e.includes(installCommand(a, process.platform).line))); }
+  for (const a of KNOWN_AGENTS.filter((x) => !viaRegistry(x))) { const t = TEMPLATES.find((x) => x.id === (a.type === "codex" ? a.id : `${a.id}-via-acp`)); assert.ok(t, a.id); assert.equal(t.patch.upstreams[0].id, a.id); assert.equal(t.patch.upstreams[0].enabled, true); assert.equal(t.patch.routes[0].match, `${a.prefix}/*`); assert.ok(t.effects.some((e) => e.includes(installCommand(a, process.platform).line))); }
 });
 
 test("resolveMode maps the common words onto each agent's own mode ids", () => {
-  const qoder = ["default", "acceptEdits", "auto", "dontAsk", "yolo"]; const cursor = ["agent", "plan", "ask"];
-  const q = KNOWN_AGENTS.find((a) => a.id === "qoder").modeAliases, c = KNOWN_AGENTS.find((a) => a.id === "cursor").modeAliases;
+  const qoder = ["default", "acceptEdits", "auto", "dontAsk", "yolo"]; const grok = ["default", "plan", "ask"];
+  const q = KNOWN_AGENTS.find((a) => a.id === "qoder").modeAliases, g = KNOWN_AGENTS.find((a) => a.id === "grok-build").modeAliases;
   assert.equal(resolveMode("agent", qoder, q), "yolo"); assert.equal(resolveMode("ask", qoder, q), "dontAsk"); assert.equal(resolveMode("acceptEdits", qoder, q), "acceptEdits");
-  assert.equal(resolveMode("agent", cursor, c), "agent"); assert.equal(resolveMode("YOLO", cursor, c), null); assert.equal(resolveMode("plan", [], c), "plan");
+  assert.equal(resolveMode("agent", grok, g), "default"); assert.equal(resolveMode("YOLO", grok, g), null); assert.equal(resolveMode("plan", [], g), "plan");
 });
 
 // (fails before: yes — agy 1.5.14 names its modes default, accept-edits and plan, read live, and auto where the account
@@ -261,15 +260,6 @@ test("Log in opens the agent's own sign-in command with its variables: Qoder CN'
   const claude = loginLaunch(KNOWN_AGENTS.find((a) => a.id === "claude-code"), "win32");
   assert.deepEqual([claude?.args.at(-1), claude?.vars, claude?.line], [`"claude auth login"`, {}, "claude auth login"]);
   assert.equal(loginLaunch(CURSOR_SDK, "win32"), null, "Cursor's SDK signs in with its key");
-  // (fails before: yes — t-grok-merge: Cursor's sign-in ran `agent login`, which Cursor's switch to Grok Build, or Grok
-  // Build's installer, points at Grok Build's program) The program that runs it, its words quoted for cmd where a space
-  // is in them, and in the line.
-  const cursor = KNOWN_AGENTS.find((a) => a.id === "cursor");
-  const build = ["C:\\Users\\Ann Lee\\AppData\\Local\\cursor-agent\\versions\\2026.11.22-e9042b2\\node.exe", "C:\\Users\\Ann Lee\\AppData\\Local\\cursor-agent\\versions\\2026.11.22-e9042b2\\index.js", "login"];
-  const own = loginLaunch(cursor, "win32", build);
-  assert.equal(own?.args.at(-1), `""${build[0]}" "${build[1]}" login"`);
-  assert.equal(own?.line, commandLine(build, {}, "win32"));
-  assert.match(String(loginLaunch(cursor, "darwin", ["/Users/ann/.local/share/cursor-agent/versions/2026.11.22-e9042b2/cursor-agent", "login"])?.args[1]), /do script \("\/Users\/ann\/\.local\/share\/cursor-agent\/versions\/2026\.11\.22-e9042b2\/cursor-agent login"\)$/);
 });
 
 test("validation refuses cwdAllowlist entries that are not folder paths", () => {

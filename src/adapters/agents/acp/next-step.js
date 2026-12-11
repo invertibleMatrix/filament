@@ -1,12 +1,13 @@
 // @ts-check
 // The person's words at a coding agent's next step (HarnessV3-ACP AC-D6, AC3-1's next-step tier): for an agent that
 // takes no words into its running turn but keeps what a turn it cancels did, as a drive saw (the catalogue's
-// `cancelKeepsWork`: Cursor's CLI, AC3's drive C6). The words wait for a call of the turn to end with none still
-// running; the turn is cancelled there, and they go as the prompt that carries it on — the same turn, one run, one
-// reply. Never mid-call, never mid-sentence: a turn that ends first, or is stopped, hands them back, and they go as
-// the next message. Filament's own words — another agent's report, its envelope's line — go the same way, said as
-// Filament's (the nudge map of 11-10: they went in as "The person sent this"), in the prompt core/relay-words.js
-// `carryOnPrompt` writes, which the parity judge reads back by the same module.
+// `cancelKeepsWorkFrom`: Grok Build / Cursor from 2.0; Cursor's retired CLI first, AC3's drive C6). The words wait for
+// a call of the turn to end with none still running; the turn is cancelled there, and they go as the prompt that
+// carries it on — the same turn, one run, one reply. Never mid-call, never mid-sentence: a turn that ends first, or is
+// stopped, hands them back, and they go as the next message. Filament's own words — another agent's report, its
+// envelope's line — go the same way, said as Filament's (the nudge map of 11-10: they went in as "The person sent
+// this"), in the prompt core/relay-words.js `carryOnPrompt` writes, which the parity judge reads back by the same
+// module.
 
 /** @typedef {import("../../../core/relay-words.js").SentBy} SentBy */
 

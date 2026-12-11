@@ -10,7 +10,7 @@
 // harness printed goes to a log beside the report. Its stage keeps a second Filament as a machine for its agents, whose
 // calls come from 127.0.0.2 (test/helpers/two-machines.js): on macOS, `sudo ifconfig lo0 alias 127.0.0.2 up` first.
 //
-//   node scripts/parity.mjs [--parts start,turns,midturn,memory,wakes,tools] [--agents native,claude-code,codex,cursor,
+//   node scripts/parity.mjs [--parts start,turns,midturn,memory,wakes,tools] [--agents native,claude-code,codex,
 //                           antigravity,grok-build,copilot,glm,acp] [--from <results.json>] [--out <report.json>] [--record]
 //
 // --parts and --agents run some alone: held to the baseline on the items they judged, with no score and no --record.

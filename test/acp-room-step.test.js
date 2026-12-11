@@ -195,7 +195,7 @@ describe("the step room is made at", () => {
   // (fails before: yes — the catalogue said nothing of Claude Code's cancel; probed on 0.93.0 and 0.114.0 since)
   test("the catalogue: Claude Code's cancel keeps what its turn did, from the first version probed", () => {
     const confirmed = confirmedOf({ type: "acp", acp: { command: "claude-agent-acp" } });
-    assert.deepEqual([confirmed.cancelKeepsWork, confirmed.cancelKeepsWorkFrom], [false, "0.93.0"]);
+    assert.equal(confirmed.cancelKeepsWorkFrom, "0.93.0");
     /** @param {string | undefined} version */
     const keeps = (version) => readProfile({ agentInfo: { name: "@agentclientprotocol/claude-agent-acp", version } }, confirmed).cancelKeepsWork;
     assert.deepEqual([keeps("0.114.0"), keeps("0.93.0"), keeps("0.92.0"), keeps(undefined)], [true, true, false, false]);

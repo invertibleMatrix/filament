@@ -62,9 +62,9 @@ describe("the lines a terminal runs, and the words that point to Settings (core/
     assert.equal(signInLine({ type: "acp", acp: { command: "C:\\f\\agy_acp_server.exe", home: "C:\\h" } }, "win32"), null, "Antigravity's ways are its own, whatever its folder");
     assert.equal(signInLine({ type: "cursor-sdk" }, "win32"), null);
     assert.equal(signInLine({ type: "acp", acp: { command: "my-agent" } }, "linux"), null);
-    // (fails before: yes — the line named the catalogue's `agent login`, which runs nothing where Cursor's CLI is
-    // another program: its old name, a full path)
-    assert.equal(signInLine({ type: "acp", acp: { command: "C:\\Tools\\cursor-agent.cmd" } }, "win32"), "C:\\Tools\\cursor-agent.cmd login");
+    // Cursor's CLI, retired: Filament names no sign-in of it, by either of its programs' names.
+    assert.equal(signInLine({ type: "acp", acp: { command: "C:\\Tools\\cursor-agent.cmd" } }, "win32"), null);
+    assert.equal(signInLine({ type: "acp", acp: { command: "agent", args: ["acp"] } }, "linux"), null);
     // (fails before: yes — the line named `codex login`, not the program Filament runs Codex with)
     assert.equal(signInLine({ type: "codex", acp: { command: "npx", args: ["-y", "@openai/codex", "app-server"] } }, "linux"), "npx -y @openai/codex login");
   });

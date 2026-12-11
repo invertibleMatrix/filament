@@ -698,7 +698,7 @@ export class CursorSdkBridge extends TurnBridge {
     if (!r.ok)
       throw Object.assign(
         new Error(
-          `the Cursor SDK is not installed on this machine (${r.error}). Install it once with \`${SDK_INSTALL_HINT}\` and restart Filament; the Cursor CLI route (cursor/…) keeps working meanwhile.`,
+          `the Cursor SDK is not installed on this machine (${r.error}). Install it once with \`${SDK_INSTALL_HINT}\` and restart Filament; Grok Build / Cursor (grok-build/…) keeps working meanwhile.`,
         ),
         { code: "SDK_MISSING" },
       );

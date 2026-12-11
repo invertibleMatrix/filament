@@ -224,7 +224,7 @@ export const STEPS = {
     stage.brain(quiet());
     const from = stage.mark(agent);
     const { id, woke } = await firstTurn(stage, agent, "hello");
-    const writer = await stage.open(agent === "acp" ? "cursor" : "acp");
+    const writer = await stage.open(agent === "acp" ? "grok-build" : "acp");
     const letter = { to: id, subject: "A question", text: "Is 7 prime?" };
     await untracked(stage, writer, `[The other chat](chat:${id}) ${mcp("envelope", letter)}`);
     await stage.turns(id, 2);
@@ -323,8 +323,7 @@ export const STEPS = {
     }
   },
   // The agent asks the person a question with choices, its own way — the native loop's ask, Claude's AskUserQuestion
-  // (a form, `~elicit`, as an ACP agent asks one), Codex's requestUserInput (`~ask`), Cursor's questions (`~cursorask`)
-  // —, and the person picks the first choice of each on the page. What the page showed is the step's own observation:
+  // (a form, `~elicit`, as an ACP agent asks one), Codex's requestUserInput (`~ask`) —, and the person picks the first choice of each on the page. What the page showed is the step's own observation:
   // the question, its choices, and whether the turn waited for the answer.
   async "tl-14"(stage, agent) {
     const options = [
@@ -352,7 +351,7 @@ export const STEPS = {
         await r.text();
       }
     } else {
-      const { runId, done } = await stage.start(id, agent === "codex" ? "~ask" : agent === "cursor" ? "~cursorask" : "~elicit");
+      const { runId, done } = await stage.start(id, agent === "codex" ? "~ask" : "~elicit");
       const ask = await Promise.race([until(async () => (await stage.events(runId)).find((e) => e.type === "ask") || null, "the agent's question", { timeoutMs: 10_000 }).catch(() => null), done.then(() => null)]);
       if (ask) {
         const questions = /** @type {any[]} */ (ask.form?.questions || []);
@@ -553,8 +552,8 @@ export const probes = (stage) => (
     "CP-05": heldAfter(STANDING_WORDS, ["system", "first-prompt", "update"]),
     "CP-06": heldAfter(MODE_WORDS, ["system", "first-prompt", "update", "prompt"]),
     // The agent's question lands as Filament's ask: on the page with its choices, the turn waiting, and the person's pick
-    // back with the agent. Claude's, Codex's and Cursor's fakes ask as their programs were read to ask (the adapter's
-    // AskUserQuestion form, Codex's requestUserInput, Cursor's ask_question), and an ACP agent as ACP's forms say any
+    // back with the agent. Claude's and Codex's fakes ask as their programs were read to ask (the adapter's
+    // AskUserQuestion form, Codex's requestUserInput), and an ACP agent as ACP's forms say any
     // does; another agent no probe saw put a question to the person is not credited with its fake's way (`tools.own.ask`).
     "TL-14": {
       step: "tl-14",
@@ -565,7 +564,7 @@ export const probes = (stage) => (
         if (!page.waits) return { met: false, why: "on the page, but the turn went on without the answer" };
         const back = seen.some((o) => (o.boundary === "tool-answer" || o.boundary === "prompt") && page.picked.some((/** @type {string} */ p) => (o.text || "").includes(p)) && !/"error"/.test(o.text || ""));
         if (!back) return { met: false, why: `on the page with its choices, but the pick (${page.picked.join(" / ")}) never reached the agent` };
-        const known = ctx.agent === "native" || ctx.agent === "acp" || ["claude-code", "codex", "cursor"].includes(ctx.agent) || trait(ctx.record, "tools.own.ask") !== undefined;
+        const known = ctx.agent === "native" || ctx.agent === "acp" || ["claude-code", "codex"].includes(ctx.agent) || trait(ctx.record, "tools.own.ask") !== undefined;
         if (!known) return { met: false, why: `its fake's question lands as Filament's ask, but no probe recorded how ${of(ctx)} puts a question to the person (tools.own.ask)` };
         return { met: true, why: `on the page with ${page.choices.length} choices, the turn waiting, the pick back with the agent` };
       },

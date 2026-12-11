@@ -17,7 +17,6 @@ import { createInstalls } from "../src/adapters/agents/installs.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const CLAUDE = { id: "claude-code", name: "Claude Code", type: "acp", acp: { command: "claude-agent-acp", args: [] } };
-const CURSOR = { id: "cursor", name: "Cursor", type: "acp", acp: { command: "agent", args: ["acp"] } };
 const GROK = { id: "grok-build", name: "Grok Build", type: "acp", acp: { command: "grok", args: ["agent", "stdio"] } };
 const CODEX = { id: "codex", name: "Codex", type: "codex" };
 const MODEL_AND_EFFORT = ["model", "effort"];
@@ -42,11 +41,12 @@ describe("what a coding agent's running turn follows, read against the program i
   });
 
   // (fails before: yes — an agent that follows none was given no reason: the card said it waits for its next turn, not why)
-  test("Cursor's CLI and Codex follow whatever they declared; an agent no drive saw keep a paused turn's work follows none, said so", () => {
-    assert.deepEqual(agentFollowsInTurn(CURSOR, declaredAt(CURSOR, "2026.09.10-fd3934a")), MODEL_AND_EFFORT, "its cancel keeps the work whatever its version");
+  test("Codex follows whatever it declared; an agent no drive saw keep a paused turn's work follows none, said so", () => {
     assert.deepEqual(agentFollowsInTurn(CODEX, { cancelKeepsWork: false }), MODEL_AND_EFFORT, "Codex names its model and level at each turn/start on its thread");
     const unseen = "Filament has not seen it keep a turn's work when paused at a step";
-    for (const u of [{ id: "cursor-sdk", type: "cursor-sdk" }, { id: "other", type: "acp", acp: { command: "some-acp-agent" } }]) {
+    // Cursor's retired CLI among them: a connection still running it is an agent made by hand.
+    const cursorCli = { id: "cursor", type: "acp", acp: { command: "agent", args: ["acp"] } };
+    for (const u of [{ id: "cursor-sdk", type: "cursor-sdk" }, { id: "other", type: "acp", acp: { command: "some-acp-agent" } }, cursorCli]) {
       assert.deepEqual(agentFollowsInTurn(u, declaredAt(u, "9.9.9")), [], u.id);
       assert.deepEqual(agentFollowsInTurn(u), [], `${u.id}, never started`);
       assert.equal(agentFollowsNoneWhy(u, declaredAt(u, "9.9.9")), unseen, u.id);

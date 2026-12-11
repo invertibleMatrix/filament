@@ -1,9 +1,9 @@
 // @ts-check
 // Cursor's CLI became Grok Build / Cursor (the owner's of 12-10): Grok Build 2.0 signs in with a Cursor account, offers
 // that plan's models and says what Cursor's CLI never did (its exact tokens, each model's window), so Filament retired
-// Cursor's CLI card (core/catalogues.js `RETIRED_AGENTS`). Once, at start, what named Cursor's CLI moves onto Grok Build
-// / Cursor, and a record of it is kept (`cursor-moved.json`) so it moves once: a connection to Cursor's CLI made by hand
-// after it stays as made, for the one release its entry is kept. One an install seeded, off and holding nothing of the
+// Cursor's CLI card (core/catalogues.js `RETIRED_AGENTS`). Once, at start, what named Cursor's CLI moves onto Grok
+// Build / Cursor, and a record of it is kept (`cursor-moved.json`) so it moves once: a connection to Cursor's CLI made
+// by hand after it stays as made, an agent made by hand. One an install seeded, off and holding nothing of the
 // person's, went already as the settings were read (services/config/store.js `withoutRetiredAgents`): nothing to move.
 // - The settings (`moveCursorConfig`, as they are read, before anything runs): each connection to Cursor's CLI goes, and
 //   Grok Build / Cursor's own connection stands in its place, on where Cursor's was, with the variables Cursor's set
@@ -147,12 +147,16 @@ const joined = (list, more) => {
   return [...list, ...more.filter((x) => !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()))];
 };
 
-/** No agent connected from ACP's registry: a connection to Cursor's CLI is its known card's, or an account added beside it. */
+/**
+ * No agent connected from ACP's registry: a connection to Cursor's CLI is the one its install seeded, or one of its
+ * program's.
+ */
 const NO_REGISTRY = new Set();
 
 /**
- * The connections to Cursor's CLI in a config: those that are a card of Cursor's CLI in Settings → Coding agents
- * (`entryOf`), which keeps Cursor's SDK apart, no connection of its CLI's, so it stays. @param {any} cfg
+ * The connections to Cursor's CLI in a config: those `entryOf` reads as its (its seeded id, or a program of its:
+ * core/catalogues.js `RETIRED_SEEDS`), which keeps Cursor's SDK apart, no connection of its CLI's, so it stays.
+ * @param {any} cfg
  */
 const cursorConnections = (cfg) => (Array.isArray(cfg?.upstreams) ? cfg.upstreams : []).filter((/** @type {any} */ u) => isAgentUpstream(u) && entryOf(u, NO_REGISTRY) === "cursor");
 

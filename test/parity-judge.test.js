@@ -31,8 +31,8 @@ const item = (/** @type {string} */ id) => /** @type {import("../src/core/parity
 // (fails before: yes — Grok Build, Copilot CLI and GLM Agent had no row: nothing scored what their probed records make
 // Filament do)
 test("the nine agents, each named once, Grok Build, Copilot CLI and GLM Agent on the plain ACP agent's script; every boundary has a reading", () => {
-  assert.deepEqual(AGENTS.map((a) => a.id), ["native", "claude-code", "codex", "cursor", "antigravity", "grok-build", "copilot", "glm", "acp"]);
-  assert.deepEqual(AGENTS.map((a) => scriptOf(a.id)), ["native", "claude-code", "codex", "cursor", "antigravity", "acp", "acp", "acp", "acp"]);
+  assert.deepEqual(AGENTS.map((a) => a.id), ["native", "claude-code", "codex", "antigravity", "grok-build", "copilot", "glm", "acp"]);
+  assert.deepEqual(AGENTS.map((a) => scriptOf(a.id)), ["native", "claude-code", "codex", "antigravity", "acp", "acp", "acp", "acp"]);
   for (const a of AGENTS) if (a.traits) assert.ok(traitsOf(a.traits), `${a.name}'s record is kept`);
   for (const b of /** @type {(keyof typeof BOUNDARIES)[]} */ (Object.keys(BOUNDARIES))) {
     const r = readingOf(b, { native: true, record: null, event: "PostToolUse" });
@@ -70,13 +70,13 @@ test("each agent's program reads a boundary as its traits say, and an unprobed o
   assert.equal(readingOf("permission", { native: false, record: null }).why, "ACP carries no words of the client's on a refusal to the model");
   // (fails before: yes — a record no refusal probe filled was read as one that saw its program give its model its own
   // words: Cursor's CLI, whose probe the machine's own hooks spoiled)
-  // Cursor's record as a probe left it, its refusal probe's traits taken out, and with one that saw its own words.
-  const cursorRec = /** @type {any} */ (traitsOf("cursor"));
-  const cursorAt = `${cursorRec.agent}@${cursorRec.version}`;
-  const noRefusal = { ...cursorRec, traits: Object.fromEntries(Object.entries(cursorRec.traits).filter(([k]) => !k.startsWith("refusal."))) };
-  assert.equal(readingOf("permission", { native: false, record: noRefusal }).why, `no probe saw ${cursorAt} give its model Filament's words for a refusal`);
+  // Grok Build's record as a probe left it, any refusal probe's traits taken out, and with one that saw its own words.
+  const grokRec = /** @type {any} */ (traitsOf("grok-build"));
+  const grokAt = `${grokRec.agent}@${grokRec.version}`;
+  const noRefusal = { ...grokRec, traits: Object.fromEntries(Object.entries(grokRec.traits).filter(([k]) => !k.startsWith("refusal."))) };
+  assert.equal(readingOf("permission", { native: false, record: noRefusal }).why, `no probe saw ${grokAt} give its model Filament's words for a refusal`);
   const ownWords = { ...noRefusal, traits: { ...noRefusal.traits, "refusal.metaReachesModel": { value: false, probe: "refusal" } } };
-  assert.equal(readingOf("permission", { native: false, record: ownWords }).why, `${cursorAt} gives its model its own words for a refusal, not Filament's`);
+  assert.equal(readingOf("permission", { native: false, record: ownWords }).why, `${grokAt} gives its model its own words for a refusal, not Filament's`);
   assert.equal(readingOf("hook", { native: false, record: null, event: "Stop" }).why, "ACP has no hooks");
   assert.throws(() => readingOf("hook", { native: false, record: claude }), /names its hook/);
 });
@@ -95,10 +95,11 @@ test("a queued prompt's sender as a probe heard it: unsaid is unprobed, another 
 // (fails before: yes — the stage read the prompt Cursor's turn was carried on with as a queued prompt, the person's
 // new message, so the frame Filament gave the person's words there was never Filament's: MT-11 and MT-22)
 test("the prompt Filament carries a cancelled turn on with is a round of the turn, each part read as whose it says it is", () => {
-  const cursor = traitsOf("cursor");
+  // Grok Build / Cursor's turn is carried on so from 2.0 (`cancelKeepsWorkFrom`), as Cursor's CLI's was.
+  const grok = traitsOf("grok-build");
   const both = carryOnPrompt([{ text: "Also fix the docs.", by: "person" }, { text: "[Filament: this came while you are on t1.]", by: "filament" }]);
   /** @param {string} text @param {string} words */
-  const read = (text, words) => readingOf("carry-on", { native: false, record: cursor, words: { text, at: text.indexOf(words) } });
+  const read = (text, words) => readingOf("carry-on", { native: false, record: grok, words: { text, at: text.indexOf(words) } });
   assert.deepEqual(read(both, "Also fix"), { channel: "round", framing: "person", reaches: true });
   assert.deepEqual(read(both, "[Filament: this came"), { channel: "round", framing: "filament", reaches: true });
   assert.equal(read(both, "while you were working").framing, "filament", "its opening line is Filament's own");
@@ -116,7 +117,7 @@ test("the prompt Filament carries a cancelled turn on with is a round of the tur
   // A prompt Filament's carry-on never writes says nothing of whose it is: the person's.
   assert.equal(read("Filament sent this:\nMARK", "MARK").framing, "person");
   // Seen there, the frame of the person's words is met as Filament's at the next step, and their words as theirs.
-  const ctx = { agent: "cursor", record: cursor };
+  const ctx = { agent: "grok-build", record: grok };
   const seen = [{ step: "mid", boundary: /** @type {const} */ ("carry-on"), text: both }];
   assert.deepEqual(judge(item("MT-11"), { step: "mid", marker: "[Filament: this came" }, seen, ctx), { result: "met", why: "on round", channel: "round" });
   assert.deepEqual(judge(item("MT-22"), { step: "mid", marker: "[Filament: this came" }, seen, ctx), { result: "met", why: "on round", channel: "round" });
@@ -170,7 +171,7 @@ test("a tool's answer reads as Filament's, but for a message of the developer's 
 // (fails before: yes — s4r-ask: a coding agent's prompt that carried its turn on read as Filament's whatever its words,
 // so the person's objection in it, TE-02, read as Filament's)
 test("a coding agent's prompt that carries its turn on reads as its person's message, but for the blocks Filament's bracket names as its own", () => {
-  const ctx = { agent: "cursor", record: null };
+  const ctx = { agent: "grok-build", record: null };
   const late = "(objection, arrived after your reply) keep the old name";
   assert.equal(judge(item("TE-02"), { step: "end", marker: "(objection, arrived after your reply)" }, [{ step: "end", boundary: "turn-end", text: `${late}\n\n[Filament: you are on t1.]` }], ctx).result, "met");
   assert.deepEqual(judge(item("TE-02"), { step: "end", marker: "keep the old name" }, [{ step: "end", boundary: "turn-end", text: `[Filament: the developer said "keep the old name".]` }], ctx), { result: "not met", why: "sent on turn-end, read as the filament's" });
@@ -351,14 +352,14 @@ test("the chat's server's tools: each reachable (TL-06) and whole under its own 
   // measured them: Cursor's CLI and any other ACP agent, served the door, were judged as never offered it)
   // A program no probe measured, served the door: its load and call as seen, and what its program hands its model of the
   // load's long answer measured by no probe, as TL-22 holds an answer.
-  // Cursor's record as a probe left it, the traits of its limits taken out.
-  const probed = /** @type {any} */ (traitsOf("cursor"));
+  // Grok Build's record as a probe left it, the traits of its limits taken out.
+  const probed = /** @type {any} */ (traitsOf("grok-build"));
   const limitsTrait = /^(tools\.(names|description|schema|schemaWholeUpTo|searchWhole|budget)|results\.|calls\.)/;
-  const cursor = { ...probed, traits: Object.fromEntries(Object.entries(probed.traits).filter(([k]) => !limitsTrait.test(k))) };
+  const unprobed = { ...probed, traits: Object.fromEntries(Object.entries(probed.traits).filter(([k]) => !limitsTrait.test(k))) };
   const unmeasured = (/** @type {string} */ of) => ({ met: false, why: `no probe measured what ${of}'s program hands its model of its load's ${String(load.text).length} characters` });
-  assert.deepEqual(p["TL-21"].test?.([...door, find, load, call], { agent: "cursor", record: cursor }), unmeasured(`${probed.agent}@${probed.version}`));
+  assert.deepEqual(p["TL-21"].test?.([...door, find, load, call], { agent: "grok-build", record: unprobed }), unmeasured(`${probed.agent}@${probed.version}`));
   assert.deepEqual(p["TL-21"].test?.([...door, find, load, call], { agent: "acp", record: null }), unmeasured("acp"));
-  assert.equal(p["TL-21"].test?.(bulk(), { agent: "cursor", record: cursor })?.why, "Filament never served its program its door: a tool its program leaves out or cuts has no other way to its model");
+  assert.equal(p["TL-21"].test?.(bulk(), { agent: "grok-build", record: unprobed })?.why, "Filament never served its program its door: a tool its program leaves out or cuts has no other way to its model");
   // A program a probe measured hands its model the load whole within its cap, or the head that keeps Filament's pointer.
   const answerCap = /** @type {any} */ (codex?.traits["results.wholeUpTo"]);
   const capped = /** @type {any} */ ({ ...codex, traits: { ...codex?.traits, "results.wholeUpTo": { ...answerCap, value: { ...answerCap.value, chars: 5000, past: "middle cut" } } } });

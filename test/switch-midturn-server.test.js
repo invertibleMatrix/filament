@@ -76,7 +76,7 @@ const cfg = {
     { id: "cc-a", type: "acp", acp: { command: "claude-agent-acp" } },
     { id: "cc-b", type: "acp", acp: { command: "claude-agent-acp" } },
     { id: "gk", type: "acp", acp: { command: "some-acp-agent" } },
-    { id: "cu", type: "acp", acp: { command: "agent" } },
+    { id: "gb", type: "acp", acp: { command: "grok" } },
   ],
   routes: [
     { match: "opus", upstream: "anth" },
@@ -86,7 +86,7 @@ const cfg = {
     { match: "a/*", upstream: "cc-a", upstreamModel: "{1}" },
     { match: "b/*", upstream: "cc-b", upstreamModel: "{1}" },
     { match: "g/*", upstream: "gk", upstreamModel: "{1}" },
-    { match: "c/*", upstream: "cu", upstreamModel: "{1}" },
+    { match: "x/*", upstream: "gb", upstreamModel: "{1}" },
   ],
 };
 const config = { get: () => cfg };
@@ -522,10 +522,10 @@ describe("the switch on the server", () => {
   });
 
   // (fails before: yes — nothing was said of a turn's switch before a change was made: the page's pickers said a change
-  // of a coding agent's model or effort reached its next turn alone, wrong for Codex, Claude Code and Cursor's CLI, which
-  // follow it at the turn's next step)
+  // of a coding agent's model or effort reached its next turn alone, wrong for Codex, Claude Code and Grok Build / Cursor,
+  // which follow it at the turn's next step)
   test("each turn says as it starts what it runs on and the parts of a change of its own its engine follows inside it", async () => {
-    for (const [model, takes] of /** @type {const} */ ([["opus", null], ["g/grok-4", []], ["a/opus", ["model", "effort"]], ["c/opus", ["model", "effort"]]])) {
+    for (const [model, takes] of /** @type {const} */ ([["opus", null], ["g/grok-4", []], ["a/opus", ["model", "effort"]], ["x/opus", ["model", "effort"]]])) {
       const t = await held(model);
       try {
         const began = t.switches()[0];
@@ -550,13 +550,13 @@ describe("the switch on the server", () => {
     } finally {
       await t.end();
     }
-    // Cursor's CLI sizes its own context to each of its models (core/catalogues.js `agentHoldsLineInTurn`): followed.
-    const cu = await held("c/opus");
+    // Grok Build / Cursor holds no compaction line of its session's (core/catalogues.js `agentHoldsLineInTurn`): followed.
+    const gb = await held("x/opus");
     try {
-      cu.s.patchSettings(cu.id, { patch: { model: { name: "c/opus[1m]" } } });
-      assert.deepEqual([cu.s.switchOf(cu.id)?.pending?.kind, cu.s.switchOf(cu.id)?.pending?.stays], ["model", null]);
+      gb.s.patchSettings(gb.id, { patch: { model: { name: "x/opus[1m]" } } });
+      assert.deepEqual([gb.s.switchOf(gb.id)?.pending?.kind, gb.s.switchOf(gb.id)?.pending?.stays], ["model", null]);
     } finally {
-      await cu.end();
+      await gb.end();
     }
   });
 

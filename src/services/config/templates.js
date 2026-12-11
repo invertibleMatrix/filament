@@ -1,7 +1,7 @@
 // @ts-check
 // Templates: documented presets. Applying a template merges its patch into the config; each template
 // explains what it does and the effect of each part so you can apply it without hand-editing parameters.
-import { CURSOR_SDK, CURSOR_SDK_OFF, KNOWN_AGENTS, RETIRED_AGENTS, agentUpstream, agentRoute, catalogueUpstream, cursorSdkOn, installCommand, QODER_MODELS, viaRegistry } from "../../core/catalogues.js";
+import { CURSOR_SDK, CURSOR_SDK_OFF, KNOWN_AGENTS, agentUpstream, agentRoute, catalogueUpstream, cursorSdkOn, installCommand, QODER_MODELS, viaRegistry } from "../../core/catalogues.js";
 
 export const TEMPLATES = [
   {
@@ -73,8 +73,7 @@ export const TEMPLATES = [
   },
   // One template per known coding agent (Grok Build / Cursor, Qoder, Claude Code over ACP; Codex over its app-server): upstream +
   // route. Not one Filament installs itself (Antigravity): Settings → Coding agents downloads and connects it.
-  // None for one retired (Cursor's CLI: Grok Build / Cursor's template in its place).
-  ...KNOWN_AGENTS.filter((a) => !viaRegistry(a) && !Object.hasOwn(RETIRED_AGENTS, a.id)).map((a) => ({
+  ...KNOWN_AGENTS.filter((a) => !viaRegistry(a)).map((a) => ({
     id: a.type === "codex" ? a.id : `${a.id}-via-acp`,
     name: `${a.name.replace(" (agent via ACP)", "")} as a model (via its CLI, ${a.type === "codex" ? "app-server" : "ACP"})`,
     summary: `Use ${a.name.replace(" (agent via ACP)", "")}'s own agent and models from any chat client. The agent does the work with its own tools in your project folder; Filament relays the conversation.`,

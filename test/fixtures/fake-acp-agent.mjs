@@ -373,10 +373,6 @@ const agy = !!process.env.FAKE_ACP_AGY;
 // answer (`agy answered`). FAKE_ACP_AGY_VERSION: the version it names itself instead (an agy before 1.5.15, which runs no folder's
 // hooks).
 const agySteers = !!process.env.FAKE_ACP_AGY_STEER;
-// FAKE_ACP_CURSOR: it announces a call of an MCP server's tool as Cursor's CLI 2026.09.10 does (AC4's drive D2, as
-// `~cursormcp` plays its question): titled "<server>: <tool>", of no kind of its own, its input `{ providerIdentifier,
-// toolName, args }` and nothing else.
-const cursorCalls = !!process.env.FAKE_ACP_CURSOR;
 // FAKE_ACP_GROK: `~grokcall` plays Grok Build 1.0.96's own tools as it runs them over ACP, the hooks of the plugins its
 // session was opened with (`_meta.pluginDirs`) first.
 const grokCalls = !!process.env.FAKE_ACP_GROK;
@@ -1486,9 +1482,7 @@ async function handle(m) {
     const mcpAnnounced = (server, tool, input) =>
       agySteers
         ? { name: `mcp_${server}_${tool}`, title: `Run mcp_${server}_${tool}`, kind: "other", rawInput: { ...input, toolSummary: `Use ${tool}` } }
-        : cursorCalls
-          ? { title: `${server}: ${tool}`, kind: "other", rawInput: { providerIdentifier: server, toolName: tool, args: input } }
-          : { title: `mcp__${server}__${tool}`, kind: "other", rawInput: input, ...named(`mcp__${server}__${tool}`) };
+        : { title: `mcp__${server}__${tool}`, kind: "other", rawInput: input, ...named(`mcp__${server}__${tool}`) };
     const asst = (msg, content, parent = null, usage = null) => raw({ type: "assistant", parent_tool_use_id: parent, message: { id: msg, role: "assistant", content, ...(usage ? { usage } : {}) } });
     const res = (id, content, parent = null) => raw({ type: "user", parent_tool_use_id: parent, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] } });
     // A call's start as Claude's adapter streams one (`~work`): announced bare as its model begins to write it, its input —
@@ -2509,11 +2503,6 @@ async function handle(m) {
       // `hooks.stopAfterAskRefused`).
       return write({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn", usage: agySpent(100, 10) } });
     }
-    // `~cursorfile <write|read|touch> <path> [as <kind>]` (FAKE_ACP_CURSOR), on a line each, called in their order: one
-    // of its own file tools, which Cursor's own allow list lets through asking nobody, its path named only as the call is
-    // announced (its locations and its input's `path`) and its end naming none: `write` writes the file, `read` reads it,
-    // `touch` names it as a write and leaves it as it was (a write whose end says completed though nothing changed).
-    // Announced of the kind `edit` (`read` for a read), or the one `as` names.
     // `~grokcall <tool> <input as JSON>` (FAKE_ACP_GROK), on a line each, called in their order: one of Grok Build's own
     // tools (`GROK_TOOLS`), announced with its word on it (`_meta["x.ai/tool"]`). The hook of its session's plugins is
     // posted it first (`grokHook`, said in FAKE_ACP_CALLS as `grokhook`): one that answers `ask` sends it to the client's
@@ -2575,21 +2564,6 @@ async function handle(m) {
       }
       notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `grokcall: ${came.join("; ")}` } });
       return reply({ stopReason: refused ? "cancelled" : "end_turn" });
-    }
-    const cursorFiles = cursorCalls ? [...text.matchAll(/~cursorfile[ \t]+(write|read|touch)[ \t]+(\S+)(?:[ \t]+as[ \t]+(\w+))?/gi)] : [];
-    if (cursorFiles.length) {
-      for (const [, how, path, kind = how === "read" ? "read" : "edit"] of cursorFiles) {
-        const id = `cursorfile_${(s.cursorFiles = (s.cursorFiles || 0) + 1)}`;
-        notify(sessionId, { sessionUpdate: "tool_call", toolCallId: id, status: "pending", kind, title: `${how === "read" ? "Read" : "Write"} ${path.split(/[\\/]/).pop()}`, rawInput: { path }, locations: [{ path }] });
-        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "in_progress" });
-        if (how === "write") {
-          mkdirSync(dirname(path), { recursive: true });
-          writeFileSync(path, "export default function Canvas() { return null; }\n");
-        } else if (how === "read") readFileSync(path, "utf8");
-        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "completed" });
-      }
-      notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `cursorfile: ${cursorFiles.length} done` } });
-      return reply({ stopReason: "end_turn" });
     }
     // `~agyfile <write|append|edit|read> <path> [words]`: agy's model calls one of its own file tools as agy 1.5.15 runs
     // them, asking nobody in any mode (the traits `permission.asksEdit`, `permission.asksReadFile`): write_file the
@@ -3062,7 +3036,7 @@ async function handle(m) {
     }
     // `~twoedits` (`~threeedits`) outside a `~queue` turn: the agent edits two files (three) of its folder, each a call
     // that completed, before what follows — a `~mcpcall`, whose answer carries what Filament says at a step to an agent
-    // that takes words only once a step ended (Cursor's CLI).
+    // that takes words only once a step ended (Grok Build / Cursor from 2.0).
     if (!(claude && /~queue3?\b/i.test(text)))
       for (const [i, file] of editsAsked(text).entries()) {
         const id = `te${i + 1}`;

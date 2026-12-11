@@ -385,56 +385,6 @@ export const PROBED_TOOL_LIMITS = Object.freeze({
       }
     }
   ],
-  "cursor": [
-    {
-      "version": "2026.09.10-fd3934a",
-      "limits": {
-        "names": {
-          "max": 200,
-          "prefix": "",
-          "past": "whole",
-          "chars": {
-            ".": "kept",
-            "-": "kept",
-            "A": "kept"
-          }
-        },
-        "description": {
-          "max": null,
-          "deferredMax": null,
-          "past": null,
-          "liftedBy": null
-        },
-        "schema": {
-          "drops": [],
-          "wholeUpTo": null,
-          "past": null,
-          "liftedBy": null
-        },
-        "deferral": null,
-        "budget": null,
-        "results": {
-          "wholeUpTo": 40000,
-          "past": "saved to a file",
-          "liftedBy": null
-        },
-        "binary": {
-          "image": "inline",
-          "audio": "text",
-          "pdf": "dropped",
-          "blob": "dropped"
-        },
-        "calls": {
-          "silentMs": 60000,
-          "progressMs": 60000,
-          "asksProgress": false,
-          "progressHolds": false,
-          "over": "streamable HTTP",
-          "liftedBy": null
-        }
-      }
-    }
-  ],
   "github-copilot-cli": [
     {
       "version": "1.0.114",

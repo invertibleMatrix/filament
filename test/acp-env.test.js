@@ -4,12 +4,12 @@
 // whole: the agent process, the login-status probe and the `--list-models` probe alike.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentEnv, AGENT_ENV_SCRUB, AcpProcess, AcpBridge } from "../src/acp.js";
-import { dropElectronVars, pathNode, resolveAgentCommand, scriptNode } from "../src/adapters/agents/agent-process.js";
+import { dropElectronVars, pathNode, scriptNode } from "../src/adapters/agents/agent-process.js";
 import { AGENT_GIVEN, AGENT_HOMES, AGENT_OWN, AGENT_SET, TEST_HOMES } from "./helpers/clean-env.js";
 import { claudeHooksRefused } from "../src/adapters/agents/acp/toolset.js";
 import { removeDirs } from "./helpers/wait.js";
@@ -119,33 +119,6 @@ test("agentEnv on Windows: the upstream's own variable replaces the inherited on
   const own = agentEnv({ PATH: "C:\\agent\\bin" }).env;
   assert.deepEqual(Object.keys(own).filter((k) => k.toUpperCase() === "PATH"), ["PATH"], `the inherited ${path} is not handed beside it`);
 }));
-
-// (fails before: yes — the bug hunt of 10-30, AGT-4: Cursor's installed versions were ordered as text, so 1.9.0 ran over
-// 1.10.0)
-test("Cursor's CLI on Windows runs its newest installed version, its numbers read as numbers; names that are no version keep their order as text", { skip: process.platform !== "win32" ? "Cursor's own install folder is Windows'" : false }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), "filament-cursor-versions-"));
-  /** Cursor's install folder with these versions in it. @param {string[]} names */
-  const installed = (names) => {
-    const root = join(dir, String(Math.random()).slice(2), "cursor-agent", "versions");
-    for (const name of names) {
-      mkdirSync(join(root, name), { recursive: true });
-      for (const f of ["node.exe", "index.js"]) writeFileSync(join(root, name, f), "");
-    }
-    return dirname(dirname(root));
-  };
-  try {
-    for (const [names, newest] of /** @type {[string[], string][]} */ ([
-      [["1.9.0", "1.10.0", "1.2.0"], "1.10.0"],
-      [["2026.09.30-aa11bb2", "2026.10.02-0c3d4e5", "2026.10.01-ff00ee1"], "2026.10.02-0c3d4e5"],
-      [["2026.10.02-0c3d4e5", "2026.10.02-9f8e7d6"], "2026.10.02-9f8e7d6"],
-      [["beta", "alpha"], "beta"],
-    ])) {
-      await withEnv({ LOCALAPPDATA: installed(names) }, () => assert.equal(resolveAgentCommand("agent").resolved, `cursor-agent ${newest}`, names.join(", ")));
-    }
-  } finally {
-    await removeDirs(dir);
-  }
-});
 
 // (fails before: yes — HarnessV3-Native NA-D5: inside the desktop app, an Electron program's own variables reached every
 // agent, and `ELECTRON_RUN_AS_NODE` makes an Electron program it starts — VS Code, Cursor — run as plain Node)

@@ -3,8 +3,8 @@
 // item about on a chat of its own, and its probe finds what reached the agent. Filament's own loop is scripted call by
 // call, and hears an item on the next call's result or in the block beside the results. A coding agent hears it its
 // own way in, as it takes words while it works (`nextStep`): Claude Code queued at its next step, Codex steered into its
-// turn, Antigravity — which takes words only in a prompt that takes its turn over —, Cursor's CLI and an ACP agent that
-// takes no words while it works at the end of Filament's next tool answer to it; and what waits for it in Filament (a
+// turn, Antigravity — which takes words only in a prompt that takes its turn over — and an ACP agent that takes no words
+// while it works at the end of Filament's next tool answer to it; and what waits for it in Filament (a
 // report, a command's end) in the answer of its own wait (`waited`). A queued prompt or a steer reads as the person's
 // next message, which no mid-turn item may ride: the judge says so, item by item.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -66,18 +66,17 @@ const ended = (stage, runId, ids) => until(async () => {
  * what it has for that step its own way in: Claude Code queued at its next step (`~queue`, its steps held at their gates
  * until the words came), Codex steered into its turn (`~steer`, its next call a tick), Antigravity at the end of
  * Filament's next tool answer (`~agysteer`, its next call one of Filament's tools: `AGY_SHOW`), the person's words in a
- * prompt that takes its turn over, Cursor's CLI and an ACP agent at the end of Filament's next tool answer (`SHOW`) —
- * one with no way into its running turn hearing that call in its prompt where the turn launched (`NO_WAY_IN`).
- * `between`: what happens once the calls named in `after` ended, before that step — the person's words into the turn
- * among it (`words`), which Cursor's CLI takes at its next step, ending the step it is on (`~steps`). `heard`: the words
- * Filament says there; a turn they never reach — Codex's and Antigravity's wait for words — is ended once Filament had
- * its chance. `launch`: the turn is one that launched a background sub-agent (`LAUNCH`) and holds for the report it owes,
+ * prompt that takes its turn over, an ACP agent at the end of Filament's next tool answer (`SHOW`) — one with no way
+ * into its running turn hearing that call in its prompt where the turn launched (`NO_WAY_IN`). `between`: what happens
+ * once the calls named in `after` ended, before that step — the person's words into the turn among it. `heard`: the
+ * words Filament says there; a turn they never reach — Codex's and Antigravity's wait for words — is ended once Filament
+ * had its chance. `launch`: the turn is one that launched a background sub-agent (`LAUNCH`) and holds for the report it owes,
  * the calls going into it as the person's words. → the agent session the chat's turn ran in.
  * @param {Stage} stage @param {AgentId} agent @param {string} id @param {string} calls
- * @param {{ between?: (runId: string) => unknown, after?: string[], heard?: Marker, words?: boolean, launch?: boolean }} [o]
+ * @param {{ between?: (runId: string) => unknown, after?: string[], heard?: Marker, launch?: boolean }} [o]
  * @returns {Promise<string | null>}
  */
-async function nextStep(stage, agent, id, calls, { between, after = [], heard, words = false, launch = false } = {}) {
+async function nextStep(stage, agent, id, calls, { between, after = [], heard, launch = false } = {}) {
   if (agent === "native") throw new Error("a coding agent's next step: the native loop's model is scripted call by call");
   const from = stage.mark(agent);
   /** Whether the words came: false at once where the step names none. */
@@ -128,16 +127,9 @@ async function nextStep(stage, agent, id, calls, { between, after = [], heard, w
     }
     return (await t.done).session;
   }
-  if (agent === "cursor" && words) {
-    const t = await begin(`${calls} ~steps`);
-    await began(t.runId, "c_step1");
-    await between?.(t.runId);
-    stage.gate(agent, "step");
-    return (await t.done).session;
-  }
   if (!between && !launch) return (await turn(stage, id, `${calls} ${SHOW}`)).session;
   // Its call waits for its gate: what happens between goes before it, once the fake's read of the README that opens
-  // each of its turns ended — Filament's words that wait while a call of Cursor's own runs go at its next step.
+  // each of its turns ended.
   const t = await begin(`${calls} ~mcpgate ${SHOW}`);
   await stage.working(t.runId);
   await ended(stage, t.runId, [OPENING_READ, ...after]);
@@ -172,7 +164,7 @@ async function loopHears(stage, id, content, body, first, rest = []) {
  */
 async function personSays(stage, agent, id, body, heard) {
   if (agent === "native") return (await loopHears(stage, id, "go on", body, brainSays.call("w1", "write", { path: "mt-words/a.txt", content: "a\n" }))).session;
-  return nextStep(stage, agent, id, "", { words: body.from !== "watcher", between: (runId) => stage.steer(runId, body), heard });
+  return nextStep(stage, agent, id, "", { between: (runId) => stage.steer(runId, body), heard });
 }
 
 /** A background sub-agent the chat's agent launches. */
@@ -186,10 +178,10 @@ const WAIT = { seconds: 30 };
 const NO_WAY_IN = new Set(["acp"]);
 /**
  * The agents whose session runs no hook of Filament's before its calls, their own program asking before a command it
- * runs (Cursor's CLI in its `agent` mode, the plain ACP agents): Filament's rules meet a call at that ask (bridge.js
+ * runs (the plain ACP agents): Filament's rules meet a call at that ask (bridge.js
  * `#askRuled`), so a command a step has one run, its prompt has it ask to run (`~askbash`).
  */
-const ASKS = new Set(["cursor", "acp"]);
+const ASKS = new Set(["acp"]);
 /** Where a coding agent's sub-agents run: on the native loop's scripted model, so a step holds them as it holds the loop's. */
 const POOL = { subagents: { pool: [{ model: "brain-model", seats: 4 }] } };
 
@@ -222,8 +214,7 @@ async function launched(stage, agent, id, launch = LAUNCH, then = "", after = []
  */
 async function waited(stage, agent, id, sub, { calls = [], meanwhile } = {}) {
   // When a call reaches Filament's tools, as its MCP server hands it over: the run shows a call of Filament's only as it
-  // ends where the agent's own message is what draws it (Claude's) or it is announced whole at its end (Cursor's CLI,
-  // Antigravity), so a wait's start is timed here. What the agent is handed is read from its fake's log all the same.
+  // ends where the agent's own message is what draws it (Claude's) or it is announced whole at its end (Antigravity), so a wait's start is timed here. What the agent is handed is read from its fake's log all the same.
   const tools = /** @type {any} */ (stage.shim.app).acp.agentTools;
   const was = tools.call;
   /** The calls the agent made, by its tool, in order: each one's answer to come. @type {Map<string, Promise<unknown>[]>} */

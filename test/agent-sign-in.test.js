@@ -106,10 +106,10 @@ describe("read without a turn (adapters/agents/acp/detect.js)", () => {
   };
 
   // (fails before: yes — the catalogue read Claude's and Codex's alone)
-  test("the catalogue reads Cursor's and Qoder's at either site, beside Claude's and Codex's; Antigravity's sign-in is its own to say", () => {
+  test("the catalogue reads Cursor's (Grok Build / Cursor's, in the words Cursor's CLI said it) and Qoder's at either site, beside Claude's and Codex's; Antigravity's sign-in is its own to say", () => {
     const status = (/** @type {string} */ id) => KNOWN_AGENTS.find((a) => a.id === id)?.status;
     const qoder = { cmd: "qodercli", args: ["status", "-o", "json"], parse: "qoder" };
-    assert.deepEqual([status("cursor"), status("qoder"), status("qoder-cn"), status("antigravity-acp")], [{ cmd: "agent", args: ["status", "--format", "json"], parse: "cursor" }, qoder, qoder, undefined]);
+    assert.deepEqual([status("grok-build"), status("qoder"), status("qoder-cn"), status("antigravity-acp")], [{ cmd: "grok", args: ["whoami", "--format", "json"], parse: "cursor" }, qoder, qoder, undefined]);
     assert.deepEqual([status("claude-code")?.parse, status("codex")?.parse], ["claude", "codex"]);
   });
 

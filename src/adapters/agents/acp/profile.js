@@ -196,7 +196,7 @@ export const usageCommandOf = (version, from) => (from ? { from, runs: versionFr
  * variables of their own (`SESSION_ENV_FROM`); `hooks`: its sessions take Claude Code's HTTP hooks in their settings
  * (`HOOKS_FROM`).
  * @param {any} init
- * @param {{ cancelKeepsWork?: boolean, cancelKeepsWorkFrom?: string | null, thinkingDisplayFrom?: string | null, ownQuietFrom?: string | null, idleOffFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, usageCommandFrom?: string | null, toolLimitsOf?: string | null, refusalEndsTurnFrom?: string | null, refusalCancelsTurn?: boolean, toolHooksFrom?: string | null, askPlugin?: boolean, modelToolNames?: { from: string, names: Record<string, string> } | null }} [confirmed]
+ * @param {{ cancelKeepsWorkFrom?: string | null, thinkingDisplayFrom?: string | null, ownQuietFrom?: string | null, idleOffFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, usageCommandFrom?: string | null, toolLimitsOf?: string | null, refusalEndsTurnFrom?: string | null, refusalCancelsTurn?: boolean, toolHooksFrom?: string | null, askPlugin?: boolean, modelToolNames?: { from: string, names: Record<string, string> } | null }} [confirmed]
  * @returns {AgentProfile}
  */
 export function readProfile(init, confirmed = {}) {
@@ -231,7 +231,7 @@ export function readProfile(init, confirmed = {}) {
     toolHooks: versionFrom(info?.version, confirmed.toolHooksFrom),
     askPlugin: confirmed.askPlugin === true,
     toolNames: confirmed.modelToolNames && versionFrom(info?.version, confirmed.modelToolNames.from) ? { ...confirmed.modelToolNames.names } : null,
-    cancelKeepsWork: confirmed.cancelKeepsWork === true || versionFrom(info?.version, confirmed.cancelKeepsWorkFrom),
+    cancelKeepsWork: versionFrom(info?.version, confirmed.cancelKeepsWorkFrom),
     cachedInInput: confirmed.cachedInInput === true,
     promptQueueing: caps._meta?.claudeCode?.promptQueueing === true || caps._meta?.qoder?.promptQueueing === true,
     rawMessages: present(caps._meta?.claudeCode),

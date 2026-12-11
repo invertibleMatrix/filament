@@ -206,24 +206,29 @@ describe("an agent's profile (AC0-1)", () => {
 
   // (fails before: no — a guard the mutation pass asked for: Claude's adapter declares all of it and the little agent
   // almost none, so a chip that read another capability than its own went unnoticed)
-  test("beside what an agent declares, what a drive saw: Cursor's CLI keeps a turn it cancels, so a message goes in at its next step (AC-D6)", () => {
-    /** @type {[any, boolean][]} */
+  test("beside what an agent declares, what a probe saw: Grok Build / Cursor from 2.0 keeps a turn it cancels, so a message goes in at its next step (AC-D6)", () => {
+    /** @type {[any, string | null][]} */
     const cases = [
-      [{ type: "acp", acp: { command: "agent" } }, true],
-      [{ type: "acp", acp: { command: "C:\\Users\\me\\AppData\\Local\\cursor-agent\\cursor-agent.cmd" } }, true],
-      [{ acp: { command: "/usr/local/bin/cursor-agent" } }, true],
-      [{ type: "acp", acp: { command: "claude-agent-acp" } }, false],
-      [{ type: "acp", acp: { command: "gemini" } }, false],
-      [{ type: "cursor-sdk" }, false],
-      [{ type: "codex", acp: { command: "codex" } }, false],
+      [{ type: "acp", acp: { command: "grok" } }, "2.0.0"],
+      [{ type: "acp", acp: { command: "C:\\Users\\me\\.grok\\bin\\grok.exe" } }, "2.0.0"],
+      [{ acp: { command: "/home/me/.grok/bin/grok" } }, "2.0.0"],
+      [{ type: "acp", acp: { command: "claude-agent-acp" } }, "0.93.0"],
+      // Cursor's retired CLI, an agent made by hand now, by either of its programs.
+      [{ type: "acp", acp: { command: "agent" } }, null],
+      [{ type: "acp", acp: { command: "C:\\Users\\me\\AppData\\Local\\cursor-agent\\cursor-agent.cmd" } }, null],
+      [{ type: "acp", acp: { command: "gemini" } }, null],
+      [{ type: "cursor-sdk" }, null],
+      [{ type: "codex", acp: { command: "codex" } }, null],
     ];
-    assert.deepEqual(cases.map(([u]) => confirmedOf(u).cancelKeepsWork), cases.map(([, keeps]) => keeps), "Cursor's CLI over ACP, by its command; not Cursor's SDK route");
-    const cursor = readProfile(LITTLE_INIT, confirmedOf({ acp: { command: "agent" } }));
-    assert.deepEqual([cursor.steering, cursor.cancelKeepsWork], [false, true], "what it declares stays its own");
-    const at = supportsRows(cursor).find((r) => r.key === "steering");
+    assert.deepEqual(cases.map(([u]) => confirmedOf(u).cancelKeepsWorkFrom), cases.map(([, from]) => from), "over ACP, by its command; not Cursor's SDK route");
+    const grok = (/** @type {string} */ version) => readProfile({ ...LITTLE_INIT, agentInfo: { name: "grok", version } }, confirmedOf({ acp: { command: "grok" } }));
+    const unified = grok("2.0.15");
+    assert.deepEqual([unified.steering, unified.cancelKeepsWork], [false, true], "what it declares stays its own");
+    assert.equal(grok("1.0.96").cancelKeepsWork, false, "a 1.x keeps none");
+    const at = supportsRows(unified).find((r) => r.key === "steering");
     assert.equal(at?.has, true);
     assert.match(String(at?.means), /^It takes a message at its next step: once its current call is done, Filament stops the turn there/);
-    const both = supportsRows(readProfile(CLAUDE_INIT, { cancelKeepsWork: true })).find((r) => r.key === "steering");
+    const both = supportsRows(readProfile(CLAUDE_INIT, { cancelKeepsWorkFrom: "0.76.0" })).find((r) => r.key === "steering");
     assert.match(String(both?.means), /goes into its running turn/, "live steering first, where the agent declares it");
   });
 

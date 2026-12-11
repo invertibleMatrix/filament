@@ -1,6 +1,6 @@
 // @ts-check
 // Filament's ask, served to a coding agent whose program has no question tool of its own (SS-08, catalogues.js
-// `agentServedAsk`: Cursor's CLI in its agent mode): listed to the chat's own agent alone, its question put on the
+// `agentServedAsk`: Copilot CLI, GLM Agent, Cursor's SDK route): listed to the chat's own agent alone, its question put on the
 // turn's card and the person's answer its result — held within the agent's patience, and waited on again by number.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -31,11 +31,11 @@ const CHOICES = { question: "Which database?", options: [{ label: "SQLite (recom
 
 describe("Filament's ask, served where the agent's program has none (SS-08)", () => {
   // (fails before: yes — the catalogue said nothing of Cursor's CLI asking, so it was served no ask and told no line)
-  test("the catalogue serves it to Cursor and to the probed agents that have none: never an agent with its own, nor one unprobed", () => {
-    assert.equal(agentServedAsk({ type: "acp", acp: { command: "agent" } }), true, "Cursor's CLI");
-    assert.equal(agentServedAsk({ type: "acp", acp: { command: "C:\\Users\\x\\AppData\\Local\\cursor-agent\\agent.cmd" } }), true, "by its program's name");
+  test("the catalogue serves it to Cursor's SDK and to the probed agents that have none: never an agent with its own, nor one unprobed", () => {
     assert.equal(agentServedAsk({ type: "cursor-sdk" }), true, "Cursor's SDK route, whose SDK refuses its own");
-    for (const command of ["agy", "claude-code-acp", "some-acp-agent"]) assert.equal(agentServedAsk({ type: "acp", acp: { command } }), false, command);
+    assert.equal(agentServedAsk({ type: "acp", acp: { command: "C:\\Users\\x\\AppData\\Roaming\\npm\\glm-acp-agent.cmd" } }), true, "GLM Agent, by its program's name");
+    // Cursor's retired CLI is an agent made by hand now, unprobed.
+    for (const command of ["agy", "claude-code-acp", "some-acp-agent", "agent", "cursor-agent"]) assert.equal(agentServedAsk({ type: "acp", acp: { command } }), false, command);
     assert.equal(agentServedAsk({ type: "codex" }), false, "Codex has its own");
     // (fails before: yes — Copilot CLI's ACP sessions never offer its ask_user, and the catalogue served it nothing)
     assert.equal(agentServedAsk({ type: "acp", acp: { command: "copilot" } }), true, "Copilot CLI, whose ask_user its ACP sessions leave out");
@@ -53,7 +53,7 @@ describe("Filament's ask, served where the agent's program has none (SS-08)", ()
   // (fails before: yes — Filament's server listed no ask to any coding agent)
   test("listed to a harness chat's own agent that is served it, never a sub-agent", async () => {
     const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, turns: createAgentTurns(), subagents: () => null, graphs: () => null });
-    const base = { cwd: "/p", upstream: "cursor", chain: "c1", graph: false };
+    const base = { cwd: "/p", upstream: "copilot", chain: "c1", graph: false };
     const has = (/** @type {any} */ ctx) => tools.list(/** @type {any} */ ({ ...base, ...ctx })).some((t) => t.name === "ask");
     assert.equal(has({ ask: true }), true, "the chat's own agent");
     assert.equal(has({}), false, "an agent not served it");
@@ -168,7 +168,7 @@ describe("Filament's ask, served where the agent's program has none (SS-08)", ()
   });
 });
 
-describe("Filament's ask through the app, to a Cursor-shaped agent (SS-08)", () => {
+describe("Filament's ask through the app, to an agent served it (SS-08)", () => {
   /** @type {Awaited<ReturnType<typeof startApp>>} */
   let shim;
   const root = mkdtempSync(join(tmpdir(), "filament-served-ask-"));
@@ -197,12 +197,12 @@ describe("Filament's ask through the app, to a Cursor-shaped agent (SS-08)", () 
       memory: true,
       configure: (cfg) => {
         cfg.upstreams = [
-          { id: "cursor", name: "Cursor", type: "acp", acp: { command: programNamed("cursor", "agent"), args: [], env: { ...env, FAKE_ACP_CURSOR: "1" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
-          // Cursor's own clock on a call, played fast: its first call of ask ends before the person answers.
-          { id: "clocked", name: "Cursor", type: "acp", acp: { command: programNamed("clocked", "agent"), args: [], env: { ...env, FAKE_ACP_CURSOR: "1", FAKE_ACP_MCP_GATE: gate, FAKE_CALL_CLOCK: JSON.stringify({ silentMs: 60_000, progressMs: 60_000, scale: 0.02 }) }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "copilot", name: "Copilot CLI", type: "acp", acp: { command: programNamed("copilot", "copilot"), args: [], env, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          // The agent's own clock on a call, played fast: its first call of ask ends before the person answers.
+          { id: "clocked", name: "Copilot CLI", type: "acp", acp: { command: programNamed("clocked", "copilot"), args: [], env: { ...env, FAKE_ACP_MCP_GATE: gate, FAKE_CALL_CLOCK: JSON.stringify({ silentMs: 60_000, progressMs: 60_000, scale: 0.02 }) }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "plain", name: "plain", type: "acp", acp: { command: process.execPath, args: [join(FIXTURES, "fake-acp-agent.mjs")], env, cwdDefault: projDir, permissions: "allow-all", hints: false } },
         ];
-        cfg.routes = ["cursor", "clocked", "plain"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
+        cfg.routes = ["copilot", "clocked", "plain"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
       },
     });
@@ -235,9 +235,9 @@ describe("Filament's ask through the app, to a Cursor-shaped agent (SS-08)", () 
   /** What the fakes saw, a JSON line each. @returns {any[]} */
   const seen = () => (existsSync(seenLog) ? readFileSync(seenLog, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 
-  // (fails before: yes — Cursor's session listed no ask, its rules named none, and its call was refused as no tool)
-  test("Cursor's session lists Filament's ask and its rules name it; its question goes on the card, the answer comes back", async () => {
-    const { res, runId } = await turn(await session("cursor/fake-a"), `~mcpcall ask ${JSON.stringify(CHOICES)}`);
+  // (fails before: yes — Cursor's CLI's session listed no ask, its rules named none, and its call was refused as no tool)
+  test("its session lists Filament's ask and its rules name it; its question goes on the card, the answer comes back", async () => {
+    const { res, runId } = await turn(await session("copilot/fake-a"), `~mcpcall ask ${JSON.stringify(CHOICES)}`);
     const ask = await until(async () => (await runEvents(runId)).find((e) => e.type === "ask") || null, "the question on the card");
     assert.deepEqual([ask.kind, ask.waits, ask.form.from, ask.form.questions[0].prompt], ["question", true, "filament-ask", "Which database?"]);
     assert.ok(ask.call, "on the agent's own call");
@@ -246,10 +246,10 @@ describe("Filament's ask through the app, to a Cursor-shaped agent (SS-08)", () 
     assert.equal(r.status, 200, await r.clone().text());
     assert.match(await words(res), /mcp:The developer answered your question \(ask 1\): "Postgres"/);
     const opened = seen().filter((s) => s.what === "open");
-    const cursorOpen = opened.find((s) => s.tools?.some((/** @type {any} */ t) => t.name === "ask"));
-    assert.ok(cursorOpen, `Cursor's session lists ask as it opens: ${JSON.stringify(opened.map((s) => s.tools?.map((/** @type {any} */ t) => t.name)))}`);
-    assert.match(String(cursorOpen.mcpInstructions || ""), /Its `ask` puts a question to the person on their page/);
-    const prompt = seen().find((s) => s.what === "prompt" && s.sessionId === cursorOpen.sessionId);
+    const askOpen = opened.find((s) => s.tools?.some((/** @type {any} */ t) => t.name === "ask"));
+    assert.ok(askOpen, `its session lists ask as it opens: ${JSON.stringify(opened.map((s) => s.tools?.map((/** @type {any} */ t) => t.name)))}`);
+    assert.match(String(askOpen.mcpInstructions || ""), /Its `ask` puts a question to the person on their page/);
+    const prompt = seen().find((s) => s.what === "prompt" && s.sessionId === askOpen.sessionId);
     assert.match(String(prompt?.text || ""), /- Use Filament's ask when the decision is genuinely the developer's/, "its standing rules name it");
   });
 

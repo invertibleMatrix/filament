@@ -81,8 +81,9 @@ const headOf = (tag, i, n, by) => `\n\n--- ${tag} ${i} of ${n}: ${carriedFrom(by
 
 /**
  * The prompt that carries a coding agent's turn on once Filament cancelled it at a step (adapters/agents/acp/
- * next-step.js, Cursor's CLI): the words as sent, after the line that says whose they are and why they come now —
- * several in the order they were sent, each under a head that says whose it is. `carryOnParts` reads it back.
+ * next-step.js, Grok Build / Cursor from 2.0): the words as sent, after the line that says whose they are and why they
+ * come now — several in the order they were sent, each under a head that says whose it is. `carryOnParts` reads it
+ * back.
  * @param {string | readonly { text: string, by: SentBy }[]} sent  words alone are the person's
  */
 export const carryOnPrompt = (sent) => {

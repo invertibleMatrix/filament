@@ -4,8 +4,8 @@
 // by `_session/steering`, FP-D8: fixtures/fake-acp-agent.mjs under FAKE_ACP_CLAUDE and FAKE_ACP_STEERING) and Codex
 // (`turn/steer`, fixtures/fake-codex-app-server.mjs) — read on the run once the agent took it, and kept in the turn's
 // archive where it did. Words a turn that has just ended hands back go as the next message: the run's end says them
-// unread. Cursor's CLI, which keeps a turn it cancels, takes them at its next step
-// (AC-D6): the fake, through a program named as Cursor's. Antigravity's agy, whose turn a prompt sent while it works
+// unread. Grok Build / Cursor 2.0, which keeps a turn it cancels, takes them at its next step
+// (AC-D6): the fake, through a program named as Grok Build's, saying its version is 2.0's. Antigravity's agy, whose turn a prompt sent while it works
 // takes over, takes them as a prompt of their own, never while it waits on its question: the fake, through a program
 // named agy. An ACP agent with no way into its turn takes them with Filament's next tool answer to it, relayed as the
 // person's, and its run says so.
@@ -48,13 +48,13 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
   const projDir = join(root, "project");
   /** The file a `~askslow` turn of agy's waits for before it announces its command. */
   const agyAskGate = join(root, "agy-ask-gate");
-  const logs = { steers: join(root, "steers-calls.jsonl"), steerPrompts: join(root, "steers-prompts.jsonl"), codex: join(root, "codex-calls.jsonl"), cursor: join(root, "cursor-prompts.jsonl"), agy: join(root, "agy-calls.jsonl"), agySeen: join(root, "agy-seen.jsonl"), plain: join(root, "plain-prompts.jsonl") };
+  const logs = { steers: join(root, "steers-calls.jsonl"), steerPrompts: join(root, "steers-prompts.jsonl"), codex: join(root, "codex-calls.jsonl"), grok: join(root, "grok-prompts.jsonl"), agy: join(root, "agy-calls.jsonl"), agySeen: join(root, "agy-seen.jsonl"), plain: join(root, "plain-prompts.jsonl") };
   /** The file a `~steps` turn's first step waits for: until it is written, the step runs. */
   const stepGate = join(root, "step-gate");
   /** The file a `~mcpgate` turn's call of Filament's tools waits for: until it is written, none is announced. */
   const mcpGate = join(root, "mcp-gate");
   /**
-   * An agent as the catalogue knows it, by its program's name (`cursor-agent`, `agy`): the fake beside a shim of npm's
+   * An agent as the catalogue knows it, by its program's name (`grok`, `agy`): the fake beside a shim of npm's
    * kind on Windows, whose script Filament runs with its own Node; elsewhere a script.
    * @param {string} name
    */
@@ -96,11 +96,11 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
           { id: "latecmds", name: "latecmds", type: "acp", acp: acp({ FAKE_ACP_STEERING: "1", FAKE_ACP_CALLS: logs.steers, FAKE_ACP_COMMANDS_GATE: commandsGate }) },
           { id: "nocmds", name: "nocmds", type: "acp", acp: acp({ FAKE_ACP_STEERING: "1", FAKE_ACP_CALLS: logs.steers, FAKE_ACP_COMMANDS_GATE: answersGate, FAKE_ACP_NO_COMMANDS: "1" }) },
           { id: "plainacp", name: "plainacp", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP], env: { FAKE_ACP_MCP_GATE: mcpGate, FAKE_ACP_LOG: logs.plain }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
-          { id: "cursorcli", name: "Cursor", type: "acp", acp: { command: programNamed("cursor-agent"), args: [], env: { FAKE_ACP_STEP_GATE: stepGate, FAKE_ACP_MCP_GATE: mcpGate, FAKE_ACP_LOG: logs.cursor, FAKE_ACP_SLOW_MS: "1500" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "grokcli", name: "Grok Build / Cursor", type: "acp", acp: { command: programNamed("grok"), args: [], env: { FAKE_ACP_GROK: "2", FAKE_ACP_STEP_GATE: stepGate, FAKE_ACP_MCP_GATE: mcpGate, FAKE_ACP_LOG: logs.grok, FAKE_ACP_SLOW_MS: "1500" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "agycli", name: "Antigravity", type: "acp", acp: { command: programNamed("agy"), args: [], env: { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: ticks, FAKE_ACP_CALLS: logs.agy, FAKE_ACP_SEEN: logs.agySeen, FAKE_ACP_AGY_ASK_GATE: agyAskGate }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [FAKE_CODEX], env: { FAKE_CODEX_CALLS: logs.codex, FAKE_CODEX_TICK_DIR: ticks }, cwdDefault: projDir, permissions: "allow-all" } },
         ];
-        cfg.routes = ["steers", "slowstop", "heldsteer", "latecmds", "nocmds", "plainacp", "cursorcli", "agycli", "codex"].map((u) => ({ match: `${u}/*`, upstream: u, upstreamModel: "{1}", enabled: true }));
+        cfg.routes = ["steers", "slowstop", "heldsteer", "latecmds", "nocmds", "plainacp", "grokcli", "agycli", "codex"].map((u) => ({ match: `${u}/*`, upstream: u, upstreamModel: "{1}", enabled: true }));
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
         cfg.memory.engine = { ...(cfg.memory.engine || {}), autoInstall: false };
       },
@@ -517,9 +517,9 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
       return r?.acp?.run ? r : null;
     }, "the turn's record");
 
-  test("Cursor: a note goes in at its next step — its turn cancelled once its call is done, then carried on with the words, keeping what it did", async () => {
+  test("Grok Build / Cursor: a note goes in at its next step — its turn cancelled once its call is done, then carried on with the words, keeping what it did", async () => {
     rmSync(stepGate, { force: true });
-    const id = await session("cursorcli/auto");
+    const id = await session("grokcli/auto");
     const res = await turn(id, "~steps");
     const runId = String(res.headers.get("x-filament-request-id"));
     const body = res.text();
@@ -533,25 +533,25 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     assert.deepEqual(steeringOf(evs), [["steer", [sent]], ["steer-sent", [sent]], ["steer-read", [sent]]]);
     assert.deepEqual(await begun(runId), ["c_step1"], "its second step never ran");
     assert.equal(evs.at(-1).status, "done");
-    assert.equal(lines(logs.cursor).at(-1).text, carryOnPrompt("use the staging database"), "the words as typed, after the line that says why they come now");
+    assert.equal(lines(logs.grok).at(-1).text, carryOnPrompt("use the staging database"), "the words as typed, after the line that says why they come now");
     // The archive: the words after the step's result, and the agent's answer to them.
     const t = await archived(id);
     assert.deepEqual(t.work.map(said), ["assistant:stepping… ", "user:use the staging database"]);
     assert.deepEqual(t.final.content, [{ type: "text", text: "kept:step 1 heard:use the staging database" }]);
     const rec = await recordOf(runId);
-    assert.ok(rec.changes.includes("acp: a message sent while Cursor worked went in at its next step: its turn was cancelled after a call and went on with it"), rec.changes.join("\n"));
+    assert.ok(rec.changes.includes("acp: a message sent while Grok Build / Cursor worked went in at its next step: its turn was cancelled after a call and went on with it"), rec.changes.join("\n"));
     assert.deepEqual([rec.status, rec.tokens.input, rec.tokens.output], ["ok", 20, 10], "both prompts' tokens");
   });
 
   // (fails before: yes — s4r-tail: what Filament says with the person's words to Cursor's CLI waited for Filament's
   // next tool answer after the step that took them, and a turn that called none of Filament's tools after it never heard it)
-  test("Cursor: what Filament says with the person's words — which task of its own they came during — goes in at the same step, after them, as Filament's", async () => {
+  test("Grok Build / Cursor: what Filament says with the person's words — which task of its own they came during — goes in at the same step, after them, as Filament's", async () => {
     rmSync(stepGate, { force: true });
-    const id = await session("cursorcli/auto");
+    const id = await session("grokcli/auto");
     const graphs = /** @type {any} */ (shim.app).graphs;
     graphs.apply(id, { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] }, { crew: "agent" });
     graphs.apply(id, { action: "start", ids: ["t1"] }, { crew: "agent" });
-    const from = lines(logs.cursor).length;
+    const from = lines(logs.grok).length;
     const res = await turn(id, "~steps");
     const runId = String(res.headers.get("x-filament-request-id"));
     const body = res.text();
@@ -559,7 +559,7 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     await note(runId, "Also fix the docs.");
     writeFileSync(stepGate, "");
     await body;
-    const step = lines(logs.cursor).slice(from).filter((l) => String(l.text).includes("Also fix the docs."));
+    const step = lines(logs.grok).slice(from).filter((l) => String(l.text).includes("Also fix the docs."));
     assert.equal(step.length, 1, "one step carries them");
     assert.match(String(step[0].text), /--- ([0-9a-f]{8}) 1 of 2: The person sent this ---\nAlso fix the docs\.\n\n--- \1 2 of 2: Filament sent this ---\n\[Filament: [^]*this came while you are on/);
     const rec = await recordOf(runId);
@@ -568,9 +568,9 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
 
   // (fails before: yes — FabeleHelper's of 11-10: on a main chat every note was said as the person's, Filament's own
   // too — a Space sync, a team's result beside it — so Cursor read "The person sent this" above Filament's words)
-  test("Cursor: Filament's own words into a main chat's turn while a call of its own runs go in at its next step as Filament's", async () => {
+  test("Grok Build / Cursor: Filament's own words into a main chat's turn while a call of its own runs go in at its next step as Filament's", async () => {
     rmSync(stepGate, { force: true });
-    const id = await session("cursorcli/auto");
+    const id = await session("grokcli/auto");
     const res = await turn(id, "~steps");
     const runId = String(res.headers.get("x-filament-request-id"));
     const body = res.text();
@@ -579,14 +579,14 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     assert.equal(r.status, 200, await r.clone().text());
     writeFileSync(stepGate, "");
     await body;
-    assert.equal(lines(logs.cursor).at(-1).text, carryOnPrompt([{ text: "[Filament: the Space synced]", by: "filament" }]));
+    assert.equal(lines(logs.grok).at(-1).text, carryOnPrompt([{ text: "[Filament: the Space synced]", by: "filament" }]));
   });
 
   // (fails before: yes — the review of b1f4c556b: the prompts' answers were summed only once the last was in, so the
   // first prompt's 10 in and 5 out went with the second's failure, and the record kept 0)
-  test("Cursor: a turn carried on at its next step whose second prompt fails keeps what its first prompt spent", async () => {
+  test("Grok Build / Cursor: a turn carried on at its next step whose second prompt fails keeps what its first prompt spent", async () => {
     rmSync(stepGate, { force: true });
-    const id = await session("cursorcli/auto");
+    const id = await session("grokcli/auto");
     const res = await turn(id, "~steps");
     const runId = String(res.headers.get("x-filament-request-id"));
     const body = res.text();
@@ -599,9 +599,9 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
   });
 
   // (fails before: yes — the note went to Cursor again at its next turn, as a turn handled elsewhere)
-  test("Cursor: a note it took at its next step is its own: its next turn hands it no catch-up of that note", async () => {
+  test("Grok Build / Cursor: a note it took at its next step is its own: its next turn hands it no catch-up of that note", async () => {
     rmSync(stepGate, { force: true });
-    const id = await session("cursorcli/auto");
+    const id = await session("grokcli/auto");
     const res = await turn(id, "~steps");
     const runId = String(res.headers.get("x-filament-request-id"));
     const body = res.text();
@@ -609,15 +609,15 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     const sent = await note(runId, "use the staging database");
     writeFileSync(stepGate, "");
     await body;
-    assert.ok((await runEvents(runId)).some((e) => e.type === "steer-read" && e.ids.includes(sent)), "Cursor took it");
+    assert.ok((await runEvents(runId)).some((e) => e.type === "steer-read" && e.ids.includes(sent)), "Grok Build / Cursor took it");
     assert.deepEqual(await caughtUp(id, "and now the docs"), []);
   });
 
   // (fails before: no — a guard the mutation pass asked for: a command sent while Cursor worked went in at its next
   // step as words, and passed every test)
-  test("Cursor: its own command sent while it works never goes in at its next step: its turn goes on, and the command waits for its end", async () => {
+  test("Grok Build / Cursor: its own command sent while it works never goes in at its next step: its turn goes on, and the command waits for its end", async () => {
     rmSync(stepGate, { force: true });
-    const id = await session("cursorcli/auto");
+    const id = await session("grokcli/auto");
     const res = await turn(id, "~steps");
     const runId = String(res.headers.get("x-filament-request-id"));
     const body = res.text();
@@ -630,13 +630,13 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     assert.deepEqual(evs.filter((e) => e.type.startsWith("steer")).map((e) => [e.type, e.ids || [e.id]]), [["steer", [held]], ["steer-weighed", [held]], ["steer-unread", [held]]]);
     assert.deepEqual(weighedOf(evs), [[held, "command", "/review"]]);
     assert.deepEqual(await begun(runId), ["c_step1", "c_step2"], "never cancelled for it");
-    assert.ok(!lines(logs.cursor).some((l) => String(l.text).includes("/review the diff")), "never sent to the agent's turn");
+    assert.ok(!lines(logs.grok).some((l) => String(l.text).includes("/review the diff")), "never sent to the agent's turn");
     const rec = await recordOf(runId);
-    assert.ok(rec.changes.includes("acp: /review is Cursor's own command: sent while it worked, it waits for the turn's end and goes as the next message, as typed"), rec.changes.join("\n"));
+    assert.ok(rec.changes.includes("acp: /review is Grok Build / Cursor's own command: sent while it worked, it waits for the turn's end and goes as the next message, as typed"), rec.changes.join("\n"));
   });
 
-  test("Cursor: a note its turn ended before its next step goes as the next message: the run's end says it unread", async () => {
-    const id = await session("cursorcli/auto");
+  test("Grok Build / Cursor: a note its turn ended before its next step goes as the next message: the run's end says it unread", async () => {
+    const id = await session("grokcli/auto");
     const res = await turn(id, "~slowstart");
     const runId = String(res.headers.get("x-filament-request-id"));
     const body = res.text();
@@ -646,14 +646,14 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     const evs = await runEvents(runId);
     assert.deepEqual(steeringOf(evs), [["steer", [late]], ["steer-sent", [late]], ["steer-unread", [late]]]);
     assert.equal(evs.at(-1).status, "done");
-    assert.ok(!lines(logs.cursor).some((l) => String(l.text).includes("one more thing")), "never sent to the agent");
+    assert.ok(!lines(logs.grok).some((l) => String(l.text).includes("one more thing")), "never sent to the agent");
     const rec = await recordOf(runId);
-    assert.ok(rec.changes.includes("acp: Cursor's turn ended before its next step; a message sent while it ran goes as the next message"), rec.changes.join("\n"));
+    assert.ok(rec.changes.includes("acp: Grok Build / Cursor's turn ended before its next step; a message sent while it ran goes as the next message"), rec.changes.join("\n"));
   });
 
-  test("Cursor: a stop while a note waits for its next step ends the turn there; the note is never sent, and ends unread", async () => {
+  test("Grok Build / Cursor: a stop while a note waits for its next step ends the turn there; the note is never sent, and ends unread", async () => {
     rmSync(stepGate, { force: true });
-    const id = await session("cursorcli/auto");
+    const id = await session("grokcli/auto");
     const res = await turn(id, "~steps");
     const runId = String(res.headers.get("x-filament-request-id"));
     const body = res.text();
@@ -664,7 +664,7 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     const evs = await runEvents(runId);
     assert.equal(evs.at(-1).status, "stopped");
     assert.deepEqual(evs.filter((e) => e.type === "steer-unread").flatMap((e) => e.ids), [waiting]);
-    assert.ok(!lines(logs.cursor).some((l) => String(l.text).includes("never mind")), "never sent to the agent");
+    assert.ok(!lines(logs.grok).some((l) => String(l.text).includes("never mind")), "never sent to the agent");
   });
 
   // (fails before: yes — k2: a veto was the loop's alone; Claude's turn, its hook before a call given, now takes one;
@@ -807,10 +807,10 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
 
   // (fails before: yes — s4r-tail: Filament's own words to Cursor's CLI went only at its next step, its turn cancelled
   // for a prompt its model reads as the person's, though its next call was one of Filament's tools)
-  test("Cursor: Filament's own words while no call of its own runs ride the end of Filament's next tool answer to it; no step is cancelled for them", async () => {
+  test("Grok Build / Cursor: Filament's own words while no call of its own runs ride the end of Filament's next tool answer to it; no step is cancelled for them", async () => {
     rmSync(mcpGate, { force: true });
-    const id = await session("cursorcli/auto");
-    const from = lines(logs.cursor).length;
+    const id = await session("grokcli/auto");
+    const from = lines(logs.grok).length;
     const res = await turn(id, `~mcpgate ${SHOW_TASKS}`);
     const runId = String(res.headers.get("x-filament-request-id"));
     const body = res.text();
@@ -820,9 +820,9 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     writeFileSync(mcpGate, "");
     const words = wordsOf(parseSse(await body));
     assert.ok(words.includes(`\n\n${TAIL_HEAD}\n\n[Filament: the Space synced]`), words);
-    assert.ok(!lines(logs.cursor).slice(from).some((l) => /sent this while you were working/.test(String(l.text))), "no prompt of its own");
+    assert.ok(!lines(logs.grok).slice(from).some((l) => /sent this while you were working/.test(String(l.text))), "no prompt of its own");
     const rec = await recordOf(runId);
-    assert.ok(rec.changes.includes("acp: a note of Filament's went to Cursor with Filament's next tool answer to it"), rec.changes.join("\n"));
+    assert.ok(rec.changes.includes("acp: a note of Filament's went to Grok Build / Cursor with Filament's next tool answer to it"), rec.changes.join("\n"));
   });
 
   // (fails before: yes — the tail's map, sa_3edb153b: two answers of Filament's at once each worked out the files the
@@ -848,11 +848,11 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
   // (fails before: yes — Cursor's MT-05 "never sent" in the loaded parity runs of 11-30: the news worked out as its edit
   // began still waited for its read's post-tool hooks when Filament's next answer went, and that answer, finding a pass
   // at work, went without what it found; the turn ended with the errors told to nobody)
-  test("Cursor: Filament's next tool answer waits for what its calls before it still leave to say — the person's slow hook on its read, the errors in the file it edited — and carries it", async () => {
+  test("Grok Build / Cursor: Filament's next tool answer waits for what its calls before it still leave to say — the person's slow hook on its read, the errors in the file it edited — and carries it", async () => {
     writeFileSync(join(projDir, "slow-read.txt"), "one\n");
     writeFileSync(join(projDir, "late-bad.js"), "bad(); // ERROR: bad is not defined\n");
     const hook = (/** @type {string} */ how) => ({ on: "post-tool", tool: "read", command: `node "${join(FIXTURES, "hook.mjs")}" ${how}` });
-    const id = await session("cursorcli/auto", {
+    const id = await session("grokcli/auto", {
       hooks: [hook("sleep 1500"), hook("note")],
       lsp: { servers: [{ name: "fake", command: process.execPath, args: [join(FIXTURES, "fake-lsp.mjs")], extensionToLanguage: { ".js": "javascript" } }] },
     });

@@ -561,7 +561,7 @@
 // Version 114 (the owner's of 11-10: "have other agents stop from spawning their sub agents"): a coding agent's own
 // sub-agent tool is off beside Filament's agent tool wherever the agent takes a switch for it — Codex's, Qoder's,
 // Cursor's SDK's, as Claude Code's was — so the held words (`coderAgentHeld`, the MCP server's line) say "your
-// client's own" in place of Claude Code's; where it takes none (Cursor's CLI, Antigravity), `coderAgentModel` and the
+// client's own" in place of Claude Code's; where it takes none (Antigravity), `coderAgentModel` and the
 // server's line ask the agent to use Filament's in place of its own, in place of offering its own helpers where they
 // fit. No system-prompt text of the loop's own.
 //
@@ -884,7 +884,7 @@ export const PROMPT = Object.freeze({
   // owner's of 11-06). `agentAsk` stands between it and the rules where the session names saved agents.
   // `Held`: a session whose own sub-agent tool Filament holds back beside it (Claude Code's Agent and Task, toolset.js
   // `CLAUDE_OWN_AGENTS`; Codex's, Qoder's and Cursor's SDK's, acp/own-agents.js); the others may have one of
-  // their own (Cursor's CLI, which takes no switch for it), asked to use Filament's in its place (version 114).
+  // their own (Antigravity, which takes no switch for it), asked to use Filament's in its place (version 114).
   coderAgent: "Filament gives you a tool of its own, named agent. Where your client has a sub-agent tool of its own too, they are two tools: call Filament's directly, by its own name in your tool list, and never pass that name to your own tool as an agent type. Where your client holds a tool by name only until you load it, load this one first.",
   coderAgentHeld: "Filament gives you a tool of its own, named agent, for sub-agents. Your client's own sub-agent tool is off in this session: call Filament's directly, by its own name in your tool list.",
   // What a launch runs on is said at its model field (the owner's tool plan of 11-08): here, when it pays.

@@ -155,7 +155,7 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
   // the loop's care with actions nor the environment Filament captured)
   test("care with actions and the environment stand where the agent's own program gives neither, as its catalogue says the probe saw it", () => {
     assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "claude-agent-acp" } }), { care: true, environment: true, dateChange: true }, "Claude Code's own program says both");
-    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "agent" } }), { care: true, environment: false, dateChange: false }, "Cursor's CLI says care alone");
+    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "agent" } }), { care: false, environment: false, dateChange: false }, "Cursor's retired CLI, an agent made by hand now, is given both");
     assert.deepEqual(agentOwnContext({ type: "codex", acp: { command: "codex" } }), { care: false, environment: false, dateChange: true });
     assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "agy" } }), { care: false, environment: false, dateChange: true });
     assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "some-agent" } }), { care: false, environment: false, dateChange: false }, "an agent no probe saw is given both");
