@@ -951,20 +951,25 @@ export function createAcpTurn(deps) {
      * `keys`: what is open as it says it; `envelopes`: the ones it lists; `graph`: the graph's words where it carries the
      * graph, else null; "" where nothing comes back.
      * @param {"now" | "since"} when
-     * @param {{ lines?: readonly string[] | null, sealed?: boolean, steer?: Steer["at"] | null, session?: string | null, opens?: boolean, recall?: boolean }} [o]
+     * `standing`: what of its standing context steers it that the compaction took (context.js `steeringAgain`), said after
+     * what comes back — "now" alone: its next turn's prompt says the context again itself.
+     * @param {{ lines?: readonly string[] | null, sealed?: boolean, steer?: Steer["at"] | null, session?: string | null, opens?: boolean, recall?: boolean, standing?: string }} [o]
      */
-    const backText = (when, { lines = null, sealed = true, steer = null, session = null, opens = declaredOwn(), recall = declaredOwn() } = {}) => {
+    const backText = (when, { lines = null, sealed = true, steer = null, session = null, opens = declaredOwn(), recall = declaredOwn(), standing = "" } = {}) => {
       const graph = graphOn && memChain && !ownCycle && graphs ? graphs.open(memChain, { starting: when === "since" }) : null;
       const open = lines ?? (openFor && memChain ? openFor.of(memChain, null, { agentSession: session, others: true }).lines : null);
       const list = sealed && opens && memChain && registry ? registry.envelopes(memChain) : [];
       // The skills it had loaded as it compacted, but one a call of its loads now: that call's answer carries its text.
       const loading = new Set([...skillCalls.values()].map((n) => n.toLowerCase()));
       const skills = skillsOf ? skillsBack.of(skillsOf.chain, skillsOf.who).filter((k) => !loading.has(k.name.toLowerCase())) : [];
-      const c = compose("after-compact", readerOf(steer, opens), { back: graph || open?.length || skills.length ? { files: [], plan: null, graph, open: open?.length ? open : null, letters: null, ended: null, skills: skills.length ? skills : null } : null, sealed: list.length ? sealedListText(list) : "" });
+      const c = compose("after-compact", readerOf(steer, opens), { back: graph || open?.length || skills.length ? { files: [], plan: null, graph, open: open?.length ? open : null, letters: null, ended: null, skills: skills.length ? skills : null } : null, standing: when === "now" ? standing : "", sealed: list.length ? sealedListText(list) : "" });
       const parts = c.blocks.find((b) => b.id === "back")?.back;
       const back = parts ? reattachBlock({ files: [], plan: null, graph: parts?.graph ?? null, root: "", rules: [], redact: redactorOf(mem?.sit?.settings?.privacy?.redact), window: null, open: parts?.open ?? null, skills: parts?.skills ?? null, own: when, dismiss: recall && !!launchOffer, recall }).text : "";
       const text = [back, textOf(c.blocks.filter((b) => b.id !== "back"))].filter(Boolean).join("\n\n");
-      return { text: text && recall ? `${text}\n${RECALL_AFTER}` : text, keys: openFor && memChain ? openFor.keys(memChain) : [], envelopes: list.map((e) => e.n), graph: parts?.graph || null };
+      // Whether it says what is open, or the envelopes still sealed — not the steering words alone, after which the
+      // compaction's own line (still-open.js `openWords`) is still to say, recall's list with it.
+      const told = !!back || list.length > 0;
+      return { text: text && recall && told ? `${text}\n${RECALL_AFTER}` : text, told, keys: openFor && memChain ? openFor.keys(memChain) : [], envelopes: list.map((e) => e.n), graph: parts?.graph || null };
     };
     // A compaction of its own that nothing said after (`lost`) comes back at this start as the block its turn never heard
     // (checkpoint.js: owed) — what is open in it, and its graph where it has one, in place of the list and where it
@@ -5050,7 +5055,10 @@ export function createAcpTurn(deps) {
       backPending = false;
       const chain = memChain;
       const of = compactedTimes;
-      const b = backText("now", { sealed, steer: steer?.at ?? null, session: runSession.sessionId, opens: opensNow() ?? declaredOwn(), recall: typeof run.facts?.ownTools === "boolean" ? run.facts.ownTools : declaredOwn() });
+      // What of its standing context steers it — its role, the chat's mode — that the compaction took, said with it; not
+      // with a prompt of the run's own, whose update ahead of it says the context again itself (context.js `anew`).
+      const again = prompt ? null : (steer?.again?.() ?? null);
+      const b = backText("now", { sealed, steer: steer?.at ?? null, session: runSession.sessionId, opens: opensNow() ?? declaredOwn(), recall: typeof run.facts?.ownTools === "boolean" ? run.facts.ownTools : declaredOwn(), standing: again?.text ?? "" });
       if (!b.text) return null;
       return {
         text: b.text,
@@ -5059,13 +5067,14 @@ export function createAcpTurn(deps) {
           // It compacted again while this block was on its way: the block is of the compaction before, and what that
           // one may have lost is still to say — at its next step, or its next turn's start (the re-review of 11-11).
           const stale = of !== compactedTimes;
+          if (!stale) again?.mark();
           if (!stale && skillsOf) skillsBack.heard(skillsOf.chain, skillsOf.who);
-          if (!stale && openFor && chain) {
+          if (!stale && openFor && chain && b.told) {
             openFor.heard(chain, b.keys);
             compactedUnsaid = false;
           }
           if (b.envelopes.length) events.publish(topic, { round: run.agent?.round() ?? 0, type: "envelope-list", envelopes: b.envelopes, at: "compaction" });
-          const graphToo = b.graph ? ", its task graph with it" : "";
+          const graphToo = `${b.graph ? ", its task graph with it" : ""}${again ? ", and the words that steer it (its role, the chat's mode) said again" : ""}`;
           (rec.priorChanges ||= []).push(
             took === "after"
               ? `acp: what comes back after ${agentName}'s compaction was taken after its turn's answer`

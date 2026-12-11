@@ -47,11 +47,13 @@
  * loop's request last said otherwise (core/mode-words.js `modeToSay`). `date`: today, where it is another day than the
  * one the loop's request last told (core/date-words.js `dateToSay`). `quiet`: a stretch of steps with no words to the
  * person (core/quiet.js) — the loop's at a step's end, on its results; a coding agent's with Filament's words at its
- * next call once it fell due.
+ * next call once it fell due. After a compaction, `mode` and `meta` are the loop's blocks the fold took, said again as
+ * its request held them; `standing`, a coding agent's blocks of its standing context that steer it which its own
+ * compaction took (adapters/agents/context.js `steeringAgain`).
  * @typedef {{ exits?: string, mode?: string, meta?: string, date?: string, fileNews?: { text: string, names: string } | null, open?: string, sealed?: string,
  *   where?: string, whereHeld?: boolean, nudges?: string, back?: BackParts | null, owed?: boolean, handover?: string,
  *   unplanned?: string, drift?: string, quiet?: string, memory?: string, answer?: string, next?: string, atOnce?: string, now?: string,
- *   alsoOpen?: string, started?: string, onTask?: string }} Facts
+ *   alsoOpen?: string, started?: string, onTask?: string, standing?: string }} Facts
  */
 /** @typedef {{ id: string, text?: string, back?: BackParts }} Block */
 
@@ -82,8 +84,9 @@ export const DIVERGENCE = Object.freeze([
   { id: "live-plan", moments: ["after-compact"], block: "back", part: "plan", only: "loop", via: null, why: "the loop's checklist comes back while it is live, unless a kept round shows it; a coding agent's own to-do list is its client's to keep, and Filament's checklist for it is on its task graph, which comes back" },
   { id: "folded-letters", moments: ["after-compact"], block: "back", part: "letters", only: "loop", via: null, why: "the loop knows which letters the rounds it folded opened, and names them; a coding agent's own compaction says nothing of what it folded — the envelopes still sealed are listed after it all the same" },
   { id: "shell-exits-start", moments: ["turn-start", "switch"], block: "shell-exits", part: null, only: "loop", via: null, why: "a harness chat's background commands that ended while no turn ran are told with the message that begins the next, before either kind of agent runs (sessions/service.js), and a coding agent's that end while its turn runs go into it (agent/commands.js) — a sub-agent's into its own run; the loop's start takes what is left unseen: an outside client's shells, a sub-agent's own" },
-  { id: "mode-start", moments: ["turn-start", "switch"], block: "mode", part: null, only: "loop", via: null, why: "the loop hears the chat's mode at its turn's start wherever its request last said otherwise — Read-only, or its end — and again once a compaction took the words, never in its system prompt, which the provider's cache keeps as it was; a coding agent hears the same words in the context that stands for its session (acp/prompt.js `modeBlocks`), said again after its own compaction (context.js `agentCompacted`)" },
-  { id: "meta-start", moments: ["turn-start", "switch"], block: "meta", part: null, only: "loop", via: null, why: "the loop hears an orchestrator preset's instructions at its turn's start wherever its request last said otherwise — on entry, persona switch, exit, and again once a compaction took the block — never in its system prompt, which the provider's cache keeps as it was; a coding agent hears the same words in the context that stands for its session (acp-turn.js `role` / `roleGone`), updated on switch or exit and said again after its own compaction (context.js `agentCompacted`)" },
+  { id: "mode-start", moments: ["turn-start", "switch", "after-compact"], block: "mode", part: null, only: "loop", via: null, why: "the loop hears the chat's mode at its turn's start wherever its request last said otherwise — Read-only, or its end — and again once a compaction took the words, never in its system prompt, which the provider's cache keeps as it was; a coding agent hears the same words in the context that stands for its session (acp/prompt.js `modeBlocks`), said again after its own compaction (context.js `agentCompacted`); and in the turn a fold or the earlier turns giving way took the block from, the loop hears it again on its newest message as its request held it, where a coding agent hears it among the blocks that steer it (standing-again)" },
+  { id: "meta-start", moments: ["turn-start", "switch", "after-compact"], block: "meta", part: null, only: "loop", via: null, why: "the loop hears an orchestrator preset's instructions at its turn's start wherever its request last said otherwise — on entry, persona switch, exit, and again once a compaction took the block — never in its system prompt, which the provider's cache keeps as it was; a coding agent hears the same words in the context that stands for its session (acp-turn.js `role` / `roleGone`), updated on switch or exit and said again after its own compaction (context.js `agentCompacted`); and in the turn a fold or the earlier turns giving way took the block from, the loop hears it again on its newest message as its request held it, where a coding agent hears it among the blocks that steer it (standing-again)" },
+  { id: "standing-again", moments: ["after-compact"], block: "standing", part: null, only: "coding", via: null, why: "a coding agent's own compaction takes what Filament said ahead of its prompts, and the blocks of it that steer the agent (its role, an orchestrator's or a Custom agent's words, the chat's Read-only mode, and the going of one its system channel still carries) come back right after it, with what comes back, in the turn that compacted (adapters/agents/context.js `steeringAgain`), the rest with its next prompt; the loop's fold never takes its turn's own message, and the blocks a fold took it hears again as mode and meta" },
   { id: "date-change", moments: ["turn-start", "switch", "action"], block: "date", part: null, only: "loop", via: null, why: "the loop's Environment section states the day its session began and never moves, so the loop is told a later day at its turn's start, or on a step's results where its start could not keep the note, once each day and again after a compaction took it; Claude Code, Codex and Antigravity tell their own models the new day themselves, and any other coding agent hears it in the context that stands for its session (agent-context.js `dateBlock`, after the environment its capture states), said once each day and again after its own compaction" },
   { id: "file-news-names", moments: ["turn-start", "switch"], block: "file-news", part: null, only: null, via: null, why: "the loop hears what changed in each file; a coding agent hears the files' names and how many lines changed, and reads them again with its own tools (Claude Code also notes a file it read that changed)" },
   { id: "owed-back", moments: ["turn-start"], block: "back", part: null, only: "coding", via: null, why: "a coding agent that compacted its own context with nothing said after — it took no step Filament could send words in at, or it compacted outside a turn — is owed what comes back with its next turn's first prompt, in place of what is open and, where the block carries its task graph, of where it stands; the loop's fold says what comes back in the request it folds in, so its turn's start owes none" },
@@ -101,7 +104,9 @@ const ORDER = Object.freeze({
   switch: ["shell-exits", "mode", "meta", "date", "file-news", "handover", "sealed"],
   // The loop's fold tells its commands that exited after the summary, as any round's boundary does (loop.js
   // `tellShells`); a coding agent's come into its turn as they end (agent/commands.js): no block of the compaction's.
-  "after-compact": ["back", "sealed"],
+  // What steers the loop first, as at its start: the chat's mode, then its persona; a coding agent's after what comes
+  // back, whose words say the compaction.
+  "after-compact": ["mode", "meta", "back", "standing", "sealed"],
   // What is still open, where a change waited long in the turn with nothing said of it, and the envelopes still sealed,
   // where one waited sealed so, to an agent that opens them (still-open.js `waited`): what
   // stands first, then what the call met, then what the steps up to it left the person without. The loop says the day and
@@ -137,6 +142,7 @@ const FACT = Object.freeze({
   "also-open": "alsoOpen",
   started: "started",
   "on-task": "onTask",
+  standing: "standing",
 });
 
 /**

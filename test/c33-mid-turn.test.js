@@ -12,6 +12,8 @@ import { runAgentTurn } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
 import { trajectoryProblem } from "../src/app/sessions/shapes.js";
 import { roundCompactionWords, roundCompactingWords } from "../src/ui/harness/lib/labels.js";
+import { metaContextText } from "../src/core/meta-words.js";
+import { READ_ONLY_TEXT } from "../src/core/mode-words.js";
 
 const toolUse = (/** @type {string} */ id, /** @type {string} */ name, /** @type {any} */ input) => ({ type: "tool_use", id, name, input });
 const reply = (/** @type {any[]} */ content) => ({ ok: true, status: 200, json: { content, usage: { input_tokens: 10, output_tokens: 5 } }, id: null });
@@ -37,9 +39,9 @@ const COMPOSED = [
 
 /**
  * One turn of the loop over the long history: `reads` tool rounds, then its closing words.
- * @param {{ usable: number, window?: number, earlier?: any, reads?: number, resume?: any, summarize?: any }} o
+ * @param {{ usable: number, window?: number, earlier?: any, reads?: number, resume?: any, summarize?: any, messages?: any[], more?: any }} o
  */
-async function run({ usable, window = 200_000, earlier = undefined, reads = 2, resume = null, summarize = null }) {
+async function run({ usable, window = 200_000, earlier = undefined, reads = 2, resume = null, summarize = null, messages = history(), more = {} }) {
   /** @type {any[]} */
   const bodies = [];
   /** @type {any[]} */
@@ -48,7 +50,7 @@ async function run({ usable, window = 200_000, earlier = undefined, reads = 2, r
   let summaries = 0;
   const out = await runAgentTurn(/** @type {any} */ ({
     model: "m",
-    messages: history(),
+    messages,
     system: "s",
     tools: toolSetFor({ delegateRead: false }),
     modeNow: () => "edit",
@@ -75,6 +77,7 @@ async function run({ usable, window = 200_000, earlier = undefined, reads = 2, r
       summarize: summarize || (async () => { summaries++; return { text: "SUMMARY-OF-THIS-TURN'S-STEPS", by: "m" }; }),
       ...(earlier !== undefined ? { earlier } : {}),
     },
+    ...more,
   }));
   return { out, bodies, events, summaries: () => summaries };
 }
@@ -112,6 +115,48 @@ test("at the line with the earlier turns the bigger part: they give way first, t
   assert.ok(ev.tokensBefore > ev.tokensAfter && ev.tokensAfter < 12_000, JSON.stringify(ev));
   assert.ok(events.some((e) => e.type === "compacting" && e.earlier), "said while it runs");
   assert.match(out.notes.join("\n"), /agent: turns 1–3 summarized at the compaction line — ≈18,000 → ≈900 tokens — in the middle of this turn, whose own steps stay whole/);
+});
+
+// The owner's of 12-11: an orchestrator's words, and a Custom agent's, ride the top of a turn, never the system prompt,
+// said where the request last said otherwise; the chat's mode too. Earlier turns that give way take them with them.
+// (fails before: yes — the turn ran on without them, only its next start saying them again)
+test("the earlier turns gave way with the persona's words and the chat's mode in them: said again on the turn's own message, kept as its start's words are", async () => {
+  const persona = metaContextText({ meta: true, name: "Lead", goodFor: "plans" });
+  const messages = history();
+  messages[2].content.push({ type: "text", text: READ_ONLY_TEXT }, { type: "text", text: persona });
+  /** @type {[string, string][]} */
+  const kept = [];
+  const { out, bodies } = await run({
+    usable: 12_000,
+    messages,
+    earlier: async () => ({ history: COMPOSED, fromTurn: 1, toTurn: 3, method: "summary", note: "compaction: turns 1–3 summarized at the compaction line" }),
+    more: { metaContext: persona, modeNow: () => "read-only", saidAt: (/** @type {string} */ where, /** @type {string} */ t) => void kept.push([where, t]) },
+  });
+  assert.equal(out.status, "done");
+  // The turn's start said neither: the request held both, as the earlier turn's start said them.
+  assert.deepEqual(bodies[0].messages.at(-1).content.map((/** @type {any} */ b) => b.text), ["this turn's message", READ_ONLY_TEXT, persona]);
+  assert.deepEqual(kept, [["tail", READ_ONLY_TEXT], ["tail", persona]], "kept with the turn's message, so the next turn finds them there");
+  // Every later request carries them where they were said, once.
+  assert.equal(JSON.stringify(bodies.at(-1).messages).split("the Lead orchestrator").length - 1, 1);
+  assert.match(out.notes.join("\n"), /agent: the compaction took the chat's mode and the persona's instructions from the request — said again with its next request/);
+});
+
+test("where the turn's own message cannot keep what is put on it (a resume, a sub-agent's run), they go on its first step's results", async () => {
+  const persona = metaContextText({ meta: true, name: "Lead", goodFor: "plans" });
+  const messages = history();
+  messages[2].content.push({ type: "text", text: persona });
+  const { out, bodies } = await run({
+    usable: 12_000,
+    messages,
+    earlier: async () => ({ history: COMPOSED, fromTurn: 1, toTurn: 3, method: "summary", note: "compaction: turns 1–3 summarized at the compaction line" }),
+    more: { metaContext: persona },
+  });
+  assert.equal(out.status, "done");
+  assert.ok(!JSON.stringify(bodies[0].messages).includes("the Lead orchestrator"), "the first request goes without them");
+  const results = bodies[1].messages.at(-1);
+  assert.equal(results.content.at(-1).text, persona);
+  assert.ok(out.work.some((/** @type {any} */ m) => JSON.stringify(m).includes("the Lead orchestrator")), "the turn's work keeps them as sent");
+  assert.match(out.notes.join("\n"), /the persona's instructions from the request — said again on its next step's results/);
 });
 
 // A sub-agent's hand summarizes what gives way itself, and keeps the conversation it sends on to its next follow-up.

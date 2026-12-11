@@ -34,6 +34,7 @@ import {
   standingFor,
   standingText,
   stateOf,
+  steeringAgain,
   withPromptBlocks,
 } from "../src/adapters/agents/context.js";
 import { composePrompt } from "../src/adapters/agents/acp/prompt.js";
@@ -330,11 +331,93 @@ describe("the standing context, said once (AC4-1)", () => {
     openedWith(t, blocks);
     const less = [b("briefing", "A")];
     said(t, less, /** @type {any} */ (contextUpdate(t, less)), true);
-    assert.equal(contextUpdate(t, less), null, "the block that went is gone either way");
+    // The system channel holds the block's words still, and the compaction may have taken the word of its going: that
+    // word is said again, once.
+    const gone = contextUpdate(t, less);
+    assert.deepEqual([gone?.added, gone?.removed], [[], ["goal"]], "the block that went is gone, its going said again");
+    said(t, less, /** @type {any} */ (gone));
+    assert.equal(contextUpdate(t, less), null);
     const conv = { given: contextState(), steerSaid: true };
     said(conv.given, blocks, /** @type {any} */ (contextUpdate(conv.given, blocks)));
     agentCompacted(conv);
     assert.deepEqual([contextUpdate(conv.given, blocks)?.whole, conv.steerSaid], [true, false]);
+  });
+
+  // (fails before: yes — the owner's of 12-11: an orchestrator's words never ride the system prompt, and a coding agent
+  // that compacted in the middle of its turn worked on without them until its next prompt)
+  test("what steers the agent — who it runs as, the chat's mode — comes back right after its own compaction, once; its next prompt says the rest, whole where it has no system channel", () => {
+    const role = b("role", "R", { steers: true, gone: "No longer R." });
+    const mode = b("mode", "M", { steers: true });
+    const blocks = [role, b("briefing", "A"), mode];
+    const s = contextState();
+    said(s, blocks, /** @type {any} */ (contextUpdate(s, blocks)));
+    assert.equal(steeringAgain(s, blocks), null, "nothing compacted: nothing to say again");
+    compacted(s);
+    const again = steeringAgain(s, blocks);
+    assert.equal(again?.text, "R\n\nM");
+    again?.mark();
+    assert.equal(steeringAgain(s, blocks), null, "said once");
+    const next = contextUpdate(s, blocks);
+    assert.deepEqual([next?.whole, next?.added, next?.text], [true, ["briefing"], `${CONTEXT_HEAD}\n\nA`], "the head again, and what did not come back");
+    said(s, blocks, /** @type {any} */ (next));
+    assert.equal(contextUpdate(s, blocks), null);
+    assert.equal(steeringAgain(s, blocks), null, "its next prompt said the context: no compaction stands");
+    // Where its system channel carries who it runs as, that stays: only what was said ahead of a prompt comes back.
+    const t = contextState();
+    openedWith(t, [role, b("briefing", "A")]);
+    said(t, blocks, /** @type {any} */ (contextUpdate(t, blocks)));
+    compacted(t);
+    assert.equal(steeringAgain(t, blocks)?.text, "M");
+  });
+
+  // (fails before: yes — a chat that left its orchestrator after its session opened as one heard the orchestrator's end
+  // once; its system prompt still held the orchestrator's words, so after the agent's compaction it ran as one again)
+  test("a block the system channel carried that went: its going is said again after each compaction — a steering one's right after it", () => {
+    const role = b("role", "R", { steers: true, gone: "No longer R." });
+    const t = contextState();
+    openedWith(t, [role, b("briefing", "A")]);
+    const now = [b("briefing", "A")];
+    const u = contextUpdate(t, now);
+    assert.deepEqual([u?.removed, u?.text], [["role"], `${UPDATE_HEAD}\n\nNo longer R.`]);
+    said(t, now, /** @type {any} */ (u));
+    assert.equal(contextUpdate(t, now), null);
+    assert.equal(steeringAgain(t, now), null);
+    compacted(t);
+    assert.deepEqual(stateOf(JSON.parse(JSON.stringify(t))), t, "kept across a restart");
+    assert.deepEqual(contextUpdate(t, now)?.removed, ["role"], "its next prompt would say it went");
+    const again = steeringAgain(t, now);
+    assert.equal(again?.text, "No longer R.");
+    again?.mark();
+    assert.equal(contextUpdate(t, now), null, "said right after the compaction: not again");
+    compacted(t);
+    assert.equal(steeringAgain(t, now)?.text, "No longer R.", "and after the next compaction too");
+    // Back as one again: its words come back after a compaction, and no word of its going.
+    const back = [b("role", "R2", { steers: true, gone: "No longer R." }), b("briefing", "A")];
+    said(t, back, /** @type {any} */ (contextUpdate(t, back)));
+    compacted(t);
+    assert.equal(steeringAgain(t, back)?.text, "R2");
+    // A session opened anew carries none of it.
+    openedWith(t, back);
+    assert.deepEqual(t.left ?? null, null);
+  });
+
+  // (fails before: yes — the review of 12-11: the turn's own prompt said the mode was lifted, which the turn's end
+  // records, so a compaction in the middle of that turn left the system prompt's Read-only standing for the rest of it)
+  test("a steering block the turn's own prompt said went from the system channel: a compaction in that turn says its going again right after it, once", () => {
+    const mode = b("mode", "READ ONLY", { steers: true, gone: "No longer read-only." });
+    const s = contextState();
+    openedWith(s, [mode, b("briefing", "A")]);
+    const now = [b("briefing", "A")];
+    const update = /** @type {any} */ (contextUpdate(s, now));
+    assert.deepEqual(update.removed, ["mode"]);
+    compacted(s);
+    const again = steeringAgain(s, now, update);
+    assert.equal(again?.text, "No longer read-only.");
+    again?.mark();
+    // The turn's end records its prompt's update, the compaction after it.
+    said(s, now, update, true);
+    assert.equal(contextUpdate(s, now), null, "said right after the compaction: not again with the next prompt");
+    assert.equal(steeringAgain(s, now), null);
   });
 
   test("a block about a Filament tool stands only where the session was given the tool; the text, the record and its line", () => {

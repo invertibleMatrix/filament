@@ -51,7 +51,7 @@ import { SWITCH_GONE, carryOnPrompt, roomWords } from "../../../core/relay-words
 import { createQueued } from "./queued.js";
 import { createOpenEnd } from "./open-end.js";
 import { LIST_WAIT_MS, leftRunning, leftRunningWords, startedSince } from "../left-running.js";
-import { ENVELOPES_TOOL, agentCompacted, commandNameOf, contextUpdate, givenNote, givenRecord, givenSays, givenTools, isAgentCommand, openedWith, ownRead, promptFor, readAgain, readingFor, said, standingFor, standingText, stateOf } from "../context.js";
+import { ENVELOPES_TOOL, agentCompacted, commandNameOf, contextUpdate, givenNote, givenRecord, givenSays, givenTools, isAgentCommand, openedWith, ownRead, promptFor, readAgain, readingFor, said, standingFor, standingText, stateOf, steeringAgain } from "../context.js";
 import { compactionOf, earlierTriesOf, lineOf, moveFor, owes, seenOf } from "../compactions.js";
 import { idleDropOp } from "../idle.js";
 import { widenFor } from "../../git/worktree.js";
@@ -7167,6 +7167,8 @@ export class AcpBridge extends TurnBridge {
         ...(forks ? { fork: { can: () => this.#forkable(turn), weigh: (/** @type {string} */ prompt, /** @type {AbortSignal} */ signal) => this.#weighFork(turn, upstream, prompt, signal) } } : {}),
         ...(follows ? { follows: /** @type {const} */ ("step") } : {}),
         ...(profile.promptSteers ? { release } : {}),
+        // What of its standing context steers it, said again right after its own compaction took it (context.js).
+        ...(context ? { again: () => steeringAgain(conv.given, standing, update) } : {}),
       };
       // Words that take the turn over go as a prompt of their own, which agy's model reads as the person's: Filament's
       // own go at the end of its next tool answer instead (`prompts`, checkpoint.js "tool-answer"). An agent with no way

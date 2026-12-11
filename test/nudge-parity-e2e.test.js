@@ -247,6 +247,41 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
     await stopShell(cliRun.id, { session: cli, agent: null });
   });
 
+  // (fails before: yes — the owner's of 12-11: an orchestrator chosen after the agent's session opened was said ahead of
+  // a prompt, and the agent's own compaction mid-turn took it until its next prompt)
+  test("its own compaction mid-turn takes the orchestrator chosen since its session opened: its words come back right after it, with what comes back — Claude's with its next hook, Codex's too", async () => {
+    const TAG = '<filament-context kind="orchestrator">';
+    /** The whole of each prompt the fake Claude took, what Filament said ahead of the person's words with it. */
+    const whole = () => lines(join(root, "own-prompts.jsonl")).map((p) => String(p.prompt ?? ""));
+    const own = await open("own/fake-a");
+    await say(own, "one");
+    const set = await shim.api(`/api/sessions/${encodeURIComponent(own)}/settings`, { method: "PATCH", body: { patch: { model: { meta: "orchestrator" } } } });
+    assert.equal(set.status, 200, await set.clone().text());
+    await say(own, "two");
+    assert.ok(String(whole().at(-1)).includes(TAG), "said ahead of the prompt once chosen");
+    plan(own, LEXER);
+    gates.open();
+    const from = hooked().length;
+    const ownEnd = await send(own, "~queue ~compactfirst");
+    assert.equal(ownEnd.status, 200, ownEnd.text);
+    const ownBack = hooked().slice(from).filter((w) => w.includes(JUST_NOW));
+    assert.equal(ownBack.length, 1, ownBack.join("\n----\n"));
+    assert.ok(ownBack[0].indexOf(TAG) > ownBack[0].indexOf(JUST_NOW), ownBack[0]);
+    assert.ok(ownEnd.notes.includes("acp: what comes back after own's compaction went with its next hook, its task graph with it, and the words that steer it (its role, the chat's mode) said again"), ownEnd.notes.join("\n"));
+
+    const cx = await open("cx/gpt-5.5");
+    await say(cx, "one");
+    const cxSet = await shim.api(`/api/sessions/${encodeURIComponent(cx)}/settings`, { method: "PATCH", body: { patch: { model: { meta: "orchestrator" } } } });
+    assert.equal(cxSet.status, 200, await cxSet.clone().text());
+    await say(cx, "two");
+    const cxFrom = cxHooked().length;
+    tick();
+    const cxEnd = await say(cx, "~steer ~compactfirst");
+    const cxBack = cxHooked().slice(cxFrom).filter((w) => w.includes(TAG));
+    assert.equal(cxBack.length, 1, cxBack.join("\n----\n"));
+    assert.ok(cxEnd.notes.some((n) => n.startsWith("acp: what comes back after Codex's compaction went with its next hook") && n.includes("the words that steer it")), cxEnd.notes.join("\n"));
+  });
+
   // (fails before: no — a tick is the tasks tool's own answer, which reaches every agent over Filament's MCP server)
   test("a tick of its plan: Filament's tasks tool answers Claude, Cursor's CLI and Codex alike — what moved, then how the work stands", async () => {
     /** @type {string[]} */

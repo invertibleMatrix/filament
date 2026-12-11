@@ -300,6 +300,8 @@ const ASK_IDS = new WeakMap();
  * call back rewritten (`preToolRewritten`), which the agent runs as given, asking its own approval of it after, and its
  * hook after it names (Codex 0.163: the probe's `hooks.preToolRewriteRuns`, `hooks.preToolRewriteApproval`,
  * `hooks.postToolSeesRewrite`): a person's hook that rewrites a call runs it rewritten, as the loop does.
+ * `again`: what of the standing context that steers the agent (its role, the chat's mode) its own compaction took, said
+ * again with what comes back right after it (context.js `steeringAgain`; app/acp-turn.js `backNow`); `mark` once it went.
  * `heard`: where the turn answers the agent's hooks, Filament's words its model read from one of them, as the turn
  * keeps them (app/agent-run.js `hooked`): the session's from then on, as the words `send` took are — the next prompt
  * counts the history's turns of them as seen (acp/prompt.js `tookWithin`), so the next message never hands the turn
@@ -313,7 +315,7 @@ const ASK_IDS = new WeakMap();
  * open behind it (Antigravity's: a later prompt takes such a one over, and a cancel would end the command; acp/bridge.js
  * `#letGoOf`); `why` goes on the record, false where none was out.
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, hookAfterEnd?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork, heard?: (text: string) => void, follows?: "prompt" | "step", release?: (why: string) => boolean }} Steer
+ * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, hookAfterEnd?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork, heard?: (text: string) => void, again?: () => { text: string, mark: () => void } | null, follows?: "prompt" | "step", release?: (why: string) => boolean }} Steer
  */
 /**
  * A change of the chat's model or effort that a bridge follows at its agent's next step, inside the running turn (the

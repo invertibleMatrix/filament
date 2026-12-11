@@ -379,7 +379,8 @@ export function agentContext({ format, body, graph, trailer = false, edits = fal
   const newest = mine(lifted.newest);
   /** @type {ContextBlock[]} */
   const standing = [
-    ...(role ? [{ id: ROLE_BLOCK, text: role, ...(roleGone ? { gone: roleGone } : {}) }] : []),
+    // Who it runs as steers all it does: back right after its own compaction took it (context.js `steeringAgain`).
+    ...(role ? [{ id: ROLE_BLOCK, text: role, steers: true, ...(roleGone ? { gone: roleGone } : {}) }] : []),
     ...(work ? [workBlock(work, ask, wakes)] : []),
     ...(work === "main" && asks && !ask ? [askBlock()] : []),
     ...(work && ownArtifacts ? [ownArtifactsBlock(ownArtifacts)] : []),

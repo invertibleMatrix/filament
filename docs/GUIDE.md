@@ -7164,7 +7164,9 @@ copy*: where it can, it starts your app in its copy, goes through it in the brow
   others to load, so a short card can reach many. On Filament's own loop the skills go in the sub-agent's system
   prompt; on a coding agent, in the instructions Filament gives it, which name Filament's `skill` tool, not the agent's
   own. An orchestrator's are said at the top of each turn it leads, like the rest of its words, so picking or
-  switching an orchestrator on the same model keeps the chat's prompt cache. Each card's skills are its own: an
+  switching an orchestrator on the same model keeps the chat's prompt cache. A compaction that takes those words, the
+  agent's own or Filament's, says them again right after it, in the same turn (with the agent's next message, where
+  its compaction is only inferred from its context shrinking). Each card's skills are its own: an
   orchestrator's workers carry their own cards', not the orchestrator's. A skill the Library no longer holds stays on
   the card, said *Not in your Library now* and left out where the agent runs, until you **Take out**. The card's face
   says the skill's name, or how many, and its whole **Skills**, each with how it loads. A chat that runs another

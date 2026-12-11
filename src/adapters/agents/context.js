@@ -25,6 +25,9 @@ import { isList } from "../../core/lists.js";
  * @property {ContextBlock} [kept]  a prompt block's: what of it goes all the same where the history says it already, in
  *   its place — where the agent stands goes once, and what of it asks something of the turn starting now (task-graph.js
  *   `whereNudges`) goes with every turn's start, as the loop's does after a summary's head (loop.js `whereHeld`)
+ * @property {boolean} [steers]  a standing block's: it says who the agent runs as or what the chat lets it do (its role,
+ *   the chat's mode), so it comes back right after the agent's own compaction took it, in the turn that compacted, not
+ *   only with its next prompt (`steeringAgain`)
  */
 /**
  * @typedef {Record<string, { file: string, hash: string }>} OwnPin  the instruction files an agent's own program read,
@@ -52,14 +55,19 @@ import { isList } from "../../core/lists.js";
  * @property {OwnReading} [own]  where the catalogue says what the agent's own program reads of the instruction files:
  *   the standing blocks of the chat's are written against what it read (`standingFor`)
  */
-/** @typedef {{ hash: string, gone: string }} Had */
+/** @typedef {{ hash: string, gone: string, steers?: true }} Had */
 /**
  * @typedef {object} ContextState  what a session has of Filament's context, kept on its conversation
  * @property {Record<string, Had>} sys  what its system channel has carried since it opened
  * @property {Record<string, Had>} said  what was said ahead of its prompts since
+ * @property {Record<string, Left>} [left]  the blocks its system channel carried that went since: the channel holds their
+ *   words still, so their going is said again after each compaction of the agent's own (`compacted`)
+ * @property {true} [anew]  the agent compacted its context since its prompt last said the context: what goes ahead of the
+ *   next one says it with its head, as at a session's start, but for the blocks said again since (`steeringAgain`)
  * @property {OwnPin} [own]  the instruction files its agent's own program read, as it last read them (`ownRead`)
  * @property {OwnAgain[]} [again]  when that program reads them again besides as a new session opens (`readAgain`)
  */
+/** @typedef {{ gone: string, said: boolean, steers?: true }} Left  a block gone from the system channel: its words, and whether they were said since the agent's last compaction */
 /**
  * @typedef {object} ContextUpdate  what a prompt says of the standing context
  * @property {string} text
@@ -115,7 +123,7 @@ export const UPDATE_HEAD = "Filament's context for this session changed since yo
 /** @param {string} text */
 const hashOf = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 /** @param {ContextBlock} b @returns {Had} */
-const had = (b) => ({ hash: hashOf(b.text), gone: String(b.gone || `No longer in force: ${b.id}.`) });
+const had = (b) => ({ hash: hashOf(b.text), gone: String(b.gone || `No longer in force: ${b.id}.`), ...(b.steers ? { steers: /** @type {const} */ (true) } : {}) });
 
 /** A session that has none of the context yet. @returns {ContextState} */
 export const contextState = () => ({ sys: {}, said: {} });
@@ -128,11 +136,15 @@ export function stateOf(v) {
   /** @param {any} m @returns {Record<string, Had>} */
   const map = (m) =>
     Object.fromEntries(
-      Object.entries(m && typeof m === "object" ? m : {}).filter(([, x]) => x && typeof x.hash === "string").map(([k, x]) => [k, { hash: x.hash, gone: String(x.gone || "") }]),
+      Object.entries(m && typeof m === "object" ? m : {}).filter(([, x]) => x && typeof x.hash === "string").map(([k, x]) => [k, { hash: x.hash, gone: String(x.gone || ""), ...(x.steers === true ? { steers: /** @type {const} */ (true) } : {}) }]),
     );
+  /** @type {Record<string, Left>} */
+  const left = Object.fromEntries(
+    Object.entries(v?.left && typeof v.left === "object" ? v.left : {}).filter(([, x]) => x && typeof x.gone === "string").map(([k, x]) => [k, { gone: x.gone, said: x.said === true, ...(x.steers === true ? { steers: /** @type {const} */ (true) } : {}) }]),
+  );
   const own = v?.own && typeof v.own === "object" ? pinOf(v.own) : null;
   const again = Array.isArray(v?.again) ? v.again.filter((/** @type {unknown} */ m) => m === "load" || m === "compact") : [];
-  return { sys: map(v?.sys), said: map(v?.said), ...(own ? { own } : {}), ...(again.length ? { again } : {}) };
+  return { sys: map(v?.sys), said: map(v?.said), ...(Object.keys(left).length ? { left } : {}), ...(v?.anew === true ? { anew: /** @type {const} */ (true) } : {}), ...(own ? { own } : {}), ...(again.length ? { again } : {}) };
 }
 
 /** A pin as it was kept, each file's name and hash. @param {any} v @returns {OwnPin} */
@@ -247,15 +259,49 @@ export const standingText = (blocks) => (blocks.length ? [CONTEXT_HEAD, ...block
 export function openedWith(state, blocks) {
   state.sys = Object.fromEntries(blocks.map((b) => [b.id, had(b)]));
   state.said = {};
+  delete state.left;
+  delete state.anew;
 }
 
 /**
  * The agent compacted its own context: what was said ahead of its prompts may be summarised away, so it is said
- * again; what its system channel carries stays.
+ * again; what its system channel carries stays — and so does what it carried of a block that went since, whose going
+ * was said ahead of a prompt: that is said again too.
  * @param {ContextState} state
  */
 export function compacted(state) {
   state.said = {};
+  state.anew = true;
+  for (const l of Object.values(state.left || {})) l.said = false;
+}
+
+/**
+ * What of the standing context that steers the agent (`steers`: who it runs as, what the chat lets it do) its own
+ * compaction took, said again right after it, in the turn that compacted — not only with its next prompt, as the rest
+ * of the context is: an orchestrator's words, a Custom agent's, the chat's Read-only mode; and the going of one its
+ * system channel carries still. Each block whole, in the words its prompt gave it. `mark`: they reached the agent, so
+ * its next prompt says the rest alone. Null where its compaction took none of them, or none came since. `update`: what
+ * its turn's prompt said of the context (`contextUpdate`), which its turn's end records (`said`): a steering block
+ * that prompt said went from the system channel is gone from it already, its going said again with the rest.
+ * @param {ContextState} state @param {ContextBlock[]} blocks  the standing blocks its turn's prompt was given
+ * @param {ContextUpdate | null} [update]
+ * @returns {{ text: string, mark: () => void } | null}
+ */
+export function steeringAgain(state, blocks, update = null) {
+  if (!state.anew) return null;
+  const known = { ...state.sys, ...state.said };
+  const back = blocks.filter((b) => b.steers && known[b.id]?.hash !== hashOf(b.text));
+  const gone = Object.entries(state.left || {}).filter(([id, l]) => l.steers && !l.said && !(id in known) && !blocks.some((b) => b.id === id));
+  const leaving = (update?.removed || []).filter((id) => state.sys[id]?.steers && !state.left?.[id]?.said);
+  if (!back.length && !gone.length && !leaving.length) return null;
+  return {
+    text: [...back.map((b) => b.text.trim()), ...gone.map(([, l]) => l.gone), ...leaving.map((id) => state.sys[id].gone)].join("\n\n"),
+    mark: () => {
+      for (const b of back) state.said[b.id] = had(b);
+      for (const [, l] of gone) l.said = true;
+      for (const id of leaving) (state.left ||= {})[id] = { gone: state.sys[id].gone, said: true, steers: true };
+    },
+  };
 }
 
 /**
@@ -275,35 +321,44 @@ export function agentCompacted(conv) {
 
 /**
  * What the next prompt says of the standing context, against what the session has: all of it when it has none (the
- * first prompt of an agent with no system channel), else the blocks new or changed since, whole, and a line for each
- * that went — in the words it came with. Null when nothing changed.
+ * first prompt of an agent with no system channel, or its first since its compaction took what was said, less what came
+ * back right after: `steeringAgain`), else the blocks new or changed since, whole, and a line for each that went — in
+ * the words it came with, one its system channel still carries said again after a compaction (`left`). Null when
+ * nothing changed.
  * @param {ContextState} state @param {ContextBlock[]} blocks
  * @returns {ContextUpdate | null}
  */
 export function contextUpdate(state, blocks) {
   const known = { ...state.sys, ...state.said };
   const added = blocks.filter((b) => known[b.id]?.hash !== hashOf(b.text));
-  const removed = Object.keys(known).filter((id) => !blocks.some((b) => b.id === id));
+  const left = Object.entries(state.left || {}).filter(([id, l]) => !l.said && !(id in known) && !blocks.some((b) => b.id === id));
+  const removed = [...Object.keys(known).filter((id) => !blocks.some((b) => b.id === id)), ...left.map(([id]) => id)];
   if (!added.length && !removed.length) return null;
-  const whole = !Object.keys(known).length;
+  const goneOf = (/** @type {string} */ id) => known[id]?.gone ?? state.left?.[id]?.gone ?? "";
+  const whole = !Object.keys(state.sys).length && (state.anew === true || !Object.keys(state.said).length);
   const text = whole
-    ? standingText(blocks)
-    : [UPDATE_HEAD, ...added.map((b) => b.text.trim()), ...removed.map((id) => known[id].gone)].join("\n\n");
+    ? [CONTEXT_HEAD, ...added.map((b) => b.text.trim()), ...removed.map(goneOf)].join("\n\n")
+    : [UPDATE_HEAD, ...added.map((b) => b.text.trim()), ...removed.map(goneOf)].join("\n\n");
   return { text, added: added.map((b) => b.id), removed, whole };
 }
 
 /**
  * The update reached the agent: its blocks are the session's now, said ahead of a prompt; the ones it said went are
- * gone from both. Where the agent compacted its context after the prompt (`compactedSince`), its summary may have
- * dropped the blocks, so they are not the session's: the next prompt says them again (HarnessV3-ACP AC-R4).
+ * gone from both — one its system channel carried kept as gone from it (`left`), whose words the channel holds still.
+ * Where the agent compacted its context after the prompt (`compactedSince`), its summary may have dropped the blocks, so
+ * they are not the session's: the next prompt says them again (HarnessV3-ACP AC-R4).
  * @param {ContextState} state @param {ContextBlock[]} blocks @param {ContextUpdate} update @param {boolean} [compactedSince]
  */
 export function said(state, blocks, update, compactedSince = false) {
   for (const id of update.removed) {
+    const from = state.sys[id] || state.left?.[id];
+    // Said after its compaction, the going stands said (`steeringAgain`): a compaction since resets it (`compacted`).
+    if (from) (state.left ||= {})[id] = { gone: from.gone, said: !compactedSince || state.left?.[id]?.said === true, ...(from.steers ? { steers: /** @type {const} */ (true) } : {}) };
     delete state.sys[id];
     delete state.said[id];
   }
   if (compactedSince) return;
+  delete state.anew;
   for (const b of blocks) if (update.added.includes(b.id)) state.said[b.id] = had(b);
 }
 

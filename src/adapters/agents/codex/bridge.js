@@ -25,7 +25,7 @@ import { ADDS_HEADER, ADDS_NOTHING_LINE, conversationKey } from "../../../core/c
 import { agentLaunchEnv, agentTitle, catalogueSignIn, signInAdvice } from "../../../core/catalogues.js";
 import { accountRecord, codexCredits, codexIdentity, codexMain, codexResetCredits, codexWindows, mergeWindows, sameIdentity } from "../../../core/agent-limits.js";
 import { LiveTurn, TurnBridge, addressGiven, addressKept, askingPolicy, describeToolCall, isPolicy, mcpAddress, noteUnanswerable, policyRefused, preToolDecision } from "../turn-bridge.js";
-import { ENVELOPES_TOOL, ahead, compacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, notHeldIn, openedWith, ownRead, promptFor, readingFor, said, standingFor, standingText, stateOf, withPromptBlocks } from "../context.js";
+import { ENVELOPES_TOOL, ahead, compacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, notHeldIn, openedWith, ownRead, promptFor, readingFor, said, standingFor, standingText, stateOf, steeringAgain, withPromptBlocks } from "../context.js";
 import { fromCodexQuestion, fromElicitation, toCodexQuestion, toElicitation } from "../asks.js";
 import { ClientToolset } from "../client-bridge.js";
 import { determineCwd, extractAttachments, findSession } from "../acp/bridge.js";
@@ -2730,6 +2730,8 @@ export class CodexBridge extends TurnBridge {
         follows: "prompt",
         ...hooked,
         ...forks,
+        // What of its standing context steers it, said again right after its own compaction took it (context.js).
+        ...(context ? { again: () => steeringAgain(state, standing, update) } : {}),
         send: countTaken(conv, userTurns, async (text, images = []) => {
           const expectedTurnId = await startedAs;
           if (!expectedTurnId) return false;

@@ -25,7 +25,7 @@ import { flattenMessages } from "../../core/wire/flatten.js";
 import { SETTINGS_UNREAD } from "../../core/redact.js";
 import { handCardOff } from "../../core/tools-off.js";
 import { composePrompt, countTaken, told } from "./acp/prompt.js";
-import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL, THREAD_TOOL_NAME, agentCompacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, promptFor, said, standingFor, stateOf } from "./context.js";
+import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL, THREAD_TOOL_NAME, agentCompacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, promptFor, said, standingFor, stateOf, steeringAgain } from "./context.js";
 import { compactionOf, earlierTriesOf, moveFor, seenOf } from "./compactions.js";
 import { idleDropOp, idleStep } from "./idle.js";
 import { writeWhole } from "./whole-file.js";
@@ -1628,6 +1628,8 @@ export class CursorSdkBridge extends TurnBridge {
       const steer = {
         at: /** @type {const} */ ("live"),
         send: countTaken(conv, userTurns, async (/** @type {string} */ text) => (await runUp) && typeof run?.steer === "function" && (await run.steer(text)) === "complete_delivered"),
+        // What of its standing context steers it, said again right after its own compaction took it (context.js).
+        ...(context ? { again: () => steeringAgain(/** @type {import("./context.js").ContextState} */ (conv.given), standing, update) } : {}),
       };
       await onEvent({ type: "session", sessionId: conv.agentId, cwd: where, rawMessages: false, facts: out, steer });
       if (signal?.aborted) {

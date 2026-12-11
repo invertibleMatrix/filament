@@ -21,8 +21,8 @@ import { isMemoryTool, MEMORY_TOOLS_OFF } from "../memory-tools.js";
 import { ASK_TOOL, gate, ruled, isLoopTool, argSummary, shownCommand, shownChange, commandReason, readOnlyRefusal, unattendedAsk, NOBODY_ANSWERS, askOf, askText, plainSleepSeconds, stepsTaskOf, changesOrRuns, changesWhatFailed, ENVELOPE, FOREGROUND_SHELLS, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, WAIT_DEFAULT_SECONDS, WAIT_MAX_SECONDS } from "./tools.js";
 import { dismissAnswer, dismisses, envelopeAnswer, openedText, otherThanDismiss, pictureAnswer, sealedListText, sealedReminder, writesLetter } from "./envelopes.js";
 import { compose, READERS, textOf } from "./checkpoint.js";
-import { modeHeardIn, modeToSay } from "../../core/mode-words.js";
-import { metaHeardIn, metaToSay } from "../../core/meta-words.js";
+import { modeHeardIn, modeToSay, READ_ONLY_LIFTED_TEXT, READ_ONLY_TEXT } from "../../core/mode-words.js";
+import { META_GONE_TEXT, metaHeardIn, metaToSay } from "../../core/meta-words.js";
 import { dateToSay } from "../../core/date-words.js";
 import { createQuiet } from "../../core/quiet.js";
 import { switchWords } from "../../core/switch-kind.js";
@@ -2028,9 +2028,11 @@ async function loopTurn(a, ctl) {
    * @param {any} c  the loop's compaction config @param {"line" | "overflow" | "manual"} door
    */
   const foldWork = async (c, door) => {
+    const held = standing();
     let done = await compactWork(c?.self ? 0 : KEEP_ROUNDS, c, door);
     if (done === "little" && !c?.self) done = await compactWork(1, c, door);
     if (done === "compacted" || done === "empty") tellAfterSummary();
+    if (done === "compacted") standAgain(held);
     return done;
   };
   /** What a round's request will carry, on the lane's scale: the fixed furniture (system prompt + tool schemas,
@@ -2087,6 +2089,7 @@ async function loopTurn(a, ctl) {
     emit({ type: "compacting", round, earlier: true, ...of });
     if (hooks?.preCompact) for (const o of await hooks.preCompact("auto", round)) noteHook(o);
     const before = measureConvo(c);
+    const held = standing();
     const said = saidWaits(`${earlierWords(c)} giving way`);
     /** @type {any} */
     let got;
@@ -2126,6 +2129,7 @@ async function loopTurn(a, ctl) {
     notes.push(`agent: ${String(got.note || "compaction: the earlier turns gave way").replace(/^compaction: /, "")} — in the middle of this turn, whose own steps stay whole${unbound ? `, ${unboundWords(unbound)} left out` : ""} (the request ≈${before.toLocaleString()} → ≈${after.toLocaleString()} tokens estimated); the model's prompt cache starts over once from there`);
     emit({ type: "compaction", round, earlier: true, ...of, fromTurn: Number(got.fromTurn) || 0, toTurn: Number(got.toTurn) || 0, method: String(got.method || ""), tokensBefore: before, tokensAfter: after });
     tellAfterSummary();
+    standAgain(held);
     return "compacted";
   };
   /** What gives way ahead of the turn's own messages, in the record's words. @param {any} c  the loop's compaction config */
@@ -2142,6 +2146,43 @@ async function loopTurn(a, ctl) {
     const into = Array.isArray(last.content) ? last.content : [{ type: "text", text: String(last.content ?? "") }];
     if (!tellShells(into, "after the summary")) return;
     last.content = into;
+  };
+  /**
+   * What the request holds of the chat's mode and of its persona (core/mode-words.js `modeHeardIn`, core/meta-words.js
+   * `metaHeardIn`): what a turn's start said of them last, or a compaction said again since.
+   */
+  const standing = () => ({ mode: modeHeardIn(convo), meta: metaHeardIn(convo) });
+  /**
+   * The mode's and the persona's words a compaction left the turn to say on its next step's results (`standAgain`),
+   * where its own message cannot keep what is put on it.
+   * @type {string[]}
+   */
+  const standOwed = [];
+  /**
+   * After a fold of the turn's rounds or the earlier turns giving way (checkpoint.js "after-compact"): the chat's mode and
+   * the persona's words the request held before it (`held`, `standing`), said again where it took them — an orchestrator's
+   * or a Custom agent's words, which never ride the system prompt, would otherwise go unsaid for the rest of the turn, its
+   * next start alone saying them again. As the request held them, not as the chat stands now: a change while the turn
+   * runs is its next start's to say. A block's going is said again only where the request still holds the block it ended.
+   * On the newest message, which has not gone out: its newest results, which the turn keeps as sent; the turn's own
+   * message where it has no steps yet, kept as its start's words are (`saidAt`); else its next step's results.
+   * @param {{ mode: "read-only" | "lifted" | null, meta: string | null }} held
+   */
+  const standAgain = (held) => {
+    const now = standing();
+    const mode = held.mode && now.mode !== held.mode && !(held.mode === "lifted" && now.mode === null) ? (held.mode === "read-only" ? READ_ONLY_TEXT : READ_ONLY_LIFTED_TEXT) : "";
+    const meta = held.meta && now.meta !== held.meta && !(held.meta === "gone" && now.meta === null) ? (held.meta === "gone" ? META_GONE_TEXT : held.meta) : "";
+    const texts = compose("after-compact", checkpointReader, { mode, meta }).blocks.map((b) => String(b.text));
+    if (!texts.length) return;
+    const last = convo.at(-1);
+    const own = convo.length === workFrom;
+    const here = last?.role === "user" && (own ? !!a.saidAt : convo.length > workFrom && Array.isArray(last.content));
+    if (here) {
+      const content = Array.isArray(last.content) ? last.content : [{ type: "text", text: String(last.content ?? "") }];
+      last.content = [...content, ...texts.map((text) => ({ type: "text", text }))];
+      if (own) for (const text of texts) a.saidAt?.("tail", text);
+    } else standOwed.push(...texts);
+    notes.push(`agent: the compaction took ${[mode && "the chat's mode", meta && "the persona's instructions"].filter(Boolean).join(" and ")} from the request — said again ${here ? "with its next request" : "on its next step's results"}`);
   };
   /** The end-of-turn figure the caller stamps onto the record (null when no window was ever known). */
   const contextTokens = () =>
@@ -2889,6 +2930,8 @@ async function loopTurn(a, ctl) {
    * told one (core/date-words.js); a stretch of steps with no words to the person (core/quiet.js). @param {any[]} results
    */
   const sayAtStepEnd = (results) => {
+    // What a compaction left to say of the mode and the persona, ahead of the rest (`standAgain`).
+    for (const text of standOwed.splice(0)) results.push({ type: "text", text });
     const date = dateDue(convo);
     const line = quiet.due();
     if (!date && !line) return;

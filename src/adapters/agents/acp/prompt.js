@@ -24,12 +24,13 @@ export { MODE_BLOCK, READ_ONLY_LIFTED_WORDS, READ_ONLY_POLICY_WORDS, READ_ONLY_W
 
 /**
  * The chat's Read-only mode as a block of Filament's context for the session, beside the rest that stands: in the
- * agent's system channel where the session opens in it, else ahead of the prompt once, again after its agent compacted,
- * and its end said once the mode is lifted (context.js). None in any other mode.
+ * agent's system channel where the session opens in it, else ahead of the prompt once, again right after its agent
+ * compacted (`steers`, context.js `steeringAgain`), and its end said once the mode is lifted (context.js). None in any
+ * other mode.
  * @param {string | null | undefined} mode  the session's switch, or the policy
  * @returns {import("../context.js").ContextBlock[]}
  */
-export const modeBlocks = (mode) => (mode === "read-only" ? [{ id: MODE_BLOCK, text: READ_ONLY_TEXT, gone: READ_ONLY_LIFTED_WORDS }] : []);
+export const modeBlocks = (mode) => (mode === "read-only" ? [{ id: MODE_BLOCK, text: READ_ONLY_TEXT, gone: READ_ONLY_LIFTED_WORDS, steers: true }] : []);
 
 /** The block of Filament's context that names what its door to the session's MCP servers reaches (s6 g-door). */
 export const DOOR_BLOCK = "mcp";

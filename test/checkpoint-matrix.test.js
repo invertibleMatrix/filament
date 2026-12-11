@@ -34,6 +34,7 @@ const ALL = {
   alsoOpen: "ALSO OPEN",
   started: "STARTED",
   onTask: "ON TASK",
+  standing: "STANDING",
 };
 
 /** A reader's blocks at every moment, by id, with how they reach it. @param {import("../src/app/agent/checkpoint.js").Reader} reader */
@@ -43,7 +44,8 @@ const START = "shell-exits mode meta date file-news still-open sealed where | me
 const MAIN = {
   "turn-start": START,
   switch: "shell-exits mode meta date file-news handover sealed | message",
-  "after-compact": "back sealed | message",
+  // What steers the loop that a fold took, as its request held it, ahead of what comes back (loop.js `standAgain`).
+  "after-compact": "mode meta back sealed | message",
   // The day first, then what is still open where a change waited long in the turn, and the envelopes still sealed where
   // one waited sealed so (still-open.js `waited`; the owner's of 12-03), ahead of what the call met; a stretch of steps
   // with no words to the person last.
@@ -66,7 +68,9 @@ const coding = (mid) => ({
   ...MAIN,
   "turn-start": "file-news still-open sealed where | message",
   switch: "file-news handover sealed | message",
-  "after-compact": `back sealed | ${mid}`,
+  // The blocks of its standing context that steer it, which its own compaction took, after what comes back (context.js
+  // `steeringAgain`).
+  "after-compact": `back standing sealed | ${mid}`,
   action: `still-open sealed memory unplanned drift quiet | ${mid}`,
   note: `on-task | ${mid === "hook" ? "hook" : "steer"}`,
 });
@@ -277,8 +281,10 @@ test("every way what a loop hears differs from what a coding agent hears, as the
 test("the forms: the loop hears what changed in a file, a coding agent its name and count; the files come back to the loop alone", () => {
   assert.equal(textOf(compose("turn-start", READERS.loop, { fileNews: ALL.fileNews }).blocks), "NEWS WITH HUNKS");
   assert.equal(textOf(compose("turn-start", READERS.claude, { fileNews: ALL.fileNews }).blocks), "NEWS BY NAME");
-  assert.deepEqual(compose("after-compact", READERS.loop, ALL).blocks[0].back?.files, ["src/a.js"]);
-  assert.deepEqual(compose("after-compact", READERS.claude, ALL).blocks[0].back, { ...ALL.back, files: [] });
+  /** What comes back, as `reader` hears it. @param {import("../src/app/agent/checkpoint.js").Reader} reader */
+  const backOf = (reader) => compose("after-compact", reader, ALL).blocks.find((b) => b.id === "back")?.back;
+  assert.deepEqual(backOf(READERS.loop)?.files, ["src/a.js"]);
+  assert.deepEqual(backOf(READERS.claude), { ...ALL.back, files: [] });
 });
 
 // FabeleHelper's of 11-10 on the design: what comes back after a coding agent's compaction, never heard by its turn's

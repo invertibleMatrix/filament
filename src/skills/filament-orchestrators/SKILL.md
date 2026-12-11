@@ -49,7 +49,9 @@ description: Load it when the person asks about orchestrators or teams, wants on
   side by side (parallel on), its tools switched off, the worker agents it may ask by itself, then **How it thinks**,
   then its **Skills**: each **In full** whole, each **On demand** named, to load with the skill tool when the work
   needs it. The block goes at the turn's top, never in the system prompt, so picking or switching an orchestrator on
-  the same model keeps the chat's prompt cache. The shipped words: plan on the task graph, give each worker a whole
+  the same model keeps the chat's prompt cache. A compaction that takes the block says it again right after, in the
+  same turn, on Filament's loop and on a coding agent whose compaction Filament sees (else with its next message). The
+  shipped words: plan on the task graph, give each worker a whole
   brief, run independent work in parallel, read each diff and real command output before `apply_changes`.
 - **Skills are each card's own**: the orchestrator's go with it; each worker it launches carries its own card's skills,
   not the orchestrator's (attach those on the worker's card).
