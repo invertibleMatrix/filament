@@ -1707,26 +1707,46 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
    * The run-start of a run file whose run is of one of `kinds` and whose last line is no run-end — read off the event
    * loop, without the lines between: its first line says its kind, and a run's end is written last, or before the lines
    * that came after it, each of which says so (`afterEnd`). Null for any other file, and for one that does not open or
-   * whose first line does not parse; a last line cut short or that does not parse is no run-end.
+   * whose first line does not parse; a last line cut short or that does not parse is no run-end. A file whose size and
+   * time are as they were at its last look (`looked`) is not opened again where that look settles it: a run's first
+   * line never changes, and an ended run stays ended.
    * @param {string} id @param {readonly string[]} kinds @returns {Promise<any>}
    */
   const headLeftOpen = async (id, kinds) => {
     /** @type {import("node:fs/promises").FileHandle | null} */
     let fh = null;
     try {
+      const st = await stat(fileOf(id));
+      const seen = looked.get(id);
+      if (seen && seen.size === st.size && seen.mtimeMs === st.mtimeMs && (seen.ended || seen.kind == null || !kinds.includes(seen.kind))) return null;
       fh = await open(fileOf(id), "r");
       let head = await firstLine(fh);
       // A start too large for a line says its kind and its meta in its body, kept beside the file.
       if (head?.body === true) head = withBody(id, head);
-      if (head?.type !== "run-start" || !kinds.includes(head.kind)) return null;
+      const kind = head?.type === "run-start" && typeof head.kind === "string" ? head.kind : null;
+      if (kind == null) {
+        if (head) looked.set(id, { size: st.size, mtimeMs: st.mtimeMs, kind, ended: false });
+        return null;
+      }
+      // Its last line read now, whatever kind is asked: the next kind's look need not open it again.
       const last = await lastLine(/** @type {import("node:fs/promises").FileHandle} */ (fh)).catch(() => null);
-      return last?.type === "run-end" || last?.afterEnd === true ? null : head;
+      const ended = last?.type === "run-end" || last?.afterEnd === true;
+      looked.set(id, { size: st.size, mtimeMs: st.mtimeMs, kind, ended });
+      return ended || !kinds.includes(kind) ? null : head;
     } catch {
       return null;
     } finally {
       await fh?.close().catch(() => {});
     }
   };
+  /**
+   * What each run file was found to be at its last look (`headLeftOpen`), by its size and time then: its run's kind
+   * (null for a file whose first line is no run's start) and whether it had ended. A start asks for the runs each kind
+   * left open, one kind after another (the sub-agents', the turns'): each file is opened once between them, not once
+   * each — the owner's 747 run files of 12-11 were opened four times over before memory let its requests through.
+   * @type {Map<string, { size: number, mtimeMs: number, kind: string | null, ended: boolean }>}
+   */
+  const looked = new Map();
   const diskRunIds = () => {
     try {
       return readdirSync(dir)
@@ -1922,7 +1942,10 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
      * @returns {Promise<OpenRun[]>}
      */
     async openOnDisk(kind) {
-      const read = await fewAtOnce(diskRunIds(), async (id) => {
+      const ids = diskRunIds();
+      const there = new Set(ids);
+      for (const id of looked.keys()) if (!there.has(id)) looked.delete(id);
+      const read = await fewAtOnce(ids, async (id) => {
         const live = runs.get(id);
         if (live && live.meta.endedAt == null) return null;
         const head = await headLeftOpen(id, [kind]);

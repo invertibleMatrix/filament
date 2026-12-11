@@ -358,6 +358,45 @@ test("a run a crash cut mid-write gets its end on a line of its own: every event
   rmSync(dir, { recursive: true, force: true });
 });
 
+// The owner's start of 12-11: its 747 run files were opened four times over — the sub-agents' runs, another machine's,
+// then each turn kind's — before memory let its requests through, 3 to 5 s after the listen.
+// (fails before: yes — the four looks opened its 40 files 160 times)
+test("a start's looks for each kind's runs left open open each run file once between them, and still see what changed", async () => {
+  const dir = scratch();
+  const bus = createEventBus();
+  const first = createRunLog({ events: bus, dataDir: dir, config: knobs() });
+  const kinds = ["subagent", "remote-subagent", "agent-turn", "coding-agent"];
+  for (let i = 0; i < 40; i++) {
+    const kind = kinds[i % 4];
+    first.startRun({ id: `r${i}`, kind, meta: { chain: `c${i}` } });
+    bus.publish(`run:r${i}`, { type: "tick" });
+    if (i % 5) first.endRun(`r${i}`);
+  }
+  await first.close();
+  const fsp = createRequire(import.meta.url)("node:fs/promises");
+  const realOpen = fsp.open;
+  let opened = 0;
+  fsp.open = (/** @type {any[]} */ ...a) => (opened++, realOpen(...a));
+  syncBuiltinESMExports();
+  const second = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs() });
+  /** @type {Record<string, string[]>} */
+  const found = {};
+  try {
+    for (const kind of kinds) found[kind] = (await second.openOnDisk(kind)).map((o) => o.id).sort();
+    assert.equal(opened, 40 + 6, "each file once; the six left open of the later kinds again, as their kind is asked");
+    assert.deepEqual(found, { subagent: ["r0", "r20"], "remote-subagent": ["r5", "r25"].sort(), "agent-turn": ["r10", "r30"], "coding-agent": ["r15", "r35"] });
+    // One ended since its last look is not found again; one asked for again is.
+    assert.equal(await second.closeOnDisk("r10", { status: "aborted", summary: { error: "left open" } }), true);
+    assert.deepEqual((await second.openOnDisk("agent-turn")).map((o) => o.id), ["r30"]);
+    assert.deepEqual((await second.openOnDisk("subagent")).map((o) => o.id).sort(), ["r0", "r20"]);
+  } finally {
+    fsp.open = realOpen;
+    syncBuiltinESMExports();
+    await second.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // (fails before: yes — its first line was an envelope that names no kind: never found left open)
 test("a run whose start is too large for a line is found left open by its kind, its meta from its body", async () => {
   const dir = scratch();
