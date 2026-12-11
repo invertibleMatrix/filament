@@ -55,7 +55,7 @@ export const THREAD_TOOL_THERE = Object.freeze({
   ...THREAD_TOOL,
   description:
     `${THREAD_TOOL.description} ` +
-    "machine starts it on another machine (the agent tool's list_machines lists them), on the model named or this chat's where it answers there, in this chat's mode as far as that machine lets it, kept to this chat's rules that refuse or ask. It works in a copy of this folder sent there (the person is asked before a project's first copy to a machine), or in folder there. Letters go as with any thread.",
+    "machine starts it on another machine (list_machines lists them), on the model named or this chat's where it answers there, in this chat's mode as that machine allows, kept to this chat's rules that refuse or ask. It works in a copy of this folder sent there (the person is asked before a project's first copy there), or in folder there.",
   input_schema: {
     ...THREAD_TOOL.input_schema,
     properties: {
