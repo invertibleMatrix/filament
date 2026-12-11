@@ -14,11 +14,22 @@ import { until } from "./helpers/wait.js";
 
 const toolUse = (/** @type {string} */ id, /** @type {string} */ name, /** @type {any} */ input) => ({ type: "tool_use", id, name, input });
 const reply = (/** @type {any[]} */ blocks, stop = "end_turn") => anthropicReply("", { model: "brain-model", stop, blocks, usage: { input_tokens: 30, output_tokens: 7 } });
-/** What the model was handed for its last tool call, or null when the last message is no tool result. @param {any} call */
-const lastResult = (call) => {
+/** The tool's own result in the last message, or null when it holds none. @param {any} call */
+const toolResult = (call) => {
   const content = call.body.messages.at(-1).content;
   const r = Array.isArray(content) ? content.find((/** @type {any} */ c) => c?.type === "tool_result") : null;
   return r ? (typeof r.content === "string" ? r.content : JSON.stringify(r.content)) : null;
+};
+/**
+ * What the model was handed for its last tool call — the tool's result, then what Filament said at the call, a text block
+ * of its own after the round's results and never inside one (loop.js `roundResults`) — or null when the last message is
+ * no tool result. @param {any} call
+ */
+const lastResult = (call) => {
+  const result = toolResult(call);
+  if (result == null) return null;
+  const said = call.body.messages.at(-1).content.filter((/** @type {any} */ c) => c?.type === "text").map((/** @type {any} */ c) => c.text);
+  return [result, ...said].join("\n\n");
 };
 
 describe("pitfalls in the agent loop", () => {
@@ -57,9 +68,14 @@ describe("pitfalls in the agent loop", () => {
     const { id } = await said.json();
     /** @type {string[]} */
     const seen = [];
+    /** @type {string[]} */
+    const results = [];
     brain = (call) => {
       const result = lastResult(call);
-      if (result != null) seen.push(result);
+      if (result != null) {
+        seen.push(result);
+        results.push(String(toolResult(call)));
+      }
       if (seen.length === 0) return reply([toolUse("p1", "bash", { command: "echo bare" })], "tool_use");
       if (seen.length === 1) return reply([toolUse("p2", "bash", { command: "env FILAMENT_PITFALL=1 echo wrapped" })], "tool_use");
       return reply([{ type: "text", text: "done" }]);
@@ -69,6 +85,7 @@ describe("pitfalls in the agent loop", () => {
     assert.equal(seen.length, 2, JSON.stringify(seen));
     assert.match(seen[0], new RegExp(`\\n\\n\\[memory ${id} · user said\\] Never run \`echo\` bare in this repo; run it as \`env FILAMENT_PITFALL=1 echo\`\\.$`));
     assert.ok(!seen[1].includes("[memory"), seen[1]);
+    assert.ok(!results[0].includes("[memory"), "Filament's words, never the tool's: after the result, not inside it");
     const runId = r.headers.get("x-filament-request-id");
     const events = (await (await shim.api(`/api/runs/${runId}/events?since=0&limit=5000`)).json()).events;
     assert.deepEqual(

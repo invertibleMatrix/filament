@@ -17,12 +17,16 @@ const reply = (/** @type {string} */ model, /** @type {any[]} */ blocks, stop = 
 const words = (/** @type {string} */ model, /** @type {string} */ text) => reply(model, [{ type: "text", text }]);
 /** The ids of the tool results a call's conversation holds. @param {any} call */
 const answered = (call) => new Set(call.body.messages.flatMap((/** @type {any} */ m) => (Array.isArray(m.content) ? m.content.filter((/** @type {any} */ c) => c?.type === "tool_result").map((/** @type {any} */ c) => c.tool_use_id) : [])));
-/** The newest words a person typed in a call's conversation (a tool result's message carries none). @param {any} call */
+/**
+ * The newest words a person typed in a call's conversation: a tool result's message carries none of theirs, only what
+ * Filament said at the call after the results (loop.js `roundResults`). @param {any} call
+ */
 const newest = (call) => {
   const msgs = call.body.messages;
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i];
     if (m?.role !== "user") continue;
+    if (Array.isArray(m.content) && m.content.some((/** @type {any} */ b) => b?.type === "tool_result")) continue;
     const t = typeof m.content === "string" ? m.content : (m.content || []).filter((/** @type {any} */ b) => b?.type === "text").map((/** @type {any} */ b) => b.text).join("");
     if (t) return t;
   }

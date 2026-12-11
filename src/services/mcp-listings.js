@@ -54,7 +54,7 @@ export function createMcpListings(file, { now = Date.now, log = () => {} } = {})
     const tmp = `${file}.${process.pid}.tmp`;
     try {
       await mkdir(dirname(file), { recursive: true });
-      await writeFile(tmp, JSON.stringify({ version: VERSION, listings: Object.fromEntries(byKey) }));
+      await writeFile(tmp, JSON.stringify({ version: VERSION, listings: Object.fromEntries(byKey) }), { flush: true });
       await rename(tmp, file);
     } catch (/** @type {any} */ e) {
       log("warn", `mcp-listings.json could not be saved (${e?.message || e})`);

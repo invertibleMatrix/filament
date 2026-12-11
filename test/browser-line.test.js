@@ -93,7 +93,7 @@ test("the Browser pane in sight beside the chat: the line keeps its words, its b
   // The panes tell it at each move of what shows — a pane opened, closed, brought in front, the chat switched, the
   // window narrowed till the panes hide — the Browser in sight where it is a tile's tab in front, or on top.
   const app = readFileSync("src/ui/harness/app.js", "utf8");
-  assert.match(app, /\n  onChange: \(\) => \{ paneButtons\?\.paint\(\); browserLine\.inSight\(rail\.front\(\)\.includes\("browser"\)\); \},\n/);
+  assert.match(app, /\n  onChange: \(\) => \{ paneButtons\?\.paint\(\); browserLine\.inSight\(rail\.front\(\)\.includes\("browser"\)\); narrowNav\?\.paint\(\); \},\n/);
 });
 
 // (fails before: yes — the owner's word of 11-02: "the Watch Live button when browser is being used moves when text line

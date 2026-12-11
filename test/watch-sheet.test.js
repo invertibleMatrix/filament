@@ -355,7 +355,7 @@ describe("in a real Filament: the sheet's read, and the press that is of it", ()
 describe("the page asks for a watcher's address as the app's own press", () => {
   test("a read that ends in /address carries the desktop app's key, as the keys' read does", () => {
     const api = readFileSync("src/ui/lib/api.js", "utf8");
-    assert.match(api, /\nconst PRESS_READS = \["\/api\/keys", "\/address"\];\n/);
+    assert.match(api, /\nconst PRESS_READS = \["\/api\/keys", "\/address", "\/api\/remote\/ide-asks"\];\n/);
     assert.match(api, /PRESS_READS\.some\(\(p\) => String\(url\)\.split\("\?"\)\[0\]\.endsWith\(p\)\)/, "matched by the end of its path, its query aside");
   });
 });

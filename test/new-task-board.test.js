@@ -690,7 +690,7 @@ test("the host asks with the first send's own body (NT-D6) plus the draft, keeps
   // (fails before: yes — the design pass of 10-24: a chat started in a folder left the chooser where it was, so the
   // board weighed the chooser's folder while the send used the chat's)
   // A chat with no folder named takes its project's own first (the owner's of 11-08; new-chat-menu-fold.test.js).
-  assert.match(app, /function newChat\(\{ cwd = null, model = null, worksIn = null, held = null, fresh = false \} = \{\}\) \{\n(?:  \/\/[^\n]*\n)+  const carried = [^\n]*\n  const placed = [^\n]*\n  if \(cwd == null\) cwd = placed \?\? null;\n(?:  \/\/[^\n]*\n)+  const into = String\(cwd \?\? ""\)\.trim\(\);\n  if \(into && into !== folderIn\.value\.trim\(\)\) \{\n    folderIn\.value = into;\n    folderIn\.dispatchEvent\(new Event\("input"\)\);/, "a chat started in a folder moves the chooser there");
+  assert.match(app, /function newChat\(\{ cwd = null, model = null, worksIn = null, held = null, fresh = false \} = \{\}\) \{\n(?:  \/\/[^\n]*\n)+  if \(cwd == null && hostFolder\(\)\) cwd = hostFolder\(\);\n  const carried = [^\n]*\n  const placed = [^\n]*\n  if \(cwd == null\) cwd = placed \?\? null;\n(?:  \/\/[^\n]*\n)+  const into = String\(cwd \?\? ""\)\.trim\(\);\n  if \(into && into !== folderIn\.value\.trim\(\)\) \{\n    folderIn\.value = into;\n    folderIn\.dispatchEvent\(new Event\("input"\)\);/, "a chat started in a folder moves the chooser there");
   assert.match(app, /onHeldChange: \(\) => transcript\.startChanged\(\)/);
   assert.match(app, /if \(!chatOf\(state\.currentId\)\?\.chainId\) transcript\.startChanged\(\);/, "the draft's estimate moves the board of an unborn chat only");
   const composer = read("src/ui/harness/composer/composer.js");
