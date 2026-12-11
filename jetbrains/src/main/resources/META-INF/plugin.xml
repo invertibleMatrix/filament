@@ -12,10 +12,18 @@
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.jcef</depends>
-    <!-- The IDE's Terminal, where it has one: Filament's page opens a shell there (FilamentTerminal). -->
-    <depends optional="true" config-file="filament-terminal.xml">org.jetbrains.plugins.terminal</depends>
     <!-- The IDE's own MCP server, where it has one: its tools reach Filament's agents (FilamentIdeTools). -->
     <depends optional="true" config-file="filament-mcp.xml">com.intellij.mcpServer</depends>
+
+    <!-- The IDE's Terminal, where it has one: Filament's page opens a shell there. The Terminal's tab API is in its
+         frontend module, which only a content module may depend on (jetbrains/terminal); it gives FilamentTerminal. -->
+    <content>
+        <module name="filament-jetbrains.terminal" loading="optional"/>
+    </content>
+
+    <extensionPoints>
+        <extensionPoint name="terminal" interface="com.filamentdev.jetbrains.FilamentTerminal" dynamic="true"/>
+    </extensionPoints>
 
     <extensions defaultExtensionNs="com.intellij">
         <toolWindow id="Filament" anchor="right" icon="/icons/filament.png"

@@ -1,28 +1,21 @@
 package com.filamentdev.jetbrains
 
-import com.intellij.openapi.diagnostic.logger
+import com.intellij.openapi.extensions.ExtensionPointName
 import com.intellij.openapi.project.Project
-import org.jetbrains.plugins.terminal.TerminalToolWindowManager
 
 /**
- * The IDE's Terminal, which Filament's page opens in place of a terminal of its own (the Terminal pane's +). Its own
- * class, read only where the Terminal plugin is there (plugin.xml's optional dependency; FilamentHost.terminalHere).
+ * The IDE's Terminal, which Filament's page opens in place of a terminal of its own (the Terminal pane's +). Given by the
+ * plugin's `terminal` content module (jetbrains/terminal), which loads only where the IDE has the Terminal's frontend: the
+ * Terminal's tab API is there alone. None here, and the page keeps its own terminals (FilamentHost.terminalHere).
  */
-object FilamentTerminal {
-    private val LOG = logger<FilamentTerminal>()
+interface FilamentTerminal {
+    /** A new shell tab in the IDE's Terminal, in `folder`, shown and focused; false where the IDE could not open one. */
+    fun open(project: Project, folder: String, name: String): Boolean
 
-    /**
-     * A new shell tab in the IDE's Terminal, in `folder`, shown and focused; false where the IDE could not open one.
-     * Through the Terminal's manager, which 2026.3 marks deprecated: its successor, TerminalToolWindowTabsManager, is in
-     * the Terminal's `intellij.terminal.frontend` module, which a plugin reaches only from a content module of its own
-     * that depends on it — the plugin's build makes none yet.
-     */
-    @Suppress("DEPRECATION")
-    fun open(project: Project, folder: String, name: String): Boolean = try {
-        TerminalToolWindowManager.getInstance(project).createShellWidget(folder, name, true, true)
-        true
-    } catch (e: Exception) {
-        LOG.info("The IDE's Terminal did not open a shell in $folder: ${e.message}")
-        false
+    companion object {
+        private val EP = ExtensionPointName<FilamentTerminal>("com.filamentdev.filament.terminal")
+
+        /** The IDE's Terminal, or null where the `terminal` module did not load. */
+        fun here(): FilamentTerminal? = EP.extensionList.firstOrNull()
     }
 }

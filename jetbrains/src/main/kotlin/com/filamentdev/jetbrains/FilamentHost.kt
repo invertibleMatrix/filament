@@ -6,13 +6,11 @@ import com.google.gson.JsonParser
 import com.intellij.history.LocalHistory
 import com.intellij.ide.GeneralSettings
 import com.intellij.ide.SaveAndSyncHandler
-import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ApplicationNamesInfo
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.editor.colors.EditorColorsManager
-import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
@@ -39,10 +37,12 @@ import javax.swing.UIManager
 object FilamentHost {
     private val LOG = logger<FilamentHost>()
     private val GSON = Gson()
-    private val TERMINAL = PluginId.getId("org.jetbrains.plugins.terminal")
 
-    /** Whether this IDE has its Terminal (a plugin some IDEs leave out or the person turns off). */
-    fun terminalHere(): Boolean = PluginManagerCore.isPluginInstalled(TERMINAL) && !PluginManagerCore.isDisabled(TERMINAL)
+    /**
+     * Whether this IDE has its Terminal (a plugin some IDEs leave out or the person turns off): the plugin's `terminal`
+     * module loaded, which it does only with the Terminal there (FilamentTerminal).
+     */
+    fun terminalHere(): Boolean = FilamentTerminal.here() != null
 
     /**
      * What the IDE does in the page's place, in the profile's words (host-profile.js `PROVIDES`): its editor opens files
@@ -261,10 +261,11 @@ object FilamentHost {
     /** A shell in the IDE's Terminal, in the folder the page names, its tab named as the page says. */
     private fun openTerminal(project: Project, args: JsonObject, answer: Answer) {
         val folder = wholePath(args.text("cwd"))?.takeIf { Files.isDirectory(it) }
-        if (folder == null || !terminalHere()) return answer.done(false)
+        val terminal = FilamentTerminal.here()
+        if (folder == null || terminal == null) return answer.done(false)
         val name = args.text("name")?.take(40) ?: folder.fileName?.toString() ?: "Filament"
         ApplicationManager.getApplication().invokeLater({
-            answer.done(!project.isDisposed && FilamentTerminal.open(project, folder.toString(), name))
+            answer.done(!project.isDisposed && terminal.open(project, folder.toString(), name))
         }, ModalityState.nonModal())
     }
 

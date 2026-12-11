@@ -3,7 +3,9 @@
 The [architecture](../ARCHITECTURE.md) explains the layers; each row below says what one file is and does.
 
 The JetBrains plugin is Kotlin, built with the IntelliJ Platform Gradle Plugin (`jetbrains/build.gradle.kts`; IDEs from
-build 263, `gradle.properties` `sinceBuild`). It runs no Filament of its own: it shows the one running on this computer
+build 263, `gradle.properties` `sinceBuild`), with an optional content module, `terminal` (a Gradle project of its own,
+packaged into the plugin's `lib/modules`), for what the IDE offers plugins from content modules alone. It runs no
+Filament of its own: it shows the one running on this computer
 (listening.json in its data folder) in JCEF, Filament's own page with the IDE's profile in its address
 (`src/ui/harness/lib/host-profile.js`), and answers the page's calls through `window.filamentHost`. Nothing under `src/`
 imports it; it reads from Filament the admin API alone, with the owner key and, where a press may be asked, its page's
@@ -24,7 +26,8 @@ Plugin Verifier for each IDE and, run with **publish**, signs it and uploads it 
 | `jetbrains/src/main/kotlin/com/filamentdev/jetbrains/FilamentToolWindow.kt` | The Filament tool window (a narrow page on the project's folder, `#/new/<folder>`), its badge while something needs the person (`attention`), hidden while the full page comes forward (`hide`) — and shown while it is in front, the full page focused instead (`FilamentToolWindowListener`) —, and its actions: Open Full View, Reload, and the ⋮'s IDE tools, off-screen and development switches. |
 | `jetbrains/src/main/kotlin/com/filamentdev/jetbrains/FilamentTabs.kt` | The full page in an editor tab (`FilamentFile`, `FilamentEditorProvider`): one tab for the harness, moved to the chat asked for; its icon. |
 | `jetbrains/src/main/kotlin/com/filamentdev/jetbrains/FilamentDiff.kt` | Changes' diff in the IDE's diff viewer: each file's last commit (FilamentServer `headSide`) beside the disk, stepping through the files the page sends. |
-| `jetbrains/src/main/kotlin/com/filamentdev/jetbrains/FilamentTerminal.kt` | A shell in the IDE's Terminal at the folder the page names (optional: `filament-terminal.xml`). |
+| `jetbrains/src/main/kotlin/com/filamentdev/jetbrains/FilamentTerminal.kt` | The extension point (`com.filamentdev.filament.terminal`) for a shell in the IDE's Terminal at the folder the page names; `here` gives the `terminal` module's, or null where it did not load (`FilamentHost.terminalHere`). |
+| `jetbrains/terminal/src/main/kotlin/com/filamentdev/jetbrains/terminal/IdeTerminal.kt` | The `terminal` content module (`filament-jetbrains.terminal.xml`, loaded only with the Terminal's `intellij.terminal.frontend`): `FilamentTerminal` through the Terminal's tabs manager, a tab in the terminal the person chose, focused; false where this IDE's experimental tab API differs. |
 | `jetbrains/src/main/kotlin/com/filamentdev/jetbrains/FilamentIdeTools.kt` | The IDE's MCP server as a steady connector of its project's folder (`sync`), its duplicates of the agents' own tools off (`TOOLS_OFF`); the person asked once, the choice changed in the ⋮; what it wrote kept per folder, so the person's own edits stand; a refused press asks the app (FilamentAllow), said here once where it said Not now. |
 | `jetbrains/src/main/kotlin/com/filamentdev/jetbrains/FilamentAllow.kt` | The IDE's page let press by the desktop app (`src/services/ide-asks.js`): `check` as a page loads, `followed` under the app's takeover; `ask` shows the number to press (pages, a notification), followed every 2 s; a code to one waiting page (kept for the next where none), the rest loading once signed in; Not now or a wrong number asked again on the person's word (`declined`). |
 | `jetbrains/src/main/kotlin/com/filamentdev/jetbrains/IdeMcpServer.kt` | The IDE's MCP server as its settings say (on, its port): the mcpserver plugin's public settings alone (optional: `filament-mcp.xml`). |

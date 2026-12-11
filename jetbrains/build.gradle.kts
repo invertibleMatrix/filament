@@ -26,10 +26,12 @@ dependencies {
     intellijPlatform {
         if (localIde.isPresent) local(localIde.get()) else create("IU", providers.gradleProperty("platformVersion").get())
         bundledPlugin("com.intellij.modules.jcef")
-        bundledPlugin("org.jetbrains.plugins.terminal")
         bundledPlugin("com.intellij.mcpServer")
         pluginVerifier()
     }
+    // The `terminal` content module, packaged into the plugin's lib/modules. Run time alone: it builds on the plugin's
+    // own classes, never they on it (FilamentTerminal).
+    runtimeOnly(project(":terminal"))
 }
 
 // The 2026.3 platform runs on Java 25 (its JetBrains Runtime), and its own classes target it. An interface's default

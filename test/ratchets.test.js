@@ -39,8 +39,20 @@ const desktopFiles = walk(join(ROOT, "desktop"))
   .filter((p) => /\.(js|cjs|mjs)$/.test(p))
   .map(rel)
   .sort();
-/** The JetBrains plugin's Kotlin sources, by their whole path (docs/architecture/jetbrains.md). */
-const pluginFiles = (existsSync(join(ROOT, "jetbrains", "src")) ? walk(join(ROOT, "jetbrains", "src")) : [])
+/**
+ * The JetBrains plugin's Kotlin sources, by their whole path (docs/architecture/jetbrains.md): its own and each content
+ * module's, a folder of jetbrains/ with a build of its own (jetbrains/settings.gradle.kts).
+ */
+const PLUGIN = join(ROOT, "jetbrains");
+const pluginProjects = existsSync(PLUGIN)
+  ? [PLUGIN, ...readdirSync(PLUGIN, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && existsSync(join(PLUGIN, e.name, "build.gradle.kts")))
+      .map((e) => join(PLUGIN, e.name))]
+  : [];
+const pluginFiles = pluginProjects
+  .map((p) => join(p, "src"))
+  .filter((p) => existsSync(p))
+  .flatMap((p) => walk(p))
   .filter((p) => p.endsWith(".kt"))
   .map(rel)
   .sort();

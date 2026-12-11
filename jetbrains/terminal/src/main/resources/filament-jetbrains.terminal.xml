@@ -1,0 +1,10 @@
+<!-- The plugin's `terminal` module: loaded only where the IDE has the Terminal's frontend, it gives FilamentTerminal. -->
+<idea-plugin>
+    <dependencies>
+        <module name="intellij.terminal.frontend"/>
+    </dependencies>
+
+    <extensions defaultExtensionNs="com.filamentdev.filament">
+        <terminal implementation="com.filamentdev.jetbrains.terminal.IdeTerminal"/>
+    </extensions>
+</idea-plugin>
