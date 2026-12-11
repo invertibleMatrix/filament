@@ -1,0 +1,22 @@
+<!-- Filament's mark, the app's gold ∫₀¹ (build/icon-mac.png), drawn at the Marketplace's 40 × 40. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="6" x2="0" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F7D48A"/>
+      <stop offset="0.45" stop-color="#E2B66E"/>
+      <stop offset="1" stop-color="#A8743A"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(20 21) scale(1.12) translate(-21.3 -21)">
+  <g fill="none" stroke="url(#gold)" stroke-linecap="round">
+    <path d="M25.3 8.4C24.4 7.1 22.7 7.2 21.8 8.9C20.8 10.8 20.3 13.6 19.7 16.9L17.7 29C17.2 32.2 16.0 34.7 14.3 34.9C13.6 35 13 34.6 12.8 34" stroke-width="1.9"/>
+    <path d="M16.2 15.6L22.7 15.2" stroke-width="0.8"/>
+    <path d="M27.3 8.3L28.6 7.3V11M27.4 11H29.8" stroke-width="0.7" stroke-linejoin="round"/>
+    <ellipse cx="22.9" cy="32.5" rx="1.5" ry="2.3" stroke-width="0.7"/>
+  </g>
+  <g fill="url(#gold)">
+    <circle cx="24.9" cy="9.4" r="1.25"/>
+    <circle cx="13.3" cy="33.3" r="1.25"/>
+  </g>
+  </g>
+</svg>
