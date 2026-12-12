@@ -226,6 +226,20 @@ test("changes to flows cannot evict an outstanding request for input", (t) => {
   assert.equal(journal.read(id, "input.resolved", { cursor }).events.length, 1);
 });
 
+test("flow changes cannot evict a reply that still needs recovery", (t) => {
+  const f = fixture(t, 2);
+  const id = f.journal.issue(f.scope).grant.id;
+  const ask = inputEvent(chatId, { id: "question", open: true });
+  f.journal.capture(ask);
+  f.journal.capture(inputEvent(chatId, { id: "question", open: false }), "replying");
+  for (let i = 0; i < 5; i++)
+    f.journal.capture(flowEvent(chatId, { id: "fl-" + String(i).padStart(8, "0"), state: "removed" }));
+  const journal = f.restart();
+  const cursor = journal.read(id, "input.needed").cursor;
+  journal.capture(ask, "recover");
+  assert.equal(journal.read(id, "input.needed", { cursor }).events.length, 1);
+});
+
 test("more simultaneous questions than the bound signal a resolution gap if an unknown one closes", (t) => {
   const f = fixture(t, 2);
   const id = f.journal.issue(f.scope).grant.id;

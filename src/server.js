@@ -151,6 +151,7 @@ import { createFeeds } from "./services/artifact-feeds.js";
 import { plan, dryRunWith } from "./app/plan.js";
 import { dropForksOf, forkSession } from "./app/fork.js";
 import { createSessions } from "./app/sessions/service.js";
+import { createChatEvents } from "./app/sessions/mcp-events.js";
 import { createMcpServers } from "./app/sessions/mcp-servers.js";
 import { createMcpSignIns } from "./app/sessions/mcp-sign-in.js";
 import { createConnectorDoor } from "./http/mcp-connector.js";
@@ -1563,6 +1564,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     spaceNews?.ended(chainId, turn, failed);
     // Its watchers hear it, as a harness chat's turn (the plan of 11-11): no rounds of Filament's, so no files.
     watchEvents?.turnEnded(chainId, { turn, failed });
+    mcpEvents.turnEnded(chainId, { turn, failed });
     events.publish("turns", { type: "turn", chainId, holder: null });
     threadWaitsMoved(chainId);
   };
@@ -2505,7 +2507,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // Each message of the person's tells letters which chats its agent may write to (the owner's of 11-04).
     letters,
     // Each turn's end, on every engine, to the watchers (the plan of 11-11).
-    turnEnded: (chainId, t) => watchEvents?.turnEnded(chainId, t),
+    turnEnded: (chainId, t) => {
+      watchEvents?.turnEnded(chainId, t);
+      mcpEvents.turnEnded(chainId, t);
+    },
     // A thread's folder archiving put away, made again before a turn of it runs (app/thread-archive.js).
     threadReady: (chainId) => (threadArchive ? threadArchive.ready(chainId) : Promise.resolve(/** @type {{ ok: true }} */ ({ ok: true }))),
     worktreeSets,
@@ -3432,6 +3437,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       return true;
     }
   };
+  const mcpEvents = createChatEvents({
+    file: join(dataDir, "mcp-events.db"), events, memory, sessionTurns, usage, quiet: wordsOwn, watchLapse: sessions.asking, log,
+  });
   // What a woken watcher reads past its events' lines (the plan of 11-11, its w5): a turn's ask, reply, notes and patch;
   // the chat's task graph and goal; a commit move's commits whole — for whoever reads it: nothing of a chat whose
   // words are its own, save to that chat.
@@ -3735,9 +3743,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // come to find them as alerts.
   // A box an older Filament kept as a team's runs the orchestrator that team moved onto (app/teams-moved.js).
   const savedFlows = createSavedFlows({ dataDir, log, movedTeams: () => movedTeams(dataDir, log) });
+  const flowStore = createFlowStore({ dir: dataDir ? join(dataDir, "flows") : null, log, movedTeams: () => movedTeams(dataDir, log) });
   const flows = createFlowRunner({
     worktreeSets,
-    store: createFlowStore({ dir: dataDir ? join(dataDir, "flows") : null, log, movedTeams: () => movedTeams(dataDir, log) }),
+    store: flowStore,
     archive: () => {
       if (!memory.archive) throw Object.assign(new Error(`no archive: flows need it. ${memory.archiveWhy()}`), { status: 409 });
       return memory.archive;
@@ -3955,6 +3964,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     } catch (/** @type {any} */ e) {
       log("warn", `flows: what the last stop cut could not be settled (${e.message})`);
     }
+    if (memory.archive) mcpEvents.recover(flowStore.get);
     // Settle interrupted worktree operations before threads or turns can start using the folders again.
     if (memory.archive && !draining)
       try {
@@ -4560,6 +4570,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     usage,
     ops,
     events,
+    mcpEvents,
     runs,
     memory,
     // The turn lock, for the same reason: a test holds a chat's turn the way a harness turn or a move holds it.
@@ -4863,6 +4874,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           stopGuidanceBus();
           stopSayingWatchers();
           stopWatchingBus();
+          mcpEvents.close();
           stopWatchingShells();
           watching.stop();
           // The terminal pane's shells end too, their ends waited for with the rest below (the service's `ending`).

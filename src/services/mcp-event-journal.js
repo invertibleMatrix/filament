@@ -35,7 +35,7 @@ const SCHEMA = `
     owner TEXT NOT NULL REFERENCES grants(id) ON DELETE CASCADE, chat TEXT NOT NULL,
     source TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (owner, chat, source)
   );
-  CREATE INDEX IF NOT EXISTS by_priority ON transitions (owner, (value = 'open'));
+  CREATE INDEX IF NOT EXISTS by_pending ON transitions (owner, (value IN ('open', 'replying')));
   CREATE TABLE IF NOT EXISTS input_gaps (
     owner TEXT PRIMARY KEY REFERENCES grants(id) ON DELETE CASCADE, seq INTEGER NOT NULL
   );
@@ -86,10 +86,12 @@ function open(file) {
 
 /**
  * @param {{ file: string, audience: (chat: string) => Audience | null, now?: () => number,
- *   capacity?: number, retentionMs?: number, changed?: (id: string) => void, log?: (level: string, message: string) => void }} options
+ *   capacity?: number, retentionMs?: number, changed?: (id: string) => void, empty?: () => void,
+ *   log?: (level: string, message: string) => void }} options
  */
-export function createEventJournal({ file, audience, now = Date.now, capacity = 4096, retentionMs = 86400000, changed = () => {}, log = () => {} }) {
-  let db = existsSync(file) ? open(file) : null;
+export function createEventJournal({ file, audience, now = Date.now, capacity = 4096, retentionMs = 86400000, changed = () => {}, empty = () => {}, log = () => {} }) {
+  /** @type {DatabaseSync | null} */
+  let db = null;
   let closed = false;
   /** @type {ReturnType<typeof setInterval> | null} */
   let timer = null;
@@ -106,6 +108,7 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
     if (!rows.length && timer) {
       clearInterval(timer);
       timer = null;
+      empty();
     }
   }
 
@@ -173,21 +176,28 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
 
   // State and the occurrence it produced commit together. Resolving an input requires an
   // observed open, even when this grant only delivers the resolution.
-  /** @param {DatabaseSync} store @param {string} id @param {Fact} fact @param {boolean} visible */
-  function transition(store, id, { name, data }, visible) {
+  /** @param {DatabaseSync} store @param {string} id @param {Fact} fact @param {boolean} visible
+   * @param {"live" | "replying" | "recover"} mode */
+  function transition(store, id, { name, data }, visible, mode) {
     if ("turn" in data) {
       return visible && !store.prepare("SELECT 1 FROM occurrences WHERE owner = ? AND chat = ? AND turn = ?")
         .get(id, data.chatId, data.turn);
     }
     const source = "flowId" in data ? data.flowId : data.inputId;
     const key = [id, data.chatId, source];
+    const last = store.prepare("SELECT value FROM transitions WHERE owner = ? AND chat = ? AND source = ?").get(...key);
+    if (mode === "recover" && !last) return false;
     if (!visible || name === "input.resolved") {
-      const known = !!store.prepare("DELETE FROM transitions WHERE owner = ? AND chat = ? AND source = ?").run(...key).changes;
-      if (visible && !known && store.prepare("SELECT 1 FROM input_gaps WHERE owner = ?").get(id)) return "gap";
-      return known;
+      // An answer hides its question immediately but the saved pause survives a lost turn.
+      // Keep its marker until the turn releases it. A second close only retires the marker.
+      if (visible && mode === "replying" && last) {
+        store.prepare("UPDATE transitions SET value = 'replying' WHERE owner = ? AND chat = ? AND source = ?").run(...key);
+      } else if (last) {
+        store.prepare("DELETE FROM transitions WHERE owner = ? AND chat = ? AND source = ?").run(...key);
+      } else if (visible && store.prepare("SELECT 1 FROM input_gaps WHERE owner = ?").get(id)) return "gap";
+      return last?.value === "open";
     }
     const value = "state" in data ? data.state : "open";
-    const last = store.prepare("SELECT value FROM transitions WHERE owner = ? AND chat = ? AND source = ?").get(...key);
     if (last?.value === value) return false;
     // REPLACE gives a changed source a new rowid. Bound the most recently changed sources
     // separately so a burst of turns never evicts pending input or a running flow.
@@ -197,7 +207,7 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
       // an unmatched close can no longer safely be assumed to predate the grant.
       const evicted = store.prepare(`DELETE FROM transitions WHERE rowid IN (
         SELECT rowid FROM transitions WHERE owner = ?
-        ORDER BY (value = 'open') DESC, rowid DESC LIMIT -1 OFFSET ?
+        ORDER BY (value IN ('open', 'replying')) DESC, rowid DESC LIMIT -1 OFFSET ?
       ) RETURNING value`).all(id, capacity);
       if (evicted.some((r) => r.value === "open"))
         store.prepare("INSERT OR IGNORE INTO input_gaps (owner, seq) VALUES (?, 0)").run(id);
@@ -216,8 +226,8 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
     return Number(store.prepare("SELECT MAX(seq) AS seq FROM occurrences WHERE owner = ? AND at < ?").get(id, before)?.seq || 0);
   }
 
-  /** @param {Fact | null} fact */
-  function capture(fact) {
+  /** @param {Fact | null} fact @param {"live" | "replying" | "recover"} [mode] */
+  function capture(fact, mode = "live") {
     if (!db || !fact) return;
     const at = now();
     const grants = active(at).filter((grant) => grant.events.includes(fact.name) ||
@@ -231,7 +241,7 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
       for (const grant of grants) {
         const id = grant.id;
         const visible = who?.chatId === fact.data.chatId && allows(grant, who);
-        const change = transition(db, id, fact, visible);
+        const change = transition(db, id, fact, visible, mode);
         if (!change || !visible || !grant.events.includes(event.name)) continue;
         const row = db.prepare("UPDATE grants SET head = head + 1 WHERE id = ? RETURNING head").get(id);
         if (!row) throw new EventReadError("access");
@@ -305,9 +315,28 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
     return { events, start, cursor: encode(truncated || hasMore ? last : head), truncated, hasMore };
   }
 
-  schedule();
+  // Only interrupted sources need reconciliation on startup. Never return raw input ids.
+  function interrupted() {
+    if (!db) return [];
+    const at = now();
+    return db.prepare(`SELECT DISTINCT t.chat, t.source, t.value FROM transitions t
+      JOIN grants g ON g.id = t.owner WHERE g.expires > ? AND t.value IN ('open', 'replying', 'running', 'holds')`)
+      .all(at).map((r) => ({ chatId: String(r.chat), source: String(r.source), state: String(r.value) }));
+  }
+
+  try {
+    if (existsSync(file)) {
+      db = open(file);
+      schedule();
+    }
+  } catch {
+    db?.close();
+    db = null;
+    closed = true;
+    log("warn", "Could not open the MCP event journal. Event access is disabled until restart.");
+  }
   return {
-    issue, authenticate, revoke, capture, read,
+    issue, authenticate, revoke, capture, read, interrupted,
     list: () => active(now()),
     close() {
       closed = true;

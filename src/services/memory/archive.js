@@ -2619,7 +2619,11 @@ export class Archive {
     const row = this.#q(`SELECT c.id, c.project_id, c.kind, json_object(${fields}) AS flags,
       c.parent_id IS NOT NULL OR EXISTS (
         SELECT 1 FROM links WHERE src = c.id AND type IN ('thread', 'beside', 'forked')
-      ) AS child FROM chains c WHERE c.id = ? AND CASE WHEN c.meta_json IS NULL THEN 1
+      ) AS child FROM chains c JOIN projects p ON p.id = c.project_id WHERE c.id = ?
+        AND CASE WHEN p.settings_json IS NULL THEN 1 WHEN json_valid(p.settings_json) THEN
+          json_type(p.settings_json) = 'object' AND NOT COALESCE(json_extract(p.settings_json, '$.display.archived'), 0)
+          ELSE 0 END
+        AND CASE WHEN c.meta_json IS NULL THEN 1
         WHEN json_valid(c.meta_json) THEN json_type(c.meta_json) = 'object' ELSE 0 END`)
       .get(...keys.flatMap((k) => [k, metaPath(k)]), chainId);
     if (!row) return null;

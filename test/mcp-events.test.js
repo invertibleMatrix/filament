@@ -156,6 +156,10 @@ test("a live archive changes the same chat's eligibility on link, privacy change
     const record = { grantId: grant.id, event: eventOccurrence(fact, now), audience: who };
     const replay = () => eventVisible({ ...grant, projectId: who.projectId }, { name: fact.name, chatId: null }, record, read(), now);
     assert.ok(replay());
+    db.setProjectArchived(who.projectId, true);
+    assert.equal(replay(), false);
+    db.setProjectArchived(who.projectId, false);
+    assert.ok(replay());
     db.mergeMeta(thread.id, { hidden: true });
     assert.equal(replay(), false);
     db.mergeMeta(thread.id, { hidden: false });

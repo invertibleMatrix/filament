@@ -26,7 +26,8 @@ import { exchangeOfRun } from "../../core/run-work.js";
 import { eventsOf } from "../../app/sessions/cut-turns.js";
 import { helpersMade, madeIn } from "./artifacts.js";
 import { allowedFolderSoon } from "./folder.js";
-import { PAUSE_KINDS, newFolderRefusal } from "../../app/agent/turn.js";
+import { newFolderRefusal } from "../../app/agent/turn.js";
+import { waitingPause } from "../../app/sessions/mcp-events.js";
 import { askOf, shownCommand } from "../../app/agent/tools.js";
 import { folderYesOf, startedForLead, startedWords, threadAtOf } from "../../app/agent/thread-tool.js";
 import { choicesOf } from "../../app/agent/subagents.js";
@@ -299,12 +300,9 @@ export function sessionRoutes(a) {
    * @param {string} chainId @returns {Ask | null}
    */
   const ownAsk = (chainId) => {
-    const chain = memory.archive?.chainHead(chainId);
-    const p = chain?.native ? memory.archive.metaOf(chainId, ["paused"])?.paused : null;
-    if (!p?.requestId || !PAUSE_KINDS.includes(p.kind) || (Number(p.expires) > 0 && Number(p.expires) <= Date.now())) return null;
+    const p = waitingPause(chainId, memory, sessionTurns, usage);
+    if (!p) return null;
     const at = Number(p.at) || 0;
-    if (Number(sessionTurns?.holder(chain.key)?.since) > at) return null;
-    if (p.answeredBy && usage?.byId?.get(String(p.answeredBy))?.status === "pending") return null;
     const id = String(p.requestId);
     if (p.kind === "ask") {
       const q = askOf(p.pending?.input);
