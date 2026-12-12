@@ -1107,7 +1107,10 @@ span.ys-proj { cursor: inherit; }
 .snew-note { margin: 4px 0 0; font-size: var(--text-ui-sm); line-height: 1.45; }
 /* Pull from… (the Space Apps plan of 10-29): a pulled card's key, each pull's chip in the Tasks head (orange where its
    read failed), the sheet's rows — a label, then its field —, the column map, the move's Always for this board. */
-.sb-key { flex: none; padding: 1px 6px; border-radius: 6px; background: var(--aq-control); color: var(--aq-label); font-size: var(--text-ui-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
+.is-pulled .sb-f { flex-wrap: wrap; }
+.is-pulled .sb-tag { max-width: 100%; overflow-wrap: anywhere; }
+.sb-key { flex: none; max-width: 100%; overflow-wrap: anywhere; padding: 1px 6px; border-radius: 6px; background: var(--aq-control); color: var(--aq-label); font-size: var(--text-ui-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
+.sb-state { color: var(--aq-label-2); font-weight: 500; overflow-wrap: anywhere; }
 .sp-pull-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .sp-pull-chip { font-size: var(--text-ui-xs); }
 .sp-pull-chip.is-bad { color: var(--color-sys-orange-text); }

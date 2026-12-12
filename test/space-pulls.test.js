@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PULL_CARDS_MAX, PULL_PRESETS, backArgs, guessColumn, keyWords, laneOfKey, movedKept, pullCards, pullFault, pullGuess, pullKept, pullRows, toState } from "../src/core/space-pulls.js";
 import { boardWords } from "../src/core/space.js";
+import { runCli } from "../src/cli/main.js";
 import { createSpaceStore } from "../src/services/spaces.js";
 import { createPulls } from "../src/app/space-pulls.js";
 import { moveAsk, pullChipWords } from "../src/ui/harness/lib/space-view.js";
@@ -146,6 +147,30 @@ describe("a pull's core", () => {
     assert.match(words, /A pulled card is an issue of its service, as Filament read it, by its key: the person moves it on the board, and in its service when they say so — not you, with take or move\./);
     assert.doesNotMatch(words, /A card from a dashboard/);
   });
+
+  test("the agent sees the last reported state and the board-only move, never a guessed state", () => {
+    const doc = createSpaceStore({ dir: null, now: () => T }).get("p1");
+    const issue = { title: "GitHub", task: "Login", key: "#42", line: "", column: "doing", stale: true, pulled: true, state: "OPEN", moved: true };
+    const words = boardWords(doc, { nameOf: (c) => c, now: T, fed: { tasks: [issue, { ...issue, key: "#43", state: "", moved: false }], counts: [] } });
+    assert.match(words, /#42 .*OPEN.*here only.*read since failed/);
+    assert.match(words, /#43 .*Status unavailable/);
+  });
+
+  test("the board distinguishes a first read, a failure and a refresh with cached issues", () => {
+    const doc = createSpaceStore({ dir: null, now: () => T }).get("p1");
+    const words = boardWords(doc, { nameOf: (c) => c, now: T, fed: { tasks: [
+      { title: "Linear", task: "Login", column: "doing", line: "", stale: true, pulled: true, state: "Todo", sent: "In Progress" },
+    ], counts: [
+      { title: "Linear", count: 1, more: 0, error: "offline" },
+      { title: "GitHub", count: 0, more: 0, reading: true },
+      { title: "Jira", count: 0, more: 0, error: "unavailable" },
+    ] } });
+    assert.match(words, /Linear could not refresh.*offline/);
+    assert.doesNotMatch(words, /Linear read nothing/);
+    assert.match(words, /GitHub is reading/);
+    assert.match(words, /Jira read nothing yet.*unavailable/);
+    assert.match(words, /Todo, sent In Progress/);
+  });
 });
 
 describe("the store keeps pulls", () => {
@@ -163,7 +188,7 @@ describe("the store keeps pulls", () => {
     assert.deepEqual(Object.keys(store.get("p1").pulls?.[0].moved || {}), ["LIN-43"]);
     store.pullMoved("p1", p.id, "LIN-43", { column: "doing", from: "In Progress", went: "In Progress", always: true }, [{ ...rows[0], state: "In Progress" }]);
     const log = store.get("p1").log.map((e) => e.text);
-    assert.deepEqual(log.slice(-2), ["You moved LIN-43 to In Progress in Linear (mine).", "Moves of Linear (mine)'s cards on this board go back to Linear (mine) without asking you."]);
+    assert.deepEqual(log.slice(-2), ["You asked Linear (mine) to move LIN-43 to In Progress.", "Moves of Linear (mine)'s cards on this board go back to Linear (mine) without asking you."]);
     assert.equal(new Set(store.get("p1").log.map((e) => e.id)).size, store.get("p1").log.length, "each line its own id");
     // Read back by a store that starts again: as kept.
     const again = createSpaceStore({ dir, now: () => T }).get("p1").pulls?.[0];
@@ -227,6 +252,7 @@ describe("the runner", () => {
     let now = T;
     const store = createSpaceStore({ dir: null, now: () => now });
     const p = store.pullSave("p1", linearPull());
+    /** @type {typeof LINEAR | null} */
     let issues = structuredClone(LINEAR);
     /** @type {any[]} */
     const calls = [];
@@ -237,12 +263,12 @@ describe("the runner", () => {
       now: () => now,
       events: { publish: (topic, data) => said.push([topic, data]) },
       tools: () => ({
-        read: async (_p, t) => (calls.push(["read", t.name, t.args]), { ok: true, out: JSON.stringify(issues) }),
+        read: async (_p, t) => (calls.push(["read", t.name, t.args]), issues ? { ok: true, out: JSON.stringify(issues) } : { ok: false, error: "offline" }),
         act: async (_p, t, args) => (calls.push(["act", t.name, args]), o.act ? o.act(args) : { ok: true, said: "Moved." }),
         toolsOf: async () => ({ ok: true, tools: [] }),
       }),
     });
-    return { store, p, pulls, calls, said, set: (/** @type {any[]} */ x) => (issues = x), later: (/** @type {number} */ ms) => (now += ms) };
+    return { store, p, pulls, calls, said, set: (/** @type {typeof LINEAR | null} */ x) => (issues = x), later: (/** @type {number} */ ms) => (now += ms) };
   };
 
   test("the board shown reads it: its first read says it reads, then its cards come, an open Space told", async () => {
@@ -263,8 +289,56 @@ describe("the runner", () => {
     const out = await pulls.move("p1", p.id, { key: "LIN-43", column: "doing", back: true });
     assert.deepEqual(out, { ok: true, went: "In Progress" });
     assert.deepEqual(calls.at(-1), ["act", "update_issue", { id: "LIN-43", state: "In Progress" }]);
-    assert.equal(store.get("p1").log.at(-1)?.text, "You moved LIN-43 to In Progress in Linear.");
+    assert.equal(store.get("p1").log.at(-1)?.text, "You asked Linear to move LIN-43 to In Progress.");
     assert.deepEqual(pulls.cards("p1").tasks.find((c) => c.key === "LIN-43")?.column, "doing");
+  });
+
+  test("a move sent to the service never replaces its last reported status, even through a failed refresh", async () => {
+    const { pulls, p, calls, set } = setup();
+    await pulls.readNow("p1", p.id);
+    const move = (/** @type {string} */ column) => pulls.move("p1", p.id, { key: "LIN-43", column, back: true });
+    const issue = () => pulls.cards("p1").tasks.find((c) => c.key === "LIN-43");
+    const status = () => [issue()?.column, issue()?.state, issue()?.sent, issue()?.stale, issue()?.moved];
+    await move("doing");
+    assert.deepEqual(status(), ["doing", "Todo", "In Progress", false, false]);
+    await move("doing");
+    assert.equal(calls.filter(([kind]) => kind === "act").length, 1);
+    await move("waits");
+    set(null);
+    assert.equal((await pulls.readNow("p1", p.id)).ok, false);
+    assert.deepEqual(status(), ["waits", "Todo", "In Review", true, false]);
+    set(LINEAR);
+    assert.equal((await pulls.readNow("p1", p.id)).ok, true, "a recovery in the same millisecond counts");
+    assert.deepEqual(status(), ["planned", "Todo", undefined, false, false]);
+    await move("doing");
+    set(LINEAR.map((x) => x.identifier === "LIN-43" ? { ...x, status: "In Progress" } : x));
+    await pulls.readNow("p1", p.id);
+    assert.deepEqual(status(), ["doing", "In Progress", undefined, false, false]);
+  });
+
+  test("a local move after a write stands while the reported state stays the same", async () => {
+    const { pulls, p, set } = setup();
+    await pulls.readNow("p1", p.id);
+    const card = () => pulls.cards("p1").tasks.find((c) => c.key === "LIN-43");
+    await pulls.move("p1", p.id, { key: "LIN-43", column: "doing", back: true });
+    await pulls.move("p1", p.id, { key: "LIN-43", column: "waits" });
+    assert.deepEqual([card()?.column, card()?.state, card()?.sent, card()?.moved], ["waits", "Todo", "In Progress", true]);
+    await pulls.move("p1", p.id, { key: "LIN-42", column: "planned" });
+    await pulls.readNow("p1", p.id);
+    assert.deepEqual([card()?.column, card()?.state, card()?.sent, card()?.moved], ["waits", "Todo", undefined, true]);
+    set(LINEAR.map((x) => x.identifier === "LIN-43" ? { ...x, status: "In Progress" } : x));
+    await pulls.readNow("p1", p.id);
+    assert.deepEqual([card()?.column, card()?.state, card()?.moved], ["doing", "In Progress", false]);
+  });
+
+  test("an empty read still counts when the next refresh fails", async () => {
+    const { pulls, p, set, store } = setup();
+    set([]);
+    assert.equal((await pulls.readNow("p1", p.id)).ok, true);
+    set(null);
+    assert.equal((await pulls.readNow("p1", p.id)).ok, false);
+    const words = boardWords(store.get("p1"), { nameOf: (c) => c, now: T, fed: { tasks: [], counts: pulls.cards("p1").counts } });
+    assert.match(words, /Linear could not refresh.*offline/);
   });
 
   test("a move whose tool fails moves nothing and says why; one to a column no state goes to is refused", async () => {
@@ -315,6 +389,8 @@ describe("the page's arithmetic", () => {
     assert.deepEqual(moveAsk(card, shown, "doing"), { back: true, ask: "Move LIN-43 to In Progress in Linear too?", state: "In Progress" });
     assert.deepEqual(moveAsk(card, shown, "waits"), { back: false, why: "No state of Linear goes to Waits for you in this pull's columns: it moves on this board only." });
     assert.deepEqual(moveAsk(card, shown, "planned"), { back: false, why: "Linear says Todo already." });
+    assert.equal(moveAsk({ ...card, sent: "In Progress" }, shown, "planned").back, true);
+    assert.equal(moveAsk({ ...card, sent: "In Progress" }, shown, "doing").back, false);
     assert.deepEqual(moveAsk(card, { ...shown, back: null }, "doing"), { back: false, why: "Linear's pull has no way to move a card back: it moves on this board only." });
   });
 
@@ -403,24 +479,35 @@ describe("end to end over a stand-in Linear", () => {
     assert.equal(turn.status, 200, await turn.clone().text());
     assert.match(told, /from Linear: LIN-42 \\"Login redirect loops\\". Sara/);
     assert.match(told, /A pulled card is an issue of its service/);
+    assert.match(told, /LIN-42 [^\n]*In Progress/);
     const at = `${base}/pulls/${encodeURIComponent(pull.id)}`;
     writeFileSync(log, "");
     const back = await (await shim.api(`${at}/move`, { method: "POST", body: { key: "LIN-43", column: "doing", back: true } })).json();
     assert.deepEqual([back.ok, back.went], [true, "In Progress"]);
     assert.deepEqual(JSON.parse(readFileSync(log, "utf8").trim()), { tool: "update_issue", args: { id: "LIN-43", state: "In Progress" } });
-    assert.equal(back.space.log.at(-1).text, "You moved LIN-43 to In Progress in Linear.");
+    assert.equal(back.space.log.at(-1).text, "You asked Linear to move LIN-43 to In Progress.");
     assert.equal(back.space.pulled.tasks.find((/** @type {any} */ c) => c.key === "LIN-43").column, "doing");
     writeFileSync(log, "");
     const here = await (await shim.api(`${at}/move`, { method: "POST", body: { key: "LIN-42", column: "waits" } })).json();
     assert.deepEqual([here.ok, here.went, readFileSync(log, "utf8")], [true, null, ""], "here only: nothing sent");
     assert.deepEqual(here.space.pulled.tasks.filter((/** @type {any} */ c) => c.key === "LIN-42").map((/** @type {any} */ c) => [c.column, c.moved]), [["waits", true]]);
+    const lines = /** @type {string[]} */ ([]);
+    const args = ["space", "issues", "--project", projectId];
+    const cli = { dataDir: shim.dataDir, out: (/** @type {string} */ s) => lines.push(s), err: (/** @type {string} */ s) => lines.push(s) };
+    assert.equal(await runCli(args, cli), 0, lines.join("\n"));
+    assert.match(lines.join("\n"), /LIN-42.*In Progress.*waits.*here only/);
+    assert.match(lines.join("\n"), /LIN-43.*Todo.*doing.*sent In Progress/);
+    lines.length = 0;
+    assert.equal(await runCli([...args, "--json"], cli), 0);
+    assert.deepEqual(JSON.parse(lines.join("")).tasks, here.space.pulled.tasks);
+    assert.equal(readFileSync(log, "utf8"), "", "no extra service request for the cached cards");
     // Read again: Linear still says In Progress, so it stands; moved to Done there, it is Done here this week.
     const again = await (await shim.api(`${at}/read`, { method: "POST" })).json();
     assert.equal(again.ok, true);
     assert.equal(again.space.pulled.tasks.find((/** @type {any} */ c) => c.key === "LIN-42").column, "waits");
     const done = await (await shim.api(`${at}/move`, { method: "POST", body: { key: "LIN-42", column: "done", back: true, always: true } })).json();
     assert.deepEqual([done.ok, done.went], [true, "Done"]);
-    assert.deepEqual(done.space.log.slice(-2).map((/** @type {any} */ e) => e.text), ["You moved LIN-42 to Done in Linear.", "Moves of Linear's cards on this board go back to Linear without asking you."]);
+    assert.deepEqual(done.space.log.slice(-2).map((/** @type {any} */ e) => e.text), ["You asked Linear to move LIN-42 to Done.", "Moves of Linear's cards on this board go back to Linear without asking you."]);
     const read = await (await shim.api(`${at}/read`, { method: "POST" })).json();
     assert.deepEqual(read.space.pulled.tasks.find((/** @type {any} */ c) => c.key === "LIN-42")?.column, "done", "Linear says Done: in Done this week");
     assert.equal(read.space.pulls[0].always, true);

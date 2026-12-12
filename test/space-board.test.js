@@ -1078,6 +1078,26 @@ describe("the panels", () => {
     assert.ok(reported.length >= 3 && reported.every((r) => r === "Error: the lanes drawn wrong"), reported.join("; "));
   });
 
+  test("pulled cards show the last service state apart from a local move, including on refresh", () => {
+    const { b } = mountBoard([]);
+    /** @type {import("../src/ui/harness/lib/space-view.js").PulledTask} */
+    const issue = { pull: "gh", service: "github", title: "GitHub", key: "42", keyWords: "#42", task: "Fix login", line: "", column: "doing", state: "OPEN", url: "", lane: "", moved: true, at: NOW, stale: false };
+    b.paint([], { pulled: [issue] });
+    const card = () => b.el.querySelector("article[data-pulled]");
+    assert.equal(card().querySelector(".sb-state")?.textContent, "OPEN");
+    assert.equal(card().querySelector(".sb-tag").textContent, "here only");
+    b.paint([], { pulled: [{ ...issue, sent: "CLOSED", moved: false }] });
+    assert.equal(card().querySelector(".sb-state").textContent, "OPEN");
+    assert.equal(card().querySelector(".sb-tag").textContent, "sent CLOSED");
+    b.paint([], { pulled: [{ ...issue, state: "Needs <review>", stale: true, moved: false }] });
+    assert.equal(card().querySelector(".sb-state").textContent, "Needs <review>");
+    assert.match(card().querySelector(".sb-age").textContent, /^as read /);
+    assert.equal(card().querySelector(".sb-tag"), null);
+    b.paint([], { pulled: [{ ...issue, state: "" }] });
+    assert.equal(card().querySelector(".sb-state").textContent, "Status unavailable");
+    assert.equal(card().querySelector(".sb-tag").getAttribute("title"), "Moved on this board only");
+  });
+
   // (fails before: yes — test/css-has.test.js: the title kept clear of the ⋯ by `.sb-card:has(> .sb-dots)`, a :has()
   // before a combinator, which the page's rule keeps out for what it costs)
   test("a card with its ⋯ says so in its class, which keeps its title clear of it: a task's always, a pull's or a dashboard's where its menu is", () => {

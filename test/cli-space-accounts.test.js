@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { EXIT } from "../src/cli/client.js";
 import { runCli } from "../src/cli/main.js";
+import { runSpace } from "../src/cli/space-tools.js";
 import { routineFields } from "../src/core/routines.js";
 import { FAKE_ACP_AGENT, fakeUpstream, startApp } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
@@ -202,4 +203,27 @@ describe("filament agents account and filament space, against a running Filament
     assert.match((await run(["space", "routine", id, "--project", project])).out[0], /\n {2}when: daily at 08:00\n {2}last: [^\n]+ \(Run now\) · needs you: the feed answers 401\n {2}runs on: /);
     assert.equal((await run(["space", "set", "asks", "--unset"])).code, EXIT.ok);
   });
+});
+
+test("space issues scopes the read and distinguishes missing, stale, reading and empty results", async () => {
+  const calls = /** @type {string[]} */ ([]);
+  let page = /** @type {any} */ ({});
+  const client = { get: async (/** @type {string} */ path) => {
+    calls.push(path);
+    return path === "/memory/projects" ? { projects: [{ id: "p1" }, { id: "p2" }] } : page;
+  } };
+  const read = () => runSpace(client, { words: ["issues"], flags: { project: "p2" } });
+  await assert.rejects(runSpace(client, { words: ["issues"], flags: {} }), /name the Space/);
+  assert.deepEqual(calls, []);
+  await assert.rejects(read(), /did not report/);
+  assert.deepEqual(calls, ["/memory/projects", "/space/p2"]);
+  page = { pulled: { tasks: [], counts: [] } };
+  assert.deepEqual((await read()).lines, ["No pulled issues on this board."]);
+  page.pulled.counts.push({ title: "Linear", reading: true }, { title: "GitHub", more: 3, error: "offline" });
+  page.pulled.tasks.push({ title: "GitHub", keyWords: "#9", task: "Bug\n\x1b[31mreport", state: "", column: "doing", stale: true });
+  const out = (await read()).lines.join("\n");
+  assert.match(out, /#9.*Status unavailable.*doing.*last read failed.*Bug report/);
+  assert.match(out, /Linear — reading/);
+  assert.match(out, /GitHub — last read failed/);
+  assert.match(out, /GitHub — 3 more off the board/);
 });

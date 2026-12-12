@@ -779,7 +779,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     const fed = dashboards.feeds(project);
     const pulled = spacePulls.cards(project);
     return {
-      tasks: [...fed.tasks, ...pulled.tasks.map((c) => ({ title: c.title, task: c.task, key: c.keyWords, line: c.line, column: c.column, stale: c.stale, pulled: true }))],
+      tasks: [...fed.tasks, ...pulled.tasks.map((c) => ({ title: c.title, task: c.task, key: c.keyWords, line: c.line, column: c.column, stale: c.stale, pulled: true, state: c.state, sent: c.sent, moved: c.moved }))],
       counts: [...fed.counts, ...pulled.counts],
     };
   };

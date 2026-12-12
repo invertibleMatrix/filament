@@ -33,8 +33,9 @@ export const PULL_CARDS_MAX = 50;
  *   connector and its read-only tool with its args, the paths in its answer — the list (`rows`), each item's key, title
  *   (`name`), state, link (`url`) and line —, the map of each state to a column, how a move goes back (none for Jira in
  *   v1), whether a move goes back without asking (`always`), when it was set up, the cards moved on the board
- * @typedef {{ key: string, title: string, state: string, url: string, line: string }} PullRow  an item of its answer
- * @typedef {{ key: string, title: string, state: string, url: string, line: string, column: Column, moved: boolean }} PullCard
+ * @typedef {{ key: string, title: string, state: string, url: string, line: string, sent?: string }} PullRow
+ *   an item of its answer, with the state sent since that read if any
+ * @typedef {PullRow & { column: Column, moved: boolean }} PullCard
  */
 
 /**
@@ -269,6 +270,11 @@ const webLink = (v) => {
   return /^https?:\/\/[^\s]+$/i.test(s) && s.length <= 2000 ? s : "";
 };
 
+/** A local move follows the last read, a write follows its target until the next read.
+ * @param {PullMoved} m @param {PullRow} row @param {Column} mapped @param {number} week */
+const moveStands = (m, row, mapped, week) =>
+  m.from === row.state || m.from === row.sent || (m.column === "done" && mapped === "done" && m.at >= week);
+
 /**
  * The cards a pull's rows put on the board, `PULL_CARDS_MAX` at most, in its answer's order: each in the column its
  * state maps to — or where the person moved it, while the service still says the state it had then. A row in Done is
@@ -283,9 +289,9 @@ export function pullCards(p, rows, now) {
   /** @type {PullCard[]} */
   const placed = [];
   for (const r of rows) {
-    const mapped = columnOf(p, r.state);
+    const mapped = columnOf(p, r.sent ?? r.state);
     const m = Object.prototype.hasOwnProperty.call(p.moved, r.key) ? p.moved[r.key] : null;
-    const stands = !!m && (m.from === r.state || (m.column === "done" && mapped === "done" && m.at >= week));
+    const stands = !!m && moveStands(m, r, mapped, week);
     const column = stands && m ? m.column : mapped;
     // Moved to Done on the board this week: shown there, as a typed task done this week is.
     if (column === "done" && !(stands && m && m.at >= week)) continue;
@@ -309,7 +315,7 @@ export function movedKept(p, rows, now) {
   const kept = [];
   for (const [k, m] of Object.entries(p.moved)) {
     const r = by.get(k);
-    if (!r || m.from === r.state || (m.column === "done" && columnOf(p, r.state) === "done" && m.at >= week)) kept.push([k, m]);
+    if (!r || moveStands(m, r, columnOf(p, r.sent ?? r.state), week)) kept.push([k, m]);
   }
   return Object.fromEntries(kept.sort((a, b) => a[1].at - b[1].at).slice(-PULL_LIMITS.moved));
 }
@@ -423,10 +429,10 @@ export function pullGuess(out, preset = {}) {
 }
 
 /**
- * A move gone back, as What happened says it: "You moved LIN-42 to In Progress in Linear."
+ * A move gone back, as What happened says it: "You asked Linear to move LIN-42 to In Progress."
  * @param {SpacePull} p @param {string} key @param {string} state
  */
-export const movedWords = (p, key, state) => `You moved ${keyWords(p, key)} to ${state} in ${p.title}.`;
+export const movedWords = (p, key, state) => `You asked ${p.title} to move ${keyWords(p, key)} to ${state}.`;
 
 /** A column as the board heads it. @param {Column} c */
 export const columnWords = (c) => COLUMN_WORDS[c];

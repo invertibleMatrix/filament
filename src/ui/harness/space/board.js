@@ -447,6 +447,7 @@ export function boardPanel(ctx) {
    * @param {import("../lib/space-view.js").PulledTask} f
    */
   function pulledEl(f) {
+    const state = f.state?.trim();
     // Its menu at the face that stands: the board is drawn in place, so the face pressed is the one on the page.
     const face = h("button", { class: "sb-face", type: "button", title: `${f.keyWords} of ${f.title}: open it, move it, start a chat on it`, "aria-haspopup": "menu", onclick: (/** @type {Event} */ e) => ctx.pulledMenu?.(f, /** @type {HTMLElement} */ (e.currentTarget)) },
       h("span", { class: "sb-t" }, f.task),
@@ -455,8 +456,10 @@ export function boardPanel(ctx) {
       face,
       ...(ctx.pulledMenu ? [dots(face.getAttribute("title") || "", (a) => ctx.pulledMenu?.(f, a))] : []),
       h("div", { class: "sb-f" },
-        h("span", { class: "sb-key", title: f.state ? `${f.title} says ${f.state}` : f.keyWords }, f.keyWords),
-        ...(f.moved ? [h("span", { class: "sb-tag", title: `Moved on this board only: ${f.title} still says ${f.state}` }, "here only")] : []),
+        h("span", { class: "sb-key" }, f.keyWords),
+        h("span", { class: "sb-state" }, state || "Status unavailable"),
+        ...(f.sent ? [h("span", { class: "sb-tag", title: "Sent since the last read" }, `sent ${f.sent}`)] : []),
+        ...(f.moved ? [h("span", { class: "sb-tag", title: "Moved on this board only" }, "here only")] : []),
         h("span", { class: "sb-src", title: `From ${f.title}, pulled onto this board` }, h("span", { class: "sb-src-ic", html: ICONS.download }), f.title),
         h("span", { class: "sb-sp" }),
         h("span", { class: "sb-age", title: f.stale ? `Its last read failed: what ${f.title} answered ${lookWords(f.at, now())}` : `Read ${ageWords(f.at, now())}` }, f.stale ? `as read ${lookWords(f.at, now())}` : ageWords(f.at, now()))));

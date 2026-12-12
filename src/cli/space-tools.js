@@ -4,12 +4,13 @@
 // routes those pages write with, so what the person's press weighs there is weighed here too (http/admin/press.js): a
 // model that names a coding agent's mode, and an app's ask that runs at once (`asks run`), are refused from a shell
 // while the desktop app runs. A routine is proposed, switched on and run on its card and its sheet alone.
+import { stripVTControlCharacters } from "node:util";
 import { CliError, EXIT } from "./client.js";
 import { flagValue } from "./flows.js";
 import { need, table } from "./library.js";
 import { projectOf } from "./set.js";
 
-export const SPACE_USAGE = "space [settings | set model|effort|asks <value> | routines | routine <id> | routine <id> model <name>] [--project <folder | name | id>]";
+export const SPACE_USAGE = "space [settings | set model|effort|asks <value> | issues | routines | routine <id> | routine <id> model <name>] [--project <folder | name | id>]";
 
 const enc = encodeURIComponent;
 const SETTINGS = ["model", "effort", "asks"];
@@ -69,7 +70,8 @@ const effortFlag = (r) => {
  */
 export async function runSpace(client, r) {
   const [sub = "settings", ...rest] = r.words;
-  if (!["settings", "set", "routines", "routine"].includes(sub)) throw new CliError(`no space command "${sub}" — filament help space`, EXIT.usage);
+  if (!["settings", "set", "issues", "routines", "routine"].includes(sub)) throw new CliError(`no space command "${sub}" — filament help space`, EXIT.usage);
+  if (sub === "issues" && rest.length) throw new CliError("usage: filament space issues --project <folder | name | id>", EXIT.usage);
   const at = await spaceOf(client, r);
   if (sub === "settings") {
     if (!at) {
@@ -110,6 +112,22 @@ export async function runSpace(client, r) {
   }
   if (!at) throw new CliError(`name the Space: filament space ${sub} --project <folder | name | id>`, EXIT.usage);
   const page = await pageOf(client, at);
+  if (sub === "issues") {
+    const pulled = page.pulled;
+    if (!pulled) throw new CliError("This Filament did not report pulled issues.", EXIT.usage);
+    const cell = (/** @type {string} */ value) => stripVTControlCharacters(value).replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").trim();
+    const rows = [["SOURCE", "ISSUE", "STATUS", "COLUMN", "NOTES", "TITLE"]];
+    for (const c of pulled.tasks) {
+      const notes = [c.sent && `sent ${cell(c.sent)}`, c.moved && "here only", c.stale && "last read failed"].filter(Boolean).join(", ");
+      rows.push([cell(c.title), cell(c.keyWords), cell(c.state || "") || "Status unavailable", cell(c.column), notes, cell(c.task)]);
+    }
+    const lines = rows.length > 1 ? [table(rows)] : [];
+    for (const c of pulled.counts) {
+      if (c.reading || c.error) lines.push(`${cell(c.title)} — ${c.reading ? "reading" : "last read failed"}`);
+      if (c.more) lines.push(`${cell(c.title)} — ${c.more} more off the board`);
+    }
+    return { lines: lines.length ? lines : ["No pulled issues on this board."], json: pulled };
+  }
   /** @type {any[]} */
   const routines = (page.runs?.routines || []).filter((/** @type {any} */ x) => x.state !== "removed");
   if (sub === "routines") {

@@ -600,10 +600,11 @@ export const COMMANDS = [
   {
     name: "space",
     usage: SPACE_USAGE,
-    summary: "The model a Space's agents run on, its effort and what an app's ask does; the model a routine runs on",
+    summary: "A Space's issues, settings, routines and the models its agents run on",
     more: [
       "filament space settings                   Settings › Space: every Space's model, effort and asks, and the Spaces with their own",
       "filament space settings --project <p>     one Space's own, and what its agents run on now",
+      "filament space issues --project <p>       pulled issues, last service status and board column, with local moves marked",
       "filament space set model <name>           every Space's (with --project, that Space's own); effort low…max; asks ask, run or chat",
       "                                          (--unset, or \"\", takes one away)",
       "filament space routines --project <p>     its routines and watchers: id, state, when, the model each runs on",

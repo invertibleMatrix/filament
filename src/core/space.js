@@ -949,11 +949,11 @@ export function placesNews(seen, places) {
 }
 
 /**
- * @typedef {{ title: string, task: string, line: string, column: string, stale: boolean, held?: true, key?: string, pulled?: boolean }} FedCardWords
+ * @typedef {{ title: string, task: string, line: string, column: string, stale: boolean, held?: true, key?: string, pulled?: boolean, state?: string, sent?: string, moved?: boolean }} FedCardWords
  *   a card a kept dashboard put on the board (HarnessV4_Space_Plan S4c), or a pull (the Space Apps plan of 10-29): its
  *   dashboard or service, its words, its column, whether its last read failed — or its source waits for the person's
  *   Keep (`held`, 10-31) —; a pulled one's key as its service says it
- * @typedef {{ tasks: readonly FedCardWords[], counts: readonly { title: string, more: number, error?: string, held?: true }[] }} FedBoard
+ * @typedef {{ tasks: readonly FedCardWords[], counts: readonly { title: string, more: number, count?: number, reading?: boolean, stale?: boolean, error?: string, held?: true }[] }} FedBoard
  */
 
 /**
@@ -976,8 +976,12 @@ export function boardWords(doc, { nameOf, now, self = null, fed = null }) {
   };
   // A held one's read did not fail: it waits for the person's Keep, which no read again or fix mends (found by the review
   // of 10-31: it was said to have failed).
-  const card = (/** @type {FedCardWords} */ f) =>
-    `- from ${f.title}: ${f.key ? `${f.key} ` : ""}"${f.task}"${f.held ? " (as last read: it waits for the person's Keep… before it reads again)" : f.stale ? " (as last read: its read since failed)" : ""}${f.line ? `. ${f.line}` : ""}`;
+  const card = (/** @type {FedCardWords} */ f) => {
+    const issue = f.pulled ? ` (${f.state?.trim() || "Status unavailable"}${f.sent ? `, sent ${f.sent}` : ""}${f.moved ? ", moved here only" : ""})` : "";
+    const age = f.held ? " (as last read: it waits for the person's Keep… before it reads again)" : f.stale ? " (as last read: its read since failed)" : "";
+    const line = f.line ? `. ${f.line}` : "";
+    return `- from ${f.title}: ${f.key ? `${f.key} ` : ""}"${f.task}"${f.pulled ? line + issue + age : age + line}`;
+  };
   const pulled = (fed?.tasks || []).some((f) => f.pulled);
   const dashed = (fed?.tasks || []).some((f) => !f.pulled);
   const from = pulled && dashed ? "from dashboards and pulls" : pulled ? "pulled" : "from dashboards";
@@ -993,7 +997,12 @@ export function boardWords(doc, { nameOf, now, self = null, fed = null }) {
     ...(dashed ? ["A card from a dashboard is a row of its service, as Filament read it: it moves in that service, not with take or move."] : []),
     ...(pulled ? ["A pulled card is an issue of its service, as Filament read it, by its key: the person moves it on the board, and in its service when they say so — not you, with take or move."] : []),
     ...(fed?.counts || [])
-      .map((c) => (c.held ? `${c.title} read nothing yet: a script it runs waits for the person's Keep….` : c.error ? `${c.title} read nothing yet: ${c.error}` : c.more ? `${c.title} has ${c.more} more open rows than the board shows.` : ""))
+      .map((c) => {
+        if (c.held) return `${c.title} read nothing yet: a script it runs waits for the person's Keep….`;
+        if (c.reading) return `${c.title} is reading…`;
+        if (c.error) return `${c.title} ${c.stale || c.count ? "could not refresh" : "read nothing yet"}: ${c.error}`;
+        return c.more ? `${c.title} has ${c.more} more open rows than the board shows.` : "";
+      })
       .filter(Boolean),
   ];
   return `The board (${counts})${blocks.length ? `:\n${blocks.join("\n")}` : ": no tasks yet."}${notes.length ? `\n${notes.join("\n")}` : ""}`;

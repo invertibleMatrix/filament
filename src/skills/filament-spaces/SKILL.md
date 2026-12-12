@@ -117,7 +117,10 @@ repository's Space on another machine comes in marked *another machine*.
 - **Pull from…** (the Tasks head): Linear, GitHub or Jira issues on the board through a connector's read-only tool.
   **Read once** shows what it found, each state with its column; **Moves back** names the tool a move calls (Linear and
   GitHub filled). Its chip's menu: **Read again**, **Moves go back without asking**, **Change this pull…**, **Take it
-  off the board**. Six pulls a board.
+  off the board**. Six pulls a board. Cards, the agent's board read and `filament space issues --project <folder>`
+  show the last reported status. **Here only** means the board column changed locally. **Sent** marks a change
+  requested since the last successful read. The next successful read decides the status. If the last read failed,
+  the old status can still show. **Status unavailable** means the service supplied no state.
 
 ## Drafts, Needs you and Home
 

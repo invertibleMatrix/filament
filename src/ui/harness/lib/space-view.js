@@ -85,11 +85,11 @@ export const DONE_SHOWN = 3;
  *   never read — `held`, as it waits for your Keep
  * @typedef {{ lanes: FedLine[], tasks: FedTask[], counts: FedCount[] }} SpaceFeeds
  * @typedef {{ pull: string, service: string, title: string, key: string, keyWords: string, task: string, line: string,
- *   column: SpaceTask["column"], state: string, url: string, lane: string, moved: boolean, at: number, stale: boolean }} PulledTask
+ *   column: SpaceTask["column"], state: string, sent?: string, url: string, lane: string, moved: boolean, at: number, stale: boolean }} PulledTask
  *   an issue a pull put on the board (the Space Apps plan of 10-29): its pull and service, its key — as its service says
  *   it ("#42") —, its words, its column and its service's state, its link, the lane Start a chat on this names after it,
  *   whether it was moved on the board only, when it was read, faint where its pull's last read failed since
- * @typedef {{ pull: string, title: string, count: number, more: number, done: number, error?: string, reading?: boolean }} PulledCount
+ * @typedef {{ pull: string, title: string, count: number, more: number, done: number, error?: string, reading?: boolean, stale?: boolean }} PulledCount
  *   what a pull put on the board: its cards, its open rows past the most, those kept off as done; why its last read
  *   failed; whether its first read is under way
  * @typedef {{ id: string, service: string, title: string, connection: string, tool: string, args: Record<string, unknown>,
@@ -151,7 +151,7 @@ export function moveAsk(card, pull, column) {
   if (!pull?.back) return { back: false, why: `${card.title}'s pull has no way to move a card back: it moves on this board only.` };
   const state = pull.backStates[column];
   if (!state) return { back: false, why: `No state of ${card.title} goes to ${to} in this pull's columns: it moves on this board only.` };
-  if (state === card.state) return { back: false, why: `${card.title} says ${state} already.` };
+  if (state === (card.sent ?? card.state)) return { back: false, why: card.sent ? `Already sent ${state} to ${card.title}.` : `${card.title} says ${state} already.` };
   return { back: true, ask: `Move ${card.keyWords} to ${state} in ${card.title} too?`, state };
 }
 

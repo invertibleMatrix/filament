@@ -1537,7 +1537,7 @@ export function renderSpace(host, at, cb) {
     menu([
       ...top,
       ...(top.length ? [{ type: "separator" }] : []),
-      ...BOARD_COLUMNS.filter((c) => c.key !== f.column).map((c) => ({ label: `Move to ${c.key === "done" ? "Done" : c.head}`, icon: "arrowRight", desc: `${f.title} says ${f.state || "no state"}`, onClick: () => void moveCard(f, /** @type {import("../lib/space-view.js").SpaceTask["column"]} */ (c.key)) })),
+      ...BOARD_COLUMNS.filter((c) => c.key !== f.column).map((c) => ({ label: `Move to ${c.key === "done" ? "Done" : c.head}`, icon: "arrowRight", desc: `${f.title} last reported ${f.state || "no state"}`, onClick: () => void moveCard(f, /** @type {import("../lib/space-view.js").SpaceTask["column"]} */ (c.key)) })),
       ...(starts.length ? [{ type: "separator" }, ...starts] : []),
     ], { anchor, side: "bottom", align: "start", width: 300 });
   }
@@ -1580,7 +1580,7 @@ export function renderSpace(host, at, cb) {
       };
       const d = dialog({
         title: ask.ask,
-        description: `${f.title} says ${f.state || "no state"} now. Moved on this board only, the card stands there until ${f.title} says another state.`,
+        description: `${f.title} last reported ${f.state || "no state"}.${f.sent ? ` You asked for ${f.sent} since then.` : ""} A local move stands until ${f.title} reports another state.`,
         body: h("label", { class: "sp-move-always-row" }, box, "Always for this board"),
         actions: [
           { label: "Only on this board", variant: "outline", onClick: () => end({ back: false, always: undefined }) },

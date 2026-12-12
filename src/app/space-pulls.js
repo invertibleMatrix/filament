@@ -76,6 +76,8 @@ export function createPulls({ spaces, tools, events = null, now = Date.now, log 
       if (rows.ok) {
         s.rows = rows.rows;
         s.at = now();
+        s.error = "";
+        s.errorAt = 0;
       } else {
         s.error = `${p.connection} › ${p.tool}: ${rows.error}`;
         s.errorAt = now();
@@ -133,9 +135,9 @@ export function createPulls({ spaces, tools, events = null, now = Date.now, log 
      * @param {string} project
      */
     cards(project) {
-      /** @type {{ pull: string, service: string, title: string, key: string, keyWords: string, task: string, line: string, column: string, state: string, url: string, lane: string, moved: boolean, at: number, stale: boolean }[]} */
+      /** @type {{ pull: string, service: string, title: string, key: string, keyWords: string, task: string, line: string, column: string, state: string, sent?: string, url: string, lane: string, moved: boolean, at: number, stale: boolean }[]} */
       const tasks = [];
-      /** @type {{ pull: string, title: string, count: number, more: number, done: number, error?: string, reading?: boolean }[]} */
+      /** @type {{ pull: string, title: string, count: number, more: number, done: number, error?: string, reading?: boolean, stale?: boolean }[]} */
       const counts = [];
       for (const p of spaces.get(project).pulls || []) {
         const s = stateOf(project, p);
@@ -147,8 +149,8 @@ export function createPulls({ spaces, tools, events = null, now = Date.now, log 
         const stale = !!s.error && s.errorAt >= s.at;
         const { cards, more, done } = pullCards(p, s.rows, now());
         for (const c of cards)
-          tasks.push({ pull: p.id, service: p.service, title: p.title, key: c.key, keyWords: keyWords(p, c.key), task: c.title, line: c.line, column: c.column, state: c.state, url: c.url, lane: laneOfKey(p, c.key), moved: c.moved, at: s.at, stale });
-        counts.push({ pull: p.id, title: p.title, count: cards.length, more, done, ...(stale ? { error: s.error } : {}) });
+          tasks.push({ pull: p.id, service: p.service, title: p.title, key: c.key, keyWords: keyWords(p, c.key), task: c.title, line: c.line, column: c.column, state: c.state, ...(c.sent ? { sent: c.sent } : {}), url: c.url, lane: laneOfKey(p, c.key), moved: c.moved, at: s.at, stale });
+        counts.push({ pull: p.id, title: p.title, count: cards.length, more, done, ...(stale ? { stale, error: s.error } : {}) });
       }
       return { tasks, counts };
     },
@@ -199,8 +201,8 @@ export function createPulls({ spaces, tools, events = null, now = Date.now, log 
       if (!p.back) throw refused(409, `${p.title}'s pull has no way to move a card back: it moves on this board only.`);
       const state = toState(p, column);
       if (!state) throw refused(409, `No state of ${p.title} goes to ${COLUMN_WORDS[column]} in this pull's columns: it moves on this board only.`);
-      if (state === row.state) {
-        spaces.pullMoved(project, p.id, key, { column, from: row.state, ...always }, s.rows);
+      if (state === (row.sent ?? row.state)) {
+        spaces.pullMoved(project, p.id, key, { column, from: state, ...always }, s.rows);
         return { ok: true, went: null };
       }
       const busy = `${keyOf(project, p.id)}\n${key}`;
@@ -214,8 +216,9 @@ export function createPulls({ spaces, tools, events = null, now = Date.now, log 
       } finally {
         moving.delete(busy);
       }
-      // The service says it now: the card stands there until it says another.
-      row.state = state;
+      // A successful write places the card. Only a read can say what the service reports.
+      const current = s.rows.find((r) => r.key === key);
+      if (current) current.sent = state;
       spaces.pullMoved(project, p.id, key, { column, from: state, went: state, ...always }, s.rows);
       return { ok: true, went: state };
     },
