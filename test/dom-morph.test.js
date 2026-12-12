@@ -8,7 +8,7 @@ import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { clocked, h, morph, morphChildren, moveIn, on, placeChildren, same, setHtml, standing } from "../src/ui/lib/dom.js";
+import { clocked, h, morph, morphChildren, moveIn, on, placeChildren, same, setHtml, standing, takeApart } from "../src/ui/lib/dom.js";
 
 /** @type {ReturnType<typeof stubDocument>} */
 let doc;
@@ -19,6 +19,22 @@ afterEach(() => doc.restore());
 
 /** The words under a node. @param {any} el */
 const text = (el) => String(el.textContent);
+
+test("taking a drawing apart releases every nested element and its handlers", () => {
+  let clicks = 0;
+  const onclick = () => clicks++;
+  const a = h("button", { onclick }, "first");
+  const b = h("button", { onclick }, "last");
+  const group = h("div", {}, "before", a, "between", b, "after");
+  const page = h("div", { onclick }, group, h("div"));
+  for (const el of [a, b, page]) el.click();
+  assert.equal(clicks, 3);
+  takeApart(page);
+  assert.equal(page.children.length, 0);
+  assert.equal(group.children.length, 0);
+  for (const el of [a, b, page]) el.click();
+  assert.equal(clicks, 3);
+});
 
 describe("morph: a part drawn again keeps its elements", () => {
   // (fails before: yes — dom.js had no update in place: every list was drawn with replaceChildren, a new element each draw)

@@ -130,7 +130,8 @@ export function on(el, type, fn) {
  * of 11-17). @param {any} el
  */
 export function takeApart(el) {
-  for (const k of Array.from(/** @type {any[]} */ (el?.children || []))) {
+  while (el?.lastElementChild) {
+    const k = el.lastElementChild;
     takeApart(k);
     k.remove();
   }

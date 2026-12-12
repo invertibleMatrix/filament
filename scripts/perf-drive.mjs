@@ -17,6 +17,9 @@
 //   node scripts/perf-drive.mjs --app <checkout>        the app of another checkout (a worktree at the commit before a fix)
 //   node scripts/perf-drive.mjs --out <file.json>       the readings as JSON too
 //   node scripts/perf-drive.mjs --only open,type        some measures alone: boot open switch elsewhere type graph idle busy working plan agents soak
+//   node scripts/perf-drive.mjs --only switch,cycle     return to the long chat after one or two other chats, 20 times each
+//   node scripts/perf-drive.mjs --only earlier          reveal its whole history, then leave and return to it
+//   node scripts/perf-drive.mjs --only stream           leave and return while a long markdown answer streams
 //   node scripts/perf-drive.mjs --profile               where each measure's script time went, by file and function
 //   node scripts/perf-drive.mjs --only day --rounds 8   a day's use in rounds (not among the default measures): what
 //                                                       the page keeps after each, and what grew from the first to the last
@@ -196,16 +199,19 @@ async function keptOf(t) {
   await t.send("HeapProfiler.collectGarbage");
   const heap = await t.send("Runtime.getHeapUsage");
   const dom = await t.send("Memory.getDOMCounters");
-  return { heapMB: Math.round((heap.usedSize / 1048576) * 10) / 10, nodes: dom.nodes, listeners: dom.jsEventListeners, documents: dom.documents, turnsDrawn: await t.evaluate(`document.querySelectorAll("section.turn").length`), ...(await t.evaluate(ELEMENTS)) };
+  return { heapMB: Math.round((heap.usedSize / 1048576) * 10) / 10, nodes: dom.nodes, listeners: dom.jsEventListeners, documents: dom.documents, ...(await t.evaluate(ELEMENTS)) };
 }
 /**
  * The elements in the document, and where most of them are: from the body down, the child holding the most, while it
  * holds at least half of its parent's (each step its tag, id, first classes and how many elements it holds).
  */
 const ELEMENTS = `(() => {
-  const all = document.getElementsByTagName("*");
+  const all = document.querySelectorAll("*");
   const held = new Map();
-  for (const el of all) for (let p = el.parentElement; p; p = p.parentElement) held.set(p, (held.get(p) || 0) + 1);
+  for (let i = all.length - 1; i > 0; i--) {
+    const el = all[i], p = el.parentElement;
+    held.set(p, (held.get(p) || 0) + 1 + (held.get(el) || 0));
+  }
   const name = (el) => el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + [...el.classList].slice(0, 2).map((c) => "." + c).join("");
   const heaviest = [];
   for (let at = document.body; at; ) {
@@ -213,7 +219,11 @@ const ELEMENTS = `(() => {
     const top = [...at.children].sort((a, b) => (held.get(b) || 0) - (held.get(a) || 0))[0];
     at = top && (held.get(top) || 0) >= 0.5 * (held.get(at) || 0) ? top : null;
   }
-  return { elements: all.length, heaviest };
+  const transcript = held.get(document.querySelector(".transcript")) || 0;
+  const shelf = held.get(document.querySelector(".transcript-shelf")) || 0;
+  const turnsDrawn = document.querySelectorAll(".transcript section.turn").length;
+  const turnsShelved = document.querySelectorAll(".transcript-shelf section.turn").length;
+  return { elements: all.length, heaviest, transcript, shelf, other: all.length - transcript - shelf, turnsDrawn, turnsShelved };
 })()`;
 /** The page's heap snapshot as DevTools takes it (after a collection of its own), its text. @param {Tools} t */
 async function snapshotOf(t) {
@@ -400,15 +410,30 @@ const INSTRUMENT = `(() => {
   P.longSince = (t) => { const l = P.long.filter((e) => e.at >= t); return { count: l.length, ms: Math.round(l.reduce((s, e) => s + e.ms, 0)), blockingMs: Math.round(l.reduce((s, e) => s + Math.max(0, e.ms - 50), 0)), worst: Math.round(Math.max(0, ...l.map((e) => e.ms))) }; };
   P.startFrames = () => { const f = (P.frames = { gaps: [], last: performance.now(), on: true }); const tick = (t) => { if (!f.on) return; f.gaps.push(t - f.last); f.last = t; requestAnimationFrame(tick); }; requestAnimationFrame(tick); };
   P.stopFrames = () => { const f = P.frames; P.frames = null; if (!f) return []; f.on = false; return f.gaps; };
-  P.settle = (sel, t0, quiet = 400, max = 60000) => new Promise((done) => {
-    let first = document.querySelector(sel) ? performance.now() - t0 : null;
+  P.settle = (id, t0, previous, quiet = 400, max = 60000, empty = false) => new Promise((done) => {
+    let firstMs = null, frameMs = null;
     let last = performance.now();
     let changes = 0;
-    const mo = new MutationObserver((recs) => { changes += recs.length; last = performance.now(); if (first === null && document.querySelector(sel)) first = last - t0; });
+    const ready = () => {
+      if (location.hash.split("/")[2] !== id) return false;
+      const row = document.querySelector(".transcript section.turn");
+      return (row && row !== previous) || (empty && document.querySelector(".transcript-inner.draft"));
+    };
+    const seen = () => {
+      if (firstMs !== null || !ready()) return;
+      firstMs = Math.round(performance.now() - t0);
+      requestAnimationFrame(() => setTimeout(() => {
+        if (ready()) frameMs = Math.round(performance.now() - t0);
+        else firstMs = null;
+      }, 0));
+    };
+    seen();
+    const mo = new MutationObserver((recs) => { changes += recs.length; last = performance.now(); seen(); });
     mo.observe(document.body, { subtree: true, childList: true });
     const check = () => {
       const now = performance.now();
-      if ((first !== null && now - last >= quiet) || now - t0 > max) { mo.disconnect(); done({ firstMs: first === null ? null : Math.round(first), settledMs: first === null ? null : Math.round(last - t0), changes, timedOut: now - t0 > max }); }
+      seen();
+      if ((frameMs !== null && now - last >= quiet) || now - t0 > max) { mo.disconnect(); done({ firstMs, frameMs, settledMs: frameMs === null ? null : Math.round(last - t0), changes, timedOut: now - t0 > max }); }
       else setTimeout(check, 50);
     };
     setTimeout(check, 50);
@@ -576,7 +601,7 @@ function brain(c) {
   let hit = null;
   for (let i = msgs.length - 1; i >= 0 && at < 0; i--) {
     if (msgs[i]?.role !== "user" || hasResults(msgs[i])) continue;
-    hit = /\b(SEED|SMALL|HOLD|SOAK|WORK|PLAN|BUSY|TICK|AGENTS|CHECKS|WIDE|CREW|BUILD) (\d+)\b/.exec(textOf(msgs[i]));
+    hit = /\b(SEED|SMALL|HOLD|SOAK|WORK|PLAN|BUSY|TICK|AGENTS|CHECKS|WIDE|CREW|BUILD|STREAM) (\d+)\b/.exec(textOf(msgs[i]));
     if (hit) at = i;
   }
   if (!hit) return undefined;
@@ -588,6 +613,20 @@ function brain(c) {
   const text = (/** @type {string} */ words) => say([{ type: "text", text: words }], "end_turn");
   const tool = (/** @type {string} */ name, /** @type {any} */ input) => ({ type: "tool_use", id: `tu_${kind}${k}_${round}_${name}`, name, input });
   if (kind === "SMALL" || kind === "SOAK") return text(kind === "SOAK" ? answerOf(k) : `Done: chat ${k} has its answer.`);
+  if (kind === "STREAM") {
+    const answer = Array.from({ length: 40 }, (_, i) => answerOf(k + i)).join("\n\n");
+    if (!b.stream) return text(answer);
+    const chunks = streamOf([{ type: "text", text: answer }], "end_turn").sse;
+    const encoder = new TextEncoder();
+    let next = 0;
+    return { body: new ReadableStream({
+      async pull(controller) {
+        await sleep(50);
+        controller.enqueue(encoder.encode(chunks[next++]));
+        if (next === chunks.length) controller.close();
+      },
+    }) };
+  }
   if (kind === "HOLD") return round === 0 ? say([tool("bash", { command: "sleep 100" })], "tool_use") : text("The long command ended.");
   // The graph moved as an agent at work moves it: a step's part said anew each round, a second apart.
   if (kind === "WORK")
@@ -757,6 +796,8 @@ async function measure(data, seeded) {
   const debug = await freePort();
   const cfg = JSON.parse(readFileSync(join(data, "config.json"), "utf8"));
   cfg.server.port = port;
+  // The seed's absolute archive path would send every new turn back into the seed.
+  cfg.memory.folder = join(data, "mem");
   cfg.upstreams[0].baseUrl = up.url;
   // The long chat stands near its window's compaction line: the turns a measure adds make room as they cross it (the
   // fake answers a compaction's call), never stop to ask.
@@ -769,7 +810,7 @@ async function measure(data, seeded) {
   const t = await harnessOf(debug, port);
   // A chat's row in the left bar: under its project, or in Now (opened, as a person opens it, where it is folded).
   const NOW_OPEN = `(() => { const h = document.querySelector("button.lb-sec.now-head"); if (h && h.getAttribute("aria-expanded") !== "true") h.click(); return true })()`;
-  const row = (/** @type {string} */ id) => `(${NOW_OPEN}, document.querySelector('.sess-row[data-key="chat:${id}"]') || document.querySelector('.now-row[data-chain="${id}"]'))`;
+  const row = (/** @type {string} */ id) => `(${NOW_OPEN}, document.querySelector(${JSON.stringify(`.sess-row[data-key="chat:${id}"]`)}) || document.querySelector(${JSON.stringify(`.now-row[data-chain="${id}"]`)}))`;
   await until(() => t.evaluate(`!!${row(seeded.long)} || null`), 60000, "the long chat's row in the left bar").catch(async (e) => {
     const bar = await t.evaluate(`({ rows: [...document.querySelectorAll(".sess-row, .now-row")].map((r) => r.getAttribute("data-key") || r.getAttribute("data-chain")).slice(0, 16), heads: [...document.querySelectorAll(".lb-sec")].map((h) => h.textContent.trim().slice(0, 40)).slice(0, 12), hash: location.hash })`).catch(() => null);
     throw new Error(`${e.message}; the left bar: ${JSON.stringify(bar)}`);
@@ -800,13 +841,23 @@ async function measure(data, seeded) {
   };
   await step("boot", async () => ({ kept: await keptOf(t), processes: Object.fromEntries(Object.entries(partsOf(app.pid, port)).map(([k, p]) => [k, memOf(p)])) }));
 
-  /** A chat opened from its left-bar row (its address where no row shows it), timed until its turns are drawn and the page is quiet. @param {string} id */
-  const open = async (id) => {
+  /** A chat opened from its left-bar row (its address where no row shows it), timed until its turns are drawn and the page is quiet. @param {string} id @param {{ quiet?: number, empty?: boolean }} [opts] */
+  const open = async (id, { quiet = 400, empty = false } = {}) => {
     const before = await metricsOf(t);
     bytes.start();
-    const s = await t.evaluate(`(async () => { const P = window.__perf; const t0 = performance.now(); const row = ${row(id)}; if (row) row.click(); else location.hash = "#/task/${id}"; const s = await P.settle("section.turn", t0); return { ...s, byRow: !!row, long: P.longSince(t0) }; })()`);
+    const s = await t.evaluate(`(async () => {
+      const P = window.__perf, id = ${JSON.stringify(id)};
+      const previous = location.hash.split("/")[2] === id ? null : document.querySelector(".transcript section.turn");
+      const t0 = performance.now();
+      const row = ${row(id)};
+      if (row) row.click(); else location.hash = "#/task/" + id;
+      const s = await P.settle(id, t0, previous, ${quiet}, 60000, ${empty});
+      return { ...s, byRow: !!row, long: P.longSince(t0) };
+    })()`);
     const after = await metricsOf(t);
-    return { ...s, work: workOf(before, after), read: bytes.stop() };
+    const read = bytes.stop();
+    if (s.frameMs === null) throw new Error("the requested chat did not draw in time");
+    return { ...s, work: workOf(before, after), read };
   };
   await step("open", async () => {
     // Its first open, then back and forth with a short chat: the long chat held by the page from then on.
@@ -816,17 +867,36 @@ async function measure(data, seeded) {
       await open(seeded.small);
       again.push(await open(seeded.long));
     }
-    const slowest = again.reduce((a, b) => ((b.settledMs ?? 0) > (a.settledMs ?? 0) ? b : a));
-    return { first, again: again.map((a) => a.settledMs), againWork: again[again.length - 1], slowest };
+    const slowest = again.reduce((a, b) => (b.frameMs > a.frameMs ? b : a));
+    return { first, again: again.map((a) => a.settledMs), frames: again.map((a) => a.frameMs), againWork: again[again.length - 1], slowest };
   });
-  await step("switch", async () => {
+  /** Return with the long chat still on the shelf, then with it evicted. @param {string[]} via */
+  const switches = async (via) => {
+    await open(seeded.long);
+    for (const id of via) await open(id);
+    await open(seeded.long);
     const k0 = await keptOf(t);
+    const short = [], long = [];
     for (let i = 0; i < 20; i++) {
-      await open(seeded.small);
-      await open(seeded.long);
+      for (const id of via) short.push(await open(id));
+      long.push(await open(seeded.long));
     }
     const k1 = await keptOf(t);
-    return { before: k0, after20: k1, heapGrowthMB: Math.round((k1.heapMB - k0.heapMB) * 10) / 10, nodeGrowth: k1.nodes - k0.nodes, listenerGrowth: k1.listeners - k0.listeners };
+    /** @param {any[]} rows */
+    const timings = (rows) => ({
+      frameMs: spread(rows.map((s) => s.frameMs)),
+      firstMs: spread(rows.map((s) => s.firstMs)),
+      settledMs: spread(rows.map((s) => s.settledMs)),
+      samples: rows.map(({ frameMs, firstMs, settledMs, timedOut, byRow, long, work }) => ({ frameMs, firstMs, settledMs, timedOut, byRow, long, work })),
+    });
+    return { short: timings(short), long: timings(long), before: k0, after20: k1, heapGrowthMB: Math.round((k1.heapMB - k0.heapMB) * 10) / 10, nodeGrowth: k1.nodes - k0.nodes, listenerGrowth: k1.listeners - k0.listeners };
+  };
+  await step("switch", () => switches([seeded.small]));
+  await step("cycle", async () => {
+    const { sessions } = await call(data, port, "/api/memory/sessions?limit=20&client=harness");
+    const third = sessions.find((/** @type {any} */ s) => s.id !== seeded.long && s.id !== seeded.small);
+    if (!third) throw new Error("cycle needs at least two short chats");
+    return switches([seeded.small, third.id]);
   });
   await step("elsewhere", async () => {
     // Turns ending in a chat not on screen, the long one shown: each end the page hears reads the left bar's lists again
@@ -1335,7 +1405,7 @@ async function measure(data, seeded) {
     await open(asides[0]);
     for (let round = 1; round <= ROUNDS; round++) {
       const t0 = Date.now();
-      await open(id);
+      await open(id, { empty: round === 1 });
       const going = (await sendHere(id, `CREW ${round}: build the parts beside me.`)).ended.then(
         () => ({ at: Date.now() }),
         (e) => ({ at: Date.now(), error: String(e?.message || e) }),
@@ -1371,6 +1441,58 @@ async function measure(data, seeded) {
     }
     const [a, b] = [rounds[0], rounds[rounds.length - 1]];
     return { rounds, perRoundKB: rounds.length > 1 ? Math.round(((b.heapMB - a.heapMB) * 1024) / (rounds.length - 1)) : null, ...(HEAP ? { heap: HEAP } : {}), ...(unstopped.length ? { unstopped } : {}) };
+  });
+  await step("stream", async () => {
+    await open(seeded.long);
+    const before = await metricsOf(t);
+    const start = await t.evaluate(`(window.__perf.startFrames(), document.querySelector(".composer .composer-input").focus(), performance.now())`);
+    const first = 100000 + Math.floor(Math.random() * 800000);
+    await t.send("Input.insertText", { text: `STREAM ${first}: explain how each pass works.` });
+    await t.evaluate(`(document.querySelector(".composer button.send").click(), true)`);
+    const has = (/** @type {number} */ n) => t.evaluate(`!![...document.querySelectorAll(".transcript section.turn")].at(-1)?.textContent.includes("Step ${n}:") || null`);
+    try {
+      await until(() => has(first), 30000, "the first streamed heading");
+      const away = await open(seeded.small);
+      // A streaming chat keeps changing. Return as soon as its first frame is ready.
+      const back = await open(seeded.long, { quiet: 0 });
+      const live = await call(data, port, `/api/sessions/${encodeURIComponent(seeded.long)}/live-state`);
+      if (!live?.live) throw new Error("the answer ended before the return to the streaming chat");
+      await until(() => has(first + 39), 30000, "the last streamed heading");
+      await until(async () => !(await call(data, port, `/api/sessions/${encodeURIComponent(seeded.long)}/live-state`))?.live || null, 30000, "the stream's end");
+      await sleep(500);
+      const long = await t.evaluate(`window.__perf.longSince(${start})`);
+      const work = workOf(before, await metricsOf(t));
+      const gaps = await t.evaluate(`window.__perf.stopFrames()`);
+      return { away, back, liveOnReturn: !!live?.live, long, work, frameGaps: spread(gaps) };
+    } finally {
+      await t.evaluate(`(window.__perf.stopFrames(), true)`);
+    }
+  });
+  await step("earlier", async () => {
+    await open(seeded.long);
+    const before = await keptOf(t);
+    const pages = [];
+    for (;;) {
+      const page = await t.evaluate(`(async () => {
+        const button = document.querySelector(".transcript .load-earlier:not(.hidden)");
+        if (!button) return null;
+        const turns = () => document.querySelectorAll(".transcript section.turn").length;
+        const from = turns();
+        const start = performance.now();
+        button.click();
+        await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+        return { from, frameMs: Math.round(performance.now() - start), to: turns() };
+      })()`);
+      if (!page) break;
+      if (page.to <= page.from) throw new Error("Load earlier messages revealed no turns");
+      pages.push(page);
+    }
+    await sleep(1500);
+    const full = await keptOf(t);
+    const away = await open(seeded.small);
+    const shelved = await keptOf(t);
+    const back = await open(seeded.long);
+    return { before, pages, full, away, shelved, back, after: await keptOf(t) };
   });
   t.close();
   await quit(data, app);

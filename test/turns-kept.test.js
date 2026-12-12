@@ -173,6 +173,93 @@ test("a switch to another chat and back keeps the first chat's rows; a third cha
   assert.equal(drawn.get("1").isConnected, false, "the old drawing out of the document");
 });
 
+// (fails before: yes — the shelf kept all the earlier pages, then moved them back just to discard them)
+test("a chat leaves only the page it can show on return, even after Load earlier", () => {
+  const a = chatOf("expanded", 132);
+  tl.render(a);
+  const page = rows();
+  const earlier = host.querySelector(".load-earlier");
+  earlier.onclick();
+  earlier.onclick();
+  const all = rows();
+  assert.equal(all.size, 132);
+  tl.render(chatOf("short", 2));
+  const shelf = host.querySelector(".transcript-shelf");
+  assert.equal(shelf.querySelectorAll("section.turn").length, page.size);
+  assert.equal(all.get("1").isConnected, false);
+  assert.equal(all.get("1").children.length, 0, "no discarded drawing held by a pending frame");
+  tl.render(a);
+  const back = rows();
+  assert.equal(back.size, page.size);
+  for (const [n, row] of page) assert.equal(back.get(n), row, "the newest page kept");
+  earlier.onclick();
+  assert.ok(rows().get("72"));
+  assert.notEqual(rows().get("72"), all.get("72"), "earlier rows can be made anew");
+});
+
+/** The newest turn with a run, its work drawn from the archive when the log is unavailable. */
+const fallback = () => {
+  const [turn] = history.transcriptTurns({ turns: [said(1, { run: true, workCount: 1 })] });
+  assert.ok(history.takeWork(turn, { from: 0, total: 1, next: null, work: [{ role: "assistant", tools: [{ id: "read", name: "read", input: { path: "a.txt" }, result: "text" }] }] }));
+  const part = turn.held.parts.find((/** @type {any} */ p) => p.tools);
+  const open = async () => {
+    rows().get("1").querySelector(".work-fold").open = true;
+    await tl.readWork();
+    tl.foldWork();
+    assert.ok(part.el?.children.length, "the card has its contents");
+    return part.el;
+  };
+  return { turn, open };
+};
+
+// (fails before: yes — the switch took apart every expanded page before it could draw the next chat)
+test("earlier rows leave at once and are dismantled between frames, even on a quick return", async () => {
+  const a = chatOf("return", 64);
+  const { turn, open } = fallback();
+  a.turns[0] = turn;
+  tl.render(a);
+  const original = g.requestIdleCallback;
+  /** @type {Function[]} */
+  const tasks = [];
+  g.requestIdleCallback = (/** @type {Function} */ fn) => tasks.push(fn);
+  try {
+    host.querySelector(".load-earlier").onclick();
+    const old = rows().get("1");
+    const box = await open();
+    tl.render(chatOf("other", 1));
+    assert.equal(old.isConnected, false);
+    assert.equal(tasks.length, 1);
+    assert.ok(old.children.length);
+    tl.render(a);
+    host.querySelector(".load-earlier").onclick();
+    const fresh = rows().get("1");
+    const current = await open();
+    assert.notEqual(current, box);
+    assert.notEqual(fresh, old);
+    for (let i = 0; i < 4 && tasks.length; i++) tasks.shift()?.({ timeRemaining: () => 0 });
+    assert.equal(tasks.length, 0);
+    assert.equal(old.children.length, 0);
+    assert.ok(fresh.isConnected && fresh.children.length);
+    assert.ok(fresh.contains(current) && current.children.length, "the old callback left the new cards alone");
+  } finally {
+    if (original) g.requestIdleCallback = original;
+    else delete g.requestIdleCallback;
+  }
+});
+
+// (fails before: yes — the collapsed turn left room on the shelf for a row outside the newest page)
+test("the page boundary counts collapsed rewinds too", () => {
+  const a = chatOf("rewound", 61);
+  a.turns[4].rewound = { line: "r", from: 5, to: 5 };
+  tl.render(a);
+  assert.equal(rows().size, 59);
+  host.querySelector(".load-earlier").onclick();
+  const first = rows().get("1");
+  assert.equal(rows().size, 60);
+  tl.render(chatOf("elsewhere", 1));
+  assert.equal(first.isConnected, false);
+});
+
 // (fails before: no — each render drew anew; this holds a turn to one row as rows are kept: the chat drawn before kept its
 // row of a turn the chat shown holds too, and the two rows followed the turn's cards)
 test("a turn has one row: the chat shown under another object takes its turns' rows back from the shelf", () => {
@@ -462,9 +549,27 @@ test("a turn past the chat's page lets go of what it read, and reads it again wh
     host.querySelector(".load-earlier").onclick();
     await landed();
     assert.deepEqual([r.asked.sort(), readOf(t3)], [["pg-run-1", "pg-run-2", "pg-run-3"], HOLDS], "drawn again: read again");
+    tl.render(chatOf("next", 1));
+    assert.deepEqual([readOf(t3), readOf(t4)], [LET_GO, HOLDS], "the shelf holds only the newest page's reads");
+    tl.render(chat);
+    host.querySelector(".load-earlier").onclick();
+    await landed();
+    assert.deepEqual(readOf(t3), HOLDS, "loading earlier still works after returning");
   } finally {
     quiet();
   }
+});
+
+// (fails before: yes — retaining the newest run for Plan kept a dismantled box of cards)
+test("the newest run can redraw its archived fallback cards after its row is gone", async () => {
+  const { turn, open } = fallback();
+  const a = { id: "fallback", turns: [turn], live: null };
+  tl.render(a);
+  const box = await open();
+  tl.render(chatOf("elsewhere", 1));
+  tl.render(chatOf("third", 1));
+  tl.render(a);
+  assert.notEqual(await open(), box);
 });
 
 // (fails before: yes — a chat's drawing let go kept every turn's reads, and its archived work's boxes of cards)

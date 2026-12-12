@@ -21,6 +21,7 @@ const g = /** @type {any} */ (globalThis);
 const ADDED = ["requestAnimationFrame", "cancelAnimationFrame", "IntersectionObserver", "ResizeObserver", "getComputedStyle", "localStorage", "sessionStorage"].filter((k) => !(k in g));
 /** The frames the page asked for, run when the test says. @type {(() => void)[]} */
 const frames = [];
+const unwatched = new WeakSet();
 const runFrames = () => {
   for (const fn of frames.splice(0)) fn();
 };
@@ -29,7 +30,11 @@ before(async () => {
   dom = stubDocument();
   g.requestAnimationFrame = (/** @type {() => void} */ fn) => frames.push(fn);
   g.cancelAnimationFrame = () => {};
-  g.IntersectionObserver ||= class { observe() {} unobserve() {} disconnect() {} };
+  g.IntersectionObserver ||= class {
+    observe() {}
+    unobserve(/** @type {Element} */ el) { unwatched.add(el); }
+    disconnect() {}
+  };
   g.ResizeObserver ||= class { observe() {} unobserve() {} disconnect() {} };
   g.getComputedStyle ||= () => ({});
   g.localStorage ||= { getItem: () => null, setItem() {}, removeItem() {} };
@@ -116,6 +121,25 @@ test("the pieces of a reply that come before a frame lay the turn out once, at t
 
 /** The markup a reply's block stands in now. @param {any} md */
 const shown = (md) => [...md.children].map((/** @type {any} */ k) => k.innerHTML).join("");
+
+test("a stream evicted before its frame resumes once on the new row", () => {
+  const { turn, live, chat } = sending(20);
+  live.reply = { blocks: [{ type: "text", text: "Before" }], tailClosed: false };
+  tl.drawBlocks(live);
+  const old = host.querySelector(".transcript section.turn");
+  tl.render({ turns: [], live: null });
+  tl.render({ turns: [], live: null });
+  assert.ok(unwatched.has(old));
+  live.reply.blocks[0].text += " and after";
+  tl.render(chat);
+  runFrames();
+  const current = host.querySelector(".transcript section.turn");
+  assert.notEqual(current, old);
+  assert.equal(old.children.length, 0);
+  assert.equal(turn.segments.length, 1);
+  assert.ok(current.contains(turn.segments[0].el));
+  assert.match(shown(turn.segments[0].el), /Before and after/);
+});
 
 // (fails before: yes — each piece of the reply drew its block again at the next frame, ten pieces in a pace ten draws;
 // and a turn that ended with words still coming had its caret put back by a draw that waited)

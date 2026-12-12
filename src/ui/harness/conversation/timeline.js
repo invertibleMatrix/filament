@@ -2062,20 +2062,37 @@ export function createTimeline(host, cb) {
     return view.get(turn);
   }
 
+  // Only one discarded drawing may wait. Disconnect its rows and observers on
+  // the switch, then release their descendants in short breaks between frames.
+  /** @type {Element[]} */
+  const discarded = [];
+  /** @param {IdleDeadline} deadline */
+  function dismantle(deadline) {
+    const end = performance.now() + 4;
+    do {
+      takeApart(discarded.pop());
+    } while (discarded.length && (deadline.didTimeout || deadline.timeRemaining() > 1) && performance.now() < end);
+    if (discarded.length) requestIdleCallback(dismantle, { timeout: 100 });
+  }
+
   /**
    * A turn's row out of the transcript and taken apart (`takeApart`), no longer watched — its bubble's clamp read before
    * the bubble goes —, what it holds that is none of its own taken out whole first: the thread's facts under a brief
-   * (`cb.briefFoot`) are the header's one element, which it paints again only as they change. @param {any} v
+   * (`cb.briefFoot`) are the header's one element, which it paints again only as they change. @param {any} turn @param {any} v
    */
-  function takeRowApart(v) {
+  function takeRowApart(turn, v, later = false) {
+    if (layoutDue.get(turn) === v) layoutDue.delete(turn);
+    // The Plan can keep a run's alignment. Its archived card boxes belong to the discarded row.
+    for (const p of turn.held?.parts || []) if (p.el) Object.assign(p, { el: undefined, drawn: undefined });
     const foot = cb.briefFoot?.();
     if (foot && v.root.contains(foot)) foot.remove();
     const bubble = v.userEl.querySelector?.(".u-bubble, .brief-text");
     if (bubble) clampSeen?.unobserve(bubble);
-    takeApart(v.root);
     v.root.remove();
     nearScreen?.unobserve(v.root);
     loadsOf.delete(v.root);
+    if (later) discarded.push(v.root);
+    else takeApart(v.root);
   }
 
   /**
@@ -2083,9 +2100,9 @@ export function createTimeline(host, cb) {
    * turn read from its session makes them anew at its next draw (`drawTurn`); the elements they held, each holding its
    * parent, held a whole drawing off the page for as long as the page kept the chat. @param {any} turn @param {any} v
    */
-  function dropView(turn, v) {
-    takeRowApart(v);
-    view.delete(turn);
+  function dropView(turn, v, drawn = view, later = false) {
+    takeRowApart(turn, v, later);
+    drawn.delete(turn);
     turnTops = null;
     if (turn.history && !LIVE.has(turn.status)) turn.segments = [];
   }
@@ -2095,7 +2112,7 @@ export function createTimeline(host, cb) {
    *  @param {any} c @param {Map<any, any>} drawn */
   function letDrawingGo(c, drawn) {
     for (const [t, v] of drawn) {
-      takeRowApart(v);
+      takeRowApart(t, v);
       if (t.history && !LIVE.has(t.status)) t.segments = [];
     }
     drawn.clear();
@@ -2898,6 +2915,21 @@ export function createTimeline(host, cb) {
           if (!v) continue;
           onShelf?.view.delete(t);
           view.set(t, v);
+        }
+        // Returning starts at the newest page. Moving earlier pages to the shelf
+        // would keep them there only to move them back and discard them.
+        const prior = before?.turns || [];
+        if (onShelf && (hiddenOf.get(before) ?? 0) < prior.length - PAGE) {
+          const latest = new Set(prior.slice(-PAGE));
+          const older = [];
+          const later = !discarded.length && typeof requestIdleCallback === "function";
+          for (const [t, v] of onShelf.view) {
+            if (latest.has(t)) continue;
+            dropView(t, v, onShelf.view, later);
+            older.push(t);
+          }
+          letReadsGo(onShelf.chat, older);
+          if (later && discarded.length) requestIdleCallback(dismantle, { timeout: 100 });
         }
         // Each moved where it goes, out of the document at no point between: the rows shown again into the transcript
         // first (placed in their order below), then those of the chat that was on screen to the shelf. A pictures strip

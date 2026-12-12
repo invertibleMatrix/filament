@@ -51,11 +51,12 @@ export function copyFakeAcp(dir) {
  */
 
 /**
- * @typedef {object} UpstreamReply  What the script answers with. Exactly one of json / sse / text / drop.
+ * @typedef {object} UpstreamReply  What the script answers with. Exactly one of json / sse / body / text / drop.
  * @property {number} [status]
  * @property {Record<string, string>} [headers]
  * @property {any} [json]
  * @property {Array<{event?: string, data: any}|string>} [sse]  events (data objects are JSON-encoded) or raw lines
+ * @property {ReadableStream<Uint8Array>} [body]  a timed stream of raw chunks
  * @property {string} [text]
  * @property {boolean} [drop]  the connection closed with no answer: the caller cannot reach the provider
  */
