@@ -35,7 +35,10 @@ const SCHEMA = `
     owner TEXT NOT NULL REFERENCES grants(id) ON DELETE CASCADE, chat TEXT NOT NULL,
     source TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (owner, chat, source)
   );
-  CREATE INDEX IF NOT EXISTS by_owner ON transitions (owner);
+  CREATE INDEX IF NOT EXISTS by_priority ON transitions (owner, (value = 'open'));
+  CREATE TABLE IF NOT EXISTS input_gaps (
+    owner TEXT PRIMARY KEY REFERENCES grants(id) ON DELETE CASCADE, seq INTEGER NOT NULL
+  );
 `;
 
 export class EventReadError extends Error {
@@ -179,7 +182,9 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
     const source = "flowId" in data ? data.flowId : data.inputId;
     const key = [id, data.chatId, source];
     if (!visible || name === "input.resolved") {
-      return !!store.prepare("DELETE FROM transitions WHERE owner = ? AND chat = ? AND source = ?").run(...key).changes;
+      const known = !!store.prepare("DELETE FROM transitions WHERE owner = ? AND chat = ? AND source = ?").run(...key).changes;
+      if (visible && !known && store.prepare("SELECT 1 FROM input_gaps WHERE owner = ?").get(id)) return "gap";
+      return known;
     }
     const value = "state" in data ? data.state : "open";
     const last = store.prepare("SELECT value FROM transitions WHERE owner = ? AND chat = ? AND source = ?").get(...key);
@@ -187,9 +192,16 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
     // REPLACE gives a changed source a new rowid. Bound the most recently changed sources
     // separately so a burst of turns never evicts pending input or a running flow.
     store.prepare("INSERT OR REPLACE INTO transitions (owner, chat, source, value) VALUES (?, ?, ?, ?)").run(...key, value);
-    if (!last) store.prepare(`DELETE FROM transitions WHERE rowid IN (
-      SELECT rowid FROM transitions WHERE owner = ? ORDER BY rowid DESC LIMIT -1 OFFSET ?
-    )`).run(id, capacity);
+    if (!last) {
+      // Only another outstanding question may displace a question. If this ever happens,
+      // an unmatched close can no longer safely be assumed to predate the grant.
+      const evicted = store.prepare(`DELETE FROM transitions WHERE rowid IN (
+        SELECT rowid FROM transitions WHERE owner = ?
+        ORDER BY (value = 'open') DESC, rowid DESC LIMIT -1 OFFSET ?
+      ) RETURNING value`).all(id, capacity);
+      if (evicted.some((r) => r.value === "open"))
+        store.prepare("INSERT OR IGNORE INTO input_gaps (owner, seq) VALUES (?, 0)").run(id);
+    }
     return true;
   }
 
@@ -219,10 +231,16 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
       for (const grant of grants) {
         const id = grant.id;
         const visible = who?.chatId === fact.data.chatId && allows(grant, who);
-        if (!transition(db, id, fact, visible) || !visible || !grant.events.includes(event.name)) continue;
+        const change = transition(db, id, fact, visible);
+        if (!change || !visible || !grant.events.includes(event.name)) continue;
         const row = db.prepare("UPDATE grants SET head = head + 1 WHERE id = ? RETURNING head").get(id);
         if (!row) throw new EventReadError("access");
         const seq = Number(row.head);
+        if (change === "gap") {
+          db.prepare("UPDATE input_gaps SET seq = ? WHERE owner = ?").run(seq, id);
+          wake.push(id);
+          continue;
+        }
         const record = JSON.stringify({ grantId: id, audience: who, event });
         db.prepare("INSERT INTO occurrences (owner, seq, at, name, chat, turn, record) VALUES (?, ?, ?, ?, ?, ?, ?)")
           .run(id, seq, at, event.name, fact.data.chatId, "turn" in fact.data ? fact.data.turn : null, record);
@@ -254,7 +272,9 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
     if (since > head) throw new EventReadError("cursor");
     const expired = aged(db, id, at - retentionMs);
     if (expired) discard(db, id, expired);
-    const floor = Math.max(Number(row.floor), expired, maxAgeMs === undefined ? 0 : aged(db, id, at - maxAgeMs));
+    const missing = name === "input.resolved" ? db.prepare("SELECT seq FROM input_gaps WHERE owner = ?").get(id) : null;
+    const floor = Math.max(Number(row.floor), Number(missing?.seq || 0), expired,
+      maxAgeMs === undefined ? 0 : aged(db, id, at - maxAgeMs));
     const first = Math.max(since, floor);
     const truncated = first > since;
     const start = encode(first);

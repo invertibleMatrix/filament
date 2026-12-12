@@ -214,6 +214,37 @@ test("transition bookkeeping stays bounded per grant even with abandoned inputs 
   } finally { db.close(); }
 });
 
+test("changes to flows cannot evict an outstanding request for input", (t) => {
+  const f = fixture(t, 2);
+  const id = f.journal.issue(f.scope).grant.id;
+  f.journal.capture(inputEvent(chatId, { id: "question", open: true }));
+  for (let i = 0; i < 10; i++)
+    f.journal.capture(flowEvent(chatId, { id: "fl-" + String(i).padStart(8, "0"), state: "removed" }));
+  const journal = f.restart();
+  const cursor = journal.read(id, "input.resolved").cursor;
+  journal.capture(inputEvent(chatId, { id: "question", open: false }));
+  assert.equal(journal.read(id, "input.resolved", { cursor }).events.length, 1);
+});
+
+test("more simultaneous questions than the bound signal a resolution gap if an unknown one closes", (t) => {
+  const f = fixture(t, 2);
+  const id = f.journal.issue(f.scope).grant.id;
+  for (const question of ["one", "two", "three"]) f.journal.capture(inputEvent(chatId, { id: question, open: true }));
+  const journal = f.restart();
+  const cursor = journal.read(id, "input.resolved").cursor;
+  const turns = journal.read(id, name).cursor;
+  journal.capture(inputEvent(chatId, { id: "one", open: false }));
+  const gap = journal.read(id, "input.resolved", { cursor });
+  assert.ok(gap.truncated);
+  assert.deepEqual(gap.events, []);
+  assert.notEqual(gap.cursor, cursor);
+  assert.equal(journal.read(id, name, { cursor: turns }).truncated, false);
+  journal.capture(inputEvent(chatId, { id: "three", open: false }));
+  const resumed = journal.read(id, "input.resolved", { cursor: gap.cursor });
+  assert.equal(resumed.truncated, false);
+  assert.equal(resumed.events.length, 1);
+});
+
 test("age bounds return a fresh position, including when the entire history expired", (t) => {
   const { journal, scope, state } = fixture(t, 6, 200);
   const id = journal.issue(scope).grant.id;
