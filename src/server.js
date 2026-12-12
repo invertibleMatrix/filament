@@ -152,6 +152,7 @@ import { plan, dryRunWith } from "./app/plan.js";
 import { dropForksOf, forkSession } from "./app/fork.js";
 import { createSessions } from "./app/sessions/service.js";
 import { createChatEvents } from "./app/sessions/mcp-events.js";
+import { createThreadViews } from "./app/sessions/thread-views.js";
 import { createMcpServers } from "./app/sessions/mcp-servers.js";
 import { createMcpSignIns } from "./app/sessions/mcp-sign-in.js";
 import { createConnectorDoor } from "./http/mcp-connector.js";
@@ -1668,6 +1669,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    * @type {ReturnType<typeof createThreadArchive> | null}
    */
   let threadArchive = null;
+  /** @type {ReturnType<typeof createThreadViews> | null} */
+  let threadViews = null;
   // A chat's settings written: the feed's `settings` word (above), which says too whether the write put the chat in the
   // archive or brought it back (`archived`, `unarchived`) — a page's chats that name it among their threads hold it so
   // at once (ui/harness/app.js `threadArchivedNow`) —, and the thread's folder put away or made again.
@@ -1678,6 +1681,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     switchWeigh(chainId);
     // A thread on another machine archived or brought back here: its chat there with it (app/remote-threads.js).
     if (payload.archived) {
+      threadViews?.archived(chainId);
       threadArchive?.archived(chainId);
       remoteThreads?.archived(chainId);
     }
@@ -4041,6 +4045,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     pluginServers: (p) => plugins.serversAt(pluginPlaces.onAt(p.scope), { project: p.projectId, chat: p.chainId, cwd: p.cwd }).map((s) => ({ ...s, onPlace: pluginPlaces.placeOn(s.plugin, p.scope) })),
     // A plugin that brings connectors alone stands for them under Connectors: off at a place, its row stays there, off.
     pluginsOff: (p) => plugins.serversOff(pluginPlaces.onAt(p.scope), { project: p.projectId, chat: p.chainId, cwd: p.cwd }).map((s) => ({ ...s, offHere: pluginPlaces.at(s.plugin, p.scope).here })) });
+  threadViews = createThreadViews({ memory, devices, machines, self: () => machine.get().id, quiet: wordsOwn, sessions, runs, liveWords });
   const handleAdmin = createAdminHandler({
     config,
     log,
@@ -4057,6 +4062,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     mcp,
     mcpServers,
     mcpEvents,
+    threadViews,
     mcpSignIns,
     providers,
     assistant,

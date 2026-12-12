@@ -26,6 +26,7 @@ import { fileRoutes } from "./files.js";
 import { gitRoutes } from "./git.js";
 import { terminalRoutes } from "./terminal.js";
 import { mcpServerRoutes } from "./mcp-servers.js";
+import { threadViewRoutes } from "./thread-views.js";
 import { mcpEventRoutes } from "./mcp-events.js";
 import { providerRoutes } from "./providers.js";
 import { modelRouteRoutes } from "./model-routes.js";
@@ -53,7 +54,7 @@ export const REVOKED_GRACE_MS = 1000;
 
 /**
  * @param {any} a  the admin context: { config, log, usage, ops, memory, health, bridge, agentBridges, accounts, logins,
- *   codingAgents, mcp, mcpServers, mcpEvents, mcpSignIns, providers, assistant,
+ *   codingAgents, mcp, mcpServers, mcpEvents, threadViews, mcpSignIns, providers, assistant,
  *   alerts, events, sseClients, liveAborts, qoderLogins, overrides, VERSION, startedAt, dataDir, cfgForModels,
  *   discover, catalogue, persistModelCache, discoveryOf, ownNames, keyedFor, labelsFor, dryRun, sessions,
  *   teams, agentCards, artifacts, spaces, spaceSync, dashboards, spaceDrafts, routines, results, letters, flows, savedFlows, spaceNames, projectSymbols, destinationFor, stopApi, drain, isDraining, onShutdown, runs, browsers, browserHost,
@@ -78,6 +79,7 @@ export function createAdminHandler(a) {
     ...terminalRoutes(a),
     ...mcpServerRoutes(a),
     ...mcpEventRoutes(a),
+    ...threadViewRoutes(a),
     ...providerRoutes(a),
     ...modelRouteRoutes(a),
     ...artifactRoutes(a),

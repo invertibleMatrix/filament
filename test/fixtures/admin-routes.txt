@@ -28,6 +28,7 @@ DELETE /api/space/*/pulls/*
 DELETE /api/space/*/routines/*
 DELETE /api/space/*/tasks/*
 DELETE /api/space/*/tasks/*/files/*
+DELETE /api/thread-views/*
 DELETE /api/token-calib
 DELETE /api/upstreams/*
 GET /api/acp/*/offer
@@ -197,6 +198,7 @@ GET /api/sessions/*/subagents/views
 GET /api/sessions/*/switch
 GET /api/sessions/*/switch/weights
 GET /api/sessions/*/thread-cards
+GET /api/sessions/*/thread-view
 GET /api/sessions/*/threads
 GET /api/sessions/*/transcript
 GET /api/sessions/*/turns/*/calls/*/change
@@ -242,6 +244,7 @@ GET /api/subagents/slots
 GET /api/telemetry
 GET /api/templates
 GET /api/terminal
+GET /api/thread-views
 GET /api/token-calib
 GET /api/transfers/back/*
 GET /api/transfers/haves
@@ -459,6 +462,8 @@ POST /api/sessions/*/subagents/*/send
 POST /api/sessions/*/subagents/*/stop
 POST /api/sessions/*/subagents/enhance
 POST /api/sessions/*/switch
+POST /api/sessions/*/thread-view
+POST /api/sessions/*/thread-view-read
 POST /api/sessions/*/threads
 POST /api/sessions/*/turns
 POST /api/sessions/*/wait/skip
@@ -517,6 +522,7 @@ POST /api/terminal/*/kill
 POST /api/terminal/*/resize
 POST /api/terminal/*/ticket
 POST /api/thread-starts/*/archive
+POST /api/thread-views/*
 POST /api/transfers
 POST /api/transfers/*/commit
 POST /api/transfers/*/part

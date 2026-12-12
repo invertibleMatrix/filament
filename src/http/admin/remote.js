@@ -44,7 +44,7 @@ export const VIEW_ROUTES = Object.freeze([
   "/sessions/holders", "/sessions/:id", "/sessions/:id/goal", "/sessions/:id/live-state", "/sessions/:id/requests",
   "/sessions/:id/subagents", "/sessions/:id/subagents/views", "/sessions/:id/subagents/:sid", "/sessions/:id/second-looks/:sid",
   "/sessions/:id/graph/kept", "/sessions/:id/subagents/:sid/changes", "/sessions/:id/subagents/:sid/calls/:call/change",
-  "/sessions/:id/transcript", "/sessions/:id/thread-cards", "/sessions/:id/threads", "/sessions/:id/asks",
+  "/sessions/:id/transcript", "/sessions/:id/thread-cards", "/sessions/:id/thread-view", "/sessions/:id/threads", "/sessions/:id/asks",
   "/sessions/:id/turns/:n/work", "/sessions/:id/turns/:n/calls/:call/change", "/sessions/:id/turns/:n/calls/:call/result",
   "/sessions/:id/turns/:n/visuals/:vid", "/sessions/:id/visuals/:vid", "/sessions/:id/settings", "/sessions/:id/settings/history",
   "/sessions/:id/commands", "/sessions/:id/switch", "/defaults/settings",
@@ -73,10 +73,10 @@ export const SIGN_OUT_PATH = "/remote/sign-out";
 const ARTIFACT_PASS_PATH = "/artifacts/:name/pass";
 /**
  * Whether a view-only device may make this request: a GET whose row (its pattern, as the router matched it) it reads,
- * the one write that is its own — signing itself out —, and an artifact's address to open or copy. No row matched:
+ * its own sign-out, an artifact's address or a request to read a thread. No row matched:
  * nothing. @param {string} method @param {string | null | undefined} pattern  the matched row's, under /api
  */
-export const viewReads = (method, pattern) => !!pattern && ((method === "GET" && viewRows.has(pattern)) || (method === "POST" && (pattern === SIGN_OUT_PATH || pattern === ARTIFACT_PASS_PATH)));
+export const viewReads = (method, pattern) => !!pattern && ((method === "GET" && viewRows.has(pattern)) || (method === "POST" && (pattern === SIGN_OUT_PATH || pattern === ARTIFACT_PASS_PATH || pattern === "/sessions/:id/thread-view")));
 
 /**
  * What another machine's agents reach here while their grant `agents` is on (the remote-agents plan's f-grant): a chat
@@ -102,7 +102,7 @@ export const AGENT_ROUTES = Object.freeze([
   // A thread of a chat on their machine: that chat's letters in, the thread's to it read (app/letters.js `fromLead`,
   // `outbox`); archived as that chat's thread ends there, or brought back (http/admin/sessions.js `agentArchive`); what
   // a start whose answer they never heard made, archived by its key (`startArchive`).
-  "POST /sessions/:id/letters", "GET /sessions/:id/letters", "POST /sessions/:id/archive", "POST /thread-starts/:key/archive",
+  "POST /sessions/:id/thread-view-read", "POST /sessions/:id/letters", "GET /sessions/:id/letters", "POST /sessions/:id/archive", "POST /thread-starts/:key/archive",
   // A file of its folder, as read.
   "GET /files/read",
   // A command run in a folder a chat of theirs may start in, followed, stopped, its ask answered.
@@ -168,6 +168,7 @@ export const AGENT_BODIES = Object.freeze({
   "POST /sessions/:id/archive": ["archived"],
   // What a start of their thread made, archived by the key it carried (`lead.start`).
   "POST /thread-starts/:key/archive": [],
+  "POST /sessions/:id/thread-view-read": ["viewer", "machine", "name", "via", "leadId", "standIn", "start", "visit", "request", "before"],
   // Its Stop, never the Force stop.
   "POST /sessions/:id/stop": [],
   "POST /runs/:id/answer": ["ask", "outcome", "answers", "reason"],
@@ -205,8 +206,9 @@ const META_TAG_RE = /^[a-z][a-z0-9-]{1,23}$/;
  * is archived where their machine never heard its answer (POST /thread-starts/:key/archive); `meta`: a thread run as
  * one of this machine's orchestrators (`model.meta`, GET /remote/me `orchestrators`); `custom`: one run as one of its
  * worker cards, a Custom agent in the thread's mode (GET /remote/me `agents`, the owner's of 12-11).
+ * `thread-views` lets the starter ask the owner to share a thread with one of its paired viewers.
  */
-export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "copy-set", "threads", "thread-starts", "meta", "custom"]);
+export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "copy-set", "threads", "thread-starts", "meta", "custom", "thread-views"]);
 /**
  * How a chat on their machine is named to this one: by its id there, kept as words — never read as a chat of this
  * machine's, whose ids the same shape may take.

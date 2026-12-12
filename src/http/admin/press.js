@@ -394,6 +394,13 @@ export const PRESS_TABLE = [
   ["GET /sessions/:id/subagents/:sid/calls/:call/change", READS],
   ["GET /sessions/:id/transcript", READS],
   ["GET /sessions/:id/thread-cards", READS],
+  ["GET /sessions/:id/thread-view", READS],
+  // Asking to read a thread grants nothing. Only the local host owner can agree.
+  ["POST /sessions/:id/thread-view", OWN],
+  ["POST /sessions/:id/thread-view-read", AGENT],
+  ["GET /thread-views", READS],
+  ["POST /thread-views/:id", DOOR],
+  ["DELETE /thread-views/:id", NARROWS],
   ["GET /sessions/:id/threads", READS],
   // A thread started as the chat's agent starts one: the chat's mode and rules judge it. Where they would ask the person,
   // the body answers for them, each a press: a folder that is not the chat's own (`yes`) — made where it is not there,

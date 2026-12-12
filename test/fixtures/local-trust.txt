@@ -8,6 +8,7 @@ src/http/admin/mcp-servers.js 1
 src/http/admin/owner.js 1
 src/http/admin/remote.js 6
 src/http/admin/system.js 3
+src/http/admin/thread-views.js 1
 src/http/artifacts.js 4
 src/http/guards.js 9
 src/http/hooks.js 1
