@@ -108,7 +108,7 @@ test("a session's grep: newest turn first, every part of a turn read, each place
 
 // (fails before: yes — the owner's log of 12-11: 5 of its 8 stalls were greps, each holding the server 3.5-4.7 s; a grep
 // parsed every turn of the chat first, opened each message in a query of its own and let nothing in until it ended)
-test("a long chat's grep reads it a page of turns at a time, newest first, and lets the server in as it reads", async () => {
+test("a long chat's grep reads it a page of turns at a time, newest first, and lets the server in as it reads", async (t) => {
   const a = open();
   const c = a.chainForKey("h:long", { cwd: "C:\\proj", client: "test", model: "m" });
   const filler = "x".repeat(1500);
@@ -116,14 +116,37 @@ test("a long chat's grep reads it a page of turns at a time, newest first, and l
     const work = Array.from({ length: 24 }, (_, i) => [ran(`c${n}-${i}`, `step ${i}`), out(`c${n}-${i}`, `${filler} ${n === 1 || n === 75 || n === 140 ? "PINEAPPLE" : "plain"}`)]).flat();
     turn(a, c.id, `turn ${n}`, work, "ok");
   }
+  // A fast run may finish before two 20 ms slices. Simulate a slow turn and require a
+  // real event-loop callback before the next read, independent of timer resolution.
+  let wall = Date.now();
+  let pages = 0;
+  let reads = 0;
   let ticks = 0;
-  const tick = setInterval(() => ticks++, 1);
+  const getTurns = a.getTurns.bind(a);
+  const messageTexts = a.messageTexts.bind(a);
+  t.mock.method(Date, "now", () => wall);
+  t.mock.method(a, "getTurns", (/** @type {any[]} */ ...args) => {
+    assert.equal(ticks, reads, "the server answered before reading another page");
+    const rows = getTurns(...args);
+    if (rows.length) pages++;
+    return rows;
+  });
+  t.mock.method(a, "messageTexts", (/** @type {any[]} */ ...args) => {
+    assert.equal(ticks, reads, "the server answered before reading another turn");
+    const texts = messageTexts(...args);
+    reads++;
+    wall += 20;
+    setImmediate(() => ticks++);
+    return texts;
+  });
   try {
     const r = await a.grep(c.id, { text: "pineapple" });
     assert.deepEqual([r.matches.map((/** @type {any} */ m) => m.turn), r.searched, r.more], [[140, 75, 1], 160, false], "every page read, newest first");
     assert.ok(ticks >= 2, `the server answered between turns (${ticks} ticks)`);
+    assert.ok(pages > 1, "read more than one nonempty page");
+    assert.equal(ticks, reads, "each slow turn let the server in");
   } finally {
-    clearInterval(tick);
+    t.mock.restoreAll();
   }
   assert.deepEqual((await a.grep(c.id, { text: "pineapple", fromTurn: 60, toTurn: 139 })).matches.map((/** @type {any} */ m) => m.turn), [75], "a range across pages");
   const first = await a.grep(c.id, { text: "pineapple", limit: 1 });
