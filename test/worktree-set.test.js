@@ -751,6 +751,31 @@ function afterSave(archive, at) {
   };
 }
 
+test("losing a branch's creation entry allows archive and restore but never discard", { skip: !hasGit }, async (t) => {
+  const f = await fixture(t);
+  const sets = createWorktreeSets(f.deps);
+  const run = await sets.create(await sets.plan(await f.freeze(), { name: "long-lived" }), "chat");
+  const ref = "refs/heads/long-lived";
+  git(f.client, "reflog", "expire", "--expire=now", ref);
+  assert.equal(git(f.client, "reflog", "show", ref), "");
+  git(f.client, "reflog", "exists", ref);
+  await assert.rejects(sets.discard(run.id), /verify who created/);
+  assert.ok(run.members.every((m) => existsSync(m.dest)));
+  git(f.outside, "reflog", "expire", "--expire=now", ref);
+  git(run.members[2].dest, "commit", "--allow-empty", "-qm", "later work");
+  const tip = git(f.outside, "rev-parse", ref);
+  await sets.archive(run.id);
+  git(f.server, "reflog", "expire", "--expire=now", ref);
+  const again = createWorktreeSets(f.deps);
+  const status = await again.list({ cwd: f.home, details: true });
+  assert.equal(status.sets[0].action, "restore");
+  await again.restore(run.id);
+  assert.equal(git(run.members[2].dest, "rev-parse", "HEAD"), tip);
+  await again.archive(run.id);
+  git(f.client, "update-ref", "-d", "refs/filament/sets/" + run.id + "/" + run.members[0].id);
+  await assert.rejects(again.restore(run.id), /saved base/);
+});
+
 test("restore rejects a replacement branch even when its commit matches", { skip: !hasGit }, async (t) => {
   const f = await fixture(t);
   const sets = createWorktreeSets(f.deps);
@@ -760,6 +785,11 @@ test("restore rejects a replacement branch even when its commit matches", { skip
   git(f.client, "branch", "same");
   await assert.rejects(sets.restore(run.id), /branch/);
   assert.equal(git(f.client, "rev-parse", "same"), run.members[0].head);
+  assert.equal(existsSync(run.root), false);
+  git(f.client, "branch", "-d", "same");
+  git(f.client, "-c", "core.logAllRefUpdates=false", "branch", "same");
+  assert.equal(git(f.client, "rev-parse", "same"), run.members[0].head);
+  await assert.rejects(sets.restore(run.id), /branch/);
   assert.equal(existsSync(run.root), false);
 });
 

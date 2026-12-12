@@ -1,7 +1,7 @@
 // @ts-check
 // The plan for a coordinated checkout. Each member keeps its own base. No repository is asked to
 // reserve a branch or a folder until the name and the layout have been checked across the whole set.
-import { lstat, mkdir, mkdtemp, readdir, readlink, realpath, rmdir, stat, unlink } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readdir, readlink, realpath, rmdir, stat, unlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fewAtOnce } from "../../core/at-once.js";
 import { folderKey, smallFile } from "./discover.js";
@@ -268,6 +268,26 @@ export async function checkReport(cwd, head, removing) {
   }
 }
 
+/** A retained creation record starts with the null old object ID. An empty log or one
+ * starting mid-history can result from expiry. Never use either to authorize deletion.
+ * @param {Member} m @param {string} branch */
+async function expiredCreation(m, branch) {
+  // A missing log can mean a replacement branch created with logging off. Git's
+  // log format omits the old ID, so require an actual file and inspect its prefix.
+  const path = join(m.common, "logs", branch);
+  if (!(await lstat(path).catch(() => null))?.isFile()) return false;
+  const file = await open(path, "r");
+  try {
+    const prefix = Buffer.alloc(m.base.length + 1);
+    const { bytesRead } = await file.read(prefix, 0, prefix.length, 0);
+    if (bytesRead === 0) return true;
+    const old = prefix.toString("ascii", 0, m.base.length);
+    return bytesRead === prefix.length && prefix[m.base.length] === 32 && /^[a-f0-9]+$/.test(old) && !/^0+$/.test(old);
+  } finally {
+    await file.close();
+  }
+}
+
 /** Check both refs written in the one transaction, including after a crash before its checkpoint.
  * @param {WorktreeSet} run @param {Member} m @param {boolean} [restore] */
 export async function checkHold(run, m, restore = false) {
@@ -284,11 +304,13 @@ export async function checkHold(run, m, restore = false) {
     throw new Error("The branch or its saved base changed in " + m.folder);
   }
   if (branch) {
-    // Deleting and recreating a branch at the same commit leaves the private base intact, but
-    // loses the original reflog. Expired evidence is also a reason to keep the branch.
     const marker = reason(run, m);
     const entry = await git(["log", "-g", "-1", "--format=%gs", "--fixed-strings", "--grep-reflog=" + marker, branch, "--"], { cwd: m.folder });
-    if (entry.code !== 0 || entry.out !== marker) throw new Error("Could not verify who created the branch in " + m.folder);
+    const keeping = run.phase === "ready" || run.phase === "archiving" || run.phase === "restoring";
+    if (entry.code === 0 && entry.out === marker) return true;
+    if (entry.code !== 0 || entry.out || !keeping || !m.held || !await expiredCreation(m, branch)) {
+      throw new Error("Could not verify who created the branch in " + m.folder);
+    }
   }
   return true;
 }
@@ -524,6 +546,7 @@ export async function removeMember(run, m, { save, permit }) {
 
 /** @param {WorktreeSet} run @param {Member} m @param {Control} control */
 export async function releaseMember(run, m, { save, permit }) {
+  if (run.phase !== "discarding") throw new Error("Only discarding a set can release its refs.");
   await worktreeRecords(m.folder, { alone: true }, async () => {
     await permit();
     await checkSource(m, false);

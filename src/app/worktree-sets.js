@@ -759,7 +759,8 @@ export function createWorktreeSets({ config, memory, inUse }) {
     async function inspect(m, parent) {
       await repositories.confirm(m, parent);
       for (const child of m.children) await inspect(child, m);
-      const head = await cleanMember(scope(run, parent), m);
+      const group = scope(run, parent);
+      const head = await cleanMember(discard ? { ...group, phase: "discarding" } : group, m);
       if (discard && head !== m.base) throw new Error("The branch has new commits. Keep it by archiving instead.");
       if (head !== m.commit && JSON.stringify(await pinsAt(m.dest, head)) !== JSON.stringify(m.pins)) {
         throw new Error("The branch's submodule pins changed. Keep this set open.");
