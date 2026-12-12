@@ -40,19 +40,17 @@ transcript and the chat's settings.
   Opened, those finished and seen (threads of threads too) fold into one line after the rest, *12 finished*: a press,
   its chevron, → or ← opens and folds it, kept across reloads, as in Now. At work, waiting, failed or not yet seen: a
   line of its own.
-- Resting the pointer on a chat's row (Projects, Pinned or Now) half a second opens its card: the model and what ran
-  it, the account that turn spent and its fullest window, where it works, who started it, what it does now, and what
-  it ended with as memory summed it up. A folded project's head shows the marks of its chats that wait for you, then
-  of those at work, three at most, then "+N".
+- Hover half a second in Projects, Pinned or Now for the chat's model, runner, account and fullest window,
+  folder, starter, activity and final memory summary. Folded projects show up to three marks (waiting chats
+  first, then working), then "+N".
 - A chat's right-click: Pin, Rename, Archive, Mark as unread, Detach from its lead (a thread's), Copy path, Copy
   session ID, Fork, Load into a new chat, Delete.
-- **The Library** at the foot: **Agents**, **Skills**, **Memory**, **Plugins & Connectors**, **Artifacts**,
-  **Accounts & limits** (a small bar per coding agent account, filled to its fullest plan window, amber from 80%, red
-  once spent; and how many accounts can run now of those on, *3/4*, amber only when every one that can is near its
-  limit, red when none can). Its head folds it as Now's does.
-- **Ctrl+K** finds chats and actions or changes settings (`ask`, `max`, `sonnet`, `mem off`, `1m`). For exact phrases
-  in one name or message, keep double quotes in Ctrl+K or `filament chats search <words>`.
-  **Ctrl+F** finds in this chat, **Ctrl+O** opens a folder, **Ctrl+B** hides the bar.
+- Fold **Library** by its heading. It holds Agents, Skills, Memory, Plugins & Connectors, Artifacts and
+  **Accounts & limits**. Bars show each coding account's fullest window (amber from 80%, red when spent).
+  The count (*3/4* enabled accounts ready) turns amber when all ready accounts near their limits, red at zero.
+- **Ctrl+K** finds chats and actions (`pin` to pin or unpin) or changes settings (`ask`, `max`, `sonnet`, `mem off`,
+  `1m`). Double-quote phrases in one title or message here or in `filament chats search <words>`.
+  **Ctrl+F** finds in chat, **Ctrl+O** opens a folder, **Ctrl+B** toggles the sidebar. Drag left to hide it.
 
 ## Starting a chat: the Start
 - **Work outside a project** uses **Everything**, Filament's folder. Projects must fit `agentLoop.roots`.
@@ -194,8 +192,8 @@ transcript and the chat's settings.
   with model, runner, branch, merge state, agents, **Allow once** / **Deny** or last letter, and **Open**.
   **Archive** requires finished work with nothing to merge and asks first for nested threads. The chip after the
   tabs opens parent or child chats, including *Archived*, and offers **Show in the Threads pane**.
-- Ctrl+Alt+B toggles panes, Ctrl+Shift+D opens Changes, Ctrl+J opens Terminal, Ctrl+Alt+F floats or docks panes,
-  F6 moves focus and Alt+W closes a pane.
+- Ctrl+Alt+B toggles panes, Ctrl+Shift+D Changes, Ctrl+J Terminal, Ctrl+Alt+F floats or docks, F6 moves focus,
+  Alt+W closes a pane. In Terminal, Alt+PageUp/PageDown cycle tabs (also in Ctrl+K, rebind in Settings).
 
 ## Context and compaction
 

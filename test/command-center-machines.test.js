@@ -272,3 +272,27 @@ test("outside the desktop app no machine is asked", async (t) => {
   assert.deepEqual(cc.labels(), ["Recent chats"]);
   assert.equal(cc.text(".cc-there-wait"), null);
 });
+
+test("pin and terminal actions stay with the visible chat on this machine", async () => {
+  const { actionsFor, chatActions } = await import("../src/ui/harness/command-center.js");
+  const first = { chainId: "here", remote: false };
+  let current = /** @type {{ chainId?: string, remote?: boolean } | null} */ (first);
+  const ran = /** @type {(number|string)[]} */ ([]);
+  let visible = true;
+  const rows = () => chatActions({ current: () => current, pin: () => ran.push("pin"), canCycle: () => visible, cycle: (step) => ran.push(step) });
+  const shown = rows();
+  assert.deepEqual(shown.map((r) => r.id), ["pin-chat", "terminal-prev", "terminal-next"]);
+  assert.equal(actionsFor(shown, "unpin")[0].id, "pin-chat");
+  for (const row of shown) row.run();
+  assert.deepEqual(ran, ["pin", -1, 1]);
+  visible = false;
+  assert.deepEqual(rows().map((r) => r.id), ["pin-chat"]);
+  current = {};
+  assert.deepEqual(rows(), [], "nothing to pin on Start");
+  visible = true;
+  for (current of [null, { chainId: "other" }, { chainId: "here", remote: true }]) {
+    if (!current || current.remote) assert.deepEqual(rows(), []);
+    for (const row of shown) row.run();
+  }
+  assert.deepEqual(ran, ["pin", -1, 1], "a stale result does nothing after switching");
+});

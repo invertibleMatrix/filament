@@ -35,6 +35,8 @@ g.fetch = async (/** @type {string} */ url, /** @type {any} */ init = {}) => {
     : new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 };
 /** The page's xterm and its fit addon, as harness.html loads them: a terminal that draws nothing. */
+/** @type {any} */
+let focused = null;
 class FakeTerminal {
   loadAddon() {}
   /** @param {any} el */
@@ -43,7 +45,7 @@ class FakeTerminal {
   onData() {}
   onResize() {}
   write() {}
-  focus() {}
+  focus() { focused = this.el; }
   dispose() {}
   hasSelection() { return false; }
   getSelection() { return ""; }
@@ -215,5 +217,81 @@ test("a stop that failed keeps its tab and says why; a stop of a terminal the se
 test("the page hands the Terminal pane its refresh beside its draw", () => {
   const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
   assert.match(app, /\{ id: "terminal", [^\n]*render: \(body, ctx\) => renderTerminal\(body, terminalCtx\(ctx\)\), refresh: \(body, ctx\) => refreshTerminal\(body, terminalCtx\(ctx\)\) \}/);
-  assert.match(app, /function terminalCtx\(ctx\) \{\s*return \{ \.\.\.ctx, onToast: toast, getFolder: \(\) => chatOf\(state\.currentId\)\?\.cwd \|\| folderIn\.value\.trim\(\) \};\s*\}/, "its toasts and its folder, as they were");
+  assert.match(app, /function terminalCtx\(ctx\) \{\s*return \{ \.\.\.ctx, onToast: toast, getFolder: \(\) => chatOf\(state\.currentId\)\?\.cwd \|\| folderIn\.value\.trim\(\), inSight: \(\) => rail\.front\(\)\.includes\("terminal"\) \};\s*\}/, "its toasts, folder and visibility in the pane host");
+});
+
+test("terminal keys cycle visible tabs in order, leaving ordinary input and other scopes alone", async () => {
+  const { rebind, conflicts, matchShortcut } = await import("../src/ui/harness/shortcuts.js");
+  const { document, restore } = stubDocument();
+  const saved = g.localStorage;
+  const kept = new Map();
+  g.localStorage = { getItem: (/** @type {string} */ k) => kept.get(k) ?? null, setItem: (/** @type {string} */ k, /** @type {string} */ v) => kept.set(k, v) };
+  try {
+    const modulePath = "../src/ui/harness/panes/terminal.js?cycle";
+    const pane = /** @type {typeof term} */ (await import(modulePath));
+    const frame = /** @type {any} */ (document.createElement("div"));
+    document.body.append(frame);
+    serve = () => ({ terminals: [row("a"), row("b"), row("c")] });
+    let inSight = true;
+    frame.classList.add("tile");
+    const body = document.createElement("div");
+    frame.append(body);
+    pane.renderTerminal(/** @type {any} */ (body), { inSight: () => inSight });
+    await until(() => tabs(frame).length === 3, "all three terminals");
+    const stage = frame.querySelector(".term-stage");
+    const strip = frame.querySelector(".term-strip");
+    strip.querySelector(".term-tab").dispatch("click");
+    assert.equal(shown(frame), "a");
+    const first = focused;
+    const previous = { key: "PageUp", altKey: true };
+    const next = { key: "PageDown", altKey: true };
+    /** @param {any} opts */
+    const press = (opts, where = stage) => {
+      let stopped = false, prevented = false;
+      frame.dispatch("keydown", { target: where === stage ? { tagName: "TEXTAREA" } : where, ...opts, preventDefault: () => { prevented = true; }, stopPropagation: () => { stopped = true; } });
+      assert.equal(stopped, prevented);
+      return stopped;
+    };
+    assert.equal(matchShortcut(/** @type {any} */ (previous)), "", "no global binding in the composer");
+    assert.deepEqual(conflicts("Alt+PageUp"), ["terminal-prev"]);
+    inSight = false;
+    assert.equal(pane.canCycleTerminal(), false, "a docked pane retains its rects when hidden");
+    pane.cycleTerminal(-1);
+    assert.equal(shown(frame), "a");
+    inSight = true;
+    assert.equal(press({ ...next, target: frame }, frame), true, "F6 focuses the tile");
+    assert.equal(shown(frame), "b");
+    assert.equal(press(previous), true);
+    assert.equal(shown(frame), "a");
+    assert.equal(press(previous), true);
+    assert.equal(shown(frame), "c");
+    assert.notEqual(focused, first);
+    assert.equal(press(next, strip), true);
+    assert.equal(shown(frame), "a");
+    assert.equal(focused, first);
+    for (const event of [{ key: "b" }, { key: "PageUp" }, { ...next, repeat: true }, { ...next, isComposing: true }, { ...next, shiftKey: true }]) assert.equal(press(event), false);
+    rebind("find", "Alt+PageDown");
+    assert.equal(press(next), false, "an existing custom binding takes precedence over a new default");
+    rebind("terminal-next", "Alt+F8");
+    assert.equal(press({ key: "F8", altKey: true }), true);
+    assert.equal(shown(frame), "b");
+    rebind("find", "Alt+F8");
+    assert.deepEqual(conflicts("Alt+F8"), ["find"], "reassigning a custom key releases its previous binding");
+    assert.equal(press({ key: "F8", altKey: true }), false);
+    assert.deepEqual(conflicts("Alt+PageDown"), ["terminal-next"]);
+    rebind("find", "Ctrl+F");
+    rebind("terminal-next", "Ctrl+F");
+    assert.deepEqual(conflicts("Ctrl+F"), ["terminal-next"]);
+    rebind("find", "Ctrl+F");
+    assert.deepEqual(conflicts("Ctrl+F"), ["find"], "restoring a default reclaims it");
+    pane.setTerminalsViewOnly(true);
+    assert.equal(press(previous), false);
+    pane.setTerminalsViewOnly(false);
+    frame.classList.add("hidden");
+    assert.equal(press(previous), false);
+    assert.equal(shown(frame), "b");
+  } finally {
+    g.localStorage = saved;
+    restore();
+  }
 });

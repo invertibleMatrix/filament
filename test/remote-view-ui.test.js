@@ -504,7 +504,7 @@ test("the page: /api/state's device makes it view-only — the box, the left bar
   const paint = app.slice(from, app.indexOf("\n}\n", from));
   assert.match(paint, /composer\.setViewOnly\(on\);/);
   assert.match(paint, /setTerminalsViewOnly\(on\);/);
-  assert.match(app, /import \{ refreshTerminal, renderTerminal, setTerminalsViewOnly \} from "\.\/panes\/terminal\.js";/);
+  assert.match(app, /import \{ canCycleTerminal, cycleTerminal, refreshTerminal, renderTerminal, setTerminalsViewOnly \} from "\.\/panes\/terminal\.js";/);
   assert.match(paint, /document\.querySelectorAll\("\.sess-new, \.rail-new"\)\)\) b\.classList\.toggle\("hidden", on\);/);
   assert.match(paint, /transcript\.refreshFolder\(\);/, "the new chat's page is painted again");
   assert.match(paint, /sidebar\.draw\(\);/, "the left bar is drawn again");

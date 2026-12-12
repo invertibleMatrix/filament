@@ -59,3 +59,13 @@ test("a moment later, or once the turn's end clears the mark, it looks again", a
 test("the send's end clears the mark right before the panel's refresh", () => {
   assert.match(src, /\n {2}chat\.goalAt = 0;[^\n]*\n {2}refreshStatus\(chat\);/);
 });
+
+test("a status read that predates an unpin cannot undo it in the returning chat", async () => {
+  const { load } = goalLoader();
+  const chat = { id: "c2", chainId: "s2", pinned: true, pinChangedAt: 0 };
+  const pending = load(chat);
+  chat.pinned = false;
+  chat.pinChangedAt = Date.now();
+  await pending;
+  assert.equal(chat.pinned, false);
+});

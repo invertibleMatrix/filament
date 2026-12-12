@@ -76,7 +76,7 @@ import { renderOutputs, refreshOutputs } from "./panes/outputs.js";
 import { renderThreadsPane, refreshThreadsPane, threadCardsHeard } from "./panes/threads-pane.js";
 import { watchThread } from "./panes/thread-view.js";
 import { OPEN_ON_NEEDS, broughtWords, holdArchived, threadsChip, threadsLine, threadsMark, threadsUnder } from "./lib/threads-pane.js";
-import { refreshTerminal, renderTerminal, setTerminalsViewOnly } from "./panes/terminal.js";
+import { canCycleTerminal, cycleTerminal, refreshTerminal, renderTerminal, setTerminalsViewOnly } from "./panes/terminal.js";
 import { refreshBrowser, renderBrowser, setBrowserViewOnly } from "./panes/browser.js";
 import { renderRun, refreshRun, showRunPart } from "./panes/run-pane.js";
 import { renderNextRequest, refreshNextRequest, draftMoved } from "./panes/next-request.js";
@@ -132,7 +132,7 @@ import { keyedRead, chatState } from "./lib/chat-reads.js";
 import { prefs } from "./prefs.js";
 import { createInspectorCallbacks } from "./context-callbacks.js";
 import { openDryRun } from "./panes/inspector/inspector.js";
-import { createCommandCenter } from "./command-center.js";
+import { chatActions, createCommandCenter } from "./command-center.js";
 import { transcriptTurns, reviewsMoved, withReadWork, mergedTurns, meterTurnOf, placeBoundary, holdsRow, carryMarks, afterCompactionUndo, afterCompactionPlaced, newerCompaction, undoEnded, afterCompactionCost, withoutMove, withCopy, runningOn, endedOn, unsent, stoppedToAsk, heldInRow, forkable, nextNumber, renumbered, turnNumbered, newestOnRecord } from "./conversation/history.js";
 import { createFind } from "./find.js";
 import { matchShortcut } from "./shortcuts.js";
@@ -745,7 +745,7 @@ function filesCtx(ctx) {
 }
 /** What the Terminal pane reads beside the host's context: its toasts, and the folder a new terminal opens in. @param {any} ctx */
 function terminalCtx(ctx) {
-  return { ...ctx, onToast: toast, getFolder: () => chatOf(state.currentId)?.cwd || folderIn.value.trim() };
+  return { ...ctx, onToast: toast, getFolder: () => chatOf(state.currentId)?.cwd || folderIn.value.trim(), inSight: () => rail.front().includes("terminal") };
 }
 /** What the Run pane reads beside the pane's own: the page's configuration, and the chat's coding agent. @param {any} ctx */
 function runCtx(ctx) {
@@ -4668,6 +4668,10 @@ const commandCenter = createCommandCenter({
     { id: "sidebar", label: "Toggle sidebar", icon: "panelLeftOpen", tone: "var(--color-sys-indigo)", shortcut: "sidebar", run: () => shell.setSidebar(!shell.sidebarOpen) },
     { id: "pane", label: "Show or hide panes", icon: "panelRight", tone: "var(--color-sys-indigo)", shortcut: "pane", run: () => togglePane() },
     ...paneActions(),
+    ...chatActions({
+      current: () => POPPED || CHAT_ONLY || viewOnlyPage() || deskGuest?.showing() || onScreen(location.hash) ? null : chatOf(state.currentId),
+      pin: headerModule.togglePinned, canCycle: canCycleTerminal, cycle: cycleTerminal,
+    }),
     { id: "find", label: WORDS.findInChat, icon: "search", tone: "var(--color-sys-orange)", shortcut: "find", run: () => findInTask() },
     { id: "view-chat", label: "Show Chat", icon: "messageSquare", tone: "var(--color-sys-indigo)", shortcut: "view-chat", when: () => !!chatOf(state.currentId)?.chainId, run: () => views.show("chat") },
     { id: "view-overview", label: "Show Overview", icon: "layoutDashboard", tone: "var(--color-sys-indigo)", shortcut: "view-overview", when: () => !!chatOf(state.currentId)?.chainId, run: () => views.show("overview") },
@@ -9864,9 +9868,10 @@ async function loadGoal(chat) {
   chat.goalAt = Date.now();
   try {
     // The goal's own read: the session's whole row was read for it, once every five seconds while the chat was open.
-    const truth = await apiShared(`/sessions/${encodeURIComponent(chat.chainId)}/goal`);
-    // Whether it is pinned, from the same read: the chat menu's Pin or Unpin.
-    chat.pinned = !!truth?.pinned;
+    const since = chat.pinChangedAt;
+    const truth = await apiShared(`/sessions/${encodeURIComponent(chat.chainId)}/goal`, { since });
+    // A pin saved while this read was in flight is newer than its answer.
+    if (chat.pinChangedAt === since) chat.pinned = !!truth?.pinned;
     const goal = truth?.goal || null;
     if (!goal) return;
     chat.goal = {

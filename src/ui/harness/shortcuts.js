@@ -14,7 +14,7 @@ const inApp = () => typeof navigator !== "undefined" && /\bElectron\//.test(Stri
 /**
  * `browser`: the default in a browser tab where `combo` is one the tab keeps for itself (`RESERVED`: the page never
  * gets it, and the recorder refuses it) — the desktop app keeps `combo` (the owner's settings cleanup of 11-09).
- * @type {{ id: string, label: string, combo: string, browser?: string, scope: "global" | "composer", rebindable?: boolean }[]}
+ * @type {{ id: string, label: string, combo: string, browser?: string, scope: "global" | "composer" | "terminal", rebindable?: boolean }[]}
  */
 export const SHORTCUTS = [
   { id: "command-center", label: "Open Command Center", combo: "Ctrl+K", scope: "global" },
@@ -27,6 +27,8 @@ export const SHORTCUTS = [
   { id: "pane-float", label: "Float or Dock the Panes", combo: "Ctrl+Alt+F", scope: "global" },
   { id: "changes", label: "Open or Close Changes", combo: "Ctrl+Shift+D", scope: "global" },
   { id: "terminal", label: "Open or Close Terminal", combo: "Ctrl+J", scope: "global" },
+  { id: "terminal-prev", label: "Previous Terminal Tab", combo: "Alt+PageUp", scope: "terminal" },
+  { id: "terminal-next", label: "Next Terminal Tab", combo: "Alt+PageDown", scope: "terminal" },
   { id: "focus-next", label: "Focus the Next Part: Sidebar, Tab, Panes", combo: "F6", scope: "global" },
   { id: "focus-prev", label: "Focus the Previous Part", combo: "Shift+F6", scope: "global" },
   { id: "theme", label: "Toggle Light/Dark Theme", combo: "Ctrl+Shift+L", scope: "global" },
@@ -81,6 +83,8 @@ const RESERVED = new Set([
   "Ctrl+Shift+Tab",
   "Ctrl+PgUp",
   "Ctrl+PgDn",
+  "Ctrl+PageUp",
+  "Ctrl+PageDown",
 ]);
 
 /** True when the browser reserves the combination for its own tab handling. @param {string} combo */
@@ -114,16 +118,30 @@ export function composerKeys() {
 export function comboOf(id) {
   const own = composerKeys();
   if (id in own) return own[id];
-  return overrides()[id] || DEFAULTS.get(id) || "";
+  return bindings()(id);
+}
+
+/** Read preferences once per event. A custom binding takes precedence over a default, including a new one.
+ * @returns {(id: string) => string} */
+function bindings() {
+  const bound = overrides();
+  const claimed = new Set(Object.values(bound));
+  return (id) => {
+    if (bound[id]) return bound[id];
+    const combo = DEFAULTS.get(id) || "";
+    return claimed.has(combo) ? "" : combo;
+  };
 }
 
 /** Every shortcut with its effective combo; the editor table renders this. */
 export function list() {
+  const assigned = bindings();
+  const own = composerKeys();
   return SHORTCUTS.map((s) => ({
     id: s.id,
     label: s.label,
     scope: s.scope,
-    combo: comboOf(s.id),
+    combo: own[s.id] ?? assigned(s.id),
     default: DEFAULTS.get(s.id) || "",
     rebindable: s.rebindable !== false,
   }));
@@ -161,13 +179,14 @@ const typingIn = (t) => !!t && (/^(?:INPUT|TEXTAREA|SELECT)$/.test(String(t.tagN
  * The shortcut id an event matches, or "". Every default holds Ctrl or Alt, or is a function key, and answers in the
  * message box too (Ctrl+K from where you type); a combo a rebind made of a key that types — a letter, `/`, Enter — is
  * the field's while the person types in one, and the command's elsewhere. @param {KeyboardEvent} e
- * @param {"global" | "composer"} [scope]
+ * @param {"global" | "composer" | "terminal"} [scope]
  */
 export function matchShortcut(e, scope = "global") {
   const combo = comboFromEvent(e);
   if (!combo) return "";
   if (typesInField(combo) && typingIn(e.target)) return "";
-  const hit = list().find((s) => s.scope === scope && s.rebindable && s.combo === combo);
+  const assigned = bindings();
+  const hit = SHORTCUTS.find((s) => s.scope === scope && s.rebindable !== false && assigned(s.id) === combo);
   return hit?.id || "";
 }
 
@@ -179,6 +198,7 @@ export function rebind(id, combo) {
   const def = SHORTCUTS.find((s) => s.id === id);
   if (!def || def.rebindable === false || !combo) return false;
   const all = overrides();
+  for (const key of Object.keys(all)) if (all[key] === combo) delete all[key];
   if (combo === DEFAULTS.get(id)) delete all[id];
   else all[id] = combo;
   prefs.set("shortcuts", JSON.stringify(all));

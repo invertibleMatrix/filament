@@ -159,3 +159,101 @@ test("the folder breadcrumb only displays the folder, and its hover card still s
   chip.dispatch("pointerleave");
   assert.equal(card(), null);
 });
+
+test("dragging beyond the minimum hides the sidebar on release and keeps its previous width", async (t) => {
+  const kept = new Map();
+  t.mock.method(g.localStorage, "getItem", (/** @type {string} */ key) => kept.get(key) ?? null);
+  t.mock.method(g.localStorage, "setItem", (/** @type {string} */ key, /** @type {string} */ value) => kept.set(key, value));
+  const { shell } = await drawn();
+  shell.setSidebar(true);
+  const grip = shell.root.querySelector(".side-gutter").querySelector(".zc-resize");
+  /** @param {string} type @param {number} x */
+  const send = (type, x, pointerId = 1) => grip.dispatch("pointer" + type, { pointerId, clientX: x, button: 0 });
+  send("down", 264);
+  send("move", 390);
+  send("up", 390);
+  assert.equal(shell.sidebarHost.style.width, "390px");
+  for (const end of ["cancel", "up"]) {
+    send("down", 390);
+    send("move", 154);
+    send("up", 154, 2);
+    assert.equal(shell.sidebarOpen, true);
+    send(end, 154);
+    assert.equal(shell.sidebarOpen, end === "cancel");
+    assert.equal(kept.get("filament.harness.sidebar.width"), "390");
+  }
+  const restored = (await drawn()).shell;
+  assert.equal(restored.sidebarOpen, false);
+  const width = g.window.innerWidth;
+  try {
+    g.window.innerWidth = 720;
+    restored.setSidebar(true);
+    assert.equal(restored.sidebarHost.style.width, "360px", "a narrower window caps the restored width");
+    assert.equal(kept.get("filament.harness.sidebar.width"), "390");
+    restored.setSidebar(false);
+  } finally {
+    g.window.innerWidth = width;
+  }
+  restored.setSidebar(true);
+  assert.equal(restored.sidebarHost.style.width, "390px");
+  const next = restored.root.querySelector(".side-gutter").querySelector(".zc-resize");
+  next.dispatch("keydown", { key: "Home" });
+  assert.equal(restored.sidebarOpen, true);
+  assert.equal(restored.sidebarHost.style.width, "264px");
+  next.dispatch("pointerdown", { pointerId: 3, button: 0, clientX: 264 });
+  next.dispatch("pointermove", { pointerId: 3, clientX: 108 });
+  next.dispatch("pointermove", { pointerId: 3, clientX: 258 });
+  next.dispatch("pointerup", { pointerId: 3, clientX: 258 });
+  assert.equal(restored.sidebarOpen, true);
+  assert.equal(kept.get("filament.harness.sidebar.width"), "264");
+});
+
+test("pinning stays with the chat selected before the read, even when another chat opens", async (t) => {
+  const { shell } = await drawn();
+  const header = shell.header;
+  const writes = /** @type {any[]} */ ([]);
+  const read = Promise.withResolvers();
+  const ready = Promise.withResolvers();
+  t.mock.method(g, "fetch", async (/** @type {string} */ url, /** @type {any} */ init) => {
+    if (url.endsWith("/sessions/first/goal")) {
+      ready.resolve(true);
+      await read.promise;
+    }
+    if (init?.method === "PATCH") writes.push([url, JSON.parse(init.body).patch.display.pinned]);
+    return { ok: true, status: 200, json: async () => ({ pinned: url.endsWith("/sessions/second/goal") }) };
+  });
+  const first = { chainId: "first", pinned: false, pinChangedAt: 0 };
+  const second = { chainId: "second", pinned: true };
+  header.setChat(first);
+  const pin = header.togglePinned();
+  await ready.promise;
+  header.setChat(second);
+  read.resolve(true);
+  await pin;
+  await header.togglePinned();
+  assert.deepEqual(writes, [["/api/sessions/first/settings", true], ["/api/sessions/second/settings", false]]);
+  header.setChat(first);
+  assert.deepEqual([first.pinned, second.pinned], [true, false], "the cached chats reflect the writes on return");
+  assert.ok(first.pinChangedAt > 0);
+});
+
+test("without saved preferences the sidebar still fits and keeps the preferred width", async () => {
+  const { shell } = await drawn();
+  const width = g.window.innerWidth;
+  try {
+    shell.setSidebar(true);
+    const grip = shell.root.querySelector(".side-gutter").querySelector(".zc-resize");
+    grip.dispatch("keydown", { key: "End" });
+    const wide = shell.sidebarHost.style.width;
+    shell.setSidebar(false);
+    g.window.innerWidth = 800;
+    shell.setSidebar(true);
+    assert.equal(shell.sidebarHost.style.width, "400px");
+    shell.setSidebar(false);
+    g.window.innerWidth = width;
+    shell.setSidebar(true);
+    assert.equal(shell.sidebarHost.style.width, wide);
+  } finally {
+    g.window.innerWidth = width;
+  }
+});

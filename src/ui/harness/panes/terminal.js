@@ -9,6 +9,7 @@ import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";
 import { button } from "../lib/ui.js";
+import { matchShortcut } from "../shortcuts.js";
 import { showTerminal } from "../lib/xterm.js";
 import { HOST, terminalInHost } from "../lib/host-profile.js";
 
@@ -41,6 +42,7 @@ let toast = (/** @type {string} */ _m, /** @type {string} */ _k) => {};
 let folderOf = () => "";
 /** The page is a view-only device's (`setTerminalsViewOnly`): it opens no terminal and reads none of the server's. */
 let viewOnly = false;
+let inSight = () => true;
 
 function paint() {
   strip.replaceChildren(...order.map(tabEl), ...(viewOnly ? [] : [newBtn()]));
@@ -53,13 +55,41 @@ function paint() {
 }
 
 /** @param {string} id */
+function select(id) {
+  active = id;
+  paint();
+  strip.querySelector(".term-tab.on")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  sessions.get(active)?.view?.focus();
+}
+
+export const canCycleTerminal = () => !viewOnly && order.length > 1 && inSight() && stage.getClientRects().length > 0;
+
+/** @param {-1 | 1} step */
+export function cycleTerminal(step) {
+  if (!canCycleTerminal()) return;
+  select(order[(order.indexOf(active) + step + order.length) % order.length]);
+}
+
+/** F6 lands on the tile. Capture there before xterm sends the key, only while this tile holds Terminal.
+ * @param {KeyboardEvent} e */
+function terminalKey(e) {
+  const tile = /** @type {HTMLElement} */ (e.currentTarget);
+  if (e.defaultPrevented || !tile.contains(stage)) return;
+  const id = matchShortcut(e, "terminal");
+  if (!id || !canCycleTerminal()) return;
+  e.preventDefault();
+  e.stopPropagation();
+  cycleTerminal(id === "terminal-next" ? 1 : -1);
+}
+
+/** @param {string} id */
 function tabEl(id) {
   const s = sessions.get(id);
   const name = s?.row?.title || String(s?.row?.cwd || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "terminal";
   const t = h("button", {
     class: `term-tab${id === active ? " on" : ""}`, type: "button",
     title: `${s?.row?.cwd || ""}${s?.exited ? " — [Process exited]" : ""} — click to show, × to stop`,
-    onclick: () => { active = id; paint(); sessions.get(active)?.view?.focus(); },
+    onclick: () => select(id),
   }, `${s?.exited ? "⚠ " : ""}${name}`);
   t.append(h("button", {
     class: "term-tab-x", type: "button", title: "Stop this terminal", html: ICONS.x || "×",
@@ -154,13 +184,16 @@ function drop(id) {
 
 /**
  * @param {HTMLElement} body
- * @param {{ chat?: any, setBadge?: (n: number) => void, onToast?: (m: string, k?: string) => void, getFolder?: () => string, head?: HTMLElement }} ctx
+ * @param {{ chat?: any, setBadge?: (n: number) => void, onToast?: (m: string, k?: string) => void, getFolder?: () => string, head?: HTMLElement, inSight?: () => boolean }} ctx
  *   `head`: the tile's place for the pane's own controls (proposal_ux §3.5) — the shells' tabs and + go there
  */
 export function renderTerminal(body, ctx) {
   badge = ctx.setBadge || (() => {});
   toast = ctx.onToast || toast;
   folderOf = ctx.getFolder || folderOf;
+  inSight = ctx.inSight || (() => true);
+  const tile = /** @type {HTMLElement} */ (body.closest(".tile") || body);
+  tile.addEventListener("keydown", terminalKey, true);
   if (ctx.head) ctx.head.replaceChildren(strip);
   body.append(h("div", { class: "pane-scroll term-pane" }, ctx.head ? null : strip, emptyBox, stage));
   paint();

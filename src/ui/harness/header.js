@@ -54,8 +54,6 @@ const DOUBLE_PRESS_MS = 240;
  */
 export function createHeader(cb) {
   let chat = null;
-  /** the session's pinned truth once known (the truth read / the settings write); null = unknown, fall back to the chat's guess */
-  let pinnedKnown = null;
 
   // --- the crumb: the project's folder chip and its hover card ---
   // Folder selection publishes to subscribers without making the breadcrumb a text field.
@@ -150,7 +148,7 @@ export function createHeader(cb) {
   function chatMenu() {
     const c = chat;
     const has = !!c?.chainId;
-    const isPinned = pinnedKnown ?? !!c?.pinned;
+    const isPinned = !!c?.pinned;
     const copies = [
       { label: "Copy path", icon: "copy", onClick: () => copyFolder() },
       { label: WORDS.copyChatPath, icon: "copy", disabled: !has, onClick: () => void copyText(`${location.origin}${location.pathname}${routeFor("task", { id: c.chainId })}`, { what: "the chat path" }) },
@@ -163,7 +161,7 @@ export function createHeader(cb) {
       return;
     }
     titleMenu = menu([
-      { label: isPinned ? "Unpin" : "Pin", icon: "pin", disabled: !has, onClick: () => togglePinned() },
+      { label: isPinned ? "Unpin" : "Pin", icon: "pin", disabled: !has, onClick: () => { if (c === chat) void togglePinned(); } },
       { label: "Rename", icon: "pencil", disabled: !has, onClick: () => rename() },
       { label: "Archive", icon: "archive", disabled: !has, onClick: () => archive() },
       { type: "separator" },
@@ -208,13 +206,18 @@ export function createHeader(cb) {
     };
   };
   async function togglePinned() {
-    if (!chat?.chainId) return;
+    if (!chat?.chainId || cb.viewOnly?.()) return;
+    const selected = chat;
+    const id = selected.chainId;
     try {
       // Read off the chat alone: the whole session's answer builds its statistics.
       const r = await api(`/sessions/${encodeURIComponent(chat.chainId)}/goal`);
       const next = !r?.pinned;
-      await api(`/sessions/${encodeURIComponent(chat.chainId)}/settings`, { method: "PATCH", body: { patch: { display: { pinned: next } } } });
-      pinnedKnown = next;
+      await api(`/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { display: { pinned: next } } } });
+      if (selected.chainId === id) {
+        selected.pinned = next;
+        selected.pinChangedAt = Date.now();
+      }
       cb.onToast(next ? "Pinned" : "Unpinned");
     } catch (e) {
       cb.onToast(String(/** @type {any} */ (e)?.message || e), "err");
@@ -637,7 +640,6 @@ export function createHeader(cb) {
     const wasCwd = shownCwd;
     chat = c;
     shownCwd = String(c?.cwd || "");
-    pinnedKnown = null;
     nowReads.clear();
     nowAt = null;
     placeCard?.close();
@@ -661,7 +663,7 @@ export function createHeader(cb) {
   }
 
   return {
-    el, folderIn, folderLeaf, titleEl, fromEl, setThreads, setThreadHead, setChat, setNow, refreshGit, gitMoved, placeOf, hideCard,
+    el, folderIn, folderLeaf, titleEl, fromEl, setThreads, setThreadHead, setChat, togglePinned, setNow, refreshGit, gitMoved, placeOf, hideCard,
     viewsSlot, statusSlot, paneSlot, layoutSlot, place, briefFoot,
     /**
      * Where the crumb stands (the owner's of 11-01: "when the side bar is open we move the git worktree related thing

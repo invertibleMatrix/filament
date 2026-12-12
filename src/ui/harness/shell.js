@@ -84,6 +84,7 @@ export function createShell(root, cb = {}) {
 
   // --- state ---
   let sidebarW = lastSidebarWidth();
+  let preferredSidebarW = sidebarW;
   let userOpen = lastSidebarOpen();
   let autoCollapsed = false;
   /** The panes as the tile host last had them painted. @type {import("./panes/pane-host.js").Look} */
@@ -141,28 +142,20 @@ export function createShell(root, cb = {}) {
   }
 
   const maxSidebar = () => Math.max(264, Math.floor(window.innerWidth / 2));
+  /** Keep width transitions off during a drag. @param {boolean} on */
+  const dragging = (on) => root.classList.toggle("dragging", on);
   const sideHandle = resizeHandle({
     axis: "x",
     min: 264,
     max: maxSidebar,
     get: () => sidebarW,
     set: (px) => { sidebarW = Math.round(px); paintLayout(); },
-    onEnd: () => rememberSidebarWidth(sidebarW),
+    onEnd: () => { preferredSidebarW = sidebarW; rememberSidebarWidth(sidebarW); },
+    dragging,
+    fold: { below: 264 - COLLAPSED_W, hide: () => { if (widthClass !== "compact") setSidebar(false); } },
   });
+  sideHandle.el.setAttribute("aria-label", "Resize sidebar");
   sideGutter.append(sideHandle.el);
-
-  /** Width transitions are off while a handle drags (the acceptance: no lag between 264 and 400). @param {boolean} on */
-  const dragging = (on) => root.classList.toggle("dragging", on);
-  sideGutter.addEventListener("pointerdown", () => {
-    dragging(true);
-    const end = () => {
-      dragging(false);
-      window.removeEventListener("pointerup", end);
-      window.removeEventListener("pointercancel", end);
-    };
-    window.addEventListener("pointerup", end);
-    window.addEventListener("pointercancel", end);
-  });
 
   /** Compact, the chats' page (true) or the chat's; elsewhere nothing. @param {boolean} on */
   const showList = (on) => {
@@ -178,6 +171,7 @@ export function createShell(root, cb = {}) {
     if (chatOnly) return;
     // Compact, the sidebar is the chats' page: shown or left for the chat, the wider window's choice kept as it was.
     if (widthClass === "compact") return showList(on);
+    if (on) sidebarW = Math.min(preferredSidebarW, maxSidebar());
     userOpen = on;
     autoCollapsed = false;
     rememberSidebar(on);

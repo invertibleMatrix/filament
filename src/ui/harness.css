@@ -705,6 +705,7 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 }
 .side-gutter { flex: none; width: 4px; display: flex; }
 .side-gutter .zc-resize { flex: 1; }
+.side-frame:has(+ .side-gutter .will-fold) { opacity: .5; }
 
 .collapsed-rail {
   flex: none; width: 0; overflow: hidden;

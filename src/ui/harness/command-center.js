@@ -108,6 +108,25 @@ export function nextScope(current, dir) {
 /** The actions offered for the typed text (lower-cased): those offered now whose label holds it. @param {CcAction[]} actions @param {string} q */
 export const actionsFor = (actions, q) => actions.filter((a) => (!a.when || a.when()) && (!q || a.label.toLowerCase().includes(q)));
 
+/** The desk's Ctrl+K can stay open while a different machine or chat comes forward.
+ * @param {{ current: () => { chainId?: string | null, remote?: unknown } | null, pin: () => void,
+ *   canCycle: () => boolean, cycle: (step: -1 | 1) => void }} cb
+ * @returns {CcAction[]} */
+export function chatActions(cb) {
+  const chat = cb.current();
+  if (!chat || chat.remote) return [];
+  const id = chat.chainId;
+  const here = () => cb.current() === chat && chat.chainId === id && !chat.remote;
+  /** @type {CcAction[]} */
+  const rows = [];
+  if (id) rows.push({ id: "pin-chat", label: "Pin or unpin current chat", icon: "pin", run: () => { if (here()) cb.pin(); } });
+  if (cb.canCycle()) rows.push(
+    { id: "terminal-prev", label: "Previous terminal tab", icon: "squareTerminal", shortcut: "terminal-prev", run: () => { if (here()) cb.cycle(-1); } },
+    { id: "terminal-next", label: "Next terminal tab", icon: "squareTerminal", shortcut: "terminal-next", run: () => { if (here()) cb.cycle(1); } },
+  );
+  return rows;
+}
+
 /**
  * The Settings part for what is typed: the rows that change this chat's settings, the lines that say why one is not
  * offered, and — in the Settings scope, or where nothing else matched — what else to type.

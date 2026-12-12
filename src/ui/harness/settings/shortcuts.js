@@ -73,16 +73,10 @@ export function renderShortcuts(body) {
         paint();
         return;
       }
-      const combo = comboFromEvent(e);
+      const restore = id !== "search" && e.key === "Backspace";
+      const combo = restore ? defaultOf(id) : comboFromEvent(e);
       if (!combo) return; // a bare modifier: keep waiting
-      if (id !== "search" && e.key === "Backspace") {
-        rebind(id, defaultOf(id));
-        stopListening();
-        recording = null;
-        paint();
-        return;
-      }
-      if (isReserved(combo)) {
+      if (!restore && isReserved(combo)) {
         stopListening();
         recording = null;
         note = h("div", { class: "set-conflict" }, "This combination is reserved by the system");
@@ -138,7 +132,7 @@ export function renderShortcuts(body) {
       const binding = recording === s.id
         ? h("span", { class: "set-recording" }, "Press new combination…")
         : s.combo ? h("span", { class: "zc-kbd" }, comboLabel(s.combo, mac))
-        : h("span", { class: "set-tr-none", title: "No key: the ⌄ menu beside Send has it" }, "—");
+        : h("span", { class: "set-tr-none", title: s.rebindable ? "Another command uses this key" : "No key: the ⌄ menu beside Send has it" }, "—");
       // The composer's keys follow General's Send with: the row says where they are set.
       const actions = s.rebindable
         ? button({ label: "Rebind", variant: "ghost", size: "xs", title: `Rebind shortcut for "${s.label}"`, onClick: () => beginRecording(s.id) })
@@ -146,7 +140,7 @@ export function renderShortcuts(body) {
       table.append(h("div", { class: "set-tr" },
         h("span", { class: "set-tr-name" }, s.label),
         binding,
-        h("span", { class: "set-tr-scope" }, s.scope === "composer" ? "Composer" : "Global"),
+        h("span", { class: "set-tr-scope" }, s.scope === "composer" ? "Composer" : s.scope === "terminal" ? "Terminal" : "Global"),
         h("div", { class: "set-tr-acts" }, actions)));
     }
     if (note) table.append(note);

@@ -3747,7 +3747,8 @@ account, a spent one dotted. As the page opens, each card's account read more th
 of an agent, and a card's ⋯ holds Sign in again, Turn off, Rename and Remove, as on Settings › Coding agents, which
 links here. With no coding agent signed in, the page lists the agents to sign in to or install. Their old Settings addresses open the Library. **Ctrl+B** hides the bar to a thin rail with New chat,
 Search, Now (its badge orange while something needs you, blue while something works; pointing at it lists Now), your
-projects, the Library and Settings.
+projects, the Library and Settings. You can also drag the bar's edge left until the bar fades, then release.
+Ctrl+B brings the bar back at its previous width. In Ctrl+K, type `pin` to pin or unpin the current chat.
 
 **A project's Space** is where the project's chats and you plan together: who works where, on what, and what
 happened. A project has none until you add something to it: right-click the project in the left bar (or its **⋯**)
@@ -6496,6 +6497,8 @@ but its screenshots are files in the temp folder, outside the project, which the
   the chat you are on.
   Keys: Ctrl+Alt+B shows or hides the panes, Ctrl+Shift+D Changes, Ctrl+J the Terminal, Ctrl+Alt+F floats or docks
   them, F6 and Shift+F6 move between the sidebar, the chat and each pane, Alt+W closes the pane you are in.
+  With Terminal focused, Alt+PageUp and Alt+PageDown switch to the previous and next terminal tabs, wrapping
+  at either end. You can change the keys in Settings. Ctrl+K also offers both actions when multiple tabs are visible.
 - **How long a turn runs**: until the model ends it, you stop it, or a call fails. There is no round cap and no clock,
   as in Claude Code. A call that fails because its provider is busy is tried again first, up to ten times, and the
   fold says so while it waits: "kimi-cn is overloaded — trying again in 8 s (try 3 of 10)" (§16). One whose provider

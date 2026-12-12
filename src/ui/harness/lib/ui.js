@@ -743,7 +743,8 @@ export function collapsible(trigger, content, o = {}) {
  * move 16px, Home/End min/max. Width transitions are off while dragging. `min`/`max` may be functions so a
  * window resize re-fences the bounds. `invert` is for a handle on the right of the thing it sizes: there the
  * panel grows when the pointer moves left, so the drag delta flips sign.
- * @param {{ axis: "x"|"y", min: number | (() => number), max: number | (() => number), get: () => number, set: (px: number) => void, onEnd?: () => void, invert?: boolean }} o
+ * @param {{ axis: "x"|"y", min: number | (() => number), max: number | (() => number), get: () => number, set: (px: number) => void, onEnd?: () => void, invert?: boolean,
+ *   dragging?: (on: boolean) => void, fold?: { below: number, hide: () => void } }} o
  */
 export function resizeHandle(o) {
   const lo = () => (typeof o.min === "function" ? o.min() : o.min);
@@ -752,28 +753,45 @@ export function resizeHandle(o) {
   const el = h("div", { class: `zc-resize ${o.axis}`, role: "separator", tabindex: "0", "aria-orientation": o.axis === "x" ? "vertical" : "horizontal" });
   let start = 0;
   let startPos = 0;
+  /** @type {number | null} */
+  let pointer = null;
+  /** @param {PointerEvent} e */
+  const size = (e) => start + dir * ((o.axis === "x" ? e.clientX : e.clientY) - startPos);
   /** @param {PointerEvent} e */
   const onMove = (e) => {
-    const d = (o.axis === "x" ? e.clientX : e.clientY) - startPos;
-    o.set(Math.min(hi(), Math.max(lo(), start + dir * d)));
+    if (e.pointerId !== pointer) return;
+    const px = size(e);
+    if (o.fold) el.classList.toggle("will-fold", px < o.fold.below);
+    o.set(Math.min(hi(), Math.max(lo(), px)));
   };
   /** @param {PointerEvent} e */
   const onUp = (e) => {
-    el.classList.remove("drag");
+    if (e.pointerId !== pointer) return;
+    pointer = null;
+    el.classList.remove("drag", "will-fold");
+    o.dragging?.(false);
     try { el.releasePointerCapture(e.pointerId); } catch {}
-    el.removeEventListener("pointermove", onMove);
+    if (o.fold && (e.type !== "pointerup" || size(e) < o.fold.below)) {
+      o.set(start);
+      if (e.type === "pointerup") o.fold.hide();
+      return;
+    }
     o.onEnd?.();
   };
   el.addEventListener("pointerdown", (e) => {
+    if (pointer !== null || e.button !== 0) return;
     e.preventDefault();
+    pointer = e.pointerId;
     start = o.get();
     startPos = o.axis === "x" ? e.clientX : e.clientY;
     el.classList.add("drag");
+    o.dragging?.(true);
     try { el.setPointerCapture(e.pointerId); } catch {} // synthetic or stale pointers have no capture
-    el.addEventListener("pointermove", onMove);
-    el.addEventListener("pointerup", onUp, { once: true });
-    el.addEventListener("pointercancel", onUp, { once: true });
   });
+  el.addEventListener("pointermove", onMove);
+  el.addEventListener("pointerup", onUp);
+  el.addEventListener("pointercancel", onUp);
+  el.addEventListener("lostpointercapture", onUp);
   el.addEventListener("keydown", (e) => {
     const cur = o.get();
     if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); o.set(Math.max(lo(), cur - dir * 16)); o.onEnd?.(); }
