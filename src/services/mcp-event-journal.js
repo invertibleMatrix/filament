@@ -367,7 +367,7 @@ export function createEventJournal({ file, audience, projectAllowed, now = Date.
     // itself overtaken, report the second gap at the head so a full window
     // of writes can arrive before the next poll.
     const first = truncated ? (gap ? head : floor) : since;
-    const start = encode(first, truncated);
+    let start = encode(first, truncated);
     /** @type {{event: Occurrence, cursor: string}[]} */
     const events = [];
     let last = first;
@@ -389,6 +389,9 @@ export function createEventJournal({ file, audience, projectAllowed, now = Date.
           break;
         }
         last = Number(hit.seq);
+        // A retry must resume just before the first visible occurrence. Earlier
+        // filtered rows stay skipped if a chat becomes visible again.
+        if (!events.length && last > first + 1) start = encode(last - 1);
         events.push({ event: record.event, cursor: encode(last) });
       }
     }
