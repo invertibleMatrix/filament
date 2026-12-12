@@ -1396,7 +1396,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .works-in-mark:empty { display: none; }
 .works-in-mark-ic { display: flex; }
 .works-in-mark-ic svg { width: 14px; height: 14px; }
-.works-in-repos[aria-pressed="true"] { color: var(--color-sys-blue); background: var(--inst-seg-bg); }
+.works-in-repos[aria-pressed="true"] { color: var(--color-sys-blue-text); background: var(--inst-seg-bg); }
 .works-in-line .wt-copy.set-hidden { display: none; }
 .repo-picker, .repo-content, .repo-set { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .repo-picker p, .repo-set p { margin: 0; overflow-wrap: anywhere; }
@@ -4158,7 +4158,7 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .mcp-recovery-row { flex-wrap: wrap; gap: 6px; }
 .mcp-recovery-row > span { flex: 1 1 190px; overflow-wrap: anywhere; }
 .mcp-recovery-row strong { color: var(--color-foreground); }
-.mcp-recovery-row button:first-of-type { color: var(--color-sys-blue); }
+.mcp-recovery-row button:first-of-type { color: var(--color-sys-blue-text); }
 /* The crafter's line over the box (crafter-line.js): quiet as Catch me up's, its buttons open chats. */
 .crafter-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
 .crafter-line-go { display: inline-flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
