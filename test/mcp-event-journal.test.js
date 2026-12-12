@@ -383,3 +383,36 @@ test("a retry changing a turn's outcome survives restart, with duplicate notific
   assert.deepEqual(seen.map((item) => item.event.data), ["failed", "done"].map((outcome) => ({ chatId, turn: 3, outcome })));
   assert.notEqual(seen[0].event.eventId, seen[1].event.eventId);
 });
+
+test("an uncopied token cannot read, collect events, outlive its deadline or follow a chat between projects", (t) => {
+  const f = fixture(t);
+  const { journal, state, file } = f;
+  const scope = { projectId, chatId, events: names, lifetimeMs: 3600000 };
+  const first = journal.prepare(scope);
+  journal.capture(turnEvent(chatId, { turn: 1 }));
+  assert.equal(journal.authenticate(first.token), null);
+  assert.equal(existsSync(file), false);
+  state.projectId = "elsewhere";
+  assert.throws(() => journal.activate(first.grant.id), /access/i);
+  state.projectId = projectId;
+  assert.equal(journal.activate(first.grant.id), null);
+  const late = journal.prepare(scope);
+  state.now = late.activateBy;
+  assert.equal(journal.activate(late.grant.id), null);
+  assert.equal(existsSync(file), false);
+  const next = journal.prepare(scope);
+  const after = f.restart();
+  assert.equal(after.activate(next.grant.id), null);
+  assert.equal(after.authenticate(next.token), null);
+  const done = after.prepare(scope);
+  state.now += 240000;
+  const active = after.activate(done.grant.id);
+  assert.ok(active && active.id === done.grant.id);
+  assert.equal(active.issuedAt, state.now);
+  assert.equal(active.expiresAt, state.now + 3600000);
+  assert.deepEqual(after.authenticate(done.token), active);
+  assert.deepEqual(after.activate(active.id), active);
+  assert.equal(after.list().length, 1);
+  assert.ok(after.revoke(active.id));
+  assert.equal(after.activate(active.id), null);
+});

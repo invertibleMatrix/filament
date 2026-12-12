@@ -27,11 +27,22 @@ export function mcpEventRoutes({ mcpEvents }) {
       // Only an explicit null means the project. Keep a missing or mistyped chat out.
       const { projectId, chatId, events, hours } = body;
       try {
-        const made = mcpEvents.issue({ projectId, chatId, events, expiresAt: Date.now() + hours * 3600000 });
+        const made = mcpEvents.prepare({ projectId, chatId, events, lifetimeMs: hours * 3600000 });
         return sendJson(r.res, 201, made);
       } catch (e) {
         if (!(e instanceof EventReadError)) throw e;
+        if (e.reason === "limit") return sendJson(r.res, 429, { error: "Too many pending grants. Try again in five minutes." });
         return e.reason === "access" ? sendJson(r.res, 403, { error: "This project or chat cannot share events." }) : invalid();
+      }
+    }],
+    ["POST", "/mcp-events/:id/activate", (r) => {
+      if (refused(r)) return true;
+      try {
+        const grant = mcpEvents.activate(r.params.id);
+        return grant ? sendJson(r.res, 200, { grant }) : sendJson(r.res, 404, { error: "The grant expired or was cancelled." });
+      } catch (e) {
+        if (!(e instanceof EventReadError)) throw e;
+        return sendJson(r.res, 403, { error: "This project or chat cannot share events." });
       }
     }],
     ["DELETE", "/mcp-events/:id", (r) => {

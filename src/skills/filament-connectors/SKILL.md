@@ -62,6 +62,23 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
   desktop app runs, the IDE adds it with its page's sign-in, which presses for you where the IDE was paired with a code
   from the app's Settings › Remote access; one paired without the app is told *Filament didn't add Rider's tools*.
 
+## Giving an MCP client event access
+
+On this computer, go to **Library** › **Plugins & Connectors** › **Connectors**. Under **Show for**, pick the
+project and open **Event access…**. Choose **One chat** and paste its ID from **Copy session ID** in the chat menu,
+or choose **Project chats** to include future chats there. Threads and forks need their own chat grant. Hidden,
+archived and private activity stays out. Pick the status changes and the duration, then **Grant access**.
+Choose **Copy token** within five minutes to activate access. Closing before you copy cancels it.
+You can copy once. Put the token directly into the client's credential manager. Never ask for it in chat.
+If confirmation fails, **Retry activation** uses the same grant without another copy.
+
+The client reads `/mcp/events` by polling or streaming. Only IDs, status and timing are shared. No message text,
+tool output or permission to act goes with it. **Revoke** disconnects readers and deletes that grant's history.
+Under **All chats**, **Event access…** lists every grant for revocation. From a shell, use
+`filament library connectors events list` and `filament library connectors events revoke <grant-id>`.
+`--project` includes grants for individual chats there. `--chat` lists direct grants only.
+See `docs/mcp-events.md` for the client protocol and replay limits.
+
 ## Signing in
 
 - A remote server that asks for an account: its row says *Needs you to sign in*; **Sign in** opens the server's own

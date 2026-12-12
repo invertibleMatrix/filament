@@ -37,9 +37,21 @@ test("only the local owner can manage readers, with a desktop press to create ac
   const created = await shim.post(path, selection, { ...owner, [PRESS_HEADER]: key });
   assert.equal(created.status, 201);
   assert.match(created.headers.get("cache-control") || "", /no-store/);
-  const { token, grant } = await created.json();
+  const { token, grant: draft, activateBy } = await created.json();
+  assert.ok(activateBy > before && activateBy <= draft.issuedAt + 300000);
+  assert.equal(mcpEvents.authenticate(token), null);
+  assert.deepEqual(mcpEvents.list(), []);
+  const activate = path + "/" + draft.id + "/activate";
+  assert.equal((await shim.post(activate, {}, owner)).status, 403);
+  const approved = { ...owner, [PRESS_HEADER]: key };
+  const active = await shim.post(activate, {}, approved);
+  assert.equal(active.status, 200);
+  const { grant } = await active.json();
+  assert.equal(grant.id, draft.id);
+  assert.ok(!(await (await shim.post(activate, {}, approved)).text()).includes(token));
   assert.ok(token && mcpEvents.authenticate(token)?.id === grant.id);
-  assert.ok(grant.expiresAt >= before + 3600000 && grant.expiresAt <= grant.issuedAt + 3600000);
+  assert.ok(grant.issuedAt >= before);
+  assert.equal(grant.expiresAt, grant.issuedAt + 3600000);
   assert.equal(grant.chatId, selection.chatId);
   assert.deepEqual(grant.events, selection.events);
   const read = await shim.api(path, { headers: owner });
@@ -76,4 +88,16 @@ test("a grant needs an explicit project, audience, event set and lifetime", asyn
   const { grant } = await created.json();
   assert.equal(grant.chatId, null);
   assert.ok(grant.expiresAt >= before + 168 * 3600000 && grant.expiresAt <= grant.issuedAt + 168 * 3600000);
+});
+
+test("closing before copying leaves no reader or history to recover", async (t) => {
+  const { shim, owner, selection } = await setup(t);
+  const created = await shim.post(path, selection, owner);
+  const { grant, token } = await created.json();
+  assert.deepEqual(shim.app.mcpEvents.list(), []);
+  assert.ok(!shim.app.mcpEvents.authenticate(token));
+  const url = path + "/" + grant.id;
+  assert.equal((await shim.api(url, { method: "DELETE", headers: owner })).status, 200);
+  assert.equal((await shim.post(url + "/activate", {}, owner)).status, 404);
+  assert.deepEqual(shim.app.mcpEvents.list(), []);
 });

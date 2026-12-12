@@ -117,6 +117,13 @@ export function createChatEvents({ file, events, memory, sessionTurns, usage, qu
   }
   return {
     list: journal.list,
+    prepare: journal.prepare,
+    /** @param {string} id */
+    activate(id) {
+      const grant = journal.activate(id);
+      if (grant) listen();
+      return grant;
+    },
     read: journal.read,
     authenticate: journal.authenticate,
     /** @param {string} id @param {Reader} wake */

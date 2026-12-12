@@ -42,6 +42,7 @@
 .lib-tab-dot[hidden] { display: none; }
 /* A list's toolbar: Show for, then on the right what the list counts (the connectors: how many need you, how many do not work). */
 .lib-toolbar { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+.lib-toolbar.mcps-toolbar { flex-wrap: wrap; }
 .lib-count { font-size: var(--text-ui-xs); color: var(--aq-label-2); white-space: nowrap; }
 .lib-count > .is-warn { color: var(--color-sys-orange-text); }
 .lib-count > .is-bad { color: var(--color-sys-red-text); }

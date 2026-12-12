@@ -19,6 +19,7 @@ import { settingChangeWords } from "../src/ui/harness/lib/labels.js";
 import { knobRow } from "../src/ui/lib/settings/editor.js";
 import { KNOBS } from "../src/services/session-settings.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf, writesOf } from "./helpers/fake-dom.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -1714,7 +1715,7 @@ describe("where the list is mounted", () => {
     menus[0].find((/** @type {any} */ i) => i.label === "filament").onClick();
     await flush();
     assert.equal(allWith(body, "mcps")[0].attrs["data-scope"], "project:p1");
-    assert.match(textOf(body), /^Show for\|filament\|1 of 2 on in filament\|filament\| gets your connectors for All chats, plus the changes made for it\.\| \|1 connector added for it and 1 switched off\.\|Undo filament's changes…\|Back to All chats\|/);
+    assert.match(textOf(body), /^Show for\|filament\|1 of 2 on in filament\|Event access…\|filament\| gets your connectors for All chats, plus the changes made for it\.\| \|1 connector added for it and 1 switched off\.\|Undo filament's changes…\|Back to All chats\|/);
     assert.equal(paths.filter((p) => p === "GET /mcp-servers/where").length, 1, "a place's buttons need no read of every place");
     button(body, "Undo filament's changes…").dispatch("click");
     await flush();
@@ -2046,5 +2047,181 @@ describe("on a view-only device's page", () => {
     const { hidden, offered } = writesOf(body);
     assert.ok(hidden.includes("Undo filament's changes…"), hidden.join(", "));
     assert.ok(["filament", "Back to All chats"].every((p) => offered.includes(p)), offered.join(", "));
+  });
+});
+
+describe("MCP event access in Library", () => {
+  /** @param {string | null} start @param {{copyFails?: boolean, lostReply?: boolean, removed?: boolean}} [options] */
+  async function page(start, options = {}) {
+    /** @type {any} */
+    let grant;
+    const host = fakeH("div");
+    /** @type {any[]} */
+    const requests = [], dialogs = [], copies = [];
+    const types = [{ name: "turn.settled", description: "A turn ended." }, { name: "input.needed", description: "A chat needs input." }];
+    const api = async (/** @type {string} */ path, /** @type {any} */ o = {}) => {
+      if (path === "/memory/projects") return { projects: [{ id: "p1", name: "Demo" }] };
+      if (!path.startsWith("/mcp-events")) return listOf({});
+      requests.push([path, o.method || "GET", o.body]);
+      if (path.endsWith("/activate")) {
+        if (options.lostReply) {
+          options.lostReply = false;
+          throw new Error("Network interrupted");
+        }
+        return { grant };
+      }
+      if (o.method === "POST") {
+        grant = { ...o.body, id: "new-id", expiresAt: Date.now() + 3600000 };
+        return { grant, token: "copy-only", activateBy: Date.now() + 300000 };
+      }
+      if (o.method === "DELETE" && options.removed) throw Object.assign(new Error("already gone"), { status: 404 });
+      if (o.method === "DELETE") return { revoked: path.split("/").at(-1) };
+      return { types, grants: [{ projectId: "p2", chatId: null, id: "old-id", events: ["turn.settled"], expiresAt: Date.now() + 3600000 }] };
+    };
+    renderMcpServers(host, { start }, /** @type {any} */ ({
+      h: fakeH, api, list: { api, h: fakeH, drawIn: fakeDrawIn },
+      events: { dialog: (/** @type {any} */ d) => dialogs.push(d), confirm: async () => true,
+        copy: async (/** @type {string} */ s) => { copies.push(s); return !options.copyFails || copies.length > 1; } },
+    }));
+    await flush();
+    assert.equal(requests.length, 0);
+    assert.ok(writesOf(host).hidden.includes("Event access…"));
+    button(host, "Event access…").dispatch("click");
+    await flush();
+    return { body: dialogs[0].body, requests, copies, dialogs };
+  }
+
+  test("All chats can revoke an old grant without offering project-wide creation", async () => {
+    const { body, requests, dialogs } = await page(null);
+    assert.doesNotMatch(textOf(body), /Grant access/);
+    assert.match(dialogs[0].description, /Show for/);
+    assert.match(textOf(body), /old-id/);
+    button(body, "Revoke").dispatch("click");
+    await flush();
+    assert.deepEqual(requests.at(-1), ["/mcp-events/old-id", "DELETE", undefined]);
+    assert.doesNotMatch(textOf(body), /old-id/);
+  });
+
+  test("a blank chat cannot widen access, the credential is never drawn, and copy is one-time", async () => {
+    const { body, requests, copies, dialogs } = await page("project:p1");
+    assert.doesNotMatch(textOf(body), /old-id/);
+    const go = button(body, "Grant access");
+    labelled(body, "Chat ID")[0].value = "";
+    labelled(body, "turn.settled")[0].checked = true;
+    go.dispatch("click");
+    await flush();
+    assert.equal(requests.length, 1);
+    labelled(body, "Chat ID")[0].value = "abcd1234";
+    go.dispatch("click");
+    go.dispatch("click");
+    assert.equal(dialogs[0].guard(), false);
+    await flush();
+    assert.equal(dialogs[0].guard(), true);
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests.at(-1), ["/mcp-events", "POST", { projectId: "p1", chatId: "abcd1234", events: ["turn.settled"], hours: 1 }]);
+    assert.doesNotMatch(textOf(body), /copy-only/);
+    assert.doesNotMatch(textOf(body), /new-id|Access granted/);
+    assert.deepEqual(copies, []);
+    const copy = button(body, "Copy token");
+    copy.dispatch("click");
+    await flush();
+    copy.dispatch("click");
+    assert.deepEqual(copies, ["copy-only"]);
+    assert.deepEqual(requests.slice(2), [["/mcp-events/new-id/activate", "POST", {}]]);
+    assert.doesNotMatch(textOf(body), /Copy token/);
+    assert.match(textOf(body), /new-id/);
+  });
+
+  /** @param {any} body */
+  function prepare(body) {
+    labelled(body, "Chat ID")[0].value = "abcd1234";
+    labelled(body, "turn.settled")[0].checked = true;
+    button(body, "Grant access").dispatch("click");
+  }
+
+  test("navigation before or after preparation cancels the unused token", async () => {
+    for (const after of [false, true]) {
+      const { body, requests, dialogs, copies } = await page("project:p1");
+      prepare(body);
+      if (after) await flush();
+      dialogs[0].onClose();
+      await flush();
+      assert.deepEqual(requests.slice(2), [["/mcp-events/new-id", "DELETE", undefined]]);
+      assert.deepEqual(copies, []);
+      assert.equal(textOf(body), "");
+    }
+  });
+
+  test("failed copy grants nothing and retrying confirmation never copies the token again", async () => {
+    const { body, requests, copies, dialogs } = await page("project:p1", { copyFails: true, lostReply: true });
+    prepare(body);
+    await flush();
+    button(body, "Copy token").dispatch("click");
+    await flush();
+    assert.equal(requests.length, 2);
+    assert.doesNotMatch(textOf(body), /new-id/);
+    button(body, "Copy token").dispatch("click");
+    await flush();
+    assert.doesNotMatch(textOf(body), /Copy token/);
+    button(body, "Retry activation").dispatch("click");
+    await flush();
+    assert.deepEqual(requests.slice(2), Array(2).fill(["/mcp-events/new-id/activate", "POST", {}]));
+    assert.equal(copies.length, 2);
+    assert.match(textOf(body), /new-id/);
+    dialogs[0].onClose();
+    assert.equal(requests.length, 4);
+  });
+
+  test("expired preparations and active grants disappear while the window stays open", async (t) => {
+    mockTimers(t.mock.timers, { apis: ["setTimeout", "Date"], now: Date.now() });
+    const { body, copies, requests } = await page("project:p1");
+    prepare(body);
+    await flush();
+    const copy = button(body, "Copy token");
+    t.mock.timers.tick(300000);
+    assert.doesNotMatch(textOf(body), /Copy token/);
+    copy.dispatch("click");
+    assert.deepEqual(copies, []);
+    assert.equal(requests.length, 2);
+    const all = await page(null);
+    assert.match(textOf(all.body), /old-id/);
+    t.mock.timers.tick(3600000);
+    assert.doesNotMatch(textOf(all.body), /old-id/);
+  });
+
+  test("a copy that completes after the deadline warns that the clipboard token is unusable", async (t) => {
+    mockTimers(t.mock.timers, { apis: ["setTimeout", "Date"], now: Date.now() });
+    const { body, copies, requests } = await page("project:p1");
+    prepare(body);
+    await flush();
+    t.mock.timers.tick(299999);
+    button(body, "Copy token").dispatch("click");
+    t.mock.timers.tick(1);
+    await flush();
+    assert.equal(copies.length, 1);
+    assert.equal(requests.length, 2);
+    assert.match(textOf(body), /discard the copied token/i);
+  });
+
+  test("revoking a grant removed elsewhere clears the stale row", async () => {
+    const { body } = await page(null, { removed: true });
+    button(body, "Revoke").dispatch("click");
+    await flush();
+    assert.doesNotMatch(textOf(body), /old-id|already gone/);
+  });
+
+  test("project-wide access requires an explicit choice and at least one event", async () => {
+    const { body, requests } = await page("project:p1");
+    const select = labelled(body, "Audience")[0];
+    select.value = "project";
+    select.dispatch("change");
+    labelled(body, "Expires after")[0].value = "24";
+    button(body, "Grant access").dispatch("click");
+    await flush();
+    assert.equal(requests.length, 1);
+    labelled(body, "input.needed")[0].checked = true;
+    button(body, "Grant access").dispatch("click");
+    await flush();
+    assert.deepEqual(requests.at(-1)?.[2], { projectId: "p1", chatId: null, events: ["input.needed"], hours: 24 });
   });
 });

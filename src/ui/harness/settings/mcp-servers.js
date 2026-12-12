@@ -12,6 +12,7 @@
 import { h } from "../../lib/dom.js";
 import { countWords, createMcpList } from "../lib/mcp-list.js";
 import { showFor } from "../lib/show-for.js";
+import { openEventAccess } from "./mcp-events.js";
 
 /** "a", "a and b", "a, b and c". @param {readonly string[]} xs */
 const joined = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
@@ -47,7 +48,7 @@ export function changesWords(rows, at) {
  *   `openPlugin`, `onRows`: the list's (lib/mcp-list.js) — a plugin's sheet from its server's row, the rows as drawn;
  *   `onList`: another place's list is drawn (the page's Add says its place); `setUp`: the page's way to a plugin's setup,
  *   which Add connector's Add… goes on to once its plugin is installed
- * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, menu?: any, list?: Parameters<typeof createMcpList>[1] }} [io]
+ * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, menu?: any, list?: Parameters<typeof createMcpList>[1], events?: Parameters<typeof openEventAccess>[1] }} [io]
  * @returns {{ refresh: () => void, list: () => ReturnType<typeof createMcpList> | null }}  `refresh`: the list of the
  *   place shown, read again (a plugin turned on or off beside it); `list`: that list, its Add and Import
  */
@@ -108,7 +109,9 @@ export function renderMcpServers(body, cb = {}, io = {}) {
     lens.say(changesWords(rows, "project"), held ? [m("button", { class: "lib-strip-back", type: "button", "data-writes": "", onclick: () => void list?.reset() }, `Undo ${possessive} changes…`)] : []);
   }
 
-  body.replaceChildren(m("div", { class: "lib-toolbar" }, lens.el, m("span", { class: "lib-gap" }), count), lens.strip, host);
+  const access = m("button", { type: "button", class: "lib-strip-back", "data-writes": "",
+    onclick: () => openEventAccess(lens.picked(), { h: m, api: io.api, ...io.events }) }, "Event access…");
+  body.replaceChildren(m("div", { class: "lib-toolbar mcps-toolbar" }, lens.el, m("span", { class: "lib-gap" }), count, access), lens.strip, host);
   lens.start(/^project:/.test(String(cb.start || "")) ? String(cb.start).slice("project:".length) : null);
   return { refresh: () => void list?.refresh(), list: () => list };
 }

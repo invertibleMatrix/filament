@@ -43,9 +43,9 @@ const SCHEMA = `
 `;
 
 export class EventReadError extends Error {
-  /** @param {"access" | "cursor" | "params"} reason */
+  /** @param {"access" | "cursor" | "params" | "limit"} reason */
   constructor(reason) {
-    super(reason === "access" ? "No access to these events" : reason === "cursor" ? "Invalid event cursor" : "Invalid event parameters");
+    super(reason === "limit" ? "Too many pending event grants" : reason === "access" ? "No access to these events" : reason === "cursor" ? "Invalid event cursor" : "Invalid event parameters");
     this.reason = reason;
   }
 }
@@ -96,6 +96,10 @@ export function createEventJournal({ file, audience, projectAllowed, now = Date.
   /** @type {DatabaseSync | null} */
   let db = null;
   let closed = false;
+  /** A screen can disappear before the owner receives a token. Keep only
+   * its digest until the screen confirms delivery. No capture before then.
+   * @type {Map<string, { grant: Grant, digest: string, activateBy: number, timer: NodeJS.Timeout }>} */
+  const pending = new Map();
   /** @type {ReturnType<typeof setInterval> | null} */
   let timer = null;
 
@@ -124,7 +128,18 @@ export function createEventJournal({ file, audience, projectAllowed, now = Date.
   }
 
   /** @param {string} id */
+  function takePending(id) {
+    const row = pending.get(id);
+    if (row) {
+      pending.delete(id);
+      clearTimeout(row.timer);
+    }
+    return row;
+  }
+
+  /** @param {string} id */
   function revoke(id) {
+    if (takePending(id)) return true;
     if (!db?.prepare("DELETE FROM grants WHERE id = ?").run(id).changes) return false;
     changed(id, "revoke");
     return true;
@@ -162,19 +177,61 @@ export function createEventJournal({ file, audience, projectAllowed, now = Date.
   }
 
   /** @param {Omit<Grant, "id" | "issuedAt">} selection */
-  function issue({ projectId, chatId, events, expiresAt }) {
+  function make({ projectId, chatId, events, expiresAt }, issuedAt = now()) {
     if (closed) throw new Error("Event journal has closed");
-    const issuedAt = now();
+    const token = "fev_" + randomBytes(32).toString("base64url");
     const grant = { id: randomUUID(), projectId, chatId, events, issuedAt, expiresAt };
     const catalog = eventCatalog(grant, issuedAt);
     if (!catalog.length || catalog.length !== events.length) throw new EventReadError("params");
     if (!allowed(grant, chatId)) throw new EventReadError("access");
-    const token = "fev_" + randomBytes(32).toString("base64url");
+    return { grant, token };
+  }
+
+  /** @param {Pick<Grant, "projectId" | "chatId" | "events"> & {lifetimeMs: number}} selection */
+  function prepare({ lifetimeMs, ...selection }) {
+    if (pending.size >= 64) throw new EventReadError("limit");
+    const issuedAt = now();
+    const { grant, token } = make({ ...selection, expiresAt: issuedAt + lifetimeMs }, issuedAt);
+    const activateBy = issuedAt + 300000;
+    const timer = setTimeout(takePending, activateBy - issuedAt, grant.id);
+    timer.unref();
+    pending.set(grant.id, { grant: structuredClone(grant), digest: sha256(token), activateBy, timer });
+    return { grant, token, activateBy };
+  }
+
+  /** A repeated confirmation can recover a lost response, never revive a revoked grant.
+   * @param {string} id */
+  function activate(id) {
+    if (closed) return null;
+    const at = now();
+    const row = takePending(id);
+    if (!row) {
+      const issued = scopeOf(db?.prepare("SELECT id, scope, expires FROM grants WHERE id = ?").get(id), at);
+      return issued && allowed(issued, issued.chatId) ? issued : null;
+    }
+    const { grant, digest, activateBy } = row;
+    if (at >= activateBy || at < grant.issuedAt) return null;
+    if (!allowed(grant, grant.chatId)) throw new EventReadError("access");
+    grant.expiresAt += at - grant.issuedAt;
+    grant.issuedAt = at;
+    save(grant, digest);
+    return grant;
+  }
+
+  /** @param {Grant} grant @param {string} digest */
+  function save(grant, digest) {
+    const { id, issuedAt: at } = grant;
     db ??= open(file);
-    expire(issuedAt);
+    expire(at);
     db.prepare("INSERT INTO grants (id, digest, cursor_key, scope, expires) VALUES (?, ?, ?, ?, ?)")
-      .run(grant.id, sha256(token), randomBytes(32), JSON.stringify(grant), expiresAt);
+      .run(id, digest, randomBytes(32), JSON.stringify(grant), grant.expiresAt);
     schedule();
+  }
+
+  /** @param {Parameters<typeof make>[0]} selection */
+  function issue(selection) {
+    const { grant, token } = make(selection);
+    save(grant, sha256(token));
     return { grant, token };
   }
 
@@ -353,10 +410,11 @@ export function createEventJournal({ file, audience, projectAllowed, now = Date.
     log("warn", "Could not open the MCP event journal. Event access is disabled until restart.");
   }
   return {
-    issue, authenticate, revoke, capture, read, interrupted,
+    issue, prepare, activate, authenticate, revoke, capture, read, interrupted,
     list: () => active(now()),
     close() {
       closed = true;
+      for (const id of pending.keys()) takePending(id);
       if (timer) clearInterval(timer);
       timer = null;
       db?.close();

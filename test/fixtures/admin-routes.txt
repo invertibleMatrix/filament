@@ -321,6 +321,7 @@ POST /api/health/*/reset
 POST /api/key-copies
 POST /api/keys/rotate
 POST /api/mcp-events
+POST /api/mcp-events/*/activate
 POST /api/mcp-servers/*/tidy
 POST /api/mcp-servers/import
 POST /api/mcp-servers/look
