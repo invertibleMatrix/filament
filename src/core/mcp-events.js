@@ -155,7 +155,8 @@ export function eventVisible(grant, filter, record, current, now) {
   if (!audience || !event || typeof event.timestamp !== "string") return false;
   if (event.name !== filter.name || !grant.events.includes(event.name) || !publicFact(event)) return false;
   const at = Date.parse(event.timestamp);
-  return at >= grant.issuedAt && at <= now && new Date(at).toISOString() === event.timestamp &&
+  // A clock correction can put a committed record ahead of now. Its grant window still applies.
+  return at >= grant.issuedAt && at < grant.expiresAt && new Date(at).toISOString() === event.timestamp &&
     Object.keys(event).length === 4 && typeof event.eventId === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(event.eventId) &&
     projectId === grant.projectId && projectId === audience.projectId && isChat(chatId) && chatId === audience.chatId &&
     chatId === event.data.chatId && (filter.chatId === null || filter.chatId === chatId) &&

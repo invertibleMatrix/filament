@@ -1,0 +1,300 @@
+// @ts-check
+// This journal belongs to the external reader only. A position counts occurrences on one grant,
+// never bus messages or activity on other grants. No database exists until the owner opts in.
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { same, sha256 } from "../core/hash.js";
+import { eventCatalog, eventFilter, eventOccurrence, eventVisible } from "../core/mcp-events.js";
+
+/** @typedef {import("../core/mcp-events.js").EventGrant} Grant */
+/** @typedef {import("../core/mcp-events.js").EventFilter} Filter */
+/** @typedef {import("../core/mcp-events.js").Audience} Audience */
+/** @typedef {import("../core/mcp-events.js").EventFact} Fact */
+/** @typedef {import("../core/mcp-events.js").Occurrence} Occurrence */
+/** @typedef {{cursor?: string | null, maxEvents?: number, maxAgeMs?: number, args?: unknown}} ReadOptions */
+
+const SCHEMA = `
+  PRAGMA foreign_keys = ON;
+  PRAGMA journal_mode = WAL;
+  PRAGMA busy_timeout = 1000;
+  CREATE TABLE IF NOT EXISTS grants (
+    id TEXT PRIMARY KEY, digest TEXT UNIQUE NOT NULL, cursor_key BLOB NOT NULL,
+    scope TEXT NOT NULL, expires INTEGER NOT NULL, head INTEGER NOT NULL DEFAULT 0,
+    floor INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS occurrences (
+    owner TEXT NOT NULL REFERENCES grants(id) ON DELETE CASCADE, seq INTEGER NOT NULL,
+    at INTEGER NOT NULL, name TEXT NOT NULL, chat TEXT NOT NULL, turn INTEGER, record TEXT NOT NULL,
+    PRIMARY KEY (owner, seq)
+  );
+  CREATE INDEX IF NOT EXISTS by_age ON occurrences (owner, at);
+  CREATE INDEX IF NOT EXISTS by_type ON occurrences (owner, name, seq);
+  CREATE UNIQUE INDEX IF NOT EXISTS by_turn ON occurrences (owner, chat, turn) WHERE turn IS NOT NULL;
+  CREATE TABLE IF NOT EXISTS transitions (
+    owner TEXT NOT NULL REFERENCES grants(id) ON DELETE CASCADE, chat TEXT NOT NULL,
+    source TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (owner, chat, source)
+  );
+  CREATE INDEX IF NOT EXISTS by_owner ON transitions (owner);
+`;
+
+export class EventReadError extends Error {
+  /** @param {"access" | "cursor" | "params"} reason */
+  constructor(reason) {
+    super(reason === "access" ? "No access to these events" : reason === "cursor" ? "Invalid event cursor" : "Invalid event parameters");
+    this.reason = reason;
+  }
+}
+
+/** @param {Grant} grant @param {Audience | null} who */
+function allows(grant, who) {
+  return !!who && grant.projectId === who.projectId &&
+    (grant.chatId === null ? who.child === false : grant.chatId === who.chatId);
+}
+
+/** @param {Uint8Array} key @param {Filter} filter */
+function positions(key, filter) {
+  /** @param {number} seq */
+  function encode(seq) {
+    const mac = createHmac("sha256", key).update(JSON.stringify([filter.name, filter.chatId, seq])).digest("base64url");
+    return seq + "." + mac;
+  }
+  /** @param {string} cursor */
+  function decode(cursor) {
+    if (typeof cursor !== "string" || cursor.length > 64) throw new EventReadError("cursor");
+    const seq = Number(cursor.split(".", 1)[0]);
+    if (!Number.isSafeInteger(seq) || seq < 0 || !same(encode(seq), cursor)) throw new EventReadError("cursor");
+    return seq;
+  }
+  return { encode, decode };
+}
+
+/** @param {string} file */
+function open(file) {
+  const db = new DatabaseSync(file);
+  try {
+    db.exec(SCHEMA);
+    return db;
+  } catch (e) {
+    db.close();
+    throw e;
+  }
+}
+
+/**
+ * @param {{ file: string, audience: (chat: string) => Audience | null, now?: () => number,
+ *   capacity?: number, retentionMs?: number, changed?: (id: string) => void, log?: (level: string, message: string) => void }} options
+ */
+export function createEventJournal({ file, audience, now = Date.now, capacity = 4096, retentionMs = 86400000, changed = () => {}, log = () => {} }) {
+  let db = existsSync(file) ? open(file) : null;
+  let closed = false;
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let timer = null;
+
+  function sweep() {
+    if (!db) return;
+    const at = now();
+    expire(at);
+    const rows = db.prepare("SELECT id FROM grants").all();
+    for (const { id } of rows) {
+      const floor = aged(db, String(id), at - retentionMs);
+      if (floor) discard(db, String(id), floor);
+    }
+    if (!rows.length && timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }
+
+  function schedule() {
+    if (timer || !db?.prepare("SELECT 1 FROM grants LIMIT 1").get()) return;
+    timer = setInterval(() => {
+      try { sweep(); } catch { log("warn", "Could not prune the event journal. Will try again in a minute."); }
+    }, 60000);
+    timer.unref?.();
+  }
+
+  /** @param {string} id */
+  function revoke(id) {
+    if (!db?.prepare("DELETE FROM grants WHERE id = ?").run(id).changes) return false;
+    changed(id);
+    return true;
+  }
+
+  /** @param {number} at */
+  function expire(at) {
+    if (!db) return;
+    const gone = db.prepare("DELETE FROM grants WHERE expires <= ? RETURNING id").all(at);
+    for (const row of gone) changed(String(row.id));
+  }
+
+  /** @param {Record<string, import("node:sqlite").SQLOutputValue> | undefined} row @param {number} at @returns {Grant | null} */
+  function scopeOf(row, at) {
+    if (!row) return null;
+    try {
+      const grant = /** @type {Grant} */ (JSON.parse(String(row.scope)));
+      if (grant.id === row.id && grant.expiresAt === row.expires && eventCatalog(grant, at).length) return grant;
+    } catch {}
+    return null;
+  }
+
+  /** @param {number} at */
+  function active(at) {
+    if (!db) return [];
+    return db.prepare("SELECT id, scope, expires FROM grants WHERE expires > ?").all(at)
+      .map((row) => scopeOf(row, at)).filter((grant) => grant !== null);
+  }
+
+  /** @param {Omit<Grant, "id" | "issuedAt">} selection */
+  function issue({ projectId, chatId, events, expiresAt }) {
+    if (closed) throw new Error("Event journal has closed");
+    const issuedAt = now();
+    const grant = { id: randomUUID(), projectId, chatId, events, issuedAt, expiresAt };
+    const catalog = eventCatalog(grant, issuedAt);
+    if (!catalog.length || catalog.length !== events.length) throw new EventReadError("params");
+    if (chatId !== null && !allows(grant, audience(chatId))) throw new EventReadError("access");
+    const token = "fev_" + randomBytes(32).toString("base64url");
+    db ??= open(file);
+    expire(issuedAt);
+    db.prepare("INSERT INTO grants (id, digest, cursor_key, scope, expires) VALUES (?, ?, ?, ?, ?)")
+      .run(grant.id, sha256(token), randomBytes(32), JSON.stringify(grant), expiresAt);
+    schedule();
+    return { grant, token };
+  }
+
+  /** @param {string} token */
+  function authenticate(token) {
+    if (!db || typeof token !== "string" || !token.startsWith("fev_")) return null;
+    return scopeOf(db.prepare("SELECT id, scope, expires FROM grants WHERE digest = ?").get(sha256(token)), now());
+  }
+
+  // State and the occurrence it produced commit together. Resolving an input requires an
+  // observed open, even when this grant only delivers the resolution.
+  /** @param {DatabaseSync} store @param {string} id @param {Fact} fact @param {boolean} visible */
+  function transition(store, id, { name, data }, visible) {
+    if ("turn" in data) {
+      return visible && !store.prepare("SELECT 1 FROM occurrences WHERE owner = ? AND chat = ? AND turn = ?")
+        .get(id, data.chatId, data.turn);
+    }
+    const source = "flowId" in data ? data.flowId : data.inputId;
+    const key = [id, data.chatId, source];
+    if (!visible || name === "input.resolved") {
+      return !!store.prepare("DELETE FROM transitions WHERE owner = ? AND chat = ? AND source = ?").run(...key).changes;
+    }
+    const value = "state" in data ? data.state : "open";
+    const last = store.prepare("SELECT value FROM transitions WHERE owner = ? AND chat = ? AND source = ?").get(...key);
+    if (last?.value === value) return false;
+    // REPLACE gives a changed source a new rowid. Bound the most recently changed sources
+    // separately so a burst of turns never evicts pending input or a running flow.
+    store.prepare("INSERT OR REPLACE INTO transitions (owner, chat, source, value) VALUES (?, ?, ?, ?)").run(...key, value);
+    if (!last) store.prepare(`DELETE FROM transitions WHERE rowid IN (
+      SELECT rowid FROM transitions WHERE owner = ? ORDER BY rowid DESC LIMIT -1 OFFSET ?
+    )`).run(id, capacity);
+    return true;
+  }
+
+  /** @param {DatabaseSync} store @param {string} id @param {number} floor */
+  function discard(store, id, floor) {
+    store.prepare("UPDATE grants SET floor = ? WHERE id = ? AND floor < ?").run(floor, id, floor);
+    store.prepare("DELETE FROM occurrences WHERE owner = ? AND seq <= ?").run(id, floor);
+  }
+
+  /** @param {DatabaseSync} store @param {string} id @param {number} before */
+  function aged(store, id, before) {
+    return Number(store.prepare("SELECT MAX(seq) AS seq FROM occurrences WHERE owner = ? AND at < ?").get(id, before)?.seq || 0);
+  }
+
+  /** @param {Fact | null} fact */
+  function capture(fact) {
+    if (!db || !fact) return;
+    const at = now();
+    const grants = active(at).filter((grant) => grant.events.includes(fact.name) ||
+      ("inputId" in fact.data && grant.events.some((name) => name === "input.needed" || name === "input.resolved")));
+    if (!grants.length) return;
+    const who = audience(fact.data.chatId);
+    const event = eventOccurrence(fact, at);
+    const wake = [];
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const grant of grants) {
+        const id = grant.id;
+        const visible = who?.chatId === fact.data.chatId && allows(grant, who);
+        if (!transition(db, id, fact, visible) || !visible || !grant.events.includes(event.name)) continue;
+        const row = db.prepare("UPDATE grants SET head = head + 1 WHERE id = ? RETURNING head").get(id);
+        if (!row) throw new EventReadError("access");
+        const seq = Number(row.head);
+        const record = JSON.stringify({ grantId: id, audience: who, event });
+        db.prepare("INSERT INTO occurrences (owner, seq, at, name, chat, turn, record) VALUES (?, ?, ?, ?, ?, ?, ?)")
+          .run(id, seq, at, event.name, fact.data.chatId, "turn" in fact.data ? fact.data.turn : null, record);
+        const floor = Math.max(seq - capacity, aged(db, id, at - retentionMs));
+        if (floor > 0) discard(db, id, floor);
+        wake.push(id);
+      }
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+    for (const id of wake) changed(id);
+  }
+
+  /** @param {string} id @param {string} name @param {ReadOptions} [options] */
+  function read(id, name, { args, cursor = null, maxEvents = 50, maxAgeMs } = {}) {
+    const at = now();
+    const row = db?.prepare("SELECT id, scope, expires, floor, head, cursor_key FROM grants WHERE id = ?").get(id);
+    const grant = scopeOf(row, at);
+    const filter = eventFilter(grant, name, args, at);
+    if (!db || !row || !grant || !filter ||
+        (filter.chatId !== null && !allows(grant, audience(filter.chatId)))) throw new EventReadError("access");
+    if (!Number.isSafeInteger(maxEvents) || maxEvents < 1 ||
+        (maxAgeMs !== undefined && (!Number.isSafeInteger(maxAgeMs) || maxAgeMs < 0))) throw new EventReadError("params");
+    const head = Number(row.head);
+    const { encode, decode } = positions(/** @type {Uint8Array} */ (row.cursor_key), filter);
+    const since = cursor === null ? head : decode(cursor);
+    if (since > head) throw new EventReadError("cursor");
+    const expired = aged(db, id, at - retentionMs);
+    if (expired) discard(db, id, expired);
+    const floor = Math.max(Number(row.floor), expired, maxAgeMs === undefined ? 0 : aged(db, id, at - maxAgeMs));
+    const first = Math.max(since, floor);
+    const truncated = first > since;
+    const start = encode(first);
+    /** @type {{event: Occurrence, cursor: string}[]} */
+    const events = [];
+    let last = first;
+    let hasMore = false;
+    if (first < head) {
+      // A synchronous page is one snapshot. Sample each chat's current visibility once per
+      // page, never across a yield to another request.
+      const visibility = new Map();
+      const query = db.prepare(`SELECT seq, chat, record FROM occurrences WHERE owner = ? AND name = ?
+        AND seq > ? AND seq <= ? AND (? IS NULL OR chat = ?) ORDER BY seq`);
+      for (const hit of query.iterate(id, name, first, head, filter.chatId, filter.chatId)) {
+        const chat = String(hit.chat);
+        if (!visibility.has(chat)) visibility.set(chat, audience(chat));
+        let record;
+        try { record = JSON.parse(String(hit.record)); } catch { continue; }
+        if (!eventVisible(grant, filter, record, visibility.get(chat), at)) continue;
+        if (truncated || events.length === Math.min(maxEvents, 200)) {
+          hasMore = true;
+          break;
+        }
+        last = Number(hit.seq);
+        events.push({ event: record.event, cursor: encode(last) });
+      }
+    }
+    return { events, start, cursor: encode(truncated || hasMore ? last : head), truncated, hasMore };
+  }
+
+  schedule();
+  return {
+    issue, authenticate, revoke, capture, read,
+    list: () => active(now()),
+    close() {
+      closed = true;
+      if (timer) clearInterval(timer);
+      timer = null;
+      db?.close();
+      db = null;
+    },
+  };
+}
