@@ -153,6 +153,8 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
   let primed = false;
   /** When the last look that found Filament answering ended. */
   let seenAt = -Infinity;
+  /** @type {{ at: number, needs: number, works: number } | null} */
+  let activity = null;
   /** Your Space's open rows as its last read saw them; null until its first read, which only learns. @type {Set<string> | null} */
   let spaceOpen = null;
   let spaceAt = -Infinity;
@@ -221,7 +223,10 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
   async function look() {
     const asked = now();
     const listed = await call("/runs?limit=50").catch(() => null);
-    if (!listed) return null;
+    if (!listed) {
+      activity = null;
+      return null;
+    }
     const runs = rowsOf(listed.runs);
     const t = now();
     // The first look, and the first after an outage, learn what is there and tell none of it.
@@ -276,10 +281,12 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
     if (marked) chatsAt = -Infinity;
     primed = true;
     seenAt = now();
+    activity = Array.isArray(listed.runs) ? { at: t, needs: asks.length, works: g.works.length } : null;
     return { needs: asks.length, works: g.works.length, needsNew, ended, spaceNew: quiet ? [] : /** @type {SpaceNew[]} */ (spaceNew), rows: g, recent, flags };
   }
   return {
     look,
+    activity: () => activity,
     /** Its chats read again at the next look: a mark changed there that the desk lists them by. */
     reread: () => void (chatsAt = -Infinity),
   };
@@ -378,12 +385,12 @@ export const sameRoute = (a, b) => a.kind === b.kind && a.url === b.url && (/** 
  * answer. A machine back after an outage learns what came meanwhile (`OUTAGE_MS`): no flood. One removed — or
  * disconnected (`off`), its ways not even asked — is told of nothing more, nor written to. Nothing here answers, starts or sends but a chat's unread mark (`markUnread`).
  * @param {{ machines: () => Machine[], cookieOf: (partition: string, origin: string) => Promise<string>, keepSignIn?: KeepSignIn, pick?: typeof pickRoute,
- *   fetchOf?: (route: Route) => typeof fetch, now?: () => number, wait?: (ms: number) => Promise<unknown> }} o
+ *   fetchOf?: (route: Route) => typeof fetch, revision?: (id: string) => number | null, now?: () => number, wait?: (ms: number) => Promise<unknown> }} o
  *   `machines`: the machines kept, read now; `cookieOf`: the Cookie header the machine's partition sends that origin (""
  *   where it holds none); `keepSignIn`: the sign-in a machine's answer sent again, kept in its partition (`storeSignIn`),
  *   so one in use never runs out though its page is never opened; `wait`: a tick's wait on the looks under way
  */
-export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, pick = pickRoute, fetchOf = routeFetch, now = Date.now, wait = (ms) => new Promise((r) => void setTimeout(r, ms).unref?.()) }) {
+export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, pick = pickRoute, fetchOf = routeFetch, revision = () => 0, now = Date.now, wait = (ms) => new Promise((r) => void setTimeout(r, ms).unref?.()) }) {
   /**
    * id → the machine as last read, the way it is reached (null: none answered as it yet), its pick on its way, its
    * watch, its state and what it said last, its look under way and one landed that no tick has said yet, how the last
@@ -391,7 +398,7 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
    * there (chain → unread, each chat's newest) — and their sending under way (`pay`).
    * @typedef {{ machine: Machine, route: Route | null, picking: Promise<void> | null, why: string | null, watch: ReturnType<typeof createWatch>,
    *   watched: import("./machines.js").Watched | null, last: MachineLook | null, looking: Promise<void> | null, landed: MachineLook | null, failed: number | null,
-   *   owed: Map<string, boolean>, paying: Promise<void> | null, gap: boolean, pickedAt?: number }} Kept
+   *   owed: Map<string, boolean>, paying: Promise<void> | null, gap: boolean, activityVersion?: number | null, pickedAt?: number }} Kept
    *   `gap`: its last pick found it on a wire this app does not speak — offline at once, as the window says it;
    *   `pickedAt`: when its ways were last all asked
    * @type {Map<string, Kept>}
@@ -508,6 +515,7 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
 
   /** @param {Kept} k @returns {Promise<MachineLook>} */
   async function lookAt(k) {
+    const version = revision(k.machine.id);
     const m = k.machine;
     await verify(k);
     const route = k.route;
@@ -535,7 +543,10 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
       // Rows it does not read: no answer this app can tell of.
       threw = true;
     }
-    if (look) return said(k, { answered: true, look });
+    if (look) {
+      k.activityVersion = version;
+      return said(k, { answered: true, look });
+    }
     // It answers as itself and refuses this window's sign-in: revoked there, or never paired.
     const refused = !threw && (k.failed === 401 || k.failed === 403);
     if (!refused) {
@@ -619,6 +630,11 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
   }
 
   return {
+    /** @param {Machine} m */
+    activity(m) {
+      const k = kept.get(m.id);
+      return k?.last?.look && k.activityVersion != null && k.activityVersion === revision(m.id) && k.machine.partition === m.partition && k.machine.addedAt === m.addedAt ? k.watch.activity() : null;
+    },
     /**
      * Every machine kept beside this computer looked at once, the tick waiting on none longer than `FLEET_WAIT_MS`: a
      * look landed since the last tick is said, one under way is said as the machine last stood. One removed is forgotten.

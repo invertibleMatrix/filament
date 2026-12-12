@@ -1964,6 +1964,8 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     },
     /** Which machine shows: `local` for this computer's page. */
     active: () => active,
+    /** Reads made during a pairing, or before it, cannot describe the new device. @param {string} id */
+    pairingVersion: (id) => pairing.has(id) ? null : pairings.get(id) || 0,
     /** The address of the page a machine has in the window — This computer's, or its view's while that lives —; "" for none. @param {string} id */
     urlOf: (id) => String(pageOf(id)?.getURL?.() || ""),
     /**

@@ -4,7 +4,7 @@
 // the machine's own id answers, its certificate pinned on the network (`pickRoute`, watch.js `routeFetch`); each call
 // sends the cookie its partition holds (lib/rail.js's pairing put it there), and /remote/me says who the machine takes
 // this window for. The page hears what came of it alone, never a token. Plain Node (NA-D13).
-import { isLearned, pickRoute } from "./machines.js";
+import { isLearned, pickRoute, rankOf } from "./machines.js";
 import { deskFlagsOf, keepSentSignIn, routeFetch } from "./watch.js";
 import { bodyText } from "../../src/services/machines/client.js";
 
@@ -43,7 +43,7 @@ export const FOR = Object.freeze({
  * @typedef {{ send: Send, open: Open, route: Route, origin: string, me: any, flags: string[], who: string }} Reached
  *   `who`: who the machine takes this window for — "device", "tailnet" (the person's tailnet login), or "local" (through a
  *   tunnel where no device is paired, this computer for itself); `flags`: what its Filament does for the desk (watch.js `deskFlagsOf`)
- * @typedef {{ words: string, away?: "off" | "quiet", update?: true }} Unreached
+ * @typedef {{ words: string, away?: "off" | "quiet", update?: true, refused?: true, viewRank?: number }} Unreached
  *   what stands in the way, in words; `away` where that is the machine itself, not this window's sign-in there —
  *   disconnected in this window (`off`), or no way to it answers (`quiet`); `update` where it answers on a wire this
  *   app does not speak, its words saying which side to update
@@ -154,8 +154,8 @@ export function createReach({ cookieOf, keepSignIn = async () => {}, pick = pick
     const gone = `This app's sign-in on ${m.name} is gone — revoked there, or signed out: pair it again with Add a machine and a code from its Settings › Remote access.`;
     // One that went unused there past its days is refused so, and how many it says (services/devices.js UNUSED_DAYS): it pairs again.
     if (me.status === 403 && me.json?.lapsed === true)
-      return stop(`This app's sign-in on ${m.name} ran out: it went unused there ${unusedFor(me.json)}. Pair it again with Add a machine and a code from its Settings › Remote access.`);
-    if (me.status === 401 || me.status === 403) return stop(gone);
+      return { ...stop(`This app's sign-in on ${m.name} ran out: it went unused there ${unusedFor(me.json)}. Pair it again with Add a machine and a code from its Settings › Remote access.`), refused: true };
+    if (me.status === 401 || me.status === 403) return { ...stop(gone), refused: true };
     if (me.status !== 200) return stop(`${m.name} answered ${String(me.json?.error || `HTTP ${me.status}`)}.`);
     const who = String(me.json?.who ?? "");
     saw(route, me.status === 200 ? who : null);
@@ -171,7 +171,8 @@ export function createReach({ cookieOf, keepSignIn = async () => {}, pick = pick
       return stop(`This app reaches ${m.name} through a tunnel where it is no paired device: remove it from the machines list and add it again by its ssh:// address — Pair makes a code there over SSH; where the Filament app runs there, by the link its Settings › Remote access shows —, and ${f.then}.`);
     if (who === "tailnet") return stop(`This app reaches ${m.name} by your tailnet login, not as a paired device: pair it with a code from its Settings › Remote access, and ${f.then}.`);
     if (who !== "device") return stop(gone);
-    if (me.json?.device?.scope !== "full") return stop(`This app is paired with ${m.name} view-only: ${f.full}. Pair it again as Full with Add a machine.`);
+    if (me.json?.device?.scope !== "full")
+      return { ...stop(`This app is paired with ${m.name} view-only: ${f.full}. Pair it again as Full with Add a machine.`), ...(me.json?.device?.scope === "view" ? { viewRank: rankOf(route) } : {}) };
     return { send, open, route, origin, me: me.json, flags, who };
   }
 }

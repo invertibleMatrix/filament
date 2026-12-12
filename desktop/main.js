@@ -52,6 +52,7 @@ import { DESK_KEYS } from "../src/ui/harness/lib/chat-only.js";
 import { checkMachine } from "./lib/add-machine.js";
 import { createTunnels, sshHostOf } from "./lib/ssh-route.js";
 import { createMachineAgents } from "./lib/machine-agents.js";
+import { createMachineMap } from "./lib/machine-map.js";
 import { createDesk } from "./lib/desk.js";
 import { createRouteLearner } from "./lib/learn-routes.js";
 import { createMachines } from "../src/services/machines/index.js";
@@ -1758,7 +1759,9 @@ async function run() {
   const keepSignIn = (partition, origin, c) => storeSignIn(session.fromPartition(partition), origin, c);
   // Each machine kept beside this computer, its own watch (the owner's remote Filament of 11-06, Part 3), read with the
   // sign-in its partition's session holds: the window open or not.
-  const fleet = createFleet({ machines: () => readKept(machinesFile), pick: pickHeld, cookieOf, keepSignIn });
+  /** @param {string} id */
+  const pairingVersion = (id) => rail ? rail.pairingVersion(id) : 0;
+  const fleet = createFleet({ machines: () => readKept(machinesFile), pick: pickHeld, cookieOf, keepSignIn, revision: pairingVersion });
   // This Filament's agents on each of them (the remote-agents plan's f-ui): Settings › Remote access's switch, its calls
   // made here with that sign-in, the agents' device's token kept in this Filament's machine store — never the page's.
   // Its own name goes with them (the Filament here keeps it in machine.json, services/machine.js): that machine says its
@@ -1886,6 +1889,16 @@ async function run() {
   };
   // This computer's page asks for it as it starts listening (harness-preload.cjs `onDesk`), Filament's own page alone.
   ipcMain.handle("filament:desk", (e) => (deskPage(e) ? (deskNow ?? deskOf()) : null));
+  const machineMap = createMachineMap({
+    machines: () => readKept(machinesFile), store: createMachines({ dataDir }), pick: pickHeld, cookieOf, keepSignIn,
+    revision: pairingVersion,
+    activity: (m) => m ? fleet.activity(m) : watch.activity(),
+    local: async (path) => {
+      const r = await ask(`/api${path}`);
+      return r.ok ? r.json() : null;
+    },
+  });
+  ipcMain.handle("filament:machine-map", (e) => (deskPage(e) ? machineMap() : null));
   // The desk's Done cleared: those chats of a machine kept marked seen there (harness-preload.cjs `seen`), this
   // computer's page alone, its chats' ids as ids — fifty at most —, the machine's own mark and nothing else.
   ipcMain.handle("filament:desk-seen", async (e, p) => {

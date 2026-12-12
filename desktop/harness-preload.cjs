@@ -78,6 +78,8 @@ contextBridge.exposeInMainWorld("filamentApp", {
    * never holds (lib/machine-agents.js `AgentsRow`). @returns {Promise<{ machines: any[] } | null>}
    */
   agentMachines: () => ipcRenderer.invoke("filament:agent-machines"),
+  /** An owner-requested snapshot of the connections to this computer. */
+  machineMap: () => ipcRenderer.invoke("filament:machine-map"),
   /** This Filament's agents let work on a machine, or not: → the machine as it stands after. @param {string} id @param {boolean} on */
   agentsOn: (id, on) => ipcRenderer.invoke("filament:agents-on", { id: String(id), on: on === true }),
   /**
