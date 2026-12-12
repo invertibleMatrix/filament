@@ -128,7 +128,9 @@ export function createThreadViews({ memory, devices, machines, self, quiet, sess
       turns.push({ n: t.n, user: user.slice(0, TEXT), answer: answer.slice(0, TEXT), ...(truncated ? { truncated: true } : {}) });
     }
     const leftMs = expiresAt - now();
-    return leftMs > 0 ? { state: "watching", leftMs, turns, older, busy, asking, goesOn } : lost;
+    // An exclusive upper bound lets Newer return to this page even as the live tail grows.
+    const boundary = before ?? (rows.length ? rows[rows.length - 1].n + 1 : null);
+    return leftMs > 0 ? { state: "watching", leftMs, turns, older, before: boundary, busy, asking, goesOn } : lost;
   }
 
   // Nothing from a viewer names the destination. Re-read this whole link when
@@ -245,5 +247,6 @@ function received(reply, elapsed) {
         t.user.length > TEXT || t.answer.length > TEXT) return lost;
     turns.push({ n: t.n, user: t.user, answer: t.answer, ...(t.truncated === true ? { truncated: true } : {}) });
   }
-  return { state: "watching", leftMs, turns, older: reply.older, busy: !!reply.busy, asking: !!reply.asking, goesOn: !!reply.goesOn };
+  const before = pageBefore(reply.before) ? reply.before : null;
+  return { state: "watching", leftMs, turns, older: reply.older, before, busy: !!reply.busy, asking: !!reply.asking, goesOn: !!reply.goesOn };
 }

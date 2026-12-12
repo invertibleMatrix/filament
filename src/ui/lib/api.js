@@ -26,13 +26,16 @@ export const viewOnlyNow = () => viewOnly;
 /** /api/state as a page read it: whether the device it is reads alone (its scope "view"). @param {any} st */
 export const viewOnlyOf = (st) => st?.device?.scope === "view";
 /**
- * Whether a view-only device's page asks the server for this: a GET, or its own sign-out — what the server takes from
+ * Whether a view-only device's page asks the server for this: a GET, its own sign-out or a request to read a thread — what the server takes from
  * it (remote.js `viewReads`).
- * @param {string} path @param {{ method?: string } | undefined} init
+ * @param {string} path @param {{ method?: string, body?: any, take?: boolean } | undefined} init
  */
 const viewAsks = (path, init) => {
   const method = String(init?.method || "GET").toUpperCase();
-  return method === "GET" || (method === "POST" && String(path).split("?")[0] === "/remote/sign-out");
+  if (method !== "POST") return method === "GET";
+  if (String(path).split("?")[0] === "/remote/sign-out") return true;
+  return /^\/sessions\/[a-z0-9]{8}\/thread-view$/.test(path) && init?.take === false &&
+    init.body != null && Object.getPrototypeOf(init.body) === Object.prototype && !Reflect.ownKeys(init.body).length;
 };
 
 /**

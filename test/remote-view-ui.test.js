@@ -229,8 +229,9 @@ describe("the composer", () => {
   test("a thread on another machine's stand-in: its bar says where it runs with the page's presses, the box takes no words and sends nothing; open again once it is none", () => {
     const b = box();
     const there = () => b.host.querySelector(".there-bar");
-    const act = /** @type {any} */ (h("button", { type: "button" }, "Bring back"));
-    b.c.setThere({ machine: "Mac", words: "This thread runs on Mac. Write in it there; its lead's agent writes to it by letter.", acts: [act] });
+    const act = /** @type {any} */ (h("button", { type: "button", "data-writes": "" }, "Bring back"));
+    const watch = h("button", { type: "button" }, "Watch");
+    b.c.setThere({ machine: "Mac", words: "This thread runs on Mac. Write in it there; its lead's agent writes to it by letter.", acts: [act, watch] });
     assert.deepEqual([there().classList.contains("hidden"), there().querySelector(".ro-words").textContent, there().getAttribute("role")], [false, "This thread runs on Mac. Write in it there; its lead's agent writes to it by letter.", "status"]);
     assert.equal(there().querySelector(".ro-acts").children[0], act, "the page's own presses on it");
     assert.equal(b.ta.placeholder, "This thread runs on Mac: write in it there");
@@ -241,9 +242,14 @@ describe("the composer", () => {
     assert.deepEqual(b.sent, [], "Enter and Send send nothing");
     b.c.cycleMode();
     assert.deepEqual(b.changes, [], "nor a setting written");
-    // A view-only page says what it is over it; the stand-in's bar comes back as that goes.
+    // Watch stays visible. The page hides Bring back along with every other data-writes action.
     b.c.setViewOnly(true);
-    assert.equal(there().classList.contains("hidden"), true);
+    assert.equal(there().classList.contains("hidden"), false);
+    assert.equal(there().querySelector(".ro-acts").children[1], watch);
+    assert.equal(act.hasAttribute("data-writes"), true);
+    b.c.setThere({ machine: "Mac", words: "On Mac", acts: [watch] });
+    assert.equal(there().classList.contains("hidden"), false);
+    assert.equal(b.ta.getAttribute("contenteditable"), "false");
     b.c.setViewOnly(false);
     assert.equal(there().classList.contains("hidden"), false);
     b.c.setThere(null);
@@ -492,7 +498,7 @@ test("a reply's Fork and Retry and a message's Rewind are hidden on a view-only 
 test("the page: /api/state's device makes it view-only — the box, the left bar's New chat, Ctrl+N, the palette, the Start and the terminal follow", () => {
   const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
   assert.match(app, /const viewOnlyPage = \(\) => device\?\.scope === "view";/);
-  assert.match(app, /function heardDevice\(st\) \{\n  setRemotePage\(st\.viewer === "remote"\);\n  const was = viewOnlyPage\(\);\n  device = st\.device \|\| null;\n  if \(!deviceHeard \|\| viewOnlyPage\(\) !== was\) paintViewOnly\(\);/);
+  assert.match(app, /function heardDevice\(st\) \{\n  setRemotePage\(st\.viewer === "remote"\);\n  const was = viewOnlyPage\(\);\n  device = st\.device \|\| null;\n  viewerHost = device\?\.scope === "view" \|\| device\?\.scope === "full" \? st\.machine\?\.name \|\| "this machine" : "";\n  if \(!deviceHeard \|\| viewOnlyPage\(\) !== was\) paintViewOnly\(\);/);
   const from = app.indexOf("function paintViewOnly()");
   assert.ok(from > 0, "paintViewOnly");
   const paint = app.slice(from, app.indexOf("\n}\n", from));

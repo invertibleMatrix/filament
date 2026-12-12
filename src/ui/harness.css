@@ -3496,6 +3496,14 @@ textarea.zc-input { height: auto; padding: 8px; }
 .thp-letter-text { padding-left: 8px; border-left: 2px solid var(--color-border-hover); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-foreground-subtle); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .thp-note { margin-top: 4px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
 .thp-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 10px 0 0 34px; }
+.tv-dialog .zc-dialog-desc { overflow-wrap: anywhere; }
+.tv-body { display: flex; flex-direction: column; gap: 10px; font-size: var(--text-ui-base); overflow-wrap: anywhere; }
+.tv-body > :empty { display: none; }
+.tv-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.tv-turns { overflow-y: auto; overscroll-behavior: contain; max-height: 55vh; min-height: 3em; }
+.tv-turns section { display: grid; gap: 6px; padding: 12px 4px; border-top: 1px solid var(--color-border); }
+.tv-message { white-space: pre-wrap; user-select: text; }
+.tv-reply { padding-left: 10px; border-left: 2px solid var(--color-border-hover); }
 .thp-agents { display: inline-flex; align-items: center; gap: 2px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
 .thp-agents-n { margin-left: 5px; }
 /* A coding agent's own compaction where it happened (10-18): its row stands in the turn's work, and between the folds

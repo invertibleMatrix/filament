@@ -6,6 +6,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createThreadViews } from "../src/app/sessions/thread-views.js";
+import { runCli } from "../src/cli/main.js";
+import { createApi } from "../src/ui/lib/api.js";
+import { threadView } from "../src/ui/harness/lib/thread-view.js";
 import { ownerHeaders } from "../src/services/owner.js";
 import { PRESS_HEADER, setPressKey } from "../src/http/guards.js";
 import { createMachines } from "../src/services/machines/index.js";
@@ -26,9 +29,16 @@ const requests = "/api/thread-views";
 test("a laptop on a desktop sees one build thread only while the build server lets that device read it", async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "filament-view-"));
   t.after(() => removeDirs(cwd));
-  const up = await fakeUpstream((call) => {
+  const finish = Promise.withResolvers();
+  let compiling = false;
+  const up = await fakeUpstream(async (call) => {
     if (call.kind !== "anthropic") return undefined;
     const last = call.body?.messages?.at(-1);
+    if (call.body?.tools?.length && JSON.stringify(last)?.includes("Hold this build")) {
+      compiling = true;
+      await finish.promise;
+      return anthropicReply("Compiled again", { model: "m-1" });
+    }
     if (call.body?.tools?.length && JSON.stringify(last)?.includes("Check the build") &&
         !last?.content?.some?.((/** @type {any} */ b) => b.type === "tool_result")) {
       return anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [
@@ -65,6 +75,17 @@ test("a laptop on a desktop sees one build thread only while the build server le
     return { chat, path: `/api/sessions/${started.id}/thread-view` };
   };
   const { path, chat } = await start("Build the game.");
+  const standIn = path.split("/")[3];
+  /** @param {string} dataDir @param {string[]} args */
+  async function cli(dataDir, args) {
+    /** @type {string[]} */
+    const out = [], err = [];
+    const code = await runCli(["threads", ...args, "--json"], {
+      dataDir, out: (line) => out.push(line), err: (line) => err.push(line), write: () => {},
+    });
+    assert.equal(code, 0, err.join("\n"));
+    return JSON.parse(out.join("\n"));
+  }
   const direct = pinnedFetch(host.lan.fingerprint);
   assert.equal((await direct(`${host.far}/api/sessions/${chat}/transcript`)).status, 403);
   assert.equal((await read(laptop.ask(path), 403)).state, "lost");
@@ -72,6 +93,15 @@ test("a laptop on a desktop sees one build thread only while the build server le
   await read(host.api(requests), 403);
   const list = async () => (await read(host.api(requests, { headers }))).views;
   assert.deepEqual(await list(), []);
+  const onDesk = ["--machine", desk.machine.name];
+  assert.equal((await cli(laptop.here.dataDir, ["request-view", standIn, ...onDesk])).state, "pending");
+  const grant = (await cli(host.dataDir, ["views"])).views[0];
+  assert.equal(grant.viewer, laptop.remote.device.id);
+  await cli(host.dataDir, ["allow-view", grant.id]);
+  const firstPage = await cli(laptop.here.dataDir, ["view", standIn, ...onDesk]);
+  assert.equal(firstPage.turns[0].answer, "Build finished");
+  await cli(host.dataDir, ["end-view", grant.id]);
+  assert.equal((await read(laptop.ask(path), 403)).state, "lost");
   assert.equal((await read(laptop.ask(path, ask), 202)).state, "pending");
   await read(laptop.ask(path, ask), 202);
   const pending = await list();
@@ -153,11 +183,57 @@ test("a laptop on a desktop sees one build thread only while the build server le
   assert.deepEqual(await list(), []);
   await read(laptop.ask(path, ask), 202);
   await read(host.api(requests + "/" + (await list())[0].id, allow));
+  let online = true;
+  /** @type {import("../src/ui/harness/lib/thread-view.js").ThreadPage} */
+  let page = { state: "opening" };
+  const api = createApi({ fetchImpl: (url, opts) => {
+    assert.equal(url, path);
+    assert.equal(opts?.method || "GET", "GET");
+    if (!online) throw new Error("disconnected");
+    return laptop.ask(url, opts);
+  } });
+  const viewer = threadView({ api, id: standIn, show: (p) => { page = p; } });
+  t.after(() => viewer.close());
+  const refresh = async () => { await viewer.refresh(); return page; };
+  const watching = async () => {
+    const current = await refresh();
+    assert.equal(current.state, "watching");
+    return current;
+  };
+  assert.deepEqual((await watching()).turns, resumed.turns);
+  const running = say("Hold this build");
+  try {
+    await until(() => compiling, "host started another build", { timeoutMs: 20000 });
+    assert.equal((await watching()).busy, true);
+    online = false;
+    assert.deepEqual(await refresh(), { state: "offline" });
+    online = true;
+    assert.equal((await watching()).busy, true);
+  } finally {
+    finish.resolve(undefined);
+    await running;
+  }
+  await watching();
+  const compiled = await watching();
+  assert.equal(compiled.turns.at(-1)?.answer, "Compiled again");
+  assert.equal(compiled.turns.filter((t) => t.user === "Hold this build").length, 1);
+  assert.equal(JSON.stringify(compiled).includes("host-only"), false);
+  const paired = await pairMachines(laptop.here, host, { scope: "full" });
+  const transcript = await read(paired.ask(thread + "/transcript"));
+  assert.ok(JSON.stringify(transcript).includes("Compiled again"));
   for (const agents of [false, true]) {
     await read(host.api("/api/remote/devices/" + host.agents, { method: "PATCH", body: { grants: { agents } } }));
   }
   assert.deepEqual(await list(), []);
   assert.equal((await read(laptop.ask(path), 403)).state, "lost");
+  assert.deepEqual(await refresh(), { state: "lost" });
+  await read(laptop.ask(path, ask), 202);
+  await read(host.api(requests + "/" + (await list())[0].id, allow));
+  await watching();
+  await read(desk.api("/api/remote/devices/" + laptop.remote.device.id, { method: "DELETE" }));
+  assert.deepEqual(await refresh(), { state: "disconnected" });
+  await read(paired.ask(thread + "/turns", { ...ask, body: JSON.stringify({ content: "Now connected directly", stream: false }) }));
+  assert.ok(JSON.stringify(await read(paired.ask(thread + "/transcript"))).includes("Now connected directly"));
 });
 
 test("the host checks the route, the exact start and the owner's time limit on every page", () => {
@@ -221,6 +297,7 @@ test("the host checks the route, the exact start and the owner's time limit on e
   const page = views.read(chat, device, get);
   assert.ok("turns" in page);
   assert.equal(page.older, 6);
+  assert.equal(page.before, 18);
   assert.deepEqual(page.turns.map((item) => item.n), [10, 11, 12, 13, 14, 15, 16, 17]);
   assert.deepEqual(page.turns[0], { n: 10, user: "Build again", answer: "Build again" });
   assert.equal(page.turns[1].truncated, true);

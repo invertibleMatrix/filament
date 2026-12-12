@@ -278,7 +278,7 @@ test("Programs on this computer: Owner key by default, said in words; Any progra
 // (fails before: yes — Settings had no Remote access: nothing paired another machine)
 test("a pairing here: Full or View-only, its code and links with Copy, counted down; the device that claims it closes it", async () => {
   const p = await open();
-  assert.deepEqual(labels(p.body), ["This machine", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "New code"]);
   assert.match(textOf(rowOf(p.body, "This machine")), /Workstation/);
   assert.match(textOf(p.body), /No other machine is paired with this one yet\.\|Browsers and command lines\|No browser or command line is paired yet\./);
   button(p.body, "View-only").attrs.onclick();
@@ -287,7 +287,7 @@ test("a pairing here: Full or View-only, its code and links with Copy, counted d
   button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
   await settle();
   assert.deepEqual(p.calls.find(([m, path]) => m === "POST" && path === "/remote/pair")?.[2], { scope: "view" });
-  assert.deepEqual(labels(p.body), ["This machine", "Code", "Good for", "Links"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Code", "Good for", "Links"]);
   assert.match(textOf(rowOf(p.body, "Code")), /ABCD-EFGH/);
   assert.match(textOf(rowOf(p.body, "Code")), /For a view-only device: it reads\. Type it on the other machine's pairing page, or open a link below there\./);
   assert.equal(all(p.body, "rset-left")[0].kids.join(""), "5:00");
@@ -303,7 +303,7 @@ test("a pairing here: Full or View-only, its code and links with Copy, counted d
   p.claim("MacBook");
   await p.pass(2000);
   assert.ok(p.toasts.some(([m]) => m === "MacBook is paired"), JSON.stringify(p.toasts));
-  assert.deepEqual(labels(p.body), ["This machine", "MacBook", "New code"], "the code closed, the device listed");
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "MacBook", "New code"], "the code closed, the device listed");
   assert.match(textOf(rowOf(p.body, "MacBook")), /Browser · view-only · not seen yet/);
   assert.equal(p.timers.length, 0, "no timer left running");
 });
@@ -312,19 +312,19 @@ test("a code nobody claims runs out at 0:00; Cancel ends it; with no address ano
   const p = await open({ links: [] });
   button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
   await settle();
-  assert.deepEqual(labels(p.body), ["This machine", "Code", "Good for"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Code", "Good for"]);
   assert.doesNotMatch(textOf(rowOf(p.body, "Code")), /open a link/, "no link to open");
   assert.match(textOf(p.body), /No other machine reaches Filament on the network yet: turn on Reach this machine on my network or Share on my tailnet above/);
   await p.pass(300_000);
   assert.ok(p.toasts.some(([m]) => /^The code ran out/.test(m)));
-  assert.deepEqual(labels(p.body), ["This machine", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "New code"]);
   button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
   await settle();
   button(rowOf(p.body, "Good for"), "Cancel").attrs.onclick();
   await settle();
   assert.ok(p.calls.some(([m, path]) => m === "DELETE" && path === "/remote/pair?id=c2"), "its own code, by its id");
   assert.deepEqual(p.openIds(), []);
-  assert.deepEqual(labels(p.body), ["This machine", "New code"], "no code it showed is said as open elsewhere");
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "New code"], "no code it showed is said as open elsewhere");
   assert.equal(p.timers.length, 0);
 });
 
@@ -337,12 +337,12 @@ test("the page knows its own code: another code's claim leaves it open, Cancel e
   const a = p.openElsewhere();
   const b = p.openElsewhere();
   await p.pass(2000);
-  assert.deepEqual(labels(p.body), ["This machine", "Code", "Good for", "Links", "Codes open"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Code", "Good for", "Links", "Codes open"]);
   assert.match(textOf(rowOf(p.body, "Codes open")), /^Codes open\|2 codes made earlier — in another window, by filament pair, or here before the page was opened again — are still open, the newest good for 4:58\./);
   p.claim("Phone", a);
   await p.pass(2000);
   assert.ok(!p.toasts.some(([m]) => /Phone is paired/.test(m)), "another code's claim is not this one's");
-  assert.deepEqual(labels(p.body), ["This machine", "Phone", "Code", "Good for", "Links", "Codes open"], "its code stays, the device is listed");
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Phone", "Code", "Good for", "Links", "Codes open"], "its code stays, the device is listed");
   button(rowOf(p.body, "Good for"), "Cancel").attrs.onclick();
   await settle();
   assert.deepEqual(p.openIds(), [b], "Cancel ends this page's code alone");
@@ -350,7 +350,7 @@ test("the page knows its own code: another code's claim leaves it open, Cancel e
   button(rowOf(p.body, "Codes open"), "Close it").attrs.onclick();
   await settle();
   assert.deepEqual(p.openIds(), []);
-  assert.deepEqual(labels(p.body), ["This machine", "Phone", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Phone", "New code"]);
 
   const again = await open({ codes: [{ id: "left", scope: "full", leftMs: 120_000 }] });
   assert.match(textOf(rowOf(again.body, "Codes open")), /A code made earlier .* is still open, the newest good for 2:00\./, "a code left open is said on coming back");
@@ -393,7 +393,7 @@ test("a claim in the code's last seconds is said as paired, its device listed; a
   await p.pass(2000);
   assert.ok(p.toasts.some(([m]) => m === "MacBook is paired"), JSON.stringify(p.toasts));
   assert.ok(!p.toasts.some(([m]) => /ran out/.test(m)), "not run out");
-  assert.deepEqual(labels(p.body), ["This machine", "MacBook", "New code"], "the device listed");
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "MacBook", "New code"], "the device listed");
   assert.equal(p.timers.length, 0);
 
   const five = await open({ codes: ["a", "b", "c", "d", "e"].map((id) => ({ id, scope: "full", leftMs: 200_000 })) });
@@ -599,7 +599,7 @@ test("On my network: off until turned on; on, its port, its addresses and the ce
   };
   const NEW_FP = `${"CD:".repeat(31)}EF`;
   const p = await open({ lan });
-  assert.deepEqual(labels(p.body), ["This machine", "Reach this machine on my network", "New code"], "off: the switch alone");
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Reach this machine on my network", "New code"], "off: the switch alone");
   /** @type {() => void} */
   let go = () => {};
   held = { promise: new Promise((r) => (go = r)), go };
@@ -610,7 +610,7 @@ test("On my network: off until turned on; on, its port, its addresses and the ce
   held = null;
   go();
   await settle();
-  assert.deepEqual(labels(p.body), ["This machine", "Reach this machine on my network", "Port", "Addresses", "Certificate", "Certificate key", "Windows Firewall", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Reach this machine on my network", "Port", "Addresses", "Certificate", "Certificate key", "Windows Firewall", "New code"]);
   assert.equal(button(p.body, "Reach this machine on my network").attrs["aria-checked"], "true");
   assert.match(textOf(rowOf(p.body, "Addresses")), /https:\/\/192\.168\.1\.20:20343\|.*https:\/\/10\.0\.0\.7:20343/);
   assert.ok(textOf(rowOf(p.body, "Certificate")).includes(FP));
@@ -645,7 +645,7 @@ test("On my network: off until turned on; on, its port, its addresses and the ce
   button(p.body, "Reach this machine on my network").attrs.onclick();
   await settle();
   assert.match(textOf(p.body), /It does not listen: port 20343 is in use by another program: choose another port\./);
-  assert.deepEqual(labels(p.body), ["This machine", "Reach this machine on my network", "Port", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Reach this machine on my network", "Port", "New code"]);
 
   // Read from a full device on another machine: no Allow — Windows asks the person at this machine.
   busy = false;
@@ -671,12 +671,12 @@ const tsState = (cfg, more = {}) => ({
 // (fails before: yes — nothing shared this Filament on a tailnet: tailscale serve was the person's to run by hand)
 test("On my tailnet: off, the switch names the address to be; on, its address with Copy, where its artifacts are, and Trust my own tailnet login; a code's links carry it", async () => {
   const p = await open({ tailnet: { state: (cfg) => tsState(cfg) }, links: [] });
-  assert.deepEqual(labels(p.body), ["This machine", "Share on my tailnet", "New code"], "off: the switch alone");
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Share on my tailnet", "New code"], "off: the switch alone");
   assert.match(textOf(rowOf(p.body, "Share on my tailnet")), /an https address on your tailnet, https:\/\/desktop-1\.tail5e6f7a\.ts\.net\./);
   button(p.body, "Share on my tailnet").attrs.onclick();
   await settle();
   assert.deepEqual(p.calls.find(([m, path]) => m === "PATCH" && path === "/config/fields")?.[2].set, { "server.tailscale.serve": true });
-  assert.deepEqual(labels(p.body), ["This machine", "Share on my tailnet", "Tailnet address", "Trust my own tailnet login", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Share on my tailnet", "Tailnet address", "Trust my own tailnet login", "New code"]);
   assert.match(textOf(rowOf(p.body, "Tailnet address")), /Its artifacts are at https:\/\/desktop-1\.tail5e6f7a\.ts\.net:8443\./);
   pressCopy(button(rowOf(p.body, "Tailnet address"), "Copy the address"));
   await settle();
@@ -786,7 +786,7 @@ test("On my tailnet: not installed, signed out, or what Tailscale asks for, said
   let enabled = false;
   const asks = (/** @type {any} */ cfg) => (enabled ? tsState(cfg) : tsState(cfg, { address: null, artifacts: null, listening: null, enable: ASK, error: `Tailscale asks for it to be turned on for your tailnet first: open ${ASK}, turn it on, then turn this on again` }));
   const p = await open({ tailnet: { serve: true, state: asks, retry: asks } });
-  assert.deepEqual(labels(p.body), ["This machine", "Share on my tailnet", "Turn it on", "Tailscale", "Trust my own tailnet login", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Share on my tailnet", "Turn it on", "Tailscale", "Trust my own tailnet login", "New code"]);
   assert.match(textOf(p.body), /Tailscale asks for it to be turned on for your tailnet first/);
   pressCopy(button(rowOf(p.body, "Turn it on"), "Copy the address"));
   await settle();
@@ -796,7 +796,7 @@ test("On my tailnet: not installed, signed out, or what Tailscale asks for, said
   await settle();
   assert.ok(p.calls.some(([m, path]) => m === "POST" && path === "/remote/tailscale/retry"));
   assert.ok(p.toasts.some(([m]) => m === `Shared on your tailnet at https://${TS_NAME}`), JSON.stringify(p.toasts));
-  assert.deepEqual(labels(p.body), ["This machine", "Share on my tailnet", "Tailnet address", "Trust my own tailnet login", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Share on my tailnet", "Tailnet address", "Trust my own tailnet login", "New code"]);
   // HTTPS off for the tailnet, or Funnel on for it: said.
   const warn = await open({ tailnet: { serve: true, state: (cfg) => tsState(cfg, { https: false, funnel: true }) } });
   assert.match(textOf(warn.body), /HTTPS certificates are off for your tailnet: turn them on in its admin console, https:\/\/login\.tailscale\.com\/admin\/dns\./);

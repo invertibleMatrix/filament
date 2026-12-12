@@ -7979,6 +7979,18 @@ another machine of yours to run it on.
   its agent there does. `filament threads back <thread>` brings what a thread on another machine changed there onto
   its branch now, as Bring back does; past 65 minutes, or behind a bring back already under way, it exits 5 (busy),
   saying to try again later.
+- **Watch through another machine.** If your laptop is paired with a desktop that started a thread on a build server,
+  choose **Watch** on the thread card or stand-in, then **Request view**. On the build server open **Settings › Remote
+  access › Thread views**, check the requesting device, desktop and thread, then choose **Allow 15 minutes** or **Deny**.
+  Requests expire after five minutes. **End view** stops sharing early. The viewer shows messages, replies and current
+  activity. **Older** reads earlier turns. If you lose the connection it hides the text and tries to read again.
+  For replies, tools or decisions, pair with the server using **Add a machine** and use **Open directly**. Your
+  direct pairing determines what you can do there. An older machine may require opening the thread directly.
+- **Watch from a terminal.** Use `filament threads request-view <stand-in> --machine <desktop>` with the ID shown by
+  `filament threads <lead> --machine <desktop>`. After approval, `filament threads view <stand-in> --machine <desktop>`
+  reads one page. Pass `--before <turn>` for earlier turns. The CLI pairing needs its own approval. On the host,
+  `filament threads views` lists requests and active views. Use `filament threads allow-view <id>` to approve
+  (use Settings while the desktop app runs) or `filament threads end-view <id>` to deny or stop a view.
 - **Every engine.** Filament's own agent, Claude Code and the other ACP agents, Codex and Cursor start threads the same
   way, through Filament's tool, on another machine too. Deleting a thread takes its link with it.
 

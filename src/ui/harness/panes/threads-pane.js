@@ -29,6 +29,7 @@ import { AGAIN_MS, RETRY_MS, readAsks } from "../desk-inbox.js";
  * @typedef {{ chat: any, setBadge?: (n: number) => void, api: (path: string, init?: any) => Promise<any>,
  *   now: (chain: string) => import("../lib/threads-pane.js").ChatNow, known: () => Parameters<typeof runnerWords>[1],
  *   open: (chain: string) => void, openOn?: ((machine: { id: string, name: string }, chat: string, title?: string) => void) | null,
+ *   watch?: ((id: string, there: {machine: {id: string, name: string}, chat: string}) => void) | null,
  *   archived: (chains: readonly string[]) => void, onToast?: (msg: string, kind?: string) => void,
  *   later?: (fn: () => void, ms: number) => unknown }} ThreadsCtx
  */
@@ -323,6 +324,7 @@ function createPane(body, first) {
       f.archivable
         ? button({ size: "sm", variant: "outline", label: archiving.has(f.id) ? "Archiving…" : "Archive", key: "archive", title: there ? `Archive this thread: it is done, with nothing come onto its branch; its chat on ${there.machine.name} is archived too` : "Archive this thread: it is done, with nothing left to merge", disabled: archiving.has(f.id), writes: true, onClick: () => archive(f.id, f.title) })
         : null,
+      there && ctx.watch ? button({ size: "sm", variant: "outline", label: "Watch", key: "watch", title: "Request a read-only view of this thread", onClick: () => ctx.watch?.(f.id, there) }) : null,
       there ? openOnEl(there, f.title) : null,
       button({ size: "sm", variant: "outline", label: "Open", key: "open", title: there ? "Open its stand-in here: its letters and what came of it" : "Open this thread's chat", onClick: () => ctx.open(f.id) }));
     return h("section", { class: `thp-card is-${f.state}${f.step > 1 ? " is-under" : ""}`, "data-key": `thread:${f.id}`, "aria-label": `${f.title}: ${f.stateWords}` },

@@ -175,6 +175,14 @@ that lets this machine's **Agents** in (skill **filament-machines**):
   Working with its lead, and asking there its chat on that machine stays in Needs you with its answer cards. Its own
   page here takes no words and Ctrl+K offers it no settings: its bar says where it runs, with Open on and Bring back.
 
+### Watch through the starter
+
+On a device paired with the machine that started a remote thread, choose **Watch** on its card or stand-in.
+**Request view** asks the owner of the machine running it to allow this device to read the thread for 15 minutes.
+The owner can respond in **Settings › Remote access › Thread views**. Pending requests expire after five minutes.
+The page shows messages, replies and activity. **Older** reads an earlier page. Reconnecting reads the page again.
+To reply or answer a question, use **Open directly** with a separate direct pairing that permits it.
+
 ## From a terminal
 
 | Ask | Command | Changes nothing? |
@@ -184,6 +192,10 @@ that lets this machine's **Agents** in (skill **filament-machines**):
 | A thread started as the chat's agent starts one | `filament threads start <chat> --brief <words>`, with `--title`, `--as <orchestrator or agent>`, `--model`, `--provider`, `--effort`, `--folder`, `--on-machine <name>`, `--notify` | no |
 | A thread archived, brought back, detached | `filament chats archive <id> [--threads]`, `chats unarchive <id>`, `chats detach <id>` | no |
 | What a thread on another machine changed, onto its branch here now | `filament threads back <thread>` | no |
+| Ask to watch through the starter, from a CLI paired with it | `filament threads request-view <stand-in> --machine <starter>` | no |
+| Read one approved page with that same pairing | `filament threads view <stand-in> --machine <starter> [--before <turn>]` | yes |
+| Review requests and active views as the host owner | `filament threads views` | yes |
+| Grant 15 minutes or deny or end access on the host | `filament threads allow-view <id>` or `filament threads end-view <id>` (approve in Settings while the desktop app runs) | no |
 
 `threads start` is held to the tool's checks. No turn runs to ask the person, so their yes comes on the command line:
 `--yes` for a folder the chat's mode and rules would ask about (one they refuse stays refused), `--copy` for a

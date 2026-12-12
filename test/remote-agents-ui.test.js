@@ -156,7 +156,7 @@ const AGENTS = { id: "d-agents", name: "Filament agents on Laptop", scope: "agen
 test("on the machine worked on: another machine's agents' device is on its machine's card, as what it may do here, a pill for each grant that PATCHes it, its whole meaning in its title; a view-only browser is listed apart, with none", async () => {
   // Listed newest first, as the server lists them: the agents' device still goes with its full device.
   const p = await open({ devices: [AGENTS, VIEW, FULL] });
-  assert.deepEqual(labels(p.body), ["This machine", "New code"], "no row of its own for a device or a grant");
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "New code"], "no row of its own for a device or a grant");
   assert.deepEqual(cards(p.body), ["Laptop"]);
   assert.deepEqual(names(p.body), ["What Laptop may do on this machine", "Phone"], "the card's one way here, then the browser apart");
   assert.deepEqual(GRANT_ROWS.map((g) => [g.short, g.label]), [["Agents", "Agents may work here"], ["Run on", "Your chats on it may run here"], ["Models", "Its chats may use this machine's models"], ["Without asking", "May run without asking"], ["Coding agents", "May use coding agents here"], ["Full control", "Full control: its agents act here as you"]], "browser gets its pill once something reads it");
@@ -536,7 +536,7 @@ test("in the desktop app: each machine's card has a line for this machine there,
     { id: "m-box", name: "Build box", on: false, kept: false, ready: false, words: "Build box does not answer: nothing listens at https://10.0.0.5:20343." },
   ]);
   const p = await open({ app: b.app });
-  assert.deepEqual(labels(p.body), ["This machine", "Add a machine", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Add a machine", "New code"]);
   assert.deepEqual(cards(p.body), ["Mac mini", "Build box"]);
   assert.deepEqual(names(cardOf(p.body, "m-mac")), ["What Mac mini may do on this machine", "What this machine may do on Mac mini"]);
   assert.match(textOf(itemOf(p.body, "What Mac mini may do on this machine")), /Not paired with this machine/);

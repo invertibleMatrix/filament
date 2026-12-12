@@ -594,6 +594,15 @@ test("a thread on another machine on the pane: on its machine, Bring back saying
     assert.equal(w.text("t-mac", ".thp-said"), "Not brought back: Mac does not answer. Filament retries pending work when the thread is idle.");
     assert.equal(w.card("t-mac").querySelector(".thp-brought"), null, "what came before is said no more");
 
+    /** @type {string[][]} */
+    const watched = [];
+    w.ctx.watch = (id, there) => void watched.push([id, there.machine.name, there.chat]);
+    refreshThreadsPane(w.body, w.ctx);
+    await settle();
+    w.press("t-mac", "watch");
+    assert.deepEqual(watched, [["t-mac", "Mac", "c-there"]]);
+    assert.deepEqual(w.opened, ["t-mac"]);
+
     // In the desktop app: Open on shows its chat there in place.
     /** @type {string[][]} */
     const shown = [];
@@ -616,14 +625,14 @@ test("a thread on another machine on the pane: on its machine, Bring back saying
     // Its work came onto its branch: no Archive here, something to look at first.
     w.world.set("t-mac", thereNow({ came: true }, { at: 50 }));
     refreshThreadsPane(w.body, w.ctx);
-    assert.deepEqual(w.buttons("t-mac"), ["Bring back", "Open on Mac", "Open"]);
+    assert.deepEqual(w.buttons("t-mac"), ["Bring back", "Watch", "Open on Mac", "Open"]);
     // It asks you there: Needs you, newest first, its questions never read here, nothing to press but its ways there.
     w.world.set("t-mac", thereNow({ state: "asks" }, { at: 50 }));
     refreshThreadsPane(w.body, w.ctx);
     await settle();
     assert.deepEqual(w.order(), ["t-mac", "t-needs", "t-works", "t-grand", "t-done"]);
     assert.deepEqual([w.text("t-mac", ".thp-state"), w.text("t-mac", ".thp-there")], ["Needs you", "On Mac · it asks you there"]);
-    assert.deepEqual(w.buttons("t-mac"), ["Open on Mac", "Open"]);
+    assert.deepEqual(w.buttons("t-mac"), ["Watch", "Open on Mac", "Open"]);
     assert.ok(!w.calls.some((c) => c.path === "/sessions/t-mac/asks"), "its questions are answered there");
     // Its machine away: among the done, its pill marked off.
     w.world.set("t-mac", thereNow({ state: "away", why: "connection refused" }, { at: 50 }));
@@ -631,7 +640,7 @@ test("a thread on another machine on the pane: on its machine, Bring back saying
     const pill = w.card("t-mac").querySelector(".thp-state");
     assert.deepEqual([pill.textContent, pill.classList.contains("is-off"), w.text("t-mac", ".thp-there")], ["Away", true, "On Mac · does not answer now (connection refused)"]);
     // No Archive while its machine is away: it may still work there, and its chat there is not reached to archive it.
-    assert.deepEqual(w.buttons("t-mac"), ["Open on Mac", "Open"]);
+    assert.deepEqual(w.buttons("t-mac"), ["Watch", "Open on Mac", "Open"]);
   } finally {
     w.doc.restore();
   }
@@ -902,7 +911,7 @@ test("the page wires the pane and its button: a chat-shown pane, painted with th
   assert.match(app, /\nchipActions\.openOnMachine = thereWay \? \(m, chat, title = "its chat"\) => void openChatThere\(m, chat, title\) : null;\n/);
   // (fails before: yes — rt5's second read: each paint made its stand-in bar's buttons anew, a press or focus on them lost)
   // Its bar drawn again only where what it says moved.
-  assert.match(app, /\n  const shown = JSON\.stringify\(\[chain, name, words, !!openOn, bringable && t\.branch, bringing\]\);\n  if \(shown === standInShown\) return;\n  standInShown = shown;\n/);
+  assert.match(app, /\n  const shown = JSON\.stringify\(\[chain, name, words, !!openOn, bringable && t\.branch, bringing, viewerHost, t\.machine\.id, t\.chat\]\);\n  if \(shown === standInShown\) return;\n  standInShown = shown;\n/);
   assert.match(app, /if \(msg\?\.type === "there" && msg\.chainId\) thereHeard\(String\(msg\.chainId\), msg\.there \|\| null\);/);
   assert.match(app, /\n  if \(chat\) chat\.remote = there;\n  if \(chat && chat === chatOf\(state\.currentId\)\) paintThreadHead\(chat\);\n  threadsSoon\(\);\n/);
   assert.match(bar, /if \(msg\?\.type === "there" && msg\.chainId\) \{/, "the left bar's row holds it, which the pane reads");

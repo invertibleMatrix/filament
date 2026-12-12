@@ -63,6 +63,14 @@ stay there whatever is switched on.
   Setting one from a shell is refused while the app runs: tell the person the switch's place.
 - A new machine with nothing installed: Settings › Remote access › **Set up over SSH…** (skill **filament-servers**).
 
+## Thread views
+
+The owner of a machine running a remote thread can approve a request in **Settings** › **Remote access** › **Thread views**.
+Check the thread, the requesting device and the machine it connects through. **Allow 15 minutes** shares the thread’s
+messages and replies. **Deny** declines a request and **End view** stops an active view. Access ends on restart.
+Both full and view-only devices paired with the machine that started the thread can ask. Each device, including
+the CLI, needs its own approval. See **filament-threads** for the commands.
+
 ## Devices
 
 - Scopes: **Full** (drives as the person), **View-only** (reads alone), an **agents' device** (another machine's

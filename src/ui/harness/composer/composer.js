@@ -1209,7 +1209,6 @@ export function createComposer(host, cb) {
     if (viewOnly === on) return;
     viewOnly = on;
     viewOnlyBar.classList.toggle("hidden", !on);
-    thereBar.classList.toggle("hidden", thereOn === null || on);
     keptBar.classList.toggle("hidden", !kept || on);
     paintShut();
   };
@@ -1227,7 +1226,7 @@ export function createComposer(host, cb) {
   const setThere = (t) => {
     thereWords.textContent = t?.words || "";
     thereActs.replaceChildren(...(t?.acts || []));
-    thereBar.classList.toggle("hidden", !t || viewOnly);
+    thereBar.classList.toggle("hidden", !t);
     const on = t ? t.machine : null;
     if (thereOn === on) return;
     thereOn = on;

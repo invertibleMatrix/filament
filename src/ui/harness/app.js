@@ -74,6 +74,7 @@ import { chatDeleted, paintBand, renderChanges, refreshChanges, reviewAgent, sho
 import { agentsMark } from "./panes/agents-band.js";
 import { renderOutputs, refreshOutputs } from "./panes/outputs.js";
 import { renderThreadsPane, refreshThreadsPane, threadCardsHeard } from "./panes/threads-pane.js";
+import { watchThread } from "./panes/thread-view.js";
 import { OPEN_ON_NEEDS, broughtWords, holdArchived, threadsChip, threadsLine, threadsMark, threadsUnder } from "./lib/threads-pane.js";
 import { refreshTerminal, renderTerminal, setTerminalsViewOnly } from "./panes/terminal.js";
 import { refreshBrowser, renderBrowser, setBrowserViewOnly } from "./panes/browser.js";
@@ -292,6 +293,7 @@ const TOUR_CHAT_ONLY_WORDS = "The welcome tour runs on this machine's whole page
 /** The paired device this page is, as /api/state says it; null on this computer's page, or the admin token's.
  *  @type {{ id: string, name: string, scope: string } | null} */
 let device = null;
+let viewerHost = "";
 /** The page is a view-only device's. */
 const viewOnlyPage = () => device?.scope === "view";
 /** The shortcuts a view-only device's page takes no action on: each opens what writes the chat. */
@@ -675,6 +677,7 @@ function threadsCtx(ctx) {
     known: () => ({ accounts: state.accounts, models: state.models, upstreams: state.config?.upstreams }),
     open: (chain) => { location.hash = routeFor("task", { id: chain }); },
     openOn: chipActions.openOnMachine,
+    watch: viewerHost ? (id, there) => watchThread(api, viewerHost, id, there, thereWay) : null,
     archived: (chains) => threadArchived(chains),
     onToast: toast,
   };
@@ -7695,7 +7698,7 @@ function paintStandIn(chat) {
   const bringing = standInBringing.has(chain);
   const bringable = !!t.branch && (t.state === "rests" || bringing);
   const words = standInWords(t);
-  const shown = JSON.stringify([chain, name, words, !!openOn, bringable && t.branch, bringing]);
+  const shown = JSON.stringify([chain, name, words, !!openOn, bringable && t.branch, bringing, viewerHost, t.machine.id, t.chat]);
   if (shown === standInShown) return;
   standInShown = shown;
   const off = `Open on ${name} ${OPEN_ON_NEEDS}`;
@@ -7704,7 +7707,12 @@ function paintStandIn(chat) {
   const bring = bringable
     ? button({ size: "sm", variant: "outline", label: bringing ? "Bringing back…" : "Bring back", title: `Bring what it changed on ${name} onto ${t.branch} here now: never into its lead's folder`, disabled: bringing, writes: true, onClick: () => void bringStandIn(chain) })
     : null;
-  composer.setThere({ machine: name, words, acts: bring ? [open, bring] : [open] });
+  const acts = [];
+  if (viewerHost && t.machine.id && t.chat)
+    acts.push(button({ size: "sm", variant: "outline", label: "Watch", title: "Request a read-only view through " + viewerHost, onClick: () => watchThread(api, viewerHost, chain, t, thereWay) }));
+  acts.push(open);
+  if (bring) acts.push(bring);
+  composer.setThere({ machine: name, words, acts });
 }
 /** What a kept chat's bar last showed: a paint that would show the same leaves its press as it is, the keyboard's place on it too. */
 let keptShown = "";
@@ -10265,6 +10273,7 @@ function heardDevice(st) {
   setRemotePage(st.viewer === "remote");
   const was = viewOnlyPage();
   device = st.device || null;
+  viewerHost = device?.scope === "view" || device?.scope === "full" ? st.machine?.name || "this machine" : "";
   if (!deviceHeard || viewOnlyPage() !== was) paintViewOnly();
   deviceHeard = true;
 }

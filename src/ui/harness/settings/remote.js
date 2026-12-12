@@ -23,6 +23,7 @@ import { ICONS } from "../lib/icons.js";
 import { segment } from "../lib/fields.js";
 import { mountConfigPage } from "../lib/config-rows.js";
 import { confirmDialog, dialog } from "../lib/ui.js";
+import { manageThreadViews } from "../panes/thread-view.js";
 import { maskEmail } from "../../lib/accounts.js";
 import { PAIR_PAGE } from "../../lib/standing.js";
 import { openSshSetup } from "../ssh-setup.js";
@@ -42,6 +43,7 @@ export const SEARCH_ROWS = Object.freeze([
   { path: "server.tailscale.serve", label: "Share on my tailnet", words: "tailscale tailnet ts.net serve https vpn remote access", also: ["Tailnet address", "Turn it on", "Tailscale"] },
   { path: "server.tailscale.trustOwnLogin", label: "Trust my own tailnet login", words: "tailscale login sign in trust without pairing" },
   { label: "Machines", words: "other machines computers paired connected status revoke another machine's agents grant let in sub-agents commands models use its models picker use this app's browser remote ask full access auto without asking coding agents claude code codex cursor mcp full control yolo act as you forget copies clear copies folder left bar ui.desk.hidden sidebar show hide chats threads listed declutter" },
+  { label: "Thread views", words: "requests read-only watch remote threads approve deny end" },
   { label: "Add a machine", words: "other machines drive another computer workstation laptop machines menu desktop app window pair connect" },
   { label: "Set up a machine over SSH", words: "ssh server cloud vm linux install service systemd setup headless remote machine user@host" },
   { label: "Browsers and command lines", words: "paired devices phone laptop tablet browser command line terminal filament connect revoke forget view-only" },
@@ -1210,6 +1212,9 @@ export function renderRemote(body, cb = {}, io = {}) {
     const lets = !elsewhere && typeof app?.agentMachines === "function";
     /** @type {any[]} */
     const out = [kit.head("Machines")];
+    if (!elsewhere && !s.device)
+      out.push(kit.row("Thread views", "Review requests to watch a thread running here or end a view early.",
+        m("button", { class: "ghost sm", type: "button", onclick: () => manageThreadViews(call) }, "Thread views…")));
     if (devices === null) return [...out, kit.note("Reading the machines…")];
     if (devicesWhy) out.push(kit.note(s.device?.scope === "view" ? "A view-only device sees no list of machines or devices." : `The machines and devices paired here could not be read: ${devicesWhy}`, s.device?.scope === "view" ? undefined : "warn"));
     else if (devicesStale) out.push(kit.note(`The machines and devices paired here could not be read again just now: ${devicesStale.replace(/\.$/, "")}. They show as last read.`, "warn"));

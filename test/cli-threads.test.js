@@ -311,3 +311,40 @@ test("filament threads back that waits past its time says so, as busy", async ()
   const client = { post: async () => Promise.reject(new DOMException("The operation was aborted due to timeout", "TimeoutError")) };
   await assert.rejects(runThreads(client, { words: ["back", "st1"] }), (/** @type {any} */ e) => e.code === EXIT.busy && /^Thread st1's work is still coming back after 65 minutes, or waits behind a bring back under way: try again later\.$/.test(e.message));
 });
+
+test("threads view reads a page through the starter and only explicit commands change a view", async () => {
+  const row = { id: "cab24f76-9c92-4f13-9821-3fa146a69555", name: "Laptop", viewer: "viewer-id", via: "desk-id",
+    from: "Desktop", chat: "build123", title: "Build", state: "pending", expiresAt: 300000 };
+  const page = { state: "watching", turns: [{ n: 2, user: "Build", answer: "\x1b[34mDone", truncated: true }], older: 2, leftMs: 60000, goesOn: true };
+  /** @type {any[]} */
+  const calls = [];
+  const client = {
+    get: async (/** @type {string} */ url) => {
+      calls.push(["GET", url]);
+      return url === "/thread-views" ? { views: [row] } : page;
+    },
+    post: async (/** @type {string} */ url, /** @type {any} */ body) => {
+      calls.push(["POST", url, body]);
+      return url.endsWith("/thread-view") ? { state: "pending" } : { ok: true };
+    },
+    del: async (/** @type {string} */ url) => { calls.push(["DELETE", url]); return { ok: true }; },
+  };
+  const run = (/** @type {string[]} */ words, flags = {}) => runThreads(client, { words, flags });
+  for (const before of [true, "0", "-1", "2.5", "2&more", "9007199254740993"])
+    await assert.rejects(run(["view", "desk1234"], { before }), { code: EXIT.usage });
+  await assert.rejects(run(["request-view", "desk1234"], { before: "2" }), { code: EXIT.usage });
+  await assert.rejects(run(["allow-view"]), { code: EXIT.usage });
+  assert.deepEqual(calls, []);
+  assert.match((await run(["request-view", "desk1234"])).lines.join(" "), /pending/i);
+  assert.match((await run(["views"])).lines.join(" "), /Laptop.*viewer-id.*Desktop.*desk-id/);
+  await run(["allow-view", row.id]);
+  const answer = await run(["view", "desk1234"], { before: "3" });
+  assert.deepEqual(answer.json, page);
+  assert.match(answer.lines.join(" "), /Read only.*working.*Build.*Done.*shortened.*--before 2/);
+  assert.ok(!answer.lines.join(" ").includes("\x1b"));
+  await run(["end-view", row.id]);
+  assert.deepEqual(calls, [
+    ["POST", "/sessions/desk1234/thread-view", {}], ["GET", "/thread-views"], ["POST", "/thread-views/" + row.id, {}],
+    ["GET", "/sessions/desk1234/thread-view?before=3"], ["DELETE", "/thread-views/" + row.id],
+  ]);
+});

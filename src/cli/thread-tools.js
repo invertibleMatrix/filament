@@ -10,12 +10,13 @@
 // letters with its threads and its lead are read too (`letters`); a letter is written by a chat's agent, with its
 // envelope tool. A thread on another machine's work is brought onto its branch here on the person's word too (`back`),
 // as each of its turns there ending brings it.
+import { stripVTControlCharacters } from "node:util";
 import { THREAD_BACK_MS } from "../core/threads.js";
 import { CliError, EXIT } from "./client.js";
 import { flagValue } from "./flows.js";
 import { need } from "./library.js";
 
-export const THREADS_USAGE = "threads [list] <chat> | threads start <chat> --brief <words> [--title <t>] [--as <orchestrator or agent>] [--model <m>] [--provider <p>] [--effort <level>] [--folder <path>] [--on-machine <name>] [--notify] [--yes] [--copy] | threads letters <chat> | threads back <thread>";
+export const THREADS_USAGE = "threads [list] <chat> | threads start <chat> --brief <words> [--title <t>] [--as <orchestrator or agent>] [--model <m>] [--provider <p>] [--effort <level>] [--folder <path>] [--on-machine <name>] [--notify] [--yes] [--copy] | threads letters <chat> | threads back <thread> | threads request-view <stand-in> | threads view <stand-in> [--before <turn>] | threads views | threads allow-view <id> | threads end-view <id>";
 
 const enc = encodeURIComponent;
 /** What a thread does now, in words: one on another machine as its follower here last read it. */
@@ -125,6 +126,8 @@ const START_MS = 3 * 3600_000;
  */
 export async function runThreads(client, r) {
   const [first, ...rest] = r.words;
+  if (["view", "request-view", "views", "allow-view", "end-view"].includes(first))
+    return threadViews(client, first, rest, r.flags || {});
   const sub = first === "start" || first === "letters" || first === "list" || first === "back" ? first : "list";
   const chat = need(sub === "list" && first !== "list" ? first : rest[0], THREADS_USAGE);
   const at = `/sessions/${enc(chat)}`;
@@ -169,4 +172,38 @@ export async function runThreads(client, r) {
     lines: threads.length ? [`${head}: ${threads.length} thread${threads.length === 1 ? "" : "s"}`, ...threads.map(threadLine)] : [`${head}: no threads. filament threads start ${chat} --brief <words> starts one.`],
     json: list,
   };
+}
+
+/** @param {import("./client.js").Client} client @param {string} action @param {string[]} words @param {any} flags */
+async function threadViews(client, action, words, flags) {
+  if (words.length !== (action === "views" ? 0 : 1)) throw new CliError("usage: filament " + THREADS_USAGE, EXIT.usage);
+  const before = flagValue(flags, "before");
+  if ("before" in flags && (action !== "view" || !/^[1-9]\d*$/.test(before) || !Number.isSafeInteger(Number(before))))
+    throw new CliError("Use --before with threads view and a positive turn number.", EXIT.usage);
+  const id = words[0];
+  if (action === "views") {
+    const json = await client.get("/thread-views");
+    const lines = json.views.map((/** @type {any} */ v) =>
+      stripVTControlCharacters(`${v.id}  ${v.state} until ${new Date(v.expiresAt).toISOString()}  ${v.title} (${v.chat})  ${v.name} (${v.viewer}) via ${v.from || "machine"} (${v.via})`));
+    return { json, lines: lines.length ? lines : ["No pending or active thread views."] };
+  }
+  if (action === "allow-view" || action === "end-view") {
+    const path = "/thread-views/" + enc(id);
+    const approve = action === "allow-view";
+    const json = approve ? await client.post(path, {}) : await client.del(path);
+    return { json, lines: [approve ? "Thread view allowed for 15 minutes." : "Thread view ended."] };
+  }
+  const path = "/sessions/" + enc(id) + "/thread-view";
+  const json = action === "request-view" ? await client.post(path, {}) : await client.get(path + (before ? "?before=" + before : ""));
+  if (json.state === "pending") return { json, lines: ["Request pending. The host owner can allow it in Settings › Remote access › Thread views."] };
+  const activity = json.asking ? "waiting for a decision on the host" : json.busy || json.goesOn ? "working" : "idle";
+  const lines = [`Read only · ${activity} · ${Math.ceil(json.leftMs / 1000)} seconds remaining`];
+  for (const t of json.turns) {
+    lines.push(`Turn ${t.n}`);
+    if (t.user) lines.push(stripVTControlCharacters(t.user));
+    if (t.answer) lines.push(stripVTControlCharacters(t.answer));
+    if (t.truncated) lines.push("Message shortened");
+  }
+  if (json.older) lines.push(`Read earlier turns with --before ${json.older}`);
+  return { json, lines };
 }

@@ -167,6 +167,14 @@ On each machine, Settings › Remote access › Machines › the other machine's
 - Switching **Agents** off stops their running turns and commands, and refuses their next call; **Full control** off
   stops them too, and their next turn is fenced again.
 
+## Watching a delegated thread
+
+A laptop paired with a desktop can **Watch** a thread the desktop started on a build server. The server’s owner
+approves one device and one thread in **Settings › Remote access › Thread views**. A view lasts up to 15 minutes.
+After a disconnect the viewer tries to read again. If either machine lacks thread views, connect to the host
+directly. **Open directly** uses a separate pairing with the host. Use **Add a machine** first if needed.
+See **filament-threads** for the CLI commands and history controls.
+
 ## Versions
 
 A machine on an older Filament is offered **Update Filament on <name> to <version>…**, and the menu **Update all
