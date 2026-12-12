@@ -42,7 +42,7 @@ export const OLD_TABS = Object.freeze({ map: "next-request", behavior: "may", me
 /**
  * Open a setup sheet over the chat.
  * @param {string} id  one of SETUP_SHEETS
- * @param {{ chainId: string, onToast: (msg: string, kind?: string) => void, draft?: () => string, onChanged?: () => void,
+ * @param {{ chainId: string, onToast: (msg: string, kind?: string) => void, draft?: () => string, onChanged?: () => void, onClose?: () => void,
  *   open?: (id: string) => void }} o  `onChanged`: a write landed — the page reads the session's view again; `open`:
  *   another sheet, where this one points to it
  * @returns {{ close: () => void } | null}  null for a sheet that does not exist
@@ -97,7 +97,7 @@ export function openSetupSheet(id, o) {
     h("div", { class: "setup-sheet-titles" },
       h("h2", { class: "setup-sheet-title" }, spec.title),
       h("p", { class: "setup-sheet-line" }, spec.line)));
-  const s = sheet({ label: spec.title, head, body: h("div", { class: "setup-sheet-body" }, box), class: "setup-sheet" });
+  const s = sheet({ label: spec.title, head, body: h("div", { class: "setup-sheet-body" }, box), class: "setup-sheet", onClose: o.onClose });
   void reload();
   if (history)
     icb.loadHistory()

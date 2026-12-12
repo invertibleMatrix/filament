@@ -68,7 +68,16 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
   page in a new tab; once allowed, the row says *Signed in on <host>* and a test shows its tools. It waits with *Open
   it again* and *Cancel*. From another computer: sign in on the machine itself, or **Sign in here** and paste back the
   address the browser lands on (**Paste the address…**).
-- One sign-in per address; **Sign out…** beside an account in **Details** ends it for every place that uses it, and
+- When a connector in a chat asks Filament for sign-in, **Sign in** above the message box shows which account and
+  host will be used. **Connectors** opens this chat's settings to choose another account. **Dismiss** hides this
+  warning. **Cancel** ends a pending sign-in. Start again if the chat request expires after ten minutes.
+  On another computer, paste the browser's return address only into the sheet that opened the page. Never send it in chat.
+- Filament checks the connector by listing its tools. A successful check lets you ask again on the next message.
+  No tool call is repeated automatically. A view-only window or a mirror of another machine's chat cannot sign in.
+  For an agent's own connector, follow that agent's account settings.
+- `filament library connectors --chat <id>` and `show <name> --chat <id>` name the account to sign in with.
+  Open that chat to finish. The CLI leaves browser links and pending request IDs out of JSON.
+- One sign-in per address and account. **Sign out…** beside an account in **Details** ends it for every place that uses it, and
   **Forget…** drops one its server ended.
 - A server that lets no app register: Sign in asks for the client ID (and secret) made on its site, and shows the
   address to make it with. One that turns Filament down (Figma's online server): *Sign-in refused by …*, with its guide

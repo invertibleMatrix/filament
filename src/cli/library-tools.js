@@ -90,8 +90,11 @@ function whereLines(w, what, { cols = [], why = (_s, said) => said, one }) {
 const fromOf = (s) =>
   s.from === "plugin" ? `plugin ${s.pluginTitle || s.plugin}` : s.from === "global" ? "all chats" : s.from === "space" ? `the Space ${s.spaceName || ""}`.trim() : s.from === "project" ? "the project" : s.from === "session" ? "this chat" : String(s.from || "");
 
+/** Only this chat's own active request takes precedence over the last test. @param {any} s */
+const recoveryOf = (s) => s.recoverable ? `${s.signIn?.state === "waiting" ? "Finish sign-in" : "Sign in"} as ${s.account} in this chat` : "";
+
 /** A connector's last test, or its sign-in, in a few words. @param {any} s */
-const stateOf = (s) => (s.waits ? `waits for ${oneLine(s.waits, 40)}` : s.test ? (s.test.ok ? `answered: ${s.test.words}` : `failed: ${oneLine(s.test.words, 50)}`) : s.signIn?.state ? `sign-in: ${s.signIn.state}` : "");
+const stateOf = (s) => recoveryOf(s) || (s.waits ? `waits for ${oneLine(s.waits, 40)}` : s.test ? (s.test.ok ? `answered: ${s.test.words}` : `failed: ${oneLine(s.test.words, 50)}`) : s.signIn?.state ? `sign-in: ${s.signIn.state}` : "");
 
 /** The row a name names at the place, or a usage error naming the list. @param {any} list @param {string} name @param {Place} place */
 function rowIn(list, name, place) {
@@ -161,10 +164,17 @@ const mergedMap = (kept, given) => {
 
 /** A connector as --json says it: its env's and headers' values never, whatever their names. @param {any} s */
 const withoutValues = (s) => {
+  if (s?.signIn) {
+    const { page, id, ...shown } = s.signIn;
+    s = { ...s, signIn: shown };
+  }
   if (!s?.spec) return s;
   const hide = (/** @type {any} */ m) => (m && typeof m === "object" ? Object.fromEntries(Object.keys(m).map((k) => [k, "(kept)"])) : m);
   return { ...s, spec: { ...s.spec, ...(s.spec.env ? { env: hide(s.spec.env) } : {}), ...(s.spec.headers ? { headers: hide(s.spec.headers) } : {}) } };
 };
+
+/** @param {any} list */
+const connectorJson = ({ signInBack, ...list }) => ({ ...list, servers: (list.servers || []).map(withoutValues) });
 
 /** What a connector says, line by line, its env's and headers' values never shown. @param {any} s */
 function connectorLines(s) {
@@ -182,7 +192,7 @@ function connectorLines(s) {
     ...(s.waits ? [`  waits for: ${s.waits}`] : []),
     `  last test: ${s.test ? `${s.test.ok ? "answered" : "failed"}: ${s.test.words}` : "none yet"}`,
     ...(s.test?.tools?.length ? [`  tools: ${s.test.tools.map((/** @type {any} */ t) => t.name).join(", ")}`] : []),
-    ...(s.signIn ? [`  sign-in: ${s.signIn.state || "asked"} (Library › Plugins & Connectors signs in)`] : []),
+    ...(s.recoverable ? [`  ${recoveryOf(s)}`] : s.signIn ? [`  sign-in: ${s.signIn.state || "asked"} (Library › Plugins & Connectors signs in)`] : []),
   ];
 }
 
@@ -210,7 +220,7 @@ export async function runConnectors(client, r) {
         ...(servers.length ? [`Connectors of ${list.label || place.words}:`, table([["NAME", "KIND", "ON", "FROM", "STATE"], ...rows])] : [`No connector reaches ${place.words}. filament library connectors add <name> --command <program> or --url <address> adds one.`]),
         ...(unread.length ? ["Not read:", ...unread] : []),
       ],
-      json: { ...list, servers: servers.map(withoutValues) },
+      json: connectorJson(list),
     };
   }
   if (sub === "tidy") {
@@ -219,7 +229,7 @@ export async function runConnectors(client, r) {
     const dropped = done.dropped || [];
     return {
       lines: dropped.length ? [`Took out of the list for ${place.words} what its chats cannot read:`, ...dropped.map((/** @type {any} */ d) => `  ${d.name}: ${d.why}`)] : [`The list for ${place.words} is read whole: nothing to take out.`],
-      json: { ...done, servers: (done.servers || []).map(withoutValues) },
+      json: connectorJson(done),
     };
   }
   const n = need(name, CONNECTORS_USAGE);

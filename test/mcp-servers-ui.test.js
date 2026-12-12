@@ -12,6 +12,7 @@ import {
   CLOCKS_HINT, DEFAULT_LOAD, FOOT_WORDS, KEY_IN_ARGS, LOAD_FOR, LOAD_WORDS, NOT_JSON, OLD_SSE, PASTE_MANY, SECRET_MARK, SIGN_IN_AFTER_SAVE, TEST_SAYS,
   agoWords, chipOf, clocksWords, countWords, createMcpList, kindLine, statusOf, joinArgs, keyInArgs, loadChipOf, loadOf, namesAccount, nameFrom, needsWords, parseServersJson, reachLine, reachWords, rowLines, runsWords, signInLine, signInOf, splitArgs,
 } from "../src/ui/harness/lib/mcp-list.js";
+import { createMcpRecovery } from "../src/ui/harness/conversation/mcp-recovery.js";
 import { changesWords, renderMcpServers } from "../src/ui/harness/settings/mcp-servers.js";
 import { connectorTile, tileLetters } from "../src/ui/harness/lib/connector-pick.js";
 import { settingChangeWords } from "../src/ui/harness/lib/labels.js";
@@ -20,6 +21,194 @@ import { KNOBS } from "../src/services/session-settings.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf, writesOf } from "./helpers/fake-dom.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+// Before, a sign-in warning was text alone. Only a fresh answer for this chat can offer a button.
+describe("connector recovery over the composer", () => {
+  const item = { name: "issues", account: "work", host: "example.test", state: "asks", id: "first" };
+  const scope = "chat:one";
+  const page = "https://example.test/authorize";
+  /** @param {(p: string, b: any) => any} [reply] */
+  function setup(reply = () => undefined) {
+    /** @type {any[]} */
+    const calls = [], opened = [], toasts = [], dialogs = [], timers = [];
+    let notices = [item];
+    let can = true;
+    const chat = createMcpRecovery({
+      allowed: () => can, onManage: () => opened.push("manage"), onToast: (s) => toasts.push(s),
+    }, {
+      h: fakeH, open: (url) => opened.push(url), later: (fn) => timers.push(fn),
+      dialog: /** @type {any} */ ((/** @type {any} */ d) => {
+        const rec = { ...d, close() { rec.closed = true; d.onClose?.(); } };
+        dialogs.push(rec);
+        return rec;
+      }),
+      api: async (path, o = {}) => {
+        calls.push([path, o.method || "GET", o.body]);
+        const answer = await reply(path, o.body);
+        if (answer) return answer;
+        if (path === "/mcp-servers/sign-in") return { id: "wait", url: page };
+        if (path === "/mcp-servers/sign-in/wait") return o.method === "DELETE" ? { cancelled: true } : { status: "waiting" };
+        return { scope, notices };
+      },
+    });
+    return { ...chat, calls, opened, toasts, dialogs, timers, allow: (/** @type {boolean} */ yes) => { can = yes; },
+      show: (/** @type {typeof item[]} */ rows) => { notices = rows; return chat.refresh(); },
+      tick: async () => { for (const fn of timers.splice(0)) fn(); await flush(); } };
+  }
+
+  test("a double press starts once, the browser can reopen and only Test follows success", async () => {
+    let done = false;
+    const t = setup((p) => {
+      if (p === "/mcp-servers/sign-in/wait" && done) return { status: "done", name: item.name, account: "work" };
+      if (p === "/mcp-servers/test") return { ok: true, tools: [{ name: "list" }] };
+    });
+    t.setChain("one");
+    t.setChain("one");
+    await flush();
+    assert.deepEqual(t.calls, [["/mcp-servers?scope=chat%3Aone&recovery=1", "GET", undefined]]);
+    assert.match(textOf(t.el), /issues.*work.*example\.test/);
+    const sign = button(t.el, "Sign in");
+    assert.ok(sign.hasAttribute("data-writes"));
+    sign.dispatch("click");
+    sign.dispatch("click");
+    await flush();
+    assert.deepEqual(t.calls.filter((c) => c[1] === "POST"), [["/mcp-servers/sign-in", "POST", { scope, name: "issues", recovery: "first" }]]);
+    button(t.el, "Open it again").dispatch("click");
+    assert.deepEqual(t.opened, [page, page]);
+    await t.tick();
+    done = true;
+    await t.show([]);
+    await t.tick();
+    assert.deepEqual(t.calls.filter((c) => c[1] !== "GET").slice(1), [["/mcp-servers/test", "POST", { scope, server: { name: "issues", recovery: "first" } }]]);
+    assert.match(t.toasts.at(-1), /issues.*1 tool.*next message/);
+    assert.equal(textOf(t.el), "");
+    assert.equal(t.timers.length, 0);
+  });
+
+  test("approval before Cancel still tests the grant and never reports cancellation", async () => {
+    let asked = false;
+    const t = setup((p) => {
+      if (p === "/mcp-servers/sign-in/wait") {
+        if (asked) return { status: "done" };
+        asked = true;
+        return { cancelled: false };
+      }
+      if (p === "/mcp-servers/test") return { ok: true, tools: [{ name: "list" }] };
+    });
+    t.setChain("one");
+    await flush();
+    button(t.el, "Sign in").dispatch("click");
+    await flush();
+    button(t.el, "Cancel").dispatch("click");
+    await flush();
+    await t.tick();
+    assert.deepEqual(t.toasts, ["issues signed in as work. 1 tool available from your next message."]);
+    assert.equal(t.calls.filter(([p]) => p === "/mcp-servers/test").length, 1);
+  });
+
+  test("cancel frees the account, dismiss hides only this warning and view-only drops actions", async () => {
+    const t = setup();
+    t.setChain("one");
+    await flush();
+    button(t.el, "Sign in").dispatch("click");
+    await flush();
+    button(t.el, "Cancel").dispatch("click");
+    await flush();
+    assert.equal(t.calls.filter(([p, m]) => p === "/mcp-servers/sign-in/wait" && m === "DELETE").length, 1);
+    await t.tick();
+    button(t.el, "Connectors").dispatch("click");
+    assert.equal(t.opened.at(-1), "manage");
+    button(t.el, "Dismiss").dispatch("click");
+    await t.refresh();
+    assert.equal(textOf(t.el), "");
+    await t.show([{ ...item, id: "second", state: "ended" }]);
+    const again = button(t.el, "Sign in");
+    t.allow(false);
+    again.dispatch("click");
+    t.setChain("one");
+    await flush();
+    assert.equal(textOf(t.el), "");
+    assert.equal(t.calls.filter(([, m]) => m === "POST").length, 1);
+  });
+
+  test("a late read and a late browser start cannot put a card or open a page over another chat", async () => {
+    const read = Promise.withResolvers();
+    const post = Promise.withResolvers();
+    let delay = true;
+    const t = setup((p) => p === "/mcp-servers/sign-in" ? post.promise : delay ? read.promise : undefined);
+    t.setChain("one");
+    t.setChain(null);
+    read.resolve({ scope, notices: [item] });
+    await flush();
+    assert.equal(textOf(t.el), "");
+    delay = false;
+    t.setChain("one");
+    await flush();
+    button(t.el, "Sign in").dispatch("click");
+    t.setChain("two");
+    post.resolve({ id: "wait", url: page });
+    await flush();
+    assert.deepEqual(t.opened, []);
+    assert.equal(textOf(t.el), "");
+  });
+
+  test("a transient notice failure keeps the other browser's wait until a retry is possible", async () => {
+    let polls = 0;
+    const t = setup(() => {
+      if (++polls === 2) throw new Error("offline");
+      return { scope, notices: [polls === 1 ? { ...item, state: "waiting" } : item] };
+    });
+    t.setChain("one");
+    await flush();
+    await t.tick();
+    assert.match(textOf(t.el), /Waiting/);
+    await t.tick();
+    assert.ok(button(t.el, "Sign in"));
+    assert.equal(t.timers.length, 0);
+  });
+
+  test("a warning waiting on another browser clears on its own after that browser signs in", async () => {
+    let waiting = true;
+    const t = setup(() => ({ scope, notices: waiting ? [{ ...item, state: "waiting" }] : [] }));
+    t.setChain("one");
+    await flush();
+    assert.match(textOf(t.el), /Waiting/);
+    waiting = false;
+    await t.tick();
+    assert.equal(textOf(t.el), "");
+    assert.equal(t.timers.length, 0);
+    assert.equal(t.calls.every(([p]) => p.includes("recovery=1")), true);
+  });
+
+  test("remote paste and a provider refusal use the same scoped request through every sheet", async () => {
+    const t = setup((p, b) => {
+      if (p !== "/mcp-servers/sign-in" || b.pasted) return;
+      if (!b.paste) throw Object.assign(new Error("Elsewhere"), { body: { elsewhere: true, machine: "Desk" } });
+      if (!b.clientId) throw Object.assign(new Error("Register"), { body: { needsClient: true, turnedDown: { said: "Register first" } } });
+    });
+    t.setChain("one");
+    await flush();
+    button(t.el, "Sign in").dispatch("click");
+    await flush();
+    button(t.dialogs.at(-1).body, "Sign in here").dispatch("click");
+    await flush();
+    const refusal = t.dialogs.at(-1).body;
+    assert.match(textOf(refusal), /Register first/);
+    labelled(refusal, "Client ID")[0].value = "fake";
+    button(refusal, "Sign in").dispatch("click");
+    await flush();
+    assert.deepEqual(t.calls.filter(([, m]) => m === "POST").map(([, , b]) => [b.scope, b.recovery, b.paste]), [
+      [scope, "first", undefined], [scope, "first", true], [scope, "first", true],
+    ]);
+    const paste = t.dialogs.at(-1);
+    labelled(paste.body, "The address it came back to")[0].value = "mock return";
+    button(paste.body, "Finish").dispatch("click");
+    await flush();
+    assert.deepEqual(t.calls.at(-1), ["/mcp-servers/sign-in", "POST", { pasted: "mock return", pending: "wait" }]);
+    assert.ok(paste.closed);
+    assert.doesNotMatch(textOf(t.el), /mock return/);
+  });
+});
 const read = (/** @type {string} */ f) => readFileSync(join(ROOT, f), "utf8");
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
 
@@ -1030,6 +1219,38 @@ describe("signing in to a remote server (HS-7)", () => {
 
   // (fails before: yes — no Sign in anywhere)
   // (changed with the owner's of 12-10: Library redesign — the wait is the row's one status line, its dot that line's)
+  test("a shared wait cannot test a namesake at another address, even on the same host", async () => {
+    const other = linearRow({ spec: { name: "linear", url: "https://mcp.linear.app/elsewhere" } });
+    const t = listWith({
+      answer: listOf({ servers: [linearRow({ name: "alias", signIn: { state: "waiting", id: "shared", page: PAGE, host: HOST } }), other] }),
+      reply: (p) => p.endsWith("/shared") ? { status: "done", name: "linear", host: HOST } : undefined,
+    });
+    await flush();
+    t.setAnswer(listOf({ servers: [other] }));
+    await t.tick();
+    assert.equal(t.calls.some((c) => c.path.endsWith("/test")), false);
+  });
+
+  test("a shared wait names the connector that started a failed sign-in", async () => {
+    const t = listWith({
+      answer: listOf({ servers: ["alias", "linear"].map((name) => linearRow({ name, signIn: { state: "waiting", id: "shared", page: PAGE, host: HOST } })) }),
+      reply: (p) => p.endsWith("/shared") ? { status: "failed", name: "linear", words: "cancelled" } : undefined,
+    });
+    await flush();
+    await t.tick();
+    assert.deepEqual(t.toasts, [["linear's sign-in did not finish: cancelled", "err"]]);
+  });
+
+  test("a shared wait tests the connector named by the browser result, not the first alias drawn", async () => {
+    const rows = (/** @type {any} */ signIn) => listOf({ servers: ["alias", "linear"].map((name) => linearRow({ name, spec: { name, url: "https://mcp.linear.app/mcp" }, signIn })) });
+    const t = listWith({ answer: rows({ state: "waiting", id: "shared", page: PAGE, host: HOST }),
+      reply: (p) => p.endsWith("/shared") ? { status: "done", name: "linear", host: HOST } : p.endsWith("/test") ? { ok: true, words: "tested" } : undefined });
+    await flush();
+    t.setAnswer(rows({ state: "in", host: HOST }));
+    await t.tick();
+    assert.deepEqual(t.calls.filter((c) => c.path.endsWith("/test")).map((c) => c.body.server.name), ["linear"]);
+  });
+
   test("HC-143: Sign in on the row opens the server's page, the row waits with Open it again and Cancel, and is looked at until it ends; done says so and tests it", async () => {
     let status = "waiting";
     const t = listWith({

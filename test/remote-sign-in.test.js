@@ -384,7 +384,7 @@ describe("an MCP server's sign-in from a page on another machine: the list (ui/h
     field.value = ` ${LANDED} `;
     button(paste.body, "Finish").dispatch("click");
     await flush();
-    assert.deepEqual(t.calls.filter((c) => c.path === "/mcp-servers/sign-in").at(-1)?.body, { pasted: LANDED });
+    assert.deepEqual(t.calls.filter((c) => c.path === "/mcp-servers/sign-in").at(-1)?.body, { pasted: LANDED, pending: "id1" });
     assert.equal(paste.closed, true);
     assert.deepEqual(t.opened, [PAGE], "the address pasted was never opened: it went to this page's Filament alone");
     status = "done";
@@ -465,7 +465,7 @@ describe("an MCP server's sign-in from a page on another machine: the list (ui/h
     labelled(paste.body, "The address it came back to").value = LANDED;
     button(paste.body, "Finish").dispatch("click");
     await flush();
-    assert.deepEqual(t.calls.at(-1), { path: "/mcp-servers/sign-in", method: "POST", body: { pasted: LANDED } });
+    assert.deepEqual(t.calls.at(-1), { path: "/mcp-servers/sign-in", method: "POST", body: { pasted: LANDED, pending: "id1" } });
     assert.equal(paste.closed, true);
   });
 

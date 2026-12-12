@@ -558,158 +558,34 @@ const btn = (/** @type {typeof h} */ m, /** @type {string} */ label, /** @type {
  * signs in as; `sheet`, a sheet started it; `pick: false`, the place's pick left as it is; `folds`, the sheet that
  * started it says every refusal; `tests`, while it says so, the sheet that started it tests the server itself once
  * signed in, and the list's own test after the sign-in stands aside.
- * @typedef {{ client?: { clientId?: string, clientSecret?: string }, account?: string, sheet?: boolean, pick?: boolean, folds?: boolean, tests?: () => boolean }} SignInHow
+ * @typedef {{ client?: { clientId?: string, clientSecret?: string }, account?: string, sheet?: boolean, pick?: boolean, folds?: boolean, recovery?: string, tests?: () => boolean }} SignInHow
  */
 
 /**
- * One place's list.
- * @param {{ scope: string, at?: string, onToast?: (msg: string, kind?: string) => void, title?: string | null, now?: () => number, imports?: boolean,
- *   more?: (row: any) => { text: string, bad?: boolean, title?: string }[], onRows?: (rows: any[]) => void, openPlugin?: (id: string) => void,
- *   finish?: { plugin: string, title: string }, foot?: string | null, none?: string, add?: string, pluginsPage?: boolean, addAbove?: boolean,
- *   whereButtons?: boolean, welcome?: boolean, adding?: { q: string }, movePlace?: (scope: string, q: string) => void,
- *   setUp?: (place: string, plugin: string, title: string) => void }} o
- *   `scope`: `all`, `project:<id>` or `chat:<id>`; `title`: a heading over the rows (a chat's own settings have one);
- *   `imports`: Import from other apps beside Add (Library › Plugins & Connectors, HS-6); `addAbove`: the page draws Add,
- *   Import and the way back to what the place inherits (Plugins & Connectors' title row and strip, Product's redesign of
- *   12-10), the list none of them; `pluginsPage`: the list is that
- *   page's, so a plugin's server names no page to switch its plugin on (`rowLines`); `more`: lines of the caller's under a
- *   row's own (the Space's Connections sheet says what uses it, HarnessV4_Space_Plan S4b); `onRows`: the rows, each time
- *   they are drawn (the sheet says what its dashboards call that no row is); `openPlugin`: a plugin's sheet in Library ›
- *   Plugins, from its server's row (a sheet the list lies in closes first) — by default its address; `finish`: a plugin
- *   just installed or turned on here, whose setup — Add connector's second step: a sign-in, a test — opens once the
- *   list is drawn; `foot`, `none`, `add`: the words under the list, with no rows, and on Add, where the caller says its
- *   own (a Space's sheet, in its person's words: no foot, the Designer's walk of 10-29); `whereButtons`: each row's
- *   Where button in place of its switch (Library › Plugins & Connectors, Product's redesign of 12-10), every place's
- *   state read with the list at All chats; `welcome`: the first visit's block where All chats has no connector yet;
- *   `adding`: Add connector's catalogue opens once the list is drawn, on that search; `movePlace`, `setUp`: the page's
- *   ways for its catalogue (lib/connector-pick.js) — For ▾ moves the page to another place, and a plugin's Add… goes on
- *   to its setup on the page
- * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, dialog?: typeof dialog, menu?: typeof menu, confirm?: typeof confirmDialog,
- *   open?: (url: string) => any, later?: (fn: () => void, ms: number) => any, pick?: typeof openConnectorPick,
- *   drawIn?: (host: any, nodes: any[]) => void, here?: { protocol?: string, hostname?: string, port?: string } | null,
- *   popover?: any, welcome?: typeof connectorWelcome, sheet?: any }} [io]
- *   `popover`: the Where popover's (lib/where.js); `welcome`: the first visit's block (lib/connector-pick.js); `sheet`:
- *   a connector's Details' (lib/mcp-details.js)
- *   `open`: a server's sign-in page in a new tab; `later`: the next look at a sign-in that waits; `pick`: Add
- *   connector's sheet (lib/connector-pick.js); `drawIn`: how a draw goes into the list — in place (dom.js
- *   `morphChildren`, the page's), or a fake DOM's own; `here`: this page's address (its `location`), which a sign-in
- *   page's return is told from (`comesBackHere`)
- * @returns {{ el: HTMLElement, refresh: () => Promise<void>, data: () => any, add: () => void, importApps: () => void, addWords: () => string, reset: () => Promise<void> }}
- *   `add`, `importApps`: Add connector's sheet and Import from other apps, for this place, from a button of the page's;
- *   `addWords`: what Add says for this place; `reset`: the place back to what it inherits, asked first (the page's Undo
- *   <place>'s changes…, drawn where the list draws none: `addAbove`)
+ * Sign in from a connector row or a chat warning. Each sheet keeps the original account and request.
+ * @param {{ scope: string, refresh: () => Promise<void>, label: () => string,
+ *   started: (row: any, st: { id: string, url: string, host?: string }, how: SignInHow) => void | Promise<void>,
+ *   active?: (row: any) => boolean, onToast?: (msg: string, kind?: string) => void }} o
+ * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, dialog?: typeof dialog, open?: (url: string) => any,
+ *   here?: { protocol?: string, hostname?: string, port?: string } | null }} [io]
  */
-export function createMcpList(o, io = {}) {
+export function createMcpBrowser(o, io = {}) {
+  const { refresh, label } = o;
   const m = io.h || h;
   const call = io.api || api;
-  const drawIn = io.drawIn || morphChildren;
   const openDialog = io.dialog || dialog;
-  const openMenu = io.menu || menu;
-  const ask = io.confirm || confirmDialog;
   const openPage = io.open || ((url) => void window.open(url, "_blank", "noopener"));
-  const later = io.later || ((fn, ms) => setTimeout(fn, ms));
   const here = () => (io.here !== undefined ? io.here : globalThis.location);
   const toast = o.onToast || (() => {});
-  const now = o.now || Date.now;
-  const openPlugin = o.openPlugin || ((/** @type {string} */ id) => { location.hash = `#/library/plugins/${encodeURIComponent(id)}`; });
-  const path = (/** @type {string} */ tail = "") => `/mcp-servers/${encodeURIComponent(o.scope)}${tail}`;
-  const el = m("div", { class: "mcps", "data-scope": o.scope });
-  /** @type {any} */
-  let data = null;
-  /** @type {string | null} */
-  let failed = null;
-  const at = () => String(data?.at || o.at || "global");
-  const label = () => String(data?.label || LAYER_WORDS[at()]);
-  /** The place shown by its name, as the new rows say it: All chats with a capital, a project or Space by its own. */
-  const placeName = () => (at() === "global" ? "All chats" : label());
-  /** Every place's state of each connector and plugin, for the Where buttons at All chats (`/mcp-servers/where`). @type {any} */
-  let where = null;
-  const wantsWhere = () => o.whereButtons === true && o.scope === "all";
-  /** The first visit's block, once made (`welcome`). @type {any} */
-  let welcomeEl = null;
-
-  /** Every place's state read again, after a change it may have moved, and the rows drawn with it. */
-  async function readWhere() {
-    try {
-      where = await call("/mcp-servers/where");
-    } catch {
-      where = null;
-    }
-    paint();
-  }
-  /** Keep the answer a change came back with, and draw it. @param {any} answer */
-  const took = (answer) => {
-    data = answer;
-    failed = null;
-    paint();
-    if (wantsWhere()) void readWhere();
-  };
-  /** A refusal in the server's words. @param {unknown} e */
-  const refused = (e) => toast(errText(e), "err");
-
-  // The list and, for the Where buttons, every place's state: read side by side, drawn once.
-  async function refresh() {
-    try {
-      const [got, w] = await Promise.all([call(`/mcp-servers?scope=${encodeURIComponent(o.scope)}`), wantsWhere() ? call("/mcp-servers/where").catch(() => null) : null]);
-      data = got;
-      where = w;
-      failed = null;
-      paint();
-    } catch (e) {
-      failed = errText(e);
-      paint();
-    }
-  }
-
-  /** @param {any} row @param {boolean} on */
-  async function setOn(row, on) {
-    try {
-      took(await call(path(`/${encodeURIComponent(row.name)}`), { method: "PUT", body: { enabled: on } }));
-      toast(`${row.name} ${on ? "on" : "off"} for ${label()}; from the next message`);
-    } catch (e) {
-      refused(e);
-      paint();
-    }
-  }
-
-  /** Take this place's own entry away: its server, or its switch. @param {any} row @param {string} words */
-  async function drop(row, words) {
-    try {
-      took(await call(path(`/${encodeURIComponent(row.name)}`), { method: "DELETE" }));
-      toast(words);
-    } catch (e) {
-      refused(e);
-    }
-  }
-
-  /** @param {any} row */
-  async function remove(row) {
-    const signedIn = row.signIn?.state === "in" ? ` ${(row.signIn.accounts || []).length > 1 ? "Its sign-ins" : "Its sign-in"} on ${row.signIn.host} ${(row.signIn.accounts || []).length > 1 ? "end" : "ends"} too, unless your list for all chats or a project's names the address.` : "";
-    const yes = await ask({ title: `Remove ${row.name}?`, description: `Chats lose its tools from their next message.${signedIn} ${row.own && at() === "global" ? "A project's or a chat's switch for it stays, shown as removed, until it is cleared." : ""}`.trim(), confirmLabel: "Remove", destructive: true });
-    if (!yes) return;
-    try {
-      const r = await call(path(`/${encodeURIComponent(row.name)}`), { method: "DELETE" });
-      took(r);
-      toast(`${row.name} removed from ${label()}${r.signedOut ? `; signed out of ${row.signIn?.host || "its server"} too` : ""}`);
-    } catch (e) {
-      refused(e);
-    }
-  }
-
-  // ---- signing in (HS-7) ------------------------------------------------------------------------------------------
-
-  /**
-   * The sign-ins this list looks after, by id: each is looked at until it ends, with the sheet that tests the server
-   * itself once it is done, where one does (`SignInHow`'s `tests`).
-   * @type {Map<string, { tests: (() => boolean) | null }>}
-   */
-  const following = new Map();
+  const refused = (/** @type {unknown} */ e) => toast(errText(e), "err");
+  const active = (/** @type {any} */ row) => !o.active || o.active(row);
   /**
    * This page is on another machine than Filament, as the server said at a sign-in (the owner's remote Filament of
    * 11-06), with the name of the machine Filament runs on: each sign-in from here then takes the address pasted.
    * @type {{ machine: string } | null}
    */
   let elsewhere = null;
+  const pasteNeeded = (/** @type {string} */ url) => !!elsewhere || !comesBackHere(url, here());
 
   /**
    * Start a row's sign-in (HC-143): its server's page opened, the row waiting. A registration turned down says so in
@@ -731,15 +607,16 @@ export function createMcpList(o, io = {}) {
    * @param {any} row @param {SignInHow} [how]
    */
   async function signIn(row, how = {}) {
+    if (!active(row)) return;
     const { client = {}, account = "", sheet = false, pick = true, folds = false } = how;
     try {
-      const st = await call("/mcp-servers/sign-in", { method: "POST", body: { scope: o.scope, name: row.name, ...client, ...(account ? { account } : {}), ...(pick ? {} : { pick: false }), ...(elsewhere ? { paste: true } : {}) } });
-      const pasted = elsewhere || !comesBackHere(st.url, here());
-      if (!pasted) openPage(st.url);
-      await refresh();
-      follow(st.id, row.name, how.tests);
-      if (pasted) pasteSheet(row, st);
+      const st = await call("/mcp-servers/sign-in", { method: "POST", body: { scope: o.scope, name: row.name, ...client, ...(how.recovery ? { recovery: how.recovery } : {}), ...(account ? { account } : {}), ...(pick ? {} : { pick: false }), ...(elsewhere ? { paste: true } : {}) } });
+      const pasted = pasteNeeded(st.url);
+      if (!pasted && active(row)) openPage(st.url);
+      await o.started(row, st, how);
+      if (pasted && active(row)) pasteSheet(row, st);
     } catch (e) {
+      if (!active(row)) return;
       const body = /** @type {any} */ (e)?.body;
       if (body?.elsewhere && !elsewhere) {
         elsewhere = { machine: String(body.machine || "") };
@@ -758,6 +635,7 @@ export function createMcpList(o, io = {}) {
       if (body?.none) return void toast(errText(e), "err");
       if (client.clientId || account || sheet) throw e;
       refused(e);
+      if (how.recovery) await refresh();
     }
   }
 
@@ -943,16 +821,17 @@ export function createMcpList(o, io = {}) {
       m("p", { class: "mcps-hint" }, `Open ${host}'s page in this browser and sign in there. It then sends the browser to ${back ? back.host : "127.0.0.1"}, which is Filament only on ${thereWords()}: here that page does not open, or this computer's own Filament says it is not waiting for it. Copy the whole address from the address bar and paste it here.`),
       m("div", { class: "mcps-fields" }, m("div", { class: "mcps-field" }, m("span", { class: "mcps-k" }, "Address"), m("div", { class: "mcps-v" }, field))),
       error,
-      m("div", { class: "mcps-sheet-foot" }, btn(m, "Open its page", "ghost", () => openPage(st.url)), btn(m, "Close", "outline", () => d.close()), go));
+      m("div", { class: "mcps-sheet-foot" }, btn(m, "Open its page", "ghost", () => { if (active(row)) openPage(st.url); }), btn(m, "Close", "outline", () => d.close()), go));
     const d = openDialog({ title: `Sign in to ${row.name}`, description: host, glyph: m("span", { class: "mcps-tile", "aria-hidden": "true", html: ICONS.plug }), body });
     field.focus();
     async function send() {
+      if (!active(row)) return void d.close();
       const pasted = String(field.value || "").trim();
       if (!pasted) return void error.replaceChildren("Paste the address its page sent your browser to");
       go.setAttribute("disabled", "");
       error.replaceChildren("");
       try {
-        await call("/mcp-servers/sign-in", { method: "POST", body: { pasted } });
+        await call("/mcp-servers/sign-in", { method: "POST", body: { pasted, pending: st.id } });
         d.close();
       } catch (e) {
         error.replaceChildren(errText(e));
@@ -960,15 +839,166 @@ export function createMcpList(o, io = {}) {
       }
     }
   }
+  return { signIn, pasteSheet, pasteNeeded, anotherAccount, openPage };
+}
+
+/**
+ * One place's list.
+ * @param {{ scope: string, at?: string, onToast?: (msg: string, kind?: string) => void, title?: string | null, now?: () => number, imports?: boolean,
+ *   more?: (row: any) => { text: string, bad?: boolean, title?: string }[], onRows?: (rows: any[]) => void, openPlugin?: (id: string) => void,
+ *   finish?: { plugin: string, title: string }, foot?: string | null, none?: string, add?: string, pluginsPage?: boolean, addAbove?: boolean,
+ *   whereButtons?: boolean, welcome?: boolean, adding?: { q: string }, movePlace?: (scope: string, q: string) => void,
+ *   setUp?: (place: string, plugin: string, title: string) => void }} o
+ *   `scope`: `all`, `project:<id>` or `chat:<id>`; `title`: a heading over the rows (a chat's own settings have one);
+ *   `imports`: Import from other apps beside Add (Library › Plugins & Connectors, HS-6); `addAbove`: the page draws Add,
+ *   Import and the way back to what the place inherits (Plugins & Connectors' title row and strip, Product's redesign of
+ *   12-10), the list none of them; `pluginsPage`: the list is that
+ *   page's, so a plugin's server names no page to switch its plugin on (`rowLines`); `more`: lines of the caller's under a
+ *   row's own (the Space's Connections sheet says what uses it, HarnessV4_Space_Plan S4b); `onRows`: the rows, each time
+ *   they are drawn (the sheet says what its dashboards call that no row is); `openPlugin`: a plugin's sheet in Library ›
+ *   Plugins, from its server's row (a sheet the list lies in closes first) — by default its address; `finish`: a plugin
+ *   just installed or turned on here, whose setup — Add connector's second step: a sign-in, a test — opens once the
+ *   list is drawn; `foot`, `none`, `add`: the words under the list, with no rows, and on Add, where the caller says its
+ *   own (a Space's sheet, in its person's words: no foot, the Designer's walk of 10-29); `whereButtons`: each row's
+ *   Where button in place of its switch (Library › Plugins & Connectors, Product's redesign of 12-10), every place's
+ *   state read with the list at All chats; `welcome`: the first visit's block where All chats has no connector yet;
+ *   `adding`: Add connector's catalogue opens once the list is drawn, on that search; `movePlace`, `setUp`: the page's
+ *   ways for its catalogue (lib/connector-pick.js) — For ▾ moves the page to another place, and a plugin's Add… goes on
+ *   to its setup on the page
+ * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, dialog?: typeof dialog, menu?: typeof menu, confirm?: typeof confirmDialog,
+ *   open?: (url: string) => any, later?: (fn: () => void, ms: number) => any, pick?: typeof openConnectorPick,
+ *   drawIn?: (host: any, nodes: any[]) => void, here?: { protocol?: string, hostname?: string, port?: string } | null,
+ *   popover?: any, welcome?: typeof connectorWelcome, sheet?: any }} [io]
+ *   `popover`: the Where popover's (lib/where.js); `welcome`: the first visit's block (lib/connector-pick.js); `sheet`:
+ *   a connector's Details' (lib/mcp-details.js)
+ *   `open`: a server's sign-in page in a new tab; `later`: the next look at a sign-in that waits; `pick`: Add
+ *   connector's sheet (lib/connector-pick.js); `drawIn`: how a draw goes into the list — in place (dom.js
+ *   `morphChildren`, the page's), or a fake DOM's own; `here`: this page's address (its `location`), which a sign-in
+ *   page's return is told from (`comesBackHere`)
+ * @returns {{ el: HTMLElement, refresh: () => Promise<void>, data: () => any, add: () => void, importApps: () => void, addWords: () => string, reset: () => Promise<void> }}
+ *   `add`, `importApps`: Add connector's sheet and Import from other apps, for this place, from a button of the page's;
+ *   `addWords`: what Add says for this place; `reset`: the place back to what it inherits, asked first (the page's Undo
+ *   <place>'s changes…, drawn where the list draws none: `addAbove`)
+ */
+export function createMcpList(o, io = {}) {
+  const m = io.h || h;
+  const call = io.api || api;
+  const drawIn = io.drawIn || morphChildren;
+  const openDialog = io.dialog || dialog;
+  const openMenu = io.menu || menu;
+  const ask = io.confirm || confirmDialog;
+  const later = io.later || ((fn, ms) => setTimeout(fn, ms));
+  const toast = o.onToast || (() => {});
+  const now = o.now || Date.now;
+  const openPlugin = o.openPlugin || ((/** @type {string} */ id) => { location.hash = `#/library/plugins/${encodeURIComponent(id)}`; });
+  const path = (/** @type {string} */ tail = "") => `/mcp-servers/${encodeURIComponent(o.scope)}${tail}`;
+  const el = m("div", { class: "mcps", "data-scope": o.scope });
+  /** @type {any} */
+  let data = null;
+  /** @type {string | null} */
+  let failed = null;
+  const at = () => String(data?.at || o.at || "global");
+  const label = () => String(data?.label || LAYER_WORDS[at()]);
+  /** The place shown by its name, as the new rows say it: All chats with a capital, a project or Space by its own. */
+  const placeName = () => (at() === "global" ? "All chats" : label());
+  /** Every place's state of each connector and plugin, for the Where buttons at All chats (`/mcp-servers/where`). @type {any} */
+  let where = null;
+  const wantsWhere = () => o.whereButtons === true && o.scope === "all";
+  /** The first visit's block, once made (`welcome`). @type {any} */
+  let welcomeEl = null;
+
+  /** Every place's state read again, after a change it may have moved, and the rows drawn with it. */
+  async function readWhere() {
+    try {
+      where = await call("/mcp-servers/where");
+    } catch {
+      where = null;
+    }
+    paint();
+  }
+  /** Keep the answer a change came back with, and draw it. @param {any} answer */
+  const took = (answer) => {
+    data = answer;
+    failed = null;
+    paint();
+    if (wantsWhere()) void readWhere();
+  };
+  /** A refusal in the server's words. @param {unknown} e */
+  const refused = (e) => toast(errText(e), "err");
+
+  // The list and, for the Where buttons, every place's state: read side by side, drawn once.
+  async function refresh() {
+    try {
+      const [got, w] = await Promise.all([call(`/mcp-servers?scope=${encodeURIComponent(o.scope)}`), wantsWhere() ? call("/mcp-servers/where").catch(() => null) : null]);
+      data = got;
+      where = w;
+      failed = null;
+      paint();
+    } catch (e) {
+      failed = errText(e);
+      paint();
+    }
+  }
+
+  /** @param {any} row @param {boolean} on */
+  async function setOn(row, on) {
+    try {
+      took(await call(path(`/${encodeURIComponent(row.name)}`), { method: "PUT", body: { enabled: on } }));
+      toast(`${row.name} ${on ? "on" : "off"} for ${label()}; from the next message`);
+    } catch (e) {
+      refused(e);
+      paint();
+    }
+  }
+
+  /** Take this place's own entry away: its server, or its switch. @param {any} row @param {string} words */
+  async function drop(row, words) {
+    try {
+      took(await call(path(`/${encodeURIComponent(row.name)}`), { method: "DELETE" }));
+      toast(words);
+    } catch (e) {
+      refused(e);
+    }
+  }
+
+  /** @param {any} row */
+  async function remove(row) {
+    const signedIn = row.signIn?.state === "in" ? ` ${(row.signIn.accounts || []).length > 1 ? "Its sign-ins" : "Its sign-in"} on ${row.signIn.host} ${(row.signIn.accounts || []).length > 1 ? "end" : "ends"} too, unless your list for all chats or a project's names the address.` : "";
+    const yes = await ask({ title: `Remove ${row.name}?`, description: `Chats lose its tools from their next message.${signedIn} ${row.own && at() === "global" ? "A project's or a chat's switch for it stays, shown as removed, until it is cleared." : ""}`.trim(), confirmLabel: "Remove", destructive: true });
+    if (!yes) return;
+    try {
+      const r = await call(path(`/${encodeURIComponent(row.name)}`), { method: "DELETE" });
+      took(r);
+      toast(`${row.name} removed from ${label()}${r.signedOut ? `; signed out of ${row.signIn?.host || "its server"} too` : ""}`);
+    } catch (e) {
+      refused(e);
+    }
+  }
+
+  // ---- signing in (HS-7) ------------------------------------------------------------------------------------------
+
+  /**
+   * The sign-ins this list looks after, by id: each is looked at until it ends, with the sheet that tests the server
+   * itself once it is done, where one does (`SignInHow`'s `tests`).
+   * @type {Map<string, { tests: (() => boolean) | null }>}
+   */
+  const following = new Map();
+  const { signIn, pasteSheet, anotherAccount, pasteNeeded, openPage } = createMcpBrowser({
+    scope: o.scope, label, refresh, onToast: toast,
+    started: async (row, st, how) => {
+      await refresh();
+      follow(st.id, row, how.tests);
+    },
+  }, io);
 
   /**
    * Look at a sign-in until it ends, with no clock (HS-D87): a finished one tells its toast and tests the server, a
    * failed one says why, and one cancelled or replaced just ends the looking. It stops when the list leaves the page.
    * Looked at already — its row drawn waiting before the sign-in that started it said so —, it takes the sheet that
    * tests it.
-   * @param {string} id @param {string} name @param {(() => boolean) | null} [tests]
+   * @param {string} id @param {any} origin @param {(() => boolean) | null} [tests]
    */
-  function follow(id, name, tests = null) {
+  function follow(id, origin, tests = null) {
     const had = following.get(id);
     if (had) return void (tests && (had.tests = tests));
     const f = { tests };
@@ -985,16 +1015,18 @@ export function createMcpList(o, io = {}) {
       }
       if (s.status === "waiting") return void later(look, 2000);
       following.delete(id);
+      // Two aliases can share the wait. The browser result names the one that started it.
+      const name = s.name || origin.name;
       if (s.status === "done") {
         // The row as it stands now — another account's sign-in has the place use it (S4b) — is the one tested. An account
         // signed in again for the places that use it (a connector's Details), not this one, leaves this place's as it is —
         // main too, which the sign-in names by no name (the review of 12-10).
         await refresh();
-        const row = (data?.servers || []).find((/** @type {any} */ r) => r.name === name);
+        const row = (data?.servers || []).find((/** @type {any} */ r) => r.name === name && r.spec?.url && r.spec.url === origin.spec?.url);
         const as = String(s.account || MAIN_ACCOUNT);
         const forOthers = !!row && String(row.account || MAIN_ACCOUNT) !== as;
         toast(`Signed in to ${name} on ${s.host}${s.account || forOthers ? ` as ${as}` : ""}; ${forOthers ? "the places that sign in as it have it from their next message" : reachWords(at())}`);
-        if (row?.spec && !forOthers && !f.tests?.()) return void test(row);
+        if (!failed && row && !forOthers && !f.tests?.()) return void test(row);
         return;
       } else if (s.status === "failed") toast(`${name}'s sign-in did not finish: ${s.words}`, "err");
       await refresh();
@@ -1005,8 +1037,8 @@ export function createMcpList(o, io = {}) {
   /** @param {any} row */
   async function cancelSignIn(row) {
     try {
-      await call(`/mcp-servers/sign-in/${encodeURIComponent(row.signIn.id)}`, { method: "DELETE" });
-      toast(`The sign-in to ${row.name} is cancelled`);
+      const result = await call(`/mcp-servers/sign-in/${encodeURIComponent(row.signIn.id)}`, { method: "DELETE" });
+      if (result.cancelled) toast(`The sign-in to ${row.name} is cancelled`);
     } catch (e) {
       refused(e);
     }
@@ -1264,7 +1296,7 @@ export function createMcpList(o, io = {}) {
         ? [
           btn(m, "Open it again", "ghost", () => openPage(String(row.signIn.page)), { key: "again" }),
           // Its page sends the browser elsewhere than this page's Filament: the address it lands on is pasted.
-          ...(elsewhere || !comesBackHere(String(row.signIn.page || ""), here())
+          ...(pasteNeeded(String(row.signIn.page || ""))
             ? [btn(m, "Paste the address…", "ghost", () => pasteSheet(row, { id: String(row.signIn.id), url: String(row.signIn.page || ""), host: row.signIn.host }), { key: "paste", writes: true })]
             : []),
           btn(m, "Cancel", "ghost", () => void cancelSignIn(row), { key: "cancel", writes: true }),
@@ -1272,7 +1304,7 @@ export function createMcpList(o, io = {}) {
         : sign.asks ? [btn(m, "Sign in", "default", () => void signIn(row), { key: "sign", html: ICONS.logIn, writes: true })]
           // Refused: it tries again, outlined (the Designer's of 10-26) — a second refusal opens the sheet again.
           : sign.refused ? [btn(m, "Sign in", "outline", () => void signIn(row), { key: "sign", html: ICONS.logIn, writes: true })] : [];
-    if (sign.st === "waiting" && row.signIn.id) follow(String(row.signIn.id), row.name);
+    if (sign.st === "waiting" && row.signIn.id) follow(String(row.signIn.id), row);
     // Its Where button on the Library's page; elsewhere a switch — none on the server of a plugin that brings more, on
     // where its plugin is; one that brings it alone switches its plugin here, on while it waits for a value.
     const isOn = !!row.on || (theirs && !!row.waits?.length);

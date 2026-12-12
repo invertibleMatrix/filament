@@ -11,10 +11,27 @@ import { fileURLToPath } from "node:url";
 import { PassThrough, Readable } from "node:stream";
 import { EXIT } from "../src/cli/client.js";
 import { runCli } from "../src/cli/main.js";
+import { runConnectors } from "../src/cli/library-tools.js";
 import { startApp, fakeUpstream } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const MCP_FIXTURE = fileURLToPath(new URL("./fixtures/mcp-server.mjs", import.meta.url));
+
+// Before, chat list and show preferred an old green test and included pending browser details in JSON.
+test("connector recovery in the CLI names the account and keeps browser actions in the chat", async () => {
+  const signIn = { state: "waiting", id: "pending-id", page: "browser-page", account: "work", host: "example.test" };
+  const server = { name: "issues", on: true, account: "work", spec: { url: "https://example.test/" }, signIn, recoverable: true, test: { ok: true, words: "old test" } };
+  const client = { get: async () => ({ signInBack: "return-address", servers: [server] }) };
+  for (const words of [["list"], ["show", "issues"]]) {
+    const { lines, json } = await runConnectors(client, { words, flags: { chat: "one" } });
+    assert.doesNotMatch(JSON.stringify(json), /pending-id|browser-page|return-address/);
+    assert.match(lines.join("\n"), /Finish sign-in as work in this chat/);
+    signIn.state = "ended";
+    const again = await runConnectors(client, { words, flags: { chat: "one" } });
+    assert.match(again.lines.join("\n"), /Sign in as work in this chat/);
+    signIn.state = "waiting";
+  }
+});
 
 describe("filament library connectors, skills, plugins and flows, against a running Filament", () => {
   /** @type {string} */

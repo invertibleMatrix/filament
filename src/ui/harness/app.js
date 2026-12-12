@@ -171,6 +171,7 @@ import { createClosedCards } from "./lib/closed-cards.js";
 import { overrulesSent } from "./composer/overrule-line.js";
 import { MAY_ASK_SUB, mayAskOff } from "./widgets/may-ask.js";
 import { createCatchUp } from "./conversation/catch-up.js";
+import { createMcpRecovery } from "./conversation/mcp-recovery.js";
 import { createCrafterLine } from "./conversation/crafter-line.js";
 import { browserLineOf, createBrowserLine, usingWords } from "./conversation/browser-line.js";
 import { createBrowserUse } from "./lib/browser-use.js";
@@ -3934,6 +3935,20 @@ const catchUpLine = createCatchUp({
   onDismiss: () => caughtUp(chatOf(state.currentId)?.chainId),
 });
 composer.asks.append(catchUpLine.el);
+const mcpRecovery = createMcpRecovery({
+  allowed: () => !POPPED && !viewOnlyPage() && !readOnlyNow(),
+  onManage: () => openSetup("may"),
+  onToast: toast,
+});
+composer.asks.append(mcpRecovery.el);
+function followConnectors() {
+  const c = chatOf(state.currentId);
+  mcpRecovery.setChain(c && !c.remote && !opening.has(c) && writing.chainId === c.chainId ? c.chainId : null);
+}
+/** @param {any} chat @param {any} e */
+function connectorNotice(chat, e) {
+  if (e?.type === "agent-notice" && chat === chatOf(state.currentId)) void mcpRecovery.refresh();
+}
 function paintCatchUp() {
   const id = chatOf(state.currentId)?.chainId || "";
   catchUpLine.paint(!viewOnlyPage() && !!id && movedChains.has(id));
@@ -4440,6 +4455,7 @@ function openSetup(id) {
     draft: () => composer.draft(),
     onChanged: () => void refreshSessionDoc(c),
     open: (other) => openSetup(other),
+    onClose: () => { if (id === "may" && sessionChat() === c) void mcpRecovery.refresh(); },
   });
 }
 /**
@@ -5881,6 +5897,7 @@ onBus((msg) => {
   // Another harness tab's turn (the tab that writes the session, decision 22): drawn here as it runs.
   if (msg.holder?.window === "harness" && !chat.live) followElsewhere(chat);
   if (!msg.holder) sessionLetGo(chat, was);
+  if (!msg.holder) void mcpRecovery.refresh();
   // An outside client's chat, which nothing held: its client's turn ended.
   if (!msg.holder && !was && isClientView(chat.view)) clientTurnEnded(chat);
 });
@@ -6392,6 +6409,7 @@ onBus((msg) => {
   if (!chat?.chainId || chat.chainId !== msg.chainId) return;
   chat.settingsFollow ||= settingsFollower({ held: () => chat.view?.settings?.hash || null, read: () => refreshSessionDoc(chat) });
   chat.settingsFollow(msg.hash);
+  if (mcpRecovery.el.childElementCount) void mcpRecovery.refresh();
 });
 
 // Which tab writes the open session (HarnessV3-FixRound decision 22). The server keeps one writing tab per session;
@@ -6447,6 +6465,7 @@ const openWhere = () => (writing.where?.name && writing.where.key !== writingHer
 /** What a write refused here is told, where the person did not act. */
 const readOnlyWords = () => `This chat is open ${openWhere()} — type or send here to take it over`;
 function paintWriting() {
+  followConnectors();
   composer.setReadOnly(readOnlyNow(), `Open ${openWhere()} — type here to take it over`);
 }
 /** The events feed's first hello is the page's start; each after it, a reconnect (a sleep, Filament restarting). */
@@ -6459,6 +6478,7 @@ let feedHeard = false;
  * (`hydrateAfterSend`).
  */
 function afterFeedGap() {
+  void mcpRecovery.refresh();
   const shown = chatOf(state.currentId);
   const drawing = shown && !opening.has(shown) ? shown : null;
   const at = Date.now();
@@ -6805,6 +6825,7 @@ function followLiveTurn(chat, liveInfo, mine = false) {
       ownAgentMoved(chat, e);
       meterHears(chat, live, e);
       browserHears(chat, e);
+      connectorNotice(chat, e);
       runDraw.add(e);
       replay.heard(e?.n);
     };
@@ -8567,6 +8588,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
     ownAgentMoved(chat, e);
     meterHears(chat, live, e);
     browserHears(chat, e);
+    connectorNotice(chat, e);
     runDraw.add(e);
   };
   let detected = false;
@@ -9788,6 +9810,7 @@ function paintStatus(chat) {
 function storesFollow(chat) {
   if (!chat || chat.id !== state.currentId) return;
   const chain = opening.has(chat) ? null : chat.chainId || null;
+  followConnectors();
   subagentStore.setChain(chain);
   flowList.setChain(chain, chat.cwd);
 }
@@ -10263,6 +10286,7 @@ function paintViewOnly() {
   // The page's client asks no write of the server: what a door left standing would ask is refused in the page's words.
   setViewOnlyApi(on);
   composer.setViewOnly(on);
+  followConnectors();
   // What waits for an answer over the box is answered from a page that may: none stands on this one.
   decisions.el.style.display = on ? "none" : "";
   flowDock.el.style.display = on ? "none" : "";

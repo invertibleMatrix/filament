@@ -4153,6 +4153,12 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .catch-up-x { display: inline-flex; padding: 2px; border: 0; border-radius: 6px; background: transparent; color: var(--color-foreground-subtlest); cursor: pointer; }
 .catch-up-x:hover { color: var(--color-foreground); }
 .catch-up-x svg { width: 13px; height: 13px; }
+.mcp-recovery:empty { display: none; }
+.mcp-recovery { max-height: 25vh; overflow: auto; }
+.mcp-recovery-row { flex-wrap: wrap; gap: 6px; }
+.mcp-recovery-row > span { flex: 1 1 190px; overflow-wrap: anywhere; }
+.mcp-recovery-row strong { color: var(--color-foreground); }
+.mcp-recovery-row button:first-of-type { color: var(--color-sys-blue); }
 /* The crafter's line over the box (crafter-line.js): quiet as Catch me up's, its buttons open chats. */
 .crafter-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
 .crafter-line-go { display: inline-flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
