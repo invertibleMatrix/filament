@@ -1380,7 +1380,10 @@ describe("the page steers a coding agent's turn as its run says (HarnessV3-ACP A
     assert.match(back, /await api\(`\/runs\/\$\{encodeURIComponent\(live\.runId\)\}\/steer\/\$\{encodeURIComponent\(String\(s\.id\)\)\}`, \{ method: "DELETE" \}\);/);
     assert.match(back, /const text = String\(s\.text \|\| ""\);\s+if \(chatOf\(state\.currentId\) === chat\) composer\.takeBack\(text, files\);/);
     assert.match(composer, /takeBack\(text, files = \[\], overrules = \[\]\) \{\s+cb\.toBox\?\.\(\);\s+backInBox\(text, files, overrules\);/);
-    assert.match(composer, /const backInBox = \(text, files, overrules\) => \{\s+if \(text\) \{\s+const had = ta\.value\.replace\(\/\^\\s\+\/, ""\);\s+ta\.value = had \? `\$\{text\}\\n\\n\$\{had\}` : text;\s+\}\s+atts\.restore\(\[\.\.\.files, \.\.\.atts\.list\(\)\]\);/);
+    const restoreAt = composer.indexOf("  const backInBox = ");
+    const restore = composer.slice(restoreAt, composer.indexOf("\n  };", restoreAt));
+    assert.match(restore, /const backInBox = \(text, files, overrules, origin = null\) => \{\s+const current = cb\.getChat\(\);\s+if \(origin && current !== origin && \(!origin\.chainId \|\| origin\.chainId !== current\?\.chainId\)\) \{/, "only a send from a different chat takes the draft path");
+    assert.match(restore, /return;\s+\}\s+if \(text\) \{\s+const had = ta\.value\.replace\(\/\^\\s\+\/, ""\);\s+ta\.value = had \? `\$\{text\}\\n\\n\$\{had\}` : text;\s+\}\s+atts\.restore\(\[\.\.\.files, \.\.\.atts\.list\(\)\]\);/);
   });
 
   // (fails before: yes — s4r-mt18: a run whose agent takes words only with Filament's next tool answer to it had no

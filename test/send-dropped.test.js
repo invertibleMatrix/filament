@@ -176,7 +176,7 @@ test("a send its own running turn refuses: the page follows that turn again, and
   assert.match(own, /if \(chatOf\(state\.currentId\) === chat\) composer\.setLive\(false, null\);/, "no ending: the queue does not drain into the running turn");
   assert.match(own, /followElsewhere\(chat\);\s+return refuse\("A turn was already running in this chat", false\);\s+\}/, "followed again; false gives the message back to the box");
   const composer = readFileSync("src/ui/harness/composer/composer.js", "utf8");
-  assert.match(composer, /if \(ok === false\) backInBox\(text, files, overrules\);/, "a refused send's words and files return to the box, with what it overruled");
+  assert.match(composer, /if \(ok === false\) backInBox\(text, files, overrules, sentFrom\);/, "a refused send's words and files return to its own chat, with what it overruled");
   const elsewhere = app.slice(app.indexOf("async function followElsewhere("), app.indexOf("async function followElsewhere(") + 700);
   assert.match(elsewhere, /await hydrate\(chat\);\s+if \(chat\.live \|\| chat\.view\?\.holder\?\.window !== "harness"\) return;/, "it reads the transcript until the turn shows, and the hydrate follows it");
 });

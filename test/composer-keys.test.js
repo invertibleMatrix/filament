@@ -178,13 +178,13 @@ describe("A message while the agent works (HS-D72)", () => {
 
   // (fails before: yes — the review of f50fcf6f9: a refused send set the box to its own words, so of two sends the page
   // refused only the second came back, "second", and words typed since a send went were lost to its refusal)
-  test("a failed checkout returns words and files to the originating Start after a switch", async () => {
-    for (const text of ["draft", "@pm check"]) {
+  test("a refused send, ask or compaction card returns words and files to the originating Start after a switch", async () => {
+    for (const text of ["draft", "@pm check", "/compaction make room"]) {
       const start = { chainId: null, cwd: "/project", turns: [], worksIn: { repositories: {}, preview: "seen" } };
       const other = { chainId: null, cwd: "/elsewhere", turns: [] };
       let shown = /** @type {any} */ (start);
       const pending = Promise.withResolvers();
-      const b = box({ getChat: () => shown, onSend: () => pending.promise, onAsk: () => pending.promise });
+      const b = box({ getChat: () => shown, onSend: () => pending.promise, onAsk: () => pending.promise, onCompactionCard: () => pending.promise });
       await b.c.attachFiles([new File(["draft"], "draft.txt", { type: "text/plain" })]);
       b.press(text);
       assert.equal(b.ta.value, "");
@@ -201,6 +201,42 @@ describe("A message while the agent works (HS-D72)", () => {
       assert.equal(drafts.draftFilesFor(start)[0]?.name, "draft.txt");
       drafts.saveDraft(start, "");
       drafts.saveDraftFiles(start, []);
+    }
+  });
+
+  // Two existing sessions use the tab's store. A late refusal must prepend the message to the sending chat's draft.
+  test("a refused send or compaction card preserves both saved chats' newer drafts and files", async (t) => {
+    const had = Object.getOwnPropertyDescriptor(g, "sessionStorage");
+    const store = new Map();
+    const origin = { chainId: "send-origin", turns: [] };
+    const other = { chainId: "send-other", turns: [] };
+    t.after(() => {
+      for (const chat of [origin, other]) drafts.saveDraftFiles(chat, []);
+      if (had) Object.defineProperty(g, "sessionStorage", had);
+      else delete g.sessionStorage;
+    });
+    g.sessionStorage = { getItem: (/** @type {string} */ k) => store.get(k) ?? null, setItem: (/** @type {string} */ k, /** @type {string} */ v) => void store.set(k, String(v)), removeItem: (/** @type {string} */ k) => void store.delete(k) };
+    const sent = { kind: "text", name: "sent.txt", size: 4, text: "sent" };
+    const later = { ...sent, name: "later.txt" };
+    const away = { ...sent, name: "away.txt" };
+    for (const text of ["message", "/compaction make room"]) {
+      let shown = origin;
+      const pending = Promise.withResolvers();
+      const b = box({ getChat: () => shown, onSend: () => pending.promise, onCompactionCard: () => pending.promise });
+      b.c.setDraft(text, [sent]);
+      b.press(text);
+      assert.equal(b.ta.value, "");
+      b.c.setDraft("typed since", [later]);
+      shown = other;
+      b.c.setDraft("other draft", [away]);
+      pending.resolve(false);
+      await settle();
+      assert.equal(drafts.draftFor(origin), text + "\n\ntyped since");
+      assert.deepEqual(drafts.draftFilesFor(origin), [sent, later]);
+      assert.equal(drafts.draftFor(other), "other draft");
+      assert.deepEqual(drafts.draftFilesFor(other), [away]);
+      assert.equal(b.ta.value, "other draft");
+      assert.deepEqual(b.c.files(), [away]);
     }
   });
 

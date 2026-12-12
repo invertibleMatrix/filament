@@ -142,7 +142,7 @@ test("the box takes the word before anything is sent, and puts the draft back wh
   const box = source("composer/composer.js");
   const send = box.slice(box.indexOf('  const send = (modifier, asWritten = false, own = false, by = "click") => {'), box.indexOf("    if (!asWritten && cb.onAsk) {"));
   assert.match(send, /const card = asWritten \|\| !cb\.onCompactionCard \? null : compactionCardOf\(text\);/, "typed in the box, not sent as written");
-  assert.match(send, /cb\.onCompactionCard\?\.\(\{ message: card, files \}\)\)\.then\(\(ok\) => \{\n\s+if \(ok !== false\) return;\n\s+backInBox\(text, files, \[\]\);/);
+  assert.match(send, /const c = cb\.getChat\(\);\s+if \(c\) saveDraft\(c, ""\);\s+Promise\.resolve\(cb\.onCompactionCard\?\.\(\{ message: card, files \}\)\)\.then\(\(ok\) => \{\n\s+if \(ok !== false\) return;\n\s+backInBox\(text, files, \[\], c\);/, "a refused card restores the draft to the chat that requested it");
   assert.ok(send.indexOf("compactionCardOf(text)") > send.indexOf("btwOf(text)"), "after /btw, before anything goes to the session");
 });
 
