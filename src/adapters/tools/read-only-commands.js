@@ -1030,7 +1030,7 @@ const FIND_VALUE = set("-name", "-iname", "-path", "-ipath", "-wholename", "-iwh
  * one word of any text (a provider's id, a model's name), never a flag.
  * @type {Record<string, readonly (readonly string[])[]>}
  */
-const FILAMENT_READS = Object.freeze({ status: [[]], models: [[]], chats: [[], ["archived"]], threads: [["*"], ["list", "*"]], desk: [[], ["list"]], agents: [[], ["list"], ["limits"]], keys: [[], ["list"], ["show", "*"]], routes: [[], ["list"], ["show", "*"]], memory: [[], ["show"]] });
+const FILAMENT_READS = Object.freeze({ status: [[]], models: [[]], chats: [[], ["archived"]], threads: [["*"], ["list", "*"]], desk: [[], ["list"], ["map"]], agents: [[], ["list"], ["limits"]], keys: [[], ["list"], ["show", "*"]], routes: [[], ["list"], ["show", "*"]], memory: [[], ["show"]] });
 const FILAMENT_FLAGS = set("--json", "--help", "-h");
 
 /**

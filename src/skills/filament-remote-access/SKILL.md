@@ -63,6 +63,13 @@ stay there whatever is switched on.
   Setting one from a shell is refused while the app runs: tell the person the switch's place.
 - A new machine with nothing installed: Settings › Remote access › **Set up over SSH…** (skill **filament-servers**).
 
+## Machine map
+
+On the local desktop, open **Settings** › **Remote access** › **Machine map**. **Refresh** checks paired machines on demand.
+Select one or more full pairings and choose **Review links**. Only **Allow agents** changes access, separately on each
+machine. **Add a machine** opens the usual pairing flow. Older devices without a machine ID stay in the list.
+Run `filament desk map --json` locally for saved desktop links and incoming permissions without contacting peers.
+
 ## Thread views
 
 The owner of a machine running a remote thread can approve a request in **Settings** › **Remote access** › **Thread views**.

@@ -36,6 +36,12 @@ running and updated in the skill **filament-servers**. One check run on every ma
   `filament open`.
 - **Grant pills**: the switches on a machine's card that say what one machine may do on the other.
 
+## Machine map
+
+**Settings › Remote access › Machine map** shows the last check. **To** and **From** are independent.
+**Review links** previews the selection. On each machine, **Allow agents** lets agents start chats and run commands as the person. It includes Run on.
+`filament desk map` reads saved links and incoming grants locally. Unknown access needs a desktop check.
+
 ## The desk
 
 - Once another machine is kept, the top bar shows the **machines chip** (state dot, icon, colour, name, how many of
@@ -194,7 +200,7 @@ older machine opens its whole page instead of a chat alone.
 
 | Command | Reads only? |
 | --- | --- |
-| `filament machines [--json]`, `filament desk [list]`, `filament status --machine <name>` | yes |
+| `filament machines [--json]`, `filament desk [list]`, `filament desk map`, `filament status --machine <name>` | yes |
 | `filament desk hide\|show <machine>` (its chats in this computer's left bar) | no |
 | `filament pair`, `connect`, `disconnect`, `devices` and `open` (pairing and devices; skill **filament-remote-access**) | as there |
 | `filament threads start <chat> --brief <words> --on-machine <name> [--copy]` (a thread there; skill **filament-threads**) | no |

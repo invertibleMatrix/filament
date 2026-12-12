@@ -8,10 +8,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DESK_HIDDEN, deskHiddenOf, deskMachinesOf, moveDeskHidden } from "../core/desk-hidden.js";
+import { machineMap } from "../services/machines/map.js";
 import { CliError, EXIT } from "./client.js";
 import { need } from "./library.js";
 
-export const DESK_USAGE = "desk [list] | desk show <machine> | desk hide <machine>";
+export const DESK_USAGE = "desk [list] | desk map | desk show <machine> | desk hide <machine>";
 
 /** @typedef {{ id: string, name: string, off: boolean }} DeskMachine */
 
@@ -26,7 +27,7 @@ export function appMachines(dataDir) {
   try {
     return deskMachinesOf(JSON.parse(readFileSync(file, "utf8")));
   } catch (/** @type {any} */ e) {
-    throw new CliError(`This computer's desktop app keeps its machines in ${file}, which does not read: ${e?.message || e}`, EXIT.failed);
+    throw new CliError(`This computer's desktop app keeps its machines in ${file}, which does not read: ${e instanceof SyntaxError ? "invalid JSON" : e?.message || e}`, EXIT.failed);
   }
 }
 
@@ -58,8 +59,24 @@ function machineNamed(machines, hidden, word) {
 export async function runDesk(client, r) {
   const [first, ...rest] = r.words;
   const sub = first ?? "list";
-  if (!["list", "show", "hide"].includes(sub)) throw new CliError(`no desk command "${sub}" — usage: filament ${DESK_USAGE}`, EXIT.usage);
+  if (!["list", "map", "show", "hide"].includes(sub)) throw new CliError(`no desk command "${sub}" — usage: filament ${DESK_USAGE}`, EXIT.usage);
   const machines = appMachines(r.dataDir);
+  if (sub === "map") {
+    if (rest.length) throw new CliError("usage: filament desk map [--json]", EXIT.usage);
+    const me = await client.get("/remote/me");
+    if (me?.who !== "local" || !me.machine) throw new CliError("The machine map is available on this computer only.", EXIT.failed);
+    const devices = await client.get("/remote/devices");
+    const json = machineMap({ here: me.machine, machines, devices: devices?.devices });
+    const lines = [`${json.here.name} (this computer)`];
+    if (!json.incomingKnown) lines.push("Incoming connections could not be read.");
+    for (const node of json.nodes) {
+      lines.push(`- ${node.name}  ${node.id}`);
+      if (node.outgoing) lines.push(node.outgoing.state === "disconnected" ? "  To this machine · disconnected" : "  To this machine · saved in the app, access not checked");
+      for (const link of node.incoming) lines.push(`  From this machine · app ${link.access}${link.grants.length ? ` · ${link.grants.join(", ")}` : ""}`);
+    }
+    if (json.incomingKnown && !json.nodes.length) lines.push("No identified machine connections.");
+    return { lines, json };
+  }
   if (sub === "list") {
     if (rest.length) throw new CliError(`filament desk lists every machine: usage: filament ${DESK_USAGE}`, EXIT.usage);
     /** @type {any} */

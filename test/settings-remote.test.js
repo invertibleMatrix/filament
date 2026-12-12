@@ -78,7 +78,7 @@ const pressCopy = (b) => b.attrs.onclick({ currentTarget: b });
  * @param {{ state?: Record<string, any>, devices?: any[], devicesRefused?: boolean, devicesFail?: () => boolean, devicesHold?: () => Promise<unknown> | null, pairHold?: () => Promise<unknown> | null, links?: string[], confirm?: boolean, skew?: number, codes?: { id: string, scope: string, leftMs: number }[],
  *   lan?: { enabled?: boolean, state: (cfg: { enabled: boolean, port: number }, fresh: boolean) => any, allow?: () => any, newKey?: () => any },
  *   tailnet?: { serve?: boolean, trustOwnLogin?: boolean, state: (cfg: { serve: boolean, trustOwnLogin: boolean, port: number }, fresh: boolean) => any, retry?: (cfg: any) => any }, app?: any, qr?: () => Promise<any>,
- *   sshSetup?: (o: any) => unknown }} [o]
+ *   sshSetup?: (o: any) => unknown, machineMap?: (o: any) => any }} [o]
  *   `app`: the desktop app's bridge, where the page runs in it. `qr`: the QR encoder's load (none: the vendored one, at once).
  *   `sshSetup`: the setup sheet's opening, recorded
  */
@@ -202,6 +202,7 @@ async function open(o = {}) {
     },
     go: (/** @type {string} */ p) => void went.push(p),
     app: o.app ?? null,
+    machineMap: o.machineMap,
     qr: o.qr ?? (async () => qrcode),
     ...(o.sshSetup ? { sshSetup: o.sshSetup } : {}),
   };
@@ -1228,4 +1229,35 @@ test("in the desktop app, This computer's page sets a machine up over SSH: its r
   assert.ok(!labels((await open({ app: { addMachine: () => {} } })).body).includes("Set up a machine over SSH"), "an app that makes no setup offers none");
   const far = await open({ app, state: { viewer: "remote", device: { id: "d9", name: "Laptop", scope: "full" } } });
   assert.ok(!labels(far.body).includes("Set up a machine over SSH"), "another machine's page sets up nothing from this window");
+});
+
+test("Machine map is local to the desktop and reads nothing until opened", async () => {
+  let calls = 0;
+  const app = { machineMap: async () => { calls++; return {}; } };
+  const p = await open({ app });
+  assert.ok(button(p.body, "Machine map…"));
+  const far = await open({ app, state: { viewer: "remote" } });
+  const device = await open({ app, state: { device: { id: "phone", name: "Phone", scope: "view" } } });
+  for (const page of [far, device, await open()]) assert.ok(!labels(page.body).includes("Machine map"));
+  assert.equal(calls, 0);
+});
+
+test("an approval from the map wins over the machine list already on its way", async () => {
+  const row = { id: "m-lab", name: "Lab", ready: true, kept: false, on: false };
+  /** @type {any} */
+  let map;
+  /** @type {() => void} */
+  let release = () => {};
+  const pending = new Promise((resolve) => { release = () => resolve({ machines: [row] }); });
+  const app = {
+    agentMachines: () => pending,
+    machineMap: async () => ({}),
+    agentsOn: async () => ({ ...row, kept: true, on: true }),
+  };
+  const p = await open({ app, machineMap: (o) => { map = o; } });
+  button(p.body, "Machine map…").dispatch("click");
+  assert.equal(await map.allow(row.id), true);
+  release();
+  await settle();
+  assert.equal(button(p.body, "Let this Filament's agents work on Lab").attrs["aria-pressed"], "true");
 });

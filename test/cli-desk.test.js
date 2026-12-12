@@ -44,6 +44,21 @@ describe("filament desk, against a running Filament", () => {
   /** The machines left out, as the data folder keeps them. @returns {Promise<any>} */
   const hidden = async () => (await (await shim.api("/api/state")).json()).config?.ui?.desk?.hidden;
 
+  test("desk map separates saved routes from live access and withholds private connection details", async () => {
+    appKeeps([{ ...MAC, routes: [{ url: "https://private.invalid", fingerprint: "private" }] }, BOX]);
+    const mapped = await run(["desk", "map", "--json"]);
+    assert.equal(mapped.code, 0, mapped.text);
+    const map = JSON.parse(mapped.text);
+    assert.equal(map.incomingKnown, true);
+    assert.equal(map.nodes[0].outgoing.state, "unknown");
+    assert.equal(map.nodes[0].outgoing.grants, null);
+    assert.equal(map.nodes[1].outgoing.state, "disconnected");
+    assert.doesNotMatch(mapped.text, /private|partition|fingerprint|https:/);
+    assert.match((await run(["desk", "map"])).text, /Mac mini[\s\S]*access not checked[\s\S]*Build box[\s\S]*disconnected/);
+    assert.equal((await run(["desk", "map", "extra"])).code, EXIT.usage);
+    assert.equal((await run(["desk", "map", "--machine", "far"])).code, EXIT.usage);
+  });
+
   // (fails before: yes — no command read or moved which machines' chats the left bar lists)
   test("lists the app's machines, every one listed by default; hide and show move one by its name or its id, said and kept", async () => {
     appKeeps([MAC, BOX, { id: "local", name: "This computer" }, { id: "not an id!", name: "Bad" }]);
@@ -96,7 +111,11 @@ describe("filament desk, against a running Filament", () => {
   test("an app that drives no other machine says so; a machines file that does not read is said, never taken for none", async () => {
     appKeeps(null);
     assert.equal((await run(["desk"])).text, "This computer's desktop app drives no other machine: its machines menu's Add a machine adds one.");
-    writeFileSync(join(shim.dataDir, "desktop", "machines.json"), "{ not json");
+    mkdirSync(join(shim.dataDir, "desktop"), { recursive: true });
+    writeFileSync(join(shim.dataDir, "desktop", "machines.json"), "private-route-here");
+    const map = await run(["desk", "map", "--json"]);
+    assert.equal(map.code, EXIT.failed);
+    assert.doesNotMatch(map.text, /private-route/);
     const bad = await run(["desk"]);
     assert.equal(bad.code, EXIT.failed);
     assert.match(bad.text, /^filament desk: This computer's desktop app keeps its machines in .+machines\.json, which does not read: /);

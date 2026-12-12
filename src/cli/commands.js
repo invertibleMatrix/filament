@@ -801,6 +801,7 @@ export const COMMANDS = [
     more: [
       "filament desk                    the other machines this computer's desktop app drives, each with whether its",
       "                                 chats and threads are listed in the app's left bar (all are, by default)",
+      "filament desk map                saved desktop links and incoming permissions by machine ID, without contacting peers",
       "filament desk hide <machine>     its chats left out of the left bar and its search: the machines menu at the top",
       "                                 of the app opens that machine, whose chip still counts what needs you there",
       "filament desk show <machine>     its chats listed in the left bar again",

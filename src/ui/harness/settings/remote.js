@@ -24,6 +24,7 @@ import { segment } from "../lib/fields.js";
 import { mountConfigPage } from "../lib/config-rows.js";
 import { confirmDialog, dialog } from "../lib/ui.js";
 import { manageThreadViews } from "../panes/thread-view.js";
+import { openMachineMap } from "./machine-map.js";
 import { maskEmail } from "../../lib/accounts.js";
 import { PAIR_PAGE } from "../../lib/standing.js";
 import { openSshSetup } from "../ssh-setup.js";
@@ -44,6 +45,7 @@ export const SEARCH_ROWS = Object.freeze([
   { path: "server.tailscale.trustOwnLogin", label: "Trust my own tailnet login", words: "tailscale login sign in trust without pairing" },
   { label: "Machines", words: "other machines computers paired connected status revoke another machine's agents grant let in sub-agents commands models use its models picker use this app's browser remote ask full access auto without asking coding agents claude code codex cursor mcp full control yolo act as you forget copies clear copies folder left bar ui.desk.hidden sidebar show hide chats threads listed declutter" },
   { label: "Thread views", words: "requests read-only watch remote threads approve deny end" },
+  { label: "Machine map", words: "connections routes links direction grants agents models status load GPU" },
   { label: "Add a machine", words: "other machines drive another computer workstation laptop machines menu desktop app window pair connect" },
   { label: "Set up a machine over SSH", words: "ssh server cloud vm linux install service systemd setup headless remote machine user@host" },
   { label: "Browsers and command lines", words: "paired devices phone laptop tablet browser command line terminal filament connect revoke forget view-only" },
@@ -336,10 +338,10 @@ const accountWords = (a) => {
  * @param {{ onToast?: (msg: string, kind?: string) => void }} [cb]
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, copy?: import("../lib/clipboard.js").Copier, confirm?: (q: any) => Promise<boolean>,
  *   now?: () => number, every?: (fn: () => void, ms: number) => () => void, go?: (path: string) => void, qr?: () => Promise<any>,
- *   app?: { addMachine?: () => void, agentMachines?: () => Promise<any>, agentsOn?: (id: string, on: boolean) => Promise<any>, agentsModels?: (id: string, on: boolean) => Promise<any>, agentsFull?: (id: string, on: boolean) => Promise<any>, agentsForget?: (id: string) => Promise<any>,
+ *   app?: { addMachine?: () => void, machineMap?: () => Promise<any>, agentMachines?: () => Promise<any>, agentsOn?: (id: string, on: boolean) => Promise<any>, agentsModels?: (id: string, on: boolean) => Promise<any>, agentsFull?: (id: string, on: boolean) => Promise<any>, agentsForget?: (id: string) => Promise<any>,
  *     browserOn?: (id: string, on: boolean) => Promise<any>, onBrowserLink?: (fn: (row: any) => void) => () => void, sshSetup?: (input: any) => Promise<any>,
  *     openOn?: (id: string, route: string) => Promise<boolean>, copyKeys?: (id: string, ids: string[]) => Promise<any> } | null,
- *   sshSetup?: (o: { alias?: string }) => unknown, pickKeys?: (o: { name: string, providers: any[] }) => Promise<string[] | null>,
+ *   machineMap?: typeof openMachineMap, sshSetup?: (o: { alias?: string }) => unknown, pickKeys?: (o: { name: string, providers: any[] }) => Promise<string[] | null>,
  *   desk?: { hidden: () => ReadonlySet<string>, move: (moves: Record<string, boolean>) => Promise<{ ok: boolean, error?: string }>, onMoved?: (fn: () => void) => () => void } }} [io]
  *   `every`: a timer that runs `fn` each `ms` until stopped (the countdown, the look for a claim); `go`: where a device
  *   that signed itself out goes (the pairing page); `qr`: the QR encoder loaded (`QR_MODULE`); `app`: the desktop app's
@@ -417,6 +419,8 @@ export function renderRemote(body, cb = {}, io = {}) {
    * work on each, as that machine says; null before the first read, or where the app has no such bridge. @type {any[] | null}
    */
   let there = null;
+  // A map approval may finish before the initial machine list reaches this page.
+  const beforeList = new Map();
   /** @type {string | null} why the app could not read them */
   let thereWhy = null;
   /** The machines whose switch was moved, not answered yet. @type {Set<string>} */
@@ -739,11 +743,13 @@ export function renderRemote(body, cb = {}, io = {}) {
   const readThere = async () => {
     try {
       const got = await app.agentMachines();
-      there = Array.isArray(got?.machines) ? got.machines : [];
+      there = Array.isArray(got?.machines) ? got.machines.map((/** @type {any} */ x) => beforeList.has(x.id) ? { ...x, ...beforeList.get(x.id) } : x) : [];
       thereWhy = null;
     } catch (/** @type {any} */ e) {
       there = [];
       thereWhy = said(e);
+    } finally {
+      beforeList.clear();
     }
   };
   /** This Filament's upstreams of other machines' models, read again; one that fails leaves them as they were read. */
@@ -786,7 +792,11 @@ export function renderRemote(body, cb = {}, io = {}) {
    */
   // Its coding agents' line is the answer's where it read them: one that could not (`agents` null) leaves none standing
   // from before; one that never asked (a switch's, a browser's) leaves the line as it stood (the hunt on s3c).
-  const tookThere = (got) => void (got?.id && (there = (there || []).map((y) => (y.id === got.id ? { ...y, ...got, agents: "agents" in got ? got.agents : y.agents } : y))));
+  const tookThere = (got) => {
+    if (!got?.id) return;
+    if (there === null) beforeList.set(got.id, { ...beforeList.get(got.id), ...got });
+    else there = there.map((y) => y.id === got.id ? { ...y, ...got } : y);
+  };
   /**
    * This Filament's upstream of a machine's models removed here, where there is one: null where none is left, else why
    * it stays, in words (a route of the person's that names it). @param {any} x
@@ -842,20 +852,23 @@ export function renderRemote(body, cb = {}, io = {}) {
     thereBusy.delete(x.id);
     redraw();
   };
-  /** This Filament's agents let work on a machine, or not, by the app. @param {any} x @param {boolean} on */
-  const letThere = async (x, on) => {
-    if (thereBusy.has(x.id)) return;
+  /** This Filament's agents let work on a machine, or not, by the app. @param {any} x @param {boolean} on @param {boolean} [inMap] */
+  const letThere = async (x, on, inMap = false) => {
+    if (thereBusy.has(x.id)) return false;
     thereBusy.add(x.id);
     redraw();
     try {
       const got = await app.agentsOn(x.id, on);
       tookThere(got);
-      toast(got?.said || (on ? `This Filament's agents may work on ${x.name}` : `This Filament's agents work on ${x.name} no more`), got?.failed ? "err" : undefined);
+      if (!inMap) toast(got?.said || (on ? `This Filament's agents may work on ${x.name}` : `This Filament's agents work on ${x.name} no more`), got?.failed ? "err" : undefined);
+      return got?.id === x.id && !got.failed && got.ready === true && got.on === on;
     } catch (/** @type {any} */ e) {
-      toast(`Not changed: ${said(e)}`, "err");
+      if (!inMap) toast(`Not changed: ${said(e)}`, "err");
+      return false;
+    } finally {
+      thereBusy.delete(x.id);
+      redraw();
     }
-    thereBusy.delete(x.id);
-    redraw();
   };
   /**
    * A machine let use this app's browser, or not, by the app: its answer — the switch kept, its link's state — taken
@@ -1212,6 +1225,13 @@ export function renderRemote(body, cb = {}, io = {}) {
     const lets = !elsewhere && typeof app?.agentMachines === "function";
     /** @type {any[]} */
     const out = [kit.head("Machines")];
+    if (!elsewhere && !s.device && typeof app?.machineMap === "function")
+      out.push(kit.row("Machine map", "See connections in both directions and review where your agents can work.",
+        m("button", { class: "ghost sm", type: "button", onclick: () => (io.machineMap || openMachineMap)({
+          read: () => app.machineMap(),
+          allow: typeof app.agentsOn === "function" ? (id) => letThere({ id }, true, true) : undefined,
+          add: adds ? () => app.addMachine() : undefined,
+        }) }, "Machine map…")));
     if (!elsewhere && !s.device)
       out.push(kit.row("Thread views", "Review requests to watch a thread running here or end a view early.",
         m("button", { class: "ghost sm", type: "button", onclick: () => manageThreadViews(call) }, "Thread views…")));
