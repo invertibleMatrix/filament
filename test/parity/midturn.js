@@ -55,6 +55,9 @@ const turn = async (stage, id, content, extra = {}) => {
   return r;
 };
 
+/** Until the run has begun the call `call`. @param {Stage} stage @param {string} runId @param {string} call */
+const began = (stage, runId, call) => until(async () => (await stage.events(runId)).some((e) => e.type === "tool-start" && e.id === call), `${call} of ${runId} to begin`);
+
 /** Until the run's calls named have ended. @param {Stage} stage @param {string} runId @param {string[]} ids */
 const ended = (stage, runId, ids) => until(async () => {
   const events = await stage.events(runId);
@@ -81,8 +84,6 @@ async function nextStep(stage, agent, id, calls, { between, after = [], heard, l
   const from = stage.mark(agent);
   /** Whether the words came: false at once where the step names none. */
   const told = async () => !!heard && (await until(() => stage.observe(agent, "", from).some((o) => has(heard, o.text || "")), "Filament's words at the agent's next step", { timeoutMs: HEARD_MS }).catch(() => false));
-  /** Until the run has begun the call `call`. @param {string} runId @param {string} call */
-  const began = (runId, call) => until(async () => (await stage.events(runId)).some((e) => e.type === "tool-start" && e.id === call), `${call} of ${runId} to begin`);
   /** The turn the calls run in. @param {string} content */
   const begin = async (content) => {
     if (!launch) return stage.start(id, content);
@@ -99,7 +100,7 @@ async function nextStep(stage, agent, id, calls, { between, after = [], heard, l
   if (agent === "claude-code") {
     const t = await begin(`${calls} ~queue`);
     await ended(stage, t.runId, after);
-    await began(t.runId, "q1");
+    await began(stage, t.runId, "q1");
     await between?.(t.runId);
     stage.gate(agent, "q1");
     await told();
@@ -164,6 +165,15 @@ async function loopHears(stage, id, content, body, first, rest = []) {
  */
 async function personSays(stage, agent, id, body, heard) {
   if (agent === "native") return (await loopHears(stage, id, "go on", body, brainSays.call("w1", "write", { path: "mt-words/a.txt", content: "a\n" }))).session;
+  // Grok Build 2 takes the person's words once its own call ends. Its session keeps the work through a cancel,
+  // and Filament carries the same turn on with the words. Watcher guidance still rides a tool answer.
+  if (agent === "grok-build" && body.kind === "note" && body.from === "chat") {
+    const t = await stage.start(id, "~steps");
+    await began(stage, t.runId, "c_step1");
+    await stage.steer(t.runId, body);
+    stage.gate(agent, "step");
+    return (await t.done).session;
+  }
   return nextStep(stage, agent, id, "", { between: (runId) => stage.steer(runId, body), heard });
 }
 
@@ -503,15 +513,23 @@ export const STEPS = {
     const id = await stage.open(agent, { settings: POOL });
     const native = agent === "native";
     const asks = ASKS.has(scriptOf(agent));
-    const t = native ? await stage.start(id, "map it in the background, and sleep meanwhile") : await launched(stage, agent, id, LAUNCH, asks ? "~askbash sleep 30" : "");
-    if (native) await until(async () => (await stage.events(t.runId)).some((e) => e.type === "tool-start" && e.name === "wait"), "the loop's wait");
-    else if (asks) await until(() => stage.observe(agent, "", from).some((o) => o.boundary === "permission"), "the sleep's ask, answered");
-    else {
-      const at = stage.mark(agent);
-      const sleeps = agent === "codex" ? "~shell sleep 30" : agent === "antigravity" ? "~agyrun sleep 30" : "~permbash sleep 30";
-      if ((await stage.steer(t.runId, { kind: "note", text: sleeps, from: "harness" })).status === 200) await until(() => stage.observe(agent, "", at).some((o) => (o.text || "").includes(sleeps)), "the sleep, at the agent");
+    let t;
+    try {
+      t = native ? await stage.start(id, "map it in the background, and sleep meanwhile") : await launched(stage, agent, id, LAUNCH, asks ? "~askbash sleep 30" : "");
+      const { runId } = t;
+      if (native) await until(async () => (await stage.events(runId)).some((e) => e.type === "tool-start" && e.name === "wait"), "the loop's wait");
+      else {
+        if (!asks) {
+          const sleeps = agent === "codex" ? "~shell sleep 30" : agent === "antigravity" ? "~agyrun sleep 30" : "~permbash sleep 30";
+          const r = await stage.steer(runId, { kind: "note", text: sleeps, from: "harness" });
+          if (r.status !== 200) throw new Error(`the sleep was not taken (${r.status}): ${JSON.stringify(r.body)}`);
+        }
+        // The prompt can arrive well before the command. Hold the worker through the decision, whatever it is.
+        await until(async () => (await stage.events(runId)).some((e) => e.type === "tool-end" && e.name?.toLowerCase() === "bash"), "the sleep's command to end");
+      }
+    } finally {
+      sub.open();
     }
-    sub.open();
     const done = await t.done;
     return stage.observe(agent, "mt-15", from, { main: [done.session] });
   },

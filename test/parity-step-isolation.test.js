@@ -25,6 +25,71 @@ after(async () => {
 
 const AGENT = /** @type {const} */ ("antigravity");
 
+// MT-15 used to release the worker at the prompt. A late command then found no worker left to wait for.
+test("MT-15 holds the worker until Antigravity's command has been answered", async () => {
+  let working = false;
+  let pending = false;
+  let ended = false;
+  let endedAtReport = false;
+  // Delay the command until the step looks for its outcome. A premature report must also let the turn finish.
+  const propose = () => {
+    if (pending) stage.gate(AGENT, "agyrun");
+    pending = false;
+  };
+  const r = await runStep({
+    ...stage,
+    brain: (reply) => stage.brain(async (call) => {
+      working = true;
+      const result = await reply(call);
+      endedAtReport = ended;
+      propose();
+      return result;
+    }),
+    async steer(id, body) {
+      await until(() => working, "the worker at its model");
+      pending = true;
+      return stage.steer(id, { ...body, text: body.text + " ~tick" });
+    },
+    async events(id) {
+      propose();
+      const events = await stage.events(id);
+      ended ||= events.some((e) => e.type === "tool-end" && e.id === "call_agyrun1");
+      return events;
+    },
+  }, STEPS["mt-15"], AGENT);
+  assert.equal(r.fault, null);
+  assert.ok(endedAtReport, "the sleep must be decided while the worker still runs");
+  const item = CONTRACT.find((i) => i.id === "MT-15");
+  assert.ok(item);
+  const verdict = judge(item, probes(stage)[item.id], r.seen, { agent: AGENT, record: traitsOf("antigravity-acp"), all: { [AGENT]: r.seen }, item });
+  assert.equal(verdict.result, "met", verdict.why);
+});
+
+// The generic fake reported 1.0, so Filament used Grok Build's older limits while TL-23 played the newest clock.
+test("Grok Build opens with the tool limits of the probe the stage plays", async () => {
+  const chat = await stage.open("grok-build");
+  assert.equal((await stage.say(chat, "hello")).status, 200);
+  const { profiles } = await (await stage.shim.api("/api/acp/profiles")).json();
+  const record = traitsOf("grok-build");
+  assert.ok(record);
+  assert.equal(profiles.grok.toolLimits.probedOn, record.version);
+});
+
+// The generic MCP gate let the last call end before the note arrived, so Grok Build had no next step to take it.
+for (const [step, id] of /** @type {const} */ ([["mt-11", "MT-11"], ["mt-18", "MT-18"], ["mt-22", "MT-22"]])) {
+  test(`Grok Build hears ${id} in the prompt that carries its turn on`, async () => {
+    const agent = "grok-build";
+    const r = await runStep(stage, STEPS[step], agent);
+    assert.equal(r.fault, null);
+    const item = CONTRACT.find((i) => i.id === id);
+    assert.ok(item);
+    const carried = r.seen.filter((o) => o.boundary === "carry-on" && o.session === "main");
+    assert.equal(carried.length, 1);
+    const verdict = judge(item, probes(stage)[id], carried, { agent, record: traitsOf(agent), all: { [agent]: r.seen }, item });
+    assert.equal(verdict.result, "met", verdict.why);
+  });
+}
+
 /** MT-18 as the harness judges it on Antigravity: its step run as the harness runs each. */
 const mt18 = async () => {
   const r = await runStep(stage, STEPS["mt-18"], AGENT);
