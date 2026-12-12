@@ -2539,7 +2539,7 @@ Disk; `verifyPlugin` runs JetBrains' Plugin Verifier, and the **JetBrains plugin
 | `POST /v1/embeddings` (also `/embeddings`) | Routed by model name to an OpenAI-compatible upstream. |
 | `GET /v1/models` (also `/models`) | The advertised model list; Anthropic shape when the request carries `anthropic-version` or asks `?format=anthropic`, OpenAI shape otherwise. |
 | `GET /health` | `{ ok, version, uptimeMs }`, no key needed. |
-| `POST /mcp/events` | [Chat events](mcp-events.md) by poll or live stream. The owner grants read access for one chat or project in Library › Plugins & Connectors. Each reader needs its own expiring event token. |
+| `POST /mcp/events` | [Chat events](mcp-events.md) by poll, live stream or signed webhook. The owner grants read access for one chat or project in Library › Plugins & Connectors and can approve one exact public HTTPS callback. Each reader needs its own expiring event token. |
 | `POST /mcp/memory` (and `DELETE`) | Filament's memory for any agent, over MCP Streamable HTTP (chapter 22, *Memory for any agent*). It needs one of your inbound keys when any is set; with none, it answers this computer alone: Filament's own calls, and a program here that sends the owner key — any program here where `server.loopbackTrust` is `legacy`. A client with an inbound key reads its own project's sessions alone, unless it also sends the owner key or the admin token, or any program here is let in (`legacy`). |
 
 Inbound keys go in `Authorization: Bearer <key>` or `x-api-key: <key>`. Useful request headers: `x-session-id` (or the

@@ -335,7 +335,7 @@ test("filament-connectors says Library › Plugins & Connectors, and filament-to
       page: read(["library/plugins.js", "library/get-plugins.js", "library/plugin-sheet.js", "lib/mcp-list.js", "lib/mcp-details.js", "lib/connector-pick.js", "lib/show-for.js", "lib/where.js", "settings/mcp-servers.js", "settings/mcp-events.js"]),
       labels: [
         ...PLUGIN_TABS.map((t) => t.label),
-        "Show for", "Event access…", "Grant access", "Copy token", "Revoke", "Back to All chats", "Reset", "Import from other apps…", "Add connector", "Add a connector", "Not listed? Set one up by hand…", "Set up a connector by hand", "Paste JSON…", "More options", "Time limits", "Test", "Save",
+        "Show for", "Event access…", "Allow webhooks", "Webhook URL", "Refresh", "Grant access", "Copy token", "Revoke", "Back to All chats", "Reset", "Import from other apps…", "Add connector", "Add a connector", "Not listed? Set one up by hand…", "Set up a connector by hand", "Paste JSON…", "More options", "Time limits", "Test", "Save",
         "Test now", "Details…", "Edit…", "Plugin details…", "Undo", "Remove…", "Test again", "Edit its settings…", "Settings for", "Tools for Filament's agent", "On demand", "Always loaded", "Note for agents",
         "Sign in", "Sign in here", "Paste the address…", "Sign in with another account…", "Sign out…", "Forget…", "Finish setup…", "Save and test",
         "On this computer", "See them", "Get plugins", "Refresh its list", "Add a marketplace…", "Add Anthropic's marketplace", "Open", "Add…", "Where it's on", "Turn off", "Turn on for…", "Values for", "Save values", "Check for updates", "Uninstall…", "Details",

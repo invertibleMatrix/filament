@@ -67,12 +67,18 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
 On this computer, go to **Library** › **Plugins & Connectors** › **Connectors**. Under **Show for**, pick the
 project and open **Event access…**. Choose **One chat** and paste its ID from **Copy session ID** in the chat menu,
 or choose **Project chats** to include future chats there. Threads and forks need their own chat grant. Hidden,
-archived and private activity stays out. Pick the status changes and the duration, then **Grant access**.
+archived and private activity stays out. Pick the status changes and the duration.
+For signed delivery, the owner can check **Allow webhooks** and enter the receiver's exact public HTTPS
+address in **Webhook URL**. Use only a receiver that agreed to get these events. Keep credentials out of
+the URL. Leave this off for polling or streaming alone. Choose **Grant access**.
 Choose **Copy token** within five minutes to activate access. Closing before you copy cancels it.
 You can copy once. Put the token directly into the client's credential manager. Never ask for it in chat.
 If confirmation fails, **Retry activation** uses the same grant without another copy.
 
-The client reads `/mcp/events` by polling or streaming. Only IDs, status and timing are shared. No message text,
+The client reads `/mcp/events` by polling or streaming. With approval it can call `events/subscribe`
+with its own signing secret and renew before `refreshBefore` with its saved cursor. Keep the secret in
+the client and receiver, never chat. **Refresh** shows delivery failures and abandoned counts.
+Only IDs, status and timing are shared. No message text,
 tool output or permission to act goes with it. **Revoke** disconnects readers and deletes that grant's history.
 Under **All chats**, **Event access…** lists every grant for revocation. From a shell, use
 `filament library connectors events list` and `filament library connectors events revoke <grant-id>`.

@@ -15,7 +15,7 @@ import { EventReadError } from "./mcp-event-journal.js";
  *    expires: number, key: Buffer, previous?: Buffer, rotate?: NodeJS.Timeout, expiry?: NodeJS.Timeout,
  *    controller: AbortController, queued?: NodeJS.Immediate, retry?: NodeJS.Timeout, busy: boolean,
  *    gapNotice: boolean, pending?: { cursor: string, gap: boolean, id: string, attempts: number, started: number },
- *    lastError: Failure | null, failedSince?: string, lastDeliveryAt?: string, abandoned: number }} Subscription */
+ *    lastError: Failure | null, lastHttpStatus?: number, failedSince?: string, lastDeliveryAt?: string, abandoned: number }} Subscription */
 
 const LEASE_MS = 300000;
 const BACKOFF = [2000, 8000, 32000];
@@ -124,6 +124,7 @@ export function createEventWebhooks({ read, post }) {
     }).map((s) => ({
       id: s.id, name: s.name, arguments: { ...s.args }, refreshBefore: new Date(s.expires).toISOString(),
       deliveryStatus: status(s), abandoned: s.abandoned,
+      ...(s.lastHttpStatus ? { lastHttpStatus: s.lastHttpStatus } : {}),
     }));
   }
 
@@ -240,12 +241,14 @@ export function createEventWebhooks({ read, post }) {
     if (!active(sub)) return false;
     if (changed) return true;
     const now = Date.now();
+    sub.lastHttpStatus = typeof response === "number" && response >= 300 ? response : undefined;
     if (typeof response === "number" && response >= 200 && response < 300) {
       sub.lastError = null;
       sub.failedSince = undefined;
       sub.lastDeliveryAt = new Date(now).toISOString();
     } else {
-      sub.lastError = typeof response === "number" ? response >= 500 ? "http_5xx" : "http_4xx" : response;
+      sub.lastError = typeof response !== "number" ? response :
+        response >= 500 ? "http_5xx" : response >= 400 ? "http_4xx" : "connection_refused";
       sub.failedSince ??= new Date(now).toISOString();
       const delay = BACKOFF[pending.attempts++];
       if (response !== 410 && response !== 413 && delay && now + delay - pending.started < 90000) {

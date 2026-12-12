@@ -2051,10 +2051,11 @@ describe("on a view-only device's page", () => {
 });
 
 describe("MCP event access in Library", () => {
-  /** @param {string | null} start @param {{copyFails?: boolean, lostReply?: boolean, removed?: boolean}} [options] */
+  /** @param {string | null} start @param {{copyFails?: boolean, lostReply?: boolean, removed?: boolean, webhook?: boolean, delay?: Promise<unknown>}} [options] */
   async function page(start, options = {}) {
     /** @type {any} */
     let grant;
+    let activated = false;
     const host = fakeH("div");
     /** @type {any[]} */
     const requests = [], dialogs = [], copies = [];
@@ -2064,6 +2065,7 @@ describe("MCP event access in Library", () => {
       if (!path.startsWith("/mcp-events")) return listOf({});
       requests.push([path, o.method || "GET", o.body]);
       if (path.endsWith("/activate")) {
+        activated = true;
         if (options.lostReply) {
           options.lostReply = false;
           throw new Error("Network interrupted");
@@ -2071,12 +2073,21 @@ describe("MCP event access in Library", () => {
         return { grant };
       }
       if (o.method === "POST") {
-        grant = { ...o.body, id: "new-id", expiresAt: Date.now() + 3600000 };
+        const { callbackUrl, ...body } = o.body;
+        grant = { ...body, id: "new-id", expiresAt: Date.now() + 3600000,
+          ...(callbackUrl ? { webhook: { origin: new URL(callbackUrl).origin } } : {}) };
         return { grant, token: "copy-only", activateBy: Date.now() + 300000 };
       }
       if (o.method === "DELETE" && options.removed) throw Object.assign(new Error("already gone"), { status: 404 });
       if (o.method === "DELETE") return { revoked: path.split("/").at(-1) };
-      return { types, grants: [{ projectId: "p2", chatId: null, id: "old-id", events: ["turn.settled"], expiresAt: Date.now() + 3600000 }] };
+      const webhook = options.webhook ? {
+        origin: "https://receiver.example.org",
+        subscriptions: [{ name: "turn.settled", arguments: {}, abandoned: 2,
+          refreshBefore: new Date(Date.now() + 60000).toISOString(), deliveryStatus: { lastError: "timeout" } }],
+      } : undefined;
+      if (requests.length > 1 && options.delay) await options.delay;
+      return { types, grants: [{ projectId: "p2", chatId: null, id: "old-id", events: ["turn.settled"], expiresAt: Date.now() + 3600000, webhook },
+        ...(activated ? [grant] : [])] };
     };
     renderMcpServers(host, { start }, /** @type {any} */ ({
       h: fakeH, api, list: { api, h: fakeH, drawIn: fakeDrawIn },
@@ -2138,6 +2149,87 @@ describe("MCP event access in Library", () => {
     labelled(body, "turn.settled")[0].checked = true;
     button(body, "Grant access").dispatch("click");
   }
+
+  test("only explicit consent adds the exact HTTPS callback, and refresh keeps the pending token", async () => {
+    const { body, requests, copies } = await page("project:p1");
+    const allow = labelled(body, "Allow webhooks")[0];
+    const address = labelled(body, "Webhook URL")[0];
+    assert.ok(!allow.checked && address.hidden);
+    allow.checked = true;
+    allow.dispatch("change");
+    assert.equal(address.hidden, false);
+    for (const invalid of ["", "http://receiver.example.org", "https://user@receiver.example.org", "https://receiver.example.org/#channel"]) {
+      address.value = invalid;
+      prepare(body);
+      await flush();
+      assert.equal(requests.length, 1);
+      assert.match(textOf(body), /HTTPS/);
+    }
+    address.value = "https://receiver.example.org/events?project=one";
+    prepare(body);
+    await flush();
+    assert.equal(requests[1][2].callbackUrl, "https://receiver.example.org/events?project=one");
+    assert.match(textOf(body), /receiver\.example\.org/);
+    assert.doesNotMatch(textOf(body), /project=one/);
+    button(body, "Refresh").dispatch("click");
+    await flush();
+    assert.equal(requests[2][1], "GET");
+    button(body, "Copy token").dispatch("click");
+    await flush();
+    assert.deepEqual(copies, ["copy-only"]);
+    assert.match(textOf(body), /receiver\.example\.org/);
+    assert.doesNotMatch(textOf(body), /project=one/);
+  });
+
+  test("a webhook grant shows delivery failure and abandoned count and can still be revoked", async () => {
+    const { body, requests } = await page(null, { webhook: true });
+    assert.match(textOf(body), /receiver\.example\.org/);
+    assert.match(textOf(body), /timed out/i);
+    assert.match(textOf(body), /2 abandoned/);
+    button(body, "Revoke").dispatch("click");
+    await flush();
+    assert.deepEqual(requests.at(-1), ["/mcp-events/old-id", "DELETE", undefined]);
+    assert.doesNotMatch(textOf(body), /receiver\.example\.org/);
+  });
+
+  test("the lease deadline checks for a renewal before reporting an inactive subscription", async (t) => {
+    mockTimers(t.mock.timers, { apis: ["setTimeout", "Date"], now: Date.now() });
+    const { body, requests } = await page(null, { webhook: true });
+    t.mock.timers.tick(60000);
+    assert.doesNotMatch(textOf(body), /No active subscriptions/);
+    await flush();
+    assert.equal(requests.length, 2);
+    assert.match(textOf(body), /timed out/i);
+  });
+
+  test("refresh recovers a successful activation with a lost response exactly once", async () => {
+    const { body, requests } = await page("project:p1", { lostReply: true });
+    prepare(body);
+    await flush();
+    button(body, "Copy token").dispatch("click");
+    await flush();
+    const retry = button(body, "Retry activation");
+    button(body, "Refresh").dispatch("click");
+    await flush();
+    assert.doesNotMatch(textOf(body), /Retry activation/);
+    retry.dispatch("click");
+    await flush();
+    assert.equal(requests.length, 4);
+    assert.equal(textOf(body).split("new-id").length, 2);
+  });
+
+  test("a slow refresh cannot restore a revoked grant or block revocation", async () => {
+    let resume = () => {};
+    const delay = new Promise((resolve) => { resume = () => resolve(null); });
+    const { body, requests } = await page(null, { delay });
+    button(body, "Refresh").dispatch("click");
+    button(body, "Revoke").dispatch("click");
+    await flush();
+    resume();
+    await flush();
+    assert.equal(requests.filter((r) => r[1] === "DELETE").length, 1);
+    assert.doesNotMatch(textOf(body), /old-id/);
+  });
 
   test("navigation before or after preparation cancels the unused token", async () => {
     for (const after of [false, true]) {

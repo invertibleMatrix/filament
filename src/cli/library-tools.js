@@ -202,7 +202,10 @@ async function eventGrants(client, r, place) {
   const usage = "filament library connectors events [list | revoke <id> [--yes]] " + PLACE;
   if (action === "list" ? r.words.length > 2 : action !== "revoke" || !id || r.words.length !== 3)
     throw new CliError("usage: " + usage, EXIT.usage);
-  /** @type {import("../core/mcp-events.js").EventGrant[]} */
+  /** @typedef {{ name: string, arguments: {chatId?: string}, refreshBefore: string, abandoned: number, lastHttpStatus?: number,
+   * deliveryStatus: {lastError: string | null, lastDeliveryAt?: string | null} }} Subscription */
+  /** @type {(Omit<import("../core/mcp-events.js").EventGrant, "webhook"> &
+   * { webhook?: { origin: string, subscriptions?: Subscription[] } })[]} */
   const all = (await client.get("/mcp-events")).grants;
   const grants = all.filter((g) => place.scope === "all" || place.scope === "project:" + g.projectId ||
     (g.chatId && place.scope === "chat:" + g.chatId));
@@ -216,8 +219,20 @@ async function eventGrants(client, r, place) {
   const rows = grants.map((g) => [g.id, g.projectId, g.chatId || "project", g.events.join(", "), new Date(g.expiresAt).toISOString()]);
   const lines = [
     rows.length ? table([["GRANT", "PROJECT", "CHAT", "EVENTS", "EXPIRES"], ...rows]) : "No matching event grants.",
-    "Grant event access in Library › Plugins & Connectors.",
   ];
+  for (const { id, webhook } of grants) {
+    if (!webhook) continue;
+    lines.push(`${id} · Webhook ${webhook.origin}`);
+    if (!webhook.subscriptions?.length) lines.push("  No active subscriptions.");
+    for (const sub of webhook.subscriptions || []) {
+      const { lastError, lastDeliveryAt } = sub.deliveryStatus;
+      const status = sub.lastHttpStatus ? (sub.lastHttpStatus < 400 ? "redirect blocked · " : "") + "HTTP " + sub.lastHttpStatus
+        : lastError || (lastDeliveryAt ? "delivered " + lastDeliveryAt : "waiting for events");
+      lines.push("  " + [sub.name, sub.arguments.chatId, status, sub.abandoned + " abandoned",
+        "expires " + sub.refreshBefore].filter(Boolean).join(" · "));
+    }
+  }
+  lines.push("Grant event access in Library › Plugins & Connectors.");
   return { lines, json: { grants } };
 }
 

@@ -12,7 +12,10 @@ A reader cannot run tools, answer a question or read conversation text.
    **Project chats** includes future chats in that project. Threads and forks need
    their own chat grant. A Space covers its own project only.
 3. Select event types and a lifetime of one hour, one day or one week.
-   Choose **Grant access**, then **Copy token** within five minutes to activate the grant.
+   For signed delivery, check **Allow webhooks** and enter the exact public HTTPS address
+   in **Webhook URL**. Approve only a receiver you control or have permission to use.
+   Keep credentials out of the URL. Leave this off for polling and streaming alone.
+4. Choose **Grant access**, then **Copy token** within five minutes to activate the grant.
    The lifetime starts on activation. Closing before you copy cancels it.
    If confirmation fails, choose **Retry activation**.
    Save the token in the client's credential manager.
@@ -87,6 +90,48 @@ A project reader can narrow polling or streaming with `"arguments": {"chatId": "
   also falls out of retention, the next gap resumes at the current head.
 - An expired or revoked grant stops working. Stop retrying on HTTP 401 or a forbidden
   response. Check the grant and the chat's current visibility with the owner.
+
+## Receive signed webhooks
+
+An approved grant adds `webhook` to the event types returned by `events/list`. Each grant
+allows one exact URL, including its path and query. To change it, revoke the grant and
+create another. Filament stores the origin and a digest of the approved address.
+
+1. Configure your receiver to verify [Standard Webhooks](https://www.standardwebhooks.com/).
+   Have the client generate 24 to 64 random bytes and share them privately with the receiver.
+   Use `whsec_` followed by the standard base64 encoding of those bytes as `delivery.secret`.
+   Keep the signing secret and the event token separate. Keep both out of logs and chat.
+2. Use the request headers and metadata from the poll example. Change both method fields
+   to `events/subscribe`. Keep the name and any chat filter, omit `maxEvents`, and provide
+   a `delivery` object with `mode` set to `webhook`, the approved `url` and the client's
+   `secret`. Use a null `cursor` for new events or a saved cursor to resume.
+3. Save the returned subscription `id`, `cursor` and `refreshBefore`. Renew before that
+   time by sending the same request with the latest saved cursor. Omit the ID from the
+   request. The optional `ttlMs` is a suggestion. Filament grants one second to five
+   minutes, capped by the grant's remaining life. A grant allows eight subscriptions
+   and one server allows 64. A renewed subscription keeps its slot.
+4. To stop one subscription, send `events/unsubscribe` with the same name, arguments,
+   metadata and `delivery` containing only `url`. Keep a record of these in the client.
+   The owner can see active subscriptions and revoke the entire grant in **Event access…**.
+
+Filament checks all resolved addresses before each attempt, connects only to public
+addresses over verified HTTPS and never follows redirects. An attempt has five seconds.
+The receiver uses `X-MCP-Subscription-Id` to find the signing key. Verify `webhook-signature`
+over the timestamped raw body with a Standard Webhooks library before processing.
+Reject stale timestamps. Rotating the secret on renewal allows both signatures for 30 seconds.
+
+Persist the event and cursor before returning a 2xx response. Deduplicate retries by
+`webhook-id` and replayed events by subscription ID and `eventId`. Each subscription
+delivers in order. Failed deliveries retry after 2, 8 and 32 seconds. HTTP 410 and 413
+end attempts for that message immediately. The next delivery can then proceed.
+Check `deliveryStatus` on renewal or choose **Refresh** in the owner dialog to see
+failures and the number of abandoned deliveries. To recover a missed event, poll from
+an earlier saved cursor while it remains in history.
+
+The full callback URL, signing keys and delivery position live only in memory.
+After a restart, renew with the last saved cursor to resume from the journal.
+A signed `{"type":"gap","cursor":"…"}` delivery or a renewal with `truncated: true`
+means history was lost. Save the supplied cursor and reconcile the current state.
 
 ## Stop access
 

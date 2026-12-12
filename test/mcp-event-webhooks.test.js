@@ -431,3 +431,19 @@ test("a renewal grants its lifetime after the final read", (t) => {
   assert.equal(Date.parse(refreshed.refreshBefore), Date.now() + 1000);
   assert.equal(hooks.list(f.grant.id).length, 1);
 });
+
+test("a blocked redirect is distinct from a 4xx response and clears on success", async (t) => {
+  const f = setup(t);
+  const send = f.io.post;
+  f.io.post = async (...args) => { await send(...args); return 307; };
+  f.hooks.subscribe(f.grant, request());
+  f.capture(1);
+  await settle();
+  const [status] = f.hooks.list(f.grant.id);
+  assert.equal(status.deliveryStatus.lastError, "connection_refused");
+  assert.equal(status.lastHttpStatus, 307);
+  f.io.post = send;
+  t.mock.timers.tick(2000);
+  await settle();
+  assert.equal(f.hooks.list(f.grant.id)[0].lastHttpStatus, undefined);
+});

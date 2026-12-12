@@ -330,3 +330,18 @@ describe("filament library connectors, skills, plugins and flows, against a runn
     assert.match(shipped.text, /ships with Filament and stays/);
   });
 });
+
+test("event access lists the approved origin and each subscription's delivery status", async () => {
+  const subscription = {
+    id: "sub_test", name: "turn.settled", arguments: { chatId: "abcd1234" }, refreshBefore: "2030-01-01T00:00:00Z",
+    abandoned: 2, deliveryStatus: { lastError: "timeout", lastDeliveryAt: null, active: true },
+  };
+  const grant = { id: "grant", projectId: "demo", events: ["turn.settled"], expiresAt: Date.now() + 60000,
+    webhook: { origin: "https://receiver.example.org", subscriptions: [subscription] } };
+  const client = { get: async () => ({ grants: [grant] }) };
+  const { lines, json } = await runConnectors(client, { words: ["events", "list"], flags: {} });
+  assert.deepEqual(json.grants, [grant]);
+  for (const word of ["https://receiver.example.org", "turn.settled", "abcd1234", "timeout", "2 abandoned", subscription.refreshBefore]) {
+    assert.ok(lines.join("\n").includes(word), word);
+  }
+});

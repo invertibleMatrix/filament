@@ -990,7 +990,7 @@ export const COMMANDS = [
       "      workers carry their own]; edit takes the same, a shipped one also --put-back workers",
       `filament ${CONNECTORS_USAGE}`,
       "  events [list | revoke <grant-id> [--yes]] [--project <folder | name | id> | --chat <id>]",
-      "      --chat lists direct grants only. Create access in Library › Plugins & Connectors.",
+      "      list includes webhook delivery status. --chat lists direct grants only. Create access in Library › Plugins & Connectors.",
       "  add <name> --command <program> [--args a,b, or a JSON list] [--cwd <dir>] | --url <address> [--type sse] [--note <words>]",
       "      the program alone: its arguments in --args (--args=--stdio, or a JSON list, for one that starts with --)",
       "      env and headers, which may hold keys, only on stdin: --json-stdin {\"env\": {…}} or {\"headers\": {…}}",
