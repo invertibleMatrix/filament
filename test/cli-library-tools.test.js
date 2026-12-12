@@ -73,6 +73,33 @@ describe("filament library connectors, skills, plugins and flows, against a runn
   /** @param {string} path */
   const read = async (path) => /** @type {any} */ (await (await shim.api(`/api${path}`)).json());
 
+  test("connectors events lists grants without credentials and revokes only a matching selection", async () => {
+    const projectId = shim.app.memory.archive?.chainHead(chat)?.project_id;
+    assert.ok(projectId);
+    const feed = shim.app.mcpEvents;
+    const scope = { projectId, events: ["turn.settled"], expiresAt: Date.now() + 60000 };
+    const a = feed.issue({ ...scope, chatId: chat });
+    const b = feed.issue({ ...scope, chatId: null });
+    const cmd = ["library", "connectors", "events"];
+    const all = await run(cmd);
+    assert.equal(all.code, EXIT.ok, all.text);
+    assert.ok(all.text.includes(a.grant.id) && all.text.includes(b.grant.id));
+    const one = await run([...cmd, "list", "--chat", chat, "--json"]);
+    assert.equal(one.code, EXIT.ok, one.text);
+    assert.deepEqual(JSON.parse(one.text).grants, [a.grant]);
+    for (const { token } of [a, b]) assert.ok(!(all.text + one.text).includes(token));
+    for (const flag of ["--chat", "--project"]) {
+      assert.equal((await run([...cmd, "list", flag, ""])).code, EXIT.usage);
+      assert.equal((await run([...cmd, "revoke", a.grant.id, flag, "", "--yes"])).code, EXIT.usage);
+      assert.equal((await run([...cmd, flag, "  "])).code, EXIT.usage);
+    }
+    assert.equal((await run([...cmd, "revoke", b.grant.id, "--chat", chat, "--yes"])).code, EXIT.usage);
+    assert.equal((await run([...cmd, "revoke", a.grant.id])).code, EXIT.needsPerson);
+    assert.equal((await run([...cmd, "revoke", a.grant.id, "--yes"])).code, EXIT.ok);
+    assert.deepEqual(feed.list(), [b.grant]);
+    feed.revoke(b.grant.id);
+  });
+
   // (fails before: yes — no command added, changed or switched a connector: an agent asked for one could only say the steps)
   test("connectors: added for every chat, its env on stdin alone and never shown, tested, switched off for one chat, and removed", async () => {
     assert.match((await run(["library", "connectors"])).out.join("\n"), /^No connector reaches every chat\./);

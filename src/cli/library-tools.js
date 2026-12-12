@@ -31,7 +31,7 @@ export const FLOWS_USAGE = "library flows [list | show <key> | draft <key> --cha
 async function placeIn(client, flags) {
   const chat = flagValue(flags, "chat");
   const project = flagValue(flags, "project");
-  if (flags.chat === true || flags.project === true || (chat && project)) throw new CliError("say one place: --chat <id> (one chat) or --project <folder | name | id> (a project's chats); neither is every chat", EXIT.usage);
+  if ((Object.hasOwn(flags, "chat") && !chat.trim()) || (Object.hasOwn(flags, "project") && !project.trim()) || (chat && project)) throw new CliError("say one place: --chat <id> (one chat) or --project <folder | name | id> (a project's chats); neither is every chat", EXIT.usage);
   if (chat) return { scope: `chat:${chat}`, words: `chat ${chat}`, flag: ` --chat ${chat}` };
   if (project) {
     const p = await projectOf(client, project);
@@ -196,6 +196,31 @@ function connectorLines(s) {
   ];
 }
 
+/** @param {any} client @param {any} r @param {Place} place */
+async function eventGrants(client, r, place) {
+  const [, action = "list", id] = r.words;
+  const usage = "filament library connectors events [list | revoke <id> [--yes]] " + PLACE;
+  if (action === "list" ? r.words.length > 2 : action !== "revoke" || !id || r.words.length !== 3)
+    throw new CliError("usage: " + usage, EXIT.usage);
+  /** @type {import("../core/mcp-events.js").EventGrant[]} */
+  const all = (await client.get("/mcp-events")).grants;
+  const grants = all.filter((g) => place.scope === "all" || place.scope === "project:" + g.projectId ||
+    (g.chatId && place.scope === "chat:" + g.chatId));
+  if (action === "revoke") {
+    if (!grants.some((g) => g.id === id)) throw new CliError("No matching event grant. Check the place and grant id.", EXIT.usage);
+    if (!(await sure(r, `Revoke event access for ${id} and discard its history?`)))
+      return { lines: ["Access unchanged."], json: { revoked: null } };
+    const json = await client.del("/mcp-events/" + enc(id));
+    return { lines: [`Revoked event access for ${id}.`], json };
+  }
+  const rows = grants.map((g) => [g.id, g.projectId, g.chatId || "project", g.events.join(", "), new Date(g.expiresAt).toISOString()]);
+  const lines = [
+    rows.length ? table([["GRANT", "PROJECT", "CHAT", "EVENTS", "EXPIRES"], ...rows]) : "No matching event grants.",
+    "Grant event access in Library › Plugins & Connectors.",
+  ];
+  return { lines, json: { grants } };
+}
+
 /**
  * `filament library connectors …`. → the lines to say, and the answer for --json.
  * @param {any} client @param {any} r  the command's run, its words after `connectors`
@@ -204,6 +229,7 @@ function connectorLines(s) {
 export async function runConnectors(client, r) {
   const [sub = "list", name] = r.words;
   const place = await placeIn(client, r.flags);
+  if (sub === "events") return eventGrants(client, r, place);
   const route = `/mcp-servers/${enc(place.scope)}`;
   /** @type {any} */
   const list = await client.get(`/mcp-servers?scope=${enc(place.scope)}`);

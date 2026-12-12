@@ -514,6 +514,9 @@ export const PRESS_TABLE = [
   ["POST /terminal/:id/resize", SETTING],
   ["POST /terminal/:id/kill", NARROWS],
   // mcp-servers.js
+  ["GET /mcp-events", READS],
+  ["POST /mcp-events", DOOR],
+  ["DELETE /mcp-events/:id", NARROWS],
   ["GET /mcp-servers", READS],
   ["POST /mcp-servers/test", ALWAYS],
   ["POST /mcp-servers/look", READS],

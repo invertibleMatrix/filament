@@ -59,6 +59,8 @@ export function eventCatalog(grant, now) {
   return active(grant, now) ? structuredClone(types.filter((t) => grant.events.includes(t.name))) : [];
 }
 
+export const eventTypes = () => types.map(({ name, description }) => ({ name, description }));
+
 /** @param {string} name */
 export const knownEvent = (name) => types.some((t) => t.name === name);
 

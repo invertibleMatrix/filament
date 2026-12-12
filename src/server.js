@@ -4056,6 +4056,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     agentUpdates,
     mcp,
     mcpServers,
+    mcpEvents,
     mcpSignIns,
     providers,
     assistant,

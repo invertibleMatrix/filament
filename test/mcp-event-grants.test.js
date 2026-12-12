@@ -1,0 +1,79 @@
+// @ts-check
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { startApp } from "./helpers/app.js";
+import { ownerHeaders } from "../src/services/owner.js";
+import { PRESS_HEADER, setPressKey } from "../src/http/guards.js";
+
+const path = "/api/mcp-events";
+
+/** @param {import("node:test").TestContext} t */
+async function setup(t) {
+  const shim = await startApp({ memory: true });
+  t.after(() => shim.stop());
+  const db = shim.app.memory.archive;
+  assert.ok(db);
+  const chat = db.chainForKey("scope", { cwd: shim.dataDir, meta: { native: true } });
+  const owner = ownerHeaders(shim.dataDir, shim.url);
+  const selection = { projectId: chat.project_id, chatId: chat.id, events: ["turn.settled"], hours: 1 };
+  return { shim, owner, selection };
+}
+
+test("only the local owner can manage readers, with a desktop press to create access", async (t) => {
+  const { shim, owner, selection } = await setup(t);
+  const { mcpEvents } = shim.app;
+  assert.equal((await shim.api(path)).status, 403);
+  assert.equal((await shim.post(path, selection)).status, 403);
+  assert.deepEqual(mcpEvents.list(), []);
+  const key = randomBytes(32).toString("base64url");
+  setPressKey(key);
+  t.after(() => setPressKey(""));
+  const denied = await shim.post(path, selection, owner);
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).press, true);
+  assert.deepEqual(mcpEvents.list(), []);
+  const before = Date.now();
+  const created = await shim.post(path, selection, { ...owner, [PRESS_HEADER]: key });
+  assert.equal(created.status, 201);
+  assert.match(created.headers.get("cache-control") || "", /no-store/);
+  const { token, grant } = await created.json();
+  assert.ok(token && mcpEvents.authenticate(token)?.id === grant.id);
+  assert.ok(grant.expiresAt >= before + 3600000 && grant.expiresAt <= grant.issuedAt + 3600000);
+  assert.equal(grant.chatId, selection.chatId);
+  assert.deepEqual(grant.events, selection.events);
+  const read = await shim.api(path, { headers: owner });
+  assert.equal(read.status, 200);
+  assert.match(read.headers.get("cache-control") || "", /no-store/);
+  const list = await read.json();
+  assert.deepEqual(list.grants, [grant]);
+  assert.ok(list.types.some((/** @type {any} */ type) => type.name === "input.resolved"));
+  assert.ok(!JSON.stringify(list).includes(token));
+  const url = path + "/" + grant.id;
+  assert.equal((await shim.api(url, { method: "DELETE" })).status, 403);
+  assert.ok(mcpEvents.authenticate(token));
+  assert.equal((await shim.api(url, { method: "DELETE", headers: owner })).status, 200);
+  assert.equal(mcpEvents.authenticate(token), null);
+  assert.equal((await shim.api(url, { method: "DELETE", headers: owner })).status, 404);
+});
+
+test("a grant needs an explicit project, audience, event set and lifetime", async (t) => {
+  const { shim, owner, selection } = await setup(t);
+  for (const patch of [
+    { projectId: undefined }, { chatId: undefined }, { chatId: "" }, { chatId: [] },
+    { events: [] }, { events: ["input.needed", "*"] }, { events: ["input.needed", "input.needed"] },
+    { hours: 0 }, { hours: 2000 }, { hours: "1" }, { hours: undefined }, { scope: "all" },
+  ]) {
+    assert.equal((await shim.post(path, { ...selection, ...patch }, owner)).status, 400, JSON.stringify(patch));
+  }
+  for (const patch of [{ chatId: "notfound" }, { projectId: "missing" }, { chatId: null, projectId: "missing" }]) {
+    assert.equal((await shim.post(path, { ...selection, ...patch }, owner)).status, 403);
+  }
+  assert.deepEqual(shim.app.mcpEvents.list(), []);
+  const before = Date.now();
+  const created = await shim.post(path, { ...selection, chatId: null, hours: 168 }, owner);
+  assert.equal(created.status, 201);
+  const { grant } = await created.json();
+  assert.equal(grant.chatId, null);
+  assert.ok(grant.expiresAt >= before + 168 * 3600000 && grant.expiresAt <= grant.issuedAt + 168 * 3600000);
+});

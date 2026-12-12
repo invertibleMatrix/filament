@@ -4,6 +4,7 @@ DELETE /api/agents/*
 DELETE /api/artifacts/*
 DELETE /api/coding-agents/*
 DELETE /api/flows/saved/*
+DELETE /api/mcp-events/*
 DELETE /api/mcp-servers/*
 DELETE /api/mcp-servers/*/*
 DELETE /api/mcp-servers/sign-in/*
@@ -83,6 +84,7 @@ GET /api/live
 GET /api/lsp/servers
 GET /api/lsp/symbols
 GET /api/machine/caps
+GET /api/mcp-events
 GET /api/mcp-servers
 GET /api/mcp-servers/import
 GET /api/mcp-servers/sign-in/*
@@ -318,6 +320,7 @@ POST /api/git/worktree-sets
 POST /api/health/*/reset
 POST /api/key-copies
 POST /api/keys/rotate
+POST /api/mcp-events
 POST /api/mcp-servers/*/tidy
 POST /api/mcp-servers/import
 POST /api/mcp-servers/look
