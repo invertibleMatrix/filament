@@ -4967,9 +4967,35 @@ choosing it keeps the worktree; the chip names the project, and the Start's defa
 excludes keeps its worktrees out too. The same holds for a coding agent such as Claude Code working in a worktree.
 Chats from before this stay in the projects they were filed in.
 
-**Several repositories in one project.** A project is one folder: its chats, its Space, its task boards and what
-memory keeps for it follow that folder. Where a product spans several git repositories, each with its own history and
-branches, open the one you work from most as the project and add the others for reading:
+**Several repositories in one project.** You can open the parent folder of a client and a server as one
+project, even when only the two child folders are Git repositories. The project keeps the chats, Space,
+task boards and memory together. Each repository keeps its own Git history.
+
+To work on a feature in isolated copies of both repositories, start a new chat in that project.
+
+1. In **Works in**, open **Repositories…**. Filament suggests repositories up to two levels down and
+   folders listed in a `.code-workspace` file at the project root. Choose **Add** beside a suggestion.
+   For another folder, choose **Browse…**, then **Add**. Choose **Save project list**. Saving a folder
+   leaves its permissions unchanged.
+2. Under **Include in this chat**, select the repositories for this task. For each one, keep the current
+   commit or choose a local base branch. Choose **Use for this chat**.
+3. Review the branch name, destination folders and uncommitted file counts. Sending the first message
+   creates a worktree for each selection with the same branch name. Uncommitted edits stay in the
+   original checkouts. If a base changes or the name is taken, review the updated preview before sending.
+
+Filament uses locally initialized submodules at the pinned commits. Initialize missing submodules locally
+before starting. Remote copies omit submodule contents. Review changes by repository in **Changes** and
+commit or push each repository separately. An isolated local builder starts from a snapshot of the
+chat's worktrees, including their uncommitted edits. **Apply** brings its changes into those worktrees.
+
+Open **Changes** › **Repository worktrees…** to check progress. **Archive** removes clean worktrees and
+keeps the branches. **Restore** recreates the worktrees from those branches. **Retry recovery** resumes
+cleanup after an interrupted setup or archive. After an interrupted **Apply**, it rolls back the files
+already written and preserves later edits. Review any files it flags before retrying. Removing a folder
+from the project list leaves its files and existing chats alone. From the CLI, start with
+`filament help repositories`.
+
+If you only need to read another repository from an ordinary chat, you can keep the existing layout.
 
 - **Settings › Permissions › Folders it may also read** lists the other repositories, for every chat or for this
   project alone (*Applies to*). The agent reads, greps and globs there without asking; Claude Code and Antigravity get
@@ -4977,15 +5003,10 @@ branches, open the one you work from most as the project and add the others for 
 - **A write in one of them** is a write outside the project folder: in *edit* and *ask* it asks first, each time, and
   in Full access it asks nothing (see *How far the hands reach*). A command runs in a real shell, so `git` run with
   `-C` or after a `cd` works in each repository as it would for you.
-- **Worktrees** are made in the project's own repository only: a sub-agent or a thread that gets a worktree of its
-  own gets it there. To give another repository an agent of its own, start a thread there (the `thread` tool's
-  `folder`, which asks you first): it works in that repository's folder itself, a project of its own, and writes to
-  your chat by letter. Or open that repository as a project.
-- **The parent folder** of several repositories opened as the project reads them all, but is no repository itself:
-  its chats take no worktree, and git run in it says it is not a git repository.
-
-What you and the agent learn while working across them is kept with the project you opened: its memory, task graphs
-and Space.
+- **Worktrees** for an ordinary single-repository chat stay in that repository. Additional read access
+  never adds a repository to a worktree. To work directly in another repository, open it as a project
+  or use the `thread` tool's `folder` option. A thread started this way works in the folder itself,
+  subject to the permission rules for writing there.
 
 ### Before the first message: the Start
 
