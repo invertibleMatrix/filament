@@ -1,6 +1,6 @@
 // @ts-check
 // `/git/place` is asked by the header at each turn's end and by the panel while a chat is shown, in every window that
-// shows one: a place's whole read is seven to nine git processes. One read of a place is under way at a time and serves
+// shows one: a place's whole read takes several git processes. One read of a place is under way at a time and serves
 // every ask for a few seconds after it came, as the Changes tab's does — the chat's other places too. git's trace
 // (GIT_TRACE2_EVENT) counts the processes.
 import { test, after } from "node:test";
@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitProgram } from "../src/adapters/git/snapshot.js";
+import { placeInfo } from "../src/adapters/git/inspect.js";
 import { gitRoutes } from "../src/http/admin/git.js";
 import { createRouter } from "../src/http/router.js";
 import { mockTimers } from "./helpers/clock.js";
@@ -66,6 +67,28 @@ const counted = async (fn) => {
   }
 };
 
+/** A reftable repo needs a separate symbolic-ref to identify the branch. @param {string} repo */
+const branchReads = (repo) => existsSync(join(repo, ".git", "reftable")) ? 1 : 0;
+
+// (fails before: yes — the paths and the short HEAD each took a git process)
+test("one rev-parse reads a place and its current short HEAD, including before the first commit", { skip: !hasGit && "git is not on PATH" }, async () => {
+  const repo = fresh("filament-place-head-");
+  const folder = join(repo, "inside");
+  mkdirSync(folder);
+  run(repo, ["init", "-q", "-b", "main"]);
+  const check = async (/** @type {string} */ branch, /** @type {string | null} */ head) => {
+    const { value, runs } = await counted(() => placeInfo(folder));
+    assert.deepEqual([value.ok, value.place, value.branch, value.head], [true, run(repo, ["rev-parse", "--show-toplevel"]), branch, head]);
+    assert.equal(runs, 1 + branchReads(repo));
+  };
+  await check("main", null);
+  run(repo, ["commit", "--allow-empty", "-qm", "initial"]);
+  await check("main", run(repo, ["rev-parse", "--short", "HEAD"]));
+  run(repo, ["checkout", "-qb", "other"]);
+  run(repo, ["commit", "--allow-empty", "-qm", "second"]);
+  await check("other", run(repo, ["rev-parse", "--short", "HEAD"]));
+});
+
 /** The git rows over a folder of roots, the chat's places as given. @param {string} root @param {string[]} [places] */
 const routes = (root, places = []) => {
   const rows = gitRoutes({ config: { get: () => ({ agentLoop: { roots: [root] }, server: {} }) }, memory: { placesOf: () => places } });
@@ -98,7 +121,7 @@ test("asks at once share one read of the place, and an ask within a few seconds 
   const alone = await counted(() => call(at(one)));
   assert.equal(alone.value.status, 200);
   assert.deepEqual([alone.value.body.ok, alone.value.body.branch, alone.value.body.uncommitted?.files], [true, "main", 0]);
-  assert.ok(alone.runs >= 4, `a whole read is several processes (${alone.runs})`);
+  assert.equal(alone.runs, 3 + branchReads(one), "a clean base needs one rev-parse, status, for-each-ref and any branch lookup");
   const both = await counted(() => Promise.all([call(at(two)), call(at(two))]));
   assert.equal(both.runs, alone.runs, "two asks at once: one read");
   assert.deepEqual(both.value[0].body, both.value[1].body);

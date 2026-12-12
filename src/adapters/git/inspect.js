@@ -223,22 +223,22 @@ export async function placeInfo(folder, { whole = false, sinceBase = false } = {
   if (is === null) return none(`the folder did not answer in ${FOLDER_STAT_MS / 1000} s: the drive or share it is on may be offline`);
   if (!is) return none("the folder is gone");
   const dirs = await git(
-    ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"],
+    ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir", "--verify", "-q", "--short", "HEAD"],
     { cwd },
   );
   if (dirs.error) return none(dirs.error);
-  const [place, gitDir, common] = dirs.out.split(/\r?\n/);
-  if (dirs.code !== 0 || !place) return none(dirs.code !== 0 ? "not in a git repository" : "git named no top folder");
+  // Before the first commit --verify -q exits 1 after printing the three paths.
+  const lines = dirs.out.split(/\r?\n/);
+  const [place, gitDir, common, short] = lines;
+  if (dirs.code !== 0 && !(dirs.code === 1 && lines.length === 3)) return none("not in a git repository");
+  if (!place || !gitDir || !common || (dirs.code === 0 && lines.length !== 4)) return none("git named no top folder");
   const worktree = !!gitDir && !!common && gitDir !== common;
   const main = !worktree ? place : basename(common) === ".git" ? dirname(common) : null;
-  const [headRead, at] = await Promise.all([
-    readBranchFromHead(gitDir),
-    git(["rev-parse", "-q", "--verify", "--short", "HEAD"], { cwd: place }),
-  ]);
+  const headRead = await readBranchFromHead(gitDir);
   const branch = headRead.known
     ? headRead.branch
     : await git(["symbolic-ref", "-q", "--short", "HEAD"], { cwd: place }).then((sym) => (sym.code === 0 && sym.out ? sym.out : null));
-  const head = at.code === 0 && at.out ? at.out : null;
+  const head = short || null;
   /** @type {PlaceInfo} */
   const info = { ok: true, cwd: folder, place, worktree, main, branch, detached: !branch, head, error: null, ...extra };
   if (!whole) return info;
