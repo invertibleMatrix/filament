@@ -10,7 +10,8 @@ import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
-import { chooseModel } from "../src/core/model-choice.js";
+import { chooseModel, effortOf, modelList, subagentProblem } from "../src/core/model-choice.js";
+import { agentSessionOf } from "../src/app/engine.js";
 import { buildFamilies } from "../src/core/model-families.js";
 import { defaultsOf, RULES } from "../src/core/schema.js";
 
@@ -44,12 +45,14 @@ const LIST = `this chat's list for agents, which the person set: ${CREDITS} at x
  * A registry over TinyQuest's chat: its list, where that list comes from, its rows for a card, and each model's
  * number across Filament. Each launch's request waits until the test lets it go, as one at work does.
  * `ask`: the saved agents the chat names. `down`: the models that cannot run now, and why.
- * @param {{ pool?: any, from?: string | null, byCard?: any, slots?: Record<string, number>, cards?: ReturnType<typeof createAgentCardStore>, ask?: string[], down?: Record<string, string> }} [o]
+ * @param {{ pool?: any, from?: string | null, byCard?: any, slots?: Record<string, number>, cards?: ReturnType<typeof createAgentCardStore>, ask?: string[], down?: Record<string, string>, dispatch?: boolean, config?: any }} [o]
  */
-function world({ pool = THEIRS, from = "session", byCard = undefined, slots = {}, cards = createAgentCardStore({ dataDir: null }), ask = [], down = {} } = {}) {
-  const c = cfg();
+function world({ pool = THEIRS, from = "session", byCard = undefined, slots = {}, cards = createAgentCardStore({ dataDir: null }), ask = [], down = {}, dispatch = false, config = cfg() } = {}) {
+  const c = config;
   const problem = (/** @type {string} */ m) => down[m] || null;
   const book = { cfg: c, families: buildFamilies(c, PICKER), problem, now: 0 };
+  /** @type {string[]} */
+  const sent = [];
   /** @type {ReturnType<typeof createSubagentRegistry>} */
   let registry;
   let n = 0;
@@ -66,14 +69,16 @@ function world({ pool = THEIRS, from = "session", byCard = undefined, slots = {}
       session: () => ({ cwd: root, model: MAIN, projectId: "p1" }),
       view: async () => ({ text: "User: fix the menus", turns: 1 }),
       brief: async () => null,
-      modelProblem: problem,
+      modelProblem: dispatch ? (name, wire) => subagentProblem(book, name, wire) : problem,
       modelFacts: (name) => ({ problem: problem(name), limit: null, at: { upstream: "u", model: name } }),
-      agentOf: () => null,
+      agentOf: (model) => dispatch ? agentSessionOf(c, model) : null,
+      modelList: async (filter, seats) => modelList(filter, book, { seats }),
       chooseModel: async (name, provider, prefer = null, within = null) => chooseModel(name, provider, book, { prefer, within }),
-      effortOf: (model, wanted) => ({ level: wanted, wire: model, levels: ["low", "medium", "high", "xhigh", "max"], spelled: false }),
+      effortOf: (model, wanted, asked) => dispatch ? effortOf(model, wanted, book, { asked }) : { level: wanted, wire: model, levels: ["low", "medium", "high", "xhigh", "max"], spelled: false },
       mark: (_chainId, m) => ({ ...m, afterTurn: 1 }),
     },
     call: async ({ body, headers = {} }) => {
+      sent.push(body.model);
       const id = headers["x-filament-subagent"];
       const runId = `run-${++n}`;
       registry.attach(id, runId);
@@ -92,7 +97,7 @@ function world({ pool = THEIRS, from = "session", byCard = undefined, slots = {}
     const sa = /** @type {any} */ (registry.get(id));
     return { model: sa?.model, effort: sa?.effort ?? null, rows: sa?.models?.list ?? null };
   };
-  return { registry, call, launched };
+  return { registry, call, launched, sent };
 }
 
 // (fails before: yes — TinyQuest's of 11-18: `claude-opus-5-5` ran on the Anthropic key, out of credit, then on
@@ -116,6 +121,55 @@ describe("an agent's launch in a chat whose list the person set", () => {
     assert.deepEqual(await w.launched({ model: "claude-opus-5-5", effort: "xhigh" }), { model: CREDITS, effort: "xhigh", rows: [CREDITS, MAIN] }, "the rows' own effort, named");
     const plain = world({ pool: [{ model: CREDITS }, { model: "" }] });
     assert.deepEqual(await plain.launched({ model: "claude-opus-5-5", effort: "high" }), { model: CREDITS, effort: "high", rows: [CREDITS, MAIN] }, "rows that set no effort leave it the agent's");
+  });
+
+  test("the model lookup shows the reviewer's own account and fixed effort before launch", async () => {
+    const w = world({ dispatch: true, byCard: { reviewer: [{ model: MAIN, effort: "high" }] } });
+    const r = await w.call({ list_models: true, provider: "Claude Code" });
+    assert.match(r.text, /northwind\/opus .*on the chat's list at high/);
+    assert.match(r.text, /northwindcredits\/opus .*off the chat's list/);
+    assert.deepEqual(w.sent, []);
+    await w.launched({ model: "Opus 5.5", provider: "Northwind", effort: "high" });
+    assert.deepEqual(w.sent, [MAIN + "-high"]);
+  });
+
+  const conflictingRoute = () => {
+    const config = cfg();
+    const other = "claude-code-northwindcredits";
+    config.upstreams.find((/** @type {any} */ u) => u.id === other).models = ["opus"];
+    config.routes.unshift({ match: MAIN + "-high", upstream: other, upstreamModel: "opus" });
+    return config;
+  };
+
+  test("an effort suffix cannot redirect the chosen account to a different provider", async () => {
+    const w = world({ dispatch: true, config: conflictingRoute(), pool: [{ model: MAIN, effort: "high" }] });
+    await assert.rejects(w.call({ model: "Opus 5.5", provider: "Northwind", effort: "high" }), /different provider/);
+    assert.deepEqual(w.sent, []);
+    const report = await w.call({ list_models: true, provider: "Northwind" });
+    assert.match(report.text, /can't run now: .*different provider/);
+  });
+
+  test("a list skips an effort that would change providers before starting its first worker", async () => {
+    const pool = [{ model: MAIN, effort: "high" }, { model: CREDITS, effort: "low" }];
+    const w = world({ dispatch: true, config: conflictingRoute(), pool });
+    await w.launched({ model: "Opus 5.5", provider: "Claude Code" });
+    assert.deepEqual(w.sent, [CREDITS + "-low"]);
+    await w.launched({});
+    assert.deepEqual(w.sent, [CREDITS + "-low", CREDITS + "-low"]);
+  });
+
+  test("the requested account's short name never picks a longer name or inherits its effort", async () => {
+    const down = /** @type {Record<string, string>} */ ({});
+    const w = world({ dispatch: true, pool: [{ model: CREDITS, effort: "low" }, { model: MAIN, effort: "high" }], down });
+    const request = { model: "Opus 5.5", provider: "Northwind", effort: "high" };
+    assert.deepEqual(await w.launched(request), { model: MAIN, effort: "high", rows: null });
+    assert.deepEqual(w.sent, [MAIN + "-high"]);
+    down[MAIN] = "its plan is spent";
+    await assert.rejects(w.call(request), /its plan is spent/);
+    assert.deepEqual(w.sent, [MAIN + "-high"]);
+    delete down[MAIN];
+    assert.deepEqual(await w.launched(request), { model: MAIN, effort: "high", rows: null });
+    assert.deepEqual(w.sent, [MAIN + "-high", MAIN + "-high"]);
   });
 
   test("a row at its limit passes the launch to the next row that serves the model", async () => {

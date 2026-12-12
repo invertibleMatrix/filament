@@ -802,9 +802,9 @@ test("a machine's models lent here go to no other machine's agents: their device
 /**
  * The route stage's plan for a call on `route`, health's own cooldown past (it parks nothing): its upstreams in the order
  * they are tried, and the notes its record keeps.
- * @param {any} cfg @param {any} route @param {Record<string, string>} [headers]
+ * @param {any} cfg @param {any} route @param {Record<string, string>} [headers] @param {any} [accounts]
  */
-const planned = async (cfg, route, headers = {}) => {
+const planned = async (cfg, route, headers = {}, accounts = {}) => {
   /** @type {any} */
   const rec = { id: "r-1" };
   const ctx = /** @type {any} */ ({
@@ -822,9 +822,26 @@ const planned = async (cfg, route, headers = {}) => {
     memory: { traceOn() {}, housekeeping: false },
   });
   const deps = /** @type {any} */ ({ config: () => cfg, usage: { start: () => rec }, health: { order: (/** @type {any[]} */ c) => ({ ordered: c, parked: [] }) }, liveAborts: new Map() });
+  deps.agentAccount = (/** @type {string} */ id) => accounts[id];
   await routeStage(ctx, deps);
   return { order: ctx.candidates.map((/** @type {any} */ c) => c.upstream), notes: /** @type {string[]} */ (rec.priorChanges || []) };
 };
+
+test("a sub-agent's first attempt uses the configured backup if its primary account cannot run this model", async () => {
+  const cfg = {
+    rules: { resilience: { failover: true } }, observability: {},
+    upstreams: ["work", "home"].map((id) => ({ id, type: "acp" })),
+  };
+  const route = { match: "chat", upstream: "work", upstreamModel: "opus", fallbacks: [{ upstream: "home", upstreamModel: "sonnet" }] };
+  const headers = { "x-filament-subagent": "sa_12345678" };
+  const spent = { windows: [{ state: "spent", models: ["opus"] }] };
+  assert.equal((await planned(cfg, route, headers, { work: spent, home: spent })).order[0], "home");
+  assert.equal((await planned(cfg, route, headers, { work: { signedOut: true } })).order[0], "home");
+  assert.equal((await planned(cfg, route, headers, { work: { spent: false } })).order[0], "work");
+  assert.equal((await planned(cfg, route, {}, { work: spent })).order[0], "work");
+  cfg.rules.resilience.failover = false;
+  assert.deepEqual((await planned(cfg, route, headers, { work: spent })).order, ["work"]);
+});
 
 // (fails before: yes — with health's cooldown past, the plan tried asleep-unit first again: a call paid its connect wait
 // on a machine found offline a minute before; and a loop's call for another machine's agents' chat kept the machine as

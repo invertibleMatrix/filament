@@ -401,7 +401,7 @@ const sinceBlock = (v, r, w) =>
  *   (memory's `subagentLeftOut`)
  * @property {(o: { chainId: string, launchedBy: string | null, agentId: string, agentType: string, model: string, sentModel: string, task: string, report: string, calls: { tool: string, input: string, ok: boolean }[] }) => void} [reported]
  *   what an exchange that ended done found, for memory to read off the request path (HarnessV3-Memory M7-D17)
- * @property {(model: string) => string | null} modelProblem  why a name cannot run a sub-agent, null when it can
+ * @property {(model: string, wire?: string) => string | null} modelProblem  why a name cannot run a sub-agent, null when it can
  * @property {(model: string) => import("../../core/pool.js").ModelFacts & { at?: { upstream: string, model: string, name?: string } | null, seen?: { cap: number, from: "headers" | "429", liftsAt?: number } | null }} [modelFacts]
  *   that, and how many agents the model's provider takes at once (what a 429 of its taught — never its rate-limit
  *   headers, a minute's requests: health.learnedCeiling): what a row of the session's pool lends (HarnessV4_Tasks E15 step 8); `at`, the source its name lands on
@@ -416,7 +416,7 @@ const sinceBlock = (v, r, w) =>
  * @property {(model: string, wanted: string | null, asked: boolean) => { level: string | null, wire: string, levels: string[] | null, spelled: boolean }} [effortOf]
  *   the effort a model runs at for the level asked, and the name its requests carry for it (E23-D5). Left out, a
  *   sub-agent runs at its model's own
- * @property {(ask: { model?: string | null, provider?: string | null }, seats: (model: string) => string) => Promise<string>} [modelList]
+ * @property {(ask: { model?: string | null, provider?: string | null }, seats: (model: string) => import("../../core/model-choice.js").ModelSeat) => Promise<string>} [modelList]
  *   the models a sub-agent can run on, as a launcher reads them (E23-D4)
  * @property {(tag: string) => import("../../services/agent-cards.js").AgentCard | null} [card]  the saved agent a tag
  *   names (HarnessV4_Tasks E15), null for none
@@ -5800,6 +5800,19 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     return { level: e?.spelled && e.level ? e.level : set, asked: false };
   };
   /**
+   * Check the name that will be sent while the list can still skip a row. A provider may list
+   * that suffixed name as a separate model, with its own route and limits.
+   * @param {string} model @param {string | null} level @param {any} doc @param {string | null | undefined} main
+   * @param {boolean} [asked]
+   */
+  const atEffort = (model, level, doc, main, asked = !!level) => {
+    const inherited = doc && !level ? mainEffortIn(doc, main, model) : null;
+    const wanted = level || inherited?.level || "model";
+    const ran = ctx?.effortOf?.(model, wanted === "model" ? null : wanted, asked || !!inherited?.asked) ?? null;
+    const problem = ran?.wire && ran.wire !== model ? ctx?.modelProblem(model, ran.wire) || null : null;
+    return { wanted, ran, problem };
+  };
+  /**
    * A chat's own rows for one card or one team's part (the owner's plan of 11-05: `subagents.byCard`, `byTeam`), read as
    * a card's models are: their names in order — "" the main agent's model, `main` — and the efforts they say, a model's
    * the first of its rows says, as the chat's list (`seatsOf`); null where it sets none.
@@ -5994,20 +6007,20 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * why. A lead's worker that waits for room waits on the first that can run. None: the refusal says each one's why.
    * One that started by itself takes no seat, so only whether a model can run counts for it.
    * @param {string} name @param {string[]} models @param {import("../../core/pool.js").Seat[]} seats
-   * @param {{ unseated: boolean, waits: boolean }} o
+   * @param {{ unseated: boolean, waits: boolean, problem: (model: string) => string | null }} o
    * @returns {{ ok: true, model: string, passed: { model: string, why: string }[] } | { ok: false, error: string }}
    */
-  const pickCardModel = (name, models, seats, { unseated, waits }) => {
+  const pickCardModel = (name, models, seats, { unseated, waits, problem }) => {
     /** @type {{ model: string, why: string }[]} */
     const passed = [];
     for (const m of models) {
-      const why = ctx?.modelProblem(m) || (unseated ? null : roomProblem(m, seats));
+      const why = problem(m) || (unseated ? null : roomProblem(m, seats));
       if (!why) return { ok: true, model: m, passed };
       passed.push({ model: m, why });
     }
-    const first = waits ? models.find((m) => !ctx?.modelProblem(m)) : undefined;
+    const first = waits ? models.find((m) => !problem(m)) : undefined;
     if (first) return { ok: true, model: first, passed: passed.slice(0, models.indexOf(first)) };
-    const room = passed.every((p) => !ctx?.modelProblem(p.model));
+    const room = passed.every((p) => !problem(p.model));
     return { ok: false, error: `${name} runs on ${listed(models)}, first choice first, and none of them can take it now: ${passed.map((p) => `${p.model} — ${p.why}`).join("; ")}.${room ? " Wait for one to finish." : ""}` };
   };
   /**
@@ -6019,7 +6032,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * worktree: the note that tells a coding agent where its copy is was written, or left out, with its message.
    * `movesOn` and a run's host (`rateMovesOn`) both ask it (the review of e5e7a75a0): a 429 on its first call goes
    * untried only where a row will take the run.
-   * @param {Subagent} sa @returns {{ model: string, named: boolean | null } | null}
+   * @param {Subagent} sa
    */
   const nextRow = (sa) => {
     const m = sa.models;
@@ -6027,12 +6040,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const at = sa.exchanges.length - 1;
     const seats = seatsOfList(sa.chainId, m.main || null, listIn(sa.chainId, sa.list));
     const acp = sa.engine === "acp";
-    const next = m.list.find((x) => {
-      if (seatKey(x) === seatKey(sa.model) || m.failed.some((f) => f.exchange === at && seatKey(f.model) === seatKey(x))) return false;
-      if (sa.work && !!ctx?.agentOf?.(x) !== acp) return false;
-      return !ctx?.modelProblem(x) && !roomProblem(x, seats);
-    });
-    return next ? { model: next, named: seats.find((s) => s.key === seatKey(next))?.named ?? null } : null;
+    const doc = m.named !== undefined ? settingsOf(sa.chainId).doc : null;
+    for (const model of m.list) {
+      if (seatKey(model) === seatKey(sa.model) || m.failed.some((f) => f.exchange === at && seatKey(f.model) === seatKey(model))) continue;
+      if (sa.work && !!ctx?.agentOf?.(model) !== acp) continue;
+      if (ctx?.modelProblem(model) || roomProblem(model, seats)) continue;
+      // Older runs kept only one effort for the list.
+      const level = doc ? m.named || m.efforts?.[model] || null : m.effort;
+      const effort = atEffort(model, level, doc, doc?.model?.name || ctx?.session(sa.chainId)?.model, doc ? !!level : m.asked);
+      if (!effort.problem) return { model, named: seats.find((s) => s.key === seatKey(model))?.named ?? null, ...effort };
+    }
+    return null;
   };
   /**
    * The model a run its provider failed goes on to (`nextRow`), or null: a run whose list names more than one, which its
@@ -6058,16 +6076,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const at = sa.exchanges.length - 1;
     const said = providerOf(sa, /** @type {any} */ ({ ok: false, failure: fin.failure, stoppedBy: null }));
     const why = said ? said.cause : String(fin.error || "its provider failed");
+    const { wanted, ran } = row;
     (ex.moved ??= []).push({ model: sa.model, why, runId: ex.runId });
     m.failed.push({ model: sa.model, why, exchange: at });
-    // Its effort there: the one picked over every row's, else that row's own, else the main agent's on that model (the
-    // review of 11-05); a run kept from before its launch kept them (`modelsKept`) moves at its own.
-    const doc = m.named !== undefined ? settingsOf(sa.chainId).doc : null;
-    const level = m.named !== undefined ? m.named || m.efforts?.[next] || null : null;
-    const inherited = doc && !level ? mainEffortIn(doc, doc?.model?.name || ctx?.session(sa.chainId)?.model, next) : null;
-    const wanted = doc ? level || inherited?.level || "model" : m.effort;
-    const asked = doc ? !!level || !!inherited?.asked : m.asked;
-    const ran = ctx?.effortOf ? ctx.effortOf(next, wanted === "model" ? null : wanted, asked) : null;
     log("info", `sub-agent ${sa.id}: ${sa.model} failed (${why}); it goes on to its list's next model, ${next}`);
     m.effort = wanted;
     Object.assign(sa, runName(next, ran));
@@ -6434,25 +6445,27 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * A model's room in the chat's list, in words, for the list a launcher reads (E23-D4): "on the chat's list, 3 of 4
    * free" — its slots across Filament, cut to what its provider takes now; "" where the list does not name it.
-   * @param {string} chainId @returns {(model: string) => string}
+   * @param {string} chainId @param {ReturnType<typeof boundListOf>} bound @returns {(model: string) => import("../../core/model-choice.js").ModelSeat}
    */
-  const seatWordsOf = (chainId) => {
-    const seats = seatsIn(chainId, null, null, "side");
+  const seatWordsOf = (chainId, bound) => {
+    const seats = seatsIn(chainId, null, bound?.rows, "side");
     return (model) => {
       const s = seats.find((x) => x.key === seatKey(model));
-      if (!s) return "";
+      if (!s) return bound ? null : "";
+      const row = s.effort ? `on the chat's list at ${s.effort}` : "on the chat's list";
       // A model with no limit set and none shown by its provider: nothing holds it.
       const of = s.shared ? Math.min(s.lent, s.shared.cap) : s.lent;
-      if (!s.problem && !Number.isFinite(of)) return "on the chat's list";
       const free = Math.max(0, Math.min(s.lent - s.running, s.shared ? s.shared.cap - s.shared.running : Infinity));
-      return `on the chat's list, ${free} of ${of} free`;
+      const words = s.problem || !Number.isFinite(of) ? row : `${row}, ${free} of ${of} free`;
+      return s.effort ? { words, effort: s.effort } : words;
     };
   };
   /**
    * The models a sub-agent can run on, as a launcher reads them (E23-D4), each with its seats in the session's lists.
    * @param {string} chainId @param {{ model?: string | null, provider?: string | null }} ask
+   * @param {ReturnType<typeof boundListOf>} [bound]
    */
-  const modelsText = async (chainId, ask) => (ctx?.modelList ? ctx.modelList(ask, seatWordsOf(chainId)) : "Filament cannot list its models here: name the model as Filament lists it.");
+  const modelsText = async (chainId, ask, bound = null) => (ctx?.modelList ? ctx.modelList(ask, seatWordsOf(chainId, bound)) : "Filament cannot list its models here: name the model as Filament lists it.");
   /** The batch of the launches asked in this synchronous pass, while it lasts (`passBatch`). */
   let pass = "";
   /**
@@ -6617,9 +6630,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const amongList = among.length ? { models: among.map((r) => r.model), efforts: Object.fromEntries(among.flatMap((r) => (r.effort ? [[r.model, r.effort]] : []))) } : null;
     const cardList = forkModel || ownRows ? null : amongList || resolvedWorker?.list || { models: [], efforts: {} };
     const cardModels = forkModel || wanted ? [] : cardList?.models || [];
-    const picked = cardModels.length > 1 ? pickCardModel(among.length ? "The model named" : card.name, cardModels, seats, { unseated, waits }) : null;
+    const effortMain = doc?.model?.name || session?.model;
+    /** @param {string} m */
+    const cardProblem = (m) => ctx?.modelProblem(m) || atEffort(m, effortAsked || cardList?.efforts[m] || null, doc, effortMain).problem;
+    const picked = cardModels.length > 1 ? pickCardModel(among.length ? "The model named" : card.name, cardModels, seats, { unseated, waits, problem: cardProblem }) : null;
     if (picked && !picked.ok) return { ok: false, error: picked.error };
     const own = forkModel || wanted || (picked?.ok ? picked.model : "") || cardModels[0] || "";
+    if (!own) {
+      for (const s of seats) {
+        if (s.model && !s.problem) s.problem = atEffort(s.model, effortAsked || s.effort, doc, effortMain).problem;
+      }
+    }
     /** @type {string | null} */
     let busy = null;
     if (!own && !unseated) {
@@ -6684,9 +6705,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const nameless = poolName(main || inList?.chat.main());
     /** @type {Record<string, string>} */
     const moveEfforts = cardModels.length ? { ...(cardList?.efforts || {}) } : Object.fromEntries(seats.filter((s) => s.model && s.effort).map((s) => [s.model, String(s.effort)]));
-    const inherited = effortPicked ? null : mainEffortIn(doc, doc?.model?.name || session?.model, model);
-    const effortWanted = effortPicked || inherited?.level || "model";
-    const ran = forkBody || !ctx?.effortOf ? null : ctx.effortOf(model, effortWanted === "model" ? null : effortWanted, !!effortPicked || !!inherited?.asked);
+    const { wanted: effortWanted, ran, problem: wireProblem } = forkBody
+      ? { wanted: effortPicked || "model", ran: null, problem: null }
+      : atEffort(model, effortPicked, doc, effortMain);
+    if (wireProblem) return { ok: false, error: wireProblem };
     const cwd = String(spec.cwd || session?.cwd || "").trim();
     if (!cwd) return { ok: false, error: "no working folder for the sub-agent: the session names none" };
     const worktreeSet = (spec.origin === "flow" && spec.worktreeSet) || session?.worktreeSet;
@@ -7214,7 +7236,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // One whose model cannot run now — its provider cannot serve this account, above all (HarnessV3-TaskGraph-v2
     // TG2-D54) — is refused at once, with why and what to do instead: its first round would fail there.
     // One on another machine runs on that machine's models, and takes no seat here.
-    const cannot = by === "self" || sa.remote ? null : ctx?.modelProblem(sa.model) || null;
+    const cannot = by === "self" || sa.remote ? null : ctx?.modelProblem(sa.model, sa.wire || undefined) || null;
     if (cannot) {
       const again = againWords(sa);
       return { ok: false, error: `sub-agent ${sa.id} runs on ${sa.model}, and ${cannot}. ${again.charAt(0).toUpperCase()}${again.slice(1)}, or follow it up once it can run.` };
@@ -7294,7 +7316,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (sa.status === "running") return "it is still working";
     const gone = convoGone(sa);
     if (gone) return gone;
-    const problem = ctx?.modelProblem(sa.model) || null;
+    const problem = ctx?.modelProblem(sa.model, sa.wire || undefined) || null;
     return problem ? `it ran on ${sa.model}, which cannot run an agent now (${problem})` : null;
   }
 
@@ -9405,7 +9427,15 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             if ((on || input?.list_machines === true) && ctx?.agentsChat?.(chainId)) throw new Error(AGENTS_CHAT_MACHINES);
             if (input?.list_models === true) {
               const narrow = { model: input?.model ?? null, provider: input?.provider ?? null };
-              const text = on ? await remote.modelsText(on, narrow) : await modelsText(chainId, narrow);
+              let bound = null;
+              if (!on) {
+                const named = asksOf(chainId);
+                const saved = savedNamed(chainId, input?.saved_agent);
+                const kind = saved?.tag || String(input?.subagent_type ?? "").trim().replace(/^@/, "").toLowerCase();
+                const tag = workerFor(named, kind) ?? (named.some((a) => a.tag === kind) || saved ? kind : null);
+                if (tag) bound = boundListOf(chainId, cardOf(tag), onNow().model || null);
+              }
+              const text = on ? await remote.modelsText(on, narrow) : await modelsText(chainId, narrow, bound);
               // Both lists asked in one call: the machines after the models.
               const machinesToo = input?.list_machines === true ? await remote.machinesText({ folder: cwd }) : null;
               const note = on ? `agent: listed the models that answer on ${on}` : "agent: listed the models a sub-agent can run on";

@@ -3,19 +3,20 @@
 // opened and stamped with what the headers say about the request's lineage, and the client's hang-up wired to an
 // AbortController every later stage can pass along.
 import { findUpstream, renderUpstreamModel } from "../../../core/routing.js";
+import { planStop } from "../../../core/agent-limits.js";
 import { capsAt } from "../../../core/model-caps.js";
 import { carriesOwnTools } from "../../memory-tools.js";
 import { upstreamModelOf } from "../../plan.js";
 import { redactAndCap } from "../../../core/redact.js";
 import { headersAreInternal } from "../../../services/records.js";
 import { clientConversationId } from "../../../core/conversation.js";
-import { isMachineUpstream, namesAgentUpstream, namesMachineUpstream } from "../../../core/schema.js";
+import { isAgentUpstream, isMachineUpstream, namesAgentUpstream, namesMachineUpstream } from "../../../core/schema.js";
 import { offlineWords } from "../../../adapters/providers/filament.js";
 import { forAnotherMachine, modelsLentTo } from "../../../services/devices.js";
 import { ADDS_NOTHING_LINE, addsNothing } from "../../../core/conversation.js";
 
 /** @type {import("../context.js").Stage} */
-export async function route(ctx, { config, usage, health, liveAborts }) {
+export async function route(ctx, { config, usage, health, liveAborts, agentAccount }) {
   const cfg = config();
   const { req, res, format, body, raw, pre, headers, requested, route } = ctx;
   const failover = cfg.rules.resilience?.failover === true;
@@ -37,23 +38,29 @@ export async function route(ctx, { config, usage, health, liveAborts }) {
   const providers = marked ? named.filter((c) => !namesAgentUpstream(cfg, c.upstream)) : named;
   const onRoute = providers.length ? providers : named;
   const rawCandidates = ownCycle ? onRoute.filter((c) => c.upstream === ownCycle.upstream).slice(0, 1) : failover ? onRoute : onRoute.slice(0, 1);
+  const modelFor = (/** @type {{ upstreamModel?: string }} */ c) =>
+    renderUpstreamModel(c.upstreamModel ?? route.upstreamModel, requested.base, route.captures || []);
   const { ordered, parked: cooled } = failover && !ownCycle
     ? health.order(rawCandidates, {
         strategy: route.strategy || "in_order",
         routeKey: route.match,
         cfg,
-        modelFor: (c) =>
-          renderUpstreamModel(c.upstreamModel ?? route.upstreamModel, requested.base, route.captures || []),
+        modelFor,
       })
     : { ordered: rawCandidates, parked: [] };
   // Another machine found offline (adapters/providers/filament.js `offlineWords`) waits behind the rest for as long as
   // the picker says so — its OFFLINE_KEPT_MS, never health's first ten seconds of cooldown — and is still tried last, as
   // one cooling down is: a route whose backup answers pays no connect wait on a sleeping machine meanwhile.
-  const asleep = (/** @type {{ upstream: string }} */ c) => {
+  // A sub-agent's route can also have a spent plan before the first refusal reaches health.
+  const unavailable = (/** @type {{ upstream: string, upstreamModel?: string }} */ c) => {
     const u = findUpstream(cfg, c.upstream);
+    if (headers["x-filament-subagent"] && isAgentUpstream(u)) {
+      const account = agentAccount?.(c.upstream);
+      return !!account?.signedOut || !!planStop(account, modelFor(c));
+    }
     return !!u && isMachineUpstream(u) && !!offlineWords(u.id);
   };
-  const late = ordered.length > 1 ? ordered.filter(asleep) : [];
+  const late = ordered.length > 1 ? ordered.filter(unavailable) : [];
   const candidates = late.length ? [...ordered.filter((c) => !late.includes(c)), ...late] : ordered;
   const parked = late.length ? [...new Set([...cooled, ...late.map((c) => c.upstream)])] : cooled;
   const routingNotes = [...(pre?.notes || []), ...(ctx.notes || [])];

@@ -573,6 +573,25 @@ describe("a coding agent's account", () => {
   const healthOf = async (/** @type {string} */ id) => (await (await shim.api("/api/usage/upstreams?hours=1")).json()).health[id];
   const problemOf = async (/** @type {string} */ model) => (await (await shim.api(`/api/subagents/model-problem?model=${encodeURIComponent(model)}`)).json()).problem;
 
+  test("a sub-agent's seat knows its account before a failed launch, and reads it again after reset", async () => {
+    const app = /** @type {any} */ (shim.app);
+    const id = "busy";
+    const report = (/** @type {number} */ usedPercent) => app.accounts.report(id, {
+      source: "rate_limit_event",
+      windows: [{ id: "five_hour", kind: "session", label: "5-hour", windowMins: 300, usedPercent, resetsAt: Date.now() + 3600000, status: usedPercent === 100 ? "rejected" : "allowed" }],
+    });
+    report(100);
+    try {
+      assert.equal(app.accounts.view(id).spent, true);
+      assert.ok(!(await healthOf(id))?.wall);
+      assert.match(String(await problemOf("busy/sonnet")), /plan is used up/);
+      assert.equal(await problemOf("spender/sonnet"), null);
+    } finally {
+      report(0);
+    }
+    assert.equal(await problemOf("busy/sonnet"), null);
+  });
+
   // (fails before: yes — a spent plan cooled its agent down for seconds, and the pool went on lending its seats; and,
   // before the drive's fix, any word of whom the agent runs as heard after the hold let it go: its adapter's own late
   // word of the same login, and its first)

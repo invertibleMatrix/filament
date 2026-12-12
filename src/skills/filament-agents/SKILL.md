@@ -66,6 +66,8 @@ description: Load it when the person asks to run agents side by side, to make or
 - **Models**: with none named, this chat's rows for that kind, else the chat's list (`subagents.pool`), else an
   orchestrator's where one leads the chat, else the card's, else the main agent's model. How many run at once is each model's **Agents at once** in
   Settings › Providers. A graph task runs on the main agent's model.
+- Use `list_models` with the same `subagent_type` or `saved_agent`. Check its list and fixed effort.
+  Use the requested account's full name or model path. Report exhausted credit before switching.
 - `wait` (`seconds`, at most 600) returns when a report lands or a message comes; if it times out while sub-agents are still running, its answer includes one-line live status for each running worker. A `sleep` while one works is refused.
 
 ## Saved agents
@@ -135,8 +137,8 @@ will be before making it, and use only the words and models the person wants; `f
 - **Models**, the first that is set: the start's pick, this chat's row for that agent (**Who runs on what**,
   `subagents.byCard`), this chat's list (**Agents run on**, `subagents.pool`), the orchestrator's where one leads the
   chat (its row for that agent, then its workers' models), the card's, the main agent's model.
-  "Spawn Kimi K3 on OpenRouter at high" names `model`, `provider`, `effort`; `/subagent model="Kimi K3" provider=openrouter
-  effort=high <task>` does it from the box.
+  Pass all three when asked. In chat or after `filament chat --chat <id>`, use
+  `/subagent provider="Claude Code · Work" model="Opus 5.5" effort=high Review the changes`.
 
 **Run a chat as one (Custom)**: the model picker's **Custom** tab lists the person's and the shipped agents (not a
 plugin's). Picked, from the start or mid-chat, the chat's own agent runs as it (*Name · Backing* on the chip;

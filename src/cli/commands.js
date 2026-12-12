@@ -3,6 +3,7 @@
 // `--help`, more words for `filament help <command>`, and its run — the admin API over loopback (client.js), its words
 // for a person, `--json` for a script, and its exit code (client.js `EXIT`). The guided first run is setup.js.
 import { spawn } from "node:child_process";
+import { joinChatWords } from "../app/commands/parse.js";
 import { CliError, EXIT, connect, whereFilament } from "./client.js";
 import { connectRemote, connectTo, disconnect, machineOf, readRemotes, remoteNamed, shownRemote } from "./remotes.js";
 import { askChoice, askLine, askYes, readAll } from "./ask.js";
@@ -816,7 +817,7 @@ export const COMMANDS = [
     more: "To work in coordinated repositories, see filament repositories --help.\nA new chat runs in --folder (this folder where none is given) on --model (filament models lists them), else on the model new chats start on where one is chosen (filament set model.name <model> --defaults). The reply prints as it comes; what the agent runs is said on stderr. The message is the words after the flags, or stdin where there are none. Its chat's id is said at the end: --chat <id> goes on with it. A chat whose turn runs refuses (exit 5). Where the agent asks you something — a permission, a question — at a terminal it is asked here, its answers numbered, and the turn goes on; with no terminal the command says so and ends (exit 4), naming the ask: answer it in the harness (filament open), where the turn waits, or by its id (POST /api/sessions/<chat>/asks/<ask>/answer).",
     async run(r) {
       const { client } = await ready(r);
-      let content = r.words.join(" ").trim();
+      let content = joinChatWords(r.words).trim();
       if (!content && !r.term.tty) content = await readAll(r.term.input);
       need(content, "chat [--chat <id>] [--model <name>] [--folder <path>] <message>");
       const worktree = chatWorktree(r.flags);

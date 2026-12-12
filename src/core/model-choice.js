@@ -7,6 +7,7 @@
 // catalogue, the launch's own check, the coding agents and their accounts are handed in.
 import { findRoute, findUpstream, listedParse, renderUpstreamModel, withEffort } from "./routing.js";
 import { parseModelSuffix } from "./shaping.js";
+import { readModelName } from "./model-caps.js";
 import { buildFamilies, LEVEL_ORDER } from "./model-families.js";
 import { EFFORT_LEVELS, isAgentUpstream } from "./schema.js";
 import { agentKey, agentName, agentTitle } from "./catalogues.js";
@@ -17,6 +18,7 @@ import { planStop } from "./agent-limits.js";
 
 /**
  * @typedef {import("./model-families.js").Family} Family
+ * @typedef {string | { words: string, effort: string } | null} ModelSeat  null if excluded, otherwise the seat's words and any fixed effort
  * @typedef {{ signedOut: boolean, spent: boolean, freeAt: number | null, windows?: { models?: string[], state?: string, resetsAt?: number | null }[] }} AccountFacts
  *   a coding agent's account as Filament last heard of it (services/agent-accounts.js `view`)
  * @typedef {{ id: string, name: string, state: "connected" | "off" | "ready" | "missing" }} AgentEntry  a coding agent
@@ -27,6 +29,7 @@ import { planStop } from "./agent-limits.js";
  * @property {boolean} [reading]  the catalogue is not read yet: a name as a person says it waits for it
  * @property {(model: string) => string | null} problem  why a name cannot run a sub-agent now: the launch's own check
  * @property {(upstreamId: string) => AccountFacts | null} [account]
+ * @property {(upstreamId: string, sent: string) => string | null} [held]
  * @property {() => readonly AgentEntry[]} [agents]  read only where the words need them
  * @property {number} [now]
  * @typedef {{ ok: true, model: string, upstream: string, note: string, rows?: string[] } | { ok: false, error: string, off?: true }} Choice
@@ -132,14 +135,21 @@ function upstreamsNamed(cfg, said) {
   // named `claude-code-workcredits` reached every account of Claude Code, the first in the picker's order run (the
   // owner's of 11-06: a reviewer sent to the account the chat does not run on).
   /** @param {any} u */
-  const ownKeys = (u) => [u.id, u.name].map(keyOf).filter((k) => k.length >= 2 && !(isAgentUpstream(u) && (k === keyOf(agentKey(u)) || k === keyOf(agentName(u)))));
+  const ownKeys = (u) => {
+    if (!isAgentUpstream(u)) return [u.id, u.name].map(keyOf);
+    const agent = agentName(u);
+    const title = agentTitle(u);
+    const account = title.startsWith(agent + " · ") ? title.slice(agent.length + 3) : "";
+    return [u.id, title, account].map(keyOf).filter((k) => k !== keyOf(agentKey(u)) && k !== keyOf(agent));
+  };
   const whole = new Set((cfg?.upstreams || []).filter((/** @type {any} */ u) => ownKeys(u).includes(want)).map((/** @type {any} */ u) => u.id));
   for (const u of cfg?.upstreams || []) {
     if (whole.size && !whole.has(u.id)) continue;
     const cat = providerForBaseUrl(u.baseUrl)?.provider;
     const prefix = String(prefixRouteOf(cfg, u.id)?.match || "").replace(/\/\*$/, "");
-    const keys = [u.id, u.name, cat?.name, cat?.id, cat?.prefix, prefix, ...(isAgentUpstream(u) ? [agentName(u), agentKey(u)] : [])].map(keyOf).filter((k) => k.length >= 2);
-    if (!keys.some((k) => near(k, want))) continue;
+    // A short provider name can match a catalogue entry, never part of a different account's name.
+    const keys = (isAgentUpstream(u) ? [agentName(u), agentKey(u)] : [cat?.name, cat?.id, cat?.prefix]).map(keyOf);
+    if (!whole.size && keyOf(prefix) !== want && !keys.some((k) => k === want || (want.length >= 3 && k.includes(want)))) continue;
     if (u.enabled === false) off.push(u);
     else on.push(String(u.id));
   }
@@ -199,42 +209,45 @@ const inWords = (ms) => {
 };
 
 /**
- * Why a coding agent's model cannot run now for its accounts, or null (E23-D3): every account its route tries is
- * signed out, or its plan is used up for the model it is sent there (`planStop`: its own group's, where the plan meters
- * it apart) — each said, in the route's order, a used-up plan with when the model is free again. An account Filament
- * has heard nothing of may serve.
- * @param {any} cfg @param {string} id @param {Book} book
+ * A route can run if any enabled destination can serve the model it will actually receive. A provider
+ * refusal and a plan reading can rule out different destinations. An unknown balance still gets a try.
+ * @param {Pick<Book, "cfg" | "problem" | "account" | "held" | "now">} book @param {string} id
+ * @param {string} [wire]  the name with the selected effort, as the pipeline will read it
+ * @returns {string | null}
  */
-function accountProblem(cfg, id, book) {
-  if (!book.account) return null;
-  const base = parseModelSuffix(id, cfg?.rules).base;
-  const route = findRoute(cfg, base) || findRoute(cfg, id);
-  if (!route) return null;
+export function subagentProblem(book, id, wire = id) {
+  const cfg = book.cfg;
+  const base = readModelName(cfg, wire).base;
+  const route = findRoute(cfg, base) || findRoute(cfg, wire);
+  if (wire !== id) {
+    const chosen = findRoute(cfg, readModelName(cfg, id).base) || findRoute(cfg, id);
+    if (!route || !chosen) return `${wire} has no route for the chosen model ${id}`;
+    if (route.upstream !== chosen.upstream) return `${wire} would run on a different provider than ${id}`;
+  }
+  const problem = book.problem(wire);
+  if (problem || !route || (!book.account && !book.held)) return problem;
   const backups = cfg?.rules?.resilience?.failover === true && Array.isArray(route.fallbacks) ? route.fallbacks : [];
-  /** Each place the route tries, with the template its model is sent there by: a backup's own, or the route's. */
-  const places = [route, ...backups.map((/** @type {any} */ f) => (typeof f === "string" ? { upstream: f } : f))].filter((c) => c?.upstream);
-  const ids = [...new Set(places.map((c) => String(c.upstream)))];
-  const facts = ids
-    .map((u) => findUpstream(cfg, u))
-    .filter((u) => isAgentUpstream(u))
-    .map((u) => {
-      const f = book.account?.(String(u.id)) || null;
-      const sent = renderUpstreamModel(places.find((c) => String(c.upstream) === String(u.id))?.upstreamModel ?? route.upstreamModel, base, route.captures || []);
-      return { u, f, stop: f ? planStop(f, sent) : null };
-    });
-  if (!facts.length || facts.some(({ f, stop }) => !f || (!f.signedOut && !stop))) return null;
   const now = book.now ?? Date.now();
-  return facts
-    .map(({ u, f, stop }) =>
-      f?.signedOut
-        ? `${agentTitle(u)} is signed out: sign in on its account widget, or in Settings › Coding agents`
-        : `${agentTitle(u)}'s plan is used up${stop && !stop.whole ? ` for ${stop.models.join(", ")}` : ""}${stop?.freeAt ? `: it is free again ${inWords(stop.freeAt - now)}` : ""}`,
-    )
-    .join("; ");
+  const reasons = [];
+  for (const place of [route, ...backups]) {
+    const c = typeof place === "string" ? { upstream: place } : place;
+    const u = c?.upstream && findUpstream(cfg, c.upstream);
+    if (!u) continue;
+    const sent = renderUpstreamModel(c.upstreamModel ?? route.upstreamModel, base, route.captures || []);
+    const held = book.held?.(u.id, sent);
+    if (held) {
+      reasons.push(held);
+      continue;
+    }
+    const f = isAgentUpstream(u) ? book.account?.(u.id) : null;
+    const stop = planStop(f, sent);
+    if (!f?.signedOut && !stop) return null;
+    reasons.push(f?.signedOut
+      ? `${agentTitle(u)} is signed out: sign in on its account widget, or in Settings › Coding agents`
+      : `${agentTitle(u)}'s plan is used up${stop && !stop.whole ? ` for ${stop.models.join(", ")}` : ""}${stop?.freeAt ? `: it is free again ${inWords(stop.freeAt - now)}` : ""}`);
+  }
+  return reasons.join("; ") || null;
 }
-
-/** Why a name cannot run a sub-agent now, or null: the launch's own check, then its coding agent's accounts. @param {Book} book @param {string} id */
-const whyNot = (book, id) => book.problem(id) || accountProblem(book.cfg, id, book);
 
 /** Models as words name them: each with who serves it, at most `n`, and how many more. @param {any} cfg @param {{ id: string, upstream: string }[]} list @param {number} [n] */
 const namesWords = (cfg, list, n = 6) => `${list.slice(0, n).map((x) => `${x.id} (${providerWords(cfg, x.upstream)})`).join(", ")}${list.length > n ? `, and ${list.length - n} more` : ""}`;
@@ -288,6 +301,17 @@ function readsAs(raw, e) {
 function hitsOf(raw, entries, whole = false) {
   const q = keyOf(raw);
   if (q.length < 2) return [];
+  // Keep the path boundaries even if an account has disappeared. A vendor/model at a named
+  // provider may omit that provider's prefix, but "work/opus" never names "homework/opus".
+  if (raw.includes("/")) {
+    const path = raw.toLowerCase();
+    const hits = entries.flatMap((e) => {
+      const member = e.fam.members.find((m) => m.id.toLowerCase() === path || m.id.toLowerCase().endsWith("/" + path));
+      return member ? [{ e, member: member.id, same: e.tail }] : [];
+    });
+    const literal = hits.filter((h) => h.member.toLowerCase() === path);
+    return literal.length ? literal : hits;
+  }
   const exact = entries.flatMap((e) => (e.keys.has(q) ? [{ e, member: /** @type {string} */ (e.keys.get(q)), same: e.tail }] : []));
   const ones = new Set(exact.map((h) => h.same));
   const as = ones.size === 1 ? [...ones][0] : q;
@@ -307,7 +331,7 @@ function hitsOf(raw, entries, whole = false) {
  */
 function routedAsNamed(cfg, raw) {
   if (/\s/.test(raw)) return null;
-  const base = parseModelSuffix(raw, cfg?.rules).base;
+  const base = readModelName(cfg, raw).base;
   const route = findRoute(cfg, base) || findRoute(cfg, raw);
   if (!route || String(route.match) === "*") return null;
   if (raw.includes("/")) return String(route.upstream);
@@ -317,12 +341,34 @@ function routedAsNamed(cfg, raw) {
 }
 
 /**
+ * Read account/model before matching parts of names. A literal picker id or a configured row
+ * stays whole. A provider may also serve unlisted ids through its own prefix route.
+ * @param {string | null | undefined} name @param {string | null | undefined} provider
+ * @param {Book} book @param {readonly string[] | null} [within]
+ */
+function requestOf(name, provider, book, within) {
+  const raw = String(name ?? "").trim().replace(/^agent\//i, "");
+  const said = String(provider ?? "").trim();
+  const slash = raw.indexOf("/");
+  if (!said && slash > 0 && !indexOf(book.families).byMember.has(raw.toLowerCase()) && !within?.some((m) => m.toLowerCase() === raw.toLowerCase())) {
+    const prefix = raw.slice(0, slash);
+    const tail = raw.slice(slash + 1);
+    const named = upstreamsNamed(book.cfg, prefix);
+    if (named.on.length || named.off.length) {
+      const there = indexOf(book.families).entries.filter((e) => named.on.includes(e.upstream));
+      if (!routedAsNamed(book.cfg, raw) || hitsOf(tail, there, true).length) return { raw: tail, said: prefix, named };
+      return { raw, said: prefix, named };
+    }
+  }
+  return { raw, said, named: said ? upstreamsNamed(book.cfg, said) : null };
+}
+
+/**
  * The model a launch that names one runs on (E23-D1 to D3).
  * - A name as a person says it ("Kimi K3", "gpt sol") or as Filament lists it is matched against the picker's models
  *   on each one's name, its members' and its coding agent's label: a whole match before a part of one. Two models
  *   that match alike are refused, both named: it never guesses between models.
- * - A name nothing matches: one with a path ("openrouter/kimi-k3") reads its first word as the provider, where the
- *   rest names a model there whole; else a name a route takes runs as named (`routedAsNamed`).
+ * - A path ("openrouter/kimi-k3") can name its provider (`requestOf`). A name only a route takes runs as named.
  * - `provider` keeps the providers and coding agents it names. One model several serve runs on the first in the
  *   picker's order that can run now — `prefer`'s first, the account the chat's agent runs on (the owner's of 11-06) —;
  *   the note names the others.
@@ -333,16 +379,13 @@ function routedAsNamed(cfg, raw) {
  *   rows that serve the model chosen and can run are `rows`. A name none of them matches is refused `off`, for the
  *   launch to say the list in its own words.
  * @param {string} name @param {string | null | undefined} provider @param {Book} book
- * @param {{ whole?: boolean, prefer?: string | null, within?: readonly string[] | null }} [o]  `whole`: whole matches only
- *   (a path read as the provider)
+ * @param {{ prefer?: string | null, within?: readonly string[] | null }} [o]
  * @returns {Choice}
  */
-export function chooseModel(name, provider, book, { whole = false, prefer = null, within = null } = {}) {
+export function chooseModel(name, provider, book, { prefer = null, within = null } = {}) {
   const cfg = book.cfg;
-  const raw = String(name ?? "").trim();
-  const said = String(provider ?? "").trim();
+  const { raw, said, named } = requestOf(name, provider, book, within);
   if (!raw && !said) return { ok: false, error: "name the model it runs on" };
-  const named = said ? upstreamsNamed(cfg, said) : null;
   if (named && !named.on.length) return { ok: false, error: noProvider(said, named.off, book) };
   if (within) return chooseWithin(raw, said, named, book, within);
   const { entries } = indexOf(book.families);
@@ -352,22 +395,16 @@ export function chooseModel(name, provider, book, { whole = false, prefer = null
     const there = entries.filter((e) => named.on.includes(e.upstream));
     return { ok: false, error: there.length ? `name the model too: ${said} has ${namesWords(cfg, there, 8)}` : listsNothing(said, named, book) };
   }
-  const all = hitsOf(raw, entries, whole);
+  const pool = named ? entries.filter((e) => named.on.includes(e.upstream)) : entries;
+  const kept = hitsOf(raw, pool);
+  const all = named && !kept.length ? hitsOf(raw, entries) : kept;
   if (!all.length) {
-    if (whole) return { ok: false, error: `no model "${raw}" at ${said}` };
-    // "openrouter/kimi-k3", which names no model: its first word read as the provider, where the rest names one there.
-    const slash = raw.indexOf("/");
-    if (!said && slash > 0 && upstreamsNamed(cfg, raw.slice(0, slash)).on.length) {
-      const viaPath = chooseModel(raw.slice(slash + 1), raw.slice(0, slash), book, { whole: true });
-      if (viaPath.ok) return viaPath;
-    }
     const at = routedAsNamed(cfg, raw);
     if (at && (!named || named.on.includes(at))) {
-      const why = whyNot(book, raw);
+      const why = subagentProblem(book, raw);
       return why ? { ok: false, error: `${raw} can't run now: ${why}` } : { ok: true, model: raw, upstream: at, note: "" };
     }
     if (book.reading) return { ok: false, error: "Filament is still reading your list of models: try again in a moment, or name the model as Filament lists it" };
-    const pool = named ? entries.filter((e) => named.on.includes(e.upstream)) : entries;
     if (named && !pool.length) return { ok: false, error: listsNothing(said, named, book) };
     const close = nearest(raw, pool);
     const agents = named ? [] : (book.agents?.() || []).filter((a) => a.state === "off" || a.state === "ready");
@@ -377,14 +414,13 @@ export function chooseModel(name, provider, book, { whole = false, prefer = null
     const notIn = agents.length ? ` Coding agents whose models aren't in it: ${agents.map((a) => agentStateWords(a)).join("; ")}.` : "";
     return { ok: false, error: `no model like "${raw}"${where} in your list of models.${has}${nearWords}${notIn} To see them all, call with list_models.` };
   }
-  const kept = named ? all.filter((h) => named.on.includes(h.e.upstream)) : all;
   if (!kept.length) return { ok: false, error: `"${raw}" isn't at ${said}: ${namesWords(cfg, all.map((h) => ({ id: h.member, upstream: h.e.upstream })))} ${all.length === 1 ? "serves" : "serve"} it` };
   if (new Set(kept.map((h) => h.same)).size > 1)
     return { ok: false, error: `"${raw}" matches ${kept.length} models: ${namesWords(cfg, kept.map((h) => ({ id: h.member, upstream: h.e.upstream })), 8)}. Name one${named ? "" : ", or its provider"}.` };
   // One model: the first of its providers that can run it now, the chat's own account before the others.
   const order = prefer ? [...kept.filter((h) => h.e.upstream === prefer), ...kept.filter((h) => h.e.upstream !== prefer)] : kept;
   const tried = order.map((h) => ({ h, why: /** @type {string | null} */ (null) }));
-  const pick = tried.find((t) => !(t.why = whyNot(book, t.h.member)));
+  const pick = tried.find((t) => !(t.why = subagentProblem(book, t.h.member)));
   if (!pick) {
     if (tried.length === 1) return { ok: false, error: `${tried[0].h.member} can't run now: ${tried[0].why}` };
     return { ok: false, error: `"${raw}" can't run now at any of its ${tried.length} providers: ${tried.map((t) => `${providerWords(cfg, t.h.e.upstream)}'s ${t.h.member}: ${t.why}`).join("; ")}` };
@@ -435,19 +471,24 @@ function chooseWithin(raw, said, named, book, within) {
   else if (!raw) reached = rows;
   else {
     if (book.reading) return { ok: false, error: "Filament is still reading your list of models: try again in a moment, or name the model as the list writes it" };
-    const whole = hitsOf(raw, entries, true);
-    const all = whole.length ? whole.filter((h) => held.has(h.e)) : hitsOf(raw, [...held.keys()]);
+    // Keep the same provider boundary as a direct choice, including for whole-name precedence.
+    /** @param {Entry[]} pool */
+    const matches = (pool) => {
+      const whole = hitsOf(raw, pool, true);
+      return whole.length ? whole.filter((h) => held.has(h.e)) : hitsOf(raw, pool.filter((e) => held.has(e)));
+    };
+    const hits = matches(named ? entries.filter((e) => named.on.includes(e.upstream)) : entries);
+    const all = named && !hits.length ? matches(entries) : hits;
     if (!all.length) return { ok: false, error: `"${raw}" is none of the list's models`, off: true };
-    const hits = all.filter((h) => !named || named.on.includes(h.e.upstream));
     if (new Set(hits.map((h) => h.same)).size > 1) return { ok: false, error: `"${raw}" matches ${hits.length} models of the list: ${namesWords(cfg, hits.map((h) => ({ id: h.member, upstream: h.e.upstream })), 8)}. Name one${named ? "" : ", or its provider"}.` };
-    reached = [...new Set((hits.length ? hits : all).flatMap((h) => held.get(h.e) || []))].sort((a, b) => at(a) - at(b));
+    reached = [...new Set(all.flatMap((h) => held.get(h.e) || []))].sort((a, b) => at(a) - at(b));
   }
   const picks = reached.filter(atNamed);
   if (!picks.length)
     return raw
       ? { ok: false, error: `"${raw}" isn't at ${said} on the list: ${namesWords(cfg, reached.map((m) => ({ id: m, upstream: upOf(m) })))} ${reached.length === 1 ? "serves" : "serve"} it` }
       : { ok: false, error: `${said} serves none of the list's models`, off: true };
-  const tried = picks.map((m) => ({ m, why: whyNot(book, m) }));
+  const tried = picks.map((m) => ({ m, why: subagentProblem(book, m) }));
   const can = tried.filter((t) => !t.why);
   if (!can.length) {
     if (tried.length === 1) return { ok: false, error: `${tried[0].m} can't run now: ${tried[0].why}` };
@@ -536,19 +577,18 @@ const usd = (n) => `$${Number(n).toFixed(2)}`;
  * narrow it. A list longer than a screen lists each provider's models only where they are few, and says how to narrow
  * the others.
  * @param {{ model?: string | null, provider?: string | null }} ask @param {Book} book
- * @param {{ seats?: (model: string) => string }} [o]  `seats`: a model's seats in the session's lists, in words, "" for none
+ * @param {{ seats?: (model: string) => ModelSeat }} [o]
  * @returns {string}
  */
 export function modelList(ask, book, { seats = () => "" } = {}) {
   const cfg = book.cfg;
-  const word = String(ask?.model ?? "").trim();
-  const said = String(ask?.provider ?? "").trim();
   if (book.reading) return "Filament is still reading your list of models: ask again in a moment.";
-  const named = said ? upstreamsNamed(cfg, said) : null;
+  const { raw: word, said, named } = requestOf(ask?.model, ask?.provider, book);
   if (named && !named.on.length) return `Nothing to list: ${noProvider(said, named.off, book)}.`;
   const { entries } = indexOf(book.families);
   const q = keyOf(word);
-  const shown = entries.filter((e) => (!named || named.on.includes(e.upstream)) && (!q || [...e.keys.keys()].some((k) => k.includes(q)) || readsAs(word, e)));
+  const pool = named ? entries.filter((e) => named.on.includes(e.upstream)) : entries;
+  const shown = word.includes("/") ? hitsOf(word, pool).map(({ e, member }) => ({ ...e, id: member })) : pool.filter((e) => !q || [...e.keys.keys()].some((k) => k.includes(q)) || readsAs(word, e));
   /** @type {Map<string, Entry[]>} */
   const groups = new Map();
   for (const e of shown) {
@@ -560,14 +600,28 @@ export function modelList(ask, book, { seats = () => "" } = {}) {
   /** @param {Entry} e */
   const line = (e) => {
     const f = e.fam;
-    const why = whyNot(book, e.id);
+    let id = e.id;
+    let seat = seats(id);
+    if (seat === null) {
+      for (const member of f.members) {
+        if (member.id === id) continue;
+        seat = seats(member.id);
+        if (seat !== null) {
+          id = member.id;
+          break;
+        }
+      }
+    }
+    const fixed = seat && typeof seat === "object" ? seat : null;
+    const why = seat === null ? "off the chat's list for this agent" : subagentProblem(book, id) ||
+      (fixed && subagentProblem(book, id, effortOf(id, fixed.effort, book).wire));
     const levels = f.effort ? f.effort.levels.filter((l) => l !== "none") : [];
     return [
-      `${e.id}${f.label && keyOf(f.label) !== e.tail ? ` "${f.label}"` : ""}`,
+      `${id}${f.label && keyOf(f.label) !== e.tail ? ` "${f.label}"` : ""}`,
       why ? `can't run now: ${why}` : "can run",
       levels.length ? `effort ${levelsWords(levels)}` : "no effort setting",
       f.codingAgent || f.billing === "plan" ? "your plan" : f.price ? `${usd(f.price.input)} in, ${usd(f.price.output)} out per million tokens` : "",
-      seats(e.id),
+      fixed ? fixed.words : seat,
     ]
       .filter(Boolean)
       .join(" · ");

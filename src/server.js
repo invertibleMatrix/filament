@@ -106,7 +106,8 @@ import { createModelBook } from "./app/model-book.js";
 import { createMcpReach } from "./app/mcp-reach.js";
 import { createSecretAsks } from "./app/secret-asks.js";
 import { spaceProjectOf } from "./app/agent/space.js";
-import { chatEffortOf, chooseModel as chooseModelOf, effortOf as effortOfModel, modelList as modelListOf } from "./core/model-choice.js";
+import { chatEffortOf, chooseModel as chooseModelOf, effortOf as effortOfModel, modelList as modelListOf, subagentProblem } from "./core/model-choice.js";
+import { wallWords } from "./core/provider-cause.js";
 import { wireOwnTurns } from "./app/own-turns.js";
 import { createPipeline } from "./app/pipeline/run.js";
 import { McpToolServer } from "./http/mcp.js";
@@ -1964,12 +1965,21 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // launch asks this, a pool of each of its rows, and the Agents page of a card's own model.
   // Nor does one whose provider said it cannot serve this account, while that holds (HarnessV3-TaskGraph-v2 TG2-D54): a
   // coding agent's too.
-  /** @param {string} name @returns {string | null} */
-  const subagentModelProblem = (name) => {
+  /** @returns {Parameters<typeof subagentProblem>[0]} */
+  const launchChecks = () => {
     const cfg = config.get();
-    const walled = () => walledProblem(cfg, name, wallFor);
-    return agentSessionOf(cfg, name) ? walled() : plainModelProblem(cfg, name, destinationFor)?.why || upstreamsOffProblem(cfg, name) || walled();
+    return {
+      cfg,
+      problem: (name) => agentSessionOf(cfg, name) ? null : plainModelProblem(cfg, name, destinationFor)?.why || upstreamsOffProblem(cfg, name),
+      account: (id) => accounts.view(id),
+      held: (id, sent) => {
+        const wall = wallFor(id, sent);
+        return wall ? wallWords(wall, id) : null;
+      },
+    };
   };
+  /** @param {string} name @param {string} [wire] @returns {string | null} */
+  const subagentModelProblem = (name, wire) => subagentProblem(launchChecks(), name, wire);
   // What a row of a session's pool needs of its model (HarnessV4_Tasks E15 step 8): why it cannot run an agent, how
   // many agents its provider takes at once — what a 429 taught, never the requests a minute its headers state (the
   // review of 11-05; a call's own wait reads those, dispatch/attempt.js) — and its price per million tokens for the
@@ -2006,14 +2016,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    * @returns {import("./core/model-choice.js").Book}
    */
   const choiceBook = (b) => ({
-    cfg: config.get(),
+    ...launchChecks(),
     families: b?.families || [],
     reading: !b,
-    problem: subagentModelProblem,
-    account: (id) => {
-      const v = accounts.view(id);
-      return v ? { signedOut: !!v.signedOut, spent: !!v.spent, freeAt: v.freeAt ?? null, windows: v.windows } : null;
-    },
     agents: () => codingAgents.list().entries.map((e) => ({ id: e.id, name: e.name, state: e.state })),
   });
   // Sign-ins to remote MCP servers (HarnessV4_Settings_Plan HS-7): kept by the server's address in mcp-sign-ins.json,

@@ -130,6 +130,23 @@ export function parseAutofitCommand(text, command = "/autofit") {
 const SUBAGENT_OPTION = /^(as|start|model|provider|effort|view|may|changes|worktree|workspace|pause|inform|wait)=("[^"\n]*"|\S+)$/i;
 /** What names a sub-agent's model and effort: a follow-up runs on its launch's (E23-D5). */
 const SUBAGENT_MODEL_OPTIONS = Object.freeze(["model", "provider", "effort"]);
+
+/** A shell removes the quotes around a single multiword argument. Restore them only for launch options.
+ * @param {string[]} words
+ */
+export function joinChatWords(words) {
+  if (words[0]?.toLowerCase() !== "/subagent") return words.join(" ");
+  const parts = words.slice();
+  for (let i = 1; i < parts.length; i++) {
+    const word = parts[i];
+    if (SUBAGENT_OPTION.test(word)) continue;
+    const option = /^(model|provider)=([^"\r\n]*\s[^"\r\n]*)$/i.exec(word);
+    if (!option || /[\r\n]/.test(word)) break;
+    parts[i] = option[1] + '="' + option[2] + '"';
+  }
+  return parts.join(" ");
+}
+
 /** `type=` is no option: read as one it would open the task, and the launch would run as something else. */
 const SUBAGENT_TYPE = /^type=\S+$/i;
 /** `memory=` is no option now (the owner's of 11-09): memory's brief opens every sub-agent's task where the chat's

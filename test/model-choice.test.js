@@ -114,6 +114,10 @@ describe("a sub-agent's model as a person names it", () => {
     c.rules.resilience.failover = true; // off until switched on (the owner's of 11-09)
     const spentFor = (/** @type {number} */ min) => ({ signedOut: false, spent: true, freeAt: 1_000_000 + min * 60_000 });
     const both = bookOf({ c, accounts: { codex: spentFor(180), "codex-home": spentFor(25) } });
+    const held = bookOf({ c, accounts: { "codex-home": spentFor(25) } });
+    const unavailable = { ...held, held: (/** @type {string} */ id) => id === "codex" ? "Codex has no credits" : null };
+    assert.match(error(chooseModel("GPT Sol", "Codex", unavailable)), /no credits.*Home.*plan is used up/);
+    assert.match(modelList({ provider: "Codex" }, unavailable), /can't run now: Codex has no credits.*Home/);
     assert.equal(error(chooseModel("GPT Sol", "Codex", both)), "codex/gpt-5.6-sol can't run now: Codex's plan is used up: it is free again in 3 h; Codex · Home's plan is used up: it is free again in 25 min");
     const mixed = bookOf({ c, accounts: { codex: { signedOut: true, spent: false, freeAt: null }, "codex-home": spentFor(25) } });
     assert.equal(error(chooseModel("GPT Sol", "Codex", mixed)), "codex/gpt-5.6-sol can't run now: Codex is signed out: sign in on its account widget, or in Settings › Coding agents; Codex · Home's plan is used up: it is free again in 25 min");
@@ -156,7 +160,48 @@ describe("a sub-agent's model as a person names it", () => {
     // the one the chat's agent runs on)
     assert.deepEqual(chooseModel("Opus", null, b, { prefer: "claude-code-workcredits" }), { ok: true, model: "claude-code-workcredits/opus", upstream: "claude-code-workcredits", note: "Claude Code, Claude Code · Work serve it too: name its provider to choose." }, "the chat's own account first");
     assert.equal(chosen(chooseModel("Opus", "claude-code-work", b, { prefer: "claude-code-workcredits" })), "claude-code-work/opus", "a provider named wins");
+    const absent = bookOf({ c: { ...c, upstreams: c.upstreams.filter((u) => u.id !== "claude-code-work") }, list: list.filter((m) => m.upstream !== "claude-code-work") });
+    for (const name of ["Work", "Claude Code · Work", "claude-code-work"]) {
+      assert.equal(chooseModel("opus", name, absent).ok, false, name);
+      assert.match(modelList({ provider: name }, absent), /^Nothing to list/);
+    }
     assert.equal(chosen(chooseModel("Kimi K3", null, b, { prefer: "claude-code-workcredits" })), "openrouter/moonshotai/kimi-k3", "one it does not serve: the picker's order");
+  });
+
+  test("an account in a path is a whole name even with a longer account preferred or first on the list", () => {
+    const c = cfg();
+    const work = "claude-code-work";
+    const home = "claude-code-homework";
+    const list = [home, work].map((id) => {
+      c.upstreams.push({ id, name: "Claude Code · " + (id === work ? "Work" : "Homework"), type: "acp", enabled: true, acp: { command: "claude-agent-acp" } });
+      c.routes.unshift({ match: id + "/*", upstream: id, upstreamModel: "{1}" });
+      return row(id + "/opus", id, { codingAgent: true, label: "Opus" });
+    });
+    const b = bookOf({ c, list });
+    const within = list.map((m) => m.id);
+    assert.equal(chosen(chooseModel("work/opus", null, b, { prefer: home })), work + "/opus");
+    assert.equal(chosen(chooseModel("work/opus", null, b, { within })), work + "/opus");
+    assert.doesNotMatch(modelList({ model: "work/opus" }, b), /homework/i);
+    const spent = bookOf({ c, list, problems: { [work + "/opus"]: "spent" } });
+    assert.equal(chooseModel("work/opus", null, spent).ok, false);
+    assert.equal(chooseModel("work/opus", null, spent, { within }).ok, false);
+    const missing = bookOf({ c: { ...c, upstreams: c.upstreams.filter((u) => u.id !== work), routes: c.routes.filter((r) => r.upstream !== work) }, list: list.slice(0, 1) });
+    assert.equal(chooseModel("work/opus", null, missing).ok, false);
+    assert.equal(chooseModel("work/opus", null, missing, { within: [home + "/opus"] }).ok, false);
+    assert.doesNotMatch(modelList({ model: "work/opus" }, missing), /homework\/opus .*can run/i);
+  });
+
+  test("the model lookup shows the configured variant when the plain model is off the list", () => {
+    const variant = "claude-code/opus[1m]";
+    const list = ["claude-code/opus", variant].map((id) => row(id, "cc", { codingAgent: true, label: "Opus" }));
+    const b = bookOf({ list });
+    assert.equal(chosen(chooseModel("Opus", "Claude Code", b, { within: [variant] })), variant);
+    const shown = modelList({ provider: "Claude Code" }, b, { seats: (id) => id === variant ? "on the chat's list at high" : null });
+    assert.match(shown, /opus\[1m\].*on the chat's list at high/);
+    assert.doesNotMatch(shown, /off the chat/);
+    const both = modelList({ model: variant }, b, { seats: (id) => id === variant ? "on the chat's list at high" : "on the chat's list at low" });
+    assert.match(both, /opus\[1m\].*on the chat's list at high/);
+    assert.doesNotMatch(both, /at low/);
   });
 
   // (fails before: yes — TinyQuest's of 11-18: `claude-opus-5-5` ran on the Anthropic key, then on Cursor, never on
@@ -219,6 +264,22 @@ describe("a sub-agent's model as a person names it", () => {
     assert.equal(chosen(chooseModel("turbo", null, turbo, { within: ["kimi/kimi-k3-turbo"] })), "kimi/kimi-k3-turbo", "a part of a row's, where nothing is named whole");
     assert.deepEqual(chooseModel("claude-opus-5-5", null, b, { within: ["claude-opus-5-5-xhigh"] }), { ok: true, model: "claude-opus-5-5-xhigh", upstream: "anthropic", note: "", rows: ["claude-opus-5-5-xhigh"] }, "a row with its effort suffix, run as written");
     assert.equal(chosen(chooseModel("agent/claude-opus-5-5", null, b, { within: ["claude-opus-5-5-xhigh"] })), "claude-opus-5-5-xhigh", "a name with Filament's agent/ prefix");
+  });
+
+  test("a provider path wins over another account's matching label and never borrows its credit", () => {
+    const full = "openrouter/anthropic/claude-opus-5-5";
+    const list = [row("claude-code/opus", "cc", { codingAgent: true, label: "Opus 5.5" }), row(full, "openrouter")];
+    const b = bookOf({ list });
+    const prefer = "cc";
+    assert.equal(chosen(chooseModel(full, null, b, { prefer })), full);
+    assert.equal(chosen(chooseModel("openrouter/claude-opus-5-5", null, b, { prefer })), full);
+    assert.equal(chosen(chooseModel("anthropic/claude-opus-5-5", "OpenRouter", b, { prefer })), full);
+    assert.equal(chosen(chooseModel("Opus 5.5", "OpenRouter", b)), full);
+    assert.equal(chosen(chooseModel("claude-opus-5-5", null, b, { prefer })), "claude-code/opus");
+    assert.match(error(chooseModel(full, null, bookOf({ list, problems: { [full]: "no credits" } }), { prefer })), /no credits/);
+    assert.equal(chooseModel(full, null, b, { within: ["claude-code/opus"] }).ok, false);
+    assert.equal(chooseModel(full, "Claude Code", b).ok, false);
+    assert.equal(chosen(chooseModel("Opus 5.5", "OpenRouter", b, { within: [full] })), full);
   });
 
   test("a provider switched off, or none by that name", () => {

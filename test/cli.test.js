@@ -584,6 +584,23 @@ describe("the review of 9fc83b83a, against a Filament that answers as told", () 
     }
   });
 
+  test("chat preserves multiword provider and model arguments before a sub-agent task", async () => {
+    const f = await fakeFilament({
+      "POST /sessions/c1/turns": (_b, res) => {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.end('event: message_stop\ndata: {"type":"message_stop"}\n\n');
+      },
+    });
+    try {
+      const r = await run(f.dir, ["chat", "--chat", "c1", "/subagent", "as=reviewer", "provider=Claude Code · Work", "model=Opus 5.5", "effort=high", "Check", "model=old label"]);
+      assert.equal(r.code, EXIT.ok, r.err.join("\n"));
+      assert.equal(f.came.find((c) => c.path === "/sessions/c1/turns")?.body.content,
+        '/subagent as=reviewer provider="Claude Code · Work" model="Opus 5.5" effort=high Check model=old label');
+    } finally {
+      await f.close();
+    }
+  });
+
   test("chat: sent as typed, past a cold cache's question; a coding agent's question that waits is said, and the command ends (exit 4)", async () => {
     const f = await fakeFilament({
       "POST /sessions/c1/turns": (_b, res) => {
