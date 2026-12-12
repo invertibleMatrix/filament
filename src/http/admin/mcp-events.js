@@ -10,7 +10,9 @@ import { EventReadError } from "../../services/mcp-event-journal.js";
 export function mcpEventRoutes({ mcpEvents }) {
   /** @param {import("../../core/mcp-events.js").EventGrant} grant */
   function ownerGrant({ webhook, ...grant }) {
-    return webhook ? { ...grant, webhook: { origin: webhook.origin } } : grant;
+    if (!webhook) return grant;
+    const subscriptions = mcpEvents.webhooks.list(grant.id);
+    return { ...grant, webhook: { origin: webhook.origin, ...(subscriptions.length ? { subscriptions } : {}) } };
   }
   /** @param {any} r */
   function refused(r) {

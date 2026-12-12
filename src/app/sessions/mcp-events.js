@@ -2,7 +2,9 @@
 // The event reader observes the same pauses as the chat. It never receives a run's
 // frames, a question's text, or a flow's boxes.
 import { eventAudience, flowEvent, inputEvent, turnEvent } from "../../core/mcp-events.js";
+import { webhookPost } from "../../adapters/tools/mcp-webhook.js";
 import { createEventJournal } from "../../services/mcp-event-journal.js";
+import { createEventWebhooks } from "../../services/mcp-event-webhooks.js";
 import { PAUSE_KINDS } from "../agent/turn.js";
 
 /** @typedef {import("../../services/memory/index.js").MemoryService} Memory */
@@ -37,10 +39,12 @@ export function createChatEvents({ file, events, memory, sessionTurns, usage, qu
     file, log, empty: stop,
     projectAllowed: (id) => memory.archive?.eventProject(id) === true,
     changed(id, reason) {
+      webhooks.change(id, reason);
       for (const wake of readers.get(id) || []) observe(() => wake(reason));
     },
     audience: (id) => memory.archive ? eventAudience(id, memory.archive, quiet) : null,
   });
+  const webhooks = createEventWebhooks({ read: journal.read, post: webhookPost() });
   /** Native pauses persist between turns. Only hold the same opaque reference the journal stores.
    * @type {Map<string, { id: string, replying: boolean }>} */
   const pauses = new Map();
@@ -116,6 +120,7 @@ export function createChatEvents({ file, events, memory, sessionTurns, usage, qu
     log("warn", "Could not restore MCP event readers. Event access is disabled until restart.");
   }
   return {
+    webhooks,
     list: journal.list,
     prepare: journal.prepare,
     /** @param {string} id */
@@ -173,6 +178,7 @@ export function createChatEvents({ file, events, memory, sessionTurns, usage, qu
     },
     close() {
       stop();
+      webhooks.close();
       for (const group of readers.values()) for (const wake of group) observe(() => wake("shutdown"));
       readers.clear();
       journal.close();

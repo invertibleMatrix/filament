@@ -4,6 +4,7 @@
 import { sendJson } from "../app/pipeline/respond.js";
 import { EVENTS_EXTENSION, EVENTS_PROTOCOL, eventArguments, eventCatalog, knownEvent } from "../core/mcp-events.js";
 import { EventReadError } from "../services/mcp-event-journal.js";
+import { SubscriptionError } from "../services/mcp-event-webhooks.js";
 import { writeHeld } from "./events.js";
 import { readBody } from "./guards.js";
 
@@ -19,6 +20,11 @@ const internal = { code: -32603, message: "Event reader unavailable" };
 
 /** @param {unknown} error */
 function failure(error) {
+  if (error instanceof SubscriptionError) {
+    if (error.reason === "missing") return { code: -32023, message: "NotFound", data: { kind: "subscription" } };
+    if (error.reason === "full") return { code: -32025, message: "ResourceExhausted", data: { limit: "subscriptions", max: error.max } };
+    return { code: -32026, message: "Unsupported", data: { feature: "deliveryMode" } };
+  }
   if (!(error instanceof EventReadError)) return internal;
   return error.reason === "access" ? forbidden : invalid;
 }
@@ -200,7 +206,7 @@ export async function serveEvents(req, res, feed, version, maxBodyBytes) {
     if (params.cursor != null) return reject(invalid);
     return result({ events: eventCatalog(grant, Date.now()) });
   }
-  if (method !== "events/poll" && method !== "events/stream") return reject({ code: -32601, message: "Method not found" });
+  if (!named) return reject({ code: -32601, message: "Method not found" });
   const { name, cursor, maxEvents, maxAgeMs, heartbeatMs } = params;
   if (!knownEvent(name)) return reject({ code: -32023, message: "NotFound", data: { kind: "event" } });
   if (!eventArguments(params.arguments)) return reject(invalid);
@@ -208,6 +214,8 @@ export async function serveEvents(req, res, feed, version, maxBodyBytes) {
   if (push && heartbeatMs !== undefined && (!Number.isSafeInteger(heartbeatMs) || heartbeatMs < 1)) return reject(invalid);
 
   try {
+    if (method === "events/subscribe") return result(feed.webhooks.subscribe(grant, params));
+    if (method === "events/unsubscribe") return result(feed.webhooks.unsubscribe(grant, params));
     const page = feed.read(grant.id, name, { args: params.arguments, cursor, maxEvents: push ? undefined : maxEvents, maxAgeMs });
     if (push) return streamEvents(res, feed, grant, id, params, page);
     return result({

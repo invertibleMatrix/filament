@@ -1,6 +1,8 @@
 // @ts-check
 import { test } from "node:test";
 import { Writable } from "node:stream";
+import { randomBytes } from "node:crypto";
+import { ownerHeaders } from "../src/services/owner.js";
 import { streamEvents } from "../src/http/mcp-events.js";
 import assert from "node:assert/strict";
 import { startApp } from "./helpers/app.js";
@@ -250,4 +252,83 @@ test("a healthy reader can drain a replay page larger than the socket buffer", a
     assert.equal(output.destroyed, false);
     assert.deepEqual(turns, Array.from({ length: 50 }, (_, i) => i + 1));
   } finally { output.destroy(); }
+});
+
+test("only an owner-approved reader discovers and manages webhook delivery", async (t) => {
+  const { feed, call, selection, settle, shim } = await reader(t);
+  // Delivery to this address is refused locally, before a connection.
+  const url = "https://127.0.0.1/receiver/stream?private=channel";
+  const secret = "whsec_" + randomBytes(32).toString("base64");
+  const delivery = { mode: "webhook", url, secret };
+  const subscribe = { name, delivery };
+  const unsubscribe = { name, delivery: { url } };
+  const made = feed.prepare({ ...selection, callbackUrl: url, lifetimeMs: 60000 });
+  const headers = { authorization: "Bearer " + made.token };
+  const grant = feed.activate(made.grant.id);
+  assert.ok(grant);
+  const plain = await (await call("events/list")).json();
+  assert.deepEqual(plain.result.events[0].delivery, ["poll", "push"]);
+  const types = await (await call("events/list", {}, headers)).json();
+  assert.deepEqual(types.result.events[0].delivery, ["poll", "push", "webhook"]);
+  assert.equal((await (await call("events/subscribe", subscribe)).json()).error.code, -32024);
+  assert.equal((await (await call("events/subscribe", subscribe, { ...headers, "mcp-name": "flow.changed" })).json()).error.code, -32020);
+  for (const [fields, code] of [
+    [{ ...delivery, url: url + "2" }, -32024], [{ ...delivery, secret: "invalid" }, -32602],
+    [{ ...delivery, mode: "push" }, -32026], [{ ...delivery, mode: undefined }, -32602],
+  ]) {
+    const bad = await (await call("events/subscribe", { name, delivery: fields }, headers)).json();
+    assert.equal(bad.error.code, code);
+    assert.ok(!JSON.stringify(bad).includes(secret));
+  }
+  const first = await (await call("events/subscribe", subscribe, headers)).json();
+  assert.equal(first.result.resultType, "complete");
+  assert.ok(first.result.id.startsWith("sub_"));
+  assert.equal(Date.parse(first.result.refreshBefore), grant.expiresAt);
+  assert.equal(first.result.deliveryStatus.lastError, null);
+  assert.ok(first.result.cursor);
+  settle(1);
+  const owner = ownerHeaders(shim.dataDir, shim.url);
+  const grants = async () => (await shim.api("/api/mcp-events", { headers: owner })).json();
+  await until(async () => {
+    const rows = (await grants()).grants;
+    return rows.find((/** @type {any} */ g) => g.id === grant.id)?.webhook.subscriptions?.[0]?.deliveryStatus.lastError === "connection_refused";
+  }, "the owner to see a local refusal");
+  const again = await (await call("events/subscribe", { ...subscribe, cursor: first.result.cursor }, headers)).json();
+  assert.equal(again.result.id, first.result.id);
+  assert.equal(again.result.cursor, first.result.cursor);
+  assert.equal(again.result.deliveryStatus.lastError, "connection_refused");
+  const visible = JSON.stringify([types, first, again, await grants()]);
+  for (const hidden of [secret, made.token, "private=channel", "receiver/stream", grant.webhook?.digest]) {
+    assert.ok(hidden && !visible.includes(hidden));
+  }
+  const end = await (await call("events/unsubscribe", unsubscribe, headers)).json();
+  assert.equal(end.result.resultType, "complete");
+  const absent = await (await call("events/unsubscribe", unsubscribe, headers)).json();
+  assert.equal(absent.error.code, -32023);
+  assert.equal(absent.error.data.kind, "subscription");
+  assert.ok((await call("events/subscribe", subscribe, headers)).ok);
+  assert.equal(feed.webhooks.list(grant.id).length, 1);
+  assert.equal(feed.revoke(grant.id), true);
+  assert.deepEqual(feed.webhooks.list(grant.id), []);
+  assert.equal((await call("events/subscribe", subscribe, headers)).status, 401);
+});
+
+test("a refused renewal retires active subscriptions even if the owner restores the project", async (t) => {
+  const { feed, call, selection, db } = await reader(t);
+  for (const chatId of [null, selection.chatId]) {
+    const url = "https://127.0.0.1/receiver";
+    const made = feed.prepare({ ...selection, chatId, callbackUrl: url, lifetimeMs: 60000 });
+    const grant = feed.activate(made.grant.id);
+    assert.ok(grant);
+    const delivery = { mode: "webhook", url, secret: "whsec_" + randomBytes(32).toString("base64") };
+    const headers = { authorization: "Bearer " + made.token };
+    const renew = () => call("events/subscribe", { name, delivery }, headers);
+    assert.equal((await renew()).status, 200);
+    db.setProjectArchived(selection.projectId, true);
+    assert.equal((await renew()).status, 401);
+    db.setProjectArchived(selection.projectId, false);
+    assert.deepEqual(feed.webhooks.list(grant.id), []);
+    assert.equal((await renew()).status, 200);
+    feed.revoke(grant.id);
+  }
 });

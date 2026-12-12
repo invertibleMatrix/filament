@@ -245,7 +245,11 @@ export function createEventJournal({ file, audience, projectAllowed, now = Date.
   function authenticate(token) {
     if (!db || typeof token !== "string" || !token.startsWith("fev_")) return null;
     const grant = scopeOf(db.prepare("SELECT id, scope, expires FROM grants WHERE digest = ?").get(sha256(token)), now());
-    return grant && allowed(grant, grant.chatId) ? grant : null;
+    if (!grant || allowed(grant, grant.chatId)) return grant;
+    // An inaccessible grant is rejected before the request reaches its reader.
+    // End existing deliveries too, even if access returns before their expiry.
+    changed(grant.id, "revoke");
+    return null;
   }
 
   // State and the occurrence it produced commit together. Resolving an input requires an

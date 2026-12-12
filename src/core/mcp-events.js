@@ -56,7 +56,10 @@ function active(grant, now) {
 
 /** @param {EventGrant | null} grant @param {number} now */
 export function eventCatalog(grant, now) {
-  return active(grant, now) ? structuredClone(types.filter((t) => grant.events.includes(t.name))) : [];
+  if (!active(grant, now)) return [];
+  const offered = structuredClone(types.filter((t) => grant.events.includes(t.name)));
+  if (grant.webhook) for (const type of offered) type.delivery.push("webhook");
+  return offered;
 }
 
 export const eventTypes = () => types.map(({ name, description }) => ({ name, description }));
