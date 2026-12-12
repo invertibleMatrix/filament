@@ -187,6 +187,44 @@ test("a workspace keeps its place until its chat goes", async (t) => {
   assert.ok(!r.copies.get(copy.id));
 });
 
+test("an ordinary checkout clears only the evicted workspace's pins and captures in its mirror", async (t) => {
+  const p = selected(t, false);
+  const r = receiver(t, { takes: groupTakes, maxCopies: 2 });
+  const place = () => r.agents.copyPlace(p, { sent: sendsKept(null), ask: async () => true });
+  const { copy: old } = await place();
+  const { copy: live } = await place();
+  assert.ok(old?.set && live?.set && old.id !== live.id);
+  const member = r.copies.get(old.id)?.group?.members[0];
+  assert.ok(member);
+  const { project, repo, commit, prefix } = member;
+  const store = r.copies.storeOf(r.device, project, { make: false, repo });
+  assert.ok(store.ok);
+  const mirror = join(store.folder, MIRROR);
+  const refs = () => gitIn(mirror, "for-each-ref", "--format=%(refname)").split(/\r?\n/);
+  const captures = [];
+  for (const c of [old, live]) {
+    const dir = join(c.folder, prefix);
+    writeFileSync(join(dir, "src/a.js"), c.id);
+    const pin = "set-" + c.id;
+    const captured = await captureCopy(mirror, dir, { pin, bundle: false });
+    assert.ok(captured.ok && !captured.unchanged);
+    const index = join(mirror, "filament-capture", pin + "." + captured.base);
+    assert.ok(refs().includes(send.BACK_REF_PREFIX + pin));
+    assert.ok(existsSync(index));
+    captures.push({ pin, index, keep: c === live });
+  }
+  r.copies.release(old.id);
+  const single = await r.s.place(r.device, { project, repo, commit });
+  assert.ok("copy" in single);
+  assert.ok(!r.copies.get(old.id) && r.copies.get(live.id));
+  const remaining = refs();
+  for (const { pin, index, keep } of captures) {
+    assert.equal(remaining.includes(send.PINNED_REF_PREFIX + pin), keep);
+    assert.equal(remaining.includes(send.BACK_REF_PREFIX + pin), keep);
+    assert.equal(existsSync(index), keep);
+  }
+});
+
 test("an incomplete workspace or a replaced checkout cannot take a turn", async (t) => {
   const p = selected(t);
   let fail = true;

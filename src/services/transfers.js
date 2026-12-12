@@ -471,7 +471,7 @@ export function createTransfers({ copies, take, haves: havesOf, has = null, chec
       try {
         out = await inMirror(w.mirror, () => {
           copies.hold?.(id, CHECKOUT_HOLD_MS);
-          return /** @type {NonNullable<typeof checkout>} */ (checkout)(w.mirror, folder, commit, { pin: basename(folder), root: copies.root ?? null });
+          return /** @type {NonNullable<typeof checkout>} */ (checkout)(w.mirror, folder, commit, { pin: basename(folder), root: copies.root ?? null, groupPin: copies.groupPin });
         });
       } catch (/** @type {any} */ e) {
         out = { ok: false, error: `the copy could not be checked out: ${String(e?.message || e).slice(0, 300)}` };
