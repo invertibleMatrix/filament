@@ -23,6 +23,7 @@ function fixture(t, capacity = 10, retentionMs = 10000) {
   const state = { now: start, visible: true, child: false, projectId };
   const open = () => createEventJournal({
     file, capacity, retentionMs, now: () => state.now,
+    projectAllowed: (id) => id === projectId,
     audience: (id) => state.visible ? { chatId: id, projectId: state.projectId, child: state.child } : null,
   });
   let journal = open();
@@ -328,4 +329,57 @@ test("open inputs and flow changes survive restart independently of replay histo
     assert.equal(db.prepare("SELECT count(*) AS n FROM occurrences").get()?.n, 0);
     assert.equal(db.prepare("SELECT count(*) AS n FROM transitions").get()?.n, 0);
   } finally { db.close(); }
+});
+
+test("a moving retention floor cannot trap a reader in empty gap pages", (t) => {
+  const { journal, scope } = fixture(t, 3);
+  const id = journal.issue(scope).grant.id;
+  let cursor = journal.read(id, name).cursor;
+  for (let turn = 1; turn <= 4; turn++) journal.capture(turnEvent(chatId, { turn }));
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const page = journal.read(id, name, { cursor });
+    if (page.events.length) {
+      assert.ok(!page.truncated);
+      assert.deepEqual(page.events.at(-1)?.event.data, { chatId, turn: 4 + attempt, outcome: "done" });
+      return;
+    }
+    assert.ok(page.truncated);
+    cursor = page.cursor;
+    journal.capture(turnEvent(chatId, { turn: 5 + attempt }));
+  }
+  assert.fail("no retained turn reached the reader");
+});
+
+for (const burst of [3, 4]) test(`a second gap recovers with ${burst} writes per poll in a four-entry journal`, (t) => {
+  const { journal, scope } = fixture(t, 4);
+  const id = journal.issue(scope).grant.id;
+  let cursor = journal.read(id, name).cursor;
+  let turn = 0;
+  function write(count) {
+    for (let i = 0; i < count; i++) journal.capture(turnEvent(chatId, { turn: ++turn }));
+  }
+  write(5);
+  for (let i = 0; i < 2; i++) {
+    const gap = journal.read(id, name, { cursor });
+    assert.ok(gap.truncated);
+    assert.deepEqual(gap.events, []);
+    cursor = gap.cursor;
+    write(burst);
+  }
+  const page = journal.read(id, name, { cursor });
+  assert.equal(page.truncated, false);
+  assert.deepEqual(page.events.map(({ event }) => event.data),
+    Array.from({ length: burst }, (_, i) => ({ chatId, turn: turn - burst + i + 1, outcome: "done" })));
+});
+
+test("a retry changing a turn's outcome survives restart, with duplicate notifications suppressed", (t) => {
+  const f = fixture(t);
+  const id = f.journal.issue(f.scope).grant.id;
+  const cursor = f.journal.read(id, name).cursor;
+  for (const failed of [true, true]) f.journal.capture(turnEvent(chatId, { turn: 3, failed }));
+  const journal = f.restart();
+  for (const failed of [false, false]) journal.capture(turnEvent(chatId, { turn: 3, failed }));
+  const seen = journal.read(id, name, { cursor }).events;
+  assert.deepEqual(seen.map((item) => item.event.data), ["failed", "done"].map((outcome) => ({ chatId, turn: 3, outcome })));
+  assert.notEqual(seen[0].event.eventId, seen[1].event.eventId);
 });

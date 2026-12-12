@@ -346,6 +346,10 @@ export const viewed = (/** @type {any} */ t) => !t.meta?.command && !t.meta?.rew
 export const apartTurn = (t) => !!t?.meta?.apart;
 /** A key of a row's meta column in SQL, null where the column holds no JSON. @param {string} col @param {string} key */
 const jsonAt = (col, key) => `(CASE WHEN json_valid(${col}) THEN json_extract(${col}, '$.${key}') END)`;
+
+const EVENT_PROJECT = `CASE WHEN p.settings_json IS NULL THEN 1 WHEN json_valid(p.settings_json) THEN
+  json_type(p.settings_json) = 'object' AND NOT COALESCE(json_extract(p.settings_json, '$.display.archived'), 0)
+  ELSE 0 END`;
 // A short human-readable preview of a stored message: its text, or the tool calls it makes when it has no text.
 function previewOf(msg, capChars = 400) {
   const t = textOfMessage(msg);
@@ -2608,6 +2612,11 @@ export class Archive {
     const head = this.chainHead(chainId);
     return head && { ...head, meta: this.metaOf(head.id, keys) || {} };
   }
+  /** @param {string} projectId */
+  eventProject(projectId) {
+    return !!this.#q(`SELECT 1 FROM projects p WHERE p.id = ? AND ${EVENT_PROJECT}`).get(projectId);
+  }
+
   /**
    * Read visibility and parentage together, without the title, preview or settings. An unreadable
    * meta cannot stand in for a chat with no privacy flags when deciding who can see its events.
@@ -2620,9 +2629,7 @@ export class Archive {
       c.parent_id IS NOT NULL OR EXISTS (
         SELECT 1 FROM links WHERE src = c.id AND type IN ('thread', 'beside', 'forked')
       ) AS child FROM chains c JOIN projects p ON p.id = c.project_id WHERE c.id = ?
-        AND CASE WHEN p.settings_json IS NULL THEN 1 WHEN json_valid(p.settings_json) THEN
-          json_type(p.settings_json) = 'object' AND NOT COALESCE(json_extract(p.settings_json, '$.display.archived'), 0)
-          ELSE 0 END
+        AND ${EVENT_PROJECT}
         AND CASE WHEN c.meta_json IS NULL THEN 1
         WHEN json_valid(c.meta_json) THEN json_type(c.meta_json) = 'object' ELSE 0 END`)
       .get(...keys.flatMap((k) => [k, metaPath(k)]), chainId);

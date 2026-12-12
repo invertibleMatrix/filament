@@ -4304,6 +4304,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       responsesDoor,
       mcp,
       memoryMcp,
+      mcpEvents,
       connectors,
       admin: handleAdmin,
       artifacts: artifactsHere,

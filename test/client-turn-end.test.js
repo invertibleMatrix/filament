@@ -294,6 +294,9 @@ describe("an outside client's turn ends where its loop ends", () => {
       await send("/v1/messages", { model: "m-1", max_tokens: 100, messages: first }, sid, folder);
       const chain = chainOf(sid);
       const project = archive.getChain(chain)?.project_id;
+      const feed = shim.app.mcpEvents;
+      const { grant } = feed.issue({ projectId: project, chatId: chain, events: ["turn.settled"], expiresAt: Date.now() + 60000 });
+      const cursor = feed.read(grant.id, "turn.settled").cursor;
       const made = await shim.api(`/api/space/${encodeURIComponent(project)}`, { method: "POST", body: {} });
       assert.equal(made.status, 200, await made.clone().text());
       /** The chat's line in its project's What happened. */
@@ -329,6 +332,10 @@ describe("an outside client's turn ends where its loop ends", () => {
       }, "the leg's end read into What happened");
       assert.equal(read.id, said.id, "the same line");
       assert.match(read.text, /finished a turn/, "the turn counted once");
+      const page = feed.read(grant.id, "turn.settled", { cursor });
+      assert.deepEqual(page.events.map(({ event }) => event.data),
+        ["failed", "done"].map((outcome) => ({ chatId: chain, turn: 2, outcome })));
+      feed.revoke(grant.id);
     } finally {
       scripted = null;
       await removeDirs(folder);

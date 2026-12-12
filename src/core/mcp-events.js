@@ -59,17 +59,23 @@ export function eventCatalog(grant, now) {
   return active(grant, now) ? structuredClone(types.filter((t) => grant.events.includes(t.name))) : [];
 }
 
+/** @param {string} name */
+export const knownEvent = (name) => types.some((t) => t.name === name);
+
+/** @param {unknown} args @returns {args is {chatId?: string} | undefined} */
+export function eventArguments(args) {
+  return args === undefined || (!!args && typeof args === "object" && !Array.isArray(args) &&
+    Object.keys(args).every((k) => k === "chatId") && (!("chatId" in args) || isChat(args.chatId)));
+}
+
 /** A request can narrow a grant to one chat. The project always comes from the grant.
  * @param {EventGrant | null} grant @param {string} name @param {unknown} args @param {number} now
  * @returns {EventFilter | null}
  */
 export function eventFilter(grant, name, args, now) {
-  if (!active(grant, now) || !grant.events.includes(name) || !types.some((t) => t.name === name)) return null;
-  if (args === undefined) return { name, chatId: grant.chatId };
-  if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).some((k) => k !== "chatId")) return null;
-  if (!("chatId" in args)) return { name, chatId: grant.chatId };
-  if (!isChat(args.chatId) || (grant.chatId && args.chatId !== grant.chatId)) return null;
-  return { name, chatId: args.chatId };
+  if (!active(grant, now) || !grant.events.includes(name) || !knownEvent(name) || !eventArguments(args)) return null;
+  if (grant.chatId && args?.chatId && args.chatId !== grant.chatId) return null;
+  return { name, chatId: args?.chatId ?? grant.chatId };
 }
 
 const EXCLUDED = ["archived", "hidden", "routine", "ask", "agentDevice", "namedApart", "remoteThread"];

@@ -16,6 +16,7 @@ import { listModels } from "../app/models.js";
 import { createRouter } from "./router.js";
 import { PAIR_PAGE, readBody, checkInboundAuth, cookieAgain, cookieDevice, endsWithDevice, hostAllowed, hostNameOf, modelsDevice, onTailnetDoor, ownerOf, sendsDeviceKey, whoIs } from "./guards.js";
 import { originAllowed } from "./memory-mcp.js";
+import { serveEvents } from "./mcp-events.js";
 import { isHouseCall } from "../services/house.js";
 import { lendModels, modelsLentTo } from "../services/devices.js";
 import { selfAddress } from "../services/config/store.js";
@@ -209,6 +210,7 @@ export const STILL_OPENING = "Filament is still opening memory; try again in a m
  * @param {any} front.responsesDoor  createResponsesFrontDoor's result
  * @param {any} front.mcp  the MCP tool server
  * @param {any} front.memoryMcp  `/mcp/memory`, memory as a service (MemoryMcp)
+ * @param {ReturnType<typeof import("../app/sessions/mcp-events.js").createChatEvents>} [front.mcpEvents]
  * @param {ReturnType<typeof import("./mcp-connector.js").createConnectorDoor> | null} [front.connectors]  `/mcp/c/…`, a
  *   chat's signed-in connector as its coding agent reaches it (the owner's of 11-07)
  * @param {any} front.admin  createAdminHandler's result
@@ -242,6 +244,7 @@ export function createFrontDoor({
   responsesDoor,
   mcp,
   memoryMcp,
+  mcpEvents,
   connectors = null,
   admin,
   artifacts,
@@ -448,6 +451,7 @@ export function createFrontDoor({
         // refuses one; a token that names no session is answered before its body is read; a body past the cap is a 413.
         const origin = lowerHeaders(req.headers).origin;
         if (!originAllowed(origin, config.get().server)) return sendJson(res, 403, { error: `a page at ${String(origin).slice(0, 80)} may not reach an agent's tools` });
+        if (p === "/mcp/events" && mcpEvents) return await serveEvents(req, res, mcpEvents, VERSION, config.get().server.maxBodyBytes);
         // Grok Build's hook before its calls (grok-ask.js), at its conversation's own address: its turn answers, and Grok's
         // own ask, the chat's switch, where Filament has nothing to say — an address no conversation holds among them.
         const asked = GROK_ASK_AT.exec(p);

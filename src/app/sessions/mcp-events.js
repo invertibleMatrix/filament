@@ -8,6 +8,7 @@ import { PAUSE_KINDS } from "../agent/turn.js";
 /** @typedef {import("../../services/memory/index.js").MemoryService} Memory */
 /** @typedef {import("../../services/session-turns.js").SessionTurns} Turns */
 /** @typedef {import("../../services/records.js").UsageStore} Usage */
+/** @typedef {(reason: "change" | "revoke" | "shutdown") => void} Reader */
 
 /**
  * @param {string} chainId @param {Memory} memory @param {Turns | undefined} sessionTurns
@@ -29,8 +30,15 @@ export function waitingPause(chainId, memory, sessionTurns, usage) {
  *   watchLapse: (id: string) => unknown, log: (level: string, msg: string) => void }} options
  */
 export function createChatEvents({ file, events, memory, sessionTurns, usage, quiet, watchLapse, log }) {
+  /** One wake per reader, with all pending occurrences still in the journal.
+   * @type {Map<string, Set<Reader>>} */
+  const readers = new Map();
   const journal = createEventJournal({
     file, log, empty: stop,
+    projectAllowed: (id) => memory.archive?.eventProject(id) === true,
+    changed(id, reason) {
+      for (const wake of readers.get(id) || []) observe(() => wake(reason));
+    },
     audience: (id) => memory.archive ? eventAudience(id, memory.archive, quiet) : null,
   });
   /** Native pauses persist between turns. Only hold the same opaque reference the journal stores.
@@ -111,6 +119,16 @@ export function createChatEvents({ file, events, memory, sessionTurns, usage, qu
     list: journal.list,
     read: journal.read,
     authenticate: journal.authenticate,
+    /** @param {string} id @param {Reader} wake */
+    follow(id, wake) {
+      const group = readers.get(id) || new Set();
+      readers.set(id, group);
+      group.add(wake);
+      return () => {
+        group.delete(wake);
+        if (!group.size) readers.delete(id);
+      };
+    },
     /** @param {Parameters<typeof journal.issue>[0]} selection */
     issue(selection) {
       const result = journal.issue(selection);
@@ -148,6 +166,8 @@ export function createChatEvents({ file, events, memory, sessionTurns, usage, qu
     },
     close() {
       stop();
+      for (const group of readers.values()) for (const wake of group) observe(() => wake("shutdown"));
+      readers.clear();
       journal.close();
     },
   };

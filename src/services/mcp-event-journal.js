@@ -30,7 +30,8 @@ const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS by_age ON occurrences (owner, at);
   CREATE INDEX IF NOT EXISTS by_type ON occurrences (owner, name, seq);
-  CREATE UNIQUE INDEX IF NOT EXISTS by_turn ON occurrences (owner, chat, turn) WHERE turn IS NOT NULL;
+  DROP INDEX IF EXISTS by_turn;
+  CREATE INDEX IF NOT EXISTS last_settlement ON occurrences (owner, chat, turn, seq DESC) WHERE turn IS NOT NULL;
   CREATE TABLE IF NOT EXISTS transitions (
     owner TEXT NOT NULL REFERENCES grants(id) ON DELETE CASCADE, chat TEXT NOT NULL,
     source TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (owner, chat, source)
@@ -57,17 +58,19 @@ function allows(grant, who) {
 
 /** @param {Uint8Array} key @param {Filter} filter */
 function positions(key, filter) {
-  /** @param {number} seq */
-  function encode(seq) {
-    const mac = createHmac("sha256", key).update(JSON.stringify([filter.name, filter.chatId, seq])).digest("base64url");
-    return seq + "." + mac;
+  /** @param {number} seq @param {boolean} [gap] */
+  function encode(seq, gap = false) {
+    const position = gap ? "g" + seq : seq;
+    const mac = createHmac("sha256", key).update(JSON.stringify([filter.name, filter.chatId, position])).digest("base64url");
+    return position + "." + mac;
   }
   /** @param {string} cursor */
   function decode(cursor) {
     if (typeof cursor !== "string" || cursor.length > 64) throw new EventReadError("cursor");
-    const seq = Number(cursor.split(".", 1)[0]);
-    if (!Number.isSafeInteger(seq) || seq < 0 || !same(encode(seq), cursor)) throw new EventReadError("cursor");
-    return seq;
+    const gap = cursor.startsWith("g");
+    const seq = Number(cursor.slice(gap ? 1 : 0).split(".", 1)[0]);
+    if (!Number.isSafeInteger(seq) || seq < 0 || !same(encode(seq, gap), cursor)) throw new EventReadError("cursor");
+    return { seq, gap };
   }
   return { encode, decode };
 }
@@ -85,11 +88,11 @@ function open(file) {
 }
 
 /**
- * @param {{ file: string, audience: (chat: string) => Audience | null, now?: () => number,
- *   capacity?: number, retentionMs?: number, changed?: (id: string) => void, empty?: () => void,
+ * @param {{ file: string, audience: (chat: string) => Audience | null, projectAllowed: (id: string) => boolean, now?: () => number,
+ *   capacity?: number, retentionMs?: number, changed?: (id: string, reason: "change" | "revoke") => void, empty?: () => void,
  *   log?: (level: string, message: string) => void }} options
  */
-export function createEventJournal({ file, audience, now = Date.now, capacity = 4096, retentionMs = 86400000, changed = () => {}, empty = () => {}, log = () => {} }) {
+export function createEventJournal({ file, audience, projectAllowed, now = Date.now, capacity = 4096, retentionMs = 86400000, changed = () => {}, empty = () => {}, log = () => {} }) {
   /** @type {DatabaseSync | null} */
   let db = null;
   let closed = false;
@@ -123,7 +126,7 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
   /** @param {string} id */
   function revoke(id) {
     if (!db?.prepare("DELETE FROM grants WHERE id = ?").run(id).changes) return false;
-    changed(id);
+    changed(id, "revoke");
     return true;
   }
 
@@ -131,7 +134,7 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
   function expire(at) {
     if (!db) return;
     const gone = db.prepare("DELETE FROM grants WHERE expires <= ? RETURNING id").all(at);
-    for (const row of gone) changed(String(row.id));
+    for (const row of gone) changed(String(row.id), "revoke");
   }
 
   /** @param {Record<string, import("node:sqlite").SQLOutputValue> | undefined} row @param {number} at @returns {Grant | null} */
@@ -151,6 +154,13 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
       .map((row) => scopeOf(row, at)).filter((grant) => grant !== null);
   }
 
+  /** @param {Grant} grant @param {string | null} chatId */
+  function allowed(grant, chatId) {
+    if (chatId === null) return projectAllowed(grant.projectId);
+    const who = audience(chatId);
+    return who?.chatId === chatId && allows(grant, who);
+  }
+
   /** @param {Omit<Grant, "id" | "issuedAt">} selection */
   function issue({ projectId, chatId, events, expiresAt }) {
     if (closed) throw new Error("Event journal has closed");
@@ -158,7 +168,7 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
     const grant = { id: randomUUID(), projectId, chatId, events, issuedAt, expiresAt };
     const catalog = eventCatalog(grant, issuedAt);
     if (!catalog.length || catalog.length !== events.length) throw new EventReadError("params");
-    if (chatId !== null && !allows(grant, audience(chatId))) throw new EventReadError("access");
+    if (!allowed(grant, chatId)) throw new EventReadError("access");
     const token = "fev_" + randomBytes(32).toString("base64url");
     db ??= open(file);
     expire(issuedAt);
@@ -171,7 +181,8 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
   /** @param {string} token */
   function authenticate(token) {
     if (!db || typeof token !== "string" || !token.startsWith("fev_")) return null;
-    return scopeOf(db.prepare("SELECT id, scope, expires FROM grants WHERE digest = ?").get(sha256(token)), now());
+    const grant = scopeOf(db.prepare("SELECT id, scope, expires FROM grants WHERE digest = ?").get(sha256(token)), now());
+    return grant && allowed(grant, grant.chatId) ? grant : null;
   }
 
   // State and the occurrence it produced commit together. Resolving an input requires an
@@ -180,8 +191,12 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
    * @param {"live" | "replying" | "recover"} mode */
   function transition(store, id, { name, data }, visible, mode) {
     if ("turn" in data) {
-      return visible && !store.prepare("SELECT 1 FROM occurrences WHERE owner = ? AND chat = ? AND turn = ?")
+      // A client can finish the same turn again after an upstream failure.
+      if (!visible) return false;
+      const last = store.prepare(`SELECT json_extract(record, '$.event.data.outcome') AS outcome
+        FROM occurrences WHERE owner = ? AND chat = ? AND turn = ? ORDER BY seq DESC LIMIT 1`)
         .get(id, data.chatId, data.turn);
+      return last?.outcome !== data.outcome;
     }
     const source = "flowId" in data ? data.flowId : data.inputId;
     const key = [id, data.chatId, source];
@@ -263,7 +278,7 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
       db.exec("ROLLBACK");
       throw e;
     }
-    for (const id of wake) changed(id);
+    for (const id of wake) changed(id, "change");
   }
 
   /** @param {string} id @param {string} name @param {ReadOptions} [options] */
@@ -272,22 +287,24 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
     const row = db?.prepare("SELECT id, scope, expires, floor, head, cursor_key FROM grants WHERE id = ?").get(id);
     const grant = scopeOf(row, at);
     const filter = eventFilter(grant, name, args, at);
-    if (!db || !row || !grant || !filter ||
-        (filter.chatId !== null && !allows(grant, audience(filter.chatId)))) throw new EventReadError("access");
+    if (!db || !row || !grant || !filter || !allowed(grant, filter.chatId)) throw new EventReadError("access");
     if (!Number.isSafeInteger(maxEvents) || maxEvents < 1 ||
         (maxAgeMs !== undefined && (!Number.isSafeInteger(maxAgeMs) || maxAgeMs < 0))) throw new EventReadError("params");
     const head = Number(row.head);
     const { encode, decode } = positions(/** @type {Uint8Array} */ (row.cursor_key), filter);
-    const since = cursor === null ? head : decode(cursor);
+    const { seq: since, gap } = cursor === null ? { seq: head, gap: false } : decode(cursor);
     if (since > head) throw new EventReadError("cursor");
     const expired = aged(db, id, at - retentionMs);
     if (expired) discard(db, id, expired);
     const missing = name === "input.resolved" ? db.prepare("SELECT seq FROM input_gaps WHERE owner = ?").get(id) : null;
     const floor = Math.max(Number(row.floor), Number(missing?.seq || 0), expired,
       maxAgeMs === undefined ? 0 : aged(db, id, at - maxAgeMs));
-    const first = Math.max(since, floor);
-    const truncated = first > since;
-    const start = encode(first);
+    const truncated = floor > since;
+    // The first gap preserves every survivor. If that recovery cursor was
+    // itself overtaken, report the second gap at the head so a full window
+    // of writes can arrive before the next poll.
+    const first = truncated ? (gap ? head : floor) : since;
+    const start = encode(first, truncated);
     /** @type {{event: Occurrence, cursor: string}[]} */
     const events = [];
     let last = first;
@@ -312,7 +329,7 @@ export function createEventJournal({ file, audience, now = Date.now, capacity = 
         events.push({ event: record.event, cursor: encode(last) });
       }
     }
-    return { events, start, cursor: encode(truncated || hasMore ? last : head), truncated, hasMore };
+    return { events, start, cursor: truncated ? start : encode(hasMore ? last : head), truncated, hasMore };
   }
 
   // Only interrupted sources need reconciliation on startup. Never return raw input ids.
