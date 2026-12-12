@@ -3,11 +3,11 @@
 // A grant is a separate read permission issued by the owner. An MCP turn never supplies one.
 import { randomUUID } from "node:crypto";
 import { FLOW_STATES } from "./flow.js";
-import { shortHash } from "./hash.js";
+import { sha256, shortHash } from "./hash.js";
 import { NO_PROJECT_ID } from "./project-id.js";
 
 /**
- * @typedef {{ id: string, projectId: string, chatId: string | null, events: readonly string[], issuedAt: number, expiresAt: number }} EventGrant
+ * @typedef {{ id: string, projectId: string, chatId: string | null, events: readonly string[], issuedAt: number, expiresAt: number, webhook?: { origin: string, digest: string } }} EventGrant
  * @typedef {{ name: string, chatId: string | null }} EventFilter
  * @typedef {{ projectId: string, chatId: string, child: boolean }} Audience
  * @typedef {NonNullable<ReturnType<typeof turnEvent> | ReturnType<typeof inputEvent> | ReturnType<typeof flowEvent>>} Fact
@@ -60,6 +60,19 @@ export function eventCatalog(grant, now) {
 }
 
 export const eventTypes = () => types.map(({ name, description }) => ({ name, description }));
+
+/** The owner authorizes an exact address. Store only its origin for display
+ * and a digest to compare when the client supplies the address.
+ * @param {unknown} address */
+export function eventCallback(address) {
+  if (typeof address !== "string" || address.length > 2048 || !/^https:\/\/[^/?#@]+(?:[/?]|$)/.test(address) ||
+      /[\s\\#\u0000-\u001f\u007f]/.test(address)) return null;
+  try {
+    const url = new URL(address);
+    if (!url.hostname || url.username || url.password || url.port === "0") return null;
+    return { origin: url.origin, digest: sha256(address) };
+  } catch { return null; }
+}
 
 /** @param {string} name */
 export const knownEvent = (name) => types.some((t) => t.name === name);

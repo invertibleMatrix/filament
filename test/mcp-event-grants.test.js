@@ -69,6 +69,30 @@ test("only the local owner can manage readers, with a desktop press to create ac
   assert.equal((await shim.api(url, { method: "DELETE", headers: owner })).status, 404);
 });
 
+test("only the owner can opt a new event grant into one callback and the API never echoes its path", async (t) => {
+  const { shim, owner, selection } = await setup(t);
+  const callbackUrl = "https://hooks.example.org/events/receiver-A?channel=review";
+  const request = { ...selection, callbackUrl };
+  assert.equal((await shim.post(path, request)).status, 403);
+  for (const bad of [null, "http://hooks.example.org", "https://user@hooks.example.org", callbackUrl + "#fragment"]) {
+    assert.equal((await shim.post(path, { ...request, callbackUrl: bad }, owner)).status, 400);
+  }
+  const created = await shim.post(path, request, owner);
+  assert.equal(created.status, 201);
+  const made = await created.json();
+  assert.deepEqual(made.grant.webhook, { origin: "https://hooks.example.org" });
+  assert.doesNotMatch(JSON.stringify(made), /receiver-A|channel=review/);
+  assert.deepEqual(shim.app.mcpEvents.list(), []);
+  const active = await shim.post(path + "/" + made.grant.id + "/activate", {}, owner);
+  assert.equal(active.status, 200);
+  const activation = await active.json();
+  assert.deepEqual(activation.grant.webhook, made.grant.webhook);
+  assert.doesNotMatch(JSON.stringify(activation), /receiver-A|channel=review/);
+  const list = await (await shim.api(path, { headers: owner })).json();
+  assert.deepEqual(list.grants[0].webhook, made.grant.webhook);
+  assert.doesNotMatch(JSON.stringify(list), /receiver-A|channel=review/);
+});
+
 test("a grant needs an explicit project, audience, event set and lifetime", async (t) => {
   const { shim, owner, selection } = await setup(t);
   for (const patch of [

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { mockTimers } from "./helpers/clock.js";
-import { flowEvent, inputEvent, turnEvent } from "../src/core/mcp-events.js";
+import { eventCallback, flowEvent, inputEvent, turnEvent } from "../src/core/mcp-events.js";
 import { createEventJournal } from "../src/services/mcp-event-journal.js";
 
 const projectId = "42c0ffee1234";
@@ -37,6 +37,35 @@ function fixture(t, capacity = 10, retentionMs = 10000) {
     restart() { journal.close(); journal = open(); return journal; },
   };
 }
+
+test("webhook consent is explicit, exact and survives restart without keeping the callback path", (t) => {
+  const f = fixture(t);
+  const pick = { chatId, projectId, events: [name], lifetimeMs: 3600000 };
+  const callbackUrl = "https://hooks.example.org/events/receiver-A?channel=review";
+  for (const bad of [null, 3, "", "//hooks.example.org", "https:///hooks.example.org", "http://hooks.example.org", "https://a@hooks.example.org", callbackUrl + "#", callbackUrl + "\n", callbackUrl + "\\"]) {
+    assert.throws(() => f.journal.prepare({ ...pick, callbackUrl: bad }), /parameters/);
+  }
+  const plain = f.journal.prepare(pick);
+  assert.equal(f.journal.activate(plain.grant.id)?.webhook, undefined);
+  const made = f.journal.prepare({ ...pick, callbackUrl });
+  assert.equal(f.journal.authenticate(made.token), null);
+  assert.equal(made.grant.webhook?.origin, "https://hooks.example.org");
+  assert.doesNotMatch(JSON.stringify(made.grant), /receiver-A|channel=review/);
+  const approved = eventCallback(callbackUrl);
+  assert.ok(approved);
+  assert.notDeepEqual(eventCallback(callbackUrl + "s"), approved);
+  assert.notDeepEqual(eventCallback(callbackUrl.replace("receiver-A", "receiver-B")), approved);
+  assert.deepEqual(f.journal.activate(made.grant.id)?.webhook, approved);
+  const journal = f.restart();
+  assert.deepEqual(journal.authenticate(made.token)?.webhook, approved);
+  assert.equal(journal.authenticate(plain.token)?.webhook, undefined);
+  const db = new DatabaseSync(f.file, { readOnly: true });
+  try {
+    assert.doesNotMatch(JSON.stringify(db.prepare("SELECT scope FROM grants").all()), /receiver-A|channel=review/);
+  } finally { db.close(); }
+  journal.revoke(made.grant.id);
+  assert.equal(journal.authenticate(made.token), null);
+});
 
 test("an unused reader creates no database and a grant can only read its own future events", (t) => {
   const { file, journal, scope, state } = fixture(t);

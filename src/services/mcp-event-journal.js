@@ -5,7 +5,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { same, sha256 } from "../core/hash.js";
-import { eventCatalog, eventFilter, eventOccurrence, eventVisible } from "../core/mcp-events.js";
+import { eventCallback, eventCatalog, eventFilter, eventOccurrence, eventVisible } from "../core/mcp-events.js";
 
 /** @typedef {import("../core/mcp-events.js").EventGrant} Grant */
 /** @typedef {import("../core/mcp-events.js").EventFilter} Filter */
@@ -176,10 +176,11 @@ export function createEventJournal({ file, audience, projectAllowed, now = Date.
     return who?.chatId === chatId && allows(grant, who);
   }
 
-  /** @param {Omit<Grant, "id" | "issuedAt">} selection */
+  /** @param {Omit<Grant, "id" | "issuedAt" | "webhook">} selection */
   function make({ projectId, chatId, events, expiresAt }, issuedAt = now()) {
     if (closed) throw new Error("Event journal has closed");
     const token = "fev_" + randomBytes(32).toString("base64url");
+    /** @type {Grant} */
     const grant = { id: randomUUID(), projectId, chatId, events, issuedAt, expiresAt };
     const catalog = eventCatalog(grant, issuedAt);
     if (!catalog.length || catalog.length !== events.length) throw new EventReadError("params");
@@ -187,11 +188,16 @@ export function createEventJournal({ file, audience, projectAllowed, now = Date.
     return { grant, token };
   }
 
-  /** @param {Pick<Grant, "projectId" | "chatId" | "events"> & {lifetimeMs: number}} selection */
-  function prepare({ lifetimeMs, ...selection }) {
+  /** @param {Pick<Grant, "projectId" | "chatId" | "events"> & {lifetimeMs: number, callbackUrl?: unknown}} selection */
+  function prepare({ lifetimeMs, callbackUrl, ...selection }) {
     if (pending.size >= 64) throw new EventReadError("limit");
     const issuedAt = now();
     const { grant, token } = make({ ...selection, expiresAt: issuedAt + lifetimeMs }, issuedAt);
+    if (callbackUrl !== undefined) {
+      const target = eventCallback(callbackUrl);
+      if (!target) throw new EventReadError("params");
+      grant.webhook = target;
+    }
     const activateBy = issuedAt + 300000;
     const timer = setTimeout(takePending, activateBy - issuedAt, grant.id);
     timer.unref();
