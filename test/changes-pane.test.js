@@ -473,6 +473,28 @@ describe("the tab in a page", () => {
     }
   });
 
+  test("discarding a deleted chat's child set requires a separate confirmation", async () => {
+    const { worktreeSetsDialog } = await import("../src/ui/harness/lib/worktree-sets.js");
+    const saved = { id: "child", version: 7, phase: "ready", root: "/r", branch: "thread/test", action: "archive",
+      discardable: true, members: [{ folder: "/src/game", dest: "/r/game", state: "ready" }] };
+    serve = (url, method) => url.startsWith("/api/git/worktree-sets?") ? { cwd: "/src", sets: [saved] }
+      : url === "/api/git/worktree-sets" && method === "POST" ? { ok: true } : undefined;
+    const page = /** @type {any} */ (doc.document.body);
+    const d = worktreeSetsDialog({ cwd: "/src" });
+    try {
+      await until(() => page.querySelectorAll(".repo-set button").length === 2, "archive and discard actions");
+      page.querySelectorAll(".repo-set button").at(-1).dispatch("click");
+      assert.equal(posted.length, 0);
+      assert.match(page.textContent, /Permanently remove/);
+      page.querySelectorAll(".zc-dialog-foot button").at(-1).dispatch("click");
+      await until(() => posted.length > 0, "confirmed");
+      assert.deepEqual(posted[0], { url: "/api/git/worktree-sets", body: { cwd: "/src", id: "child", action: "discard", version: 7 } });
+    } finally {
+      d.close();
+      posted.length = 0;
+    }
+  });
+
   test("the chat can restore an archived set from Changes without its working folder", async () => {
     const saved = { id: "kept", version: 8, phase: "archived", root: "/r", branch: "feature", action: "restore",
       members: [{ folder: "/src/game", dest: "/r/game", state: "archived" }] };

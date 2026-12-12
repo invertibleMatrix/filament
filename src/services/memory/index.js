@@ -455,11 +455,11 @@ export class MemoryService {
    * @param {string[]} ids @param {{ id: string, thread: any }[]} [remote]  read before they went (`#remoteThreadsOf`)
    * @param {{ id: string, lead: string }[]} [leads]  read before they went (`#remoteLeadsOf`)
    */
-  #sessionsDeleted(ids, remote = [], leads = []) {
+  async #sessionsDeleted(ids, remote = [], leads = []) {
     if (!ids.length) return;
     try {
       const orphaned = leads.filter((t) => ids.includes(t.lead) && !ids.includes(t.id)).map((t) => t.id);
-      this.onSessionsDeleted?.(ids, { remoteThreads: remote.filter((t) => ids.includes(t.id)), orphaned });
+      await this.onSessionsDeleted?.(ids, { remoteThreads: remote.filter((t) => ids.includes(t.id)), orphaned });
     } catch (/** @type {any} */ e) {
       this.log("warn", `memory: the sessions-deleted hook failed (${e?.message || e})`);
     }
@@ -2453,7 +2453,7 @@ export class MemoryService {
       );
     return forgotten;
   }
-  async deleteSession(chainId) {
+  async deleteSession(chainId, { rollback = false } = {}) {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
     // Legacy team chats beside it and orchestrator flow-box chats go with it: read before its links go.
     const arch = /** @type {Archive} */ (this.archive);
@@ -2468,7 +2468,7 @@ export class MemoryService {
     const owned = [...new Set([...beside, ...flowBoxes].map(String))];
     const remote = this.#remoteThreadsOf([String(chainId), ...owned]);
     const leads = this.#remoteLeadsOf([String(chainId), ...owned]);
-    const r = arch.deleteChain(chainId);
+    const r = arch.deleteChain(chainId, { rollback });
     if (!r) throw new Error("no such session");
     const gone = [String(r.id)];
     for (const id of owned) {
@@ -2482,7 +2482,7 @@ export class MemoryService {
     // One an import made is remembered as removed: a Sync does not bring it back.
     noteRemoved(this.archive, [r.key]);
     this.#listMoved(gone);
-    this.#sessionsDeleted(gone, remote, leads);
+    await this.#sessionsDeleted(gone, remote, leads);
     const forgotten = await this.#forgetAll(r.memoryIds);
     // Deleting a session is destructive and irreversible, so it gets a durable line: which session, and how much of it
     // went away. Counts and the id only — a session title is user text and ops.jsonl is kept for weeks.
@@ -2525,7 +2525,7 @@ export class MemoryService {
     if (!r) throw new Error("no such project");
     noteRemoved(this.archive, r.keys);
     this.#listMoved(null);
-    this.#sessionsDeleted((r.chainIds || []).map(String), remote, leads);
+    await this.#sessionsDeleted((r.chainIds || []).map(String), remote, leads);
     const forgotten = await this.#forgetAll(r.memoryIds);
     // Deleting a project deletes every session under it — the most destructive archive operation there is.
     this.#archiveOp(`archived project deleted: ${r.chains} session(s), ${r.turns} turn(s)`, {

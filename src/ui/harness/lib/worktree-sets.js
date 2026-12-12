@@ -7,8 +7,9 @@ import { button, confirmDialog, dialog, pageViewOnly } from "./ui.js";
 import { pickRepositories } from "./repositories.js";
 
 const actions = {
+  discard: { title: "Discard", words: "Permanently remove this deleted chat’s worktrees and branches from all repositories. Only clean worktrees without new commits can be discarded." },
   archive: { title: "Archive", words: "Remove the clean worktrees and keep their branches. Restore them before working in this chat again." },
-  restore: { title: "Restore", words: "Recreate the worktrees at their saved paths from their branches." },
+  restore: { title: "Restore", words: "Recreate the worktrees at their saved paths from their branches. Filament restores any archived parent worktrees first." },
   recover: { title: "Retry recovery", words: "Finish the interrupted cleanup. Any changed files that prevent cleanup will be left in place." },
 };
 
@@ -101,6 +102,8 @@ export function worktreeSetsDialog({ cwd = "", chain = "", root = "", changed })
         if (!root && act && !run.busy && !pageViewOnly()) {
           field.append(h("div", {}, button({ label: act.title + "…", variant: "outline", size: "sm", writes: true,
             onClick: () => void manage(result.cwd, run, act) })));
+          if (run.discardable) field.append(button({ label: "Discard…", variant: "outline", size: "sm", writes: true,
+            onClick: () => void manage(result.cwd, { ...run, action: "discard" }, actions.discard) }));
         }
         list.append(field);
       }

@@ -569,6 +569,34 @@ test("concurrent children of one set get separate branches and snapshots", { ski
   assert.deepEqual(names.sort(), ["thread/same", "thread/same-2"]);
 });
 
+test("an archived child allows archiving its parent and restores its sources first", { skip: !hasGit }, async (t) => {
+  const f = await fixture(t);
+  const sets = createWorktreeSets(f.deps);
+  const root = await sets.create(await sets.plan(await f.freeze(), { name: "parent" }), "chat");
+  const child = await sets.derive(root.id, root.root, "thread/helper", { owner: "thread" });
+  const leaf = await sets.derive(child.id, child.root, "fork", { owner: "file-chat" });
+  /** @param {string} id @param {string} action */
+  const act = (id, action) => sets.manage({ cwd: f.home, id, version: sets.read(id).version, action });
+  await assert.rejects(act(root.id, "archive"), /thread\/helper/);
+  assert.deepEqual((await sets.list({ cwd: f.outside })).sets, []);
+  await assert.rejects(sets.manage({ cwd: f.outside, id: leaf.id, version: leaf.version, action: "archive" }), /No such/);
+  const path = join(leaf.members[0].dest, "file.txt");
+  writeFileSync(path, "commit on fork");
+  git(leaf.members[0].dest, "commit", "-qam", "new work");
+  await act(leaf.id, "archive");
+  await act(child.id, "archive");
+  await assert.rejects(sets.discard(root.id), /thread\/helper/);
+  await act(root.id, "archive");
+  const again = createWorktreeSets(f.deps);
+  const { sets: rows } = await again.list({ cwd: f.home, details: true });
+  assert.equal(rows.length, 3);
+  assert.ok(rows.every((r) => r.action === "restore"));
+  await again.restore(leaf.id);
+  assert.equal(readFileSync(path, "utf8"), "commit on fork");
+  assert.equal((await again.ready(root.id, root.root)).branch, "parent");
+  assert.equal((await again.ready(child.id, child.root)).branch, "thread/helper");
+});
+
 test("nested independent repositories get non-overlapping copies", { skip: !hasGit }, async (t) => {
   const f = await fixture(t);
   const tool = repo(join(f.client, "tools", "build"), "build");

@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS project_repositories (project_id TEXT PRIMARY KEY, se
 CREATE TABLE IF NOT EXISTS worktree_sets (id TEXT PRIMARY KEY, version INTEGER NOT NULL, state_json TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS worktree_edits (set_id TEXT NOT NULL REFERENCES worktree_sets(id) ON DELETE CASCADE, n INTEGER NOT NULL, detail TEXT NOT NULL, original BLOB, PRIMARY KEY (set_id, n)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS worktree_reservations (resource TEXT PRIMARY KEY, set_id TEXT NOT NULL REFERENCES worktree_sets(id) ON DELETE CASCADE) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS worktree_retirements (set_id TEXT PRIMARY KEY REFERENCES worktree_sets(id) ON DELETE CASCADE) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS local_texts (chain_id TEXT, hash TEXT, kind TEXT, created_at INT, PRIMARY KEY (chain_id, hash)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS chains (id TEXT PRIMARY KEY, key TEXT UNIQUE, project_id TEXT, client TEXT, model TEXT, title TEXT, started_at INT, last_at INT, turns INT DEFAULT 0, parent_id TEXT, state_json TEXT, briefing TEXT, meta_json TEXT, kind TEXT DEFAULT 'interactive', preview TEXT, settings_json TEXT);
 CREATE TABLE IF NOT EXISTS turns (id INTEGER PRIMARY KEY, chain_id TEXT, n INT, started_at INT, ended_at INT, request_ids_json TEXT, model TEXT, upstream TEXT, user_hash TEXT, final_hash TEXT, work_json TEXT, input_chars INT, output_chars INT, summary TEXT, meta_json TEXT);
@@ -1664,13 +1665,20 @@ export class Archive {
    * step.
    * @param {string} where  over `chains c` @param {string} arg
    */
-  #noteGone(where, arg) {
+  #noteGone(where, arg, rollback = false) {
     const threads = "json_each(CASE WHEN json_valid(c.meta_json) THEN c.meta_json ELSE '{}' END, '$.subagentThreads')";
     this.#q(
       `INSERT OR REPLACE INTO gone_chains (id, helpers_json, at) SELECT c.id, (SELECT json_group_array(json_extract(t.value, '$.id')) FROM ${threads} t WHERE json_extract(t.value, '$.id') IS NOT NULL), ? FROM chains c WHERE ${where}`,
     ).run(this.now(), arg);
+    // A failed launch takes its own branches back. Ordinary deletes keep branches for recovery.
+    if (!rollback) this.#q(
+      `INSERT OR IGNORE INTO worktree_retirements SELECT id FROM worktree_sets
+       WHERE json_extract(state_json, '$.parentSet') IS NOT NULL AND json_extract(state_json, '$.branch') IS NOT NULL
+       AND json_extract(state_json, '$.phase') != 'archived'
+       AND json_extract(state_json, '$.owner') IN (SELECT c.id FROM chains c WHERE ${where})`,
+    ).run(arg);
   }
-  deleteChain(chainId) {
+  deleteChain(chainId, { rollback = false } = {}) {
     return this.#tx(() => {
       const ch = this.#q("SELECT * FROM chains WHERE id = ?").get(String(chainId));
       if (!ch) return null;
@@ -1696,7 +1704,7 @@ export class Archive {
       this.#q("DELETE FROM injection_ids WHERE injection_id NOT IN (SELECT id FROM injections)").run();
       this.#q("DELETE FROM fts_text WHERE chain_id = ?").run(ch.id); // the search index would otherwise grow forever on deleted chains
       this.#q("DELETE FROM fts_tri WHERE chain_id = ?").run(ch.id);
-      this.#noteGone("c.id = ?", ch.id);
+      this.#noteGone("c.id = ?", ch.id, rollback);
       this.#q("DELETE FROM chains WHERE id = ?").run(ch.id);
       this.#native.delete(String(ch.id));
       this.#chainFacts.delete(String(ch.id));
@@ -2768,6 +2776,17 @@ export class Archive {
   worktreeSetOf(chainId) {
     return this.#chainFactsEntry(chainId)?.worktreeSet || null;
   }
+  /** Even archived conversation forks may still need the same branches.
+   * @param {string} id @param {string} owner */
+  orphanedWorktreeSet(id, owner) {
+    return !!this.#q("SELECT 1 FROM gone_chains WHERE id = ?").get(owner) && !this.hasChain(owner) &&
+      !this.#q("SELECT 1 FROM chains WHERE CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.worktreeSet') END = ? LIMIT 1").get(id);
+  }
+  /** @param {string} owner */
+  orphanedWorker(owner) {
+    return !!this.#q("SELECT 1 FROM gone_chains g, json_each(g.helpers_json) t WHERE t.value = ? LIMIT 1").get(owner) &&
+      !this.threadsNamed([owner]).length;
+  }
   /** A coordinated checkout has no single Git parent to name its project. @param {string} chainId */
   worktreeProjectOf(chainId) {
     const facts = this.#chainFactsEntry(chainId);
@@ -2776,6 +2795,14 @@ export class Archive {
     const cwd = this.metaOf(chainId, ["cwd"])?.cwd;
     if (!project?.cwd || !cwd) throw new Error("The project or working folder of this worktree set is missing.");
     return { id: facts.project_id, cwd: String(cwd), home: String(project.cwd), name: String(project.name || "") };
+  }
+  retiringWorktreeSets() {
+    return this.#q("SELECT state_json FROM worktree_sets JOIN worktree_retirements ON set_id = id").all()
+      .map((row) => JSON.parse(String(row.state_json)));
+  }
+  /** @param {string} id */
+  finishWorktreeRetirement(id) {
+    this.#q("DELETE FROM worktree_retirements WHERE set_id = ?").run(id);
   }
   /** Worktree ownership must survive the removal of its chat or project. @param {string} [id] */
   worktreeSets(id) {
@@ -2819,7 +2846,7 @@ export class Archive {
   }
   /**
    * Reserve a whole plan before any Git write. Subsequent writes may only advance the version they read.
-   * @param {{ id: string, version: number }} state @param {string[]} [resources]
+   * @param {{ id: string, version: number, phase?: string }} state @param {string[]} [resources]
    */
   keepWorktreeSet(state, resources) {
     const { id, version } = state;
@@ -2834,6 +2861,7 @@ export class Archive {
       } else if (!this.#q("UPDATE worktree_sets SET state_json = ?, version = version + 1 WHERE id = ? AND version = ?").run(json, id, version).changes) {
         throw new Error("The worktree set has changed. Read its state again.");
       }
+      if (state.phase === "archived") this.finishWorktreeRetirement(id);
     });
     state.version++;
   }

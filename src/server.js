@@ -170,7 +170,7 @@ import { flushWatcher, reapedWords, SHELLS_REAPED, watcherReports } from "./adap
 import { endsCarriedOut, keepEnding, KILL_MS } from "./adapters/tools/kill-tree.js";
 import { removeTree } from "./adapters/tools/remove-tree.js";
 import { makeHelperSoon, procTreeReports } from "./adapters/tools/proc-tree.js";
-import { comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onUntoldChange, onUntoldLost, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
+import { comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onUntoldChange, onUntoldLost, runningShells, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
 import { SYSTEM_WAKE_CLOCK } from "./adapters/tools/wake-clock.js";
 import { WAKE_AGAIN_MS, createWaker } from "./app/sessions/wake.js";
 import { createIdleWaker } from "./app/sessions/idle-wake.js";
@@ -1510,6 +1510,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    * @type {Map<string, string>}
    */
   const turnChats = new Map();
+  /** A shared turn can outlive both its own chat and the set's owner. @type {Map<string, string>} */
+  const turnSets = new Map();
   /** A turn took a chat: the start's hold on it goes (`heldAtStart`). Set once the hold stands, below; none is before. */
   let turnTook = (/** @type {string} */ _chainId) => {};
   /**
@@ -1527,10 +1529,15 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   sessionTurns.onHolder = (key, holder) => {
     const chainId = memory.archive?.chainIdForKey?.(key);
     const of = chainId || turnChats.get(key);
-    if (holder && chainId) turnChats.set(key, chainId);
+    if (holder && chainId) {
+      turnChats.set(key, chainId);
+      const set = memory.archive?.worktreeSetOf(chainId);
+      if (set) turnSets.set(key, set);
+    }
     if (holder && chainId) turnTook(chainId);
     else if (!holder) {
       turnChats.delete(key);
+      turnSets.delete(key);
       // A deleted chat's fork its own turn kept goes as that turn ends.
       if (of) void dropForks([of], { busy: true });
     }
@@ -1766,14 +1773,25 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       ...(subagents.atWork?.() || []),
       ...[...agentTasks].filter(([, tasks]) => tasks.some((t) => AGENT_WORK.has(t.kind))).map(([chain]) => String(chain)),
     ]);
+  /** @param {string} owner @param {string} root @param {string} id */
+  const checkoutUsers = (owner, root, id) => {
+    const users = new Set(subagents.usingSet(id));
+    for (const [key, chat] of turnChats) if (turnSets.get(key) === id) users.add(chat);
+    if (chatsAtWork().has(owner)) users.add(owner);
+    const key = normalizeCwd(root);
+    for (const [chat, list] of runningShells()) {
+      if (list.some((s) => !s.machine && (normalizeCwd(s.cwd) === key || normalizeCwd(s.cwd).startsWith(key + "/")))) users.add(chat);
+    }
+    return users;
+  };
   const worktreeSets = () => {
     const archive = memory.archive;
     if (!archive) throw new Error("Worktree sets need the memory archive.");
     return createWorktreeSets({
       config, memory: { archive },
-      inUse(owner, root) {
+      inUse(owner, root, id) {
         if (draining || memory.archive !== archive) throw new Error("The archive is closing.");
-        if (chatsAtWork().has(owner)) return "A chat uses this worktree set.";
+        if (checkoutUsers(owner, root, id).size) return "A chat uses this worktree set.";
         return archive.worktreeSetUse(root, owner, LISTED_KINDS);
       },
     });
@@ -1783,6 +1801,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    * that work ends — its turn letting go, a sub-agent of its ending (the review of 11-09). @type {Set<string>}
    */
   const forksBusy = new Set();
+  /** @type {Set<string>} */
+  const setsBusy = new Set();
   /** The forks' removals, one after another: two never move one fork at once. */
   let forksDropping = Promise.resolve();
   /**
@@ -1795,6 +1815,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const dropForks = (ids, { busy = false } = {}) =>
     (forksDropping = forksDropping
       .then(async () => {
+        if (busy && ids.some((id) => setsBusy.has(id))) await archiveChildren();
         const now = busy ? ids.filter((id) => forksBusy.has(id)) : ids;
         if (!now.length) return;
         const r = await dropForksOf(now, { folders: knownFolders(), log, chatsIn: (paths) => memory.chatsIn(paths), projects: projectFolders, atWork: chatsAtWork });
@@ -1805,6 +1826,30 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   events.subscribe("subagents", (/** @type {any} */ e) => {
     if (e?.type === "subagent" && e.status !== "running" && e.chainId) void dropForks([String(e.chainId)], { busy: true });
   });
+  /** A deletion can leave a running worker or a shared fork behind. Their last release tries again. */
+  async function archiveChildren() {
+    const archive = memory.archive;
+    if (!archive || draining) return;
+    setsBusy.clear();
+    const children = archive.retiringWorktreeSets().filter((s) => s.parentSet && s.branch && s.phase === "ready");
+    const sets = worktreeSets();
+    // Each child appends its name to the parent's path. Release descendants first.
+    for (const child of children.sort((a, b) => b.root.length - a.root.length)) {
+      if (archive !== memory.archive || draining) return;
+      if (archive.hasChain(child.owner) || archive.worktreeSets(child.id)[0]?.version !== child.version) continue;
+      const users = checkoutUsers(child.owner, child.root, child.id);
+      for (const id of users) setsBusy.add(id);
+      if (users.size || archive.worktreeSetUse(child.root, child.owner, LISTED_KINDS)) continue;
+      try {
+        await sets.archive(child.id);
+      } catch (/** @type {any} */ e) {
+        if (!draining && archive === memory.archive && archive.worktreeSets(child.id)[0]?.version === child.version) {
+          archive.finishWorktreeRetirement(child.id);
+        }
+        log("warn", `worktrees: kept ${child.root} (${e?.message || e})`);
+      }
+    }
+  }
   // A chat deleted — with the teams beside it, or with its project — takes what the registry keeps for it (SUB-6), the
   // changes its turns kept on disk, and what the coding agents' bridge keeps for it: its sessions, and what they spent
   // between turns that no turn showed.
@@ -1818,17 +1863,19 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   memory.onSessionsDeleted = (/** @type {string[]} */ ids, /** @type {{ remoteThreads?: { id: string, thread: any }[], orphaned?: string[] }} */ { remoteThreads: far = [], orphaned = [] } = {}) => {
     if (far.length) remoteThreads?.gone(far);
     for (const id of orphaned) remoteThreads?.detached(id, "its lead here was deleted");
+    const releases = [];
     for (const id of ids) {
       void changesKept.turns.purge(id);
-      void subagents.forgetChat(id);
+      releases.push(subagents.forgetChat(id));
       bridge.chatGone(id);
       idleWake.cancel(id);
-      void endChatShells(id).then((n) => n && log("info", `background commands: ${n} of deleted chat ${id} stopped`));
+      releases.push(endChatShells(id).then((n) => n && log("info", `background commands: ${n} of deleted chat ${id} stopped`)));
       browsers.forget(id);
     }
     void dropForks(ids);
     // And the texts its lists kept, which nothing reads again (sessions/service.js `forgetKeptTexts`).
     for (const id of ids) sessions.forgetKeptTexts(id);
+    if (memory.archive?.retiringWorktreeSets().length) return Promise.allSettled(releases).then(archiveChildren);
   };
   // What is still open in each chat (the owner's plan of 11-02, Phase 4): its commands running, its coding agent's own
   // background tasks, its sub-agents working, asking, waiting or failed — said after a summary, after the agent's own
@@ -3352,7 +3399,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // A thread started: a page showing its starter reads its cards of its threads again, the card of the threads its
     // turn started among them (the owner's design of 11-30, screen 6).
     started: (starterId) => events.publish("turns", { type: "thread-cards", chainIds: [starterId] }),
-    remove: (chainId) => memory.deleteSession(chainId),
+    remove: (chainId) => memory.deleteSession(chainId, { rollback: true }),
     // A project a start made, taken back with a thread that did not start once no chat is in it: as Delete project
     // takes one, its Space let go.
     dropProject: async (projectId) => {
@@ -3607,7 +3654,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // run's calls and the turns' lock off the bus, the commands in the background from the hands.
   const ownTimes = createOwnTimes({ log });
   const stopWatchingTurns = ownTimes.listen(events);
-  const stopWatchingCommands = onShellsChange((chainId) => ownTimes.shells(chainId, runningShellsOf(chainId)));
+  const stopWatchingCommands = onShellsChange((chainId) => {
+    ownTimes.shells(chainId, runningShellsOf(chainId));
+    if (setsBusy.has(chainId)) void dropForks([chainId], { busy: true });
+  });
   /**
    * A project's folders, which a commit watcher's place is held to (app/watchers/commits.js `placeAmongSoon`): its own
    * first, then those its layer adds for its chats to read (`loop.addedFolders`, judged as a chat's are) and the
@@ -4472,6 +4522,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       log("warn", `forks: the deleted chats could not be read, so their forks were not tried again (${e?.message || e})`);
     }
     if (deleted.length) await dropForks(deleted);
+    await archiveChildren();
   };
   /**
    * What follows the listen, in order: memory opened once the loop has turned (`openMemory`), and the requests waiting

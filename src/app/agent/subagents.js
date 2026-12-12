@@ -10583,6 +10583,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     running: () => [...subs.values()].filter((sa) => sa.status === "running" && sa.run).length,
     /** The sessions whose sub-agents work now: no worktree they work in is removed (HarnessV4_Git_Plan GW-D39). */
     atWork: () => [...new Set([...subs.values()].filter((sa) => sa.status === "running" && sa.run).map((sa) => String(sa.chainId)))],
+    /** A flow reader can run in a writer's checkout under the lead's chat ID. @param {string} id */
+    usingSet: (id) => [...subs.values()].filter((sa) =>
+      (sa.worktreeSet === id && sa.status === "running" && sa.run) ||
+      (sa.work?.set?.id === id && treeIds.has(sa.id))).map((sa) => sa.chainId),
     /**
      * What the registry knows of the sub-agents a repository's refs and copies name, for Filament's footprint there (the
      * footprint plan): each one it holds, or whose thread a chat keeps (`threadsNamed`), with that chat, whether it works

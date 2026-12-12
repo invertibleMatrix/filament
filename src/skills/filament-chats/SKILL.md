@@ -57,8 +57,9 @@ transcript and the chat's settings.
 - Start holds changes for this chat (blue dot, **↺**) until Send.
   - **Works in** offers *This folder*, *Another worktree* or *A new worktree*. Send creates `filament-<name>`
     beside the folder from the last commit. Your edits stay put. `worktree.copy` can copy ignored files.
-  - **Repositories…** saves project folders. Pick repositories and local bases for this chat, then review
-    each destination. **Changes** › **Repository worktrees…** offers archive, restore and recovery.
+  - **Repositories…** saves folders. Pick local bases and check destinations.
+    **Changes** › **Repository worktrees…** offers recovery. Archive children first. Restore brings parents back too.
+    `filament repositories status` lists copies. **Discard** needs permission and removes unused branches.
   - **Starts from** uses your defaults.
 - The cards: **Memory**, **Tools** (the mode, each tool, connectors), **Sub-agents**, **Skills**, **Compaction**,
   **Instructions** (**Also tell it…** writes `instructions.session`).

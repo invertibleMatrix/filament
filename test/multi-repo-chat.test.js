@@ -12,6 +12,7 @@ import { PassThrough, Readable } from "node:stream";
 import { runCli } from "../src/cli/main.js";
 import { connectMcp } from "../src/adapters/tools/mcp-client.js";
 import { createTurnTree } from "../src/app/turn-tree.js";
+import { createWorktreeSets } from "../src/app/worktree-sets.js";
 import { planFiles, putBack } from "../src/app/sessions/rewind.js";
 import { stageRewind } from "../src/app/worktree-apply.js";
 import { normalizeCwd, projectIdOf } from "../src/core/project-id.js";
@@ -485,6 +486,27 @@ async function pendingBuilder(t, first = "") {
   return { ...f, chat, worker, paths, registry, id: launch.id };
 }
 
+test("a deleted chat's remaining builder can be released only after saving and clearing its changes", { skip: !hasGit }, async (t) => {
+  const f = await pendingBuilder(t);
+  const path = "/api/git/worktree-sets";
+  const list = async () => (await (await f.shim.api(path + "?cwd=" + encodeURIComponent(f.home))).json()).sets;
+  assert.equal((await list()).length, 1);
+  assert.equal((await f.shim.post("/api/memory/sessions/" + f.chat.id + "/delete", {})).status, 200);
+  const copy = (await list()).find((/** @type {any} */ s) => s.root === f.worker);
+  assert.equal(copy?.action, "discard");
+  const discard = () => f.shim.post(path, { cwd: f.home, id: copy.id, version: copy.version, action: "discard" });
+  assert.equal((await discard()).status, 409);
+  for (const name of f.paths) {
+    const file = join(f.worker, name);
+    assert.equal(readFileSync(file, "utf8"), "worker-" + name);
+    writeFileSync(join(f.chat.cwd, name), readFileSync(file));
+    git(join(f.worker, name.split("/")[0]), "restore", "version.txt");
+  }
+  assert.equal((await discard()).status, 200);
+  assert.equal(existsSync(f.worker), false);
+  for (const name of f.paths) assert.equal(readFileSync(join(f.chat.cwd, name), "utf8"), "worker-" + name);
+});
+
 test("a running builder's diff comes from its own confirmed checkout", { skip: !hasGit }, async (t) => {
   let release = () => {};
   const hold = new Promise((resolve) => { release = () => resolve(null); });
@@ -497,6 +519,8 @@ test("a running builder's diff comes from its own confirmed checkout", { skip: !
     await until(() => f.calls.length, "the worker awaiting an answer");
     const worker = registry.list(chat.id)[0].work?.folder;
     assert.ok(worker);
+    const copy = f.archive.worktreeSets().find((s) => s.root === worker);
+    assert.deepEqual(registry.usingSet(copy.id), [chat.id]);
     const tools = join(worker, "tools");
     writeFileSync(join(tools, "version.txt"), "worker edit");
     const where = "?cwd=" + encodeURIComponent(chat.cwd) + "&chain=" + chat.id;
@@ -925,6 +949,128 @@ test("a conversation fork keeps the same set and an unavailable historical check
   assert.equal((await f.send(fork.chainId)).status, 409);
 });
 
+/** @param {Awaited<ReturnType<typeof fixture>>} f */
+async function newChild(f) {
+  const chat = await (await f.create()).json();
+  const child = await (await f.shim.post("/api/sessions", { cwd: f.home, model: "agent/brain-model" })).json();
+  const sets = createWorktreeSets({ memory: { archive: f.archive }, config: { get: () => ({ agentLoop: { roots: [f.base] } }) }, inUse: () => null });
+  const run = await sets.derive(chat.worktree.setId, chat.cwd, "thread/check", { owner: child.id });
+  f.archive.mergeMeta(child.id, { cwd: run.root, worktreeSet: run.id });
+  return { chat, child, run };
+}
+
+test("a flow reader holds the writer's worktrees until it finishes under the lead chat", { skip: !hasGit }, async (t) => {
+  let release = () => {};
+  const hold = new Promise((resolve) => { release = () => resolve(null); });
+  const f = await fixture(t, { hold });
+  const { chat, child, run } = await newChild(f);
+  const launch = f.shim.app.subagents.launch({ origin: "flow", chainId: chat.id, prompt: "Review.", worker: "reviewer",
+    may: "read", cwd: run.root, worktreeSet: run.id });
+  if (!launch.ok) assert.fail(launch.error);
+  try {
+    await until(() => f.calls.length, "flow reader awaiting an answer");
+    assert.equal((await f.shim.post("/api/memory/sessions/" + child.id + "/delete", {})).status, 200);
+    assert.equal(f.archive.worktreeSets(run.id)[0].phase, "ready");
+    assert.equal((await f.shim.post("/api/git/worktree-sets", { cwd: f.home, id: run.id, version: run.version, action: "archive" })).status, 409);
+  } finally {
+    release();
+    await launch.done;
+  }
+  await until(() => f.archive.worktreeSets(run.id)[0].phase === "archived", "last reader released the set");
+});
+
+test("a shared turn holds a deleted thread's set until the turn lets go", { skip: !hasGit }, async (t) => {
+  let release = () => {};
+  const hold = new Promise((resolve) => { release = () => resolve(null); });
+  const f = await fixture(t, { hold });
+  const { child, run } = await newChild(f);
+  const sibling = await (await f.shim.post("/api/sessions", { cwd: f.home, model: "agent/brain-model" })).json();
+  f.archive.mergeMeta(sibling.id, { cwd: run.root, worktreeSet: run.id, worktreeSetOwner: child.id });
+  const sent = f.send(sibling.id);
+  try {
+    await until(() => f.calls.length, "shared turn in flight");
+    for (const id of [child.id, sibling.id]) assert.equal((await f.shim.post("/api/memory/sessions/" + id + "/delete", {})).status, 200);
+    assert.equal(f.archive.worktreeSets(run.id)[0].phase, "ready");
+  } finally {
+    release();
+    await sent;
+  }
+  await until(() => f.archive.worktreeSets(run.id)[0].phase === "archived", "shared turn let go");
+});
+
+test("a thread whose brief never ran gives its branch back during restart", { skip: !hasGit }, async (t) => {
+  const f = await fixture(t);
+  const { chat, child, run } = await newChild(f);
+  f.archive.mergeMeta(child.id, { threadStart: { starter: chat.id, title: "Check", notify: false,
+    tree: { main: chat.cwd, folder: run.root, branch: run.branch, setId: run.id } } });
+  const next = await f.restart();
+  await until(() => !next.app.memory.archive?.hasChain(child.id) && !existsSync(run.root), "start rolled back");
+  await until(() => !next.app.memory.archive?.worktreeSets(run.id).length, "branch released");
+  for (const folder of f.folders) assert.equal(git(folder, "branch", "--list", run.name), "");
+});
+
+test("a deletion interrupted before cleanup is retried once, leaving a later restore alone", { skip: !hasGit }, async (t) => {
+  const f = await fixture(t);
+  const { child, run } = await newChild(f);
+  f.archive.deleteChain(child.id);
+  const next = await f.restart();
+  await until(() => next.app.memory.archive?.worktreeSets(run.id)[0].phase === "archived", "deleted chat cleaned up");
+  const saved = next.app.memory.archive?.worktreeSets(run.id)[0];
+  assert.equal((await next.post("/api/git/worktree-sets", { cwd: f.home, id: run.id, version: saved.version, action: "restore" })).status, 200);
+  const again = await f.restart();
+  assert.equal(again.app.memory.archive?.worktreeSets(run.id)[0].phase, "ready");
+  assert.ok(existsSync(run.root));
+});
+
+test("deleting a thread releases clean checkouts and leaves edited copies visible for recovery", { skip: !hasGit }, async (t) => {
+  const f = await fixture(t);
+  const chat = await (await f.create()).json();
+  const path = "/api/git/worktree-sets";
+  const list = async () => (await (await f.shim.api(path + "?cwd=" + encodeURIComponent(f.home))).json()).sets;
+  /** @param {string} title */
+  const start = async (title) => {
+    const r = await f.shim.post("/api/sessions/" + chat.id + "/threads", { title, brief: "Check the versions." });
+    const { started } = await r.json();
+    await until(() => f.archive.getTurns(started.id).at(-1)?.ended_at, "thread finished");
+    return started;
+  };
+  const clean = await start("Clean");
+  const dirty = await start("Edited");
+  const file = join(dirty.folder, "game", "mine.txt");
+  writeFileSync(file, "keep");
+  assert.equal((await f.shim.post("/api/memory/sessions/" + clean.id + "/delete", {})).status, 200);
+  assert.equal((await f.shim.post("/api/memory/sessions/" + dirty.id + "/delete", {})).status, 200);
+  const rows = await list();
+  assert.ok(rows.some((/** @type {any} */ s) => s.root === clean.folder && s.phase === "archived"));
+  const parent = rows.find((/** @type {any} */ s) => s.id === chat.worktree.setId);
+  const edited = rows.find((/** @type {any} */ s) => s.root === dirty.folder);
+  /** @param {any} set */
+  const discard = (set) => f.shim.post(path, { cwd: f.home, id: set.id, version: set.version, action: "discard" });
+  const saved = rows.find((/** @type {any} */ s) => s.root === clean.folder);
+  assert.equal((await f.shim.post(path, { cwd: f.home, id: saved.id, version: saved.version, action: "restore" })).status, 200);
+  const restored = (await list()).find((/** @type {any} */ s) => s.id === saved.id);
+  assert.equal(restored.discardable, true);
+  await promisify(execFile)(process.execPath, ["bin/filament.js", "--data-dir", f.shim.dataDir,
+    "repositories", "discard", restored.id, "--version", String(restored.version), "--folder", f.home, "--json"], { windowsHide: true });
+  assert.equal(f.archive.worktreeSets(saved.id).length, 0);
+  for (const folder of f.folders) assert.equal(git(folder, "branch", "--list", clean.branch), "");
+  assert.equal(edited?.action, "archive");
+  assert.equal(existsSync(clean.folder), false);
+  /** @param {any} set */
+  const archive = (set) => f.shim.post(path, { cwd: f.home, id: set.id, version: set.version, action: "archive" });
+  assert.equal((await archive(parent)).status, 409);
+  assert.equal((await archive(edited)).status, 409);
+  assert.equal((await discard(edited)).status, 409);
+  assert.equal(readFileSync(file, "utf8"), "keep");
+  const game = join(dirty.folder, "game");
+  git(game, "add", "mine.txt");
+  git(game, "commit", "-qm", "keep");
+  assert.equal((await discard(edited)).status, 409);
+  assert.equal((await archive(edited)).status, 200);
+  assert.equal((await archive(parent)).status, 200);
+  assert.equal(git(f.folders[0], "show", dirty.branch + ":mine.txt"), "keep");
+});
+
 test("an editing thread takes each active branch's latest commit, a named shared thread keeps the original set", { skip: !hasGit }, async (t) => {
   const f = await fixture(t);
   const chat = await (await f.create()).json();
@@ -976,6 +1122,13 @@ test("an editing thread takes each active branch's latest commit, a named shared
   assert.equal(readFileSync(join(thread.folder, "game", "version.txt"), "utf8"), "newer");
   const original = await f.send(thread.id);
   assert.equal(original.status, 200, await original.clone().text());
+  assert.equal((await f.shim.post("/api/memory/sessions/" + thread.id + "/delete", {})).status, 200);
+  const set = f.archive.worktreeSets(f.archive.worktreeSetOf(chainId))[0];
+  assert.equal(set.phase, "ready");
+  assert.equal((await f.shim.post("/api/git/worktree-sets", { cwd: f.home, id: set.id, version: set.version, action: "discard" })).status, 409);
+  assert.ok(existsSync(thread.folder));
+  assert.equal((await f.shim.post("/api/memory/sessions/" + chainId + "/delete", {})).status, 200);
+  assert.equal(f.archive.worktreeSets(set.id)[0].phase, "archived");
 });
 
 test("a flow counts and brings both members' uncommitted files to one coordinated branch", { skip: !hasGit }, async (t) => {

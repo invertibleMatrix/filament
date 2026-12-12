@@ -146,16 +146,19 @@ async function removeRoot(run) {
 
 /**
  * @param {{ config: { get: () => any }, memory: { archive: import("../services/memory/archive.js").Archive },
- *   inUse: (owner: string, root: string) => string | null }} deps
+ *   inUse: (owner: string, root: string, id: string) => string | null }} deps
  */
 export function createWorktreeSets({ config, memory, inUse }) {
   const repositories = createProjectRepositories({ config, memory });
 
-  /** @param {WorktreeSet} run */
-  function checkUse(run) {
-    const why = inUse(run.owner, run.root);
+  /** An archived child needs its parent again only on restore. Never discard that parent.
+   * @param {WorktreeSet} run @param {boolean} [discard] */
+  function checkUse(run, discard = run.phase === "discarding") {
+    const why = inUse(run.owner, run.root, run.id);
     if (why) throw new Error(why);
-    if (memory.archive.worktreeSets().some((other) => other.parentSet === run.id)) throw new Error("Another worktree set still uses these checkouts.");
+    const child = memory.archive.worktreeSets().find((other) =>
+      other.parentSet === run.id && (discard || !other.branch || other.phase !== "archived"));
+    if (child) throw new Error("The worktree set " + (child.branch || child.root) + " still uses these checkouts.");
   }
 
   /** @param {WorktreeSet} run */
@@ -751,7 +754,7 @@ export function createWorktreeSets({ config, memory, inUse }) {
     const run = read(id);
     if (run.phase !== "ready") throw new Error("The worktree set is not ready.");
     validate(run);
-    checkUse(run);
+    checkUse(run, discard);
     /** @param {Member} m @param {Member | null} parent */
     async function inspect(m, parent) {
       await repositories.confirm(m, parent);
@@ -765,7 +768,7 @@ export function createWorktreeSets({ config, memory, inUse }) {
     }
     await together(run, (m) => inspect(m, null));
     await checkRoot(run);
-    checkUse(run);
+    checkUse(run, discard);
     return run;
   }
 
@@ -777,10 +780,27 @@ export function createWorktreeSets({ config, memory, inUse }) {
     try { await unwind(run); } catch (e) { left(run, e); }
   }
 
-  /** @param {string} id */
+  /** @param {WorktreeSet} run */
+  function sourceSet(run) {
+    if (!run.parentSet) return null;
+    const parent = read(run.parentSet);
+    if (!parent.branch || parent.root !== run.home || parent.projectId !== run.projectId ||
+        (parent.projectHome || parent.home) !== run.projectHome) throw new Error("The parent worktree set changed.");
+    return parent;
+  }
+
+  /** @param {string} id @returns {Promise<WorktreeSet>} */
   async function restore(id) {
     const run = read(id);
     if (run.phase !== "archived") throw new Error("The worktree set has not been archived.");
+    validate(run);
+    const parent = sourceSet(run);
+    if (parent) {
+      if (parent.phase === "archived") await exclusive(parent.id, () => restore(parent.id));
+      await ready(parent.id, run.home);
+      // Mark the child restoring before the parent's next archive can start.
+      if (active.has(parent.id) || read(parent.id).phase !== "ready") throw new Error("The parent worktree set is busy.");
+    }
     run.phase = "restoring";
     save(run);
     return make(run);
@@ -833,17 +853,23 @@ export function createWorktreeSets({ config, memory, inUse }) {
     try { await unwind(run); } catch (e) { left(run, e); }
   }
 
-  /** A project controls its own branched checkouts. Threads and worker copies have separate lifecycles.
+  /** A child uses its parent's checkouts as sources but belongs to the original project.
    * @param {WorktreeSet} run @param {{home: string, projectId: string}} project */
-  const belongs = (run, project) => run.branch && !run.parentSet && run.projectId === project.projectId && folderKey(run.home) === folderKey(project.home);
+  const belongs = (run, project) => run.projectId === project.projectId &&
+    folderKey(run.parentSet ? run.projectHome || "" : run.home) === folderKey(project.home) &&
+    (run.branch || (run.parentSet && !run.disposable && memory.archive.orphanedWorker(run.owner)));
 
   /** @param {WorktreeSet} run */
   function nextAction(run) {
-    if (active.has(run.id) || run.parentSet || !run.branch) return null;
-    if (run.phase === "ready") return "archive";
+    if (active.has(run.id)) return null;
+    if (run.phase === "ready") return run.branch ? "archive" : "discard";
     if (run.phase === "archived") return "restore";
     return ["creating", "archiving", "restoring", "discarding", "applying"].includes(run.phase) ? "recover" : null;
   }
+
+  /** @param {WorktreeSet} run */
+  const discardable = (run) => !!run.parentSet && nextAction(run) === "archive" &&
+    run.members.every((m) => m.commit === m.base) && memory.archive.orphanedWorktreeSet(run.id, run.owner);
 
   /** Progress reads only checkpoints. Check actual folders on a requested inspection.
    * @param {WorktreeSet} run @param {boolean} details */
@@ -851,8 +877,14 @@ export function createWorktreeSets({ config, memory, inUse }) {
     const { id, version, phase, branch, root, error } = run;
     let action = nextAction(run);
     let reason = "";
+    let restoreParent = false;
     try {
       validate(run);
+      if (phase === "archived") {
+        const parent = sourceSet(run);
+        restoreParent = parent?.phase === "archived";
+        if (parent && !restoreParent && parent.phase !== "ready") throw new Error("Check the parent worktree set " + parent.branch + " first.");
+      }
       if (details && phase === "ready" && await directoryId(root) !== run.rootId) throw new Error("The worktree set's root changed.");
     } catch (e) {
       reason = e instanceof Error ? e.message : String(e);
@@ -865,7 +897,7 @@ export function createWorktreeSets({ config, memory, inUse }) {
       if (details && !reason && (phase === "ready" || phase === "archived")) {
         try {
           if (phase === "ready") await verifyMembers({ ...run, members: [m] });
-          else await prepare({ ...run, phase: "restoring" }, m, null, null);
+          else if (!restoreParent) await prepare({ ...run, phase: "restoring" }, m, null, null);
         } catch (e) {
           issue = e instanceof Error ? e.message : String(e);
         }
@@ -876,7 +908,8 @@ export function createWorktreeSets({ config, memory, inUse }) {
       return { ...row, state, error: issue };
     });
     if (action && action !== "recover" && members.some((m) => m.error)) action = null;
-    return { id, version, phase, branch, root, error: reason || error, members, busy: active.has(id), action };
+    return { id, version, phase, branch: branch || run.name, root, error: reason || error, members, busy: active.has(id), action,
+      ...(action === "archive" && discardable(run) ? { discardable: true } : {}) };
   }
 
   /** @param {{cwd?: string, chain?: string, details?: boolean}} filter */
@@ -895,20 +928,23 @@ export function createWorktreeSets({ config, memory, inUse }) {
   /** Recheck project, action and version together before taking the same lock used by startup.
    * @param {{cwd: string, id: string, version: number, action: string}} input */
   async function manage({ cwd, id, version, action }) {
-    if (!id || typeof id !== "string" || !Number.isInteger(version) || !["archive", "restore", "recover"].includes(action)) {
+    if (!id || typeof id !== "string" || !Number.isInteger(version) || !["archive", "restore", "recover", "discard"].includes(action)) {
       throw Object.assign(new Error("Choose a worktree set and its current action."), { status: 400 });
     }
     const here = await repositories.project(cwd);
     /** @type {WorktreeSet | undefined} */
     const run = memory.archive.worktreeSets(id)[0];
     if (!run || !belongs(run, here)) throw Object.assign(new Error("No such worktree set in this project."), { status: 404 });
-    if (run.version !== version || nextAction(run) !== action) throw new Error("The worktree set changed or is busy. Refresh it and try again.");
+    if (action === "discard" && !run.parentSet) throw Object.assign(new Error("Only a deleted chat's child set can be discarded."), { status: 400 });
+    if (run.version !== version || (nextAction(run) !== action && !(action === "discard" && discardable(run)))) {
+      throw new Error("The worktree set changed or is busy. Refresh it and try again.");
+    }
     validate(run);
     await exclusive(id, async () => {
-      if (action === "archive") return putAway(id, false);
+      if (action === "archive" || action === "discard") return putAway(id, action === "discard");
       if (action === "restore") return restore(id);
       // An interrupted apply needs its worker copy. Only cleanup removes checkouts.
-      const why = inUse(run.owner, run.root);
+      const why = inUse(run.owner, run.root, run.id);
       if (why) throw new Error(why);
       await recover(id);
     });

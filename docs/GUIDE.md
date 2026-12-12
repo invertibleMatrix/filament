@@ -4995,6 +4995,15 @@ already written and preserves later edits. Review any files it flags before retr
 from the project list leaves its files and existing chats alone. From the CLI, start with
 `filament help repositories`.
 
+Start and `filament repositories status` list the project's thread, fork and flow worktrees too.
+Archive children before their parent. Restoring a child recreates any archived parents first.
+Deleting a child chat archives its clean worktrees and keeps its branches. If the worktrees still
+have edits or another chat uses them, they stay open. Check the named set before trying again.
+To remove the branches permanently after deleting the chat, restore the set and choose **Discard**.
+This requires clean worktrees without new commits and no other chat using the set.
+If a deleted chat left a builder copy, save its changes elsewhere and clean the copy before
+choosing **Discard**. The project list shows the path to each repository in the copy.
+
 If you only need to read another repository from an ordinary chat, you can keep the existing layout.
 
 - **Settings › Permissions › Folders it may also read** lists the other repositories, for every chat or for this

@@ -3,13 +3,16 @@ import { CliError, EXIT } from "./client.js";
 import { flagValue } from "./flows.js";
 import { listOf } from "./library.js";
 
-export const REPOSITORIES_USAGE = "repositories [list|save|preview|status|archive|restore|recover] [--folder <path>]";
+export const REPOSITORIES_USAGE = "repositories [list|save|preview|status|archive|restore|recover|discard] [--folder <path>]";
 export const REPOSITORIES_HELP = [
   "list shows saved member IDs, local branches, suggestions and the project revision.",
   "save --revision <revision> --folders <JSON array> replaces the project list. Optional --excluded <JSON array> replaces hidden suggestions.",
   "preview --revision <revision> --repositories <id,id> --branch <name> checks the selected members. Optional --bases <JSON object> maps member IDs to local branches.",
   "Use the same folder, model and selection with filament chat, the free branch name and --preview <digest>. Uncommitted files stay in the originals.",
   "status shows setup progress, errors and the next available action. Use archive|restore|recover <set-id> --version <version> to take that action.",
+  "Archive child sets first. Restoring a thread, fork or flow set also restores any archived parents.",
+  "After deleting a child chat, restore its set first. Where offered, discard <set-id> --version <version> permanently removes its clean worktrees and branches without new commits.",
+  "If a deleted chat left a builder copy, save its changes elsewhere and clean it before using discard.",
   "Use --json for the full result. Where the app requires a press, make the change in Start or Space.",
 ].join("\n");
 
@@ -59,7 +62,7 @@ export async function runRepositories(client, r, cwd) {
   const route = "/git/repositories";
   const sets = "/git/worktree-sets";
   const wait = { timeoutMs: CHECKOUT_WAIT, signal: r.signal };
-  const manage = ["archive", "restore", "recover"].includes(sub);
+  const manage = ["archive", "restore", "recover", "discard"].includes(sub);
   if (words.length > (manage ? 2 : 1)) throw new CliError(REPOSITORIES_USAGE, EXIT.usage);
   if (sub === "save") {
     const revision = required(flags, "revision");
@@ -81,6 +84,7 @@ export async function runRepositories(client, r, cwd) {
     const json = await client.get(sets + query + "&details=1", wait);
     const lines = json.sets.flatMap((/** @type {any} */ s) => [
       s.branch + " · " + s.phase + " · " + s.root + (s.action ? " · " + s.action + " " + s.id + " --version " + s.version : ""),
+      ...(s.discardable ? ["  Remove worktrees and branches permanently with discard " + s.id + " --version " + s.version] : []),
       ...(s.error ? [s.error] : []),
       ...s.members.map((/** @type {any} */ m) => "  " + m.state + " " + m.dest + (m.error ? " · " + m.error : "")),
     ]);
