@@ -186,14 +186,14 @@ describe("drawn", () => {
     const none = () => {};
     const { paintStatus, paintViewOnly } = new Function(
       "chatOf", "state", "planOf", "agentOf", "coderNameOf", "subagentStore", "turnNow", "statusPanel", "statusCapsule", "subagentName", "transcript", "waitingOn", "stopCommand", "unsent", "threadsWaiting", "viewOnlyPage", "readOnlyNow",
-      "setViewOnlyApi", "composer", "decisions", "flowDock", "setTerminalsViewOnly", "setBrowserViewOnly", "sidebar",
+      "setViewOnlyApi", "composer", "decisions", "flowDock", "setTerminalsViewOnly", "setBrowserViewOnly", "sidebar", "followConnectors",
       `${fn("function paintStatus(chat) {")}\n${fn("function paintViewOnly() {")}\nreturn { paintStatus, paintViewOnly };`,
     )(
       (/** @type {string | null} */ id) => (id === chat.id ? chat : null), state, () => ({ plan: [] }), () => null, () => "",
       { rows: () => [], queued: () => 0 }, () => ({ phase: "ended", startedAt: null, round: 0, error: "" }), { set: none }, c, () => "",
       { waitingOn: none, threadsWaiting: none, refreshFolder: none }, () => null, none, () => false, () => 0,
       () => page.viewOnly, () => page.follows,
-      none, { setViewOnly: none }, { el: { style: {} } }, { el: { style: {} } }, none, none, { draw: none },
+      none, { setViewOnly: none }, { el: { style: {} } }, { el: { style: {} } }, none, none, { draw: none }, none,
     );
     state.comeBacks.set("s1", { at: Date.now() + 18 * 60_000 + 20_000, note: "Check the deploy" });
     state.wakesAgain.set("s1", { at: Date.now() + 60_000 });
@@ -233,6 +233,6 @@ test("the page: Don't try again is the chat's Stop, whose words leave the status
   assert.match(drop, /await api\(`\/sessions\/\$\{encodeURIComponent\(chainId\)\}\/stop`, \{ method: "POST" \}\);\n\s*sidebar\.wakeAgainSaid\(chainId, null\);/, "the stop, then the words off the status and the rows");
   assert.match(drop, /catch \(e\) \{\n\s*toast\(errText\(e\), "err"\);/, "a refusal said, the words kept");
   const body = (/** @type {string} */ fn) => app.slice(app.indexOf(fn), app.indexOf("\n}\n", app.indexOf(fn)));
-  assert.match(body("function paintWriting()"), /^function paintWriting\(\) \{\n  composer\.setReadOnly\(readOnlyNow\(\), `Open \$\{openWhere\(\)\} — type here to take it over`\);$/, "who writes the chat: the box's line alone");
+  assert.match(body("function paintWriting()"), /^function paintWriting\(\) \{\n  followConnectors\(\);\n  composer\.setReadOnly\(readOnlyNow\(\), `Open \$\{openWhere\(\)\} — type here to take it over`\);$/, "changing writer updates connector recovery and the box without repainting wake status");
   assert.match(body("function paintViewOnly()"), /document\.documentElement\.classList\.toggle\("view-only", on\);/, "the scope: the page's class");
 });

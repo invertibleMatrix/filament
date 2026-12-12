@@ -1018,7 +1018,7 @@ describe("Side: the view", () => {
     const at = send.indexOf("const side = onSide ? btwOf(text) : null;");
     assert.ok(at > 0 && at < send.indexOf("cb.onAsk(") && at < send.indexOf("cb.onSend("), "first of the send's ways");
     assert.match(send, /if \(onSide && side != null\) \{\n      if \(!side\) return void cb\.onToast\?\.\(BTW_USAGE\);/, "with no words the draft stays, and the page says what to type");
-    assert.match(send, /Promise\.resolve\(onSide\(\{ question: side, files \}\)\)\.then\(\(ok\) => \{\n        if \(ok !== false\) return;\n        backInBox\(text, files, \[\]\);/, "a launch that did not start gives the draft back");
+    assert.match(send, /const c = cb\.getChat\(\);\n      if \(c\) saveDraft\(c, ""\);\n      Promise\.resolve\(onSide\(\{ question: side, files \}\)\)\.then\(\(ok\) => \{\n        if \(ok !== false\) return;\n        backInBox\(text, files, \[\], c\);/, "a launch that did not start gives the draft back to its own chat");
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
     assert.match(app, /onSide: async \(\{ question, files \}\) => \{\n    try \{\n      const why = await views\.side\.ask\(question, files\);\n      if \(why\) toast\(why, "err"\);\n      return !why;/);
     const host = readFileSync(new URL("../src/ui/harness/views/host.js", import.meta.url), "utf8");
