@@ -82,6 +82,24 @@ describe("filament chats, against a running Filament", () => {
   const archivedOf = (id) => !!(/** @type {any} */ (shim.app).memory.archive.metaOf(id, ["archived"])?.archived);
   /** A chat's line of the list. @param {string} said @param {string} id */
   const lineOf = (said, id) => said.split("\n").find((l) => l.startsWith(`${id} `)) || "";
+
+  test("chats search passes complete phrases to the same search as Ctrl+K", async () => {
+    const named = chat("Command & control");
+    const body = chat("Session with a matching turn");
+    const archive = /** @type {any} */ (shim.app).memory.archive;
+    const { turnId } = archive.beginTurn(body.id, { userMessage: { role: "user", content: "Set up command & control" } });
+    archive.finishTurn(turnId, { finalMessage: { role: "assistant", content: "done" } });
+    chat("command or control");
+    const query = '"command & control"';
+    const result = await run(["chats", "search", query, "--json"]);
+    assert.equal(result.code, EXIT.ok, result.text);
+    const ids = JSON.parse(result.out.join("\n")).map((/** @type {any} */ row) => row.id);
+    assert.deepEqual(ids, [named.id, body.id]);
+    const list = await read(`/memory/sessions?limit=20&q=${encodeURIComponent(query)}`);
+    assert.deepEqual(list.sessions.map((/** @type {any} */ row) => row.id), ids);
+    assert.equal((await run(["chats", "search"])).code, EXIT.usage);
+    assert.match((await run(["chats", "search", "nomatchxyz"])).text, /No chats matched/);
+  });
   /** A chat's row of the list as --json gives it. @param {string[]} argv @param {string} id */
   const rowOf = async (argv, id) => JSON.parse((await run([...argv, "--json"])).out.join("\n")).find((/** @type {any} */ c) => c.id === id);
 

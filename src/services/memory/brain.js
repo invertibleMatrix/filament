@@ -5768,24 +5768,15 @@ export class MemoryBrain {
     /** @type {Map<string, boolean>} */
     const keptAside = new Map();
     const aside = (/** @type {string} */ id) => others && this.keptToItself(id, keptAside);
-    const hits = (query ? this.archive.searchInputs(query, { limit: (offset + limit) * 3, project, apartToo: !others }) : []).filter((h) => !aside(h.chainId));
-    const hitsByChain = new Map();
-    for (const h of hits) {
-      const c = hitsByChain.get(h.chainId) || { hits: [] };
-      c.hits.push({ n: h.n, snippet: clip(h.snippet, 160) });
-      hitsByChain.set(h.chainId, c);
-    }
-    // A chat whose name holds the words comes first — found by the name the sidebar shows (`chainsNamed`) — then those
-    // whose turns hold them.
-    const named = query ? this.archive.chainsNamed(query, { limit: offset + limit, project, kinds: wantKinds, apartToo: !others }) : [];
+    const matches = query ? this.archive.searchChains(query, { project, kinds: wantKinds, client, archived, limit, offset, aside, apartToo: !others }) : null;
     const rows = this.archive.listChains({
-      ids: query ? [...new Set([...named, ...hitsByChain.keys()])] : ids,
+      ids: matches ? [...matches.keys()] : ids,
       project,
       kinds: wantKinds,
       client,
       archived,
       limit: !query && ids ? Math.max(limit, ids.length) : limit,
-      offset,
+      offset: matches ? 0 : offset,
       keys: LISTED_META,
     }).filter((/** @type {any} */ c) => !aside(c.id));
     const itemCounts = this.archive.items.countsByChain
@@ -5874,7 +5865,7 @@ export class MemoryBrain {
           : {}),
         state: st.summary ? clip(st.summary, 200) : null,
         open: st.open || [],
-        matches: (hitsByChain.get(ch.id)?.hits || []).slice(0, 3),
+        matches: (matches?.get(ch.id) || []).map((h) => ({ n: h.n, snippet: clip(h.snippet, 160) })),
         items: itemCounts.get(ch.id) || 0,
         settings: ch.ownSettings,
         learned: last

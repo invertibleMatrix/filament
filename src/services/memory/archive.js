@@ -232,6 +232,30 @@ const metaPath = (key) => `$."${key}"`;
 const IN_LIST = "IN (SELECT value FROM json_each(?))";
 /** @param {readonly (string | number)[]} values */
 const listParam = (values) => JSON.stringify(values);
+
+/** @typedef {{ project?: string | null, kinds?: readonly string[] | null, client?: string | null, archived?: "exclude" | "only" | "all" }} ChainFilter */
+/** The same chats are eligible for a list, a name hit and a message hit. @param {ChainFilter} filter */
+function chainFilter({ project, kinds, client, archived = "exclude" }) {
+  const where = [];
+  const args = [];
+  if (project) {
+    where.push("c.project_id = ?");
+    args.push(String(project));
+  }
+  if (kinds && kinds.length) {
+    where.push(`COALESCE(c.kind, 'interactive') IN (${kinds.map(() => "?").join(",")})`);
+    args.push(...kinds.map(String));
+  }
+  if (client) {
+    where.push("c.client = ?");
+    args.push(String(client));
+  }
+  // `archived` lives in meta_json; a row with no meta or invalid JSON counts as not archived.
+  const flag = "CASE WHEN c.meta_json IS NOT NULL AND json_valid(c.meta_json) THEN COALESCE(json_extract(c.meta_json, '$.archived'), 0) ELSE 0 END";
+  if (archived === "exclude") where.push(`${flag} = 0`);
+  else if (archived === "only") where.push(`${flag} != 0`);
+  return { where, args };
+}
 /** @typedef {import("../../core/types.js").RoundChange} RoundChange */
 /**
  * @typedef {{ id: string, title: string, code: string, loading?: string[], by?: string | null, exchange?: number | null, round?: number | null, madeIn?: string }} VisualIn
@@ -390,6 +414,41 @@ export function ftsExpression(query) {
     ),
   ];
   return words.length ? words.map((w) => `"${w.replace(/"/g, '""')}"`).join(" OR ") : null;
+}
+
+/**
+ * In chat search each complete quoted span must occur in the same name or message, plus at least
+ * one of the loose words when present. FTS finds candidates, but ignores punctuation like the ++
+ * of C++, so check the actual text too. The recall expression above stays independent.
+ * @param {string} q
+ */
+function chatQuery(q) {
+  /** @type {string[]} */
+  const phrases = [];
+  const loose = q.toLowerCase().replace(/"([^"]*)"/g, (_, span) => {
+    if (span.trim()) phrases.push(span.trim());
+    return " ";
+  });
+  if (!phrases.length) {
+    const grams = trigramsOf(q);
+    const short = grams.length ? [] : shortUnspaced(q);
+    const sources = [{ table: "fts_text", expr: ftsExpression(q), needles: [q] }];
+    if (grams.length || short.length) sources.push({ table: "fts_tri", expr: ftsExpression(grams.join(" ")), needles: short });
+    return { sources, accepts: null };
+  }
+  const words = loose.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
+  const accepts = (/** @type {string} */ text) => {
+    const lower = text.toLowerCase();
+    return phrases.every((p) => lower.includes(p)) && (!words.length || words.some((w) => lower.includes(w)));
+  };
+  const indexed = phrases.filter((p) => /[\p{L}\p{N}]/u.test(p) && !hasUnspaced(p));
+  if (indexed.length) {
+    const expr = indexed.map((p) => `"${p}"`).join(" AND ");
+    return { accepts, sources: [{ table: "fts_text", expr, needles: phrases }] };
+  }
+  const dense = phrases.find(hasUnspaced);
+  const expr = dense && [...dense].length >= 3 ? `"${dense}"` : null;
+  return { accepts, sources: [{ table: dense ? "fts_tri" : "fts_text", expr, needles: [dense || phrases[0]] }] };
 }
 // Keep the newest entries that fit the token budget, walking newest → oldest and stopping at the first overflow; the
 // newest entry is always kept so a caller never gets nothing back. `entryAt(i)` makes the i-th of `count` entries
@@ -2742,29 +2801,12 @@ export class Archive {
    */
   listChains({ ids = null, project = null, kinds = null, client = null, archived = "exclude", limit = 50, offset = 0, keys = [] } = {}) {
     for (const k of keys) if (!metaLabel(k)) throw new Error(`Archive: "${k}" is no meta key listChains reads`);
-    const where = [];
-    const args = [];
+    const { where, args } = chainFilter({ project, kinds, client, archived });
     if (ids) {
       if (!ids.length) return [];
       where.push(`c.id ${IN_LIST}`);
       args.push(listParam(ids.map(String)));
     }
-    if (project) {
-      where.push("c.project_id = ?");
-      args.push(String(project));
-    }
-    if (kinds && kinds.length) {
-      where.push(`COALESCE(c.kind, 'interactive') IN (${kinds.map(() => "?").join(",")})`);
-      args.push(...kinds.map(String));
-    }
-    if (client) {
-      where.push("c.client = ?");
-      args.push(String(client));
-    }
-    // `archived` lives in meta_json; a row with no meta or invalid JSON counts as not archived.
-    const flag = "CASE WHEN c.meta_json IS NOT NULL AND json_valid(c.meta_json) THEN COALESCE(json_extract(c.meta_json, '$.archived'), 0) ELSE 0 END";
-    if (archived === "exclude") where.push(`${flag} = 0`);
-    else if (archived === "only") where.push(`${flag} != 0`);
     // Of its meta, the keys asked for in one pass over its text: `json_extract` of several paths gives a JSON array of
     // their values, `->` of one its text. A key that holds JSON null reads as absent, which a list shows alike.
     const metaCol = !keys.length ? "" : `, CASE WHEN json_valid(c.meta_json) THEN ${keys.length === 1 ? "c.meta_json -> ?" : `json_extract(c.meta_json, ${keys.map(() => "?").join(", ")})`} END AS listed_meta`;
@@ -2792,29 +2834,100 @@ export class Archive {
     return rows.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)).slice(skip, skip + limit);
   }
   /**
-   * The chats whose name — their title, else their first words (`preview`), as the sidebar shows them — holds `query`,
-   * any case, newest first: a chat is found by the name the person sees (the owner's word of 11-02: the `@` panel found
-   * a chat by its turns' words alone). `apartToo` false leaves out a name a turn kept apart gave (`meta.namedApart`).
-   * @param {string} query @param {{ project?: string | null, kinds?: readonly string[] | null, limit?: number, apartToo?: boolean }} [o]
-   * @returns {string[]}
+   * A narrow search filters before the sort so it need not visit every other project's hits in JS.
+   * Across projects, sorting only rowids and scores first avoids reading the unindexed columns of
+   * every matching message. LIMIT -1 keeps SQLite from flattening that ordered subquery.
+   * @param {{ table: string, expr: string | null, needles: string[] }} source
+   * @param {{ narrow: string, args: string[], scoped: boolean, apartToo: boolean, exact: boolean }} options
    */
-  chainsNamed(query, { project = null, kinds = null, limit = 20, apartToo = true } = {}) {
-    const q = String(query ?? "").trim().toLowerCase();
-    if (!q) return [];
+  *#chainHits({ table, expr, needles }, { narrow, args, scoped, apartToo, exact }) {
+    const eligible = `chain_id IN (SELECT c.id FROM chains c WHERE 1${narrow})`;
+    const kept = apartToo ? "" : ` AND ${jsonAt("t.meta_json", "apart")} IS NULL`;
+    if (expr) {
+      const turns = apartToo ? "" : ` JOIN turns t ON t.id = f.turn_id${kept}`;
+      const rows = this.#q(`SELECT hit.rid, f.chain_id AS id, f.turn_id, f.role, hit.score${exact ? ", f.text" : ""}
+        FROM (SELECT rowid AS rid, rank AS score FROM ${table} WHERE ${table} MATCH ?${scoped ? ` AND ${eligible}` : ""}
+          ORDER BY rank, rowid LIMIT -1) hit
+        CROSS JOIN ${table} f ON f.rowid = hit.rid${turns}${scoped ? "" : ` WHERE f.${eligible}`}`);
+      try {
+        for (const r of rows.iterate(expr, ...args)) yield { row: r, expr };
+        return;
+      } catch (/** @type {any} */ e) {
+        // A rejected MATCH or unavailable ranker still leaves the stored text searchable.
+        if (e.code !== "ERR_SQLITE_ERROR") throw e;
+      }
+    }
+    const test = needles.length === 1 ? `instr(lower(${table}.text), lower(?)) > 0`
+      : `EXISTS (SELECT 1 FROM json_each(?) WHERE instr(lower(${table}.text), lower(value)) > 0)`;
+    const scan = this.#q(`SELECT ${table}.rowid AS rid, ${table}.chain_id AS id, turn_id, role, 0 AS score${exact ? `, ${table}.text` : ""}
+      FROM ${table} JOIN turns t ON t.id = ${table}.turn_id WHERE ${test} AND ${table}.${eligible}${kept}
+      ORDER BY t.started_at DESC, ${table}.rowid DESC`);
+    for (const row of scan.iterate(needles.length === 1 ? needles[0] : listParam(needles), ...args)) yield { row, expr: null };
+  }
+  /**
+   * Page chats, not messages. Walk each index in relevance order until it has enough different eligible
+   * chats to fill the page, however many hits one chat has. Read snippets by rowid only for the page.
+   * Names (title, else the preview the sidebar shows) come first, newest first.
+   * @param {string} query
+   * @param {ChainFilter & { limit: number, offset: number, aside: (id: string) => boolean, apartToo: boolean }} options
+   */
+  searchChains(query, { limit, offset, aside, apartToo, ...filter }) {
+    const q = String(query).trim();
+    /** @type {Map<string, { n: number, snippet: string }[]>} */
+    const page = new Map();
+    // FTS5 stops at a NUL even inside a quoted token, leaving the expression unterminated.
+    if (!q || q.includes("\0") || limit <= 0) return page;
+    const skip = Math.max(0, Math.floor(offset) || 0);
+    const need = skip + limit;
+    const { where, args } = chainFilter(filter);
+    const narrow = where.length ? " AND " + where.join(" AND ") : "";
     const name = apartToo ? "COALESCE(c.title, c.preview)" : `CASE WHEN ${jsonAt("c.meta_json", "namedApart")} IS NULL THEN COALESCE(c.title, c.preview) END`;
-    const where = [`instr(lower(${name}), ?) > 0`];
-    const args = [q];
-    if (project) {
-      where.push("c.project_id = ?");
-      args.push(String(project));
+    const { accepts, sources } = chatQuery(q);
+    const names = this.#q(`SELECT c.id, ${name} AS label FROM chains c WHERE ${accepts ? "label IS NOT NULL" : "instr(lower(label), ?) > 0"}${narrow}
+      ORDER BY c.last_at DESC, c.started_at DESC, c.id`);
+    const named = new Set();
+    for (const { id, label } of names.iterate(...(accepts ? [] : [q.toLowerCase()]), ...args)) {
+      if (accepts && !accepts(label)) continue;
+      if (!aside(id)) named.add(id);
+      if (named.size >= need) break;
     }
-    if (kinds && kinds.length) {
-      where.push(`COALESCE(c.kind, 'interactive') IN (${kinds.map(() => "?").join(",")})`);
-      args.push(...kinds.map(String));
+
+    const matches = new Map();
+    const scoped = !!(filter.project || filter.client || filter.archived === "only");
+    for (const source of sources) {
+      const { table, needles } = source;
+      const found = new Set();
+      for (const { row: r, expr } of this.#chainHits(source, { narrow, args, scoped, apartToo, exact: !!accepts })) {
+        if ((accepts && !accepts(r.text)) || aside(r.id)) continue;
+        found.add(r.id);
+        if (found.size > need) break;
+        const hits = matches.get(r.id) || [];
+        if (hits.length === 3 && hits[2].score <= r.score) continue;
+        if (hits.some((h) => h.turn_id === r.turn_id && h.role === r.role && h.score <= r.score)) continue;
+        const best = hits.filter((h) => h.turn_id !== r.turn_id || h.role !== r.role);
+        best.push({ rid: r.rid, turn_id: r.turn_id, role: r.role, score: r.score, table, expr, needles });
+        matches.set(r.id, best.sort((a, b) => a.score - b.score).slice(0, 3));
+      }
     }
-    return this.#q(`SELECT c.id FROM chains c WHERE ${where.join(" AND ")} ORDER BY c.last_at DESC, c.started_at DESC LIMIT ?`)
-      .all(...args, Math.max(1, Math.floor(Number(limit) || 20)))
-      .map((r) => String(r.id));
+    const ranked = [...matches.keys()].filter((id) => !named.has(id)).sort((a, b) => matches.get(a)[0].score - matches.get(b)[0].score);
+    for (const id of [...named, ...ranked].slice(skip, need)) {
+      const snippets = [];
+      for (const { rid, table, expr, needles } of matches.get(id) || []) {
+        const text = expr ? `snippet(${table}, 3, '[', ']', '…', 12)` : `${table}.text`;
+        const row = this.#q(`SELECT t.n, ${text} AS snippet FROM ${table} JOIN turns t ON t.id = ${table}.turn_id
+          WHERE ${table}.rowid = ?${expr ? ` AND ${table} MATCH ?` : ""}`).get(rid, ...(expr ? [expr] : []));
+        if (!row) continue;
+        if (!expr) {
+          const lower = row.snippet.toLowerCase();
+          const needle = needles.find((w) => lower.includes(w.toLowerCase())) || q;
+          const at = lower.indexOf(needle.toLowerCase());
+          row.snippet = row.snippet.slice(Math.max(0, at - 60), at + needle.length + 60);
+        }
+        snippets.push(plain(row));
+      }
+      page.set(id, snippets);
+    }
+    return page;
   }
   /**
    * The chats of `kinds`, archived ones left out, whose folder (their own, else their project's) is one of `folders`

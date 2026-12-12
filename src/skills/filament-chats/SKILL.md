@@ -5,8 +5,8 @@ description: Load it when the person asks how to start, steer, stop, undo or arc
 
 # Chats in Filament's harness
 
-The harness is Filament's own chat app (`filament open` in a browser, or the desktop app's window). Filament owns
-each conversation: its archive is the transcript, and every request is built from it under the chat's settings.
+Open the harness in the desktop app or a browser (`filament open`). Filament builds each request from the archived
+transcript and the chat's settings.
 
 ## In six lines
 
@@ -50,8 +50,9 @@ each conversation: its archive is the transcript, and every request is built fro
   **Accounts & limits** (a small bar per coding agent account, filled to its fullest plan window, amber from 80%, red
   once spent; and how many accounts can run now of those on, *3/4*, amber only when every one that can is near its
   limit, red when none can). Its head folds it as Now's does.
-- Keys: **Ctrl+K** searches chats and actions and changes the open chat in words (`ask`, `max`, `sonnet`, `mem off`,
-  `1m`); **Ctrl+F** finds in the chat; **Ctrl+O** opens a folder; **Ctrl+B** hides the bar.
+- **Ctrl+K** finds chats and actions or changes settings (`ask`, `max`, `sonnet`, `mem off`, `1m`). For exact phrases
+  in one name or message, keep double quotes in Ctrl+K or `filament chats search <words>`.
+  **Ctrl+F** finds in this chat, **Ctrl+O** opens a folder, **Ctrl+B** hides the bar.
 
 ## Starting a chat: the Start
 

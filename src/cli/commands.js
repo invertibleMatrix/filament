@@ -651,10 +651,11 @@ export const COMMANDS = [
   },
   {
     name: "chats",
-    usage: "chats [archived] | chats stop|archive|unarchive|detach|pin|unpin <id> | chats rename <id> <title>",
+    usage: "chats [archived] | chats search <words> | chats stop|archive|unarchive|detach|pin|unpin <id> | chats rename <id> <title>",
     summary: "Your newest chats in the harness (each one's id, when, title and project, threads marked); one stopped, archived, pinned, renamed or detached from its lead",
     more: [
       "filament chats                     the newest 20, pinned ones and threads marked; chats archived lists the archived ones",
+      "filament chats search <words>      search chat names and messages. Keep double quotes around an exact phrase.",
       "filament chats stop <id> [--force] stops the turn that runs there, as its Stop does (--force: Force stop)",
       "filament chats archive <id>        hides it from the list, as Archive does: a thread's own folder put away, its branch kept",
       "  --threads                        every thread under it archived with it, as Archive all does; without it they stay",
@@ -668,9 +669,11 @@ export const COMMANDS = [
     async run(r) {
       const { client } = await ready(r);
       const [sub = "", id, ...rest] = r.words;
-      if (!sub || sub === "archived") {
+      if (!sub || sub === "archived" || sub === "search") {
+        const query = sub === "search" ? need(r.words.slice(1).join(" ").trim(), "chats search <words>") : "";
+        const filter = query ? `&q=${encodeURIComponent(query)}` : sub === "archived" ? "&archived=only" : "";
         /** @type {any[]} */
-        const list = (await client.get(`/memory/sessions?limit=20&client=harness${sub === "archived" ? "&archived=only" : ""}`)).sessions || [];
+        const list = (await client.get(`/memory/sessions?limit=20&client=harness${filter}`)).sessions || [];
         if (json(r, list.map((s) => ({ id: s.id, title: s.title || "", project: s.projectName || s.cwd || "", lastAt: s.lastAt || null, turns: s.turns || 0, pinned: !!s.pinned, threadOf: s.threadOf || null, threads: Number(s.threads) || 0 })))) return;
         // The marks before the name and after it, the name cut to what they leave of 60 characters, so they always show.
         const title = (/** @type {any} */ s) => {
@@ -679,10 +682,11 @@ export const COMMANDS = [
           const tail = n ? ` · ${n} thread${n === 1 ? "" : "s"}` : "";
           return `${head}${String(s.title || s.preview || "").slice(0, Math.max(0, 60 - head.length - tail.length))}${tail}`;
         };
-        r.out(list.length ? table([["ID", "WHEN", "TITLE", "PROJECT"], ...list.map((s) => [s.id, when(s.lastAt), title(s), s.projectName || ""])]) : sub === "archived" ? "No chat is archived." : "No chats yet: filament chat --model <name> <message> starts one.");
+        const empty = query ? "No chats matched." : sub === "archived" ? "No chat is archived." : "No chats yet: filament chat --model <name> <message> starts one.";
+        r.out(list.length ? table([["ID", "WHEN", "TITLE", "PROJECT"], ...list.map((s) => [s.id, when(s.lastAt), title(s), s.projectName || ""])]) : empty);
         return;
       }
-      const usage = "chats stop|archive|unarchive|detach|pin|unpin <id> | chats rename <id> <title>";
+      const usage = "chats search <words> | chats stop|archive|unarchive|detach|pin|unpin <id> | chats rename <id> <title>";
       need(id, usage);
       const chat = `/sessions/${encodeURIComponent(String(id))}`;
       if (sub === "stop") {

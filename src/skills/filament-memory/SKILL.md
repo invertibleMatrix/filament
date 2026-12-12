@@ -50,7 +50,7 @@ description: Load it when the person asks what Filament remembers, why it did or
 | Tool | What it does |
 | --- | --- |
 | `filament_memory_search` | this project's memory and Everywhere, past sessions included: facts, rules, procedures, past turns; `all_projects: true` searches every project's, each result of another naming it |
-| `filament_memory_sessions` | past sessions by words the person typed |
+| `filament_memory_sessions` | past sessions by chat name or message text. Use double quotes for an exact phrase in one name or message |
 | `filament_memory_load` | a session's record (`chat`, `summary`, `full`, `compact`, `lineage`, `page`) |
 | `filament_memory_grep` | where words were said in a session |
 | `filament_memory_remember` | store something new and durable (`kind`, `text`, `quote`) |
