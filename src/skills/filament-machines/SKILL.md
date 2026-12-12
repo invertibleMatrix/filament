@@ -72,7 +72,11 @@ running and updated in the skill **filament-servers**. One check run on every ma
   its changes come back by git. Otherwise a copy of the folder goes, uncommitted work included, after the
   person's **Send** on "Send <project> to <machine>?" (asked once per project and machine, again for a new file in no
   commit). Left behind: what `.gitignore` leaves out, secrets' files, credential folders, submodules, files over 100
-  MB; Git LFS files arrive as pointers.
+  MB. Git LFS files arrive as pointers.
+- For a workspace, **Run on** sends the selected repositories together, with their local edits. Check the folder
+  names and the files left out before choosing **Send**. Filament asks again about new untracked files and files
+  left out of a workspace. A repository added to the project later stays out. If the machine cannot take the
+  whole workspace, check its copy grant and Filament version. Keep work inside the listed folders.
 - The copy lives on the host under `~/Filament copies/From <machine>/…` (or `FILAMENT_COPIES_DIR`): at most 12 copies
   and 20 GB per sending machine, an idle copy removed after a week. There the chat is listed as "<project> (from
   <machine>)".
@@ -91,6 +95,9 @@ running and updated in the skill **filament-servers**. One check run on every ma
   pill on the chat. "Bring back N files from Studio?" brings them in as uncommitted edits: nothing staged or
   committed, HEAD unmoved.
 - Where your edits overlap: per file **Keep yours**, **Take its**, or **Both, with markers**.
+- In a workspace, **Bring back** checks all the repositories against the copies originally sent. Look for the
+  folder at the start of each path, such as `game/version.txt`. If either side changed after the preview, read
+  the new preview before choosing again.
 - It refuses while the chat still works there, says when it changed again since you looked, and says what the folder
   would not take. A sub-agent's copy on another machine comes back by its own apply, not Bring back.
 
@@ -102,7 +109,12 @@ running and updated in the skill **filament-servers**. One check run on every ma
   edit made after the copy was taken is in neither. A saved agent, a graph task, a provider and a
   context other than none are refused with `machine`. A follow-up goes by `agent_id` alone, where its launch ran: one
   that names `machine` again is refused, and so are words sent while it works.
-- In its own copy there, the copy stays its chat's for half an hour after a turn; then a new launch may take it, and a
+- Leave out `cwd` to send a workspace. Check the selected folders, new untracked files and exclusions on the copy
+  card. A follow-up uses the same remote copy. If the latest changes fail to come back, **Changes** still shows
+  the last complete result. Check which result you are applying. With `overlap: "mine"`, run each reported
+  `git diff` in the repository it names to see the builder's version. Remote copies take neither `sync` nor
+  `send_back`.
+- A single-repository copy stays its chat's for half an hour after a turn. Then a new launch may take it, and a
   follow-up whose copy went is refused. In a folder of the person's there (`cwd`), its changes stay there: have it
   commit its own change alone on a branch of its own and push that branch, then fetch it here.
 - **A thread there**: the `thread` tool's `machine` starts a chat of its own on that machine, linked to this one, on

@@ -22,8 +22,9 @@ const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r);
  * A session kept in memory, its archive numbering its turns (`state.turn`); a registry whose launches answer where the
  * worker works (`state.workspace`) and whose merges the test resolves; the folder's uncommitted files (`state.open`) for
  * git's read, each read counted; and the notes behind the graph (`state.notes`: on, and what is kept).
+ * @param {Partial<import("../src/app/agent/graph-runner.js").Folders>} [overrides]
  */
-function rig() {
+function rig(overrides = {}) {
   /** @type {Map<string, any>} */
   const chains = new Map([["c1", { id: "c1", meta: {} }]]);
   /** @type {{ id: string, resolve: (v: any) => void }[]} */
@@ -63,6 +64,7 @@ function rig() {
     between: async () => ({ ok: /** @type {const} */ (true), files: [] }),
     /** @param {string} folder */
     uncommitted: async (folder) => (gitReads.push(folder), { ok: /** @type {const} */ (true), repo: folder, files: [...state.open] }),
+    ...overrides,
   };
   const notes = /** @type {any} */ ({ get on() { return state.notes.on; }, kept: () => (state.notes.on ? state.notes.kept : null) });
   const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: () => {} }, log: () => {}, now: () => state.t++, notes, folders });
@@ -84,6 +86,115 @@ test("a task added and changed keeps the archive's turn, said after a compaction
   r.runner.attach("c1", TURN);
   assert.deepEqual([r.task("t1").state, r.task("t1").workspace], ["running", "patch"]);
   assert.match(String(r.runner.open("c1")), /\n- t1 "Fix" — running on sa-1, in a patch of its own · by sub-agent/);
+});
+
+test("the planner records each repository's files under the task's root", async () => {
+  const places = ["/p/game", "/p/tools"];
+  let commit = "before";
+  const r = rig({
+    places: async () => places,
+    snapshot: async (repo) => ({ ok: true, repo, commit, head: "main" }),
+    between: async (repo, from, to) => {
+      assert.ok(places.includes(repo));
+      assert.deepEqual([from, to], ["before", "after"]);
+      return { ok: true, files: ["version.txt"] };
+    },
+  });
+  const writes = ["game/version.txt", "tools/version.txt"];
+  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Versions", writes }] }));
+  r.runner.attach("c1", TURN);
+  ok(r.runner.apply("c1", { action: "start", id: "t1" }));
+  await tick();
+  commit = "after";
+  await ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Changed both." })).more;
+  assert.deepEqual(r.task("t1").changed, writes);
+});
+
+test("a checkout lost while a task runs is reported when the task ends", async () => {
+  let gone = false;
+  const r = rig({
+    places: async () => {
+      if (gone) throw new Error("Missing tools checkout");
+      return ["/p/game", "/p/tools"];
+    },
+    snapshot: async (repo) => ({ ok: true, repo, commit: "before", head: "main" }),
+  });
+  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Versions", writes: ["tools/version.txt"] }] }));
+  r.runner.attach("c1", TURN);
+  ok(r.runner.apply("c1", { action: "start", id: "t1" }));
+  await tick();
+  gone = true;
+  const result = await ok(r.runner.apply("c1", { action: "done", id: "t1", summary: "Updated." })).more;
+  assert.match(result || "", /could not be read.*Missing tools checkout/);
+  assert.ok(!r.task("t1").base);
+});
+
+test("a later repository still shows uncommitted work beyond the worker report's first 50 files", async () => {
+  const game = Array.from({ length: 50 }, (_, i) => "v" + i);
+  let committed = false;
+  const r = rig({
+    places: async () => ["/p/game", "/p/tools"],
+    uncommitted: async (repo) => ({ ok: true, repo, files: repo === "/p/tools" ? ["version.txt"] : committed ? [] : game }),
+  });
+  const files = [...game.map((p) => "game/" + p), "tools/version.txt"].map((path) => ({ path, added: 1, removed: 1, status: "M", binary: false }));
+  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Versions", by: "sub-agent", writes: ["game/*", "tools/*"], ...BRIEF }] }));
+  r.runner.attach("c1", TURN);
+  r.runner.ended({ chainId: "c1", task: END("t1", "sa-1", { files }) });
+  ok(r.runner.applyAsked({ chainId: "c1", agentId: "sa-1" }));
+  r.applies[0].resolve({ ok: true, repo: "/p", files });
+  await tick();
+  assert.equal(r.task("t1").report.files.length, 50);
+  assert.equal(r.task("t1").uncommitted.length, 10);
+  committed = true;
+  r.runner.begin("c1");
+  await tick();
+  assert.deepEqual(r.task("t1").uncommitted, ["tools/version.txt"]);
+});
+
+test("a failed first read retries on the next turn, then forgets committed files", async () => {
+  let ready = false;
+  const open = new Set(["game", "tools"]);
+  const r = rig({
+    places: async () => ["/p/game", "/p/tools"],
+    uncommitted: async (repo) => !ready && repo === "/p/tools"
+      ? { ok: false, error: "unavailable" }
+      : { ok: true, repo, files: open.has(repo.slice(3)) ? ["version.txt"] : [] },
+  });
+  const writes = ["game/version.txt", "tools/version.txt"];
+  const files = writes.map((path) => ({ path, added: 1, removed: 1, status: "M", binary: false }));
+  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Versions", by: "sub-agent", writes, ...BRIEF }] }));
+  r.runner.attach("c1", TURN);
+  r.runner.ended({ chainId: "c1", task: END("t1", "sa-1", { files }) });
+  r.runner.applied({ chainId: "c1", agentId: "sa-1", files, repo: "/p" });
+  await tick();
+  assert.equal(r.task("t1").uncommitted, undefined);
+  ready = true;
+  open.delete("game");
+  r.runner.begin("c1");
+  await tick();
+  assert.deepEqual(r.task("t1").uncommitted, ["tools/version.txt"]);
+  open.add("game");
+  open.delete("tools");
+  r.runner.begin("c1");
+  await tick();
+  assert.equal(r.task("t1").uncommitted, undefined);
+  assert.equal(r.task("t1").pendingPaths, undefined);
+});
+
+test("a partial commit clears only its repository's applied file", async () => {
+  const r = rig({
+    places: async () => ["/p/game", "/p/tools"],
+    uncommitted: async (repo) => ({ ok: true, repo, files: repo === "/p/tools" ? ["version.txt"] : [] }),
+  });
+  const writes = ["game/version.txt", "tools/version.txt"];
+  const files = writes.map((path) => ({ path, added: 1, removed: 1, status: "M", binary: false }));
+  ok(r.runner.apply("c1", { action: "add", goal: "g", tasks: [{ id: "t1", name: "Versions", by: "sub-agent", writes, ...BRIEF }] }));
+  r.runner.attach("c1", TURN);
+  r.runner.ended({ chainId: "c1", task: END("t1", "sa-1", { files }) });
+  ok(r.runner.applyAsked({ chainId: "c1", agentId: "sa-1" }));
+  r.applies[0].resolve({ ok: true, repo: "/p", files });
+  await tick();
+  assert.deepEqual(r.task("t1").uncommitted, ["tools/version.txt"]);
 });
 
 // (fails before: yes — a merged change read as finished whether or not it was committed)

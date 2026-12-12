@@ -35,7 +35,7 @@ export function transferRoutes(a) {
    */
   const answer = (r, out) =>
     out && "status" in out && "error" in out
-      ? sendJson(r.res, out.status, { error: out.error, ...(out.have != null ? { have: out.have } : {}), ...(out.lacks ? { lacks: true } : {}), ...(out.runs ? { runs: true } : {}) })
+      ? sendJson(r.res, out.status, { error: out.error, ...(out.have != null ? { have: out.have } : {}), ...(out.lacks ? { lacks: true } : {}), ...(out.runs ? { runs: true } : {}), ...(out.changed ? { changed: true } : {}) })
       : sendJson(r.res, 200, out);
   return [
     // `?project=&repo=`: the commits the project's mirror holds, newest first: the next bundle carries only what changed

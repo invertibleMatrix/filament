@@ -7,10 +7,10 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { THREAD_REF_PREFIX, asSentOf, carryOntoBranch, dropThreadBranch, heldThreadCommit, holdThreadCommit, makeThreadBranch, threadBranchAt } from "../src/adapters/git/thread-branch.js";
+import { THREAD_REF_PREFIX, asSentOf, carryThreadGroup, makeThreadGroup, carryOntoBranch, dropThreadBranch, heldThreadCommit, holdThreadCommit, makeThreadBranch, threadBranchAt } from "../src/adapters/git/thread-branch.js";
 import { redoOnto } from "../src/adapters/git/worktree.js";
 import { removeDirs } from "./helpers/wait.js";
 
@@ -43,6 +43,50 @@ const commitOf = (repo, files, parents = [], exec = []) => {
 };
 /** @param {string} repo @param {string} rev @param {string} path */
 const show = (repo, rev, path) => gitIn(repo, "show", `${rev}:${path}`);
+
+test("a thread retries an unreadable workspace but respects a branch checked out by the person", async () => {
+  const repo = repoOf();
+  const head = gitIn(repo, "rev-parse", "HEAD");
+  const member = { id: "game", prefix: "game", repo, head, base: head };
+  const { branch } = await makeThreadGroup("read", "thread/read", [member], [], "start");
+  // Only a missing ref means there is no earlier capture. A failed Git read must stop a replay.
+  assert.equal(await heldThreadCommit(repo, "read", "back"), null);
+  await assert.rejects(heldThreadCommit(join(repo, "missing"), "read", "tip"), { kind: "cut" });
+  await assert.rejects(carryThreadGroup("read", branch, [{ ...member, repo: join(repo, "missing") }], "return"), { kind: "cut" });
+  gitIn(repo, "switch", branch);
+  await assert.rejects(carryThreadGroup("read", branch, [member], "return"),
+    (/** @type {any} */ e) => e.kind !== "cut" && /checked out/.test(e.message));
+});
+
+test("a thread return interrupted in the second repository resumes without repeating the first commit", async () => {
+  const members = ["client", "server"].map((prefix) => {
+    const repo = repoOf();
+    const head = gitIn(repo, "rev-parse", "HEAD");
+    const base = commitOf(repo, { "readme.md": "one\n" });
+    return { id: prefix, prefix, repo, head, base };
+  });
+  const id = "interrupted";
+  const { branch } = await makeThreadGroup(id, "thread/two", members, [], "start");
+  const changed = members.map((m) => ({ ...m, head: commitOf(m.repo, { "readme.md": m.prefix + "\n" }, [m.base]) }));
+  const tip = (/** @type {number} */ i) => gitIn(members[i].repo, "rev-parse", branch);
+  const before = tip(1);
+  const lock = join(members[1].repo, ".git", "refs", "heads", branch + ".lock");
+  writeFileSync(lock, "", { flag: "wx" });
+  try {
+    await assert.rejects(carryThreadGroup(id, branch, changed, "bring"), { message: /stopped at server/, kind: "cut" });
+  } finally {
+    unlinkSync(lock);
+  }
+  assert.equal(tip(1), before);
+  const done = tip(0);
+  assert.equal(show(members[0].repo, done, "readme.md"), "client");
+  const result = await carryThreadGroup(id, branch, changed, "retry");
+  assert.equal(result.moved, true);
+  assert.equal(tip(0), done);
+  assert.equal(show(members[1].repo, branch, "readme.md"), "server");
+  assert.deepEqual(result.tips, members.map((m, i) => ({ prefix: m.prefix, tip: tip(i) })));
+  assert.equal((await carryThreadGroup(id, branch, changed, "again")).moved, false);
+});
 
 // (fails before: yes — rt2d: a thread on another machine had no branch here)
 test("a thread's branch is made under the first free name, each start its own; one git refuses is said", async () => {

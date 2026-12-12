@@ -49,6 +49,8 @@ import { pickPlace, placeChoices } from "./pick-place.js";
 import { glanceCard } from "./your-space.js";
 import { chipTone } from "../now-list.js";
 import { placesSection, placesWords } from "./places.js";
+import { worktreeSetsDialog } from "../lib/worktree-sets.js";
+import { pageViewOnly } from "../lib/ui.js";
 import { catchUpWords, keepLook, lastLook, leftOffCard, toolMoment } from "./left-off.js";
 import { boardPanel } from "./board.js";
 import { logbookPanel } from "./logbook.js";
@@ -715,6 +717,7 @@ export function renderSpace(host, at, cb) {
   /** Folders and worktrees…: the project's places in a sheet, one at a time. */
   function openPlaces() {
     if (placesSheet?.el.isConnected) return;
+    const cwd = project?.cwd;
     placesSheet = sheet({
       label: "Folders and worktrees",
       class: "sp-places-sheet",
@@ -723,6 +726,8 @@ export function renderSpace(host, at, cb) {
         h("div", { class: "sp-panel-h" },
           placesWordsEl,
           h("button", { class: "ghost icon sp-again", type: "button", "aria-label": "Read them again", title: "Read them again", html: ICONS.rotateCcw, onclick: () => read({ footprint: true }) })),
+        cwd && !pageViewOnly() ? h("button", { class: "ghost sm sp-repos", type: "button", "data-writes": "",
+          onclick: () => worktreeSetsDialog({ cwd, changed: () => read() }) }, "Project repositories and recovery…") : null,
         places.el),
       onClose: () => { placesSheet = null; },
     });

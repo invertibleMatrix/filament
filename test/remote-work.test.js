@@ -34,6 +34,85 @@ const project = (dir) => {
   return dir;
 };
 
+test("Run on brings a workspace back only after resolving conflicts across every repository", async (t) => {
+  const base = mkdtempSync(join(tmpdir(), "filament-workspace-"));
+  const was = process.env.FILAMENT_COPIES_DIR;
+  process.env.FILAMENT_COPIES_DIR = join(base, "copies");
+  t.after(async () => {
+    if (was === undefined) delete process.env.FILAMENT_COPIES_DIR;
+    else process.env.FILAMENT_COPIES_DIR = was;
+    await removeDirs(base);
+  });
+  const home = join(base, "workspace");
+  const folders = ["game", "tools"].map((p) => project(join(home, p)));
+  const two = await startTwoMachines({ here: { memory: true, configure(cfg) {
+    cfg.agentLoop = { ...cfg.agentLoop, enabled: true, roots: [base] };
+  } } });
+  const { here, there } = two;
+  try {
+    const route = "/api/git/repositories";
+    const first = await (await here.api(route + "?cwd=" + encodeURIComponent(home))).json();
+    const saved = await here.api(route, { method: "POST", body: { cwd: home, folders, revision: first.revision } });
+    assert.equal(saved.status, 200, await saved.clone().text());
+    const selected = await saved.json();
+    const repositories = { revision: selected.revision, ids: selected.members.map((/** @type {any} */ m) => m.id) };
+    const chat = await (await here.api("/api/sessions", { method: "POST", body: { cwd: home, model: "agent/brain-model", worktree: { name: "feature", repositories } } })).json();
+    assert.ok(chat.cwd, JSON.stringify(chat));
+    project(join(chat.cwd, "extra"));
+    writeFileSync(join(chat.cwd, "tools", "scratch"), "mine\n");
+    const minted = await (await two.ask("/api/remote/agent-device", { method: "POST", headers: JSON_TYPE, body: JSON.stringify({ from: "Laptop" }) })).json();
+    createMachines({ dataDir: here.dataDir }).keep({ url: two.remote.url, fingerprint: two.remote.fingerprint, machine: two.remote.machine, device: minted.device, token: minted.token });
+    const grant = (/** @type {boolean} */ copies) => there.api("/api/remote/devices/" + encodeURIComponent(minted.device.id), { method: "PATCH", body: { grants: { copies } } });
+    const send = (ask = "") => here.api("/api/remote-work", { method: "POST", body: { machine: two.remote.machine.name, folder: chat.cwd, ...(ask ? { allow: { ask } } : {}) } });
+    assert.equal((await grant(true)).status, 200);
+    const question = await send();
+    assert.equal(question.status, 409, await question.clone().text());
+    const { ask } = await question.json();
+    assert.ok(ask.untracked.includes("tools/scratch"));
+    const placed = await send(ask.id);
+    assert.equal(placed.status, 200, await placed.clone().text());
+    const { work } = await placed.json();
+    assert.equal(existsSync(join(work.cwd, "extra")), false);
+    assert.equal(textOf(join(work.cwd, "tools/scratch")), "mine\n");
+    const remote = await (await two.ask("/api/sessions", { method: "POST", headers: JSON_TYPE, body: JSON.stringify({ cwd: work.cwd, model: "agent/brain-model" }) })).json();
+    assert.ok(remote.id, JSON.stringify(remote));
+    const action = (/** @type {string} */ op, body = {}) => here.api("/api/remote-work/" + work.id + "/" + op, { method: "POST", body });
+    assert.equal((await action("chat", { chat: remote.id })).status, 200);
+    for (const name of ["game", "tools"]) writeFileSync(join(work.cwd, name, "src/b.js"), "there " + name + "\n");
+    writeFileSync(join(chat.cwd, "tools/src/b.js"), "local\n");
+    const conflict = await action("back");
+    assert.equal(conflict.status, 409, await conflict.clone().text());
+    const { conflicts, yours, at } = await conflict.json();
+    assert.deepEqual(conflicts.map((/** @type {any} */ c) => c.path), ["tools/src/b.js"]);
+    assert.equal(textOf(join(chat.cwd, "game/src/b.js")), "b\n");
+    const choice = { at, yours, choices: { "tools/src/b.js": "its" } };
+    assert.equal((await grant(false)).status, 200);
+    assert.ok((await action("back", choice)).status >= 400);
+    assert.equal(textOf(join(chat.cwd, "game/src/b.js")), "b\n");
+    assert.equal((await grant(true)).status, 200);
+    const applied = await action("back", choice);
+    assert.equal(applied.status, 200, await applied.clone().text());
+    for (const name of ["game", "tools"]) {
+      assert.equal(textOf(join(chat.cwd, name, "src/b.js")), "there " + name + "\n");
+      assert.equal(textOf(join(home, name, "src/b.js")), "b, changed here\n");
+    }
+    assert.equal((await (await action("check")).json()).unchanged, true);
+    for (const next of ["second\n", "b\n"]) {
+      writeFileSync(join(work.cwd, "game/src/b.js"), next);
+      const changed = await action("check");
+      assert.equal(changed.status, 200, await changed.clone().text());
+      assert.deepEqual((await changed.json()).files.map((/** @type {any} */ f) => f.path), ["game/src/b.js"]);
+      const back = await action("back");
+      assert.equal(back.status, 200, await back.clone().text());
+      assert.equal(textOf(join(chat.cwd, "game/src/b.js")), next);
+      assert.equal(textOf(join(chat.cwd, "tools/src/b.js")), "there tools\n");
+      assert.equal((await (await action("check")).json()).unchanged, true);
+    }
+  } finally {
+    await two.stop();
+  }
+});
+
 // (fails before: yes — there was no Run on: a folder went to another machine for a sub-agent's launch alone)
 test("Run on between two Filaments: asked first, sent with its uncommitted work, the chat there named; what it changed comes back as uncommitted edits; a file both changed gives choices", async (t) => {
   const base = mkdtempSync(join(tmpdir(), "filament-remote-work-"));
@@ -452,6 +531,34 @@ test("past the most records kept, the oldest brought back or gone goes; a record
 
 // (fails before: yes — the outside review of 12-02: a Run on whose chat never started there, or was never named here,
 // kept its record "placed" and its ref for good, and past the most records kept none of them ever went)
+// Before, the constructor tried to release workspace refs before the archive opened.
+test("a workspace that expired during a restart releases its refs once the archive opens", async (t) => {
+  const data = mkdtempSync(join(tmpdir(), "filament-expired-set-"));
+  t.after(() => removeDirs(data));
+  const root = join(data, "set");
+  const members = ["game", "tools"].map((prefix) => {
+    const repo = project(join(root, prefix));
+    gitIn(repo, "update-ref", WORK_REF_PREFIX + "expired/copy", "HEAD");
+    return { id: prefix, prefix, repo };
+  });
+  const source = { id: "set", rootId: "same", root, members };
+  const old = { id: "expired", repo: root, source, state: "placed", chat: "", madeAt: 1 };
+  writeFileSync(join(data, "remote-work.json"), JSON.stringify({ works: [old] }));
+  let opened = false;
+  let early = false;
+  const store = createRemoteWork({
+    dataDir: data, remote: /** @type {any} */ ({}), now: () => PLACED_MS + 1,
+    sets: () => {
+      if (!opened) { early = true; return null; }
+      return /** @type {any} */ ({ remoteSource: async () => source });
+    },
+  });
+  assert.equal(early, false);
+  opened = true;
+  assert.deepEqual(store.list(), []);
+  await until(() => members.every((m) => !gitIn(m.repo, "for-each-ref", "--format=%(refname)", WORK_REF_PREFIX + "expired/")), "both refs to go");
+});
+
 test("a record whose chat is never named goes with its ref once its copy there waits for a chat no more, after a restart too; one named stays", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "filament-remote-work-lapse-"));
   const data = mkdtempSync(join(tmpdir(), "filament-remote-work-data-"));

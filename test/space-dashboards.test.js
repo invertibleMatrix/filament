@@ -397,6 +397,27 @@ describe("the runner: drafts, Keep, reads and watches", () => {
     assert.deepEqual(after.sources, { deploys: { at: w.clock.at, error: null, errorAt: 0, fails: 0, stopped: false, rows: 2 }, runs: null });
   });
 
+  test("Changes reads the kept pull requests by repository without starting a dashboard command", async () => {
+    const w = worldOf();
+    const rows = [{ number: 4, branch: "feature", repo: "game" }, { number: 5, branch: "feature", repo: "tools" }];
+    w.answers.gh = { ok: true, out: JSON.stringify(rows) };
+    w.publish({
+      type: "dashboard", title: "PRs",
+      tiles: [{ kind: "table", title: "Open PRs", from: "prs", columns: ["number", "branch", "repo"] }],
+      tables: { prs: rows },
+      sources: { prs: { command: ["gh", "pr", "list"], key: "number", every: "2m", columns: { number: "number", branch: "branch", repo: "repo" } } },
+      lanes: { from: "prs", branch: "branch", repository: "repo", words: "PR #{number}" },
+    });
+    w.runner.keep("p1", "prs-ab12", 1);
+    const cached = () => w.runner.feeds("p1", { cachedRepositories: true }).lanes;
+    assert.deepEqual(cached(), []);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(w.ran, []);
+    w.runner.feeds("p1");
+    await until(() => cached().length > 0, "the saved lines");
+    assert.deepEqual(cached().map((l) => [l.repository, l.words]), [["game", "PR #4"], ["tools", "PR #5"]]);
+  });
+
   // HarnessV4_Space_Plan S4c: what a kept dashboard feeds into its Space — lines on lanes, cards on the board — from the
   // rows Filament read itself; a draft and a paused one feed nothing; a failed read keeps its lines, stale.
   // (fails before: yes — a dashboard fed nothing into its Space)

@@ -148,6 +148,16 @@ describe("the archive's rounds in a place", () => {
 });
 
 describe("a place read for Changes", { skip: !hasGit && "git is not on PATH" }, () => {
+  test("a failed status read never reports a clean repository", async () => {
+    const repo = fresh("filament-cv-unread-");
+    run(repo, ["init", "-q", "-b", "main"]);
+    writeFileSync(join(repo, ".git", "index"), "incomplete", { flag: "wx" });
+    const p = await placeChanges(repo);
+    assert.ok(p.error);
+    assert.equal(p.ok, false);
+    assert.equal(p.uncommitted, null);
+  });
+
   test("its branch, base, ahead and behind, when its last commit was, and each uncommitted file with its counts; the commit times of named files", async () => {
     const repo = repoIn(join(fresh("filament-cv-place-"), "proj"));
     run(repo, ["switch", "-q", "-c", "feature"]);

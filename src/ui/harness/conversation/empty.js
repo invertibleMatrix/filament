@@ -133,7 +133,7 @@ export function knownFolders() {
  * servers (HarnessV4_Settings_Plan HC-26); `manageSkills`: Library › Skills; `agentName`: the coding agent the start's
  * model runs on, by its name ("Claude Code"), for the board's greyed parts (D8); `modelWords`: the start's model as the
  * composer's chip names it.
- * @typedef {{ body: () => any | null, text: () => string, permission: () => string, setPermission: (id: string) => void,
+ * @typedef {{ body: () => any | null, ready?: () => void, text: () => string, permission: () => string, setPermission: (id: string) => void,
  *   models: () => any[], families?: () => any[], mainModel: () => string, modelWords?: () => string, agentName?: () => string, poolFacts?: import("../widgets/pool.js").PoolChipIO["facts"],
  *   agents?: () => { cards: readonly import("../lib/agent-cards.js").AgentCard[], asks: readonly string[],
  *     find?: (tag: string) => import("../lib/agent-cards.js").AgentCard | null },
@@ -237,6 +237,8 @@ export function createEmptyState(cb) {
     return p && keyOf(p.cwd) !== k ? p : null;
   };
   const paintChip = () => {
+    const c = cb.chatOf?.();
+    chip.disabled = !!(c?.making && c.worksIn?.repositories);
     // A view-only device's page starts no chat: the chooser goes, and the words say why.
     const ro = viewOnly();
     chooser.classList.toggle("hidden", ro);
@@ -493,6 +495,7 @@ export function createEmptyState(cb) {
   /** A choice held on the draft. @param {string} choice @param {string} name */
   const pick = (choice, name) => {
     cb.runOn?.set(choice, name);
+    cb.start?.ready?.();
     paintRunOn();
   };
 
@@ -526,7 +529,7 @@ export function createEmptyState(cb) {
   // Where in the folder's repository the chat works (HarnessV4_Git_Plan step 5): the Start's second question, and the
   // folder's path and branch in the sentence. A choice moves what the Start board weighs (GWC-118).
   // Run on sends the folder Works in names: its chip reads that folder's machines.
-  const worksIn = createWorksIn({ chat: () => cb.chatOf?.() || null, folder: () => cb.getFolder(), text: () => cb.start?.text() || "", changed: () => (ask(0), paintRunOn()) });
+  const worksIn = createWorksIn({ chat: () => cb.chatOf?.() || null, folder: () => cb.getFolder(), text: () => cb.start?.text() || "", model: () => cb.start?.mainModel() || "", ready: () => cb.start?.ready?.(), changed: () => (ask(0), paintRunOn()) });
   const chooser = h("div", { class: "chooser" }, h("span", { class: "chooser-lead" }, "Start a new chat in"), chip, runOnLead, runOnChip, worksIn.where);
   const el = h("div", { class: "empty-chat" },
     greet,
@@ -592,6 +595,7 @@ export function createEmptyState(cb) {
     // folder chosen the Start stands too (the owner's of 11-09: it showed nothing): the body says the chat works outside
     // a project, and the server weighs Everything's start.
     if (!cb.onHeld || !cb.start || viewOnly() || !c || c.chainId) return hideBoard();
+    worksIn.modelChanged();
     const body = cb.start.body();
     if (!body) return hideBoard();
     const mine = ++asked;

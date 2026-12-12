@@ -211,7 +211,7 @@ export function threadSendWords(input, o) {
   const size = o.bytes >= 1024 ** 2 ? `${(o.bytes / 1024 ** 2).toFixed(1)} MB` : `${Math.max(1, Math.round(o.bytes / 1024))} KB`;
   const loose = o.untracked.length ? ` ${o.untracked.length} of them ${o.untracked.length === 1 ? "is" : "are"} in no commit here: ${o.untracked.slice(0, 6).join(", ")}${o.untracked.length > 6 ? `, and ${o.untracked.length - 6} more` : ""}.` : "";
   const held = o.left.length ? ` What stays here: ${o.left.slice(0, 6).map((l) => `${l.path} (${l.why})`).join("; ")}${o.left.length > 6 ? `; and ${o.left.length - 6} more` : ""}.` : "";
-  return `Send a copy of ${o.project} to ${o.machine} for ${title ? `the thread “${title}”` : "a thread"} to work in? ${o.files} files, ${size} as a bundle.${loose}${held} Asked once for this project and machine: later starts send what changed. Answer /allow to send it, or say what to do instead.`;
+  return `Send a copy of ${o.project} to ${o.machine} for ${title ? `the thread “${title}”` : "a thread"} to work in? ${o.files} files, ${size} as a bundle.${loose}${held} ${o.selection ? "Only the listed repositories go. Filament asks again for new untracked files or exclusions." : "Asked once for this project and machine: later starts send what changed."} Answer /allow to send it, or say what to do instead.`;
 }
 
 /**

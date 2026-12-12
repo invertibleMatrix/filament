@@ -189,6 +189,11 @@ export function madeFrom(path) {
   return typeof from?.branch === "string" && from.branch ? from.branch : null;
 }
 
+/** Write the original branch to a verified worktree record. @param {string} record @param {string} branch */
+export function rememberBranch(record, branch) {
+  keepRecord(record, FROM_FILE, { branch });
+}
+
 /**
  * @typedef {Omit<import("./inspect.js").PlaceInfo, "main"> & { path: string, name: string, main: boolean,
  *   locked: string | null, prunable: string | null, commit: string | null, missing: boolean, submodules: boolean,
@@ -381,7 +386,7 @@ export async function putBack(at, { path, branch, head, make = false, from = nul
   if (from) {
     const record = recordAt(path);
     try {
-      if (record) keepRecord(record, FROM_FILE, { branch: from });
+      if (record) rememberBranch(record, from);
     } catch {}
   }
   return { ok: true };
@@ -733,7 +738,7 @@ async function makeIn(facts, name, refuse, orFree) {
   if (plan.from.branch) {
     const record = recordAt(plan.folder);
     try {
-      if (record) keepRecord(record, FROM_FILE, { branch: plan.from.branch });
+      if (record) rememberBranch(record, plan.from.branch);
     } catch {}
   }
   return { ok: true, name, branch: name, folder: plan.folder, cwd: plan.cwd, main: plan.main, commit: plan.commit, place: plan.place };

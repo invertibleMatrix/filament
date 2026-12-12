@@ -420,7 +420,7 @@ export async function placeChanges(folder) {
   const removed = files.reduce((n, f) => n + (f.removed || 0), 0);
   /** @type {PlaceInfo & { headAt: number | null, files: import("../../core/changes-view.js").PlaceFile[] }} */
   const out = { ...info, ...WHOLE_UNREAD, uncommitted: st.code === 0 ? { files: files.length, added, removed } : null, headAt: when?.code === 0 ? Number(when.out.trim()) * 1000 || null : null, files };
-  if (st.code !== 0) out.error = st.error || "git status failed";
+  if (st.code !== 0) return { ...out, ok: false, error: st.error || "git status failed" };
   if (!base) return out;
   out.base = base.name;
   out.onBase = info.branch === base.name;

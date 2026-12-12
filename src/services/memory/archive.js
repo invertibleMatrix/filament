@@ -71,6 +71,10 @@ export const CHAIN_KINDS = Object.freeze(["interactive", "fork", "tick", "subage
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, cwd TEXT, name TEXT, first_seen INT, last_seen INT, settings_json TEXT);
+CREATE TABLE IF NOT EXISTS project_repositories (project_id TEXT PRIMARY KEY, selection_json TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS worktree_sets (id TEXT PRIMARY KEY, version INTEGER NOT NULL, state_json TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS worktree_edits (set_id TEXT NOT NULL REFERENCES worktree_sets(id) ON DELETE CASCADE, n INTEGER NOT NULL, detail TEXT NOT NULL, original BLOB, PRIMARY KEY (set_id, n)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS worktree_reservations (resource TEXT PRIMARY KEY, set_id TEXT NOT NULL REFERENCES worktree_sets(id) ON DELETE CASCADE) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS local_texts (chain_id TEXT, hash TEXT, kind TEXT, created_at INT, PRIMARY KEY (chain_id, hash)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS chains (id TEXT PRIMARY KEY, key TEXT UNIQUE, project_id TEXT, client TEXT, model TEXT, title TEXT, started_at INT, last_at INT, turns INT DEFAULT 0, parent_id TEXT, state_json TEXT, briefing TEXT, meta_json TEXT, kind TEXT DEFAULT 'interactive', preview TEXT, settings_json TEXT);
 CREATE TABLE IF NOT EXISTS turns (id INTEGER PRIMARY KEY, chain_id TEXT, n INT, started_at INT, ended_at INT, request_ids_json TEXT, model TEXT, upstream TEXT, user_hash TEXT, final_hash TEXT, work_json TEXT, input_chars INT, output_chars INT, summary TEXT, meta_json TEXT);
@@ -491,7 +495,7 @@ export class Archive {
   #chainLayer = new Map();
   /** Opened settings layer (`settings_json`) per project id, bounded LRU; cleared on project settings writes and rollback. @type {Map<string, { rev: number, layer: Record<string, any>, empty: boolean }>} */
   #projectLayer = new Map();
-  /** Chain head & fencing/keeps facts per chain id for `settingsSnapshot`, bounded LRU. @type {Map<string, { rev: number, project_id: string | null, model: string | null, native: boolean, agentDevice: string | null, leadKeeps: Record<string, any> | null }>} */
+  /** Chain head & fencing/keeps facts per chain id for `settingsSnapshot`, bounded LRU. @type {Map<string, { rev: number, project_id: string | null, model: string | null, native: boolean, worktreeSet: string | null, agentDevice: string | null, leadKeeps: Record<string, any> | null }>} */
   #chainFacts = new Map();
   /**
    * The archive items each chain's injection log showed it by their `i<n>` refs, as read through its row `through`
@@ -1742,6 +1746,7 @@ export class Archive {
       for (const q of this.#q("SELECT * FROM inbox WHERE project_id = ? AND status = 'open'").all(p.id).map(inboxRow))
         for (const id of this.#questionClaims(q)) if (this.#q("SELECT 1 AS x FROM items WHERE id = ?").get(id)) this.#feedRow(id, "decided", { by: "owner" });
       this.#q("DELETE FROM inbox WHERE project_id = ?").run(p.id); // the open-question map was cleared by #dropItems above
+      this.#q("DELETE FROM project_repositories WHERE project_id = ?").run(p.id);
       this.#q("DELETE FROM projects WHERE id = ?").run(p.id);
       this.#projectLayer.delete(String(p.id));
       // The project went (M7-D32): `deleted` with no claim, in it, so a page that lists it reads its scopes again, though
@@ -1831,6 +1836,7 @@ export class Archive {
       const theirs = typeof srcMeta.agentDevice === "string";
       const meta = {
         muted: srcMeta.muted,
+        ...(srcMeta.worktreeSet ? { cwd: srcMeta.cwd, worktreeSet: srcMeta.worktreeSet, worktreeSetOwner: srcMeta.worktreeSetOwner || src.id } : {}),
         agentDevice: theirs ? srcMeta.agentDevice : undefined,
         agentFrom: theirs && typeof srcMeta.agentFrom === "string" ? srcMeta.agentFrom : undefined,
         leadKeeps: theirs && srcMeta.leadKeeps && typeof srcMeta.leadKeeps === "object" ? srcMeta.leadKeeps : undefined,
@@ -2408,6 +2414,7 @@ export class Archive {
     const row = this.#q(
       `SELECT project_id, model,
         CASE WHEN json_valid(meta_json) THEN json_type(meta_json, '$.native') = 'true' ELSE 0 END AS native,
+        CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.worktreeSet') END AS worktree_set,
         CASE WHEN json_valid(meta_json) AND json_type(meta_json, '$.agentDevice') = 'text' THEN json_extract(meta_json, '$.agentDevice') END AS agent_device,
         CASE WHEN json_valid(meta_json) AND json_type(meta_json, '$.agentDevice') = 'text' AND json_type(meta_json, '$.leadKeeps') = 'object' THEN meta_json -> '$.leadKeeps' END AS lead_keeps
       FROM chains WHERE id = ?`,
@@ -2426,6 +2433,7 @@ export class Archive {
         project_id: /** @type {string | null} */ (row.project_id ?? null),
         model: /** @type {string | null} */ (row.model ?? null),
         native,
+        worktreeSet: typeof row.worktree_set === "string" ? row.worktree_set : null,
         agentDevice,
         leadKeeps,
       },
@@ -2457,6 +2465,7 @@ export class Archive {
       project_id: facts.project_id,
       model: facts.model,
       native: facts.native,
+      worktreeSet: facts.worktreeSet,
       own: own.layer,
       project: proj ? proj.layer : {},
       space: sp ? sp.layer : {},
@@ -2716,6 +2725,100 @@ export class Archive {
   getProject(projectId) {
     return plain(this.#q("SELECT * FROM projects WHERE id = ?").get(projectId));
   }
+  /** This machine's repository picker, kept out of settings and the folders other devices may read. @param {string} projectId */
+  projectRepositories(projectId) {
+    const row = this.#q("SELECT selection_json FROM project_repositories WHERE project_id = ?").get(projectId);
+    return row ? JSON.parse(String(row.selection_json)) : null;
+  }
+  /** @param {string} chainId */
+  worktreeSetOf(chainId) {
+    return this.#chainFactsEntry(chainId)?.worktreeSet || null;
+  }
+  /** A coordinated checkout has no single Git parent to name its project. @param {string} chainId */
+  worktreeProjectOf(chainId) {
+    const facts = this.#chainFactsEntry(chainId);
+    if (!facts?.worktreeSet || !facts.project_id) return null;
+    const project = this.getProject(facts.project_id);
+    const cwd = this.metaOf(chainId, ["cwd"])?.cwd;
+    if (!project?.cwd || !cwd) throw new Error("The project or working folder of this worktree set is missing.");
+    return { id: facts.project_id, cwd: String(cwd), home: String(project.cwd), name: String(project.name || "") };
+  }
+  /** Worktree ownership must survive the removal of its chat or project. @param {string} [id] */
+  worktreeSets(id) {
+    const rows = id === undefined ? this.#q("SELECT state_json FROM worktree_sets").all() : this.#q("SELECT state_json FROM worktree_sets WHERE id = ?").all(id);
+    return rows.map((row) => JSON.parse(String(row.state_json)));
+  }
+  /** Only operations which a stop interrupted. A recorded refusal waits for the person. */
+  interruptedWorktreeSets() {
+    return this.#q(
+      `SELECT id FROM worktree_sets WHERE json_extract(state_json, '$.error') = '' AND
+        (json_extract(state_json, '$.phase') IN ('creating','restoring','archiving','discarding','applying') OR
+         (json_extract(state_json, '$.phase') = 'ready' AND json_extract(state_json, '$.disposable') = 1))`,
+    ).all().map((row) => String(row.id));
+  }
+  /** Stored with the set's phase change. Keep the original bytes out of the JSON read by every chat.
+   * @param {string} id @param {readonly {before: Buffer | null}[]} edits */
+  keepWorktreeEdits(id, edits) {
+    this.#q("DELETE FROM worktree_edits WHERE set_id = ?").run(id);
+    const add = this.#q("INSERT INTO worktree_edits (set_id, n, detail, original) VALUES (?, ?, ?, ?)");
+    for (const [i, { before, ...detail }] of edits.entries()) add.run(id, i, JSON.stringify(detail), before);
+  }
+  /** @param {string} id @param {number} started */
+  worktreeEdits(id, started) {
+    return this.#q("SELECT detail, original FROM worktree_edits WHERE set_id = ? AND n < ? ORDER BY n DESC").all(id, started)
+      .map((r) => ({ ...JSON.parse(String(r.detail)), before: r.original == null ? null : Buffer.from(r.original) }));
+  }
+  /** Retain the slot to distinguish completed restores from missing records after a restart.
+   * @param {string} id @param {number} n */
+  restoredWorktreeEdit(id, n) {
+    this.#q(`UPDATE worktree_edits SET detail = '{"restored":true}', original = NULL WHERE set_id = ? AND n = ?`).run(id, n);
+  }
+  /** Rechecked inside a removal, without loading project settings and counts.
+   * @param {string} root @param {string} owner @param {readonly string[]} kinds */
+  worktreeSetUse(root, owner, kinds) {
+    const key = normalizeCwd(root);
+    for (const p of this.#q("SELECT cwd FROM projects").all()) {
+      const cwd = normalizeCwd(p.cwd);
+      if (cwd === key || cwd.startsWith(key + "/")) return "A project uses this worktree set.";
+    }
+    return this.chatsTouching([root], kinds).some((c) => c.id !== owner) ? "A chat uses this worktree set." : null;
+  }
+  /**
+   * Reserve a whole plan before any Git write. Subsequent writes may only advance the version they read.
+   * @param {{ id: string, version: number }} state @param {string[]} [resources]
+   */
+  keepWorktreeSet(state, resources) {
+    const { id, version } = state;
+    const json = JSON.stringify({ ...state, version: version + 1 });
+    this.#tx(() => {
+      if (resources) {
+        this.#q("INSERT INTO worktree_sets (id, version, state_json) VALUES (?, 1, ?)").run(id, json);
+        for (const key of resources) {
+          const r = this.#q("INSERT OR IGNORE INTO worktree_reservations (resource, set_id) VALUES (?, ?)").run(key, id);
+          if (!r.changes) throw new Error("Another worktree set already reserved that branch or folder.");
+        }
+      } else if (!this.#q("UPDATE worktree_sets SET state_json = ?, version = version + 1 WHERE id = ? AND version = ?").run(json, id, version).changes) {
+        throw new Error("The worktree set has changed. Read its state again.");
+      }
+    });
+    state.version++;
+  }
+  /** @param {{ id: string, version: number }} state */
+  forgetWorktreeSet({ id, version }) {
+    if (!this.#q("DELETE FROM worktree_sets WHERE id = ? AND version = ?").run(id, version).changes) throw new Error("The worktree set has changed.");
+  }
+  /**
+   * A picker before the first chat must not create any project rows: those are also folders devices may read.
+   * @param {string} projectId @param {string} revision @param {object} selection
+   */
+  saveProjectRepositories(projectId, revision, selection) {
+    return this.#tx(() => {
+      if ((this.projectRepositories(projectId)?.revision ?? "") !== revision) return false;
+      this.#q("INSERT INTO project_repositories (project_id, selection_json) VALUES (?, ?) ON CONFLICT(project_id) DO UPDATE SET selection_json = excluded.selection_json")
+        .run(projectId, JSON.stringify(selection));
+      return true;
+    });
+  }
   /**
    * The project's settings object (`settings_json`), `{}` when none or no such project; its MCP servers' credentials
    * open, as a chain's are (`chainSettings`).
@@ -2956,14 +3059,27 @@ export class Archive {
     const owned = `(${meta} AND json_type(c.meta_json, '$.cwd') = 'text')`;
     const sql = `SELECT c.id, c.title, c.preview, COALESCE(CASE WHEN ${owned} THEN json_extract(c.meta_json, '$.cwd') END, p.cwd) AS cwd,
       CASE WHEN ${placed} THEN json_extract(c.meta_json, '$.places') END AS places,
+      CASE WHEN ${meta} THEN json_extract(c.meta_json, '$.worktreeSet') END AS worktree_set,
       CASE WHEN ${meta} THEN json_extract(c.meta_json, '$.routine.title') END AS routine,
       ${jsonAt("c.meta_json", "namedApart")} AS namedApart, ${jsonAt("c.meta_json", "native")} AS native
       FROM chains c LEFT JOIN projects p ON p.id = c.project_id
       WHERE ${listed} AND ${archived} = 0 AND (${placed} OR ${owned}${projects.length ? ` OR c.project_id ${IN_LIST}` : ""})`;
+    /** @type {Map<string, string[]>} */
+    const copies = new Map();
+    /** @param {any[]} members @returns {string[]} */
+    const destinations = (members) => members.flatMap((m) => [String(m.dest), ...destinations(m.children || [])]);
     return this.#q(sql)
       .all(...kinds.map(String), ...(projects.length ? [listParam(projects)] : []))
       .map(plain)
-      .map((r) => ({ ...r, places: (parseJson(r.places, []) || []).map(String) }))
+      .map((r) => {
+        const places = (parseJson(r.places, []) || []).map(String);
+        if (r.worktree_set && keys.some((k) => k.startsWith(normalizeCwd(r.cwd) + "/"))) {
+          const id = String(r.worktree_set);
+          if (!copies.has(id)) copies.set(id, destinations(this.worktreeSets(id)[0]?.members || []));
+          places.push(...(copies.get(id) || []));
+        }
+        return { ...r, places };
+      })
       .filter((r) => inside(r.cwd) || r.places.some(inside))
       .map((r) => ({ id: String(r.id), name: String(r.title || r.preview || "").replace(/\s+/g, " ").trim(), namedApart: !!r.namedApart, own: !!r.native, cwd: r.cwd || null, places: r.places, routine: typeof r.routine === "string" ? r.routine : "" }));
   }
@@ -3271,7 +3387,7 @@ export class Archive {
       ).run(...set.flatMap(([k, t]) => [metaPath(k), t]), ...gone.map(metaPath), ...set.flatMap(([k, t]) => [k, t]), id);
     }
     if (keys.includes("native")) this.#native.delete(id);
-    if (keys.includes("native") || keys.includes("agentDevice") || keys.includes("leadKeeps")) this.#chainFacts.delete(id);
+    if (keys.includes("native") || keys.includes("agentDevice") || keys.includes("leadKeeps") || keys.includes("worktreeSet")) this.#chainFacts.delete(id);
   }
   // The chains whose task graph is open (HarnessV3-TaskGraph G2-9): as Filament starts, its runner fails what a restart
   // cut in each.
@@ -3884,8 +4000,11 @@ export class Archive {
    * @returns {{ chain: string, agent: string, own: string[], at: number, command: boolean }[]}
    */
   roundChangesIn(place, since) {
-    return this.#q("SELECT chain_id, agent, own_json, at, command FROM round_changes WHERE place = ? AND at >= ? ORDER BY at DESC LIMIT 5000")
-      .all(String(place), Number(since))
+    const path = String(place);
+    const git = process.platform === "win32" ? path.replace(/\\/g, "/") : path;
+    const native = process.platform === "win32" ? git.replace(/\//g, "\\") : path;
+    return this.#q("SELECT chain_id, agent, own_json, at, command FROM round_changes WHERE place IN (?, ?) AND at >= ? ORDER BY at DESC LIMIT 5000")
+      .all(git, native, Number(since))
       .map((r) => ({ chain: String(r.chain_id), agent: r.agent || "", own: parseJson(r.own_json, []), at: Number(r.at) || 0, command: !!r.command }));
   }
   /**

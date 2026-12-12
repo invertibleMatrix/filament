@@ -357,21 +357,8 @@ function planWords(tc) {
     .join("\n");
 }
 
-// Where should the agent work? Header hint > pattern found in the client's SYSTEM prompt > fixed default > home.
-// User messages are not searched unless `cwdFromUserMessages` is on: an auto-approving agent must not be aimed at a
-// folder by text that merely appeared in the conversation. An optional allowlist confines the result further.
-export function determineCwd(acp, flat, hint) {
-  const ok = (p) => {
-    if (!p) return null;
-    const s = String(p)
-      .trim()
-      .replace(/^["'`]|["'`.,;]+$/g, "");
-    try {
-      return s && existsSync(s) && statSync(s).isDirectory() ? s : null;
-    } catch {
-      return null;
-    }
-  };
+// A planned worktree can be checked against the same list before its folder exists.
+export function agentFolders(acp) {
   const rawAllow = (acp?.cwdAllowlist || [])
     .map((x) =>
       String(x)
@@ -390,6 +377,25 @@ export function determineCwd(acp, flat, hint) {
         P = String(p).toLowerCase();
       return P === A || P.startsWith(A + "\\") || P.startsWith(A + "/");
     });
+  return { permitted, badAllow, allow };
+}
+
+// Where should the agent work? Header hint > pattern found in the client's SYSTEM prompt > fixed default > home.
+// User messages are not searched unless `cwdFromUserMessages` is on: an auto-approving agent must not be aimed at a
+// folder by text that merely appeared in the conversation. An optional allowlist confines the result further.
+export function determineCwd(acp, flat, hint) {
+  const ok = (p) => {
+    if (!p) return null;
+    const s = String(p)
+      .trim()
+      .replace(/^["'`]|["'`.,;]+$/g, "");
+    try {
+      return s && existsSync(s) && statSync(s).isDirectory() ? s : null;
+    } catch {
+      return null;
+    }
+  };
+  const { permitted, badAllow, allow } = agentFolders(acp);
   let found = null,
     source = null,
     blocked = null;

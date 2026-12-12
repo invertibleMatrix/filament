@@ -178,8 +178,8 @@ export const AGENT_BODIES = Object.freeze({
   "POST /transfers": ["project", "repo", "bytes", "sha256"],
   "POST /transfers/:id/part": ["offset", "data"],
   "POST /transfers/:id/commit": [],
-  "POST /transfers/place": ["project", "repo", "commit", "for"],
-  "POST /transfers/back": ["copy", "chat", "haves"],
+  "POST /transfers/place": ["project", "repo", "commit", "for", "group", "prepare"],
+  "POST /transfers/back": ["copy", "chat", "haves", "member", "generation"],
 });
 /**
  * The settings their chat takes from them, at its start (`settings`) and in a turn (`settingsPatch`): its model and
@@ -206,7 +206,7 @@ const META_TAG_RE = /^[a-z][a-z0-9-]{1,23}$/;
  * one of this machine's orchestrators (`model.meta`, GET /remote/me `orchestrators`); `custom`: one run as one of its
  * worker cards, a Custom agent in the thread's mode (GET /remote/me `agents`, the owner's of 12-11).
  */
-export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "threads", "thread-starts", "meta", "custom"]);
+export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "copy-set", "threads", "thread-starts", "meta", "custom"]);
 /**
  * How a chat on their machine is named to this one: by its id there, kept as words — never read as a chat of this
  * machine's, whose ids the same shape may take.

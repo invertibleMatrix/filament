@@ -41,13 +41,15 @@ description: Load it when the person asks to run agents side by side, to make or
   (`.env`, a key, credentials), or one whose first lines hold a private key, named with why, none of its lines.
 - A coding agent's `agent` tool waits by default (`run_in_background` false), takes no `fork`, and has `task` to tie
   a launch to a graph task.
-- **Its copy**: a git worktree under `.git/filament-worktrees`, no branch. No repository or no commit yet: it works in
-  the chat's folder. Copies are kept for follow-ups; past four unused, the oldest goes. Setting
-  `subagents.worktree` (**Their own worktree for edits**), and `subagents.workspace` (auto, patch, worktree, folder).
-  On the loop, a file tool's path in the chat's folder runs on the copy's twin; commands get `FILAMENT_WORKTREE`,
-  `FILAMENT_PROJECT`.
-- **May do** (a card's level): read only, runs in its own copy with nothing kept, or edits in its own copy that the
-  person applies. A call lowers it, never raises it, and the chat's permission mode is over all of it.
+- **Its copy** is a detached git worktree under `.git/filament-worktrees`. Without a commit it uses the chat's
+  folder. Filament keeps four unused copies for follow-ups. See `subagents.worktree` (**Their own worktree for
+  edits**) and `subagents.workspace` (auto, patch, worktree, folder). Loop file tools redirect to the copy.
+  Commands get `FILAMENT_WORKTREE` and `FILAMENT_PROJECT`.
+- Builders copy selected repositories with local edits. Prefix paths like `game/version.txt`. **Changes** opens
+  individual files beyond the diff limit. **Apply** checks the set together. Review recovery paths before retrying.
+  Commit separately in each repository. For remote copies and follow-ups see **filament-machines**.
+- **May do** limits a card to reading, running in a disposable copy or editing in a copy for **Apply**.
+  The chat's permission mode and the call can restrict it further.
 - A sub-agent the main agent launched by itself never asks the person: a call that needs a yes is refused, and its
   report says what it would have run. One the person started (the Agents tab, `/subagent`) waits for the
   person's **Allow**, **Always allow** or **Deny**, the question in its thread and above the chat's box, for

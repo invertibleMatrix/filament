@@ -197,6 +197,11 @@ describe("a flow beside a chat, through a throwaway Filament", () => {
     /** @type {any} */ (shim.app).memory.archive.addChainVisual(boxChatId, { id: "v_box", title: "Parser bugs", code: "<svg></svg>" });
     const pic = /** @type {any} */ (shim.app).subagents.picture(sid, "Parser bugs");
     assert.deepEqual([pic.found?.by, pic.found?.task, pic.found?.code], ["Bug Hunter in this chat's flow", "Hunt for bugs in the parser.", "<svg></svg>"], JSON.stringify(pic));
+    // The flow can be done before the last model call in the main chat. Count only after it arrives.
+    const main = await until(async () => {
+      const t = await transcript(sid);
+      return t.turns.at(-1)?.final && seen.some((x) => x.includes("a flow beside this chat finished")) ? t : null;
+    }, "the main agent's turn with the flow's end");
     // A flow box's own chat draws no flow: /flow there is refused, and nothing goes to its orchestrator.
     const asked = seen.length;
     const boxFlow = await shim.api(`/api/sessions/${boxChatId}/turns`, { method: "POST", body: { content: "plan more", flow: true, stream: false } });
@@ -204,10 +209,6 @@ describe("a flow beside a chat, through a throwaway Filament", () => {
     assert.match(String((await boxFlow.json()).error), /a flow box's own chat draws no flow/);
     assert.equal(seen.length, asked);
     // The end: one turn of Filament's own in the main chat.
-    const main = await until(async () => {
-      const t = await transcript(sid);
-      return t.turns.at(-1)?.final && seen.some((x) => x.includes("a flow beside this chat finished")) ? t : null;
-    }, "the main agent's turn with the flow's end");
     assert.equal(main.boundaries.filter((/** @type {any} */ b) => b.type === "team").length, 0, "no team mark in the main chat");
     assert.equal(main.turns.some((/** @type {any} */ t) => Array.isArray(t.threadsStarted) && t.threadsStarted.some((/** @type {any} */ s) => s.id === boxChatId)), false, "no thread-started mark in main chat for flow box (FL-D10)");
     assert.ok(seen.some((x) => x.includes("a flow beside this chat finished") && x.includes("parse.js:3")), "the main agent read the end whole");

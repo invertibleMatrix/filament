@@ -120,7 +120,7 @@ export const isFlowSaid = (b) => b?.type === "text" && (b.text === FLOW_GO_ON ||
  * first box that writes starts, and every box after it works there; or, where the folder is in no git repository,
  * the folder itself and why (OA-D13). Nothing in it is merged by Filament. `brought`: what of the folder's uncommitted
  * files was copied into it as it was made, where the flow asked (`Flow.bring`).
- * @typedef {{ kind: "worktree", name: string, branch: string, folder: string, cwd: string, brought?: Brought } | { kind: "folder", folder: string, why: string }} BoxPlace
+ * @typedef {{ kind: "worktree", name: string, branch: string, folder: string, cwd: string, setId?: string, brought?: Brought } | { kind: "folder", folder: string, why: string }} BoxPlace
  * @typedef {{ files: number, stays: string[] }} Brought  how many uncommitted files were copied in, uncommitted; `stays`:
  *   those that were not, not plain files — a link, a submodule
  */

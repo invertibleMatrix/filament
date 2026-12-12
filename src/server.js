@@ -224,6 +224,7 @@ import { createResultDelivery } from "./app/result-delivery.js";
 import { createThreads } from "./app/threads.js";
 import { createRemoteThreads } from "./app/remote-threads.js";
 import { createThreadArchive } from "./app/thread-archive.js";
+import { createWorktreeSets } from "./app/worktree-sets.js";
 import { createLetters } from "./app/letters.js";
 import { createFlowRunner } from "./app/flow-runner.js";
 import { createFlowStore } from "./services/flow-store.js";
@@ -373,7 +374,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // beside no sub-agent's Apply.
   const remoteWork = createRemoteWork({
     dataDir,
-    remote: createRemoteAgents({ machines }),
+    remote: createRemoteAgents({ machines, sourceSet: (root, id) => memory.archive ? worktreeSets().remoteSource(root, id) : Promise.resolve(null) }),
+    sets: () => memory.archive ? worktreeSets() : null,
     may: (repo) => {
       const v = folderVerdict(config.get(), repo, { person: true });
       return v.ok ? "" : v.why === "outside" ? outsideRootsWords(repo) : `${repo} is no folder a chat may work in here`;
@@ -1757,6 +1759,18 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       ...(subagents.atWork?.() || []),
       ...[...agentTasks].filter(([, tasks]) => tasks.some((t) => AGENT_WORK.has(t.kind))).map(([chain]) => String(chain)),
     ]);
+  const worktreeSets = () => {
+    const archive = memory.archive;
+    if (!archive) throw new Error("Worktree sets need the memory archive.");
+    return createWorktreeSets({
+      config, memory: { archive },
+      inUse(owner, root) {
+        if (draining || memory.archive !== archive) throw new Error("The archive is closing.");
+        if (chatsAtWork().has(owner)) return "A chat uses this worktree set.";
+        return archive.worktreeSetUse(root, owner, LISTED_KINDS);
+      },
+    });
+  };
   /**
    * The deleted chats whose forks stayed only because the chat was still at work as it was deleted: each tried again as
    * that work ends — its turn letting go, a sub-agent of its ending (the review of 11-09). @type {Set<string>}
@@ -2489,6 +2503,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     turnEnded: (chainId, t) => watchEvents?.turnEnded(chainId, t),
     // A thread's folder archiving put away, made again before a turn of it runs (app/thread-archive.js).
     threadReady: (chainId) => (threadArchive ? threadArchive.ready(chainId) : Promise.resolve(/** @type {{ ok: true }} */ ({ ok: true }))),
+    worktreeSets,
     // A turn on a coding agent that moves to the program this release was tested with, at its first start, waits for it.
     agentHold: (upstreamId) => agentUpdates?.heldFor(upstreamId) ?? null,
   });
@@ -2609,7 +2624,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     notes: graphNotes,
     // What the folder changed while a task of the agent's own ran, from git (HarnessV4_TaskGraphPlus_Plan E41 P2 case 11),
     // and what of a merged task's change is still uncommitted (11-09).
-    folders: { ...taskFolders, uncommitted: uncommittedIn },
+    folders: {
+      ...taskFolders, uncommitted: uncommittedIn,
+      places(chainId, cwd) {
+        const id = memory.archive?.worktreeSetOf(chainId);
+        return id ? worktreeSets().places(id, cwd) : null;
+      },
+    },
     // A plan offered on a card under the person's turn that runs (the owner's plan mode of 11-06): marked on the turn,
     // which stamps it at its end; the page hears it on the feed and draws the card then.
     offerPlan: (chainId, offer) => {
@@ -2643,6 +2664,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // A card's skills, read from your Library where its sub-agent starts (agent/card-skills.js).
     cardSkills: (skills) => readCardSkills(skills, libraryFinder(skillStore)),
     session: (chainId) => (memory?.archive ? sessions.launchInfo(chainId) : null),
+    worktreeSets,
     view: (chainId, strategy, o) => (memory?.archive?.hasChain(chainId) ? sessions.contextView(chainId, strategy, o) : Promise.resolve(null)),
     // Asked whether the archive holds the chat or not: what is uncommitted and a range need git alone.
     changes: (chainId, source, o) => sessions.handedChanges(chainId, source, o),
@@ -3252,6 +3274,15 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // turns memory keeps to itself but its own, and none by the words of a turn kept apart (memory's `chatsIn`, `readFor`).
   const spaceLanes = createSpaceLanes({
     folderOf: projectFolder,
+    checkouts: async (project, self) => {
+      const id = memory.archive?.worktreeSetOf(self);
+      if (!id) return null;
+      const here = memory.archive?.worktreeProjectOf(self);
+      if (!here || here.id !== project) throw new Error("This chat belongs to another project.");
+      const run = await worktreeSets().ready(id, here.cwd);
+      if (run.projectId !== project) throw new Error("This worktree set belongs to another project.");
+      return { root: run.root, branch: run.branch, members: run.members.map(({ dest, base }) => ({ dest, base })) };
+    },
     places: projectPlaces,
     chatsIn: (folders, self) => memory.chatsIn(folders, { readFor: self || "" }),
     filesOf: async (path) => {
@@ -3275,7 +3306,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // its follower, which hands its letters to its lead and says what its lead waits on as its state there moves. A
   // project's first copy to a machine is asked once, whoever sends it: the sub-agents' record of those yeses is its own.
   remoteThreads = createRemoteThreads({
-    remote: createRemoteAgents({ machines }),
+    remote: createRemoteAgents({ machines, sourceSet: (root, id) => memory.archive ? worktreeSets().remoteSource(root, id) : Promise.resolve(null) }),
     sent: subagents.sends,
     sessions,
     archive: () => {
@@ -3295,6 +3326,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Threads (app/threads.js): a chat's agent starts a linked chat, its brief posted as Filament's own turn.
   threads = createThreads({
     sessions,
+    worktreeSets,
     archive: () => {
       if (!memory.archive) throw new Error(`no archive: threads need it. ${memory.archiveWhy()}`);
       return memory.archive;
@@ -3333,6 +3365,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // 11-30, screen 8, and the owner's answers of 12-02): its own worktree's folder put away and made again, its branch
   // kept; whoever works in that folder, as a deleted chat's fork asks it (`dropForksOf`), keeps it.
   threadArchive = createThreadArchive({
+    worktreeSets,
     archive: () => {
       if (!memory.archive) throw new Error(`no archive: threads need it. ${memory.archiveWhy()}`);
       return memory.archive;
@@ -3698,6 +3731,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // A box an older Filament kept as a team's runs the orchestrator that team moved onto (app/teams-moved.js).
   const savedFlows = createSavedFlows({ dataDir, log, movedTeams: () => movedTeams(dataDir, log) });
   const flows = createFlowRunner({
+    worktreeSets,
     store: createFlowStore({ dir: dataDir ? join(dataDir, "flows") : null, log, movedTeams: () => movedTeams(dataDir, log) }),
     archive: () => {
       if (!memory.archive) throw Object.assign(new Error(`no archive: flows need it. ${memory.archiveWhy()}`), { status: 409 });
@@ -3731,7 +3765,19 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     here: (folder) => !!folder && existsSync(folder),
     // A chat with no folder has nothing to count; one whose folder is gone is a count that failed, said in git's words.
     uncommittedOf: async (chainId) => {
-      const cwd = sessions.launchInfo(chainId)?.cwd;
+      const info = sessions.launchInfo(chainId);
+      const cwd = info?.cwd;
+      if (info?.worktreeSet && cwd) {
+        const run = await worktreeSets().ready(info.worktreeSet, cwd);
+        const rows = await fewAtOnce(run.members, (m) => leftBehind(m.dest));
+        let count = 0;
+        for (const row of rows) {
+          if (!row.ok) return row;
+          if (row.count == null) return { ok: false, error: "A repository no longer has a checkout." };
+          count += row.count;
+        }
+        return { ok: true, count };
+      }
       return cwd ? leftBehind(cwd) : { ok: true, count: null };
     },
   });
@@ -3904,6 +3950,21 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     } catch (/** @type {any} */ e) {
       log("warn", `flows: what the last stop cut could not be settled (${e.message})`);
     }
+    // Settle interrupted worktree operations before threads or turns can start using the folders again.
+    if (memory.archive && !draining)
+      try {
+        for (const id of memory.archive.interruptedWorktreeSets()) {
+          if (draining || memoryClosing) return false;
+          try {
+            await worktreeSets().recover(id);
+          } catch (/** @type {any} */ e) {
+            log("warn", "worktree set " + id + " needs attention: " + e.message);
+          }
+        }
+      } catch (/** @type {any} */ e) {
+        log("warn", "worktree sets could not be read: " + e.message);
+      }
+    if (memoryClosing) return false;
     // A thread's start a stop left unsettled (app/threads.js): one that never got its brief is taken back, and one
     // that owes its starter its first reply owes it again.
     if (memory.archive)
@@ -4017,6 +4078,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     dryRun: (input) => dryRunWith(config.get, wireApiFor, input),
     sessions,
     copies,
+    worktreeSets,
     agentCards,
     artifacts: artifactStore,
     artifactFeeds,
@@ -4408,6 +4470,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     }
     const memoryAt = performance.now();
     if (!draining && !copiesSweep) {
+      remoteWork.lapse();
       void remoteCopies.sweep();
       copiesSweep = setInterval(() => void remoteCopies.sweep(), 3600_000);
       copiesSweep.unref?.();

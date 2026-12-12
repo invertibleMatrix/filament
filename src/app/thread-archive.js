@@ -67,6 +67,7 @@ const refused = (status, message, extra) => Object.assign(new Error(message), { 
 /**
  * @param {{
  *   archive: () => any,
+ *   worktreeSets?: () => ReturnType<typeof import("./worktree-sets.js").createWorktreeSets>,
  *   cwdOf: (id: string) => string | null,
  *   setArchived: (id: string, on: boolean) => { errors: string[] },
  *   unlink: (id: string) => { id: string, lead: string } | null,
@@ -95,6 +96,22 @@ export function createThreadArchive(deps) {
   };
   /** @param {string} id */
   const archivedOf = (id) => !!deps.archive().metaOf(id, ["archived"])?.archived;
+  /** Only a chat that owns a derived branch may put it away. Shared forks and reviewers use it
+   * where it stands. @param {string} id */
+  const setFor = (id) => {
+    const key = deps.worktreeSets && deps.archive().worktreeSetOf?.(id);
+    if (!key || !deps.worktreeSets) return null;
+    const sets = deps.worktreeSets();
+    const run = deps.archive().worktreeSets(key)[0];
+    return run?.parentSet && run.branch ? { sets, run, branch: run.branch } : null;
+  };
+  /** @param {string} id */
+  const ownSet = (id) => {
+    const set = setFor(id);
+    return set?.run.owner === id ? set : null;
+  };
+  /** @param {any} error @returns {FolderFate} */
+  const keptSet = (error) => ({ away: false, why: String(error.message || error), uncommitted: error.uncommitted === true });
   /** The worktree kept on a thread's chat; null for none. @param {string} id @returns {KeptTree | null} */
   const treeOf = (id) => {
     const t = deps.archive().metaOf(id, ["threadTree"])?.threadTree;
@@ -223,6 +240,13 @@ export function createThreadArchive(deps) {
    * @param {string} id @param {() => boolean} goes @returns {Promise<FolderDone | null>}
    */
   const putAway = async (id, goes) => {
+    const own = ownSet(id);
+    if (own && goes() && own.run.phase === "ready") {
+      try {
+        await own.sets.archive(own.run.id);
+        return { id, branch: own.branch, away: true };
+      } catch (e) { return { id, branch: own.branch, ...keptSet(e) }; }
+    }
     const tree = treeOf(id);
     if (!tree || !goes() || !existsSync(tree.folder)) return null;
     const fate = await fateOf(id, tree);
@@ -256,6 +280,17 @@ export function createThreadArchive(deps) {
    * @param {string} id @returns {Promise<{ ok: true } | { ok: false, error: string }>}
    */
   const makeAgain = async (id) => {
+    const own = setFor(id);
+    if (own?.run.phase === "archived") {
+      try {
+        await own.sets.restore(own.run.id);
+        notMade.delete(own.run.owner);
+        return { ok: true };
+      } catch (/** @type {any} */ e) {
+        notMade.set(own.run.owner, { folder: own.run.root, branch: own.branch, error: e.message });
+        return { ok: false, error: "Could not restore this thread's worktree set. " + e.message };
+      }
+    }
     const tree = treeOf(id);
     if (!tree?.away) {
       notMade.delete(id);
@@ -290,7 +325,7 @@ export function createThreadArchive(deps) {
   /** The chats `archive` is archiving now: the server's hook leaves their folders to it. @type {Set<string>} */
   const archiving = new Set();
   /** @param {string} id */
-  const back = (id) => inTurn(id, () => makeAgain(id), /** @type {{ ok: true } | { ok: false, error: string }} */ ({ ok: false, error: "its folder could not be made again: Filament's log says why" }));
+  const back = (id) => inTurn(setFor(id)?.run.owner || id, () => makeAgain(id), /** @type {{ ok: true } | { ok: false, error: string }} */ ({ ok: false, error: "its folder could not be made again: Filament's log says why" }));
   /** Once the steps on a chat's folder queued so far have ended. @param {string} id @returns {Promise<void>} */
   const settledOf = (id) => (steps.get(id) || Promise.resolve()).then(() => {});
   /** The threads under a chat its Archive all archived with it, archived still. @param {string} id */
@@ -332,6 +367,16 @@ export function createThreadArchive(deps) {
       if (!p) places.set(cwd, (p = placeInfo(cwd, { whole: true }).catch(() => null)));
       return p;
     };
+    const set = ownSet(id);
+    if (set) {
+      /** @type {FolderFate | null} */
+      let folder = null;
+      if (set.run.phase === "ready") {
+        try { await set.sets.canArchive(set.run.id); folder = { away: true }; }
+        catch (e) { folder = keptSet(e); }
+      }
+      return { id, title: titleOf(id), branch: set.branch, base: null, ahead: null, folder };
+    }
     const lead = deps.archive().threadsOf(id).from;
     const [p, l] = await Promise.all([read(deps.cwdOf(id)), lead ? read(deps.cwdOf(lead)) : null]);
     // Its own branch: its place is not the one of the chat it is a thread of.
@@ -448,6 +493,8 @@ export function createThreadArchive(deps) {
      */
     notMade: (id) => {
       const chainId = String(id || "");
+      const set = setFor(chainId);
+      if (set && set.run.phase !== "ready") return notMade.get(set.run.owner) || { folder: set.run.root, branch: set.branch, error: set.run.error || "The worktree set has not been restored." };
       const tree = treeOf(chainId);
       if (!tree?.away) return null;
       return notMade.get(chainId) || { folder: tree.folder, branch: tree.branch, error: "its folder could not be made again: Filament's log says why" };
@@ -459,13 +506,18 @@ export function createThreadArchive(deps) {
      */
     ready(id) {
       const chainId = String(id || "");
-      if (!steps.has(chainId) && !treeOf(chainId)?.away) return Promise.resolve({ ok: true });
+      const set = setFor(chainId);
+      if (!steps.has(set?.run.owner || chainId) && !treeOf(chainId)?.away && set?.run.phase !== "archived") return Promise.resolve({ ok: true });
       return back(chainId);
     },
     /**
      * Once the steps on a chat's folder queued so far have ended — the threads brought back with it, and their folders,
      * among them. @param {string} id @returns {Promise<void>}
      */
-    settled: (id) => settledOf(String(id)),
+    settled: async (id) => {
+      await settledOf(String(id));
+      const set = setFor(id);
+      if (set && set.run.owner !== id) await settledOf(set.run.owner);
+    },
   };
 }

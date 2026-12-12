@@ -16,7 +16,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { asSentOf, carryOntoBranch, dropThreadBranch, dropThreadHolds, heldThreadCommit, holdThreadCommit, makeThreadBranch, threadBranchAt } from "../adapters/git/thread-branch.js";
+import { asSentOf, carryThreadGroup, makeThreadGroup, carryOntoBranch, dropThreadBranch, dropThreadHolds, heldThreadCommit, holdThreadCommit, makeThreadBranch, threadBranchAt } from "../adapters/git/thread-branch.js";
 import { inNotice, pathWords } from "../core/notices.js";
 import { THREAD_BACK_MS, THREAD_LIMITS, briefBlock, threadBranch } from "../core/threads.js";
 import { threadKeepsOf } from "../services/session-settings.js";
@@ -99,7 +99,7 @@ const MODELS_SAID = 8;
  * what the lead's turn gives a start (`ctx`).
  * @typedef {{ starter: { id: string, title: string }, brief: string, title: string, machine: string, model: string | null, models: string[], effort: string | null,
  *   efforts?: Record<string, string> | null, fallbackEffort?: string | null, meta?: { tag: string, name: string, may?: string, shipped?: boolean, custom?: boolean } | null,
- *   folder: string, cwd: string, notify: boolean, mode: string | null, effective: any, ctx: import("./threads.js").ThreadCtx }} RemoteStart
+ *   folder: string, cwd: string, worktreeSet?: string, notify: boolean, mode: string | null, effective: any, ctx: import("./threads.js").ThreadCtx }} RemoteStart
  */
 /**
  * What a stand-in keeps of its thread (meta `remoteThread`): the machine, the chat there, the folder it works in there,
@@ -110,7 +110,8 @@ const MODELS_SAID = 8;
  * in the lead's repository here (`repo`), the commit sent (`base`), and its bring backs (`back`). `start`: its start's
  * key, by which a restart knows that start was answered (`resume`).
  * @typedef {{ machine: { id: string, name: string }, chat: string, cwd: string, model: string, mode: string | null, copy: string | null, cursor: number, briefed: boolean,
- *   meta?: { tag: string, name: string }, answered?: boolean, brief?: unknown[] | null, ended?: { why: string, at: number }, branch?: string, repo?: string, base?: string, back?: ThreadBack, start?: string }} RemoteThread
+ *   meta?: { tag: string, name: string }, answered?: boolean, brief?: unknown[] | null, ended?: { why: string, at: number }, branch?: string, repo?: string, base?: string,
+ *   workspace?: import("../core/transfer-set.js").SentSet, back?: ThreadBack, reviewNotice?: string | null, start?: string }} RemoteThread
  */
 /**
  * A thread's bring backs (`bringBack`): its newest capture brought here (`capture`, null before the first), its branch's
@@ -118,7 +119,8 @@ const MODELS_SAID = 8;
  * last read (`last`: that machine's clock, compared alone), why that read did not come (`why`, null where it did), what
  * refusal its lead was last told of (`told`: a `BackRefusal`, null since its work came), and what came back but stays
  * off its branch.
- * @typedef {{ capture: string | null, tip: string, last: number | null, why: string | null, told?: BackRefusal | null, left: { path: string, why: string }[] }} ThreadBack
+ * @typedef {{ capture: string | null, tip: string, tips?: {prefix: string, tip: string}[], last: number | null, why: string | null, told?: BackRefusal | null,
+ *   review?: import("../adapters/git/thread-branch.js").ThreadReview[], left: { path: string, why: string }[] }} ThreadBack
  */
 /**
  * Why a thread's work did not come back for good, until its next turn there ends: past what may come back, or not what
@@ -204,7 +206,7 @@ const owedIn = (file) => {
  * The copy of the lead's folder sent for a thread, as its branch is made from it (`branchFor`): its commit there, the
  * repository, whether that machine sends changes back, the commit the folder was on as it went (null with no commit
  * yet), and what stayed here.
- * @typedef {{ commit: string, repo: string, back: boolean, head: string | null, left: { path: string, why: string }[] }} SentCopy
+ * @typedef {{ commit: string, repo: string, back: boolean, set?: import("../core/transfer-set.js").SentSet, head: string | null, left: { path: string, why: string }[] }} SentCopy
  */
 
 /**
@@ -431,7 +433,14 @@ export function createRemoteThreads(deps) {
     }
     await archiveThere(machine, chat, why);
     // Its branch here goes with it where nothing came onto it, as a local thread's worktree goes with its branch.
-    if (rt?.branch && rt.repo && rt.back && rt.back.capture == null) {
+    if (rt?.branch && rt.workspace && rt.back && rt.back.capture == null) {
+      for (const m of rt.workspace.members) {
+        const at = rt.back.tips?.find((p) => p.prefix === m.prefix)?.tip;
+        if (!at) continue;
+        const stays = await dropThreadBranch(m.repo, id, { branch: rt.branch, at });
+        if (stays) log("warn", "threads: " + id + " " + stays);
+      }
+    } else if (rt?.branch && rt.repo && rt.back && rt.back.capture == null) {
       const stays = await dropThreadBranch(rt.repo, id, { branch: rt.branch, at: rt.back.tip });
       if (stays) log("warn", `threads: ${id}, a thread on ${machine.name} that did not start: ${stays}`);
     }
@@ -455,15 +464,17 @@ export function createRemoteThreads(deps) {
    */
   const change = (id, patch) => {
     try {
-      deps.archive().updateMeta(
+      const saved = deps.archive().updateMeta(
         id,
         (/** @type {any} */ meta) => {
           if (meta.remoteThread && typeof meta.remoteThread === "object") meta.remoteThread = { ...meta.remoteThread, ...patch };
         },
         ["remoteThread"],
       );
+      return !!saved?.remoteThread;
     } catch (/** @type {any} */ e) {
       log("warn", `threads: ${id}'s thread on another machine could not be kept (${e?.message || e})`);
+      return false;
     }
   };
   /**
@@ -590,6 +601,17 @@ export function createRemoteThreads(deps) {
       log("warn", `threads: thread ${id} on ${name} has no branch here, and what it changes there stays there: ${why}`);
       return null;
     };
+    if (sent.set) {
+      const group = await makeThreadGroup(id, threadBranch(title, now()), sent.set.members, sent.left, "Filament: workspace sent for " + title);
+      const tips = group.starts.map(({ prefix, tip }) => ({ prefix, tip }));
+      change(id, { branch: group.branch, workspace: sent.set, base: sent.commit, repo: sent.repo,
+        back: { capture: null, tip: tips[0].tip, tips, last: null, why: null, left: [] } });
+      if (threadOf(id)?.branch !== group.branch) {
+        for (const m of group.starts) await dropThreadBranch(m.repo, id, { branch: group.branch, at: m.tip });
+        throw new Error("The workspace branches could not be recorded.");
+      }
+      return group.branch;
+    }
     if (!sent.back) {
       log("info", `threads: ${name} sends no change back yet, so what thread ${id} changes there stays there`);
       return null;
@@ -615,7 +637,7 @@ export function createRemoteThreads(deps) {
   /**
    * What a bring back came to: onto its branch (`moved` false where nothing new came), its tip, the files left with git's
    * conflict markers, and those that came back but stay off it; or why not, and whether a later read asks again.
-   * @typedef {{ ok: true, moved: boolean, tip: string, marked: string[], left: { path: string, why: string }[] } | { ok: false, why: string, again: boolean }} BackSaid
+   * @typedef {{ ok: true, moved: boolean, tip: string, tips?: {prefix: string, tip: string}[], marked: string[], left: { path: string, why: string }[] } | { ok: false, why: string, again: boolean }} BackSaid
    */
   /** Each thread's bring back under way, the next waiting on it (`bringBack`). @type {Map<string, Promise<BackSaid>>} */
   const backing = new Map();
@@ -643,11 +665,25 @@ export function createRemoteThreads(deps) {
   };
   /** @param {{ kind?: "gone" | "out" }} r @returns {BackRefusal | null} */
   const branchRefusal = (r) => (r.kind === "gone" ? "branch-gone" : r.kind === "out" ? "branch-out" : null);
+  /** The return is complete even if a shutdown keeps its lead from taking the warning.
+   * @param {string} id @param {string} text */
+  const deliverReview = (id, text) => {
+    const { lead, title } = linkOf(id);
+    if (!lead) return;
+    try {
+      const sent = deps.letters.notice(id, { to: lead, subject: title + ": Review the returned files", text });
+      if (sent.ok) change(id, { reviewNotice: null });
+      else log("warn", `threads: review of ${id} waits for its lead (${sent.text})`);
+    } catch (/** @type {any} */ e) {
+      log("warn", `threads: review of ${id} waits for its lead (${e?.message || e})`);
+    }
+  };
   /** @param {string} id @param {number | null} last @param {AbortSignal} [signal] @returns {Promise<BackSaid>} */
   const bringOnce = async (id, last, signal) => {
     const rt = threadOf(id);
     if (!rt?.branch || !rt.repo || !rt.base || !rt.copy || !rt.back) return { ok: false, why: "it keeps no branch here: what it changes stays on its machine", again: false };
     const { branch, repo, base, back: b, machine } = rt;
+    let review = b.review;
     const { lead, title } = linkOf(id);
     /** @param {string} subject @param {string} text */
     const tell = (subject, text) => {
@@ -661,7 +697,8 @@ export function createRemoteThreads(deps) {
      * @param {string} why @param {BackRefusal | null} refusal @returns {BackSaid}
      */
     const notCome = (why, refusal) => {
-      change(id, { back: { ...b, why, ...(refusal ? { last, told: refusal } : {}) } });
+      // A manual return can partly advance the branches even for a turn already read.
+      change(id, { back: { ...b, why, ...(refusal ? { last, told: refusal } : rt.workspace ? { last: null } : {}), ...(review ? { review } : {}) } });
       deps.shown?.(id);
       log(refusal ? "warn" : "info", `threads: what thread ${id} changed on ${machine.name} did not come onto its branch ${branch} here (${why})${refusal ? "" : "; asked for again"}`);
       if (refusal && refusal !== b.told) {
@@ -674,6 +711,35 @@ export function createRemoteThreads(deps) {
       return { ok: false, why, again: !refusal };
     };
     try {
+      if (rt.workspace) {
+        const slow = AbortSignal.timeout(BACK_MS);
+        try {
+          const got = await deps.remote.takeSet(machine.id, { copy: rt.copy, chat: rt.chat, set: rt.workspace, signal: signal ? AbortSignal.any([signal, slow]) : slow });
+          const { review: finished, ...carried } = await carryThreadGroup(id, branch, got.set.members, "Filament: " + title + " on " + machine.name, {
+            previous: review,
+            stage(next) {
+              // A restart after any ref transaction must still see this return as due.
+              if (!change(id, { back: { ...b, last: null, review: next } }))
+                throw Object.assign(new Error("Could not save the pending return. No branches moved."), { kind: "cut" });
+              review = next;
+            },
+          });
+          const tip = carried.tips[0].tip;
+          const left = [...got.left, ...carried.left];
+          const check = [...carried.marked, ...left.map((l) => l.path)];
+          const notify = check.length && (carried.moved || b.capture !== got.commit || JSON.stringify(b.left) !== JSON.stringify(left));
+          const more = check.length > LEFT_SAID ? " and " + (check.length - LEFT_SAID) + " more" : "";
+          const notice = notify ? "Check these files before merging " + branch + ". " + check.slice(0, LEFT_SAID).map(pathWords).join(", ") + more : null;
+          const back = { capture: got.commit, last, tip, tips: carried.tips, why: null, told: null, left, review: finished };
+          if (!change(id, { back, ...(notice || !check.length ? { reviewNotice: notice } : {}) }))
+            return notCome("Could not save the completed return. Filament will recheck the branches.", null);
+          if (notice) deliverReview(id, notice);
+          deps.shown?.(id);
+          return { ok: true, tip, ...carried, left };
+        } catch (/** @type {any} */ e) {
+          return notCome(wordsThere(e?.message || e, WHY_CHARS), slow.aborted ? "slow" : e.kind === "gone" ? "gone" : e.kind === "cut" ? null : "refused");
+        }
+      }
       const stands = await threadBranchAt(repo, branch);
       if (!stands.ok) return notCome(stands.error, branchRefusal(stands));
       const from = b.capture ?? base;
@@ -766,10 +832,13 @@ export function createRemoteThreads(deps) {
     const step = async () => {
       const rt = threadOf(id);
       if (!rt || rt.ended) return false;
+      if (rt.reviewNotice) deliverReview(id, rt.reviewNotice);
       /** @type {any} */
       let got;
       try {
-        got = await deps.remote.threadMail(rt.machine.id, rt.chat, { after: Number(rt.cursor) || 0, wait: f.read ? MAIL_WAIT_S : 0, seen: f.there?.key ?? null, signal });
+        // A quick turn can start and finish between two idle reads.
+        const seenLast = f.there?.key === "-" ? (f.there.began ? f.there.last : 0) : null;
+        got = await deps.remote.threadMail(rt.machine.id, rt.chat, { after: Number(rt.cursor) || 0, wait: f.read ? MAIL_WAIT_S : 0, seen: f.there?.key ?? null, seenLast, signal });
       } catch (/** @type {any} */ e) {
         if (signal.aborted) return false;
         const why = wordsThere(e?.message || e, WHY_CHARS);
@@ -962,8 +1031,8 @@ export function createRemoteThreads(deps) {
         if (!thread.ended && typeof thread.chat === "string" && typeof thread.machine?.id === "string") void owe(thread.machine, thread.chat, true, "its stand-in here was deleted");
         // After a bring back under way, whose capture it holds as it lands (rt5's second read: let go first, that hold
         // stayed for good).
-        const repo = thread.repo;
-        if (repo)
+        const repos = thread.workspace?.members.map((m) => m.repo) ?? (thread.repo ? [thread.repo] : []);
+        for (const repo of repos)
           void (backing.get(id) ?? Promise.resolve())
             .then(() => dropThreadHolds(repo, id))
             .then((stays) => stays && log("warn", `threads: thread ${id}, deleted here: ${stays}`))
@@ -1074,6 +1143,7 @@ export function createRemoteThreads(deps) {
       let copy = null;
       /** The copy sent: what its branch here is made from. @type {SentCopy | null} */
       let sent = null;
+      let workspace = "";
       let asked = false;
       if (!cwd) {
         const send = o.ctx.send;
@@ -1085,11 +1155,13 @@ export function createRemoteThreads(deps) {
         };
         try {
           const pending = await deps.remote.copyFor(at.machine.id, o.cwd);
+          if (o.worktreeSet && pending.pending?.set?.id !== o.worktreeSet) throw new Error("The selected repositories are no longer available.");
           const placed = await deps.remote.copyPlace(pending, { ask, sent: deps.sent, signal: o.ctx.signal ?? null });
           cwd = placed.cwd;
           copy = placed.copy?.id ?? null;
           const c = placed.copy;
-          if (c) sent = { commit: c.commit, repo: c.repo, back: c.back, head: c.head, left: c.left };
+          if (c?.set) workspace = deps.remote.whereWords(placed, { back: true });
+          if (c) sent = { ...(c.set ? { set: c.set } : {}), commit: c.commit, repo: c.repo, back: c.back, head: c.head, left: c.left };
         } catch (/** @type {any} */ e) {
           throw refused(e?.said ? 403 : 502, String(e?.message || e));
         }
@@ -1114,7 +1186,7 @@ export function createRemoteThreads(deps) {
       }
       // Its stand-in here, linked to the lead as a local thread is: in the lead's folder, on the model it runs there. Its
       // brief is kept on it until that machine takes it, so a stop meanwhile can post it again (`settle`).
-      const content = [briefBlock({ from: o.starter.id, title: o.starter.title, brief: o.brief })];
+      const content = [briefBlock({ from: o.starter.id, title: o.starter.title, brief: workspace ? workspace + "\n\n" + o.brief : o.brief })];
       /** @type {RemoteThread} */
       const rt = { machine: at.machine, chat, cwd, model, mode: runs ?? mode, copy, cursor: 0, briefed: false, answered: false, brief: content, ...(o.meta ? { meta: { tag: o.meta.tag, name: o.meta.name } } : {}), ...(key ? { start: key } : {}) };
       /** @type {string | null} */
@@ -1131,7 +1203,13 @@ export function createRemoteThreads(deps) {
       dropStart(owedStart);
       const standIn = id;
       // Its branch here, as a local thread's worktree has one: what it changes there comes back onto it.
-      const branch = sent ? await branchFor(standIn, o.title, sent, name) : null;
+      let branch;
+      try {
+        branch = sent ? await branchFor(standIn, o.title, sent, name) : null;
+      } catch (/** @type {any} */ e) {
+        await takeBack(standIn, at.machine, chat, "its workspace branches could not be reserved");
+        throw refused(409, String(e?.message || e));
+      }
       follow(standIn);
       const posting = deps.remote.threadBrief(at.machine.id, chat, content);
       const early = await Promise.race([posting, wait(REMOTE_STARTS_MS).then(() => undefined)]);

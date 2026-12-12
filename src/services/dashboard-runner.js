@@ -1079,10 +1079,10 @@ export function createDashboardRunner({ spaces, artifacts, folderOf, projectOfCh
      * were refused when pressed), and names its `source` to read again. A task source that never read says why in its
      * count (`error`) rather than putting nothing on the board in silence. `held`: its source waits for the person's
      * Keep, so its rows are stale until then, and Read again mends nothing (found by the review of 10-31).
-     * @param {string} project
+     * @param {string} project @param {{cachedRepositories?: boolean}} [options]  Changes only reads already kept rows for repositories.
      */
-    feeds(project) {
-      /** @type {{ dashboard: string, title: string, branch: string, words: string, tone: string, at: number, stale: boolean, held?: true }[]} */
+    feeds(project, { cachedRepositories = false } = {}) {
+      /** @type {{ dashboard: string, title: string, branch: string, repository?: string, words: string, tone: string, at: number, stale: boolean, held?: true }[]} */
       const lanes = [];
       /** @type {{ dashboard: string, title: string, source: string, key: string, task: string, line: string, column: string, at: number, stale: boolean, held?: true, presses: { name: string, label: string }[] }[]} */
       const tasks = [];
@@ -1092,12 +1092,13 @@ export function createDashboardRunner({ spaces, artifacts, folderOf, projectOfCh
         const live = liveOf(k.d.name);
         if (!live) continue;
         const lf = laneFeedOf(live.content.lanes);
+        if (cachedRepositories && !lf?.repository) continue;
         const tf = taskFeedOf(live.content.tasks);
         /** @param {string} source @returns {{ rows: Record<string, unknown>[], at: number, stale: boolean, held: boolean } | { error: string, held: boolean } | null} */
         const rowsOf = (source) => {
           const raw = live.content.sources?.[source];
           if (!raw) return null;
-          void read(k.d.name, live.v, source).catch(() => {});
+          if (!cachedRepositories) void read(k.d.name, live.v, source).catch(() => {});
           const held = sourceHeld(k.d.name, raw, project);
           const st = stateOf(k.d.name, source);
           if (st && st.at) return { rows: st.rows, at: st.at, stale: !!held || staleRows(st), held: !!held };
@@ -1106,7 +1107,8 @@ export function createDashboardRunner({ spaces, artifacts, folderOf, projectOfCh
         };
         const lr = lf ? rowsOf(lf.from) : null;
         if (lf && lr && "rows" in lr)
-          for (const l of laneLines(lf, lr.rows)) lanes.push({ dashboard: k.d.name, title: live.title, branch: l.branch, words: l.words, tone: l.tone, at: lr.at, stale: lr.stale, ...(lr.held ? { held: /** @type {const} */ (true) } : {}) });
+          for (const l of laneLines(lf, lr.rows)) lanes.push({ dashboard: k.d.name, title: live.title, branch: l.branch, ...(l.repository ? { repository: l.repository } : {}), words: l.words, tone: l.tone, at: lr.at, stale: lr.stale, ...(lr.held ? { held: /** @type {const} */ (true) } : {}) });
+        if (cachedRepositories) continue;
         const tr = tf ? rowsOf(tf.from) : null;
         if (tf && tr && "error" in tr) counts.push({ dashboard: k.d.name, title: live.title, count: 0, more: 0, done: 0, error: tr.error, ...(tr.held ? { held: /** @type {const} */ (true) } : {}) });
         else if (tf && tr && "rows" in tr) {

@@ -2580,6 +2580,15 @@ export class MemoryService {
       tree: r.meta?.tree || { snapshotRef: null },
     };
   }
+  /** @param {number} turnId @param {Record<string,{ head: string, at: string }> | null} commits */
+  recordWorktreeSnapshot(turnId, commits) {
+    if (!this.archive || !turnId) return;
+    try {
+      this.archive.mergeTurnMeta(turnId, { worktreeSnapshot: commits });
+    } catch (/** @type {any} */ e) {
+      this.log("warn", "memory: failed to record the worktree set snapshot (" + String(e.message || e).slice(0, 120) + ")");
+    }
+  }
   // A working-tree snapshot the agent loop took while a turn ran (WP-J.2), onto the turn's row. Never throws — a
   // snapshot must not break the round it followed.
   /** @param {number} turnId @param {{ ref?: string, commit?: string, round?: number | null }} [o] */

@@ -71,6 +71,7 @@ import { changeSource, heldInChange } from "../sessions/changes-view.js";
 import { sideLineMostNow, sideLineMostOf, sideLineOf } from "../sessions/compaction.js";
 import { ASSUMED_WINDOW } from "../sessions/compactor.js";
 import { sessionWindowFor } from "../../core/model-families.js";
+import { workerCompare, workerDiff, workerFiles, workerMarks } from "../worktree-apply.js";
 import { CHOICES, DEPENDENCY_DIRS, MARK_KEPT_MS, applyTaskWork, compareApply, copyFacts, copyHeldBy, copyHoldsPath, fetchLfsFile, foundWhole, previewApply, captureTaskWork, changedFiles, diffTaskWork, dropMarkHold, dropTaskRefs, endBatch, folderSnapshot, holdMarkedWork, holdCopyCommit, dropCopyCommit, joinBatch, keepTaskWork, letGoHelpers, markApplied, markHolds, markUnsaved, notApplied, openBatch, openCheckTree, openTaskWorktree, patchRecorded, pruneTaskWorktrees, rebaseMarks, rebaseTaskWork, releaseTaskWorktree, reposOf, resetLane, reviveTaskWorktree, taskRefs, taskWorktreePath, unholdMarkedWork, untilCopyFree, widenFor } from "../../adapters/git/worktree.js";
 import { sparseWords, widenedWords } from "../../adapters/git/sparse.js";
 import { patchHolds } from "../../adapters/tools/patch-hands.js";
@@ -372,7 +373,8 @@ const sinceBlock = (v, r, w) =>
  *   out, or null, not known
  * @property {(chainId: string) => boolean} [readOnlyMeta]  whether the chat was pinned read-only at start (a read-only
  *   orchestrator thread or flow box sharing its starter's folder)
- * @property {(chainId: string) => { cwd: string, model: string, projectId: string | null, client?: string | null, kind?: string | null } | null} session
+ * @property {(chainId: string) => { cwd: string, model: string, projectId: string | null, client?: string | null, kind?: string | null, worktreeSet?: string | null } | null} session
+ * @property {() => ReturnType<typeof import("../worktree-sets.js").createWorktreeSets>} [worktreeSets]
  * @property {(chainId: string, form: string | null, o?: { running?: boolean | { run: string | null, event: number } | null, after?: number }) => Promise<SessionView | null>} view
  *   the session's completed turns composed in a form (a fold, or whole) and rendered as text, locally (no model call); beside
  *   them, where asked, the turn running now, and for a later look only what came since (app/sessions/service.js
@@ -490,7 +492,7 @@ const sinceBlock = (v, r, w) =>
  *   names none: a sub-agent that only reads and looks at that task runs it (x20)
  * @property {(chainId: string) => import("./prompt.js").PermissionMode | null} [turnMode]  the mode the chat's running
  *   turn fixed, where its request fixed one: a sub-agent's run_check runs under it, as Filament's own checks do (x20)
- * @property {(o: { chainId: string, agentId: string, files: import("../../adapters/git/worktree.js").ChangedFile[], marked?: readonly string[], repo?: string }) => void} [workApplied]
+ * @property {(o: { chainId: string, agentId: string, files: import("../../adapters/git/worktree.js").ChangedFile[], marked?: readonly string[], kept?: readonly string[], repo?: string }) => void} [workApplied]
  *   a sub-agent's work went into the session's folder by an apply — the developer's, a command's: the graph runner's,
  *   whose task's change that waited for its apply is done then (10-28); `marked`, the files it left with git's conflict
  *   markers, for the developer to resolve; `repo`, the repository it went into, which the graph reads what of it is
@@ -525,7 +527,8 @@ const sinceBlock = (v, r, w) =>
  *   wake")
  */
 /**
- * @typedef {{ ok: true, files: import("../../adapters/git/worktree.js").ChangedFile[], came?: import("../../adapters/git/worktree.js").Came[], repo: string, check?: import("./check.js").FolderCheck, recorded?: true, aside?: { base: string, head: string } }
+ * @typedef {{ base: string, head: string } | { members: {prefix: string, base: string, head: string, held: boolean}[] }} Aside
+ * @typedef {{ ok: true, files: import("../../adapters/git/worktree.js").ChangedFile[], came?: import("../../adapters/git/worktree.js").Came[], repo: string, check?: import("./check.js").FolderCheck, recorded?: true, aside?: Aside }
  *   | { ok: false, error: string, conflicts?: import("../../adapters/git/worktree.js").ApplyConflict[], yours?: import("../../adapters/git/worktree.js").SeenYours, partial?: true, stuck?: string[], check?: import("./check.js").FolderCheck, takes?: readonly Overlap[], sentBack?: { ok: true, marked: string[], left: import("../../adapters/git/worktree.js").ApplyConflict[], n?: number } | { ok: false, error: string }, graph?: true }} ApplyResult
  *   `repo`: the repository the files went into, whose top their paths start from. `yours`: the developer's files its
  *   conflicts were read with, which their choices name back (worktree.js `SeenYours`). `check`: a team lead's apply
@@ -552,7 +555,7 @@ const THERE_OVERLAPS = Object.freeze(["markers", "mine"]);
  * @typedef {object} Cycle  a graph task's merge, checked (HarnessV3-TaskGraph-v2 TG2-D55, V2-2): what came of it once it
  *   has, and how it stands meanwhile, for a call that answers first
  * @property {Promise<ApplyResult>} verdict
- * @property {{ key: string, repo: string, started: boolean, files: import("../../adapters/git/worktree.js").ChangedFile[] | null, came: import("../../adapters/git/worktree.js").Came[] | null, aside: { base: string, head: string } | null, command: string | null, began: number, done: ApplyResult | null, landed: Promise<void>, land: () => void, callers: number, told: boolean, carried: boolean }} state
+ * @property {{ key: string, repo: string, started: boolean, files: import("../../adapters/git/worktree.js").ChangedFile[] | null, came: import("../../adapters/git/worktree.js").Came[] | null, aside: Aside | null, command: string | null, began: number, done: ApplyResult | null, landed: Promise<void>, land: () => void, callers: number, told: boolean, carried: boolean }} state
  *   `key`: whose change it is; `started`: its turn in the repository's line came; `files`: what went in, once it did —
  *   `landed` settles then (`land`) — how each came, and its change to the files kept as the folder had them set aside
  *   (`came`, `aside`: a graph task's apply with the agent's overlap, 11-09); `command`: the check's command running now, the check running since `began`;
@@ -563,6 +566,8 @@ const THERE_OVERLAPS = Object.freeze(["markers", "mine"]);
  */
 /**
  * @typedef {object} WorkState  a writing sub-agent's own git worktree (HarnessV3 §15 item 88)
+ * @property {import("../worktree-sets.js").WorkerSet} [set]
+ * @property {{id: string, root: string, close: () => Promise<void>}} [temporary]
  * @property {string} repo  the developer's repository
  * @property {string} base  what its work is measured against; it moves to the work once that is applied
  * @property {string | null} head  its newest captured work (null before the first capture)
@@ -587,7 +592,7 @@ const THERE_OVERLAPS = Object.freeze(["markers", "mine"]);
  *   tree): never brought here, said in its report's words and in its Changes (the review of 11-11)
  */
 /**
- * @typedef {{ at: number, files: number, by: string, reason?: string, came?: CameCount, hand?: { base: string, head: string } }} Applied  one apply of a sub-agent's work: when,
+ * @typedef {{ at: number, files: number, by: string, reason?: string, came?: CameCount, hand?: { base: string, head: string, bases?: string[] } }} Applied  one apply of a sub-agent's work: when,
  *   how many files, who applied it, and — where Filament's check of the change had failed — why it went in anyway
  *   (HarnessV3-TaskGraph-v2 TG2-D45); `came`, how its files came in (the Designer's of 10-27: "1 merged with your edits");
  *   `hand`, a change the developer or the session's agent marked as applied — it came into the folder another way, its
@@ -617,9 +622,11 @@ export const cameCount = (list) => {
  * own — a parked copy can be taken for the next agent, moved or dropped, and its old place then shows another agent's
  * files or none (the Hunter's of 10-28: Open its version opened them). A parked patch workspace is its own while its
  * record stands (patch.js `patchHeldBy`). Null with none.
- * @param {{ id: string, work: { wt?: { dest: string } | null, dest?: string | null, kind?: "patch" } | null }} sa
+ * @param {{ id: string, work: WorkState | null }} sa
  */
-const copyOf = (sa) => sa.work?.wt?.dest ?? (sa.work?.dest && (sa.work.kind === "patch" ? patchHeldBy : copyHeldBy)(sa.work.dest, sa.id) ? sa.work.dest : null);
+const copyOf = (sa) => sa.work?.there ? null : sa.work?.set?.root ?? sa.work?.temporary?.root ?? sa.work?.wt?.dest ?? (sa.work?.dest && (sa.work.kind === "patch" ? patchHeldBy : copyHeldBy)(sa.work.dest, sa.id) ? sa.work.dest : null);
+/** @param {{work: WorkState | null}} sa */
+const workingFolder = (sa) => sa.work?.there ? null : sa.work?.set?.root ?? sa.work?.temporary?.root ?? sa.work?.wt?.workdir ?? null;
 /**
  * A sub-agent's folder as a patch workspace, where it is one (adapters/git/patch.js); null for a worktree, or none.
  * @param {any} wt @returns {import("../../adapters/git/patch.js").PatchWorkspace | null}
@@ -884,6 +891,8 @@ const actedBy = (sa, e) => {
  * @property {"side" | "workers"} [list]
  * @property {string} description
  * @property {string} cwd
+ * @property {string} [worktreeSet]
+ * @property {true} [sharedSet]
  * @property {import("./prompt.js").PermissionMode | null} mode
  * @property {import("./prompt.js").PermissionMode | null} [readsAs]  kept where it is not `mode` (`Subagent.readsAs`);
  *   missing: `mode`
@@ -907,7 +916,7 @@ const actedBy = (sa, e) => {
  *   first message opened with, and the brief a fresh start's message opened with (`exchange`): the kind, the count and
  *   the size of each — and of memory's brief its conversation opens with, the words and the model it was written for,
  *   which a run that goes on to a model Memory settings exclude is sent without (`forModel`)
- * @property {{ repo: string, base: string, head: string | null, files: import("../../adapters/git/worktree.js").ChangedFile[], applied: Applied[], undone?: string, kind?: "patch", copy?: { kind: "clone" | "sparse", paths: string[] }, there?: true, left?: { path: string, why: string }[], dest?: string } | null} work
+ * @property {{ repo: string, base: string, head: string | null, files: import("../../adapters/git/worktree.js").ChangedFile[], applied: Applied[], set?: WorkState["set"], error?: string, undone?: string, kind?: "patch", copy?: { kind: "clone" | "sparse", paths: string[] }, there?: true, left?: { path: string, why: string }[], dest?: string } | null} work
  * @property {SavedExchange[]} exchanges
  * @property {number} [questions]  how many questions it had asked (TG2-D42): given back, it numbers its next after them
  * @property {import("./grants.js").Grants} [grants]  what its brief and its card let it run without anyone's answer (TG2-D44): given
@@ -1048,6 +1057,7 @@ const actedBy = (sa, e) => {
  *   round (nothing runs: nothing to hold). Needs `deliver`
  * @property {boolean} [inform]  the developer's: the running loop hears at once what was launched and why. Needs `deliver`
  * @property {string} [cwd]  default: the session's folder
+ * @property {string} [worktreeSet]  a flow's own set after its first writing box
  * @property {boolean} [worktree]  one that edits works in its own git worktree; missing: the session's
  *   `subagents.worktree`. One that runs in a copy always has one: only the developer's `false` gives it the folder
  * @property {"auto" | "patch" | "worktree" | "folder"} [workspace]  where one that edits works, over the session's
@@ -1360,6 +1370,8 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   the launch named none. Never kept
  * @property {string} description
  * @property {string} cwd  the folder it works in — on its machine, for one launched on another (`remote`)
+ * @property {string} [worktreeSet]  the set it reads or starts its own copy from
+ * @property {true} [sharedSet]  this editing worker was explicitly given the chat or flow folder
  * @property {import("./remote-agents.js").RemoteChat} [remote]  one launched on another machine (the remote-agents plan's
  *   s-launch): the machine, the folder there and its chat there, which each of its exchanges is a turn of
  * @property {import("../../core/signs.js").WorkerFiles | null} files  what its task says of its files, when it says
@@ -1908,12 +1920,16 @@ const COPY_NOTE = copyNote();
 /**
  * The worktree note a sub-agent reads, its copy's dependency folders named (`copyHolds`): a copy's that keeps nothing
  * (`copy`), a graph task's (`task`), else one whose work the main agent applies.
- * @param {{ work: { wt: Parameters<typeof copyHolds>[0] } | null }} sa @param {{ copy: boolean, task: boolean }} o
+ * @param {Subagent} sa @param {{ copy: boolean, task: boolean }} o
  */
 const workNoteOf = (sa, { copy, task }) => {
-  const holds = copyHolds(sa.work?.wt || null);
+  const holds = contentsOf(sa);
   return copy ? copyNote(holds) : task ? taskWorkNote(holds) : workNote("the main agent", holds);
 };
+/** @param {Subagent} sa */
+const contentsOf = (sa) => sa.worktreeSet
+  ? "Each repository has a separate checkout under this folder. Use its relative folder name for Git commands. Filament left out ignored files and linked no dependency folders."
+  : copyHolds(sa.work?.wt || null);
 /**
  * Whether a builder's copy holds the files Git LFS keeps as their pointers (Phase 0 of the owner's 11-09 plan for big
  * repos): a worktree's may; a patch's holds them whole, copied up through git's filters.
@@ -1960,15 +1976,18 @@ const twinNote = (workdir, folder, engine) =>
   `[Filament: your worktree is ${workdir}. It holds the project's files at the same paths as the developer's folder, ${folder}: where the conversation above or your brief names a file there, the one you read, change and run things on is at the same path under your worktree. ${engine === "acp" ? "Your own tools take full paths: a change to a file outside your worktree is refused (the system temp folder aside, for scratch files of your own), and so is a read or a command in the developer's folder. The commands Filament starts for you (background_command, a terminal it serves) get" : "Your read, grep, glob, write and edit take a path in the developer's folder to the same path in your worktree where your worktree holds it, and say so; one it does not hold is refused, saying why. A change outside your worktree is refused (the system temp folder aside, for scratch files of your own), and so is a command that reaches the developer's folder. Your commands get"} FILAMENT_WORKTREE and FILAMENT_PROJECT, these two folders, in their environment.]`;
 /** The worktree note of a coding agent's. @param {string} workdir @param {string} folder */
 const agentWorkNote = (workdir, folder) => twinNote(workdir, folder, "acp");
-/** The worktree note a sub-agent reads on its engine, where it works in a worktree of its own; none else. @param {{ engine: string, cwd: string, work: { wt: { workdir?: string } | null } | null }} sa */
-const twinNoted = (sa) => (sa.work?.wt?.workdir ? [twinNote(sa.work.wt.workdir, sa.cwd, sa.engine === "acp" ? "acp" : "loop")] : []);
+/** @param {Subagent} sa */
+const twinNoted = (sa) => {
+  const folder = workingFolder(sa);
+  return folder ? [twinNote(folder, sa.cwd, sa.engine === "acp" ? "acp" : "loop")] : [];
+};
 /**
  * Filament's note of what a worker's brief, or its card (AG-267), lets it run without anyone's answer
  * (HarnessV3-TaskGraph-v2 TG2-D44): only in a worktree of its own, where its grants hold — none, or [the note].
  * A graph task's worker under the session's agent hears of its task, and of the agent (V2-1).
- * @param {{ grants: import("./grants.js").Grants | null, work: { wt: unknown } | null, task: { id: string } | null }} sa
+ * @param {Subagent} sa
  */
-const grantsNoted = (sa) => (sa.grants && sa.work?.wt ? [grantsNote(sa.grants, { task: !!sa.task })] : []);
+const grantsNoted = (sa) => (sa.grants && workingFolder(sa) ? [grantsNote(sa.grants, { task: !!sa.task })] : []);
 /**
  * What a fork reads ahead of its task: the conversation above is its own, and from here on it is a sub-agent — the main
  * agent's rule to plan, in the system prompt it shares, not its own (the bug hunt of 11-08).
@@ -2101,10 +2120,32 @@ const overlapTail = (a) => {
   if (!kept.length) return markers;
   const them = kept.length === 1 ? "it" : "them";
   const named = kept.length > 8 ? `${kept.slice(0, 8).map(pathWords).join(", ")} and ${kept.length - 8} more` : kept.map(pathWords).join(", ");
+  if (a.aside && "members" in a.aside) {
+    const reads = a.aside.members.map((m) => {
+      const paths = kept.filter((p) => p.startsWith(m.prefix + "/")).map((p) => unnoticed(shellPath(p.slice(m.prefix.length + 1))));
+      const diff = `git diff ${m.base} ${m.head}${paths.length > 8 ? "" : " -- " + paths.join(" ")}`;
+      return `In ${pathWords(m.prefix)}, run ${diff}${m.held ? "." : " now. Git could not keep the commits for later."}`;
+    });
+    return `${markers} Kept your version of ${named}. To review the other changes, use each repository's own commits. ${reads.join(" ")}`;
+  }
   // Its commits are held as a mark's are, so the read holds for the hold's days or until its next apply or mark.
   const read = a.aside ? `: git diff ${a.aside.base} ${a.aside.head}${kept.length > 8 ? "" : ` -- ${kept.map((p) => unnoticed(shellPath(p))).join(" ")}`} in your folder shows it, for ${Math.round(MARK_KEPT_MS / 86_400_000)} days or until this sub-agent's next apply` : "";
   return `${markers} Kept your version of ${named}, its change to ${them} set aside${read}.`;
 };
+/** Keep both sides of each declined change before the worker advances its bases.
+ * @param {import("../worktree-sets.js").WorkerSet} set @param {string} key
+ * @param {import("../../adapters/git/worktree.js").Came[]} came */
+async function setAside(set, key, came) {
+  const kept = came.filter((c) => c.how === "kept");
+  if (!kept.length) return null;
+  const members = [];
+  for (const m of set.members) {
+    if (!kept.some((c) => c.path.startsWith(m.prefix + "/"))) continue;
+    const held = await holdMarkedWork(m.repo, key, m).catch(() => false);
+    members.push({ prefix: m.prefix, base: m.base, head: m.head, held });
+  }
+  return { members };
+}
 /**
  * The ways on an apply refused where its change overlapped edits in the folder, as its refusal names them: the ones it
  * takes (`takes`) — and its change brought in by hand and marked as applied, where it is no task graph's (`graph`).
@@ -2453,7 +2494,9 @@ const attachedTo = (compose, attached) => (!attached ? compose : /** @type {C} *
 export function createSubagentRegistry({ config, log, events, runs, liveWords = null, context = null, call = null, now = Date.now, later = (fn, ms) => void setTimeout(fn, ms).unref?.(), runCheck = (command, { root, signal }) => runOwnCommand(command, { root, signal, redact: redactSecrets }), selfBase = undefined, machines = null, cli = cliCommand(), sendsFile = null, remoteWait = undefined, keptChars = KEPT_CHARS, dataDir = null }) {
   const post = call || createInternalCall({ config, log, ...(selfBase ? { selfBase } : {}) });
   // The other machines' side of a sub-agent launched there (the remote-agents plan's s-launch).
-  const remote = createRemoteAgents({ machines, ...(remoteWait ? { wait: remoteWait } : {}) });
+  const remote = createRemoteAgents({ machines, ...(remoteWait ? { wait: remoteWait } : {}),
+    sourceSet: async (root, id) => ctx?.worktreeSets?.().remoteSource(root, id) ?? null,
+  });
   /** The projects each machine was sent a copy of with the person's yes (cp-place). */
   const sent = sendsKept(sendsFile);
   /**
@@ -2658,6 +2701,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     list: sa.list,
     description: sa.description,
     cwd: sa.cwd,
+    ...(sa.worktreeSet ? { worktreeSet: sa.worktreeSet } : {}),
+    ...(sa.sharedSet ? { sharedSet: true } : {}),
     mode: sa.mode,
     ...(sa.readsAs !== sa.mode ? { readsAs: sa.readsAs } : {}),
     view: sa.view,
@@ -2680,7 +2725,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // fresh start's keeps its exchange.
     opening: sa.opening.map((b) => ({ kind: b.kind, count: b.count, chars: b.chars ?? b.text.length, ...(b.exchange ? { exchange: b.exchange } : {}), ...(b.kind === "brief" ? { text: b.text, ...(b.model ? { model: b.model } : {}) } : {}) })),
     // Its copy's folder too: after a restart its parked copy is its version still, where it is its own (`copyOf`).
-    work: sa.work ? { repo: sa.work.repo, base: sa.work.base, head: sa.work.head, files: sa.work.files.slice(0, 200), applied: sa.work.applied, ...(sa.work.undone ? { undone: sa.work.undone } : {}), ...(sa.work.kind ? { kind: sa.work.kind } : {}), ...(sa.work.copy ? { copy: sa.work.copy } : {}), ...(sa.work.there ? { there: true } : {}), ...(sa.work.left?.length ? { left: sa.work.left.slice(0, 200) } : {}), ...(sa.work.wt?.dest || sa.work.dest ? { dest: String(sa.work.wt?.dest || sa.work.dest) } : {}) } : null,
+    work: sa.work && !sa.work.temporary ? { ...(sa.work.set ? { set: sa.work.set, ...(sa.work.error ? { error: sa.work.error } : {}) } : {}), repo: sa.work.repo, base: sa.work.base, head: sa.work.head, files: sa.work.files.slice(0, 200), applied: sa.work.applied, ...(sa.work.undone ? { undone: sa.work.undone } : {}), ...(sa.work.kind ? { kind: sa.work.kind } : {}), ...(sa.work.copy ? { copy: sa.work.copy } : {}), ...(sa.work.there ? { there: true } : {}), ...(sa.work.left?.length ? { left: sa.work.left.slice(0, 200) } : {}), ...(sa.work.wt?.dest || sa.work.dest ? { dest: String(sa.work.wt?.dest || sa.work.dest) } : {}) } : null,
     exchanges: sa.exchanges.map((x) => ({
       prompt: x.prompt,
       description: x.description,
@@ -2737,7 +2782,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    */
   const keep = (sa) => {
     if (!ctx?.saveThread) return;
-    if (sa.task && !keptWorkers.has(sa.id)) {
+    if (sa.task && !sa.work?.set && !keptWorkers.has(sa.id)) {
       if (!ctx.waitsForYou?.(sa.chainId, sa.id)) return;
       keptWorkers.add(sa.id);
     }
@@ -2817,6 +2862,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       models: modelsKept(t.models),
       description: t.description,
       cwd: t.cwd,
+      ...(t.worktreeSet ? { worktreeSet: t.worktreeSet } : {}),
+      ...(t.sharedSet ? { sharedSet: true } : {}),
       files: null,
       grants: t.grants ? withCardRuns(t.grants.card, grantsOf({ check: t.grants.check, may_run: t.grants.mayRun })) : null,
       mode: t.mode || null,
@@ -2846,7 +2893,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       convo: convo || [],
       // Its parked copy's folder, where it is its own still (the review of d65a984a9: after a restart the Changes page
       // offered none) — a patch's while its record stands, a copy's while its record names it.
-      work: t.work ? { repo: t.work.repo, base: t.work.base, head: t.work.head || null, wt: null, files: Array.isArray(t.work.files) ? t.work.files : [], applied: Array.isArray(t.work.applied) ? t.work.applied : [], error: null, ...(typeof t.work.undone === "string" ? { undone: t.work.undone } : {}), ...(t.work.kind === "patch" ? { kind: /** @type {const} */ ("patch") } : {}), ...(t.work.there === true && t.remote ? { there: /** @type {const} */ (true) } : {}), ...(t.work.there === true && t.remote && Array.isArray(t.work.left) && t.work.left.length ? { left: t.work.left.slice(0, 200).map((/** @type {any} */ l) => ({ path: String(l?.path ?? ""), why: String(l?.why ?? "") })) } : {}), ...(t.work.copy?.kind === "clone" || t.work.copy?.kind === "sparse" ? { copy: { kind: /** @type {"clone" | "sparse"} */ (t.work.copy.kind), paths: Array.isArray(t.work.copy.paths) ? t.work.copy.paths.map(String) : [] } } : {}), ...(typeof t.work.dest === "string" && (t.work.kind === "patch" ? patchHeldBy : copyHeldBy)(t.work.dest, t.id) ? { dest: t.work.dest } : {}) } : null,
+      work: t.work ? { ...(t.work.set ? { set: t.work.set } : {}), repo: t.work.repo, base: t.work.base, head: t.work.head || null, wt: null, files: Array.isArray(t.work.files) ? t.work.files : [], applied: Array.isArray(t.work.applied) ? t.work.applied : [], error: t.work.error || null, ...(typeof t.work.undone === "string" ? { undone: t.work.undone } : {}), ...(t.work.kind === "patch" ? { kind: /** @type {const} */ ("patch") } : {}), ...(t.work.there === true && t.remote ? { there: /** @type {const} */ (true) } : {}), ...(t.work.there === true && t.remote && Array.isArray(t.work.left) && t.work.left.length ? { left: t.work.left.slice(0, 200).map((/** @type {any} */ l) => ({ path: String(l?.path ?? ""), why: String(l?.why ?? "") })) } : {}), ...(t.work.copy?.kind === "clone" || t.work.copy?.kind === "sparse" ? { copy: { kind: /** @type {"clone" | "sparse"} */ (t.work.copy.kind), paths: Array.isArray(t.work.copy.paths) ? t.work.copy.paths.map(String) : [] } } : {}), ...(typeof t.work.dest === "string" && (t.work.kind === "patch" ? patchHeldBy : copyHeldBy)(t.work.dest, t.id) ? { dest: t.work.dest } : {}) } : null,
       shares: t.shares || null,
       noCopy: t.noCopy || null,
       fork: null,
@@ -2859,7 +2906,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       run: null,
       // One on another machine goes on in its chat there — from what of its conversation here that chat read, where
       // that is kept (`held`), and from its next message alone where it is not.
-      ...(t.remote?.machine?.id && typeof t.remote.cwd === "string" ? { remote: { machine: { id: String(t.remote.machine.id), name: String(t.remote.machine.name || t.remote.machine.id) }, cwd: t.remote.cwd, ...(t.remote.from ? { from: String(t.remote.from) } : {}), chat: t.remote.chat ? String(t.remote.chat) : null, model: t.remote.model ? String(t.remote.model) : null, effort: t.remote.effort ? String(t.remote.effort) : null, ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.fixed)) ? { fixed: t.remote.fixed } : {}), ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.mode)) ? { mode: t.remote.mode } : {}), ...(t.remote.modeless === true ? { modeless: true } : {}), ...(t.remote.stopOwed === true ? { stopOwed: true } : {}), ...(t.remote.prefer ? { prefer: String(t.remote.prefer) } : {}), ...(t.remote.unnamed === true ? { unnamed: true } : {}), ...(t.remote.pick ? { pick: String(t.remote.pick) } : {}), ...(t.remote.copy?.id ? { copy: { id: String(t.remote.copy.id), project: String(t.remote.copy.project || ""), commit: String(t.remote.copy.commit || ""), ...(Number(t.remote.copy.keeps) > 0 ? { keeps: Number(t.remote.copy.keeps) } : {}) } } : {}), run: t.remote.run ? String(t.remote.run) : null, held: !convo ? 0 : Number.isInteger(t.remote.held) ? Number(t.remote.held) : t.remote.chat ? userBlocks(convo).length : 0 } } : {}),
+      ...(t.remote?.machine?.id && typeof t.remote.cwd === "string" ? { remote: { machine: { id: String(t.remote.machine.id), name: String(t.remote.machine.name || t.remote.machine.id) }, cwd: t.remote.cwd, ...(t.remote.from ? { from: String(t.remote.from) } : {}), chat: t.remote.chat ? String(t.remote.chat) : null, model: t.remote.model ? String(t.remote.model) : null, effort: t.remote.effort ? String(t.remote.effort) : null, ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.fixed)) ? { fixed: t.remote.fixed } : {}), ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.mode)) ? { mode: t.remote.mode } : {}), ...(t.remote.modeless === true ? { modeless: true } : {}), ...(t.remote.stopOwed === true ? { stopOwed: true } : {}), ...(t.remote.prefer ? { prefer: String(t.remote.prefer) } : {}), ...(t.remote.unnamed === true ? { unnamed: true } : {}), ...(t.remote.pick ? { pick: String(t.remote.pick) } : {}), ...(t.remote.copy?.id ? { copy: { id: String(t.remote.copy.id), project: String(t.remote.copy.project || ""), commit: String(t.remote.copy.commit || ""), ...(t.remote.copy.set ? { set: t.remote.copy.set } : {}), ...(Number(t.remote.copy.keeps) > 0 ? { keeps: Number(t.remote.copy.keeps) } : {}) } } : {}), run: t.remote.run ? String(t.remote.run) : null, held: !convo ? 0 : Number.isInteger(t.remote.held) ? Number(t.remote.held) : t.remote.chat ? userBlocks(convo).length : 0 } } : {}),
     };
   };
   /** Sessions whose kept threads could not be read, by id: when — they are read again RECALL_AGAIN_MS after. @type {Map<string, number>} */
@@ -2927,6 +2974,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
 
   /** Sub-agents and checks whose copy is in use — being taken, or an answer or a check runs in it: a reconcile or a trim of the copies spares them. @type {Set<string>} */
   const treeIds = new Set();
+
+  const setsForWork = () => {
+    if (!ctx?.worktreeSets) throw new Error("The chat's worktree set is unavailable.");
+    return ctx.worktreeSets();
+  };
   /** The sub-agents whose run of their check is going (x20, `runCheck`): one at a time each. @type {Set<string>} */
   const looking = new Set();
   /** Whether a reviewer's check runs now, and the runs waiting for it to end, first come first (x20). */
@@ -2981,6 +3033,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * once its exchange ends (`closeWork`). @type {Set<string>}
    */
   const deletedChats = new Set();
+  /** @type {Set<string>} */
+  const forgetting = new Set();
   /**
    * A deleted chat's helpers whose work could not be captured, by id: how long the next try of its capture waits, and
    * whether one is set (`saveLater`). @type {Map<string, { wait: number, set: boolean }>}
@@ -3016,11 +3070,15 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const letGoChatWork = async (chainId, only) => {
     try {
       const mine = only || [...subs.values()].filter((sa) => sa.chainId === chainId);
+      for (const sa of mine) {
+        if (!sa.work?.set || treeIds.has(sa.id)) continue;
+        await releaseSet(sa).catch((/** @type {any} */ e) => log("warn", `sub-agent ${sa.id}: work kept at ${sa.work?.set?.root} (${e.message})`));
+      }
       const ids = [...new Set([...mine.map((sa) => sa.id), ...(only ? [] : ctx?.goneHelpers?.(chainId) || [])])];
       if (!ids.length) return;
       const held = new Set(mine.map((sa) => sa.id));
       // One on another machine keeps its refs in the repository its copy was sent from, its own folder being there.
-      const folders = [...mine.map((sa) => String((sa.work?.there ? sa.work.repo : sa.cwd) || "")), ...(ids.some((id) => !held.has(id)) ? ctx?.folders?.() || [] : [])];
+      const folders = [...mine.filter((sa) => !sa.worktreeSet).map((sa) => String((sa.work?.there ? sa.work.repo : sa.cwd) || "")), ...(ids.some((id) => !held.has(id)) ? ctx?.folders?.() || [] : [])];
       const r = await letGoHelpers(folders, ids, { keep: () => new Set(treeIds) });
       for (const f of r.failed) log("warn", `sub-agents: deleted chat ${chainId}: what its helpers kept in ${f.folder} could not all be let go (${f.error})`);
       if (r.gone.length || r.stayed.length || r.waiting.length)
@@ -3041,10 +3099,35 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * @param {Subagent} sa
    */
   const reconcileWork = (sa) => {
-    if (!sa.back || !sa.work || sa.work.wt) return Promise.resolve();
+    if (!sa.back || !sa.work || sa.work.wt || sa.work.temporary) return Promise.resolve();
     let p = reconciled.get(sa.id);
     if (!p) {
       p = (async () => {
+        if (sa.work?.there && sa.remote?.copy?.set) {
+          if (sa.work.set && sa.work.files.length >= 200) {
+            await setsForWork().targets(sa.work.set, sa.id, sa.worktreeSet || "", sa.cwd);
+            sa.work.files = await workerFiles(sa.work.set);
+          }
+          return;
+        }
+        if (sa.work?.set) {
+          const w = sa.work;
+          const set = sa.work.set;
+          if (!sa.cutByRestart && w.files.length < 200) return;
+          try {
+            if (sa.cutByRestart) {
+              const result = await setsForWork().captureWorker(set, sa.id, sa.worktreeSet || "");
+              Object.assign(w, result, { error: null });
+            } else {
+              await setsForWork().workerReady(set, sa.id, sa.worktreeSet || "");
+              w.files = await workerFiles(set);
+            }
+          } catch (/** @type {any} */ e) {
+            w.error = String(e.message || e);
+          }
+          changed(sa);
+          return;
+        }
         // One whose copy is on another machine has none here: its refs alone, in its own repository.
         const there = !!sa.work?.there;
         if (!there) {
@@ -3062,6 +3145,20 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       reconciled.set(sa.id, p);
     }
     return p;
+  };
+  /** Forget only clean copies that still belong to this worker. A failed capture keeps the
+   * thread, its files and refs together. @param {Subagent} sa */
+  const releaseSet = async (sa) => {
+    await reconcileWork(sa);
+    const w = sa.work;
+    if (!w?.set) return;
+    const sets = setsForWork();
+    if (w.files.length || (w.error && !(w.there && w.head))) throw new Error(w.error || "There are unapplied changes.");
+    if (w.there) {
+      await sets.targets(w.set, sa.id, sa.worktreeSet || "", sa.cwd);
+      for (const m of w.set.members) await dropCopyCommit(m.repo, sa.id);
+    } else await sets.releaseWorker(w.set, sa.id, sa.worktreeSet || "");
+    for (const m of w.set.members) await dropTaskRefs(m.repo, sa.id).catch(() => false);
   };
   /** The loop's folder rule, for a worktree's place. @param {string} p */
   const allowedFolder = (p) => !ctx?.folderProblem?.(p);
@@ -3108,6 +3205,15 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     /** @type {"none" | "failed" | null} */
     let missed = null;
     try {
+      if (sa.worktreeSet) {
+        const sets = setsForWork();
+        const start = sa.may === "copy"
+          ? { temporary: await sets.checks(sa.worktreeSet, sa.cwd, signal || new AbortController().signal)(), base: "" }
+          : await sets.worker(sa.worktreeSet, sa.cwd, sa.id, signal, batch);
+        sa.work = { ...start, repo: sa.cwd, head: null, wt: null, files: [], applied: [], error: null };
+        keep(sa);
+        return null;
+      }
       const found = await repoPlaceOf(sa.cwd);
       const ws = sa.workspace;
       // A card whose newest launches in this repository each moved to a worktree soon starts in one (rule 10).
@@ -3138,6 +3244,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * @returns {Promise<import("./check.js").CheckOutcome>}
    */
   const checkInCopy = async (sa, head, check) => {
+    if (sa.work?.set) {
+      const set = sa.work.set;
+      const signal = sa.run?.abort.signal || new AbortController().signal;
+      let copy;
+      try { copy = await setsForWork().checks(set.id, set.root, signal, set)(); }
+      catch (/** @type {any} */ e) { return { ran: false, words: TASK_NOT_CHECKED.failed(String(e.message || e)) }; }
+      try { return await check(copy.root); }
+      finally {
+        await copy.close().catch((/** @type {any} */ e) => log("warn", `sub-agent ${sa.id}: its check stays at ${copy.root} (${e.message})`));
+      }
+    }
     const o = await openCheckTree(sa.cwd, { id: `${sa.id}-check`, commit: head, allowed: allowedFolder, keep: treeIds });
     if (!o.ok) return { ran: false, words: `Filament could not run its check: no copy of its work could be made (${o.error})` };
     try {
@@ -3283,6 +3400,25 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const owed = await sendOwed(sa);
       if (owed) throw Object.assign(new Error(`nothing is brought here from its copy on ${r.machine.name} yet: its turn there may still run, as the stop it is owed did not reach ${r.machine.name} (${owed}) — its copy is read once that stop has`), { kind: "cut" });
       if (!newest()) return;
+      if (r.copy.set) {
+        const before = w.set;
+        const result = await remote.takeSet(r.machine.id, { copy: r.copy.id, chat: r.chat, set: r.copy.set, owner: sa.id, previous: before, signal: AbortSignal.timeout(BRING_BACK_MS) });
+        if (!newest()) return;
+        await setsForWork().targets(result.set, sa.id, sa.worktreeSet || "", sa.cwd);
+        const files = await workerFiles(result.set);
+        await inRepo(w.repo, async () => {
+          if (!newest()) return;
+          if (before !== w.set) throw Object.assign(new Error("The applied workspace changed. Read the results again."), { kind: "cut" });
+          for (const m of result.set.members) {
+            if (!await keepTaskWork(m.repo, sa.id, m)) throw new Error("Could not keep the changes to " + m.prefix);
+          }
+          if (!newest()) return;
+          Object.assign(w, { set: result.set, head: result.commit, files, left: result.left, error: null });
+          delete w.gone;
+          unsettle(sa);
+        });
+        return;
+      }
       const got = await remote.takeBack(r.machine.id, { copy: r.copy.id, chat: r.chat, repo: w.repo, base: r.copy.commit, haves: w.head ? [w.head] : [], signal: AbortSignal.timeout(BRING_BACK_MS) });
       /** @type {import("../../adapters/git/worktree.js").ChangedFile[]} */
       let files = [];
@@ -3341,6 +3477,32 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (w?.there) {
       await bringBack(sa);
       return null;
+    }
+    if (w?.temporary) {
+      await stopCommandsIn(sa, w.temporary.root);
+      await w.temporary.close().catch((/** @type {any} */ e) => log("warn", `sub-agent ${sa.id}: its temporary copy stays at ${w.temporary?.root} (${e.message})`));
+      sa.work = null;
+      treeIds.delete(sa.id);
+      return null;
+    }
+    if (w?.set) {
+      try {
+        const sets = setsForWork();
+        const result = await sets.captureWorker(w.set, sa.id, sa.worktreeSet || "");
+        Object.assign(w, result, { error: null });
+        unsettle(sa);
+        if (!check) return null;
+        return await checkInCopy(sa, result.head, check).catch((/** @type {any} */ e) => ({
+          ran: /** @type {const} */ (false), words: "Filament could not run the check. " + e.message,
+        }));
+      } catch (/** @type {any} */ e) {
+        w.error = String(e?.message || e);
+        log("warn", `sub-agent ${sa.id}: its copy stays at ${w.set.root} (${w.error})`);
+        return null;
+      } finally {
+        treeIds.delete(sa.id);
+        if (deletedChats.has(sa.chainId)) void letGoChatWork(sa.chainId, [sa]);
+      }
     }
     if (!w?.wt) return null;
     const patch = patchOf(w.wt);
@@ -3449,6 +3611,21 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    */
   const reopenWork = async (sa, developer = false) => {
     const signal = sa.run?.abort.signal || null;
+    if (sa.worktreeSet) {
+      const sets = setsForWork();
+      await reconcileWork(sa);
+      await sets.ready(sa.worktreeSet, sa.cwd);
+      if (sa.remote?.copy?.set) {
+        if (sa.work?.set) await sets.targets(sa.work.set, sa.id, sa.worktreeSet, sa.cwd);
+        return null;
+      }
+      if (sa.work?.set) {
+        await sets.workerReady(sa.work.set, sa.id, sa.worktreeSet);
+        treeIds.add(sa.id);
+        return null;
+      }
+      if (sa.may === "edit" && !sa.sharedSet) throw new Error(sa.noCopy || "The worker's own worktree set is missing. Start a new builder.");
+    }
     // One on another machine works there, in its copy or the folder named: never in a copy here. Its commits are held
     // again while it works, what waits on its refs.
     if (sa.remote) {
@@ -3533,6 +3710,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const tw = sa.work;
     if (sa.remote?.copy && tw?.there) {
       const at = `It worked on ${sa.remote.machine.name}, in its own copy of ${wordsThere(sa.remote.copy.project, 120)} there`;
+      if (tw.error && tw.set && tw.head && tw.files.length)
+        return `\n\n${at}. The latest changes did not come back (${wordsThere(tw.error, 300)}). You can still review and apply the last complete return with ${filesLine(tw.files)}.`;
       if (tw.error && tw.gone) return `\n\n${at}, and what it changed did not come back here (${wordsThere(tw.error, 300)}): its copy there is gone, and what it changed with it.`;
       // How long that machine keeps it, as it said when the copy was made: in the copy, then as what it keeps of the
       // copy once a newer launch takes it. One that said none keeps it only while the copy is this sub-agent's.
@@ -3547,7 +3726,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (sa.remote) return `\n\nIt worked on ${sa.remote.machine.name}, in ${wordsThere(sa.remote.cwd, 200)}: what it changed is there, not in your folder — have it commit its own change alone, on a branch of its own, and push that branch, then fetch it here.`;
     const w = sa.work;
     if (!w) return sa.may === "copy" && !sa.shares ? "\n\nIt ran in its own copy of the project, given back now: nothing it changed there is in your folder, or kept." : "";
-    if (w.error) return `\n\nIt worked in its own git worktree, and its work could not be captured (${w.error}); the folder is kept at ${w.wt?.workdir || "(gone)"}.`;
+    if (w.error) return `\n\nIt worked in its own git worktree, and its work could not be captured (${w.error}); the folder is kept at ${w.set?.root || w.wt?.workdir || "(gone)"}.`;
     if (!w.files.length) return w.applied.length ? "" : "\n\nIt worked in its own git worktree and changed nothing.";
     // What overlaps edits in the folder: the agent's way on, by overlap (11-09).
     const overlap = `overlap says what happens ("markers", "mine" or "send_back"), and left out nothing is applied`;
@@ -3569,6 +3748,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (sa && !sa.work) return { ok: false, error: sa.may === "read" ? `sub-agent ${id} was read-only: it changed nothing` : sa.may === "copy" ? (sa.shares ? `sub-agent ${id} never ran: no copy of the project could be made for it (${sa.shares})` : `sub-agent ${id} ran in its own copy of the project, and nothing it changed there was kept`) : `sub-agent ${id} worked in the session's folder${sa.shares ? ` (no worktree: ${sa.shares})` : ""}, so its changes are there already` };
     if (sa?.work) {
       await reconcileWork(sa);
+      if (sa.work?.set) {
+        // A failed follow-up leaves the last complete remote result on its local refs.
+        if (sa.work.error && !(sa.work.there && sa.work.head)) return { ok: false, error: sa.work.error };
+        if (sa.work.repo !== sa.cwd || !sa.worktreeSet) return { ok: false, error: "The destination of this worker's repositories changed." };
+        await setsForWork().targets(sa.work.set, id, sa.worktreeSet, sa.cwd);
+      }
       if (sa.work) return { ok: true, sa, repo: sa.work.repo, base: sa.work.base, head: sa.work.head || sa.work.base };
     }
     const folder = ctx?.session(chainId)?.cwd || "";
@@ -3791,10 +3976,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * A sub-agent for the surfaces. The list's form clips each prompt and report for the cards; the whole form (one
    * sub-agent's viewer) carries them entire, with the context its first message opened with. `head`: the page's list,
    * each clipped to HEAD_CHARS, and an exchange whose words were clipped says so (`promptHead`, `reportHead`: a head, not the whole — never `subagent-end`'s `reportCut`, a cut at CARD_CHARS).
-   * @param {Subagent} sa @param {{ whole?: boolean, head?: boolean, unread?: Set<string> | null }} [o]  `unread`: the reports its main agent has not read
+   * @param {Subagent} sa @param {{ whole?: boolean, head?: boolean, changes?: boolean, unread?: Set<string> | null }} [o]  `unread`: the reports its main agent has not read
    *   (`reportsUnread`), read once for a list
    */
-  const publicOf = (sa, { whole = false, head = false, unread = null } = {}) => {
+  const publicOf = (sa, { whole = false, head = false, changes = false, unread = null } = {}) => {
     const last = sa.exchanges.at(-1) || null;
     const chars = whole ? Infinity : head ? HEAD_CHARS : CARD_CHARS;
     // Where its calls go: the provider its newest call was sent to (`callsOn`), by its id and its name, and the model it
@@ -3883,13 +4068,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             sig: `${sa.work.base.slice(0, 12)}:${(sa.work.head || "").slice(0, 12)}`,
             added: sa.work.files.reduce((n, f) => n + f.added, 0),
             removed: sa.work.files.reduce((n, f) => n + f.removed, 0),
-            files: sa.work.files.slice(0, 200).map((f) => ({ path: f.path, status: f.status, added: f.added, removed: f.removed, binary: f.binary })),
+            ...(changes && sa.work.set ? { setId: sa.work.set.id, members: sa.work.set.members.map(({ dest, prefix }) => ({ dest, prefix })) } : {}),
+            files: (changes && sa.work.set ? sa.work.files : sa.work.files.slice(0, 200)).map((f) => ({ path: f.path, status: f.status, added: f.added, removed: f.removed, binary: f.binary })),
             applied: sa.work.applied.length,
             // When its newest apply was, and how many files it brought: the Changes pane's "applied 14:02 · 3 files".
             // Who applied it and how its files came in: "applied 14:08 by you · 3 files, 1 merged with your edits". A
             // mark as applied that can be undone says so (`undo`).
             lastApplied: sa.work.applied.length ? { ...lastAppliedOf(sa.work), ...(markUndoable(sa, now()) ? { undo: true } : {}) } : null,
-            open: !!sa.work.wt,
+            open: !!sa.work.wt || !!sa.work.temporary || !!sa.work.set && !sa.work.there && sa.status === "running",
             // Where its copy is — a git worktree with no branch of its own, which the Changes pane and the branch
             // button, showing the chat's folder, do not list (the owner's words of 10-26: "What copy?").
             folder: copyOf(sa),
@@ -4183,7 +4369,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     for (const s of batch) settled.add(s);
     // Their findings are their words inside Filament's: with no notice of Filament's in them (core/notices.js).
     const reports = batch.map((s) => ({ by: s.id, text: unnoticed(listedReport(s, s === sa ? o : null)) }));
-    const roots = [...new Set(batch.flatMap((s) => [s.cwd, s.work?.wt?.workdir || ""]).filter(Boolean))];
+    const roots = [...new Set(batch.flatMap((s) => [s.cwd, workingFolder(s) || ""]).filter(Boolean))];
     const m = mergeFindings(reports, { roots });
     return m.workers >= 2 ? mergedWords({ role: sa.card.name, workers: m.workers, items: m.items }) : "";
   };
@@ -4692,7 +4878,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (!commands.length || (sa.task && !task) || sa.taskWas || sa.may !== "edit" || fin?.status !== "done" || stopping) return null;
     if (task && fin.taskReport?.status !== "done") return null;
     const words = task ? TASK_NOT_CHECKED : CHECK_NOT_RUN;
-    if (!sa.work?.wt) return { not: words.shared };
+    if (!workingFolder(sa)) return { not: words.shared };
     const { doc } = settingsOf(sa.chainId);
     if ((sa.mode || permissionMode(doc?.loop?.permissions)) === "read-only") return { not: words.readOnly };
     if (ctx?.agentsAsk?.(sa.chainId)) return { not: words.agents };
@@ -4764,6 +4950,43 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const runAgain = async (r, again) => (r.stopped || r.exit === 0 ? { ...r, first: null } : { ...(await again()), first: { exit: r.exit, ms: r.ms, output: r.output } });
   /** The place a check of the folder runs in, named for its session: two sessions on one repository each have their own. @param {string} chainId @param {string} id */
   const checkTreeId = (chainId, id) => `${id}-${String(chainId).replace(/[^\w-]/g, "").slice(0, 24)}`;
+  /** One snapshot per task, one private copy per lane. Never try the enclosing repository if
+   * a set is unavailable. @param {string} chainId @param {string} id @param {"cmd" | "check"} kind @param {AbortSignal} signal
+   * @returns {Promise<() => Promise<{root: string, reset: () => Promise<void>, close: () => Promise<void>}>>} */
+  const checkCopies = async (chainId, id, kind, signal) => {
+    const session = ctx?.session(chainId);
+    const cwd = String(session?.cwd || "").trim();
+    if (!cwd) throw new Error("the session names no folder");
+    if (session?.worktreeSet) {
+      if (!ctx?.worktreeSets) throw new Error("The chat's worktree set is unavailable.");
+      return ctx.worktreeSets().checks(session.worktreeSet, cwd, signal);
+    }
+    const snap = await folderSnapshot(cwd, { name: kind + "-" + id });
+    if (!snap.ok) throw new Error(snap.error);
+    let number = 0;
+    return async () => {
+      const key = checkTreeId(chainId, kind === "cmd" ? id + "-" + number++ : id);
+      treeIds.add(key);
+      try {
+        const o = await openCheckTree(cwd, { id: key, commit: snap.commit, allowed: allowedFolder, keep: treeIds });
+        if (!o.ok) throw new Error(o.error);
+        return {
+          root: o.wt.workdir,
+          async reset() {
+            const back = await resetLane(o.wt, snap.commit);
+            if (!back.ok) throw new Error(back.error);
+          },
+          async close() {
+            try { await releaseTaskWorktree(o.wt, "free"); }
+            finally { treeIds.delete(key); }
+          },
+        };
+      } catch (e) {
+        treeIds.delete(key);
+        throw e;
+      }
+    };
+  };
   /**
    * Filament's check of a session's folder as it stands (HarnessV3-TaskGraph-v2 V2-1, TG2-D1): of a task of the agent's
    * own it marked done, or of a closed graph's tasks (`all`). The folder is captured as a commit under no ref — its
@@ -4782,16 +5005,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (ctx?.agentsAsk?.(chainId)) return { ran: false, words: TASK_NOT_CHECKED.agents };
     const ruled = taskRuled(commands, rulesFrom(doc));
     if (ruled) return { ran: false, words: ruled };
-    const cwd = String(ctx?.session(chainId)?.cwd || "").trim();
-    if (!cwd) return { ran: false, words: TASK_NOT_CHECKED.failed("the session names no folder") };
-    const snap = await folderSnapshot(cwd, { name: `check-${id}` });
-    if (!snap.ok) return { ran: false, words: /not a git repository/.test(snap.error) ? TASK_NOT_CHECKED.git : TASK_NOT_CHECKED.failed(snap.error) };
-    const key = checkTreeId(chainId, id);
-    treeIds.add(key);
-    const o = await openCheckTree(cwd, { id: key, commit: snap.commit, allowed: allowedFolder, keep: treeIds });
-    if (!o.ok) {
-      treeIds.delete(key);
-      return { ran: false, words: TASK_NOT_CHECKED.failed(o.error) };
+    let copy;
+    try {
+      const open = await checkCopies(chainId, id, "check", signal);
+      copy = await open();
+    } catch (/** @type {any} */ e) {
+      return { ran: false, words: /not a git repository/.test(e.message) ? TASK_NOT_CHECKED.git : TASK_NOT_CHECKED.failed(e.message) };
     }
     const list = [...commands];
     /** @type {import("./check.js").CheckRun[]} */
@@ -4799,14 +5018,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     try {
       for (const command of list) {
         if (signal.aborted) break;
-        const one = () => runOne(command, o.wt.workdir, signal);
+        const one = () => runOne(command, copy.root, signal);
         const r = await runAgain(await one(), one);
         runs.push(r);
         if (r.stopped || (r.exit !== 0 && !all)) break;
       }
     } finally {
-      await releaseTaskWorktree(o.wt, "free").catch((/** @type {any} */ e) => log("info", `session ${chainId}: the check's copy could not be given back (${e?.message || e})`));
-      treeIds.delete(key);
+      await copy.close().catch((/** @type {any} */ e) => log("warn", `session ${chainId}: the check's copy stays at ${copy.root} (${e?.message || e})`));
     }
     // A stop between two commands leaves the rest unrun.
     const cut = signal.aborted || runs.some((r) => r.stopped);
@@ -4848,10 +5066,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (ctx?.agentsAsk?.(chainId)) return { ran: false, words: TASK_NOT_RUN.agents };
     const ruled = taskRuled([...new Set(runs.flatMap((r) => r.steps.map((st) => st.command)))], rulesFrom(doc));
     if (ruled) return { ran: false, words: ruled };
-    const cwd = String(ctx?.session(chainId)?.cwd || "").trim();
-    if (!cwd) return { ran: false, words: TASK_NOT_RUN.failed("the session names no folder") };
-    const snap = await folderSnapshot(cwd, { name: `cmd-${id}` });
-    if (!snap.ok) return { ran: false, words: /not a git repository/.test(snap.error) ? TASK_NOT_RUN.git : TASK_NOT_RUN.failed(snap.error) };
+    let open;
+    try { open = await checkCopies(chainId, id, "cmd", signal); }
+    catch (/** @type {any} */ e) {
+      return { ran: false, words: /not a git repository/.test(e.message) ? TASK_NOT_RUN.git : TASK_NOT_RUN.failed(e.message) };
+    }
     const began = now();
     /** @type {(import("../../core/task-graph.js").CommandRun | null)[]} */
     const ended = runs.map(() => null);
@@ -4859,37 +5078,34 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     let opened = 0;
     /** @type {string[]} */
     const errors = [];
-    /** One lane: a worktree of the snapshot, which takes the next run while any is left. @param {number} n */
-    const lane = async (n) => {
-      const key = checkTreeId(chainId, `${id}-${n}`);
-      treeIds.add(key);
-      const o = await openCheckTree(cwd, { id: key, commit: snap.commit, allowed: allowedFolder, keep: treeIds });
-      if (!o.ok) {
-        treeIds.delete(key);
-        errors.push(o.error);
+    /** One lane takes the next run while any is left. */
+    const lane = async () => {
+      let copy;
+      try { copy = await open(); }
+      catch (/** @type {any} */ e) {
+        errors.push(e.message);
         return;
       }
       opened += 1;
       try {
         for (let first = true; !signal.aborted && next < runs.length; first = false) {
           // A lane that cannot go back to the snapshot takes no more: the other lanes take what is left.
-          const back = first ? { ok: true } : await resetLane(o.wt, snap.commit);
-          if (!back.ok) {
-            errors.push(/** @type {any} */ (back).error);
+          try { if (!first) await copy.reset(); }
+          catch (/** @type {any} */ e) {
+            errors.push(e.message);
             break;
           }
           if (signal.aborted || next >= runs.length) break;
           const k = next++;
-          const run = await runItem(runs[k], o.wt.workdir, signal);
+          const run = await runItem(runs[k], copy.root, signal);
           ended[k] = run;
           if (!run.stopped) progress(run);
         }
       } finally {
-        await releaseTaskWorktree(o.wt, "free").catch((/** @type {any} */ e) => log("info", `session ${chainId}: a lane's copy could not be given back (${e?.message || e})`));
-        treeIds.delete(key);
+        await copy.close().catch((/** @type {any} */ e) => log("warn", `session ${chainId}: a lane's copy stays at ${copy.root} (${e?.message || e})`));
       }
     };
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(lanes, runs.length)) }, (_, n) => lane(n)));
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(lanes, runs.length)) }, lane));
     const done = /** @type {import("../../core/task-graph.js").CommandRun[]} */ (ended.filter(Boolean));
     // Runs left with no lane to take them, and no stop that cut them: the lanes could not be made or kept.
     if (!signal.aborted && done.length < runs.length) return { ran: false, words: TASK_NOT_RUN.failed(errors[0] || "its lanes ended early") };
@@ -5201,7 +5417,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const size = o.bytes >= 1024 ** 2 ? `${(o.bytes / 1024 ** 2).toFixed(1)} MB` : `${Math.max(1, Math.round(o.bytes / 1024))} KB`;
     // Its line names what stays here too, which its question says why of.
     const kept = o.left.length ? `; kept here: ${o.left.slice(0, 3).map((l) => l.path).join(", ")}${o.left.length > 3 ? ` and ${o.left.length - 3} more` : ""}` : "";
-    const q = { tool: SEND_COPY, verb: "wants to send", args: `a copy of ${o.project} to ${o.machine}: ${o.files} files, ${size}${kept}`, question: `Send a copy of ${o.project} to ${o.machine} for this sub-agent to work in? ${o.files} files, ${size} as a bundle.${loose}${held} Asked once for this project and machine: later launches send what changed.`, machine: o.machine, kind: /** @type {const} */ ("permission") };
+    const q = { tool: SEND_COPY, verb: "wants to send", args: `a copy of ${o.project} to ${o.machine}: ${o.files} files, ${size}${kept}`, question: `Send a copy of ${o.project} to ${o.machine} for this sub-agent to work in? ${o.files} files, ${size} as a bundle.${loose}${held} ${o.selection ? "Only the listed repositories go. Filament asks again for new untracked files or exclusions." : "Asked once for this project and machine: later launches send what changed."}`, machine: o.machine, kind: /** @type {const} */ ("permission") };
     const a = registryApi ? await registryApi.ask(sa.id, q, { signal }) : null;
     // Nobody answered its card in the chat's wait (core/card-wait.js): Filament's no, said as Filament's.
     if (a?.lapsed) throw Object.assign(new Error(`no copy of ${o.project} went to ${o.machine}: ${unansweredWhy(a.lapsed)}, so Filament said no for you`), { said: true });
@@ -5226,7 +5442,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     sa.exchanges.push(ex);
     sa.status = "running";
     // A mark before it can be undone no more (`markUndoable`): what it held goes now, whatever this exchange comes to.
-    if (sa.work?.applied.at(-1)?.hand) void dropMarkHold(sa.work.repo, sa.id).catch(() => false);
+    if (sa.work?.applied.at(-1)?.hand && !sa.work.set) void dropMarkHold(sa.work.repo, sa.id).catch(() => false);
     // A restart's cut was an earlier exchange's: this one ends in its own words.
     sa.cutByRestart = false;
     // Its work moves on: the folder's verdict on it is over, and its lead's next apply is checked again (TG2-D55).
@@ -5314,7 +5530,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // the commands its report named as its check first (TG2-D63).
       takeChecked(sa, fin);
       const plan = checkPlan(sa, fin);
-      const where = sa.work?.wt?.workdir || sa.cwd;
+      const where = workingFolder(sa) || sa.cwd;
       const commands = plan && "commands" in plan ? plan.commands : null;
       // Its work is captured before anyone hears how it went: the report says what waits to be applied.
       const ran = await closeWork(sa, commands ? (workdir) => runChecks(sa, run, commands, workdir, bounce?.n ?? 0) : null);
@@ -6473,6 +6689,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const ran = forkBody || !ctx?.effortOf ? null : ctx.effortOf(model, effortWanted === "model" ? null : effortWanted, !!effortPicked || !!inherited?.asked);
     const cwd = String(spec.cwd || session?.cwd || "").trim();
     if (!cwd) return { ok: false, error: "no working folder for the sub-agent: the session names none" };
+    const worktreeSet = (spec.origin === "flow" && spec.worktreeSet) || session?.worktreeSet;
+    if (worktreeSet && !ctx?.worktreeSets) return { ok: false, error: "The chat's worktree set is unavailable." };
     // A worker's grants hold in its worktree, where its commands run on the same files at the same paths: one that names
     // the developer's folder would reach past it, and a rule of the session's is never lifted by a brief (TG2-D44). Its
     // card's own commands go beside its brief's, whoever called it (AG-267); a call never checks them against the
@@ -6538,7 +6756,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const fileHooks = ["read", "write", "edit"].some((t) => hooksFor(doc, "pre-tool", { tool: t }).length || hooksFor(doc, "post-tool", { tool: t }).length);
     // The session's MCP servers its turn starts in its folder (agent/turn.js): one with a command runs on this computer.
     const localMcp = !card.toolsOff?.includes("mcp") && (Array.isArray(doc?.plugins?.mcp) ? doc.plugins.mcp : []).some((m) => m && !mcpServerProblem(m) && !m.url);
-    const chosen = workspaceKind({ may: level, inFolder, setting, engine, checked: runsCommands, hooks: fileHooks, localMcp });
+    const chosen = workspaceKind({ may: level, inFolder, setting: worktreeSet && setting !== "folder" ? "worktree" : setting, engine, checked: runsCommands, hooks: fileHooks, localMcp });
     const ownTree = chosen.kind === "patch" || chosen.kind === "worktree";
     // Only asked whether it would go: every refusal above said, nothing made or taken.
     if (spec.dry === true) return { ok: true, id: "", done: new Promise(() => {}), tree: Promise.resolve(ownTree), dry: { model, ownTree } };
@@ -6575,6 +6793,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       chose: spec.chose == null ? null : String(spec.chose),
       description: lineOf(spec.description, prompt),
       cwd,
+      ...(worktreeSet ? { worktreeSet } : {}),
+      ...(worktreeSet && level === "edit" && !ownTree ? { sharedSet: /** @type {const} */ (true) } : {}),
       files: spec.files || null,
       grants,
       mode: effectiveMode || null,
@@ -6638,8 +6858,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // Its room first, where it waits for it (team_v2_plan §5.7): its worktree is made, and its first message, once it starts.
       if (sa.waiting) await turnFor(sa);
       wait?.had();
+      if (worktreeSet && !ownTree) {
+        const set = await setsForWork().ready(worktreeSet, cwd);
+        if (worktreeSet !== session?.worktreeSet && set.parentSet !== session?.worktreeSet) throw new Error("The flow's worktree set changed.");
+      }
       const missed = ownTree ? await openWork(sa, sa.run?.abort.signal || null, joined?.batch ?? null) : null;
-      treeKnown(!!sa.work?.wt);
+      const copyRoot = workingFolder(sa);
+      treeKnown(!!copyRoot);
       if (level === "copy" && !sa.work) throw new Error(noCopy(sa, developer));
       if (missed === "failed") throw new Error(copyFailedWords(sa, developer));
       sa.opening = await openingOf(sa, prompt);
@@ -6655,7 +6880,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         // and a graph task's granted check as a brief's start says it — and the skills its card carries, an On demand one
         // named to load where the main agent's tools hold the skill tool.
         const skillsSaid = cardSkillsText(sa.skillsRead, { name: card.name, tool: (sa.fork?.tools || []).some((/** @type {any} */ t) => t?.name === SKILL_TOOL_NAME) });
-        const instruction = weighs ? [note, ...opened, prompt].join("\n\n") : [note, ...(sa.work?.wt ? [forkWorkNote(sa.work.wt.workdir, level !== "copy", copyHolds(sa.work.wt))] : []), ...(saysPointers(sa.work?.wt) ? [lfsNote(true)] : []), ...sparseNoted(sa), ...twinNoted(sa), ...grantsNoted(sa), ...(card.thinks ? [card.thinks] : []), ...(skillsSaid ? [skillsSaid] : []), ...opened, prompt].join("\n\n");
+        const instruction = weighs ? [note, ...opened, prompt].join("\n\n") : [note, ...(copyRoot ? [forkWorkNote(copyRoot, level !== "copy", contentsOf(sa))] : []), ...(saysPointers(sa.work?.wt) ? [lfsNote(true)] : []), ...sparseNoted(sa), ...twinNoted(sa), ...grantsNoted(sa), ...(card.thinks ? [card.thinks] : []), ...(skillsSaid ? [skillsSaid] : []), ...opened, prompt].join("\n\n");
         return forkMessages(forkBody.messages || [], instruction, { own: spec.parent?.toolUseId || null, others: FORK_OTHER_CALL });
       }
       // A saved agent the session's agent asked is told who asks: the question is not the developer's.
@@ -6781,21 +7006,36 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (placed !== at) {
         at = placed;
         const r = /** @type {import("./remote-agents.js").RemoteChat} */ (sa.remote);
-        sa.cwd = placed.cwd;
+        // A set is reviewed against its original root. The chat on the other machine runs at r.cwd.
+        sa.cwd = placed.copy?.set?.root ?? placed.cwd;
         r.cwd = placed.cwd;
-        if (placed.copy) r.copy = { id: placed.copy.id, project: placed.copy.project, commit: placed.copy.commit, ...(placed.copy.keeps ? { keeps: placed.copy.keeps } : {}) };
+        if (placed.copy) r.copy = { id: placed.copy.id, project: placed.copy.project, commit: placed.copy.commit, ...(placed.copy.set ? { set: placed.copy.set } : {}), ...(placed.copy.keeps ? { keeps: placed.copy.keeps } : {}) };
         // What one that edits changes there comes back as a local sub-agent's work does (cp-back), measured from the copy
         // sent, whose commit is held here: none where that machine sends nothing back (a Filament there from before),
         // or git would not hold it.
-        if (placed.copy?.back && sa.may === "edit" && placed.copy.repo && (await holdCopyCommit(placed.copy.repo, sa.id, placed.copy.commit).catch(() => false)))
-          sa.work = { repo: placed.copy.repo, base: placed.copy.commit, head: null, wt: null, dest: null, files: [], applied: [], error: null, there: true };
+        if (placed.copy?.back && sa.may === "edit" && placed.copy.repo) {
+          const { set, repo, commit } = placed.copy;
+          if (set) {
+            sa.worktreeSet = set.id;
+            for (const m of set.members) {
+              if (!await holdCopyCommit(m.repo, sa.id, m.base)) throw new Error("Cannot keep the sent snapshot of " + m.prefix);
+            }
+          }
+          if (set || await holdCopyCommit(repo, sa.id, commit).catch(() => false)) {
+            sa.work = { repo, base: commit, head: null, wt: null, dest: null, files: [], applied: [], error: null, there: true };
+            if (set) sa.work.set = {
+              id: set.id, root: set.root, remote: { owner: sa.id, rootId: set.rootId },
+              members: set.members.map((m) => ({ ...m, dest: m.repo, head: m.base })),
+            };
+          }
+        }
         changed(sa);
       }
       // The patch its launch asks for, read here as a local sub-agent's is: this chat's view of it (`openingOf`). In a
       // copy of its own, each source is what its snapshot held: what the folder became after — while the person's yes on
       // its card was awaited, or its parts went — is in no copy, and in no patch.
       const k = placed.copy;
-      const snapshot = k ? { repo: k.repo, head: k.head, commit: k.commit, left: k.left } : null;
+      const snapshot = k?.set ? { set: k.set, left: k.left } : k ? { repo: k.repo, head: k.head, commit: k.commit, left: k.left } : null;
       sa.opening = handed.source ? await openingOf(sa, prompt, { snapshot }) : [];
       const where = remote.whereWords(placed, { changes: sa.opening.some((b) => b.kind === "changes" && b.count > 0), back: !!sa.work?.there });
       unplaced.delete(sa.id);
@@ -6846,6 +7086,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const changeOf = async (sa, source, { snapshot = null } = {}) => {
     try {
       const folder = (sa.remote ? sa.remote.from : sa.cwd) || null;
+      const sent = sa.remote?.copy?.set;
+      if (!snapshot && sent) {
+        const live = await setsForWork().remoteSource(sent.root, sent.id);
+        if (!live || live.rootId !== sent.rootId || live.members.length !== sent.members.length ||
+            live.members.some((m, i) => m.id !== sent.members[i].id || m.repo !== sent.members[i].repo || m.prefix !== sent.members[i].prefix))
+          throw new NoSuchRange("The selected repositories changed. No patch was sent.");
+        snapshot = { live };
+      }
       const c = ctx?.changes ? await ctx.changes(sa.chainId, source, { folder, ...(snapshot ? { snapshot } : {}) }) : null;
       if (c?.refused) throw new NoSuchRange(String(c.note));
       const ex = sa.exchanges.at(-1);
@@ -6947,6 +7195,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // A mark, or its undo, moves the work it would go on from (`marking`). Filament's own mark of work found whole
     // (`settling`), which nobody asked for, steps aside instead: the follow-up goes ahead (below).
     const slot = `${sa.chainId}\n${sa.id}`;
+    if (forgetting.has(sa.id)) return { ok: false, error: "The worker is being deleted." };
+    if (sa.work?.set && !moved && (applying.has(slot) || cycles.has(slot) || asked.has(slot))) {
+      return { ok: false, error: "The worker's changes are being applied. Follow up once that finishes." };
+    }
     const ownMark = settling.has(slot) ? marking.get(slot) : null;
     if (marking.has(slot) && !ownMark) return { ok: false, error: `sub-agent ${sa.id}'s work is being marked as applied now: ask it again once that is done` };
     // Its work being moved onto the folder (`rebase`, `syncWork`) holds its worktree: only the move's own follow-up
@@ -7329,12 +7581,22 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    */
   const appliedTo = (sa, head, files, by, { reason = null, came, hand } = {}) => {
     if (!sa?.work) return null;
+    // The worker's own copies and their refs stay until release. A mark needs only the prior bases.
+    if (sa.work.set) {
+      if (hand) hand.bases = sa.work.set.members.map((m) => m.base);
+      sa.work.set = { ...sa.work.set, members: sa.work.set.members.map((m) => ({ ...m, base: m.head })) };
+    }
     /** @type {Applied} */
     const entry = { at: now(), files, by, ...(reason ? { reason } : {}), ...(came ? { came: cameCount(came) } : {}), ...(hand ? { hand } : {}) };
     sa.work.base = head;
     sa.work.files = [];
     // Its copy on another machine: what comes back next is measured from here, held while nothing else holds it.
-    if (sa.work.there && sa.remote?.copy) void holdCopyCommit(sa.work.repo, sa.id, sa.remote.copy.commit, head).catch(() => false);
+    if (sa.work.there && sa.remote?.copy) {
+      const sent = sa.remote.copy.set;
+      if (sent && sa.work.set) {
+        for (const [i, m] of sa.work.set.members.entries()) void holdCopyCommit(m.repo, sa.id, sent.members[i].base, m.head).catch(() => false);
+      } else if (!sent) void holdCopyCommit(sa.work.repo, sa.id, sa.remote.copy.commit, head).catch(() => false);
+    }
     unsettle(sa);
     sa.work.applied.push(entry);
     changed(sa);
@@ -7350,6 +7612,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * @param {readonly import("../../adapters/git/worktree.js").Came[] | undefined} came
    */
   const wroteBy = async (chain, key, repo, files, came) => {
+    const set = subs.get(key)?.work?.set;
+    if (set && repo === subs.get(key)?.cwd) {
+      for (const member of set.members) {
+        const prefix = member.prefix + "/";
+        const local = files.filter((f) => f.path.startsWith(prefix)).map((f) => ({ ...f, path: f.path.slice(prefix.length) }));
+        const how = came?.filter((c) => c.path.startsWith(prefix)).map((c) => ({ ...c, path: c.path.slice(prefix.length) }));
+        await wroteBy(chain, key, member.repo, local, how);
+      }
+      return;
+    }
     const not = new Set((came || []).filter((c) => c.how === "kept" || c.how === "same").map((c) => c.path));
     const paths = files.map((f) => f.path).filter((p) => !not.has(p));
     if (!paths.length) return;
@@ -7419,14 +7691,26 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const got = await waitingWork(key, chain);
       if (!got.ok) return got;
       const w = got.w;
-      /** @type {{ base: string, head: string } | null} */
+      /** @type {Aside | null} */
       let aside = null;
       const r = await inRepoAhead(w.repo, async () => {
+        const sa = w.sa;
+        if (sa?.work?.set) {
+          if (sa.work.head !== w.head || sa.work.base !== w.base) throw new Error("The worker's change moved. Review it again before applying.");
+          const set = sa.work.set;
+          const marks = await workerMarks(set);
+          const out = await setsForWork().applyWorker(set, key, sa.worktreeSet || "", sa.cwd, { choices, overlap: merge, yours });
+          if (!out.ok) return out;
+          aside = await setAside(set, key, out.came);
+          await wroteBy(chain, key, w.repo, out.files, out.came);
+          appliedTo(sa, w.head, out.files.length, by, { reason, came: out.came });
+          return { ...out, came: withRebaseMarks(out.came, marks) };
+        }
         const marks = await rebaseMarks(w.repo, w.head, w.base);
         const out = await applyTaskWork(w.repo, { base: w.base, head: w.head }, { choices, overlap: merge, yours });
         // Its change to the files kept as the folder had them stays readable: its commits held as a mark's are, for as
         // long, where they would otherwise go with its refs.
-        if (out.ok && merge && out.came.some((c) => c.how === "kept")) aside = { base: w.base, head: w.head };
+        aside = out.ok && merge && out.came.some((c) => c.how === "kept") ? { base: w.base, head: w.head } : null;
         if (out.ok && !(await (aside ? holdMarkedWork(w.repo, key, aside) : dropTaskRefs(w.repo, key)))) await markApplied(w.repo, key, w.head);
         if (out.ok) await wroteBy(chain, key, w.repo, out.files, out.came);
         return out.ok ? { ...out, came: withRebaseMarks(out.came, marks) } : out;
@@ -7440,8 +7724,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const kept = new Set((r.came || []).filter((c) => c.how === "kept").map((c) => c.path));
       const under = r.files.filter((f) => !kept.has(f.path));
       const marked = (r.came || []).filter((c) => c.how === "markers").map((c) => c.path);
-      appliedTo(w.sa, w.head, r.files.length, by, { reason, came: r.came });
-      ctx?.workApplied?.({ chainId: chain, agentId: key, files: r.files, marked, repo: w.repo });
+      if (!w.sa?.work?.set) appliedTo(w.sa, w.head, r.files.length, by, { reason, came: r.came });
+      ctx?.workApplied?.({ chainId: chain, agentId: key, files: under, marked, kept: [...kept], repo: w.repo });
       if (by === "owner" && under.length) enqueue(chain, { text: appliedText(key, w.sa?.description || "", under, marked), from: key, description: w.sa?.description || key, kind: "applied", spends: [], wrote: false });
       return { ok: true, files: r.files, came: r.came, repo: w.repo, ...(aside ? { aside } : {}) };
     };
@@ -7548,8 +7832,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         // Its refs are what keeps an open copy's work, should Filament stop before it is captured again.
         if (sa.work.wt) return { ok: false, error: `sub-agent ${key}'s copy is still open${sa.work.error ? ` (its work could not be captured: ${sa.work.error})` : ""}` };
         // Read from git: the thread a restart gives back keeps the first 200 of its files.
-        const files = await changedFiles(repo, base, head);
-        if (!(await holdMarkedWork(repo, key, { base, head }))) return { ok: false, error: "git would not keep the mark: its work waits as it did" };
+        const set = sa.work.set;
+        const files = set ? await workerFiles(set) : await changedFiles(repo, base, head);
+        if (!set && !(await holdMarkedWork(repo, key, { base, head }))) return { ok: false, error: "git would not keep the mark: its work waits as it did" };
         appliedTo(sa, head, files.length, by, { hand: { base, head } });
         if (sa.task || sa.taskWas) ctx?.workApplied?.({ chainId: chain, agentId: key, files, repo });
         return { ok: true, files, repo };
@@ -7601,6 +7886,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const stop = new AbortController();
     /** @param {{ repo: string, base: string, head: string }} w */
     const whole = async ({ repo, base, head }) => {
+      if (sa.work?.set) {
+        const p = await setsForWork().previewWorker(sa.work.set, key, sa.worktreeSet || "", sa.cwd, { signal: stop.signal });
+        return p.files.length && !p.conflicts.length && p.came.every((c) => c.how === "same") ? p : null;
+      }
       const r = await foundWhole(repo, { base, head }, { since: settledOn.get(sa) || null, signal: stop.signal });
       if ((unsettled.get(sa) || 0) !== was) return null;
       if (r.stamp) settledOn.set(sa, r.stamp);
@@ -7633,13 +7922,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         // (the review of 11-03): it is looked at here, before anything is written.
         const overtaken = () => stop.signal.aborted || s.status === "running";
         if (overtaken()) return { ok: false, error: "a follow-up went ahead of the mark" };
-        if (!(await holdMarkedWork(at, key, { base, head }))) {
+        if (!s.work.set && !(await holdMarkedWork(at, key, { base, head }))) {
           log("warn", `sub-agents: ${key}'s work is in the folder already, but git would not keep it as found: it waits`);
           return { ok: false, error: "git would not keep the mark" };
         }
         // One that came while git kept the mark: the work waits again, on its refs, as it did; the mark is not made.
         if (overtaken()) {
-          if (!(await unholdMarkedWork(at, key, { base, head }))) log("warn", `sub-agents: ${key}'s work was overtaken by a follow-up as it was marked found, and git would not keep it waiting again`);
+          if (!s.work.set && !(await unholdMarkedWork(at, key, { base, head }))) log("warn", `sub-agents: ${key}'s work was overtaken by a follow-up as it was marked found, and git would not keep it waiting again`);
           return { ok: false, error: "a follow-up went ahead of the mark" };
         }
         appliedTo(s, head, p.files.length, "found", { hand: { base, head }, came: p.came });
@@ -7786,9 +8075,18 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       return inRepoAhead(w.repo, async () => {
         const a = markUndoable(sa, now());
         if (!a?.hand) return { ok: false, error: noUndoWords(sa) };
-        const { base, head } = a.hand;
-        const files = await changedFiles(w.repo, base, head);
-        if (!(await unholdMarkedWork(w.repo, key, { base, head }))) return { ok: false, error: "git would not keep its work again" };
+        const { base, head, bases } = a.hand;
+        let files;
+        if (w.set) {
+          if (!bases || bases.length !== w.set.members.length) return { ok: false, error: "The mark no longer has every repository." };
+          await setsForWork().targets(w.set, key, sa.worktreeSet || "", sa.cwd);
+          const prior = { ...w.set, members: w.set.members.map((m, i) => ({ ...m, base: bases[i] })) };
+          files = await workerFiles(prior);
+          w.set = prior;
+        } else {
+          files = await changedFiles(w.repo, base, head);
+          if (!(await unholdMarkedWork(w.repo, key, { base, head }))) return { ok: false, error: "git would not keep its work again" };
+        }
         w.base = base;
         w.head = head;
         w.files = files;
@@ -7825,6 +8123,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (!got.ok) return got;
       const w = got.w;
       const r = await inRepo(w.repo, async () => {
+        const sa = w.sa;
+        if (sa?.work?.set) {
+          const out = await setsForWork().previewWorker(sa.work.set, key, sa.worktreeSet || "", sa.cwd, { choices });
+          return { ...out, came: withRebaseMarks(out.came, await workerMarks(sa.work.set)) };
+        }
         const marks = await rebaseMarks(w.repo, w.head, w.base);
         const out = await previewApply(w.repo, { base: w.base, head: w.head }, { choices });
         return { ...out, came: withRebaseMarks(out.came, marks) };
@@ -7849,10 +8152,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const got = await waitingWork(key, String(chainId || ""));
       if (!got.ok) return got;
       const w = got.w;
-      const r = await inRepo(w.repo, () => compareApply(w.repo, { base: w.base, head: w.head }, String(path || "")));
+      const set = w.sa?.work?.set;
+      const r = await inRepo(w.repo, () => set ? workerCompare(set, path) : compareApply(w.repo, w, String(path || "")));
       return r.ok ? { ...r, repo: w.repo, folder: w.sa ? copyOf(w.sa) : null } : r;
     } catch (/** @type {any} */ e) {
-      return { ok: false, error: `Filament could not compare it (${String(e?.message || e)})` };
+      return { ok: /** @type {const} */ (false), error: `Filament could not compare it (${String(e?.message || e)})` };
     }
   }
 
@@ -7955,11 +8259,18 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const rebaseTask = ctx?.rebaseTask;
       if (sa.task && !rebaseTask) return { ok: false, error: `sub-agent ${key} does task ${sa.task.id} of the task graph, and the graph cannot send it back here` };
       const work = sa.work;
-      const was = { base: work.base, head: work.head, files: work.files };
-      const r = await inRepoAhead(repo, () => rebaseTaskWork(repo, key, { base, head }));
+      const was = { base: work.base, head: work.head, files: work.files, set: work.set };
+      const set = was.set;
+      const moved = set ? await inRepoAhead(repo, () => setsForWork().rebaseWorker(set, key, sa.worktreeSet || "", sa.cwd, false, saveReport(sa))) : null;
+      const r = moved || await inRepoAhead(repo, () => rebaseTaskWork(repo, key, { base, head }));
       if (!r.ok) return { ok: false, error: `its change could not be redone on your folder (${r.error})` };
       /** Its work waits as it did, on its refs too, and in its patch's folder. */
       const asItWas = async () => {
+        if (moved) {
+          await moved.restore();
+          Object.assign(work, was);
+          return;
+        }
         work.base = was.base;
         work.head = was.head;
         work.files = was.files;
@@ -7970,6 +8281,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         await asItWas();
         return { ok: false, error: `nothing of sub-agent ${key}'s change comes onto your folder as it is now — ${r.left.map((c) => `${c.path}: ${c.why}`).join("; ") || "your folder has it all already"}` };
       }
+      if (moved) work.set = moved.set;
       work.base = r.base;
       work.head = r.head;
       work.files = r.files;
@@ -7998,6 +8310,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   };
   /** @param {string} key */
   const rebasingWords = (key) => `sub-agent ${key}'s change is being sent back to rebase now`;
+
+  /** Called in the transaction that completes the worker's file journal, before it can run again.
+   * @param {Subagent} sa @returns {(report: import("../worktree-sets.js").WorkerReport) => void} */
+  const saveReport = (sa) => (report) => {
+    if (!ctx?.saveThread || !sa.work || sa.status === "running") throw new Error("The worker is unavailable.");
+    ctx.saveThread(sa.chainId, frozen({ ...sa, work: { ...sa.work, ...report } }), MAX_THREADS);
+  };
 
   /**
    * The folder as it stands now brought into a sub-agent's worktree ahead of a follow-up (the owner's list of 11-08,
@@ -8038,6 +8357,34 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       await reconcileWork(sa);
       const work = sa.work;
       if (!work) return go(null);
+      if (work.set) {
+        if (work.error) return { ok: false, error: work.error };
+        const was = { base: work.base, head: work.head, files: work.files, set: work.set };
+        const result = await inRepoAhead(work.repo, async () => {
+          const sets = setsForWork();
+          await sets.workerReady(was.set, key, sa.worktreeSet || "");
+          const marks = await workerMarks(was.set);
+          if (marks.length) throw new Error("Resolve the conflict markers in " + marks.join(", ") + " before syncing.");
+          return sets.rebaseWorker(was.set, key, sa.worktreeSet || "", sa.cwd, true, saveReport(sa));
+        });
+        let started = false;
+        try {
+          if (sa.status === "running") return { ok: false, error: "The worker started meanwhile." };
+          Object.assign(work, { base: result.base, head: result.head, files: result.files, set: result.set });
+          const went = go(syncedNote(result.came));
+          if (went.ok) {
+            started = true;
+            unsettle(sa);
+            changed(sa);
+          }
+          return went;
+        } finally {
+          if (!started) {
+            await result.restore();
+            Object.assign(work, was);
+          }
+        }
+      }
       if (work.wt) return { ok: false, error: `sub-agent ${key}'s copy is still open${work.error ? ` (its work could not be captured: ${work.error})` : ""}` };
       const repo = work.repo;
       const head = work.head || work.base;
@@ -8195,8 +8542,41 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const plan = { ...ruled, own: new Set(own), guards, over };
       // A rebase's markers its worker left in (the Hunter's of 10-28): a merge took them in as clean
       // lines, the task done. They are the developer's to bring in, from Changes, or its worker's to resolve.
-      const marks = await rebaseMarks(repo, head, base);
+      const set = sa?.work?.set;
+      const marks = set ? await workerMarks(set) : await rebaseMarks(repo, head, base);
       if (marks.length) return { r: /** @type {ApplyResult} */ ({ ok: false, error: `its change still holds the conflict markers its rebase left in ${listed(marks.slice(0, 5))}${marks.length > 5 ? ` and ${marks.length - 5} more` : ""} — they are resolved first, by its sub-agent or by the developer in Changes` }) };
+      if (set && sa) {
+        /** @type {{ ran?: Awaited<ReturnType<typeof folderRuns>> }} */
+        const verdict = {};
+        const out = await setsForWork().applyWorker(set, key, sa.worktreeSet || "", sa.cwd, {
+          overlap: way, signal,
+          check: !plan.run.length ? undefined : async (open, review) => {
+            if (review.came.some((x) => x.how === "markers")) return true;
+            state.began = now();
+            const checks = review.came.some((x) => x.how === "kept") ? { ...plan, own: new Set() } : plan;
+            const ran = await folderRuns(key, sa.cwd, open, checks, state, signal);
+            verdict.ran = ran;
+            return "runs" in ran && !ran.broke;
+          },
+        });
+        const ran = verdict.ran;
+        if (ran && "cut" in ran) return { r: /** @type {ApplyResult} */ ({ ok: false, error: "The check stopped before any files were applied." }) };
+        if (ran && "error" in ran) return { r: /** @type {ApplyResult} */ ({ ok: false, error: ran.error }) };
+        if (ran?.broke) {
+          const { broke, runs } = ran;
+          const back = taskBack(sa, broke);
+          sa.folderUndone = { command: broke.command, exit: broke.after.exit };
+          if (!("n" in back)) sa.folderRed = { ...sa.folderUndone, head };
+          changed(sa);
+          return { r: /** @type {ApplyResult} */ ({ ok: false, error: "The combined check failed. No changes were applied.", check: { kind: "undone", withheld: true, runs, ruled: plan.ruled, broke, back } }) };
+        }
+        if (!out.ok) return { r: notApplied(out) };
+        const aside = await setAside(set, key, out.came);
+        await wroteBy(chain, key, repo, out.files, out.came);
+        const entry = appliedTo(sa, head, out.files.length, "graph", { reason, came: out.came });
+        state.command = null;
+        return { r: null, files: out.files, came: out.came, aside, sa, entry, plan, before: null, after: null, cwd: sa.cwd, ran };
+      }
       const before = ruled.run.length ? await folderSnapshot(repo, { name: `check-${key}-before` }) : null;
       const out = await applyTaskWork(repo, { base, head }, { overlap: way });
       // With no way of its planner's, it goes back the graph's way (`mergeBack`).
@@ -8226,11 +8606,15 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // Git's markers its planner asked for stand in the folder for it to resolve: a check would fail on them alone.
     const marked = came.filter((x) => x.how === "markers").map((x) => x.path);
     if (marked.length) return unchecked(`Git's conflict markers stand in ${listed(marked.slice(0, 10))}${marked.length > 10 ? ` and ${marked.length - 10} more` : ""}, for you to resolve: Filament did not check the folder with them in it.`);
-    if (!before || !after) return plan.none ? unchecked(plan.none) : { ok: true, ...into };
-    if (!before.ok || !after.ok) return unchecked(not.failed(!before.ok ? before.error : !after.ok ? after.error : ""));
-    state.began = now();
-    state.command = plan.run[0];
-    const ran = await folderRuns(key, cwd, { before: before.commit, after: after.commit }, plan, state, signal);
+    /** @type {Awaited<ReturnType<typeof folderRuns>> | undefined} */
+    let ran = step.ran;
+    if (!ran) {
+      if (!before || !after) return plan.none ? unchecked(plan.none) : { ok: true, ...into };
+      if (!before.ok || !after.ok) return unchecked(not.failed(!before.ok ? before.error : !after.ok ? after.error : ""));
+      state.began = now();
+      state.command = plan.run[0];
+      ran = await folderRuns(key, cwd, { before: before.commit, after: after.commit }, plan, state, signal);
+    }
     if ("cut" in ran) return unchecked(not.cut);
     if ("error" in ran) return unchecked(not.failed(ran.error));
     const { runs, broke } = ran;
@@ -8249,6 +8633,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       stands();
       return { ok: true, ...into, check: { kind: !reds.size ? "passed" : plan.over ? "reason" : "red", runs, ruled: plan.ruled } };
     }
+    if (!before?.ok || !after?.ok) throw new Error("Cannot undo a merge without its snapshots.");
     const undo = await inRepoAhead(repo, () => applyTaskWork(repo, { base: after.commit, head: before.commit }));
     if (!undo.ok) {
       stands();
@@ -8280,7 +8665,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * the folder's or its environment's failure, the owner's of 11-10). One red already does not. Both copies are given
    * back before the verdict.
    * @param {string} key @param {string} cwd  the session's folder, whose counterpart the commands run in
-   * @param {{ before: string, after: string }} at
+   * @param {{ before: string, after: string } | import("../worktree-apply.js").Open} at
    * @param {{ run: string[], own: Set<string>, guards: Set<string>, over: boolean }} plan
    * @param {Cycle["state"]} state @param {AbortSignal} signal
    * @returns {Promise<{ runs: import("./check.js").FolderRun[], broke: import("./check.js").FolderRun | null } | { cut: true } | { error: string }>}
@@ -8290,6 +8675,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const open = new Map();
     /** @param {"before" | "after"} which */
     const tree = async (which) => {
+      if (typeof at === "function") {
+        const root = await at(which);
+        return { dest: root, workdir: root, linked: [] };
+      }
       const id = `${key}-${which === "after" ? "check" : "before"}`;
       const had = open.get(id);
       if (had) return had;
@@ -8529,17 +8918,20 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * A sub-agent's pending work for a surface: its files with their line counts and the diff. `held`: what of it is held
    * back from the agent it is shown to (worktree.js `HeldOf`), left out of the diff and given back; none for the person's.
-   * @param {string} id @param {string} chainId @param {{ held?: import("../../adapters/git/worktree.js").HeldOf | null }} [o]
+   * @param {string} id @param {string} chainId @param {{ held?: import("../../adapters/git/worktree.js").HeldOf | null, path?: string | null }} [o]
    * @returns {Promise<{ ok: true, files: import("../../adapters/git/worktree.js").ChangedFile[], diff: string, applied: number, held: { path: string, why: string }[] } | { ok: false, error: string }>}
    */
-  async function changes(id, chainId, { held = null } = {}) {
+  async function changes(id, chainId, { held = null, path = null } = {}) {
     const key = String(id || "").trim().toLowerCase();
     try {
       const w = await workOf(key, String(chainId || ""));
       if (!w.ok) return w;
-      const files = w.sa?.work ? w.sa.work.files : await changedFiles(w.repo, w.base, w.head);
+      if (w.sa?.work?.set) return { ok: true, ...await workerDiff(w.sa.work.set, held, path), applied: w.sa.work.applied.length };
+      const all = w.sa?.work ? w.sa.work.files : await changedFiles(w.repo, w.base, w.head);
+      const files = path === null ? all : all.filter((f) => f.path === path);
+      if (path !== null && !files.length) return { ok: false, error: "This file is not in the pending change." };
       const back = held ? await held(w.repo, w.base, w.head, files) : [];
-      return { ok: true, files, diff: await diffTaskWork(w.repo, w.base, w.head, { leave: back.map((b) => b.path) }), applied: w.sa?.work?.applied.length || 0, held: back };
+      return { ok: true, files, diff: await diffTaskWork(w.repo, w.base, w.head, { path, leave: back.map((b) => b.path) }), applied: w.sa?.work?.applied.length || 0, held: back };
     } catch (/** @type {any} */ e) {
       return { ok: false, error: `its changes could not be read (${String(e?.message || e)})` };
     }
@@ -9277,7 +9669,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
                 if (helpKey && helping.get(helpKey) === null) helping.delete(helpKey);
               };
               // Its own copy: a worktree or a patch in a repository with a commit — else it shares the folder after all (`openWork`).
-              const copy = !!would?.ok && !!would.dry?.ownTree && (await repoOf(cwd).then((x) => !!x?.repo && !!x?.head, () => false));
+              const copy = !!would?.ok && !!would.dry?.ownTree && (!!ctx?.session(chainId)?.worktreeSet || await repoOf(cwd).then((x) => !!x?.repo && !!x?.head, () => false));
               // The turn ended while the folder was read: no card outlives it.
               if (live.closed) {
                 letGo();
@@ -9727,7 +10119,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * for edits"), for the sheet to say — as a launch reads the chat's setting (`workspaceSetting`): subagents.workspace,
      * else subagents.worktree (the review of g1). No number caps the chat (the owner's word of 11-05). @param {string} chainId
      */
-    room: (chainId) => ({ running: [...subs.values()].filter((s) => seated(s, chainId)).length, cwd: String(ctx?.session(chainId)?.cwd || ""), worktree: workspaceSetting(settingsOf(chainId).sub) !== "folder" }),
+    room: (chainId) => ({ running: [...subs.values()].filter((s) => seated(s, chainId)).length, cwd: String(ctx?.session(chainId)?.cwd || ""), ...(ctx?.session(chainId)?.worktreeSet ? { worktreeSet: true } : {}), worktree: workspaceSetting(settingsOf(chainId).sub) !== "folder" }),
     /** The chat's cards for sub-agents that change files (held-launch.js): the one waiting and the newest answered. @param {string} chainId */
     held: (chainId) => holds.list(chainId),
     /**
@@ -10050,14 +10442,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     /**
      * The session's sub-agents, the newest first: those the registry holds, and the threads the session kept (BW-10).
      * `head`: each exchange's words as the page's list carries them (`publicOf`).
-     * @param {string} chainId @param {{ head?: boolean }} [o]
+     * @param {string} chainId @param {{ head?: boolean, changes?: boolean }} [o]
      */
-    list: (chainId, { head = false } = {}) => {
+    list: (chainId, { head = false, changes = false } = {}) => {
       recall(chainId);
       const unread = reportsUnread(chainId);
       /** @type {ReturnType<typeof publicOf>[]} */
       const rows = [];
-      for (const s of subs.values()) if (s.chainId === chainId) rows.push(publicOf(s, { head, unread }));
+      for (const s of subs.values()) if (s.chainId === chainId) rows.push(publicOf(s, { head, unread, changes }));
       return rows.reverse();
     },
     /**
@@ -10383,6 +10775,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (ctx?.holds?.(chainId)?.(sa.id)) return { ok: false, status: 409, error: "the chat's task graph still asks for it" };
       const work = sa.work;
       const files = work?.files?.length || 0;
+      if (work?.set) {
+        const slot = `${chainId}\n${sa.id}`;
+        if (applying.has(slot) || marking.has(slot) || cycles.has(slot) || rebasing.has(slot)) return { ok: false, status: 409, error: "The worker's files are in use." };
+        if (forgetting.has(sa.id)) return { ok: false, status: 409, error: "The worker is being deleted." };
+        forgetting.add(sa.id);
+        try { await releaseSet(sa); }
+        catch (/** @type {any} */ e) {
+          return { ok: false, status: 409, error: "The worker and its files stay at " + work.set.root + ". " + e.message };
+        } finally { forgetting.delete(sa.id); }
+      }
       subs.delete(sa.id);
       lastParentRun.delete(sa.id);
       letGo.delete(sa.id);
@@ -10396,8 +10798,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       } catch (/** @type {any} */ e) {
         log("warn", `sub-agent ${sa.id}: its kept thread could not be let go (${e?.message || e})`);
       }
-      if (work) await dropTaskRefs(work.repo, sa.id).catch(() => false);
-      if (work?.there) await dropCopyCommit(work.repo, sa.id).catch(() => false);
+      if (work && !work.set) await dropTaskRefs(work.repo, sa.id).catch(() => false);
+      if (work?.there && !sa.remote?.copy?.set) await dropCopyCommit(work.repo, sa.id).catch(() => false);
       clearTimeout(backsAgain.get(sa.id));
       backsAgain.delete(sa.id);
       events.publish("subagents", { type: "subagent", chainId, id: sa.id, status: "deleted", runId: null });
@@ -10595,7 +10997,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const asks = !self && sa.origin !== "agent" && ctx?.session(sa.chainId)?.client === "harness";
       const readOnly = sa.may === "read" && (!sa.card.thinks || sa.card.may !== "read" || !SAYS_READS.test(sa.card.thinks));
       // What its brief lets it run without anyone's answer holds in a worktree of its own alone (`grants`, TG2-D44).
-      const workdir = sa.work?.wt?.workdir || null;
+      const workdir = workingFolder(sa);
       // `second`: a second look or a check (S3b, S5d) — its run says so, for the left bar. `held`: what a coding agent's
       // context held as the newest exchange before this one that says it ended (`AgentHeld`) — one stopped or refused
       // before its prompt reached the agent says nothing, and its session holds what the one before left —, which a
@@ -10618,7 +11020,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // `holds`: whether its copy holds a path as its file tools find it — a patch's in the commit it lies over too, a
       // sparse copy's outside its cone — read at each call, as a patch may move to a worktree mid-run: a path in the
       // developer's folder its copy holds runs on that copy's (loop.js `twinned`).
-      const holds = workdir
+      const holds = workdir && !sa.worktreeSet
         ? async (/** @type {string} */ abs) => {
             await sa.workspace?.moving;
             const wt = sa.work?.wt;
@@ -10626,7 +11028,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             return patch ? patchHolds(patch, abs) : !!wt && copyHoldsPath(wt, abs);
           }
         : null;
-      const widen = sa.work
+      const widen = sa.work && !sa.worktreeSet
         ? async (/** @type {string} */ abs, /** @type {AbortSignal | null} */ signal) => {
             const wt = sa.work?.wt;
             const r = wt ? relative(wt.dest, abs) : "";
@@ -10640,7 +11042,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // (`LaunchSpec.readsAs`); null: the session's as it stands, as for a launch of the person's. `lineMost`: its
       // compaction line's ceiling, as its launch read it — every exchange's run weighs its line under it, never the
       // setting as it stands now.
-      return { id: sa.id, ...(fetchLfs ? { fetchLfs } : {}), ...(workspace ? { workspace } : {}), ...(widen ? { widen } : {}), ...(holds ? { holds } : {}), card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, asked: sa.asked, ...(sa.card.toolsOff?.length ? { toolsOff: [...sa.card.toolsOff] } : {}) }, ...(sa.skillsRead ? { skills: sa.skillsRead } : {}), may: sa.may, readsAs: sa.readsAs, readOnly, task: sa.task, fork, workdir, folder: sa.cwd, brief, asks, self, grants: workdir ? sa.grants : null, held, notes: standingNotes(sa), lineMost: sa.lineMost, ...(rateMovesOn ? { rateMovesOn: true } : {}), ...(sa.second ? { second: true } : {}), ...(sa.weighs ? { weighs: sa.weighs } : {}) };
+      return { id: sa.id, worktreeSet: sa.work?.set?.id || sa.work?.temporary?.id || sa.worktreeSet, ...(fetchLfs ? { fetchLfs } : {}), ...(workspace ? { workspace } : {}), ...(widen ? { widen } : {}), ...(holds ? { holds } : {}), card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, asked: sa.asked, ...(sa.card.toolsOff?.length ? { toolsOff: [...sa.card.toolsOff] } : {}) }, ...(sa.skillsRead ? { skills: sa.skillsRead } : {}), may: sa.may, readsAs: sa.readsAs, readOnly, task: sa.task, fork, workdir, folder: sa.cwd, brief, asks, self, grants: workdir ? sa.grants : null, held, notes: standingNotes(sa), lineMost: sa.lineMost, ...(rateMovesOn ? { rateMovesOn: true } : {}), ...(sa.second ? { second: true } : {}), ...(sa.weighs ? { weighs: sa.weighs } : {}) };
     },
     /**
      * The check a sub-agent that only reads may run (x20): the commands the graph task it looks at names now, for which

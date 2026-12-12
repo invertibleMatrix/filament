@@ -286,7 +286,12 @@ describe("6: applied, not committed", () => {
     assert.equal(uncommittedRead(read, ["src/parse.js"]), null, "nothing moved");
     const committed = /** @type {any} */ (uncommittedRead(read, ["README.md"]));
     assert.equal(task(committed, "t1").uncommitted, undefined);
-    assert.equal(uncommittedRead(g, []), null);
+    assert.deepEqual(task(g, "t1").pendingPaths, ["src/parse.js"]);
+    const clean = /** @type {any} */ (uncommittedRead(g, []));
+    assert.equal(task(clean, "t1").pendingPaths, undefined);
+    assert.deepEqual(graphView(clean), graphView(g), "a clean first read only retires the pending paths");
+    assert.equal(uncommittedRead(clean, []), null);
+    assert.equal(uncommittedRead(clean, ["src/parse.js"]), null, "a later edit belongs to the developer");
   });
 });
 

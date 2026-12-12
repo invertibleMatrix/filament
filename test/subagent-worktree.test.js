@@ -1137,6 +1137,32 @@ test("git failing under an apply or a look at the changes is said in words — n
   assert.match(!c.ok ? c.error : "", /^its changes could not be read \(git could not list the changed files/);
 });
 
+test("a restart before a set builder's first checkout cannot turn its follow-up into a shared edit", async () => {
+  const dir = repo();
+  /** @type {any[]} */
+  const first = [];
+  const ctx = {
+    session: () => ({ cwd: dir, model: "m", projectId: null, worktreeSet: "project" }),
+    worktreeSets: () => ({
+      ready: async () => ({ id: "project", root: dir }),
+      worker: async () => { throw new Error("interrupted before checkout"); },
+    }),
+    saveThread: (/** @type {string} */ chain, /** @type {any} */ thread) => {
+      if (!first.length) first.push(structuredClone(thread));
+    },
+  };
+  const before = workingRegistry(dir, () => "never", ctx);
+  const launch = before.registry.launch({ origin: "owner", chainId: "c1", prompt: "Prepare edits", worktree: true });
+  if (!launch.ok) assert.fail(launch.error);
+  await launch.done;
+  assert.equal(before.posts.length, 0);
+  assert.equal(first[0].work, null);
+  const after = workingRegistry(dir, () => "shared by mistake", { ...ctx, loadThreads: () => first });
+  const again = after.registry.followUp(launch.id, { chainId: "c1", prompt: "Go on" });
+  if (again.ok) await again.done;
+  assert.equal(after.posts.length, 0);
+});
+
 // (fails before: yes — Fable 5.1's read of 10-22, HarnessV4_Worktrees_Plan W3: after a restart an agent answered from
 // what was kept of it, a capture behind what its cut exchange had left in its copy — with its thread kept, and without)
 test("after a restart, an agent's exchange the restart cut is read from its copy: its changes and its apply are what the copy held, its thread kept or not", async () => {

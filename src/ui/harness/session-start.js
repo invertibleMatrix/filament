@@ -22,13 +22,29 @@ export function chipStanding(chat, newChatMode) {
 }
 
 /**
+ * A repository preview belongs to a single draft choice and working folder.
+ * @param {any} chat @param {string} [folder]
+ */
+export function repositoryRefusal(chat, folder) {
+  const choice = chat?.worksIn;
+  if (chat?.chainId || !choice?.repositories) return "";
+  if (folder !== undefined && choice.folder !== folder) return "Choose the repositories for this project again.";
+  if (chat.runOn || chat.runOnBusy) return "Start these worktrees on this computer. You can send the work to a remote worker from the chat.";
+  return choice.preview ? "" : choice.problem || "Wait for the repository checks before sending.";
+}
+
+/**
  * The create body's part of where the chat works (HarnessV4_Git_Plan GW-D45, GW-D49): a place's folder as the chat's,
  * or the new worktree to make with its name — `made` when Filament made the name from the message (GW-D44) — and the
  * paths its line left on to copy into it (HarnessV4_Four_Plan FO-D34); left out until the line read the project's list.
  * @param {any} choice  `chat.worksIn`, held by conversation/works-in.js
- * @returns {{ cwd?: string, worktree?: { name: string, made: boolean, copy?: string[] } }}
+ * @returns {{ cwd?: string, worktree?: { name: string, made: boolean, copy?: string[], repositories?: import("./lib/repositories.js").Repositories, preview?: string } }}
  */
 export function worksInPart(choice) {
+  if (choice?.repositories) {
+    const { name, typed, repositories, preview } = choice;
+    return { worktree: { name, made: !typed, repositories, preview: preview || "" } };
+  }
   if (choice?.make && choice.name)
     return { worktree: { name: String(choice.name), made: !choice.typed, ...(Array.isArray(choice.copy) ? { copy: choice.copy.map(String) } : {}) } };
   if (choice?.path && choice.cwd) return { cwd: String(choice.cwd) };
@@ -48,7 +64,7 @@ export function worksInPart(choice) {
  * @param {string} [effort]  the composer's effort at send time ("" = Default)
  * @param {Record<string, any>} [held]  the rest of the composer's tuning as flat knobs (model.fast, model.window,
  *   model.thinking.budget) — each only where the board's changes do not already hold the knob
- * @returns {{ cwd: string, model: string, title?: string, autoTitle?: boolean, settings?: any, worktree?: { name: string, made: boolean, copy?: string[] }, from?: { space: string } }}
+ * @returns {{ cwd: string, model: string, title?: string, autoTitle?: boolean, settings?: any, worktree?: { name: string, made: boolean, copy?: string[], repositories?: import("./lib/repositories.js").Repositories, preview?: string }, from?: { space: string } }}
  */
 export function sessionStartBody(chat, cwd, model, title = "", perm = "", effort = "", held = {}) {
   const meta = typeof chat.meta === "string" && chat.meta.trim() ? chat.meta.trim() : "";

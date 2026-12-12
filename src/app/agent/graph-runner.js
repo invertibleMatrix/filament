@@ -54,6 +54,7 @@
 // read.
 import { availableParallelism } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fewAtOnce } from "../../core/at-once.js";
 import { COMMAND, MERGED_TWICE, cardGone, carriedAway, carriedGraph, carryRefusal, findText, endHeard, idleAtEnd, idleAtEndHeard, idleHeard, endSaid, fromHeard, planGo, rollUp, waitedOn, ignoredNote, offerIgnored, sideOfferOf, sideTimeoutWhy, sideTimedNote, helperRefusal, helperTook, rebaseRefusal, sentToRebase, sideApplied, waitsForYou, sideBack, sideBackNote, sideNote, sidePending, sideRun as claimSide, agentsAtWork, agentsToStop, applyAsked, applyPlan, proposeTasks, applyTasks, asMeant, meantWords, WHERE_ROOM, whereText, whereNudges, briefText, busy, changedText, checked, checkingIds, checkpointKept, closeChecked, closeChecksText, closeRuns, commandEnded, commandProgress, commandRuns, commandStarted, endText, fixLaunched, fixText, gateBackText, gateLaunched, gateOf, gateStepRefused, gateUndone, graphView, hold, holdsAgent, jobs, launched, launchRefused, markRefusal, mergeNext, onTaskText, outsideHeard, outsideOwnWrites, ownWorkText, openGraphText, hasOpenTasks, checklistOpen, release, restartCut, resumed, resumeRefused, resumeText, reviewAgainText, reviewBrief, reviewEnded, reviewLaunched, reviewStepRefused, runsAs, slotEnded, slotWaited, spanClosed, spanOpened, startedText, stepsRefused, stepsTask, taskEnded, taskMergeFailed, taskMerged, threadEnded, threadsToClose, turnBegun, leftIdle, uncommittedRead } from "../../core/task-graph.js";
 import { READERS, compose, tickText } from "./checkpoint.js";
 import { leftOutWords } from "../../services/memory/goal.js";
@@ -95,6 +96,7 @@ import { repoOf } from "../../adapters/git/snapshot.js";
  * @property {(repo: string, from: string, to: string) => Promise<{ ok: true, files: string[] } | { ok: false, error: string }>} between
  * @property {(repo: string, from: string, to: string, before: number, held: string) => Promise<{ ok: true, files: string[] } | { ok: false, error: string }>} [brought]
  * @property {(folder: string) => Promise<{ ok: true, repo: string, files: string[] } | { ok: false, error: string }>} [uncommitted]
+ * @property {(chainId: string, folder: string) => Promise<string[]> | null} [places]  the set's verified repositories, or null for an ordinary folder
  * @typedef {{ ok: true, text: string, view: any, changed: boolean, media?: any[], more?: Promise<string> } | { ok: false, error: string }} Answer
  *   a tasks call's answer: its words and the view the page draws, or the refusal's words. `more`: the words git's read
  *   of what a done's tasks changed adds to them (E41 P2 case 11), which the caller waits for before it answers
@@ -367,7 +369,18 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
     if (!folders?.uncommitted || !folder || !ids.length) return;
     lastFolder.set(chainId, folder);
     const n = ++reads;
-    folders.uncommitted(folder).then(
+    const places = folders.places?.(chainId, folder);
+    const read = folders.uncommitted;
+    const pending = places ? places.then(async (paths) => {
+      const replies = await fewAtOnce(paths, read);
+      const files = [];
+      for (const r of replies) {
+        if (!r.ok) return r;
+        for (const p of r.files) files.push(inFolder({ folder, repo: r.repo }, p));
+      }
+      return { ok: /** @type {const} */ (true), repo: folder, files };
+    }) : read(folder);
+    pending.then(
       (r) => {
         if (!r.ok) return;
         const newer = ids.filter((id) => (readOf.get(key(chainId, id)) ?? 0) < n);
@@ -550,8 +563,8 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
     const room = registry.room?.(chainId);
     // A repository with no commit gives no copy: its sub-agents would share the folder (subagents.js `openWork`).
     /** @type {{ repo: string | null, head?: string | null }} */
-    const git = room?.cwd ? await repoOf(room.cwd).catch(() => ({ repo: null })) : { repo: null };
-    const copies = !!git.repo && !!git.head && room?.worktree === true;
+    const git = room?.cwd && !room.worktreeSet ? await repoOf(room.cwd).catch(() => ({ repo: null })) : { repo: null };
+    const copies = (!!room?.worktreeSet || !!git.repo && !!git.head) && room?.worktree === true;
     // The read let the world move: the card may have been answered, or Parallelize tasks switched on, meanwhile.
     const now_ = get(chainId);
     if (stopping || !now_ || cardGone(now_, at)) return;
@@ -783,7 +796,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
     onCard.add(k);
     const room = registry.room?.(chainId);
     const cwd = String(turn.cwd || room?.cwd || "");
-    void (cwd && room?.worktree !== false ? repoOf(cwd).then((x) => !!x?.repo && !!x?.head, () => false) : Promise.resolve(false)).then((own) => {
+    void (cwd && room?.worktree !== false && !room?.worktreeSet ? repoOf(cwd).then((x) => !!x?.repo && !!x?.head, () => false) : Promise.resolve(!!room?.worktreeSet && room.worktree !== false)).then((own) => {
       // Read again once the folder is: the turn ended, the task moved on or the switch went on meanwhile — no card.
       const now_ = get(chainId)?.tasks.find((x) => x.id === id);
       if (turns.get(chainId) !== turn || get(chainId)?.startedAt !== g.startedAt || now_?.state !== "waiting" || now_?.by !== t.by || !holdsWriters?.(chainId)) {
@@ -1191,7 +1204,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
           if (g && taskOf(g, id)?.earlier?.sentBy) tell(chainId, g, id, false, undefined, { wake: "now", about: "merge" });
           continue;
         }
-        const { undone, next } = mergeEnd(get(chainId), id, r);
+        const { undone, next, files } = mergeEnd(get(chainId), id, r);
         const kept = next && keep(chainId, next);
         if (next && !kept) unkept.set(k, { agent: String(t.agent), r });
         if (!kept) {
@@ -1201,7 +1214,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
         retried.delete(chainId);
         // Merged, its change waits for a commit in the folder: the Plan says so until it has one (11-09).
         if (r.ok) readUncommitted(chainId, r.repo, [id]);
-        if (r.ok) cameIn(chainId, r.files);
+        if (r.ok) cameIn(chainId, files);
         // A change that did not merge waits for an apply still: its worker's thread is kept for a restart (10-28).
         if (waitsForYou(kept, String(t.agent))) registry.keepWork?.(String(t.agent), chainId);
         // Told already, as the session's record would not take it (`unrecordable`): kept now, what it frees starts.
@@ -1239,8 +1252,10 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
     /** @param {string} how */
     const came = (how) => (r.ok && r.came ? r.came.filter((x) => x.how === how).map((x) => x.path) : []);
     const back = !r.ok && r.sentBack && !r.sentBack.ok ? `; it was not sent back: ${r.sentBack.error}` : "";
-    const next = undone ? undone.graph : g && (r.ok ? taskMerged(g, id, r.files, now(), gate, { marked: came("markers"), kept: came("kept") }) : taskMergeFailed(g, id, `${r.error}${back}`, now(), !!r.conflicts?.some((x) => x.kind)));
-    return { undone, next };
+    const kept = new Set(came("kept"));
+    const files = !r.ok ? [] : kept.size ? r.files.filter((f) => !kept.has(f.path)) : r.files;
+    const next = undone ? undone.graph : g && (r.ok ? taskMerged(g, id, files, now(), gate, { marked: came("markers"), kept: [...kept] }) : taskMergeFailed(g, id, `${r.error}${back}`, now(), !!r.conflicts?.some((x) => x.kind)));
+    return { undone, next, files };
   };
   /**
    * What a merge's end records of the folder (GWC-16): recorded once — with the planner's call that answered as it went
@@ -1249,7 +1264,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
    */
   const mergeWrites = (r, agent) => {
     const recorded = r.ok && !!r.recorded;
-    return { wrote: r.check?.kind === "undone" || (!recorded && (r.ok || !!r.partial)), writes: recorded ? undefined : appliedWrites(agent, r) };
+    return { wrote: (r.check?.kind === "undone" && !r.check.withheld) || (!recorded && (r.ok || !!r.partial)), writes: recorded ? undefined : appliedWrites(agent, r) };
   };
   /**
    * The ends of a session's merges the session's record would not take, after the last try: each is told the planner as
@@ -1466,8 +1481,29 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
     });
     return next;
   };
-  /** A path as git names it in a repository, as the task's folder names it: what its writes are written against. @param {import("../../core/task-graph.js").SpanBase} base @param {string} p */
+  /** A path as git names it in a repository, as the task's folder names it: what its writes are written against. @param {{folder: string, repo: string}} base @param {string} p */
   const inFolder = (base, p) => relative(base.folder, join(base.repo, p)).split(sep).join("/");
+  /** @param {Folders} git @param {string} chainId @param {string} folder */
+  const snapshotOf = async (git, chainId, folder) => {
+    const places = git.places?.(chainId, folder);
+    if (!places) return { ...await git.snapshot(folder), others: undefined };
+    let paths;
+    try {
+      paths = await places;
+    } catch (e) {
+      return { ok: /** @type {const} */ (false), error: e instanceof Error ? e.message : String(e) };
+    }
+    if (!paths.length) return { ok: /** @type {const} */ (false), error: "No repositories remain in the worktree set" };
+    const replies = await fewAtOnce(paths, git.snapshot);
+    const members = [];
+    for (const [i, r] of replies.entries()) {
+      if (!r.ok) return r;
+      if (relative(paths[i], r.repo)) return { ok: /** @type {const} */ (false), error: "The repository changed in " + paths[i] };
+      members.push({ repo: r.repo, commit: r.commit, head: r.head ?? null });
+    }
+    const [first, ...others] = members;
+    return { ok: /** @type {const} */ (true), ...first, others };
+  };
   /**
    * A task of the planner's own began to run (E41 P2 case 11): the folder as git holds it now, kept on the task as its
    * base. A folder that is no repository keeps none, and its task says nothing of what changed.
@@ -1481,9 +1517,9 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
       try {
         // When it began, before the snapshot: a commit made as it is read is the task's (the review of d81fdac5e).
         const at = now();
-        const s = await /** @type {Folders} */ (folders).snapshot(folder);
+        const s = await snapshotOf(/** @type {Folders} */ (folders), chainId, folder);
         if (!s.ok) return void log("info", `task graph of ${chainId}: ${id} runs with no record of what it changes (${s.error})`);
-        const g = spanOpened(get(chainId), id, { repo: s.repo, commit: s.commit, folder, head: s.head ?? null, at }, [...(opening.get(k) || [])]);
+        const g = spanOpened(get(chainId), id, { repo: s.repo, commit: s.commit, folder, head: s.head ?? null, at, ...(s.others ? { others: s.others } : {}) }, [...(opening.get(k) || [])]);
         if (g) keep(chainId, g);
       } finally {
         opening.delete(k);
@@ -1519,16 +1555,34 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
         return null;
       }
       const at = now();
-      const s = await folders.snapshot(base.folder);
-      const same = s.ok && s.repo === base.repo;
-      const d = same ? await folders.between(base.repo, base.commit, s.commit) : null;
-      const error = !s.ok ? s.error : s.repo !== base.repo ? `its folder is in another repository now (${s.repo})` : d && !d.ok ? d.error : null;
-      const files = d?.ok ? d.files.map((p) => inFolder(base, p)) : null;
-      const head = s.ok ? s.head ?? null : null;
-      // Bookkeeping: where git cannot say, nothing is kept as brought in, and the files stand as the task's.
-      const moved = same && files?.length && base.head && head && head !== base.head && typeof base.at === "number" && folders.brought ? await folders.brought(base.repo, base.head, head, base.at, s.commit).catch(() => null) : null;
-      const brought = moved?.ok ? moved.files.map((p) => inFolder(base, p)).filter((p) => files?.includes(p)) : [];
-      const g = spanClosed(get(chainId), id, { files, end: s.ok && !error && !last ? { ...base, commit: s.commit, head, at } : null, round, brought });
+      const s = await snapshotOf(folders, chainId, base.folder);
+      const before = [base, ...(base.others || [])];
+      const after = s.ok ? [s, ...(s.others || [])] : [];
+      let error = !s.ok ? s.error : before.length !== after.length ? "the repositories changed" : null;
+      const files = [];
+      const brought = [];
+      for (const [i, to] of after.entries()) {
+        if (error) break;
+        const from = before[i];
+        if (from.repo !== to.repo) {
+          error = `its folder is in another repository now (${to.repo})`;
+          break;
+        }
+        const d = await folders.between(from.repo, from.commit, to.commit);
+        if (!d.ok) {
+          error = d.error;
+          break;
+        }
+        const place = { folder: base.folder, repo: from.repo };
+        for (const p of d.files) files.push(inFolder(place, p));
+        // Bookkeeping: where git cannot say, the files stand as the task's.
+        if (d.files.length && from.head && to.head && to.head !== from.head && typeof base.at === "number" && folders.brought) {
+          const moved = await folders.brought(from.repo, from.head, to.head, base.at, to.commit).catch(() => null);
+          if (moved?.ok) for (const p of moved.files) if (d.files.includes(p)) brought.push(inFolder(place, p));
+        }
+      }
+      const end = s.ok && !error && !last ? { ...base, commit: s.commit, head: s.head ?? null, at, ...(s.others ? { others: s.others } : {}) } : null;
+      const g = spanClosed(get(chainId), id, { files: error ? null : files, end, round, brought: error ? [] : brought });
       if (g) keep(chainId, g);
       return { error };
     });
@@ -1687,7 +1741,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
     const words = whereOf(chainId, WHERE_ROOM.turn, false, starting);
     const nudges = words ? whereNudges(starting, { helping, personAt: personOf(chainId) }) : null;
     // A merged change marked uncommitted is read again: committed since, its mark goes (11-09).
-    const marked = (was?.tasks || []).filter((t) => t.uncommitted?.length).map((t) => t.id);
+    const marked = (was?.tasks || []).filter((t) => t.uncommitted?.length || t.pendingPaths?.length).map((t) => t.id);
     readUncommitted(chainId, turns.get(chainId)?.cwd || lastFolder.get(chainId), marked);
     let countKept = counted;
     let heardKept = false;
@@ -2029,11 +2083,11 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
      * `marked`: the files it left with git's conflict markers, which the task's summary names (the Hunter's of 10-28).
      * `repo`: the repository it went into, what is still uncommitted read there — a chat with no turn since Filament
      * started too (the review of g3).
-     * @param {{ chainId: string, agentId: string, files: readonly { path: string, added: number, removed: number }[], marked?: readonly string[], repo?: string }} o
+     * @param {{ chainId: string, agentId: string, files: readonly { path: string, added: number, removed: number }[], marked?: readonly string[], kept?: readonly string[], repo?: string }} o
      */
-    applied({ chainId, agentId, files, marked = [], repo }) {
+    applied({ chainId, agentId, files, marked = [], kept: skipped = [], repo }) {
       const g = get(chainId);
-      const next = g && sideApplied(g, agentId, files, now(), marked);
+      const next = g && sideApplied(g, agentId, files, now(), marked, skipped);
       const kept = next && keep(chainId, next, g);
       if (!kept) return;
       cameIn(chainId, files);

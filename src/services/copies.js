@@ -17,10 +17,11 @@
 // it. It counts in the machine's room, goes with its copies when cleared, and a project's goes once it has no copy and
 // nothing came for a week. Kept in `<data folder>/copies.json`.
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { lstat, readdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, parse, resolve, sep } from "node:path";
+import { transferSet } from "../core/transfer-set.js";
 import { keptWords } from "../core/text.js";
 import { cleanName } from "./machine.js";
 
@@ -124,7 +125,7 @@ export { keyOf as folderKeyOf, within as inFolder };
  * One copy: whose machine (`machine`, its key), which of its agents' devices took it last and every one that took it
  * (`by`: a second mint replaces the device, and the chats the first made there are its still), its project's name, its
  * folder, when it was made and last used, until when a launch holds it (0: idle), and its size as last measured.
- * @typedef {{ id: string, machine: string, device: string, by: string[], project: string, folder: string, madeAt: number, usedAt: number, busyUntil: number, bytes: number, chat: string, ran?: boolean, working?: boolean, turn?: boolean, repo?: string, sent?: string, owned?: true, also?: string[] }} Copy
+ * @typedef {{ id: string, machine: string, device: string, by: string[], project: string, folder: string, madeAt: number, usedAt: number, busyUntil: number, bytes: number, chat: string, ran?: boolean, working?: boolean, turn?: boolean, repo?: string, sent?: string, owned?: true, also?: string[], group?: TransferSet, layout?: string, generation?: number }} Copy
  *   `chat`: the chat a launch started in it (`bind`), whose turns hold it (`lease`); "" until one is; `ran`: a turn of
  *   that chat's has held it; `turn`: one runs in it now (`lease` to `grace`), and what it holds is half written;
  *   `project`: its store's name (`storeName`); `repo`: the repository it is a copy of, as its
@@ -152,6 +153,7 @@ export { keyOf as folderKeyOf, within as inFolder };
  *   `why` "again": folders a let-go left, told again and removed at a sweep
  * @typedef {{ folder: string, machine: string, devices: string[], chat?: string, chats?: string[] }} Leftover  `chat`, `chats`:
  *   the person's chats an owned copy's folder was bound to, its chat and those made from it, deleted with it (`Cleared` `chats`)
+ * @typedef {import("../core/transfer-set.js").TransferSet} TransferSet
  * @typedef {ReturnType<typeof createCopies>} Copies
  */
 
@@ -198,6 +200,8 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     let j;
     try {
       j = JSON.parse(readFileSync(file, "utf8"));
+      // An invalid group cannot safely be treated as a single checkout.
+      if (Array.isArray(j?.copies)) for (const c of j.copies) if (c?.group !== undefined) readGroup(c);
       unread = "";
     } catch (/** @type {any} */ e) {
       if (e?.code === "ENOENT") return void (unread = "");
@@ -232,7 +236,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     const held = (/** @type {any} */ c) => (c.working === true ? Math.min(Number(c.busyUntil) || 0, now() + GRACE_MS) : Number(c.busyUntil) || 0);
     copies = (Array.isArray(j?.copies) ? j.copies : [])
       .filter((/** @type {any} */ c) => c && typeof c.id === "string" && typeof c.folder === "string" && typeof c.machine === "string" && (inRoot(c.folder) || void out(c.folder)))
-      .map((/** @type {any} */ c) => ({ id: c.id, machine: c.machine, device: String(c.device || ""), by: (Array.isArray(c.by) ? c.by : [c.device]).map(String).filter(Boolean), project: String(c.project || ""), folder: c.folder, madeAt: Number(c.madeAt) || 0, usedAt: Number(c.usedAt) || 0, busyUntil: held(c), bytes: Number(c.bytes) || 0, chat: String(c.chat || ""), ran: c.ran === true, working: false, turn: false, ...repoOf(c.repo), ...(shaOf(c.sent) ? { sent: c.sent } : {}), ...(c.owned === true ? { owned: /** @type {true} */ (true), ...alsoOf(c.also) } : {}) }));
+      .map((/** @type {any} */ c) => ({ id: c.id, machine: c.machine, device: String(c.device || ""), by: (Array.isArray(c.by) ? c.by : [c.device]).map(String).filter(Boolean), project: String(c.project || ""), folder: c.folder, madeAt: Number(c.madeAt) || 0, usedAt: Number(c.usedAt) || 0, busyUntil: held(c), bytes: Number(c.bytes) || 0, chat: String(c.chat || ""), ran: c.ran === true, working: false, turn: false, ...readGroup(c), ...repoOf(c.repo), ...(shaOf(c.sent) ? { sent: c.sent } : {}), ...(c.owned === true ? { owned: /** @type {true} */ (true), ...alsoOf(c.also) } : {}) }));
     keptStates = (Array.isArray(j?.kept) ? j.kept : [])
       .filter((/** @type {any} */ k) => k && typeof k.copy === "string" && typeof k.chat === "string" && typeof k.machine === "string" && machines[k.machine] && shaOf(k.base) && shaOf(k.commit))
       .map((/** @type {any} */ k) => ({ copy: k.copy, chat: k.chat, machine: k.machine, project: String(k.project || ""), ...repoOf(k.repo), name: String(k.name || ""), base: k.base, commit: k.commit, files: Number(k.files) || 0, left: leftOf(k.left), at: Number(k.at) || 0, ...(k.read === true ? { read: true } : {}) }));
@@ -260,15 +264,24 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
       if (d?.scope === "full" && d.machine) x.stated = String(d.machine);
     }
   };
+  /** @param {any} c */
+  function readGroup(c) {
+    if (c.group === undefined) return {};
+    const group = transferSet(c.group);
+    if (!group) throw new Error("A workspace's repository list is invalid.");
+    return { group, layout: String(c.layout || ""), generation: Number(c.generation) || 0 };
+  }
   load();
-  const save = () => {
+  const save = (required = false) => {
     if (!file) return;
+    if (required && unread) throw new Error("The list of copies is unavailable.");
     if (unread) return log("warn", `[copies] the copies' list was not kept: ${file} could not be read (${unread}), and is not written over`);
     try {
       const tmp = `${file}.tmp`;
       writeFileSync(tmp, JSON.stringify({ version: 1, machines, copies, kept: keptStates, leftovers }, null, 1), { mode: 0o600, flush: true });
       renameSync(tmp, file);
     } catch (/** @type {any} */ e) {
+      if (required) throw e;
       log("warn", `[copies] could not keep the copies' list: ${e?.message || e}`);
     }
   };
@@ -506,7 +519,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     const threads = mine.filter(threadHeld).length;
     for (const c of mine) {
       if ((!copy || count < maxCopies) && size <= maxBytes) break;
-      if (busy(c) || own(c) || threadHeld(c) || not.includes(c.id)) continue;
+      if (busy(c) || own(c) || threadHeld(c) || (c.group && c.chat && !chatGone(c)) || not.includes(c.id)) continue;
       if (spare && !spare.has(c.id)) {
         held++;
         continue;
@@ -541,7 +554,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
    * A machine's idle copies of a project a launch may take again, the one idle longest first: never one the person's own
    * chat is in (`owned`), nor one held for a thread (`threadHeld`). @param {{ key: string }} m @param {string} name  its store's @param {string} repo
    */
-  const idleOf = (m, name, repo) => copiesOf(m.key).filter((c) => !own(c) && !threadHeld(c) && (repo ? c.repo === repo : c.project === name && !c.repo) && !busy(c));
+  const idleOf = (m, name, repo) => copiesOf(m.key).filter((c) => !c.group && !own(c) && !threadHeld(c) && (repo ? c.repo === repo : c.project === name && !c.repo) && !busy(c));
 
   /** A copy's new folder in its project's folder: the next number not there. @param {string} projectFolder */
   const nextFolder = (projectFolder) => {
@@ -603,8 +616,53 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     if (app) repaired(app.id, { from: String(x.id) });
   });
 
+  /** Stable across a restart. Check every intermediate folder before reading its children.
+   * @param {string} folder @param {TransferSet} group */
+  function layoutOf(folder, group) {
+    const ids = new Map();
+    try {
+      for (const member of group.members) {
+        let at = root;
+        for (const part of [...folder.slice(root.length).split(sep).filter(Boolean), ...member.prefix.split("/"), ".git"]) {
+          at = join(at, part);
+          if (ids.has(at)) continue;
+          const st = lstatSync(at, { bigint: true });
+          if (!st.isDirectory() || st.isSymbolicLink()) return "";
+          ids.set(at, [st.dev, st.ino, st.birthtimeNs].join("/"));
+        }
+      }
+      return JSON.stringify([...ids.values()]);
+    } catch {
+      return "";
+    }
+  }
+  /** @param {Copy} c */
+  const intact = (c) => !c.group || (!!c.layout && c.layout === layoutOf(c.folder, c.group));
+
   return {
     repaired,
+    /** @param {string} device @param {string} request */
+    groupOf(device, request) {
+      const machine = machineOf(device)?.key;
+      const c = copies.find((x) => x.machine === machine && x.group?.request === request);
+      return c ? { ...c, ready: intact(c) } : null;
+    },
+    /** @param {string} id */
+    publishGroup(id) {
+      const c = copies.find((x) => x.id === id);
+      if (!c?.group || c.chat || c.layout || !c.working) return false;
+      c.layout = layoutOf(c.folder, c.group);
+      if (!c.layout) return false;
+      try {
+        save(true);
+        return true;
+      } catch {
+        delete c.layout;
+        return false;
+      }
+    },
+    /** @param {string} pin */
+    groupPin: (pin) => copies.some((c) => c.group && "set-" + c.id === pin),
     /** The copies folder. */
     root,
     /** How long a change that stayed in a copy here is kept after its chat last used it: in the copy while it is idle, then as what was kept of it (`keepState`). */
@@ -695,7 +753,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
       const m = machineOf(deviceId);
       if (!m || unread || rootRefusal) return null;
       const c = idleOf(m, storeName(m.key, project, repo), repo).find((x) => !not.includes(x.id));
-      return c ? { ...c } : null;
+      return c && intact(c) ? { ...c } : null;
     },
     /**
      * A copy of a project held for a launch: an idle one of that project's taken again, else one made — room made by
@@ -704,17 +762,17 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
      * its folder made; or why not, in words. `again`: that idle copy and no other (its state kept first, `idle`),
      * refused where it is idle no more; `spare`: the idle copies that may go for room (`needs`), any where none is given.
      * `owned`: the copy is the person's own chat's from then on (`Copy` `owned`), an idle one taken again with it.
-     * @param {string} deviceId @param {string} project @param {{ leaseMs?: number, fresh?: boolean, repo?: string, again?: string, spare?: ReadonlySet<string> | null, owned?: boolean }} [o]  `fresh`: never an idle one
+     * @param {string} deviceId @param {string} project @param {{ leaseMs?: number, fresh?: boolean, repo?: string, again?: string, spare?: ReadonlySet<string> | null, owned?: boolean, group?: TransferSet }} [o]  `fresh`: never an idle one
      * @returns {{ ok: true, copy: Copy, reused: boolean } | { ok: false, why: string }}
      */
-    take(deviceId, project, { leaseMs = LEASE_MS, fresh = false, repo = "", again = "", spare = null, owned = false } = {}) {
+    take(deviceId, project, { leaseMs = LEASE_MS, fresh = false, repo = "", again = "", spare = null, owned = false, group } = {}) {
       const m = machineOf(deviceId);
       if (!m) return { ok: false, why: "copies are kept for another machine's agents alone" };
       if (rootRefusal) return { ok: false, why: rootRefusal };
       if (unread) return { ok: false, why: `the copies' list could not be read (${unread}): no copy is made until it reads` };
       const name = storeName(m.key, project, repo);
       // The one idle longest: a chat that let its copy go a while ago is the least likely to come back to it.
-      const idle = fresh ? null : idleOf(m, name, repo).find((c) => !again || c.id === again);
+      const idle = fresh || group ? null : idleOf(m, name, repo).find((c) => !again || c.id === again);
       if (again && !idle) return { ok: false, why: "that copy is in use again" };
       if (idle) {
         idle.busyUntil = now() + leaseMs;
@@ -743,7 +801,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
         return { ok: false, why: `${folder} could not be made: ${e?.message || e}` };
       }
       /** @type {Copy} */
-      const c = { id: randomUUID(), machine: m.key, device: String(deviceId), by: [String(deviceId)], project: name, folder, madeAt: now(), usedAt: now(), busyUntil: now() + leaseMs, bytes: 0, chat: "", ran: false, working: true, ...repoOf(repo), ...(owned ? { owned: /** @type {true} */ (true) } : {}) };
+      const c = { id: randomUUID(), machine: m.key, device: String(deviceId), by: [String(deviceId)], project: name, folder, madeAt: now(), usedAt: now(), busyUntil: now() + leaseMs, bytes: 0, chat: "", ran: false, working: true, ...(group ? { group, generation: 0 } : {}), ...repoOf(repo), ...(owned ? { owned: /** @type {true} */ (true) } : {}) };
       copies.push(c);
       save();
       return { ok: true, copy: { ...c }, reused: false };
@@ -766,7 +824,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
      */
     bind(id, chat) {
       const c = copies.find((x) => x.id === id);
-      if (!c || !chat) return false;
+      if (!c || !chat || !intact(c) || (c.group && c.chat && c.chat !== String(chat))) return false;
       const gone = c.chat !== String(chat) && chatGone(c);
       if (!c.chat || (!c.ran && c.chat !== String(chat)) || gone) {
         c.chat = String(chat);
@@ -785,6 +843,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     lease(id, chat, person = false) {
       const c = copies.find((x) => x.id === id);
       if (!c) return `its copy here was cleared, or left idle until it went: ${person ? "Run on sends a fresh one with your next new chat there" : "a new launch takes a fresh one"}`;
+      if (!intact(c)) return "The workspace changed or did not finish checking out. Make a fresh copy.";
       if (!chatsOf(c).includes(String(chat)))
         return c.owned || person ? "its copy here went to another chat started there: Run on sends a fresh one with your next new chat there" : "its copy here went to a newer launch of its project once this chat let it go: a new launch takes a fresh one";
       c.busyUntil = Math.max(c.busyUntil, now() + LEASE_MS);
@@ -792,6 +851,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
       c.usedAt = now();
       c.ran = true;
       c.turn = true;
+      if (c.group) c.generation = (c.generation ?? 0) + 1;
       turning.set(c.id, new Set([...(turning.get(c.id) || []), String(chat)]));
       save();
       return "";
@@ -865,7 +925,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     /** The folder of the copy placed for the person's chat `chat` works in — its own, or made from it —, else "". @param {string} id @param {string} chat */
     ownFolder(id, chat) {
       const c = copies.find((x) => x.id === id);
-      return c?.owned && chat && chatsOf(c).includes(String(chat)) ? c.folder : "";
+      return c?.owned && chat && chatsOf(c).includes(String(chat)) && intact(c) ? c.folder : "";
     },
     /**
      * A copy kept its chat's at least `ms` more, never held less than it was: its change asked for, whose bring back is
@@ -916,7 +976,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
       if (!m || !folder) return null;
       const k = keyOf(folder);
       const c = copies.find((x) => x.machine === m.key && within(k, keyOf(x.folder)));
-      return c ? { ...c } : null;
+      return c && intact(c) ? { ...c } : null;
     },
     /**
      * The copy placed for the person's own chat (`owned`) that a folder is or lies in, for the full device that machine's
@@ -929,7 +989,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
       if (!d || d.scope !== "full" || d.revokedAt != null || !folder) return null;
       const k = keyOf(folder);
       const c = copies.find((x) => x.owned && x.machine === String(d.id) && within(k, keyOf(x.folder)));
-      return c ? { ...c } : null;
+      return c && intact(c) ? { ...c } : null;
     },
     /**
      * A copy's state as its chat left it is kept in its project's mirror (services/transfers.js `keepFirst`), before a
@@ -1051,7 +1111,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
       const stale = new Map();
       for (const [key, x] of Object.entries(machines))
         for (const [name, s] of Object.entries(x.stores ?? {}))
-          if (x.store && now() - s.usedAt > idleMs && !copies.some((c) => c.machine === key && (c.project === name || (!!s.repo && c.repo === s.repo)) && !goneIds.has(c.id)) && !keptStates.some((k) => k.machine === key && k.project === name)) {
+          if (x.store && now() - s.usedAt > idleMs && !copies.some((c) => c.machine === key && (c.project === name || (!!s.repo && (c.repo === s.repo || c.group?.members.some((m) => m.repo === s.repo)))) && !goneIds.has(c.id)) && !keptStates.some((k) => k.machine === key && k.project === name)) {
             stale.set(key, [...(stale.get(key) ?? []), join(x.store, name)]);
             delete /** @type {Record<string, Store>} */ (x.stores)[name];
           }

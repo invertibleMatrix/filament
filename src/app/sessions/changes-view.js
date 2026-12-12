@@ -37,9 +37,10 @@ const FILES_READ = 200;
  *   and nothing is launched on it
  */
 /**
- * @typedef {{ repo: string, head: string | null, commit: string, left?: { path: string, why: string }[] }} Snapshot  a
+ * @typedef {{ repo: string, head: string | null, commit: string, left?: { path: string, why: string }[] }} RepoSnapshot  a
  *   copy of the session's folder sent to another machine (adapters/git/send.js `bundleSnapshot`): its repository, the
  *   commit HEAD was at as it was taken (null: none yet), its own commit, and what stays here
+ * @typedef {RepoSnapshot | {set: import("../../core/transfer-set.js").SentSet, left: {path: string, why: string}[]} | {live: import("../../core/transfer-set.js").SourceSet}} Snapshot
  */
 
 /**
@@ -239,7 +240,7 @@ async function heldInCopy(repo, commit, files, fromOf) {
  * changed while its commands ran (`during`), the same way, from where that round started (`rounds`). What the folder
  * became after the snapshot is in none of them.
  * @param {import("../../adapters/git/changes.js").OwnChanges} own @param {import("../../core/types.js").RoundChange[]} rounds
- * @param {Snapshot} snapshot
+ * @param {RepoSnapshot} snapshot
  */
 async function ownAsCopied({ files, during }, rounds, { repo, commit, left = [] }) {
   const elsewhere = files.filter((x) => x.place !== repo);
@@ -276,6 +277,36 @@ export async function changesView({ source, folder, turn, rounds, alone = null, 
   /** @param {string} note @returns {ChangesView} */
   const none = (note) => ({ source: src, ...(ref != null ? { ref } : {}), text: "", files: 0, shown: 0, turn: ofTurn && turn ? turn : null, note });
   if (!folder) return none("the session names no folder to read changes from");
+  if (snapshot && !("repo" in snapshot)) {
+    // The opening patch is what went. A follow-up asks for current changes in those same repositories.
+    const parts = [];
+    let files = 0;
+    let shown = 0;
+    let room = PATCH_CHARS;
+    const members = "set" in snapshot ? snapshot.set.members : snapshot.live.members;
+    for (const [index, m] of members.entries()) {
+      const prefix = m.prefix + "/";
+      let copy = null;
+      if ("set" in snapshot) {
+        const sent = snapshot.set.members[index];
+        const left = snapshot.left.filter((f) => f.path.startsWith(prefix)).map((f) => ({ ...f, path: f.path.slice(prefix.length) }));
+        copy = { repo: m.repo, head: sent.head, commit: sent.base, left };
+      }
+      const view = await changesView({
+        source, folder: m.repo, turn, rounds: rounds?.filter((r) => r.place === m.repo) ?? null, alone, unread, snapshot: copy,
+      });
+      if (view.refused) return { ...none(m.prefix + ": " + view.note), refused: true };
+      files += view.files;
+      const section = "Repository " + JSON.stringify(m.prefix) + "\n" + (view.note || view.text);
+      if (section.length <= room) {
+        parts.push(section);
+        shown += view.shown;
+        room -= section.length;
+      } else parts.push("Patch omitted for " + JSON.stringify(m.prefix) + " (" + view.files + " files).");
+    }
+    const text = parts.join("\n\n");
+    return { ...none(text), files, shown, ...(files ? { text, note: null } : {}) };
+  }
   if (ofTurn) {
     // A turn records each round that wrote as it ends: one that runs is read as far as its last such round.
     const now = src === "running";

@@ -10,7 +10,7 @@
 // Stage, discard, commit, push and checkout stay the developer's, by hand; every folder is fenced like every
 // project-reading row (folder.js).
 import { randomUUID } from "node:crypto";
-import { basename } from "node:path";
+import { basename, relative, sep } from "node:path";
 import { fewAtOnce } from "../../core/at-once.js";
 import { keptReads } from "../../core/kept-reads.js";
 import { normalizeCwd } from "../../core/project-id.js";
@@ -25,6 +25,8 @@ import { goesWith, heldBack, planWorktree, putBack, readWorktree, removeWorktree
 import { copyCandidates, measure } from "../../adapters/git/template.js";
 import { copyPath } from "../../core/worktree-copy.js";
 import { createFootprint } from "../../app/git-footprint.js";
+import { createProjectRepositories } from "../../app/project-repositories.js";
+import { worktreeFolders } from "../../app/worktree-folders.js";
 import { dropBranch } from "../../adapters/git/footprint.js";
 import { pressedPlanOf } from "../../core/footprint.js";
 
@@ -64,6 +66,50 @@ const servedGuard = (fn) =>
  */
 export function gitRoutes(a) {
   const { config, memory, log = () => {}, sessionTurns = null, subagents = null, agentWork = () => [], sessions = null, events = null, keptMs = CHANGES_TTL_MS, spaces = null, openMoved = () => {} } = a;
+  const repositories = createProjectRepositories({ config, memory });
+  /** @template T @param {(sets: ReturnType<typeof import("../../app/worktree-sets.js").createWorktreeSets>) => Promise<T>} work */
+  const withSets = async (work) => {
+    if (!a.worktreeSets || !memory?.archive) throw Object.assign(new Error("Repository sets need the memory archive."), { status: 503 });
+    try {
+      return await work(a.worktreeSets());
+    } catch (/** @type {any} */ e) {
+      if (!e.status) e.status = 409;
+      throw e;
+    }
+  };
+  /** @param {string} id @param {string} root */
+  const foldersOf = (id, root) => {
+    try {
+      return worktreeFolders(memory.archive, id, root);
+    } catch (e) {
+      throw Object.assign(new Error(e instanceof Error ? e.message : String(e)), { status: 409 });
+    }
+  };
+  /** @param {string | null} chain @param {string} root */
+  const selected = (chain, root) => {
+    const id = chain && memory?.archive?.worktreeSetOf?.(chain);
+    return id ? foldersOf(id, root) : null;
+  };
+  /** @param {ReturnType<typeof worktreeFolders> | null} set @param {any} sub */
+  const workerFolders = (set, sub) => {
+    if (set && sub?.status === "running" && sub.may === "edit" && sub.work?.setId && sub.work.folder) {
+      const worker = foldersOf(sub.work.setId, sub.work.folder);
+      if (worker.parentSet === set.id && worker.owner === sub.id) return worker;
+    }
+    throw Object.assign(new Error("The worker's checkouts changed. Refresh Changes."), { status: 409 });
+  };
+  /** A missing or replaced checkout affects just that member's read.
+   * @param {string} path @param {ReturnType<typeof worktreeFolders> | null} [set] */
+  const readFolder = async (path, set) => {
+    const f = await allowedFolderSoon(config.get(), path);
+    if (!f.ok || !set) return f;
+    try {
+      await set.confirm(path);
+      return f;
+    } catch (e) {
+      return { ok: /** @type {const} */ (false), status: 409, error: e instanceof Error ? e.message : String(e) };
+    }
+  };
   /** The sessions service, which keeps the projects' templates (HarnessV4_Four_Plan FO-D31). */
   const projects = () => {
     if (!sessions) throw Object.assign(new Error("no archive: projects are not wired"), { status: 503 });
@@ -113,11 +159,11 @@ export function gitRoutes(a) {
   /**
    * A place read as asked — lightly, whole, or `apart`: whole where it is kept apart from its base (`apartInfo`) —, or
    * the fence's refusal in words (GWC-55).
-   * @param {string} asked @param {{ whole?: boolean, apart?: boolean }} o
+   * @param {string} asked @param {{ whole?: boolean, apart?: boolean, set?: ReturnType<typeof worktreeFolders> }} o
    * @returns {Promise<import("../../adapters/git/inspect.js").PlaceInfo & { refused?: boolean }>}
    */
   const placeAt = async (asked, o) => {
-    const f = await allowedFolderSoon(config.get(), asked);
+    const f = await readFolder(asked, o.set);
     if (f.ok) return { ...(await markAt(o.whole ? "place" : o.apart ? "apart" : "light", f.root, asked)), cwd: asked };
     const unread = { whole: !!(o.whole || o.apart) };
     if (f.status === 404) return noPlace(asked, "the folder is gone", unread);
@@ -125,10 +171,10 @@ export function gitRoutes(a) {
   };
   /**
    * A place's Branch read as asked, or why it was not read, in the same shape (GWC-69).
-   * @param {string} asked @returns {Promise<import("../../adapters/git/inspect.js").BranchPlace & { refused?: boolean }>}
+   * @param {string} asked @param {ReturnType<typeof worktreeFolders>} [set] @returns {Promise<import("../../adapters/git/inspect.js").BranchPlace & { refused?: boolean }>}
    */
-  const branchAt = async (asked) => {
-    const f = await allowedFolderSoon(config.get(), asked);
+  const branchAt = async (asked, set) => {
+    const f = await readFolder(asked, set);
     if (f.ok) return { ...(await branchOf(f.root)), cwd: asked };
     const unread = { commits: [], moreCommits: 0, from: null, files: { committed: null, uncommitted: null } };
     if (f.status === 404) return { ...noPlace(asked, "the folder is gone", { whole: true }), ...unread };
@@ -233,12 +279,12 @@ export function gitRoutes(a) {
    * status, its round, its work — keys its copy's read, so a read taken before it moved never serves one after (the
    * drive of 10-29: its last round's file was missing from its copy once it ended). A sub-agent's patch workspace, no
    * work tree, is read as one (patch.js `patchPlace`).
-   * @param {string} path @param {{ fresh?: boolean, copyOf?: { chain: string, agent: string, at: number } | null, stands?: string }} [o]
+   * @param {string} path @param {{ fresh?: boolean, copyOf?: { chain: string, agent: string, at: number } | null, stands?: string, set?: ReturnType<typeof worktreeFolders> | null }} [o]
    * @returns {Promise<any>}
    */
-  const changesAt = (path, { fresh = false, copyOf = null, stands = "" } = {}) =>
-    shared(changeReads, `${path}\n${copyOf ? copyOf.agent : ""}\n${stands}`, fresh, async () => {
-      const f = await allowedFolderSoon(config.get(), path);
+  const changesAt = (path, { fresh = false, copyOf = null, stands = "", set = null } = {}) =>
+    shared(changeReads, `${path}\n${copyOf ? copyOf.agent : ""}\n${stands}\n${set?.id || ""}`, fresh, async () => {
+      const f = await readFolder(path, set);
       if (!f.ok) return { ...noPlace(path, f.status === 404 ? "the folder is gone" : f.error, { whole: true }), headAt: null, files: [], writers: [], refused: f.status !== 404 };
       const patched = copyOf ? await patchPlace(f.root) : null;
       const p = patched || (await placeChanges(f.root));
@@ -268,9 +314,21 @@ export function gitRoutes(a) {
     [
       "GET",
       "/git/status",
-      guard(async (r) => {
+      servedGuard(async (r) => {
         const root = await rootOf(r);
         if (!root) return;
+        const set = selected(r.url.searchParams.get("chain"), root);
+        if (set) {
+          const places = await fewAtOnce(set.places, async (path) => {
+            const prefix = relative(root, path).split(sep).join("/");
+            const f = await readFolder(path, set);
+            if (!f.ok) return { cwd: path, prefix, ok: false, error: f.status === 404 ? "the folder is gone" : f.error, files: [] };
+            const st = await statusOf(f.root, { eachFile: true });
+            const files = (st.files || []).map((file) => ({ ...file, place: path, gitPath: file.path, path: prefix + "/" + file.path }));
+            return { cwd: path, prefix, ok: st.ok, error: st.error, files };
+          });
+          return sendJson(r.res, 200, { cwd: root, ok: places.some((p) => p.ok), files: places.flatMap((p) => p.files), errors: places.filter((p) => !p.ok) });
+        }
         return sendJson(r.res, 200, { cwd: root, ...(await statusOf(root)) });
       }),
     ],
@@ -289,11 +347,16 @@ export function gitRoutes(a) {
       // read (`markAt`): every chat shown asks again while it is.
       "GET",
       "/git/place",
-      guard(async (r) => {
+      servedGuard(async (r) => {
         const root = await rootOf(r);
         if (!root) return;
-        const place = await markAt("place", root, String(r.url.searchParams.get("cwd")));
         const chain = r.url.searchParams.get("chain");
+        const set = selected(chain, root);
+        if (set) {
+          const [first, ...also] = await fewAtOnce(set.places, (path) => placeAt(path, { whole: true, set }));
+          return sendJson(r.res, 200, { ...first, cwd: root, also });
+        }
+        const place = await markAt("place", root, String(r.url.searchParams.get("cwd")));
         const others = chain ? /** @type {string[]} */ (memory?.placesOf?.(chain) || []) : [];
         const also = await Promise.all(
           (await thereOnes(others.filter((p) => p !== place.place))).map((p) => placeAt(p, { whole: true })),
@@ -325,21 +388,26 @@ export function gitRoutes(a) {
       // and who wrote each. One read of each place serves every ask for `CHANGES_TTL_MS`; `fresh=1` reads anew.
       "GET",
       "/git/changes",
-      guard(async (r) => {
+      servedGuard(async (r) => {
         const root = await rootOf(r);
         if (!root) return;
         const q = r.url.searchParams;
         const chain = q.get("chain") || "";
         const fresh = q.get("fresh") === "1";
-        const first = await changesAt(root, { fresh });
-        if (!first.ok) return sendJson(r.res, 200, { cwd: root, ok: false, error: first.error, places: [], chats: {}, homes: {}, atWork: [] });
+        const set = selected(chain, root);
+        const members = set?.places;
+        const first = members ? null : await changesAt(root, { fresh });
+        if (first && !first.ok) return sendJson(r.res, 200, { cwd: root, ok: false, error: first.error, places: [], chats: {}, homes: {}, atWork: [] });
         /** Each place once, by how git spells it (a copy by its sub-agent). @type {Map<string, { path: string, kind: "folder" | "wrote" | "copy" | "other", sub?: any, saved?: true }>} */
-        const want = new Map([[String(first.place), { path: root, kind: /** @type {const} */ ("folder") }]]);
+        const want = new Map();
+        if (members) {
+          for (const path of members) want.set(path, { path, kind: "folder" });
+        } else want.set(String(first.place), { path: root, kind: "folder" });
         const taken = (/** @type {string} */ p) => [...want.keys(), ...[...want.values()].map((w) => w.path)].some((x) => normalizeCwd(x) === normalizeCwd(p));
-        for (const p of await thereOnes(chain ? /** @type {string[]} */ (memory?.placesOf?.(chain) || []) : []))
+        for (const p of await thereOnes(chain && !members ? /** @type {string[]} */ (memory?.placesOf?.(chain) || []) : []))
           if (!taken(p)) want.set(p, { path: p, kind: "wrote" });
         // Its sub-agents that edit in a copy of their own: there from its launch, before its first write.
-        for (const sa of chain ? /** @type {any[]} */ (subagents?.list?.(chain) || []) : []) {
+        for (const sa of chain ? /** @type {any[]} */ (subagents?.list?.(chain, { changes: true }) || []) : []) {
           const folder = sa?.may === "edit" ? sa.work?.folder : null;
           if (folder && (await stillThere(folder)) && !taken(folder)) want.set(`copy:${sa.id}`, { path: String(folder), kind: "copy", sub: sa });
           // Its work that waits after its copy's folder went, kept on the repository's refs, which its Apply reads: its
@@ -350,8 +418,8 @@ export function gitRoutes(a) {
         }
         // The repository's other worktrees where someone writes: a round in the window, or a chat at home there at work.
         const busy = atWorkNow();
-        const wt = await worktreesOf(root);
-        if (wt.ok) {
+        const wt = members ? null : await worktreesOf(root);
+        if (wt?.ok) {
           const others = wt.worktrees.filter((w) => !w.bare && !taken(w.path));
           const homes = others.length ? memory?.chatsIn?.(others.map((w) => w.path)) || new Map() : new Map();
           for (const w of others) {
@@ -360,16 +428,40 @@ export function gitRoutes(a) {
             if (wrote || working) want.set(w.path, { path: w.path, kind: "other" });
           }
         }
-        const more = [...want.values()].slice(1);
-        const rest = await fewAtOnce(more, (w) =>
-          w.saved ? Promise.resolve({ ok: true, place: null, files: [], saved: true }) : changesAt(w.path, {
-            fresh,
-            copyOf: w.sub ? { chain, agent: String(w.sub.id), at: Number(w.sub.endedAt || w.sub.startedAt) || Date.now() } : null,
-            stands: w.sub ? `${w.sub.status}:${w.sub.progress?.round ?? ""}:${w.sub.work?.sig ?? ""}:${w.sub.work?.pending ?? 0}:${w.sub.work?.applied ?? 0}` : "",
-          }));
+        const more = [...want.values()].slice(members ? 0 : 1);
+        const rest = await fewAtOnce(more, async (w) => {
+          const copyOf = w.sub ? { chain, agent: String(w.sub.id), at: Number(w.sub.endedAt || w.sub.startedAt) || Date.now() } : null;
+          const stands = w.sub ? `${w.sub.status}:${w.sub.progress?.round ?? ""}:${w.sub.work?.sig ?? ""}:${w.sub.work?.pending ?? 0}:${w.sub.work?.applied ?? 0}` : "";
+          // A set has one Apply. While it runs, read each checkout. Once it reports, only its
+          // pending changes belong here, even if the copy still holds previously applied files.
+          if (copyOf && w.sub.work?.members) {
+            const block = { ok: true, place: w.path, worktree: true, detached: true, saved: !!w.saved };
+            if (w.sub.status !== "running") return { ...block, files: w.sub.work.files.map((/** @type {any} */ f) => ({ ...f, by: [copyOf] })) };
+            let worker;
+            try {
+              worker = workerFolders(set, w.sub);
+            } catch (e) {
+              return { ...block, ok: false, error: e instanceof Error ? e.message : String(e), files: [] };
+            }
+            const files = [];
+            for (const m of w.sub.work.members) {
+              const p = await changesAt(m.dest, { fresh, copyOf, stands, set: worker });
+              if (!p.ok) return { ...block, ok: false, error: m.prefix + ": " + p.error, files: [] };
+              for (const f of p.files) files.push({ ...f, path: m.prefix + "/" + f.path, gitPath: f.path, place: p.place });
+            }
+            return { ...block, files };
+          }
+          return w.saved ? { ok: true, place: null, files: [], saved: true } : changesAt(w.path, { fresh, copyOf, stands, set: w.kind === "folder" ? set : null });
+        });
+        const lines = set ? a.dashboards?.feeds?.(set.projectId, { cachedRepositories: true })?.lanes || [] : [];
         const places = [
-          { ...first, cwd: root, kind: "folder" },
-          ...more.map((w, i) => ({ ...rest[i], cwd: w.path, kind: w.kind, ...(w.sub ? { sub: String(w.sub.id) } : {}) })),
+          ...(first ? [{ ...first, cwd: root, kind: "folder" }] : []),
+          ...more.map((w, i) => {
+            const repository = set?.repositories.get(w.path);
+            const branch = rest[i].branch;
+            const feeds = repository && branch ? lines.filter((/** @type {any} */ l) => l.repository === repository && l.branch === branch) : [];
+            return { ...rest[i], cwd: w.path, kind: w.kind, ...(w.sub ? { sub: String(w.sub.id) } : {}), ...(repository ? { repository, feeds } : {}) };
+          }),
         ];
         // The chats at home in each place, the chats their writers are of, named, and which of them are at work now.
         const read = places.filter((p) => p.ok && p.place).map((p) => String(p.place));
@@ -384,7 +476,7 @@ export function gitRoutes(a) {
           const c = memory?.archive?.getChain?.(id);
           if (c) chats[id] = { title: String(c.title || ""), model: String(c.model || "") };
         }
-        return sendJson(r.res, 200, { cwd: root, ok: true, error: null, at: Date.now(), places, chats, homes, atWork: [...busy].filter((id) => chains.has(id)) });
+        return sendJson(r.res, 200, { cwd: root, ok: true, error: null, at: Date.now(), ...(set ? { setId: set.id } : {}), places, chats, homes, atWork: [...busy].filter((id) => chains.has(id)) });
       }),
     ],
     [
@@ -395,13 +487,18 @@ export function gitRoutes(a) {
       // HEAD whole, its bytes in base64 (inspect.js `headSideOf`), for an editor's own diff against the working tree.
       "GET",
       "/git/branch",
-      guard(async (r) => {
+      servedGuard(async (r) => {
         const root = await rootOf(r);
         if (!root) return;
         const q = r.url.searchParams;
         const path = q.get("path");
+        const chain = q.get("chain");
+        const set = selected(chain, root);
         if (path) {
-          const f = await allowedFolderSoon(config.get(), q.get("place") || root);
+          if (q.has("set") && q.get("set") !== set?.id) return sendJson(r.res, 409, { error: "The chat's checkouts changed. Refresh Changes." });
+          const worker = q.get("worker");
+          const sub = worker && chain ? subagents?.list?.(chain, { changes: true }).find((/** @type {any} */ s) => s.id === worker) : null;
+          const f = await readFolder(q.get("place") || root, worker ? workerFolders(set, sub) : set);
           if (!f.ok) return sendJson(r.res, f.status, { error: f.error });
           if (q.get("side") === "head") {
             const { bytes, ...side } = await headSideOf(f.root, path, { oldPath: q.get("old") || null });
@@ -411,10 +508,10 @@ export function gitRoutes(a) {
           const out = await branchFileOf(f.root, path, { part, oldPath: q.get("old") || null });
           return sendJson(r.res, out.error && /outside the allowed/.test(out.error) ? 403 : 200, out);
         }
+        if (set) return sendJson(r.res, 200, { places: await fewAtOnce(set.places, (p) => branchAt(p, set)) });
         const first = await branchOf(root);
-        const chain = q.get("chain");
         const others = await thereOnes((chain ? /** @type {string[]} */ (memory?.placesOf?.(chain) || []) : []).filter((p) => p !== first.place));
-        const rest = await fewAtOnce(others, branchAt);
+        const rest = await fewAtOnce(others, (p) => branchAt(p));
         return sendJson(r.res, 200, { places: [{ ...first, cwd: root }, ...rest.filter((p) => !p.ok || p.place !== first.place)] });
       }),
     ],
@@ -604,6 +701,43 @@ export function gitRoutes(a) {
         openMoved();
         if (!out.ok) return sendJson(r.res, out.status, { error: out.error });
         return sendJson(r.res, 200, out);
+      }),
+    ],
+    [
+      "GET",
+      "/git/repositories",
+      servedGuard(async (r) => sendJson(r.res, 200, await repositories.read(r.url.searchParams.get("cwd"), r.url.searchParams.get("details") === "1"))),
+    ],
+    [
+      "POST",
+      "/git/repositories",
+      servedGuard(async (r) => sendJson(r.res, 200, await repositories.save((await r.json()) || {}))),
+    ],
+    [
+      "POST",
+      "/git/repositories/preview",
+      servedGuard(async (r) => {
+        const b = (await r.json()) || {};
+        return sendJson(r.res, 200, await withSets((sets) => sets.preview(b.cwd, b, String(b.model || ""))));
+      }),
+    ],
+    [
+      "GET",
+      "/git/worktree-sets",
+      servedGuard(async (r) => {
+        const p = r.url.searchParams;
+        return sendJson(r.res, 200, await withSets((sets) => sets.list({ cwd: p.get("cwd"), chain: p.get("chain"), details: p.get("details") === "1" })));
+      }),
+    ],
+    [
+      "POST",
+      "/git/worktree-sets",
+      servedGuard(async (r) => {
+        const b = (await r.json()) || {};
+        const result = await withSets((sets) => sets.manage(b));
+        marks.forget();
+        openMoved();
+        return sendJson(r.res, 200, result);
       }),
     ],
     [

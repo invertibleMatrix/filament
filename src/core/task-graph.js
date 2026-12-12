@@ -174,6 +174,7 @@ const KEEP_CALLS = 30;
  *   command with its exit after the merge — and before it, where it ran there — the one the merge broke, the end of a
  *   red one's output, and the commands a rule of the session's kept from running, in sentences
  * @property {"passed" | "red" | "undone" | "stuck" | "reason" | "not"} kind
+ * @property {true} [withheld]
  * @property {{ command: string, exit: number | null, ms: number, before: number | null, own?: boolean }[]} runs  `own`
  *   on a red one that is the change's own check alone
  * @property {{ command: string, exit: number | null, ms: number, own: boolean, before: number | null } | null} broke
@@ -195,6 +196,7 @@ const KEEP_CALLS = 30;
  * @typedef {object} FolderOutcome  what the registry's checked merge says of the folder (V2-2): its kind, as a gate's,
  *   and what it ran — `check.js`'s FolderCheck, read here without its kinds of a lead's call
  * @property {Gate["kind"]} kind
+ * @property {true} [withheld]
  * @property {FolderRunOf[]} [runs]
  * @property {string[]} [ruled]
  * @property {FolderRunOf} [broke]
@@ -417,6 +419,7 @@ const KEEP_CALLS = 30;
  *   into the folder while its span was open (11-09): none of them is said as changed beyond its writes; missing where
  *   none came
  * @property {string[]} [uncommitted]  of its merged change, the files the folder's newest read found uncommitted
+ * @property {string[]} [pendingPaths]  applied paths still to check, kept off the page until Git answers
  *   (11-09): "applied, not committed"; missing once they are committed, or never read
  * @property {"folder" | "worktree" | "patch"} [workspace]  where its newest worker works, as its launch chose it (11-09,
  *   workspace-kind.js): read where tasks meet in place of a guess; missing before a launch said
@@ -481,6 +484,7 @@ const KEEP_CALLS = 30;
  * @property {string} commit
  * @property {string} folder
  * @property {string | null} [head]
+ * @property {{repo: string, commit: string, head?: string | null}[]} [others]  the rest of a coordinated checkout
  * @property {number} [at]
  * @property {number} [round]
  */
@@ -869,6 +873,7 @@ export function gateOf(o, at) {
   const red = b || runs.find((r) => r.after.exit !== 0) || null;
   return {
     kind: o.kind,
+    ...(o.withheld ? { withheld: /** @type {const} */ (true) } : {}),
     runs: runs.map((r) => ({ command: r.command, exit: r.after.exit, ms: r.after.ms, before: r.before ? r.before.exit : null, ...(r.own && r.after.exit !== 0 ? { own: true } : {}) })),
     broke: b ? { command: b.command, exit: b.after.exit, ms: b.after.ms, own: !!b.own, before: b.before ? b.before.exit : null } : null,
     output: red && red.after.exit !== 0 ? lastLines(red.after.output, RED_LINES) : "",
@@ -2277,6 +2282,7 @@ function undoneSaid(t, g, folder) {
   if (!b || !back) return "Filament undid its merge";
   const worker = workerWord(t.ranAs);
   const where = "n" in back ? `it went back to its ${worker} ${t.agent} (the ${nth(back.n)} time of ${GATE_RETURNS})` : "twice" in back ? `it went back to its ${worker} twice already` : `it could not go back to its ${worker} (${back.why})`;
+  if (g.withheld) return `Filament left the repositories unchanged. ${brokeSaid(b, folder)}. ${where}`;
   return `Filament undid its merge: ${brokeSaid(b, folder)}; ${where}`;
 }
 /** The words for a graph a call cannot edit: none yet, or closed. @param {Graph | null} graph */
@@ -3285,16 +3291,16 @@ export const waitsForYou = (graph, agent) => !!graph?.tasks.some((t) => t.agent 
  * with git's conflict markers in the folder — the developer's "both", or a rebase's not yet resolved — which its summary
  * names for its planner (the Hunter's of 10-28: the task read as done and clean).
  * @param {Graph} graph @param {string} agent @param {readonly { path: string, added: number, removed: number }[]} files @param {number} at
- * @param {readonly string[]} [marked]
+ * @param {readonly string[]} [marked] @param {readonly string[]} [kept] files the developer kept out of the apply
  */
-export function sideApplied(graph, agent, files, at, marked = []) {
+export function sideApplied(graph, agent, files, at, marked = [], kept = []) {
   const t = graph.tasks.find((x) => x.agent === agent && waitsApply(x));
   if (!t) return null;
   const markers = marked.length ? `\nGit's conflict markers stand in ${listed([...marked.slice(0, 10), ...(marked.length > 10 ? [`${marked.length - 10} more`] : [])])}, for the developer to resolve.` : "";
   // Its box names them too, so a done task never reads as applied clean (the Hunter's of 10-28).
-  const named = marked.length ? { marked: marked.slice(0, 10) } : {};
+  const named = { ...(marked.length ? { marked: marked.slice(0, 10) } : {}), ...(kept.length ? { kept: kept.slice(0, 10) } : {}) };
   if (yours(t)) {
-    const next = taskMerged(graph, t.id, files, at);
+    const next = taskMerged(graph, t.id, files, at, null, { kept });
     const done = next && markers ? indexOf(next).get(t.id) : null;
     if (done) {
       done.summary = `${done.summary}${markers}`.trim();
@@ -3306,6 +3312,7 @@ export function sideApplied(graph, agent, files, at, marked = []) {
   const merged = { files: files.length, added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0), ...named };
   const how = unmerged(t) ? "Its change did not merge as it stood; the developer applied it with their own choices." : "Its task had failed; its change was brought into the folder as it stood.";
   Object.assign(w.t, { state: "done", step: null, why: "", summary: `${w.t.report?.did || ""}\n${how}${markers}`.trim(), merged, endedAt: at, gate: null });
+  if (files.length) w.t.pendingPaths = files.map((f) => f.path);
   broughtIn(w.next, t.id, files);
   return w.next;
 }
@@ -3517,7 +3524,7 @@ function reopen(t, byId) {
   const done = { round, summary: t.summary, at: t.endedAt, ...(t.evidence ? { evidence: t.evidence } : {}), ...(t.verdict ? { verdict: t.verdict } : {}), ...(t.merged ? { merged: t.merged } : {}), ...(t.changed?.length ? { changed: t.changed } : {}), ...(t.changedMore ? { changedMore: true } : {}) };
   t.earlier = { agent: t.agent, ranAs: t.ranAs, report: t.report, why: reopenedWhy(t.summary), reviews: t.reviews, done };
   Object.assign(t, { round: round + 1, summary: "", why: "", endedAt: null, verdict: null, merged: null, gate: null });
-  for (const k of ["evidence", "changed", "changedMore", "brought", "uncommitted"]) delete (/** @type {Record<string, unknown>} */ (t))[k];
+  for (const k of ["evidence", "changed", "changedMore", "brought", "uncommitted", "pendingPaths"]) delete (/** @type {Record<string, unknown>} */ (t))[k];
   forgetRebases(t);
   const step = t.under ? byId.get(t.under) : undefined;
   if (step?.state === "done") Object.assign(step, { state: "waiting", endedAt: null });
@@ -5553,6 +5560,7 @@ export function taskMerged(graph, id, files, at, gate = null, { marked = [], kep
   const overlap = [...(marked.length ? [`Git's conflict markers stand in ${named(marked)}, for its planner to resolve.`] : []), ...(kept.length ? [`The folder's version of ${named(kept)} was kept, its change to ${kept.length === 1 ? "it" : "them"} set aside.`] : [])];
   Object.assign(w.t, { state: "done", step: null, summary: [w.t.overruled || w.t.overruledBy ? `${did}\nMerged ${asItStood(w.t)}`.trim() : did, ...overlap].filter(Boolean).join("\n"), merged, endedAt: at, gate });
   forgetRebases(w.t);
+  if (files.length) w.t.pendingPaths = files.map((f) => f.path);
   broughtIn(w.next, id, files);
   return w.next;
 }
@@ -6007,6 +6015,7 @@ export function gateBackText(graph, id) {
   const g = t?.gate ?? null;
   const b = g?.broke ?? null;
   if (!t || !g || !b || !g.back || !("n" in g.back)) return "";
+  if (g.withheld) return `[Filament: task ${t.id} failed the combined check in a copy of the developer's repositories. Nothing was applied. The change still waits in your own copies. Make it pass alongside the current edits without weakening the check. Run it and report again.\n\n$ ${b.command}\n${g.output || "(no output)"}]`;
   const what = b.own
     ? `your task's check ${q(b.command)} passed in your worktree, and fails with the rest of the folder${redBefore(b) ? ", and without your change too" : ""}`
     : `${q(b.command)} passes without your change and fails with it`;
@@ -6352,7 +6361,7 @@ export function graphView(graph, kept = null, { shared } = {}) {
     // so is taken as listing its holder's steps.
     stepsOf: holder ? holder.id : null,
     stepsListed: !!holder && graph.stepsListed !== false,
-    tasks: graph.tasks.map((t) => {
+    tasks: graph.tasks.map(({ pendingPaths: _pending, ...t }) => {
       // The files its folder changed beyond those it named (E41 P2 case 11), without what merges brought in (11-09): its
       // card says so, as done's answer did.
       const beyond = beyondWrites(t);
@@ -6482,9 +6491,18 @@ export function uncommittedRead(graph, files, ids = null) {
   let moved = false;
   for (const t of next.tasks) {
     if (ids && !ids.includes(t.id)) continue;
+    // Older graphs have only the warning. Once cleared, never reopen it from the worker's report.
+    if (!t.pendingPaths && !t.uncommitted?.length) continue;
     // A file its merge kept as the folder had it brought nothing of its change (the review of g3): the folder's own edit.
     const kept = new Set(t.merged?.kept || []);
-    const left = t.state === "done" && t.merged && t.report ? t.report.files.map((f) => f.path).filter((p) => open.has(p) && !kept.has(p)).slice(0, UNCOMMITTED_KEPT) : [];
+    const paths = t.pendingPaths || t.report?.files.map((f) => f.path) || [];
+    const pending = t.state === "done" && t.merged ? paths.filter((p) => open.has(p) && !kept.has(p)) : [];
+    if (pending.length !== t.pendingPaths?.length) {
+      moved = true;
+      if (pending.length) t.pendingPaths = pending;
+      else delete t.pendingPaths;
+    }
+    const left = pending.slice(0, UNCOMMITTED_KEPT);
     if (JSON.stringify(left) === JSON.stringify(t.uncommitted || [])) continue;
     moved = true;
     if (left.length) t.uncommitted = left;

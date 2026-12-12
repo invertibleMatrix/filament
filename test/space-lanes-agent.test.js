@@ -119,6 +119,27 @@ describe("the space tool's lanes action", () => {
     lanes: (/** @type {string} */ p) => lanesOf().lanes.read(p), ...o,
   });
 
+  test("coordinated worktrees show only the asking chat's checkouts, even outside a Git parent", async () => {
+    const { lanes, read } = lanesOf({
+      checkouts: async (/** @type {string} */ project, /** @type {string} */ chain) => {
+        assert.deepEqual([project, chain], ["p1", "c2"]);
+        return { root: "/sets/test", branch: "feature", members: [
+          { dest: "/sets/test/client", base: "a123456789" }, { dest: "/sets/test/server", base: "b123456789" },
+        ] };
+      },
+      places: async () => { throw new Error("the parent is outside Git"); },
+      filesOf: async (/** @type {string} */ path) => ({ path, ok: true, files: [f("index.js")], more: 0 }),
+    });
+    const answer = await spaceRun({ action: "lanes" }, atOf({ lanes: lanes.read }), AT);
+    assert.ok(answer.ok);
+    assert.match(answer.text, /feature/);
+    assert.match(answer.text, /client.*a1234567/);
+    assert.match(answer.text, /server.*b1234567/);
+    assert.equal(answer.text.match(/index\.js/g)?.length, 2);
+    assert.doesNotMatch(answer.text, /Overlaps|main folder|\/work\/app/);
+    assert.deepEqual(read, []);
+  });
+
   test("read whole, through spaceRun; named in the door and the guide; a word for it read as meant", async () => {
     const r = await spaceRun({ action: "lanes" }, atOf(), AT);
     assert.ok(r.ok && r.text.includes("  chats: Login (you) — working; Release (chat:c1) (its agents wrote here)"), JSON.stringify(r));

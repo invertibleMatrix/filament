@@ -405,8 +405,8 @@ describe("the tab in a page", () => {
       openSubagent: (/** @type {string} */ id) => void opened.push(id),
       openChat: () => {},
       stopSubagent: () => {},
-      diffOf: async (/** @type {string} */ id) => {
-        diffsOf.push(id);
+      diffOf: async (/** @type {string} */ id, /** @type {string | undefined} */ path) => {
+        diffsOf.push(path ? id + "/" + path : id);
         return { diff: PATCH_X };
       },
       preview: async () => ({ came: [{ path: "x.js", how: "took" }], conflicts: [], folder: "/wt/sa_1", repo: "/r" }),
@@ -435,6 +435,64 @@ describe("the tab in a page", () => {
 
   // (fails before: yes — the owner's words of 10-29: "not to mention these three sub tabs inside Changes view for which
   // i don't even see any purpose and not to mention how slow those are. Need a full revamp in there")
+  test("Changes forgets the source folder when the same chat starts in a repository set", async () => {
+    const chat = { chainId: "", cwd: "/r", turns: [], live: null };
+    const scoped = "/api/git/changes?cwd=%2Fset&chain=c1";
+    serve = (u) => u === "/api/git/changes?cwd=%2Fr" ? ANSWER
+      : u === scoped ? { ...ANSWER, setId: "ours", cwd: "/set", places: [] } : undefined;
+    const { body, ctx } = mount(chat);
+    await settled(body);
+    Object.assign(chat, { chainId: "c1", cwd: "/set" });
+    refreshChanges(body, /** @type {any} */ (ctx));
+    assert.equal(body.querySelectorAll(".chp-place").length, 0);
+    await until(() => asked.includes(scoped), "new folder read");
+    await until(() => !body.querySelector(".chp-repos").classList.contains("hidden"), "set controls");
+  });
+
+  test("polling a busy checkout keeps another set's missing folder and its action disabled", async () => {
+    const { worktreeSetsDialog } = await import("../src/ui/harness/lib/worktree-sets.js");
+    const missing = { folder: "/src/game", dest: "/work/game", state: "ready" };
+    serve = (url) => {
+      if (!url.startsWith("/api/git/worktree-sets?")) return;
+      const details = url.includes("details=1");
+      return { cwd: "/src", sets: [
+        { id: "old", version: 2, phase: "ready", branch: "old", root: "/work",
+          action: details ? null : "archive", members: [details ? { ...missing, error: "Missing folder" } : missing] },
+        { id: "new", version: details ? 1 : 2, busy: true, phase: "creating", branch: "new", root: "/new",
+          members: [{ ...missing, dest: "/new/game", state: details ? "pending" : "creating" }] },
+      ] };
+    };
+    const d = worktreeSetsDialog({ cwd: "/src" });
+    try {
+      const rows = () => d.el.querySelectorAll(".repo-set");
+      await until(() => rows()[1]?.querySelector(".repo-row")?.textContent?.includes("creating"), "progress read");
+      assert.match(rows()[0].textContent || "", /Missing folder/);
+      assert.equal(rows()[0].querySelector("button"), null);
+    } finally {
+      d.close();
+    }
+  });
+
+  test("the chat can restore an archived set from Changes without its working folder", async () => {
+    const saved = { id: "kept", version: 8, phase: "archived", root: "/r", branch: "feature", action: "restore",
+      members: [{ folder: "/src/game", dest: "/r/game", state: "archived" }] };
+    serve = (url, method) => url.startsWith(URL_R) ? new Refusal(404, "folder missing")
+      : url.startsWith("/api/git/worktree-sets?chain=c1") ? { cwd: "/src", sets: [saved] }
+      : url === "/api/git/worktree-sets" && method === "POST" ? { ok: true } : undefined;
+    const { body } = mount({ chainId: "c1", cwd: "/r", turns: [], live: null });
+    const page = /** @type {any} */ (doc.document.body);
+    await until(() => !body.querySelector(".chp-repos").classList.contains("hidden"), "saved worktrees");
+    body.querySelector(".chp-repos").dispatch("click");
+    await until(() => page.querySelector(".repo-set button"), "restore available");
+    assert.match(page.querySelector(".repo-set").textContent, /game/);
+    page.querySelector(".repo-set button").dispatch("click");
+    assert.equal(posted.length, 0);
+    page.querySelectorAll(".zc-dialog-foot button").at(-1).dispatch("click");
+    await until(() => posted.length > 0, "confirmed");
+    assert.deepEqual(posted[0], { url: "/api/git/worktree-sets", body: { cwd: "/src", id: "kept", action: "restore", version: 8 } });
+    page.querySelector(".zc-dialog-x").dispatch("click");
+  });
+
   test("one read draws the places: your folder, the copy with its Apply, the other chats' worktrees — no scopes; a file's diff opens under its row", async () => {
     serve = (u) =>
       u === URL_R ? ANSWER
@@ -605,6 +663,83 @@ describe("the tab in a page", () => {
     assert.deepEqual([reads(), asked.at(-1)], [2, `${URL_R}&fresh=1`]);
     assert.deepEqual(texts(body, ".chp-section"), []);
     assert.ok(!texts(body, ".agb-name").includes("Fix login"), "its name off the files it wrote");
+  });
+
+  test("a host without checkout IDs keeps a coordinated diff in the pane", async (t) => {
+    const { HOST } = await import("../src/ui/harness/lib/host-profile.js");
+    const provides = /** @type {Set<string>} */ (HOST.provides);
+    provides.add("diff");
+    t.after(() => { provides.delete("diff"); });
+    const url = "/api/git/branch?cwd=%2Fr&place=%2Fr&part=uncommitted&path=src%2Fa.js&chain=c1&set=s1";
+    serve = (u) => u === URL_R ? { ...ANSWER, setId: "s1" } : u === url ? { patch: PATCH_A } : undefined;
+    const { body } = mount({ chainId: "c1", cwd: "/r", turns: [], live: null });
+    await settled(body);
+    const row = rowsOf(body, "src/a.js")[0];
+    assert.equal(row.getAttribute("aria-expanded"), "false");
+    row.dispatch("click");
+    await until(() => body.querySelector(".chg-dh"), "the selected checkout");
+    assert.ok(asked.includes(url));
+  });
+
+  test("a set requests the selected checkout and each waiting worker file separately", async () => {
+    const url = "/api/git/branch?cwd=%2Fr&place=%2Fr&part=uncommitted&path=src%2Fa.js&chain=c1&set=s1";
+    serve = (u) => u === URL_R ? { ...ANSWER, setId: "s1" } : u === url ? { patch: PATCH_A } : undefined;
+    const { body, diffsOf } = mount({ chainId: "c1", cwd: "/r", turns: [], live: null });
+    await settled(body);
+    rowsOf(body, "src/a.js")[0].dispatch("click");
+    await until(() => body.querySelector(".chg-dh"), "the selected checkout");
+    assert.ok(asked.includes(url), JSON.stringify(asked));
+    rowsOf(body, "x.js")[0].dispatch("click");
+    await until(() => body.querySelector(".chg-dh-path")?.textContent === "x.js", "the worker file");
+    assert.deepEqual(diffsOf, ["sa_1/x.js"]);
+  });
+
+  test("reopening a set diff checks the checkout again and drops the file shortcut on refusal", async () => {
+    const url = "/api/git/branch?cwd=%2Fr&place=%2Fr&part=uncommitted&path=src%2Fa.js&chain=c1&set=s1";
+    let replaced = false;
+    serve = (u) => u === URL_R ? { ...ANSWER, setId: "s1" } : u === url
+      ? replaced ? new Refusal(409, "The worktree folder changed") : { patch: PATCH_A }
+      : undefined;
+    const { body } = mount({ chainId: "c1", cwd: "/r", turns: [], live: null });
+    await settled(body);
+    const toggle = () => rowsOf(body, "src/a.js")[0].dispatch("click");
+    toggle();
+    await until(() => body.querySelector(".chg-dh"), "the first diff");
+    assert.ok(body.querySelector(".chg-dh").querySelector(".chg-open"));
+    toggle();
+    replaced = true;
+    toggle();
+    assert.equal(asked.filter((u) => u === url).length, 2);
+    await until(() => body.querySelector(".chg-dh-note"), "the refusal");
+    assert.match(body.querySelector(".chg-dh-note").textContent, /worktree folder changed/);
+    assert.equal(body.querySelector(".chg-dh").querySelectorAll(".chg-open").length, 0);
+  });
+
+  test("matching branches show each repository's own pull request and read state", async () => {
+    const places = ANSWER.places.slice(0, 2).map((p, i) => ({
+      ...p, branch: "feature", repository: "repo" + i,
+      feeds: [{ dashboard: "prs", title: "PRs", branch: "feature", repository: "repo" + i,
+        words: "PR #" + (i + 1), at: 1, stale: true, held: i === 0 }],
+    }));
+    serve = (u) => u === URL_R ? { ...ANSWER, places } : undefined;
+    const { body } = mount({ chainId: "c1", cwd: "/r", turns: [], live: null });
+    await settled(body);
+    const blocks = body.querySelectorAll(".chp-place");
+    assert.match(blocks[0].textContent, /PR #1 · waiting for Keep/);
+    assert.doesNotMatch(blocks[0].textContent, /PR #2/);
+    assert.match(blocks[1].textContent, /PR #2 · last read failed/);
+    assert.doesNotMatch(blocks[1].textContent, /PR #1/);
+  });
+
+  test("the requested place opens its own folded writer when file names match", async () => {
+    const url = "/api/git/branch?cwd=%2Fr&place=%2Fr-docs&part=uncommitted&path=k.js";
+    serve = (u) => u === URL_R ? ANSWER : u === url ? { patch: PATCH_A } : undefined;
+    showChanges({ file: { path: "k.js", place: "/r-docs", agent: "" } });
+    const { body } = mount({ chainId: "c1", cwd: "/r", turns: [], live: null });
+    await settled(body);
+    await until(() => body.querySelector(".chg-file.open"), "the requested file");
+    assert.ok(asked.includes(url), JSON.stringify(asked));
+    assert.equal(rowsOf(body, "k.js").filter((/** @type {any} */ r) => r.classList.contains("open")).length, 1);
   });
 
   test("a card's Review › opens its sub-agent's line; a file asked for opens with its diff; a chat with no folder or no repository says so", async () => {

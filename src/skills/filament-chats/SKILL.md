@@ -55,15 +55,13 @@ transcript and the chat's settings.
   **Ctrl+F** finds in this chat, **Ctrl+O** opens a folder, **Ctrl+B** hides the bar.
 
 ## Starting a chat: the Start
-
-- With no folder (*Work outside a project*), a chat lives in **Everything**, Filament's own folder. A folder outside
-  `agentLoop.roots` is refused.
-- After a folder: two questions, the first request, then the cards. A change is held for this chat (a blue dot,
-  **↺**) and nothing runs until Send.
-  - **Works in**: *This folder*, *Another worktree*, *A new worktree* (named from the message, `filament-<name>`
-    beside the folder, made at send from the last commit; uncommitted files stay where they are; the worktree
-    template `worktree.copy` copies ignored things like `.env` or `node_modules`).
-  - **Starts from**: your defaults.
+- **Work outside a project** uses **Everything**, Filament's folder. Projects must fit `agentLoop.roots`.
+- Start holds changes for this chat (blue dot, **↺**) until Send.
+  - **Works in** offers *This folder*, *Another worktree* or *A new worktree*. Send creates `filament-<name>`
+    beside the folder from the last commit. Your edits stay put. `worktree.copy` can copy ignored files.
+  - **Repositories…** saves project folders. Pick repositories and local bases for this chat, then review
+    each destination. **Changes** › **Repository worktrees…** offers archive, restore and recovery.
+  - **Starts from** uses your defaults.
 - The cards: **Memory**, **Tools** (the mode, each tool, connectors), **Sub-agents**, **Skills**, **Compaction**,
   **Instructions** (**Also tell it…** writes `instructions.session`).
 - The engine: Filament's own loop on an API model, or a coding agent (Claude Code, Codex, Cursor, Antigravity, Qoder,
@@ -178,27 +176,26 @@ transcript and the chat's settings.
 ## Where a chat works
 
 - Hover *folder* for its path. **Open in** lists editors, the file manager and Copy path.
-- The branch chip under the box (`⑂ main ↑2 ↓1`, `+N −N`) opens **Changes**; its card has **Open Changes** and **Move
-  to a worktree…**.
-- **Changes**: uncommitted files by the agent that wrote them, then other changes; sub-agents' copies with **Apply**;
-  other chats' worktrees. **Outputs**: files agents wrote that git does not show.
-- **Move to a worktree…** takes the uncommitted files this chat's agents changed into a new worktree and resets them
-  in the old folder; **Move back** until a turn runs there.
-- A project's folders: the Space's **⋯** › **Folders and worktrees…** (or the project's menu); **Remove worktree…**
-  only where nothing would be lost; Filament's own footprint and **Clean up…** at its foot.
-- **The panes** beside the conversation: Changes, Outputs, Files, Terminal, Run (*Rounds*, *Calls*, *For
-  developers*), Next request (what the next message sends), and an agent's thread (**Open beside**). The header's
-  **Changes** and **Terminal** buttons, the rest in **⋯** with **Layout** (**Grid as they open**, **One column**, **Tabs
-  in one pane**; **Beside**, **Over the chat**, **Auto**) and **Hide panes**. A tile's **⋯**: move, close, **Pop out**,
-  and in the desktop app **In a window of its own**. Each chat keeps its own panes.
-- **Threads**: a button of its own while the chat has threads (never in ⋯), an orange dot while one needs you. Its pane
-  has a card per thread, Needs you, then Working, then Done: model · runner, branch (*merged*), state, a permission's
-  **Allow once** / **Deny** or its last letter, its agents, **Open**, and **Archive** on a done one with nothing to merge
-  (as archiving does: one with threads of its own asks first). The header's chip after the tabs (*Thread of …* · *2
-  threads*, as the pane counts) opens the starter or a thread, archived ones under *Archived*; its menu ends with **Show
-  in the Threads pane**.
-- Keys: Ctrl+Alt+B shows or hides the panes, Ctrl+Shift+D Changes, Ctrl+J the Terminal, Ctrl+Alt+F floats or docks
-  them, F6 moves between the parts, Alt+W closes the pane you are in.
+- The branch chip opens **Changes**. Its card offers **Open Changes** and **Move to a worktree…**.
+- **Changes** groups uncommitted files by repository and writer, then lists other edits. It includes other chats'
+  worktrees and builders' copies. **Outputs** lists files agents wrote outside Git.
+- With coordinated repositories, **Apply** covers the builder's changes across them. **Files** › **Show changed
+  files only** lists relative paths and missing checkouts. File rewind needs complete snapshots. For inherited
+  turns or missing snapshots, rewind the conversation alone. **Undo** checks for later edits.
+- **Move to a worktree…** moves this chat's uncommitted agent edits out of the old folder. **Move back** works
+  until a turn runs there.
+- Space or project menu › **Folders and worktrees…** shows **Remove worktree…** when safe, plus Filament's footprint
+  and **Clean up…**.
+- Each chat keeps its panes. Open **Changes** and **Terminal** in the header. **⋯** has Outputs, Files, Run
+  (*Rounds*, *Calls*, *For developers*), Next request, **Hide panes** and **Layout** (**Grid as they open**,
+  **One column**, **Tabs in one pane**, **Beside**, **Over the chat**, **Auto**). **Open beside** opens an agent's
+  thread. A tile's **⋯** lets you move, close, **Pop out** or, on desktop, open **In a window of its own**.
+- **Threads** appears in the header when present, orange for attention. Cards group by Needs you, Working and Done,
+  with model, runner, branch, merge state, agents, **Allow once** / **Deny** or last letter, and **Open**.
+  **Archive** requires finished work with nothing to merge and asks first for nested threads. The chip after the
+  tabs opens parent or child chats, including *Archived*, and offers **Show in the Threads pane**.
+- Ctrl+Alt+B toggles panes, Ctrl+Shift+D opens Changes, Ctrl+J opens Terminal, Ctrl+Alt+F floats or docks panes,
+  F6 moves focus and Alt+W closes a pane.
 
 ## Context and compaction
 

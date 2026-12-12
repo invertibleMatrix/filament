@@ -8,7 +8,7 @@
 // into the project's bare mirror there with every object checked (`importBundle`: `index-pack --strict`, which a fetch
 // from a bundle skips before git 2.46), its commit kept under `refs/filament/snapshots/`. No fetch, so no remote's
 // address is read; neither side runs a hook of the project's: a bundle carries none.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, lstatSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { lstat, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -367,12 +367,12 @@ async function leaveOut({ pre, cwd, env, at, keepSent = false, signal = null }) 
  * caller found it a moment before (`repoOf`), so it is not asked of git again. `head`: the commit HEAD was at as the
  * snapshot was taken, the one its tree was read against; null before the first commit.
  * @param {string} folder
- * @param {{ machine: string, project: string, haves?: readonly string[], signal?: AbortSignal | null,
+ * @param {{ machine: string, project: string, haves?: readonly string[], signal?: AbortSignal | null, prepare?: boolean,
  *   ask?: ((o: { files: number, bytes: number, untracked: string[], left: { path: string, why: string }[] }) => Promise<unknown>) | null, repo?: string | null }} o
- * @returns {Promise<{ ok: true, repo: string, sub: string, commit: string, basis: string | null, head: string | null, files: number, left: { path: string, why: string }[], untracked: string[], unchanged: boolean, dir: string | null, file: string | null, bytes: number, sha256: string }
+ * @returns {Promise<{ ok: true, repo: string, sub: string, commit: string, tree: string, basis: string | null, head: string | null, files: number, left: { path: string, why: string }[], untracked: string[], unchanged: boolean, dir: string | null, file: string | null, bytes: number, sha256: string }
  *   | { ok: false, error: string }>}
  */
-export async function bundleSnapshot(folder, { machine, project, haves = [], signal = null, ask = null, repo: given = null }) {
+export async function bundleSnapshot(folder, { machine, project, haves = [], signal = null, ask = null, repo: given = null, prepare = false }) {
   // The home folder's repository holds the person's whole account: its history, its tokens, Filament's own data.
   const top = given ?? (await repoOf(folder)).repo;
   if (top && tooWide(top)) return { ok: false, error: `this folder's repository is ${top}, the home folder or a drive's root: no copy of it is sent` };
@@ -430,39 +430,63 @@ export async function bundleSnapshot(folder, { machine, project, haves = [], sig
       } catch {}
     }
     sub ??= "";
-    const base = { ok: /** @type {const} */ (true), repo, sub, commit, basis, head: snap.parent ?? null, files: shaped.files, left, untracked: shaped.fresh };
+    const base = { ok: /** @type {const} */ (true), repo, sub, commit, tree, basis, head: snap.parent ?? null, files: shaped.files, left, untracked: shaped.fresh };
     const asked = { files: base.files, untracked: base.untracked, left: base.left };
     // Asked before the bundle, measured from this commit; the ref every send of the project to that machine shares moves
     // after the yes, just before the bundle reads it: another send while the person answers is never bundled on this yes.
     let askLater = !!ask;
-    if (ask) {
+    if (ask || prepare) {
       const du = commit === basis ? { code: 0, out: "0" } : await run(["rev-list", "--objects", "--disk-usage", commit, ...(basis ? [`^${basis}`] : [])]);
+      if (prepare) {
+        if (du.code !== 0 || !/^\d+$/.test(String(du.out).trim())) return { ok: false, error: "Git could not measure the copy before approval" };
+        return { ...base, unchanged: commit === basis, dir: null, file: null, bytes: Number(du.out), sha256: "" };
+      }
       if (du.code === 0 && /^\d+$/.test(String(du.out).trim())) {
-        await ask({ ...asked, bytes: Number(String(du.out).trim()) });
+        await ask?.({ ...asked, bytes: Number(String(du.out).trim()) });
         askLater = false;
       }
     }
-    const ur = await run(["update-ref", ref, commit]);
-    if (ur.code !== 0) return { ok: false, error: `git update-ref failed: ${ur.err || ur.error}` };
-    if (commit === basis) return { ...base, unchanged: true, dir: null, file: null, bytes: 0, sha256: "" };
-    const dir = await mkdtemp(join(tmpdir(), SEND_PREFIX));
-    const file = join(dir, "copy.bundle");
-    const bundled = await git(["bundle", "create", file, ref, ...(basis ? [`^${basis}`] : [])], { cwd: repo, signal, timeoutMs: LONG_MS });
-    if (bundled.code !== 0 || !existsSync(file)) {
-      await rm(dir, { recursive: true, force: true }).catch(() => {});
-      return { ok: false, error: `git bundle failed: ${bundled.err || bundled.error}` };
-    }
-    const digest = await digestOf(file);
+    const result = await bundlePrepared(base, { machine, project, signal });
+    if (!result.ok) return result;
     if (askLater && ask)
       try {
-        await ask({ ...asked, bytes: digest.bytes });
+        await ask({ ...asked, bytes: result.bytes });
       } catch (e) {
-        await rm(dir, { recursive: true, force: true }).catch(() => {});
+        if (result.dir) await rm(result.dir, { recursive: true, force: true }).catch(() => {});
         throw e;
       }
-    return { ...base, unchanged: false, dir, file, ...digest };
+    return result;
   } finally {
     await rm(dirname(index), { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/** @typedef {Extract<Awaited<ReturnType<typeof bundleSnapshot>>, {ok: true}>} Snapshot */
+/** Pack the exact tree measured before the question. A concurrent send can advance the shared ref.
+ * @param {Omit<Snapshot, "dir" | "file" | "bytes" | "sha256" | "unchanged">} base
+ * @param {{machine: string, project: string, signal?: AbortSignal | null}} o
+ * @returns {ReturnType<typeof bundleSnapshot>} */
+export async function bundlePrepared(base, { machine, project, signal = null }) {
+  const { repo, commit, basis } = base;
+  const ref = `${SENT_REF_PREFIX}${refNameOf(machine)}/${refNameOf(project)}`;
+  const ur = await git(["update-ref", ref, commit], { cwd: repo, signal });
+  if (ur.code !== 0) return { ok: false, error: `git update-ref failed: ${ur.err || ur.error}` };
+  if (commit === basis) return { ...base, unchanged: true, dir: null, file: null, bytes: 0, sha256: "" };
+  const dir = await mkdtemp(join(tmpdir(), SEND_PREFIX));
+  const file = join(dir, "copy.bundle");
+  const pin = `${SENT_REF_PREFIX}bundle-${randomUUID()}`;
+  let done = false;
+  try {
+    const held = await git(["update-ref", pin, commit], { cwd: repo, signal });
+    if (held.code !== 0) return { ok: false, error: `git update-ref failed: ${held.err || held.error}` };
+    const bundled = await git(["bundle", "create", file, pin, ...(basis ? [`^${basis}`] : [])], { cwd: repo, signal, timeoutMs: LONG_MS });
+    if (bundled.code !== 0 || !existsSync(file)) return { ok: false, error: `git bundle failed: ${bundled.err || bundled.error}` };
+    const digest = await digestOf(file);
+    done = true;
+    return { ...base, unchanged: false, dir, file, ...digest };
+  } finally {
+    await git(["update-ref", "-d", pin, commit], { cwd: repo });
+    if (!done) await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -642,10 +666,10 @@ export async function linkAstray(pre, cwd, commit) {
  * before any file of the commit is. Every git
  * names its repository and its work tree, so none finds another; hooks off; Git LFS's files stay their pointers.
  * → the commit, or why not, in words.
- * @param {string} mirror @param {string} folder @param {string} commit @param {{ pin: string, root?: string | null }} o
+ * @param {string} mirror @param {string} folder @param {string} commit @param {{ pin: string, root?: string | null, groupPin?: (pin: string) => boolean }} o
  * @returns {Promise<{ ok: true, commit: string } | { ok: false, error: string }>}
  */
-export async function checkoutCopy(mirror, folder, commit, { pin, root = null }) {
+export async function checkoutCopy(mirror, folder, commit, { pin, root = null, groupPin }) {
   const at = Date.now();
   if (!/^[0-9a-f]{40}$/.test(commit)) return { ok: false, error: "the copy's commit is 40 hex digits" };
   if (!(await mirrorHas(mirror, commit))) return { ok: false, error: `the commit ${commit.slice(0, 12)} is not here: send the copy first` };
@@ -661,7 +685,12 @@ export async function checkoutCopy(mirror, folder, commit, { pin, root = null })
   const pins = await inMirror(mirror, ["for-each-ref", "--format=%(refname)", PINNED_REF_PREFIX]);
   const loose = pins.out
     .split(/\r?\n/)
-    .filter((r) => r && !existsSync(join(dirname(folder), r.slice(PINNED_REF_PREFIX.length))) && r !== `${PINNED_REF_PREFIX}${refNameOf(pin)}`)
+    .filter((r) => {
+      if (!r || r === PINNED_REF_PREFIX + refNameOf(pin)) return false;
+      const name = r.slice(PINNED_REF_PREFIX.length);
+      if (name.startsWith("set-")) return groupPin?.(name) === false;
+      return !pin.startsWith("set-") && !existsSync(join(dirname(folder), name));
+    })
     .map((r) => r.slice(PINNED_REF_PREFIX.length));
   if (loose.length) await inMirror(mirror, ["update-ref", "--stdin"], { input: loose.map((n) => `delete ${PINNED_REF_PREFIX}${n}\ndelete ${BACK_REF_PREFIX}${n}\n`).join("") });
   const indexes = join(mirror, "filament-capture");

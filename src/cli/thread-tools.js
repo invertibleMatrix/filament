@@ -55,6 +55,14 @@ const pathsSaid = (paths) => `${paths.slice(0, BACK_SAID).join(", ")}${paths.len
 const backLine = (chat, said) => {
   const tip = String(said.tip || "").slice(0, 10);
   const branch = said.branch ? `its branch ${said.branch}` : "its branch";
+  if (Array.isArray(said.tips) && said.tips.length) {
+    const commits = said.tips.map((/** @type {any} */ t) => `${t.prefix} @ ${String(t.tip).slice(0, 10)}`);
+    const result = said.moved ? `Thread ${chat} updated ${branch}.` : `No new commits on ${branch} for thread ${chat}.`;
+    const warnings = [];
+    if (said.marked?.length) warnings.push("Review conflict markers in " + pathsSaid(said.marked) + ".");
+    if (said.left?.length) warnings.push("Files left out include " + pathsSaid(said.left.map((/** @type {any} */ l) => `${l.path} (${l.why})`)) + ".");
+    return [result, ...commits, ...warnings].join("\n");
+  }
   if (!said.moved) return `Nothing new came from thread ${chat}: ${branch} stands at ${tip}.`;
   const marked = Array.isArray(said.marked) && said.marked.length ? `; git's conflict markers in ${pathsSaid(said.marked)}` : "";
   const left = Array.isArray(said.left) && said.left.length ? `; ${said.left.length === 1 ? "1 file stays" : `${said.left.length} files stay`} off it: ${pathsSaid(said.left.map((/** @type {any} */ l) => `${l.path} (${l.why})`))}` : "";
@@ -96,6 +104,10 @@ const yesWords = (body) => {
   const c = body?.copy || {};
   const mb = (Number(c.bytes) || 0) / 1048576;
   const left = Array.isArray(c.left) && c.left.length ? ` ${c.left.length} left out: ${c.left.map((/** @type {any} */ x) => `${x.path} (${x.why})`).join(", ")}.` : "";
+  if (c.selection) {
+    const loose = c.untracked?.length ? ` Untracked files include ${pathsSaid(c.untracked)}.` : "";
+    return `Send ${c.project} to ${c.machine} for the thread? The copy includes ${c.files} files.${loose}${left} Run it again with --copy to send it. Filament asks again for new untracked files or exclusions. ${pressWords("a copy")}`;
+  }
   return `A copy of ${c.project} goes to ${c.machine} for the thread to work in: ${c.files} files, ${mb < 0.1 ? "under 0.1" : mb.toFixed(1)} MB as a bundle.${left} Run it again with --copy to send it (asked once for this project and machine). ${pressWords("a copy")}`;
 };
 
@@ -125,7 +137,7 @@ export async function runThreads(client, r) {
       const b = e?.body;
       if (b?.noThread) throw new CliError(`Chat ${chat} is no thread on another machine: what it changes is in its own folder here. filament threads <lead> marks one "on <machine>".`, EXIT.usage, b);
       if (b?.again === false) throw new CliError(`Thread ${chat}'s work did not come back: ${b.error}.`, EXIT.failed, b);
-      if (b?.again === true) throw new CliError(`Thread ${chat}'s work did not come back now: ${b.error}. It is asked for again as its next turn there ends, or try again later.`, EXIT.busy, b);
+      if (b?.again === true) throw new CliError(`Thread ${chat} could not finish bringing work back. ${String(b.error).replace(/\.$/, "")}. Filament retries pending work when the thread is idle.`, EXIT.busy, b);
       // Waited past BACK_WAIT_MS, behind a bring back already under way: it goes on here all the same (rt5's second read).
       if (e?.name === "TimeoutError") throw new CliError(`Thread ${chat}'s work is still coming back after ${Math.round(BACK_WAIT_MS / 60_000)} minutes, or waits behind a bring back under way: try again later.`, EXIT.busy);
       throw e;

@@ -100,6 +100,7 @@ import { knobsThatMove, leftAsSwitched, levelKeepsCache, modelNameOf, runsOnOf, 
 import { switchKind } from "../../core/switch-kind.js";
 import { isEffortMark } from "../../core/effort-marks.js";
 import { copyPath } from "../../core/worktree-copy.js";
+import { missingSnapshot } from "../worktree-folders.js";
 import { specKey } from "../../adapters/tools/mcp-client.js";
 
 /** The estimator's learned factor for a model's routed upstream, when its replies ever stated real usage. */
@@ -624,6 +625,7 @@ export function settingsChangeOfLine(line) {
  *   letters?: { heard: (chainId: string, typed: unknown) => void } | null,
  *   turnEnded?: ((chainId: string, t: { turn: number | null, failed: boolean, stopped: boolean, since: number | null }) => void) | null,
  *   threadReady?: ((chainId: string) => Promise<{ ok: true } | { ok: false, error: string }>) | null,
+ *   worktreeSets?: (() => ReturnType<typeof import("../worktree-sets.js").createWorktreeSets>) | null,
  *   agentHold?: ((upstreamId: string) => { agent: string, version: string, step: () => "waiting" | "installing" | "checking" | "moving",
  *     done: Promise<void>, on: (f: () => void) => () => void, skip: () => Promise<void> } | null) | null,
  *   weightsKept?: number,
@@ -708,7 +710,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, switchTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, agentHold = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, switchTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, worktreeSets = null, agentHold = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -1826,7 +1828,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (pausedNow(chain)) return "a question waits for your answer";
     return null;
   };
-  const chatMove = createChatMove({ memory, config, sessionTurns, cwdOf, busyOf, log, now, copies, templateOf: (place) => worktreeTemplate(place).copy, moved: (id) => copyMoved(id) });
+  const chatMove = createChatMove({ memory, config, sessionTurns, cwdOf, busyOf: (chain) => chain.meta?.worktreeSet ? "this chat works in a coordinated set of worktrees" : busyOf(chain), log, now, copies, templateOf: (place) => worktreeTemplate(place).copy, moved: (id) => copyMoved(id) });
   /**
    * The folder the agent loop works in for this session, judged and resolved as the loop judges it (`folderVerdict`):
    * where what comes back after a summary is read from (HarnessV3-AtHome AH-D9 b). "" for a session Filament does not
@@ -2645,7 +2647,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * A new session: the folder validated, its project row ensured (D3), the chain created with the harness as client
    * and the given session layer (plus `model.name`).
-   * @param {{ cwd: string, model?: string | null, title?: string | null, autoTitle?: boolean, settings?: any, kind?: string, preset?: string | null, parentId?: string | null, from?: { space: string } | null, thread?: string | null, agents?: boolean, ownCopy?: string, projectName?: string, source?: string | null }} args
+   * @param {{ cwd: string, model?: string | null, title?: string | null, autoTitle?: boolean, settings?: any, kind?: string, preset?: string | null, parentId?: string | null, from?: { space: string } | null, thread?: string | null, agents?: boolean, ownCopy?: string, projectName?: string, source?: string | null, worktreeSet?: import('../../adapters/git/worktree-set.js').WorktreeSet | null }} args
    *   `preset`: none, as `draftOf` reads it. `autoTitle` (no `title`): named by the first line of its first message
    *   that reaches the model, never by a command Filament answers (backlog 18) — the archive writes it when that turn
    *   begins.
@@ -2660,7 +2662,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    *   it (a replay's fresh copy). One made from the person's chat in the copy Run on placed for it works in that copy
    *   too, where its folder lies in it (`adoptCopy`).
    */
-  function create({ cwd, model = null, title = null, autoTitle = false, settings = null, kind = "interactive", preset, parentId = null, from = null, thread = null, agents = false, ownCopy = "", projectName = "", source = null }) {
+  function create({ cwd, model = null, title = null, autoTitle = false, settings = null, kind = "interactive", preset, parentId = null, from = null, thread = null, agents = false, ownCopy = "", projectName = "", source = null, worktreeSet = null }) {
     const a = archive();
     if (kind !== "interactive" && kind !== "fork") throw refusal(400, `kind must be interactive or fork, not "${kind}"`);
     if (thread != null && (kind !== "interactive" || !a.hasChain(String(thread)))) throw refusal(400, "a thread is an interactive chat started from one that is there");
@@ -2676,6 +2678,18 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const fromCopy = madeFrom && !agents && typeof device !== "string" && !ownCopy ? copyLease?.own?.(String(madeFrom)) || "" : "";
     const draft = draftOf({ cwd, model, settings, preset, theirs: agents || typeof device === "string", ownCopy: ownCopy || fromCopy });
     const real = draft.cwd;
+    if (source && !worktreeSet) {
+      const setId = a.worktreeSetOf?.(source);
+      if (setId) {
+        if (!worktreeSets) throw refusal(409, "Worktree sets are unavailable.");
+        worktreeSet = worktreeSets().read(setId);
+      }
+    }
+    if (worktreeSet) {
+      if (real !== worktreeSet.root || worktreeSet.phase !== "ready") throw refusal(409, "The worktree set changed before launch.");
+      draft.home = worktreeSet.projectHome || worktreeSet.home;
+      if (projectIdOf(draft.home) !== worktreeSet.projectId) throw refusal(409, "The worktree set's project changed.");
+    }
     // The project is the folder's, or its main folder's for a worktree (GW-D46); the chat's own folder is `meta.cwd`.
     const project = a.ensureProject(draft.home, { name: String(projectName || "").trim().slice(0, 200) || null });
     const tmpKey = `n:new-${randomBytes(6).toString("base64url")}`;
@@ -2694,7 +2708,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (thread != null) a.link(chain.id, String(thread), THREAD_LINK, 1);
     if (title && String(title).trim()) a.setTitle(chain.id, String(title).trim().slice(0, 200));
     const named = !!(title && String(title).trim());
-    a.mergeMeta(chain.id, { native: true, cwd: real, ...(autoTitle && !named ? { autoTitle: true } : {}), ...(from?.space && from.space !== project.id ? { from: { space: String(from.space) } } : {}), ...(typeof device === "string" ? { agentDevice: device, ...(typeof theirs?.agentFrom === "string" ? { agentFrom: theirs.agentFrom } : {}), ...keeps } : {}) });
+    a.mergeMeta(chain.id, { native: true, cwd: real, ...(worktreeSet ? { worktreeSet: worktreeSet.id, ...(a.worktreeSets(worktreeSet.id)[0]?.phase === "ready" ? { worktreeSetOwner: worktreeSet.owner } : {}) } : {}), ...(autoTitle && !named ? { autoTitle: true } : {}), ...(from?.space && from.space !== project.id ? { from: { space: String(from.space) } } : {}), ...(typeof device === "string" ? { agentDevice: device, ...(typeof theirs?.agentFrom === "string" ? { agentFrom: theirs.agentFrom } : {}), ...keeps } : {}) });
     if (fromCopy) adoptCopy(String(madeFrom), chain.id);
     // The layer goes through the one writer (D7): validated, mirrored (memory.enabled, privacy, the model
     // column). It records only the session's creation (nothing else happened). The draft already passed the writer's
@@ -3440,6 +3454,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const ready = threadReady ? await threadReady(chain.id) : null;
     if (ready && !ready.ok) throw refusal(409, ready.error, { folder: "away" });
     const cwd = cwdOf(chain);
+    if (chain.meta?.worktreeSet) {
+      try {
+        if (!worktreeSets) throw new Error("Worktree sets are unavailable.");
+        const set = await worktreeSets().ready(chain.meta.worktreeSet, cwd);
+        if (set.projectId !== chain.project_id || set.owner !== (chain.meta.worktreeSetOwner || chain.id)) throw new Error("The checkout belongs to another chat.");
+      } catch (/** @type {any} */ e) {
+        throw refusal(409, "Cannot use this chat's worktree set. " + e.message, { folder: "away" });
+      }
+    }
     // A chat another machine's agents started in a copy here, or the person's own chat in the copy Run on placed for it
     // (or one made from it), holds it while its turn runs (services/copies.js `lease`): one whose copy went to a newer
     // launch, or went, is refused, its folder no longer what its agent worked in.
@@ -7492,11 +7515,28 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const live = turns.filter((/** @type {any} */ x) => x.n >= n && !x.meta?.rewound);
     return { n, turns, live };
   };
-  /** What a rewind from turn `n` on does to the files, read now. @param {any} chain @param {number} n */
-  const rewindFiles = async (chain, n) => {
+  /** @param {unknown} e @returns {never} */
+  function rewindFailed(e) {
+    throw refusal(409, "Could not restore the repositories. " + (e instanceof Error ? e.message : String(e)));
+  }
+  /** @param {any} chain */
+  const rewindSet = async (chain) => {
+    if (!chain.meta?.worktreeSet) return null;
+    if (!worktreeSets) throw refusal(409, "Worktree sets are unavailable.");
+    return worktreeSets().rewind(chain.meta.worktreeSet, cwdOf(chain), chain.meta.worktreeSetOwner || chain.id, chain.project_id).catch(rewindFailed);
+  };
+  /** What a rewind from turn `n` on does to the files, read now. @param {any} chain @param {number} n @param {any[]} turns */
+  const rewindFiles = async (chain, n, turns) => {
     const rounds = roundsFrom(memory.roundsOf(chain.id).rounds, n);
     const alone = memory.placesAlone ? memory.placesAlone(chain.id, rounds.map((/** @type {any} */ r) => r.place)) : null;
-    return planFiles(rounds, { alone });
+    const plan = await planFiles(rounds, { alone });
+    if (chain.meta?.worktreeSet) {
+      // Inherited turns keep the conversation, but the parent's file attribution belongs to its checkouts.
+      if (n <= chain.meta.fork?.atTurn) plan.errors.push({ place: cwdOf(chain), error: "Cannot rewind files from inherited turns. Rewind the conversation alone." });
+      const missed = missingSnapshot(archive().worktreeSets(chain.meta.worktreeSet)[0], turns, n);
+      if (missed) plan.errors.push({ place: cwdOf(chain), error: "No complete repository snapshot for turn " + missed.n + "." });
+    }
+    return plan;
   };
   /** The rewind a session's next message has still to carry (`meta.rewind`, `rewindTo`), or null. @param {any} chain */
   const rewindOf = (chain) => {
@@ -7536,8 +7576,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    */
   async function rewindPreview(id, turn) {
     const chain = chainOf(id);
-    const { n, live } = rewindTarget(chain, turn);
-    const plan = await rewindFiles(chain, n);
+    const { n, live, turns } = rewindTarget(chain, turn);
+    const plan = await rewindFiles(chain, n, turns);
     const busy = heldByOther(chain) ? "a turn is running in this session; rewind when it ends" : compacting.has(chain.id) ? "a compaction is being written for this session; wait for it" : null;
     const waits = askingNow(chain.id);
     const asked = waits ? live.find((/** @type {any} */ t) => (t.requestIds || []).map(String).includes(String(waits.requestId))) : null;
@@ -7563,7 +7603,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (!REWIND_WAYS.includes(/** @type {any} */ (what))) throw refusal(400, `what is one of ${REWIND_WAYS.join(", ")}`);
     if (heldByOther(chain)) throw refusal(409, "a turn is running in this session; rewind when it ends");
     if (compacting.has(chain.id)) throw refusal(409, "a compaction is being written for this session; wait for it");
-    const { n, live } = rewindTarget(chain, turn);
+    const { n, live, turns } = rewindTarget(chain, turn);
     if (what !== "files" && !live.length) throw refusal(409, `nothing to rewind: turn ${n} has no turn of the conversation from it on`);
     // A question a turn paused on waits: a rewind of the conversation takes the turns from the newest back, the turn
     // that asked among them, and its question goes with it (`paused`, kept for Undo). One that would keep that turn
@@ -7576,24 +7616,32 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // worked out or put back, a coding agent's own (`ownTurn`, which nothing here holds off), or in the same millisecond
     // — is after it, and ends its Undo (`standingRewind`).
     const at = now();
-    const plan = await rewindFiles(chain, n);
+    const edit = what === "conversation" ? null : await rewindSet(chain);
+    const plan = await rewindFiles(chain, n, turns);
+    if (edit && (plan.errors.length || plan.cannot.length || plan.outside.length)) {
+      throw refusal(409, "Some files cannot be restored. " + (plan.errors[0]?.error || plan.cannot[0]?.why || plan.outside[0]));
+    }
     /** @type {{ places: { place: string, pre: string }[], spots: import("./rewind.js").Spot[] }} */
     let moved = { places: [], spots: [] };
     if (what !== "conversation" && plan.files.length) {
-      const r = await putBack(plan, { name: `${chain.id}/rewind-${n}-${now().toString(36)}` });
+      const r = await putBack(plan, { name: `${chain.id}/rewind-${n}-${now().toString(36)}`, stage: edit?.stage });
       if (!r.ok) throw refusal(409, r.error);
       moved = r;
     }
     if (what === "files" && !moved.spots.length)
       throw refusal(409, `nothing to put back: ${plan.cannot.length || plan.outside.length ? `the files this chat changed from turn ${n} on cannot be put back` : `the files are as they were before turn ${n}`}`);
-    const line = what === "files" ? null : memory.markRewound(chain.id, { from: n, by: "harness", what });
-    const kept = what === "conversation" ? plan.files.map((f) => f.path) : [];
-    const note = rewindNote({ what, turn: n, to: line?.to ?? null, spots: moved.spots, kept });
-    // A rewind whose note no message has carried yet — its Undo ended by a turn of the agent's own, or standing still —
-    // hands its note on: the next message says both, oldest first.
-    const owed = [rewindOf(chainOf(chain.id))?.note, note].filter(Boolean).join("\n");
-    const record = { at, turn: n, what, line: line?.line || null, from: n, to: line?.to ?? null, places: moved.places, spots: moved.spots, ...(owed ? { note: owed } : {}), ...(takesAsking ? { paused: asking } : {}) };
-    archive().mergeMeta(chain.id, { rewind: record, ...(takesAsking ? { paused: undefined } : {}) });
+    const recordRewind = () => {
+      if (edit && heldByOther(chain)) throw refusal(409, "A turn started during the rewind.");
+      const line = what === "files" ? null : memory.markRewound(chain.id, { from: n, by: "harness", what });
+      const kept = what === "conversation" ? plan.files.map((f) => f.path) : [];
+      const note = rewindNote({ what, turn: n, to: line?.to ?? null, spots: moved.spots, kept });
+      // A rewind whose note no message has carried yet hands its note on, oldest first.
+      const owed = [rewindOf(chainOf(chain.id))?.note, note].filter(Boolean).join("\n");
+      const record = { at, turn: n, what, line: line?.line || null, from: n, to: line?.to ?? null, places: moved.places, spots: moved.spots, ...(owed ? { note: owed } : {}), ...(takesAsking ? { paused: asking } : {}) };
+      archive().mergeMeta(chain.id, { rewind: record, ...(takesAsking ? { paused: undefined } : {}) });
+      return { line, record };
+    };
+    const { line, record } = edit ? await edit.commit(recordRewind).catch(rewindFailed) : recordRewind();
     // The turn that asked went with its question: it is over, and what waited on its question goes.
     if (takesAsking) questionOver(chain.id, "rewound");
     const span = line ? (line.to !== n ? `turns ${n}–${line.to}` : `turn ${n}`) : null;
@@ -7618,13 +7666,19 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (heldByOther(chain)) throw refusal(409, "a turn is running in this session; undo when it ends");
     const r = standingRewind(chain);
     if (!r) throw refusal(409, "no rewind to undo here: Undo lasts until the next message, and the rewound turns open as a fork after it");
+    const edit = r.spots?.length ? await rewindSet(chain) : null;
     if (Array.isArray(r.spots) && r.spots.length) {
-      const back = await putForward(r.spots, Array.isArray(r.places) ? r.places : []);
+      const back = await putForward(r.spots, Array.isArray(r.places) ? r.places : [], edit?.stage);
       if (!back.ok) throw refusal(409, `the rewind stands: ${back.error}`);
     }
-    if (r.line) for (const t of archive().getTurns(chain.id)) if (t.meta?.rewound?.line === r.line) archive().mergeTurnMeta(t.id, { rewound: undefined });
-    // The question the rewind took away with its turn waits again with it.
-    archive().mergeMeta(chain.id, { rewind: undefined, ...(r.paused ? { paused: r.paused } : {}) });
+    const recordUndo = () => {
+      if (edit && (heldByOther(chain) || standingRewind(chainOf(chain.id))?.at !== r.at)) throw refusal(409, "The chat changed during Undo.");
+      if (r.line) for (const t of archive().getTurns(chain.id)) if (t.meta?.rewound?.line === r.line) archive().mergeTurnMeta(t.id, { rewound: undefined });
+      // The question the rewind took away with its turn waits again with it.
+      archive().mergeMeta(chain.id, { rewind: undefined, ...(r.paused ? { paused: r.paused } : {}) });
+    };
+    if (edit) await edit.commit(recordUndo).catch(rewindFailed);
+    else recordUndo();
     ops.record("archive", `session ${chain.id}: the rewind to before turn ${r.turn} undone`, { sub: "rewind-undo", detail: { chainId: chain.id, turn: r.turn, what: r.what, line: r.line, files: (r.spots || []).length }, ref: { chainId: chain.id } });
     publish?.(chain.id, { type: "rewind-undone", turn: r.turn, line: r.line });
     return { ok: true, turn: r.turn, what: r.what, files: (r.spots || []).length, note: `the rewind to before turn ${r.turn} undone` };
@@ -8669,7 +8723,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (!head) return null;
     const modelName = String(effectiveOf(head.id).model?.name || head.model || "").trim();
     const info = { cwd: cwdOf({ project_id: head.project_id, meta: a.metaOf(head.id, ["tree", "cwd"]) }), model: parseAgentModel(modelName)?.model || modelName, full: modelName, projectId: head.project_id || null, kind: head.kind || null };
-    return { ...info, client: /** @type {string | null} */ (head.client || null) };
+    const set = a.worktreeSetOf?.(head.id);
+    return { ...info, ...(set ? { worktreeSet: set } : {}), client: /** @type {string | null} */ (head.client || null) };
   }
 
   /**
@@ -8700,6 +8755,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const lastN = upTo.length ? Number(upTo[upTo.length - 1].n) : 0;
     if (lastN < n) throw refusal(400, lastN ? `the session has ${lastN} turn${lastN === 1 ? "" : "s"}; cannot fork at turn ${n}` : "the session has no turns to fork from");
     if (upTo[upTo.length - 1].ended_at == null) throw refusal(409, `turn ${n} is still open (no final answer yet); fork at a finished turn`);
+    const setFork = chain.meta?.worktreeSet && worktree;
+    const history = upTo.at(-1)?.meta?.worktreeSnapshot;
+    if (setFork && (!history || !worktreeSets)) throw refusal(409, "A file fork needs a complete snapshot of every checkout. Fork the conversation alone to share this worktree set.");
+    if (setFork && typeof worktree === "string") throw refusal(400, "Use worktree: true to create a new folder for the whole set.");
     // The plan goes only from where it stands: the chat's newest turn, nothing of it at work here.
     if (plan) {
       if (!plans?.carry || !plans.carryRefusal) throw refusal(400, "this Filament carries no plan into a new chat");
@@ -8730,7 +8789,23 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       }
     }
     // The fork is the harness's own chat, keyed as `create` keys one.
-    const out = await forkSession(chain.id, { atTurn: n, worktree });
+    let out;
+    if (setFork && worktreeSets) {
+      try {
+        const run = await worktreeSets().derive(chain.meta.worktreeSet, cwdOf(chain), "fork-" + chain.id + "-" + n, {
+          history,
+          bind: (child) => {
+            const fork = memory.forkSession(chain.id, { atTurn: n });
+            archive().mergeMeta(fork.chainId, { cwd: child.root, worktreeSet: child.id, worktreeSetOwner: fork.chainId });
+            out = { ...fork, tree: { ...fork.tree, worktree: child.root, setId: child.id } };
+            return fork.chainId;
+          },
+        });
+        if (!out) throw new Error("The fork was not bound to " + run.root);
+      } catch (/** @type {any} */ e) {
+        throw refusal(409, "Cannot fork this snapshot. " + e.message);
+      }
+    } else out = await forkSession(chain.id, { atTurn: n, worktree });
     const forkId = out?.chainId;
     if (forkId) archive().rekeyChain(forkId, `n:${forkId}`);
     /** @type {{ transcript: string, results: string | null, settings: string, shaped: number, brief: { chars: number } | null }} */
@@ -8750,7 +8825,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // The fork's own layer names its model when the source's did not (a session opened from another client's chain).
       if (Object.keys(flatten(next)).length) a.setChainSettings(forkId, next);
       else if (layerMode === "project" || ownParallel) a.setChainSettings(forkId, null);
-      a.mergeMeta(forkId, { native: true, cwd: cwdOf(chain), forkStrategy: { transcript: transcriptMode, results: resultsMode || undefined } });
+      a.mergeMeta(forkId, { native: true, ...(setFork ? {} : { cwd: cwdOf(chain) }), forkStrategy: { transcript: transcriptMode, results: resultsMode || undefined } });
       // A fork of the person's chat in the copy Run on placed for it works in that copy too, unless it has a worktree of its own.
       adoptCopy(chain.id, forkId);
       memory.assertPrivacy(forkId);

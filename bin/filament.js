@@ -53,8 +53,8 @@ Options:
 Exit codes: 0 done, 1 failed, 2 typed wrong, 3 no Filament answers, 4 needs you (a terminal, a browser),
 5 busy (a turn runs), 6 another Filament of the data folder starts or runs (filament start), 130 stopped.
 `);
-// `filament update --version <v>` names a release: that --version is update's own.
-} else if ((has("-v") || has("--version")) && first !== "update") console.log(VERSION);
+// Update names a release and repositories names a saved set revision with --version.
+} else if ((has("-v") || (has("--version") && first !== "repositories")) && first !== "update") console.log(VERSION);
 else {
   const dataDir = resolveDataDir(opt("--data-dir"));
   const cmd = first || "start";

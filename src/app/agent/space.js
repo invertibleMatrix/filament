@@ -197,6 +197,7 @@ const GUIDE = Object.freeze({
   ].join("\n"),
   lanes: [
     "## lanes — where each chat works",
+    "In a coordinated worktree, read this chat's selected checkouts, their starting commits and Git changes. Work only in those copies. Same-named files in different repositories are independent.",
     "Each folder or worktree of this project's repository where one of its chats works — its folder is there, or its agents wrote there — and the main folder always: its branch and what it holds that its base lacks, its chats working or idle and since when, each other chat with its id (chat:<id>), by which a watcher's trigger names it, and the files it changed, committed and not, as git says them. Then the Overlaps: a file two lanes change. Nothing is held or claimed: git says who changes what, and the logbook says what you take on.",
     `- {"action":"lanes"}: every lane, the main folder first, then those at work, then the newest; ${LANES_MAX} lanes at most. Read it before you change files another lane may change.`,
   ].join("\n"),

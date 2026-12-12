@@ -443,7 +443,7 @@ test("the page's send: plain words alone go there; the model is read as the send
   assert.match(first, /return await startThere\(chat, \{ text, folder, model: composer\.modelName\(\) \|\| "", tune: runOnTune\(composer\.effortValue\(\), composer\.heldSettings\(\), chat\.held, !!chat\.effortTouched \|\| composer\.effortInName\(\)\) \}, \{/, "the model and its tuning read before any wait, its effort where picked");
   assert.match(first, /keep: \(words\) => keepStartWords\(chat, words\)/);
   assert.match(first, /open: \(m, chain\) => \(shown\(\) \? sidebar\.openOnMachine\(/, "opened in place only while the chat is shown");
-  assert.match(app, /set: \(choice, name\) => \{\s+const c = chatOf\(state\.currentId\);\s+(?:\/\/[^\n]*\n\s+)*if \(!c \|\| c\.chainId \|\| c\.runOnBusy\) return;/, "the choice holds while its send goes");
+  assert.match(app, /set: \(choice, name\) => \{\s+const c = chatOf\(state\.currentId\);\s+(?:\/\/[^\n]*\n\s+)*if \(!c \|\| c\.chainId \|\| c\.making \|\| c\.runOnBusy\) return;/, "the choice holds while its send goes");
 });
 
 describe("the chip, in a stand-in page", () => {

@@ -244,6 +244,35 @@ export function sessionRoutes(a) {
     copies?.start(chat.id, { from: made.place, to: made.folder, paths: copy });
     return { ...chat, worktree: { name: made.name, folder: made.folder, branch: made.branch } };
   };
+  /** An explicit repository selection is all or nothing. A failed start never tries a single checkout.
+   * @param {any} args @param {any} worktree @param {any} res */
+  const createInSet = async (args, worktree, res) => {
+    if (args.agents || args.ownCopy || args.kind !== "interactive") throw Object.assign(new Error("Start a repository set in a local interactive chat."), { status: 400 });
+    if (worktree.copy?.length) throw Object.assign(new Error("A repository set cannot copy a single worktree template."), { status: 400 });
+    if (!a.worktreeSets || !memory.archive) throw Object.assign(new Error("Repository sets need the memory archive."), { status: 503 });
+    native().check(args);
+    const stop = new AbortController();
+    const closed = () => stop.abort();
+    res.once("close", closed);
+    try {
+      /** @type {ReturnType<typeof import("../../app/worktree-sets.js").createWorktreeSets>} */
+      const sets = a.worktreeSets();
+      /** @type {{ chat?: ReturnType<ReturnType<typeof import("../../app/sessions/service.js").createSessions>["create"]> }} */
+      const result = {};
+      const run = await sets.start(args.cwd, worktree, (set) => {
+        const chat = native().create({ ...args, cwd: set.root, worktreeSet: set });
+        result.chat = chat;
+        return chat.id;
+      }, stop.signal, worktree.preview !== undefined ? args.model : "");
+      return { ...result.chat, worktree: { name: run.name, branch: run.branch, folder: run.root, setId: run.id } };
+    } catch (/** @type {any} */ e) {
+      if (!e.status) e.status = 409;
+      if (e.setId) e.extra = { setId: e.setId };
+      throw e;
+    } finally {
+      res.off("close", closed);
+    }
+  };
   /**
    * Where a move goes, as a body or a query names it: a place, or a new worktree's name and what it copies.
    * @param {any} to
@@ -699,7 +728,9 @@ export function sessionRoutes(a) {
         const inCopy = own || taken;
         if (inCopy && a.remoteCopies?.projectName) Object.assign(args, { projectName: a.remoteCopies.projectName(inCopy) });
         // `worktree: { name }`: the chat works in a new worktree of its folder's repository, made here (GW-D45).
-        const made = b.worktree != null ? await createInWorktree(args, b.worktree) : native().create(args);
+        const made = b.worktree && Object.hasOwn(b.worktree, "repositories")
+          ? await createInSet(args, b.worktree, r.res)
+          : b.worktree != null ? await createInWorktree(args, b.worktree) : native().create(args);
         if (own) {
           if (!a.remoteCopies.bind(own.id, String(made.id))) {
             // Two starts in it at once, and the other's chat ran a turn first: this one is let go, as the 409 would say.
@@ -1518,7 +1549,7 @@ export function sessionRoutes(a) {
       "/sessions/:id/subagents/:sid/changes",
       guard(async (r) => {
         if (memory.archive && !memory.archive.hasChain(r.params.id)) return sendJson(r.res, 404, { error: "no such session" });
-        const out = await subagentsOn().changes(r.params.sid, r.params.id);
+        const out = await subagentsOn().changes(r.params.sid, r.params.id, { path: r.url.searchParams.get("path") });
         return out.ok ? sendJson(r.res, 200, out) : sendJson(r.res, 404, { error: out.error });
       }),
     ],
@@ -1980,6 +2011,7 @@ export function sessionRoutes(a) {
         const wait = Number(q.get("wait") ?? 0);
         if (!Number.isFinite(wait) || wait < 0) return sendJson(r.res, 400, { error: `wait is how many seconds to wait for a letter, ${OUTBOX_WAIT_MOST} at most` });
         const seen = q.get("seen");
+        const seenLast = q.get("seenLast");
         const id = r.params.id;
         let got = a.letters.outbox(id, after);
         if (!got) return sendJson(r.res, 409, { error: "this chat is no thread of a chat on another machine" });
@@ -1993,8 +2025,9 @@ export function sessionRoutes(a) {
         });
         try {
           const until = Date.now() + Math.min(wait, OUTBOX_WAIT_MOST) * 1000;
-          // Without `seen`, a letter alone answers it.
-          while (!got.letters.length && (seen == null || seen === state.key) && Date.now() < until) {
+          // Older followers send just the activity key. Zero means the brief had yet to start.
+          const unchanged = () => seen == null || (seen === state.key && (seenLast == null || seenLast === String(state.began ? state.last : 0)));
+          while (!got.letters.length && unchanged() && Date.now() < until) {
             await a.letters.outboxWait(id, after, until - Date.now(), gone.signal);
             if (gone.signal.aborted) break;
             got = a.letters.outbox(id, after) || got;

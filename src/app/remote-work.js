@@ -40,6 +40,7 @@ export const PLACED_MS = BIND_MS;
  * @typedef {{ id: string, machine: { id: string, name: string }, folder: string, repo: string, project: string, base: string,
  *   copy: { id: string, folder: string }, cwd: string, chat: string, back: string, applied: string, left: { path: string, why: string }[],
  *   files: number, bytes: number, madeAt: number, broughtAt: number, state: "placed" | "running" | "brought" | "gone",
+ *   source?: import("../core/transfer-set.js").SentSet, result?: import("./worktree-sets.js").WorkerSet,
  *   waiting: WorkWaiting | null, checkedAt: number, seen: number }} RemoteWork
  */
 /** What waits to come back, as a look found it. @typedef {{ at: string, files: number, conflicts: number }} WorkWaiting */
@@ -61,14 +62,15 @@ export const SAID_MAX = 200;
 const refused = (status, words, more = {}) => Object.assign(new Error(words), { status, ...more });
 
 /**
- * @param {{ dataDir: string | null, remote: Pick<ReturnType<typeof import("./agent/remote-agents.js").createRemoteAgents>, "placeForPerson" | "takeBack" | "placesFor">,
+ * @param {{ dataDir: string | null, remote: Pick<ReturnType<typeof import("./agent/remote-agents.js").createRemoteAgents>, "placeForPerson" | "takeBack" | "placesFor"> & Partial<Pick<import("./agent/remote-agents.js").RemoteAgents, "takeSet">>,
+ *   sets?: () => ReturnType<typeof import("./worktree-sets.js").createWorktreeSets> | null,
  *   may?: (repo: string) => string, inRepo?: (<T>(repo: string, fn: () => Promise<T>) => Promise<T>) | null,
  *   now?: () => number, log?: (level: string, line: string) => void }} o
  *   `may`: why a repository may not be sent nor written by a bring back here, "" where it may (a chat's folder, as its
  *   start judges one: the whole repository goes and comes back); `inRepo`: a write into a repository in its turn, beside
  *   no other — a sub-agent's Apply's (subagents.js `inRepoAhead`) —, else one at a time here
  */
-export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = null, now = Date.now, log = () => {} }) {
+export function createRemoteWork({ dataDir, remote, sets, may = () => "", inRepo = null, now = Date.now, log = () => {} }) {
   const file = dataDir ? join(dataDir, "remote-work.json") : null;
   // The yeses apart, written only when one changes: a yes names every file in no commit that went on it, thousands in
   // a game's repository, and the records are written at every send and bring back.
@@ -120,13 +122,41 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
     const r = await git(commit ? ["update-ref", `${WORK_REF_PREFIX}${id}/${name}`, commit] : ["update-ref", "-d", `${WORK_REF_PREFIX}${id}/${name}`], { cwd: repo });
     if (r.code !== 0) log("warn", `[remote-work] ${repo}: ${WORK_REF_PREFIX}${id}/${name} could not be ${commit ? "written" : "removed"}: ${String(r.err || r.out).trim().slice(0, 200)}`);
   };
+  /** @param {RemoteWork} w @param {string} name @param {string} value */
+  async function holdWork(w, name, value) {
+    if (!w.source) return hold(w.repo, w.id, name, value);
+    const source = w.source;
+    if (!value) {
+      const current = await sets?.()?.remoteSource(source.root, source.id).catch(() => null);
+      if (!current || current.rootId !== source.rootId || current.members.length !== source.members.length ||
+          current.members.some((m, i) => m.id !== source.members[i].id || m.repo !== source.members[i].repo)) return;
+    }
+    for (const [i, m] of source.members.entries()) {
+      const result = w.result?.members[i];
+      const sha = name === "copy" ? m.base : result?.head;
+      if (value && !sha) throw refused(409, "The workspace is missing " + m.prefix);
+      await hold(m.repo, w.id, name, value ? String(sha) : "");
+    }
+  }
+  function workspace() {
+    const service = sets?.();
+    if (!service) throw refused(409, "The workspace is unavailable.");
+    return service;
+  }
+  /** @param {RemoteWork} w @param {string} from @param {string} to */
+  function preview(w, from, to) {
+    if (!w.source) return previewApply(w.repo, { base: from, head: to });
+    if (!w.result) throw refused(409, "No workspace result is available.");
+    return workspace().previewWorker(w.result, w.id, w.source.id, w.repo);
+  }
+
   /** How many files of the repository Git LFS keeps: their content never goes (adapters/git/send.js). @param {string} repo */
   const lfsCount = async (repo) => {
     const r = await git(["ls-files", "-z", ":(attr:filter=lfs)"], { cwd: repo });
     return r.code === 0 ? String(r.out).split("\0").filter(Boolean).length : 0;
   };
   /** A record as said: a copy. @param {RemoteWork} w @returns {RemoteWork} */
-  const said = (w) => ({ ...w, machine: { ...w.machine }, copy: { ...w.copy }, left: w.left.map((l) => ({ ...l })), waiting: w.waiting ? { ...w.waiting } : null, checkedAt: w.checkedAt || 0, seen: w.seen || 0 });
+  const said = ({ source, result, ...w }) => ({ ...w, machine: { ...w.machine }, copy: { ...w.copy }, left: w.left.map((l) => ({ ...l })), waiting: w.waiting ? { ...w.waiting } : null, checkedAt: w.checkedAt || 0, seen: w.seen || 0 });
   /** @param {{ path: string, status: string, added: number, removed: number }} f @returns {WorkFile} */
   const fileOf = (f) => ({ path: f.path, status: f.status, added: f.added, removed: f.removed });
   /**
@@ -142,8 +172,18 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
     /** @type {Awaited<ReturnType<typeof remote.takeBack>>} */
     let got;
     try {
-      got = await remote.takeBack(w.machine.id, { copy: w.copy.id, chat: w.chat, repo: w.repo, base: w.base, haves: [w.back, w.applied].filter(Boolean), signal });
+      if (w.source) {
+        if (!remote.takeSet || !sets?.()) throw refused(409, "This workspace is unavailable.");
+        for (const m of w.source.members) {
+          const why = may(m.repo);
+          if (why) throw refused(403, why);
+        }
+        const result = await remote.takeSet(w.machine.id, { copy: w.copy.id, chat: w.chat, set: w.source, owner: w.id, previous: w.result, signal });
+        w.result = result.set;
+        got = result;
+      } else got = await remote.takeBack(w.machine.id, { copy: w.copy.id, chat: w.chat, repo: w.repo, base: w.base, haves: [w.back, w.applied].filter(Boolean), signal });
     } catch (/** @type {any} */ e) {
+      if (e?.status) throw e;
       if (e?.kind === "gone") {
         w.state = "gone";
         w.waiting = null;
@@ -154,7 +194,7 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
     }
     if (got.commit !== w.back) {
       w.back = got.commit;
-      await hold(w.repo, w.id, "back", got.commit);
+      await holdWork(w, "back", got.commit);
       save();
     }
     return got;
@@ -168,7 +208,7 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
     if (!old.length) return;
     works = works.filter((w) => !old.includes(w));
     save();
-    for (const w of old) void hold(w.repo, w.id, "copy", "");
+    for (const w of old) void holdWork(w, "copy", "").catch((e) => log("warn", `[remote-work] could not release ${w.id}: ${e.message}`));
   };
   /** @param {string} id */
   const find = (id) => {
@@ -183,14 +223,13 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
       const old = [...works].sort((a, b) => a.madeAt - b.madeAt).find((w) => w.state === "brought" || w.state === "gone");
       if (!old) return;
       works = works.filter((w) => w !== old);
-      for (const n of ["copy", "back", "applied"]) await hold(old.repo, old.id, n, "");
+      for (const n of ["copy", "back", "applied"]) await holdWork(old, n, "");
     }
   };
 
-  // Those that lapsed while this Filament was stopped go as it starts.
-  lapse();
-
   return {
+    // The server opens the archive and recovers the worktrees before it can release their refs.
+    lapse,
     /** Every record, newest first. @returns {RemoteWork[]} */
     list: () => {
       lapse();
@@ -210,7 +249,7 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
     async places(folder) {
       lapse();
       const [p, found] = await Promise.all([remote.placesFor({ folder }), repoOf(folder).catch(() => null)]);
-      const key = found?.repo ? repoKey(found.repo) : "";
+      const key = repoKey(found?.repo || folder);
       const newest = key ? works.filter((w) => repoKey(w.repo) === key).sort((a, b) => b.madeAt - a.madeAt)[0] : null;
       return { ...p, last: newest?.machine.id ?? null };
     },
@@ -224,23 +263,29 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
      * @returns {Promise<RemoteWork>}
      */
     async send({ machine, folder, allow = null, signal = null }) {
-      const found = await repoOf(folder);
+      const source = await sets?.()?.remoteSource(folder);
+      const found = source ? { repo: source.root } : await repoOf(folder);
       if (!found.repo) throw refused(400, `${folder} is in no git repository: Run on sends a repository's copy`);
       const top = found.repo;
       const no = may(top);
       if (no) throw refused(403, no);
+      for (const m of source?.members ?? []) {
+        const why = may(m.repo);
+        if (why) throw refused(403, why);
+      }
       // The machine's id, as the send names it before it asks (`sent.has`): a yes is one machine's, whatever its name.
       let machineId = "";
       /** @param {import("./agent/remote-agents.js").SendAsk} o */
       const ask = async (o) => {
-        const key = repoKey(top);
+        const key = source ? source.id + "/" + source.rootId : repoKey(top);
         const by = allowed[machineId]?.[key] ?? null;
-        const lfs = await lfsCount(top);
+        if (!!source !== !!o.selection) throw refused(409, "The workspace changed before sending.");
+        const lfs = source ? (await Promise.all(source.members.map((m) => lfsCount(m.repo)))).reduce((v, n) => v + n, 0) : await lfsCount(top);
         const had = new Set(by?.untracked ?? []);
         const fresh = o.untracked.filter((u) => !had.has(u));
         // Asked the first time, again where files in no commit that no yes named go now, and where LFS keeps files.
-        if (by && !fresh.length && !(lfs > 0 && !by.lfs)) return true;
-        const id = askId([machineId, key, [...o.untracked].sort(), lfs, !!by]);
+        if (by && !(source && o.left.length) && !fresh.length && !(lfs > 0 && !by.lfs)) return true;
+        const id = askId([machineId, key, [...o.untracked].sort(), lfs, !!by, ...(o.selection ? [o.selection] : [])]);
         if (allow?.ask !== id) {
           /** @type {WorkAsk} */
           const said = { ...o, untracked: o.untracked.slice(0, SAID_MAX), untrackedCount: o.untracked.length, fresh: fresh.slice(0, SAID_MAX), freshCount: fresh.length, lfs, id };
@@ -262,8 +307,8 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
       }
       const id = randomUUID();
       /** @type {RemoteWork} */
-      const w = { id, machine: out.machine, folder, repo: out.repo, project: out.project, base: out.commit, copy: out.copy, cwd: out.cwd, chat: "", back: "", applied: "", left: out.left, files: out.files, bytes: out.bytes, madeAt: now(), broughtAt: 0, state: "placed", waiting: null, checkedAt: 0, seen: 0 };
-      await hold(out.repo, id, "copy", out.commit);
+      const w = { id, machine: out.machine, folder, repo: out.repo, project: out.project, base: out.commit, ...(out.set ? { source: out.set } : {}), copy: out.copy, cwd: out.cwd, chat: "", back: "", applied: "", left: out.left, files: out.files, bytes: out.bytes, madeAt: now(), broughtAt: 0, state: "placed", waiting: null, checkedAt: 0, seen: 0 };
+      await holdWork(w, "copy", out.commit);
       lapse();
       works.push(w);
       await trim();
@@ -317,10 +362,12 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
         // The capture the person saw (`at`, which choices name always): one taken since is shown again with what stops it
         // now, nothing written — what they were shown is what comes, or nothing does.
         if ((at || Object.keys(choices).length || overlap) && at !== got.commit) {
-          const now = await previewApply(w.repo, { base: from, head: got.commit }).catch(() => null);
+          const now = await preview(w, from, got.commit).catch(() => null);
           return { ok: /** @type {const} */ (false), work: said(w), conflicts: now?.conflicts ?? [], yours: now?.yours ?? {}, moved: true, at: got.commit, left: got.left, error: `it changed again on ${w.machine.name} since those choices: choose again for what stops it now` };
         }
-        const applied = await writeIn(w.repo, () => applyTaskWork(w.repo, { base: from, head: got.commit }, { choices, overlap, yours }));
+        const applied = await writeIn(w.repo, () => w.result && w.source
+          ? workspace().applyWorker(w.result, w.id, w.source.id, w.repo, { choices, overlap, yours, signal: signal ?? undefined })
+          : applyTaskWork(w.repo, { base: from, head: got.commit }, { choices, overlap, yours }));
         if (!applied.ok) {
           // A file whose change overlaps the person's edits asks a choice for it, as it stands now. A write the folder
           // would not take (a file an editor holds, a version git cannot read, one changed as it came in) is said as
@@ -334,7 +381,8 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
         w.state = "brought";
         w.left = got.left;
         w.waiting = null;
-        await hold(w.repo, w.id, "applied", got.commit);
+        if (w.result) for (const m of w.result.members) m.base = m.head;
+        await holdWork(w, "applied", got.commit);
         save();
         log("info", `[remote-work] ${applied.files.length} files of ${w.project} came back from ${w.machine.name}`);
         return { ok: /** @type {const} */ (true), work: said(w), unchanged: false, files: applied.files.map(fileOf), came: applied.came, left: got.left };
@@ -355,7 +403,7 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
         const w = find(id);
         const got = await capture(w, signal);
         const from = w.applied || w.base;
-        const p = got.commit === from ? null : await previewApply(w.repo, { base: from, head: got.commit });
+        const p = got.commit === from ? null : await preview(w, from, got.commit);
         w.checkedAt = now();
         if (seen > 0) w.seen = seen;
         // What waits is what would change the folder: a file it already holds as the chat left it comes in "same", and
@@ -375,7 +423,7 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
         const w = find(id);
         works = works.filter((x) => x !== w);
         save();
-        for (const n of ["copy", "back", "applied"]) await hold(w.repo, w.id, n, "");
+        for (const n of ["copy", "back", "applied"]) await holdWork(w, n, "");
         return true;
       });
     },

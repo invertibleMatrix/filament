@@ -643,8 +643,8 @@ export function subagentRoutes(chainId) {
     detail: async (id) => (await api(`${base}/${encodeURIComponent(id)}`)).subagent,
     /** One sub-agent in the cards' form: each asking and answer to CARD_CHARS, as the list carried them before its heads. @param {string} id @returns {Promise<SubagentRow>} */
     card: async (id) => (await api(`${base}/${encodeURIComponent(id)}?card=1`)).subagent,
-    /** What its own worktree changed, waiting to be applied: files and the diff. @param {string} id @returns {Promise<SubagentChanges>} */
-    changes: (id) => api(`${base}/${encodeURIComponent(id)}/changes`),
+    /** What its own worktree changed, waiting to be applied: files and the diff. @param {string} id @param {string} [path] @returns {Promise<SubagentChanges>} */
+    changes: (id, path) => api(`${base}/${encodeURIComponent(id)}/changes${path ? "?path=" + encodeURIComponent(path) : ""}`),
     /**
      * How one of its exchanges ended, as that exchange's own run's log says: for one the list holds no longer.
      * @param {string} id @param {string} run @returns {Promise<{ run: string, end: any | null }>}

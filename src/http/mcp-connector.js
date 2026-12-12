@@ -102,7 +102,7 @@ const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
  * (`DoorJudge`); none where it asks for its own, and such an address's calls are then refused. `off`: the words that
  * refuse each call of a server's tools its newest turn goes without (the chat's orchestrator switched MCP off on its
  * card), null for one it may call: its tools stay listed as they were, so its agent's session and cache stay.
- * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null, idle?: { ms: number, words: string } | null, calls: number, redact: (() => ((text: string) => string) | null) | null, handedBack: ((h: HandedBack) => void) | null, reach: ((r: McpReach) => void) | null, judge?: DoorJudge | null, off?: ((server: string) => string | null) | null, splits?: Map<string, Map<string, Set<string>>> }} DoorChat
+ * @typedef {{ servers: Map<string, Held>, cwd: string, roots?: string[], env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null, idle?: { ms: number, words: string } | null, calls: number, redact: (() => ((text: string) => string) | null) | null, handedBack: ((h: HandedBack) => void) | null, reach: ((r: McpReach) => void) | null, judge?: DoorJudge | null, off?: ((server: string) => string | null) | null, splits?: Map<string, Map<string, Set<string>>> }} DoorChat
  */
 /**
  * A call judged by the chat's switch, as Filament's door judges one through its mcp tool (turn-bridge.js `permitOn`):
@@ -310,7 +310,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
    */
   const handlersOf = (h) => ({
     requests: {
-      "roots/list": async () => rootsOf(chats.get(h.chat)?.cwd || process.cwd()),
+      "roots/list": async () => rootsOf(chats.get(h.chat)?.roots || chats.get(h.chat)?.cwd || process.cwd()),
       "elicitation/create": async (/** @type {any} */ params) => {
         chats.get(h.chat)?.said(`mcp: the server ${h.name} asked “${String(params?.message || "a question").slice(0, 80)}” outside any call of its tools, where no card can take it: cancelled`);
         return { action: "cancel" };
@@ -334,7 +334,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
     const [s] = await conns.servers(slotOf(h), [h.spec], { cwd: folder, handlers: handlersOf(h), env: c?.env || null });
     const conn = s.conn;
     if (conn?.alive()) {
-      tellRoots(rootsTold, [{ conn, fresh: s.fresh }], folder || process.cwd());
+      tellRoots(rootsTold, [{ conn, fresh: s.fresh }], c?.roots || folder || process.cwd());
       if (!weighed.has(conn)) {
         weighed.add(conn);
         if (h.served && toolsPrint(conn) !== h.served) tell(h, TOOLS_CHANGED);
@@ -696,17 +696,17 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
      * went, from what the door remembers of it.
      * @param {string} base  Filament's own address @param {string} chat
      * @param {readonly (McpSpec & { note?: string, load?: string })[]} list
-     * @param {{ cwd?: string, env?: Record<string, string | undefined> | null, ask?: DoorAsk | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, idle?: { ms: number, words: string } | null, redact?: (() => ((text: string) => string) | null) | null, handedBack?: ((h: HandedBack) => void) | null, reach?: ((r: McpReach) => void) | null, judge?: DoorJudge | null, off?: ((server: string) => string | null) | null }} [o]
+     * @param {{ cwd?: string, roots?: string[], env?: Record<string, string | undefined> | null, ask?: DoorAsk | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, idle?: { ms: number, words: string } | null, redact?: (() => ((text: string) => string) | null) | null, handedBack?: ((h: HandedBack) => void) | null, reach?: ((r: McpReach) => void) | null, judge?: DoorJudge | null, off?: ((server: string) => string | null) | null }} [o]
      * @returns {Promise<DoorGiven[]>}
      */
-    async set(base, chat, list, { cwd = "", env = null, ask = null, said = () => {}, idleMs = CHAT_IDLE_MS, busy = null, idle = null, redact = null, handedBack = null, reach = null, judge = null, off = null } = {}) {
+    async set(base, chat, list, { cwd = "", roots, env = null, ask = null, said = () => {}, idleMs = CHAT_IDLE_MS, busy = null, idle = null, redact = null, handedBack = null, reach = null, judge = null, off = null } = {}) {
       if (!list.length) {
         void drop(chat, "the chat no longer lists its MCP servers");
         return [];
       }
       const c = chats.get(chat) || { servers: new Map(), cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, calls: 0, redact, handedBack, reach, judge, off };
       chats.delete(chat);
-      chats.set(chat, Object.assign(c, { cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, redact, handedBack, reach, judge, off }));
+      chats.set(chat, Object.assign(c, { cwd, roots, env, ask, said, usedAt: now(), idleMs, busy, idle, redact, handedBack, reach, judge, off }));
       // Past the most chats, the one given longest ago goes — one at work stays, and the door holds one more meanwhile.
       for (const [k, held] of [...chats]) {
         if (chats.size <= CHATS_MAX) break;

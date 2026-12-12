@@ -65,6 +65,8 @@ export function renderFiles(body, ctx) {
   let gitByPath = new Map();
   /** @type {any[]} */
   let gitFiles = [];
+  /** @type {string[]} */
+  let gitErrors = [];
   let changedOnly = false;
   /** The folders open, by path: the tree read again where it stands opens them again. @type {Set<string>} */
   const opened = new Set();
@@ -78,16 +80,19 @@ export function renderFiles(body, ctx) {
   /** The project's git status, joined onto the tree rows by path; a non-repository is no letters at all. */
   const loadGit = async () => {
     const hit = gitCache.get(cwd);
-    if (hit && Date.now() - hit.at < 30000) { gitByPath = hit.byPath; gitFiles = hit.files; return; }
+    if (hit && Date.now() - hit.at < 30000) { gitByPath = hit.byPath; gitFiles = hit.files; gitErrors = []; return; }
     try {
-      const st = await api(`/git/status?cwd=${encodeURIComponent(cwd)}`);
+      const chain = ctx.chat?.chainId;
+      const st = await api(`/git/status?cwd=${encodeURIComponent(cwd)}${chain ? "&chain=" + encodeURIComponent(chain) : ""}`);
       const files = st?.ok ? st.files || [] : [];
       gitByPath = new Map(files.map((/** @type {any} */ f) => [String(f.path).replace(/\\/g, "/"), f]));
       gitFiles = files;
-      keep(gitCache, cwd, { at: Date.now(), byPath: gitByPath, files });
-    } catch {
+      gitErrors = (st?.errors || []).map((/** @type {any} */ p) => p.prefix + " — " + (p.error || "Git status unavailable"));
+      if (!gitErrors.length) keep(gitCache, cwd, { at: Date.now(), byPath: gitByPath, files });
+    } catch (e) {
       gitByPath = new Map();
       gitFiles = [];
+      gitErrors = [e instanceof Error ? e.message : String(e)];
     }
   };
 
@@ -123,7 +128,7 @@ export function renderFiles(body, ctx) {
       { label: "Copy relative path", onClick: () => void copyText(path, { what: "the relative path" }) },
       // Only for a file the status names: Changes shows it in Branch, among the uncommitted (GWC-38).
       git
-        ? { label: "Show in Changes", onClick: () => { showChanges({ scope: "branch", file: { path: String(path).replace(/\\/g, "/") } }); ctx.openTab?.("changes"); } }
+        ? { label: "Show in Changes", onClick: () => { showChanges({ scope: "branch", file: { path: git.gitPath || String(path).replace(/\\/g, "/"), place: git.place } }); ctx.openTab?.("changes"); } }
         : null,
     ].filter(Boolean);
   };
@@ -167,11 +172,12 @@ export function renderFiles(body, ctx) {
   const paintChanged = () => {
     ++paints;
     shows = "changed";
-    if (!gitFiles.length) {
+    if (!gitFiles.length && !gitErrors.length) {
       tree.replaceChildren(h("div", { class: "pane-empty" }, "No changed files — the working tree is clean, or this folder is not a repository."));
       return;
     }
-    tree.replaceChildren(...gitFiles.map((f) => {
+    const errors = gitErrors.map((error) => h("div", { class: "pane-note file-tree-failed" }, error));
+    tree.replaceChildren(...errors, ...gitFiles.map((f) => {
       const letter = statusLetter(f);
       const el = h("button", { class: "file-tree-row", type: "button", title: f.path },
         h("span", { class: "file-tree-ic", html: ICONS.file }),

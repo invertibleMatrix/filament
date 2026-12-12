@@ -63,8 +63,20 @@ server tells you as it connects; `filament` stands for that line here.
 | A chat's setting, a project's or every new chat's (effort, mode, the model new chats start on) | `filament set <setting> <value> --chat <id>`, `--project <folder>` or `--defaults`; `--unset` for the layers below | no |
 | Open the harness in a browser, paired | `filament open [console] [--no-open]` | no |
 | Send a chat a message | `filament chat [--chat <id>] [--model <name>] [--folder <path>] <message>` | no |
+| Inspect and manage repository worktrees | `filament repositories --help` | no |
 | The whole walk-through | `filament setup` — the person runs it, at a terminal | no |
 | The inbound key other tools use | `filament print-key` (masked; whole only with `--reveal` at the person's terminal) | yes, once the data folder exists (see below) |
+
+For a coordinated chat, keep the same `--folder <project>` and `--model <model>` throughout.
+Use `filament repositories --json` to read suggestions and the revision. To replace the project list,
+use `filament repositories save --revision <revision> --folders <JSON-array-of-absolute-paths>`.
+Read the resulting member IDs and new revision. Removing a member leaves its files alone.
+
+Run `filament repositories preview --repositories <id,id> --branch <name> --revision <revision>`.
+Optional `--bases` takes a JSON object mapping member IDs to local branch names. Review the folders and
+commits. Give `filament chat` the same selection, the available branch name and `--preview <digest>`
+before the message. A changed base requires another preview. Use `filament repositories status` for
+progress and versioned recovery actions. Where a press is required, use Start or the project's Space.
 
 `where`, `doctor` and `print-key` read the data folder themselves, not the running Filament: where it has no
 `config.json` they make one with a new inbound key, and `secret.key`. A `--data-dir` or `FILAMENT_DATA_DIR` that names

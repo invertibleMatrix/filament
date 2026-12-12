@@ -404,6 +404,7 @@ describe("the Space in a page", () => {
     more.find((/** @type {any} */ i) => i.querySelector(".zc-menu-label-line")?.textContent === "Folders and worktrees…").dispatch("click");
     const placesSheet = await until(() => doc.document.body.querySelector(".sp-places-sheet"), "the places' sheet");
     assert.equal(placesSheet.querySelector(".sp-places-words").textContent, "the main folder and 3 worktrees · 1 removed · Remove where nothing is lost, Put back what was removed");
+    assert.equal(placesSheet.querySelector(".sp-repos").textContent, "Project repositories and recovery…");
     assert.deepEqual(texts(placesSheet, ".sp-places .pl-name"), ["r", "r-wt", "r-done", "r-ui", "r-done"]);
     assert.deepEqual(texts(placesSheet, ".sp-places .pl-row.is-removed .zc-btn"), ["Put back"]);
     // (fails before: yes — the sheet's list was labelled "Places" and its ⟳ "Read the places again", the code's word

@@ -50,6 +50,7 @@ import { createAgentPermits, strayWords, worktreeEnv } from "./agent-permits.js"
 import { lookIn } from "./second-look.js";
 import { eventJson, followRunEvents, typedByDeveloper } from "../services/runs.js";
 import { createTurnTree } from "./turn-tree.js";
+import { worktreeFolders } from "./worktree-folders.js";
 import { answerAgentCommand, noteForeignCommand, parseAgentCommand } from "./commands/acp.js";
 import { ENVELOPES_BLOCK, HOOKS_SAID_BLOCK, PROMPT_HOOKS_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, hooksSaidBlock, instructionsBlocks, nudgesBlock, startBlocks, wakesNamed, whereBlock } from "./agent-context.js";
 import { mcpServerProblem, sessionMetaOf } from "../services/session-settings.js";
@@ -705,6 +706,8 @@ export function createAcpTurn(deps) {
     // Library and the plugins are the person's.
     const chatCwd = String(inboundHeaders["x-filament-cwd"] || mem?.sit?.project?.cwd || "");
     const workCwd = String(host?.workdir || chatCwd);
+    const setChain = chainRefOf(inboundHeaders) || memChain;
+    const setId = !ownCall && (host?.worktreeSet || (setChain && memory?.archive?.worktreeSetOf?.(setChain)));
     // A chain named by id (the harness's sessions) is the agent conversation's name, as it is the loop's: a client
     // that names neither is told apart by its first message. A sub-agent's is its own, never its session's: a
     // follow-up goes on in it, the agent holding all it read (AC6-D2).
@@ -1107,6 +1110,18 @@ export function createAcpTurn(deps) {
     const signed = door && listed.length && deps.mcpSignIns ? deps.mcpSignIns.forAgent(listed) : { list: listed, words: [] };
     for (const w of signed.words) (rec.priorChanges ||= []).push(w);
     const hinted = determineCwd(acp, [], cwdHint);
+    let checkouts = null;
+    try {
+      if (setId) {
+        if (hinted.where !== "header" || hinted.cwd !== workCwd) throw new Error("The coding agent cannot open this worktree set. Check its working folder and allowed folders.");
+        checkouts = worktreeFolders(memory.archive, setId, workCwd);
+      }
+    } catch (/** @type {any} */ e) {
+      const said = e.message;
+      sendJson(res, 409, errorBody(format, 409, said));
+      finish(rec, { status: "error", httpStatus: 409, error: said });
+      return;
+    }
     const doorCwd = hinted.where === "header" ? hinted.cwd : determineCwd(acp, flattenMessages(format, body), cwdHint).cwd;
     // The agent's own servers (its upstream's `mcpServers`) go through the door with the chat's, each the chat lists none
     // of by its name, so their tools are shaped for its program and weighed with the rest where it keeps only so much of
@@ -1160,9 +1175,11 @@ export function createAcpTurn(deps) {
     // chat's turn at work, this one or the next. A turn nobody watches — one the person did not begin, the agent's own,
     // one sent unattended, a sub-agent's run, a request of Filament's own — ends a call of a server with no clock of its
     // own once the server falls silent long enough (core/call-clock.js `unwatchedClock`).
+    const specs = [...signed.list, ...ownServers];
     const chatServers = door
-      ? (await door.set(selfBase(), doorChat, [...signed.list, ...ownServers], {
+      ? (await door.set(selfBase(), doorChat, checkouts ? checkouts.servers(specs, (line) => (rec.changes ||= []).push(line)) : specs, {
           cwd: doorCwd,
+          roots: checkouts?.roots,
           env: serverEnvOf(upstream, launchEnv),
           ask: (form, o) => (bridge.askOn ? bridge.askOn(doorChat, form, o) : Promise.resolve(null)),
           said: (line) => void (rec.changes ||= []).push(line),
@@ -1974,7 +1991,7 @@ export function createAcpTurn(deps) {
     // them (the owner's of 11-09), as the loop's agent does: judged by the session's switch, read once a turn before the
     // agent is called (`worktreeReads`). A run whose mode may let it write gets none.
     const worktreesListed =
-      harnessChat && fence?.ok && sessionMode({ config, archive: null, chain: null, sit: null, header: modeAsked }).fixed === "read-only"
+      !setId && harnessChat && fence?.ok && sessionMode({ config, archive: null, chain: null, sit: null, header: modeAsked }).fixed === "read-only"
         ? worktreeReadsOf(config(), fence.root, whose).then((l) => (fenced ? l.filter((f) => !deps.agentsFolder?.(f, agentDevice)) : l))
         : null;
     /** @type {string[]} */

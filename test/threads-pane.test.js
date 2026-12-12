@@ -206,6 +206,14 @@ test("a thread on another machine's card: on its machine, its state there in its
   assert.deepEqual(["asks", "works", "rests", "away", "ended", "archived"].map((s) => thereState(/** @type {any} */ (s))), ["needs", "works", "done", "done", "done", "done"]);
 });
 
+test("a thread card identifies the branch in every workspace repository", () => {
+  for (const moved of [true, false]) {
+    const r = broughtWords({ ok: true, moved, branch: "thread/w", tips: [{ prefix: "game" }, { prefix: "tools" }], left: [{ path: "game/held" }] });
+    assert.match(r.words, /thread\/w in 2 repositories/);
+    assert.match(r.words, /1 file/);
+  }
+});
+
 // (fails before: yes — rt3a: no Bring back on the page said what came)
 test("what a Bring back came to: nothing new, its work onto its branch with the files git's conflict markers hold and those kept off it, or why not and whether it is asked for again", () => {
   assert.deepEqual(broughtWords({ ok: true, moved: false, tip: "abc", marked: [], left: [], branch: "thread/hello" }), { words: "Nothing new came: thread/hello holds what it changed there.", ok: true });
@@ -214,7 +222,7 @@ test("what a Bring back came to: nothing new, its work onto its branch with the 
     "Its work came onto thread/hello; git's conflict markers in 1 file; 2 files stay off it, as the branch holds them. Look at it before you merge it.");
   assert.deepEqual(broughtWords({ ok: true, moved: true, tip: "abc", marked: ["a.js", "b.js"], left: [{ path: "c.bin", why: "too big" }] }).words,
     "Its work came onto its branch; git's conflict markers in 2 files; 1 file stays off it, as the branch holds it. Look at it before you merge it.");
-  assert.deepEqual(broughtWords({ ok: false, error: "Mac does not answer", again: true }), { words: "Not brought back: Mac does not answer. It is asked for again as its next turn there ends.", ok: false });
+  assert.deepEqual(broughtWords({ ok: false, error: "Mac does not answer", again: true }), { words: "Not brought back: Mac does not answer. Filament retries pending work when the thread is idle.", ok: false });
   assert.deepEqual(broughtWords({ ok: false, error: "it keeps no branch here: what it changes stays on its machine", again: false }).words, "Not brought back: it keeps no branch here: what it changes stays on its machine.");
 });
 
@@ -579,11 +587,11 @@ test("a thread on another machine on the pane: on its machine, Bring back saying
     await settle();
     assert.equal(w.text("t-mac", ".thp-brought"), "Its work came onto thread/hello; git's conflict markers in 1 file. Look at it before you merge it.");
     assert.deepEqual([bringBtn().textContent, bringBtn().hasAttribute("disabled")], ["Bring back", false]);
-    // Refused: why, and that a later turn's end there asks for it again.
+    // A temporary interruption can be retried even if no new turn starts.
     w.reply.bring = async () => { throw refused(409, "Mac does not answer", { ok: false, why: "Mac does not answer", again: true }); };
     w.press("t-mac", "bring");
     await settle();
-    assert.equal(w.text("t-mac", ".thp-said"), "Not brought back: Mac does not answer. It is asked for again as its next turn there ends.");
+    assert.equal(w.text("t-mac", ".thp-said"), "Not brought back: Mac does not answer. Filament retries pending work when the thread is idle.");
     assert.equal(w.card("t-mac").querySelector(".thp-brought"), null, "what came before is said no more");
 
     // In the desktop app: Open on shows its chat there in place.

@@ -552,7 +552,7 @@ export async function callAgentMemoryTool(memory, name, args, { cwd = "", upstre
   // Listed before memory has opened (`agentMemoryMcpTools`): a call then is told to come back. An archive that would not
   // open is no wait: the handle's refusal says why, in its own words.
   if (!memory.isOpen() && !memory.archiveError) return MEMORY_STARTING;
-  const project = projectOf({ acpCwd: cwd, mayAsk: (f) => memory.mayAsk(f) });
+  const project = (chain && memory.archive?.worktreeProjectOf?.(chain)) || projectOf({ acpCwd: cwd, mayAsk: (f) => memory.mayAsk(f) });
   return executeMemoryTool(memory.scope({ role: "agent", project: project.id, chain, turn, client: `agent:${upstream}`, confined, helper }), name, args);
 }
 

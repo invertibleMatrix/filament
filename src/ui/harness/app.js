@@ -19,7 +19,7 @@ import { applyWords } from "./lib/stream.js";
 import { TAB_ID, acting, whenShown, writerClaim } from "./lib/tab.js";
 import { createWaitingQueue, waitingStore, waitingOwes, holderFromView, waitingToast, MOVE_WINDOW } from "./waiting.js";
 import { settingsFollower } from "./live-topic.js";
-import { state, chatOf, putChat, parkedNewChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, letGoOwnNewChatModel, startModel, startPickNow, applySessionView, onSessionView, ledgerOnly, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, startKept, atWork, configMoved } from "./state.js";
+import { state, chatOf, putChat, parkedNewChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, letGoOwnNewChatModel, startModel, startPickNow, applySessionView, onSessionView, ledgerOnly, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, holdStartFiles, startKept, atWork, configMoved } from "./state.js";
 import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, setThemePref, hintTheme, themeHinted } from "./theme.js";
 import { DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
@@ -91,7 +91,8 @@ import { renderArtifactView } from "./artifact-view.js";
 import { renderArtifactsPage } from "./artifacts-page.js";
 import { artifactFrame, artifactsPlaced, artifactsPlacedAgain, passArtifactLinks } from "./artifact-frame.js";
 import { openOut } from "./artifact-acts.js";
-import { sessionStartBody, chipStanding } from "./session-start.js";
+import { sessionStartBody, chipStanding, repositoryRefusal } from "./session-start.js";
+import { watchCheckout } from "./lib/worktree-sets.js";
 import { button, dialog, closeOverlays, confirmDialog, sheet, toast as noticeToast } from "./lib/ui.js";
 import { createNarrowNav } from "./lib/narrow-nav.js";
 import { copyText } from "./lib/clipboard.js";
@@ -428,7 +429,7 @@ function bandCtx(chat) {
     openSubagent: (id) => openSubagent(id),
     openChat: (c) => openChain(c),
     stopSubagent: (id) => stopSubagent(id),
-    diffOf: (id) => routes().changes(id),
+    diffOf: (id, path) => routes().changes(id, path),
     preview: (id, choices) => routes().preview(id, choices),
     apply: async (id, choices, yours) => {
       try {
@@ -2729,7 +2730,7 @@ const runOnHooks = {
   set: (choice, name) => {
     const c = chatOf(state.currentId);
     // A send under way goes where it was sent.
-    if (!c || c.chainId || c.runOnBusy) return;
+    if (!c || c.chainId || c.making || c.runOnBusy) return;
     c.runOn = choice;
     c.runOnName = name;
     // Auto picked again picks afresh; the chip names what it picks, and the send holds to it.
@@ -2818,7 +2819,9 @@ function allowRunOnSend(ask) {
     fresh ? `${fresh} of them ${fresh === 1 ? "is" : "are"} in no commit here, and ${fresh === 1 ? "goes" : "go"} on your yes: ${list(ask?.fresh, fresh)}.` : "",
     left.length ? `What stays here: ${left.slice(0, 6).map((/** @type {any} */ l) => `${String(l?.path)} (${String(l?.why)})`).join("; ")}${left.length > 6 ? `; and ${left.length - 6} more` : ""}.` : "",
     n(ask?.lfs) ? `Git LFS keeps ${n(ask.lfs)} file${n(ask.lfs) === 1 ? "" : "s"} of it, whose content stays here: a build there that needs ${n(ask.lfs) === 1 ? "it" : "them"} fails.` : "",
-    "Asked once for this project and machine, and again for a new file in no commit.",
+    ask?.selection
+      ? "Only the listed repositories go. Keep edits inside them so Bring back can return them together. Filament asks again for new untracked files or exclusions."
+      : "Asked once for this project and machine, and again for a new file in no commit.",
   ].filter(Boolean);
   return new Promise((resolve) => {
     let answered = false;
@@ -3171,6 +3174,7 @@ const transcript = createTimeline(shell.convFrame, {
     },
     models: () => state.models || [],
     families: () => state.families || [],
+    ready: () => composer.checkRepositories(),
     mainModel: () => composer.modelName() || chatOf(state.currentId)?.model || "",
     modelWords: () => composer.modelWords(),
     agentName: () => chosenAgent()?.agentName || "",
@@ -7298,6 +7302,7 @@ async function ensureSession(chat, model, permissions = "", effort = "", title =
   chat.making ||= makeSession(chat, model, permissions, effort, title).finally(() => {
     chat.making = null;
   });
+  if (chat.worksIn?.repositories && chat.id === state.currentId) transcript.refreshFolder();
   return chat.making;
 }
 
@@ -7308,7 +7313,15 @@ async function ensureSession(chat, model, permissions = "", effort = "", title =
  * @returns {Promise<string>}
  */
 async function makeSession(chat, model, permissions, effort, title) {
-  const row = await api("/sessions", { method: "POST", body: sessionStartBody(startChoiceOf(chat), chat.cwd, model, title, permissions, effort, composer.heldSettings()) });
+  holdStartFiles(chat);
+  const choice = chat.worksIn;
+  if (choice?.repositories) {
+    const issue = repositoryRefusal(chat, chat.cwd);
+    if (issue) throw new Error(issue);
+  }
+  const body = sessionStartBody(startChoiceOf(chat), chat.cwd, model, title, permissions, effort, composer.heldSettings());
+  const request = api("/sessions", { method: "POST", body });
+  const row = await (choice?.repositories ? watchCheckout(choice, request) : request);
   if (title) chat.title = row.title || title;
   // What was typed while the session was made goes with the chat to its session's draft, and the files attached with
   // it. It is read before the chat's folder can move to a worktree: the Start's words are kept with the folder they were
@@ -7319,7 +7332,7 @@ async function makeSession(chat, model, permissions, effort, title) {
   if (attached.length) saveDraftFiles(chat, []);
   // Where the chat works (HarnessV4_Git_Plan step 5): the place picked for it, or the worktree made for it, is its
   // folder from now on; the header's folder follows.
-  if (chat.worksIn) {
+  if (choice) {
     delete chat.worksIn;
     if (row.cwd) {
       chat.cwd = row.cwd;
@@ -7333,6 +7346,7 @@ async function makeSession(chat, model, permissions, effort, title) {
   // The project the archive filed it in: its sidebar row stands there before the archive lists it, where a chat in a
   // new worktree has no other chat in its folder to borrow it from (HarnessV4_Git_Plan GW-D54).
   chat.projectId = row.projectId || null;
+  if (choice?.repositories && chat.id === state.currentId) paintBand();
   // A chat started on a task of its project's Space takes it: the chat's own, in Doing (proposal_ux §4.14).
   if (chat.spaceTask) {
     const t = chat.spaceTask;
@@ -7427,10 +7441,12 @@ let chooserSets = 0;
  * @param {string} p
  */
 function setChooserFolder(p) {
+  const c = chatOf(state.currentId);
+  if (c?.making && c.worksIn?.repositories) return;
   chooserSets++;
   folderIn.value = p;
   folderIn.dispatchEvent(new Event("input"));
-  const c = chatOf(state.currentId);
+  const previousFolder = c?.cwd;
   if (c && !c.chainId && !c.making && !(c.turns || []).some((/** @type {any} */ t) => !t.past)) {
     c.cwd = p;
     // The Start's words are kept with its folder (state.js startKept): a folder changed with words in the box takes
@@ -7438,7 +7454,7 @@ function setChooserFolder(p) {
     const words = composer.draft();
     if (words) saveDraft(c, words);
     const attached = composer.files();
-    if (attached.length) saveDraftFiles(c, attached);
+    if (attached.length) saveDraftFiles(c, attached, previousFolder);
     headerModule.refreshGit();
   }
   transcript.refreshFolder();
@@ -8148,7 +8164,8 @@ async function readySession(chat, { title = "", opens = false, why = noRefusal()
     // A typed folder that is not on this machine (a name where a path was meant): the picker recovers the send
     // in place instead of dead-ending it — one picker for the chat: a send that met the same folder waits for the one
     // the first was given (`chat.picking`).
-    if (/the folder does not exist/.test(errText(e))) {
+    if (chat.worksIn?.repositories && chatOf(state.currentId) === chat) transcript.refreshFolder();
+    if (!chat.worksIn?.repositories && /the folder does not exist/.test(errText(e))) {
       const picked = await (chat.picking ||= pickProjectFolder().finally(() => {
         chat.picking = null;
       }));

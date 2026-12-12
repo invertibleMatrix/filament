@@ -17,9 +17,10 @@
 import { h } from "../../lib/dom.js";
 import { fmt } from "../../lib/format.js";
 import { store } from "../../lib/store.js";
-import { flushDraft, saveDraft, saveDraftFiles, saveDraftSoon, state } from "../state.js";
+import { draftFilesFor, draftFor, flushDraft, keepStartWords, saveDraft, saveDraftFiles, saveDraftSoon, state } from "../state.js";
 import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
+import { repositoryRefusal } from "../session-start.js";
 import { createModeSwitch } from "./mode.js";
 import { createModelSelect, shownName } from "./model.js";
 import { createEffortControl, splitEffortLane, lastTuning } from "./effort.js";
@@ -610,6 +611,7 @@ export function createComposer(host, cb) {
     else cb.onDraft?.();
     paintQueue();
     paintAsk();
+    checkRepositories();
     sendBtn.classList.toggle("idle", !(ta.value.trim() || atts.list().length));
   };
 
@@ -624,8 +626,19 @@ export function createComposer(host, cb) {
    * words (with none of its own, the box's are left untouched), its files before the box's, and the saved agents'
    * answers it overruled on the line over the box, beside any overruled since.
    * @param {string} text @param {any[]} files @param {readonly import("./overrule-line.js").Overruling[]} overrules
+   * @param {any} [origin]
    */
-  const backInBox = (text, files, overrules) => {
+  const backInBox = (text, files, overrules, origin = null) => {
+    const current = cb.getChat();
+    if (origin && current !== origin && (!origin.chainId || origin.chainId !== current?.chainId)) {
+      if (origin.chainId) {
+        const had = draftFor(origin);
+        saveDraft(origin, had && text ? text + "\n\n" + had : text || had);
+      } else keepStartWords(origin, text);
+      if (files.length) saveDraftFiles(origin, [...files, ...draftFilesFor(origin)]);
+      if (overrules.length) origin.overruling = overrules.reduce((list, o) => withOverruled(list, o), origin.overruling || []);
+      return;
+    }
     if (text) {
       const had = ta.value.replace(/^\s+/, "");
       ta.value = had ? `${text}\n\n${had}` : text;
@@ -648,6 +661,8 @@ export function createComposer(host, cb) {
     const text = ta.value.trim();
     const files = atts.list();
     if ((!text && !files.length) || !cb.getChat()) return;
+    const issue = repositoryRefusal(cb.getChat());
+    if (issue) return void cb.onToast?.(issue);
     // Attachments that together pass what Filament takes in one request are refused here, in words, whatever way the
     // message would go: the server would refuse it whole.
     const over = atts.over();
@@ -665,7 +680,7 @@ export function createComposer(host, cb) {
       if (c) saveDraft(c, "");
       Promise.resolve(onSide({ question: side, files })).then((ok) => {
         if (ok !== false) return;
-        backInBox(text, files, []);
+        backInBox(text, files, [], c);
       });
       return;
     }
@@ -680,7 +695,7 @@ export function createComposer(host, cb) {
       if (c) saveDraft(c, "");
       Promise.resolve(cb.onCompactionCard?.({ message: card, files })).then((ok) => {
         if (ok !== false) return;
-        backInBox(text, files, []);
+        backInBox(text, files, [], c);
       });
       return;
     }
@@ -713,7 +728,7 @@ export function createComposer(host, cb) {
       if (c) saveDraft(c, "");
       Promise.resolve(cb.onCraft?.({ words: craft })).then((ok) => {
         if (ok !== false) return;
-        backInBox(text, [], []);
+        backInBox(text, [], [], c);
       });
       return;
     }
@@ -733,7 +748,7 @@ export function createComposer(host, cb) {
         if (c) saveDraft(c, "");
         Promise.resolve(cb.onAsk({ tags: who.to.map((card) => card.tag), question: who.question, changes: who.changes, files, ...(who.models ? { models: who.models } : {}) })).then((back) => {
           if (back !== false && typeof back !== "string") return;
-          backInBox(back === false ? text : back, files, []);
+          backInBox(back === false ? text : back, files, [], c);
         });
         return;
       }
@@ -786,7 +801,7 @@ export function createComposer(host, cb) {
     Promise.resolve(cb.onSend(text, files, modifier, { overrules, ...(via ? { via } : {}) })).then(
       (ok) => {
         // Refused: back in the box, before what it holds by then — another message refused, words typed since.
-        if (ok === false) backInBox(text, files, overrules);
+        if (ok === false) backInBox(text, files, overrules, sentFrom);
         // Nothing can steer this turn (a coding agent's): the message waits in the queue for its end, whole — its
         // pictures with it.
         else if (ok === "queue") {
@@ -866,6 +881,9 @@ export function createComposer(host, cb) {
   /** When Esc was last pressed in the empty box. */
   let lastEsc = 0;
 
+  function checkRepositories() {
+    sendBtn.disabled = !!repositoryRefusal(cb.getChat());
+  }
   const sendBtn = h("button", { class: "send idle", type: "button", title: "Send", "aria-label": "Send", html: ICONS.arrowUp });
   const stopBtn = h("button", { class: "stop hidden", type: "button", title: "Stop", "aria-label": "Stop", html: ICONS.square });
   // Offered when a stop has not ended the turn after a few seconds (HarnessV3-FixRound F2 item 13): the turn ends now.
@@ -1067,6 +1085,7 @@ export function createComposer(host, cb) {
    * them whatever the turn does (HarnessV4_Tasks E15), so neither promises to steer it.
    */
   function paintSendWords() {
+    checkRepositories();
     // A view-only device's page sends nothing, nor a stand-in's chat: no words on what Enter does there.
     if (shut()) {
       hintEl.textContent = "";
@@ -1330,6 +1349,7 @@ export function createComposer(host, cb) {
 
   return {
     setLive,
+    checkRepositories,
     meter: () => refresh(false),
     /** The widget slots the app mounts the layout into (Step 4 D8). */
     slots: { bar: barSlot, strip: stripSlot, meters: metersSlot },

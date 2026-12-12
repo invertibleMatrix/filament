@@ -85,7 +85,7 @@ import { api } from "./lib/api.js";
  * @property {string | null} [pickedEffort]  that effort (null: Auto), which the composer shows again when the chat is selected
  * @property {string | null} [meta]  orchestrator tag held for a new chat before its session is created (`model.meta`)
  * @property {boolean} [backingTouched]  whether the person explicitly picked a backing model for this new chat over the orchestrator's list
- * @property {{ folder: string, path?: string, cwd?: string, name?: string, branch?: string, make?: boolean, typed?: boolean, fromMessage?: string, off?: string[], copy?: string[] }} [worksIn]
+ * @property {{ folder: string, path?: string, cwd?: string, name?: string, branch?: string, make?: boolean, typed?: boolean, fromMessage?: string, off?: string[], copy?: string[], repositories?: import("./lib/repositories.js").Repositories, preview?: string, previewModel?: string, problem?: string, root?: string }} [worksIn]
  *   where in its folder's repository the chat will work, held until the first send (HarnessV4_Git_Plan step 5): a
  *   place (`path`, the chat's folder in it `cwd`), or a new worktree (`make`, its `name`, `typed` when you typed it,
  *   the paths of its project's list left off for it `off` and those it copies `copy`, HarnessV4_Four_Plan FO-D34);
@@ -601,9 +601,27 @@ export const keepStartWords = (chat, text) => {
 /**
  * The files attached in each chat's box and not sent, under its draft's key: the page's alone — a picture is up to 20 MB,
  * more than the tab's storage takes — so a refresh forgets them. The Start's are kept with the folder they were attached
- * in. @type {Map<string, { files: any[], cwd: string }>}
+ * in until first send. Once a session is being made a second Start can open in that very folder.
+ * @type {Map<string | symbol, any[]>}
  */
 const keptFiles = new Map();
+/** @type {WeakMap<object, symbol>} */
+const sendingFiles = new WeakMap();
+/** @param {{ chainId?: string | null, cwd?: string } | null | undefined} chat */
+const filesKey = (chat) => chat?.chainId ? draftKey(chat) : (chat && sendingFiles.get(chat)) || "start:" + placeOf(chat?.cwd);
+
+/** Keep a pending Start's files with that chat through a failed send and a retry.
+ * @param {{ chainId?: string | null, cwd?: string }} chat */
+export function holdStartFiles(chat) {
+  if (chat.chainId || sendingFiles.has(chat)) return;
+  const key = filesKey(chat);
+  const files = keptFiles.get(key);
+  sendingFiles.set(chat, Symbol());
+  if (files) {
+    keptFiles.delete(key);
+    keptFiles.set(filesKey(chat), files);
+  }
+}
 /**
  * Whether the page holds files attached and not sent, which a reload would lose: said on its root element
  * (`data-filament-held`) for the desktop app, which moves a machine's page to a better way to it only while it holds
@@ -621,23 +639,23 @@ const sayHeld = () => {
  * @param {{ chainId?: string | null, cwd?: string } | null | undefined} chat @returns {any[]}
  */
 export const draftFilesFor = (chat) => {
-  const kept = keptFiles.get(draftKey(chat));
-  if (!kept || (!chat?.chainId && kept.cwd && placeOf(kept.cwd) !== placeOf(chat?.cwd))) return [];
-  return kept.files.slice();
+  const kept = keptFiles.get(filesKey(chat));
+  if (!kept) return [];
+  return kept.slice();
 };
 /**
  * Keeps the files in a chat's box, or forgets them with none; another folder's Start, opening with none, never forgets
  * the Start's (as `saveDraft` keeps its words).
  * @param {{ chainId?: string | null, cwd?: string } | null | undefined} chat @param {any[]} files
+ * @param {string} [previousFolder] when the chooser takes this draft to a different project
  */
-export const saveDraftFiles = (chat, files) => {
-  const key = draftKey(chat);
+export const saveDraftFiles = (chat, files, previousFolder) => {
+  if (previousFolder !== undefined && chat && !chat.chainId && !sendingFiles.has(chat)) keptFiles.delete(filesKey({ cwd: previousFolder }));
+  const key = filesKey(chat);
   if (files.length) {
-    keptFiles.set(key, { files: files.slice(), cwd: chat?.chainId ? "" : chat?.cwd || "" });
+    keptFiles.set(key, files.slice());
     return sayHeld();
   }
-  const kept = keptFiles.get(key);
-  if (!chat?.chainId && kept?.cwd && placeOf(kept.cwd) !== placeOf(chat?.cwd)) return;
   keptFiles.delete(key);
   sayHeld();
 };

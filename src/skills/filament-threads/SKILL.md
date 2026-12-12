@@ -87,10 +87,14 @@ that lets this machine's **Agents** in (skill **filament-machines**):
   **Without asking** or **Full control** is on there). This chat's rules that refuse or ask, refused commands, second
   look, tools switched off, learning and indexing off go with it; allow rules and added folders stay here, as that
   machine judges its own, and the answer says how many.
-- **Its folder**: a copy of this chat's folder sent there, or `folder` names one there. A copy needs this folder in a
-  git repository, and carries its files as they are, committed or not. Before a project's first copy to a machine the
+- **Its folder**: a copy of this chat's folder sent there, or `folder` names one there. A copy carries the files
+  of the repository or selected workspace, including local edits. Before a project's first copy to a machine the
   person is asked on the turn's card (*Send a copy of … to … for the thread … to work in? N files, … as a bundle.*),
-  once whoever sends it; later starts send what changed.
+  with the folders and any files left out. Review the selection before sending.
+- **A workspace** uses the same free branch name in each selected repository. Keep the thread's edits in those
+  folders. Run `filament threads back <thread>` to see the returned commit for each. Filament checks every branch
+  first. Switch away from a checked-out thread branch before retrying. If Git interrupts a return partway through,
+  Filament retries from the last commit brought back in each repository. Review and merge each branch separately.
 - **Its work comes back as a branch here**, `thread/<its title>` in this chat's repository (the start's answer names
   it), made from this folder as the copy went. As each of its turns there ends and it rests, what it changed in its
   copy, committed or not, comes back as one commit on that branch: never into this chat's folder, its index or HEAD.

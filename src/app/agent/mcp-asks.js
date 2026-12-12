@@ -24,8 +24,10 @@ import { fromElicitation, fromSampling, sampledBy, toElicitation } from "../../a
  * @typedef {{ model: string, fit: (asked: SamplingAsked) => { reads: number, room: number | null }, write: (asked: SamplingAsked, most: number, signal: AbortSignal) => Promise<{ text: string, model: string, stopReason: string, tokens: number | null, notes: string[] }> }} Sampler
  */
 
-/** The roots a server is given: the one folder it works in. @param {string} folder */
-export const rootsOf = (folder) => ({ roots: [{ uri: pathToFileURL(folder).href, name: basename(folder) || folder }] });
+/** The selected repositories in their saved order, or a single working folder. @param {string | string[]} folders */
+export const rootsOf = (folders) => ({
+  roots: (Array.isArray(folders) ? folders : [folders]).map((folder) => ({ uri: pathToFileURL(folder).href, name: basename(folder) || folder })),
+});
 
 /** The pictures a model is handed, by their type. */
 const PICTURES = /^image\/(png|jpeg|gif|webp)$/;
@@ -78,7 +80,7 @@ const REFUSED = -1;
  * call, cancelled or refused, and said (`said`, a line for the turn's changes). `asks: false` (a worker's servers of
  * its own, whose questions nobody answers yet): neither is said to be served at all, so a server that carries on
  * without asking does.
- * @param {string} folder @param {(line: string) => void} said @param {{ asks?: boolean }} [o] @returns {McpHandlers}
+ * @param {string | string[]} folder @param {(line: string) => void} said @param {{ asks?: boolean }} [o] @returns {McpHandlers}
  */
 export function turnHandlers(folder, said, { asks = true } = {}) {
   return {
@@ -162,9 +164,10 @@ export function callServes(server, ask, said, sampler = null) {
  * turn, from that turn's folder — is told too, as nobody knows which folder it was given.
  * @param {WeakMap<object, string>} told
  * @param {{ conn: { alive: () => boolean, notify?: (method: string, params?: any) => Promise<void> } | null, fresh: boolean }[]} servers
- * @param {string} folder
+ * @param {string | string[]} folders
  */
-export function tellRoots(told, servers, folder) {
+export function tellRoots(told, servers, folders) {
+  const folder = Array.isArray(folders) ? JSON.stringify(folders) : folders;
   for (const { conn: c, fresh } of servers) {
     if (!c?.alive() || !c.notify) continue;
     const was = told.get(c);

@@ -229,6 +229,22 @@ test("a graph task in a patch reads the change of the task it needs through its 
   assert.equal(read(dir, "b.txt"), null, "t2's change waits for its apply too");
 });
 
+test("the developer's Apply credits only files they accepted from the worker", async () => {
+  const dir = repo();
+  const w = wired(dir);
+  w.runs.push(writes({ "a.txt": "A\n", "b.txt": "B\n" }));
+  const add = w.graphs.apply("c1", { action: "add", goal: "Ship", tasks: [{ id: "t1", name: "Write both", by: "sub-agent", writes: ["a.txt", "b.txt"], goal: "Write A and B", steps: ["Write both"], acceptance: "both files exist" }] });
+  assert.ok(add.ok, add.ok ? "" : add.error);
+  w.graphs.attach("c1", { runId: "turn-1", cwd: dir, mode: null, model: "m", thinking: null });
+  await until(() => w.task("t1")?.step === "yours", "t1 ready", { timeoutMs: 60_000 });
+  writeFileSync(join(dir, "a.txt"), "MINE\n");
+  const result = await w.registry.apply(String(w.task("t1").agent), "c1", "owner", { choices: { "a.txt": "yours" } });
+  assert.ok(result.ok, result.ok ? "" : result.error);
+  assert.deepEqual([read(dir, "a.txt"), read(dir, "b.txt")], ["MINE\n", "B\n"]);
+  assert.deepEqual(w.task("t1").merged?.kept, ["a.txt"]);
+  assert.equal(w.task("t1").merged?.files, 1);
+});
+
 /** Two writers side by side, each with a check that passes in its copy. */
 // (fails before: yes — the owner's of 11-09: overlap did not exist. Then a graph task's change took none of it, refused
 // where it overlapped the folder; since g2 its planner's mine keeps the folder's version, its change set aside — and its
@@ -251,6 +267,7 @@ test("a graph task's change takes mine: the folder's file is kept, its change to
   assert.equal(read(dir, "a.txt"), "MINE\n", "nothing written");
   await until(() => w.task("t1").state === "done", "t1 done, the folder's kept", { timeoutMs: 60_000 });
   assert.deepEqual([w.task("t1").merged?.kept, w.task("t1").gate?.kind, read(dir, "a.txt")], [["a.txt"], "red", "MINE\n"], "not sent back: it wrote nothing for its check to break");
+  assert.equal(w.task("t1").merged?.files, 0, "the planner kept the only file");
 });
 
 const PAIR = { action: "add", goal: "Ship", tasks: [

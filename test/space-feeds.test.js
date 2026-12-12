@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { FED_TASKS_MAX, LANE_LINES_MAX, feedWords, feedsFault, laneFeedOf, laneLines, taskCards, taskFeedOf } from "../src/core/space-feeds.js";
 import { ROW_KEY } from "../src/core/dashboard-sources.js";
 import { FED_TASKS_MAX as PAGE_MAX, feedShows } from "../src/ui/harness/lib/space-dashboards.js";
-import { LANE_FED_SHOWN, fedCountWords } from "../src/ui/harness/lib/space-view.js";
+import { LANE_FED_SHOWN, fedCountWords, laneFed } from "../src/ui/harness/lib/space-view.js";
 
 const SOURCES = {
   prs: { run: ["gh", "pr", "list"], columns: { number: "number", title: "title", branch: "headRefName", checks: "checks" } },
@@ -15,6 +15,22 @@ const SOURCES = {
   loose: { run: ["cat", "rows.json"] },
 };
 const TABLES = { loose: [{ name: "a", where: "b" }] };
+
+test("a pull request stays with its repository when branch names coincide", () => {
+  const lanes = { from: "prs", branch: "branch", repository: "repo", words: "PR #{number}" };
+  assert.match(feedsFault({ lanes }, SOURCES, TABLES), /repository.*repo/);
+  const f = laneFeedOf(lanes);
+  assert.ok(f);
+  const lines = laneLines(f, [
+    { repo: "game", branch: "feature", number: 1 },
+    { repo: "tools", branch: "feature", number: 2 },
+    { repo: "game", branch: "feature", number: 3 },
+    { branch: "feature", number: 4 },
+  ]).map((line) => ({ ...line, stale: false, at: 1, dashboard: "prs", title: "PRs" }));
+  assert.equal(lines.length, 2);
+  assert.deepEqual(lines.map((x) => [x.repository, x.words]), [["game", "PR #1"], ["tools", "PR #2"]]);
+  assert.deepEqual(laneFed(lines, "feature").shown, []);
+});
 
 test("feedsFault: lanes and tasks read one of the dashboard's sources, by its columns", () => {
   assert.equal(feedsFault({}, SOURCES, TABLES), "", "neither: nothing to say");

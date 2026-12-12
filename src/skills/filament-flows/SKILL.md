@@ -102,6 +102,9 @@ its to retry or skip.
 
 ## Where it writes
 
+- A chat working in coordinated repositories gives a writing flow its own worktree set. Each selected
+  repository gets a separate copy on the flow's branch. **Bring my uncommitted edits** copies changes
+  per repository. A missing or changed checkout stops the flow. Check each member before merging.
 - In a git project, the first orchestrator box that writes makes a **worktree of the flow's own** as it starts: the folder
   `<repo>-flow-<title>` beside the repository's main folder, on branch `flow-<title>` (the title in lower case with
   dashes, at most 24 characters; a taken name gets `-2`, `-3`…), from the folder's last commit, the project's worktree

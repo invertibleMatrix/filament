@@ -34,6 +34,14 @@ description: Load it when the person asks about a Space's board, an app or dashb
 - **Lanes**: a folder or worktree a chat works in (the main folder always counts): branch, leading chat and model,
   what it does, git state. **New lane…** opens the Start on a new worktree. **Overlaps** shows two lanes changing one
   file, with **Compare…** and a merge order; Filament merges nothing.
+- Open **Folders and worktrees…** › **Project repositories and recovery…** for checkout progress and
+  per-repository failures. **Project repositories…** edits the saved list. **Archive** requires clean,
+  idle copies and keeps their branches. **Restore** checks the saved paths and commits. **Retry recovery**
+  resumes interrupted cleanup or rolls back an interrupted apply without overwriting later edits.
+  In a coordinated chat, the Space tool's `lanes` action shows only that chat's checkouts and Git changes.
+- For pull requests across repositories, set `repository` in `lanes` to the column with the saved ID
+  (`members[].id` from `GET /api/git/repositories?cwd=…`). **Changes** shows the first saved row per repository and
+  branch. Opening it doesn't start a dashboard command. Leave the column unset for ordinary branch lanes.
 - Cards also come from a kept dashboard's feeds and **Pull from…** (Linear, GitHub, Jira); the person moves pulled
   cards.
 

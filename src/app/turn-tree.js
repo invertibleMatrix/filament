@@ -4,8 +4,8 @@
 //
 // A place is the top folder of a repository or worktree. The chat's folder is one; any other a write lands in becomes
 // one and stays the chat's (GW-D3). A turn begins with a snapshot of each — what was there before it, work not yet
-// committed or edits by hand since the last turn, is never the turn's — written only when the place differs from where
-// the chain left it, with no ref (`keep: false`): the turn's next snapshot is its child, which keeps it.
+// committed or edits by hand since the last turn, is never the turn's. A set keeps these snapshots even
+// for members the turn never writes. A historical fork needs every checkout at the same turn.
 //
 // The loop snapshots the places a round's hands will write in just before they run (`before`), the folder and every
 // followed place where a command or a helper runs (GW-D4); every round that wrote snapshots them again after (`take`),
@@ -18,6 +18,8 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { isAbsolute, relative, sep } from "node:path";
 import { placeOf, snapshotTree } from "../adapters/git/snapshot.js";
+import { folderKey } from "../adapters/git/discover.js";
+import { worktreeFolders } from "./worktree-folders.js";
 
 /** How long the starting point may take: the turn's first model call, or the agent's prompt, waits for it. */
 const BEGIN_TIMEOUT_MS = 30_000;
@@ -100,15 +102,39 @@ export function createTurnTree({ memory, chainId, turnId, turnNo, root, from = n
   let queue = /** @type {Promise<unknown>} */ (Promise.resolve());
   /** @type {Promise<string | null> | null} */
   let folderAsked = null;
-  const folder = () => (folderAsked ||= placeOf(root).then((p) => p.place));
+  const setId = memory.archive?.worktreeSetOf?.(chainId);
+  const copies = setId ? worktreeFolders(memory.archive, setId, root).places : null;
+  // Git reports forward slashes even on Windows. A named write and a command must
+  // update the very same snapshot that begin() took for that checkout.
+  const members = copies && new Map(copies.map((p) => [folderKey(p), p]));
+  /** @type {Map<string,string>} */
+  const heads = new Map();
+  let missingRound = false;
+  /** @type {Set<string>} */
+  const incomplete = new Set();
+  const rememberSet = () => {
+    if (!copies || !turnId) return;
+    const complete = !missingRound && !unplaced.size && copies.every((p) => heads.has(p) && last.has(p) && !incomplete.has(p) && !broken.has(p) && !missed.has(p));
+    const commits = complete ? Object.fromEntries(copies.map((p) => [relative(root, p).split(sep).join("/"), { head: heads.get(p), at: last.get(p) }])) : null;
+    memory.recordWorktreeSnapshot?.(turnId, commits);
+  };
+  const folder = () => (folderAsked ||= copies ? Promise.resolve(null) : placeOf(root).then((p) => p.place));
   /** @param {string} path */
   const placeOfPath = (path) => {
     let p = places.get(path);
-    if (!p) places.set(path, (p = placeOf(path)));
+    if (!p) {
+      p = placeOf(path);
+      if (members) p = p.then((r) => {
+        const place = r.place && members.get(folderKey(r.place));
+        return place ? { ...r, place } : r;
+      });
+      places.set(path, p);
+    }
     return p;
   };
   /** The folder and the places the chat follows. */
   const followed = async () => {
+    if (copies) return copies;
     const f = await folder();
     // One whose folder is gone holds nothing to snapshot, and is no failure to say.
     const rest = /** @type {string[]} */ (memory.placesOf?.(chainId) || []).filter((p) => existsSync(p));
@@ -139,6 +165,13 @@ export function createTurnTree({ memory, chainId, turnId, turnNo, root, from = n
     if (broken.has(place)) return null;
     const f = await folder();
     const s = await snapshotTree(place, { name: place === f ? name : `${name}-in-${placeKey(place)}`, previous: parent === undefined ? lastOf(place) : parent, message, keep, signal, ...(timeoutMs ? { timeoutMs } : {}) });
+    if (copies) {
+      if (!s.ok || !s.at || !s.head || s.left?.length) incomplete.add(place);
+      else {
+        heads.set(place, s.head);
+        incomplete.delete(place);
+      }
+    }
     if (!s.ok) {
       if (s.timedOut && leave) broken.set(place, s.error || "unknown");
       return s;
@@ -151,10 +184,11 @@ export function createTurnTree({ memory, chainId, turnId, turnNo, root, from = n
     /** The folder and each followed place as the turn begins, where they differ from where the chain left them. */
     async begin({ timeoutMs = BEGIN_TIMEOUT_MS, signal = null } = {}) {
       for (const place of await followed()) {
-        const s = await snap(place, { name: refName("start"), message: `Filament: the working tree as session ${chainId}'s turn ${turnNo} began`, keep: false, leave: false, timeoutMs, signal });
+        const s = await snap(place, { name: refName("start"), message: `Filament: the working tree as session ${chainId}'s turn ${turnNo} began`, keep: !!copies, leave: false, timeoutMs, signal });
         // One the request's end abandoned is the stop's to say.
         if (s && !s.ok && !signal?.aborted) unsaid.push({ place, error: s.error || "unknown", ...(s.timedOut ? { timedOut: true } : {}) });
       }
+      rememberSet();
     },
     /**
      * The places a round's hand is about to write in, as they stand before it runs: each once a round. `paths` the
@@ -175,7 +209,7 @@ export function createTurnTree({ memory, chainId, turnId, turnNo, root, from = n
         let at = open.get(place);
         if (!at) {
           at = queue.then(async () => {
-            const s = await snap(place, { name: refName(`${round}-before`), message: `Filament: the working tree before session ${chainId}'s turn ${turnNo}, round ${round}`, keep: false, timeoutMs, signal });
+            const s = await snap(place, { name: refName(`${round}-before`), message: `Filament: the working tree before session ${chainId}'s turn ${turnNo}, round ${round}`, keep: !!copies, timeoutMs, signal });
             if (s && !s.ok && !signal?.aborted) unsaid.push({ place, error: s.error || "unknown", ...(s.timedOut ? { timedOut: true } : {}) });
             return s?.ok && s.at ? s.at : null;
           });
@@ -192,6 +226,8 @@ export function createTurnTree({ memory, chainId, turnId, turnNo, root, from = n
      * repository is kept by its path, with no snapshot. A round that names nothing it wrote snapshots the folder.
      */
     async take(round, { own = [], command = false, writes = [], timeoutMs, signal = null } = {}) {
+      // If this capture or its final save fails, the previous snapshot can no longer stand for this turn.
+      if (copies && turnId) memory.recordWorktreeSnapshot?.(turnId, null);
       /** @type {Taken} */
       const out = { rows: [], snapshots: [], errors: unsaid.splice(0) };
       const f = await folder();
@@ -278,7 +314,10 @@ export function createTurnTree({ memory, chainId, turnId, turnNo, root, from = n
       }
       for (const [agent, paths] of named.get("") || [])
         out.rows.push({ place: "", round, agent, before: null, after: null, base: "none", own: [...new Set(paths)], command: false });
-      for (const row of out.rows) memory.recordRoundChange?.(turnId, row);
+      for (const row of out.rows) {
+        if (memory.recordRoundChange?.(turnId, row) == null) missingRound = true;
+      }
+      rememberSet();
       return out;
     },
     /** Where each place stands as the turn goes on: a pause parks it, and the turn that answers continues there. */

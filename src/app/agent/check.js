@@ -172,7 +172,7 @@ const RED_ALREADY_LINES = 10;
  */
 /**
  * @typedef {{ kind: "passed" | "red" | "reason", runs: FolderRun[], ruled: string[] }
- *   | { kind: "undone", runs: FolderRun[], ruled: string[], broke: FolderRun, back: { n: number } | { twice: true } | { why: string } }
+ *   | { kind: "undone", withheld?: true, runs: FolderRun[], ruled: string[], broke: FolderRun, back: { n: number } | { twice: true } | { why: string } }
  *   | { kind: "stuck", runs: FolderRun[], ruled: string[], broke: FolderRun, conflicts: { path: string, why: string }[], stuck?: string[] }
  *   | { kind: "not", words: string }
  *   | { kind: "late", command: string, ms: number }
@@ -280,6 +280,10 @@ export function folderTail(c) {
  */
 export function undoneText(target, c) {
   const back = c.back;
+  if (c.withheld) {
+    const next = "n" in back ? "The worker will try again." : "The change is still waiting for review.";
+    return `${brokeWords(c.broke, target)} Filament left every repository unchanged. ${next}${endOf(String(c.broke.after.output), RED_LINES)}`;
+  }
   const where =
     "n" in back
       ? `The change went back to its worker with the output (the ${back.n === 1 ? "first" : "second"} time), its worktree rebased onto your folder; its report comes again as a message. If it is the check that is wrong — flaky, say — apply the change with reason once it reports.`
@@ -326,6 +330,7 @@ export function folderCheckNote(c) {
 /** The record's words of an apply Filament undid. @param {string} target @param {Extract<FolderCheck, { kind: "undone" }>} c */
 export function undoneNote(target, c) {
   const b = c.broke;
+  if (c.withheld) return `The combined check ${q(b.command)} failed. Filament left ${target}'s changes pending.`;
   const back = c.back;
   const how = "n" in back ? `sent back, ${back.n} of ${CHECK_RETURNS}` : "twice" in back ? "not sent back: it went back twice already" : `not sent back: ${back.why}`;
   return `agent: sub-agent ${target}'s changes undone — ${b.own ? `its own check ${q(b.command)} failed in the folder` : `${q(b.command)} failed with them and passed without`} (${how})`;

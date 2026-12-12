@@ -10,6 +10,7 @@ import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { icon } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
+import { pickRepositories } from "../lib/repositories.js";
 import { branchWords, pathLike } from "../lib/labels.js";
 import { gitMovedFor } from "../lib/git-moved.js";
 import { createCopyLine } from "../worktree-copy.js";
@@ -169,8 +170,8 @@ export function makeWords(plan, like = "") {
  * The row's control, the line under it and the sentence's folder. `chat`: the unborn chat the choice is held on;
  * `folder`: the chooser's; `text`: the message as typed; `changed`: the choice moved, for the Start board to weigh it
  * again (GWC-118).
- * @param {{ chat: () => any, folder: () => string, text: () => string, changed: () => void }} cb
- * @returns {{ control: HTMLElement, line: HTMLElement, where: HTMLElement, refresh: () => void, moved: (msg: any) => boolean, draftChanged: () => void }}
+ * @param {{ chat: () => any, folder: () => string, text: () => string, model?: () => string, ready?: () => void, changed: () => void }} cb
+ * @returns {{ control: HTMLElement, line: HTMLElement, where: HTMLElement, refresh: () => void, moved: (msg: any) => boolean, modelChanged: () => void, draftChanged: () => void }}
  */
 export function createWorksIn(cb) {
   const glyph = (/** @type {Parameters<typeof icon>[0]} */ name) => h("span", { class: "works-in-ic", html: icon(name) });
@@ -183,7 +184,8 @@ export function createWorksIn(cb) {
   const nameIn = /** @type {HTMLInputElement} */ (h("input", { class: "works-in-name", type: "text", spellcheck: "false", maxlength: "60", "aria-label": "The new worktree's branch" }));
   const nameWrap = h("label", { class: "works-in-namechip hidden", title: "The new worktree's branch: made from your message until you type one" }, glyph("gitBranch"), nameIn);
   const note = h("span", { class: "works-in-note" });
-  const control = h("div", { class: "works-in-ctl" }, seg, nameWrap, note);
+  const repos = h("button", { class: "ghost sm works-in-repos hidden", type: "button", "aria-haspopup": "dialog", onclick: pick }, "Repositories…");
+  const control = h("div", { class: "works-in-ctl" }, seg, repos, nameWrap, note);
   const say = h("p", { class: "works-in-say" });
   const mark = h("span", { class: "works-in-mark" });
   // What the new worktree gets a copy of (HarnessV4_Four_Plan FO-D34): the paths left on ride the choice as `copy`.
@@ -196,7 +198,7 @@ export function createWorksIn(cb) {
     },
     changed: () => {
       const c = unborn();
-      if (!c?.worksIn?.make) return;
+      if (!c?.worksIn?.make || c.worksIn.repositories) return;
       const paths = copy.paths();
       if (paths) c.worksIn.copy = paths;
       else delete c.worksIn.copy;
@@ -228,12 +230,19 @@ export function createWorksIn(cb) {
 
   function paint() {
     const c = unborn();
+    control.inert = !!c?.making;
     const current = !!(c && read && read.folder === cb.folder());
     const repo = current && !!read?.answer?.ok;
-    seg.classList.toggle("hidden", !repo);
-    const choice = repo ? c.worksIn : null;
+    const multi = !!c?.worksIn?.repositories;
+    repos.classList.toggle("hidden", !c || !cb.folder());
+    repos.textContent = multi ? "Repositories (" + c.worksIn.repositories.ids.length + ")…" : "Repositories…";
+    repos.setAttribute("aria-pressed", String(multi));
+    seg.classList.toggle("hidden", !repo && !multi);
+    newBtn.classList.toggle("hidden", !repo);
+    copy.el.classList.toggle("set-hidden", multi);
+    const choice = repo || multi ? c.worksIn : null;
     const w = worksInWords(choice, here(), cb.folder());
-    for (const [b, on] of /** @type {[HTMLElement, boolean][]} */ ([[hereBtn, w.on === "here"], [otherBtn, w.on === "other"], [newBtn, w.on === "new"]])) {
+    for (const [b, on] of /** @type {[HTMLElement, boolean][]} */ ([[hereBtn, w.on === "here"], [otherBtn, w.on === "other"], [newBtn, !multi && w.on === "new"]])) {
       b.classList.toggle("is-on", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
     }
@@ -244,8 +253,8 @@ export function createWorksIn(cb) {
     // nothing, until the places came).
     const waits = !current && !!c && !!reading && reading === cb.folder();
     // No folder chosen: the chat works in Everything (app.js readySession), and a repository's places wait for a project.
-    note.textContent = !cb.folder() && c ? OUTSIDE_WORDS : waits ? "Reading the repository…" : !current ? "" : !repo ? "Not a git repository: it works in the folder itself." : w.note;
-    where.textContent = current ? whereWords(cb.folder(), here()) : cb.folder();
+    note.textContent = multi ? "" : !cb.folder() && c ? OUTSIDE_WORDS : waits ? "Reading the repository…" : !current ? "" : !repo ? "Not a git repository: it works in the folder itself." : w.note;
+    where.textContent = multi ? c.worksIn.root || cb.folder() : current ? whereWords(cb.folder(), here()) : cb.folder();
     nameWrap.classList.toggle("hidden", !choice?.make);
     line.classList.toggle("hidden", !choice?.make);
     // A name Filament made is shown even in the focused field (it gave way to a free one): the field never names
@@ -262,6 +271,9 @@ export function createWorksIn(cb) {
   async function load() {
     const folder = cb.folder();
     const c = unborn();
+    const mine = ++seq;
+    reading = "";
+    if (c?.making) return paint();
     if (c?.worksIn && c.worksIn.folder !== folder) {
       delete c.worksIn;
       cb.changed();
@@ -270,7 +282,7 @@ export function createWorksIn(cb) {
       read = null;
       return paint();
     }
-    const mine = ++seq;
+
     reading = folder;
     paint();
     let answer = null;
@@ -279,30 +291,99 @@ export function createWorksIn(cb) {
     } catch {
       answer = null;
     }
-    if (mine !== seq) return;
+    if (mine !== seq || c !== unborn() || c.making || folder !== cb.folder()) return;
     reading = "";
     read = { folder, answer };
     // A worktree chosen before the Start drew — the Space's New lane…, Pick up…, Reproduce… — where git reads no
     // repository: the row hides its choices and says the chat works in the folder itself, so the choice goes, and the
     // send does what the row says (d-word, 11-12: the hidden choice rode the create, refused 409 with no chat made).
-    if (c.worksIn && !answer?.ok && unborn() === c) {
+    if (c.worksIn && !c.worksIn.repositories && !answer?.ok && unborn() === c) {
       delete c.worksIn;
       cb.changed();
     }
     paint();
     if (c.worksIn?.make) {
       check(0);
-      copy.refresh();
+      if (!c.worksIn.repositories) copy.refresh();
     }
+  }
+
+  function pick() {
+    const c = unborn();
+    const folder = cb.folder();
+    if (!c || c.making || !folder) return;
+    const choice = c.worksIn;
+    const current = () => c === unborn() && !c.making && choice === c.worksIn && folder === cb.folder();
+    pickRepositories(folder, {
+      selected: choice?.repositories,
+      saved: () => { if (current() && choice?.repositories) check(0); },
+      choose: (repositories) => {
+        if (!current()) return;
+        const next = choice?.given ? givenWorktreeChoice(folder, choice.given) : newWorktreeChoice(folder, cb.text());
+        if (choice?.typed) Object.assign(next, { name: choice.name, typed: true });
+        choose({ ...next, repositories });
+      },
+    });
+  }
+
+  /** @param {any} c @param {number} mine */
+  async function checkSet(c, mine) {
+    const choice = c.worksIn;
+    const { folder: cwd, name, repositories, previewModel: model } = choice;
+    const current = () => mine === checkSeq && unborn() === c && c.worksIn === choice && cwd === cb.folder();
+    try {
+      const plan = await api("/git/repositories/preview", { method: "POST", body: { cwd, name, repositories, model } });
+      if (!current()) return;
+      if (model !== cb.model?.()) return check(0);
+      const taken = plan.name !== name && choice.typed;
+      say.replaceChildren(...plan.members.map((/** @type {any} */ m) => {
+        const edits = m.uncommitted ? " · " + m.uncommitted + " uncommitted " + (m.uncommitted === 1 ? "file stays here" : "files stay here") : "";
+        const sub = m.submodules ? " · " + m.submodules + " submodule(s)" : "";
+        return h("span", { class: "repo-preview" }, h("b", {}, m.folder),
+          " · " + (m.from || "HEAD") + " @" + m.base.slice(0, 8) + edits + sub,
+          h("small", {}, "→ " + m.dest),
+          taken && m.conflict ? h("small", { class: "repo-error" }, "Branch name already in use") : null);
+      }));
+      if (taken) {
+        choice.problem = "That branch or folder is taken.";
+        mark.replaceChildren(choice.problem, h("button", { class: "ghost sm works-in-use", type: "button", onclick: () => setName(plan.name, true) }, "Use " + plan.name));
+      } else {
+        choice.name = plan.name;
+        choice.preview = plan.preview;
+        choice.root = plan.root;
+        mark.textContent = "Creates " + plan.name + " in each repository when you send.";
+        paint();
+      }
+    } catch (/** @type {any} */ e) {
+      if (!current()) return;
+      choice.problem = e.message || String(e);
+      mark.replaceChildren(choice.problem, h("button", { class: "ghost sm", type: "button", onclick: () => check(0) }, "Check again"));
+    }
+    mark.classList.toggle("is-bad", !!choice.problem);
+    cb.ready?.();
   }
 
   /** Ask the server about the new worktree's name, after `delay` ms (GW-D44). @param {number} delay */
   function check(delay) {
     clearTimeout(checkTimer);
+    const mine = ++checkSeq;
+    const choice = unborn()?.worksIn;
+    if (choice?.repositories) {
+      delete choice.preview;
+      delete choice.root;
+      where.textContent = cb.folder();
+      delete choice.problem;
+      choice.previewModel = cb.model?.();
+      say.replaceChildren();
+      mark.textContent = "Checking repositories…";
+      mark.classList.remove("is-bad");
+      cb.ready?.();
+    }
     checkTimer = Number(setTimeout(async () => {
       const c = unborn();
-      if (!c?.worksIn?.make) return;
-      const mine = ++checkSeq;
+      if (!c?.worksIn?.make || c.making) return;
+      if (mine !== checkSeq) return;
+      if (c.worksIn.repositories) return checkSet(c, mine);
       const folder = cb.folder();
       let plan;
       try {
@@ -333,7 +414,7 @@ export function createWorksIn(cb) {
    */
   function setName(name, typed) {
     const c = unborn();
-    if (!c?.worksIn?.make) return;
+    if (!c?.worksIn?.make || c.making) return;
     c.worksIn.name = name;
     c.worksIn.typed = typed;
     if (!typed) {
@@ -360,16 +441,19 @@ export function createWorksIn(cb) {
   /** @param {any} choice */
   function choose(choice) {
     const c = unborn();
-    if (!c) return;
+    if (!c || c.making) return;
+    clearTimeout(checkTimer);
+    checkSeq++;
     if (choice) c.worksIn = { ...choice, folder: cb.folder() };
     else delete c.worksIn;
+    cb.ready?.();
     say.textContent = "";
     mark.replaceChildren();
     paint();
     cb.changed();
     if (c.worksIn?.make) {
       check(0);
-      copy.refresh();
+      if (!c.worksIn.repositories) copy.refresh();
       nameIn.focus();
       nameIn.select();
     }
@@ -378,7 +462,7 @@ export function createWorksIn(cb) {
   /** A new worktree, named from the message; pressed again while chosen, it stays as it is. */
   function makeNew() {
     const c = unborn();
-    if (!c || c.worksIn?.make) return;
+    if (!c || (c.worksIn?.make && !c.worksIn.repositories)) return;
     choose(newWorktreeChoice(cb.folder(), cb.text()));
   }
 
@@ -410,6 +494,11 @@ export function createWorksIn(cb) {
     moved: (/** @type {any} */ msg) => !!read && gitMovedFor(msg, "places", [read.folder, read.answer?.cwd, read.answer?.main]),
     // The message moved: a name Filament made follows it (GW-D44, GWC-102), never to an emptied one. A name the Space
     // gave (Reproduce…'s `repro/play-91`, S7-D2) stays as it is.
+    modelChanged: () => {
+      const choice = unborn()?.worksIn;
+      if (!unborn()?.making && choice?.repositories && choice.previewModel !== cb.model?.()) check(0);
+      cb.ready?.();
+    },
     draftChanged: () => {
       const c = unborn();
       if (!c?.worksIn?.make || c.worksIn.typed || c.worksIn.given) return;

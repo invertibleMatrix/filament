@@ -73,6 +73,7 @@ import { stripMemoryBlocks } from "../../services/memory/brain.js";
 import { createLearnedPermissions } from "../../services/memory/permissions.js";
 import { loopbackHost } from "../../services/config/store.js";
 import { createTurnTree } from "../turn-tree.js";
+import { worktreeFolders } from "../worktree-folders.js";
 import { listWorktrees } from "../../adapters/git/places.js";
 import { folderHung, folderThere } from "../../adapters/git/folder-there.js";
 import { linkedIn, worktreeEnv } from "../agent-permits.js";
@@ -979,7 +980,13 @@ export function createAgentLoopTurn(deps) {
     // gets ready (`worktreeReads`, before the loop starts); a run whose mode may let it write gets none, and nothing of it
     // reaches the prompt.
     // Fenced, those their fence refuses are left out, as the added folders are.
-    const worktreesListed = fixedMode === "read-only" ? worktreeReadsOf(cfg, root, whose).then((l) => (fenced ? l.filter((f) => !deps.agentsFolder?.(f, agentDevice)) : l)) : null;
+    const setId = host?.worktreeSet || ((sessionChain || chainRef) && archiveOf?.worktreeSetOf?.(sessionChain || chainRef));
+    let checkouts = null;
+    if (setId) {
+      try { checkouts = worktreeFolders(archiveOf, setId, root); }
+      catch (/** @type {any} */ e) { return refuse(e.message, "agent: refused — worktree set unavailable"); }
+    }
+    const worktreesListed = !setId && fixedMode === "read-only" ? worktreeReadsOf(cfg, root, whose).then((l) => (fenced ? l.filter((f) => !deps.agentsFolder?.(f, agentDevice)) : l)) : null;
     /** @type {string[]} */
     let worktreeReads = [];
     // The session may switch tools off (`loop.tools`); the set and the prompt line naming the missing ones are frozen
@@ -1115,7 +1122,8 @@ export function createAgentLoopTurn(deps) {
     /** @param {string} line */
     const mcpSaid = (line) => void (rec.changes ||= []).push(line);
     // A worker's servers of its own, in its worktree, say no question or sampling is served: nobody answers its cards yet.
-    const mcpHandlers = turnHandlers(mcpRoot, mcpSaid, { asks: !ownMcp });
+    const roots = checkouts?.roots || mcpRoot;
+    const mcpHandlers = turnHandlers(roots, mcpSaid, { asks: !ownMcp });
     /** The worker's own servers closed, each with its whole tree; nothing for any other turn's. */
     const mcpLetGo = () => (ownMcp ? mcpPool.close(mcpKey) : Promise.resolve());
     // A run that ends some other way than through the loop's end lets them go with its reply.
@@ -1138,8 +1146,9 @@ export function createAgentLoopTurn(deps) {
     // The chain's stored capture, read only where the session's is not held already.
     const storedEarly = () => (envChain && archiveOf?.metaOf && !environments?.holds(envAt) ? archiveOf.metaOf(envChain, ["environment"])?.environment : null);
     const environmentEarly = host?.fork || !environments || hooksFirst ? null : environmentFor(storedEarly()).catch(() => null);
-    const mcpServers = mcpSpecs.length ? await mcpPool.servers(mcpKey, ownMcp ? mcpSpecs.map(inWorktree) : mcpSpecs, { cwd: mcpRoot, handlers: mcpHandlers }) : [];
-    tellRoots(mcpRootsTold, mcpServers, mcpRoot);
+    const here = checkouts ? checkouts.servers(mcpSpecs, mcpSaid) : ownMcp ? mcpSpecs.map(inWorktree) : mcpSpecs;
+    const mcpServers = here.length ? await mcpPool.servers(mcpKey, here, { cwd: mcpRoot, handlers: mcpHandlers }) : [];
+    tellRoots(mcpRootsTold, mcpServers, roots);
     if (ownMcp) (rec.changes ||= []).push(`agent: the session's MCP servers run in this worker's own worktree (${root}), started for its run and closed with it`);
     // The chat's language servers (`lsp.servers` and its plugins', then Filament's own): each started in the folder the
     // turn works in at the lsp tool's first ask about a file it serves. A worker in its own worktree has its own there,

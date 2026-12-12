@@ -129,6 +129,7 @@ describe("the chip, in a stand-in page", () => {
   const had = {};
   const STUBS = {
     requestAnimationFrame: (/** @type {(t: number) => void} */ f) => setTimeout(() => f(0), 0),
+    HTMLElement: class {},
     MutationObserver: class { observe() {} disconnect() {} },
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
   };
@@ -322,6 +323,106 @@ describe("the chip, in a stand-in page", () => {
     w.draftChanged();
     await new Promise((r) => setTimeout(r, 300));
     assert.deepEqual([state.chat.worksIn.name, checks().length], ["rename-header", sent], "an emptied message keeps the made name");
+  });
+
+  test("the picker keeps workspace suggestions unselected and unavailable folders out of this chat", async () => {
+    const { w, state, ctl } = drawn();
+    serve = (u) => u.startsWith("/api/git/places?") ? PLACES : u.startsWith("/api/git/repositories?") ? {
+      revision: "v", members: [
+        { id: "a", folder: "/app", current: "main", branches: ["main", "dev"] },
+        { id: "b", folder: "/tools", current: "main", branches: ["main"] },
+        { id: "c", folder: "/missing", error: "Folder is missing" },
+      ], suggestions: [{ folder: "/external", workspace: "project.code-workspace" }], warnings: [], excluded: [],
+    } : u.endsWith("/preview") ? { name: "sample", root: "/sample", preview: "checked", members: [] } : null;
+    w.refresh();
+    await until(() => shown(w), "row");
+    state.chat.worksIn = givenWorktreeChoice(state.folder, "sample");
+    ctl.querySelector(".works-in-repos").dispatch("click");
+    const body = /** @type {any} */ (doc.document.body);
+    await until(() => body.querySelector(".repo-picker select"), "picker");
+    const picker = body.querySelector(".repo-picker");
+    assert.match(picker.textContent, /project.code-workspace/);
+    assert.match(picker.textContent, /Folder is missing/);
+    const [a, b, missing] = picker.querySelectorAll(".repo-path input");
+    assert.ok(missing.disabled && !missing.checked);
+    assert.ok(a.checked && b.checked);
+    b.checked = false;
+    b.dispatch("change");
+    const [branch, other] = picker.querySelectorAll("select");
+    assert.equal(other.disabled, true);
+    branch.value = "dev";
+    branch.dispatch("change");
+    const [, save, use] = body.querySelectorAll(".zc-dialog-foot button");
+    assert.equal(save.disabled, true);
+    assert.equal(use.disabled, false);
+    use.dispatch("click");
+    assert.deepEqual(state.chat.worksIn.repositories, { revision: "v", ids: ["a"], bases: { a: "dev" } });
+    assert.equal(asked.some((u) => u.includes("external") || u.endsWith("/repositories")), false);
+    await until(() => state.chat.worksIn.preview, "checked");
+    state.text = "Rename this";
+    w.draftChanged();
+    assert.equal(state.chat.worksIn.given, "sample");
+    assert.equal(state.chat.worksIn.name, "sample");
+  });
+
+  test("a places read finishing during creation cannot clear the checked selection", async () => {
+    const { w, state, ctl } = drawn();
+    const choice = state.chat.worksIn = { ...newWorktreeChoice(state.folder, state.text),
+      repositories: { revision: "v", ids: ["a"] }, root: "/work", preview: "checked" };
+    serve = (url) => url.startsWith("/api/git/places?") ? { ok: false } : null;
+    w.refresh();
+    state.chat.making = Promise.resolve();
+    w.refresh();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(ctl.inert, true);
+    assert.equal(choice.preview, "checked");
+    delete state.chat.making;
+    w.refresh();
+    assert.equal(ctl.inert, false);
+  });
+
+  test("a project outside Git keeps its set, checks typed conflicts and sends only the checked selection", async () => {
+    const { w, state, ctl, line, here } = drawn();
+    const repositories = { revision: "r", ids: ["a", "b"], bases: { b: "release" } };
+    const choice = state.chat.worksIn = /** @type {any} */ ({ ...newWorktreeChoice(state.folder, state.text), repositories });
+    let name = "fix-login-redirect-2";
+    serve = (url) => url.startsWith("/api/git/places?") ? { ok: false } : url === "/api/git/repositories/preview" ? {
+      name, root: "/work", preview: "token-" + name, members: [
+        { folder: "/app", dest: "/work/app", from: "main", base: "0123456789", uncommitted: 2 },
+        { folder: "/lib", dest: "/work/lib", from: "release", base: "abcdef9876", conflict: true },
+      ],
+    } : null;
+    w.refresh();
+    await until(() => asked.some((u) => u.startsWith("/api/git/places?")), "places read");
+    assert.equal(state.chat.worksIn, choice);
+    await until(() => choice.preview, "checked set");
+    assert.match(line.textContent, /release/);
+    assert.match(line.textContent, /2 uncommitted/);
+    assert.equal(choice.name, name);
+    assert.equal(checks().length, 0);
+    assert.equal(asked.some((u) => u.includes("template")), false);
+    const field = nameIn(ctl);
+    name = "fix-2";
+    field.value = "fix";
+    field.dispatch("input");
+    assert.equal(choice.preview, undefined);
+    await until(() => line.querySelector(".works-in-use"), "common free name");
+    assert.equal(w.where.textContent, state.folder, "no stale destination during a conflict");
+    assert.match(line.textContent, /lib/);
+    assert.equal(choice.preview, undefined);
+    line.querySelector(".works-in-use").dispatch("click");
+    await until(() => choice.preview, "accepted free name");
+    assert.deepEqual(sessionStartBody(state.chat, state.folder, "model").worktree, {
+      name, made: false, repositories, preview: "token-fix-2",
+    });
+    assert.equal(here.classList.contains("hidden"), false);
+    state.chat.making = Promise.resolve();
+    here.dispatch("click");
+    assert.equal(state.chat.worksIn, choice, "the submitted location stays fixed");
+    delete state.chat.making;
+    here.dispatch("click");
+    assert.equal(state.chat.worksIn, undefined);
+    assert.equal(shown(w), false);
   });
 
   test("a typed name stays, its taken name said with a free one to use (GWC-48, GWC-102)", async () => {

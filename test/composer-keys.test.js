@@ -178,6 +178,32 @@ describe("A message while the agent works (HS-D72)", () => {
 
   // (fails before: yes — the review of f50fcf6f9: a refused send set the box to its own words, so of two sends the page
   // refused only the second came back, "second", and words typed since a send went were lost to its refusal)
+  test("a failed checkout returns words and files to the originating Start after a switch", async () => {
+    for (const text of ["draft", "@pm check"]) {
+      const start = { chainId: null, cwd: "/project", turns: [], worksIn: { repositories: {}, preview: "seen" } };
+      const other = { chainId: null, cwd: "/elsewhere", turns: [] };
+      let shown = /** @type {any} */ (start);
+      const pending = Promise.withResolvers();
+      const b = box({ getChat: () => shown, onSend: () => pending.promise, onAsk: () => pending.promise });
+      await b.c.attachFiles([new File(["draft"], "draft.txt", { type: "text/plain" })]);
+      b.press(text);
+      assert.equal(b.ta.value, "");
+      shown = other;
+      b.c.setDraft("different", []);
+      await b.c.attachFiles([new File(["later"], "later.txt", { type: "text/plain" })]);
+      pending.resolve(false);
+      await settle();
+      assert.equal(b.ta.value, "different");
+      assert.equal(b.c.files()[0]?.name, "later.txt");
+      assert.equal(drafts.draftFilesFor(other)[0]?.name, "later.txt");
+      drafts.saveDraftFiles(other, []);
+      assert.equal(drafts.draftFor(start), text);
+      assert.equal(drafts.draftFilesFor(start)[0]?.name, "draft.txt");
+      drafts.saveDraft(start, "");
+      drafts.saveDraftFiles(start, []);
+    }
+  });
+
   test("a message the page refuses comes back before what the box holds by then: two refused keep both, and words and files put there since stay", async () => {
     /** @type {((ok: any) => void)[]} */
     const answer = [];
@@ -584,6 +610,7 @@ describe("the files attached in a chat's box are that chat's", () => {
     };
     const setFolder = chooserFolder(APP_SRC, scope);
     setFolder("C:/two");
+    assert.deepEqual(drafts.draftFilesFor({ chainId: null, cwd: "C:/one" }), []);
     assert.deepEqual(drafts.draftFilesFor({ chainId: null, cwd: "C:/two" }).map((f) => f.name), ["notes.txt"]);
     drafts.saveDraftFiles({ chainId: null, cwd: "C:/two" }, []);
   });
@@ -610,6 +637,52 @@ describe("the files attached in a chat's box are that chat's", () => {
     const setFolder = chooserFolder(APP_SRC, scope);
     setFolder("C:/two");
     assert.deepEqual([c.cwd, chip.value, read], ["C:/one", "C:/two", []], "the chip says the folder chosen, which the box's next message opens a new chat in; the chat stays where its session is made");
+  });
+
+  test("a coordinated checkout keeps its project even if the chooser finishes late", async () => {
+    const { APP_SRC } = await import("./helpers/app-lift.js");
+    const c = { id: "n", chainId: null, cwd: "C:/one", turns: [], making: Promise.resolve(), worksIn: { repositories: {} } };
+    const chip = { value: c.cwd, dispatchEvent: () => true };
+    const setFolder = chooserFolder(APP_SRC, {
+      folderIn: chip, chatOf: () => c, state: { currentId: c.id }, transcript: { refreshFolder() {} },
+    });
+    setFolder("");
+    assert.equal(chip.value, c.cwd);
+    setFolder("C:/two");
+    assert.equal(chip.value, c.cwd);
+  });
+
+  test("a checkout never takes files from or hands them back to a second Start in the same folder", async () => {
+    for (const ok of [true, false]) {
+      const first = { id: "a", chainId: null, cwd: "C:/same", turns: [], worksIn: { repositories: {}, preview: "seen" } };
+      const second = { id: "b", chainId: null, cwd: "C:/same", turns: [] };
+      let shown = /** @type {any} */ (first);
+      const pending = Promise.withResolvers();
+      const { ensureSession } = lift(["ensureSession", "makeSession"], {
+        ...drafts, state: { currentId: "other" }, applySessionView: NOOP, repositoryRefusal: () => "",
+        api: () => pending.promise, watchCheckout: (/** @type {any} */ _choice, /** @type {any} */ request) => request,
+      });
+      const b = box({ getChat: () => shown, onSend: () => ensureSession(first, "m").then(() => true, () => false) });
+      await b.c.attachFiles([notes()]);
+      b.press("first");
+      assert.ok("making" in first);
+      await b.c.attachFiles([new File(["next"], "next.txt", { type: "text/plain" })]);
+      shown = second;
+      assert.deepEqual(drafts.draftFilesFor(second), [], "a second Start opens without the pending chat's files");
+      b.c.setDraft("second", []);
+      await b.c.attachFiles([new File(["other"], "other.txt", { type: "text/plain" })]);
+      if (ok) pending.resolve({ id: "created", cwd: "C:/set" });
+      else pending.reject(new Error("Checkout failed"));
+      await settle();
+      assert.equal(first.chainId, ok ? "created" : null);
+      assert.deepEqual(drafts.draftFilesFor(first).map((f) => f.name), ok ? ["next.txt"] : ["notes.txt", "next.txt"]);
+      assert.deepEqual(drafts.draftFilesFor(second).map((f) => f.name), ["other.txt"]);
+      assert.equal(drafts.draftFor(second), "second");
+      for (const chat of [first, second]) {
+        drafts.saveDraftFiles(chat, []);
+        drafts.saveDraft(chat, "");
+      }
+    }
   });
 
   // (fails before: yes — the bug hunt of 10-30, UIS-1: a chat's first send left the files attached while its session

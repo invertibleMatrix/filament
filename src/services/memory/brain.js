@@ -2214,16 +2214,18 @@ export class MemoryBrain {
   /**
    * A request's conversation, read once when first asked: its scan (`createConversationScan`), the system text and the
    * project the request works in (`projectOf`).
-   * @param {{ format: string, body: any, responsesBody?: any, cwdHint?: string, acpCwd?: string }} req
+   * @param {{ format: string, body: any, responsesBody?: any, cwdHint?: string, acpCwd?: string, headers?: Record<string, any> }} req
    */
-  #readerOf({ format, body, responsesBody = null, cwdHint = "", acpCwd = "" }) {
+  #readerOf({ format, body, responsesBody = null, cwdHint = "", acpCwd = "", headers = {} }) {
     /** @type {{ scan: ReturnType<typeof createConversationScan>, systemText: string, project: ReturnType<typeof projectOf> } | null} */
     let read = null;
     return () => {
       if (!read) {
         const scan = createConversationScan(format, body, responsesBody);
         const systemText = scan.systemText();
-        read = { scan, systemText, project: projectOf({ systemText, cwdHint, acpCwd, mayAsk: this.mayAsk }) };
+        const chain = chainRefOf(headers);
+        const bound = chain && this.archive.worktreeProjectOf?.(chain);
+        read = { scan, systemText, project: bound || projectOf({ systemText, cwdHint, acpCwd, mayAsk: this.mayAsk }) };
       }
       return read;
     };
@@ -2235,7 +2237,7 @@ export class MemoryBrain {
    * @param {{ format: string, body: any, responsesBody?: any, headers?: Record<string, any>, cwdHint?: string, acpCwd?: string, model?: string }} req
    */
   excludedWhy({ format, body, responsesBody = null, headers = {}, cwdHint = "", acpCwd = "", model = "" }) {
-    const read = this.#readerOf({ format, body, responsesBody, cwdHint, acpCwd });
+    const read = this.#readerOf({ format, body, responsesBody, cwdHint, acpCwd, headers });
     return this.#capturedFor(this.cfg().capture, { headers, model, read });
   }
 
@@ -2373,6 +2375,8 @@ export class MemoryBrain {
    * @param {{ id: string, project_id: string | null }} head
    */
   #chatPlace(head) {
+    const bound = this.archive.worktreeProjectOf?.(head.id);
+    if (bound) return bound;
     const meta = this.archive.metaOf(head.id, ["tree", "cwd"]) || {};
     const own = meta.tree?.worktree ? String(meta.tree.worktree) : typeof meta.cwd === "string" ? meta.cwd : "";
     const folder = own || (head.project_id ? String(this.archive.getProject(head.project_id)?.cwd || "") : "");
@@ -2417,7 +2421,7 @@ export class MemoryBrain {
     // `nth` occurrence counts all come from `scan`, and `prepare` reuses the same object. See createConversationScan
     // for the profile that motivated it. The exclusion lists ask for the folder last (`capturedOut`): the scan is made
     // there, where a folder is excluded and the client and the model passed, else right after them.
-    const read = this.#readerOf({ format, body, responsesBody, cwdHint, acpCwd });
+    const read = this.#readerOf({ format, body, responsesBody, cwdHint, acpCwd, headers });
     const out = this.#capturedFor(capture, { headers, model, read });
     if (out && !keep) return skip(out);
     if (out) tr?.step("memory stays out", { why: out, note: "the chat keeps its turn: Filament composes its history from it, and memory does nothing else in it" });

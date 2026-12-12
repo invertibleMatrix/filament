@@ -43,7 +43,7 @@ export function agentsMark(rows) {
  * sub-agents' list read again, a model's name.
  * @typedef {{ ok: true } | { ok: false, error: string }} Done
  * @typedef {{ openSubagent: (id: string) => void, openChat: (chain: string) => void,
- *   stopSubagent: (id: string) => void, diffOf: (id: string) => Promise<{ diff: string }>,
+ *   stopSubagent: (id: string) => void, diffOf: (id: string, path?: string) => Promise<{ diff: string }>,
  *   preview: (id: string, choices?: Record<string, Choice>) => Promise<Preview>,
  *   apply: (id: string, choices?: Record<string, Choice>, yours?: Record<string, string>) => Promise<{ ok: true } | { ok: false, error: string, conflicts?: Conflict[], yours?: Record<string, string> }>,
  *   compare?: (id: string, path: string) => Promise<{ overlaps: import("../lib/apply-words.js").Overlap[], repo?: string, folder?: string | null }>,

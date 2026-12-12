@@ -1297,9 +1297,9 @@ function keptTo(flat, keeps) {
  * project (`spaceLayerOf`), between your defaults and the project's, read for its connectors and plugins only; what it
  * names counts as the project's in `sources`. `keeps`: what a thread's lead on another machine keeps it to, over every
  * layer (`keptTo`); `sources` still names the layer each value came from, and `kept` the knobs the lead held.
- * @param {{ global?: any, space?: any, project?: any, session?: any, keeps?: Record<string, any> | null }} layers @returns {Resolved}
+ * @param {{ global?: any, space?: any, project?: any, session?: any, keeps?: Record<string, any> | null, worktreeSet?: string | null }} layers @returns {Resolved}
  */
-export function resolveSettings({ global = {}, space = {}, project = {}, session = {}, keeps = null } = {}) {
+export function resolveSettings({ global = {}, space = {}, project = {}, session = {}, keeps = null, worktreeSet = null } = {}) {
   const g = readLayer(global, "global"), p = readLayer(project, "project"), s = readLayer(session, "session");
   const all = readLayer(space, "project");
   /** @type {Record<string, any>} */
@@ -1323,7 +1323,9 @@ export function resolveSettings({ global = {}, space = {}, project = {}, session
   if (sources[MCP_KNOB] !== "default")
     flat[MCP_KNOB] = serversOn(mergeServers([{ at: "global", list: g[MCP_KNOB] }, { at: "space", list: sp[MCP_KNOB] }, { at: "project", list: p[MCP_KNOB] }, { at: "session", list: s[MCP_KNOB] }]));
   // So do the folders it may also read, by path.
-  if (sources[FOLDERS_KNOB] !== "default") flat[FOLDERS_KNOB] = mergeFolders([g[FOLDERS_KNOB], p[FOLDERS_KNOB], s[FOLDERS_KNOB]]);
+  // A set contains every selected copy. Inherited folders would grant access back to the originals.
+  if (worktreeSet) flat[FOLDERS_KNOB] = [];
+  else if (sources[FOLDERS_KNOB] !== "default") flat[FOLDERS_KNOB] = mergeFolders([g[FOLDERS_KNOB], p[FOLDERS_KNOB], s[FOLDERS_KNOB]]);
   // And the plugins on, by id (HarnessV4_SpacesPlugins_Plan B3): what each brings is app/plugins.js's to add.
   if (sources[PLUGINS_ON] !== "default") flat[PLUGINS_ON] = mergePluginsOn([g[PLUGINS_ON], sp[PLUGINS_ON], p[PLUGINS_ON], s[PLUGINS_ON]]);
   // And your skills on, by name (HarnessV4_Skills_Plan S1-6), above the ones Filament turns on itself: their files are
@@ -1512,6 +1514,7 @@ function resolveChainEntry(archive, cfg, chainId) {
     project: snap.project,
     session,
     keeps: snap.keeps ? flatten(snap.keeps) : null,
+    worktreeSet: snap.worktreeSet,
   });
   const entry = { key, resolved: derivedFor(resolved, cfg, { model: snap.model }), redactor: /** @type {((text: string) => string) | null | undefined} */ (undefined) };
   byChain.delete(id);
@@ -1550,7 +1553,7 @@ export function resolveChainSettings(archive, cfg, chainId) {
   if (!chain) return null;
   const own = archive.chainSettings(chain.id);
   const session = archive.fenced?.(chain.id) ? { ...own, memory: { ...(own?.memory && typeof own.memory === "object" ? own.memory : {}), enabled: false, tools: false, briefing: false } } : own;
-  const resolved = resolveSettings({ ...chainBeneath(archive, cfg, chain), session, keeps: leadKeepsOf(archive, chain.id) });
+  const resolved = resolveSettings({ ...chainBeneath(archive, cfg, chain), session, keeps: leadKeepsOf(archive, chain.id), worktreeSet: archive.metaOf?.(chain.id, ["worktreeSet"])?.worktreeSet });
   return derivedFor(resolved, cfg, { model: chain.model });
 }
 

@@ -334,13 +334,23 @@ export function threadCardFacts(x) {
 /**
  * What the person's Bring back came to (POST /sessions/:id/bring-back), in its card's line: nothing new since its work
  * last came; its work onto its branch, with how many files git's conflict markers hold and how many stay off it; or,
- * refused, why — and that a later turn's end there asks for it again where it may come then.
+ * refused, why and whether Filament can retry.
  * @param {any} r  the route's answer, or its refusal's body
  * @returns {{ words: string, ok: boolean }}
  */
 export function broughtWords(r) {
-  if (!r?.ok) return { words: `Not brought back: ${String(r?.error || r?.why || "it was refused")}.${r?.again ? " It is asked for again as its next turn there ends." : ""}`, ok: false };
+  if (!r?.ok) {
+    const why = String(r?.error || r?.why || "it was refused").replace(/\.$/, "");
+    return { words: `Not brought back: ${why}.${r?.again ? " Filament retries pending work when the thread is idle." : ""}`, ok: false };
+  }
   const branch = r.branch || "its branch";
+  if (Array.isArray(r.tips) && r.tips.length) {
+    const scope = branch + " in " + r.tips.length + (r.tips.length === 1 ? " repository" : " repositories");
+    const result = r.moved ? "Review " + scope + " before merging." : "No new commits on " + scope + ".";
+    const marked = r.marked?.length ? " Check conflict markers in " + count(r.marked.length, "file") + "." : "";
+    const left = r.left?.length ? " Filament left out " + count(r.left.length, "file") + "." : "";
+    return { words: result + marked + left, ok: true };
+  }
   if (!r.moved) return { words: `Nothing new came: ${branch} holds what it changed there.`, ok: true };
   const marked = Array.isArray(r.marked) ? r.marked.length : 0;
   const left = Array.isArray(r.left) ? r.left.length : 0;

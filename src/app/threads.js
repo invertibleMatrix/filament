@@ -57,7 +57,7 @@ const tooDeep = (from) =>
  */
 /**
  * A worktree made for a thread, as places.js `ownWorktree` makes one: what takes it back, and where the chat works in it.
- * @typedef {{ main: string, folder: string, branch: string, cwd: string, place: string }} ThreadTree
+ * @typedef {{ main: string, folder: string, branch: string, cwd: string, place: string, setId?: string }} ThreadTree
  */
 /**
  * What a start made for its thread beside its chat, which goes back with a thread that did not start: the folders it
@@ -89,6 +89,7 @@ const tooDeep = (from) =>
  *   sessions: { create: (args: any) => any, launchInfo: (id: string) => any, settingsOf: (id: string) => any, folderProject: (cwd: string) => { home: string, projectId: string, known: boolean },
  *     besideFacts: (id: string) => { busy: boolean, asking?: boolean, last: { text: string, why: string, failed?: boolean, stopped?: boolean, endedAt?: number | null } | null } },
  *   archive: () => any,
+ *   worktreeSets?: () => ReturnType<typeof import("./worktree-sets.js").createWorktreeSets>,
  *   registry: () => any,
  *   chatEffortOf: (model: string, wanted: string, asked: boolean) => { name: string, effort: string | null },
  *   postTurn: (chainId: string, body: any) => Promise<{ status: number, body: any }>,
@@ -259,9 +260,16 @@ export function createThreads(deps) {
   };
   /**
    * A worktree made for a thread that is not there to use it goes back, its branch with it (places.js `takeBack`): what
-   * stays is logged. @param {{ main: string, folder: string, branch: string } | null | undefined} tree
+   * stays is logged. @param {{ main: string, folder: string, branch: string, setId?: string } | null | undefined} tree
    */
   const takeBackTree = async (tree) => {
+    if (tree?.setId) {
+      try {
+        if (!deps.worktreeSets) throw new Error("Worktree sets are unavailable.");
+        await deps.worktreeSets().discard(tree.setId);
+      } catch (/** @type {any} */ e) { log("warn", "threads: the worktree set stays in " + tree.folder + " (" + e.message + ")"); }
+      return;
+    }
     if (!tree || !deps.places) return;
     const stays = await deps.places.takeBack(tree).catch((/** @type {any} */ e) => String(e?.message || e));
     log(stays ? "warn" : "info", `threads: the worktree ${tree.folder} taken back${stays ? `; ${stays}` : ""}`);
@@ -269,7 +277,7 @@ export function createThreads(deps) {
   /** A kept start's worktree, as `keepStart` wrote it; null for none. @param {any} t */
   const keptTree = (t) =>
     t && typeof t === "object" && typeof t.main === "string" && typeof t.folder === "string" && typeof t.branch === "string" && t.main && t.folder && t.branch
-      ? { main: t.main, folder: t.folder, branch: t.branch }
+      ? { main: t.main, folder: t.folder, branch: t.branch, ...(typeof t.setId === "string" ? { setId: t.setId } : {}) }
       : null;
   /**
    * A start's folder that is not there, made: the folders created for it, deepest first, from it up to the first that
@@ -462,7 +470,7 @@ export function createThreads(deps) {
    * "missing" for one to be made); whether a project holds it, and whether it is its starter's own — or the refusal, in
    * words.
    * @param {any} info  the starter's launch info @param {ThreadStart} input
-   * @returns {{ folder: string, named: boolean, there: { ok: boolean, why: string | null }, known: boolean, own: boolean }}
+   * @returns {{ folder: string, named: boolean, there: { ok: boolean, why: string | null }, known: boolean, own: boolean, setId: string | null }}
    */
   const placeOf = (info, input) => {
     const named = folderIn(input.folder);
@@ -474,7 +482,10 @@ export function createThreads(deps) {
       const parent = deps.folderOk(nearest(folder));
       if (!parent.ok) throw refused(403, `the thread cannot work in ${folder}: ${parent.why === "outside" ? "it is under no folder listed in agentLoop.roots" : parent.why}`);
     }
-    return { folder, named: !!named, there, known: there.ok ? deps.sessions.folderProject(folder).known : false, own: normalizeCwd(folder) === normalizeCwd(info.cwd) };
+    const own = normalizeCwd(folder) === normalizeCwd(info.cwd);
+    const setId = own && info.worktreeSet ? info.worktreeSet : null;
+    if (setId && (!there.ok || !deps.worktreeSets)) throw refused(409, "The starter's worktree set is unavailable.");
+    return { folder, named: !!named, there, known: !!setId || (there.ok && deps.sessions.folderProject(folder).known), own, setId };
   };
   /**
    * The worktree of its own a thread works in, in place of its starter's folder (`start`): made from that folder's last
@@ -662,6 +673,7 @@ export function createThreads(deps) {
         ...(metaCard ? { meta: { tag: metaCard.tag, name: metaCard.name, may: metaCard.may, shipped: metaCard.shipped, ...(typeof metaCard.meta === "boolean" ? { custom: !metaCard.meta } : {}) } } : {}),
         folder: String(input.folder ?? "").trim(),
         cwd: String(info.cwd || ""),
+        ...(info.worktreeSet ? { worktreeSet: info.worktreeSet } : {}),
       };
       return { there, starter, brief, title, stands, lead: null, place: null, metaCard };
     }
@@ -841,10 +853,12 @@ export function createThreads(deps) {
         // orchestrator such as Bug Hunter) shares the folder and reads uncommitted edits while preserving `readsAs`; one
         // run as a Custom agent works in the starter's mode, whatever its card's level.
         const reads = loop.permissions === "read-only" || holdsToReading(metaCard);
-        const own = !place.named && there.ok && !reads && deps.places ? await ownTree(folder, title) : null;
-        const tree = own?.tree ?? null;
+        const separate = !place.named && there.ok && !reads;
+        const own = !place.setId && separate && deps.places ? await ownTree(folder, title) : null;
+        /** @type {ThreadTree | null} */
+        let tree = own?.tree ?? null;
         const shares = place.named ? (place.own ? "named" : null) : reads ? "reads" : (own?.shares ?? null);
-        const cwd = tree ? tree.cwd : folder;
+        let cwd = tree ? tree.cwd : folder;
         /** The project made with the chat, for a folder no project held: null where one held it, or none is there now. */
         const projectMade = () => {
           if (place.known) return null;
@@ -858,7 +872,23 @@ export function createThreads(deps) {
         /** @type {{ id: string }} */
         let chat;
         try {
-          chat = deps.sessions.create({ cwd, model: lead.name, title, settings, thread: starter.id });
+          const args = { model: lead.name, title, settings, thread: starter.id };
+          if (place.setId) {
+            if (!deps.worktreeSets) throw refused(409, "Worktree sets are unavailable.");
+            const sets = deps.worktreeSets();
+            if (separate) {
+              const child = await sets.derive(place.setId, folder, threadBranch(title, Date.now()), {
+                signal: ctx.signal,
+                bind: (set) => deps.sessions.create({ ...args, cwd: set.root, worktreeSet: set }).id,
+              });
+              chat = { id: child.owner };
+              cwd = child.root;
+              tree = { main: folder, folder: cwd, branch: child.name, cwd, place: folder, setId: child.id };
+            } else {
+              const set = await sets.ready(place.setId, folder);
+              chat = deps.sessions.create({ ...args, cwd: set.root, worktreeSet: set });
+            }
+          } else chat = deps.sessions.create({ ...args, cwd });
         } catch (e) {
           await takeBackTree(tree);
           await takeBackMade({ ...ours, project: projectMade() });
@@ -871,7 +901,7 @@ export function createThreads(deps) {
         // Its worktree, kept on its chat for as long as the chat is (`threadTree`), apart from its start's record, which
         // goes once the start is settled: what archiving the thread puts away and bringing it back makes again
         // (app/thread-archive.js). A chat with none shares a folder that is not Filament's to put away.
-        if (tree)
+        if (tree && !tree.setId)
           try {
             deps.archive().mergeMeta(chat.id, { threadTree: { main: tree.main, folder: tree.folder, branch: tree.branch, place: tree.place } });
           } catch (/** @type {any} */ e) {
@@ -887,13 +917,13 @@ export function createThreads(deps) {
           }
         // Kept before the brief is posted, the reply owed before its turn can end: a turn that ends within the post's
         // wait, and a restart, find both.
-        const treeKept = tree ? { main: tree.main, folder: tree.folder, branch: tree.branch } : null;
+        const treeKept = tree ? { main: tree.main, folder: tree.folder, branch: tree.branch, ...(tree.setId ? { setId: tree.setId } : {}) } : null;
         /** @type {{ starter: string, title: string, notify: boolean, content: unknown[], answered?: boolean, tree?: { main: string, folder: string, branch: string }, made?: ThreadMade }} */
         let kept = { starter: starter.id, title, notify, content, ...(treeKept ? { tree: treeKept } : {}), ...(madeKept ? { made: madeKept } : {}) };
         keepStart(chat.id, kept);
         // Its project's template copied in, as a new chat's worktree has it: its first turn waits for the copy. One that
         // cannot begin leaves the thread on the branch as made.
-        if (tree)
+        if (tree && !tree.setId)
           try {
             deps.places?.template?.(chat.id, tree);
           } catch (/** @type {any} */ e) {

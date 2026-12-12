@@ -274,6 +274,7 @@ const commandOf = (args) => {
  * @property {string | null} [parent]  what the tree was compared with: `previous` where the repository has it, else
  *   HEAD (null in a repository with no commit yet)
  * @property {string | null} [at]  the commit that holds the tree as it stands: the new one, or `parent` it equals
+ * @property {string | null} [head]  HEAD when the working tree was read, independent of a previous snapshot
  * @property {string} [index]  `keepIndex`'s: the temporary index the tree was written from, kept
  * @property {{ path: string, kind: "link" | "repository" }[]} [left]  the folders the tree was taken without, where git's
  *   add of the work tree failed on them (`stoppersOf`), each by its path from the top
@@ -743,7 +744,7 @@ export async function snapshotTree(folder, { name, previous = null, message = ""
   /** The folders the add left out so that it could be made at all (`stoppersOf`). @type {{ path: string, kind: "link" | "repository" }[]} */
   let left = [];
   /** The kept index (`keepIndex`) and what was left out, named on an answer that holds the tree. */
-  const kept = () => ({ ...(keepIndex ? ((indexKept = true), { index: env.GIT_INDEX_FILE }) : {}), ...(left.length ? { left } : {}) });
+  const kept = () => ({ head, ...(keepIndex ? ((indexKept = true), { index: env.GIT_INDEX_FILE }) : {}), ...(left.length ? { left } : {}) });
   try {
     const seeded = await seedIndex(run, found, env.GIT_INDEX_FILE);
     if (seeded && !Array.isArray(seeded)) return none(seeded.error, seeded.timedOut);

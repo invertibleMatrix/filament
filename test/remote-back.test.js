@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import * as send from "../src/adapters/git/send.js";
@@ -21,6 +21,7 @@ import { createDevices } from "../src/services/devices.js";
 import * as copiesModule from "../src/services/copies.js";
 import { COPIES, IDLE_MS, createCopies } from "../src/services/copies.js";
 import { removeDirs } from "./helpers/wait.js";
+import { transferSet } from "../src/core/transfer-set.js";
 
 /** @param {import("node:test").TestContext} t @param {string} name */
 const folder = (t, name) => {
@@ -49,9 +50,9 @@ const textOf = (f) => readFileSync(f, "utf8").replace(/\r\n/g, "\n");
  * status and body, as the client throws one. `now`: its clock; `before`: called with each call's path and body before it
  * is answered, `after` with its answer.
  * @param {import("node:test").TestContext} t
- * @param {{ now?: () => number, takes?: string[], before?: (path: string, body: any) => unknown, after?: (path: string, out: any) => unknown, capture?: typeof captureCopy, maxCopies?: number }} [o]
+ * @param {{ now?: () => number, takes?: string[], before?: (path: string, body: any) => unknown, after?: (path: string, out: any) => unknown, capture?: typeof captureCopy, checkout?: typeof checkoutCopy, maxCopies?: number }} [o]
  */
-const receiver = (t, { now = () => Date.now(), takes = ["transfer", "copy", "back", "repo"], before = () => {}, after = () => {}, capture = captureCopy, maxCopies = undefined } = {}) => {
+const receiver = (t, { now = () => Date.now(), takes = ["transfer", "copy", "back", "repo"], before = () => {}, after = () => {}, capture = captureCopy, checkout = checkoutCopy, maxCopies = undefined } = {}) => {
   const data = folder(t, "data");
   const root = join(folder(t, "root"), COPIES);
   const devices = createDevices({ dataDir: data });
@@ -60,10 +61,12 @@ const receiver = (t, { now = () => Date.now(), takes = ["transfer", "copy", "bac
   const minted = devices.mintAgents(full.device.id, { from: "Laptop" });
   assert.ok(minted.ok);
   const device = minted.device.id;
-  const copies = createCopies({ dataDir: data, root, devices, now, ...(maxCopies ? { maxCopies } : {}) });
+  const openCopies = () => createCopies({ dataDir: data, root, devices, now, ...(maxCopies ? { maxCopies } : {}) });
   // As the server hands them in (server.js), what keeps a copy's state among them, by its name in the adapter.
   const kept = /** @type {any} */ (send);
-  const s = createTransfers(/** @type {any} */ ({ copies, take: importBundle, haves: mirrorHaves, has: mirrorHas, checkout: checkoutCopy, capture, keep: kept.keepCapture, kept: kept.bundleKept, drop: kept.dropKept, now }));
+  let copies = openCopies();
+  const service = () => createTransfers(/** @type {any} */ ({ copies, take: importBundle, haves: mirrorHaves, has: mirrorHas, checkout, capture, keep: kept.keepCapture, kept: kept.bundleKept, drop: kept.dropKept, now }));
+  let s = service();
   /** @param {any} out */
   const answer = (out) => {
     if (out && "status" in out && "error" in out) {
@@ -100,7 +103,17 @@ const receiver = (t, { now = () => Date.now(), takes = ["transfer", "copy", "bac
   };
   const m = { machine: { id: "22222222-2222-4222-8222-222222222222" }, name: "Workstation", device: { scope: "agent" } };
   const machines = /** @type {any} */ ({ list: () => [m], find: () => m, clientOf: async () => client });
-  return { device, copies, s, root, calls, state, machines, agents: createRemoteAgents({ machines, wait: async () => {} }) };
+  return {
+    device, root, calls, state, machines,
+    get copies() { return copies; },
+    get s() { return s; },
+    reopen() {
+      copies = openCopies();
+      s = service();
+      return copies;
+    },
+    agents: createRemoteAgents({ machines, wait: async () => {} }),
+  };
 };
 /** A launch's copy of `dir` made on that machine, its chat `chat` holding it as a chat started in it does. @param {ReturnType<typeof receiver>} r @param {string} dir @param {string} chat */
 const placed = async (r, dir, chat) => {
@@ -110,6 +123,201 @@ const placed = async (r, dir, chat) => {
   assert.equal(r.copies.bind(copy.id, chat), true);
   return copy;
 };
+
+/** @param {import("node:test").TestContext} t */
+function selected(t, excluded = true) {
+  const root = folder(t, "workspace");
+  const members = ["game", "pkg/tools"].map((prefix, i) => ({ id: "repo-" + i, prefix, repo: project(join(root, prefix), prefix + "\n") }));
+  project(join(root, "other"));
+  if (excluded) writeFileSync(join(members[1].repo, ".env"), "fixture\n");
+  mkdirSync(join(members[0].repo, "node_modules"));
+  writeFileSync(join(members[0].repo, "node_modules", "ignored.js"), "ignored\n");
+  const set = { id: "test-set", root, rootId: "fixture", members };
+  return /** @type {import("../src/app/agent/remote-agents.js").RemotePlace} */ ({ machine: { id: "Workstation", name: "Workstation" }, system: null, remote: null, here: null, cwd: "", clone: null, pending: { from: root, set } });
+}
+
+const groupTakes = ["transfer", "copy", "back", "repo", "copy-set"];
+// A lost reply used to lose the request id. A fresh send would take another slot.
+test("a workspace placement retries the same request after a lost reply", async (t) => {
+  const p = selected(t);
+  let first = "";
+  const r = receiver(t, { takes: groupTakes, maxCopies: 1, after(path, out) {
+    if (path === "/transfers/place" && out.copy && !first) {
+      first = out.copy;
+      throw new Error("connection lost");
+    }
+  } });
+  const { copy } = await r.agents.copyPlace(p, { ask: async () => true, sent: sendsKept(null) });
+  assert.ok(first);
+  assert.equal(copy?.id, first);
+  const posts = r.calls.filter(([url, b]) => url === "POST /transfers/place" && !b.prepare);
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts[0][1], posts[1][1]);
+});
+
+// The first approval used to cover untracked files created later too.
+test("a workspace asks again before sending a new untracked file", async (t) => {
+  const p = selected(t, false);
+  assert.ok(p.pending);
+  const r = receiver(t, { takes: groupTakes });
+  const sent = sendsKept(null);
+  await r.agents.copyPlace(p, { ask: async () => true, sent });
+  writeFileSync(join(p.pending.from, "game", "notes"), "new\n");
+  const start = r.calls.length;
+  await assert.rejects(() => r.agents.copyPlace(p, { sent, ask: async (o) => {
+    assert.deepEqual(o.untracked, ["game/notes"]);
+    return false;
+  } }), /said no/);
+  assert.equal(r.calls.slice(start).some(([url]) => url === "POST /transfers"), false);
+});
+
+test("a workspace keeps its place until its chat goes", async (t) => {
+  const p = selected(t);
+  const r = receiver(t, { takes: groupTakes, maxCopies: 1 });
+  const send = () => r.agents.copyPlace(p, { sent: sendsKept(null), ask: async () => true });
+  const { copy } = await send();
+  assert.ok(copy?.set);
+  assert.ok(r.copies.bind(copy.id, "kept"));
+  r.copies.release(copy.id);
+  r.copies.setChatThere(() => true);
+  await assert.rejects(send, /most it keeps/);
+  r.copies.setChatThere(() => false);
+  const other = await send();
+  assert.ok(other.copy && other.copy.id !== copy.id);
+  assert.ok(!r.copies.get(copy.id));
+});
+
+test("an incomplete workspace or a replaced checkout cannot take a turn", async (t) => {
+  const p = selected(t);
+  let fail = true;
+  const r = receiver(t, { takes: groupTakes, maxCopies: 1, checkout: async (...args) =>
+    fail && basename(args[1]) === "tools" ? { ok: false, error: "disk full" } : checkoutCopy(...args) });
+  const send = () => r.agents.copyPlace(p, { sent: sendsKept(null), ask: async () => true });
+  await assert.rejects(send, /disk full/);
+  const request = r.calls.find(([url, b]) => url === "POST /transfers/place" && !b.prepare)?.[1].group.request;
+  const partial = r.copies.groupOf(r.device, request);
+  assert.ok(partial && !partial.ready);
+  assert.equal(r.copies.copyAt(r.device, partial.folder), null);
+  assert.equal(r.copies.bind(partial.id, "early"), false);
+  fail = false;
+  const { copy } = await send();
+  assert.ok(copy?.set);
+  assert.ok(r.copies.bind(copy.id, "ready"));
+  const dir = join(copy.folder, "game", ".git");
+  renameSync(dir, dir + ".old");
+  mkdirSync(dir);
+  assert.match(r.copies.lease(copy.id, "ready"), /workspace changed/);
+});
+
+test("a workspace shows submodules with their repository before any upload", async (t) => {
+  const p = selected(t, false);
+  assert.ok(p.pending);
+  const game = join(p.pending.from, "game");
+  gitIn(game, "update-index", "--add", "--cacheinfo", "160000", gitIn(game, "rev-parse", "HEAD"), "vendor");
+  gitIn(game, "commit", "-q", "-m", "gitlink");
+  mkdirSync(join(game, "vendor"));
+  const r = receiver(t, { takes: groupTakes });
+  await assert.rejects(() => r.agents.copyPlace(p, { sent: sendsKept(null), ask: async (o) => {
+    assert.ok(o.left.some((f) => f.path === "game/vendor" && /submodule/.test(f.why)));
+    return false;
+  } }), /said no/);
+  assert.equal(r.calls.length, 0);
+});
+
+test("a restarted workspace keeps its membership, and an interrupted return cannot mix two turns", async (t) => {
+  const p = selected(t);
+  let interrupt = Infinity;
+  const r = receiver(t, { takes: groupTakes, before(path, body) {
+    if (path === "/transfers/back" && body.member === "repo-1" && interrupt-- > 0) {
+      assert.equal(r.copies.lease(body.copy, body.chat), "");
+      r.copies.grace(body.copy);
+    }
+  } });
+  const { copy } = await r.agents.copyPlace(p, { ask: async () => true, sent: sendsKept(null) });
+  assert.ok(copy?.set);
+  const set = copy.set;
+  const chat = "set-chat";
+  assert.equal(r.copies.bind(copy.id, chat), true);
+  const restored = r.reopen();
+  assert.equal(restored.copyAt(r.device, copy.folder)?.chat, chat);
+  assert.equal(restored.bind(copy.id, "different"), false);
+  for (const m of set.members) writeFileSync(join(copy.folder, m.prefix, "src/a.js"), "edited " + m.prefix + "\n");
+  const bring = () => r.agents.takeSet("Workstation", { copy: copy.id, chat, set });
+  await assert.rejects(bring, (e) => /** @type {any} */ (e).kind === "cut" && /another turn/.test(String(e)));
+  interrupt = 1;
+  const start = r.calls.length;
+  const result = await bring();
+  assert.deepEqual(r.calls.slice(start).filter(([url]) => url === "POST /transfers/back").map(([, b]) => b.member), ["repo-0", "repo-1", "repo-0", "repo-1"]);
+  assert.equal(result.set.members.length, 2);
+  for (const m of result.set.members) {
+    assert.equal(gitIn(m.repo, "show", m.head + ":src/a.js"), "edited " + m.prefix);
+    assert.equal(textOf(join(m.repo, "src/a.js")), m.prefix + "\n");
+  }
+  const delivery = r.calls.filter(([url, b]) => url === "POST /transfers/place" && !b.prepare).at(-1)?.[1];
+  const changed = structuredClone(delivery);
+  changed.group.members.reverse();
+  const refused = await r.s.place(r.device, changed);
+  assert.ok("status" in refused && refused.status === 409);
+  const other = await r.s.back(r.device, { copy: copy.id, chat, member: "wrong" });
+  assert.ok("status" in other && other.status === 400);
+  const disabled = await r.s.back(r.device, { copy: copy.id, chat, member: "repo-0" }, { agents: false });
+  assert.ok("status" in disabled && disabled.status === 403);
+});
+
+test("a remote layout is relative, portable and disjoint, with exactly one destination per member", () => {
+  const request = "12345678-1234-4123-8123-123456789012";
+  const game = { id: "a", project: "game", prefix: "game", repo: "a".repeat(40), commit: "1".repeat(40) };
+  const tool = { ...game, id: "b", repo: "b".repeat(40), project: "tools", prefix: "pkg/tools" };
+  assert.deepEqual(transferSet({ request, members: [game, tool] })?.members, [game, tool]);
+  for (const prefix of ["game", "GAME/sub", "game/.git", ".git/a", "foo/../a", "x\\y", "/foo", "a//b", "z:/foo", "NUL", "game."]) {
+    assert.equal(transferSet({ request, members: [game, { ...tool, prefix, project: prefix.split("/").at(-1) }] }), null, prefix);
+  }
+  for (const dup of [{ id: game.id }, { repo: game.repo }]) assert.equal(transferSet({ request, members: [game, { ...tool, ...dup }] }), null);
+});
+
+test("a remote workspace sends only its selected repositories after one decision and places the approved snapshots together", async (t) => {
+  const p = selected(t);
+  const r = receiver(t, { takes: groupTakes });
+  let asks = 0;
+  const out = await r.agents.copyPlace(p, {
+    sent: sendsKept(null),
+    ask: async (o) => {
+      asks++;
+      assert.match(o.project, /game.*pkg\/tools/);
+      assert.ok(o.left.some((f) => f.path === "pkg/tools/.env"));
+      assert.equal(r.calls.some(([url]) => url === "POST /transfers"), false);
+      assert.ok(p.pending);
+      writeFileSync(join(p.pending.from, "game", "src", "a.js"), "later\n");
+      return true;
+    },
+  });
+  assert.equal(asks, 1);
+  assert.ok(out.copy?.set);
+  assert.equal(out.copy.set.members.length, 2);
+  assert.equal(out.cwd, out.copy.folder);
+  assert.equal(textOf(join(out.cwd, "game", "src", "a.js")), "game\n");
+  assert.equal(textOf(join(out.cwd, "pkg/tools", "src", "a.js")), "pkg/tools\n");
+  for (const f of ["other", "pkg/tools/.env", "game/node_modules", ".git"]) assert.equal(existsSync(join(out.cwd, f)), false);
+  assert.equal(r.copies.bind(out.copy.id, "chat-set"), true);
+  const delivery = r.calls.filter(([url, b]) => url === "POST /transfers/place" && !b.prepare).at(-1)?.[1];
+  const repeated = await r.s.place(r.device, delivery);
+  assert.ok("copy" in repeated && repeated.copy === out.copy.id);
+  const missing = await r.s.back(r.device, { copy: out.copy.id, chat: "chat-set" });
+  assert.ok("status" in missing);
+});
+
+test("an old peer and a declined workspace never receive a repository", async (t) => {
+  const p = selected(t);
+  const r = receiver(t);
+  let asks = 0;
+  const send = () => r.agents.copyPlace(p, { sent: sendsKept(null), ask: async () => { asks++; return false; } });
+  await assert.rejects(send, /update Filament/);
+  assert.equal(asks, 0);
+  r.state.takes.push("copy-set");
+  await assert.rejects(send, /said no/);
+  assert.equal(asks, 1);
+  assert.equal(r.calls.some(([url]) => url === "POST /transfers"), false);
+});
 
 // (fails before: yes — finding 7 of the review of 11-11: an earlier capture this side named as held, pruned from its
 // repository since, made that machine leave it out of the bundle, and the import refused it for good)

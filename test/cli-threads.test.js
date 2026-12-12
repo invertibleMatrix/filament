@@ -287,6 +287,25 @@ describe("filament threads, against a running Filament", () => {
   });
 });
 
+test("threads back identifies each workspace branch tip even when nothing moved", async () => {
+  const tips = [{ prefix: "game", tip: "1".repeat(40) }, { prefix: "pkg/tools", tip: "2".repeat(40) }];
+  for (const moved of [true, false]) {
+    const client = { post: async () => ({ moved, branch: "thread/game", tip: tips[0].tip, tips }) };
+    const out = await runThreads(client, { words: ["back", "st1"] });
+    const line = out.lines.join(" ");
+    assert.match(line, /thread\/game/);
+    assert.match(line, /game[ @]+1111111111/);
+    assert.match(line, /pkg\/tools[ @]+2222222222/);
+  }
+});
+
+// An interrupted workspace return can resume before the next turn.
+test("threads back explains a retry without requiring another turn", async () => {
+  const client = { post: async () => Promise.reject({ body: { again: true, error: "Bring back stopped at ui." } }) };
+  await assert.rejects(runThreads(client, { words: ["back", "st1"] }), (/** @type {any} */ e) =>
+    e.code === EXIT.busy && e.message.includes("stopped at ui. Filament retries pending work when the thread is idle."));
+});
+
 // (fails before: yes — rt5's second read: a bring back waited for past its time exited 1, not the 5 a script tries again on)
 test("filament threads back that waits past its time says so, as busy", async () => {
   const client = { post: async () => Promise.reject(new DOMException("The operation was aborted due to timeout", "TimeoutError")) };

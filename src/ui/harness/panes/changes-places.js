@@ -10,14 +10,14 @@ import { appliedWhen, markedWords, nowWords, writingFile } from "../lib/apply-wo
 /** @typedef {import("../lib/subagents.js").SubagentRow} SubagentRow */
 /**
  * @typedef {{ path: string, oldPath: string | null, status: string, added: number | null, removed: number | null,
- *   binary: boolean, untracked: boolean, also: string[] }} PlaceFile  a file as its row shows it: `also`, the other agents
+ *   binary: boolean, untracked: boolean, also: string[], place?: string, gitPath?: string }} PlaceFile  a file as its row shows it: `also`, the other agents
  *   that wrote it since its last commit
  * @typedef {"asks" | "waits" | "works" | "done"} Tone
  * @typedef {{ key: string, chain: string, agent: string, name: string, about: string, model: string, at: number,
  *   tone: Tone, state: string, files: PlaceFile[], added: number, removed: number, sub: SubagentRow | null,
  *   mine: boolean }} AgentLine  one agent in one place: `mine`, this chat's own agent or one of its sub-agents
  * @typedef {{ key: string, kind: "folder" | "copy" | "wrote" | "other", path: string, name: string, tag: string,
- *   branch: string, ahead: number, behind: number, base: string | null, facts: string, agents: AgentLine[],
+ *   branch: string, ahead: number, behind: number, base: string | null, facts: string, agents: AgentLine[], feeds?: import("../lib/space-view.js").FedLine[],
  *   others: PlaceFile[], sub: SubagentRow | null, error: string | null, waits: number, uncommitted: number, saved: boolean }} PlaceBlock
  *   `saved`: a copy whose folder went, its work kept on the repository's refs, which its Apply reads
  * @typedef {{ summary: string, waits: boolean, badge: number, mine: PlaceBlock[], theirs: PlaceBlock[], repo: string,
@@ -141,7 +141,8 @@ export function changesModel(answer, o) {
     const others = [];
     for (const f of files) {
       const by = /** @type {{ chain: string, agent: string, at: number }[]} */ (Array.isArray(f.by) ? f.by : []);
-      const row = { path: String(f.path), oldPath: f.oldPath || null, status: String(f.status || "M"), added: f.added ?? null, removed: f.removed ?? null, binary: !!f.binary, untracked: !!f.untracked };
+      const row = { path: String(f.path), oldPath: f.oldPath || null, status: String(f.status || "M"), added: f.added ?? null, removed: f.removed ?? null, binary: !!f.binary, untracked: !!f.untracked,
+        ...(f.place && f.gitPath ? { place: f.place, gitPath: f.gitPath } : {}) };
       if (!by.length) {
         others.push({ ...row, also: [] });
         continue;
@@ -192,6 +193,7 @@ export function changesModel(answer, o) {
       name: kind === "copy" ? `${sub?.card?.name || "A sub-agent"}'s copy` : folderName(path),
       tag,
       branch: saved ? "its folder is gone" : branchWords(p),
+      ...(p.feeds?.length ? { feeds: p.feeds } : {}),
       ahead,
       behind,
       base: p.base ? String(p.base) : null,

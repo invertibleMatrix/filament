@@ -13,13 +13,13 @@ export const FED_TASKS_MAX = 50;
 const FED_COLUMNS = /** @type {const} */ (["doing", "waits", "done"]);
 
 /**
- * @typedef {{ from: string, branch: string, words: string, bad: Record<string, unknown> | null,
+ * @typedef {{ from: string, branch: string, repository?: string, words: string, bad: Record<string, unknown> | null,
  *   good: Record<string, unknown> | null }} LaneFeed  a line per branch from a source's rows: the column holding the
  *   branch's name, its words with {column}s, when it is red or green
  * @typedef {{ from: string, title: string, line: string | null, column: string | null, doing: string[],
  *   waits: string[], done: string[] }} TaskFeed  a card per row of a source: the columns of its title and its line, and
  *   the column whose value says where it stands
- * @typedef {{ branch: string, words: string, tone: "bad" | "good" | "", key: string }} LaneLine  a row's line on the
+ * @typedef {{ branch: string, repository?: string, words: string, tone: "bad" | "good" | "", key: string }} LaneLine  a row's line on the
  *   lane of its branch
  * @typedef {{ key: string, title: string, line: string, column: "planned" | "doing" | "waits" | "done",
  *   row: Record<string, unknown> }} FedCard  a row's card on the board, and the row (which buttons fit it)
@@ -69,7 +69,8 @@ export function feedsFault(input, sources, tables) {
     /** @param {string} key @param {string} what */
     const column = (key, what) => (typeof f[key] !== "string" || !f[key] ? `${part} has no ${key}: ${what}` : has(f[key]) ? "" : missing(f[key], `has ${key}`));
     if (part === "lanes") {
-      const fault = column("branch", `the column of ${f.from} that holds a branch's name`);
+      const fault = column("branch", `the column of ${f.from} that holds a branch's name`) ||
+        (f.repository === undefined ? "" : column("repository", "the column of saved repository IDs"));
       if (fault) return fault;
       if (typeof f.words !== "string" || !f.words.trim() || f.words.length > 200) return 'lanes has no words: the line a lane shows, 200 characters at most, with {column} for a value ("PR #{number} · checks {checks}")';
       const gone = [...f.words.matchAll(PLACEHOLDER)].map((m) => m[1]).find((c) => !has(c));
@@ -106,7 +107,8 @@ export function feedsFault(input, sources, tables) {
 /** A feed's `lanes` as kept, or null. @param {any} f @returns {LaneFeed | null} */
 export function laneFeedOf(f) {
   if (!isObject(f) || typeof f.from !== "string" || typeof f.branch !== "string" || typeof f.words !== "string") return null;
-  return { from: f.from, branch: f.branch, words: f.words, bad: isObject(f.bad) ? f.bad : null, good: isObject(f.good) ? f.good : null };
+  if (f.repository !== undefined && (typeof f.repository !== "string" || !f.repository)) return null;
+  return { from: f.from, branch: f.branch, ...(f.repository ? { repository: f.repository } : {}), words: f.words, bad: isObject(f.bad) ? f.bad : null, good: isObject(f.good) ? f.good : null };
 }
 
 /** A feed's `tasks` as kept, or null. @param {any} f @returns {TaskFeed | null} */
@@ -135,9 +137,11 @@ export function laneLines(f, rows) {
   const by = new Map();
   for (const r of rows) {
     const branch = r[f.branch] == null ? "" : String(r[f.branch]).trim();
-    if (!branch || by.has(branch)) continue;
+    const repository = f.repository ? String(r[f.repository] ?? "").trim() : "";
+    const key = JSON.stringify([repository, branch]);
+    if (!branch || (f.repository && !repository) || by.has(key)) continue;
     const tone = f.bad && matchesRow(r, f.bad) ? "bad" : f.good && matchesRow(r, f.good) ? "good" : "";
-    by.set(branch, { branch, words: feedWords(f.words, r), tone, key: rowKey(r) });
+    by.set(key, { branch, ...(repository ? { repository } : {}), words: feedWords(f.words, r), tone, key: rowKey(r) });
   }
   return [...by.values()];
 }

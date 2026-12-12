@@ -13,7 +13,8 @@ import { h, morphChildren, standing } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { pageShown, whenPageShown } from "../lib/page-shown.js";
 import { ICONS, icon } from "../lib/icons.js";
-import { diffCount, diffView, menu, tooltip } from "../lib/ui.js";
+import { diffCount, diffView, menu, tooltip, pageViewOnly } from "../lib/ui.js";
+import { worktreeSetsDialog } from "../lib/worktree-sets.js";
 import { copyText } from "../lib/clipboard.js";
 import { richPainter } from "../lib/diff-render.js";
 import { editorButton as openButton } from "../lib/editors.js";
@@ -40,7 +41,7 @@ import { FILES_SHOWN, changesModel, emptyOf, linesWords } from "./changes-places
 /**
  * What the pane keeps for a chat: the last answer, drawn first when it shows again; the file open; the agents whose
  * files were folded or unfolded, those showing all their files, the places whose other changes are open; the file asked for.
- * @typedef {{ answer: any, at: number, open: string | null, agents: Map<string, boolean>, all: Set<string>,
+ * @typedef {{ cwd: string, chain: string, answer: any, at: number, open: string | null, agents: Map<string, boolean>, all: Set<string>,
  *   others: Set<string>, ask: AskedFile | null }} View
  */
 
@@ -54,7 +55,8 @@ const views = new WeakMap();
 /** @param {any} chat @returns {View} */
 const viewOf = (chat) => {
   let v = views.get(chat);
-  if (!v) views.set(chat, (v = { answer: null, at: 0, open: null, agents: new Map(), all: new Set(), others: new Set(), ask: null }));
+  const cwd = String(chat?.cwd || ""), chain = String(chat?.chainId || "");
+  if (!v || cwd !== v.cwd || chain !== v.chain) views.set(chat, (v = { cwd, chain, answer: null, at: 0, open: null, agents: new Map(), all: new Set(), others: new Set(), ask: null }));
   return v;
 };
 /** What a caller asked the pane to show at its next draw. @type {AskedFile | null} */
@@ -158,9 +160,11 @@ function createPane(body, ctx, v) {
   const summary = h("div", { class: "chp-sum", role: "status" });
   const again = h("button", { class: "ghost icon chp-again", type: "button", "aria-label": "Read again", html: ICONS.rotateCcw, onclick: () => { band?.reread(); void load(true); } });
   tooltip(again, { title: () => (v.at ? `Read ${new Date(v.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })} · Read again` : "Read again") });
+  const sets = h("button", { type: "button", class: "ghost sm chp-repos hidden", "data-writes": "",
+    onclick: () => worktreeSetsDialog({ chain: chainOf(), changed: () => void load(true) }) }, "Repository worktrees…");
   const list = h("div", { class: "chg-list chp-list" });
   if (ctx.head) ctx.head.replaceChildren(again);
-  const root = h("div", { class: "chg chp" }, h("div", { class: "chp-top" }, summary, ctx.head ? null : again), list);
+  const root = h("div", { class: "chg chp" }, h("div", { class: "chp-top" }, summary, ctx.head ? null : again), sets, list);
   body.append(root);
   const painter = richPainter(list);
   /** An agent's thread, its chat, its stop; a copy's diff and Apply. */
@@ -175,6 +179,8 @@ function createPane(body, ctx, v) {
     : null;
   /** Each file's diff as read, by its key and its counts. @type {Map<string, { sig: string, data: any }>} */
   const diffs = new Map();
+  let lastOpen = v.open;
+  let diffRead = 0;
   /** What each diff's box on the page holds, as the read's text: the same read again draws nothing. @type {WeakMap<Element, string>} */
   const holds = new WeakMap();
   /** A copy's whole waiting diff, by its sub-agent and its work. @type {Map<string, { sig: string, p: Promise<Map<string, string>> }>} */
@@ -193,8 +199,19 @@ function createPane(body, ctx, v) {
   /** What waits while the page is out of sight is this draw's pulse. */
   const pulseShown = Symbol("the Changes pane's pulse");
 
+  // A Start keeps its chat object when it becomes a session. Use a fresh
+  // pane (including diff caches) as soon as either part of its address changes.
+  function changedPlace() {
+    if (gone) return true;
+    if (v.cwd === cwdOf() && v.chain === chainOf()) return false;
+    body.replaceChildren();
+    renderChanges(body, ctx);
+    return true;
+  }
+
   /** One read of the places; `fresh`, past the server's few seconds' cache. @param {boolean} [fresh] */
   async function load(fresh = false) {
+    if (changedPlace()) return;
     const cwd = cwdOf();
     const chain = chainOf();
     if (!cwd) return paint();
@@ -203,14 +220,22 @@ function createPane(body, ctx, v) {
     paint();
     try {
       const got = await api(`/git/changes?cwd=${enc(cwd)}${chain ? `&chain=${enc(chain)}` : ""}${fresh ? "&fresh=1" : ""}`);
-      if (n !== seq) return;
+      if (n !== seq || changedPlace()) return;
+      sets.classList.toggle("hidden", !got.setId || pageViewOnly());
       v.answer = got;
       v.at = now();
       error = null;
       landed = true;
     } catch (e) {
-      if (n !== seq) return;
+      if (n !== seq || changedPlace()) return;
       error = String(/** @type {any} */ (e)?.message || e);
+      // An archived chat has no folder for /changes. Its journal still belongs to the chat.
+      if (chain && !pageViewOnly()) {
+        const saved = await api("/git/worktree-sets?chain=" + enc(chain)).catch(() => null);
+        if (n !== seq || changedPlace()) return;
+        sets.classList.toggle("hidden", !saved?.sets?.length);
+        if (saved?.sets?.length) v.answer = null;
+      }
     }
     loading = false;
     drawKey = "";
@@ -256,6 +281,13 @@ function createPane(body, ctx, v) {
       return;
     }
     const m = modelNow();
+    const opening = reopen(m);
+    // Reopening a member must check its identity again, even before the next status refresh.
+    if (v.answer?.setId && (opening || v.open !== lastOpen)) {
+      diffs.clear();
+      diffRead++;
+    }
+    lastOpen = v.open;
     ctx.setBadge?.(m.badge);
     morphChildren(summary, kids([h("span", { class: "chp-sum-t", "data-key": "sum" }, m.summary), m.waits ? h("span", { class: "agb-dot", "data-key": "waits", title: "Something waits for your Apply" }) : null, error ? h("span", { class: "chp-sum-err", "data-key": "err", title: error }, "· the last read failed") : null]));
     morphChildren(list, [
@@ -263,7 +295,7 @@ function createPane(body, ctx, v) {
       ...(m.theirs.length ? [h("div", { class: "chp-section", "data-key": "theirs" }, `Other chats in ${m.repo}`), ...m.theirs.map(blockEl)] : []),
     ]);
     list.scrollTop = keep;
-    reopen();
+    if (opening) /** @type {HTMLElement | null} */ (list.querySelector(".chg-file.open"))?.scrollIntoView?.({ block: "nearest" });
   }
 
   /** A place: its head, its facts, its agents, the files no agent wrote, a copy's Apply. @param {import("./changes-places.js").PlaceBlock} b */
@@ -281,6 +313,11 @@ function createPane(body, ctx, v) {
     /** @type {any[]} */
     const kids = [head, b.facts ? h("div", { class: "chp-facts", "data-key": "facts" }, b.facts) : null];
     if (b.error) kids.push(h("div", { class: "chg-error", "data-key": "error" }, gitWords(b.error)));
+    for (const line of b.feeds || []) {
+      const when = new Date(line.at).toLocaleString();
+      kids.push(h("div", { class: "chp-facts", "data-key": "feed:" + line.dashboard, title: line.title + " · " + when },
+        line.words, line.held ? " · waiting for Keep" : line.stale ? " · last read failed" : " · " + ageOf(line.at, now())));
+    }
     for (const a of b.agents) kids.push(agentEl(b, a));
     if (b.others.length) kids.push(...othersEl(b));
     if (b.sub && band) kids.push(...band.workOf(b.sub));
@@ -406,7 +443,8 @@ function createPane(body, ctx, v) {
    * @param {import("./changes-places.js").PlaceBlock} b
    */
   function inHostDiff(b) {
-    return HOST.has("diff") && b.kind !== "copy" && !b.saved && !!b.path;
+    // The host reads a path alone. A set needs the chat and checkout IDs on every read.
+    return !v.answer?.setId && HOST.has("diff") && b.kind !== "copy" && !b.saved && !!b.path;
   }
 
   /**
@@ -440,7 +478,7 @@ function createPane(body, ctx, v) {
       holds.set(at, text);
       const binary = f.binary || d?.binary;
       const words = !d ? "its diff is no longer there" : d.error ? gitWords(d.error) : binary ? binaryWords({ size: d.size }) : !d.patch ? "no change in its content" : cutWords(d);
-      const abs = b.path && !b.saved ? absOf(b.path, f.path) : null;
+      const abs = b.path && !b.saved && (!v.answer?.setId || (d && !d.error)) ? absOf(b.path, f.path) : null;
       at.replaceChildren(
         h("div", { class: "chg-dh" },
           h("span", { class: "chg-dh-path" }, f.path),
@@ -452,19 +490,27 @@ function createPane(body, ctx, v) {
     // Painted once its box is on the page: the rich diff weighs the room it has.
     if (hit) void Promise.resolve().then(() => fill(hit.data));
     if (hit?.sig === sig) return box;
+    const n = ++diffRead;
     readDiff(b, f, sub).then(
       (d) => {
+        if (n !== diffRead) return;
         diffs.set(key, { sig, data: d });
         if (v.open === key) fill(d);
       },
-      (e) => fill({ error: String(e?.message || e) }),
+      (e) => { if (n === diffRead && v.open === key) fill({ error: String(e?.message || e) }); },
     );
     return box;
   }
 
   /** @param {import("./changes-places.js").PlaceBlock} b @param {import("./changes-places.js").PlaceFile} f @param {import("../lib/subagents.js").SubagentRow | null} sub @returns {Promise<any>} */
   async function readDiff(b, f, sub) {
-    if (sub?.work?.pending && doors) {
+    const set = v.answer?.setId;
+    if (b.kind === "copy" && sub?.work?.pending && !f.gitPath && doors) {
+      // A combined patch may be cut before this repository even starts.
+      if (set) {
+        const { diff } = await doors.diffOf(String(sub.id), f.path);
+        return diff.startsWith("diff --git ") ? { patch: diff } : { error: diff || "The file's diff is unavailable." };
+      }
       const sig = `${sub.work.sig || ""}:${sub.work.pending}`;
       let had = copyDiffs.get(String(sub.id));
       if (!had || had.sig !== sig) {
@@ -474,24 +520,32 @@ function createPane(body, ctx, v) {
       const parts = await had.p;
       return { patch: parts.get(f.path) || "" };
     }
-    return api(`/git/branch?cwd=${enc(cwdOf())}&place=${enc(b.path)}&part=uncommitted&path=${enc(f.path)}${f.oldPath ? `&old=${enc(f.oldPath)}` : ""}`);
+    const scope = set ? `&chain=${enc(chainOf())}&set=${enc(set)}${f.gitPath && sub ? "&worker=" + enc(sub.id) : ""}` : "";
+    return api(`/git/branch?cwd=${enc(cwdOf())}&place=${enc(f.place || b.path)}&part=uncommitted&path=${enc(f.gitPath || f.path)}${f.oldPath ? `&old=${enc(f.oldPath)}` : ""}${scope}`);
   }
 
-  /** The file a caller asked for, opened and in view once its row is drawn. */
-  function reopen() {
+  /** Locate even a folded file before drawing its row. @param {ReturnType<typeof changesModel>} model */
+  function reopen(model) {
     const ask = v.ask;
-    if (!ask) return;
-    const rows = /** @type {HTMLElement[]} */ ([...list.querySelectorAll(".chg-file")]);
-    const row = rows.find((r) => r.getAttribute("data-path") === ask.path);
-    if (!row) {
-      // Committed since, or never here: let go once a read of this pane has answered without it.
-      if (landed && !loading) v.ask = null;
-      return;
+    if (!ask) return false;
+    const place = ask.place?.replace(/\\/g, "/");
+    for (const b of [...model.mine, ...model.theirs]) {
+      if (place && b.path.replace(/\\/g, "/") !== place) continue;
+      const writers = b.agents.filter((a) => (ask.agent == null || a.agent === ask.agent) && a.files.some((f) => f.path === ask.path));
+      const writer = writers.find((a) => a.chain === chainOf()) || writers[0];
+      if (writer) {
+        v.agents.set(writer.key, true);
+        if (writer.files.findIndex((f) => f.path === ask.path) >= FILES_SHOWN) v.all.add(writer.key);
+        v.open = `${writer.key}\n${ask.path}`;
+      } else if (b.others.some((f) => f.path === ask.path)) {
+        v.others.add(b.key);
+        v.open = `${b.key}\nother\n${ask.path}`;
+      } else continue;
+      v.ask = null;
+      return true;
     }
-    v.ask = null;
-    v.open = row.getAttribute("data-key");
-    paint();
-    /** @type {HTMLElement | null} */ (list.querySelector(".chg-file.open"))?.scrollIntoView?.({ block: "nearest" });
+    if (landed && !loading) v.ask = null;
+    return false;
   }
 
   /** A sub-agent's line open and in view; false where none is drawn. @param {string} key `sub:<id>` */
@@ -515,6 +569,7 @@ function createPane(body, ctx, v) {
    * it missed reads as it would have — a page kept hidden read the places at each round of a running sub-agent.
    */
   function pulse() {
+    if (changedPlace()) return;
     if (!pageShown()) return void whenPageShown(pulseShown, () => { if (!gone && root.isConnected) pulse(); });
     const live = !!chat?.live;
     const subs = subsSig(ctx.subagents());
@@ -540,6 +595,8 @@ function createPane(body, ctx, v) {
   }
 
   function letGo() {
+    seq++;
+    diffRead++;
     gone = true;
     band?.stop();
     clearTimeout(every);

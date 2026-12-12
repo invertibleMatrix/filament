@@ -56,7 +56,8 @@ export function placeFiles(b, path) {
 /**
  * The project's lanes: `left`, the places past the twenty read; `shared`, each file two lanes or more change, with
  * their names.
- * @typedef {{ ok: true, folder: string, lanes: LaneRead[], left: number, shared: { path: string, lanes: string[] }[] }
+ * @typedef {{root: string, branch: string | null, members: {dest: string, base: string}[]}} Checkouts
+ * @typedef {{ ok: true, folder: string, checkouts?: Checkouts, lanes: LaneRead[], left: number, shared: { path: string, lanes: string[] }[] }
  *   | { ok: false, error: string }} LanesRead
  */
 
@@ -66,6 +67,7 @@ export function placeFiles(b, path) {
  * read them (memory `chatsIn`'s `readFor`); `filesOf`: a place's changed files, fenced as the page's files read;
  * `atWork`: the chats at work now; `lastAt`: when a chat last moved.
  * @typedef {{ folderOf: (project: string) => string | null,
+ *   checkouts?: (project: string, self: string) => Promise<Checkouts | null>,
  *   places: (folder: string) => Promise<{ ok: true, places: any[] } | { ok: false, error: string }>,
  *   chatsIn: (folders: string[], self: string | null) => Map<string, { id: string, name: string, home: boolean, routine?: string }[]>,
  *   filesOf: (path: string) => Promise<PlaceFiles>,
@@ -73,7 +75,7 @@ export function placeFiles(b, path) {
  */
 
 /** @param {LanesDeps} deps */
-export function createSpaceLanes({ folderOf, places, chatsIn, filesOf, atWork, lastAt }) {
+export function createSpaceLanes({ folderOf, checkouts, places, chatsIn, filesOf, atWork, lastAt }) {
   return {
     /**
      * A project's lanes, read now for the agent of `self`, the asking chat: the main folder first, then those a chat
@@ -83,6 +85,26 @@ export function createSpaceLanes({ folderOf, places, chatsIn, filesOf, atWork, l
     async read(project, self = null) {
       const folder = folderOf(project);
       if (!folder) return { ok: false, error: "the project has no folder" };
+      // A set has no common Git parent. Identical file names in different
+      // repositories are independent, so never group those files as overlaps.
+      if (self && checkouts) {
+        try {
+          const set = await checkouts(project, self);
+          if (set) {
+            const lanes = await fewAtOnce(set.members, async (m) => {
+              const f = await filesOf(m.dest);
+              return {
+                path: m.dest, name: m.dest, main: false, ok: f.ok, missing: false, error: f.error,
+                branch: set.branch, base: m.base, facts: null, chats: [],
+                files: f.ok ? f.files : null, more: f.more, filesError: f.error,
+              };
+            });
+            return { ok: true, folder: set.root, checkouts: set, lanes, left: 0, shared: [] };
+          }
+        } catch (/** @type {any} */ e) {
+          return { ok: false, error: e.message || String(e) };
+        }
+      }
       const read = await places(folder);
       if (!read.ok) return { ok: false, error: read.error };
       const homes = chatsIn(read.places.map((p) => p.path), self);
@@ -154,6 +176,17 @@ export function lanesWords(read, { self, now, apart }) {
       : ["  changed: nothing its base lacks"];
     return [head, `  chats: ${l.chats.length ? l.chats.map(chat).join("; ") : "none works here now"}`, ...changed];
   };
+  if (read.checkouts) {
+    return [
+      "This chat works in " + read.folder + " on " + (read.checkouts.branch || "detached checkouts") + ". Only change the selected copies.",
+      ...read.lanes.map((l) => {
+        const names = (l.files || []).slice(0, LANE_FILES).map(fileWords);
+        const more = (l.files?.length || 0) - names.length + l.more;
+        const changes = l.ok ? (names.join(", ") || "no changes listed") + (more ? " and " + more + " more" : "") : l.error;
+        return "- " + l.path + " · started at " + l.base?.slice(0, 10) + " · " + changes;
+      }),
+    ].join("\n");
+  }
   const overlaps = read.shared.length
     ? [`Overlaps — files two lanes or more change: ${read.shared.slice(0, LANE_FILES).map((s) => `${s.path} (${s.lanes.join(", ")})`).join("; ")}${read.shared.length > LANE_FILES ? `; and ${read.shared.length - LANE_FILES} more` : ""}. Say so in the logbook before you change one of them.`]
     : ["No overlaps: no file is changed by two lanes."];

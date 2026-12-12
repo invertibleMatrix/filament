@@ -13,6 +13,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, mkdirSync } from "node:fs";
 import { appendFile, open as openFile, readdir, rm, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { transferSet } from "../core/transfer-set.js";
 import { folderKeyOf, inFolder } from "./copies.js";
 
 /** The most one part carries, in bytes, before its base64. */
@@ -46,16 +47,16 @@ export const BACK_TTL_MS = 30 * 60_000;
 const BACKS_MAX = 16;
 
 /**
- * @typedef {{ status: number, error: string, have?: number, lacks?: boolean, runs?: boolean }} Refused  `lacks`: the bundle builds on a
+ * @typedef {{ status: number, error: string, have?: number, lacks?: boolean, runs?: boolean, changed?: true }} Refused  `lacks`: the bundle builds on a
  *   commit the mirror does not hold, for the sender to send it whole; `runs`: a turn still runs in the copy asked about
  * @typedef {{ commit: string, project: string }} Taken
  * @typedef {{ id: string, device: string, project: string, repo: string, store: string, mirror: string, file: string, bytes: number, sha256: string,
  *   queue: Promise<unknown>, at: number, taking?: boolean, done?: Taken }} Transfer  `at`: when it was last touched; `taking`: whole, and
  *   being taken in; `done`: what its take answered; `repo`: the repository it is of, as its machine tells it apart ("": none sent)
- * @typedef {{ id: string, device: string, copy: string, chat: string, commit: string, kept: boolean, dir: string, file: string, bytes: number, sha256: string, at: number }} Going
+ * @typedef {{ id: string, device: string, copy: string, chat: string, commit: string, generation?: number, kept: boolean, dir: string, file: string, bytes: number, sha256: string, at: number }} Going
  *   a capture going back to the machine whose sub-agent made it (cp-back), kept in its own temp folder until `BACK_TTL_MS`
  *   after it was last read; `kept`: one of what was kept of a copy as `chat` left it (`keepFirst`), not of the copy
- * @typedef {{ id: string, folder: string, project: string, chat: string, repo?: string, turn?: boolean, owned?: true }} CopyHere  a copy as the copies say it
+ * @typedef {{ id: string, folder: string, project: string, chat: string, repo?: string, turn?: boolean, owned?: true, group?: import("../core/transfer-set.js").TransferSet, generation?: number }} CopyHere  a copy as the copies say it
  * @typedef {{ ok: true, base: string, commit: string, unchanged: boolean, had: boolean, files: number, left: { path: string, why: string }[], dir: string | null, file: string | null, bytes: number, sha256: string } | { ok: false, error: string, gone?: true }} Captured
  */
 
@@ -69,8 +70,9 @@ const sha256Of = async (file) => {
 /**
  * @param {{ copies: { storeOf: (deviceId: string, project: string, o?: { make?: boolean, repo?: string }) => { ok: true, folder: string } | { ok: false, why: string, busy?: boolean },
  *     roomFor: (deviceId: string, bytes: number, o?: { spare?: ReadonlySet<string> | null }) => string, measureStore?: (deviceId: string, project: string, repo?: string) => Promise<number>,
- *     take?: (deviceId: string, project: string, o?: { leaseMs?: number, repo?: string, fresh?: boolean, again?: string, spare?: ReadonlySet<string> | null, owned?: boolean }) => { ok: true, copy: { id: string, folder: string }, reused: boolean } | { ok: false, why: string },
+ *     take?: (deviceId: string, project: string, o?: { leaseMs?: number, repo?: string, fresh?: boolean, again?: string, spare?: ReadonlySet<string> | null, owned?: boolean, group?: import("../core/transfer-set.js").TransferSet }) => { ok: true, copy: { id: string, folder: string }, reused: boolean } | { ok: false, why: string },
  *     hold?: (id: string, leaseMs?: number) => unknown, keep?: (id: string, ms?: number) => unknown, release?: (id: string, o?: { disown?: boolean }) => unknown, measure?: (id: string) => Promise<number>,
+ *     groupOf?: import("./copies.js").Copies["groupOf"], publishGroup?: import("./copies.js").Copies["publishGroup"], groupPin?: (pin: string) => boolean,
  *     get?: (id: string) => CopyHere | null | undefined,
  *     copyAt?: (deviceId: string, folder: string) => { id: string } | null,
  *     idle?: (deviceId: string, project: string, o?: { repo?: string, not?: readonly string[] }) => CopyHere | null,
@@ -83,7 +85,7 @@ const sha256Of = async (file) => {
  *   take: (mirror: string, file: string) => Promise<{ ok: true, commit: string } | { ok: false, error: string, lacks?: boolean }>,
  *   haves: (mirror: string) => Promise<string[]>,
  *   has?: ((mirror: string, commit: string) => Promise<boolean>) | null,
- *   checkout?: ((mirror: string, folder: string, commit: string, o: { pin: string, root?: string | null }) => Promise<{ ok: true, commit: string } | { ok: false, error: string }>) | null,
+ *   checkout?: ((mirror: string, folder: string, commit: string, o: { pin: string, root?: string | null, groupPin?: (pin: string) => boolean }) => Promise<{ ok: true, commit: string } | { ok: false, error: string }>) | null,
  *   capture?: ((mirror: string, folder: string, o: { pin: string, haves?: readonly string[], bundle?: boolean }) => Promise<Captured>) | null,
  *   keep?: ((mirror: string, commit: string, name: string) => Promise<string>) | null,
  *   kept?: ((mirror: string, name: string, o: { base: string, haves?: readonly string[] }) => Promise<{ ok: true, commit: string, dir: string, file: string, bytes: number, sha256: string } | { ok: false, error: string, gone?: true }>) | null,
@@ -215,6 +217,11 @@ export function createTransfers({ copies, take, haves: havesOf, has = null, chec
       const next = copies.needs(device, { ...o, not }).filter((c) => !may.has(c.id));
       if (!next.length) return may;
       for (const c of next) {
+        // Only unpublished groups or groups whose chats went are eligible for room.
+        if (c.group) {
+          may.add(c.id);
+          continue;
+        }
         const w = where(device, c.project, c.repo, false);
         if (!("status" in w) && !(await inMirror(w.mirror, () => keepFirst(device, w.mirror, c)))) may.add(c.id);
         else not.push(c.id);
@@ -365,16 +372,71 @@ export function createTransfers({ copies, take, haves: havesOf, has = null, chec
      * `for: "person"`: the copy is for the person's own chat, which the app on that machine starts in it as its full
      * device here (services/copies.js `owned`, `ownedAt`): never taken again by a launch nor let go for room. `agents`:
      * whether the device's grant Agents is on; with it off (its grant Copies alone), a copy is placed for the person alone.
-     * @param {string} device @param {{ project?: unknown, repo?: unknown, commit?: unknown, for?: unknown }} b @param {{ agents?: boolean }} [o]
-     * @returns {Promise<{ copy: string, folder: string, reused: boolean, keeps?: number, owned?: true } | Refused>}
+     * @param {string} device @param {{ project?: unknown, repo?: unknown, commit?: unknown, for?: unknown, group?: unknown, prepare?: unknown }} b @param {{ agents?: boolean }} [o]
+     * @returns {Promise<{ copy: string, folder: string, reused: boolean, keeps?: number, owned?: true, request?: string } | { ready: string } | Refused>}
      */
     async place(device, b, { agents = true } = {}) {
       if (!checkout || !copies.take) return { status: 503, error: "this Filament checks no copy out" };
       if (b?.for != null && b.for !== "person") return { status: 400, error: 'for is "person", a copy for your own chat, or none' };
       const person = b?.for === "person";
+      const group = transferSet(b?.group);
+      if ((b?.group !== undefined || b?.prepare !== undefined) && (!group || !b.repo || b.commit !== undefined || (b.prepare !== undefined && b.prepare !== true)))
+        return { status: 400, error: "A workspace needs a valid repository list and a request id." };
       if (!person && !agents) return { status: 403, error: "this machine lets that machine's agents send copies for your own chats alone: Agents is off in Settings › Remote access" };
       const w = where(device, b?.project, b?.repo);
       if ("status" in w) return w;
+      if (group) {
+        const { take: reserve, publishGroup, groupOf } = copies;
+        if (!has || !groupOf || !publishGroup || !copies.root) return { status: 503, error: "This machine cannot place a workspace." };
+        const members = [];
+        for (const member of group.members) {
+          if (member.repo === w.repo) return { status: 400, error: "A workspace and its repositories need different stores." };
+          const store = where(device, member.project, member.repo);
+          if ("status" in store) return store;
+          members.push({ ...member, mirror: store.mirror });
+        }
+        const { request } = group;
+        return inMirror("workspace:" + request, async () => {
+          const previous = groupOf(device, request);
+          if (previous) {
+            if (previous.repo !== w.repo || !!previous.owned !== person || JSON.stringify(previous.group) !== JSON.stringify(group))
+              return { status: 409, error: "That request already names another workspace." };
+            if (!previous.ready) return { status: 409, error: "That workspace changed or was interrupted. Make a fresh copy." };
+            if (b.prepare) return { ready: request };
+            return { request, copy: previous.id, folder: previous.folder, reused: false, ...(person ? { owned: /** @type {const} */ (true) } : {}) };
+          }
+          if (b.prepare) return { ready: request };
+          for (const member of members) {
+            if (!await has(member.mirror, member.commit).catch(() => false)) return { status: 422, error: "Send the copy of " + member.prefix + " first." };
+          }
+          const took = reserve(device, String(b.project).trim(), {
+            leaseMs: CHECKOUT_HOLD_MS, fresh: true, owned: person, repo: w.repo, group, spare: await spared(device, { copy: true }),
+          });
+          if (!took.ok) return { status: 429, error: took.why };
+          const { id, folder } = took.copy;
+          let published = false;
+          const keep = setInterval(() => copies.hold?.(id, CHECKOUT_HOLD_MS), HOLD_AGAIN_MS);
+          keep.unref?.();
+          try {
+            for (const member of members) {
+              const out = await inMirror(member.mirror, () => checkout(member.mirror, join(folder, member.prefix), member.commit,
+                { pin: "set-" + id, root: copies.root, groupPin: copies.groupPin }));
+              if (!out.ok) return { status: 422, error: member.prefix + ": " + out.error };
+              if (out.commit !== member.commit) return { status: 409, error: "The checkout changed for " + member.prefix };
+            }
+            published = publishGroup(id);
+            if (!published) return { status: 409, error: "The full workspace could not be saved. Make a fresh copy." };
+            copies.hold?.(id, BIND_MS);
+            void copies.measure?.(id).catch(() => {});
+            return { request, copy: id, folder, reused: false, ...(person ? { owned: /** @type {const} */ (true) } : {}) };
+          } catch (/** @type {any} */ e) {
+            return { status: 422, error: "The workspace could not be checked out. " + String(e?.message || e).slice(0, 300) };
+          } finally {
+            clearInterval(keep);
+            if (!published) copies.release?.(id, { disown: person });
+          }
+        });
+      }
       const commit = typeof b?.commit === "string" ? b.commit.trim() : "";
       if (!/^[0-9a-f]{40}$/.test(commit)) return { status: 400, error: "commit is the copy's commit, 40 hex digits" };
       if (has && !(await has(w.mirror, commit).catch(() => false))) return { status: 422, error: `the commit ${commit.slice(0, 12)} is not here: send the copy first` };
@@ -433,8 +495,8 @@ export function createTransfers({ copies, take, haves: havesOf, has = null, chec
      * answered from what was kept of it as that chat left it (`keepFirst`), for as long as the copies keep one.
      * The person's chat in a copy placed for it (`for: "person"`) is answered as a launch's is. `agents`: whether the
      * device's grant Agents is on; with it off (its grant Copies alone), only such a copy is read back.
-     * @param {string} device @param {{ copy?: unknown, chat?: unknown, haves?: unknown }} b @param {{ agents?: boolean }} [o]
-     * @returns {Promise<{ id: string | null, base: string, commit: string, unchanged: boolean, had: boolean, files: number, left: { path: string, why: string }[], bytes: number, sha256: string } | Refused>}
+     * @param {string} device @param {{ copy?: unknown, chat?: unknown, haves?: unknown, member?: unknown, generation?: unknown }} b @param {{ agents?: boolean }} [o]
+     * @returns {Promise<{ id: string | null, generation?: number, base: string, commit: string, unchanged: boolean, had: boolean, files: number, left: { path: string, why: string }[], bytes: number, sha256: string } | Refused>}
      */
     async back(device, b, { agents = true } = {}) {
       if (!capture || !copies.get || !copies.copyAt) return { status: 503, error: "this Filament sends no change back" };
@@ -443,7 +505,7 @@ export function createTransfers({ copies, take, haves: havesOf, has = null, chec
       const haves = (Array.isArray(b?.haves) ? b.haves : []).filter((h) => typeof h === "string" && /^[0-9a-f]{40}$/.test(h)).slice(0, 20);
       const c = id ? copies.get(id) : null;
       // What was kept of a copy a launch let go is its agents' chat's: none of a copy the person owns.
-      const k = agents && id && chat && !(c && c.chat === chat) ? copies.keptOf?.(device, id, chat) : null;
+      const k = agents && b.member === undefined && b.generation === undefined && id && chat && !(c && c.chat === chat) ? copies.keptOf?.(device, id, chat) : null;
       if (k) {
         const w = where(device, k.project, k.repo, false);
         if ("status" in w) return w;
@@ -476,13 +538,16 @@ export function createTransfers({ copies, take, haves: havesOf, has = null, chec
       // ends (the review of 11-11: a change came back half done) — its machine asks again.
       if (c.turn) return { status: 409, error: "a turn of its chat still runs in its copy here: what it changes is read once that turn has ended", runs: true };
       // Its chat's a while more: a bring back that fails is tried again for about that while (the swarm's review of 11-10).
+      const member = c.group?.members.find((m) => m.id === b.member);
+      if (c.group ? !member : b.member !== undefined || b.generation !== undefined) return { status: 400, error: "Choose a repository in this workspace." };
+      if (member && b.generation !== undefined && c.generation !== b.generation) return { status: 409, changed: true, error: "The workspace has run another turn. Read it again." };
       copies.keep?.(id);
-      const w = where(device, c.project, c.repo, false);
+      const w = where(device, member?.project ?? c.project, member?.repo ?? c.repo, false);
       if ("status" in w) return w;
       /** @type {Captured} */
       let got;
       try {
-        got = await inMirror(w.mirror, () => /** @type {NonNullable<typeof capture>} */ (capture)(w.mirror, c.folder, { pin: basename(c.folder), haves }));
+        got = await inMirror(w.mirror, () => /** @type {NonNullable<typeof capture>} */ (capture)(w.mirror, member ? join(c.folder, member.prefix) : c.folder, { pin: member ? "set-" + id : basename(c.folder), haves }));
       } catch (/** @type {any} */ e) {
         got = { ok: false, error: String(e?.message || e).slice(0, 300) };
       }
@@ -490,11 +555,18 @@ export function createTransfers({ copies, take, haves: havesOf, has = null, chec
         log("warn", `[transfers] what changed in a copy of ${c.project} could not go back: ${got.error}`);
         return { status: got.gone ? 404 : 422, error: got.error };
       }
-      const said = { base: got.base, commit: got.commit, unchanged: got.unchanged, had: got.had, files: got.files, left: got.left, bytes: got.bytes, sha256: got.sha256 };
+      if (member) {
+        const current = copies.get(id);
+        if (got.base !== member.commit || current?.generation !== c.generation || current?.chat !== chat || current?.turn || copies.copyAt(device, c.folder)?.id !== id) {
+          if (got.dir) await rm(got.dir, { recursive: true, force: true }).catch(() => {});
+          return { status: 409, ...(current && current.generation !== c.generation ? { changed: /** @type {const} */ (true) } : {}), error: "The workspace changed while reading its repositories. Read it again." };
+        }
+      }
+      const said = { ...(member ? { generation: c.generation } : {}), base: got.base, commit: got.commit, unchanged: got.unchanged, had: got.had, files: got.files, left: got.left, bytes: got.bytes, sha256: got.sha256 };
       // Held by its machine, as it says: what is kept of the copy later is one read back.
-      if (got.had) copies.sent?.(id, got.commit);
+      if (!member && got.had) copies.sent?.(id, got.commit);
       if (!got.file || !got.dir) return { id: null, ...said };
-      return { id: goes(device, { copy: id, chat, commit: got.commit, kept: false, dir: got.dir, file: got.file, bytes: got.bytes, sha256: got.sha256 }), ...said };
+      return { id: goes(device, { copy: id, chat, commit: got.commit, ...(member ? { generation: c.generation } : {}), kept: false, dir: got.dir, file: got.file, bytes: got.bytes, sha256: got.sha256 }), ...said };
     },
     /**
      * A part of a capture going back, from `offset`: `BACK_PART_BYTES` at most, in base64, and whether it is the last.
@@ -505,6 +577,11 @@ export function createTransfers({ copies, take, haves: havesOf, has = null, chec
       purgeGoing();
       const g = going.get(id);
       if (!g || g.device !== device) return { status: 404, error: `no capture ${String(id).slice(0, 60)} of this device's here: ask for it again (POST /transfers/back)` };
+      if (g.generation !== undefined) {
+        const current = copies.get?.(g.copy);
+        if (current?.generation !== g.generation || current.turn || current.chat !== g.chat || copies.copyAt?.(device, current.folder)?.id !== g.copy)
+          return { status: 409, ...(current && current.generation !== g.generation ? { changed: /** @type {const} */ (true) } : {}), error: "The workspace changed. Read it again." };
+      }
       g.at = now();
       const at = Number(offset);
       if (!Number.isSafeInteger(at) || at < 0 || at > g.bytes) return { status: 400, error: `offset is where the part starts, 0 to ${g.bytes}` };
@@ -515,7 +592,7 @@ export function createTransfers({ copies, take, haves: havesOf, has = null, chec
         const end = at + bytesRead >= g.bytes;
         // Read whole by its machine: what is kept of the copy is, or will be, one read back, the first to give way.
         if (end && g.kept) copies.keptRead?.(device, g.copy, g.chat);
-        else if (end) copies.sent?.(g.copy, g.commit);
+        else if (end && g.generation === undefined) copies.sent?.(g.copy, g.commit);
         return { offset: at, data: buf.subarray(0, bytesRead).toString("base64"), end };
       } finally {
         await fh.close();

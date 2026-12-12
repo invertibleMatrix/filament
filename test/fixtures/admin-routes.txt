@@ -72,8 +72,10 @@ GET /api/git/place
 GET /api/git/places
 GET /api/git/places/new
 GET /api/git/places/template
+GET /api/git/repositories
 GET /api/git/status
 GET /api/git/where
+GET /api/git/worktree-sets
 GET /api/instructions/your-files
 GET /api/jobs
 GET /api/keys
@@ -310,6 +312,9 @@ POST /api/git/footprint/clean
 POST /api/git/places/put-back
 POST /api/git/places/remove
 POST /api/git/places/template
+POST /api/git/repositories
+POST /api/git/repositories/preview
+POST /api/git/worktree-sets
 POST /api/health/*/reset
 POST /api/key-copies
 POST /api/keys/rotate

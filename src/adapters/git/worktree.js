@@ -89,7 +89,7 @@ const isPointerFile = async (abs) => {
   }
 };
 /** A diff for a surface is cut here; the work itself is never cut. */
-const DIFF_BYTES = 400_000;
+export const DIFF_BYTES = 400_000;
 
 /**
  * @typedef {object} TaskWorktree
@@ -1528,14 +1528,15 @@ export async function openCheckTree(folder, { id, commit, allowed = () => true, 
  * A command task's lane goes back to the snapshot it was opened on, between two items (HarnessV3-TaskGraph-v2 V2-3,
  * TG2-D4): every tracked file as the snapshot has it, and what the last item made that git does not ignore removed.
  * What git ignores stays — a build's output folder, and the linked dependency folders, which `clean` never follows.
- * @param {TaskWorktree} wt @param {string} commit
+ * @param {Pick<TaskWorktree, "dest">} wt @param {string} commit
+ * @param {{disposable?: boolean}} [options] a private check set without linked dependencies also drops ignored output
  * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
  */
-export async function resetLane(wt, commit) {
+export async function resetLane(wt, commit, { disposable = false } = {}) {
   const quiet = ["-c", `core.hooksPath=${join(dirname(wt.dest), ".no-hooks")}`];
   const reset = await git([...quiet, ...CHECKOUT_WORKERS, "reset", "--hard", "--quiet", commit], { cwd: wt.dest, timeoutMs: 5 * 60_000 });
   if (reset.code !== 0) return { ok: false, error: `git reset failed: ${firstLine(reset.err || reset.out || reset.error)}` };
-  const clean = await git([...quiet, "clean", "-fd", "--quiet"], { cwd: wt.dest, timeoutMs: 5 * 60_000 });
+  const clean = await git([...quiet, "clean", disposable ? "-fdx" : "-fd", "--quiet"], { cwd: wt.dest, timeoutMs: 5 * 60_000 });
   if (clean.code !== 0) return { ok: false, error: `git clean failed: ${firstLine(clean.err || clean.out || clean.error)}` };
   return { ok: true };
 }
@@ -1607,13 +1608,14 @@ export async function changedFiles(repo, base, head, { signal = null } = {}) {
  * again too: an applied sub-agent's refs are dropped, and a follow-up's work must be reachable after a restart. `base`:
  * where its work waits from, the worktree's own unless an apply moved it on while the worktree stayed open (a capture
  * that failed keeps it) — what was applied never waits again.
- * @param {TaskWorktree} wt @param {{ id: string, previous?: string | null, base?: string }} o  `previous`: the last capture, if any
+ * @param {TaskWorktree} wt @param {{ id: string, previous?: string | null, base?: string, complete?: boolean }} o  `previous`: the last capture, if any
  * @returns {Promise<{ ok: true, head: string, files: ChangedFile[] } | { ok: false, error: string }>}
  */
-export async function captureTaskWork(wt, { id, previous = null, base = wt.base }) {
+export async function captureTaskWork(wt, { id, previous = null, base = wt.base, complete = false }) {
   const ref = `${TASK_REF_PREFIX}${id}/work`;
   const snap = await snapshotTree(wt.dest, { name: `subagent-${id}-work`, ref, previous: previous || base, message: `Filament: sub-agent ${id}'s work` });
   if (!snap.ok) return { ok: false, error: snap.error || "its work could not be captured" };
+  if (complete && snap.left?.length) return { ok: false, error: "Git left out " + snap.left[0].path };
   const head = snap.commit || previous || base;
   for (const [name, at] of [...(snap.commit ? [] : [[ref, head]]), [`${TASK_REF_PREFIX}${id}/base`, base]]) {
     const ur = await git(["update-ref", name, at], { cwd: wt.repo });
@@ -3148,6 +3150,16 @@ export async function redoOnto(repo, onto, { base, head }, { message, skip = nul
  * @returns {Promise<{ ok: true, files: ChangedFile[], came: Came[] } | { ok: false, conflicts: ApplyConflict[], stuck?: string[], yours?: SeenYours }>}
  */
 export async function applyTaskWork(repo, { base, head }, { choices = {}, overlap = null, yours = null } = {}) {
+  const prepared = await prepareTaskWork(repo, { base, head }, { choices, overlap, yours });
+  if (!prepared.ok) return prepared;
+  return writeTaskWork(prepared);
+}
+
+/** Read and validate the entire merge before any destination is touched. A set prepares every member first.
+ * @param {string} repo @param {{ base: string, head: string }} o
+ * @param {{ choices?: Readonly<Record<string, ApplyChoice>>, overlap?: OverlapWay | null, yours?: Readonly<SeenYours> | null }} [opt]
+ * @returns {Promise<{ ok: true, files: ChangedFile[], came: Came[], steps: Step[] } | { ok: false, conflicts: ApplyConflict[], yours?: SeenYours }>} */
+export async function prepareTaskWork(repo, { base, head }, { choices = {}, overlap = null, yours = null } = {}) {
   const { files, plan, came, conflicts, yours: stopped } = await planApply(repo, { base, head }, { choices, overlap, yours });
   if (conflicts.length) return { ok: false, conflicts, yours: stopped };
   /** @type {Step[]} */
@@ -3180,6 +3192,12 @@ export async function applyTaskWork(repo, { base, head }, { choices = {}, overla
     else if ((h ? h.out : null) !== s.yours) moved.push({ path: s.f.path, why: CHANGED_AS_IT_CAME });
   }
   if (moved.length) return { ok: false, conflicts: moved };
+  return { ok: true, files, came, steps };
+}
+
+/** @param {{files: ChangedFile[], came: Came[], steps: Step[]}} prepared
+ * @returns {{ ok: true, files: ChangedFile[], came: Came[] } | { ok: false, conflicts: ApplyConflict[], stuck?: string[] }} */
+function writeTaskWork({ files, came, steps }) {
   /** @type {Step[]} */
   const written = [];
   for (const s of steps) {
@@ -3300,13 +3318,15 @@ export async function markApplied(repo, id, head) {
 /**
  * The work as a unified diff, for a surface (cut past DIFF_BYTES, said at the end). `leave`: files left out of it, by
  * their paths.
- * @param {string} repo @param {string} base @param {string} head @param {{ leave?: readonly string[] }} [o]
+ * @param {string} repo @param {string} base @param {string} head @param {{ leave?: readonly string[], prefix?: string, limit?: number, path?: string | null }} [o]
  */
-export async function diffTaskWork(repo, base, head, { leave = [] } = {}) {
+export async function diffTaskWork(repo, base, head, { leave = [], prefix = "", limit = DIFF_BYTES, path = null } = {}) {
   if (!base || !head || base === head) return "";
-  const d = await gitBytes(["diff", "--no-renames", "--no-color", "--no-ext-diff", base, head, ...(leave.length ? ["--", ".", ...leave.map((p) => `:(exclude,literal)${p}`)] : [])], { cwd: repo });
+  const names = prefix ? ["--src-prefix=a/" + prefix, "--dst-prefix=b/" + prefix] : [];
+  const paths = leave.length || path !== null ? ["--", path === null ? "." : ":(literal)" + path, ...leave.map((p) => `:(exclude,literal)${p}`)] : [];
+  const d = await gitBytes(["diff", "--no-renames", "--no-color", "--no-ext-diff", ...names, base, head, ...paths], { cwd: repo });
   if (d.code !== 0) return `[Filament: git could not show the diff (${firstLine(d.err) || `exit ${d.code}`})]`;
-  return d.out.length > DIFF_BYTES ? `${d.out.subarray(0, DIFF_BYTES).toString("utf8")}\n…[Filament: the diff is cut here; the work itself is whole]` : d.out.toString("utf8");
+  return d.out.length > limit ? `${d.out.subarray(0, limit).toString("utf8")}\n…[Filament: the diff is cut here; the work itself is whole]` : d.out.toString("utf8");
 }
 
 /**

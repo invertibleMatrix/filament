@@ -53,12 +53,12 @@ const flush = async () => {
 
 /**
  * A project folder as the stand-in server has it: its top, `src` with its files, and git's status.
- * @param {string} cwd @param {{ src?: string[], changed?: string[] }} [o]
+ * @param {string} cwd @param {string} chain @param {{ src?: string[], changed?: string[] }} [o]
  */
-const folder = (cwd, o = {}) => {
+const folder = (cwd, chain, o = {}) => {
   const at = `cwd=${encodeURIComponent(cwd)}`;
   return /** @type {Record<string, any>} */ ({
-    [`/api/git/status?${at}`]: { ok: true, files: (o.changed || ["src/a.js"]).map((path) => ({ path, status: "modified" })) },
+    [`/api/git/status?${at}&chain=${encodeURIComponent(chain)}`]: { ok: true, files: (o.changed || ["src/a.js"]).map((path) => ({ path, status: "modified" })) },
     [`/api/files/tree?${at}&path=&depth=1`]: { entries: [{ name: "src", path: "src", kind: "dir" }, { name: "README.md", path: "README.md", kind: "file" }] },
     [`/api/files/tree?${at}&path=src&depth=1`]: { entries: (o.src || ["a.js"]).map((name) => ({ name, path: `src/${name}`, kind: "file" })) },
   });
@@ -113,10 +113,34 @@ const names = (root) => root.querySelectorAll(".file-tree-name").map((/** @type 
 /** @param {any} root @param {string} words */
 const buttonSaying = (root, words) => root.querySelectorAll("button").find((/** @type {any} */ b) => b.textContent === words);
 
+test("changed files identify an unread repository even when the others are clean", async () => {
+  const answers = folder("/multi", "multi", { changed: [] });
+  const status = answers["/api/git/status?cwd=%2Fmulti&chain=multi"];
+  status.errors = [{ cwd: "/multi/tools", prefix: "tools", error: "the folder is gone" }];
+  serve = (u) => answers[u];
+  const p = hosted();
+  try {
+    p.host.setChat({ id: "multi", chainId: "multi", cwd: "/multi" });
+    p.host.openTab("files");
+    await until(() => rowNamed(p.frame, "src"), "the tree");
+    buttonSaying(p.frame, "Show changed files only").dispatch("click");
+    assert.match(p.frame.textContent, /tools.*the folder is gone/);
+    assert.doesNotMatch(p.frame.textContent, /\/multi\/tools/);
+    assert.doesNotMatch(p.frame.textContent, /clean/);
+    status.files = [{ path: "game/version.txt", status: "modified" }];
+    p.frame.querySelector("button[title='Refresh file tree']").dispatch("click");
+    await until(() => names(p.frame).length === 1, "the available files");
+    assert.deepEqual(names(p.frame), ["game/version.txt"]);
+    assert.match(p.frame.textContent, /tools.*the folder is gone/);
+  } finally {
+    p.done();
+  }
+});
+
 // (fails before: yes — the bug hunt of 10-30, UIP-2: the pane had no refresh, so each pulse of a running turn drew it
 // anew — past its first 8 s, or with Show changed files only on at once: a new tree, every folder shut, the toggle off)
 test("the run's pulse leaves the tree as it stands: the folders open, Show changed files only, nothing read again", async (t) => {
-  const answers = folder("/p1");
+  const answers = folder("/p1", "c1");
   serve = (u) => answers[u];
   const p = hosted();
   try {
@@ -149,7 +173,7 @@ test("the run's pulse leaves the tree as it stands: the folders open, Show chang
 // (fails before: yes — the owner's of 11-01: a turn's end refreshes the panes in place now, app.js `rail.refresh()`, and
 // the refresh read nothing: the turn's new file never showed)
 test("a turn's end reads the tree again where it stands: the turn's new file shows in the folder left open, the toggle stays", async () => {
-  let answers = folder("/p2");
+  let answers = folder("/p2", "c2");
   serve = (u) => answers[u];
   const p = hosted();
   try {
@@ -160,7 +184,7 @@ test("a turn's end reads the tree again where it stands: the turn's new file sho
     await until(() => rowNamed(p.frame, "a.js"), "the folder's files");
     const tree = p.frame.querySelector(".files");
     // The turn wrote src/b.js; at its end the page refreshes the panes, the chat idle (app.js `rail.refresh()`).
-    answers = folder("/p2", { src: ["a.js", "b.js"] });
+    answers = folder("/p2", "c2", { src: ["a.js", "b.js"] });
     clock.ahead += 9000;
     p.host.refresh();
     await until(() => rowNamed(p.frame, "b.js"), "the folder read again, open", { timeoutMs: 2000 });
@@ -185,7 +209,7 @@ test("a turn's end reads the tree again where it stands: the turn's new file sho
 // (fails before: yes — the bug hunt of 10-30, UIP-8: a folder, a Refresh or a cleared filter whose read failed said
 // "Loading…" for good)
 test("a read that failed says why in its place — a folder's, the tree's on Refresh — and a folder opened again reads again", async () => {
-  const answers = folder("/p3");
+  const answers = folder("/p3", "c3");
   let refuse = /** @type {string | null} */ ("EACCES: permission denied, scandir 'src'");
   serve = (u) => (refuse && u.includes("path=src") ? new Refusal(500, refuse) : answers[u]);
   const p = hosted();
@@ -212,7 +236,7 @@ test("a read that failed says why in its place — a folder's, the tree's on Ref
 // (fails before: yes — the bug hunt of 10-30, the Files pane's Lows: the search had no sequence check, so an older
 // answer that landed last drew over the newer one — and over the tree once the filter was cleared)
 test("the filter's answers are drawn in the order typed: an older one landing last draws nothing", async () => {
-  const answers = folder("/p4");
+  const answers = folder("/p4", "c4");
   /** @type {Map<string, ReturnType<typeof gate>>} */
   const held = new Map();
   serve = (u) => {
@@ -257,7 +281,7 @@ test("the filter's answers are drawn in the order typed: an older one landing la
 // (fails before: yes — the bug hunt of 10-30: a search the server refused said "The search failed." and nothing of why,
 // so git refusing the folder's repository went unsaid)
 test("a search the server refuses says why in its words, as a tree's read does", async () => {
-  const answers = folder("/p5");
+  const answers = folder("/p5", "c5");
   const refused = "git refuses the repository this folder is in: fatal: detected dubious ownership in repository at '/p5' — a git repository's files are listed by git alone, which leaves out what .gitignore hides";
   serve = (u) => (u.includes("files/search") ? new Refusal(500, refused) : answers[u]);
   const p = hosted();

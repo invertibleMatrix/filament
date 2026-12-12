@@ -22,6 +22,7 @@
 // beside the chat. After a restart the turn goes on by itself, told what the restart cut. Every act on a running flow —
 // the person's or the agent's — is kept on it (`acts`).
 import { randomUUID } from "node:crypto";
+import { relative, sep } from "node:path";
 import { possessive } from "../core/text.js";
 import { THREAD_LIMITS } from "../core/threads.js";
 import { ADDED_FOLDERS_MAX, namesMode } from "../services/session-settings.js";
@@ -99,6 +100,7 @@ const NO_REVIEW_BACK = "a review is not sent back: it has no run of its own — 
  *   roster: () => Roster, postTurn: (chainId: string, body: Record<string, unknown>) => Promise<{ status: number, body: any }>,
  *   events: { publish: (topic: string, msg: any) => void, subscribe?: (topic: string, fn: (msg: any) => void) => () => void },
  *   places?: FlowPlaces | null, remove?: ((chainId: string) => Promise<unknown>) | null,
+ *   worktreeSets?: (() => ReturnType<typeof import("./worktree-sets.js").createWorktreeSets>) | null,
  *   chatEffortOf?: ((model: string, wanted: string, asked: boolean) => { name: string, effort: string | null }) | null,
  *   modeOf?: ((model: string) => string | null) | null, upstreamOf?: ((model: string) => string | null) | null,
  *   alert?: (text: string, key: string) => void, log?: (level: string, msg: string) => void, now?: () => number, newId?: () => string,
@@ -111,7 +113,7 @@ const NO_REVIEW_BACK = "a review is not sent back: it has no run of its own — 
  *   — the flow's worktree, before a box works in it; `uncommittedOf`: how many uncommitted files a worktree made from a
  *   chat's folder leaves there (`count` null where none is made), or that git could not tell
  */
-export function createFlowRunner({ store, archive, registry, results = () => null, sessions, roster, postTurn, events, places = null, remove = null, chatEffortOf = null, modeOf = null, upstreamOf = null, alert = () => {}, log = () => {}, now = Date.now, newId = () => `fl-${randomUUID().slice(0, 8)}`, saved = null, here = () => true, uncommittedOf = null }) {
+export function createFlowRunner({ store, archive, registry, results = () => null, sessions, roster, postTurn, events, places = null, worktreeSets = null, remove = null, chatEffortOf = null, modeOf = null, upstreamOf = null, alert = () => {}, log = () => {}, now = Date.now, newId = () => `fl-${randomUUID().slice(0, 8)}`, saved = null, here = () => true, uncommittedOf = null }) {
   /** The sub-agents running a flow's box, by id. @type {Map<string, BoxRef>} */
   const subs = new Map();
   /** The linked thread (or legacy team) chats running a flow's orchestrator box, by chat id. @type {Map<string, BoxRef>} */
@@ -350,7 +352,7 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
     ...(box.effort ? { effort: /** @type {any} */ (box.effort) } : {}),
     ...(box.sees && box.sees !== "record" && box.sees !== "words" ? { view: box.sees } : {}),
     // Past the flow's first box that writes, in its worktree: it reads what the flow changed (OA5).
-    ...(flow.place?.kind === "worktree" ? { cwd: flow.place.cwd } : {}),
+    ...(flow.place?.kind === "worktree" ? { cwd: flow.place.cwd, ...(flow.place.setId ? { worktreeSet: flow.place.setId } : {}) } : {}),
   });
 
   /**
@@ -491,16 +493,68 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
       model: { meta: card?.tag || box.agent, ...(lead.effort ? { effort: lead.effort } : {}) },
     };
     const isWriter = writes(box, r);
+    const record = box.sees === "words" || !sessions.recordFor ? null : await sessions.recordFor(flow.chainId, { model: lead.name, box: box.name });
+    const args = {
+      model: lead.name,
+      title: `${box.name}: ${lineOf(a.ask.replace(/^Your part:\s*/, "").split(/\n\s*\n/)[0], 80)}`,
+      settings,
+      thread: flow.chainId,
+    };
     /** @type {import("../core/flow.js").BoxPlace | null} */
     let place = null;
     /** @type {{ name: string, branch: string, folder: string, cwd: string, main: string, place: string, commit: string } | null} */
     let made = null;
+    /** @type {import("../adapters/git/worktree-set.js").WorktreeSet | null} */
+    let set = null;
+    let created = false;
     const letGo = async () => {
+      if (created && set && worktreeSets) {
+        await worktreeSets().discard(set.id).catch((/** @type {any} */ e) => log("warn", "flows: the worktree set stays at " + set?.root + " (" + e.message + ")"));
+        return;
+      }
       if (!made || !places) return;
       const stays = await places.takeBack(made).catch((/** @type {any} */ e) => String(e?.message || e));
       log(stays ? "warn" : "info", `flows: the worktree ${made.folder} taken back${stays ? `; ${stays}` : ""}`);
     };
-    if (flow.place?.kind === "worktree") {
+    if (info.worktreeSet) {
+      if (!worktreeSets) throw refused(409, "This flow needs the chat's worktree set.");
+      const sets = worktreeSets();
+      if (flow.place) {
+        if (flow.place.kind !== "worktree" || !flow.place.setId) throw refused(409, "The flow's worktree set is missing.");
+        set = await sets.ready(flow.place.setId, flow.place.cwd);
+        if (set.parentSet !== info.worktreeSet) throw refused(409, "The flow's worktree set belongs to another chat.");
+        place = flow.place;
+      } else if (isWriter) {
+        const create = sessions.create;
+        const brought = flow.bring ? { files: 0, stays: /** @type {string[]} */ ([]) } : null;
+        const copied = brought ? { brought } : {};
+        set = await sets.derive(info.worktreeSet, info.cwd, ownName(flow), {
+          prepareFiles: brought ? async (run) => {
+            try {
+              if (!places?.bring) throw new Error("Filament cannot bring files into this worktree set.");
+              for (const m of run.members) {
+                const result = await places.bring({ place: m.folder, folder: m.dest, commit: m.head });
+                if (!result.ok) throw new Error(m.dest + " — " + result.error);
+                const prefix = relative(run.root, m.dest).split(sep).join("/");
+                brought.files += result.files.length;
+                brought.stays.push(...result.stays.map((path) => prefix + "/" + path));
+              }
+            } catch (/** @type {any} */ e) {
+              throw Object.assign(refused(409, "Your edits could not be brought into the worktree set at " + run.root + ". " + e.message), { bring: true });
+            }
+          } : null,
+          bind: (run) => {
+            const child = create({ ...args, cwd: run.root, worktreeSet: run });
+            const at = { kind: "worktree", name: run.name, branch: run.name, folder: run.root, cwd: run.root, setId: run.id, ...copied };
+            archive().mergeMeta(child.id, { flowBox: { id: flow.id, box: box.id, place: at } });
+            return child.id;
+          },
+        });
+        created = true;
+        place = { kind: "worktree", name: set.name, branch: set.name, folder: set.root, cwd: set.root, setId: set.id, ...copied };
+      } else set = await sets.ready(info.worktreeSet, info.cwd);
+    } else if (flow.place?.kind === "worktree") {
+      if (flow.place.setId) throw refused(409, "This flow needs its original worktree set.");
       const checkHere = places?.here || here;
       if (!checkHere(String(flow.place.cwd || "")))
         throw refused(409, `its flow's worktree ${String(flow.place.folder || flow.place.cwd || "")} is gone: put it back, or start the flow again`);
@@ -526,17 +580,10 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
       else throw refused(409, `its worktree could not be made: ${got.error || "git said no more"}`);
     }
     const cwd = place?.kind === "worktree" ? place.cwd : String(info.cwd || "");
-    const record = box.sees === "words" || !sessions.recordFor ? null : await sessions.recordFor(flow.chainId, { model: lead.name, box: box.name });
     /** @type {{ id: string }} */
     let chat;
     try {
-      chat = sessions.create({
-        cwd,
-        model: lead.name,
-        title: `${box.name}: ${lineOf(a.ask.replace(/^Your part:\s*/, "").split(/\n\s*\n/)[0], 80)}`,
-        settings,
-        thread: flow.chainId,
-      });
+      chat = created && set ? { id: set.owner } : sessions.create({ ...args, cwd, ...(set ? { worktreeSet: set } : {}) });
     } catch (e) {
       await letGo();
       throw e;
@@ -545,8 +592,15 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
     /** The box's chat let go, and its worktree's hold, where its start goes no further. @param {string} why */
     const undo = async (why) => {
       if (made) await Promise.resolve(places?.untemplate?.(chat.id, why)).catch(() => {});
+      if (created && set && worktreeSets) {
+        try { await worktreeSets().discard(set.id); }
+        catch (/** @type {any} */ e) {
+          log("warn", "flows: kept chat " + chat.id + " and its worktree set at " + set.root + " (" + e.message + ")");
+          return;
+        }
+      }
       if (remove) await remove(chat.id).catch((/** @type {any} */ e) => log("warn", `flows: the chat of a box that could not start stays (${e?.message || e})`));
-      await letGo();
+      if (!created) await letGo();
     };
     try {
       // Its mark: the flow's box it is, which a restart holds for the person's Go on (resume-cut.js `heldAtRestart`) —

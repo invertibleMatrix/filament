@@ -8,14 +8,15 @@
 // that does not answer ends nothing there, and is asked on (`UNREACHABLE_AFTER_MS`, the review of 11-11). Every call
 // goes with the device token alone, pinned to that machine's certificate (`clientOf`): nothing of this Filament's own
 // keys or house key goes there, and that machine fences what the device may do (http/admin/remote.js AGENT_ROUTES).
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { remoteOf, cloneOf } from "../../adapters/git/inspect.js";
 import { git, repoOf } from "../../adapters/git/snapshot.js";
-import { BACK_PREFIX, bundleSnapshot, digestOf, importBack } from "../../adapters/git/send.js";
+import { BACK_PREFIX, bundlePrepared, bundleSnapshot, digestOf, importBack } from "../../adapters/git/send.js";
+import { transferSet } from "../../core/transfer-set.js";
 import { CliError, EXIT } from "../../services/machines/client.js";
 import { WIRE_KEPT_MS } from "../../services/machines/remotes.js";
 import { clip, headBytes } from "../../core/text.js";
@@ -150,7 +151,7 @@ export const SEND_COPY = "send a copy";
  * next one carries them — the brief and task, until one began. `copy`: the copy made there for it (cp-place), its id
  * there, its project, the commit it was checked out at and how long that machine keeps what is changed in it (`keeps`,
  * `CopyThere`); none where it works in a folder of the person's there.
- * @typedef {{ machine: { id: string, name: string }, cwd: string, from?: string, chat: string | null, model: string | null, effort: string | null, fixed?: string | null, mode?: string | null, modeless?: boolean, prefer?: string | null, unnamed?: boolean, pick?: string | null, run?: string | null, held?: number, copy?: { id: string, project: string, commit: string, keeps?: number } | null, stopOwed?: boolean }} RemoteChat
+ * @typedef {{ machine: { id: string, name: string }, cwd: string, from?: string, chat: string | null, model: string | null, effort: string | null, fixed?: string | null, mode?: string | null, modeless?: boolean, prefer?: string | null, unnamed?: boolean, pick?: string | null, run?: string | null, held?: number, copy?: { id: string, project: string, commit: string, keeps?: number, set?: SentSet } | null, stopOwed?: boolean }} RemoteChat
  */
 /**
  * Where a launch on another machine runs, read before anything starts: the machine, its system (its /api/state's), the
@@ -163,12 +164,14 @@ export const SEND_COPY = "send a copy";
  * the copy, in milliseconds — none from one that says none, which keeps it only until a newer launch takes the copy.
  * `head`: the commit HEAD here was at as its snapshot was taken, null before the first: what is uncommitted in the copy
  * is what differs from it to `commit`.
- * @typedef {{ id: string, folder: string, project: string, commit: string, head: string | null, repo: string, back: boolean, files: number, left: { path: string, why: string }[], reused: boolean, keeps?: number }} CopyThere
+ * @typedef {import("../../core/transfer-set.js").SourceSet} SourceSet
+ * @typedef {import("../../core/transfer-set.js").SentSet} SentSet
+ * @typedef {{ id: string, folder: string, project: string, commit: string, head: string | null, repo: string, back: boolean, files: number, left: { path: string, why: string }[], reused: boolean, keeps?: number, set?: SentSet }} CopyThere
  * @typedef {{ machine: { id: string, name: string }, cwd: string, system: any, remote: string | null,
  *   clone: { path: string, head: string | null, branch: string | null, dirty: boolean | null } | null,
  *   folder?: { gone: boolean, git: boolean, same: boolean } | null,
  *   here: { head: string | null, branch: string | null, dirty: boolean | null, pushed: boolean } | null,
- *   pending?: { from: string } | null, copy?: CopyThere | null }} RemotePlace
+ *   pending?: { from: string, set?: SourceSet } | null, copy?: CopyThere | null }} RemotePlace
  */
 /**
  * What the chat there waits on the person for, as its GET /sessions/:id/asks lists it (http/admin/sessions.js `Ask`): its
@@ -258,6 +261,10 @@ export const repoKeyOf = async (repo) => {
     .digest("hex")
     .slice(0, 40);
 };
+/** One version for a review. Only the individual commits go to Git.
+ * @param {{id: string, head: string}[]} members */
+const workspaceVersion = (members) => createHash("sha256").update(JSON.stringify(members.map((m) => [m.id, m.head]))).digest("hex").slice(0, 40);
+
 /** How many of a machine's clones of the project a list of the machines names; the rest are counted. */
 const CLONES_SAID = 3;
 /** How many of a machine's GPUs, coding agents and grants a list of the machines names, and of its models list_models. */
@@ -380,7 +387,7 @@ const backFailed = (kind, words) => Object.assign(new Error(words), { kind });
  * What the person is asked before a project's first copy goes to a machine: the machine, the project, how many files
  * and bytes go, which of them are in no commit of the project (`untracked`), and what stays here,
  * each with why (adapters/git/send.js `leftOutWhy`).
- * @typedef {{ machine: string, project: string, files: number, bytes: number, untracked: string[], left: { path: string, why: string }[] }} SendAsk
+ * @typedef {{ machine: string, project: string, files: number, bytes: number, untracked: string[], left: { path: string, why: string }[], selection?: string }} SendAsk
  */
 
 /**
@@ -412,10 +419,10 @@ export function sendsKept(file) {
 }
 
 /**
- * @param {{ machines: import("../../services/machines/index.js").Machines | null, wait?: (ms: number, signal: AbortSignal) => Promise<void> }} deps
+ * @param {{ machines: import("../../services/machines/index.js").Machines | null, wait?: (ms: number, signal: AbortSignal) => Promise<void>, sourceSet?: (root: string, id?: string) => Promise<SourceSet | null> }} deps
  *   `wait`: the pause between two reads of a turn whose stream dropped, and between two tries of a send (tests shorten it)
  */
-export function createRemoteAgents({ machines, wait = pause }) {
+export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
   /** The machines kept for this Filament's agents, their tokens aside. */
   const kept = () => (machines ? machines.list().filter((m) => m.device.scope === "agent") : []);
   /** The kept ones, named for a refusal's words. */
@@ -622,13 +629,13 @@ export function createRemoteAgents({ machines, wait = pause }) {
      * (`hereOf`) is read too, just before the snapshot that goes is taken, and given back with it — the person's yes and
      * the parts come after the snapshot, and can take minutes while the folder moves on.
      * @param {string} which
-     * @param {{ folder: string, ask: (o: SendAsk) => Promise<boolean>, sent: ReturnType<typeof sendsKept>, signal?: AbortSignal | null, partBytes?: number, client?: any, here?: boolean }} o
+     * @param {{ folder: string, ask: (o: SendAsk) => Promise<boolean>, sent: ReturnType<typeof sendsKept>, signal?: AbortSignal | null, partBytes?: number, client?: any, here?: boolean, prepared?: { snapshot: import("../../adapters/git/send.js").Snapshot, key: string } }} o
      * @returns {Promise<{ machine: { id: string, name: string }, project: string, repo: string, named: { repo?: string }, commit: string, head: string | null, sub: string, files: number, bytes: number, left: { path: string, why: string }[], here: Awaited<ReturnType<typeof hereOf>> }>}
      *   `named`: what tells its repository apart there (`repoKeyOf`), as it went with the send; empty where that machine
      *   takes none. `head`: the commit HEAD was at as the snapshot was taken (`bundleSnapshot`'s). `here`: null where it
      *   was not asked for, or could not be read
      */
-    async sendCopy(which, { folder, ask, sent, signal = null, partBytes = PART_BYTES, client = null, here = false }) {
+    async sendCopy(which, { folder, ask, sent, signal = null, partBytes = PART_BYTES, client = null, here = false, prepared }) {
       const m = machineOf(which);
       const c = client ?? (await clientOf(m));
       if (!takes(c, "transfer")) throw new Error(`${m.name} takes no copy of a project yet: update Filament there, or name a folder there with cwd`);
@@ -638,7 +645,8 @@ export function createRemoteAgents({ machines, wait = pause }) {
       const project = basename(repo);
       // Beside its folder's name, for that machine to tell it from another repository of that name; one whose Filament
       // takes none yet is sent the name alone.
-      const named = takes(c, "repo") ? { repo: await repoKeyOf(repo) } : {};
+      const named = takes(c, "repo") ? { repo: prepared?.key ?? await repoKeyOf(repo) } : {};
+      if (prepared && (prepared.snapshot.repo !== repo || !named.repo)) throw new Error("The repository changed before the copy was sent.");
       const stop = signal ?? new AbortController().signal;
       /** @param {any} e */
       const words = (e) => refusedWords(m, e);
@@ -647,7 +655,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
       const once = async (whole) => {
         /** @type {string[]} */
         let haves = [];
-        if (!whole)
+        if (!whole && !prepared)
           try {
             const h = await c.get(`/transfers/haves?project=${encodeURIComponent(project)}${named.repo ? `&repo=${named.repo}` : ""}`, { signal: stop });
             haves = Array.isArray(h?.haves) ? h.haves.map(String) : [];
@@ -664,7 +672,9 @@ export function createRemoteAgents({ machines, wait = pause }) {
         };
         // Read before the snapshot and with no wait between: a send taken again whole reads it again, with its own.
         const stood = here ? await hereOf(folder).catch(() => null) : null;
-        const b = await bundleSnapshot(folder, { machine: m.machine.id, project, haves, signal, ask: sent.has(m.machine.id, repo) ? null : asked, repo });
+        const b = prepared
+          ? await bundlePrepared(prepared.snapshot, { machine: m.machine.id, project, signal })
+          : await bundleSnapshot(folder, { machine: m.machine.id, project, haves, signal, ask: sent.has(m.machine.id, repo) ? null : asked, repo });
         if (!b.ok) throw new Error(`no copy of ${project} was made to send: ${b.error}`);
         try {
           const out = { machine: { id: m.machine.id, name: m.name }, project, repo, named, commit: b.commit, head: b.head, sub: b.sub, files: b.files, bytes: b.bytes, left: b.left, here: stood };
@@ -720,9 +730,83 @@ export function createRemoteAgents({ machines, wait = pause }) {
       try {
         return await once(false);
       } catch (/** @type {any} */ e) {
-        if (e?.whole) return once(true);
+        if (e?.whole && !prepared) return once(true);
         throw e;
       }
+    },
+    /** @param {string} which @param {SourceSet} source
+     * @param {{ client: any, ask: (o: SendAsk) => Promise<boolean>, sent: ReturnType<typeof sendsKept>, signal: AbortSignal | null, person: boolean }} o */
+    async placeSet(which, source, { client, ask, sent, signal, person }) {
+      const m = machineOf(which);
+      const machine = m.machine.id;
+      const project = basename(source.root);
+      if (!["transfer", "copy-set", "repo", "back", person ? "person-copy" : "copy"].every((what) => takes(client, what))) {
+        throw new Error(m.name + " cannot take this workspace. Check the copy grant and update Filament there.");
+      }
+      const confirm = async () => {
+        if (signal?.aborted) throw new Error("The workspace send was stopped.");
+        if (sourceSet && JSON.stringify(await sourceSet(source.root, source.id)) !== JSON.stringify(source)) throw new Error("The selected repositories changed. Make a fresh copy.");
+      };
+      await confirm();
+      const plans = [];
+      /** @param {unknown} o */
+      const keyOf = (o) => createHash("sha256").update(JSON.stringify(o)).digest("hex").slice(0, 40);
+      const repo = keyOf(["workspace", source.id, source.members.map((s) => [s.id, s.prefix])]);
+      for (const member of source.members) {
+        const name = basename(member.repo);
+        if (join(source.root, member.prefix) !== member.repo) throw new Error("The workspace layout changed.");
+        const snapshot = await bundleSnapshot(member.repo, { machine, project: name, signal, prepare: true });
+        if (!snapshot.ok) throw new Error(member.prefix + ": " + snapshot.error);
+        if (snapshot.sub || !snapshot.head) throw new Error("A selected repository has no base at " + member.prefix);
+        const key = keyOf([repo, member.id, await repoKeyOf(member.repo)]);
+        plans.push({ member, snapshot, head: snapshot.head, key, name });
+      }
+      const group = transferSet({ request: randomUUID(), members: plans.map(({ member, name, snapshot, key }) => ({
+        id: member.id, prefix: member.prefix, project: name, repo: key, commit: snapshot.commit,
+      })) });
+      if (!group) throw new Error("The selected repositories need distinct portable folder names.");
+      const files = plans.reduce((n, p) => n + p.snapshot.files, 0);
+      const bytes = plans.reduce((n, p) => n + p.snapshot.bytes, 0);
+      const left = plans.flatMap(({ member, snapshot }) => snapshot.left.map((f) => ({ ...f, path: member.prefix + "/" + f.path })));
+      const untracked = plans.flatMap(({ member, snapshot }) => snapshot.untracked.map((path) => member.prefix + "/" + path));
+      const approval = "workspace-" + keyOf([repo, source.rootId, [...untracked].sort()]);
+      const known = sent.has(machine, approval);
+      if (!known || left.length) {
+        const names = group.members.map((s) => s.prefix).join(", ");
+        const selection = keyOf([repo, source.rootId, plans.map((p) => p.snapshot.tree), left]);
+        if (!await ask({ machine: m.name, project: project + " (" + names + ")", files, bytes, untracked, left, selection })) {
+          throw Object.assign(new Error("No copy went to " + m.name + ": the person said no"), { said: true });
+        }
+      }
+      await confirm();
+      const body = { project, repo, group, ...(person ? { for: "person" } : {}) };
+      const opts = { timeoutMs: PLACE_MS, ...(signal ? { signal } : {}) };
+      const ready = await client.post("/transfers/place", { ...body, prepare: true }, opts);
+      if (ready?.ready !== group.request) throw new Error(m.name + " did not accept the workspace layout.");
+      for (const plan of plans) {
+        const out = await this.sendCopy(machine, { folder: plan.member.repo, prepared: plan, client, ask, sent, signal });
+        if (out.commit !== plan.snapshot.commit) throw new Error("The copy of " + plan.member.prefix + " was not received as sent.");
+      }
+      await confirm();
+      // Checkout may have finished even when its reply never reached us. Replay the same request.
+      const stop = signal ?? new AbortController().signal;
+      let placed;
+      for (let tries = 1; ; tries++) {
+        try {
+          placed = await client.post("/transfers/place", body, opts);
+          break;
+        } catch (/** @type {any} */ e) {
+          const status = Number(e?.status) || 0;
+          if (stop.aborted || tries >= SEND_TRIES || (status && status < 500 && status !== 408)) throw e;
+          await wait(1000 * tries, stop);
+          await confirm();
+        }
+      }
+      if (!placed?.folder || !placed.copy || placed.request !== group.request || !!placed.owned !== person) throw new Error(m.name + " did not place the whole workspace.");
+      if (!known) sent.add(machine, approval);
+      const set = { id: source.id, root: source.root, rootId: source.rootId, members: plans.map(({ member, snapshot, head }) => ({ ...member, head, base: snapshot.commit })) };
+      const commit = workspaceVersion(set.members.map((m) => ({ id: m.id, head: m.base })));
+      return { id: String(placed.copy), folder: String(placed.folder), project, commit, head: null, repo: source.root, back: true, files, bytes, left, reused: false, set };
     },
     /**
      * Where a launch on the machine `which` runs, refused in words before anything starts: a machine not kept, one that
@@ -740,6 +824,8 @@ export function createRemoteAgents({ machines, wait = pause }) {
       // Asked anew at every launch, so one that machine would refuse is refused before anything starts; the launch's
       // next steps take this client (`keptClientOf`).
       const c = keepClient(m, await clientOf(m));
+      const set = copy && !cwd?.trim() && folder ? await sourceSet?.(folder) : null;
+      if (set) return { machine: { id: m.machine.id, name: m.name }, system: c.state?.system ?? null, remote: null, here: null, cwd: "", clone: null, pending: { from: folder, set } };
       const here = await hereOf(folder);
       const remote = here?.remote ?? (folder ? (await remoteOf(folder).catch(() => null))?.url ?? null : null);
       const asked = String(cwd || "").trim();
@@ -794,6 +880,10 @@ export function createRemoteAgents({ machines, wait = pause }) {
       const m = machineOf(p.machine.id);
       // One client for the send and the checkout: the send's last call answered through it a moment before.
       const c = await keptClientOf(m);
+      if (p.pending.set) {
+        const copy = await this.placeSet(p.machine.id, p.pending.set, { client: c, ask, sent, signal, person: false });
+        return { ...p, cwd: copy.folder, pending: null, copy };
+      }
       const out = await this.sendCopy(p.machine.id, { folder: p.pending.from, ask, sent, signal, client: c, here: true });
       /** @type {any} */
       let placed;
@@ -826,7 +916,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
      * a chat of the person's. → where it went: the commit, the copy, and this folder in it (`cwd`).
      * @param {string} which
      * @param {{ folder: string, ask: (o: SendAsk) => Promise<boolean>, sent: ReturnType<typeof sendsKept>, signal?: AbortSignal | null }} o
-     * @returns {Promise<{ machine: { id: string, name: string }, project: string, repo: string, commit: string, sub: string, files: number, bytes: number, left: { path: string, why: string }[], copy: { id: string, folder: string }, cwd: string, reused: boolean }>}
+     * @returns {Promise<{ machine: { id: string, name: string }, project: string, repo: string, commit: string, sub: string, files: number, bytes: number, left: { path: string, why: string }[], copy: { id: string, folder: string }, cwd: string, reused: boolean, set?: SentSet }>}
      */
     async placeForPerson(which, { folder, ask, sent, signal = null }) {
       const m = machineOf(which);
@@ -839,6 +929,11 @@ export function createRemoteAgents({ machines, wait = pause }) {
         throw e;
       }
       if (!takes(c, "person-copy")) throw new Error(`${m.name} runs no chat of yours in a copy yet: update Filament there`);
+      const set = await sourceSet?.(folder);
+      if (set) {
+        const out = await this.placeSet(which, set, { client: c, ask, sent, signal, person: true });
+        return { ...out, machine: { id: m.machine.id, name: m.name }, copy: { id: out.id, folder: out.folder }, cwd: out.folder, sub: "" };
+      }
       const out = await this.sendCopy(m.machine.id, { folder, ask, sent, signal, client: c });
       /** @type {any} */
       let placed;
@@ -866,8 +961,9 @@ export function createRemoteAgents({ machines, wait = pause }) {
      * @returns {Promise<{ here: { remote: string | null, head: string | null, branch: string | null, dirty: boolean | null, sub: string } | null, machines: RunOnPlace[] }>}
      */
     async placesFor({ folder = null } = {}) {
-      const h = folder ? await hereOf(folder).catch(() => null) : null;
-      const remote = h?.remote ?? (folder ? ((await remoteOf(folder).catch(() => null))?.url ?? null) : null);
+      const set = folder ? await sourceSet?.(folder) : null;
+      const h = folder && !set ? await hereOf(folder).catch(() => null) : null;
+      const remote = h?.remote ?? (folder && !set ? ((await remoteOf(folder).catch(() => null))?.url ?? null) : null);
       // This folder within its repository, as a clone there is entered: by git's names, with forward slashes.
       const top = h ? ((await repoOf(/** @type {string} */ (folder)).catch(() => null))?.repo ?? null) : null;
       const rel = top && folder ? relative(top, folder) : "";
@@ -885,7 +981,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
               ...base,
               answers: true,
               words: null,
-              personCopy: takes(c, "person-copy"),
+              personCopy: takes(c, "person-copy") && (!set || ["copy-set", "transfer", "repo", "back"].every((s) => takes(c, s))),
               // The full device there that made this Filament's agents' device: a copy placed for the person is its
               // chat's alone (services/copies.js `ownedAt`), so the window that starts the chat must be it.
               maker: typeof me?.device?.of === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(me.device.of) ? me.device.of : null,
@@ -904,7 +1000,47 @@ export function createRemoteAgents({ machines, wait = pause }) {
           }
         }),
       );
-      return { here: h ? { remote: h.remote, head: h.head, branch: h.branch, dirty: h.dirty, sub } : remote ? { remote, head: null, branch: null, dirty: null, sub: "" } : null, machines };
+      return { here: set ? { remote: null, head: null, branch: null, dirty: null, sub: "" } : h ? { remote: h.remote, head: h.head, branch: h.branch, dirty: h.dirty, sub } : remote ? { remote, head: null, branch: null, dirty: null, sub: "" } : null, machines };
+    },
+    /**
+     * @param {string} which
+     * @param {{copy: string, chat: string, set: SentSet, owner?: string, previous?: import("../worktree-sets.js").WorkerSet, signal?: AbortSignal | null}} o
+     */
+    async takeSet(which, { copy, chat, set, owner = copy, previous, signal }) {
+      const confirm = async () => {
+        if (!sourceSet) return;
+        const saved = await sourceSet(set.root, set.id);
+        if (!saved || saved.id !== set.id || saved.root !== set.root || saved.rootId !== set.rootId || saved.members.length !== set.members.length ||
+            saved.members.some((m, i) => m.id !== set.members[i].id || m.repo !== set.members[i].repo || m.prefix !== set.members[i].prefix))
+          throw backFailed("refused", "The selected repositories changed. Nothing was applied.");
+      };
+      const read = async () => {
+        await confirm();
+        const members = [];
+        const left = [];
+        /** @type {number | undefined} */
+        let generation;
+        for (const m of set.members) {
+          const prev = previous?.members.find((x) => x.id === m.id && x.repo === m.repo);
+          const result = await this.takeBack(which, { copy, chat, member: m.id, generation, repo: m.repo, base: m.base, signal, haves: prev ? [prev.head, prev.base] : [] });
+          generation = result.generation;
+          members.push({ ...m, dest: m.repo, base: prev?.base ?? m.base, head: result.commit });
+          left.push(...result.left.map((f) => ({ ...f, path: m.prefix + "/" + f.path })));
+        }
+        await confirm();
+        const result = { id: set.id, root: set.root, remote: { owner, rootId: set.rootId }, members };
+        return { set: result, commit: workspaceVersion(members), unchanged: members.every((m) => m.head === m.base), left };
+      };
+      const stop = signal ?? new AbortController().signal;
+      for (let tries = 1; ; tries++) {
+        try {
+          return await read();
+        } catch (/** @type {any} */ e) {
+          // A new turn invalidates every member already read. Never mix two generations.
+          if (!e?.changed || stop.aborted || tries >= SEND_TRIES) throw e;
+          await wait(1000 * tries, stop);
+        }
+      }
     },
     /**
      * What a sub-agent changed in its copy on the machine `which` names, brought into this repository (cp-back): captured
@@ -916,10 +1052,10 @@ export function createRemoteAgents({ machines, wait = pause }) {
      * two parts. → the capture's commit (`base` where nothing changed there) and what stayed there; refused in words, its
      * `kind` a `BackFailure`.
      * @param {string} which
-     * @param {{ copy: string, chat: string, repo: string, base: string, haves?: readonly string[], signal?: AbortSignal | null }} o
-     * @returns {Promise<{ commit: string, unchanged: boolean, left: { path: string, why: string }[] }>}
+     * @param {{ copy: string, chat: string, repo: string, base: string, member?: string, generation?: number, haves?: readonly string[], signal?: AbortSignal | null }} o
+     * @returns {Promise<{ commit: string, generation?: number, unchanged: boolean, left: { path: string, why: string }[] }>}
      */
-    async takeBack(which, { copy, chat, repo, base, haves = [], signal = null }) {
+    async takeBack(which, { copy, chat, repo, base, member, generation, haves = [], signal = null }) {
       /** @type {import("../../services/machines/remotes.js").Machine} */
       let m;
       try {
@@ -941,6 +1077,8 @@ export function createRemoteAgents({ machines, wait = pause }) {
       /** One that still runs there when the asks run out says so (`runs`): a wait for its turn's end mends it. @param {any} e */
       const lost = (e) => {
         const status = Number(e?.status) || 0;
+        if (member && status === 409 && e?.body?.changed === true)
+          return Object.assign(backFailed("cut", refusedWords(m, e)), { changed: true });
         const failed = backFailed(status === 404 || status === 410 ? "gone" : REFUSED_FOR_GOOD.includes(status) || forGood(e) ? "refused" : "cut", `what changed in its copy on ${m.name} did not come back: ${refusedWords(m, e)}`);
         return status === 409 && e?.body?.runs === true ? Object.assign(failed, { runs: true }) : failed;
       };
@@ -960,7 +1098,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
         /** @type {any} */
         let cap;
         try {
-          cap = await c.post("/transfers/back", { copy, chat, haves: held }, { timeoutMs: COMMIT_MS, signal: stop });
+          cap = await c.post("/transfers/back", { copy, chat, haves: held, ...(member ? { member, generation } : {}) }, { timeoutMs: COMMIT_MS, signal: stop });
         } catch (/** @type {any} */ e) {
           if (stop.aborted) throw stopped();
           const status = Number(e?.status) || 0;
@@ -970,13 +1108,16 @@ export function createRemoteAgents({ machines, wait = pause }) {
           continue;
         }
         const commit = String(cap?.commit || "");
+        if (member && (cap?.base !== base || !Number.isSafeInteger(cap.generation) || (generation !== undefined && generation !== cap.generation) ||
+            (cap.unchanged && commit !== base))) throw backFailed("refused", "The workspace reply belongs to another copy or turn.");
+        const turn = member ? { generation: Number(cap.generation) } : {};
         if (!/^[0-9a-f]{40}$/.test(commit)) throw backFailed("refused", `${m.name} named no capture of its copy`);
         const left = (Array.isArray(cap?.left) ? cap.left : []).slice(0, 200).map((/** @type {any} */ l) => ({ path: fieldThere(l?.path, 300), why: fieldThere(l?.why, 200) }));
-        if (cap.unchanged === true) return { commit: base, unchanged: true, left };
+        if (cap.unchanged === true) return { ...turn, commit: base, unchanged: true, left };
         // Held here already, said there: one of the commits this side named, else asked again without it where this
         // repository no longer has it.
         if (!cap.id) {
-          if (cap.had === true && held.includes(commit) && (await here(commit))) return { commit, unchanged: false, left };
+          if (cap.had === true && held.includes(commit) && (await here(commit))) return { ...turn, commit, unchanged: false, left };
           if (held.length > 1 && ++tries < SEND_TRIES) {
             held = [base];
             continue;
@@ -1007,6 +1148,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
                 fails = 0;
               } catch (/** @type {any} */ e) {
                 if (stop.aborted) throw stopped();
+                if (member && Number(e?.status) === 409) throw lost(e);
                 // Gone there (a restart, or kept past its while): asked for again.
                 if (Number(e?.status) === 404) {
                   gone = true;
@@ -1031,7 +1173,8 @@ export function createRemoteAgents({ machines, wait = pause }) {
             continue;
           }
           if (!took.ok) throw backFailed(took.again ? "cut" : "refused", `what came back from its copy on ${m.name} was not taken here: ${took.error}`);
-          return { commit: took.commit, unchanged: false, left };
+          if (member && took.commit !== commit) throw backFailed("refused", "The returned repository changed.");
+          return { ...turn, commit: took.commit, unchanged: false, left };
         } finally {
           await rm(dir, { recursive: true, force: true }).catch(() => {});
         }
@@ -1052,6 +1195,12 @@ export function createRemoteAgents({ machines, wait = pause }) {
       const runs = `Where you run: on ${p.machine.name}${facts ? ` (${facts}${sys.release ? `, release ${sys.release}` : ""})` : ""}${shell}, in ${p.cwd}`;
       // A copy of its own (cp-place): the folder as it stood here, uncommitted work in it; no sync, no install yet.
       const k = p.copy;
+      if (k?.set) {
+        const paths = k.set.members.map((m) => JSON.stringify(m.prefix)).join(", ");
+        const returns = back ? "Changes inside those folders come back for review together. Files outside them stay here." : "Your work stays in this copy.";
+        return [runs, "This workspace holds separate Git repositories in " + paths + ". Each starts at the snapshot sent by the lead. Run Git inside each repository. " + returns,
+          "Ignored files, secret files, submodules and files over 100 MB stay on their original machine. Never push from these copies."].join("\n");
+      }
       if (k) {
         const h = p.here;
         const stood = h ? ` (${onBranch(h.branch)} at ${short(h.head)}${h.dirty ? ", with its uncommitted changes" : ""})` : "";
@@ -1145,6 +1294,8 @@ export function createRemoteAgents({ machines, wait = pause }) {
     async copyFor(which, folder) {
       const m = machineOf(which);
       const c = await clientOf(m);
+      const set = await sourceSet?.(folder);
+      if (set) return { machine: { id: m.machine.id, name: m.name }, system: c.state?.system ?? null, remote: null, here: null, cwd: "", clone: null, pending: { from: folder, set } };
       if (!takes(c, "transfer") || !takes(c, "copy")) throw new Error(`${m.name} takes no copy of a project yet: update Filament on ${m.name}, or name a folder there`);
       const here = await hereOf(folder);
       if (!here) throw new Error(`this chat's folder (${folder || "none"}) is in no git repository, so no copy of it goes to ${m.name}: name a folder there`);
@@ -1247,13 +1398,14 @@ export function createRemoteAgents({ machines, wait = pause }) {
      * none of this Filament's there (`threadRefusal`); else in words, as a machine that does not answer, or whose agents'
      * grant is off there (`grant`), is.
      * @param {string} which @param {string} chat
-     * @param {{ after: number, wait: number, seen?: string | null, signal?: AbortSignal | null }} o
+     * @param {{ after: number, wait: number, seen?: string | null, seenLast?: number | null, signal?: AbortSignal | null }} o
      * @returns {Promise<any>}
      */
-    async threadMail(which, chat, { after, wait: secs, seen = null, signal = null }) {
+    async threadMail(which, chat, { after, wait: secs, seen = null, seenLast = null, signal = null }) {
       const m = threadMachine(which);
       const c = await clientOf(m);
       const q = new URLSearchParams({ after: String(after), wait: String(secs), ...(seen ? { seen } : {}) });
+      if (seenLast != null) q.set("seenLast", String(seenLast));
       try {
         return await c.get(`/sessions/${encodeURIComponent(chat)}/letters?${q}`, { timeoutMs: secs * 1000 + ANSWER_MS * 3, ...(signal ? { signal } : {}) });
       } catch (/** @type {any} */ e) {

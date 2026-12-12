@@ -23,6 +23,7 @@ import { createMachines } from "../src/services/machines/index.js";
 import { createRemoteAgents, SEND_COPY } from "../src/app/agent/remote-agents.js";
 import { CliError } from "../src/services/machines/client.js";
 import { createRemoteThreads, standInOf } from "../src/app/remote-threads.js";
+import { makeThreadGroup } from "../src/adapters/git/thread-branch.js";
 import { OUTBOX_MOST, createLetters } from "../src/app/letters.js";
 import { openedLetters, openedText } from "../src/app/agent/envelopes.js";
 import { briefBlock } from "../src/core/threads.js";
@@ -191,7 +192,7 @@ test("a thread's machine that knows this Filament's device no more, or takes a s
  * start made, by its key ({ archived: true, chat: "c9" } where undefined). Each start's key is k1, k2… `unread`: thrown
  * by each read of the stand-ins.
  * @param {{ at?: any, brief?: (chat: string) => Promise<any>, noStandIn?: boolean, mail?: (chat: string, k: number) => any, delivered?: any[], post?: (body: any, k: number) => any, holdPauses?: boolean, back?: (k: number) => any, archive?: (k: number) => any, owedFile?: string, self?: string,
- *   chat?: (body: any) => any, startArchive?: (k: number) => any, unread?: Error }} [o]
+ *   chat?: (body: any) => any, startArchive?: (k: number) => any, unread?: Error, takeSet?: () => any, refuseNotice?: boolean }} [o]
  */
 function machineSide(o = {}) {
   /** @type {any[][]} */
@@ -241,10 +242,10 @@ function machineSide(o = {}) {
       calls.push(["archive", which, chat, archived]);
       return o.archive?.(k) ?? { ok: true, body: {} };
     },
-    threadMail: async (/** @type {string} */ which, /** @type {string} */ chat, /** @type {any} */ { after, wait, seen, signal }) => {
+    threadMail: async (/** @type {string} */ which, /** @type {string} */ chat, /** @type {any} */ { after, wait, seen, seenLast, signal }) => {
       const k = readsOf.get(chat) ?? 0;
       readsOf.set(chat, k + 1);
-      reads.push({ chat, after, wait, seen });
+      reads.push({ chat, after, wait, seen, seenLast });
       const said = o.mail?.(chat, k);
       if (said === undefined) return new Promise((_, no) => signal.addEventListener("abort", () => no(new Error("stopped")), { once: true }));
       if (said instanceof Error) throw said;
@@ -257,6 +258,7 @@ function machineSide(o = {}) {
       if (said instanceof Error) throw said;
       return said ?? { ok: true, at: "sealed" };
     },
+    takeSet: o.takeSet,
     takeBack: async (/** @type {string} */ which, /** @type {any} */ { signal, ...asked }) => {
       const k = backs.length;
       backs.push({ which, ...asked });
@@ -314,7 +316,7 @@ function machineSide(o = {}) {
     },
     archive: () => archive,
     letters: {
-      notice: (from, input) => (letters.push({ from, input }), { ok: true, text: "sent" }),
+      notice: (from, input) => o.refuseNotice ? { ok: false, text: "stopping" } : (letters.push({ from, input }), { ok: true, text: "sent" }),
       fromThread: (standIn, l) => {
         took.push({ standIn, ...l });
         const d = delivered.shift();
@@ -342,7 +344,7 @@ function machineSide(o = {}) {
       if (o.holdPauses) await new Promise((r) => paused.push(() => r(undefined)));
     },
   });
-  return { runner, calls, reads, posts, backs, queueOf, made, meta, removed, letters, took, pauses, moves, outrun: () => outrun(), unpause: () => paused.splice(0).forEach((go) => go()) };
+  return { runner, calls, reads, posts, backs, queueOf, made, meta, archive, removed, letters, took, pauses, moves, outrun: () => outrun(), unpause: () => paused.splice(0).forEach((go) => go()) };
 }
 /** A thread's state there, as its machine says it with its letters. @param {string} key @param {Record<string, unknown>} [more] */
 const stateSaid = (key, more = {}) => ({ busy: key.includes("b"), asking: key.includes("a"), goesOn: key.includes("g"), archived: key.includes("x"), began: true, last: 5, key, ...more });
@@ -647,6 +649,7 @@ test("a thread's follower: each letter handed to its lead in order, the cursor k
     ],
     "from its cursor, the first read at once and the rest waiting on the state seen",
   );
+  assert.equal(m.reads.at(-1).seenLast, 5, "an idle read also waits for the last turn to change");
   assert.deepEqual(
     m.took.map((l) => [l.id, l.reply, l.machine]),
     [
@@ -1004,6 +1007,120 @@ test("a letter a stop left waiting on a stand-in goes once Filament starts again
   m.runner.stop();
 });
 
+// Before, a lead unavailable at shutdown never heard about files excluded from a completed return.
+test("a pending workspace notice reaches the lead on restart without another capture", async (t) => {
+  const repo = mkdtempSync(join(tmpdir(), "filament-thread-notice-"));
+  t.after(() => removeDirs(repo));
+  gitIn(repo, "init", "-q", "-b", "main");
+  gitIn(repo, "commit", "--allow-empty", "-qm", "sent");
+  const tip = gitIn(repo, "rev-parse", "HEAD");
+  const members = [{ id: "ui", prefix: "ui", repo, base: tip, head: tip }];
+  const id = "notice";
+  const { branch } = await makeThreadGroup(id, "thread/notice", members, [], "start");
+  const left = Array.from({ length: 10 }, (_, i) => ({ path: "ui/large-" + i, why: "too big" }));
+  const m = machineSide({ takeSet: () => ({ set: { members }, commit: "same", left }), refuseNotice: true });
+  t.after(() => m.runner.stop());
+  const back = { capture: "same", tip, last: 5, left: [], why: null };
+  m.meta.set(id, { remoteThread: { machine: { id: "m1", name: "Box" }, chat: "c1", copy: "cp1", cursor: 0, briefed: true, branch, repo, base: "start", workspace: { members }, back } });
+  assert.equal((await m.runner.bringBack(id)).ok, true);
+  assert.equal(m.letters.length, 0);
+  const resumed = machineSide();
+  t.after(() => resumed.runner.stop());
+  resumed.meta.set(id, structuredClone(m.meta.get(id)));
+  resumed.runner.resume();
+  await until(() => resumed.reads.length, "following the remote thread");
+  assert.equal(resumed.letters.length, 1, "deliver locally even while the remote read waits");
+  assert.match(resumed.letters[0].input.text, /ui\/large-0.*and 2 more/);
+  const again = machineSide();
+  t.after(() => again.runner.stop());
+  again.meta.set(id, structuredClone(resumed.meta.get(id)));
+  again.runner.resume();
+  await until(() => again.reads.length, "following after delivery");
+  assert.equal(again.letters.length, 0);
+});
+
+// A stopped process cannot record a failure. Only what was on disk before the first ref moved survives.
+test("a workspace follower resumes a manual return after restart and keeps skipped files and conflict warnings", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "filament-thread-resume-"));
+  t.after(() => removeDirs(root));
+  const members = ["api", "ui"].map((prefix) => {
+    const repo = join(root, prefix);
+    mkdirSync(repo);
+    gitIn(repo, "init", "-q", "-b", "main");
+    gitIn(repo, "commit", "--allow-empty", "-qm", "as sent");
+    const base = gitIn(repo, "rev-parse", "HEAD");
+    writeFileSync(join(repo, "a"), "local\n");
+    writeFileSync(join(repo, "b"), "local\0");
+    gitIn(repo, "add", ".");
+    gitIn(repo, "commit", "-qm", "local files excluded from copy");
+    return { id: prefix, prefix, repo, head: gitIn(repo, "rev-parse", "HEAD"), base };
+  });
+  const id = "a1";
+  const left = members.flatMap((m) => ["a", "b"].map((f) => ({ path: m.prefix + "/" + f })));
+  const { branch, starts } = await makeThreadGroup(id, "thread/hello", members, left, "start");
+  const changed = members.map((m) => {
+    writeFileSync(join(m.repo, "a"), "remote\n");
+    writeFileSync(join(m.repo, "b"), "remote\0");
+    gitIn(m.repo, "commit", "-qam", "remote edits");
+    return { ...m, head: gitIn(m.repo, "rev-parse", "HEAD") };
+  });
+  const got = { set: { members: changed }, commit: "capture", left: /** @type {any[]} */ ([]) };
+  const m = machineSide({ takeSet: () => got });
+  t.after(() => m.runner.stop());
+  const tip = (/** @type {number} */ i) => gitIn(members[i].repo, "rev-parse", branch);
+  const back = { last: 5, tip: starts[0].tip, capture: "old", left: [], why: null };
+  m.meta.set(id, { remoteThread: { machine: { id: "m1", name: "Box" }, chat: "c1", copy: "cp1", cursor: 0, briefed: true, branch, repo: root, base: "start", workspace: { members }, back } });
+  const write = m.archive.updateMeta;
+  m.archive.updateMeta = () => null;
+  const unsaved = await m.runner.bringBack(id);
+  assert.ok(!unsaved.ok && unsaved.again && /save the pending return/.test(unsaved.why));
+  assert.deepEqual([tip(0), tip(1)], starts.map((s) => s.tip), "no ref may move without a durable retry");
+  m.archive.updateMeta = (key, apply) => tip(0) === back.tip ? write(key, apply) : null;
+  const lock = join(members[1].repo, ".git", "refs", "heads", branch + ".lock");
+  writeFileSync(lock, "", { flag: "wx" });
+  try {
+    assert.equal((await m.runner.bringBack(id)).ok, false);
+  } finally {
+    rmSync(lock);
+  }
+  const first = tip(0);
+  assert.notEqual(first, back.tip);
+  assert.equal(tip(1), starts[1].tip);
+  const saved = structuredClone(m.meta.get(id));
+  assert.equal(saved.remoteThread.back.last, null);
+  // An unrelated edit before the retry used to erase warnings from the first repository.
+  const api = changed[0];
+  writeFileSync(join(api.repo, "extra"), "next\n");
+  gitIn(api.repo, "add", "extra");
+  gitIn(api.repo, "commit", "-qm", "next turn");
+  api.head = gitIn(api.repo, "rev-parse", "HEAD");
+  got.commit = "second";
+  const next = machineSide({ takeSet: () => got, mail: (_, k) => k === 0 ? { letters: [], state: stateSaid("-") } : undefined });
+  t.after(() => next.runner.stop());
+  next.meta.set(id, saved);
+  next.runner.resume();
+  await until(() => next.meta.get(id)?.remoteThread.back.capture === got.commit, "both branches returned");
+  assert.equal(gitIn(api.repo, "rev-parse", branch + "^"), first, "only the unrelated edit follows the first return");
+  assert.equal(gitIn(api.repo, "show", branch + ":extra"), "next");
+  assert.notEqual(tip(1), starts[1].tip);
+  assert.equal(next.letters.length, 1);
+  for (const l of left) assert.ok(next.letters[0].input.text.includes(l.path), l.path);
+  got.left.push({ path: "ui/large", why: "too big" });
+  assert.equal((await next.runner.bringBack(id)).ok, true);
+  assert.equal(next.letters.length, 2, "a new exclusion is reported even when the commit is unchanged");
+  assert.match(next.letters[1].input.text, /ui\/large/);
+  assert.equal((await next.runner.bringBack(id)).ok, true);
+  assert.equal(next.letters.length, 2, "the same capture and warnings cause no further letter");
+  writeFileSync(join(api.repo, "b"), "local\0");
+  gitIn(api.repo, "commit", "-qam", "match the local binary");
+  api.head = gitIn(api.repo, "rev-parse", "HEAD");
+  got.commit = "resolved";
+  const resolved = await next.runner.bringBack(id);
+  assert.ok(resolved.ok);
+  assert.ok(!resolved.left.some((l) => l.path === "api/b"));
+  assert.ok(resolved.marked.includes("api/a"));
+});
+
 // (fails before: yes — rt2d: nothing a thread on another machine changed came back)
 test("a thread's follower brings its work back once a turn of it ends there, once each end: one refused for good is told its lead once and waits for its next end; one cut short is asked again a while on; the person's Bring back asks now; a branch gone is said before anything is asked there", async () => {
   // The lead's repository, its thread's branch in it.
@@ -1316,6 +1433,77 @@ describe("a thread on another machine, from the machine of the chat that starts 
     if (copiesWas === undefined) delete process.env.FILAMENT_COPIES_DIR;
     else process.env.FILAMENT_COPIES_DIR = copiesWas;
     await removeDirs(base);
+  });
+
+  test("a copied remote thread reserves one free branch name and checks every repository before moving any", async () => {
+    const home = join(base, "here", "suite");
+    const folders = ["api", "ui"].map((name) => join(home, name));
+    for (const repo of folders) {
+      mkdirSync(repo, { recursive: true });
+      gitIn(repo, "init", "-q", "-b", "main");
+      writeFileSync(join(repo, "a"), "base\n");
+      gitIn(repo, "add", ".");
+      gitIn(repo, "commit", "-qm", "first");
+    }
+    gitIn(folders[1], "branch", "thread/workspace");
+    const route = "/api/git/repositories";
+    const first = await (await two.here.api(route + "?cwd=" + encodeURIComponent(home))).json();
+    const saved = await (await two.here.api(route, { method: "POST", body: { cwd: home, folders, revision: first.revision } })).json();
+    const repositories = { revision: saved.revision, ids: saved.members.map((/** @type {any} */ m) => m.id) };
+    const parent = await (await two.here.api("/api/sessions", { method: "POST", body: { cwd: home, model: "m-1", worktree: { name: "feature", repositories } } })).json();
+    assert.ok(parent.cwd, JSON.stringify(parent));
+    writeFileSync(join(parent.cwd, "ui", "draft"), "before\n");
+    // The CLI used to promise one approval forever and omit the untracked paths.
+    const preview = await cli(["threads", "start", parent.id, "--brief", "Say hello.", "--on-machine", "Workstation"]);
+    assert.equal(preview.code, EXIT.usage, preview.text);
+    assert.match(preview.text, /api, ui/);
+    assert.match(preview.text, /ui\/draft/);
+    assert.match(preview.text, /asks again/);
+    assert.deepEqual(threadsOf(parent.id), []);
+    next = { title: "Workspace", brief: "Say hello.", machine: "Workstation" };
+    const going = turn(parent.id, "CALL THREAD");
+    const [heard] = await Promise.all([going, allowCopy(parent.id)]);
+    const [id] = threadsOf(parent.id);
+    assert.ok(id, textOf(heard));
+    const current = () => archiveHere().metaOf(id, ["remoteThread"])?.remoteThread;
+    const rt = current();
+    assert.equal(rt.branch, "thread/workspace-2");
+    await firstThere(rt.chat);
+    assert.ok(up.received.some((c) => {
+      const text = textOf(c.body?.messages?.at(-1));
+      return text.includes("Say hello.") && text.includes('"api"') && text.includes('"ui"') && text.includes("Run Git");
+    }), "the thread knows which repository folders come back");
+    await until(() => current()?.back?.last != null, "thread captured", { timeoutMs: 20_000 });
+    assert.equal(gitIn(folders[1], "show", rt.branch + ":draft"), "before");
+    for (const name of ["api", "ui"]) writeFileSync(join(rt.cwd, name, "a"), name + "\n");
+    const bring = () => two.here.api(S(id) + "/bring-back", { method: "POST", body: {} });
+    gitIn(folders[1], "switch", rt.branch);
+    try {
+      const refused = await bring();
+      assert.equal(refused.status, 409, await refused.clone().text());
+      assert.equal(gitIn(folders[0], "show", rt.branch + ":a"), "base");
+    } finally {
+      gitIn(folders[1], "switch", "main");
+    }
+    // A partial return used to mark the whole turn as refused. A later read must still see it as due.
+    const lock = join(folders[1], ".git", "refs", "heads", rt.branch + ".lock");
+    writeFileSync(lock, "", { flag: "wx" });
+    try {
+      const interrupted = await bring();
+      assert.equal(interrupted.status, 409, await interrupted.clone().text());
+      assert.equal((await interrupted.json()).again, true);
+      assert.equal(current()?.back?.last, null);
+    } finally {
+      rmSync(lock);
+    }
+    const brought = await bring();
+    assert.equal(brought.status, 200, await brought.clone().text());
+    assert.deepEqual((await brought.json()).tips.map((/** @type {any} */ t) => t.prefix).sort(), ["api", "ui"]);
+    for (const [i, name] of ["api", "ui"].entries()) {
+      assert.equal(gitIn(folders[i], "show", rt.branch + ":a"), name);
+      assert.equal(gitIn(folders[i], "show", "HEAD:a"), "base");
+    }
+    assert.equal((await (await bring()).json()).moved, false);
   });
 
   // (fails before: yes — the thread tool took no machine: the thread started here, in this chat's folder)

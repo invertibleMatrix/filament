@@ -16,6 +16,7 @@ import { AGENTS_USAGE, runAgents } from "./library.js";
 import { CONNECTORS_USAGE, FLOWS_USAGE, PLUGINS_USAGE, SKILLS_USAGE, runConnectors, runFlows, runPlugins, runSkills } from "./library-tools.js";
 import { ROUTES_USAGE, runKeySet, runKeyShow, runRoutes } from "./provider-tools.js";
 import { SPACE_USAGE, runSpace } from "./space-tools.js";
+import { chatWorktree, CHECKOUT_WAIT, REPOSITORIES_HELP, REPOSITORIES_USAGE, runRepositories } from "./repositories.js";
 import { THREADS_USAGE, runThreads } from "./thread-tools.js";
 import { DESK_USAGE, runDesk } from "./desk-tools.js";
 
@@ -746,6 +747,17 @@ export const COMMANDS = [
     },
   },
   {
+    name: "repositories",
+    usage: REPOSITORIES_USAGE,
+    summary: "Select project repositories and manage coordinated worktrees",
+    more: REPOSITORIES_HELP,
+    async run(r) {
+      const { client } = await ready(r);
+      const done = await runRepositories(client, r, flagValue(r.flags, "folder") || (client.remote ? await folderThere(client) : process.cwd()));
+      if (!json(r, done.json)) r.out(done.lines.join("\n"));
+    },
+  },
+  {
     name: "threads",
     usage: THREADS_USAGE,
     summary: "A chat's threads and its lead, what each does now and where it runs; one started as its agent's thread tool starts one; their letters",
@@ -801,12 +813,13 @@ export const COMMANDS = [
     name: "chat",
     usage: "chat [--chat <id>] [--model <name>] [--folder <path>] <message>",
     summary: "Send a chat its message and print the reply as it comes (a new chat where --chat names none)",
-    more: "A new chat runs in --folder (this folder where none is given) on --model (filament models lists them), else on the model new chats start on where one is chosen (filament set model.name <model> --defaults). The reply prints as it comes; what the agent runs is said on stderr. The message is the words after the flags, or stdin where there are none. Its chat's id is said at the end: --chat <id> goes on with it. A chat whose turn runs refuses (exit 5). Where the agent asks you something — a permission, a question — at a terminal it is asked here, its answers numbered, and the turn goes on; with no terminal the command says so and ends (exit 4), naming the ask: answer it in the harness (filament open), where the turn waits, or by its id (POST /api/sessions/<chat>/asks/<ask>/answer).",
+    more: "To work in coordinated repositories, see filament repositories --help.\nA new chat runs in --folder (this folder where none is given) on --model (filament models lists them), else on the model new chats start on where one is chosen (filament set model.name <model> --defaults). The reply prints as it comes; what the agent runs is said on stderr. The message is the words after the flags, or stdin where there are none. Its chat's id is said at the end: --chat <id> goes on with it. A chat whose turn runs refuses (exit 5). Where the agent asks you something — a permission, a question — at a terminal it is asked here, its answers numbered, and the turn goes on; with no terminal the command says so and ends (exit 4), naming the ask: answer it in the harness (filament open), where the turn waits, or by its id (POST /api/sessions/<chat>/asks/<ask>/answer).",
     async run(r) {
       const { client } = await ready(r);
       let content = r.words.join(" ").trim();
       if (!content && !r.term.tty) content = await readAll(r.term.input);
       need(content, "chat [--chat <id>] [--model <name>] [--folder <path>] <message>");
+      const worktree = chatWorktree(r.flags);
       let id = flagValue(r.flags, "chat");
       if (!id) {
         // With no --model, the model new chats start on (Settings › General, `ui.newChatModel`), where one is chosen and
@@ -818,7 +831,10 @@ export const COMMANDS = [
           if (start.notOffered) r.err(`(new chats start on ${start.notOffered}, which is not offered now — filament models lists what is; this chat starts on Filament's pick)`);
         }
         /** @type {any} */
-        const made = await client.post("/sessions", { cwd: flagValue(r.flags, "folder") || (client.remote ? await folderThere(client) : process.cwd()), ...(model ? { model } : {}) });
+        const made = await client.post("/sessions", {
+          cwd: flagValue(r.flags, "folder") || (client.remote ? await folderThere(client) : process.cwd()),
+          ...(model ? { model } : {}), ...(worktree ? { worktree } : {}),
+        }, worktree ? { timeoutMs: CHECKOUT_WAIT, signal: r.signal } : undefined);
         id = String(made.id);
       }
       const chat = `/sessions/${encodeURIComponent(id)}`;

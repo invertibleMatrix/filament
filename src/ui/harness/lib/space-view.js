@@ -73,7 +73,7 @@ export const DONE_SHOWN = 3;
  *   same repository (`machine`, sp-cross: Done dismisses it here; `closed`, put off or closed there; `gone`, its Space no
  *   longer read from there); put off until a moment (`later`), or done —
  *   a draft sent or discarded; `doneBy`, the chat whose agent marked it done, with its line (HarnessV4_AgentsSpace_Plan AS2)
- * @typedef {{ dashboard: string, title: string, branch: string, words: string, tone: string, at: number, stale: boolean, held?: true }} FedLine
+ * @typedef {{ dashboard: string, title: string, branch: string, repository?: string, words: string, tone: string, at: number, stale: boolean, held?: true }} FedLine
  *   a kept dashboard's line on the lane of its branch (HarnessV4_Space_Plan S4c); `held`, stale as a script its source
  *   runs waits for your Keep
  * @typedef {{ dashboard: string, title: string, source: string, key: string, task: string, line: string,
@@ -162,7 +162,7 @@ export function moveAsk(card, pull, column) {
  * @returns {{ shown: FedLine[], more: number }}
  */
 export function laneFed(lines, branch) {
-  const mine = branch ? lines.filter((l) => l.branch === branch) : [];
+  const mine = branch ? lines.filter((l) => l.branch === branch && !l.repository) : [];
   return { shown: mine.slice(0, LANE_FED_SHOWN), more: Math.max(0, mine.length - LANE_FED_SHOWN) };
 }
 /** How many of a lane's fed lines it shows (core's LANE_LINES_MAX). */

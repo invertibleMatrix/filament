@@ -1267,6 +1267,85 @@ describe("a sub-agent on another machine", () => {
   /** A file of a sub-agent's copy there. @param {any} sa @param {string} f */
   const inCopy = (sa, f) => readFileSync(join(String(sa.remote.cwd), f), "utf8").replace(/\r\n/g, "\n");
 
+  test("a remote builder brings changes from both selected repositories back to its own chat", async () => {
+    const home = join(base, "here", "studio");
+    const folders = ["client", "server"].map((n) => projectHere(join("studio", n)));
+    const route = "/api/git/repositories";
+    const initial = await (await two.here.api(route + "?cwd=" + encodeURIComponent(home))).json();
+    const saved = await (await two.here.api(route, { method: "POST", body: { cwd: home, folders, revision: initial.revision } })).json();
+    const repositories = { revision: saved.revision, ids: saved.members.map((/** @type {any} */ m) => m.id) };
+    const made = await (await two.here.api("/api/sessions", { method: "POST", body: { cwd: home, model: "m-1", worktree: { name: "build", repositories } } })).json();
+    assert.ok(made.cwd, JSON.stringify(made));
+    const opt = { cwd: String(made.cwd), chain: String(made.id) };
+    const asking = askingIn(opt.chain);
+    const prompt = "Look at both workspace snapshots.";
+    for (const name of ["client", "server"]) writeFileSync(join(opt.cwd, name, "draft.md"), name + " before approval\n");
+    writeFileSync(join(opt.cwd, "server", ".env"), "excluded fixture\n");
+    const started = call({ machine: "Workstation", prompt, description: "Build workspace", model: MODEL, changes: "uncommitted", run_in_background: false }, opt);
+    let ended = false;
+    void started.then(() => { ended = true; }, () => { ended = true; });
+    await until(() => ended || !!asking(), "the workspace ask", { timeoutMs: THERE_MS });
+    if (ended) assert.fail((await started).text);
+    const q = /** @type {{id: string, a: any}} */ (asking());
+    writeFileSync(join(opt.cwd, "client", "draft.md"), "after approval prompt\n");
+    assert.equal(registry.answer(q.id, opt.chain, "Allow", { allow: true, n: q.a.n }).ok, true);
+    const response = await started;
+    assert.equal(response.ok, true, response.text);
+    const sa = registry.get(q.id);
+    const opening = openingThere(prompt);
+    assert.doesNotMatch(opening, /after approval prompt|excluded fixture/);
+    for (const name of ["client", "server"]) {
+      assert.ok(opening.includes("+" + name + " before approval"), "missing the patch for " + name);
+      assert.equal(inCopy(sa, name + "/draft.md"), name + " before approval\n");
+      assert.equal(inCopy(sa, name + "/notes.md"), "notes\n");
+      writeFileSync(join(sa.remote.cwd, name, "notes.md"), name + "\n");
+    }
+    const next = await call({ agent_id: q.id, prompt: "FOLLOW: workspace edits?", changes: "uncommitted", run_in_background: false }, opt);
+    assert.equal(next.ok, true, next.text);
+    const follow = up.received.map((c) => wordsOf(c.body?.messages?.at(-1))).find((s) => s.includes("FOLLOW: workspace edits?")) || "";
+    assert.doesNotMatch(follow, /excluded fixture/);
+    assert.deepEqual(registry.get(q.id).work.files.map((/** @type {any} */ f) => f.path).sort(), ["client/notes.md", "server/notes.md"]);
+    const before = await registry.preview(q.id, opt.chain);
+    assert.ok(before.ok, before.error);
+    // Simulate a copy that goes away just as the follow-up ends. The previous result is already here.
+    const copies = /** @type {any} */ (two.there.app).remoteCopies;
+    const get = copies.get;
+    try {
+      copies.get = (/** @type {string} */ id) => id === sa.remote.copy.id ? null : get(id);
+      const lost = await call({ agent_id: q.id, prompt: "FOLLOW: return interrupted", run_in_background: false }, opt);
+      assert.match(lost.text, /did not come back/);
+    } finally {
+      copies.get = get;
+    }
+    const savedWork = await registry.preview(q.id, opt.chain);
+    assert.deepEqual({
+      checkout: before.folder, available: savedWork.ok, files: savedWork.files,
+      current: follow.includes("+after approval prompt"), other: follow.includes("+server before approval"),
+    }, { checkout: null, available: true, files: 2, current: true, other: true });
+    const applied = await call({ agent_id: q.id, apply_changes: true }, opt);
+    assert.equal(applied.ok, true, applied.text);
+    for (const name of ["client", "server"]) {
+      assert.equal(readFileSync(join(opt.cwd, name, "notes.md"), "utf8").trim(), name);
+      assert.equal(readFileSync(join(home, name, "notes.md"), "utf8").trim(), "notes");
+    }
+    assert.equal(readFileSync(join(opt.cwd, "client", "draft.md"), "utf8").trim(), "after approval prompt");
+    const client = join(opt.cwd, "client");
+    writeFileSync(join(client, "notes.md"), "kept here\n");
+    writeFileSync(join(sa.remote.cwd, "client", "notes.md"), "waiting there\n");
+    const more = await call({ agent_id: q.id, prompt: "FOLLOW: conflict", run_in_background: false }, opt);
+    assert.equal(more.ok, true, more.text);
+    const mine = await call({ agent_id: q.id, apply_changes: true, overlap: "mine" }, opt);
+    assert.equal(mine.ok, true, mine.text);
+    assert.equal(readFileSync(join(client, "notes.md"), "utf8").trim(), "kept here");
+    const diff = /git diff ([a-f0-9]{40}) ([a-f0-9]{40})/.exec(mine.text);
+    assert.ok(diff && mine.text.includes("client"), mine.text);
+    assert.match(gitIn(client, "diff", diff[1], diff[2], "--", "notes.md"), /\+waiting there/);
+    // The other launches share this test machine's twelve copy slots.
+    const removed = await two.there.api("/api/memory/sessions/" + encodeURIComponent(sa.remote.chat) + "/delete", { method: "POST", body: {} });
+    assert.equal(removed.status, 200, await removed.clone().text());
+    assert.ok(/** @type {any} */ (two.there.app).remoteCopies.release(sa.remote.copy.id));
+  });
+
   // (fails before: yes — t-copy-changes-kinds: a range was read from this folder once the copy had gone, so an edit made
   // after its snapshot, while the person's yes on its card was awaited, was handed to it as one its copy holds)
   test("changes: since:<ref>, with a copy of its own there: the patch runs from that point to what its snapshot held — an edit made after it is in neither the copy nor the patch; a secret's file, in neither", async () => {
@@ -1739,8 +1818,13 @@ describe("a sub-agent on another machine", () => {
   test("revoked mid-run, it ends with the words why, as a sub-agent that failed", async () => {
     const prompt = "HOLD again";
     const res = await call({ machine: "Workstation", description: "Cut off", prompt, model: MODEL, run_in_background: true });
+    assert.ok(res.ok, res.text);
     const id = String(/sub-agent (sa_[0-9a-f]+)/.exec(res.text)?.[1]);
-    await until(() => calledWith(prompt) && !!registry.get(id)?.remote?.run, "its model call there", { timeoutMs: THERE_MS });
+    await until(() => {
+      const sa = registry.get(id);
+      if (sa?.status === "failed") assert.fail(registry.detail(id).exchanges.at(-1)?.error);
+      return calledWith(prompt) && !!sa?.remote?.run;
+    }, "its model call there", { timeoutMs: THERE_MS });
     const r = await two.there.api(`/api/remote/devices/${encodeURIComponent(deviceId)}`, { method: "DELETE" });
     assert.equal(r.status, 200, await r.clone().text());
     await until(() => registry.get(id)?.status !== "running", "its end here", { timeoutMs: THERE_MS });

@@ -501,6 +501,21 @@ describe("a thread from another machine, on the machine it runs on", () => {
     await refused(await two.ask("/api/sessions", { method: "POST", headers: JSON_TYPE, body: JSON.stringify({ cwd: project, model: MODEL, lead: LEAD }) }), 400, /that machine's agents send it, and nobody else$/);
   });
 
+  // Before, a whole turn between two idle reads made the follower wait for the poll to expire.
+  test("a quiet thread that finished between reads answers without waiting for a letter", async (t) => {
+    const id = await thread({ notify: false });
+    const { state } = await outbox(id);
+    assert.equal(state.key, "-");
+    assert.ok(state.began && state.last > 0);
+    const wait = t.mock.method(/** @type {any} */ (there.app).letters, "outboxWait");
+    const read = (/** @type {number} */ last) => agents(`${S(id)}/letters?after=0&wait=0.1&seen=${state.key}&seenLast=${last}`);
+    const done = await read(0);
+    assert.equal((await done.json()).state.last, state.last);
+    assert.equal(wait.mock.callCount(), 0);
+    assert.equal((await read(state.last)).status, 200);
+    assert.ok(wait.mock.callCount() > 0);
+  });
+
   // (fails before: yes — a thread's first reply had nowhere to go but a chat of this machine's)
   test("its first reply, where its lead asked for it, waits in its outbox for that machine", async () => {
     const id = await thread();

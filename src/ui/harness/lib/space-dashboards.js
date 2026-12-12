@@ -417,8 +417,10 @@ export function feedShows(lanes, tasks) {
   if (lanes && typeof lanes === "object" && text(lanes.from) && text(lanes.branch) && text(lanes.words)) {
     const tone = (/** @type {string} */ c, /** @type {unknown} */ m) => (m && typeof m === "object" && !Array.isArray(m) && Object.keys(m).length ? [`${c}${matchWords(/** @type {Record<string, unknown>} */ (m))}`] : []);
     out.push({
-      words: `A line on the lane of each branch a row of ${text(lanes.from)} names (its ${text(lanes.branch)}): “${text(lanes.words)}”`,
-      more: ["its first row for the branch", ...tone("red", lanes.bad), ...tone("green", lanes.good)].join(" · "),
+      words: text(lanes.repository)
+        ? `A line in Changes for each repository and branch in ${text(lanes.from)} — “${text(lanes.words)}”`
+        : `A line on the lane of each branch a row of ${text(lanes.from)} names (its ${text(lanes.branch)}): “${text(lanes.words)}”`,
+      more: [text(lanes.repository) ? `its first row for each saved repository ID in ${text(lanes.repository)} and branch in ${text(lanes.branch)}` : "its first row for the branch", ...tone("red", lanes.bad), ...tone("green", lanes.good)].join(" · "),
     });
   }
   if (tasks && typeof tasks === "object" && text(tasks.from) && text(tasks.title)) {
