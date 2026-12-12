@@ -1023,8 +1023,6 @@ export function contextWidget(ctx, io = {}) {
     id: "context",
     tileIcon: "gauge",
     label: "Context",
-    // Named beside its ring, with what it holds after the share (the design pass of 10-24): a bare "6%" said nothing.
-    named: true,
     more: () => (fill() != null && figure().known ? tok(figure().tokens) : ""),
     // As wide as the Compaction popover was: Compact now names its way ("Claude Code writes a summary") in one row.
     width: 392,

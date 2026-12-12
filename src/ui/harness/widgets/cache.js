@@ -1,30 +1,26 @@
 // @ts-check
-// The Cache instrument (HarnessV3 Step 6 design): am I paying full price? The pill is the last request's hit rate —
-// the share of its prompt read from the provider's cache. The popover: that rate as a ring beside how long the cache
+// The Cache pill shows the share of reported session prompt tokens read from the provider's cache.
+// The popover shows the last request's rate as a ring beside how long the cache
 // stays warm; the last request split into read / written / new input; the hit rate turn by turn; what the cache saved
 // this session; and the prediction for the next turn. Every figure is the server's — the
 // session's usage ledger (`settings.usage`), each model call of a running turn as its run says it (`round-cache`), the
 // turns' facts, the main agent's cache state — and the prediction is arithmetic on the compose preview. It never fetches.
 // Where Filament's own agent adds the cache markers, the popover chooses how long the provider keeps the cache — five
 // minutes or an hour (`model.cacheTtl`) — for the chat's next turn on.
-// It draws what is known and no more (lib/cache-facts.js): the pill and the ring are the newest request's where that
-// request said its cache numbers, and where it said none — a provider or a coding agent that counts none — there is
-// no pill, and the card, which Overview's tile still opens, says so over the earlier turns that did. A turn that said
-// none is a gap among the turns, and the average is of the requests that said theirs. The clock and the prediction
-// show where the cache that request touched has a lifetime something said — its calls, its provider's split of its
-// writes, the markers Filament's own agent adds — and the chat's next request goes where that one went. A coding
-// agent's cache whose lifetime nothing says (a request an older Filament booked, an agent that says none) has no clock
+// A request with no cache numbers leaves a gap in the chart and contributes nothing to the average.
+// The clock and prediction apply when the latest request has a known lifetime and the next one uses the same cache.
+// A coding agent's cache whose lifetime nothing says (a request an older Filament booked, an agent that says none) has no clock
 // either, and one thing is known of it all the same: past the longest any provider keeps a cache (the settings'
 // `cache.atMost`, the hour the cold question asks by) it is gone, so the pill dims and says so (the owner's of 11-12:
-// after an upgrade a chat hours idle stood lit at "Cache 100%"). Before any request has gone where the next one goes,
-// the pill stands with no figure where Filament's own agent marks that request for the cache: its card is where the
-// lifetime is chosen.
+// after an upgrade a chat hours idle stood lit at "Cache 100%"). The card can also set the cache lifetime
+// before the first request where Filament's own agent adds markers.
 import { h, morphChildren } from "../../lib/dom.js";
 import { promptOf, cacheSaid, cacheTouched, seenPrompt, hitOf, carriedOf } from "../../lib/cache-facts.js";
 import { head, ringSvg, stackBar, legend, barStrip, group, row, note, link, segmented, tok, usd, pct, clock, kids, chartTurns, spanWords } from "./kit.js";
 
 const HOUR_MS = 3_600_000;
 const FIVE_MIN_MS = 300_000;
+const sessionPercent = new Intl.NumberFormat("en-US", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
 /** The lifetimes the popover offers, as `model.cacheTtl` names them. */
 const LIFETIMES = Object.freeze([
   { id: "5m", label: "5 min", title: "Cheaper for a short session: writes cost 1.25× the input price" },
@@ -153,7 +149,7 @@ export function cacheWidget(ctx, io = {}) {
     const live = ctx.live();
     return Math.max(Number(live?.call?.at) || 0, Number(usage()?.last?.at) || 0, live?.streaming ? Number(live.usedAt) || 0 : 0) || null;
   };
-  /** The newest request said its cache numbers (lib/cache-facts.js): the pill and the ring are its, or there are none. */
+  /** The newest request said its cache numbers, so the card has a ring to draw. */
   const said = () => cacheSaid(last());
   /** The turns the charts draw whose usage said cache numbers. */
   const saidTurns = () => chartTurns(ctx.turns?.() || []).filter((x) => !x.command && cacheSaid(x.facts?.tokens));
@@ -178,7 +174,7 @@ export function cacheWidget(ctx, io = {}) {
   /**
    * No request has gone where the chat's next one goes — none yet, or the chat has moved since a newest one that gave
    * no numbers — and that request is one Filament's own agent marks for its provider's cache (the chat's setting can
-   * choose its lifetime): the pill stands with no figure, and the card is where the lifetime is chosen before it.
+   * choose its lifetime). The card can set the lifetime before the first request.
    */
   const ahead = () => !said() && !agent() && !!setting()?.settable && (!(Number(usage()?.requests) > 0) || moved());
   /** The lifetime the newest request's writes asked for, where its run or the ledger said (a coding agent's own markers). */
@@ -246,19 +242,16 @@ export function cacheWidget(ctx, io = {}) {
   const coldNow = () => (timed() && !warmth().warm) || lapsed();
   /** That it is cold, in the words its clock gives — or, with no clock, how long it has been idle. */
   const coldWords = () => (lapsed() ? `Cold — idle ${spanWords(idle())}` : warmth().words);
-  /** A poor read after the first request (the first one writes the cache, so it never counts). */
-  const poor = () => {
-    const x = lastHit();
-    return x != null && x < 0.5 && (Number(usage()?.requests) || 0) > 1;
-  };
+  /** The first request writes the cache, so a low rate only warns after it. @param {number | null} hit */
+  const poor = (hit) => hit != null && hit < 0.5 && (Number(usage()?.requests) || 0) > 1;
   /** @type {any} */
   let preview = null;
   /** @type {null | ((first?: boolean) => void)} */
   let painter = null;
 
-  const pillText = () => {
-    const x = lastHit();
-    return x == null ? "—" : `${Math.round(x * 100)}%`;
+  const average = () => {
+    const x = sessionHit();
+    return x == null ? "—" : sessionPercent.format(x);
   };
   /** The header's quiet line: the cache's lifetime where it has a clock, and that the newest request gave no numbers. */
   const headSub = () => (!said() ? (ahead() ? (setting().ttl === "1h" ? "One-hour prompt cache" : "Five-minute prompt cache") : ever() ? "No cache numbers for the newest request" : "No cache numbers") : timed() ? (warmth().ttlMs >= HOUR_MS ? "One-hour prompt cache" : "Five-minute prompt cache") : "Prompt cache");
@@ -290,7 +283,6 @@ export function cacheWidget(ctx, io = {}) {
     };
     /** A figure beside its name. @param {string} label @param {string} value @param {boolean} [good] */
     const kv = (label, value, good = false) => m("div", { class: "inst-kv" }, m("span", {}, label), m("b", good ? { class: "is-good" } : {}, value));
-    const average = () => (sessionHit() != null ? `${Math.round(/** @type {number} */ (sessionHit()) * 100)}%` : "—");
     painter = (first = false) => {
       const t = last();
       // The ring, the split and the lifetime are the newest request's where it said its numbers; the clock and the
@@ -305,7 +297,7 @@ export function cacheWidget(ctx, io = {}) {
       const next = !known && ahead();
       drawIn(subBox, [headSub()]);
       duo.classList.toggle("hidden", !known);
-      drawIn(ringBox, known ? [m("span", { class: "inst-ring-svg", html: ringSvg({ size: 96, width: 10, parts: hit != null ? [{ f: Math.max(0.005, hit), color: poor() ? "var(--color-sys-orange)" : "var(--color-sys-green)" }] : [], draw: first }) })] : []);
+      drawIn(ringBox, known ? [m("span", { class: "inst-ring-svg", html: ringSvg({ size: 96, width: 10, parts: hit != null ? [{ f: Math.max(0.005, hit), color: poor(hit) ? "var(--color-sys-orange)" : "var(--color-sys-green)" }] : [], draw: first }) })] : []);
       drawIn(ringCenter, known
         ? [
             m("div", { class: "inst-ring-num" }, hit != null ? String(Math.round(hit * 100)) : "—", hit != null ? m("small", {}, "%") : null),
@@ -461,9 +453,7 @@ export function cacheWidget(ctx, io = {}) {
     width: 348,
     liveNow: true,
     ledger: true,
-    // The pill is the newest request's share: none while no request has said its cache numbers, and none once the
-    // newest one gave none — a chat that moved to an agent that counts none.
-    visible: () => ctx.hasSession() && (said() || ahead()),
+    visible: () => ctx.hasSession() && (cacheSaid(usage()) || said() || ahead()),
     // Overview keeps the tile while some request of the chat said its numbers: the record of those turns.
     empty: () => !ever() && !ahead(),
     // The tile on Overview (proposal_ux §4.6, S): the last request's share from the cache as a ring, how warm it is now
@@ -498,8 +488,8 @@ export function cacheWidget(ctx, io = {}) {
       return [
         m("div", { class: "ov-cache" },
           m("span", { class: "ov-ring" },
-            m("span", { class: "ov-ring-svg", html: ringSvg({ size: 64, width: 7, parts: hit != null ? [{ f: Math.max(0.005, hit), color: poor() ? "var(--color-sys-orange)" : "var(--color-sys-green)" }] : [] }) }),
-            m("span", { class: "ov-ring-num" }, pillText())),
+            m("span", { class: "ov-ring-svg", html: ringSvg({ size: 64, width: 7, parts: hit != null ? [{ f: Math.max(0.005, hit), color: poor(hit) ? "var(--color-sys-orange)" : "var(--color-sys-green)" }] : [] }) }),
+            m("span", { class: "ov-ring-num" }, hit == null ? "—" : `${Math.round(hit * 100)}%`)),
           m("div", { class: "ov-lines" },
             ...(clocked
               ? [m("b", { class: w.warm ? "is-good" : "" }, w.warm ? "Warm" : "Cold"), m("span", {}, w.warm ? `${clock(w.leftMs)} left` : w.words.replace(/^Cold — /, ""))]
@@ -511,9 +501,8 @@ export function cacheWidget(ctx, io = {}) {
         m("p", { class: "ov-quiet" }, hit != null ? "from cache on the last request" : "no request yet"),
       ];
     },
-    state: pillText,
-    // In the strip, "Cache 90% warm 3:43" (the design pass of 10-24): how long it stays warm, or that it went cold —
-    // where its cache has a clock; the share alone where it has none, until it is idle longer than any cache is kept.
+    state: average,
+    // The clock still describes the newest request's cache.
     named: true,
     more: () => {
       if (lapsed()) return "gone cold";
@@ -522,19 +511,21 @@ export function cacheWidget(ctx, io = {}) {
       // In minutes: the strip repaints every five seconds, and a clock there would jump; the popover keeps its own.
       return w.warm ? `warm ${Math.max(1, Math.ceil(w.leftMs / 60_000))} min` : "gone cold";
     },
-    tone: () => (poor() ? "warn" : ""),
-    // Gone cold since, or the chat moved to another model: the pill dims — its rate is the last request's, and the
-    // next turn reads none of that cache.
+    tone: () => (poor(sessionHit()) ? "warn" : ""),
+    // Dim when the next turn can no longer use the newest request's cache.
     marks: () => ({ cold: coldNow() || (said() && stale()) }),
     title: () => {
+      const avg = sessionHit();
+      const prefix = avg == null ? "Cache" : `Cache: ${whole() ? "session average" : "average where reported"} ${sessionPercent.format(avg)}`;
       const x = lastHit();
       if (x == null) {
         const asked = (Number(usage()?.requests) || 0) > 0;
-        return asked && ahead() ? "Cache: no request yet on the model this chat moved to" : asked ? "Cache: no cache numbers for the newest request" : "Cache: no request yet";
+        const why = asked && ahead() ? "no request yet on the model this chat moved to" : asked ? "no cache numbers for the newest request" : "no request yet";
+        return avg == null ? `Cache: ${why}` : `${prefix} — ${why}`;
       }
       const read = `the last request read ${Math.round(x * 100)}% of its prompt from the provider's cache`;
-      if (stale()) return `Cache: ${read}; the chat has moved to another model since`;
-      return coldNow() ? `Cache: ${coldWords().toLowerCase()} — ${read}; the next turn writes it again` : `Cache: ${read}`;
+      if (stale()) return `${prefix} — ${read}. The chat has moved to another model since.`;
+      return coldNow() ? `${prefix} — ${coldWords().toLowerCase()} — ${read}. The next turn writes it again.` : `${prefix} — ${read}`;
     },
     panel,
     repaint: () => painter?.(false),

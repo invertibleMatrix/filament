@@ -146,6 +146,26 @@ describe("a chat whose agent gives no cache numbers", () => {
 });
 
 describe("a chat whose agent says its cache numbers", () => {
+  test("the chip tracks the reported session prompt at one decimal while the ring keeps the latest call", () => {
+    const last = { at: NOW, input: 0, cacheRead: 500, cacheWrite: 0, cacheSeen: true };
+    const view = settingsOf(null, null);
+    const spec = cacheWidget(ctxOf(view, { live: () => agentLive() }), io);
+    const chip = chipOf(spec);
+    for (const [read, expected] of /** @type {[number, string][]} */ ([
+      [9910, "99.1%"], [9920, "99.2%"], [9915, "99.2%"], [10000, "100.0%"],
+    ])) {
+      view.settings.usage = { requests: 2, cacheRead: read, input: 10000 - read, cacheSeen: 10000, last };
+      chip.frame.paint();
+      assert.equal(chip.words(), "Cache " + expected);
+      assert.equal(chip.frame.el.attrs["aria-label"], "Cache: " + expected);
+      assert.ok(chip.frame.el.title.includes(expected));
+      const card = textOf(cardOf(spec));
+      assert.ok(card.includes("Session average|" + expected), card);
+      assert.ok(card.includes("100|%|last request"), card);
+      assert.match(tileOf(spec), /100%.*last request/);
+    }
+  });
+
   // (fails before: yes — the ledger's last request kept no lifetime, so an hour's cache read "Five-minute prompt cache"
   // once the page was opened again)
   test("shows the chip and the whole card: the newest request's share, the clock of the lifetime its own calls said, the forecast", async () => {
@@ -153,11 +173,11 @@ describe("a chat whose agent says its cache numbers", () => {
     const spec = cacheWidget(ctxOf(view, { turns: () => CLAUDE_TURNS, live: () => agentLive() }), io);
     const chip = chipOf(spec);
     assert.equal(chip.shown(), true);
-    assert.equal(chip.words(), "Cache 97% warm 59 min");
+    assert.equal(chip.words(), "Cache 69.4% warm 59 min");
     assert.equal(spec.empty?.(), false);
     const card = chip.card();
     await new Promise((r) => setTimeout(r, 0));
-    for (const bit of ["Cache", "One-hour prompt cache", "97|%", "last request", "Warm · 58:", "Session average", "69%", "Saved so far", "$0.80", "Cache lifetime", "Set by the agent's own requests", "1 hour", "Next turn", "~100%", "The agent keeps its conversation whole between turns", "Last request", "31K tokens", "Hit rate by turn", "3 turns"]) assert.ok(card.includes(bit), `${bit} in ${card}`);
+    for (const bit of ["Cache", "One-hour prompt cache", "97|%", "last request", "Warm · 58:", "Session average", "69.4%", "Saved so far", "$0.80", "Cache lifetime", "Set by the agent's own requests", "1 hour", "Next turn", "~100%", "The agent keeps its conversation whole between turns", "Last request", "31K tokens", "Hit rate by turn", "3 turns"]) assert.ok(card.includes(bit), `${bit} in ${card}`);
     assert.deepEqual(columnsOf(cardOf(spec)), [["Turn 1: 0% from cache", "zero"], ["Turn 2: 95% from cache", "bar"], ["Turn 3: 97% from cache", "bar"]], "a cold start is a counted 0%");
   });
 
@@ -168,9 +188,9 @@ describe("a chat whose agent says its cache numbers", () => {
     const turns = [turn(1, { input: 17_096, output: 9, cacheRead: 0, cacheWrite: 0, cacheSeen: 17_096 }), turn(2, { input: 2056, output: 58, cacheRead: 15_217, cacheWrite: 0, cacheSeen: 17_273 }), turn(3, { input: 2585, output: 21, cacheRead: 33_184, cacheWrite: 0, cacheSeen: 35_769 })];
     const spec = cacheWidget(ctxOf(settingsOf(usage, { ttl: "5m", from: "rules", settable: false, same: { at: NOW - 20_000, is: true } }), { turns: () => turns, live: () => agentLive() }), io);
     const chip = chipOf(spec);
-    assert.equal(chip.words(), "Cache 93%", "the share alone: no warm minutes");
+    assert.equal(chip.words(), "Cache 69.0%", "the share alone: no warm minutes");
     const card = chip.card();
-    for (const bit of ["Prompt cache", "93|%", "last request", "Session average", "69%", "Nothing says how long this cache is kept, so there is no countdown and no forecast.", "Last request", `${tok(35_769)} tokens`, "Hit rate by turn"]) assert.ok(card.includes(bit), `${bit} in ${card}`);
+    for (const bit of ["Prompt cache", "93|%", "last request", "Session average", "69.0%", "Nothing says how long this cache is kept, so there is no countdown and no forecast.", "Last request", `${tok(35_769)} tokens`, "Hit rate by turn"]) assert.ok(card.includes(bit), `${bit} in ${card}`);
     for (const bit of ["Five-minute", "One-hour", "Warm", "Cold", "Next turn", "left"]) assert.ok(!card.includes(bit), `no "${bit}" in ${card}`);
     assert.deepEqual(columnsOf(cardOf(spec)).map((c) => c[0]), ["Turn 1: 0% from cache", "Turn 2: 88% from cache", "Turn 3: 93% from cache"]);
     assert.doesNotMatch(tileOf(spec), /Warm|Cold|left/);
@@ -187,15 +207,15 @@ describe("a chat whose agent says its cache numbers", () => {
     const live = agentLive();
     const spec = cacheWidget(ctxOf(view, { turns: () => CLAUDE_TURNS, live: () => live }), io);
     const chip = chipOf(spec);
-    assert.equal(chip.words(), "Cache 100%", "twenty minutes on: five minutes' cache is gone and an hour's is not, and nothing says which it was");
+    assert.equal(chip.words(), "Cache 96.9%", "twenty minutes on: five minutes' cache is gone and an hour's is not, and nothing says which it was");
     assert.equal(chip.frame.el.classList.contains("cold"), false);
     assert.ok(chip.card().includes("Nothing says how long this cache is kept, so there is no countdown and no forecast."));
     // Three hours and thirty-four minutes on: past the hour no provider keeps a cache beyond.
     view.settings.usage = usage(NOW - 214 * 60_000);
     chip.frame.paint();
-    assert.equal(chip.words(), "Cache 100% gone cold");
-    assert.equal(chip.frame.el.classList.contains("cold"), true, "dimmed: the figure is the last request's, and the next turn reads none of it");
-    assert.equal(spec.title?.(), "Cache: cold — idle 3 h 34 min — the last request read 100% of its prompt from the provider's cache; the next turn writes it again");
+    assert.equal(chip.words(), "Cache 96.9% gone cold");
+    assert.equal(chip.frame.el.classList.contains("cold"), true, "dimmed because the next turn reads none of the last request’s cache");
+    assert.equal(spec.title?.(), "Cache: session average 96.9% — cold — idle 3 h 34 min — the last request read 100% of its prompt from the provider's cache. The next turn writes it again.");
     const card = chip.card();
     for (const bit of ["Prompt cache", "100|%", "last request", "Cold — idle 3 h 34 min", "This request ran 3 h 34 min ago, and no provider keeps a prompt cache longer than 1 h: it has gone cold, so the next turn writes the whole prompt again.", "Last request", `${tok(106_371)} tokens`]) assert.ok(card.includes(bit), `${bit} in ${card}`);
     for (const bit of ["Nothing says", "Warm", "left", "Five-minute", "One-hour"]) assert.ok(!card.includes(bit), `no "${bit}" in ${card}`);
@@ -205,19 +225,19 @@ describe("a chat whose agent says its cache numbers", () => {
     live.streaming = true;
     live.usedAt = NOW - 1000;
     chip.frame.paint();
-    assert.equal(chip.words(), "Cache 100%");
+    assert.equal(chip.words(), "Cache 96.9%");
     assert.equal(chip.frame.el.classList.contains("cold"), false);
     live.streaming = false;
     // A lifetime its calls said is the clock, not the bound: five minutes' cache is cold at six.
     view.settings.usage = { ...usage(NOW - 6 * 60_000), last: { ...usage(NOW - 6 * 60_000).last, cacheSeen: true, ttlMs: 300_000, upstream: "claude-code" } };
     chip.frame.paint();
-    assert.equal(chip.words(), "Cache 100% gone cold");
-    assert.match(String(spec.title?.()), /^Cache: cold — expired 1 min ago — /);
+    assert.equal(chip.words(), "Cache 96.9% gone cold");
+    assert.match(String(spec.title?.()), /^Cache: session average 96\.9% — cold — expired 1 min ago — /);
     // With no bound said — a provider that caches by itself — nothing is claimed, however long ago.
     view.settings.usage = usage(NOW - 214 * 60_000);
     view.settings.cache = { ttl: "5m", from: "rules", settable: false };
     chip.frame.paint();
-    assert.equal(chip.words(), "Cache 100%");
+    assert.equal(chip.words(), "Cache 96.9%");
     assert.equal(chip.frame.el.classList.contains("cold"), false);
   });
 
@@ -226,7 +246,7 @@ describe("a chat whose agent says its cache numbers", () => {
     const usage = { usd: 0.01, requests: 1, input: 700, output: 30, cacheRead: 0, cacheWrite: 0, cacheSeen: 700, savedUsd: 0, unpriced: 0, turns: 1, last: { at: NOW - 20_000, model: "m", input: 700, output: 30, cacheRead: 0, cacheWrite: 0, cacheSeen: true, upstream: "u" } };
     const spec = cacheWidget(ctxOf(settingsOf(usage, { ttl: "5m", from: "rules", settable: true, same: { at: NOW - 20_000, is: true } }), { turns: () => [turn(1, { input: 700, output: 30, cacheRead: 0, cacheWrite: 0, cacheSeen: 700 })] }), io);
     const chip = chipOf(spec);
-    assert.equal(chip.words(), "Cache 0%");
+    assert.equal(chip.words(), "Cache 0.0%");
     const card = chip.card();
     assert.ok(card.includes("This request read nothing from the cache and wrote nothing to it."), card);
     for (const bit of ["Warm", "Cold", "Next turn"]) assert.ok(!card.includes(bit), `no "${bit}" in ${card}`);
@@ -240,17 +260,19 @@ describe("a chat that moved to another model or agent mid-session", () => {
 
   // (fails before: yes — "Cache 0% warm 5 min" again, the session average sunk by turns that said nothing (55%, of 72K
   // tokens that came with numbers and 18K that did not), and two dashes at 0% for the two Cursor turns)
-  test("numbers, then none: the chip goes with the first request that gives none; Overview keeps the earlier turns' record, said as theirs", () => {
+  test("numbers, then none: the chip and card average only the reported prompt tokens", () => {
     const spec = cacheWidget(ctxOf(settingsOf(usage, { ttl: "5m", from: "rules", settable: false, same: { at: NOW - 30_000, is: true } }), { turns: () => turns, live: () => agentLive() }), io);
     const chip = chipOf(spec);
-    assert.equal(chip.shown(), false, `no chip for a request that gave no numbers, where it read "${chip.words()}"`);
+    assert.equal(chip.shown(), true);
+    assert.equal(chip.words(), "Cache 69.4%");
+    assert.match(String(spec.title?.()), /average where reported 69\.4%.*no cache numbers for the newest request/);
     assert.equal(spec.empty?.(), false, "Overview keeps the tile: earlier turns said theirs");
     const tile = tileOf(spec);
     assert.ok(tile.includes("No cache numbers") && tile.includes("for the newest request") && tile.includes("Earlier turns: 69% from cache"), tile);
     assert.doesNotMatch(tile, /Warm|Cold|left|0%/);
     const card = cardOf(spec);
     const text = textOf(card);
-    for (const bit of ["Cache", "No cache numbers for the newest request", "The newest request gave no cache numbers. What follows is from the earlier turns that did.", "Earlier turns", "Average where reported", "69%", "Saved by the cache", "$0.80", "Hit rate by turn", "5 turns"]) assert.ok(text.includes(bit), `${bit} in ${text}`);
+    for (const bit of ["Cache", "No cache numbers for the newest request", "The newest request gave no cache numbers. What follows is from the earlier turns that did.", "Earlier turns", "Average where reported", "69.4%", "Saved by the cache", "$0.80", "Hit rate by turn", "5 turns"]) assert.ok(text.includes(bit), `${bit} in ${text}`);
     for (const bit of ["last request", "Last request", "Warm", "Cold", "Next turn", "Five-minute", "One-hour", "Session average", "55%", "Cache lifetime"]) assert.ok(!text.includes(bit), `no "${bit}" in ${text}`);
     assert.deepEqual(columnsOf(card), [["Turn 1: 0% from cache", "zero"], ["Turn 2: 95% from cache", "bar"], ["Turn 3: 97% from cache", "bar"], ["Turn 4: no cache numbers", "gap"], ["Turn 5: no cache numbers", "gap"]], "a turn that gave none is a gap, never a column at 0%");
   });
@@ -270,7 +292,7 @@ describe("a chat that moved to another model or agent mid-session", () => {
     view.settings.usage = { ...cursor, requests: 3, input: 18_450, cacheWrite: 20_000, cacheSeen: 20_050, listUnpriced: 2, last: { at: NOW - 90_000, model: "claude-sonnet-5", input: 50, cacheRead: 0, cacheWrite: 20_000, cacheSeen: true, ttlMs: 3_600_000, upstream: "claude-code" } };
     chip.frame.paint();
     assert.equal(chip.shown(), true);
-    assert.equal(chip.words(), "Cache 0% warm 59 min", "counted: it read none of its prompt, and wrote the cache its next reads");
+    assert.equal(chip.words(), "Cache 0.0% warm 59 min", "counted: it read none of its prompt, and wrote the cache its next reads");
     const card = chip.card();
     await new Promise((r) => setTimeout(r, 0));
     for (const bit of ["One-hour prompt cache", "0|%", "last request", "Warm · 58:", "Average where reported", "Next turn", "~100%", "Last request", `${tok(20_050)} tokens`]) assert.ok(card.includes(bit), `${bit} in ${card}`);
@@ -279,42 +301,44 @@ describe("a chat that moved to another model or agent mid-session", () => {
   });
 
   // (fails before: yes — "Cache 97% warm 59 min" and "Next turn ~100% from cache" for a turn another agent answers)
-  test("moved, and no request yet where it moved to: the last request's share stays, dimmed, with no clock and no forecast — its cache is not the next turn's", () => {
+  test("moved, and no request yet where it moved to: the session share stays, dimmed, with no clock and no forecast — its cache is not the next turn's", () => {
     const view = settingsOf(claudeUsage(NOW - 90_000), { ttl: "5m", from: "rules", settable: false, same: { at: NOW - 90_000, is: false } });
     const spec = cacheWidget(ctxOf(view, { turns: () => CLAUDE_TURNS, live: () => agentLive() }), io);
     const chip = chipOf(spec);
     assert.equal(chip.shown(), true);
-    assert.equal(chip.words(), "Cache 97%");
-    assert.equal(chip.frame.el.classList.contains("cold"), true, "dimmed: the figure is the last request's, on the model the chat left");
-    assert.match(String(spec.title?.()), /read 97% of its prompt from the provider's cache; the chat has moved to another model since/);
+    assert.equal(chip.words(), "Cache 69.4%");
+    assert.equal(chip.frame.el.classList.contains("cold"), true, "dimmed because the newest request used the previous model");
+    assert.match(String(spec.title?.()), /read 97% of its prompt from the provider's cache\. The chat has moved to another model since/);
     const card = chip.card();
     assert.ok(card.includes("Prompt cache") && card.includes("97|%") && card.includes("The chat has moved to another model since this request, so its next turn reads none of this cache."), card);
     for (const bit of ["Five-minute", "One-hour", "Warm", "Cold", "Next turn"]) assert.ok(!card.includes(bit), `no "${bit}" in ${card}`);
     // The settings answer is older than the ledger's last request: it says nothing of this one.
     view.settings.cache = { ttl: "5m", from: "rules", settable: false, same: { at: NOW - 900_000, is: false } };
     chip.frame.paint();
-    assert.equal(chip.words(), "Cache 97% warm 59 min");
+    assert.equal(chip.words(), "Cache 69.4% warm 59 min");
   });
 });
 
 describe("a running turn", () => {
   // (fails before: yes — all through a Cursor turn the chip said "Cache 97% warm …", the Claude turn's before it)
-  test("on the agent the chat moved to: no chip until a call of its own says its numbers, then that call's", () => {
+  test("after a switch the session average stays and only new calls can set the clock", () => {
     const at = NOW - 120_000;
     const view = settingsOf(claudeUsage(at), { ttl: "5m", from: "rules", settable: false, same: { at, is: false } });
     // The chat keeps the last turn's newest call (app.js `meterHears`), heard before the ledger booked that turn.
     const live = agentLive({ streaming: true, usedAt: NOW - 1000, call: { ...callOf({ type: "round-cache", round: 4, input: 100, cacheRead: 30_000, cacheWrite: 900, ttlMs: 3_600_000, ts: at - 2000 }) } });
     const spec = cacheWidget(ctxOf(view, { turns: () => CLAUDE_TURNS, live: () => live }), io);
     const chip = chipOf(spec);
-    assert.equal(chip.shown(), false, `the turn's own requests have said nothing yet, where the chip read "${chip.words()}"`);
-    // The turn's first call says its numbers (an agent that counts them): the chip is its.
+    assert.equal(chip.shown(), true);
+    assert.equal(chip.words(), "Cache 69.4%");
+    // The new call updates the ring immediately. Only the ledger changes the average.
     live.call = callOf({ type: "round-cache", round: 1, input: 8, cacheRead: 0, cacheWrite: 5000, ts: NOW - 500 });
     chip.frame.paint();
     assert.equal(chip.shown(), true);
-    assert.equal(chip.words(), "Cache 0%", "a cold start on the new agent, whose cache's life nothing has said");
+    assert.equal(chip.words(), "Cache 69.4%", "a cold start on the new agent, whose cache's life nothing has said");
     live.call = callOf({ type: "round-cache", round: 2, input: 8, cacheRead: 5000, cacheWrite: 300, ttlMs: 300_000, ts: NOW - 200 });
     chip.frame.paint();
-    assert.equal(chip.words(), "Cache 94% warm 5 min");
+    assert.equal(chip.words(), "Cache 69.4% warm 5 min");
+    assert.match(tileOf(spec), /94%.*last request/);
   });
 
   test("on the agent the chat was on: each call its run says is the last request, with the clock its calls' lifetime gives", () => {
@@ -323,10 +347,11 @@ describe("a running turn", () => {
     const live = agentLive({ streaming: true, usedAt: NOW - 1000, call: null });
     const spec = cacheWidget(ctxOf(view, { turns: () => CLAUDE_TURNS, live: () => live }), io);
     const chip = chipOf(spec);
-    assert.equal(chip.words(), "Cache 97% warm 60 min", "until its first call: the last request, in use by this turn");
+    assert.equal(chip.words(), "Cache 69.4% warm 60 min", "the last request is in use by this turn");
     live.call = callOf({ type: "round-cache", round: 1, input: 6, cacheRead: 98_000, cacheWrite: 2000, ttlMs: 3_600_000, ts: NOW - 500 });
     chip.frame.paint();
-    assert.equal(chip.words(), "Cache 98% warm 60 min");
+    assert.equal(chip.words(), "Cache 69.4% warm 60 min");
+    assert.match(tileOf(spec), /98%.*last request/);
   });
 
   test("of a chat that never said any: no chip while it runs, as before it", () => {

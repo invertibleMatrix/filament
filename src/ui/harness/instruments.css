@@ -121,12 +121,10 @@
 }
 .composer-strip .widget-pill.on .widget-value { color: inherit; }
 .composer-strip .widget-pill .widget-label { display: none; }
-/* A gauge that says what it is (the design pass of 10-24): its name quiet before the figure, and the figure's own word
-   fainter after it — "Cache 80% warm 3:43", "Memory on 0 recalled", "Context 6% 11K". The narrow composer keeps the
-   figures alone. */
+/* Names and trailing figures are independent. The context ring keeps its token count without a name beside it. */
 .widget-pill.is-named .widget-label { display: inline; color: var(--inst-label-3); }
 .widget-pill .widget-more { display: none; }
-.widget-pill.is-named .widget-more:not(:empty) { display: inline; color: var(--inst-label-3); white-space: nowrap; }
+.widget-pill .widget-more:not(:empty) { display: inline; color: var(--inst-label-3); white-space: nowrap; }
 @container composer (max-width: 640px) { .composer-strip .widget-pill.is-named .widget-label { display: none; } }
 /* Icon-only chips keep their tooltips and accessible names. The branch has no aria-label, so hide its name visually. */
 .composer-strip.fold-status .status-capsule { width: 26px; padding: 0; justify-content: center; }

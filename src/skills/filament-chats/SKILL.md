@@ -199,6 +199,7 @@ transcript and the chat's settings.
 
 ## Context and compaction
 
+- **Cache** shows the session's cached share of reported prompt tokens to one decimal. Open it for the latest request.
 - The context ring shows the window by part. **Your line** (`context.compaction.thresholdPercent`, 85 by default);
   **Then**: ask or just do it (`context.compaction.mode`); **The way**: a summary or a fold
   (`context.compaction.method`); **Summaries written by** (`context.compaction.writer`, `context.compaction.model`);

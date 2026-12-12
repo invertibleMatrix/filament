@@ -635,6 +635,19 @@ test("the follow rule: an upward read lets go, the page's own catch-up while con
   assert.equal(shouldFollow(20, false, true), true, "inside the band: following again, whichever way the scroll went");
 });
 
+test("the context chip keeps its accessible name, ring, share and tokens without a visible name", async () => {
+  const { contextWidget } = await import("../src/ui/harness/widgets/context.js");
+  const ctx = ctxOf({ settings: { window: { tokens: 100000 } } }, { live: () => ({ facts: { held: 6000 } }) });
+  const spec = contextWidget(ctx, { h: widgetH, drawIn: fakeDrawIn });
+  const pill = /** @type {any} */ (featureWidget(spec, { h: widgetH, drawIn: fakeDrawIn }).el);
+  assert.equal(pill.classList.contains("is-named"), false);
+  assert.ok(pill.querySelector(".inst-face-ring"));
+  assert.equal(textOf(pill.querySelector(".inst-face-text")), "6%");
+  assert.equal(textOf(pill.querySelector(".widget-more")), "6K");
+  assert.equal(pill.attrs["aria-label"], "Context: 6% 6K");
+  assert.match(pill.title, /^Context/);
+});
+
 test("a widget pill carries the feature's name beside its value; the page decides where the name shows", () => {
   const spec = { id: "t", label: "Preset", state: () => "balanced" };
   const pill = /** @type {any} */ (featureWidget(spec, { h: widgetH, drawIn: fakeDrawIn, popover: () => ({ el: null, close() {} }) }).el);
@@ -648,7 +661,7 @@ test("a widget pill carries the feature's name beside its value; the page decide
 
 // (fails before: yes — the Designer's review of 10-24: the strip's gauges were bare figures, "80%" or "6%", that said
 // neither what they measured nor what the figure was)
-test("a named gauge shows its name beside its figure, and the figure's word after it, following the figure; the CSS shows them only on a named pill, and not on a narrow composer", () => {
+test("the trailing figure is independent of the name, so a narrow gauge can keep it", () => {
   let word = "warm 3:43";
   const w = featureWidget({ id: "t", label: "Cache", state: () => "80%", named: true, more: () => word }, { h: widgetH, drawIn: fakeDrawIn, popover: () => ({ el: null, close() {} }) });
   const pill = /** @type {any} */ (w.el);
@@ -662,7 +675,7 @@ test("a named gauge shows its name beside its figure, and the figure's word afte
   assert.equal(plain.classList.contains("is-named"), false);
   const css = readFileSync(new URL("../src/ui/harness/instruments.css", import.meta.url), "utf8");
   assert.match(css, /\n\.widget-pill\.is-named \.widget-label \{ display: inline;/);
-  assert.match(css, /\n\.widget-pill \.widget-more \{ display: none; \}\n\.widget-pill\.is-named \.widget-more:not\(:empty\) \{ display: inline;/);
+  assert.match(css, /\n\.widget-pill \.widget-more \{ display: none; \}\n\.widget-pill \.widget-more:not\(:empty\) \{ display: inline;/);
   // A narrow column hides the strip's names, the words after their figures kept ("warm 4 min"); the typing row's fold
   // by the room the row finds (bar-fit.js, aqua.css).
   assert.match(css, /\n@container composer \(max-width: 640px\) \{ \.composer-strip \.widget-pill\.is-named \.widget-label \{ display: none; \} \}/);
@@ -693,22 +706,24 @@ test("a popover closed from outside — Esc, a press elsewhere — leaves the pi
 
 // --- Step 6 design: the Cache instrument ---
 
-test("the cache instrument: the last request's hit rate on the pill; the ring, warmth from the newest request, the split, the turns and the prediction in the popover", async () => {
+test("the cache instrument: the session average on the pill, the last request in the ring, warmth from the newest request, the split, the turns and the prediction in the popover", async () => {
   const usage = { usd: 0.3, requests: 5, input: 1000, output: 3000, cacheRead: 90000, cacheWrite: 9000, savedUsd: 0.8, last: { at: Date.now() - 60_000, input: 100, cacheRead: 30000, cacheWrite: 900, output: 200 } };
   const turns = [{ n: 1, facts: { tokens: { input: 500, cacheRead: 0, cacheWrite: 8000 } } }, { n: 2, facts: { tokens: { input: 100, cacheRead: 20000, cacheWrite: 1000 } } }, { n: 3, user: "no facts yet" }];
   const view = { settings: { usage, cache: MARKED, effective: { context: { results: "keep" } }, price: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } } };
   const spec = cacheWidget(ctxOf(view, { turns: () => turns, preview: async () => ({ current: { perTurn: [], wouldCompact: false } }) }), { h: widgetH, drawIn: fakeDrawIn });
-  assert.equal(spec.state(), "97%", "30,000 of 31,000 read from the cache");
+  assert.equal(spec.state(), "90.0%", "90,000 of 100,000 session prompt tokens read from cache");
   assert.equal(spec.tone?.(), "");
   assert.match(String(spec.title?.()), /read 97% of its prompt from the provider's cache/);
   const { pops } = openWidget(spec);
   await new Promise((r) => setTimeout(r, 0));
   const text = textOf(pops[0].body);
-  for (const bit of ["Cache", "Five-minute prompt cache", "97|%", "last request", "Warm · 4:00 left", "Session average", "90%", "Saved so far", "$0.80", "Next turn", "~100%", "Filament never rewrites a past turn", "Last request", "31K tokens", "Read from cache", "Written to cache", "New input", "Hit rate by turn", "2 turns", "A cached token costs 5% of a new one"]) assert.ok(text.includes(bit), `${bit} in ${text}`);
-  // A poor hit rate after the first request warns; the first request never does (it writes the cache).
-  const cold = cacheWidget(ctxOf({ settings: { usage: { ...usage, last: { ...usage.last, cacheRead: 100, cacheWrite: 30000 } } } }), { h: widgetH, drawIn: fakeDrawIn });
-  assert.equal(cold.tone?.(), "warn");
-  const first = cacheWidget(ctxOf({ settings: { usage: { ...usage, requests: 1, last: { ...usage.last, cacheRead: 0, cacheWrite: 30000 } } } }), { h: widgetH, drawIn: fakeDrawIn });
+  for (const bit of ["Cache", "Five-minute prompt cache", "97|%", "last request", "Warm · 4:00 left", "Session average", "90.0%", "Saved so far", "$0.80", "Next turn", "~100%", "Filament never rewrites a past turn", "Last request", "31K tokens", "Read from cache", "Written to cache", "New input", "Hit rate by turn", "2 turns", "A cached token costs 5% of a new one"]) assert.ok(text.includes(bit), `${bit} in ${text}`);
+  // The pill warns on a poor session average. The ring still evaluates the last request.
+  const cold = cacheWidget(ctxOf({ settings: { usage: { ...usage, last: { ...usage.last, cacheRead: 100 } } } }), { h: widgetH, drawIn: fakeDrawIn });
+  assert.equal(cold.tone?.(), "", "one cold request leaves the 90% session average green");
+  const low = cacheWidget(ctxOf({ settings: { usage: { ...usage, cacheRead: 30000, cacheWrite: 69000 } } }), { h: widgetH, drawIn: fakeDrawIn });
+  assert.equal(low.tone?.(), "warn", "a poor average warns even after a warm request");
+  const first = cacheWidget(ctxOf({ settings: { usage: { ...usage, requests: 1, cacheRead: 0, cacheWrite: 30000, last: { ...usage.last, cacheRead: 0, cacheWrite: 30000 } } } }), { h: widgetH, drawIn: fakeDrawIn });
   assert.equal(first.tone?.(), "");
   assert.equal(cacheWidget(ctxOf({ settings: {} }), { h: widgetH, drawIn: fakeDrawIn }).state(), "—", "no request yet");
 });
@@ -721,26 +736,30 @@ test("the cache instrument follows the running turn: each model call its run say
   const view = /** @type {any} */ ({ settings: { usage, effective: { context: { results: "keep" } } } });
   const live = /** @type {any} */ ({ rec: { tokens: { input: 8, cacheRead: 603_000, cacheWrite: 203_000 } }, usage: null, facts: null, liveOut: 0, estimate: 0, streaming: true, agent: true, call: null });
   const spec = cacheWidget(ctxOf(view, { live: () => live, preview: async () => null }), { h: widgetH, drawIn: fakeDrawIn });
-  assert.equal(spec.state(), "97%", "before the turn's first call: the ledger's newest request, not the record's sum (75%)");
+  const lastRate = () => /read (\d+%) of its prompt/.exec(String(spec.title?.()))?.[1];
+  assert.equal(spec.state(), "90.0%");
+  assert.equal(lastRate(), "97%", "the ledger's newest request wins over the record's sum (75%)");
   // The turn's calls, as its run says them (`round-cache`, read by callOf), each with the lifetime the agent's writes
   // asked for (`ttlMs`, its provider's split of them): the clock's.
   live.call = callOf({ type: "round-cache", round: 1, input: 6, cacheRead: 98_000, cacheWrite: 2000, ttlMs: 300_000, ts: now - 1000 });
-  assert.equal(spec.state(), "98%");
+  assert.equal(spec.state(), "90.0%", "a live call is never counted again on top of the ledger");
+  assert.equal(lastRate(), "98%");
   const { pops } = openWidget(spec);
   await new Promise((r) => setTimeout(r, 0));
   const text = textOf(pops[0].body);
   for (const bit of ["98|%", "Warm · 4:5", "100K tokens", "98K", "2K"]) assert.ok(text.includes(bit), `${bit} in ${text}`);
   live.call = callOf({ type: "round-cache", round: 2, input: 4, cacheRead: 60_000, cacheWrite: 40_000, ts: now });
-  assert.equal(spec.state(), "60%", "every call moves it");
+  assert.equal(lastRate(), "60%", "every call moves it");
   // The turn over, the ledger refreshed: a newer booked request wins; one older than the call heard does not.
   view.settings.usage = { ...usage, last: { at: now + 5000, input: 10, cacheRead: 99_000, cacheWrite: 990 } };
-  assert.equal(spec.state(), "99%");
+  assert.equal(lastRate(), "99%");
   view.settings.usage = { ...usage, last: { at: now - 5000, input: 10, cacheRead: 99_000, cacheWrite: 990 } };
-  assert.equal(spec.state(), "60%");
+  assert.equal(lastRate(), "60%");
   // Nothing counted anywhere: the reply's record stands in.
   live.call = null;
   view.settings.usage = /** @type {any} */ ({ ...usage, last: null });
-  assert.equal(spec.state(), "75%");
+  assert.equal(lastRate(), "75%");
+  assert.equal(spec.state(), "90.0%");
   assert.equal(callOf({ type: "round-cache", input: 0, cacheRead: 0, cacheWrite: 0 }), null, "a call that counted no prompt is none");
   assert.deepEqual(callOf({ input: 3, cacheRead: 1, cacheWrite: 0 }, 42), { input: 3, cacheRead: 1, cacheWrite: 0, at: 42 }, "an event the log gave no time: the page's now");
 });
