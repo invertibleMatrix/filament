@@ -2609,6 +2609,29 @@ export class Archive {
     return head && { ...head, meta: this.metaOf(head.id, keys) || {} };
   }
   /**
+   * Read visibility and parentage together, without the title, preview or settings. An unreadable
+   * meta cannot stand in for a chat with no privacy flags when deciding who can see its events.
+   * @param {string} chainId @param {readonly string[]} keys
+   */
+  eventChat(chainId, keys) {
+    if (!keys.every(metaLabel)) return null;
+    const fields = keys.map(() => "?, c.meta_json -> ?").join(", ");
+    const row = this.#q(`SELECT c.id, c.project_id, c.kind, json_object(${fields}) AS flags,
+      c.parent_id IS NOT NULL OR EXISTS (
+        SELECT 1 FROM links WHERE src = c.id AND type IN ('thread', 'beside', 'forked')
+      ) AS child FROM chains c WHERE c.id = ? AND CASE WHEN c.meta_json IS NULL THEN 1
+        WHEN json_valid(c.meta_json) THEN json_type(c.meta_json) = 'object' ELSE 0 END`)
+      .get(...keys.flatMap((k) => [k, metaPath(k)]), chainId);
+    if (!row) return null;
+    return {
+      id: String(row.id),
+      project_id: /** @type {string | null} */ (row.project_id),
+      kind: String(row.kind),
+      child: !!row.child,
+      meta: JSON.parse(String(row.flags)),
+    };
+  }
+  /**
    * One chat as a page shows it whole (`memory.session`, GET /memory/sessions/:id), or null when there is none: its
    * columns with its learned state, and of its meta `muted` alone (memory off for it), the one key a page reads. Never
    * its settings layer, opened or sealed, nor its meta whole: the answer reaches another machine's view-only page too,
