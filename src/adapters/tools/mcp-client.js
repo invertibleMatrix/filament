@@ -77,6 +77,7 @@ const CLIENT_INFO = { name: "Filament", version: "0.1" };
  * @typedef {object} McpHandlers
  * @property {Record<string, (params: any, o: { signal: AbortSignal }) => Promise<any>>} [requests]
  * @property {(what: "tools" | "prompts" | "resources") => void} [listChanged]  told after its tools are listed again
+ * @property {(name: string, identity: string, problem: string) => void} [signIn]  an established connection lost its sign-in
  * @property {(msg: any) => void} [notification]
  */
 /**
@@ -421,8 +422,12 @@ function createSession({ name, send, handlers, heard }) {
     }
     if (msg.id === undefined || msg.id === null) return;
     const id = Number(msg.id);
-    if (msg.error) fail(id, new McpError(String(msg.error.message || "error"), { code: msg.error.code, data: msg.error.data }));
-    else settle(id, (w) => w.resolve(msg.result));
+    if (msg.error) {
+      // Only the HTTP transport can request sign-in. A peer's JSON-RPC data is its own.
+      const data = msg.error.data;
+      if (data && typeof data === "object" && Object.hasOwn(data, "signIn")) delete data.signIn;
+      fail(id, new McpError(String(msg.error.message || "error"), { code: msg.error.code, data }));
+    } else settle(id, (w) => w.resolve(msg.result));
   };
   return {
     receive,
@@ -856,6 +861,10 @@ async function connectStdio(spec, { cwd, timeoutMs, log, handlers, env: base = n
  * renewed just now (no `ended`: a renewal later may still go through).
  * `account`: the account the server's place picks, "" for main (HarnessV4_Space_Plan S4b).
  * @typedef {{ header: (url: string, headers: Record<string, string> | undefined, account?: string) => Promise<string | null>,
+ *   grant?: (url: string, account?: string) => number,
+ *   current?: (url: string, headers: Record<string, string> | undefined, account?: string) => string | null,
+ *   rejected?: (url: string, account: string, bearer: string) => void,
+ *   prepare?: (url: string, headers: Record<string, string> | undefined, account?: string) => Promise<{ token: string | null, renewed?: boolean, words?: string, ended?: boolean }>,
  *   renew: (url: string, headers: Record<string, string> | undefined, account?: string) => Promise<{ ok: boolean, words?: string, asks?: boolean, ended?: boolean }> }} McpAuth
  */
 
@@ -879,7 +888,7 @@ const oneEach = (...sets) => {
  * told, as a connection whose sign-in is gone is not used again: the next turn connects anew and says why it cannot. A
  * renewal that failed just now (its sign-in not ended) fails that exchange alone, in words: the next asks again.
  * `renew: false` (a stream of the server's own, which no call waits on) gives up at a 401 without a renewal.
- * @param {McpSpec} spec @param {{ fetchImpl: typeof fetch, auth: McpAuth | null, lost: () => void }} o
+ * @param {McpSpec} spec @param {{ fetchImpl: typeof fetch, auth: McpAuth | null, lost: (problem: string) => void }} o
  */
 function signedFetch(spec, { fetchImpl, auth, lost }) {
   const url = String(spec.url);
@@ -895,7 +904,15 @@ function signedFetch(spec, { fetchImpl, auth, lost }) {
      */
     async fetch(target, init, what, extra = {}, { renew = true } = {}) {
       for (let renewed = false; ; renewed = true) {
-        const bearer = auth && !own ? await auth.header(url, spec.headers, spec.account || "") : null;
+        const prepared = !own && auth?.prepare ? await auth.prepare(url, spec.headers, spec.account || "") : null;
+        if (prepared?.ended) {
+          const words = prepared.words || `${host} needs you to sign in`;
+          lost(words);
+          throw new McpError(`${what}: ${words}`, { data: { signIn: true, words } });
+        }
+        if (prepared?.words) throw new McpError(`${what}: ${prepared.words}`);
+        if (prepared?.renewed) renewed = true;
+        const bearer = prepared ? (prepared.token ? `Bearer ${prepared.token}` : null) : auth && !own ? await auth.header(url, spec.headers, spec.account || "") : null;
         /** @type {Response} */
         let res;
         try {
@@ -910,13 +927,16 @@ function signedFetch(spec, { fetchImpl, auth, lost }) {
           if (!renew) throw new McpError(`${what}: HTTP 401`, { data: { signIn: true } });
           // A token newer than the one sent — another request renewed it meanwhile — goes first: a second renewal would
           // spend a refresh token the first one already used.
-          const now = bearer && !renewed && auth ? await auth.header(url, spec.headers, spec.account || "") : null;
-          if (now && now !== bearer) continue;
+          if (bearer && !renewed && auth) {
+            const now = auth.current ? auth.current(url, spec.headers, spec.account) : await auth.header(url, spec.headers, spec.account || "");
+            if (now && now !== bearer) continue;
+          }
           /** @type {{ ok: boolean, words?: string, asks?: boolean, ended?: boolean }} */
           const r = !auth ? { ok: false, asks: true } : renewed ? { ok: false, ended: true, words: `${host} refused its renewed sign-in: sign in again in Library › Plugins & Connectors` } : await auth.renew(url, spec.headers, spec.account || "");
           if (r.ok) continue;
           if (r.words && !r.asks && !r.ended) throw new McpError(`${what}: ${r.words}`, { data: { status: 401, words: r.words } });
-          lost();
+          if (renewed && bearer) auth?.rejected?.(url, spec.account || "", bearer);
+          lost(r.words || `${host} needs you to sign in`);
           if (r.asks || !r.words) throw new McpError(`${what}: ${host} needs you to sign in (Library › Plugins & Connectors › Sign in)`, { data: { signIn: true } });
           throw new McpError(`${what}: ${r.words}`, { data: { signIn: true, words: r.words } });
         }
@@ -981,7 +1001,10 @@ async function connectHttp(spec, { timeoutMs, log, fetchImpl, auth, handlers, ev
   let version = MCP_PROTOCOL_VERSION;
   let closed = false;
   let lost = false;
-  const http = signedFetch(spec, { fetchImpl, auth, lost: () => (lost = true) });
+  const http = signedFetch(spec, { fetchImpl, auth, lost(problem) {
+    lost = true;
+    handlers.signIn?.(spec.name, reachKey(spec, auth), problem);
+  } });
   const listening = new AbortController();
   /** @returns {Record<string, string>} */
   const sessionHeader = () => (sessionId ? { "mcp-session-id": sessionId } : {});
@@ -1103,7 +1126,10 @@ async function connectSse(spec, { timeoutMs, log, fetchImpl, auth, handlers, eve
   let open = false;
   /** The HTTP status its stream was answered with, once it was. */
   let streamed = 0;
-  const http = signedFetch(spec, { fetchImpl, auth, lost: () => (lost = true) });
+  const http = signedFetch(spec, { fetchImpl, auth, lost(problem) {
+    lost = true;
+    handlers.signIn?.(spec.name, reachKey(spec, auth), problem);
+  } });
   const streaming = new AbortController();
   const heard = { on: (/** @type {any} */ _msg) => {} };
   /** @type {string} */
@@ -1303,6 +1329,13 @@ async function connectRemote(spec, { startMs, log, fetchImpl, auth, handlers, ev
   }
 }
 
+/** Only reach reports track the grant. The agent's tools and session keep their original keys.
+ * @param {McpSpec} spec @param {McpAuth | null} [auth] */
+export function reachKey(spec, auth) {
+  const grant = spec.url && auth?.grant?.(spec.url, spec.account);
+  return grant ? `${specKey(spec)}@${grant}` : specKey(spec);
+}
+
 /** The spec's identity: every field that changes what the server is. @param {McpSpec} spec */
 export function specKey(spec) {
   // The account it signs in with (HarnessV4_Space_Plan S4b): two places on two accounts of one server are two servers.
@@ -1460,11 +1493,13 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
    */
   const busy = new WeakMap();
   /**
-   * The token Filament's sign-ins hold for a server now, read within AUTH_LOOK_MS — a renewal stalled behind it holds
+   * The grant number (or a legacy adapter's bearer) for a server now, read within AUTH_LOOK_MS — a renewal stalled behind it holds
    * none of the pool's bookkeeping up —; null for none, or none in time. @param {McpSpec} spec @returns {Promise<string | null>}
    */
   const tokenNow = async (spec) => {
     if (!auth || !spec.url) return null;
+    // A new grant ends a cached refusal independently of whether its token is still held.
+    if (auth.grant) return String(auth.grant(String(spec.url), spec.account));
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer;
     try {
@@ -1579,7 +1614,8 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
     }
     const holder = askers.get(slot) || { h: {} };
     const stopping = new AbortController();
-    const promise = connect(spec, { cwd, timeoutMs, log, auth, handlers: forwarding(holder), ...(env ? { env } : {}), signal: stopping.signal })
+    const handlers = forwarding(holder);
+    const promise = connect(spec, { cwd, timeoutMs, log, auth, handlers, ...(env ? { env } : {}), signal: stopping.signal })
       .then(
         async (c) => {
           const conn = counted(c);
@@ -1592,6 +1628,10 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
           const raced = live.get(slot);
           if (raced && raced.conn !== conn) raced.conn.close().catch(() => {});
           live.set(slot, { key, conn, usedAt: now() });
+          // Initial failures go back to the asker below. A later call can lose the same grant mid-turn.
+          handlers.signIn = (name, identity, problem) => {
+            if (live.get(slot)?.conn === conn) holder.h.signIn?.(name, identity, problem);
+          };
           if (keepListed) {
             listed.set(slot, { key, conn, usedAt: now() });
             if (kept && spec.steady === true) {
@@ -1615,7 +1655,7 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
             const before = failed.get(key);
             const wait = before ? Math.min(MCP_FAILED_WAIT_MAX_MS, before.wait * 2) : failedWaitMs;
             const signIn = e?.data?.signIn === true;
-            // The token it was refused with, if any: another one since is a sign-in since.
+            // Compare only a grant number where the sign-in service provides one.
             const bearer = signIn ? await tokenNow(spec) : null;
             failed.set(key, { problem: String(e?.message || e), until: now() + wait, wait, signIn, bearer });
           }
@@ -1633,12 +1673,15 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
    * another way, is another connection.
    * @param {string} slot @param {McpSpec} spec @param {string} cwd @param {number} timeoutMs @param {McpHandlers} handlers
    * @param {Record<string, string | undefined> | null} env
-   * @returns {Promise<{ name: string, conn: McpConnection | null, problem: string | null, cause: string | null, ms: number, fresh: boolean }>}
+   * @returns {Promise<{ name: string, conn: McpConnection | null, problem: string | null, cause: string | null, signIn?: boolean, ms: number, fresh: boolean }>}
    */
   const one = async (slot, spec, cwd, timeoutMs, handlers, env) => {
     const key = poolKey(spec, handlers, env);
     const holder = askers.get(slot);
-    if (holder) holder.h = handlers;
+    // A worker can borrow its chat's slot and serve requests. The chat still owns sign-in notices.
+    if (holder) holder.h = !Object.hasOwn(handlers, "signIn") && holder.h.signIn && (live.get(slot) || connecting.get(slot))?.key === key
+      ? { ...handlers, signIn: holder.h.signIn }
+      : handlers;
     else askers.set(slot, { h: handlers });
     const have = live.get(slot);
     const t0 = now();
@@ -1700,7 +1743,7 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
       if (due && connecting.get(slot)?.key !== key) attempt(slot, spec, key, cwd, timeoutMs, env).promise.catch(() => {});
       const when = due ? "asked again now, behind this turn" : `asked again in ${Math.ceil((held.until - t0) / 1000)} s`;
       const problem = `${held.problem} — ${when}`;
-      return { name: spec.name, conn: downAs(problem, held.signIn), problem, cause: held.problem, ms: 0, fresh: false };
+      return { name: spec.name, conn: downAs(problem, held.signIn), problem, cause: held.problem, ...(held.signIn ? { signIn: true } : {}), ms: 0, fresh: false };
     }
     const { promise, shared } = attempt(slot, spec, key, cwd, timeoutMs, env);
     try {
@@ -1708,7 +1751,8 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
       return { name: spec.name, conn, problem: null, cause: null, ms: now() - t0, fresh: !shared };
     } catch (/** @type {any} */ e) {
       const problem = String(e?.message || e);
-      return { name: spec.name, conn: downAs(problem, e?.data?.signIn === true), problem, cause: problem, ms: now() - t0, fresh: true };
+      const signIn = e?.data?.signIn === true;
+      return { name: spec.name, conn: downAs(problem, signIn), problem, cause: problem, ...(signIn ? { signIn: true } : {}), ms: now() - t0, fresh: true };
     }
   };
   /** A slot's connection and what it was given gone with it. @param {string} slot */
@@ -1725,7 +1769,7 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
      * same words turn after turn while it stays down.
      * @param {string} session @param {McpSpec[]} specs
      * @param {{ cwd?: string, timeoutMs?: number, handlers?: McpHandlers, env?: Record<string, string | undefined> | null }} [o]
-     * @returns {Promise<{ name: string, conn: McpConnection | null, problem: string | null, cause: string | null, ms: number, fresh: boolean }[]>}
+     * @returns {Promise<{ name: string, conn: McpConnection | null, problem: string | null, cause: string | null, signIn?: boolean, ms: number, fresh: boolean }[]>}
      */
     async servers(session, specs, { cwd = "", timeoutMs = MCP_CONNECT_TIMEOUT_MS, handlers = {}, env = null } = {}) {
       const wanted = new Set(specs.map((spec) => `${session}|${spec.name}`));

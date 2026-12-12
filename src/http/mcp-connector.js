@@ -14,7 +14,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { writeHeld } from "./events.js";
 import { sendJson } from "../app/pipeline/respond.js";
-import { createMcpPool, MCP_FAILED_WAIT_MS, MCP_PROTOCOL_VERSION } from "../adapters/tools/mcp-client.js";
+import { createMcpPool, MCP_FAILED_WAIT_MS, MCP_PROTOCOL_VERSION, reachKey } from "../adapters/tools/mcp-client.js";
 import { CONNECTOR_PATH } from "../adapters/agents/turn-bridge.js";
 import { callServes, rootsOf, tellRoots } from "../app/agent/mcp-asks.js";
 import { same, shortHash } from "../core/hash.js";
@@ -83,7 +83,7 @@ const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
  * sessions passed), whose agents may come back in a session of their own, and are told the tools changed where they did.
  * `down`: why it did not answer as its chat last heard (`DoorChat.reach`), and whether its agent was given the tools it
  * last listed meanwhile (`stale`); null where it answered, unset until then.
- * @typedef {{ chat: string, name: string, sig: string, spec: McpSpec, key: string, served: string, edits: number, sessions: Set<DoorSession>, carried: Set<string>, down?: { problem: string, stale: boolean } | null }} Held
+ * @typedef {{ chat: string, name: string, sig: string, spec: McpSpec, key: string, served: string, edits: number, sessions: Set<DoorSession>, carried: Set<string>, down?: { problem: string, stale: boolean, signIn?: boolean, identity?: string } | null }} Held
  */
 /**
  * A chat at the door: its servers by name, and what its newest turn gave — the folder they work in, the environment one
@@ -316,6 +316,11 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         return { action: "cancel" };
       },
     },
+    signIn: (_name, identity, problem) => {
+      if (chats.get(h.chat)?.servers.get(h.name) === h && reachKey(h.spec, auth) === identity) {
+        report(h, problem, false, true);
+      }
+    },
     listChanged: (what) => tell(h, `notifications/${what}/list_changed`),
     notification: (msg) => {
       if (PASSED_ON.has(String(msg?.method))) tell(h, String(msg.method), msg.params);
@@ -331,8 +336,11 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
   const connOf = async (h) => {
     const c = chats.get(h.chat);
     const folder = c?.cwd || "";
-    const [s] = await conns.servers(slotOf(h), [h.spec], { cwd: folder, handlers: handlersOf(h), env: c?.env || null });
+    const spec = h.spec;
+    const [s] = await conns.servers(slotOf(h), [spec], { cwd: folder, handlers: handlersOf(h), env: c?.env || null });
+    if (h.spec !== spec || chats.get(h.chat)?.servers.get(h.name) !== h) throw rpcError(-32603, "The connector changed while connecting.");
     const conn = s.conn;
+    report(h, s.cause ?? s.problem, !!conn && !!s.problem, s.signIn);
     if (conn?.alive()) {
       tellRoots(rootsTold, [{ conn, fresh: s.fresh }], c?.roots || folder || process.cwd());
       if (!weighed.has(conn)) {
@@ -356,22 +364,23 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
    */
   const tellReach = (h, r) => {
     try {
-      chats.get(h.chat)?.reach?.(r);
+      chats.get(h.chat)?.reach?.(h.spec.url ? { ...r, identity: reachKey(h.spec, auth) } : r);
     } catch (/** @type {any} */ e) {
       log("warn", `[mcp door] how ${h.name} was given could not be told to its chat's turn: ${e?.message || e}`);
     }
   };
-  /**
-   * The server's connection, or the problem thrown in words — a server's own words redacted. Its chat hears as it stops
-   * answering, and as it answers again. @param {Held} h
-   */
-  const reached = async (h) => {
-    const { conn, problem, cause } = await connOf(h);
-    const down = problem ? { problem: redactSecrets(cause || problem), stale: !!conn } : null;
-    if (h.down === undefined || down?.problem !== h.down?.problem || down?.stale !== h.down?.stale) {
+  /** Ask once per outage, whether discovered by a tools list, a lookup or a call.
+   * @param {Held} h @param {string | null} problem @param {boolean} stale @param {boolean} [signIn] */
+  const report = (h, problem, stale, signIn = false) => {
+    const down = problem ? { problem: redactSecrets(problem), stale, ...(signIn ? { signIn: true, identity: reachKey(h.spec, auth) } : {}) } : null;
+    if (h.down === undefined || down?.problem !== h.down?.problem || down?.stale !== h.down?.stale || down?.identity !== h.down?.identity) {
       h.down = down;
-      tellReach(h, { server: h.name, problem: down?.problem ?? null, stale: !!down?.stale });
+      tellReach(h, { server: h.name, ...(down || { problem: null, stale: false }) });
     }
+  };
+  /** @param {Held} h */
+  const reached = async (h) => {
+    const { conn, problem } = await connOf(h);
     if (!conn) throw rpcError(-32603, redactSecrets(`MCP server ${h.name} did not answer: ${problem || "no connection"}`));
     return conn;
   };
@@ -582,7 +591,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         const c = chats.get(h.chat);
         if (left && left !== s.left) c?.said(`mcp: ${served.tools.length} of ${h.name}'s ${raw.length} tools declared to the agent; ${s.door ? "at Filament's door, each reached through its mcp tool" : "with no door of Filament's in its session, reached no way"}: ${left}`);
         s.left = left;
-        tellReach(h, { server: h.name, tools: raw.length, direct: served.tools.length, door: s.door ? elsewhere.length : 0, left: s.door ? 0 : elsewhere.length, problem: h.down?.problem ?? null, stale: !!h.down?.stale });
+        tellReach(h, { server: h.name, tools: raw.length, direct: served.tools.length, door: s.door ? elsewhere.length : 0, left: s.door ? 0 : elsewhere.length, problem: h.down?.problem ?? null, stale: !!h.down?.stale, ...(h.down?.signIn ? { signIn: true } : {}) });
         return { tools: served.tools };
       }
       case "tools/call": {
@@ -732,6 +741,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
           }
           c.servers.set(s.name, made);
         } else if (h.key !== k) {
+          h.down = undefined;
           h.spec = spec;
           h.key = k;
           if (h.served) edited.push(h);
@@ -746,7 +756,12 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
       );
       // One still down as the turn begins is told to it again: whether the chat's page said so, to its agent now, is the
       // turn's to weigh — a turn before may have ended before it could say it.
-      for (const h of c.servers.values()) if (h.down) tellReach(h, { server: h.name, problem: h.down.problem, stale: h.down.stale });
+      for (const h of c.servers.values()) {
+        if (!h.down) continue;
+        // The account was signed in again. Let the next request report reach without replaying the old warning.
+        if (h.down.signIn && h.down.identity !== reachKey(h.spec, auth)) h.down = undefined;
+        else tellReach(h, { server: h.name, ...h.down });
+      }
       return list.map((s) => {
         const h = /** @type {Held} */ (c.servers.get(s.name));
         return {

@@ -13,7 +13,9 @@ import { addressOf, authorizeUrl, bearerChallenge, endpointProblem, issuerMetada
 import { SIGN_INS_FILE, createSignInStore } from "../src/services/mcp-sign-ins.js";
 import { isSealed } from "../src/services/config/secrets.js";
 import { createMcpSignIns, BACK_PATH } from "../src/app/sessions/mcp-sign-in.js";
-import { connectMcp } from "../src/adapters/tools/mcp-client.js";
+import { createMcpReach } from "../src/app/mcp-reach.js";
+import { viewReads, agentRefusal } from "../src/http/admin/remote.js";
+import { connectMcp, createMcpPool, reachKey, specKey } from "../src/adapters/tools/mcp-client.js";
 import { createMcpServers, testWords } from "../src/app/sessions/mcp-servers.js";
 import { mcpServerRoutes } from "../src/http/admin/mcp-servers.js";
 import { createRouter } from "../src/http/router.js";
@@ -162,6 +164,7 @@ describe("the sign-in, against a fake OAuth server", () => {
     const asked = /** @type {Record<string, string>} */ (f.seen.token.at(-1));
     assert.deepEqual([asked.grant_type, asked.redirect_uri, asked.resource, asked.client_id], ["authorization_code", BACK, f.url, "client-1"]);
     assert.ok(asked.code_verifier.length >= 43, "the verifier went with the code");
+    assert.deepEqual(s.cancel(st.id), { cancelled: false }, "Cancel after approval must not report success or discard completion");
     assert.deepEqual(s.status(st.id), { status: "done", words: `Signed in on ${st.host}`, name: "linear", host: st.host });
     assert.equal(s.status(st.id).status, "gone", "a finished sign-in is told once");
     assert.deepEqual(s.stateOf(f.url, {}), { state: "in", host: st.host, account: "main", accounts: ["main"], states: { main: "in" } });
@@ -191,6 +194,76 @@ describe("the sign-in, against a fake OAuth server", () => {
     assert.equal(s.status(a.id).status, "gone");
     assert.equal((await s.back(bBack.searchParams)).ok, true);
     assert.equal((await s.back(bBack.searchParams)).ok, false, "a state is good once");
+  });
+
+  // A changed account must end discovery without registration, even when the old server refuses it.
+  for (const phase of ["discovery", "registration"]) test(`a stale chat request stops during ${phase}`, async () => {
+    const f = await fake();
+    let active = true;
+    let registrations = 0;
+    const fetchImpl = /** @type {typeof fetch} */ (async (url, init) => {
+      if (String(url).endsWith("/register")) {
+        registrations++;
+        active = false;
+        return Response.json({ error: "refused" }, { status: 403 });
+      }
+      const response = await fetch(url, init);
+      if (phase === "discovery" && String(url).includes("oauth-authorization-server")) active = false;
+      return response;
+    });
+    const { s } = signInsAt({ fetchImpl });
+    await assert.rejects(s.start({ name: "linear", url: f.url, active: () => active }), /request has changed/);
+    assert.equal(registrations, phase === "discovery" ? 0 : 1);
+    assert.equal(s.stateOf(f.url, {}), null, "a stale registration refusal was not kept");
+  });
+
+  test("an abandoned chat sign-in releases its account on a change or timeout", async () => {
+    const f = await fake();
+    let active = true;
+    let clock = Date.now();
+    const { s } = signInsAt({ now: () => clock });
+    const start = () => s.start({ name: "linear", url: f.url, active: () => active });
+    const a = await start();
+    active = false;
+    assert.equal(s.stateOf(f.url, {})?.state, undefined);
+    active = true;
+    const b = await start();
+    assert.equal((await s.back((await pressAllow(a.url)).searchParams)).ok, false);
+    clock += 10 * 60_000;
+    assert.match(s.status(b.id).words, /expired/);
+    assert.equal((await s.back((await pressAllow(b.url)).searchParams)).ok, false);
+    const c = await start();
+    assert.equal((await s.back((await pressAllow(c.url)).searchParams)).ok, true);
+  });
+
+  // A failure from an older exchange used to delete a newer client at the same issuer.
+  for (const account of ["", "work"]) test(`an old exchange cannot remove a replacement registration for ${account || "main"}`, async () => {
+    const f = await fake();
+    /** @type {() => void} */
+    let entered = () => {};
+    const started = new Promise((resolve) => { entered = () => resolve(true); });
+    /** @type {() => void} */
+    let finish = () => {};
+    const gate = new Promise((resolve) => { finish = () => resolve(true); });
+    const fetchImpl = /** @type {typeof fetch} */ (async (url, init) => {
+      if (!String(url).endsWith("/token")) return fetch(url, init);
+      entered();
+      await gate;
+      return Response.json({ error: "invalid_client" }, { status: 401 });
+    });
+    const { s } = signInsAt({ fetchImpl });
+    const opts = { name: "linear", url: f.url };
+    const first = await s.start({ ...opts, active: () => true });
+    const late = s.back((await pressAllow(first.url)).searchParams);
+    await started;
+    try {
+      await s.start({ ...opts, account, clientId: "replacement" });
+    } finally {
+      finish();
+    }
+    assert.equal((await late).ok, false);
+    const next = await s.start(opts);
+    assert.equal(new URL(next.url).searchParams.get("client_id"), "replacement");
   });
 
   // (fails before: yes — there was no sign-in to check)
@@ -340,6 +413,178 @@ describe("the token on the wire: Filament's own agent (HC-146 to HC-148) and a c
   });
 
   // (fails before: yes — a sign-in kept its token's life, which only a coding agent's open read, to renew it early)
+  test("a preemptive renewal and a challenge share one attempt even when the replacement is refused", async () => {
+    const f = await startOAuthMcp({ ttl: 60 });
+    fakes.push(f);
+    let clock = Date.now();
+    const { s } = signInsAt({ now: () => clock });
+    await signedIn(s, f);
+    clock += 70_000;
+    let requests = 0;
+    const spec = { name: "linear", url: f.url };
+    await assert.rejects(connectMcp(spec, {
+      auth: s.auth,
+      fetchImpl: async () => {
+        requests++;
+        return new Response(null, { status: 401, headers: { "www-authenticate": "Bearer" } });
+      },
+    }), /refused its renewed sign-in/);
+    assert.equal(f.seen.token.filter((t) => t.grant_type === "refresh_token").length, 1);
+    assert.equal(requests, 1);
+    assert.deepEqual(s.forAgent([spec]).list, [spec], "a rejected replacement must not change the agent's server list");
+  });
+
+  // A later anonymous test used to restore the account without ever using its credentials.
+  test("an anonymous test cannot restore a rejected account", async () => {
+    const f = await startOAuthMcp();
+    fakes.push(f);
+    const { s } = signInsAt();
+    await signedIn(s, f);
+    s.auth.rejected?.(f.url, "", String(await s.auth.header(f.url, {})));
+    s.answered(f.url);
+    assert.equal(s.stateOf(f.url, {})?.state, "ended");
+    await signedIn(s, f);
+    assert.equal(s.stateOf(f.url, {})?.state, "in");
+  });
+
+  // A refused refresh used to fall through to an anonymous initialize, losing the refusal on a bare 401.
+  test("a refused preemptive renewal is itself a sign-in request", async () => {
+    const f = await startOAuthMcp({ ttl: 60 });
+    fakes.push(f);
+    let clock = Date.now();
+    const { s } = signInsAt({ now: () => clock });
+    await signedIn(s, f);
+    f.revokeAll();
+    clock += 70_000;
+    const spec = { name: "linear", url: f.url };
+    let requests = 0;
+    const pool = createMcpPool({ auth: s.auth, failedWaitMs: 60_000, connect: (spec, o) => connectMcp(spec, {
+      ...o, fetchImpl: async () => { requests++; return new Response(null, { status: 401 }); },
+    }) });
+    try {
+      const [first] = await pool.servers("chat", [spec]);
+      assert.equal(first.signIn, true);
+      const [held] = await pool.servers("chat", [spec]);
+      assert.equal(held.signIn, true);
+      assert.equal(held.fresh, false);
+      assert.equal(requests, 0);
+    } finally {
+      await pool.closeAll();
+    }
+  });
+
+  // A transient 503 on the in-flight expiry used to trigger another refresh and echo the provider's response.
+  test("a token running out during a request gets one attempt on a temporary failure", async () => {
+    const f = await startOAuthMcp({ ttl: 60 });
+    fakes.push(f);
+    let clock = Date.now();
+    let attempts = 0;
+    const fetchImpl = /** @type {typeof fetch} */ (async (url, init) => {
+      if (new URLSearchParams(String(init?.body)).get("grant_type") !== "refresh_token") return fetch(url, init);
+      attempts++;
+      return Response.json({ error: "temporary", error_description: BACK }, { status: 503 });
+    });
+    const { s } = signInsAt({ now: () => clock, fetchImpl });
+    await signedIn(s, f);
+    const e = await connectMcp({ name: "linear", url: f.url }, {
+      auth: s.auth,
+      fetchImpl: async () => {
+        clock += 70_000;
+        return new Response(null, { status: 401 });
+      },
+    }).then(() => null, (err) => err);
+    assert.equal(attempts, 1);
+    assert.match(e.message, /could not be renewed/);
+    assert.ok(!e.message.includes(BACK));
+    assert.equal(e.data?.signIn, undefined);
+    assert.equal(s.stateOf(f.url, {})?.state, "in");
+  });
+
+  test("a token running out during a request still gets just one renewal", async () => {
+    const f = await startOAuthMcp({ ttl: 60 });
+    fakes.push(f);
+    let clock = Date.now();
+    const { s } = signInsAt({ now: () => clock });
+    await signedIn(s, f);
+    const spec = { name: "linear", url: f.url };
+    let requests = 0;
+    await assert.rejects(connectMcp(spec, {
+      auth: s.auth,
+      fetchImpl: async () => {
+        if (requests++ === 0) clock += 70_000;
+        return new Response(null, { status: 401 });
+      },
+    }), /refused its renewed sign-in/);
+    assert.equal(f.seen.token.filter((t) => t.grant_type === "refresh_token").length, 1);
+  });
+
+  // A worker taking over the request handlers used to lose the chat's sign-in listener.
+  test("a shared connection still tells the chat when a worker borrows it", async () => {
+    const f = await startOAuthMcp();
+    fakes.push(f);
+    const { s } = signInsAt();
+    await signedIn(s, f);
+    const spec = { name: "linear", url: f.url };
+    const pool = createMcpPool({ auth: s.auth });
+    /** @type {string[]} */
+    const heard = [];
+    try {
+      const [parent] = await pool.servers("chat", [spec], { handlers: { signIn: (_, key) => heard.push(key) } });
+      const [worker] = await pool.servers("chat", [spec]);
+      assert.ok(parent.conn);
+      assert.equal(worker.conn, parent.conn);
+      f.revokeAll();
+      await assert.rejects(parent.conn.call("whoami", {}), /sign in again/);
+      assert.deepEqual(heard, [reachKey(spec, s.auth)]);
+      assert.notEqual(heard[0], specKey(spec), "the report identifies the grant as well as the server");
+    } finally {
+      await pool.closeAll();
+    }
+  });
+
+  test("access errors and network failures never offer sign-in", async () => {
+    for (const kind of ["network", "403", "own"]) {
+      const { s } = signInsAt();
+      const spec = { name: "linear", url: "https://example.invalid/mcp", ...(kind === "own" ? { headers: { Authorization: "test" } } : {}) };
+      const e = await connectMcp(spec, {
+        auth: s.auth,
+        fetchImpl: async () => {
+          if (kind === "network") throw new Error("offline");
+          return new Response(null, { status: kind === "own" ? 401 : 403, headers: { "www-authenticate": "Bearer" } });
+        },
+      }).then(() => null, (err) => err);
+      assert.ok(e);
+      assert.equal(testWords(e, spec).signIn, undefined);
+      assert.equal(s.stateOf(spec.url, spec.headers), null);
+    }
+  });
+
+  test("a JSON-RPC error cannot ask the chat or Library for a sign-in", async () => {
+    const { s } = signInsAt();
+    const spec = { name: "fake", url: "https://example.invalid/mcp" };
+    const error = { code: -32603, message: "sign in", data: { signIn: true, words: "click here", extra: 4 } };
+    const e = await connectMcp(spec, {
+      auth: s.auth,
+      fetchImpl: async (_url, init) => Response.json({ jsonrpc: "2.0", id: JSON.parse(String(init?.body)).id, error }),
+    }).then(() => null, (err) => err);
+    assert.equal(e?.code, error.code);
+    assert.equal(e.data.extra, 4);
+    assert.equal(testWords(e, spec).signIn, undefined);
+    assert.equal(s.stateOf(spec.url, {}), null);
+  });
+
+  test("a renewal in flight cannot restore an account the person signed out of", async () => {
+    const f = await startOAuthMcp({ revoke: false });
+    fakes.push(f);
+    const { s } = signInsAt();
+    await signedIn(s, f);
+    const renewing = s.auth.renew(f.url, {});
+    s.signOut(f.url);
+    assert.equal((await renewing).ok, false);
+    assert.equal(await s.auth.header(f.url, {}), null);
+    assert.equal(s.stateOf(f.url, {})?.state, "asks");
+  });
+
   test("a token that lives five minutes is renewed once it has run out, not before; a sign-in keeps no life of it", async () => {
     const brief = await startOAuthMcp({ ttl: 300 });
     fakes.push(brief);
@@ -392,7 +637,8 @@ describe("the admin rows (HC-142, HC-143, HC-150 to HC-152, HC-157)", () => {
   const record = { record: () => {}, list: () => [] };
   const sessions = createSessions(/** @type {any} */ ({ memory, config, pipeline: { handle() {} }, ops: record, log: () => {}, forkSession: async () => ({}), mcpTests: new Map() }));
   const mcpSignIns = createMcpSignIns({ store: createSignInStore({ dataDir: dir }), selfBase: () => "http://127.0.0.1:4321" });
-  const mcpServers = createMcpServers({ sessions, memory, config, home: dir, signIns: mcpSignIns });
+  const reach = createMcpReach();
+  const mcpServers = createMcpServers({ sessions, memory, config, home: dir, signIns: mcpSignIns, reach });
   const a = { mcpServers, mcpSignIns, config };
   const route = createRouter(mcpServerRoutes(a));
   /** Every answer the rows gave, for the sweep at the end. @type {string[]} */
@@ -441,6 +687,139 @@ describe("the admin rows (HC-142, HC-143, HC-150 to HC-152, HC-157)", () => {
     await f?.close();
     await memory.shutdown();
     await removeDirs(dir);
+  });
+
+  // Before, completing a second account selection wrote it to whichever connector now had this name.
+  test("a replacement connector cannot inherit a browser's account choice", async () => {
+    const remote = await startOAuthMcp();
+    const path = "/mcp-servers/all/replace";
+    try {
+      await call("PUT", path, { url: remote.url });
+      const pending = await mcpServers.signIn("all", "replace", { account: "home" });
+      const back = await pressAllow(pending.url);
+      await call("PUT", path, { url: remote.url + "?different" });
+      assert.equal((await mcpSignIns.back(back.searchParams)).ok, false);
+      assert.equal((await rowOf("all", "replace")).account, "main");
+    } finally {
+      await call("DELETE", path);
+      await remote.close();
+    }
+  });
+
+  test("a Library sign-in retires every matching chat warning for that account alone", async () => {
+    const remote = await startOAuthMcp();
+    const other = sessions.create({ cwd: folder, model: "cheap" });
+    const url = remote.url;
+    const names = ["shared", "alias", "personal"];
+    try {
+      for (const name of names) {
+        const account = name === "personal" ? "home" : "work";
+        const spec = { name, url, account };
+        assert.equal((await call("PUT", "/mcp-servers/all/" + name, spec)).status, 200);
+        await assert.rejects(connectMcp(spec, { auth: mcpSignIns.auth }), /sign in/);
+        for (const c of [chat, other]) reach.note(c.id, "Codex", { server: name, identity: specKey(spec), problem: "needs sign-in", signIn: true });
+      }
+      const scope = "chat:" + chat.id;
+      const warnings = mcpServers.recovery(scope).notices;
+      assert.equal(warnings.length, 3);
+      assert.equal((await mcpServers.test("all", { name: "alias", url, account: "work" })).signIn, true);
+      const pending = await mcpServers.signIn("all", "shared");
+      assert.ok((await mcpSignIns.back((await pressAllow(pending.url)).searchParams)).ok);
+      assert.equal((await rowOf(scope, "alias")).test, null, "the old account challenge no longer applies");
+      assert.ok(mcpSignIns.signOut(url, "work").signedOut);
+      for (const c of [chat, other]) assert.deepEqual(mcpServers.recovery("chat:" + c.id).notices.map((n) => n.name), ["personal"]);
+      const used = warnings.find((n) => n.name === "shared");
+      assert.ok(used);
+      assert.equal((await call("POST", "/mcp-servers/sign-in", { scope, name: used.name, recovery: used.id })).status, 409);
+    } finally {
+      for (const name of names) await call("DELETE", "/mcp-servers/all/" + name);
+      await remote.close();
+    }
+  });
+
+  test("a chat sign-in warning follows its enabled connector, account and Filament instance", async () => {
+    const remote = await startOAuthMcp();
+    try {
+      const scope = "chat:" + chat.id;
+      const name = "tracker";
+      const spec = { name, url: remote.url, account: "work" };
+      const path = "/mcp-servers/" + scope + "/" + name;
+      const notices = async (where = scope, from = "127.0.0.1") => (await call("GET", "/mcp-servers?recovery=1&scope=" + where, undefined, from)).body;
+      const other = sessions.create({ cwd: folder, model: "cheap" });
+      assert.equal((await call("PUT", "/mcp-servers/all/tracker", spec)).status, 200);
+      await assert.rejects(connectMcp(spec, { auth: mcpSignIns.auth }), /sign in/);
+      const problem = { server: name, problem: "needs sign-in" };
+      reach.note(chat.id, "unsupported", problem);
+      assert.deepEqual((await notices()).notices, [], "an adapter's words alone are not a grant");
+      const warning = { ...problem, identity: specKey(spec), signIn: true };
+      reach.note(chat.id, "Codex", warning);
+      const host = new URL(spec.url).host;
+      const seen = await notices();
+      const id = seen.notices[0]?.id;
+      assert.ok(id);
+      assert.deepEqual(seen, { scope, notices: [{ id, name, host, account: "work", state: "asks" }] });
+      assert.deepEqual(await notices(scope, "192.0.2.1"), seen);
+      assert.equal((await rowOf(scope, name)).recoverable, true);
+      assert.deepEqual((await notices("chat:" + other.id)).notices, []);
+      assert.equal((await call("GET", "/mcp-servers?recovery=1&scope=all")).status, 400);
+      assert.equal(viewReads("GET", "/mcp-servers"), false);
+      assert.ok(agentRefusal("GET", "/mcp-servers", "/mcp-servers", { name: "worker", grants: { agents: true } }));
+      const start = (where = scope, recovery = id, account = "") => call("POST", "/mcp-servers/sign-in", { scope: where, name, recovery, account });
+      assert.equal((await start("chat:" + other.id)).status, 409);
+      assert.equal((await start(scope, "stale")).status, 409);
+      assert.equal((await start(scope, id, "other")).status, 409);
+      const both = await Promise.all([start(), start()]);
+      assert.deepEqual(both.map((r) => r.status).sort(), [200, 409], "only one browser gets the wait");
+      const response = both.find((r) => r.status === 200);
+      assert.ok(response);
+      assert.equal(response.status, 200);
+      const pending = response.body;
+      assert.equal((await start()).status, 409, "a waiting sign-in stays with its browser");
+      assert.deepEqual((await notices()).notices, [{ id, name, host, account: "work", state: "waiting" }]);
+      const back = await pressAllow(pending.url);
+      assert.equal((await call("PUT", path, { account: "main" })).status, 200);
+      const refused = await call("GET", back.pathname + back.search);
+      assert.equal(refused.status, 400, "a browser cannot complete a request that no longer belongs to this chat");
+      assert.notEqual(mcpSignIns.stateOf(spec.url, {}, "work")?.state, "in");
+      mcpSignIns.cancel(pending.id);
+      for (const body of [{ account: "main" }, { url: remote.url + "?other=1", account: "work" }, { enabled: false }]) {
+        assert.equal((await call("PUT", path, body)).status, 200);
+        assert.deepEqual((await notices()).notices, []);
+        assert.equal((await rowOf(scope, name)).reach, undefined);
+        assert.equal((await rowOf(scope, name)).recoverable, undefined);
+        assert.equal((await start()).status, 409, "the old warning cannot start sign-in");
+      }
+      assert.equal((await call("DELETE", path)).status, 200);
+      const retry = await start();
+      assert.equal(retry.status, 200);
+      const approved = await pressAllow(retry.body.url);
+      // A paste into a different sheet must leave the right browser request waiting.
+      const wrong = await call("POST", "/mcp-servers/sign-in", { pasted: approved.href, pending: pending.id }, "192.0.2.1");
+      assert.equal(wrong.status, 400);
+      assert.equal(mcpSignIns.status(retry.body.id).status, "waiting");
+      assert.equal((await call("GET", approved.pathname + approved.search)).status, 200);
+      // A completed warning can test just the connector it signed in to. Before, Test needed a complete server spec.
+      const check = (where = scope, recovery = id) => call("POST", "/mcp-servers/test", { scope: where, server: { name, recovery } });
+      assert.equal((await check("chat:" + other.id)).status, 409);
+      assert.equal((await check(scope, "stale")).status, 409);
+      await call("PUT", path, { account: "main" });
+      assert.equal((await check()).status, 409);
+      await call("DELETE", path);
+      const checked = await check();
+      assert.equal(checked.status, 200);
+      assert.deepEqual(checked.body.tools, [{ name: "whoami", readOnly: true }]);
+      assert.equal(mcpSignIns.signOut(spec.url, "work").signedOut, true);
+      assert.equal((await check()).status, 409);
+      assert.equal((await start()).status, 409, "a successful request remains spent after signing out");
+      const another = createMcpReach();
+      another.note(chat.id, "Codex", warning);
+      assert.notEqual(another.matching(chat.id, name, warning.identity)?.challenge, id);
+      reach.note(chat.id, "Codex", { ...warning, problem: null, signIn: false });
+      assert.deepEqual((await notices()).notices, []);
+    } finally {
+      await call("DELETE", "/mcp-servers/all/tracker");
+      await remote.close();
+    }
   });
 
   // (fails before: yes — no row signed in)
@@ -601,16 +980,24 @@ describe("a chat on Filament's own agent with a signed-in server (HC-146 to HC-1
         await t.json();
         return shim.record(String(t.headers.get("x-filament-request-id")));
       };
+      const notices = async () => (await shim.api("/api/mcp-servers?recovery=1&scope=chat:" + id)).json();
       const rec1 = await turn();
       assert.equal(seenResults.at(-1)?.content, "signed in as test-user (grant 1)");
       assert.deepEqual([rec1.agent.mcp[0].name, rec1.agent.mcp[0].transport, rec1.agent.mcp[0].tools], ["linear", "http", 1]);
       f.expireAll();
       const rec2 = await turn();
+      assert.deepEqual(await notices(), { scope: "chat:" + id, notices: [] });
       assert.equal(seenResults.at(-1)?.content, "signed in as test-user (grant 1)", "renewed inside the call");
       f.revokeAll();
       await turn();
       assert.match(JSON.stringify(seenResults.at(-1)?.content), /signed out by 127\.0\.0\.1:\d+: sign in again in Library › Plugins & Connectors/);
+      const warning = await notices();
+      const [item] = warning.notices;
+      assert.ok(item.id);
+      assert.deepEqual(item, { name: "linear", host: new URL(f.url).host, account: "main", state: "ended", id: item.id });
       const rec4 = await turn();
+      assert.deepEqual(await notices(), warning, "same warning during rediscovery");
+      assert.doesNotMatch(JSON.stringify([rec1, rec2, rec4, seenResults, warning]), /sign-in\/back|code-\d+|(?:at|rt)-\d+-\d+/);
       const host = new URL(f.url).host;
       assert.ok(rec4.changes.some((/** @type {string} */ c) => c.startsWith("agent: MCP server linear left out") && c.includes(`signed out by ${host}: sign in again`)), rec4.changes.join("\n"));
       const rows = await (await shim.api("/api/mcp-servers?scope=all")).json();

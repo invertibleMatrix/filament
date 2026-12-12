@@ -281,7 +281,7 @@
  * lookup alone (`door`, the mcp tool) and those it reaches no way (`left`); `problem`, why the server could not be
  * reached, the same words while it stays down, and `stale` where the agent was given the tools it last listed
  * meanwhile. One that names no `tools` (a request that met the server down, or up again) leaves the counts as they were.
- * @typedef {{ server: string, tools?: number, direct?: number, door?: number, left?: number, problem: string | null, stale?: boolean }} McpReach
+ * @typedef {{ server: string, tools?: number, direct?: number, door?: number, left?: number, problem: string | null, stale?: boolean, identity?: string, signIn?: boolean }} McpReach
  */
 /**
  * What Filament keeps whole of the tool answers a reader took only a head of, and the binary parts its program would

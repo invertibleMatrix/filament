@@ -89,6 +89,79 @@ const serverFetch = (seen, route = () => null) =>
 const doorOver = (fetchImpl, auth) => createConnectorDoor({ pool: createMcpPool({ auth, connect: (spec, o) => connectMcp(spec, { ...o, fetchImpl }) }) });
 
 describe("a coding agent's signed-in connector at Filament's door", () => {
+  test("the door cannot recreate a warning when the person signs in and immediately out", async () => {
+    const { f, s } = await signedIn("linear");
+    const door = createConnectorDoor({ auth: s.auth });
+    const base = await doorAt(door);
+    const spec = { name: "linear", url: f.url };
+    /** @type {any[]} */
+    const heard = [];
+    const watch = { reach: (/** @type {any} */ r) => void heard.push(r) };
+    const first = await door.set(base, "chat", [spec], watch);
+    const agent = await agentAt(first[0]);
+    f.revokeAll();
+    await assert.rejects(agent.call("whoami", {}), /signed out/);
+    assert.equal(heard.at(-1).signIn, true);
+    const st = await s.start(spec);
+    assert.equal((await s.back((await pressAllow(st.url)).searchParams)).ok, true);
+    s.signOut(f.url);
+    heard.length = 0;
+    const after = await door.set(base, "chat", [spec], watch);
+    assert.equal(chatKeyOf(after), chatKeyOf(first));
+    assert.equal(heard.length, 0, "no new warning until the next connection");
+    await assert.rejects(agent.call("whoami", {}), /sign in/);
+    assert.equal(heard.at(-1).signIn, true);
+  });
+
+  test("the door retires an old warning after signing back in, with the same agent session", async () => {
+    const { f, s } = await signedIn("linear");
+    const door = createConnectorDoor({ auth: s.auth });
+    const base = await doorAt(door);
+    /** @type {any[]} */
+    const heard = [];
+    const watch = { reach: (/** @type {any} */ r) => void heard.push(r) };
+    const spec = { name: "linear", url: f.url };
+    const first = await door.set(base, "chat", [spec], watch);
+    const agent = await agentAt(first[0]);
+    f.revokeAll();
+    await assert.rejects(agent.call("whoami", {}), /signed out/);
+    assert.equal(heard.at(-1).signIn, true);
+    const st = await s.start(spec);
+    assert.equal((await s.back((await pressAllow(st.url)).searchParams)).ok, true);
+    heard.length = 0;
+    const after = await door.set(base, "chat", s.forAgent([spec]).list, watch);
+    assert.equal(chatKeyOf(after), chatKeyOf(first));
+    assert.ok(!heard.some((r) => r.signIn), "the previous turn's outage has ended");
+    assert.equal(f.seen.calls.length, 0);
+    assert.equal(await agent.call("whoami", {}), "signed in as test-user (grant 2)");
+    assert.equal(heard.at(-1)?.problem, null);
+  });
+
+  test("a live rejection belongs to the selected connector alone, including when it is replaced", async () => {
+    const { f, s } = await signedIn("linear");
+    const door = createConnectorDoor({ auth: s.auth });
+    const base = await doorAt(door);
+    /** @type {any[]} */
+    const reports = [];
+    const watch = { reach: (/** @type {any} */ r) => void reports.push(r) };
+    const spec = { name: "linear", url: f.url };
+    const [given] = await door.set(base, "chat", [spec], watch);
+    const agent = await agentAt(given);
+    assert.equal(await agent.call("whoami", {}), "signed in as test-user (grant 1)");
+    f.revokeAll();
+    await assert.rejects(agent.call("whoami", {}), /signed out/);
+    const down = reports.at(-1);
+    assert.equal(down.signIn, true);
+    assert.ok(down.identity);
+    assert.doesNotMatch(JSON.stringify(reports), TOKEN_RE);
+    reports.length = 0;
+    const [other] = await door.set(base, "chat", [{ ...spec, account: "personal" }], watch);
+    assert.ok(!reports.some((r) => r.identity === down.identity));
+    await assert.rejects(agentAt(other), /sign in/);
+    assert.equal(reports.at(-1).signIn, true);
+    assert.notEqual(reports.at(-1).identity, down.identity);
+  });
+
   // (fails before: yes — the agent was given the token as the server's header, so a renewal changed its servers' key and
   // its session opened again, its whole conversation written to the provider's cache again)
   test("what the agent is given holds no token and stays the same across a renewal: the door renews on a 401 and asks again", async () => {

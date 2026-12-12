@@ -103,9 +103,9 @@ export function mcpServerRoutes(a) {
    * remote Filament of 11-06): the server's page sent that browser to 127.0.0.1 there — nothing, or that machine's own
    * Filament, which waits for no such sign-in and keeps nothing of it. Its code is taken here as the return would take
    * it, by its state, once; the address is never asked for: nothing is sent to it.
-   * @param {any} r @param {unknown} text
+   * @param {any} r @param {unknown} text @param {unknown} [pending]
    */
-  const pastedBack = async (r, text) => {
+  const pastedBack = async (r, text, pending) => {
     if (!mcpSignIns) return sendJson(r.res, 503, { error: "sign-ins to MCP servers are not wired in this Filament" });
     let back = null;
     try {
@@ -113,11 +113,14 @@ export function mcpServerRoutes(a) {
     } catch {}
     if (!back || back.pathname !== BACK_PATH || !back.searchParams.get("state"))
       return sendJson(r.res, 400, { error: `That is not the address the sign-in came back to: paste the whole address from the browser's address bar, the one with ${BACK_PATH}?` });
-    const said = await mcpSignIns.back(back.searchParams);
+    const said = await mcpSignIns.back(back.searchParams, pending);
     return said.ok ? sendJson(r.res, 200, { ok: true, words: said.words }) : sendJson(r.res, 400, { error: said.words });
   };
   return [
-    ["GET", "/mcp-servers", (r) => answer(r, () => mcpServers.list(r.url.searchParams.get("scope") || "all"))],
+    ["GET", "/mcp-servers", (r) => answer(r, () => {
+      const scope = r.url.searchParams.get("scope") || "all";
+      return r.url.searchParams.get("recovery") === "1" ? mcpServers.recovery(scope) : mcpServers.list(scope);
+    })],
     ["POST", "/mcp-servers/test", (r) => answer(r, async () => {
       const b = await r.json();
       return mcpServers.test(b?.scope || "all", b?.server);
@@ -142,8 +145,8 @@ export function mcpServerRoutes(a) {
     // Sign-ins (HS-7), before the rows that take any name: a sign-in is the address's, not a place's write.
     ["POST", "/mcp-servers/sign-in", async (r) => {
       const b = await r.json();
-      if (b?.pasted !== undefined) return pastedBack(r, b.pasted);
-      const scope = String(b?.scope || "all");
+      if (b?.pasted !== undefined) return pastedBack(r, b.pasted, b.pending);
+      const scope = String(b?.scope || "all").trim();
       // A page on another machine (HC-156, the owner's remote Filament of 11-06): the server's page sends its browser
       // back to 127.0.0.1, which is Filament on this machine alone. Its sign-in starts once it says it takes the address
       // that browser lands on, pasted (`paste`); until then it is told so, `elsewhere`, and nothing starts.
@@ -157,13 +160,13 @@ export function mcpServerRoutes(a) {
       }
       // Another account (HarnessV4_Space_Plan S4b): the place picks it once it is kept, a write like any other.
       const account = typeof b?.account === "string" && b.account.trim() ? b.account : "";
-      if (account) {
+      if (account || b?.recovery !== undefined) {
         const no = readOnly(r, scope);
         if (no) return no;
       }
       // `pick: false`: an account kept at the address signed in again, which the place does not pick (a connector's Details).
       const o = { clientId: String(b?.clientId || "").trim(), clientSecret: String(b?.clientSecret || "").trim(), ...(account ? { account } : {}), ...(b?.pick === false ? { pick: false } : {}) };
-      return answer(r, () => mcpServers.signIn(scope, b?.name, o));
+      return answer(r, () => mcpServers.signIn(scope, b?.name, { ...o, recovery: b?.recovery }));
     }],
     // A return no sign-in of this Filament's waits for — a sign-in started from a page of another machine's Filament
     // lands here where this one runs on its port — says whose it may be; one it waited for, failed, says why alone (the

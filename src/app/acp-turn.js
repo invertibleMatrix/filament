@@ -41,6 +41,7 @@ import { createAgentReply } from "./acp-wire.js";
 import { createTurnCollector } from "./acp-collect.js";
 import { WRITING_KINDS, createAgentRun } from "./agent-run.js";
 import { unreachedNotice } from "./mcp-reach.js";
+import { reachKey } from "../adapters/tools/mcp-client.js";
 import { EMPTY_REPLY_LINE, addedFoldersOf, disabledTools, fencedAdded, fencedFolderWords, folderRefusalOf, folderVerdict, loopConfig, projectPermissions, realFolder, sessionMode, worktreeReadsOf } from "./agent/turn.js";
 import { asksFirst, ruleFor, rulesFrom } from "./agent/rules.js";
 import { coderForkPrompt, coderSteerGate, weighAside } from "./agent/steer-fork.js";
@@ -1175,6 +1176,19 @@ export function createAcpTurn(deps) {
     // chat's turn at work, this one or the next. A turn nobody watches — one the person did not begin, the agent's own,
     // one sent unattended, a sub-agent's run, a request of Filament's own — ends a call of a server with no clock of its
     // own once the server falls silent long enough (core/call-clock.js `unwatchedClock`).
+    /** @param {import("../core/ports.js").McpReach} r */
+    const noteReach = (r) => {
+      if (mcpOffWords && !ownNames.has(r.server)) return;
+      if (!reachNoted?.note(String(memChain), agentName, r).down) return;
+      unreached.owed.add(r.server);
+      unreached.say?.();
+    };
+    // forAgent leaves ended accounts out before the door can report them.
+    if (reachNoted && door) for (const spec of listed) {
+      if (spec.url && !signed.list.includes(spec)) noteReach({
+        server: spec.name, identity: reachKey(spec, deps.mcpSignIns?.auth), problem: "The connector needs you to sign in again.", signIn: true,
+      });
+    }
     const specs = [...signed.list, ...ownServers];
     const chatServers = door
       ? (await door.set(selfBase(), doorChat, checkouts ? checkouts.servers(specs, (line) => (rec.changes ||= []).push(line)) : specs, {
@@ -1200,13 +1214,7 @@ export function createAcpTurn(deps) {
           // The chat's orchestrator that goes without MCP: each call of the chat's servers refused in words, its tools
           // still listed so its session and cache stay (turn.js refuses the loop's the same way); the agent's own stay.
           off: mcpOffWords ? (server) => (ownNames.has(server) ? null : mcpOffWords) : null,
-          reach: reachNoted
-            ? (r) => {
-                if (!reachNoted.note(String(memChain), agentName, r).down) return;
-                unreached.owed.add(r.server);
-                unreached.say?.();
-              }
-            : null,
+          reach: reachNoted ? noteReach : null,
         })).map((g) => (ownNames.has(g.name) ? { ...g, own: true } : g))
       : signed.list;
     const added = harnessChat ? addedFoldersOf(config(), mem?.sit?.settings?.loop?.addedFolders, whose) : { folders: [], left: [] };

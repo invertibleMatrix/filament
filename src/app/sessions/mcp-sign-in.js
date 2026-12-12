@@ -13,6 +13,7 @@ import { refusal } from "./service.js";
 
 /** Where the server's page sends the browser back to (HS-D85), under Filament's own address. */
 export const BACK_PATH = "/api/mcp-servers/sign-in/back";
+const CHAT_SIGN_IN_MS = 10 * 60_000;
 
 /**
  * A sign-in in progress, or just finished and not yet read by the page that started it: `key`, what it is kept under —
@@ -20,7 +21,7 @@ export const BACK_PATH = "/api/mcp-servers/sign-in/back";
  * @typedef {{ id: string, name: string, address: string, key: string, account: string, host: string, state: string, verifier: string, redirectUri: string,
  *   client: import("../../services/mcp-sign-ins.js").Client, clientKey: string, resource: string, scope?: string,
  *   auth: import("../../adapters/tools/mcp-oauth.js").AuthServer, page: string, status: "waiting" | "done" | "failed",
- *   words: string, onDone?: () => void, from?: string }} Pending
+ *   words: string, onDone?: () => void, from?: string, active?: () => boolean, expiresAt?: number }} Pending
  *   `from`: the place whose row started it (a list's scope), whose rows alone show it where it is for another account
  */
 /**
@@ -45,7 +46,7 @@ export const BACK_PATH = "/api/mcp-servers/sign-in/back";
  * chat's servers,
  * settled once they have gone; `stopCalls` stops the calls its agent was handed back to wait on (s6 g-time), at the
  * person's stop; `close` of all.
- * @typedef {{ set: (base: string, chat: string, list: readonly any[], o?: { cwd?: string, env?: Record<string, string | undefined> | null, ask?: ((form: any, o: { signal?: AbortSignal | null }) => Promise<any>) | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, idle?: { ms: number, words: string } | null, redact?: (() => ((text: string) => string) | null) | null, handedBack?: ((h: import("../../core/ports.js").HandedBack) => void) | null, reach?: ((r: import("../../core/ports.js").McpReach) => void) | null, judge?: ((calls: { name: string, input: Record<string, any>, reads: boolean }[], what: string, o: { signal?: AbortSignal | null }) => Promise<unknown>) | null, off?: ((server: string) => string | null) | null }) => Promise<import("../../adapters/agents/turn-bridge.js").ChatServer[]>,
+ * @typedef {{ set: (base: string, chat: string, list: readonly any[], o?: { cwd?: string, roots?: string[], env?: Record<string, string | undefined> | null, ask?: ((form: any, o: { signal?: AbortSignal | null }) => Promise<any>) | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, idle?: { ms: number, words: string } | null, redact?: (() => ((text: string) => string) | null) | null, handedBack?: ((h: import("../../core/ports.js").HandedBack) => void) | null, reach?: ((r: import("../../core/ports.js").McpReach) => void) | null, judge?: ((calls: { name: string, input: Record<string, any>, reads: boolean }[], what: string, o: { signal?: AbortSignal | null }) => Promise<unknown>) | null, off?: ((server: string) => string | null) | null }) => Promise<import("../../adapters/agents/turn-bridge.js").ChatServer[]>,
  *   drop: (chat: string, why?: string) => Promise<void>, stopCalls?: (chat: string, why: string) => void, close: () => Promise<void> }} ConnectorDoor
  */
 
@@ -59,6 +60,8 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
   const pending = new Map();
   /** A waiting sign-in's id by its `state`, taken away at its return: a state is good once. @type {Map<string, string>} */
   const byState = new Map();
+  /** A chat's sign-in holds its account through discovery and registration, before a browser can wait for it. @type {Set<string>} */
+  const starting = new Set();
   /** Renewals in flight by sign-in: two requests that meet a 401 at once renew once. @type {Map<string, Promise<{ ok: boolean, words?: string }>>} */
   const renewing = new Map();
   /**
@@ -67,6 +70,17 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
    * @type {Set<string>}
    */
   const asking = new Set();
+  /** @param {string} key */
+  const signInHost = (key) => {
+    const at = key.indexOf("#");
+    return `${hostOf(key)}${at >= 0 ? ` (${key.slice(at + 1)})` : ""}`;
+  };
+  // A fresh token the resource still refused. Keep the grant until the person signs in again or signs out.
+  /** @type {Set<string>} */
+  const rejected = new Set();
+  /** A new grant retires failures across aliases and chats, even after an immediate sign-out.
+   * Token renewal is the same grant. @type {Map<string, number>} */
+  const grants = new Map();
   /** The sign-ins whose server `look` asked since Filament started, and the looks under way: one look each. */
   const looked = new Set();
   /** @type {Map<string, Promise<boolean>>} */
@@ -91,16 +105,28 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
     byState.delete(p.state);
   };
 
+  /** Library waits until cancelled. An abandoned chat request must release the account. @param {Pending} p */
+  const waiting = (p) => {
+    if (p.status !== "waiting" || pending.get(p.id) !== p) return false;
+    if (!p.active) return true;
+    const expired = p.expiresAt != null && now() >= p.expiresAt;
+    if (!expired && p.active()) return true;
+    p.status = "failed";
+    p.words = expired ? "The sign-in request expired. Start again in the chat." : "The chat’s connector changed.";
+    forget(p.id);
+    return false;
+  };
+
   /**
    * Start a sign-in for a server (HC-143): what it asks for found, Filament registered where it was not yet (or the
    * client given, HS-D86), and the address of the server's page to open. One already waiting for the same account at
    * the address is replaced (HC-158).
-   * @param {{ name: string, url: string, headers?: Record<string, string>, clientId?: string, clientSecret?: string, remote?: boolean, account?: string, onDone?: () => void, from?: string }} o
+   * @param {{ name: string, url: string, headers?: Record<string, string>, clientId?: string, clientSecret?: string, remote?: boolean, account?: string, onDone?: () => void, from?: string, active?: () => boolean, recovery?: boolean }} o
    *   `remote`: the page asking is on another computer (HC-156); `account`: the account it is kept as (S4b), main
    *   where it names none; `onDone`: what follows once it is kept (the place that asked picks the new account); `from`:
-   *   the place that asked
+   *   the place that asked. A bound selection must remain `active` through the return. Only chat recovery expires.
    */
-  async function start({ name, url, headers = {}, clientId = "", clientSecret = "", remote = false, account = "", onDone, from = "" }) {
+  async function start({ name, url, headers = {}, clientId = "", clientSecret = "", remote = false, account = "", onDone, from = "", active, recovery = !!active }) {
     const host = hostOf(url);
     if (remote) throw refusal(400, `Sign in from a browser on Filament's computer: ${host}'s page sends the browser back to 127.0.0.1, which is Filament only there`);
     if (ownAuthorization(headers)) throw refusal(409, `${name} carries its own Authorization header, which goes as written: take it off in Edit to sign in instead`);
@@ -108,18 +134,30 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
     if (acct && !ACCOUNT_RE.test(acct)) throw refusal(400, `An account's name is letters, digits, space, . _ -, 32 at most ("${MAIN_ACCOUNT}" is the first's), not "${acct.slice(0, 40)}"`);
     const address = addressOf(url);
     const key = signInKey(address, acct);
+    const busy = () => [...pending.values()].some((p) => p.key === key && waiting(p));
+    const check = () => {
+      if (active && (!active() || (recovery && busy()))) throw refusal(409, "This sign-in request has changed. Check the chat’s connectors again.");
+    };
+    if (recovery) {
+      if (starting.has(key) || busy())
+        throw refusal(409, "Sign-in for this account is already in progress.");
+      starting.add(key);
+    }
     /** The page the server's metadata names for how to use it, for a refusal to point to. */
     let docs = "";
     try {
       const answer = await probe(url, headers, { fetchImpl });
+      check();
       if (answer.status < 400) throw new SignInError(`${host} lets Filament in as it is: it needs no sign-in`, { none: true });
       const found = await discover(url, { challenge: answer.challenge, fetchImpl });
+      check();
       docs = found.docs || "";
       const back = redirectUri();
       const clientKey = `${found.auth.issuer}|${back}`;
       /** @type {import("../../services/mcp-sign-ins.js").Client | null} */
       let client = clientId ? { clientId, ...(clientSecret ? { clientSecret } : {}), authMethod: clientSecret ? "client_secret_basic" : "none", at: now(), given: true } : store.client(clientKey);
       if (!client) client = await register(found.auth, { redirectUri: back, fetchImpl, now });
+      check();
       if (clientId || !store.client(clientKey)) store.putClient(clientKey, client);
       // Registered, or a client given: a refusal kept from before no longer stands.
       store.dropRefusal(address);
@@ -128,12 +166,13 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
       const state = unguessable(random(32));
       const id = unguessable(random(12));
       const page = authorizeUrl(found.auth.authorization_endpoint, { clientId: client.clientId, redirectUri: back, challenge, state, resource: found.resource, ...(found.scope ? { scope: found.scope } : {}) });
-      pending.set(id, { id, name, address, key, account: acct, host, state, verifier, redirectUri: back, client, clientKey, resource: found.resource, ...(found.scope ? { scope: found.scope } : {}), auth: found.auth, page, status: "waiting", words: "", ...(onDone ? { onDone } : {}), ...(from ? { from } : {}) });
+      pending.set(id, { id, name, address, key, account: acct, host, state, verifier, redirectUri: back, client, clientKey, resource: found.resource, ...(found.scope ? { scope: found.scope } : {}), auth: found.auth, page, status: "waiting", words: "", ...(active ? { active } : {}), ...(recovery ? { expiresAt: now() + CHAT_SIGN_IN_MS } : {}), ...(onDone ? { onDone } : {}), ...(from ? { from } : {}) });
       byState.set(state, id);
       log("info", `mcp sign-in: ${name}${acct ? ` (${acct})` : ""} waits for its page on ${hostOf(found.auth.authorization_endpoint)}`);
       return { id, url: page, host };
     } catch (e) {
       if (!(e instanceof SignInError)) throw e;
+      check();
       // A client made by hand is made with the address the browser comes back to, so the page is told it; a registration
       // turned down, with the service's own words and its documentation, says so before that route — and is kept, so
       // its row says so after a restart too, over what a look finds.
@@ -143,22 +182,26 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
         log("info", `mcp sign-in: ${name}'s registration was turned down: ${e.message}`);
       }
       throw refusal(e.needsClient ? 409 : 400, `${name}: ${e.message}`, e.needsClient ? { needsClient: true, host: hostOf(url), redirectUri: redirectUri(), ...turned } : e.none ? { none: true } : {});
+    } finally {
+      if (recovery) starting.delete(key);
     }
   }
 
   /**
    * The browser back from the server's page (HS-D85): a `state` Filament is waiting for, once; the code exchanged and
    * the sign-in kept. The words are what its tab says.
-   * @param {URLSearchParams} q
+   * @param {URLSearchParams} q @param {unknown} [expected]  the particular browser sheet accepting a paste
    * @returns {Promise<{ ok: boolean, words: string, none?: boolean }>}
    */
-  async function back(q) {
+  async function back(q, expected) {
     const state = q.get("state") || "";
     const id = byState.get(state);
     const p = id ? pending.get(id) : null;
     // `none`: no sign-in of this Filament's waits for it — a return another machine's Filament may wait for.
     if (!p || p.status !== "waiting")
       return { ok: false, none: true, words: "Filament is not waiting for this sign-in: it was cancelled or started again, or Filament restarted since. Press Sign in again on the server's row." };
+    if (expected !== undefined && expected !== id)
+      return { ok: false, words: "This address belongs to another sign-in. Paste it in the sheet that opened that page." };
     byState.delete(state);
     const fail = (/** @type {string} */ why) => {
       p.status = "failed";
@@ -166,6 +209,8 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
       log("info", `mcp sign-in: ${p.name}'s did not finish: ${why}`);
       return { ok: false, words: `${p.name}'s sign-in did not finish: ${why}.` };
     };
+    const changed = "the request was cancelled or the chat’s connector changed";
+    if (!waiting(p)) return fail(p.words || changed);
     const error = q.get("error");
     if (error) return fail(error === "access_denied" ? "you said no on its page" : `its page answered ${error}${q.get("error_description") ? ` (${q.get("error_description")})` : ""}`);
     const iss = q.get("iss");
@@ -184,12 +229,19 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
     };
     try {
       const tokens = await exchange(rec, { code, verifier: p.verifier, redirectUri: p.redirectUri, fetchImpl, now });
+      if (!waiting(p)) return fail(p.words || changed);
       store.put(p.key, withNew({ ...rec, at: now() }, tokens));
+      grants.set(p.key, (grants.get(p.key) || 0) + 1);
+      renewing.delete(p.key);
+      rejected.delete(p.key);
       asking.delete(p.key);
     } catch (e) {
       if (!(e instanceof SignInError)) throw e;
+      if (!waiting(p)) return fail(p.words || changed);
       // A registration the server no longer knows is made again at the next sign-in.
-      if (/invalid_client/.test(e.message) && !p.client.given) store.dropClient(p.clientKey);
+      const kept = store.client(p.clientKey);
+      if (/invalid_client/.test(e.message) && !p.client.given && kept && !kept.given && kept.clientId === p.client.clientId && kept.at === p.client.at)
+        store.dropClient(p.clientKey);
       return fail(e.message);
     }
     const as = p.account ? ` as ${p.account}` : "";
@@ -212,15 +264,16 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
   function status(id) {
     const p = pending.get(id);
     if (!p) return { status: "gone", words: "Filament is not waiting for this sign-in any more: press Sign in again" };
-    if (p.status !== "waiting") forget(id);
+    if (!waiting(p)) forget(id);
     return { status: p.status, words: p.words, name: p.name, host: p.host, ...(p.account ? { account: p.account } : {}) };
   }
 
   /** @param {string} id */
   const cancel = (id) => {
-    const had = pending.has(id);
+    const p = pending.get(id);
+    if (!p || !waiting(p)) return { cancelled: false };
     forget(id);
-    return { cancelled: had };
+    return { cancelled: true };
   };
 
   /**
@@ -241,20 +294,21 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
     const key = signInKey(address, account);
     const kept = accountsAt(address, store.addresses());
     /** @type {Record<string, "in" | "ended">} */
-    const states = Object.fromEntries(kept.map((a) => [accountWords(a), store.get(signInKey(address, a))?.ended ? "ended" : "in"]));
+    const states = Object.fromEntries(kept.map((a) => [accountWords(a), store.get(signInKey(address, a))?.ended || rejected.has(signInKey(address, a)) ? "ended" : "in"]));
     const said = { host: hostOf(url), account: accountWords(account), accounts: kept.map(accountWords), states };
     // A sign-in waiting at the address — of this account, else of another one started from a row of this place (Sign in
     // with another account…) — is the row's to show, with its page and Cancel, until it ends. Another place's wait for
     // another account is not (found by the Hunter on S4b: project B's row showed A's wait, with A's Cancel).
-    const waits = [...pending.values()].filter((p) => p.address === address && p.status === "waiting");
-    const waiting = waits.find((p) => p.key === key) || (from ? waits.find((p) => p.from === from) : undefined);
-    if (waiting) return { state: "waiting", ...said, account: accountWords(waiting.account), id: waiting.id, page: waiting.page };
+    const waits = [...pending.values()].filter((p) => p.address === address && waiting(p));
+    const wait = waits.find((p) => p.key === key) || (from ? waits.find((p) => p.from === from) : undefined);
+    if (wait) return { state: "waiting", ...said, account: accountWords(wait.account), id: wait.id, page: wait.page };
     const rec = store.get(key);
     // A registration turned down stands over an ask: Sign in tries again, and its sheet says why.
     const turned = rec ? null : store.refusal(address);
     if (turned) return { state: "refused", ...said, why: turned.why, at: turned.at, ...(turned.docs ? { docs: turned.docs } : {}) };
     // An account the place picks with no sign-in, beside others at the address: it asks for its own.
     if (!rec) return asking.has(key) || said.accounts.length ? { state: "asks", ...said } : null;
+    if (rejected.has(key)) return { state: "ended", ...said, why: "The server refused its renewed sign-in." };
     return rec.ended ? { state: "ended", ...said, why: rec.ended.why } : { state: "in", ...said };
   }
 
@@ -269,6 +323,8 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
     const rec = store.get(key);
     if (!rec) return { signedOut: false, told: false };
     store.drop(key);
+    rejected.delete(key);
+    renewing.delete(key);
     asking.add(key);
     const as = accountOf(account) ? ` as ${accountOf(account)}` : "";
     void revoke(rec, { fetchImpl }).then((told) => log("info", `mcp sign-in: signed out of ${hostOf(url)}${as}${told ? "; it was told" : ""}`));
@@ -338,25 +394,32 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
   function renew(key) {
     const inFlight = renewing.get(key);
     if (inFlight) return inFlight;
-    const at = key.indexOf("#");
-    const host = `${hostOf(key)}${at >= 0 ? ` (${key.slice(at + 1)})` : ""}`;
+    const host = signInHost(key);
+
+    // A sign-out or a new grant supersedes this request, including a late refusal.
+    const current = () => renewing.get(key) === run;
+    const changed = { ok: false, words: "The account changed while signing in. Try again." };
     const run = (async () => {
       const rec = store.get(key);
       if (!rec) return { ok: false, asks: true };
-      if (rec.ended) return { ok: false, ended: true, words: `signed out by ${host}: sign in again in Library › Plugins & Connectors` };
+      if (rec.ended || rejected.has(key)) return { ok: false, ended: true, words: `signed out by ${host}: sign in again in Library › Plugins & Connectors` };
       try {
         const t = await renewTokens(/** @type {any} */ (rec), { fetchImpl, now });
+        if (!current()) return changed;
         store.put(key, withNew(rec, t));
         log("info", `mcp sign-in: the token for ${host} was renewed`);
         return { ok: true };
       } catch (e) {
         if (!(e instanceof SignInError)) throw e;
-        if (!e.refused) return { ok: false, words: `its sign-in on ${host} could not be renewed: ${e.message}` };
+        if (!current()) return changed;
+        if (!e.refused) return { ok: false, words: `its sign-in on ${host} could not be renewed just now. Try again later.` };
         store.end(key, e.message, now());
-        log("info", `mcp sign-in: ${host} ended its sign-in (${e.message})`);
+        log("info", `mcp sign-in: ${host} ended its sign-in`);
         return { ok: false, ended: true, words: `signed out by ${host}: sign in again in Library › Plugins & Connectors` };
       }
-    })().finally(() => renewing.delete(key));
+    })().finally(() => {
+      if (current()) renewing.delete(key);
+    });
     renewing.set(key, run);
     return run;
   }
@@ -364,14 +427,19 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
   /**
    * The token of one sign-in, renewed first when it has run out; null with why when there is none to send.
    * @param {string} key
-   * @returns {Promise<{ token: string | null, words?: string, renewed?: boolean }>}
+   * @returns {Promise<{ token: string | null, words?: string, renewed?: boolean, ended?: boolean }>}
    */
   async function tokenFor(key) {
     const rec = store.get(key);
-    if (!rec || rec.ended || !rec.accessToken) return { token: null };
+    if (rec?.ended || rejected.has(key)) {
+      const host = signInHost(key);
+      const why = rec?.ended ? `signed out by ${host}` : `${host} refused its renewed sign-in`;
+      return { token: null, ended: true, words: `${why}: sign in again in Library › Plugins & Connectors` };
+    }
+    if (!rec?.accessToken) return { token: null };
     if (!(rec.expiresAt && rec.expiresAt <= now())) return { token: rec.accessToken };
     const r = await renew(key);
-    return r.ok ? { token: store.get(key)?.accessToken || null, renewed: true } : { token: null, words: r.words };
+    return r.ok ? { token: store.get(key)?.accessToken || null, renewed: true } : { token: null, words: r.words, ended: r.ended };
   }
 
   /**
@@ -381,6 +449,24 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
    * @type {import("../../adapters/tools/mcp-client.js").McpAuth}
    */
   const auth = {
+    grant(url, account = "") {
+      return grants.get(signInKey(addressOf(url), account)) || 0;
+    },
+    current(url, headers, account = "") {
+      if (ownAuthorization(headers)) return null;
+      const key = signInKey(addressOf(url), account);
+      const token = store.get(key)?.accessToken;
+      return token && !rejected.has(key) ? `Bearer ${token}` : null;
+    },
+    rejected(url, account, bearer) {
+      const key = signInKey(addressOf(url), account);
+      const token = store.get(key)?.accessToken;
+      if (token && bearer === `Bearer ${token}`) rejected.add(key);
+    },
+    prepare(url, headers, account = "") {
+      if (ownAuthorization(headers)) return Promise.resolve({ token: null });
+      return tokenFor(signInKey(addressOf(url), account));
+    },
     async header(url, headers, account = "") {
       if (ownAuthorization(headers)) return null;
       const t = await tokenFor(signInKey(addressOf(url), account));
@@ -421,7 +507,8 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
         out.push(s);
         continue;
       }
-      const rec = store.get(signInKey(address, s.account));
+      const key = signInKey(address, s.account);
+      const rec = store.get(key);
       if (!rec) {
         out.push(s);
         continue;
@@ -432,7 +519,9 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
         continue;
       }
       out.push(s);
-      words.push(`mcp: the chat's server ${s.name} is given through Filament, with its sign-in on ${host}`);
+      words.push(rejected.has(key)
+        ? `mcp: the chat's server ${s.name} needs a new sign-in on ${host}`
+        : `mcp: the chat's server ${s.name} is given through Filament, with its sign-in on ${host}`);
     }
     return { list: out, words };
   }

@@ -8,6 +8,31 @@ import assert from "node:assert/strict";
 import { createMcpReach, unreachedNotice } from "../src/app/mcp-reach.js";
 
 describe("a chat's MCP reach", () => {
+  test("a sign-in request is new once per outage and account, with only the server name on the page", () => {
+    const reach = createMcpReach();
+    const down = { server: "tracker", identity: "work-spec", problem: "connection failed" };
+    const auth = { ...down, signIn: true, problem: "private diagnostic" };
+    reach.note("chat", "Codex", down);
+    reach.said("chat", "tracker", "Codex");
+    assert.equal(reach.note("chat", "Codex", auth).down, true);
+    const notice = reach.owed("chat", "tracker", "Codex");
+    assert.ok(notice);
+    assert.deepEqual(unreachedNotice(notice, "Codex"), { type: "agent-notice", severity: "warning", title: "tracker needs you to sign in" });
+    const first = reach.matching("chat", "tracker", auth.identity)?.challenge;
+    assert.ok(first);
+    reach.said("chat", "tracker", "Codex");
+    assert.equal(reach.note("chat", "Codex", auth).down, false);
+    assert.equal(reach.matching("chat", "tracker", auth.identity)?.challenge, first);
+    assert.equal(reach.note("chat", "Codex", { ...auth, identity: "home-spec" }).down, true);
+    assert.equal(reach.matching("chat", "tracker", auth.identity), null);
+    const next = reach.matching("chat", "tracker", "home-spec")?.challenge;
+    assert.ok(next && next !== first);
+    reach.note("chat", "Codex", { ...down, problem: null });
+    assert.equal(reach.matching("chat", "tracker", auth.identity)?.challenge, undefined);
+    reach.note("chat", "Codex", auth);
+    assert.notEqual(reach.matching("chat", "tracker", auth.identity)?.challenge, first);
+  });
+
   test("kept by chat and server; a server down is owed a line until one is shown, then not again while it stays down", () => {
     let t = 1000;
     const reach = createMcpReach({ now: () => t });

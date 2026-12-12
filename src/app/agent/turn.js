@@ -83,7 +83,7 @@ import { fileURLToPath } from "node:url";
 import { LOOP_TOOL_NAMES, mcpServerProblem, requestDocument, resolveChainSettings, resultCapOf, sessionMetaOf } from "../../services/session-settings.js";
 import { metaContextText, parallelWriters } from "../../core/meta-words.js";
 import { cardSkillsText, libraryFinder, readCardSkills } from "./card-skills.js";
-import { createMcpPool, isMcpTool, specKey, spaceNames, McpError, MCP_FAILED_WAIT_MS, MCP_TOOL_PREFIX } from "../../adapters/tools/mcp-client.js";
+import { createMcpPool, isMcpTool, reachKey, specKey, spaceNames, McpError, MCP_FAILED_WAIT_MS, MCP_TOOL_PREFIX } from "../../adapters/tools/mcp-client.js";
 import { fitAnswer } from "../../core/result-fit.js";
 import { callServes, tellRoots, turnHandlers } from "./mcp-asks.js";
 import { DOOR_TOOL, MCP_DOOR, doorAnswer, doorIndex, doorLines, namesBack } from "../../core/mcp-door.js";
@@ -1124,6 +1124,16 @@ export function createAgentLoopTurn(deps) {
     // A worker's servers of its own, in its worktree, say no question or sampling is served: nobody answers its cards yet.
     const roots = checkouts?.roots || mcpRoot;
     const mcpHandlers = turnHandlers(roots, mcpSaid, { asks: !ownMcp });
+    const reachNoted = !host && sessionChain && !activeMeta?.toolsOff?.includes("mcp") ? deps.mcpReach || null : null;
+    /** @type {{ say?: () => void, owed: Set<string> }} */
+    const unreached = { owed: new Set() };
+    /** @param {import("../../core/ports.js").McpReach} r */
+    const noteReach = (r) => {
+      if (!reachNoted?.note(String(sessionChain), OWN_AGENT, r).down) return;
+      unreached.owed.add(r.server);
+      unreached.say?.();
+    };
+    if (!host) mcpHandlers.signIn = reachNoted ? (server, identity, problem) => noteReach({ server, identity, problem, signIn: true }) : undefined;
     /** The worker's own servers closed, each with its whole tree; nothing for any other turn's. */
     const mcpLetGo = () => (ownMcp ? mcpPool.close(mcpKey) : Promise.resolve());
     // A run that ends some other way than through the loop's end lets them go with its reply.
@@ -1302,15 +1312,15 @@ export function createAgentLoopTurn(deps) {
     // declared with every request, and those the mcp tool reaches alone — every one is reached one way or the other. One
     // it could not reach is said on the chat's page once its run stands, once while it stays down: a turn refused before
     // it leaves it to the next.
-    const reachNoted = !host && sessionChain ? deps.mcpReach || null : null;
-    /** @type {string[]} */
-    const unreached = [];
     for (const s of reachNoted ? mcpServers : []) {
       const all = s.conn ? toolsOf(s.name).length : 0;
       const direct = mcpDeclared.get(s.name)?.length ?? 0;
-      /** @type {import("../../core/ports.js").McpReach} */
-      const r = { server: s.name, ...(s.conn ? { tools: all, direct, door: all - direct, left: 0 } : {}), problem: s.problem ? s.cause || s.problem : null, stale: !!s.conn && !!s.problem };
-      if (reachNoted?.note(String(sessionChain), OWN_AGENT, r).down) unreached.push(s.name);
+      const spec = here.find((m) => m.name === s.name);
+      noteReach({
+        server: s.name, ...(s.conn ? { tools: all, direct, door: all - direct, left: 0 } : {}),
+        problem: s.problem ? s.cause || s.problem : null, stale: !!s.conn && !!s.problem,
+        ...(spec?.url ? { identity: reachKey(spec, deps.mcpSignIns?.auth), signIn: s.signIn } : {}),
+      });
     }
     /** Tools by their own names, the first of them named and the rest counted: a server may list thousands. @param {readonly string[]} names */
     const someOf = (names) => [...names.slice(0, 20).map((t) => `"${t}"`), ...(names.length > 20 ? [`${names.length - 20} more`] : [])].join(", ");
@@ -1756,12 +1766,16 @@ export function createAgentLoopTurn(deps) {
       ...(host?.brief ? { brief: host.brief } : {}),
     });
     // A server the chat's agent could not reach (`unreached`), on the chat's page before the agent's first round.
-    for (const server of unreached) {
-      const r = reachNoted?.owed(String(sessionChain), server, OWN_AGENT);
-      if (!r) continue;
-      onEvent({ round: 0, ...unreachedNotice(r, OWN_AGENT) });
-      reachNoted?.said(String(sessionChain), server, OWN_AGENT);
-    }
+    unreached.say = () => {
+      for (const server of unreached.owed) {
+        unreached.owed.delete(server);
+        const r = reachNoted?.owed(String(sessionChain), server, OWN_AGENT);
+        if (!r) continue;
+        onEvent({ round: 0, ...unreachedNotice(r, OWN_AGENT) });
+        reachNoted?.said(String(sessionChain), server, OWN_AGENT);
+      }
+    };
+    unreached.say();
     // Its words are held from the run's start to its end (`closeRun`).
     liveWords?.start(rec.id);
     if (runs) reply.markRun();

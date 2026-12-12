@@ -3,6 +3,7 @@
 // reached or not, and of its tools how many the agent has in its own list, how many through Filament's lookup and how
 // many no way. A coding agent's turns hear it at Filament's door (http/mcp-connector.js), the loop's as they offer the
 // servers' tools (app/agent/turn.js). Kept in memory until Filament stops, as a server's test is.
+import { randomUUID } from "node:crypto";
 import { redactSecrets } from "../core/redact.js";
 
 /** @typedef {import("../core/ports.js").McpReach} McpReach */
@@ -23,17 +24,17 @@ const CHATS_MOST = 500;
 export const unreachedNotice = (r, agent) => ({
   type: "agent-notice",
   severity: "warning",
-  title: r.stale
+  title: r.signIn ? `${r.server} needs you to sign in` : r.stale
     ? `MCP server ${r.server} did not answer: ${agent} was given the tools it last listed, and each call of them says it is down`
     : `MCP server ${r.server} could not be reached: ${agent} has none of its tools`,
-  ...(r.problem ? { description: redactSecrets(r.problem) } : {}),
+  ...(!r.signIn && r.problem ? { description: redactSecrets(r.problem) } : {}),
 });
 
 /** @param {{ now?: () => number }} [o] */
 export function createMcpReach({ now = Date.now } = {}) {
   /**
    * Each chat's servers, and by server the agent its page said it down for since it last answered (`said`), oldest heard
-   * of first. @type {Map<string, { servers: Map<string, Reached>, said: Map<string, string> }>}
+   * of first. @type {Map<string, { servers: Map<string, Reached>, said: Map<string, string>, identities: Map<string, { key: string, challenge?: string, restored?: string }> }>}
    */
   const chats = new Map();
   return {
@@ -44,7 +45,7 @@ export function createMcpReach({ now = Date.now } = {}) {
      * @param {string} chat @param {string} agent @param {McpReach} r @returns {{ down: boolean }}
      */
     note(chat, agent, r) {
-      const c = chats.get(chat) ?? { servers: new Map(), said: new Map() };
+      const c = chats.get(chat) ?? { servers: new Map(), said: new Map(), identities: new Map() };
       chats.delete(chat);
       chats.set(chat, c);
       for (const k of chats.keys()) {
@@ -53,7 +54,14 @@ export function createMcpReach({ now = Date.now } = {}) {
       }
       const was = c.servers.get(r.server);
       const problem = r.problem ? redactSecrets(r.problem) : null;
-      const kept = r.tools == null && was?.agent === agent ? was : null;
+      const prior = c.identities.get(r.server);
+      const same = prior?.key === r.identity && was?.agent === agent;
+      const needs = !!(problem && r.signIn && r.identity);
+      if (!same || needs !== !!prior?.challenge) c.said.delete(r.server);
+      // Keep the spec fingerprint private. The page can refer only to this particular outage in this chat.
+      if (r.identity) c.identities.set(r.server, { key: r.identity, ...(needs ? { challenge: (same && prior?.challenge) || randomUUID() } : {}) });
+      else c.identities.delete(r.server);
+      const kept = r.tools == null && same ? was : null;
       c.servers.set(r.server, {
         agent,
         tools: r.tools ?? kept?.tools ?? null,
@@ -75,7 +83,7 @@ export function createMcpReach({ now = Date.now } = {}) {
     owed(chat, server, agent) {
       const c = chats.get(chat);
       const r = c?.servers.get(server);
-      return c && r?.problem && c.said.get(server) !== agent ? { server, problem: r.problem, stale: r.stale } : null;
+      return c && r?.problem && c.said.get(server) !== agent ? { server, problem: r.problem, stale: r.stale, ...(c.identities.get(server)?.challenge ? { signIn: true } : {}) } : null;
     },
     /**
      * The chat's page said the server down to this agent, where it showed the line (`unreachedNotice`): not again until
@@ -84,6 +92,25 @@ export function createMcpReach({ now = Date.now } = {}) {
     said(chat, server, agent) {
       const c = chats.get(chat);
       if (c?.servers.get(server)?.problem) c.said.set(server, agent);
+    },
+    /** Bind the chat's follow-up Test to the new grant. A later reach report supersedes it.
+     * @param {string} chat @param {string} name @param {string} challenge @param {string} key */
+    signedIn(chat, name, challenge, key) {
+      const identity = chats.get(chat)?.identities.get(name);
+      if (identity?.challenge === challenge) identity.restored = key;
+    },
+    /** @param {string} chat @param {string} name @param {unknown} challenge @param {string} key */
+    restored(chat, name, challenge, key) {
+      const identity = chats.get(chat)?.identities.get(name);
+      return !!identity && identity.challenge === challenge && identity.restored === key;
+    },
+    /** Only the actual connection last heard from, never another account with the same server name.
+     * @param {string} chat @param {string} name @param {string} key */
+    matching(chat, name, key) {
+      const c = chats.get(chat);
+      const identity = c?.identities.get(name);
+      if (!c || (identity && identity.key !== key)) return null;
+      return { reach: c.servers.get(name), challenge: identity?.challenge };
     },
     /** The chat's servers as its agent was last given them, by name: none for a chat none was heard of. @param {string} chat */
     of(chat) {

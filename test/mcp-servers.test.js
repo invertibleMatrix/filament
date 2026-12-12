@@ -539,6 +539,8 @@ describe("one place's list, through the admin rows", () => {
       const was = structuredClone(archive.chainSettings(chat.id));
       let r = await call("PUT", `/mcp-servers/${enc(chatScope)}/github`, { enabled: false }, { "x-filament-tab": "tab-b" });
       assert.deepEqual([r.status, r.body.readOnly], [409, true]);
+      r = await call("POST", "/mcp-servers/sign-in", { scope: ` ${chatScope} `, name: "github", recovery: "outage" }, { "x-filament-tab": "tab-b" });
+      assert.deepEqual([r.status, r.body.readOnly], [409, true]);
       r = await call("DELETE", `/mcp-servers/${enc(chatScope)}`, undefined, { "x-filament-tab": "tab-b" });
       assert.equal(r.status, 409);
       assert.deepEqual(archive.chainSettings(chat.id), was, "nothing written");

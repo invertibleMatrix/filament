@@ -9,7 +9,7 @@
 // reaches the page masked, and the picks are written from the files themselves.
 import { homedir } from "node:os";
 import { readFile } from "node:fs/promises";
-import { connectMcp, specKey } from "../../adapters/tools/mcp-client.js";
+import { connectMcp, reachKey, specKey } from "../../adapters/tools/mcp-client.js";
 import { ACCOUNT_RE, MAIN_ACCOUNT, accountOf, accountWords, addressOf } from "../../core/oauth.js";
 import { flatten, mcpEntryProblem, mcpServerProblem, validateLayer, MCP_CLOCKS_MOST } from "../../services/session-settings.js";
 import { LOADS, MCP_KNOB, NOTE_MAX, isPick, isSwitch, loadOf, maskEntry, mergeServers, noteOf, restoreList, serversOn, specOf, withAccount, withNote } from "../../services/mcp-servers.js";
@@ -237,6 +237,8 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    */
   function rowOf(s, p, theirs) {
     const fromPlugin = s.from === "plugin" && !!theirs;
+    const signIn = s.spec?.url ? signIns?.stateOf(String(s.spec.url), /** @type {any} */ (s.spec.headers), s.spec.account, p.scope) || null : null;
+    const last = s.spec ? tests.get(specKey(/** @type {any} */ (s.spec))) || null : null;
     const spec = fromPlugin ? /** @type {Record<string, any>} */ (maskEntry(theirs.shown)) : s.spec ? /** @type {Record<string, any>} */ (maskEntry(s.spec)) : null;
     return {
       name: s.name,
@@ -261,10 +263,10 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
       // What of it the place uses, said to every agent beside its tools, and the layer that said it last.
       note: noteOf(s.spec),
       noteAt: s.noteAt ?? (noteOf(s.spec) ? s.from : null),
-      test: s.spec ? tests.get(specKey(/** @type {any} */ (s.spec))) || null : null,
+      test: last?.signIn && signIn?.state === "in" ? null : last,
       // Its sign-in, of the account it uses, for a server reached over HTTP that carries no Authorization of its own
       // (HS-D83, HS-D91, S4b).
-      ...(s.spec?.url ? { signIn: signIns?.stateOf(String(s.spec.url), /** @type {any} */ (s.spec.headers), s.spec.account, p.scope) || null } : {}),
+      ...(s.spec?.url ? { signIn } : {}),
     };
   }
 
@@ -300,11 +302,13 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     const space = spaceAbove(p);
     // A row that names the Space above (from it, switched or picked there) says it by its name.
     const named = space ? { spaceId: space, spaceName: ownName(space) || "its Space" } : {};
-    // A chat's server that is on says how the chat's agent was last given it (s6 g-ui).
-    const given = p.chainId && reach ? reach.of(p.chainId) : null;
-    // Yours first, then the plugins', then those that wait for a value on their plugin's sheet, then the plugins that
-    // bring connectors alone and are off here — one of yours of the name keeps theirs out.
-    const rows = [...merged.filter((s) => s.from !== "plugin"), ...merged.filter((s) => s.from === "plugin")].map((s) => ({ ...rowOf(s, p, theirs.get(s.name)), ...named, ...(s.on && given?.has(s.name) ? { reach: given.get(s.name) } : {}) }));
+    // An edited row cannot inherit another address's or account's failure.
+    const rows = [...merged.filter((s) => s.from !== "plugin"), ...merged.filter((s) => s.from === "plugin")].map((s) => {
+      const given = s.on && s.spec && p.chainId ? reach?.matching(p.chainId, s.name, reachKey(/** @type {any} */ (s.spec), signIns?.auth)) : null;
+      const row = rowOf(s, p, theirs.get(s.name));
+      const recoverable = given?.challenge && row.signIn && row.account === row.signIn.account && row.signIn.state !== "in";
+      return { ...row, ...named, ...(given?.reach ? { reach: given.reach } : {}), ...(recoverable ? { recoverable: true } : {}) };
+    });
     const waiting = ps.filter((s) => !s.spec && !merged.some((m) => m.name === s.name)).map((s) => ({ ...idleRow(s), ...named }));
     const off = offs.filter((s) => !merged.some((m) => m.name === s.name)).map((s) => ({ ...idleRow(s, { off: true }), ...named }));
     return {
@@ -665,6 +669,38 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     return { ok: true, spec: s.spec, cwd: p.cwd };
   }
 
+  /** Check the current connector independently of its browser wait, which itself checks this binding. @param {Place} p */
+  function challenged(p) {
+    const chat = p.chainId;
+    if (!chat) throw refusal(400, "Choose a chat to check its connectors.");
+    const matches = [];
+    if (reach && reach.of(chat).size) {
+      for (const s of mergeServers(layersOf(p).filter((l) => !l.unread.length))) {
+        if (!s.on || s.orphan || !s.spec || typeof s.spec.url !== "string") continue;
+        const id = reach.matching(chat, s.name, reachKey(/** @type {any} */ (s.spec), signIns?.auth))?.challenge;
+        if (id) matches.push({ name: s.name, id, url: s.spec.url, headers: /** @type {any} */ (s.spec.headers), account: s.spec.account });
+      }
+    }
+    return matches;
+  }
+
+  /**
+   * The chat can act only on sign-in requests from its own active connectors. Never send the server spec,
+   * registration details, other accounts or a pending browser page with a warning.
+   * @param {unknown} scope
+   */
+  function recovery(scope) {
+    const p = placeOf(scope);
+    const notices = [];
+    for (const s of challenged(p)) {
+      const status = signIns?.stateOf(s.url, s.headers, s.account);
+      if (!status || status.state === "in") continue;
+      const { host, account, state } = status;
+      notices.push({ name: s.name, host, account, state, id: s.id });
+    }
+    return { scope: p.scope, notices };
+  }
+
   /** @returns {NonNullable<typeof signIns>} */
   const wired = () => {
     if (!signIns) throw refusal(503, "sign-ins to MCP servers are not wired in this Filament");
@@ -676,7 +712,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    * the account the place picks; with `account`, as that one (S4b: Sign in with another account…), which the place
    * picks once the sign-in is done.
    * @param {unknown} scope @param {string} name
-   * @param {{ clientId?: string, clientSecret?: string, remote?: boolean, account?: string, pick?: boolean }} [o]  `clientId`,
+   * @param {{ clientId?: string, clientSecret?: string, remote?: boolean, account?: string, pick?: boolean, recovery?: unknown }} [o]  `clientId`,
    *   `clientSecret`: the client a person made, for a server that lets no app register (HS-D86); `remote`: the page is
    *   on another computer; `pick: false`: an account kept at the address signed in again, the place's pick left as it
    *   is (a connector's Details: Sign in on an account another place uses)
@@ -685,13 +721,29 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     const s = wired();
     const p = placeOf(scope);
     const key = String(name || "");
-    const spec = serverIn(p, key);
-    const { account: other, pick = true, ...rest } = o;
+    const { account: other, pick = true, recovery: id, ...rest } = o;
     const named = typeof other === "string" && other.trim() !== "";
+    const recovering = id !== undefined;
+    if (recovering && !recovery(p.scope).notices.some((n) => n.name === key && n.id === id && (!named || accountWords(other) === n.account)))
+      throw refusal(409, "This sign-in request has changed. Check the chat’s connectors again.");
+    const spec = serverIn(p, key);
+    const original = specKey(/** @type {any} */ (spec));
+    const active = () => {
+      try {
+        const here = placeOf(p.scope);
+        if (!recovering) return specKey(/** @type {any} */ (serverIn(here, key))) === original;
+        return challenged(here).some((n) => n.name === key && n.id === id);
+      } catch {
+        return false; // The chat can disappear while the browser is open.
+      }
+    };
+
     const account = named ? accountOf(other) : accountOf(spec.account);
-    const onDone = pick && named && account !== accountOf(spec.account) ? () => write(p, picked(p, key, account)) : undefined;
+    const onDone = typeof id === "string" && p.chainId
+      ? () => reach?.signedIn(String(p.chainId), key, id, reachKey(/** @type {any} */ (spec), s.auth))
+      : pick && named && account !== accountOf(spec.account) ? () => write(p, picked(p, key, account)) : undefined;
     // `from`: the place that asked, whose rows alone show a wait for an account they do not use (Hunter on S4b).
-    return s.start({ name: key, url: spec.url, headers: spec.headers || {}, ...rest, account, from: String(p.scope), ...(onDone ? { onDone } : {}) });
+    return s.start({ name: key, url: spec.url, headers: spec.headers || {}, ...rest, account, active, recovery: recovering, from: String(p.scope), ...(onDone ? { onDone } : {}) });
   }
 
   /**
@@ -913,7 +965,20 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw refusal(400, "a JSON object is required: the server to test");
     /** @type {Record<string, any>} */
     let spec;
-    if (entry.plugin === true) {
+    // A chat sends no spec. Re-resolve the enabled row before connecting and before reporting success.
+    const recovered = () => {
+      const here = placeOf(scope);
+      const row = mergeServers(layersOf(here).filter((l) => !l.unread.length)).find((s) => s.name === entry.name && s.on && !s.orphan);
+      const current = row?.spec;
+      if (!here.chainId || !current || typeof current.url !== "string" ||
+          !reach?.restored(here.chainId, entry.name, entry.recovery, reachKey(/** @type {any} */ (current), signIns?.auth)) ||
+          signIns?.stateOf(current.url, /** @type {any} */ (current.headers), current.account)?.state !== "in")
+        throw refusal(409, "The chat’s connector or sign-in changed. Check its connectors again.");
+      return current;
+    };
+    if (entry.recovery !== undefined) {
+      spec = recovered();
+    } else if (entry.plugin === true) {
       // A plugin's server, by its name: as the place starts it, its values and picks in — the page never holds them.
       const s = mergeServers(layersOf(p).filter((l) => !l.unread.length)).find((x) => x.name === entry.name && x.from === "plugin" && x.spec);
       if (!s?.spec) throw refusal(404, `no plugin's connector named ${String(entry.name ?? "")} reaches ${p.label}`);
@@ -942,6 +1007,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     } catch (e) {
       result = { ok: false, at: now(), ...testWords(e, spec) };
     }
+    if (entry.recovery !== undefined && result.ok) recovered();
     tests.set(specKey(/** @type {any} */ (spec)), result);
     return result;
   }
@@ -1102,5 +1168,5 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     return storedOf(p || placeOf("all")).filter((l) => !l.unread.length).map(({ at, list }) => ({ at, list }));
   }
 
-  return { list, put, remove, reset, tidy, where, whereAll, startsWithout, startsWith, test, look, placeOf, scan, bring, signIn, signOut, serverFor, layersAt };
+  return { list, recovery, put, remove, reset, tidy, where, whereAll, startsWithout, startsWith, test, look, placeOf, scan, bring, signIn, signOut, serverFor, layersAt };
 }
