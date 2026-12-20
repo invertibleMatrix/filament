@@ -14,7 +14,7 @@
 // after an upgrade a chat hours idle stood lit at "Cache 100%"). The card can also set the cache lifetime
 // before the first request where Filament's own agent adds markers.
 import { h, morphChildren } from "../../lib/dom.js";
-import { promptOf, cacheSaid, cacheTouched, seenPrompt, hitOf, carriedOf } from "../../lib/cache-facts.js";
+import { promptOf, cacheSaid, cacheTouched, seenPrompt, hitOf, carriedOf, reportedCacheTtlMs } from "../../lib/cache-facts.js";
 import { head, ringSvg, stackBar, legend, barStrip, group, row, note, link, segmented, tok, usd, pct, clock, kids, chartTurns, spanWords } from "./kit.js";
 
 const HOUR_MS = 3_600_000;
@@ -190,7 +190,8 @@ export function cacheWidget(ctx, io = {}) {
     for (const x of turns) {
       if (x.facts?.model !== on?.model || x.facts?.upstream !== on?.upstream) break;
       const t = x.facts?.tokens;
-      if (Number(t?.cacheWrite) > 0 && t.cacheWrite1h != null) return Number(t.cacheWrite1h) > 0 ? HOUR_MS : FIVE_MIN_MS;
+      const ms = reportedCacheTtlMs(t);
+      if (ms) return ms;
     }
     return 0;
   };
@@ -270,7 +271,10 @@ export function cacheWidget(ctx, io = {}) {
   const headSub = () => {
     if (!said() && !ahead()) return ever() ? "No cache numbers for the newest request" : "No cache numbers";
     if (said() && !timed()) return "Prompt cache";
-    const hour = said() ? warmth().ttlMs >= HOUR_MS : setting().ttl === "1h";
+    const ms = said() ? warmth().ttlMs : 0;
+    if (ms === 12 * HOUR_MS) return "12-hour prompt cache";
+    if (ms === HOUR_MS / 2) return "30-minute prompt cache";
+    const hour = said() ? ms >= HOUR_MS : setting().ttl === "1h";
     return [hour ? "One-hour prompt cache" : "Five-minute prompt cache", pending()].filter(Boolean).join(" · ");
   };
 
@@ -431,8 +435,9 @@ export function cacheWidget(ctx, io = {}) {
   const lifetimeRow = (m) => {
     const s = setting();
     if (agent() || !s?.settable) {
-      const t = agent() ? callTtl() : 0;
-      return t ? group(m, row(m, { label: "Cache lifetime", sub: "Set by the agent's own requests", value: t >= HOUR_MS ? "1 hour" : "5 min" })) : null;
+      const t = callTtl() || writtenTtl();
+      if (!agent() && t !== HOUR_MS / 2 && t !== 12 * HOUR_MS) return null;
+      return t ? group(m, row(m, { label: "Cache lifetime", sub: agent() ? "Set by the agent's own requests" : "Reported by the provider", value: t === HOUR_MS ? "1 hour" : t > HOUR_MS ? (t / HOUR_MS) + " hours" : (t / 60_000) + " min" })) : null;
     }
     const canExtend = () => timed() && warmth().warm && warmth().ttlMs === FIVE_MIN_MS;
     const confirm = canExtend() && (choosingTime || s.pending);

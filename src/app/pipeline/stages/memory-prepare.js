@@ -200,6 +200,7 @@ export async function memoryPrepare(ctx, { config, memory, destination, agentPro
         const prepared = prep;
         let from = prepared.notes.length;
         prepared.agentMemory.updated = () => {
+          rec.memory.briefing = prepared.briefing || 0;
           rec.memory.injected = prepared.injected || 0;
           rec.memory.tokens = prepared.tokens || 0;
           for (const note of prepared.notes.slice(from)) (rec.priorChanges ||= []).push(note);

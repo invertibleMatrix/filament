@@ -19,16 +19,24 @@ const PATIENCE_MARGIN_MS = 5_000;
 /** How long Filament may hold one of the agent's calls. @param {number} patienceMs */
 export const heldFor = (patienceMs) => Math.max(1_000, patienceMs - PATIENCE_MARGIN_MS);
 
+/**
+ * A queued delivery keeps these fields when it goes back to the queue, including over a restart.
+ * Two deliveries can have the same words. The bridge pairs this identity with the words it injected.
+ * @param {any} d
+ */
+export const deliveryId = (d) => JSON.stringify([d.kind, d.from, d.at, d.exchange, d.task, d.letter, d.envelope, d.ask]);
+
 /** @typedef {import("./agent-run.js").OwnCall} OwnCall */
 
 /**
  * @typedef {object} AgentTurn  a coding agent's harness turn, as Filament's sub-agent tools reach it
  * @property {(name: string, input: any, o?: { patienceMs?: number }) => Promise<{ text: string, isError?: boolean }>} call
  *   one of Filament's tools, as the agent called it
- * @property {(o?: { seal?: boolean, end?: boolean }) => string[]} take  what the agent has not heard yet — its
+ * @property {(o?: { seal?: boolean, end?: boolean, reserve?: (giveBack: () => void, ids?: string[]) => void }) => string[]} take  what the agent has not heard yet — its
  *   sub-agents' reports and Filament's own words for it, in words, each said on the run as the loop says it. `seal`: the agent works, so another agent's result comes as its
  *   envelope's line (EN-D1); without it the agent waits, and what is sealed opens first, oldest first. `end`: its turn
- *   would end — a result that came is opened, the sealed ones ahead of it; with none they stay sealed (EN-D13)
+ *   would end — a result that came is opened, the sealed ones ahead of it; with none they stay sealed (EN-D13).
+ *   `reserve`: let a rejected follow-up give back this take even if another take came meanwhile.
  * @property {() => void} unheard  what the newest take handed out never reached the agent: it goes with the next prompt
  * @property {() => Promise<void> | null} owes  what the turn may not end before
  * @property {() => string | null} [why]  what its wait waits for, where a flow its agent drives In place is of it
@@ -179,7 +187,7 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
   const textOf = (d) => (d.opened ? openedText(d) : d.text);
 
   /** @type {AgentInbox["take"]} */
-  const take = ({ seal = false, end = false } = {}) => {
+  const take = ({ seal = false, end = false, reserve } = {}) => {
     // An agent that cannot open an envelope takes every result whole, the sealed ones first (EN-D10).
     const due = door.inbox.take(opens() ? { seal, end } : {});
     let sealedNow = 0;
@@ -231,6 +239,8 @@ export function createAgentInbox({ door, emit, note, mailbox, reach, handOver = 
       note(`agent: what landed came while a task of the agent's own ran — Filament said which, and how to take it up first`);
     }
     handed = [...kept, ...due, ...after];
+    const batch = handed;
+    if (batch.length) reserve?.(() => pending.unshift(...batch.splice(0)), batch.map(deliveryId));
     return handed.map(textOf);
   };
   /** @type {AgentInbox["arrival"]} */

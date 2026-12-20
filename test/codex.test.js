@@ -7,7 +7,7 @@
 // card, and two chats on one app-server kept apart; and everything Filament sends or reads held to the pinned protocol.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FIXTURES } from "./helpers/app.js";
@@ -888,34 +888,164 @@ describe("Codex's bridge against a fake app-server", () => {
     assert.equal(sent("cx-tools", "turn/start").at(-1).params.input[0].text, "u2");
   });
 
-  test("a refused developer archive seed reaches one start with the person's message and does not block the next", async () => {
+  test("refused archive history stays due and is accepted once on retry, never as user input", async () => {
     const up = fake("cx-noarch", {}, { FAKE_CODEX_INJECT_FAIL: "1" });
     /** @type {any} */ (bridge).archivedTranscript = () => ({ text: "User: apple\n\nAssistant: received", view: "chat", turns: 1, tokens: 9, dropped: 0 });
     try {
-      const { out } = await send(up, "citrus", { conversationId: up.id, history: echoed("apple") });
-      assert.match(out.notes.join("\n"), /user role.*Codex refused.*invalid items/);
-      const first = sent(up.id, "turn/start")[0].params.input[0].text;
-      assert.equal(first.split("User: apple").length, 2);
-      assert.match(first, /Latest user message:\n\ncitrus$/);
+      const opts = { conversationId: up.id, history: echoed("apple") };
+      await assert.rejects(send(up, "citrus", opts), { code: "CODEX_DELIVERY_REFUSED", message: /earlier conversation as history.*invalid items/ });
+      assert.equal(sent(up.id, "turn/start").length, 0);
+      const first = sent(up.id, "thread/inject_items")[0].params;
+      assert.equal(first.items[0].role, "developer");
+      bridge.letGo(up.id);
+      up.acp.env.FAKE_CODEX_INJECT_FAIL = "0";
+      await send(up, "citrus", opts);
       await send(up, "next", { conversationId: up.id, history: echoed("apple", "citrus") });
-      assert.equal(sent(up.id, "thread/inject_items").length, 1);
-      assert.equal(sent(up.id, "turn/start")[1].params.input[0].text, "next");
+      assert.deepEqual(sent(up.id, "thread/inject_items").map(m => m.params), [first, first]);
+      assert.deepEqual(sent(up.id, "turn/start").map(m => m.params.input[0].text), ["citrus", "next"]);
+      assert.equal(sent(up.id, "thread/start").length, 1);
     } finally {
       /** @type {any} */ (bridge).archivedTranscript = null;
     }
   });
 
-  test("history Codex will not take as items goes in the prompt instead", async () => {
-    const up = fake("cx-noinject", {}, { FAKE_CODEX_INJECT_FAIL: "1" });
-    const b = await send(up, "now", { conversationId: "c-noinject", history: [{ role: "user", content: "before" }, { role: "assistant", content: "earlier answer" }] });
-    assert.equal(
-      sent("cx-noinject", "turn/start")[0].params.input[0].text,
-      "Earlier conversation (from another assistant; continue it, do not repeat it):\n\n### User\nbefore\n\n### Assistant\nearlier answer\n\n---\nLatest user message:\n\nnow",
-    );
-    assert.ok(
-      b.out.notes.includes("codex: seeded with the client's 2 earlier message(s) (no archived turns for this chat), in the user role (Codex refused them as history: invalid items)"),
-      b.out.notes.join("\n"),
-    );
+  test("a refused seed or catch-up stops before the current job, even if injection is unsupported", async () => {
+    for (const mode of ["1", "unsupported"]) {
+      const up = fake("cx-noinject-" + mode, {}, { FAKE_CODEX_INJECT_FAIL: mode });
+      const first = mode === "1" ? [] : echoed("initial");
+      if (first.length) await send(up, "initial", { conversationId: up.id });
+      const person = mode === "1" ? "" : "Go ahead.";
+      await assert.rejects(send(up, "job", {
+        conversationId: up.id, history: [...first, ...echoed("before")],
+        context: { standing: [], prompt: [], authored: { person, filament: ["job"] } },
+      }), { code: "CODEX_DELIVERY_REFUSED", message: mode === "1" ? /as history/ : /Update Codex/ });
+      const attempts = sent(up.id, "thread/inject_items");
+      assert.equal(attempts.length, 1);
+      assert.deepEqual(attempts[0].params.items.map((/** @type {any} */ i) => i.role), ["user", "assistant"]);
+      assert.deepEqual(sent(up.id, "turn/start").map(m => m.params.input[0].text), first.length ? ["initial"] : []);
+    }
+  });
+
+  test("a late history acknowledgment after Stop releases the pause without resending history", async () => {
+    const gate = mkdtempSync(join(dir, "history-"));
+    const up = fake("cx-late-history", {}, { FAKE_CODEX_TICK_DIR: gate });
+    const stop = new AbortController();
+    const opts = { conversationId: up.id, history: echoed("prior") };
+    writeFileSync(join(gate, "hold-history"), "");
+    const pending = send(up, "now", { ...opts, signal: stop.signal });
+    await until(() => existsSync(join(gate, "at-history")), "Codex to receive the seed");
+    stop.abort();
+    assert.equal((await pending).out.stopReason, "cancelled");
+    const thread = bridge.peekByRequest({ upstream: up, conversationId: up.id, format: "anthropic", body: body("now", opts.history) });
+    assert.ok(thread?.unconfirmed);
+    assert.equal(sent(up.id, "turn/start").length, 0);
+    renameSync(join(gate, "hold-history"), join(gate, "released"));
+    await until(() => !thread.unconfirmed && thread.seenUserTurns === 1, "the late receipt");
+    const { out } = await send(up, "now", opts);
+    assert.equal(out.sessionId, thread.sessionId);
+    assert.equal(sent(up.id, "thread/inject_items").length, 1);
+    assert.equal(sent(up.id, "turn/start").length, 1);
+  });
+
+  test("the thread map already protects a pending job while Codex is still answering history and turn/start", async () => {
+    const gate = mkdtempSync(join(dir, "job-receipt-"));
+    const up = fake("cx-in-flight", {}, { FAKE_CODEX_TICK_DIR: gate });
+    const file = join(gate, "thread-map.json");
+    const b = new CodexBridge({ log: quiet, stateFile: file });
+    const phases = ["history", "start"];
+    for (const phase of phases) writeFileSync(join(gate, "hold-" + phase), "");
+    const pending = b.run({
+      upstream: up, modelId: "gpt-6-astra", format: "anthropic", body: body("Go ahead.", echoed("earlier")), conversationId: up.id, onEvent: () => {},
+      context: { standing: [], prompt: [], authored: { person: "Go ahead.", filament: ["check this job"], ids: ["job-1"] } },
+    });
+    try {
+      for (const phase of phases) {
+        await until(() => existsSync(join(gate, "at-" + phase)), "pending " + phase);
+        // Read what a new process would see, without a graceful shutdown to flush pending writes.
+        const [saved] = Object.values(JSON.parse(readFileSync(file, "utf8")).conversations);
+        assert.match(saved.unconfirmed, phase === "history" ? /history/ : /turn start/);
+        if (phase === "start") {
+          assert.equal(saved.seenUserTurns, 1);
+          assert.equal(saved.placed.items.length, 1);
+        }
+        renameSync(join(gate, "hold-" + phase), join(gate, "released-" + phase));
+      }
+      await pending;
+    } finally {
+      for (const phase of phases) if (existsSync(join(gate, "hold-" + phase))) renameSync(join(gate, "hold-" + phase), join(gate, "released-" + phase));
+      await pending.catch(() => {});
+      await b.shutdown();
+    }
+  });
+
+  for (const stage of ["injection", "start"]) test(`a lost ${stage} reply pauses delivery on the same thread across restart`, async () => {
+    const up = fake("cx-unconfirmed-" + stage, {}, stage === "injection" ? { FAKE_CODEX_INJECT_FAIL: "exit" } : { FAKE_CODEX_TURN_START_EXIT: "1" });
+    const file = join(dir, "unknown-delivery-" + stage + ".json");
+    const opts = {
+      upstream: up, modelId: "gpt-6-astra", format: "anthropic", body: body("job"), conversationId: up.id, onEvent: () => {},
+      context: { standing: [], prompt: [], authored: { person: "Go ahead.", filament: ["job"] } },
+    };
+    for (let i = 0; i < 2; i++) {
+      const b = new CodexBridge({ log: quiet, stateFile: file });
+      try {
+        await assert.rejects(b.run(opts), { code: "CODEX_DELIVERY_UNKNOWN", message: /paused to avoid repeating work/ });
+      } finally {
+        await b.shutdown();
+      }
+    }
+    assert.equal(sent(up.id, "thread/start").length, 1);
+    assert.equal(sent(up.id, "thread/inject_items").length, 1);
+    assert.equal(sent(up.id, "turn/start").length, stage === "injection" ? 0 : 1);
+    const reset = new CodexBridge({ log: quiet, stateFile: file });
+    try {
+      const paused = reset.peekByRequest(opts);
+      assert.ok(paused?.unconfirmed);
+      // A plain reset forgets the thread. One with a compaction hands the replacement its new base.
+      if (stage === "injection") assert.equal(reset.forgetByRequest(opts), true);
+      Object.assign(up.acp.env, { FAKE_CODEX_INJECT_FAIL: "0", FAKE_CODEX_TURN_START_EXIT: "0" });
+      const headers = stage === "start" ? { "x-filament-compaction": "7" } : {};
+      const fresh = await reset.run({ ...opts, body: body("start over"), context: null, headers });
+      assert.notEqual(fresh.sessionId, paused.sessionId);
+      assert.equal(fresh.text, "Echo: start over");
+      assert.equal(sent(up.id, "thread/inject_items").length, 1, "the uncertain job was never replayed");
+    } finally {
+      await reset.shutdown();
+    }
+  });
+
+  test("accepted history and notices survive a refused start, including a restart and a new queued item", async () => {
+    const up = fake("cx-placed", {}, { FAKE_CODEX_VERSION: "0.177.1", FAKE_CODEX_TIERS: "refuse" });
+    const file = join(dir, "placed.json");
+    const person = "Go ahead.";
+    const request = {
+      upstream: up, modelId: "gpt-6-astra", format: "anthropic", body: body(person, echoed("prior")), conversationId: up.id, onEvent: () => {},
+      context: { standing: [], prompt: [], authored: { person, filament: ["run A"], ids: ["A"] } },
+    };
+    let b = new CodexBridge({ log: quiet, stateFile: file });
+    try {
+      await assert.rejects(b.run({ ...request, codexSpeed: "fast" }), /Fast unavailable/);
+      const conv = [...b.convs.values()][0];
+      assert.equal(conv.seenUserTurns, 1);
+      assert.equal(conv.placed?.at, 2);
+      await b.shutdown();
+      b = new CodexBridge({ log: quiet, stateFile: file });
+      request.context.authored.filament.push("run B");
+      request.context.authored.ids.push("B");
+      await b.run(request);
+      const attempts = sent(up.id, "thread/inject_items");
+      assert.equal(attempts.length, 3, "the history, then A, then B");
+      assert.deepEqual(attempts.map(m => m.params.items.map((/** @type {any} */ i) => i.role)), [["user", "assistant"], ["developer"], ["developer"]]);
+      assert.match(JSON.stringify(attempts[1].params.items), /run A/);
+      assert.doesNotMatch(JSON.stringify(attempts[2].params.items), /run A/);
+      assert.match(JSON.stringify(attempts[2].params.items), /run B/);
+      assert.deepEqual(sent(up.id, "turn/start").map(m => m.params.input[0].text), [person, person]);
+      const resumed = [...b.convs.values()][0];
+      assert.equal(resumed.sessionId, conv.sessionId);
+      assert.equal(resumed.seenUserTurns, 2);
+      assert.equal(resumed.placed, undefined);
+    } finally {
+      await b.shutdown();
+    }
   });
 
   // (fails before: yes — Codex installed but stopping at its start (its state folder) was told to install Codex;

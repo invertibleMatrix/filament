@@ -121,6 +121,7 @@
  *   askOn?: (door: string, form: any, o?: { signal?: AbortSignal | null }) => Promise<any>,
  *   liveOn?: (door: string) => boolean,
  *   judgesAtDoor?: boolean,
+ *   separateDelivery?: boolean,
  *   permitOn?: (door: string, agent: { id: string, name: string }, calls: { name: string, input: Record<string, any>, reads?: boolean }[], what: string, o?: { signal?: AbortSignal | null }) => Promise<unknown>,
  *   listen?: (opts: any) => Promise<any>,
  *   turnForRequest: (args: any) => any,

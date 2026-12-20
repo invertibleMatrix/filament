@@ -1233,28 +1233,37 @@ export class TurnBridge {
    * compacted and nothing goes on without the conversation: the refusal is the turn's. Any other failure, or one
    * after a stop, is the turn's.
    * @param {any} e @param {any} opts  the turn's @param {LiveTurn} turn
-   * @param {{ drop: () => void, again: (o: { bare: true } | { body: any, headers: Record<string, string> }) => Promise<any>, session: string }} o
+   * @param {{ drop: () => void, again: (o: { bare: true } | { body: any, headers: Record<string, string> }) => Promise<any>, session: string, requireHistory?: boolean }} o
    *   `drop` lets the refused session go, `again` runs the turn once more — bare, or as the request `reseed` made;
-   *   `session` is what the agent's session is called
+   *   `session` is what the agent's session is called. With `requireHistory`, keep the thread until there is a
+   *   compacted replacement to try and never restart without the earlier conversation.
    */
-  async retrySeed(e, opts, turn, { drop, again, session }) {
+  async retrySeed(e, opts, turn, { drop, again, session, requireHistory = false }) {
     /** Whether a failure is the seed refused for its size, the turn not stopped. @param {any} x */
     const refused = (x) => !!x?.seededUnanswered && classifyFailure(x).kind === "overflow" && !opts.signal?.aborted;
     if (!refused(e)) throw e;
-    drop();
+    if (!requireHistory) drop();
     // The most its context takes, where its refusal names it: the window it works in, said by the agent itself.
     const told = overflowSaid(e);
     if (told.max) opts.windowSaid?.(told.max);
     const who = agentTitle(opts.upstream);
     /** @param {string} words */
     const say = (words) => turn.emit({ type: "text", own: true, text: `_filament: ${words}._\n\n` });
+    /** @param {string} why @param {any} cause */
+    const stopped = (why, cause) => {
+      const message = `${why}. The earlier conversation is required. Compact it or explicitly start a new chat before retrying.`;
+      say(message);
+      throw Object.assign(new Error(message, { cause }), { code: "CODEX_DELIVERY_REFUSED" });
+    };
     /** @type {Reseed | "ask" | null} */
     const reseed = opts.reseed || null;
     if (reseed === "ask") {
+      if (requireHistory) return stopped(`The earlier conversation was too long for ${who} and this session asks before compacting`, e);
       say(`the earlier conversation was too long for ${who} to take in. Nothing was compacted, and nothing was sent without it: this session asks before it makes room (context.compaction.mode)`);
       throw e;
     }
     if (!reseed) {
+      if (requireHistory) return stopped(`The earlier conversation was too long for ${who}`, e);
       say(`the earlier conversation was too long for ${who} to take in, so it goes on without it, in a new ${session}`);
       return again({ bare: true });
     }
@@ -1262,6 +1271,7 @@ export class TurnBridge {
     const made = await reseed(told).catch((/** @type {any} */ x) => ({ error: String(x?.message || x) }));
     if (opts.signal?.aborted) throw e;
     if ("error" in made) {
+      if (requireHistory) return stopped(`The compaction made no room (${made.error})`, e);
       if ("stop" in made && made.stop) {
         say(made.error);
         throw e;
@@ -1269,10 +1279,12 @@ export class TurnBridge {
       say(`the compaction made no room (${made.error}), so it goes on without the earlier conversation, in a new ${session}`);
       return again({ bare: true });
     }
+    if (requireHistory) drop();
     try {
       return await again({ body: made.body, headers: made.headers });
     } catch (/** @type {any} */ e2) {
       if (!refused(e2)) throw e2;
+      if (requireHistory) return stopped(`The compacted conversation was still too long for ${who}`, e2);
       drop();
       say(`compacted, the earlier conversation was still too long for ${who} to take in, so it goes on without it, in a new ${session}`);
       return again({ bare: true });

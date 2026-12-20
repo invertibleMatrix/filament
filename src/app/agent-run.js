@@ -1800,9 +1800,17 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     prompted(text, spans, alone = []) {
       if (closing) return;
       readyAt = now();
+      const at = steers.length;
       if (text) took(text, [], undefined, spans || true, alone);
       anew = true;
       go("planning", "Filament's words to the agent", { woke: true });
+      // A bridge can refuse the follow-up before its model reads it. The actual prompt stays
+      // queued. Remove just this entry from the archive, preserving any steers that followed it.
+      const prompt = text && steers[at];
+      if (prompt) return () => {
+        const i = steers.indexOf(prompt);
+        if (i >= 0) steers.splice(i, 1);
+      };
     },
     /**
      * The folder changed by a hand that is none of the agent's own calls — its team's: a worker's change Filament

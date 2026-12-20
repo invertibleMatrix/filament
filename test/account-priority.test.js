@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { chromePage, chromeSkip } from "./helpers/chrome-page.js";
 import { runningShellsOf, startCommandShell } from "../src/adapters/tools/hands.js";
-import { agentCause } from "../src/adapters/agents/acp/failures.js";
+import { agentCause, classifyFailure, saysSignedOut } from "../src/adapters/agents/acp/failures.js";
 import { claudeIdentity, claudeWindow, planStop } from "../src/core/agent-limits.js";
 import { chooseModel, effortOf } from "../src/core/model-choice.js";
 import { buildFamilies } from "../src/core/model-families.js";
@@ -120,11 +120,14 @@ async function chat(t, scenario) {
           FAKE_CODEX_VERSION: "0.177.1",
           ...(scenario.blocked && i ? { CODEX_HOME: home } : {}),
           FAKE_CODEX_SEEN: logs[i],
+          ...(scenario.injection && !i ? { FAKE_CODEX_INJECT_FAIL: scenario.injection, FAKE_CODEX_CALLS: calls, FAKE_CODEX_HOOKS: "0" } : {}),
+          ...(scenario.refuseWake && !i ? { FAKE_CODEX_EMPTY_FAIL: "job" } : {}),
           ...(scenario.speed ? {
             FAKE_CODEX_THREAD_TIER: "priority",
             ...(!i || !scenario.noFast ? { FAKE_CODEX_TIERS: "1" } : {}),
             ...(i ? { FAKE_CODEX_CALLS: calls } : {}),
           } : {}),
+          ...(scenario.refuseFast && !i ? { FAKE_CODEX_TIERS: "refuse", FAKE_CODEX_CALLS: calls, FAKE_CODEX_HOOKS: "0" } : {}),
           ...((scenario.edit || scenario.logReplies) && i ? { FAKE_CODEX_LOG_ACTIONS: "1" } : {}),
           ...(scenario.edit && !i ? { FAKE_CODEX_WRITE_ONCE: join(project, "amber.txt") } : {}),
           ...(scenario.changeOnOpen && i === 1 ? { FAKE_CODEX_TIERS: "change-on-open" } : {}),
@@ -239,6 +242,173 @@ for (const part of ["work", "receipt"]) test("a failed " + part + " save cannot 
 
 const priority = ["codex-personal", "codex-work"];
 const promptCounts = (logs) => logs.map((path) => !existsSync(path) ? 0 : readFileSync(path, "utf8").trim().split("\n").filter((line) => JSON.parse(line).what === "prompt").length);
+
+test("Codex delivery errors take precedence over account and context words in the underlying RPC error", () => {
+  for (const code of ["CODEX_DELIVERY_REFUSED", "CODEX_DELIVERY_UNKNOWN"]) {
+    const e = Object.assign(new Error("unauthorized, please sign in, context window full"), { code });
+    assert.deepEqual(classifyFailure(e), { kind: "refusal", retryable: false, cools: false });
+    assert.equal(agentCause(e), null);
+    assert.equal(saysSignedOut(e), false);
+  }
+});
+
+for (const injection of ["1", "exit"]) test("Codex delivery " + (injection === "1" ? "refused" : "unconfirmed") + " with a queued report keeps it pending and starts no backup", async (t) => {
+  const { app, id, logs, calls } = await chat(t, { injection, backup: true, failover: true });
+  const { subagents, sessions } = app.app;
+  const post = () => app.api("/api/sessions/" + id + "/turns", { method: "POST", body: { content: "read this report", stream: false } });
+  const injected = () => readFileSync(calls, "utf8").trim().split("\n").map((s) => JSON.parse(s)).filter((r) => r.method === "thread/inject_items" && JSON.stringify(r.params).includes("QUEUED-REPORT"));
+  subagents.tell(id, { text: "[Filament: t1 is done, QUEUED-REPORT]", from: "", description: "the task graph", spends: [], wrote: false, wakes: false });
+  const res = await post();
+  const message = await res.text();
+  assert.equal(res.status, 400, message);
+  assert.equal(res.headers.get("x-should-retry"), "false");
+  assert.match(message, injection === "1" ? /Codex refused/ : /Codex did not confirm/);
+  await until(() => !sessions.running().includes(id), "the failed send to release the chat");
+  assert.equal(subagents.queued(id), 1);
+  assert.deepEqual(promptCounts(logs), [0, 0]);
+  assert.equal(injected().length, 1);
+  const row = app.app.memory.archive?.turnBodies(id).at(-1);
+  assert.equal(row?.meta.deliveryFailed, injection === "1" ? "refused" : "unknown");
+  assert.equal(row?.meta.carried, undefined);
+  // Restart Codex with the fault cleared. An unknown delivery still belongs to that thread.
+  const { config } = await (await app.api("/api/state")).json();
+  delete config.upstreams.find((u) => u.id === "codex-personal").acp.env.FAKE_CODEX_INJECT_FAIL;
+  const put = await app.api("/api/config", { method: "PUT", body: config });
+  assert.equal(put.status, 200, await put.text());
+  app.app.codex.letGo("codex-personal");
+  const retry = await post();
+  assert.equal(retry.status, injection === "1" ? 200 : 400, await retry.text());
+  await until(() => !sessions.running().includes(id), "the retry to release the chat");
+  assert.equal(subagents.queued(id), injection === "1" ? 0 : 1);
+  assert.deepEqual(promptCounts(logs), injection === "1" ? [1, 0] : [0, 0]);
+  assert.equal(injected().length, injection === "1" ? 2 : 1);
+});
+
+test("Codex delivery lost during live steering pauses the thread and keeps the report across reconnection", { timeout: 30_000 }, async (t) => {
+  const { app, id, logs, gate, calls } = await chat(t, { injection: "exit", backup: true, failover: true });
+  const { sessions, subagents, memory, codex } = app.app;
+  const post = (content) => app.api("/api/sessions/" + id + "/turns", { method: "POST", body: { content, stream: false } });
+  const answer = post("~waitfor " + gate);
+  try {
+    await until(() => promptCounts(logs)[0] === 1, "Codex to start the turn");
+    subagents.tell(id, { text: "[Filament: t4 is done, LIVE-REPORT]", from: "", description: "the task graph", spends: [], wrote: false, wakes: false });
+    await until(() => readFileSync(calls, "utf8").includes("LIVE-REPORT"), "the server to receive the live report");
+  } finally {
+    writeFileSync(gate, "");
+  }
+  const res = await answer;
+  assert.match(await res.text(), /Codex did not confirm .*during the running turn/);
+  await until(() => !sessions.running().includes(id), "the live delivery failure to release the chat");
+  assert.equal(memory.archive?.turnBodies(id).at(-1)?.meta.followDeliveryFailed, "unknown");
+  assert.equal(subagents.queued(id), 1);
+  const { config } = await (await app.api("/api/state")).json();
+  delete config.upstreams.find((u) => u.id === "codex-personal").acp.env.FAKE_CODEX_INJECT_FAIL;
+  const put = await app.api("/api/config", { method: "PUT", body: config });
+  assert.equal(put.status, 200, await put.text());
+  codex.letGo("codex-personal");
+  codex.sweep(Date.now() + 31 * 24 * 3600_000);
+  const retry = await post("continue");
+  assert.match(await retry.text(), /Codex did not confirm .*during the running turn/);
+  await until(() => !sessions.running().includes(id), "the paused retry to finish");
+  assert.equal(subagents.queued(id), 1);
+  assert.deepEqual(promptCounts(logs), [1, 0]);
+  assert.equal(readFileSync(calls, "utf8").trim().split("\n").filter(line => line.includes("LIVE-REPORT")).length, 1);
+});
+
+test("Codex delivery accepted before a Speed refusal stays queued but is not injected twice", async (t) => {
+  const { app, id, logs, calls } = await chat(t, { refuseFast: true, backup: true, failover: true });
+  const { subagents, sessions, memory } = app.app;
+  await (await app.api("/api/models?all=1&refresh=1")).text();
+  const post = (codexSpeed) => app.api("/api/sessions/" + id + "/turns", { method: "POST", body: {
+    content: "read this report", stream: false, settingsPatch: { model: { codexSpeed } },
+  } });
+  subagents.tell(id, { text: "[Filament: t1 is done, FAST-REPORT]", from: "", description: "the task graph", spends: [], wrote: false, wakes: false });
+  const res = await post("fast");
+  assert.match(await res.text(), /Fast unavailable/);
+  await until(() => !sessions.running().includes(id), "the refused start to release the chat");
+  assert.equal(memory.archive?.turnBodies(id).at(-1)?.meta.deliveryFailed, "refused");
+  assert.equal(subagents.queued(id), 1);
+  assert.deepEqual(promptCounts(logs), [1, 0], "only the refused Fast start");
+  const retry = await post("standard");
+  assert.equal(retry.status, 200, await retry.text());
+  await until(() => !sessions.running().includes(id), "the retry to release the chat");
+  assert.equal(subagents.queued(id), 0);
+  assert.deepEqual(promptCounts(logs), [2, 0], "one new start at Standard");
+  const heard = readFileSync(calls, "utf8").trim().split("\n").map((s) => JSON.parse(s));
+  assert.equal(heard.filter((r) => r.method === "thread/inject_items" && JSON.stringify(r.params).includes("FAST-REPORT")).length, 1);
+});
+
+for (const accepted of [false, true]) test("Codex delivery " + (accepted
+  ? "accepted before a refused follow-up start can be repacked without reinjecting either report"
+  : "refused after the first prompt returns only the new report to the queue"), async (t) => {
+  const { app, id, logs, gate, calls } = await chat(t, { injection: accepted ? "running" : "1", refuseWake: accepted, backup: true, failover: true });
+  const { sessions, subagents } = app.app;
+  const answer = app.api("/api/sessions/" + id + "/turns", { method: "POST", body: { content: "~waitfor " + gate, stream: false } });
+  try {
+    await until(() => promptCounts(logs)[0] === 1, "the first Codex prompt");
+    subagents.tell(id, { text: "[Filament: t2 is done, FOLLOW-UP-REPORT]", from: "", description: "the task graph", spends: [], wrote: false, wakes: false });
+    if (accepted) subagents.tell(id, { text: "[Filament: t3 is done, SECOND-REPORT]", from: "", description: "the task graph", spends: [], wrote: false, wakes: false });
+    if (accepted) await until(() => readFileSync(calls, "utf8").includes("SECOND-REPORT"), "the active turn to refuse steering");
+  } finally {
+    writeFileSync(gate, "");
+  }
+  const res = await answer;
+  const message = await res.text();
+  assert.match(message, /Codex refused/);
+  await until(() => !sessions.running().includes(id), "the rejected follow-up to finish");
+  assert.deepEqual(promptCounts(logs), [1, 0]);
+  assert.equal(subagents.queued(id), accepted ? 2 : 1);
+  const row = app.app.memory.archive?.turnBodies(id).at(-1);
+  assert.equal(row?.meta.followDeliveryFailed, "refused");
+  assert.equal(row?.meta.deliveryFailed, undefined);
+  assert.match(JSON.stringify(row?.work), /Waited\./);
+  assert.doesNotMatch(JSON.stringify(row?.work), /FOLLOW-UP-REPORT|SECOND-REPORT/);
+  assert.match(readFileSync(calls, "utf8"), /FOLLOW-UP-REPORT/);
+  if (!accepted) return;
+  const retry = await app.api("/api/sessions/" + id + "/turns", { method: "POST", body: { content: "read the reports", stream: false } });
+  assert.equal(retry.status, 200, await retry.text());
+  await until(() => !sessions.running().includes(id), "the new turn to finish");
+  assert.equal(subagents.queued(id), 0);
+  assert.deepEqual(promptCounts(logs), [2, 0]);
+  const heard = readFileSync(logs[0], "utf8").trim().split("\n").map((s) => JSON.parse(s));
+  const injections = heard.filter((r) => r.what === "beside").map(r => r.text);
+  assert.equal(injections.filter(s => s.includes("FOLLOW-UP-REPORT")).length, 1);
+  assert.equal(injections.filter(s => s.includes("SECOND-REPORT")).length, 1);
+});
+
+test("Codex delivery refused just after an early compaction returns the interrupted report to the queue", { timeout: 30_000 }, async (t) => {
+  const { app, id, logs } = await chat(t, { injection: "running", backup: true, failover: true });
+  const { sessions, subagents } = app.app;
+  subagents.tell(id, { text: "[Filament: t1 is done, CUT-REPORT]", from: "", description: "the task graph", spends: [], wrote: false, wakes: false });
+  const res = await app.api("/api/sessions/" + id + "/turns", { method: "POST", body: { content: "~steer ~compactfirst", stream: true, runEvents: true } });
+  assert.match(await res.text(), /Codex refused/);
+  await until(() => !sessions.running().includes(id), "Codex to stop after its early compaction");
+  assert.deepEqual(promptCounts(logs), [1, 0]);
+  assert.equal(subagents.queued(id), 1);
+  assert.equal(app.app.memory.archive?.turnBodies(id).at(-1)?.meta.deliveryFailed, "refused");
+});
+
+test("Codex delivery of a wake that goes unconfirmed keeps the report queued without scheduling an automatic retry", async (t) => {
+  const { app, id, logs } = await chat(t, { backup: true, failover: true });
+  const { sessions, subagents, events, memory } = app.app;
+  const first = await app.api("/api/sessions/" + id + "/turns", { method: "POST", body: { content: "begin", stream: false } });
+  assert.equal(first.status, 200, await first.text());
+  await until(() => !sessions.running().includes(id), "the first turn to finish");
+  const { config } = await (await app.api("/api/state")).json();
+  config.upstreams.find((u) => u.id === "codex-personal").acp.env.FAKE_CODEX_INJECT_FAIL = "exit";
+  const put = await app.api("/api/config", { method: "PUT", body: config });
+  assert.equal(put.status, 200, await put.text());
+  app.app.codex.letGo("codex-personal");
+  const waits = [];
+  t.after(events.subscribe("turns", (event) => {
+    if (event.type === "wake-again" && event.chainId === id && event.wakeAgain?.at) waits.push(event.wakeAgain.at);
+  }));
+  subagents.tell(id, { text: "[Filament: t3 is done, WAKE-REPORT]", from: "", description: "the task graph", spends: [], wrote: false, wakes: true });
+  await until(() => memory.archive?.turnBodies(id).at(-1)?.meta.deliveryFailed === "unknown" && !sessions.running().includes(id), "the failed wake to restore its report");
+  assert.equal(subagents.queued(id), 1);
+  assert.deepEqual(promptCounts(logs), [1, 0]);
+  assert.deepEqual(waits, []);
+});
 
 for (const scenario of [
   { name: "choose work first", order: [...priority].reverse(), counts: [0, 1], owner: "work" },

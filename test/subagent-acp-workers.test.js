@@ -257,7 +257,8 @@ before(async () => {
   git("commit", "-qm", "init");
   up = await fakeUpstream(async (call) => {
     const b = call.body || {};
-    const all = JSON.stringify(b.messages || []);
+    // The briefing can quote a previous test's command. Only the conversation drives the fake.
+    const all = JSON.stringify(b.messages || [], (_, v) => v?.type === "text" && /^<filament-memory kind="briefing">/.test(v.text) ? undefined : v);
     const model = String(b.model || "");
     const blocks = (/** @type {any[]} */ list, stop = "end_turn") => anthropicReply("", { model, stop, blocks: list, usage: { input_tokens: 5, output_tokens: 3 } });
     const say = (/** @type {string} */ text) => blocks([{ type: "text", text }]);

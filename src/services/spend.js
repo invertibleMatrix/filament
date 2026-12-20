@@ -33,6 +33,8 @@ export function usageOf(chain, teams = null) {
     cacheWrite: num(s.cacheWriteTokens),
     // the writes kept an hour, out of `cacheWrite`: they cost twice the input price
     cacheWrite1h: num(s.cacheWrite1hTokens),
+    ...(s.cacheWrite30mTokens != null ? { cacheWrite30m: num(s.cacheWrite30mTokens) } : {}),
+    ...(s.cacheWrite12hTokens != null ? { cacheWrite12h: num(s.cacheWrite12hTokens) } : {}),
     ...(s.cacheSeenTokens != null ? { cacheSeen: num(s.cacheSeenTokens) } : {}),
     savedUsd: num(s.savedUsd),
     unpriced: num(s.unpricedRequests),

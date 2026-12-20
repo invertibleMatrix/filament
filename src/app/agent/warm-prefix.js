@@ -8,15 +8,25 @@ import { promptChoice, promptEdit } from "../../services/memory/prompt-settings.
 export { promptChoice };
 import { buildPrint } from "./prefix.js";
 import { PROMPT } from "./prompt.js";
-import { SYSTEM_LAYOUT, systemSent } from "./system.js";
+import { SYSTEM_LAYOUT, laidOut } from "./system.js";
 
 const digest = value => sha256(JSON.stringify(value));
 
-// The system as it goes out: a chat with no memory part sends the same bytes in either layout.
-const sentBytes = p => digest([systemSent(p.request, p.system), [...p.tools, ...p.memory]]);
+// The system as it goes out in `layout`, and what rides the head of the conversation from layout 3: a chat with no
+// memory part sends the same bytes in every layout, and one in layout 2 the bytes it was kept by.
+const sentBytes = (p, layout = SYSTEM_LAYOUT) => {
+  const { system, head } = laidOut(p.request, p.system, layout);
+  return digest(head ? [system, [...p.tools, ...p.memory], head] : [system, [...p.tools, ...p.memory]]);
+};
 
-/** Whether a prefix held in a layout before `SYSTEM_LAYOUT` carries memory's part, which the layout moves. @param {any} pin @param {any} held */
-const relaidBy = (pin, held) => !!pin && (pin.layout ?? 1) !== SYSTEM_LAYOUT && !!String(held?.request ?? "").trim();
+/**
+ * A prefix with memory first (layout 1), or a briefing still in the system prompt (layout 2),
+ * is migrated once. Chats without those bytes need no rewrite.
+ * @param {any} pin @param {any} held
+ */
+const relaidBy = (pin, held) => !!pin && !!held?.request && ((pin.layout ?? 1) < 2
+  ? !!String(held.request).trim()
+  : pin.layout < SYSTEM_LAYOUT && !!laidOut(held.request, held.system).head);
 
 /** The prefix kept under `hash`, undefined where it is missing or not what was kept. @param {any} archive @param {string} chain @param {string} hash */
 function keptPrefix(archive, chain, hash) {
@@ -33,7 +43,7 @@ function keptPrefix(archive, chain, hash) {
  * @param {any} archive @param {string} chain @param {any} pin
  */
 export function relaidOf(archive, chain, pin) {
-  return !!pin && (pin.layout ?? 1) !== SYSTEM_LAYOUT && relaidBy(pin, keptPrefix(archive, chain, pin.hash));
+  return !!pin && (pin.layout ?? 1) < SYSTEM_LAYOUT && relaidBy(pin, keptPrefix(archive, chain, pin.hash));
 }
 
 const toolNames = list => new Map(list.map(t => [t.name, JSON.stringify(t)]));
@@ -84,6 +94,9 @@ export function warmPrefix({ archive, chain, choice: snapshot = promptChoice(arc
   const rules = { overlay: digest(system.overlay), parallel: system.parallel, trailer: system.trailer, launches: digest(system.launches || "") };
   const current = { request: system.request, system: system.standing, tools, memory, names, rules };
   const hash = digest(current);
+  // The layout the chat's prefix went out in, which a request goes on in until an event lays it out anew; layout 1's
+  // memory part is written again (`relaidBy`), and without one its bytes are layout 2's.
+  const was = prior ? Math.max(2, Number(prior.layout) || 1) : SYSTEM_LAYOUT;
   const sent = sentBytes(current);
   const sameChoice = isDeepStrictEqual(prior?.choice, choice);
   /** @type {any} */
@@ -120,19 +133,24 @@ export function warmPrefix({ archive, chain, choice: snapshot = promptChoice(arc
     }
   } else if (told && !event && tell) note = "Filament: the tools and instructions match the descriptions above again.";
   const noChange = event === "update" && prior.sent === sent;
+  const rewrites = !!event && !noChange;
+  const layout = !prior || rewrites ? SYSTEM_LAYOUT : was;
+  // Where the request lays the head of the conversation out anew: its first message moves with the rewrite (turn.js).
+  const headOf = (/** @type {any} */ p, /** @type {number} */ l) => (p ? laidOut(p.request, p.system, l).head : "");
+  const headMoved = !!prior && rewrites && headOf(prior.hash === hash ? current : heldBody(), was) !== headOf(selected, layout);
   return {
-    ...selected, bindings, note, notice: note && !event ? { pin: prior.hash, hash } : undefined, event: noChange ? "" : event, held: selected !== current,
+    ...selected, bindings, note, notice: note && !event ? { pin: prior.hash, hash } : undefined, event: noChange ? "" : event, held: selected !== current, layout, headMoved,
     keep(request = selected.request) {
       // A prefix held from a layout before goes out in this one with the same bytes (none of memory's part, or `relaidBy`
       // made it an update): kept as this layout's, once.
-      const laid = prior?.layout === SYSTEM_LAYOUT;
+      const laid = prior?.layout === layout;
       if (selected !== current && sameChoice && !prior.written && laid) return true;
       if (selected === current && prior && !prior.unavailable && !event && prior.hash === hash &&
           sameChoice && !prior.written && request === current.request && laid) return true;
       const actual = request === current.request ? current : { ...current, request };
       let saved = selected !== current
-        ? { ...prior, choice, layout: SYSTEM_LAYOUT }
-        : { choice, values, build, context, head, remoteAccess, hash: actual === current ? hash : digest(actual), sent: actual === current ? sent : sentBytes(actual), layout: SYSTEM_LAYOUT };
+        ? { ...prior, choice, layout }
+        : { choice, values, build, context, head, remoteAccess, hash: actual === current ? hash : digest(actual), sent: sentBytes(actual, layout), layout };
       const changed = selected === current && (saved.hash !== prior?.hash || prior?.unavailable);
       try {
         return archive.transaction(() => {

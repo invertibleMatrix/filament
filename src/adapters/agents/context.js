@@ -59,10 +59,11 @@ import { isList } from "../../core/lists.js";
  *   for its prompt alone
  * @property {ContextBlock[]} standing
  * @property {ContextBlock[]} prompt
+ * @property {boolean} [deferBriefing]  a follow-up reusing the turn's original context, before memory can refresh it
  * @property {(before: object | null, current: object) => number} [agentPrompt]  previous delivery of the same interrupted message in this session
  * @property {import("../../core/wire/flatten.js").PersonBlocks | null} [personBlocks]
- * @property {{ filament: string[], person: string, wakeOnly?: boolean }} [authored]  the prompt before its two authors' words are joined
- * @property {{ ids: string[], cursor?: BriefingCursor, recordRecall?: () => void, changes: (prior: string[], held: string[], cursor?: BriefingCursor) => { text: string, said: string[], through?: BriefingCursor, carry?: string[], turn?: { before: string, after: string }, record: (recallOnly?: boolean) => void }, hook?: (text: string, mark: () => void) => void }} [memory]
+ * @property {{ filament: string[], person: string, wakeOnly?: boolean, required?: boolean, ids?: string[] }} [authored]  the prompt before its two authors' words are joined. Filament's work is required unless explicitly optional. Where known, its item IDs follow the same order as its words.
+ * @property {{ ids: string[], cursor?: BriefingCursor, recordRecall?: () => void, recordBriefing?: (placed: boolean) => void, changes: (prior: string[], held: string[], cursor?: BriefingCursor) => { text: string, said: string[], through?: BriefingCursor, carry?: string[], turn?: { before: string, after: string }, record: (recallOnly?: boolean) => void }, hook?: (text: string, mark: () => void) => void }} [memory]
  * @property {(text: string) => void} [repoHook]
  * @property {ContextBlock[]} [seeded]  the blocks for its prompt where that prompt opens a new session from Filament's
  *   copy of the chat (the bridge's seed), in place of `prompt`: what is said to a session that goes on may be untrue of
@@ -200,7 +201,7 @@ export function nextPrompt(conv, context, format, body, last) {
   const authored = authoredParts(content, true, parts);
   return {
     given, body: { ...body, messages: [...body.messages.slice(0, -1), message] },
-    last: flattenMessages(format, { messages: [message] })[0], context: { ...context, authored },
+    last: flattenMessages(format, { messages: [message] })[0], context: { ...context, authored: authored && { ...context?.authored, ...authored } },
     pictures: content.slice(parts.start, parts.end).some((/** @type {any} */ b) => b.type === "image"),
   };
 }
@@ -286,6 +287,8 @@ export function standingFor(context, given, held = false, state = null) {
   let blocks = context?.standing || [];
   if (context?.memory) blocks = blocks.map(b => b.seated ? { ...b, memoryIds: context.memory?.ids, memoryCursor: context.memory?.cursor } : b);
   if (own && state?.own && pinKey(state.own) !== pinKey(own.used)) blocks = [...blocks.slice(0, own.at), ...own.blocks(state.own), ...blocks.slice(own.at + own.count)];
+  if (context?.deferBriefing && state?.reseat)
+    blocks = blocks.filter(b => !b.seated || state.sys[b.id] || state.said[b.id]);
   return blocks.filter((b) => !b.tool || given(b.tool)).map((b) => (held && b.held ? { ...b, text: b.held } : b));
 }
 /**
@@ -316,12 +319,14 @@ export const standingText = (blocks) => (blocks.length ? [CONTEXT_HEAD, ...block
 
 /**
  * A session opened with the standing context in its system channel (`_meta.systemPrompt.append`, Codex's developer
- * instructions): the channel carries all of it now, and nothing said ahead of a prompt is needed any more.
- * @param {ContextState} state @param {ContextBlock[]} blocks
+ * instructions): the channel carries all of it now, and nothing said ahead of a prompt is needed any more — but what
+ * the channel leaves to the prompts (`heard`: memory's briefing, on Claude's and Antigravity's), which a session opened
+ * again with its history holds as a prompt said it.
+ * @param {ContextState} state @param {ContextBlock[]} blocks @param {readonly string[]} [heard]
  */
-export function openedWith(state, blocks) {
+export function openedWith(state, blocks, heard = []) {
   state.sys = Object.fromEntries(blocks.map((b) => [b.id, contextFingerprint(b)]));
-  state.said = {};
+  state.said = Object.fromEntries(Object.entries(state.said).filter(([id]) => heard.includes(id)));
   delete state.changes;
   delete state.changeCursor;
   delete state.left;
@@ -429,11 +434,14 @@ export function agentCompacted(conv) {
  * back right after: `steeringAgain`), else the blocks new or changed since, whole, and a line for each that went — in
  * the words it came with, one its system channel still carries said again after a compaction (`left`). A block the
  * session holds one of (`seated`) is said only where it has none, or where the agent compacted since a prompt last said
- * it and it is not the one the session was last given, on a channel memory knows (`reseat`). Null when nothing changed.
+ * it and it is not the one the session was last given, on a channel memory knows (`reseat`); one it has none of goes
+ * alone as it reads, the session's, no change of it. Null when nothing changed.
  * @param {ContextState} state @param {ContextBlock[]} blocks
+ * @param {boolean} [labelBriefing] Codex identifies Filament's developer items by their opening line, even when a
+ *   briefing is the only standing block in the item.
  * @returns {ContextUpdate | null}
  */
-export function contextUpdate(state, blocks) {
+export function contextUpdate(state, blocks, labelBriefing = false) {
   const known = { ...state.sys, ...state.said };
   const added = blocks.filter((b) => (b.seated && known[b.id] && !(state.reseat && b.memoryCursor) ? false : known[b.id]?.hash !== blockHash(b)));
   const left = Object.entries(state.left || {}).filter(([id, l]) => !l.said && !(id in known) && !blocks.some((b) => b.id === id));
@@ -441,17 +449,22 @@ export function contextUpdate(state, blocks) {
   if (!added.length && !removed.length) return null;
   const goneOf = (/** @type {string} */ id) => known[id]?.gone ?? state.left?.[id]?.gone ?? "";
   const whole = !Object.keys(state.sys).length && (state.anew === true || !Object.keys(state.said).length);
-  const text = whole
+  const held = !whole && !removed.length && added.every((b) => b.seated && !known[b.id]);
+  const text = whole || (held && labelBriefing)
     ? [CONTEXT_HEAD, ...added.map((b) => b.text.trim()), ...removed.map(goneOf)].join("\n\n")
-    : [UPDATE_HEAD, ...added.map((b) => b.text.trim()), ...removed.map(goneOf)].join("\n\n");
-  return { text, added: added.map((b) => b.id), removed, whole };
+    : held
+      ? added.map((b) => b.text.trim()).join("\n\n")
+      : [UPDATE_HEAD, ...added.map((b) => b.text.trim()), ...removed.map(goneOf)].join("\n\n");
+  return { text, added: added.map((b) => b.id), removed, whole: whole || held };
 }
 
 /**
  * The update reached the agent: its blocks are the session's now, said ahead of a prompt; the ones it said went are
  * gone from both — one its system channel carried kept as gone from it (`left`), whose words the channel holds still.
  * Where the agent compacted its context after the prompt (`compactedSince`), its summary may have dropped the blocks, so
- * they are not the session's: the next prompt says them again (HarnessV3-ACP AC-R4).
+ * they are not the session's: the next prompt says them again (HarnessV3-ACP AC-R4). A seated block a prompt memory did
+ * not measure said (`memoryCursor` none: the turn's next prompt after the agent compacted) leaves the one memory renews
+ * owed (`reseat`).
  * @param {ContextState} state @param {ContextBlock[]} blocks @param {ContextUpdate} update @param {boolean} [compactedSince]
  */
 export function said(state, blocks, update, compactedSince = false) {
@@ -467,7 +480,7 @@ export function said(state, blocks, update, compactedSince = false) {
   for (const b of blocks)
     if (update.added.includes(b.id)) {
       state.said[b.id] = contextFingerprint(b);
-      if (b.seated) delete state.reseat;
+      if (b.seated && b.memoryCursor) delete state.reseat;
     }
 }
 

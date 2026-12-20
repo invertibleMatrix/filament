@@ -13,7 +13,8 @@ import * as server from "../src/core/cache-facts.js";
 import * as page from "../src/ui/lib/cache-facts.js";
 import { usageFromAnthropic, usageFromOpenAI, usageFromResponses } from "../src/core/wire/usage.js";
 import { usageAndCost } from "../src/core/usage-cost.js";
-import { totalUsageOf } from "../src/app/memory-tools.js";
+import { clientUsageOf, totalUsageOf } from "../src/app/memory-tools.js";
+import { spendSplit } from "../src/ui/harness/widgets/spend.js";
 import { readUsage, turnUsage, readResultUsage } from "../src/adapters/agents/acp/updates.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { confirmedOf, KNOWN_AGENTS } from "../src/core/catalogues.js";
@@ -224,6 +225,34 @@ describe("the session's ledger, as the archive keeps it", () => {
   const chainOf = (key) => svc.archive.chainForKey(key, { project: "p", client: "harness", model: "m" }).id;
   /** A request's entry, as its close books it. @param {any} tokens @param {any} [over] */
   const entry = (tokens, over = {}) => ({ ...ledgerEntry({ id: "r", upstreamModel: "m", upstream: "u", tokens, cost: 0, listCost: 0.02, ...over }, null, true), at: over.at || 1000 });
+
+  test("Responses write buckets reach the session ledger, spend split and clock without adding to the prompt", () => {
+    const id = chainOf("n:responses-cache");
+    const write = { input: 1000, output: 50, cacheRead: 4000, cacheWrite: 7000, cacheWrite30m: 5000, cacheWrite12h: 2000 };
+    svc.spendAdd(id, entry(write, { cacheTtlMs: 300_000 }));
+    const u = usageOf(svc.archive.getChain(id));
+    assert.deepEqual([promptOf(u), u.cacheWrite30m, u.cacheWrite12h, u.last.ttlMs], [12000, 5000, 2000, 43_200_000]);
+    const parts = spendSplit(u, { input: 2, output: 8, cacheRead: 0.25, cacheWrite: 3, cacheWrite12h: 7 });
+    assert.equal(parts?.find(part => part.key === "write")?.usd, 0.029);
+    const read = { input: 100, cacheRead: 4000, cacheWrite: 0 };
+    svc.spendAdd(id, entry(read, { at: 3000, cacheTtlMs: 300_000 }));
+    assert.equal(usageOf(svc.archive.getChain(id)).last.ttlMs, 43_200_000);
+    svc.spendAdd(id, entry(read, { at: 4000, upstream: "other", cacheTtlMs: 300_000 }));
+    assert.equal(usageOf(svc.archive.getChain(id)).last.ttlMs, 300_000);
+    svc.spendAdd(id, entry({ ...write, cacheWrite30m: 7000, cacheWrite12h: 0 }, { at: 5000 }));
+    assert.equal(usageOf(svc.archive.getChain(id)).last.ttlMs, 1_800_000);
+  });
+
+  test("memory rounds bill every provider write and return the first prompt's exact split to the client", () => {
+    const details = { cached_tokens: 4000, cache_write_tokens: 7000, cache_write_tokens_details: { ttl_30m_tokens: 5000, ttl_12h_tokens: 2000 } };
+    const response = { input_tokens: 12000, input_tokens_details: details, output_tokens: 50 };
+    const chat = { prompt_tokens: 12000, prompt_tokens_details: details, completion_tokens: 50 };
+    assert.deepEqual(clientUsageOf("responses", [response, response]), { ...response, total_tokens: 12100, output_tokens: 100 });
+    assert.deepEqual(clientUsageOf("openai", [chat, chat]), { ...chat, total_tokens: 12100, completion_tokens: 100 });
+    assert.deepEqual(totalUsageOf("responses", [response, response]), {
+      input: 2000, output: 100, cacheRead: 8000, cacheWrite: 14000, cacheWrite30m: 10000, cacheWrite12h: 4000,
+    });
+  });
 
   test("a chat whose requests said no cache numbers: its ledger counts none, and its last request says none", () => {
     const id = chainOf("n:cursor-only");

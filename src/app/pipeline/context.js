@@ -49,7 +49,7 @@
  * @property {boolean} [unattended]  a session turn nobody is at the page for: Filament's replay of a session in a copy
  *   (HarnessV4_Tasks C26), where a coding agent's request its mode asks about is refused at once
  *   (HarnessV4_Overnight_Plan OV-D34)
- * @property {(live?: import("../sessions/compactor.js").LiveSummary | null) => Promise<{ history: any[], ahead?: any[], joins?: boolean, openings?: ReturnType<typeof import("../agent/openings.js").openingsOf>, id: number, fromTurn: number, toTurn: number, kind: string, method: string, note: string } | { error: string, covered?: boolean }>} [earlier]  a session turn of Filament's own
+ * @property {(live?: import("../sessions/compactor.js").LiveSummary | null, rounds?: Promise<import("../sessions/reattach.js").RoundCoverage | null>) => Promise<{ history: any[], ahead?: any[], joins?: boolean, openings?: ReturnType<typeof import("../agent/openings.js").openingsOf>, id: number, fromTurn: number, toTurn: number, kind: string, method: string, note: string } | { error: string, covered?: boolean }>} [earlier]  a session turn of Filament's own
  *   loop: room in the whole chat in the middle of the turn (HarnessV4_Tasks C33) — the sessions service compacts the
  *   earlier turns by the session's method and composes the turn again; `history` is every message ahead of the turn's
  *   own, as that composition has them, beside the compaction made (its row's `id`, its turns, kind and method); `ahead`,
@@ -64,6 +64,7 @@
  *   message ahead of the reply that asked, as this request's composition sends it — the asking turn sent raw joins its
  *   answer, as the composer joins the two (compose.js `assemble`), else the answer follows it as the turn's own message;
  *   `fresh` where a compaction was made since the pause, whose composition the resumed turn goes on from
+ * @property {import("../sessions/recover-fold.js").FoldRecovery} [recoverFold]
  * @property {import("../../adapters/agents/turn-bridge.js").Reseed | "ask"} [reseed]  a session turn on a coding agent:
  *   how its seed is made to fit when the agent refuses it for its size — Filament compacts its copy of the chat and
  *   composes the turn again (HarnessV3-FailurePoints D9); `"ask"` where the message asks before room is made, so the
@@ -79,6 +80,7 @@
  * @property {(instructions: string | null) => string} [checkGoal]  an automatic round checks its instructions before dispatch
  * @property {import("../agent/subagents.js").Envelope[]} [wakeEnvelopes]  the cards whose letters this wake opened
  * @property {import("../../core/wire/flatten.js").PersonBlocks | null} [personBlocks]  the person's words in a mixed message
+ * @property {import("../acp-turn.js").AgentDelivery} [agentDelivery]  the session's queue receipt for the first prompt
  * @property {number} [switchFrom]  the turn whose unanswered message this switch carries
  * @property {import("../../core/turn-by.js").TurnBy | null} [by]  a session turn's: who began it where it is not the
  *   person (core/turn-by.js) — the turn it begins is marked so (the archive's `by`), none of the person's to quote

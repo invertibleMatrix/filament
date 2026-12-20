@@ -13,7 +13,7 @@ import { STORE_FILES, readStoreFile } from "./store-files.js";
 /**
  * The usage file this build writes and reads: another version is set aside and a new file starts. A build that changes
  * what a day holds (a counter, the rows' fields) changes the number, in the stores' table (services/store-files.js).
- * The one exception is a part a day may carry or not, beside its `rows` and `hours` (who asked: `clients`, `projects`):
+ * The one exception is a part a day may carry or not, beside its `rows` and `hours` (`clients`, `projects`, `writeSplits`):
  * a day without it reads as having none, and a build that does not know it passes it over and saves it back as it
  * read it. The number stays, because another version's file is set aside whole and the store starts empty: a part
  * added under a new number would hide every day kept so far.
@@ -188,6 +188,17 @@ export function writingMs(rec) {
 
 const rowKey = (rec) => `${rec.upstream || "?"}|${rec.upstreamModel || rec.model || "?"}`;
 
+// Lifetime shares travel beside the existing rows. An older file still has valid write totals,
+// and the shares never add tokens to a day's prompt. Only the known counters enter the view.
+const WRITE_LIFETIMES = ["cacheWrite30m", "cacheWrite1h", "cacheWrite12h"];
+/** @param {any} target @param {any} source */
+function addWritesByLifetime(target, source) {
+  for (const key of WRITE_LIFETIMES) {
+    const n = source?.[key];
+    if (Number.isSafeInteger(n) && n > 0) target[key] = (Number(target[key]) || 0) + n;
+  }
+}
+
 // A record is memory's OWN model call (learning, the engine's consolidation) — never a client request: the route stage
 // tags it (`memoryFor`) from its purpose header or memory's user agent.
 export const isMemoryRecord = (rec) => !!rec?.memoryFor;
@@ -285,6 +296,10 @@ export class DailyUsage {
       asked: {},
     });
     bump(row, rec);
+    if (rec.tokens?.cacheWrite > 0 && WRITE_LIFETIMES.some(k => rec.tokens[k] > 0)) {
+      const splits = (d.writeSplits ||= {});
+      addWritesByLifetime(splits[key] ||= {}, rec.tokens);
+    }
     const asked = rec.model || "?";
     if (asked in row.asked || Object.keys(row.asked).length < 20)
       row.asked[asked] = (row.asked[asked] || 0) + 1;
@@ -401,18 +416,22 @@ export class DailyUsage {
   #view(day) {
     const d = this.days[day];
     // Who asked is read by `who()`: a day's view is its sums, hours and rows, as it was before a day carried more.
-    const { rows, hours, clients, projects, ...totals } = d;
+    const { rows, hours, clients, projects, writeSplits, ...totals } = d;
     return {
       day,
       ...derive(totals),
       hours,
-      rows: Object.values(rows)
-        .map((r) => ({
-          ...derive(r),
-          asked: Object.entries(r.asked)
-            .sort((a, b) => b[1] - a[1])
-            .map(([name, n]) => ({ name, n })),
-        }))
+      rows: Object.entries(rows)
+        .map(([key, r]) => {
+          const view = derive(r);
+          if (writeSplits?.[key]) addWritesByLifetime(view, writeSplits[key]);
+          return {
+            ...view,
+            asked: Object.entries(r.asked)
+              .sort((a, b) => b[1] - a[1])
+              .map(([name, n]) => ({ name, n })),
+          };
+        })
         .sort((a, b) => b.requests - a.requests || b.totalTokens - a.totalTokens),
     };
   }
@@ -443,6 +462,7 @@ export class DailyUsage {
           asked: {},
         };
         for (const k of COUNTERS) acc[k] += r[k];
+        addWritesByLifetime(acc, r);
         for (const a of r.asked) acc.asked[a.name] = (acc.asked[a.name] || 0) + a.n;
         rows.set(key, acc);
       }

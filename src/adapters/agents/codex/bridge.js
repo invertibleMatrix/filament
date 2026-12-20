@@ -29,7 +29,7 @@ import { agentLaunchEnv, agentTitle, catalogueSignIn, signInAdvice } from "../..
 import { CODEX_WAKES } from "../../../core/memory-channels-probed.js";
 import { accountRecord, codexCredits, codexIdentity, codexMain, codexResetCredits, codexWindows, mergeWindows, sameIdentity } from "../../../core/agent-limits.js";
 import { LiveTurn, TurnBridge, WAKE_IMAGES, addressGiven, addressKept, askingPolicy, describeToolCall, isPolicy, mcpAddress, noteUnanswerable, policyRefused, preToolDecision } from "../turn-bridge.js";
-import { ENVELOPES_TOOL, MESSAGE_HEAD, STEER_HEAD, authoredPrompt, besideAgain, besidePrompt, compacted, contextFingerprint, contextUpdate, filamentMessage, givenNote, givenRecord, givenSays, givenTools, memoryChanges, notHeldIn, openedWith, ownRead, promptFor, readingFor, said, standingFor, standingText, nextPrompt, stateOf, steeringAgain } from "../context.js";
+import { CONTEXT_HEAD, ENVELOPES_TOOL, STEER_HEAD, authoredPrompt, besideAgain, besidePrompt, compacted, contextFingerprint, contextUpdate, filamentMessage, givenNote, givenRecord, givenSays, givenTools, memoryChanges, notHeldIn, openedWith, ownRead, promptFor, readingFor, said, standingFor, standingText, nextPrompt, stateOf, steeringAgain } from "../context.js";
 import { fromCodexQuestion, fromElicitation, toCodexQuestion, toElicitation } from "../asks.js";
 import { ClientToolset } from "../client-bridge.js";
 import { determineCwd, extractAttachments, findSession } from "../acp/bridge.js";
@@ -39,7 +39,7 @@ import { countTaken, doorBlocks, missedTurns, modeBlocks, ownTurnsSeen, recounte
 import { addedBlocks } from "../../../core/added-folders.js";
 import { toolsOffBlocks } from "../../../core/tools-off.js";
 import { MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
-import { COMPACTED_WORDS, EARLIER_WORDS, compactionOf, earlierTriesOf, lineOf, moveFor, owes, seenOf, takenInOwes } from "../compactions.js";
+import { EARLIER_WORDS, compactionOf, earlierTriesOf, lineOf, moveFor, owes, seenOf, takenInOwes } from "../compactions.js";
 import { idleDropOp, idleStep } from "../idle.js";
 import { pointerLeadOf } from "../../../core/pointer.js";
 import { sessionSaves, writeWhole } from "../whole-file.js";
@@ -54,7 +54,8 @@ import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hook
  * A chat's thread, as the session map keeps it.
  * @typedef {{ sessionId: string, upstreamId: string, cwd: string, turns: number, lastUsed: number, idleMs: number,
  *   modelId: string | null, mode: string, title: string | null, seenUserTurns: number | null, policy: string | null,
- *   effort?: string | null, context?: { used: number, size?: number } | null, placed?: { at: number, hash: string },
+ *   effort?: string | null, context?: { used: number, size?: number } | null, placed?: { at: number, hash: string, items?: string[], blocks?: string[] },
+ *   unconfirmed?: string, wakeDue?: boolean, lostThread?: string,
  *   given?: import("../context.js").ContextState, toolsGraph?: boolean, toolsMemory?: boolean, toolsReport?: boolean, toolsAsksLead?: string, toolsLaunch?: string, toolsVisuals?: boolean, toolsArtifacts?: boolean, toolsThread?: boolean, toolsFlow?: boolean, toolsBrowser?: boolean, toolsSkills?: boolean, toolsSpace?: boolean, toolsOffNamed?: string[], toolsMcp?: string, toolsShape?: string | null, toolsDoor?: import("../../../core/ports.js").McpDoor | null,
  *   sessionPurpose?: "chat" | "worker" | "job", mcpToken?: string | null, basedOn?: number, before?: any, made?: boolean, fresh?: boolean, partial?: boolean, harness?: boolean,
  *   instructed?: import("../context.js").ContextState["sys"],
@@ -63,6 +64,9 @@ import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hook
  *   `said`: the model the thread said it is on as it last opened, with the one it was asked for then.
  *   `readOnlySaid`: the chat was told that Codex works read-only in it (`#sandboxNote`).
  *   `partial`: the thread holds less than the chat, for good (../compactions.js `owes`).
+ *   `placed`: fingerprints of items acknowledged before a turn start, cleared on a confirmed start or compaction.
+ *   `unconfirmed`: a delivery whose outcome the app-server never confirmed. Do not replay it automatically.
+ *   `wakeDue`: Codex took a notice, but its wake was refused or the turn ended before it could be sent.
  *   `given`: what the thread has of Filament's context; `instructed`: the blocks of it its newest open named in its
  *   instructions, which Codex rebuilds the thread's from as it compacts (`codexCompacted`). `toolsGraph`: whether it was given the task graph's tool as it
  *   last opened; `toolsMemory`, memory's tools (D4 of 11-01); `toolsReport`, a graph task's report (AC6-1); `toolsAsksLead`, the id of the team's worker whose ask_lead it was given before teams became orchestrators (the plan's p8), which opens it again once, "" for none; `toolsLaunch`, the
@@ -90,6 +94,8 @@ import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hook
  */
 function codexCompacted(state, conv) {
   compacted(state);
+  delete conv.placed;
+  delete conv.wakeDue;
   if (!conv.instructed) return;
   state.sys = stateOf({ sys: conv.instructed }).sys;
   delete state.left;
@@ -539,6 +545,20 @@ export function codexError(err) {
   return Object.assign(new Error(details ? `${words}: ${details}` : words), { code: "CODEX_TURN", data: { errorKind: kind } });
 }
 
+/** Only a protocol rejection or an explicit application refusal establishes that Codex declined the request.
+ * A broken pipe, an internal error or a lost answer can also follow a successful write. @param {any} e */
+const definiteRefusal = e => [-32600, -32601, -32602].includes(e?.code) || !!e?.data?.errorKind;
+
+/** @param {CodexConv} conv @param {string} stage @param {any} cause @param {boolean} [unknown] */
+function deliveryFailure(conv, stage, cause, unknown = false) {
+  const why = cause?.message ? ` (${String(cause.message).slice(0, 160)})` : "";
+  if (unknown) conv.unconfirmed = stage;
+  const message = unknown
+    ? `Codex did not confirm ${stage} on thread ${conv.sessionId}${why}. Delivery is paused to avoid repeating work. Check what ran in Codex first. Use /reset or start a new chat to continue on a fresh thread.`
+    : `Codex refused ${stage}${why}. ${cause?.code === -32601 ? "This app-server lacks the required method. Update Codex before retrying." : "The request remains pending. Retry after resolving the refusal."}`;
+  return Object.assign(new Error(message, { cause }), { code: unknown ? "CODEX_DELIVERY_UNKNOWN" : "CODEX_DELIVERY_REFUSED" });
+}
+
 /**
  * An app-server whose handshake failed, in words that say what to do: a program that could not be run is an install to
  * do; Codex that ran and stopped said why, in its own words.
@@ -575,9 +595,18 @@ function historyItems(m) {
 }
 
 export class CodexBridge extends TurnBridge {
+  /** Reports can be accepted independently of turn/start and dropped by an early compaction. */
+  get separateDelivery() {
+    return true;
+  }
+
   /** Pictures interrupted after the notice was accepted, only for this live thread.
    * @type {WeakMap<CodexConv, import("../turn-bridge.js").SteerImage[]>} */
   #pictures = new WeakMap();
+  /** Only notices whose wake failed, until the next accepted start. Keep text off disk. The receipt
+   * (wakeDue) is good only in the window where the developer item was accepted.
+   * @type {WeakMap<CodexConv, { text: string, key: string }[]>} */
+  #wakeNotices = new WeakMap();
 
   /** @param {{ log?: (level: string, msg: string) => void, stateFile?: string | null, profiles?: { put: (id: string, p: any) => void } | null, upstreams?: () => readonly any[] }} [o] */
   constructor({ log = () => {}, stateFile = null, profiles = null, upstreams } = {}) {
@@ -1734,12 +1763,14 @@ export class CodexBridge extends TurnBridge {
     let dropped = 0;
     for (const [k, c] of this.convs) {
       const step = idleStep(c, now, this.inUse(k));
-      if (step === "drop") {
+      // Idleness cannot establish whether a write landed. Release the process but keep the
+      // thread's pause until the user explicitly replaces the thread.
+      if (step === "drop" && !c.unconfirmed) {
         this.convs.delete(k);
         this.#unload(c);
         this.#op(...idleDropOp(c, now));
         dropped++;
-      } else if (step === "rest" && !c.made) this.#unload(c);
+      } else if (step !== "keep" && !c.made) this.#unload(c);
     }
     if (dropped) this.#save();
     for (const [tok, p] of this.pendingMcp) if (now - p.at > 30 * 60_000) this.pendingMcp.delete(tok);
@@ -1801,12 +1832,17 @@ export class CodexBridge extends TurnBridge {
     const mine = prev
       .catch(() => {})
       .then(() => {
-        turn.checkSession(opts, this.convs.get(convKey));
+        const current = this.convs.get(convKey);
+        turn.checkSession(opts, current);
+        // Check a paused thread before launching another process or considering an account change.
+        if (current?.unconfirmed && !opts.resumeSessionId && moveFor(current, compactionOf(opts.headers, opts.upstream.id)).move === "stay")
+          throw deliveryFailure(current, current.unconfirmed, null, true);
         return this.#runTurn(opts, at);
       })
       .catch((e) =>
         this.retrySeed(e, opts, turn, {
           session: "thread",
+          requireHistory: true,
           drop: () => {
             const conv = this.convs.get(convKey);
             if (!conv) return;
@@ -1814,7 +1850,13 @@ export class CodexBridge extends TurnBridge {
             this.#save();
             this.#unload(conv);
           },
-          again: (o) => this.#runTurn({ ...opts, ...o }, "body" in o ? { ...at, flat: flattenMessages(opts.format, o.body) } : at),
+          again: (o) => {
+            const next = "body" in o ? flattenMessages(opts.format, o.body) : [];
+            const lastUser = next.map(m => m.role).lastIndexOf("user");
+            if (lastUser < 1 || !next.slice(0, lastUser).some(m => m.role !== "system"))
+              throw Object.assign(new Error("Compaction returned no earlier conversation. Codex did not retry without it."), { code: "CODEX_DELIVERY_REFUSED" });
+            return this.#runTurn({ ...opts, ...o }, { ...at, flat: next });
+          },
         }),
       )
       .finally(() => {
@@ -1940,6 +1982,15 @@ export class CodexBridge extends TurnBridge {
       const again = typeof own?.url === "string" ? addressGiven(own.url) : null;
       if (again) conv.mcpToken = again.token;
       const { asks } = addsNothingAt(upstream, filamentsDoor(this.ownPlaces, typeof own?.url === "string" ? own.url : null));
+      // Manual compaction can be the first operation after upgrading. Drop an old opening's tagged briefing here
+      // too, without losing the rest of the instructions. Until compaction the live thread still holds its old copy.
+      if (conv.instructed?.briefing && typeof conv.opened?.developerInstructions === "string") {
+        const { briefing: _briefing, ...kept } = conv.instructed;
+        let text = conv.opened.developerInstructions.replace(/\n\n<filament-memory kind="briefing">\n[\s\S]*?\n<\/filament-memory>/g, "");
+        if (!Object.keys(kept).length) text = text.replace(CONTEXT_HEAD, "").trim();
+        conv.opened = { ...conv.opened, developerInstructions: text };
+        conv.instructed = kept;
+      }
       conv.opened = {
         ...conv.opened,
         config: { ...Object.fromEntries(Object.entries(upstreamServers).filter(([k]) => !(k in held))), ...held, ...asks, ...(again ? { [OWN_SERVER]: { ...own, url: again.url } } : {}) },
@@ -2490,7 +2541,7 @@ export class CodexBridge extends TurnBridge {
    */
   async #turnOn(opts, { flat, convKey, cwd, turn }, held) {
     const { upstream, modelId, format, body, cwdHint, headers = {}, signal, conversationId = null, effort = null, resumeSessionId = null } = opts;
-    const { mcpBase = null, context = null, bare = false, ownTurns = 0 } = opts;
+    const { mcpBase = null, context = null, ownTurns = 0 } = opts;
     const acp = upstream.acp || {};
     this.latestAcp.set(upstream.id, acp);
     const onEvent = turn.emit;
@@ -2642,7 +2693,9 @@ export class CodexBridge extends TurnBridge {
     const door = wantMcp && chat.door.length && turn.toolsAt?.door ? { chat: String(turn.toolsAt.door), servers: chat.door, shape, split: null } : null;
     const doored = async (/** @type {import("../../../core/ports.js").McpDoor | null | undefined} */ d) => (context && d ? doorBlocks(await this.toolDoorFor(d).catch(() => null)) : []);
     const ownBlocks = (/** @type {readonly string[]} */ named) => (context ? [...modeBlocks(sessionMode()), ...toolsOffBlocks(named), ...addedBlocks(turn.toolsAt?.dirs || [])] : []);
-    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted, thread: wantMcp && threadWanted }), ownHeld), ...ownBlocks(offNamed), ...(await doored(door))];
+    // A briefing lasts one context window. The developer item below carries it once, leaving the instructions
+    // Codex reinstates at compaction free of old memory.
+    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted, thread: wantMcp && threadWanted }), ownHeld).filter(b => !b.seated), ...ownBlocks(offNamed), ...(await doored(door))];
     const naming = Object.fromEntries(opening.map((b) => [b.id, contextFingerprint(b)]));
     const readsBy = switched === "read-only" && process.platform === "win32" ? READS_ON_WINDOWS : "";
     const devText = [sysText, standingText(opening), readsBy].filter(Boolean).join("\n\n");
@@ -2679,7 +2732,7 @@ export class CodexBridge extends TurnBridge {
     let resumed = false;
     let reused = false;
     /** The thread Codex could not resume, whose new one this turn starts. */
-    let resumeLost = false;
+    let resumeLost = "";
     let started = false;
     /** The thread was opened again with empty instructions, to let go of the ones its last open named. */
     let unnamed = false;
@@ -2702,6 +2755,7 @@ export class CodexBridge extends TurnBridge {
         notes.push(`codex: no Codex thread matches "${resumeSessionId}"; starting a new one`);
         onEvent({ type: "text", own: true, text: `⚠ No Codex thread matches "${resumeSessionId}"${candidates.length > 1 ? " uniquely" : ""} (Home → Agents lists them). Continuing in a new one.\n\n` });
       } else {
+        if (conv?.unconfirmed && found.sessionId === conv.sessionId) throw deliveryFailure(conv, conv.unconfirmed, null, true);
         conv = { ...this.#newConv(upstream, found.sessionId, found.cwd || cwd, found.title, base ?? 0), ...(takenInOwes(flat, headers) ? { partial: true } : {}) };
         this.convs.set(convKey, conv);
         resumed = true;
@@ -2727,6 +2781,8 @@ export class CodexBridge extends TurnBridge {
       } else if (step.gone.length) conv.before = null;
       for (const c of step.gone) this.#unload(c);
     }
+    // A reset can replace the thread via a new compaction. Only the thread awaiting confirmation is paused.
+    if (conv?.unconfirmed) throw deliveryFailure(conv, conv.unconfirmed, null, true);
     // Two chats can share one thread (each resumed it): the turn acts on it (opens it again, hands it history, starts
     // on it) once the turn running on it has ended. Codex takes a message sent meanwhile into the running turn, so the
     // other chat's turn answered it, and this one waited for an end that never came (the bug report's X5). A stop
@@ -2800,8 +2856,9 @@ export class CodexBridge extends TurnBridge {
         if (turn.sessionPurpose === "worker") {
           throw Object.assign(new Error(`Codex could not resume the worker's thread ${short(conv.sessionId)}. Check the original account and try again. No new thread was started. ${String(e.message).slice(0, 120)}`, { cause: e }), { code: "WORKER_RESUME_FAILED" });
         }
+        if (conv.placed?.hash || conv.wakeDue || this.#wakeNotices.has(conv)) throw deliveryFailure(conv, "resuming the thread that holds pending work", e);
         notes.push(`codex: could not resume thread ${short(conv.sessionId)} (${String(e.message).slice(0, 120)}); starting a new one`);
-        resumeLost = true;
+        resumeLost = conv.sessionId;
         this.convs.delete(convKey);
         heardWas = conv?.mcpHeard ?? null;
         conv = null;
@@ -2832,6 +2889,7 @@ export class CodexBridge extends TurnBridge {
       const title = String(last.text || "").replace(/\s+/g, " ").trim().slice(0, 60) || null;
       // Fresh until the chat goes in: a turn stopped first leaves the next to hand it over (the bug report's L21).
       conv = { ...this.#newConv(upstream, threadId, cwd, title, base ?? 0), sessionPurpose: turn.sessionPurpose, fresh: true };
+      if (resumeLost) conv.lostThread = resumeLost;
       this.convs.set(convKey, conv);
       this.#op(`started a Codex thread on ${upstream.id} (${short(threadId)})`, {
         sub: "new",
@@ -2914,7 +2972,7 @@ export class CodexBridge extends TurnBridge {
     const has = givenTools({ graph: conv?.toolsGraph === true, launch: !!conv?.toolsLaunch, skills: conv?.toolsSkills === true, thread: conv?.toolsThread === true });
     // In the words for its own sub-agents as the thread holds them, on or off (`CODEX_OWN_AGENTS_OFF`).
     const standing = [...standingFor(context, has, ownOffIn(conv.opened), conv.given), ...ownBlocks(conv.toolsOffNamed || []), ...(await doored(conv.toolsDoor))];
-    let update = context ? contextUpdate(conv.given, standing) : null;
+    let update = context ? contextUpdate(conv.given, standing, true) : null;
     // A thread already loaded keeps the settings it was opened with: a policy, or a switch, changed since goes with
     // this turn.
     const setting = switched ? `switch:${switched}` : policy;
@@ -2941,20 +2999,18 @@ export class CodexBridge extends TurnBridge {
     const seen = conv.seenUserTurns;
     const behind = reused && !resumed && seen != null && userTurns - 1 > seen;
     let seeded = false;
-    let archiveSeed = "";
     /** @type {any[]} */
     let carry = [];
     /** @type {string} */
     let carried = "";
-    if (bare) notes.push("codex: the earlier conversation was too long for Codex (overflow): this new thread goes on without it");
-    else if (conv.fresh && acp.seedHistory !== false) {
+    if (conv.fresh && acp.seedHistory !== false) {
       const arch =
         base == null && acp.seedFromArchive !== false && typeof this.archivedTranscript === "function"
           ? this.#archivedSeed({ format, body, headers, cwdHint, model: body?.model || "" }, acp, last.text || "")
           : null;
       const prior = history.filter((m) => m.role !== "system");
       if (arch) {
-        archiveSeed = `${EARLIER_WORDS}:\n\n${arch.text}`;
+        const archiveSeed = `${EARLIER_WORDS}:\n\n${arch.text}`;
         carry = [developerItem(archiveSeed)];
         carried = `seeded from Filament's archive (${arch.view} view): ${arch.turns} turn(s), ~${arch.tokens} tokens${arch.dropped ? `, ${arch.dropped} older turn(s) dropped to fit the ${arch.budget}-token budget` : ""}`;
       } else if (prior.length && base != null) {
@@ -2971,8 +3027,18 @@ export class CodexBridge extends TurnBridge {
       // Its copy starting where Codex compacted its own context and handed no summary over (core/pointer.js): the new
       // thread holds none of what the lost one kept of the turns before it, and the turn says so (the P0 handoff's
       // nativeguard), as the copy's first line tells Codex.
-      const pointed = resumeLost && base != null ? pointerLeadOf(String(prior.find((m) => m.role === "user")?.text || "").split("\n")[0]) : null;
-      if (pointed) notes.push(`codex: the new thread starts from Filament's copy, which begins where ${pointed.by} compacted its own context and handed no summary over: the turns before it are not in the new thread (the archive keeps them whole)`);
+      const pointed = conv.lostThread && base != null ? pointerLeadOf(String(prior.find((m) => m.role === "user")?.text || "").split("\n")[0]) : null;
+      if (pointed) {
+        // Only the session service has the trusted pointer and archived turns. Never infer archive
+        // access from a message. Keep the fold out of both instructions and persistent user text.
+        const folded = acp.seedFromArchive !== false && opts.recoverFold?.(conv.lostThread,
+          estimateTokens(JSON.stringify(carry)) + estimateTokens(standing.filter(b => "seated" in b && b.seated).map(b => b.text).join("\n")) + estimateTokens(String(last.text || "")));
+        if (folded) {
+          carry.unshift(historyItem({ role: "assistant", text: folded.text }));
+          carried += `, with a local archive fold of turns ${folded.from}–${folded.to} (~${folded.tokens} tokens, no summary call)`;
+          if (folded.partial) notes.push("codex: only part of the missing history fitted in the archive fold. Earlier details remain in the archive.");
+        } else notes.push(`codex: the new thread starts from Filament's copy, which begins where ${pointed.by} compacted its own context and handed no summary over: the turns before it are not in the new thread (the archive keeps them whole)`);
+      }
     } else if (acp.catchUp !== false && behind) {
       const missed = missedTurns(base != null ? flattenMessages(format, body, { whole: true, authors: true }).slice(0, history.length) : history, seen).filter((/** @type {any} */ m) => m.role !== "system");
       // Stop can land between the developer item and turn/start. Only the marked part at that turn went out.
@@ -2985,7 +3051,7 @@ export class CodexBridge extends TurnBridge {
       carried = `${missed.filter(isUserTurn).length} turn(s) handled elsewhere since this thread's last turn were handed over so Codex catches up`;
     }
     // Turns of the chat the thread is left without for good — another engine's, with its catch-up off, or the chat
-    // before a new thread that goes on without it (`bare`, or its seed off) —: it holds less than the chat from here on
+    // before a new thread with its seed off. It holds less than the chat from here on
     // (`told`, ../compactions.js `owes`).
     const skipped = conv.fresh ? !seeded && history.some((/** @type {any} */ m) => m.role !== "system") : behind && acp.catchUp === false;
     // The prompt's blocks, as a thread that begins from the chat's history takes them where it does (`promptFor`). What
@@ -2996,82 +3062,148 @@ export class CodexBridge extends TurnBridge {
     const mcpNote = context && conv.mcpHeard ? mcpChangeNote(conv.mcpHeard, conv.chatServers || [], [], () => "its tools") : null;
     const changes = memoryChanges(context, conv.given, standing, update);
     const authored = authoredPrompt(sentPrompt.context);
+    const parts = sentPrompt.context?.authored;
+    const waiting = this.#wakeNotices.get(conv) || [];
+    const wakeHeld = !!conv.wakeDue;
+    const notices = [...waiting, ...(parts?.filament || []).map((text, i) => ({
+      text, key: contextFingerprint({ id: "filament", text: JSON.stringify([parts?.ids?.[i] || [userTurns, i], text]) }).hash,
+    })).filter(n => !waiting.some(w => w.key === n.key))];
+    const words = notices.map(n => n.text);
+    const items = notices.map(n => n.key);
+    const job = waiting.length ? { id: "filament", text: filamentMessage(words) } : authored?.block;
+    const requiredNotice = !!waiting.length || (!!authored?.block && parts?.required !== false);
     const historyText = carry.flatMap((/** @type {any} */ it) => (Array.isArray(it?.content) ? it.content : []).map((/** @type {any} */ p) => String(p?.text ?? ""))).join("\n\n");
-    const promptBlocks = (withChanges = true) => notHeldIn([
-      ...(withChanges ? changes?.blocks || [] : []), ...promptFor(context, has, seeded, withChanges ? changes?.turn : undefined),
-      ...(mcpNote ? [{ id: MCP_CHANGE_BLOCK, text: mcpNote.text }] : []), ...(authored?.block ? [authored.block] : []),
+    let kept = notHeldIn([
+      ...(changes?.blocks || []), ...promptFor(context, has, seeded, changes?.turn),
+      ...(mcpNote ? [{ id: MCP_CHANGE_BLOCK, text: mcpNote.text }] : []), ...(job ? [job] : []),
     ], historyText);
-    let kept = promptBlocks();
     for (const id of kept.held) notes.push(`codex: what the ${id} block says came with the thread's ${seeded ? "seed" : "catch-up"} — not said again with its prompt`);
-    let promptText = authored?.person ?? String(sentPrompt.last.text || "Continue.");
-    const beside = besidePrompt(update, kept.blocks, !promptText);
-    // The thread has the chat before this message once its history went in (or it was owed none), and the message once
-    // it goes out (`told`): a turn stopped between told it only the first (the bug report's L21). History Codex refused
-    // goes in the prompt, and with it.
-    let inPrompt = false;
+
+    // The current input is always independent of history. A rejected turn/start can leave a developer item in the
+    // thread. Retry only the outstanding items, and keep the full set available for replay after early compaction.
+    const promptText = authored?.person ?? String(sentPrompt.last.text || "Continue.");
+    const att = extractAttachments(format, sentPrompt.body, { image: true, embeddedContext: false });
+    const hash = job ? contextFingerprint(job).hash : "";
+    const prior = conv.placed;
+    // A queued report may return in a different position after a failed follow-up. Only an identified item
+    // can match across positions. Older saved receipts identify a whole authored block at its original turn.
+    const placed = prior && (prior.at === userTurns || prior.items?.some(id => items.includes(id))) ? prior : null;
+    const remaining = words.filter((_, i) => !(wakeHeld && i < waiting.length) && !(placed?.items?.includes(items[i]) || (placed && !placed.items && placed.hash === hash)));
+    const blockKey = (/** @type {import("../context.js").ContextBlock} */ b) => b.id + ":" + contextFingerprint(b).hash;
+    const pendingBlocks = kept.blocks.flatMap(b => b.id === "filament"
+      ? remaining.length ? [{ ...b, text: filamentMessage(remaining) }] : []
+      : placed?.blocks?.includes(blockKey(b)) ? [] : [b]);
+    const beside = besidePrompt(update, pendingBlocks, !promptText);
+    if (parts?.wakeOnly && !wakeHeld && !waiting.length)
+      throw deliveryFailure(conv, "a wake without a confirmed notice", null);
+    if (placed?.hash && placed.hash !== hash && !placed.items?.every(id => items.includes(id)))
+      throw deliveryFailure(conv, "a different request while a previously delivered job awaits its start", null);
+
+    // Aborting an RPC stops the wait, but Codex can still accept it. Pause on the same thread until a late
+    // acknowledgment arrives. A disconnect gives no safe basis for retrying the write.
+    const session = conv;
+    // The usual debounced save can still be pending if Filament exits while Codex is receiving a job.
+    // Put the pending stage (and receipts for the previous stages) on disk before those writes. A normal
+    // typed message with no attached job can keep the usual save cadence.
+    const persistent = !!this.stateFile && !worker && session.sessionPurpose !== "job";
+    const checkpoint = async () => {
+      await this.#saves.flush();
+      try {
+        signal?.throwIfAborted();
+        checkAccount();
+      } catch (e) {
+        // No request has been sent yet.
+        delete session.unconfirmed;
+        await this.#saves.flush();
+        throw e;
+      }
+    };
+    const inject = async (/** @type {string} */ stage, /** @type {any[]} */ payload, /** @type {() => void} */ accepted, optional = false) => {
+      signal?.throwIfAborted();
+      const late = () => {
+        if (session.unconfirmed !== stage) return;
+        delete session.unconfirmed;
+        accepted();
+        this.#save();
+      };
+      session.unconfirmed = stage;
+      if (persistent && (!optional || requiredNotice)) await checkpoint();
+      else this.#save();
+      try {
+        await proc.request("thread/inject_items", { threadId, items: payload }, 0, signal, late);
+      } catch (/** @type {any} */ e) {
+        const refused = definiteRefusal(e);
+        if (refused) delete session.unconfirmed;
+        if (refused && optional && !signal?.aborted) return e;
+        if (signal?.aborted && !session.unconfirmed) throw e;
+        const failure = deliveryFailure(session, stage, e, !refused);
+        await this.#saves.flush();
+        if (signal?.aborted) throw e;
+        throw failure;
+      }
+      delete session.unconfirmed;
+      accepted();
+      this.#save();
+      return null;
+    };
+    // Credit history separately from the current message. A stop after this point preserves all accepted history.
+    const historyAccepted = () => {
+      session.seenUserTurns = history.filter(isUserTurn).length - tried;
+      if (skipped) session.partial = true;
+      if (placed) placed.at = userTurns;
+      else delete session.placed;
+      delete session.fresh;
+      delete session.lostThread;
+    };
     if (opts.refreshAccount) await opts.refreshAccount(carry.length > 0);
     if (!worker) checkAccount();
     else if (carry.length || beside) await verifyWorker();
-    if (carry.length)
-      try {
-        await proc.request("thread/inject_items", { threadId, items: carry }, 0, signal);
-        notes.push(`codex: ${carried}, as the thread's history`);
-      } catch (/** @type {any} */ e) {
-        if (signal?.aborted) throw e;
-        const text = carry.map(it => {
-          const words = it.content[0].text;
-          if (it.role === "developer") return "### Filament (earlier turn)\n" + words.slice(MESSAGE_HEAD.length + 2);
-          return `### ${it.role === "assistant" ? "Assistant" : "User"}\n${words}`;
-        }).join("\n\n");
-        inPrompt = true;
-        const head = seeded ? (base ? COMPACTED_WORDS : EARLIER_WORDS) : "Meanwhile, this conversation continued with another assistant (you did not see these turns; continue from them, do not repeat them)";
-        const prior = archiveSeed || head + ":\n\n" + text;
-        promptText = promptText ? `${prior}\n\n---\nLatest user message:\n\n${promptText}` : prior;
-        notes.push(`codex: ${carried}, in the user role (Codex refused them as history: ${String(e.message).slice(0, 120)})`);
-      }
-    // The history step is kept whole where it is taken, before anything that may still stop the turn (the lead's H3): the
-    // turns counted as the thread's, and those it is left without for good (`skipped`, ../compactions.js `owes`). A stop
-    // after it leaves the thread with the credit it was given (the bug report's L21), never short of the mark.
-    if (!inPrompt) {
-      conv.seenUserTurns = history.filter(isUserTurn).length - tried;
-      if (skipped) conv.partial = true;
-      delete conv.placed;
-      delete conv.fresh;
-    }
-    // History can take time. Recheck a handoff before its continuation reaches the thread.
-    if (carry.length && authored?.block) {
+    if (carry.length) {
+      await inject("the earlier conversation as history", carry, historyAccepted);
+      notes.push(`codex: ${carried}, as the thread's history`);
+    } else historyAccepted();
+    if (carry.length && beside) {
       if (opts.refreshAccount) await opts.refreshAccount(true);
       signal?.throwIfAborted();
       if (worker) await verifyWorker();
       else checkAccount();
     }
-    // Codex keeps whole user messages through compaction: this context goes beside the prompt, never in it.
-    const att = extractAttachments(format, sentPrompt.body, { image: true, embeddedContext: false });
-    let besideSaid = false;
-    if (beside)
-      try {
-        await proc.request("thread/inject_items", { threadId, items: [developerItem(beside)] }, 0, signal);
-        besideSaid = true;
-        if (authored?.block && !inPrompt) {
-          conv.placed = { at: userTurns, hash: contextFingerprint(authored.block).hash };
-          this.#save();
+
+    const mcpWas = conv.mcpHeard;
+    const briefing = standing.find(b => b.id === "briefing");
+    const heldBriefing = session.given?.said.briefing || session.given?.sys.briefing;
+    const hadBriefing = briefing && heldBriefing?.hash === contextFingerprint(briefing).hash;
+    /** @type {string[]} */
+    const omitted = [];
+    let besideSaid = words.length > remaining.length || kept.blocks.length > pendingBlocks.length;
+    if (beside) {
+      const independent = !!(promptText.trim() || att.inlineText || att.blocks.length || parts?.wakeOnly);
+      const optional = (!requiredNotice || !remaining.length) && (independent || besideSaid);
+      const accepted = () => {
+        session.placed = { at: userTurns, hash, items, blocks: kept.blocks.filter(b => b.id !== "filament").map(blockKey) };
+        if (mcpNote && pendingBlocks.some(b => b.id === MCP_CHANGE_BLOCK)) {
+          session.mcpHeard = [...(session.chatServers || [])];
+          notes.push(`codex: told ${agentTitle(upstream)} the chat's MCP servers changed since its last turn (${[mcpNote.gone.length ? `gone: ${mcpNote.gone.join(", ")}` : "", mcpNote.added.length ? `new: ${mcpNote.added.join(", ")}` : ""].filter(Boolean).join("; ")})`);
         }
+        if (update && session.given) said(session.given, standing, update);
+        if (update?.added.includes("briefing")) {
+          // A late acknowledgement can arrive after cancellation. Keep the receipt even if memory closed.
+          try { context?.memory?.recordBriefing?.(true); }
+          catch (/** @type {any} */ e) { this.log("warn", `[codex] could not record briefing: ${e.message}`); }
+        }
+      };
+      const refusal = await inject("Filament's message for this turn as a developer item", [developerItem(beside)], accepted, optional);
+      if (refusal) {
+        omitted.push(...pendingBlocks.map(b => b.id), ...(update?.added || []), ...(update?.removed || []));
+        kept = { blocks: kept.blocks.filter(b => !omitted.includes(b.id)), held: kept.held };
+        update = null;
+        notes.push(`codex: Filament's context was not given this turn: Codex refused it as a developer item (${String(refusal.message).slice(0, 120)}), and none of it goes in the user role; what changed stays owed`);
+      } else {
+        besideSaid = true;
         changes?.sent();
         changes?.mark();
-        if (update) said(conv.given, standing, update);
-      } catch (/** @type {any} */ e) {
-        if (signal?.aborted) throw e;
-        // Never in the person's message (the owner's of 12-14 and 12-20): Codex keeps a user's message whole through its
-        // compactions, so Filament's words there would ride every request after. What changed stays owed, for a later
-        // turn's developer item, and the thread's next open names what stands; a turn with nothing of the person's has
-        // nothing to send.
-        const why = String(e.message).slice(0, 120);
-        if (!promptText && !att.inlineText && !att.blocks.length && !this.#pictures.get(conv)?.length)
-          throw new Error(`Codex refused Filament's message for this turn as a developer item (${why}), and Filament puts none of its words in your messages: the turn did not start`);
-        kept = { blocks: [], held: kept.held };
-        update = null;
-        notes.push(`codex: Filament's context was not given this turn: Codex refused it as a developer item (${why}), and none of it goes in the user role; what changed stays owed`);
       }
+    }
     const given = givenRecord({ opened: opened ? opening : null, update, recall: kept.blocks, held: kept.held });
     if (given && givenSays(given)) notes.push(givenNote("codex", given, "Codex's developer instructions", besideSaid ? "a developer item" : ""));
     appendNotes(notes, structured, att);
@@ -3113,14 +3245,24 @@ export class CodexBridge extends TurnBridge {
       /** @type {string | null} */ title: null,
       /** @type {any} */ error: null,
       ...(given ? { given } : {}),
+      ...(omitted.length ? { omitted } : {}),
       // Where Codex makes room by itself (acp/bridge.js `pointOf` says Claude Code's): a side agent's line is its
       // thread's auto-compact limit, which the thread holds by now — opened with it, or opened again for it above.
       ...(sideLine ? { point: { at: sideLine, line: sideLine } } : {}),
     };
     let answered = false;
+    const compactions = new Set();
     /** @param {any} ev */
     const heard = (ev) => {
-      if (ev?.type === "text" || ev?.type === "thought" || ev?.type === "tool") answered = true;
+      if (ev?.type === "text" || ev?.type === "thought" || ev?.type === "tool" || ev?.type === "plan") answered = true;
+      if (ev?.type === "compaction" && !ev.subagent && ev.state === "completed") {
+        if (ev.id && compactions.has(ev.id)) return;
+        if (ev.id) compactions.add(ev.id);
+        compactedHere = true;
+        codexCompacted(state, conv);
+        // Each distinct compaction can drop the preceding replay before the model has done any work.
+        if ((besideSaid || parts?.wakeOnly) && !answered) sayAgain();
+      }
       // A compaction of a thread that holds less than the whole chat (`owes`) is said for that: Filament's copy of the
       // chat does not start from it.
       return onEvent(ev?.type === "compaction" && !ev.subagent && owes(conv) ? { ...ev, partial: true } : ev);
@@ -3128,7 +3270,6 @@ export class CodexBridge extends TurnBridge {
     const state = /** @type {import("../context.js").ContextState} */ (conv.given);
     /** Codex compacted the thread during this turn, after the turn's prompt (AC-R4). */
     let compactedHere = false;
-    const mcpWas = conv.mcpHeard;
     const counted = context?.authored?.wakeOnly ? userTurns - 1 : userTurns;
     let accepting = true;
     /** @type {(id: string) => void} */
@@ -3144,8 +3285,49 @@ export class CodexBridge extends TurnBridge {
       p.then(done, done);
       return p;
     };
-    /** @param {import("../turn-bridge.js").SteerImage[]} [images] */
-    const wakeNow = async (images = []) => {
+    // A report or frame can land even if the running thread loses its reply. Several steers
+    // can be in flight together. Never clear an unanswered write on another one's success.
+    const liveStage = "Filament's message during the running turn";
+    let awaitingLive = 0;
+    const deliverLive = async (/** @type {ReturnType<typeof developerItem>} */ item) => {
+      if (++awaitingLive === 1) {
+        session.unconfirmed = liveStage;
+        this.#save();
+      }
+      const settled = () => {
+        if (--awaitingLive === 0 && session.unconfirmed === liveStage) {
+          delete session.unconfirmed;
+          this.#save();
+        }
+      };
+      if (persistent) {
+        await this.#saves.flush();
+        // New arrivals stop at the steer entry. The bridge still owns this thread until the
+        // already admitted notices settle, even when turn/completed raced the disk write.
+        if (delivery.error || turn.done || signal?.aborted) {
+          settled();
+          throw new Error("The turn ended before the notice was sent.");
+        }
+      }
+      try {
+        await proc.request("thread/inject_items", { threadId, items: [item] }, 15_000, signal);
+      } catch (/** @type {any} */ e) {
+        if (definiteRefusal(e)) {
+          settled();
+          throw e; // A refused steer can still go with the next prompt.
+        }
+        const failure = Object.assign(deliveryFailure(session, liveStage, e, true), { liveDelivery: true });
+        accepting = false;
+        if (!signal?.aborted) failDelivery(failure);
+        this.#save();
+        await this.#saves.flush();
+        throw failure;
+      }
+      settled();
+    };
+    /** @param {typeof notices} accepted @param {import("../turn-bridge.js").SteerImage[]} [images] */
+    const wakeNow = async (accepted, images = []) => {
+      const window = state.said;
       const expectedTurnId = await startedAs;
       const input = images.length
         ? images.map(p => ({ type: "image", url: `data:${p.mediaType};base64,${p.data}` }))
@@ -3156,31 +3338,68 @@ export class CodexBridge extends TurnBridge {
           return;
         }
       } catch (/** @type {any} */ e) {
+        if (!signal?.aborted && !definiteRefusal(e)) {
+          // The notice was accepted. If the wake may also have landed, sending another could start the work twice.
+          failDelivery(Object.assign(deliveryFailure(session, "the wake for an accepted notice", e, true), { liveDelivery: true }));
+          this.#save();
+          return;
+        }
         if (!signal?.aborted) notes.push(`codex: Codex accepted the notice but refused its wake (${String(e.message).slice(0, 120)}). Only the wake${images.length ? " with pictures" : ""} is due.`);
       }
       out.wakeOwed = true;
+      if (state.said === window) conv.wakeDue = true;
+      this.#wakeNotices.set(conv, [...(this.#wakeNotices.get(conv) || []), ...accepted]);
       out[WAKE_IMAGES].push(...images);
     };
-    let againSaid = false;
+    // An unread required message can be the only thing that would have woken this turn. Its failure
+    // must break the wait for turn/completed even when the server stops answering interrupts.
+    /** @type {{ error: ReturnType<typeof deliveryFailure> | null }} */
+    const delivery = { error: null };
+    /** @type {(value: null) => void} */
+    let signalFailure = () => {};
+    /** @type {Promise<null>} */
+    const failedDelivery = new Promise(resolve => { signalFailure = resolve; });
+    const failDelivery = (/** @type {ReturnType<typeof deliveryFailure>} */ error) => {
+      if (!delivery.error || error.code === "CODEX_DELIVERY_UNKNOWN") delivery.error = error;
+      accepting = false;
+      signalFailure(null);
+    };
+    let replayCount = 0;
+    const failedReplay = (/** @type {ReturnType<typeof deliveryFailure>} */ error) => {
+      if (waiting.length) this.#wakeNotices.set(conv, waiting);
+      failDelivery(error);
+    };
     // What went beside the prompt, as the compacted thread lacks it, into the running turn: Codex reads it at its next
     // step. None of it counts as said, so the next prompt says the standing context's part once more. Memory's briefing
     // is not among it: the one rebuilt on this compaction goes with that prompt alone (context.js `reseat`).
     const sayAgain = () => {
-      if (againSaid) return;
-      againSaid = true;
-      const text = besideAgain(contextUpdate({ ...state, reseat: undefined }, standing), kept.blocks);
+      if (delivery.error) return;
+      // A restored session can have a receipt without the in-memory notice. Compaction just took that item.
+      if (parts?.wakeOnly && !waiting.length)
+        return failedReplay(deliveryFailure(conv, "a wake whose original notice was lost to compaction", null));
+      const text = besideAgain(contextUpdate(state, standing.filter(b => !("seated" in b && b.seated))), kept.blocks);
       if (!text) return;
+      // An oversized item could itself force another compaction. Stop feeding the same window
+      // indefinitely when Codex has made no progress between successive restorations.
+      if (++replayCount > 3) {
+        if (replayCount > 4) return;
+        if (mcpNote) conv.mcpHeard = mcpWas;
+        notes.push("codex: stopped restoring context after three compactions without a model step");
+        if (requiredNotice) failedReplay(deliveryFailure(conv, "the job after repeated compactions", new Error("reduce the request size before retrying")));
+        return;
+      }
       const window = state.said;
       const replay = proc.request("thread/inject_items", { threadId, items: [developerItem(text)] }, 15_000, signal).then(
         async () => {
           if (state.said === window && !state.changes && kept.blocks.some(b => b.id === "changes")) changes?.replayed();
           notes.push("codex: Codex compacted the thread before its model read Filament's context for this message: said again in the turn, for its next step");
-          if (!input.length && authored?.block) await wakeNow();
+          if (state.said === window && !input.length && job) await wakeNow(notices);
         },
         (/** @type {any} */ e) => {
-          if (signal?.aborted) return;
+          if (signal?.aborted || state.said !== window) return;
           if (mcpNote) conv.mcpHeard = mcpWas;
           notes.push(`codex: Codex compacted the thread before its model read Filament's context for this message, and refused it again (${String(e.message).slice(0, 120)})`);
+          if (requiredNotice) failedReplay(deliveryFailure(conv, "the job after compaction", e, !definiteRefusal(e)));
         },
       );
       track(replay);
@@ -3195,12 +3414,6 @@ export class CodexBridge extends TurnBridge {
       notes,
       turn,
       version: proc.version,
-      onCompacted: () => {
-        compactedHere = true;
-        codexCompacted(state, conv);
-        // Before its model's first word: what went beside the prompt went with the rest of what Codex let go of.
-        if (besideSaid && !answered) sayAgain();
-      },
     });
     const entry = { proc, reader, turn };
     this.readers.add(entry);
@@ -3210,6 +3423,7 @@ export class CodexBridge extends TurnBridge {
     };
     const onAbort = () => void turn.cancel();
     signal?.addEventListener("abort", onAbort, { once: true });
+    let endedConfirmed = false;
     /** @type {() => void} */
     let unhook = () => {};
     try {
@@ -3269,9 +3483,9 @@ export class CodexBridge extends TurnBridge {
           const notices = by === "filament" ? [text] : frames;
           if (notices.length) {
             const item = developerItem([STEER_HEAD, ...notices].join("\n\n"));
-            const placed = proc.request("thread/inject_items", { threadId, items: [item] }, 15_000, signal);
+            const placed = deliverLive(item);
             if (by === "filament") {
-              await track(placed.then(() => wakeNow(images)));
+              await track(placed.then(() => wakeNow([{ text, key: randomBytes(12).toString("hex") }], images)));
               return true;
             }
             await track(placed.then(() => { framesSent?.(); }));
@@ -3302,15 +3516,28 @@ export class CodexBridge extends TurnBridge {
       }
       if (worker) await verifyWorker(true);
       else checkAccount(true);
-      // The thread has the message once it goes out (the bug report's L21).
-      told(conv, { userTurns: counted, command: false, skipped });
-      delete conv.placed;
-      if (mcpNote) {
-        conv.mcpHeard = [...(conv.chatServers || [])];
-        notes.push(`codex: told ${agentTitle(upstream)} the chat's MCP servers changed since its last turn (${[mcpNote.gone.length ? `gone: ${mcpNote.gone.join(", ")}` : "", mcpNote.added.length ? `new: ${mcpNote.added.join(", ")}` : ""].filter(Boolean).join("; ")})`);
-      }
+      // Record the acceptance as the RPC reply is read, ahead of any following work or compaction notifications.
+      const startAccepted = (/** @type {any} */ reply) => {
+        if (!reply?.turn?.id) return;
+        told(session, { userTurns: counted, command: false, skipped });
+        delete session.placed;
+        delete session.wakeDue;
+        this.#wakeNotices.delete(session);
+        delete session.unconfirmed;
+        this.#save();
+      };
       // No signal: a stop while the turn is being started waits for its id, to interrupt it.
-      const start = (/** @type {typeof input} */ items) => proc.request("turn/start", { threadId, input: items, ...(sel.model ? { model: sel.model } : {}), ...(sel.effort ? { effort: sel.effort } : {}), ...speed, ...override });
+      let sentStep = false;
+      const start = async (/** @type {typeof input} */ items) => {
+        session.unconfirmed = "the turn start";
+        if (persistent && (requiredNotice || parts?.wakeOnly)) await checkpoint();
+        else this.#save();
+        const reply = proc.request("turn/start", { threadId, input: items, ...(sel.model ? { model: sel.model } : {}), ...(sel.effort ? { effort: sel.effort } : {}), ...speed, ...override }, 0, null, null, startAccepted);
+        // The message has gone out. A stop during the checkpoint must not look like a sent request.
+        if (!sentStep) onEvent({ type: "step", step: "sent" });
+        sentStep = true;
+        return reply;
+      };
       const startWithLine = (why = "has no confirmed support for") => {
         notes.push(`codex: Codex ${why} empty input. Started with “Continue.” in the user role.`);
         return start([{ type: "text", text: "Continue.", text_elements: [] }]);
@@ -3324,6 +3551,7 @@ export class CodexBridge extends TurnBridge {
         try { return await start([]); }
         catch (/** @type {any} */ e) {
           if (!refusedEmpty(e)) throw e;
+          delete session.unconfirmed;
           signal?.throwIfAborted();
           if (worker) await verifyWorker(true);
           else checkAccount(true);
@@ -3332,15 +3560,21 @@ export class CodexBridge extends TurnBridge {
       };
       const starting = startTurn().catch((/** @type {any} */ e) => {
         resolveStart("");
+        if (!session.unconfirmed) throw e;
+        if (!definiteRefusal(e)) throw deliveryFailure(session, "the turn start", e, true);
+        delete session.unconfirmed;
         if (!signal?.aborted && e?.name !== "AbortError" && choice !== "inherit" && typeof e?.code === "number" && !e.data?.errorKind && !refusedEmpty(e))
           throw speedUnavailable(`Codex refused the turn with Speed set to ${choice}. ${e.message}`);
+        if (requiredNotice) throw deliveryFailure(session, "the turn start after accepting Filament's message", e);
         throw e;
       });
-      // The message is out: the turn says so until Codex's first word (HarnessV3-FailurePoints §5.1 item 2).
-      if (!beside) changes?.sent();
-      else if (!besideSaid) context?.memory?.recordRecall?.();
-      onEvent({ type: "step", step: "sent" });
       const res = await starting;
+      if (!res?.turn?.id) {
+        resolveStart("");
+        throw deliveryFailure(session, "the turn start", new Error("missing turn ID"), true);
+      }
+      if (hadBriefing) context?.memory?.recordBriefing?.(false);
+      if (!beside && !besideSaid) changes?.sent();
       if (pictures) this.#pictures.delete(conv);
       reader.turnId(String(res?.turn?.id || ""));
       resolveStart(reader.turnId() || "");
@@ -3350,9 +3584,18 @@ export class CodexBridge extends TurnBridge {
       if (signal?.aborted) await turn.cancel();
       const exit = proc.ending("the turn");
       unhook = exit.unhook;
-      const ended = /** @type {any} */ (await Promise.race([reader.ended, exit.gone]));
+      const ended = /** @type {any} */ (await Promise.race([reader.ended, exit.gone, failedDelivery]));
       accepting = false;
+      if (ended === null) {
+        // An interrupt acknowledgment alone does not establish that this turn has ended. Bound only the
+        // cleanup of a failed delivery. Normal turns continue to wait for the server without a deadline.
+        const waitMs = 2_000;
+        const interrupt = proc.request("turn/interrupt", { threadId, turnId: reader.turnId() }, waitMs);
+        await proc.waitFor(Promise.race([reader.ended, exit.gone, interrupt.then(() => reader.ended)]), { waitMs, what: "the interrupted turn" });
+      }
+      endedConfirmed = true;
       if (pending.size) await Promise.allSettled(pending);
+      if (delivery.error) throw delivery.error;
       // The plan's windows as Codex last said them, a failed turn's too: one that hit the limit shows the window
       // that ran out.
       out.account = this.#accountRecord(upstream.id);
@@ -3370,11 +3613,16 @@ export class CodexBridge extends TurnBridge {
       if (out.context) conv.context = out.context; // the last fill Codex reported, for /status and /compact
       // What the prompt itself said is the thread's — unless Codex compacted after it, and its summary may have dropped
       // it (AC-R4). What went beside it was the thread's as it went in.
-      if (!beside && !compactedHere) changes?.mark();
+      if (!beside && !besideSaid && !compactedHere) changes?.mark();
       if (update && !besideSaid) said(state, standing, update, compactedHere);
       this.#save();
       return out;
     } catch (e) {
+      accepting = false;
+      // A lost app-server rejects in-flight writes too. Keep their delivery status ahead of a generic exit error.
+      if (pending.size) await Promise.allSettled(pending);
+      if (delivery.error && !endedConfirmed && delivery.error.code !== "CODEX_DELIVERY_UNKNOWN")
+        delivery.error = deliveryFailure(conv, "the interrupted turn's end after failed delivery", e, true);
       // What its model calls spent as Codex reported them, and its context as the newest left it: a turn that failed, or
       // lost its app-server, after some keeps them in its facts.
       const u = reader.usage();
@@ -3384,8 +3632,10 @@ export class CodexBridge extends TurnBridge {
       // sweep would take the thread a "continue" goes on in.
       conv.lastUsed = Date.now();
       this.#save();
+      if (delivery.error) throw delivery.error;
       // A seeded first turn refused before any answer may go again, its seed compacted or none (`retrySeed`).
-      if (seeded && !answered && !bare && e && typeof e === "object") /** @type {any} */ (e).seededUnanswered = true;
+      if (seeded && !answered && e && typeof e === "object" && /** @type {any} */ (e).code === "CODEX_TURN")
+        /** @type {any} */ (e).seededUnanswered = true;
       throw e;
     } finally {
       accepting = false;

@@ -224,8 +224,11 @@ for (const decline of ["earlier", "rounds"]) test(`one combined step keeps the $
   ]);
   const { out, events } = await run({
     usable: 12000, reads: 0, more: { goesOn: { work, round: 3 } },
-    earlier: async () => decline === "earlier" ? { error: refused.message, refusal: refused.refusal }
-      : { history: COMPOSED, fromTurn: 1, toTurn: 3, method: "summary", note: "summarized" },
+    earlier: async (/** @type {import("../src/app/agent/loop.js").EarlierAsk} */ { rounds }) => {
+      if (decline === "earlier") return { error: refused.message, refusal: refused.refusal };
+      assert.equal(await rounds, null, "a declined rounds summary leaves the earlier writer its full attachment");
+      return { history: COMPOSED, fromTurn: 1, toTurn: 3, method: "summary", note: "summarized" };
+    },
     summarize: async () => {
       if (decline === "rounds") throw refused;
       return { text: "Progress.", by: "m" };

@@ -17,7 +17,7 @@
 // context size" and the withheld tool exchanges never become client history. The request RECORD keeps the summed
 // processing total of every round (totalUsageOf), which is the billing truth.
 const PREFIX = "filament_memory_";
-import { usageFromAnthropic, usageFromOpenAI, usageFromResponses } from "../core/wire/usage.js";
+import { cacheWriteDetails, usageFromAnthropic, usageFromOpenAI, usageFromResponses } from "../core/wire/usage.js";
 import { saysCache } from "../core/cache-facts.js";
 import { createSseEventReader } from "../core/wire/sse.js";
 import { clip, cut, durationWords, fitWhole, headChars, tailChars } from "../core/text.js";
@@ -781,13 +781,19 @@ export function clientUsageOf(fmt, usages) {
       input_tokens: prompt,
       output_tokens: output,
       total_tokens: prompt + output,
-      ...(first.cacheRead ? { input_tokens_details: { cached_tokens: first.cacheRead } } : {}),
+      ...(first.cacheRead != null || first.cacheWrite != null ? { input_tokens_details: {
+        ...(first.cacheRead != null ? { cached_tokens: first.cacheRead } : {}),
+        ...cacheWriteDetails(first),
+      } } : {}),
     };
   return {
     prompt_tokens: prompt,
     completion_tokens: output,
     total_tokens: prompt + output,
-    ...(first.cacheRead ? { prompt_tokens_details: { cached_tokens: first.cacheRead } } : {}),
+    ...(first.cacheRead != null || first.cacheWrite != null ? { prompt_tokens_details: {
+      ...(first.cacheRead != null ? { cached_tokens: first.cacheRead } : {}),
+      ...cacheWriteDetails(first),
+    } } : {}),
   };
 }
 // The billing truth for the request record: every round's tokens, summed. Its cache counts are there where a round's
@@ -804,6 +810,8 @@ export function totalUsageOf(fmt, usages) {
       out.cacheWrite = (out.cacheWrite || 0) + (r.cacheWrite || 0);
     }
     if (r.cacheWrite1h != null) out.cacheWrite1h = (out.cacheWrite1h || 0) + r.cacheWrite1h;
+    if (r.cacheWrite30m != null) out.cacheWrite30m = (out.cacheWrite30m || 0) + r.cacheWrite30m;
+    if (r.cacheWrite12h != null) out.cacheWrite12h = (out.cacheWrite12h || 0) + r.cacheWrite12h;
     if (r.thinking != null) out.thinking = (out.thinking || 0) + r.thinking;
     if (r.providerCost != null) out.providerCost = (out.providerCost || 0) + r.providerCost;
   }

@@ -7,7 +7,7 @@
 // Filament has no database, so a client that wants durable state sends the full `input` each turn (Codex does).
 import { randomBytes } from "node:crypto";
 import { sseReader } from "./translate.js";
-import { usageFromOpenAI } from "./usage.js";
+import { cacheWriteDetails, usageFromOpenAI, usageFromResponses } from "./usage.js";
 import { INCOMPLETE_STREAM } from "./errors.js";
 
 const rid = (prefix) => `${prefix}_${randomBytes(12).toString("hex")}`;
@@ -354,7 +354,7 @@ export function usageToResponses(u) {
     output = u.completion_tokens || 0;
   return {
     input_tokens: input,
-    input_tokens_details: { cached_tokens: u.prompt_tokens_details?.cached_tokens || 0 },
+    input_tokens_details: { cached_tokens: u.prompt_tokens_details?.cached_tokens || 0, ...cacheWriteDetails(usageFromOpenAI(u)) },
     output_tokens: output,
     output_tokens_details: { reasoning_tokens: u.completion_tokens_details?.reasoning_tokens || 0 },
     total_tokens: u.total_tokens ?? input + output,
@@ -800,7 +800,7 @@ export function responseToChat(resp, { model, now = Date.now } = {}) {
       prompt_tokens: u.input_tokens || 0,
       completion_tokens: u.output_tokens || 0,
       total_tokens: u.total_tokens ?? (u.input_tokens || 0) + (u.output_tokens || 0),
-      prompt_tokens_details: { cached_tokens: u.input_tokens_details?.cached_tokens || 0 },
+      prompt_tokens_details: { cached_tokens: u.input_tokens_details?.cached_tokens || 0, ...cacheWriteDetails(usageFromResponses(u)) },
       completion_tokens_details: { reasoning_tokens: u.output_tokens_details?.reasoning_tokens || 0 },
       ...(typeof u.cost_in_usd_ticks === "number" ? { cost_in_usd_ticks: u.cost_in_usd_ticks } : {}),
     };
@@ -853,7 +853,7 @@ export function createResponsesToChatStream({ model, now = Date.now, onOver = ()
     if (refusal != null) refuse(refusal);
     state.stopReason = refused ? "content_filter" : c.choices[0].finish_reason;
     chunk({}, state.stopReason);
-    if (c.usage) usageFromOpenAI(c.usage, state.usage);
+    if (resp?.usage) usageFromResponses(resp.usage, state.usage);
     out += `data: ${JSON.stringify({ id, object: "chat.completion.chunk", created, model, choices: [], usage: c.usage || {} })}\n\ndata: [DONE]\n\n`;
   };
   const reader = sseReader((data, parse) => {
@@ -949,6 +949,7 @@ export function createResponsesToChatStream({ model, now = Date.now, onOver = ()
         complete(e.response);
         break;
       case "response.failed":
+        usageFromResponses(e.response?.usage, state.usage);
         fail(e.response?.error?.message || "response failed", e.response?.error?.code);
         break;
       case "error":

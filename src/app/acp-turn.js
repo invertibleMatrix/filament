@@ -29,7 +29,7 @@ import { detectHousekeeping, makeTitle, makeSummary } from "./housekeeping.js";
 import { requestWasAborted } from "../services/health.js";
 import { callWaits } from "../services/call-waits.js";
 import { agentOwn, observeAgentStart, observeCountedModel } from "../services/token-calib.js";
-import { agentCause, classifyFailure, contextFull, limitNotice, saysPlanRefused, saysSignedOut, thrashWords } from "../adapters/agents/acp/failures.js";
+import { agentCause, classifyFailure, contextFull, deliveryFailure, limitNotice, saysPlanRefused, saysSignedOut, thrashWords } from "../adapters/agents/acp/failures.js";
 import { meteredWith, planStop } from "../core/agent-limits.js";
 import { isWall, saysBalanceGone, wallWords } from "../core/provider-cause.js";
 import { SummaryRefusal, worded } from "../core/failure.js";
@@ -53,7 +53,7 @@ import { eventJson, followRunEvents, typedByDeveloper } from "../services/runs.j
 import { createTurnTree } from "./turn-tree.js";
 import { worktreeFolders } from "./worktree-folders.js";
 import { answerAgentCommand, noteForeignCommand, parseAgentCommand } from "./commands/acp.js";
-import { ENVELOPES_BLOCK, HOOKS_SAID_BLOCK, PROMPT_HOOKS_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, hooksSaidBlock, instructionsBlocks, nudgesBlock, startBlocks, wakesNamed, whereBlock } from "./agent-context.js";
+import { ENVELOPES_BLOCK, HOOKS_SAID_BLOCK, MOVED_BLOCK, PROMPT_HOOKS_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, hooksSaidBlock, instructionsBlocks, nudgesBlock, startBlocks, wakesNamed, whereBlock } from "./agent-context.js";
 import { mcpServerProblem, sessionMetaOf } from "../services/session-settings.js";
 import { metaContextText, metaGoneWords } from "../core/meta-words.js";
 import { cardSkillsText, libraryFinder, readCardSkills } from "./agent/card-skills.js";
@@ -101,7 +101,7 @@ import { CHATS_AGENT, createSkillsBack } from "./agent/skills-back.js";
 import { sealedListText } from "./agent/envelopes.js";
 import { livePlan, planIn, reattachBlock, skillLoadOf } from "./sessions/reattach.js";
 import { fileKey } from "../adapters/tools/fs-fence.js";
-import { SIGHTING_AGENTS_LIMIT, attendShells, comeBackOf, createSightingsKeeper, newsWords, onUntoldChange, peekShellExits, peekSightings, runningShellsOf, sightFile, sightingKey, sightingsTaken, takeShellExits, tellShellExits, untellShellExits, wakeDue } from "../adapters/tools/hands.js";
+import { SIGHTING_AGENTS_LIMIT, attendShells, comeBackOf, createSightingsKeeper, newsWords, onUntoldChange, peekShellExits, peekSightings, runningShellsOf, sightFile, sightingKey, sightingsTaken, tellShellExits, untellShellExits, wakeDue } from "../adapters/tools/hands.js";
 import { staleNames } from "./agent/stale.js";
 import { changedSecond, driftChanged, failedAgain, failingLine, listMoved, listStale, newDriftState, outsideLine, refusalLine, refusedAgain, staleListLine } from "../core/drift.js";
 import { createQuiet, createSteps, QUIET_STEPS } from "../core/quiet.js";
@@ -157,6 +157,7 @@ import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
  * @property {boolean} [unattended]  a harness session's turn nobody is at the page for (Filament's replay of it in a
  *   copy): a request its mode asks about is refused at once (HarnessV4_Overnight_Plan OV-D34)
  * @property {import("../core/wire/flatten.js").PersonBlocks | null} [personBlocks]  the person's words in a mixed message
+ * @property {AgentDelivery} [agentDelivery]
  * @property {import("../core/turn-by.js").TurnBy | null} [by]  a harness session's turn: who began it, where it is not
  *   the person (core/turn-by.js)
  * @property {{ from: string, text: string, after?: number, held?: { part: string, rest: string } } | null} [handover]  what the
@@ -175,6 +176,7 @@ import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
  * @property {((requestId: string) => void) | null} [named]  the session turn's lock told the request's id as its run
  *   starts, where a page following the session finds the run before the reply's head names it — a reply sent whole
  *   names it only at its end (HarnessV4_Overnight_Plan OV-D33)
+ * @property {import("./sessions/recover-fold.js").FoldRecovery} [recoverFold]
  * @property {import("../adapters/agents/turn-bridge.js").Reseed | "ask" | null} [reseed]  a session turn's: how its seed
  *   is made to fit when the agent refuses it for its size (HarnessV3-FailurePoints D9), or `"ask"`: it is not, and the
  *   refusal is the turn's (HarnessV4_Tasks C26)
@@ -323,6 +325,12 @@ const SKILLS_BACK_BLOCK = "skills-back";
  * of its context, a step of the bridge's or a note is none — a plan's window used up is counted before the prompt fails.
  */
 const AGENT_WORKS = new Set(["text", "thought", "tool", "plan", "compaction", "subagent", "ask", "served"]);
+
+/**
+ * A session's first prompt. The IDs follow its leading Filament blocks. A rejected follow-up after an
+ * answered prompt leaves the first prompt's receipt alone.
+ * @typedef {{ ids?: string[], failed?: "refused" | "unknown", follow?: "refused" | "unknown" }} AgentDelivery
+ */
 /**
  * The events of an agent's turn that are no act of its: what it says of its session's setup and its counts, before and
  * beside its work — a step of the bridge's, a count of its context, a note for the record, its session, its options and
@@ -494,12 +502,14 @@ export function createAcpTurn(deps) {
     unattended = false,
     by: beganBy = null,
     personBlocks = null,
+    agentDelivery,
     handover = null,
     session = false,
     ownCycle = null,
     phase = null,
     named = null,
     reseed = null,
+    recoverFold,
     toolsStale = null,
     lineNow = null,
     workerSpeed,
@@ -1131,7 +1141,9 @@ export function createAcpTurn(deps) {
     // the person's words: what goes with a prompt alone (memory's recall, its errata and quotes, made for those words; a
     // move's note) went with theirs, and on each later prompt it would be the same text again, a memory retired since
     // among it (the main agent's chat of 11-09). What stands for the session goes on as it does.
-    let laterContext = { ...context, memory: undefined, prompt: [] };
+    // A follow-up still has the turn's original briefing. If the agent compacted meanwhile, let the next
+    // memory preparation supply the new window's copy.
+    let laterContext = { ...context, deferBriefing: true, memory: undefined, prompt: [] };
     // `launch`: the offer as one word — a changed word is a changed tool, which a session takes as it opens.
     const launch = launchOffer ? launchKey(launchOffer) : "";
     const toolsTurn = (host ? mem?.prep?.launchTurn : mem?.prep?.turn) || null;
@@ -4823,7 +4835,8 @@ export function createAcpTurn(deps) {
         // the blocks made for one (`seedBlocks`): its seed holds what the compaction left, so nothing of it is owed any more.
         seededStart = !!seedBlocks && ev.facts?.seeded === true;
         // What is still open goes with it too — not with the agent's own command, which carries nothing of Filament's.
-        openInPrompt = !!openAtStart && (seededStart || !!ev.facts?.given?.recall?.includes(OPEN_BLOCK));
+        openInPrompt = !!openAtStart && !ev.facts?.omitted?.includes(OPEN_BLOCK) && (seededStart || !!ev.facts?.given?.recall?.includes(OPEN_BLOCK));
+        movedOmitted = !!ev.facts?.omitted?.includes(MOVED_BLOCK);
         if (openInPrompt && openAtStart && openFor && memChain) openFor.startSaid(memChain, openAtStart.keys);
         // And where it stands — said with it, held by the seed it went with (context.js `notHeldIn`), in what a move
         // handed over (sw-quiet), or in the task graph of the block its compaction owed, which says it as this start does.
@@ -4853,7 +4866,8 @@ export function createAcpTurn(deps) {
         return;
       }
       // The agent at work on the prompt written to it: the prompt reached it, before anything is made of what it does.
-      if (reaching && AGENT_WORKS.has(ev?.type)) reachedNow();
+      // Codex can compact before its first model step. The developer item still has to survive that cut.
+      if (reaching && AGENT_WORKS.has(ev?.type) && !(ev.type === "compaction" && bridge.separateDelivery)) reachedNow();
       // Its own words to the person — not its thoughts, nor a sub-agent's — make its step one that spoke (`quietSteps`),
       // and so does what else is put before the person in the chat, as the loop's ask and show_visual: a question, a plan
       // or a link to open (a permission is the switch's, not its), a picture.
@@ -5156,8 +5170,14 @@ export function createAcpTurn(deps) {
      * @type {(() => void) | null}
      */
     let wakeWent = null;
+    /** Restore only what the pending follow-up took. @type {((uncertain: boolean) => void) | null} */
+    let wakeMissed = null;
+    // A switch or compaction can prepend words. Keep each ID with its own prompt part until the final order is known.
+    /** @type {WeakMap<object, string>} */
+    const wakeIds = new WeakMap();
     /** Whether the turn's first prompt carries what is still open (`openAtStart`). */
     let openInPrompt = false;
+    let movedOmitted = false;
     /** Whether that prompt opened a new session from Filament's copy of the chat, with the blocks made for one in place of what it was to say of the compaction (`seedBlocks`). */
     let seededStart = false;
     /** Whether the prompt going out carries where it stands (`whereAtStart`): once it reached the agent, the turn's start is kept. */
@@ -5653,22 +5673,42 @@ export function createAcpTurn(deps) {
         // its own, what is sealed opens first, then what arrived (case 7).
         // What comes back after its compaction, where nothing took it yet, goes first where a prompt goes anyway.
         const back = backNow(steerNow, { prompt: true });
-        const texts = lt.take(said ? {} : { end: true });
+        let giveBack = () => {};
+        /** @type {string[]} */
+        const ids = [];
+        const texts = lt.take({ end: !said, reserve: (restore, jobs) => {
+          giveBack = restore;
+          if (jobs) ids.push(...jobs);
+        } });
         const owes = lt.owes();
         // A plain chat's words wake its agent while it waits on its sub-agents, and go with the last report that wakes
         // it; with neither, its turn ends and they go as the next message.
         const notes = run.mailbox && (owes || texts.length) ? run.mailbox.read(heard) : [];
-        const items = shellOwner && owes && wakeDue(shellOwner.session) ? takeShellExits(shellOwner) : [];
+        const items = shellOwner && owes && wakeDue(shellOwner.session) ? peekShellExits(shellOwner) : [];
         if (texts.length || notes.length || items.length) {
+          const exits = shellOwner && items.length ? tellShellExits(shellOwner, items.map((x) => x.id)) : null;
+          wakeMissed = (uncertain) => {
+            giveBack();
+            if (shellOwner && exits) untellShellExits(shellOwner, exits);
+            if (notes.length) events.publish(topic, { type: "steer-return", ids: notes.map((n) => n.id), uncertain });
+          };
           const guided = notes.filter((m) => m.from === WATCHER).length;
           (rec.priorChanges ||= []).push(`acp: ${agentName} woken in the same turn: ${[fromFilament(texts), notes.length > guided && `${notes.length - guided} of the developer's`, guided && `${guided} a watcher's guidance`, items.length && `${items.length} background item${items.length === 1 ? "" : "s"} (a come-back, a command's end, a watch's lines)`].filter(Boolean).join(" and ")}`);
           wakeWent = back ? () => back.heard(true, texts) : null;
           // The background items ahead of the door's, as its hook tells them (`hookSaid`).
           const blocks = [...items.map(x => x.text), ...texts];
-          if (host || !notes.length) return afterBack(back, [...blocks, ...notes.map(workerNote)].join("\n\n"));
+          if (host || (!notes.length && !bridge.separateDelivery)) return afterBack(back, [...blocks, ...notes.map(workerNote)].join("\n\n"));
+          // A failed start can leave these blocks in the Codex thread while the queue repacks them
+          // for the next turn. Keep them separate, with the same IDs as at the start of a turn.
           /** @type {MixedPrompt} */
           const parts = [];
-          for (const text of blocks) parts.push({ by: "filament", text }, "\n\n");
+          for (const [i, text] of blocks.entries()) {
+            const part = { by: /** @type {const} */ ("filament"), text };
+            const id = items[i] ? `exit:${items[i].id}` : ids[i - items.length];
+            if (id && bridge.separateDelivery) wakeIds.set(part, id);
+            parts.push(part);
+            if (i + 1 < blocks.length || notes.length) parts.push("\n\n");
+          }
           return afterBack(back, [...parts, ...heardParts(notes)]);
         }
         back?.keep();
@@ -5852,7 +5892,8 @@ export function createAcpTurn(deps) {
         // Read before the take, with nothing awaited between: a lead's team words say what is at the door comes right
         // after them.
         const back = backNow(steer);
-        const texts = lt.take({ seal: true });
+        let restore = () => lt.unheard();
+        const texts = lt.take({ seal: true, ...(bridge.separateDelivery && { reserve: (giveBack) => { restore = giveBack; } }) });
         if (!texts.length) {
           back?.keep();
           continue;
@@ -5868,7 +5909,7 @@ export function createAcpTurn(deps) {
           .finally(() => void wordsGoing--);
         if (!took) {
           unplaced();
-          lt.unheard();
+          restore();
           back?.keep();
           return;
         }
@@ -6494,6 +6535,7 @@ export function createAcpTurn(deps) {
             chain: chatTurn ? chainRef : null,
             toolsAt,
             reseed,
+            recoverFold,
             toolsStale,
             // A window the agent names as it refuses a prompt for size is its model's from now on, as one named at a
             // turn's end is (HarnessV4_Tasks C33).
@@ -6529,6 +6571,7 @@ export function createAcpTurn(deps) {
             promptSaid.worked = false;
             const sent = bodyWithDismiss(b, dismissOk);
             const authored = follow || authoredParts(sent.messages?.at(-1)?.content, !!beganBy, personBlocks);
+            if (authored && !follow && agentDelivery?.ids) Object.assign(authored, { ids: agentDelivery.ids });
             const p = orForced(bridge.run({ ...prompted, modelId, effort: effortSent, reserved, signal: AbortSignal.any([signal, step.signal]), tasksHeldMs, context: { ...(firstContext || laterContext), authored, ...(firstContext && switching?.agentPrompt && { agentPrompt: switching.agentPrompt, personBlocks }) }, body: sent, ...(ownTurns ? { ownTurns } : {}) })).then(
               (r) => {
                 // Its one reply the agent's notice that its account's limit stops it, its prompt ended well with no call
@@ -6549,8 +6592,12 @@ export function createAcpTurn(deps) {
               },
             );
             firstContext = null;
-            if (doorTurn) void pumpReports(doorTurn, p);
-            return p.finally(() => {
+            const reports = doorTurn && pumpReports(doorTurn, p);
+            return p.catch(async (e) => {
+              // Process exit may end the turn before the live sender has returned the batch.
+              if (e?.liveDelivery && reports) await reports.catch(() => {});
+              throw e;
+            }).finally(() => {
               if (stepCtl === step) stepCtl = null;
               clearBgWait();
               tasksWait = false;
@@ -6602,11 +6649,25 @@ export function createAcpTurn(deps) {
             const input = held ? carryOnPrompt([{ text: words, by: "filament" }, ...held.sent]) : words;
             const pictures = [...(result[WAKE_IMAGES] || []), ...(held?.images || [])];
             const asked = followedBody(body, soFar, input, pictures);
-            run.agent?.prompted(words, spans, alone);
+            const retract = run.agent?.prompted(words, spans, alone);
+            const missed = /** @type {((uncertain: boolean) => void) | null} */ (wakeMissed);
+            wakeMissed = null;
+            const ids = missed && bridge.separateDelivery && typeof more !== "string"
+              ? more.flatMap(part => typeof part !== "string" && part.by === "filament" ? [wakeIds.get(part) || ""] : [])
+              : undefined;
             const next = await prompt(asked, ownTurnsOf(format, soFar), held ? { pictures: !!held.images.length } : undefined, {
               ...(!words && !held ? { wakeOnly: true } : {}),
+              ...(ids && { ids }),
               filament: [...filament, ...(held?.sent || []).filter(m => m.by === "filament").map(m => m.text)].map(s => withDismiss(s, dismissOk)),
               person: [...person, ...(held?.sent || []).filter(m => m.by === "person").map(m => m.text)].join("\n\n"),
+            }).catch((e) => {
+              const delivery = deliveryFailure(e, !!missed);
+              if (delivery && !e?.liveDelivery) {
+                retract?.();
+                missed?.(delivery === "unknown");
+                if (agentDelivery) agentDelivery.follow = delivery;
+              }
+              throw e;
             });
             answered.push(next);
             result = joinTurns(result, next);
@@ -6645,7 +6706,16 @@ export function createAcpTurn(deps) {
         // A local refusal before the first prompt may pass a new worker to its list's next row.
         // It never authorizes the route's backups or moving an existing conversation.
         const blocked = sessionPurpose === "worker" && (e?.code === "WORKER_HISTORY_BLOCKED" || (e?.code === "CODEX_SPEED_UNAVAILABLE" && e.beforePrompt === true));
-        const unavailable = blocked || e?.code === "ACCOUNT_CHANGED" || e?.code === "CODEX_SPEED_UNAVAILABLE" || (ownCall && e?.code === "TEMPORARY_SESSION_UNAVAILABLE") ||
+        // Replaying a delivery failure on a backup can send the same job twice or bypass the thread
+        // that already holds it. Keep its account healthy and return the first prompt's work to the session.
+        const delivery = deliveryFailure(e, !!agentDelivery?.ids || !!agentDelivery?.follow);
+        if (delivery && agentDelivery) {
+          // A live report failed after Codex had already started this prompt. Its own
+          // inbox returns the report, independently of what the prompt carried.
+          if (e?.liveDelivery) agentDelivery.follow = delivery;
+          else if (!answered.length) agentDelivery.failed = delivery;
+        }
+        const unavailable = !!delivery || blocked || e?.code === "ACCOUNT_CHANGED" || e?.code === "CODEX_SPEED_UNAVAILABLE" || (ownCall && e?.code === "TEMPORARY_SESSION_UNAVAILABLE") ||
           (sessionPurpose === "worker" && e?.code === "WORKER_RESUME_FAILED");
         const handsOn = !unavailable && !aborted && !stoppedNow() && mayHandOn() &&
           (!accountRoute || (!promptReached && await accountRoute.handOn(e) && !clientAbort.signal.aborted && !stoppedNow() && mayHandOn()));
@@ -6786,9 +6856,15 @@ export function createAcpTurn(deps) {
         if (!aborted && chatTurn && run.agent && mem?.prep?.turn) {
           try {
             const own = run.agent.archive();
+            // The previous prompt was answered. Keep its reply even if it was the only work in
+            // this turn, so retrying the undelivered follow-up never also retries the original.
+            const keepReply = delivery && answered.length && !own.work.length && own.final.length;
+            if (keepReply) {
+              own.work.push({ role: "assistant", content: own.final });
+            }
             if (limited && own.work.length) accountRecovery = paused;
             if (own.work.length) {
-              const closing = closingWords();
+              const closing = keepReply ? "" : closingWords();
               if (memory.archive?.putMessages) await memory.archive.putMessages(own.work).catch(() => {});
               memory.archive?.addWork?.(mem.prep.turn, own.work);
               memory.archive?.mergeTurnMeta?.(mem.prep.turn, { failed: { at: Date.now(), cause: String(failed), ...(closing ? { text: closing } : {}) } });
@@ -7258,7 +7334,7 @@ export function createAcpTurn(deps) {
     }
     // The move's word reached the agent's session with a turn that ran to its end (GW-D86): marked on the session, in a
     // chat memory leaves out too.
-    if (moved && !hungUp && memChain) {
+    if (moved && !movedOmitted && !hungUp && memChain) {
       try {
         memory.archive?.updateMeta(memChain, (meta) => Object.assign(meta, toldPatch(meta, moved.ids)), ["moves"]);
       } catch (/** @type {any} */ e) {

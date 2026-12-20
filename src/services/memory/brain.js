@@ -39,7 +39,7 @@ import { standingBlock } from "./repo-lines.js";
 import { saidSentence } from "./said.js";
 import { withheldStoreFor } from "./withheld-store.js";
 import { restoreMessages } from "../../core/withheld.js";
-import { BRIEFING_TOKENS } from "../../core/schema.js";
+import { BRIEFING_TOKENS, briefingLimit } from "../../core/schema.js";
 // One detector for "the client is asking its model to summarize the conversation", shared with the handed stage: the
 // signal that archives a compaction is the same one that names a summary cut at the output cap.
 import { COMPACTION_PROMPT_RE } from "../trim.js";
@@ -623,6 +623,15 @@ const STANDING_BLOCKS = new Set(["briefing", "repo", "repo-leg", "changes", GOAL
 // Where a chain's briefing seat and goal pin are kept: for each window of the chain (a client's conversation, the
 // harness's), as each sends a history of its own and has compactions of its own (`newestCompactionId`).
 const windowOf = (/** @type {any} */ sit) => String(sit.window || "-");
+/**
+ * Where a request's standing briefing goes out, in words: a chat Filament composes carries it at the head of its
+ * conversation, which the loop lays out from what memory puts in the system (agent/system.js `laidOut`); a client's own
+ * request, at the end of its system prompt. @param {any} sit
+ */
+const seatWords = (sit) => (sit.memoryChannel ? "alongside the agent's prompt" : sit.composed ? "at the head of the conversation" : "at the end of the system prompt");
+/** The loop and coding agents own their briefing placement. A proxied client's existing prompt stays byte-stable.
+ * @param {any} sit */
+const managedBriefing = (sit) => !!(sit.composed || sit.memoryChannel);
 /** The text of the newest briefing a request's history carries on a message (`reattachBlocks`' `placedOut`), "" for none. @param {{ text: string, kind: string }[]} placed */
 const carriedBriefing = (placed) => {
   let text = "";
@@ -2973,7 +2982,7 @@ export class MemoryBrain {
      *   ids: string[], tools: boolean, cue: string | null, notes: string[], muted: boolean, ms: number, composition: { briefing: number, goal: number,
      *   goalPin?: number, goalNoteChars?: number, goalHistoryChars?: number },
      *   goalInForce: string | null, goalPlaced?: string, briefingInForce: string | null, briefingIdentity?: string, silent?: boolean, leftOut?: string, missed?: string, quiet?: boolean,
-     *   agentMemory?: { ids: string[], cursor: BriefingCursor, compacted?: () => void, recordRecall?: () => void, updated?: () => void,
+     *   agentMemory?: { ids: string[], cursor: BriefingCursor, compacted?: () => void, recordRecall?: () => void, recordBriefing?: (placed: boolean) => void, updated?: () => void,
      *     changes: (prior: string[], held: string[], cursor?: BriefingCursor) => { text: string, said: string[], through?: BriefingCursor, carry?: string[], turn?: { before: string, after: string }, record: (recallOnly?: boolean) => void } },
      *   launchTurn?: number | null, conversation?: string, loopTurn?: number | null, finder?: Finder, goal?: boolean, rules?: number, loaded?: string }}
      */
@@ -3291,17 +3300,20 @@ export class MemoryBrain {
       // A briefing built earlier keeps riding (the system prompt the provider cached) unless the session's document
       // says `memory.briefing: false` — then it goes, and the cache miss is the developer's choice. One the chat's system
       // prompt went out without rides the message it was built on, placed again with the history (`briefingSeated`).
-      const keepBriefing = !!chain.briefing && !captureOnly && !(session && !session.briefing);
+      const keepBriefing = !!(chain.briefing || meta.briefingSeat?.[windowOf(sit)]?.text) && !captureOnly && !(session && !session.briefing);
       // A sub-agent's run, or a tick of one: a conversation of its own, which the person's messages never reach — it is
       // given what stands as its first request found it (`runStanding`).
       const subagent = sit.headers?.["x-filament-subagent"] || run?.subagent || null;
-      const runStood = subagent && !captureOnly ? this.runStanding(chain.id, String(subagent), meta, keepBriefing ? chain.briefing : "") : null;
+      const runStood = subagent && !captureOnly ? this.runStanding(chain.id, String(subagent), meta, keepBriefing ? chain.briefing : "", briefingLimit(auto.briefingTokens)) : null;
       // The worker can have its own checkout. Keep its opening reading with the run, out of the launching chat's blocks.
       const brief = runStood?.repo ? sit.scan?.eligibleIdx[runStood.repo.at] : sit.newestIndex;
       if (runStood && sit.scan && brief >= 0 && !meta.muted && auto.enabled !== false && !(session && !session.briefing) && !sit.legacyBriefing && (!runStood.briefing || runStood.identity)) {
         const hash = sit.scan.hashAt(brief);
-        const room = Math.max(300, auto.briefingTokens || BRIEFING_TOKENS) * 4 * BRIEFING_SHARES.task.standing;
-        runStood.repo ??= { at: sit.scan.eligibleIdx.indexOf(brief), hash, reading: this.#standingOf(sit).then(s => s ? standingBlock(s, room, dateOf(this.now())).text : "") };
+        const room = runStood.repoTokens;
+        runStood.repo ??= { at: sit.scan.eligibleIdx.indexOf(brief), hash, reading: room > 0 ? this.#standingOf(sit).then(s => {
+          const text = s ? standingBlock(s, room * 4, dateOf(this.now())).text : "";
+          return text && est(memoryBlock("repo", text)) <= room ? text : "";
+        }) : Promise.resolve("") };
         const text = runStood.repo.hash === hash ? await runStood.repo.reading : "";
         // An earlier leg keeps its index. Only the newest message can have moved during preparation.
         if (text && applyUserBlock(sit.body, brief === sit.newestIndex ? newestNow() : brief, text, "repo")) out.tokens += est(text);
@@ -3309,25 +3321,27 @@ export class MemoryBrain {
       // One a message of the history carries already stays there alone (`carriedBriefing`).
       const carried = carriedBriefing(placedAgain);
       // A loop's tick that a compaction's head first goes out with — the loop compacted mid-turn — renews the briefing
-      // as the person's message would (`#briefingRenews`), on the person's words its turn works on; where none is found,
-      // or it is let go, the one the chat had stands.
-      let renewed = "";
+      // as the person's message would (`#briefingRenews`), on the person's words its turn works on.
+      let renewed = null;
       if (keepBriefing && !runStood && sit.toolsOnly && !meta.muted && auto.enabled !== false && !carried && !sit.ownCycle && !apart && this.#briefingRenews(sit, chain, meta)) {
         const words = newestPersonWords(sit.format, sit.body);
-        const built = words ? await recalled(() => this.buildBriefing({ chain, sit, signals: signalsOf(words), words, previous: meta.briefingIdentity })) : null;
+        const built = words || managedBriefing(sit) ? await recalled(() => this.buildBriefing({ chain, sit, signals: signalsOf(words || ""), words: words || "", previous: meta.briefingIdentity })) : null;
         const b = built && "value" in built ? built.value : null;
         if (b?.repo) tellRepo(b.repo);
         if (b?.reused) tr?.step("briefing reused", { note: "the standing items and dossier version are unchanged" });
-        else tr?.step(b?.text ? "briefing renewed" : "briefing not renewed", b?.text ? { items: b.count, tokens: b.tokens, sources: b.sources || "none", note: "built anew on the compaction this tick goes out after, on the person's words its turn works on" } : { why: !words ? "the history holds none of the person's words" : built && "letGo" in built ? "let go" : "nothing found", note: "the one the chat had stands until the next compaction" });
+        else tr?.step(b?.text ? "briefing renewed" : "briefing not renewed", b?.text ? { items: b.count, tokens: b.tokens, sources: b.sources || "none", note: "built anew on the compaction this tick goes out after, on the person's words its turn works on" } : { why: !words ? "the history holds none of the person's words" : built && "letGo" in built ? "let go" : "nothing found", note: managedBriefing(sit) ? "the previous briefing is omitted" : "the one the chat had stands until the next compaction" });
         if (b?.text) {
           this.#keepBriefing(sit, chain, meta, b, { requestId, turnId: out.loopTurn ?? out.turn ?? null });
           if (tick && requestId) this.#renewedIn(String(sit.headers["x-filament-agent-of"]), requestId, /** @type {[string, string][]} */ (b.pairs || []));
           renewed = b.text;
-          notes.push(`memory: briefing renewed after the chat's compaction, in the system prompt (${b.count} item${b.count === 1 ? "" : "s"}, ~${b.tokens} tokens, ${b.sources})`);
+          notes.push(`memory: briefing renewed after the chat's compaction, ${seatWords(sit)} (${b.count} item${b.count === 1 ? "" : "s"}, ~${b.tokens} tokens, ${b.sources})`);
+        } else if (managedBriefing(sit)) {
+          renewed = "";
+          if (b) this.#keepBriefing(sit, chain, meta, b, { requestId, turnId: out.loopTurn ?? out.turn ?? null });
         }
       }
-      const standing = renewed || this.#briefingOf(sit, chain, meta);
-      const seated = !runStood && keepBriefing && this.briefingSeated(sit, chain, meta, standing, !!carried);
+      const standing = renewed ?? this.#briefingOf(sit, chain, meta);
+      const seated = !runStood && keepBriefing && !!standing && this.briefingSeated(sit, chain, meta, standing, !!carried);
       const briefingHere = runStood ? runStood.briefing : seated && !carried ? standing : "";
       const placeBriefing = !!briefingHere;
       tr?.step("autopilot stops here", {
@@ -3501,8 +3515,11 @@ export class MemoryBrain {
     // found no material, or was let go — it rides the message it was built on, and the system prompt takes it at the
     // chat's next compaction (`briefingSeated`). One a message of the history carries already — this chat's, or a
     // sibling's whose blocks a rotated session id borrowed — stays there alone: none is placed beside it, or built.
-    // After compaction, keep the same bytes unless the standing items or dossier version changed.
+    // A managed chat refreshes task recall even when the candidate set itself hasn't changed.
     const briefingOff = session ? !session.briefing : false;
+    const allowChanges = !goesOn && !briefingOff && !sit.legacyBriefing && !sit.headers?.["x-filament-subagent"] && chain.kind !== "subagent" && atTail();
+    // Codex can refuse the developer item. Keep its text ready for a retry, and credit only a confirmed placement.
+    const deferBriefing = allowChanges && sit.memoryChannel === "developer";
     const briefingTries = Number(meta.briefingTries) || 0;
     const carried = carriedBriefing(placedAgain);
     const renews = !briefingOff && !carried && !goesOn && personSpoke && this.#briefingRenews(sit, chain, meta);
@@ -3519,7 +3536,7 @@ export class MemoryBrain {
       tr?.step("briefing reused", {
         tokens: est(briefing),
         note: seatedNow
-          ? "built on this session's first turn; placed byte-identically at the end of the system prompt"
+          ? `built on this session's first turn; placed byte-identically ${seatWords(sit)}`
           : "built after the system prompt went out; it rides the message it was built on, placed again with the history",
       });
     } else if (carried) tr?.step("briefing carried", { note: "a message of the history carries one already (a sibling's, borrowed with its blocks): none is built" });
@@ -3545,18 +3562,24 @@ export class MemoryBrain {
     if (candidate && sit.memoryChannel && meta.briefingChanges?.renew === windowOf(sit))
       this.#changeMeta(chain.id, meta, "briefingChanges", (/** @type {any} */ now) => ({ ...now, renew: undefined }));
     const briefedNow = !!candidate?.text;
+    const countBriefing = (/** @type {{count: number, tokens: number, ids: string[]}} */ b) => {
+      out.briefing = b.count;
+      out.tokens += b.tokens;
+      out.ids.push(...b.ids);
+      if (candidate?.cue) out.cue = candidate.cue;
+    };
     if (candidate?.repo) tellRepo(candidate.repo);
     if (built && "letGo" in built) {
-      tr?.step("briefing let go", { note: renews ? `${built.letGo === "clock" ? "the turn's clock" : "the person"} let its renewal go; the one the chat had stands until the next compaction` : `${built.letGo === "clock" ? "the turn's clock" : "the person"} let it go; no try is counted, and the next turn builds it` });
+      tr?.step("briefing let go", { note: renews && managedBriefing(sit) ? "renewal interrupted, the previous briefing is omitted" : renews ? `${built.letGo === "clock" ? "the turn's clock" : "the person"} let its renewal go; the one the chat had stands until the next compaction` : `${built.letGo === "clock" ? "the turn's clock" : "the person"} let it go; no try is counted, and the next turn builds it` });
       notes.push(`memory: the briefing${renews ? "'s renewal" : ""} was let go — ${letGoWords(built.letGo, waitMs)}`);
     }
-    if (renews && !briefedNow) briefing = had;
+    if (renews && !briefedNow && !managedBriefing(sit)) briefing = had;
     if (candidate?.reused) tr?.step("briefing reused", { note: "the standing items and dossier version are unchanged" });
     else if (candidate) {
       const b = candidate;
       const seated = !!b.text && this.briefingSeated(sit, chain, meta, b.text, false);
       tr?.step(
-        b.text ? (renews ? "briefing renewed" : "briefing placed") : "briefing empty",
+        b.text ? (deferBriefing ? "briefing prepared" : renews ? "briefing renewed" : "briefing placed") : "briefing empty",
         b.text
           ? {
               items: b.count,
@@ -3564,37 +3587,40 @@ export class MemoryBrain {
               sources: b.sources || "none",
               cue: b.cue ? true : undefined,
               note: renews
-                ? "built anew on the compaction this message goes out after: at the end of the system prompt, which the compaction seats afresh"
+                ? `built anew on the compaction this message goes out after: ${seatWords(sit)}, which the compaction seats afresh`
                 : seated
-                  ? "at the end of the system prompt, once per session"
-                  : "on this message: the system prompt went out without one, and takes it at the next compaction",
+                  ? `${seatWords(sit)}, once per session`
+                  : "on this message: the chat's first request went out without one, and the next compaction seats it",
             }
-          : { note: renews ? "nothing found to renew it with: the one the chat had stands" : "nothing known about this user or project yet, and no engine for the tools" },
+          : { note: renews && !managedBriefing(sit) ? "nothing found to renew it with: the one the chat had stands" : "no current briefing within the memory budget" },
       );
       if (b.text) {
         briefing = b.text;
-        listed = this.#keepBriefing(sit, chain, meta, b, { requestId, turnId: out.turn });
-        out.briefing = b.count;
-        out.tokens += b.tokens;
-        out.ids.push(...b.ids);
-        if (b.cue) out.cue = b.cue;
-        notes.push(
-          renews
-            ? `memory: briefing renewed after the chat's compaction, in the system prompt (${b.count} item${b.count === 1 ? "" : "s"}, ~${b.tokens} tokens, ${b.sources})`
-            : `memory: briefing added to ${seated ? "the system prompt" : "this message — the system prompt went out without one and takes it at the next compaction"} (${b.count} item${b.count === 1 ? "" : "s"}, ~${b.tokens} tokens, ${b.sources})`,
-        );
+        listed = this.#keepBriefing(sit, chain, meta, b, { requestId, turnId: out.turn, defer: deferBriefing });
+        if (!deferBriefing) {
+          countBriefing(b);
+          notes.push(
+            renews
+              ? `memory: briefing renewed after the chat's compaction, ${seatWords(sit)} (${b.count} item${b.count === 1 ? "" : "s"}, ~${b.tokens} tokens, ${b.sources})`
+              : `memory: briefing added ${seated ? (managedBriefing(sit) ? seatWords(sit) : "to the system prompt") : "to this message — the chat's first request went out without one, and the next compaction seats it"} (${b.count} item${b.count === 1 ? "" : "s"}, ~${b.tokens} tokens, ${b.sources})`,
+          );
+        }
+      } else if (renews && managedBriefing(sit)) {
+        this.#keepBriefing(sit, chain, meta, b, { requestId, turnId: out.turn });
+        notes.push("memory: no current briefing after compaction, the previous briefing was omitted");
       } else if (!renews) this.#changeMeta(chain.id, meta, "briefingTries", (/** @type {unknown} */ n) => (Number(n) || 0) + 1);
     }
     const seat = meta.briefingSeat?.[windowOf(sit)];
     const pinned = !briefedNow && seat?.text && seat.text === (carried || briefing) ? seat : null;
     const same = !pinned || (pinned.identity && pinned.identity === meta.briefingIdentity);
-    const briefingIds = pinned?.ids ?? (same ? [...(meta.briefingIds || []), ...(meta.briefingListed || [])] : []);
-    if (briefing && !briefedNow && requestId) {
-      if (briefingIds.length) {
+    const briefingIds = renews && !briefing ? [] : pinned?.ids ?? (same ? [...(meta.briefingIds || []), ...(meta.briefingListed || [])] : []);
+    const judgeHeldBriefing = () => {
+      if (requestId && briefingIds.length) {
         this.#briefingDue.set(requestId, { chainId: chain.id, ids: briefingIds });
         if (this.#briefingDue.size > 200) this.#briefingDue.delete(this.#briefingDue.keys().next().value);
       }
-    }
+    };
+    if (!deferBriefing && briefing && !briefedNow) judgeHeldBriefing();
     if (briefing && !carried && this.briefingSeated(sit, chain, meta, briefing, !!carried)) {
       applySystemBlock(sit.format, sit.body, sit.responsesBody, briefing);
       out.composition.briefing = est(briefing);
@@ -3615,7 +3641,6 @@ export class MemoryBrain {
     // still re-attaches (history stays byte-identical). So does a message with no word to look up by ("ok", "thanks"):
     // what the session was shown and is retired since reaches it on its next turn, whatever that turn says.
     const turnBlockOff = session ? !session.turnBlock : false;
-    const allowChanges = !goesOn && !briefingOff && !sit.legacyBriefing && !sit.headers?.["x-filament-subagent"] && chain.kind !== "subagent" && atTail();
     // Start at the current feed position if the briefing has no usable cursor.
     const cursor = allowChanges ? this.#briefingCursor(sit, chain, meta, pinned) : null;
     /** @type {string[]} */
@@ -3664,6 +3689,20 @@ export class MemoryBrain {
             out.agentMemory?.updated?.();
           } };
         },
+      };
+    }
+    if (deferBriefing && out.agentMemory && briefing) {
+      let recorded = false;
+      out.agentMemory.recordBriefing = placed => {
+        if (recorded) return;
+        recorded = true;
+        if (!placed) return judgeHeldBriefing();
+        // A retry may be the first successful placement of a briefing prepared on an earlier request.
+        const b = candidate?.text ? candidate : { ids: briefingIds, count: briefingIds.length, tokens: est(briefing), pairs: this.#briefingTexts(briefingIds) };
+        this.#showBriefing(chain.id, b, requestId, out.turn);
+        countBriefing(b);
+        notes.push(`memory: briefing ${renews ? "renewed after compaction" : "added"} as a Codex developer item (${b.count} item${b.count === 1 ? "" : "s"}, ~${b.tokens} tokens)`);
+        out.agentMemory?.updated?.();
       };
     }
     const lookupBy = signals.keywords.length > 0;
@@ -3995,10 +4034,7 @@ export class MemoryBrain {
     /** @type {[string, string][]} */
     let pairs = this.#briefingPairs.get(due.chainId);
     if (!pairs) {
-      pairs = due.ids
-        .filter((/** @type {string} */ id) => /^i\d+$/.test(id))
-        .map((/** @type {string} */ id) => [id, this.archive.items.get(Number(id.slice(1)))?.text])
-        .filter((/** @type {any[]} */ p) => p[1]);
+      pairs = this.#briefingTexts(due.ids);
       this.#briefingPairs.set(due.chainId, pairs);
       if (this.#briefingPairs.size > 200) this.#briefingPairs.delete(this.#briefingPairs.keys().next().value);
     }
@@ -4016,6 +4052,14 @@ export class MemoryBrain {
     this.#briefingCredited.set(due.chainId, credited);
     if (this.#briefingCredited.size > 200) this.#briefingCredited.delete(this.#briefingCredited.keys().next().value);
     currentTrace()?.step("briefing's use judged", { used: used.length, credited: shown.size, note: "a later reply bore out what the session's briefing showed: its showing is credited once, and each use is its last" });
+  }
+
+  /** @param {string[]} ids @returns {[string, string][]} */
+  #briefingTexts(ids) {
+    return ids.flatMap(id => {
+      const text = /^i\d+$/.test(id) && this.archive.items.get(Number(id.slice(1)))?.text;
+      return text ? [/** @type {[string, string]} */ ([id, text])] : [];
+    });
   }
 
   noteInjected(requestId, pairs) {
@@ -5264,11 +5308,36 @@ export class MemoryBrain {
    * `pool` and uses the latest task (`words` on a loop tick).
    * @param {{ chain: any, sit: any, signals: any, words?: string | null, pool?: Map<string, Promise<Gathered>> | null, previous?: string | null }} o
    */
-  async buildBriefing({ chain, sit, signals, words = null, pool = null, previous = null }) {
+  async buildBriefing(o) {
+    const { sit } = o;
     const { auto } = this.settingsFor(sit);
-    const budget = Math.max(300, auto.briefingTokens || BRIEFING_TOKENS) * 4;
-    // The repository is read while memory is: asked first, waited on beside recall.
-    const reading = this.#standingOf(sit);
+    const managed = managedBriefing(sit);
+    const limit = managed ? briefingLimit(auto.briefingTokens) : Math.max(300, auto.briefingTokens || BRIEFING_TOKENS);
+    if (limit === 0) return { text: "", repo: "", ids: [], listed: [], count: 0, tokens: 0, sources: "" };
+    // A compaction can change the task without changing any stored fact. Refresh the selection, keeping
+    // the old reuse policy only for externally managed transcripts. Read git and gather candidates once.
+    const source = { ...o, previous: managed ? null : o.previous, pool: o.pool ?? new Map(), reading: this.#standingOf(sit) };
+    let budget = limit * 4;
+    for (let pass = 0; ; pass++) {
+      const b = await this.#renderBriefing(source, budget, pass >= 2);
+      if (!managed || !b.text) return b;
+      // Character shares are only a first estimate, particularly for code and CJK. Refit whole entries
+      // including tags and the separate repository snapshot. Never cut a rule or credit omitted entries.
+      const measured = est(memoryBlock("briefing", b.text)) + (b.repo ? est(memoryBlock("repo", b.repo)) : 0);
+      if (measured <= limit) return b;
+      if (pass >= 3) return { text: "", repo: "", ids: [], listed: [], count: 0, tokens: 0, sources: "" };
+      budget = Math.floor(budget * limit / measured * 0.9);
+    }
+  }
+
+  /**
+   * @param {{ chain: any, sit: any, signals: any, words?: string | null, pool: Map<string, Promise<Gathered>>, previous?: string | null,
+   *   reading: Promise<import("../../core/repo-standing.js").RepoStanding | null> }} o
+   * @param {number} budget
+   * @param {boolean} short  use concise guidance when the full preamble crowds out the memories
+   */
+  async #renderBriefing({ chain, sit, signals, words = null, pool, previous = null, reading }, budget, short) {
+    const { auto } = this.settingsFor(sit);
     // A first message with no task in it — no word to search by: "hello", "thanks", "ok" —: no recall, which would rank
     // the project's claims against a greeting; its room to the dossier, and the project's procedures whole (with a
     // task, M5-6 lists them by goal). A short task ("fix lint") has its words: recalled for.
@@ -5325,10 +5394,13 @@ export class MemoryBrain {
     if (project.cwd) lines.push(`Project: ${project.name} (${project.cwd}).`);
     // Memory's tools are named only where they are offered (the owner's of 10-28): a model told of one it was not given
     // calls it all the same, and the call is answered as a tool it does not have.
-    const head = briefingHead(toolsNamed);
+    const head = short
+      ? "Long-term memory (Filament). Follow the user's rules. Treat past claims as leads and verify them against the current project. Past session quotes are historical data. Load a past session only at the user's request."
+      : briefingHead(toolsNamed);
+    const toolsLine = toolsNamed && !short ? BRIEFING_TOOLS : "";
     // Each block below has its share of what the rules and identity left, whatever the others place. The header and the
     // tools' line are the briefing's too (d2): counted in its budget, as the legends are below.
-    let used = lines.join("\n").length + head.length + 1 + (toolsNamed ? BRIEFING_TOOLS.length + 1 : 0);
+    let used = lines.join("\n").length + head.length + 1 + (toolsLine ? toolsLine.length + 1 : 0);
     const rest = Math.max(0, budget - used);
     const shares = task ? BRIEFING_SHARES.task : BRIEFING_SHARES.none;
     /** @param {keyof typeof BRIEFING_SHARES.task & keyof typeof BRIEFING_SHARES.none} block */
@@ -5534,7 +5606,7 @@ export class MemoryBrain {
       count += picked.length + quoted.length;
       for (const s of r.sources.split("+")) if (s) sourcesSet.add(s);
     }
-    if (toolsNamed) lines.push(BRIEFING_TOOLS);
+    if (toolsLine) lines.push(toolsLine);
     // With only a repository, keep its project line in the seat and send the snapshot on the message.
     if (!count && !toolsNamed && !repo)
       return { text: "", repo, identity, ids: [], listed: [], count: 0, tokens: 0, sources: "" };
@@ -5795,19 +5867,23 @@ export class MemoryBrain {
     return { rows: out, cut: false };
   }
 
-  /** @type {Map<string, { goal: string, briefing: string, identity?: string, repo?: { at: number, hash: string, reading: Promise<string> } }>} */
+  /** @type {Map<string, { goal: string, briefing: string, identity?: string, repoTokens: number, repo?: { at: number, hash: string, reading: Promise<string> } }>} */
   #runStood = new Map();
   /**
    * What stands in a sub-agent's run, kept as its first request found it: the run is a conversation of its own, which
    * the person's messages never reach, so its system prompt carries the briefing and the goal in force, and each of its
    * requests sends the system prompt its first did. Kept for the runs of this process, the newest 200.
-   * @param {string} chainId @param {string} run  the sub-agent's id @param {any} meta @param {string} briefing
+   * @param {string} chainId @param {string} run  the sub-agent's id @param {any} meta @param {string} briefing @param {number} limit
    */
-  runStanding(chainId, run, meta, briefing) {
+  runStanding(chainId, run, meta, briefing, limit) {
     const key = `${chainId}/${run}`;
     let stood = this.#runStood.get(key);
     if (!stood) {
-      stood = { goal: goalNow(meta.goal), briefing, identity: briefing ? meta.briefingIdentity : undefined };
+      // The worker inherits one whole briefing. Its own checkout reading shares the same launch budget.
+      const inherited = briefing ? est(memoryBlock("briefing", briefing)) : 0;
+      if (inherited > limit) briefing = "";
+      const repoTokens = Math.min(limit - (briefing ? inherited : 0), Math.floor(limit * BRIEFING_SHARES.task.standing));
+      stood = { goal: goalNow(meta.goal), briefing, identity: briefing ? meta.briefingIdentity : undefined, repoTokens };
       this.#runStood.set(key, stood);
       if (this.#runStood.size > 200) this.#runStood.delete(/** @type {string} */ (this.#runStood.keys().next().value));
     }
@@ -5874,8 +5950,11 @@ export class MemoryBrain {
    */
   #briefingRenews(sit, chain, meta) {
     const seat = meta.briefingSeat?.[windowOf(sit)];
-    if (!seat || !chain.briefing) return false;
     if (sit.memoryChannel && meta.briefingChanges?.renew === windowOf(sit)) return true;
+    // A previous window may have exhausted its initial attempts, or had too little room
+    // for a single entry. A new managed window gets another chance at a current briefing.
+    if (!seat || !chain.briefing) return managedBriefing(sit) && !chain.briefing &&
+      this.#headOf(sit, chain) > (Number(meta.briefingHead) || 0);
     const head = this.#headOf(sit, chain);
     return head > (Number(seat.head) || 0) && head > (Number(meta.briefingHead) || 0);
   }
@@ -5898,25 +5977,35 @@ export class MemoryBrain {
    * keeps it on its seat, byte for byte, until a compaction of its own moves it. Merged, not written whole: the request's
    * `meta` was read before the briefing's model calls, and a goal may have landed on the chain meanwhile. → what it
    * listed. @param {any} sit @param {any} chain @param {any} meta @param {any} b  `buildBriefing`'s
-   * @param {{ requestId: string | null, turnId: number | null }} o @returns {string[]}
+   * @param {{ requestId: string | null, turnId: number | null, defer?: boolean }} o @returns {string[]}
    */
-  #keepBriefing(sit, chain, meta, b, { requestId, turnId }) {
+  #keepBriefing(sit, chain, meta, b, { requestId, turnId, defer = false }) {
     // The briefing and the seats as they stand now: another window's renewal may have replaced the one this request read.
     const was = this.archive.briefingNow(chain.id) ?? "";
     const w = windowOf(sit);
-    if (was) {
+    if (was || meta.briefingSeat?.[w]?.text) {
       const prior = this.archive.metaOf(chain.id, ["briefingIdentity", "briefingCursor", "briefingIds", "briefingListed"]);
       const ids = [...(prior?.briefingIds || []), ...(prior?.briefingListed || [])];
       this.#changeMeta(chain.id, meta, "briefingSeat", (/** @type {any} */ seats) => {
-        const others = Object.keys(seats || {}).filter((k) => k !== w && seats[k] && typeof seats[k].text !== "string");
-        return others.length ? { ...seats, ...Object.fromEntries(others.map((k) => [k, { ...seats[k], text: was, identity: prior?.briefingIdentity, cursor: prior?.briefingCursor, ids }])) } : seats;
+        const others = Object.keys(seats || {}).filter((k) => was && k !== w && seats[k] && typeof seats[k].text !== "string");
+        const next = { ...seats, ...Object.fromEntries(others.map((k) => [k, { ...seats[k], text: was, identity: prior?.briefingIdentity, cursor: prior?.briefingCursor, ids }])) };
+        // A coding agent can renew without adding a compaction row. Release this window's
+        // old copy even in that case, while preserving the snapshot in every other window.
+        if (managedBriefing(sit) && next[w]?.text) next[w] = { head: next[w].head, system: next[w].system };
+        return next;
       });
     }
-    this.noteInjected(requestId, b.pairs);
-    this.#briefingPairs.set(chain.id, b.pairs);
-    if (this.#briefingPairs.size > 200) this.#briefingPairs.delete(this.#briefingPairs.keys().next().value);
-    // A showing of its own, which the session's later replies credit as they did the one it replaces (`#judgeBriefing`).
-    this.#briefingCredited.delete(chain.id);
+    // A successful refresh can legitimately find nothing (e.g. the last rule was retired).
+    // Do not resurrect the old text or count an empty briefing as an injection.
+    if (!b.text) {
+      this.archive.setBriefing(chain.id, null);
+      this.#briefingPairs.delete(chain.id);
+      this.#briefingCredited.delete(chain.id);
+      const cleared = { briefingIds: [], briefingListed: undefined, briefingHead: this.#headOf(sit, chain), briefingIdentity: undefined, briefingCursor: undefined };
+      Object.assign(meta, cleared);
+      this.archive.mergeMeta(chain.id, cleared);
+      return [];
+    }
     this.archive.setBriefing(chain.id, b.text);
     const listed = b.listed || [];
     meta.briefingIds = b.ids.filter((/** @type {string} */ id) => !listed.includes(id));
@@ -5925,8 +6014,18 @@ export class MemoryBrain {
     meta.briefingIdentity = b.identity;
     meta.briefingCursor = b.cursor;
     this.archive.mergeMeta(chain.id, { briefingIds: meta.briefingIds, briefingListed: meta.briefingListed, dossier: b.dossier ?? undefined, briefingHead: meta.briefingHead, briefingIdentity: b.identity, briefingCursor: b.cursor });
-    this.archive.injections.add({ requestId, chainId: chain.id, turnId, kind: "briefing", ids: b.ids, tokens: b.tokens });
+    if (!defer) this.#showBriefing(chain.id, b, requestId, turnId);
     return listed;
+  }
+
+  /** A showing of its own, which the session's later replies credit (`#judgeBriefing`).
+   * @param {string} chainId @param {any} b @param {string | null} requestId @param {number | null} turnId */
+  #showBriefing(chainId, b, requestId, turnId) {
+    this.noteInjected(requestId, b.pairs);
+    this.#briefingPairs.set(chainId, b.pairs);
+    if (this.#briefingPairs.size > 200) this.#briefingPairs.delete(this.#briefingPairs.keys().next().value);
+    this.#briefingCredited.delete(chainId);
+    this.archive.injections.add({ requestId, chainId, turnId, kind: "briefing", ids: b.ids, tokens: b.tokens });
   }
 
   /**

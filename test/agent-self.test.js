@@ -68,11 +68,11 @@ function summarizesOwing(bridge, where, id) {
 }
 
 /**
- * One turn's request with Filament's standing context, and that context as the agent path lifts it (app/acp-turn.js).
+ * One turn's request with a goal that stays in the system channel, and that context as the agent path lifts it (app/acp-turn.js).
  * @param {string} text @param {boolean} [graph]
  */
 function prepared(text, graph = false) {
-  const body = { model: "m", max_tokens: 100, system: '<filament-memory kind="briefing">\nB1\n</filament-memory>', messages: [{ role: "user", content: text }] };
+  const body = { model: "m", max_tokens: 100, system: '<filament-memory kind="goal">\nShip\n</filament-memory>', messages: [{ role: "user", content: text }] };
   return { body, context: agentContext({ format: "anthropic", body, graph }) };
 }
 

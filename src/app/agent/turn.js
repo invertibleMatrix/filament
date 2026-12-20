@@ -23,10 +23,10 @@ import { craftAtOf } from "./craft-tool.js";
 import { COME_BACK } from "./come-back.js";
 import { RUN_CHECK } from "./run-check.js";
 import { PROMPT_VERSION } from "./prompt.js";
-import { loopSystem, systemSent, systemText } from "./system.js";
+import { SYSTEM_LAYOUT, laidOut, loopSystem, systemText, withHead } from "./system.js";
 import { warmPrefix } from "./warm-prefix.js";
 import { cacheLifetime, ttlMsOf } from "../sessions/cache-clock.js";
-import { applyPrefix, forkBaseOf, profileFor } from "./profile.js";
+import { applyPrefix, fixedOf, forkBaseOf, profileFor } from "./profile.js";
 import { createEnvironmentKeeper } from "./environment.js";
 import { composition } from "../../core/fold.js";
 import { moveNote, toldPatch } from "../../core/move-note.js";
@@ -103,7 +103,7 @@ import { redactorOf } from "../../core/redact.js";
 import { headChars } from "../../core/text.js";
 import { cardWaitMs } from "../../core/card-wait.js";
 import { unwatchedClock } from "../../core/call-clock.js";
-import { cacheSaid } from "../../core/cache-facts.js";
+import { cacheSaid, reportedCacheTtlMs } from "../../core/cache-facts.js";
 import { estimateCost } from "../../core/pricing.js";
 import { addSpent, callSpend, callsOf, countCalls, endedOf, pricedSum } from "../../services/memory/outcomes.js";
 import { lookIn } from "../second-look.js";
@@ -281,7 +281,7 @@ const TURN_META = Object.freeze(["hooksStarted", "hooksSaid", "mcpSeen", "moves"
  * @property {{ messages: any[], fixedTokens: number }} [composed]
  * @property {boolean} [workerChoices]
  * @property {boolean} [runEvents]  the harness's own turn: the reply carries the run's events (HarnessV3-Responsiveness R3)
- * @property {((live?: import("../sessions/compactor.js").LiveSummary | null) => Promise<{ history: any[], ahead?: any[], id: number, fromTurn: number, toTurn: number, kind: string, method: string, note: string } | { error: string, covered?: boolean }>) | null} [earlier]  a session's own turn: the sessions service's hand for room in the
+ * @property {((live?: import("../sessions/compactor.js").LiveSummary | null, rounds?: Promise<import("../sessions/reattach.js").RoundCoverage | null>) => Promise<{ history: any[], ahead?: any[], id: number, fromTurn: number, toTurn: number, kind: string, method: string, note: string } | { error: string, covered?: boolean }>) | null} [earlier]  a session's own turn: the sessions service's hand for room in the
  *   whole chat while the turn runs (HarnessV4_Tasks C33); `ahead`, for a turn that answers a pause, every message ahead
  *   of the reply that asked
  * @property {import("../../core/tokens.js").BlockWeights | null} [weights]  a session's own turn: the sessions' keeper of
@@ -1494,8 +1494,6 @@ export function createAgentLoopTurn(deps) {
     // turn's message (turn-said.js `turnsOf`), before anything is put on it; a fork's messages hold them already.
     const saidChain = !host && !forked && sessionChain && archiveOf?.saidOf && archiveOf?.getMessage ? sessionChain : null;
     const openings = memState?.sit?.openings;
-    /** Whether this run keeps its turn's opening: a start of its own, neither a resume nor a try it goes on with. */
-    const opens = anew && !!openings;
     let restored = openings?.said || 0;
     if (!openings?.restored && saidChain) {
       // A turn that goes on after its failed try sends that try's message with what its start said on it, as the try
@@ -1691,8 +1689,12 @@ export function createAgentLoopTurn(deps) {
     let request = prefix?.request ?? sys.request;
     let standing = prefix?.system ?? sys.standing;
     let read = sys.instr?.read ?? sysInput.instructionsKept;
-    const fullSystem = forked ? forked.system : native ? systemSent(request, standing) : request + standing;
-    // Memory appends these to each tick after the loop builds it. The briefing is already in fullSystem.
+    // The layout the chat's prefix goes out in (warm-prefix.js), from 3 memory's briefing at the head of the conversation
+    // (`head`, system.js `laidOut`): on every request the loop and its forks send, never in its own conversation.
+    let laidAs = prefix?.layout ?? SYSTEM_LAYOUT;
+    const laidStart = forked ? { system: forked.system, head: "" } : native ? laidOut(request, standing, laidAs) : { system: request + standing, head: "" };
+    const fullSystem = laidStart.system;
+    // Memory appends these to each tick after the loop builds it. The profile already holds the briefing.
     let memoryTools = prefix?.memory ?? memoryNow;
     // What the session's MCP servers add to every request — their tools and the prompt's sentence naming them: the
     // loop's furniture with them less without — kept on the session for `/autofit` (TL-D22), whose furniture
@@ -1831,12 +1833,14 @@ export function createAgentLoopTurn(deps) {
     } else if (resume && compactedPause >= 0) history.omit(resume.paused.convo, compactedPause, "compaction");
     if (prefix?.event) history.prefixChanged(prefix.event);
     else if (native && !chainMeta.loopPrefix && chainMeta.openingUpgrade) history.prefixChanged("upgrade");
+    // The conversation's first message moves with the rewrite where what rides its head does (warm-prefix.js `headMoved`).
+    if (prefix?.headMoved) history.edited(0, prefix.event);
     let refreshStanding = false;
     const onEvent = (evt) => {
       // Folding only this turn's rounds keeps the cached prefix through its opening message.
       if (evt.type === "compaction" && evt.toTurn) warmCache = null;
       if (evt.type === "compaction" && evt.toTurn && instrChain && memState?.sit?.composed) refreshStanding = true;
-      if (evt.type === "round-cache" && lastCall) evt = { ...evt, ttlMs: lastCall.profile.cacheTtlMs };
+      if (evt.type === "round-cache" && lastCall) evt = { ...evt, ttlMs: lastCall.ttlMs };
       events.publish(topic, evt);
       if (host) registry?.relay(host.id, evt);
     };
@@ -1962,20 +1966,23 @@ export function createAgentLoopTurn(deps) {
      * cache for this conversation, which Enhance forks. `prompt`: its own request's prompt as the provider counted it
      * (the reply's usage, its first round's: `heldOf`) — never its record's tokens, which add up every round of memory's
      * tools answered inside the call. `profile`: the one it was sent with (agent/profile.js), whose cache a fork reads.
-     * @type {{ body: any, reply: any[], sentAt: number, id: string | null, prompt: number | null, output: number, profile: import("./profile.js").TurnProfile, names: import("./subagents.js").SentNames, parent?: import("./subagents.js").CacheSnapshot["parent"] } | null}
+     * @type {{ body: any, reply: any[], sentAt: number, ttlMs: number, id: string | null, prompt: number | null, output: number, profile: import("./profile.js").TurnProfile, names: import("./subagents.js").SentNames, parent?: import("./subagents.js").CacheSnapshot["parent"] } | null}
      */
     let lastCall = null;
     /**
-     * What this turn's start said on its message, kept once a request of it came back whole — the one that wrote the
-     * provider's cache —, never on a resume, whose start said nothing new (agent/turn-said.js).
+     * Keep the opening once a request came back whole. A resume with its own message keeps its memory
+     * additions alone. It has no new start lines (agent/turn-said.js).
      */
     let saidKept = false;
     const keepSaid = (accepted = false) => {
+      // While the answer rides a tool result, it carries no memory. If the asking turn gives way
+      // later in this run, keep the additions on the first request to send the answer separately.
+      if (resume && history.joinedPause()) return;
       saidKept = true;
       try {
         if (!memState?.prep?.turn) return;
         const hasStart = keepsSaid && !!(said.head.length || said.tail.length || said.mark);
-        const opening = openings?.restored && opens ? openings.keep(hasStart) : null;
+        const opening = openings?.restored && !goingOn ? openings.keep(hasStart) : null;
         if (!opening && !hasStart) return;
         const stored = hasStart && archiveOf.putMessage("user", { role: "user", content: [...[...said.head, ...said.tail].map((text) => ({ type: "text", text })), ...(said.mark ? [said.mark] : [])] });
         const start = { ...(opening && { opening }), ...(stored && { said: { head: said.head.length, hash: stored.hash, ...(notice && { notice }), ...(files && { files }) } }) };
@@ -2042,7 +2049,7 @@ export function createAgentLoopTurn(deps) {
       // Until its first accepted request the turn's message is the newest and still its opening: what memory places there
       // goes ahead of the start's lines and is kept with the opening.
       const newest = b.messages.length - 1;
-      const opening = native && opens && !saidKept ? { openings, before: said.tail[0] ?? null } : null;
+      const opening = native && anew && openings && !saidKept ? { openings, before: said.tail[0] ?? null } : null;
       const onStanding = (/** @type {any} */ prepared) => {
         // What memory's pass added to the newest message goes on in the loop's own; what nothing keeps shows on this request.
         const added = additionsTo(b.messages[newest], prepared.messages?.at(-1));
@@ -2056,8 +2063,9 @@ export function createAgentLoopTurn(deps) {
         }
         if (native && refresh) {
           request = prepared.system?.trim() ? prepared.system + (standing ? "\n\n" : "") : "";
-          b.system = systemSent(request, standing);
-          profile = withPrefix(b.system, sentOn.tools);
+          const laid = laidOut(request, standing, laidAs);
+          b.system = laid.system;
+          profile = withPrefix(laid.system, sentOn.tools, laid.head);
           sentOn = Object.freeze({ ...profile, cacheTtlMs });
         }
         applyPrefix(prepared, sentOn);
@@ -2097,9 +2105,15 @@ export function createAgentLoopTurn(deps) {
         const parent = !host && r.upstream && !r.notes?.length && memState?.prep?.turn && archiveOf?.newestCompactionId && connection === config()
           ? { turn: Number(memState.prep.turn), compaction: archiveOf.newestCompactionId(memState.prep.chain), upstream: r.upstream, effort: sentOn.effort ?? null, window: sentOn.window, settings: new WeakRef(connection) }
           : undefined;
+        // A Responses provider can report a different lifetime. Keep that clock separate from
+        // the profile's Anthropic marker settings, which a prefix fork must reproduce exactly.
+        const tokens = r.id ? usage.byId.get(r.id)?.tokens : null;
+        const prior = warmedFor === sentOn.model && warmCache && sentAt < warmCache.until ? warmCache.ttlMs : 0;
+        const ttlMs = reportedCacheTtlMs(tokens) ||
+          (tokens?.cacheRead && !tokens.cacheWrite && (prior === 1_800_000 || prior === 43_200_000) ? prior : cacheTtlMs);
         warmedFor = sentOn.model;
-        warmCache = { ttlMs: cacheTtlMs, until: sentAt + cacheTtlMs };
-        lastCall = { body: { ...b, messages: b.messages.slice() }, reply: r.json.content, sentAt, id: r.id, prompt: heldOf(r.json.usage), output: Number(r.json.usage?.output_tokens) || 0, profile: sentOn, names: declaredNames, parent };
+        warmCache = { ttlMs, until: sentAt + ttlMs };
+        lastCall = { body: { ...b, messages: b.messages.slice() }, reply: r.json.content, sentAt, ttlMs, id: r.id, prompt: heldOf(r.json.usage), output: Number(r.json.usage?.output_tokens) || 0, profile: sentOn, names: declaredNames, parent };
       }
       if (r.ok && !saidKept) keepSaid();
       // …and the agent has the changed files its first request named as they stand: their sightings move (`startTook`).
@@ -2512,12 +2526,12 @@ export function createAgentLoopTurn(deps) {
      * It moves only at a round's start, where the loop takes a switch the person chose (`takeSwitch`) just before it reads
      * the profile, so a round's call and what weighs it never see two profiles.
      */
-    let profile = profileFor(cfg, { model, system: fullSystem, tools: shownTools, memoryTools, maxTokens, thinking, window: windowOf, chatTtl: lifetime(doc, model, cfg) });
+    let profile = profileFor(cfg, { model, system: fullSystem, head: laidStart.head, tools: shownTools, memoryTools, maxTokens, thinking, window: windowOf, chatTtl: lifetime(doc, model, cfg) });
     /** The window the profile's was chosen as: the chat's as the turn began, a switch's once one is taken (`takeSwitch`). */
     let windowChoice = windowChosen;
-    const withPrefix = (system, offered) => Object.freeze({
-      ...profile, system, tools: offered, memoryTools,
-      fixed: estimateTokens(systemText(system)) + estimateTokens(JSON.stringify([...offered, ...memoryTools])),
+    const withPrefix = (system, offered, head) => Object.freeze({
+      ...profile, system, head, tools: offered, memoryTools,
+      fixed: fixedOf(system, head, [...offered, ...memoryTools]),
     });
     const renewPrefix = () => {
       const head = headNow();
@@ -2528,10 +2542,13 @@ export function createAgentLoopTurn(deps) {
       archiveOf.mergeMeta(instrChain, { metaParallel: { head, on: parallel }, ...(read && { instructionsRead: { head, root, remoteAccess, texts: read }, instructionsTold: null }) });
       prefix = selectPrefix({ ...current, request }, profile.model, config(), false, archiveOf.metaOf(instrChain, ["loopPrefix"]).loopPrefix, head);
       if (prefix?.event) history.prefixChanged(prefix.event, head);
+      if (prefix?.headMoved) history.edited(0, prefix.event);
+      laidAs = prefix?.layout ?? laidAs;
       standing = prefix?.system ?? current.standing;
       bindNames(prefix);
       memoryTools = prefix?.memory ?? memoryNow;
-      profile = withPrefix(systemSent(request, standing), prefix?.tools ?? tools);
+      const laid = laidOut(request, standing, laidAs);
+      profile = withPrefix(laid.system, prefix?.tools ?? tools, laid.head);
     };
     /**
      * The profile the conversation the provider holds was sent with: the newest request's that came back whole, else
@@ -2575,14 +2592,14 @@ export function createAgentLoopTurn(deps) {
       // A step switch applies the chosen window now. Other edits await the next composition.
       const choice = native && composedChoice ? { ...composedChoice, window: archiveOf.chainSettings(instrChain)?.model?.window ?? null } : composedChoice;
       const selected = native ? selectPrefix({ ...current, request }, name, cfgNow, false, archiveOf.metaOf(instrChain, ["loopPrefix"]).loopPrefix, headNow(), choice) : null;
-      const system = native ? systemSent(selected?.request ?? request, selected?.system ?? current.standing) : request + current.standing;
+      const laid = native ? laidOut(selected?.request ?? request, selected?.system ?? current.standing, selected?.layout ?? laidAs) : { system: request + current.standing, head: "" };
       const doc = compSettingsNow();
       const cap = Number(doc?.model?.maxTokens) > 0 ? Math.floor(Number(doc.model.maxTokens)) : outputCeiling(cfgNow, name);
       const budget = Number(doc?.model?.thinking?.budget) >= THINKING_MIN ? Math.floor(Number(doc.model.thinking.budget)) : 0;
       /** @type {{ max_tokens: number, thinking?: { type: string, budget_tokens: number } }} */
       const fit = { max_tokens: cap, ...(budget ? { thinking: { type: "enabled", budget_tokens: budget } } : {}) };
       lowerOutputTo(fit, cap);
-      const next = profileFor(cfgNow, { model: name, system, tools: selected?.tools ?? profile.tools, memoryTools: selected?.memory ?? memoryTools, maxTokens: cap, thinking: fit.thinking || null, window, chatTtl: lifetime(doc, name, cfgNow) });
+      const next = profileFor(cfgNow, { model: name, system: laid.system, head: laid.head, tools: selected?.tools ?? profile.tools, memoryTools: selected?.memory ?? memoryTools, maxTokens: cap, thinking: fit.thinking || null, window, chatTtl: lifetime(doc, name, cfgNow) });
       return { next, selected, choice, doc };
     };
     /**
@@ -2615,7 +2632,7 @@ export function createAgentLoopTurn(deps) {
             return null;
           }
           const changed = s.kind === "model" ? profileOn(cfgNow, name, s.to) : null;
-          const next = changed?.next ?? profileFor(cfgNow, { model: name, system: profile.system, tools: profile.tools, memoryTools, maxTokens: profile.maxTokens, thinking: profile.thinking, window: sessionWindowFor(cfgNow, name, s.to.window), chatTtl: lifetime(compSettingsNow(), name, cfgNow) });
+          const next = changed?.next ?? profileFor(cfgNow, { model: name, system: profile.system, head: profile.head, tools: profile.tools, memoryTools, maxTokens: profile.maxTokens, thinking: profile.thinking, window: sessionWindowFor(cfgNow, name, s.to.window), chatTtl: lifetime(compSettingsNow(), name, cfgNow) });
           // Taken once the server holds it as what the turn runs on: else it is handed again at the next step.
           if (!switching.switched(s.id)) return null;
           windowChoice = s.to.window;
@@ -2629,7 +2646,9 @@ export function createAgentLoopTurn(deps) {
             standing = prefix.system;
             bindNames(prefix);
             memoryTools = prefix.memory;
+            laidAs = prefix.layout ?? laidAs;
             if (prefix.event) history.prefixChanged(prefix.event);
+            if (prefix.headMoved) history.edited(0, prefix.event);
           }
           profile = next;
           return { id: s.id, kind: s.kind, changed: s.changed, from: s.from, to: s.to, model: next.model };
@@ -2823,7 +2842,7 @@ export function createAgentLoopTurn(deps) {
       // whole for its cache.
       earlier: host ? (host.brief.exchange > 0 ? exchangesGiveWay : null) : !earlier ? null : (/** @type {import("./loop.js").EarlierAsk} */ o) => {
         const snap = cacheSnapshot();
-        if (!snap && o.door === "line") return earlier();
+        if (!snap && o.door === "line") return earlier(null, o.rounds);
         const leftMs = snap ? snap.sentAt + snap.ttlMs - Date.now() : 0;
         const model = sentProfile().model;
         const prefix = o.liveUser ? [...o.ahead, o.liveUser] : o.ahead;
@@ -2835,7 +2854,7 @@ export function createAgentLoopTurn(deps) {
             signal: signal && o.signal ? AbortSignal.any([signal, o.signal]) : signal || o.signal,
             onWait: o.onWait, onQueue: o.onQueue, weights: o.weights, sending: o.sending,
           }),
-        });
+        }, o.rounds);
       },
     };
     // The pipe's agent-lane stamp — the pipeline's autofit stage stamps the plain lanes, this stamps the loop's
@@ -2946,7 +2965,7 @@ export function createAgentLoopTurn(deps) {
           // A saved worker may need a summary before its first round. Check the fork without advancing the worker's history.
           const inspectPrompt = host?.history && !lastCall && host.brief.exchange > 0
             ? requestHistory({ worker: host.history, parent: {} }).sending(body, messages.length - 1) : undefined;
-          return summaryAttempt(internalCall, { body, inspectPrompt, onStanding: (prepared) => applyPrefix(prepared, body), weights: sending, headers: { ...forkHeaders, ...ttlHeaders(sent), ...turnMarker(), "x-filament-parent-request": rec.id, "x-filament-fork": "compaction" }, signal: cutBy, onDelta, onQueue, onAsked }, summaryIdleMs(usage.speedOf?.(sent.model)));
+          return summaryAttempt(internalCall, { body, inspectPrompt, onStanding: (prepared) => applyPrefix(prepared, body, sent.head), weights: sending, headers: { ...forkHeaders, ...ttlHeaders(sent), ...turnMarker(), "x-filament-parent-request": rec.id, "x-filament-fork": "compaction" }, signal: cutBy, onDelta, onQueue, onAsked }, summaryIdleMs(usage.speedOf?.(sent.model)));
         }, { signal: cutBy, onWait });
       } catch (/** @type {any} */ e) {
         return { error: e.message };
@@ -2981,7 +3000,7 @@ export function createAgentLoopTurn(deps) {
         headers: { ...forkHeaders, ...ttlHeaders(lastCall.profile) },
         parent: lastCall.parent,
         sentAt: lastCall.sentAt,
-        ttlMs: lastCall.profile.cacheTtlMs,
+        ttlMs: lastCall.ttlMs,
         cached: t ? read + write > 0 : null,
         // Its own request's prompt where its reply said it: the record's tokens add up memory's rounds inside the call.
         tokens: lastCall.prompt ?? (t ? (Number(t.input) || 0) + read + write : 0),
@@ -3016,7 +3035,7 @@ export function createAgentLoopTurn(deps) {
             fork: () => {
               if (!liveConvo) return null;
               const sent = sentProfile();
-              return { body: { ...forkBaseOf(sent), messages: structuredClone(liveConvo) },
+              return { body: { ...forkBaseOf(sent), messages: withHead(structuredClone(liveConvo), sent.head || "") },
                 headers: { ...forkHeaders, ...ttlHeaders(sent) }, ttlMs: sent.cacheTtlMs,
                 tokens: liveWeigh?.(true) ?? null, names: lastCall?.names ?? declaredNames };
             },

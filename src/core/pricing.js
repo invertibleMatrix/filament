@@ -3,6 +3,7 @@
 // own, then the built-ins). Pure lookups; the record store and the router both read them from here.
 import { PRICING_DEFAULTS, AGENT_TYPES } from "./schema.js";
 import { providerForBaseUrl } from "./providers.js";
+import { cacheWriteCost } from "./cache-facts.js";
 
 /**
  * The pricing key of a model name: last path segment, lower-case, date stamp dropped, dots → dashes. An effort word at
@@ -331,10 +332,10 @@ export function flexMultiplierFor(model, upstreamTable = null) {
 }
 /**
  * A row's second rate card, for a model priced by the length of its prompt (Anthropic's Haiku 5.5: $0.10 / $0.50 up to
- * a 100K-token prompt, $0.50 / $2.50 past it): its `longPrompt`, `{ over, input, output, cacheRead?, cacheWrite? }`,
+ * a 100K-token prompt, $0.50 / $2.50 past it): its `longPrompt`, `{ over, input, output, cacheRead?, cacheWrite?, cacheWrite12h? }`,
  * where it names a length of at least 1,000 tokens and both prices; else null.
  * @param {any} row
- * @returns {{ over: number, input: number, output: number, cacheRead?: number, cacheWrite?: number } | null}
+ * @returns {{ over: number, input: number, output: number, cacheRead?: number, cacheWrite?: number, cacheWrite12h?: number } | null}
  */
 function longPromptOf(row) {
   const lp = row?.longPrompt;
@@ -352,7 +353,7 @@ function longPromptOf(row) {
  * `flexMultiplier`; with none stated, the standard price. `opts.prompt`: one request's prompt in tokens (new input,
  * cache reads and cache writes), which takes the row's `longPrompt` card when it is longer than that card's `over`.
  * @param {string} model @param {any} [upstreamTable] @param {{ fast?: boolean, flex?: boolean, prompt?: number }} [opts]
- * @returns {{ input: number, output: number, cacheRead: number, cacheWrite: number } | null}
+ * @returns {{ input: number, output: number, cacheRead: number, cacheWrite: number, cacheWrite12h?: number } | null}
  */
 export function priceCard(model, upstreamTable = null, opts = {}) {
   const m = normalizeModelForPricing(model);
@@ -369,21 +370,24 @@ export function priceCard(model, upstreamTable = null, opts = {}) {
   // A cache price the row does not state is the input price — no discount is assumed. Billing those tokens at $0
   // made every request that read the cache look nearly free on a card that named only in and out.
   const stated = (/** @type {any} */ v) => (v != null && Number.isFinite(Number(v)) ? Number(v) : input);
-  return { input: input * x, output: (Number(p.output) || 0) * x, cacheRead: stated(p.cacheRead) * x, cacheWrite: stated(p.cacheWrite) * x };
+  return {
+    input: input * x, output: (Number(p.output) || 0) * x, cacheRead: stated(p.cacheRead) * x, cacheWrite: stated(p.cacheWrite) * x,
+    ...(p.cacheWrite12h != null && Number.isFinite(Number(p.cacheWrite12h)) ? { cacheWrite12h: Number(p.cacheWrite12h) * x } : {}),
+  };
 }
 
 /**
- * Which of the four prices the row that prices `model` states itself, in priceCard's own order of tables. The rest
+ * Which prices the row that prices `model` states itself, in priceCard's own order of tables. The rest
  * are derived — an unstated cache price is the input price — so a page never writes a derived figure back as if
  * someone had typed it.
  * @param {string} model @param {any} [upstreamTable]
- * @returns {("input" | "output" | "cacheRead" | "cacheWrite")[]}
+ * @returns {("input" | "output" | "cacheRead" | "cacheWrite" | "cacheWrite12h")[]}
  */
 export function statedPricesOf(model, upstreamTable = null) {
   const m = normalizeModelForPricing(model);
   const best = (upstreamTable && pricedRowOf(m, upstreamTable)) || pricedRowOf(m, PRICING_DEFAULTS);
   if (!best) return [];
-  return /** @type {const} */ (["input", "output", "cacheRead", "cacheWrite"]).filter((f) => best[1][f] != null && Number.isFinite(Number(best[1][f])));
+  return /** @type {const} */ (["input", "output", "cacheRead", "cacheWrite", "cacheWrite12h"]).filter((f) => best[1][f] != null && Number.isFinite(Number(best[1][f])));
 }
 
 /**
@@ -423,9 +427,9 @@ export function billingOf(model, upstream) {
 export const billingFor = (model, upstream) => billingOf(model, upstream).billing;
 
 /**
- * What tokens cost at a model's card. `cacheWrite1h`, where the usage says it, is the share of `cacheWrite` an hour's
- * cache holds: twice the input price (Anthropic's rule for every model that has one), the rest at the card's write
- * price, a five-minute cache's. `opts.oneRequest`: the tokens are one request's, so their prompt picks the card where
+ * What tokens cost at a model's card. `cacheWriteCost` prices the reported share of Anthropic's hour-long writes
+ * and any explicit twelve-hour rate. Other writes use the card's ordinary write rate.
+ * `opts.oneRequest`: the tokens are one request's, so their prompt picks the card where
  * the row has two by prompt length (`longPrompt`); a sum of several (a turn's calls, a day's) says nothing of each
  * one's length and is priced at the standard card.
  * @param {string} model @param {any} tokens @param {any} [upstreamTable]
@@ -435,15 +439,8 @@ export function estimateCost(model, tokens, upstreamTable = null, opts = {}) {
   const prompt = opts.oneRequest ? (tokens.input || 0) + (tokens.cacheRead || 0) + (tokens.cacheWrite || 0) : 0;
   const p = priceCard(model, upstreamTable, { fast: opts.fast, flex: opts.flex, prompt });
   if (!p) return null;
-  const wrote = tokens.cacheWrite || 0;
-  const hour = Math.min(wrote, Math.max(0, Number(tokens.cacheWrite1h) || 0));
-  const writes = (wrote - hour) * (p.cacheWrite || 0) + hour * 2 * (p.input || 0);
-  if (opts.writesOnly) return Math.round(writes) / 1e6;
-  const usd =
-    ((tokens.input || 0) * (p.input || 0) +
-      (tokens.output || 0) * (p.output || 0) +
-      (tokens.cacheRead || 0) * (p.cacheRead || 0) +
-      writes) /
-    1e6;
-  return Math.round(usd * 1e6) / 1e6;
+  const writes = cacheWriteCost(tokens, p);
+  const rest = opts.writesOnly ? 0 :
+    (tokens.input || 0) * p.input + (tokens.output || 0) * p.output + (tokens.cacheRead || 0) * p.cacheRead;
+  return Math.round(rest + writes * 1e6) / 1e6;
 }

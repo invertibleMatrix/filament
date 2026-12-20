@@ -56,6 +56,7 @@ import { agentPrint, loopPrint, printChanges, printWithdraws } from "../agent/pr
 import { relaidOf } from "../agent/warm-prefix.js";
 import { parallelSetting, promptChoice, promptEdit, writePromptSettings } from "../../services/memory/prompt-settings.js";
 import { kindsDue, markUndoable } from "../agent/subagents.js";
+import { deliveryId } from "../agent-inbox.js";
 import { carryBudget, carryWithin, owedLine } from "./carry-budget.js";
 import { fitAnswer, LEAST_BUDGET, pointerOf } from "../../core/result-fit.js";
 import { isLetter } from "../agent/envelopes.js";
@@ -68,6 +69,7 @@ import { normalizeCwd, projectIdOf, projectNameOf } from "../../core/project-id.
 import { projectFolderOf, repositoryFolderOf } from "../../services/project-folder.js";
 import { adoptOpenings, openingsOf, standingOf } from "../agent/openings.js";
 import { compose, DEFAULT_WINDOW } from "./compose.js";
+import { recoverFold } from "./recover-fold.js";
 import { LINE_MAX, LINE_MIN, SUMMARY_ESTIMATE_CEILING, afterOwnCompaction, compactionBases, compactionHead, compactionsInForce, copyTurns, copyWindow, earlierOf, heldIn, isPointer, linePercentOf, madeDuring, messagesTranscript, ofCopyAlone, ownStill, ownWriter, pendingRow, pointedOf, pointedUnder, sessionsWentOn, summaryGone, summaryStart, summaryTranscript, usableWindow, windowFrom } from "./compaction.js";
 import { adoptOwnMark, markUnkept, ownCompactionRow, readThread } from "./agent-copy.js";
 import { ASSUMED_WINDOW, FORK_MIN_TOKENS, createCompactor, summaryEstimate, learningWords, learningDetail, compactionSettingsOf, foldedTurnsWeight, sameRouteModel } from "./compactor.js";
@@ -148,6 +150,7 @@ const FOLD_ASKS = 0.9;
  *  developer's words to a sub-agent (HarnessV4_Tasks decision 10) it drops with the sub-agent they told of, never
  *  reading them back as its report. */
 const QUEUE_KINDS = /** @type {readonly any[]} */ (Object.freeze(["report", "notice", "task", "overrule", "applied", "ask", "check", "told", "result", "shell"]));
+
 /** Who handed a waiting result in: a team, a flow, another chat's letter, the fork that weighed a message aside, or a
  *  sub-agent's letter. */
 const QUEUE_VIA = /** @type {readonly any[]} */ (Object.freeze(["team", "flow", "chat", "steer", "agent"]));
@@ -664,7 +667,7 @@ export function settingsChangeOfLine(line) {
  *   wakeComing?: ((chainId: string, o?: { held?: boolean }) => boolean) | null,
  *   remoteAtWork?: ((chainId: string) => boolean) | null,
  *   remoteStandIn?: ((chainId: string, read?: { rt?: any, archived?: boolean }) => import("../remote-threads.js").StandIn | null) | null,
- *   wakeEnded?: ((chainId: string, kept: boolean) => void) | null,
+ *   wakeEnded?: ((chainId: string, kept: boolean, uncertain?: boolean) => void) | null,
  *   graphChecks?: ((chainId: string) => number) | null,
  *   goalRound?: ((chainId: string) => void) | null,
  *   roomMade?: ((chainId: string) => void) | null,
@@ -3103,7 +3106,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const snapshot = subagents?.cacheOf?.(chain.id);
     let warmMs = 0;
     if (snapshot?.state === "warm" && sameRouteModel(cfg, snapshot.model, next)) warmMs = snapshot.ttlMs;
-    else if (same?.is && (last.cacheWrite || last.cacheRead) && same.at + AGENT_CACHE_MS > now()) {
+    else if (same?.is && (last.cacheWrite || last.cacheRead) && same.at + (Number(last.ttlMs) || AGENT_CACHE_MS) > now()) {
       // Before the ledger recorded lifetimes, only the provider's split or the old rule told us.
       const ms = last.ttlMs || writtenTtlMs(archive().lastReplyReceipts(chain.id)?.facts?.tokens) || ttlMsOf(routeCacheTtl(cfg, next));
       if (same.at + ms > now()) warmMs = ms;
@@ -5790,7 +5793,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
        * nothing was made.
        * @type {NonNullable<import("../pipeline/context.js").PreParsed["earlier"]>}
        */
-      const earlier = async (writer) => {
+      const earlier = async (writer, rounds) => {
         // A retyped message still owns its first try's row. Neither a summary nor a fold can seal that row yet.
         const retrying = earlierTry && adapted.at(-1)?.turnId === newest.turnId && newest.n > (c.summary?.through ?? 0);
         const past = retrying ? adapted.slice(0, -1) : adapted;
@@ -5805,7 +5808,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           made = await compactor.run({
             chain, doc: eff, turns: past, compactions, sessionModel: inner, window, measure: composeWith.measure, trigger: "line", signal: live.cancel.signal, root: loopRootOf(chain),
             ...(operation ? transferWrite(chain, operation, "The request needs more room") : {}),
-            live: retrying ? null : writer, inTurn: true, skip, fallback: true, job: progress.job, onStep: progress.onStep,
+            live: retrying ? null : writer, inTurn: true, rounds, skip, fallback: true, job: progress.job, onStep: progress.onStep,
           });
           progress.landed(made);
         } finally {
@@ -5880,9 +5883,22 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const seenHere = agentUp && seenInCopy(agentUp, c);
       const startedGoal = driving ? { ...goalNow, drive: { ...driving, round: driving.round + 1 } } : null;
       const sent = agentUp ? undefined : openingsOf(archive(), chain, c, goingOn ? newest : null);
+      // IDs follow reportsFor's leading blocks, before any of the person's words. A retry can add
+      // messages to the queue while Codex already holds part of the previous attempt.
+      /** @type {import("../acp-turn.js").AgentDelivery} */
+      const agentDelivery = {};
+      if (agentUp && !goingOn && (opened.length || queuedNow.length || framed.length || exits.length)) {
+        agentDelivery.ids = [
+          ...Array(asking.length + uses.length + flowAsks.length + planAsks.length).fill(""),
+          ...opened.map(deliveryId),
+          ...Array(rewindNotes.length + goalNotes.length).fill(""),
+          ...queuedNow.map(deliveryId), ...framed.map(deliveryId), ...exits.map((x) => `exit:${x.id}`),
+        ];
+      }
       /** @type {import("../pipeline/context.js").PreParsed} */
       const pre = {
         raw: JSON.stringify(c.body),
+        agentDelivery,
         openings: sent,
         body: c.body,
         notes: [],
@@ -5970,6 +5986,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         // A coding agent's turn: its seed made to fit, should the agent refuse it for its size (D9) — or, where the
         // message asks before room is made, the refusal left as the turn's own (C26).
         ...(agentUp ? { reseed: recovering || asks ? /** @type {const} */ ("ask") : reseed } : {}),
+        // The bridge calls this only if the original thread failed to reopen. Restrict recovery to
+        // the archived view of this chat, on the same upstream, before this turn started.
+        ...(agentUp && !recovering && !goingOn && !seeds && isPointer(compactionHead(compactions)) ? {
+          recoverFold: (/** @type {string} */ session, /** @type {number} */ used) => recoverFold({
+            head: compactionHead(compactions), upstream: String(agentUp), session, turns: viewed,
+            instant: compactionSettingsOf(eff).instantTokens, used, recall: agentTakesMcp?.(agentUp) !== false,
+          }),
+        } : {}),
         // A coding agent's turn: what the chat says of its session where the agent keeps the tool definitions it first
         // read, and some moved since (`toolsStale`).
         ...(agentUp ? { toolsStale } : {}),
@@ -6042,7 +6066,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       live.since = before;
       // What this turn's message carried that waited untold until it went: told only by a turn the model's history keeps
       // (`carriedEnded`). `byItself`: Filament started the turn, so no one is there to send it again.
-      const carriedNow = { queued: queuedNow, opened, letters: lettersTold, exits: exitsTold, halt: goalNotes.length > 0, byItself: !who.person };
+      const carriedNow = { queued: queuedNow, opened, letters: lettersTold, exits: exitsTold, halt: goalNotes.length > 0, byItself: !who.person, agentDelivery };
       /** The turn the pipeline archived: the rows past the last one we saw, else (a re-sent message reopened an older turn) the one carrying this request's id. */
       const rowsOf = () => {
         const rows = archive().getTurns(chain.id, { from: before + 1 });
@@ -6105,7 +6129,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         ...(exits.some((x) => x.kind === "wake") ? { shellWake: exits.filter((x) => x.kind === "wake").length } : {}),
         ...(exits.some((x) => x.kind === "idle") ? { shellIdle: exits.filter((x) => x.kind === "idle").length } : {}),
         ...(exits.some((x) => x.kind === "cancel") ? { shellCancel: exits.filter((x) => x.kind === "cancel").length } : {}),
-        ...(carried.length ? { carried } : {}),
+        ...(agentDelivery.failed ? { deliveryFailed: agentDelivery.failed } : carried.length ? { carried } : {}),
+        ...(agentDelivery.follow ? { followDeliveryFailed: agentDelivery.follow } : {}),
         // Whose answers the message overrules, by name: the message's row says so.
         ...(overrules.length ? { overrules: overrules.map((d) => ({ agentId: d.from, exchange: Number(d.exchange) || 0, name: d.description })) } : {}),
         // The send menu's row the message went by while the turn before it ran, as the page said it.
@@ -6159,7 +6184,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // the graph, for the card that opens the Plan. None where it made none.
       const ready = live.planning && planFrom && endedWithReply(live, mine) ? planReadyOf(a.metaOf(chain.id, ["graph"])?.graph, { since: planFrom.planSince, rev: planFrom.planRev }) : null;
       if (ready && ready.tasks + ready.steps > 0) a.mergeTurnMeta(mine[mine.length - 1].id, { planReady: ready });
-      if (carried.length && mine.length) subagents?.carried(chain.id, mine[mine.length - 1].n, carried);
+      if (!agentDelivery.failed && carried.length && mine.length) subagents?.carried(chain.id, mine[mine.length - 1].n, carried);
       // What the message carried is told where the model's history keeps the turn; else it goes back, before the goal's
       // round is weighed: a wake that tries again is one the round waits for.
       carriedEnded(chain, live, () => mine, { ...carriedNow, failed: Number(res?.statusCode) >= 400 });
@@ -6781,12 +6806,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * (wake.js `ended`: WAKE_AGAIN_MS, three, then none until a turn the history keeps).
    * Bookkeeping: what fails in it is logged, and never fails the turn.
    * @param {any} chain @param {LiveTurn} live @param {() => any[]} rowsOf  the turn's archived rows
-   * @param {{ queued: readonly any[], opened: readonly any[], letters: readonly { n: number, wakes: boolean, fresh: boolean }[], exits: ReturnType<typeof tellShellExits> | null, halt: boolean, byItself: boolean, failed: boolean }} o
+   * @param {{ queued: readonly any[], opened: readonly any[], letters: readonly { n: number, wakes: boolean, fresh: boolean }[], exits: ReturnType<typeof tellShellExits> | null, halt: boolean, byItself: boolean, failed: boolean, agentDelivery?: import("../acp-turn.js").AgentDelivery }} o
    *   `opened`: the letters its wake carried open, sealed again should it give back; `halt`: it carried the line on why
    *   the goal's drive halted; `byItself`: Filament started it; `failed`: it answered with a failure, or threw — a turn
    *   with no row at all gives back only then
    */
-  function carriedEnded(chain, live, rowsOf, { queued, opened, letters, exits, halt, byItself, failed }) {
+  function carriedEnded(chain, live, rowsOf, { queued, opened, letters, exits, halt, byItself, failed, agentDelivery }) {
     try {
       const rows = rowsOf();
       const stands = endReadOf(chain.id);
@@ -6795,12 +6820,19 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // again, listed at the next turn's start, and wake nothing (`refused`) — the same words would be refused again.
       if (stands && opened.length && refused) subagents?.backQueued?.(chain.id, [], [], opened.map(({ wakes: _wakes, ...d }) => ({ ...d, fresh: true, refused: true })));
       if (!stands || rows.some((t) => t.meta?.command) || pausedNow(stands)) return;
+      // An earlier prompt heard this turn's original message. Only the follow-up failed, and
+      // its own inbox returned what it carried. Apply the wake policy to that batch alone.
+      if (agentDelivery?.follow) {
+        subagents?.oweLetters?.(chain.id);
+        if (!live.cancel.signal.aborted && !stoppedSince(stands)) wakeEnded?.(chain.id, false, agentDelivery.follow === "unknown");
+        return;
+      }
       // The other letters still sealed owe the chat a wake all the same: it carries them open in a message of its own.
       if (refused) {
         subagents?.oweLetters?.(chain.id);
         return void wakeEnded?.(chain.id, true);
       }
-      if (!rows.length && !failed && !live.cancel.signal.aborted) return;
+      if (!rows.length && !failed && !agentDelivery?.failed && !live.cancel.signal.aborted) return;
       // The history is read as the next turn will read it. A turn Filament's stop cut keeps its running mark, and the
       // next start's history holds it as one the restart cut off, its message whole with what it carried: nothing goes
       // back, or that turn hears it twice (memory `stopCut`).
@@ -6820,7 +6852,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // Each letter still sealed owes the chat a wake, as at any end; the waker tries it as it tries a turn of Filament's
       // that failed — the person's failed turn counted with them —, and their Stop holds it for their next message.
       subagents?.oweLetters?.(chain.id);
-      if (!stopped && (byItself || subagents?.lettersDue?.(chain.id))) wakeEnded?.(chain.id, false);
+      // A lost acknowledgement can mean that the original thread already has this work. Hold its
+      // wake until the thread is reconciled, even if a user message was carrying the report.
+      if (!stopped && agentDelivery?.failed === "unknown") wakeEnded?.(chain.id, false, true);
+      else if (!stopped && (byItself || subagents?.lettersDue?.(chain.id))) wakeEnded?.(chain.id, false);
     } catch (/** @type {any} */ e) {
       log("warn", `sessions: session ${chain.id}: what its turn carried was not weighed at its end (${e?.message || e})`);
     }

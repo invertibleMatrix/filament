@@ -163,6 +163,17 @@ export function planLimit(rec) {
   };
 }
 
+/** Keep a lifetime counter absent until a provider reports it, including an explicit zero.
+ * @param {any} was @param {any} tokens */
+function writeSplit(was, tokens) {
+  /** @type {Record<string, number>} */
+  const split = {};
+  for (const key of ["cacheWrite30m", "cacheWrite1h", "cacheWrite12h"]) {
+    if (was[key] != null || tokens[key] != null) split[key] = (Number(was[key]) || 0) + (Number(tokens[key]) || 0);
+  }
+  return split;
+}
+
 /**
  * The models a turn's tokens were counted on, summed by model (HarnessV4_Tasks C13): most written first, then by
  * name — the same list whichever of the turn's records folds first.
@@ -179,6 +190,7 @@ function countedModels(prev, counted) {
       output: was.output + (Number(m.output) || 0),
       cacheRead: was.cacheRead + (Number(m.cacheRead) || 0),
       cacheWrite: was.cacheWrite + (Number(m.cacheWrite) || 0),
+      ...writeSplit(was, m),
     });
   }
   return [...by.values()].sort(mostWritten);
@@ -190,7 +202,7 @@ const mostWritten = (a, b) => b.output - a.output || (a.model < b.model ? -1 : a
 /**
  * The models a turn of Filament's loop ran its own rounds on, summed by model (the owner's of 12-05: a turn may take
  * another model while it runs): each with its calls, its tokens, the prompt tokens whose cache numbers were said
- * (`cacheSeen`) and its writes to an hour's cache (`cacheWrite1h`), by the rules the turn's own sums follow — what a
+ * (`cacheSeen`) and its writes by cache lifetime, by the rules the turn's own sums follow — what a
  * readout of that model's cache reads — and its cost, null while none of its calls was priced. Ordered as
  * `countedModels` orders them.
  * @param {any[] | null | undefined} prev  the list so far @param {any} rec  a round's record
@@ -211,7 +223,7 @@ function roundModels(prev, rec) {
     cacheRead: was.cacheRead + (Number(t.cacheRead) || 0),
     cacheWrite: was.cacheWrite + (Number(t.cacheWrite) || 0),
     ...(seen > 0 ? { cacheSeen: seen } : {}),
-    ...(t.cacheWrite1h != null ? { cacheWrite1h: (Number(was.cacheWrite1h) || 0) + (Number(t.cacheWrite1h) || 0) } : {}),
+    ...writeSplit(was, t),
     costUsd: c == null ? was.costUsd : Math.round(((was.costUsd || 0) + c) * 1e12) / 1e12,
   });
   return [...by.values()].sort(mostWritten);
@@ -403,9 +415,7 @@ export function foldTurnFacts(prev, rec, { own = false, round = false } = {}) {
     // folded before the count are counted by their figures.
     const seen = seenWith(base?.tokens, t);
     if (seen > 0) f.tokens.cacheSeen = seen;
-    // Of those writes, an hour's cache's, where the provider split them: what the turn's markers asked the provider
-    // for, which says how long the cache it left lives.
-    if (t.cacheWrite1h != null) f.tokens.cacheWrite1h = (Number(f.tokens.cacheWrite1h) || 0) + (Number(t.cacheWrite1h) || 0);
+    Object.assign(f.tokens, writeSplit(f.tokens, t));
     // The models those tokens were counted on, where a coding agent said them: `model` is the one the turn asked
     // for, or the one a switch the person made while it ran moved it to (app/acp-turn.js `takeSwitch`), and the agent
     // may have answered on others too — a helper or a sub-agent on its own model, or one it retried on when the

@@ -204,7 +204,7 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * `onQueue` as a fold's (`CompactAsk`). The session's hand composes the session again from its archive and reads none
  * of it; a sub-agent's summarizes `ahead`. The start a hand returns is one the turn's message follows as it followed
  * `ahead`: where `ahead` ends with a reply whose calls that message answers, the start ends with those calls.
- * @typedef {{ ahead: any[], liveUser: any | null, weights: CompactAsk["weights"], sending: CompactAsk["sending"], held: number, door: "line" | "overflow", signal?: AbortSignal | null, onWait?: (w: import("../../core/retry.js").Wait | null) => void, onQueue?: (q: import("../../services/call-waits.js").QueueNews | null) => void }} EarlierAsk
+ * @typedef {{ ahead: any[], liveUser: any | null, rounds?: Promise<import("../sessions/reattach.js").RoundCoverage | null>, weights: CompactAsk["weights"], sending: CompactAsk["sending"], held: number, door: "line" | "overflow", signal?: AbortSignal | null, onWait?: (w: import("../../core/retry.js").Wait | null) => void, onQueue?: (q: import("../../services/call-waits.js").QueueNews | null) => void }} EarlierAsk
  */
 /**
  * A switch the turn took at a round's start (turn.js `takeSwitch`): what it is (core/switch-kind.js), what moved, what
@@ -2168,7 +2168,7 @@ async function loopTurn(a, ctl) {
    * @param {number} keepRecent @param {any} compactArg the loop's compaction config
    * @param {"line" | "overflow" | "manual"} [door] who asked: the compaction line, the overflow recovery, or the developer
    *   (a `compact` steer — the harness's Compact during a running turn, BUG-21)
-   * @param {{ writing: Promise<any>, event?: any } | null} [earlier] the other writer reading this same conversation
+   * @param {{ writing: Promise<any>, covered: (by: import("../sessions/reattach.js").RoundCoverage | null) => void, event?: any } | null} [earlier] the other writer reading this same conversation
    * @param {{ reason: string, started: boolean, instant?: "line" | "any" | "fit" } | null} [local] fold without a writer:
    *   the local fold a writer's failure leaves, or an Instant-fold chat's own (`instant`, the room it must make: `foldDraft`)
    * @returns {Promise<"compacted" | "little" | "empty" | "cut" | "blocked">}
@@ -2211,7 +2211,7 @@ async function loopTurn(a, ctl) {
     const writing = instant ? { text: instant.whole.body } : local ? { text: draft?.text }
       : Promise.resolve().then(() => compactArg.summarize(transcriptOfWork(headed ? workFrom + 1 : workFrom, upTo, fromRound), { convo, weights, sending, keep: keepRecent, fromRound, toRound, door, signal: cut, onWait: said.retry, onQueue: said.queue, onWrote }))
       .catch(error => ({ error: String(error?.message || error), ...(error instanceof SummaryRefusal ? { refusal: error.refusal } : {}) }));
-    const [got] = await Promise.all([writing, earlier?.writing]);
+    const got = await writing;
     if ((earlier || local) && (aborted() || stopCut())) return "cut";
     const summary = instant ? instant.whole.body : String(got?.text || "").trim();
     if (!summary && (aborted() || stopCut())) return "cut";
@@ -2294,6 +2294,20 @@ async function loopTurn(a, ctl) {
     }
     if (local && !local.started) {
       await beginCompaction(door, { method: "fold", ...(instant ? { instant: true } : {}) });
+      if (aborted() || stopCut()) return "cut";
+    }
+    if (earlier) {
+      // Both writers read the original prefix. Tell the earlier writer only what this summary actually
+      // kept, before it reads its files and saves its attachment. Wait for it before editing the prefix.
+      earlier.covered(back ? {
+        files: [...back.files.map(f => f.path), ...touchedFiles(kept)],
+        plan: !!back.plan || !!planIn(kept) || !!planIn(folded),
+        graph: !!back.graph,
+        open: !!back.open,
+        skills: [...keptSkills, ...skills.map(name => name.toLowerCase())],
+        letters: letters.map(l => l.id),
+      } : null);
+      await earlier.writing;
       if (aborted() || stopCut()) return "cut";
     }
     failedWeight = 0;
@@ -2421,12 +2435,13 @@ async function loopTurn(a, ctl) {
     if (baseLen < 2) return false;
     return weighConvo(convo.slice(0, baseLen - 1), c, weights, convo) > weighConvo(convo.slice(workFrom), c, weights, convo);
   };
-  /** @param {any} c @param {"line" | "overflow"} door @param {number} before */
-  const writeEarlier = async (c, door, before) => {
+  /** @param {any} c @param {"line" | "overflow"} door @param {number} before
+   * @param {EarlierAsk["rounds"]} rounds */
+  const writeEarlier = async (c, door, before, rounds) => {
     const said = saidWaits(`${earlierWords(c)} giving way`);
     try {
       const boundary = a.resume ? workFrom : baseLen - 1;
-      return await c.earlier({ ahead: convo.slice(0, boundary), liveUser: a.resume ? null : convo[boundary], weights, sending, held: before, door, signal: cut, onWait: said.retry, onQueue: said.queue });
+      return await c.earlier({ ahead: convo.slice(0, boundary), liveUser: a.resume ? null : convo[boundary], rounds, weights, sending, held: before, door, signal: cut, onWait: said.retry, onQueue: said.queue });
     } catch (/** @type {any} */ e) {
       return { error: String(e?.message || e), ...(e instanceof SummaryRefusal ? { refusal: e.refusal } : {}) };
     }
@@ -2482,11 +2497,22 @@ async function loopTurn(a, ctl) {
       earlierAttempts++;
       await beginCompaction(door, { earlier: true, ...(c.self ? { exchanges: true } : {}), ...(keep != null ? { together: true } : {}) });
     }
-    /** @type {{ writing: Promise<any>, event?: any } | null} */
-    const step = earlier ? { writing: writeEarlier(c, door, before) } : null;
-    const work = keep == null ? "little" : await compactWork(keep, c, door, step);
+    /** @type {(by: import("../sessions/reattach.js").RoundCoverage | null) => void} */
+    let covered = () => {};
+    /** @type {EarlierAsk["rounds"]} */
+    const rounds = earlier && keep != null && !c.self ? new Promise(resolve => { covered = resolve; }) : undefined;
+    /** @type {{ writing: Promise<any>, covered: typeof covered, event?: any } | null} */
+    const step = earlier ? { writing: writeEarlier(c, door, before, rounds), covered } : null;
+    let work;
+    try {
+      work = keep == null ? "little" : await compactWork(keep, c, door, step);
+    } finally {
+      // A refused, skipped or ineffective rounds summary leaves the earlier one its full attachment.
+      covered(null);
+    }
+    const start = await step?.writing;
     if (work === "cut") return "cut";
-    const history = step ? applyEarlier(c, await step.writing, before, step.event) : "none";
+    const history = step ? applyEarlier(c, start, before, step.event) : "none";
     if (history === "cut") return "cut";
     if (step || work === "compacted" || work === "empty") tellAfterSummary();
     if (history === "compacted" || work === "compacted") standAgain(held);

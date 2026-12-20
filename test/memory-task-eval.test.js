@@ -112,11 +112,21 @@ test("the driver: each task in a fresh chat per arm, corrected where its checks 
     const cell = (/** @type {string} */ arm) => report.cells.find((c) => c.arm === arm);
     assert.deepEqual(report.cells.map((c) => [c.model, c.arm, c.error ?? null]), [["brain-a", "on", null], ["brain-a", "off", null], ["brain-a", "notes", null]], said.join("\n"));
 
-    // Fresh chats: six tasks, six chats, and each chat's first request carries its task's message alone.
+    // The briefing may quote a previous task. Count actual prompts separately and check where the learned rule rode.
     const chats = report.cells.flatMap((c) => c.tasks.map((/** @type {any} */ t) => t.chat));
     assert.equal(new Set(chats).size, 6);
     const agent = up.received.filter((c) => c.body && isAgent(c.body));
-    const firsts = agent.filter((c) => c.body.messages.length === 1).map((c) => textOf(c.body.messages[0].content));
+    const firsts = agent.filter((c) => c.body.messages.length === 1).map((c) => {
+      const content = c.body.messages[0].content;
+      const blocks = Array.isArray(content) ? content : [{ type: "text", text: content }];
+      const brief = (/** @type {any} */ b) => b.type === "text" && b.text.startsWith('<filament-memory kind="briefing">');
+      const task = textOf(blocks.filter((b) => !brief(b)));
+      const recalled = hasMemoryTools(c.body) && task.includes("Write the word beta into b.txt.");
+      assert.equal(systemOf(c.body).includes('<filament-memory kind="briefing">'), false);
+      assert.equal(blocks.filter(brief).filter((b) => b.text.includes(RULE)).length, recalled ? 1 : 0);
+      return task;
+    });
+    assert.equal(firsts.length, 6);
     assert.equal(firsts.filter((t) => t.includes("Write the word alpha into a.txt.")).length, 3);
     assert.equal(firsts.filter((t) => t.includes("Write the word beta into b.txt.")).length, 3);
 

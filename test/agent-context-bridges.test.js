@@ -223,6 +223,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
 
   // (fails before: yes — the owner's of 12-19, Gap 1: after Claude's compaction only the changes since its opening
   // briefing were said; the briefing memory rebuilt on it never was)
+  // (changed in the open: Claude Code and Antigravity now receive the briefing on the first prompt of each window)
   test("Claude hears changed rules once per compaction: after its own, in the briefing memory rebuilt, in place of the changes since its opening one", () =>
     world({}, async w => {
       const up = upstream("claude-changes", { FAKE_ACP_CLAUDE: "1" });
@@ -230,14 +231,14 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
       for (const text of ["first", "yes", "~compact", "next", "done"]) await send(text);
       const prompts = lines(join(dir, "claude-changes-prompts.jsonl")).map(p => p.prompt);
       assert.deepEqual(prompts.map(t => t.split(newRule).length - 1), [0, 1, 0, 1, 0]);
-      assert.ok(prompts[3].startsWith(`${UPDATE_HEAD}\n\n<filament-memory kind="briefing">`), prompts[3]);
+      assert.ok(prompts[3].startsWith(`${CONTEXT_HEAD}\n\n<filament-memory kind="briefing">`), prompts[3]);
       assert.ok(!prompts[3].includes('<filament-memory kind="changes">'));
       assert.ok(!prompts[4].includes('<filament-memory kind="briefing">'), "once");
     }));
 
   // (fails before: yes — the owner's of 12-19, Gap 1: after the compaction the correction was said again against the
   // briefing Claude opened with, which stayed the one in force)
-  test("a correction lost to compaction: the briefing memory rebuilt after it holds the replacement, said once in place of the one with the retired rule Claude's system prompt still holds", () =>
+  test("a correction lost to compaction: the briefing memory rebuilt after it holds the replacement, said once in place of the one with the retired rule", () =>
     world({}, async w => {
       const up = upstream("claude-errata", { FAKE_ACP_CLAUDE: "1" });
       const x = w.session("writer"), y = w.session("reader", { memoryChannel: "prompt" });
@@ -260,7 +261,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
       const sent = lines(join(dir, "claude-errata-prompts.jsonl")).map(p => p.prompt);
       assert.deepEqual(sent.map(p => p.split("Memory correction:").length - 1), [0, 1, 0, 0, 0]);
       assert.deepEqual(sent.map(p => p.split(replacement).length - 1), [0, 1, 0, 1, 0]);
-      assert.ok(sent[3].startsWith(`${UPDATE_HEAD}\n\n<filament-memory kind="briefing">`) && !sent[3].includes(newRule), sent[3]);
+      assert.ok(sent[3].startsWith(`${CONTEXT_HEAD}\n\n<filament-memory kind="briefing">`) && !sent[3].includes(newRule), sent[3]);
     }));
 
   test("Claude gets repository status with the prompt, outside its fixed system instructions", async () => {
@@ -270,23 +271,23 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     await turn(up, "next", { repo: "git-next" });
     for (const open of lines(join(dir, "claude-repo-calls.jsonl"))) assert.doesNotMatch(open.system || "", /git-first|git-next/);
     const prompts = lines(join(dir, "claude-repo-prompts.jsonl")).map(p => p.prompt);
-    assert.deepEqual(prompts, [`first\n\n${RECALL}\n\n${block("repo", "git-first")}`, `~compact\n\n${RECALL}`, `next\n\n${RECALL}\n\n${block("repo", "git-next")}`]);
+    assert.deepEqual(prompts, [`${CONTEXT_HEAD}\n\n${block("briefing", "B1")}\n\n---\nfirst\n\n${RECALL}\n\n${block("repo", "git-first")}`, `~compact\n\n${RECALL}`, `${CONTEXT_HEAD}\n\n${block("briefing", "B1")}\n\n---\nnext\n\n${RECALL}\n\n${block("repo", "git-next")}`]);
   });
 
-  test("Claude's system prompt carries it as each session opens; a change goes ahead of the next prompt; the graph's switch reopens the session", async () => {
+  test("Claude hears the briefing on its first prompt; a change goes ahead of the next prompt; the graph's switch reopens the session", async () => {
     const up = upstream("claudeish", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close" });
     const calls = () => lines(join(dir, "claudeish-calls.jsonl"));
     const sent = () => lines(join(dir, "claudeish-prompts.jsonl")).map((p) => p.prompt);
     const first = await turn(up, "hello");
     const [open] = calls().filter((c) => c.method === "session/new");
-    assert.equal(open.system, standingText(first.context.standing));
+    assert.equal(open.system, undefined);
     assert.match(open.mcpUrl, /^http:\/\/127\.0\.0\.1:9\/mcp\/[0-9a-f]{24}$/, "memory's tools over Filament's MCP server");
-    assert.equal(sent().at(-1), `hello\n\n${RECALL}`, "nothing ahead: the system prompt has it; the recall after the words");
-    assert.deepEqual([first.out.given.system, first.out.given.said, first.out.given.recall], [["briefing"], undefined, ["recall"]]);
-    assert.ok(first.out.notes.some((/** @type {string} */ n) => /^acp: Filament's context — briefing in Claude's system prompt; memory's recall after the person's words/.test(n)), first.out.notes.join("\n"));
+    assert.equal(sent().at(-1), `${CONTEXT_HEAD}\n\n${block("briefing", "B1")}\n\n---\nhello\n\n${RECALL}`, "the briefing before the words and the recall after");
+    assert.deepEqual([first.out.given.system, first.out.given.said, first.out.given.recall], [undefined, { added: ["briefing"], removed: [], whole: true }, ["recall"]]);
+    assert.ok(first.out.notes.some((/** @type {string} */ n) => /^acp: Filament's context — briefing ahead of the prompt; memory's recall after the person's words/.test(n)), first.out.notes.join("\n"));
 
     const renewed = await turn(up, "again", { briefing: "B2" });
-    assert.equal(sent().at(-1), `again\n\n${RECALL}`, "a renewed briefing is never said beside the one its system prompt holds");
+    assert.equal(sent().at(-1), `again\n\n${RECALL}`, "a renewed briefing is never said beside the one its first prompt gave it");
     assert.equal(renewed.out.given.said, undefined);
 
     const onGraph = await turn(up, "plan it", { briefing: "B2", graph: true }, true);
@@ -294,7 +295,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     assert.equal(reopened?.sessionId, onGraph.out.sessionId, "the same session, opened again");
     assert.notEqual(reopened.mcpUrl, open.mcpUrl, "at a new MCP address");
     assert.ok(reopened.system.includes(CODER_GRAPH_TEXT), "the graph's words in the system prompt it reopened with");
-    assert.ok(reopened.system.includes(block("briefing", "B2")) && !reopened.system.includes(block("briefing", "B1")), "the renewed briefing takes the old one's place there");
+    assert.doesNotMatch(reopened.system, /kind="briefing"/, "no briefing on reopen");
     assert.equal(sent().at(-1), `plan it\n\n${RECALL}`);
     const token = String(reopened.mcpUrl).split("/").pop();
     const ctx = bridge.contextForMcpToken(token);
@@ -305,7 +306,34 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     assert.match(String(sent().at(-1)), /^Filament's context for this session changed since your last message:\n\n<filament-memory kind="goal">/);
     await turn(up, "~compact", { briefing: "B2", graph: true, goal: "Ship v2" }, true);
     await turn(up, "go on", { briefing: "B2", graph: true, goal: "Ship v2" }, true);
-    assert.equal(sent().at(-1), `${UPDATE_HEAD}\n\n${block("goal", "Ship v2")}\n\n---\ngo on\n\n${RECALL}`, "the goal said again after Claude compacted; the system prompt's stays");
+    assert.equal(sent().at(-1), `${UPDATE_HEAD}\n\n${block("briefing", "B2")}\n\n${block("goal", "Ship v2")}\n\n---\ngo on\n\n${RECALL}`, "the briefing and goal said again after Claude compacted");
+  });
+
+  // (fails before: yes — the owner's of 12-20: memory's briefing closed Claude's system prompt, so the session kept the
+  // one it opened with, and a reopen with a renewed one wrote the system prompt again)
+  test("Claude's system prompt opens without memory's briefing: the first prompt carries it, its own compaction has the one in force said once with the next, and the session opened again hears none twice", async () => {
+    const up = upstream("briefish", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close" });
+    const calls = () => lines(join(dir, "briefish-calls.jsonl"));
+    const sent = () => lines(join(dir, "briefish-prompts.jsonl")).map((p) => p.prompt);
+    const first = await turn(up, "hello", { chat: "brief", graph: true }, true);
+    const [open] = calls().filter((c) => c.method === "session/new");
+    assert.equal(open.system, standingText(first.context.standing.filter((/** @type {any} */ b) => !b.seated)));
+    assert.ok(!open.system.includes("filament-memory"), "no briefing in its system prompt");
+    assert.equal(sent().at(-1), `${block("briefing", "B1")}\n\n---\nhello\n\n${RECALL}`);
+    assert.deepEqual(first.out.given.said?.added, ["briefing"]);
+    assert.ok(first.out.notes.some((/** @type {string} */ n) => /in Claude's system prompt; briefing ahead of the prompt/.test(n)), first.out.notes.join("\n"));
+    await turn(up, "again", { chat: "brief", briefing: "B2", graph: true }, true);
+    assert.equal(sent().at(-1), `again\n\n${RECALL}`, "one a session: memory renews it at a compaction");
+    await turn(up, "~compact", { chat: "brief", briefing: "B2", graph: true }, true);
+    await turn(up, "go on", { chat: "brief", briefing: "B2", graph: true }, true);
+    assert.equal(sent().at(-1), `${block("briefing", "B2")}\n\n---\ngo on\n\n${RECALL}`, "the one in force, after its compaction took the one said");
+    await turn(up, "next", { chat: "brief", briefing: "B2", graph: true }, true);
+    assert.equal(sent().at(-1), `next\n\n${RECALL}`, "once");
+    await turn(up, "off the graph", { chat: "brief", briefing: "B3" });
+    const reopened = calls().filter((c) => c.method === "session/resume").at(-1);
+    assert.equal(reopened?.sessionId, first.out.sessionId, "the same session, opened again");
+    assert.ok(!String(reopened.system || "").includes("filament-memory"));
+    assert.equal(sent().at(-1), `off the graph\n\n${RECALL}`, "its history holds the one it heard");
   });
 
   // (fails before: yes — the trial of 11-11 with Antigravity 1.4.5 signed in: it declares a system channel of its own,
@@ -315,17 +343,17 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     const up = upstream("agyish", { FAKE_ACP_AGY_PROMPT: "1", FAKE_ACP_SESSION_CAPS: "resume,close" });
     const calls = () => lines(join(dir, "agyish-calls.jsonl"));
     const sent = () => lines(join(dir, "agyish-prompts.jsonl")).map((p) => p.prompt);
-    const first = await turn(up, "hello", { chat: "agy" });
+    const first = await turn(up, "hello", { chat: "agy", graph: true }, true);
     const [open] = calls().filter((c) => c.method === "session/new");
-    assert.deepEqual([open.agySystem, open.system, open.agySnapshot], [standingText(first.context.standing), undefined, undefined], "its own channel alone, with no `snapshot`, which is Claude's");
-    assert.equal(sent().at(-1), `hello\n\n${RECALL}`, "nothing ahead: its system prompt has it");
-    assert.deepEqual([first.out.given.system, first.out.given.said], [["briefing"], undefined]);
-    assert.ok(first.out.notes.some((/** @type {string} */ n) => /^acp: Filament's context — briefing in Antigravity's system prompt/.test(n)), first.out.notes.join("\n"));
-    await turn(up, "on another model", { chat: "agy", briefing: "B2", goal: "Ship v2", model: "fake-b" });
+    assert.deepEqual([open.agySystem, open.system, open.agySnapshot], [standingText(first.context.standing.filter((/** @type {any} */ b) => !b.seated)), undefined, undefined], "its own channel alone, with no `snapshot`, which is Claude's");
+    assert.equal(sent().at(-1), `${block("briefing", "B1")}\n\n---\nhello\n\n${RECALL}`, "the briefing precedes the words");
+    assert.deepEqual([first.out.given.system, first.out.given.said?.added], [["tasks"], ["briefing"]]);
+    assert.ok(first.out.notes.some((/** @type {string} */ n) => /^acp: Filament's context — tasks in Antigravity's system prompt; briefing ahead of the prompt/.test(n)), first.out.notes.join("\n"));
+    await turn(up, "on another model", { chat: "agy", briefing: "B2", goal: "Ship v2", model: "fake-b", graph: true }, true);
     const reopened = calls().filter((c) => /^session\/(resume|load)$/.test(c.method)).at(-1);
     assert.equal(reopened?.sessionId, first.out.sessionId, "the same session, opened again in the other model's process");
     assert.deepEqual([reopened.agySystem, reopened.system], [open.agySystem, undefined], "the words it was opened with, in its own channel");
-    assert.equal(sent().at(-1), `${UPDATE_HEAD}\n\n${block("goal", "Ship v2")}\n\n---\non another model\n\n${RECALL}`, "the goal set since, ahead of the prompt; the briefing its system prompt holds stays the session's one");
+    assert.equal(sent().at(-1), `${UPDATE_HEAD}\n\n${block("goal", "Ship v2")}\n\n---\non another model\n\n${RECALL}`, "the goal set since, ahead of the prompt; the first prompt's briefing stays the session's one");
   });
 
   // (fails before: yes — the owner's of 11-25: Filament's tools shortened to Antigravity's budget said their first
@@ -353,9 +381,9 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
       assert.match(token, /^[0-9a-f]{24}$/, "by the session's MCP token");
       assert.equal(bridge.contextForMcpToken(token)?.split?.key, "k1", "the session holds it: Filament's server lists its share");
       assert.ok(doorAsked.includes(token));
-      assert.equal(open.agySystem, standingText([...first.context.standing, doorBlocks(words)[0]]), "the door's words in Antigravity's system prompt as the session opens");
-      assert.equal(sent().at(-1), `hello\n\n${RECALL}`, "nothing ahead: its system prompt has it");
-      assert.deepEqual(first.out.given.system, ["briefing", DOOR_BLOCK]);
+      assert.equal(open.agySystem, standingText(doorBlocks(words)), "the door's words in Antigravity's system prompt as the session opens");
+      assert.equal(sent().at(-1), `${block("briefing", "B1")}\n\n---\nhello\n\n${RECALL}`, "the briefing precedes the words");
+      assert.deepEqual(first.out.given.system, [DOOR_BLOCK]);
       // A turn that opens nothing weighs a split it never hands over: the session goes on with the one it opened with.
       split = { ...split, key: "k9" };
       await turn(up, "again", { chat: "split" });
@@ -400,7 +428,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     assert.equal(reopened?.sessionId, first.out.sessionId, "the same session, opened again in the other model's process");
     assert.equal(reopened.system, open.system, "the system prompt it was opened with");
     assert.equal(reopened.snapshot, false);
-    assert.equal(sent().at(-1), `${UPDATE_HEAD}\n\n${block("goal", "Ship v2")}\n\n---\non another model\n\n${RECALL}`, "the goal set since, ahead of the prompt; no second briefing beside the one its system prompt holds");
+    assert.equal(sent().at(-1), `${UPDATE_HEAD}\n\n${block("goal", "Ship v2")}\n\n---\non another model\n\n${RECALL}`, "the goal set since, ahead of the prompt; no second briefing beside the one its first prompt gave it");
     assert.deepEqual([moved.out.given.system, moved.out.given.said?.added], [undefined, ["goal"]], "nothing new in the system prompt; the goal said");
     await turn(up, "and back", { chat: "kept", briefing: "B2", goal: "Ship v2" });
     assert.equal(calls().filter((c) => /^session\/(resume|load)$/.test(c.method)).at(-1).system, open.system, "and so again, back in the first model's");
@@ -634,7 +662,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
     assert.equal(sent().at(-1), `and on\n\n${RECALL}`, "said once");
     await bridge.compactOwn({ upstream: up, conversationId: "chat", keep: "", fork: false, record: () => 1 });
     await turn(up, "go on", { goal: "Ship v2" });
-    assert.equal(sent().at(-1), `${UPDATE_HEAD}\n\n${block("goal", "Ship v2")}\n\n---\ngo on\n\n${RECALL}`, "the goal said again; the system prompt's stays");
+    assert.equal(sent().at(-1), `${CONTEXT_HEAD}\n\n${block("briefing", "B1")}\n\n${block("goal", "Ship v2")}\n\n---\ngo on\n\n${RECALL}`, "the briefing and goal said again");
   });
 
   // (fails before: yes — the review of 60ee29c40: a cycle the agent began by itself handed Filament no `again`, so its
@@ -720,7 +748,7 @@ describe("an ACP agent (AC4-1, AC4-4, AC4-5)", () => {
       }
       const prompts = lines(join(dir, "claude-no-row-prompts.jsonl")).map(p => p.prompt);
       assert.deepEqual(prompts.map(countDecisions), [0, 10, 0, 6, 0], "ten changes, then the rebuilt briefing at its section cap, once");
-      assert.ok(prompts[3].startsWith(`${UPDATE_HEAD}\n\n<filament-memory kind="briefing">`) && !prompts[3].includes('<filament-memory kind="changes">'), prompts[3]);
+      assert.ok(prompts[3].startsWith(`${CONTEXT_HEAD}\n\n<filament-memory kind="briefing">`) && !prompts[3].includes('<filament-memory kind="changes">'), prompts[3]);
       // Each coding agent's turn tells memory of the agent's own compaction, whatever its channel (app/acp-turn.js).
       const acpTurn = readFileSync(new URL("../src/app/acp-turn.js", import.meta.url), "utf8");
       assert.match(acpTurn, /if \(!host && !ownCall && channel\) mem\?\.prep\?\.agentMemory\?\.compacted\?\.\(\);/);
@@ -833,7 +861,9 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
   /** A prompt's recall, as it goes beside the prompt. */
   const BESIDE = `${PROMPT_HEAD}\n\n${RECALL}`;
 
-  test("Codex uses the briefing of its newest open after each compaction, including its section cap", () =>
+  const briefed = (briefing = "B1") => `${CONTEXT_HEAD}\n\n${block("briefing", briefing)}\n\n${BESIDE}`;
+
+  test("Codex gets one budgeted briefing beside the first prompt after each compaction, including after resume", () =>
     world({}, async w => {
       const up = upstream("cx-cap");
       const reader = w.session("reader", { memoryChannel: "developer" });
@@ -846,10 +876,39 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
         if (text === "~compact") w.svc.archive.addCompaction(prep.chain, { fromTurn: 1, toTurn: prep.turnN, summaryText: "the archive", kind: "client", method: "summary" });
         counts.push(countDecisions(beside(up.id)));
       }
-      assert.deepEqual(heard(up.id, "thread/resume").map(m => countDecisions(m.params.developerInstructions)), [6, 6]);
-      // After the first compaction, the briefing memory rebuilt beside the prompt, at its section cap, in place of the ten
-      // changes since the opening one (the owner's of 12-19); an open names it after, and a compaction then takes none.
-      assert.deepEqual(counts, [0, 10, 0, 6, 0, 0, 0, 0, 0, 0]);
+      assert.equal(heard(up.id, "thread/resume").length, 2);
+      for (const method of ["thread/start", "thread/resume"])
+        for (const { params } of heard(up.id, method)) assert.doesNotMatch(params.developerInstructions ?? "", /kind="briefing"/);
+      assert.deepEqual(counts, [0, 10, 0, 6, 0, 0, 6, 0, 0, 6], "the six-decision cap applies to every window");
+      assert.ok(besideAgainIn(join(dir, up.id + ".jsonl")).every(t => !t.includes('kind="briefing"')));
+    }));
+
+  test("Codex credits the briefing only when its developer item is accepted, including a cached retry", () =>
+    world({}, async w => {
+      const up = upstream("cx-briefing-credit", { FAKE_CODEX_INJECT_FAIL: "1" });
+      const { item } = await w.session("writer").remember(newRule, { kind: "rule" });
+      const reader = w.session("reader", { memoryChannel: "developer" });
+      const rows = (/** @type {string} */ id) => w.svc.archive.injections.forRequest(id).filter((/** @type {any} */ e) => e.kind === "briefing");
+      const first = await reader.send("hello");
+      assert.ok(first.prep.briefingInForce.includes(newRule));
+      assert.deepEqual(rows(first.requestId), []);
+      const { out } = await turn(up, "hello", { prep: first.prep });
+      assert.ok(out.omitted.includes("briefing"));
+      assert.equal(first.prep.briefing, 0);
+      assert.deepEqual(rows(first.requestId), []);
+      bridge.letGo(up.id);
+      Object.assign(up.acp.env, { FAKE_CODEX_INJECT_FAIL: "0" });
+      const retry = await reader.send("again");
+      assert.equal(retry.prep.briefingInForce, first.prep.briefingInForce);
+      assert.deepEqual(rows(retry.requestId), []);
+      await turn(up, "again", { prep: retry.prep });
+      assert.ok(beside(up.id).includes(newRule));
+      assert.equal(rows(retry.requestId).length, 1);
+      assert.ok(rows(retry.requestId)[0].ids.includes(item.id));
+      assert.ok(retry.prep.briefing > 0);
+      const next = await reader.send("thanks");
+      await turn(up, "thanks", { prep: next.prep });
+      assert.deepEqual(rows(next.requestId), [], "an already-held briefing is not another showing");
     }));
 
   test("Codex counts an accepted early replay of changes once", () =>
@@ -897,10 +956,11 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
       assert.ok(heard(up.id, "thread/inject_items").at(-1).params.items.some((/** @type {any} */ i) => JSON.stringify(i).includes(newRule)), "it was tried beside the prompt");
       assert.ok(out.notes.some((/** @type {string} */ n) => n.startsWith("codex: Filament's context was not given this turn: Codex refused it as a developer item (")), out.notes.join("\n"));
       assert.equal(out.given?.recall, undefined, "the turn's record does not say the recall was given");
-      assert.ok(w.svc.archive.injections.forRequest(requestId).some((/** @type {any} */ e) => e.kind === "turn" && e.ids.includes(item.id)));
+      assert.ok(!w.svc.archive.injections.forRequest(requestId).some((/** @type {any} */ e) => e.kind === "turn" && e.ids.includes(item.id)), "the omitted recall was never attached");
+      assert.ok(out.omitted.includes("changes"), "memory's change also stays due");
     }));
 
-  test("Codex hears changes beside the prompt until compaction takes the resumed briefing", () =>
+  test("Codex gets changes once and a current briefing after each compaction, with no copy on resume", () =>
     world({}, async w => {
       const up = upstream("cx-changes");
       const send = changesChat(w, "developer", (text, o) => turn(up, text, o));
@@ -911,8 +971,8 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
         assert.equal(said(up.id), text);
         counts.push(beside(up.id).split(newRule).length - 1);
       }
-      assert.deepEqual(counts, [0, 1, 0, 1, 0, 0, 0]);
-      assert.ok(heard(up.id, "thread/resume").at(-1).params.developerInstructions.includes(newRule));
+      assert.deepEqual(counts, [0, 1, 0, 1, 0, 0, 1]);
+      assert.ok(!(heard(up.id, "thread/resume").at(-1).params.developerInstructions ?? "").includes(newRule));
     }));
 
   test("a refused empty start gets one fixed line with Speed preserved, an unprobed version gets the line directly", async () => {
@@ -962,15 +1022,61 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
 
   test("a wake without a message leaves the next archived turn due for catch-up", async () => {
     const up = upstream("cx-no-message-wake", { FAKE_CODEX_VERSION: "0.177.1" });
-    const history = [{ role: "user", content: "start" }, { role: "assistant", content: "working" }];
-    await turn(up, "start");
+    const notice = "~compact ~finishnow";
+    const history = [{ role: "user", content: notice }, { role: "assistant", content: "working" }];
+    await assert.rejects(turn(up, "", { authored: { person: "", filament: [], wakeOnly: true } }), { code: "CODEX_DELIVERY_REFUSED" });
+    assert.equal(heard(up.id, "turn/start").length, 0);
+    const first = await turn(up, notice, { authored: { person: "", filament: [notice] } });
+    assert.equal(first.out.wakeOwed, true);
+    const copies = () => heard(up.id, "thread/inject_items").filter(m => JSON.stringify(m.params.items).includes(notice)).length;
+    const already = copies();
     await turn(up, "", { history, authored: { person: "", filament: [], wakeOnly: true } });
+    assert.equal(copies(), already, "a wake in the same window needs no second copy");
+    await assert.rejects(turn(up, "", { history, authored: { person: "", filament: [], wakeOnly: true } }), { code: "CODEX_DELIVERY_REFUSED" });
     const away = "the other route took this";
     await turn(up, "now here", { history: [...history, { role: "user", content: away }, { role: "assistant", content: "done" }] });
     const catchUp = heard(up.id, "thread/inject_items").filter(m => JSON.stringify(m.params.items).includes(away));
     assert.equal(catchUp.length, 1);
     assert.deepEqual(catchUp[0].params.items.map(i => i.content[0].text), [away, "done"]);
     assert.equal(said(up.id), "now here");
+  });
+
+  test("a compaction at the start of a wake-only turn restores just the unread job", async () => {
+    const up = upstream("cx-early-wake", { FAKE_CODEX_VERSION: "0.177.1", FAKE_CODEX_HOOKS: "0" });
+    const notice = "~compact ~finishnow";
+    const context = { standing: [], prompt: [] };
+    const first = await turn(up, notice, { context: { ...context }, authored: { person: "", filament: [notice], ids: ["report-27"] } });
+    assert.equal(first.out.wakeOwed, true);
+    const proc = await bridge.getProcess(up);
+    // With no new message there are no script words for the fake. Emit its normal lifecycle event directly.
+    const compact = (/** @type {string} */ method, /** @type {any} */ p) => {
+      if (method !== "turn/started") return;
+      proc.off("notification", compact);
+      proc.emit("notification", "item/completed", { threadId: p.threadId, turnId: p.turn.id, item: { type: "contextCompaction", id: "wake-compact" } });
+    };
+    proc.on("notification", compact);
+    const before = heard(up.id, "thread/inject_items").length;
+    const next = await turn(up, "", { context: { ...context }, authored: { person: "", filament: [], wakeOnly: true } });
+    const added = heard(up.id, "thread/inject_items").slice(before);
+    assert.equal(added.length, 1, "the early compact alone displaced the job");
+    assert.equal(added[0].params.items[0].role, "developer");
+    assert.equal(added[0].params.items[0].content[0].text.split(notice).length, 2);
+    assert.deepEqual(heard(up.id, "turn/start").map(m => m.params.input), [[], []]);
+    if (next.out.wakeOwed) await turn(up, "", { context: { ...context }, authored: { person: "", filament: [], wakeOnly: true } });
+    await turn(up, "~compact", { context });
+    assert.equal(heard(up.id, "thread/inject_items").length, before + 1, "a later compaction does not resurrect that job");
+  });
+
+  test("an owed wake keeps the original report ID distinct from a new identical report", async () => {
+    const up = upstream("cx-wake-report-id", { FAKE_CODEX_VERSION: "0.177.1", FAKE_CODEX_HOOKS: "0" });
+    const report = "~compact ~finishnow";
+    const first = await turn(up, report, { authored: { filament: [report], ids: ["old"], person: "" } });
+    assert.equal(first.out.wakeOwed, true);
+    await turn(up, "continue here", { authored: { filament: [report, report], ids: ["old", "new"], person: "continue here" } });
+    assert.equal(said(up.id), "continue here");
+    assert.equal(beside(up.id).split(report).length, 2, "the new report alone was sent");
+    await turn(up, "next");
+    assert.ok(!beside(up.id).includes(report));
   });
 
   test("the account and the worker profile are checked between history and the current notice without a refresh hook", async () => {
@@ -1019,20 +1125,60 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
 
   // (changed in the open: the owner's of 12-20 — a refused notice went in the user's message, which Codex keeps whole
   // through its compactions)
-  test("a refused developer notice never goes in the person's message: with their words the turn goes without it, with none it does not start", async () => {
+  test("a rejected job stops before turn/start even with a person, an image or a separate report", async () => {
     const up = upstream("cx-no-message", { FAKE_CODEX_INJECT_FAIL: "1" });
-    const notice = "The command finished in the background.";
-    await assert.rejects(
-      turn(up, notice + "\n", { authored: { filament: [notice], person: "" } }),
-      /^Error: Codex refused Filament's message for this turn as a developer item \(invalid items\), and Filament puts none of its words in your messages: the turn did not start$/,
-    );
-    assert.equal(heard(up.id, "turn/start").length, 0, "nothing was sent");
-    const person = "review this result";
-    const { out } = await turn(up, notice + "\n" + person, { authored: { filament: [notice], person } });
+    const job = "Execute queued job 7";
+    for (const person of ["", "Go ahead."]) {
+      await assert.rejects(turn(up, job, { authored: { filament: [job, "The command finished."], person } }), {
+        code: "CODEX_DELIVERY_REFUSED", message: /developer item.*invalid items/,
+      });
+    }
+    const { body, context } = prepared(job);
+    body.messages.at(-1).content = [{ type: "text", text: job }, { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } }];
+    await assert.rejects(bridge.run({
+      upstream: up, modelId: "gpt-6-astra", format: "anthropic", body, conversationId: "chat", onEvent: () => {},
+      context: { ...context, authored: { filament: [job], person: "" } },
+    }), { code: "CODEX_DELIVERY_REFUSED" });
+    assert.equal(heard(up.id, "turn/start").length, 0);
+    assert.equal(heard(up.id, "thread/inject_items").length, 3);
+    assert.ok(heard(up.id, "thread/inject_items").every(m => JSON.stringify(m.params.items).includes(job)));
+    bridge.letGo(up.id);
+    Object.assign(up.acp.env, { FAKE_CODEX_INJECT_FAIL: "0" });
+    const person = "Go ahead.";
+    await turn(up, job, { authored: { filament: [job], person } });
     assert.equal(said(up.id), person);
-    assert.match(out.notes.join("\n"), /codex: Filament's context was not given this turn: Codex refused it as a developer item \(invalid items\), and none of it goes in the user role; what changed stays owed/);
     assert.equal(heard(up.id, "turn/start").length, 1);
-    assert.equal(heard(up.id, "thread/inject_items").length, 2);
+    assert.ok(beside(up.id).includes(job));
+  });
+
+  test("an independent request can proceed after an explicit refusal of optional context alone", async () => {
+    const up = upstream("cx-optional", { FAKE_CODEX_INJECT_FAIL: "1" });
+    const notice = "The command finished in the background.";
+    const person = "Review a different file";
+    const { out } = await turn(up, notice + "\n" + person, { authored: { filament: [notice], person, required: false } });
+    assert.equal(said(up.id), person);
+    assert.ok(out.omitted.includes("filament"));
+    assert.match(out.notes.join("\n"), /codex: Filament's context was not given this turn/);
+    assert.equal(heard(up.id, "turn/start").length, 1);
+    assert.equal(heard(up.id, "thread/inject_items").length, 1);
+  });
+
+  test("a refused MCP change stays due until Codex accepts it", async () => {
+    const up = upstream("cx-optional-mcp", { FAKE_CODEX_INJECT_FAIL: "1" });
+    const run = (/** @type {string} */ text, /** @type {any[]} */ mcp) => bridge.run({
+      upstream: up, modelId: "gpt-6-astra", format: "anthropic", ...prepared(text), conversationId: up.id,
+      onEvent: () => {}, mcpBase: MCP_BASE, toolsAt: { chain: "ch_mcp", turn: "t_mcp", mcp },
+    });
+    await run("first", [{ name: "web", url: "http://127.0.0.1:9/mcp" }]);
+    const refused = await run("second", []);
+    assert.doesNotMatch(refused.notes.join("\n"), /told .*MCP servers changed/);
+    bridge.letGo(up.id);
+    Object.assign(up.acp.env, { FAKE_CODEX_INJECT_FAIL: "0" });
+    const accepted = await run("third", []);
+    assert.match(accepted.notes.join("\n"), /told .*MCP servers changed/);
+    assert.ok(beside(up.id).includes("- web was switched off or removed: its tools are gone.]"));
+    await run("fourth", []);
+    assert.equal(beside(up.id), BESIDE);
   });
 
   test("an unread developer notice goes again on compact", async () => {
@@ -1077,6 +1223,37 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     assert.equal(await sent, true);
     assert.ok(out.wakeOwed);
     assert.equal(heard(up.id, "thread/inject_items").filter(c => JSON.stringify(c).includes(report)).length, 1);
+    await bridge.compactOwn({ upstream: up, conversationId: up.id, base: 0, keep: "", fork: false, record: () => 4 });
+    await turn(up, "", { chat: up.id, authored: { filament: [], person: "", wakeOnly: true } });
+    assert.deepEqual(heard(up.id, "turn/start").at(-1).params.input, []);
+    const restored = heard(up.id, "thread/inject_items").at(-1).params.items[0];
+    assert.equal(restored.role, "developer");
+    assert.equal(restored.content[0].text.split(report).length, 2, "manual compaction removed the notice, so it returns once beside the wake");
+    await turn(up, "next", { chat: up.id });
+    assert.ok(!beside(up.id).includes(report), "the restored notice was consumed");
+  });
+
+  test("an unconfirmed wake never starts another turn or resends its accepted notice", async () => {
+    const up = upstream("cx-wake-unknown", { FAKE_CODEX_VERSION: "0.177.1", FAKE_CODEX_HOOKS: "0" });
+    const proc = await bridge.getProcess(up);
+    const request = proc.request.bind(proc);
+    let attempts = 0;
+    proc.request = (method, ...args) => {
+      if (method !== "turn/steer") return request(method, ...args);
+      attempts++;
+      return Promise.reject(new Error("lost the wake acknowledgment"));
+    };
+    try {
+      const notice = "~compact ~finishnow";
+      await assert.rejects(turn(up, notice, { authored: { filament: [notice], person: "" } }), { code: "CODEX_DELIVERY_UNKNOWN" });
+      await assert.rejects(turn(up, "", { authored: { filament: [], person: "", wakeOnly: true } }), { code: "CODEX_DELIVERY_UNKNOWN" });
+      assert.equal(attempts, 1);
+      assert.equal(heard(up.id, "turn/start").length, 1);
+      assert.equal(besideAgainIn(join(dir, up.id + ".jsonl")).length, 1);
+    } finally {
+      proc.request = request;
+      bridge.letGo(up.id);
+    }
   });
 
   test("a refused steer leaves an accepted frame in place and only the unaccepted part due", async () => {
@@ -1188,25 +1365,28 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
       const repo = text === "~compact" ? "" : "git-" + text;
       await turn(up, text, { repo });
       assert.equal(said(up.id), text);
-      assert.equal(beside(up.id), repo ? BESIDE + "\n\n" + block("repo", repo) : BESIDE);
+      assert.equal(beside(up.id), repo ? briefed() + "\n\n" + block("repo", repo) : BESIDE);
     }
-    assert.doesNotMatch(heard(up.id, "thread/start")[0].params.developerInstructions, /git-first/);
+    assert.doesNotMatch(heard(up.id, "thread/start")[0].params.developerInstructions ?? "", /git-first/);
   });
 
   // (fails before: yes — the owner's of 12-14: each briefing memory renewed as a thread compacted went ahead of a prompt,
   // in the user's message, and Codex keeps a thread's user messages whole through its compactions: a thread of 133 held
   // 16 briefings, 108K tokens the moment it had compacted. The owner's of 12-19 has the one memory rebuilt on the
   // thread's compaction said once beside its next prompt, a developer item, which Codex's next compaction drops)
-  test("a thread holds its instructions' briefing and at most the one memory rebuilt since its newest compaction, and nothing of Filament's rides a user's message", async () => {
+  test("a thread gets only the current window's briefing, and nothing of Filament's rides a user's message", async () => {
     const up = upstream("cx-one-briefing", { FAKE_CODEX_VERSION: "0.177.1" });
     await turn(up, "first", { memory: measured });
-    assert.deepEqual([said(up.id), beside(up.id)], ["first", BESIDE], "the prompt alone is the user's message; its recall beside it");
+    assert.deepEqual([said(up.id), beside(up.id)], ["first", briefed()]);
+    const start = heard(up.id, "thread/start")[0].params;
+    assert.equal(start.developerInstructions, undefined);
+    assert.equal(start.config["features.retain_client_developer_messages"], false);
     for (let i = 0; i < 4; i++) {
       const compacting = await turn(up, "~compact", { briefing: `renewed ${i}`, memory: measured });
       assert.equal(compacting.out.given.said, undefined, "no briefing before the compaction it is rebuilt on");
       const line = "[Filament: a background command has ended] " + i;
       const { out } = await turn(up, line, { briefing: "renewed " + i, authored: { filament: [line], person: "" }, memory: measured });
-      assert.deepEqual([out.given.system, out.given.said], [undefined, { added: ["briefing"], removed: [], whole: false }]);
+      assert.deepEqual([out.given.system, out.given.said], [undefined, { added: ["briefing"], removed: [], whole: true }]);
       assert.ok(beside(up.id).includes(line) && beside(up.id).includes(RECALL) && beside(up.id).includes(block("briefing", `renewed ${i}`)));
       assert.deepEqual(heard(up.id, "turn/start").at(-1).params.input, []);
     }
@@ -1224,8 +1404,8 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     assert.equal(owed.out.given?.said, undefined, "what changed stays owed");
     bridge.letGo(up.id);
     const { out } = await turn(up, "resumed", { briefing: "renewed 3", memory: measured });
-    assert.ok(heard(up.id, "thread/resume").at(-1).params.developerInstructions.includes(block("briefing", "renewed 3")), "an open names the briefing in force: Codex rebuilds the thread's instructions from it as it next compacts");
-    assert.deepEqual([out.given.system, out.given.said, beside(up.id)], [["briefing"], undefined, BESIDE]);
+    assert.equal(heard(up.id, "thread/resume").at(-1).params.developerInstructions, undefined);
+    assert.deepEqual([out.given.system, out.given.said, beside(up.id)], [undefined, undefined, BESIDE]);
   });
 
   // (fails before: yes — a goal set since the thread opened was said in a user's message, and again in the middle of each
@@ -1243,13 +1423,13 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     assert.equal(beside(up.id), BESIDE, "said once");
     await turn(up, "~compact", goal);
     await turn(up, "after", goal);
-    assert.deepEqual([beside(up.id), heard(up.id, "thread/resume").length], [BESIDE, 1], "its rebuilt instructions hold the goal: neither said nor opened again");
+    assert.deepEqual([beside(up.id), heard(up.id, "thread/resume").length], [briefed(), 1], "the goal remains in the instructions");
     await turn(up, "done");
     assert.ok(beside(up.id).startsWith(`${UPDATE_HEAD}\n\nThe session's goal no longer stands`), beside(up.id));
     assert.equal(heard(up.id, "thread/resume").length, 2, "an open names its going too");
   });
 
-  test("a briefing that leaves is said gone beside the prompt, again once Codex rebuilt the instructions that hold it; one that returns is said whole", async () => {
+  test("a briefing that leaves is said gone once, stays gone after manual compaction and returns whole when enabled", async () => {
     const up = upstream("cx-briefing-gone");
     await turn(up, "hello");
     await turn(up, "forget", { briefing: "" });
@@ -1258,9 +1438,40 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     assert.equal(beside(up.id), BESIDE, "said once");
     await bridge.compactOwn({ upstream: up, conversationId: "chat", base: 0, keep: "", fork: false, record: () => 5 });
     await turn(up, "after", { briefing: "" });
-    assert.ok(beside(up.id).includes("Memory's briefing no longer stands"), "the instructions Codex rebuilt as it compacted hold the briefing");
+    assert.equal(beside(up.id), BESIDE);
     await turn(up, "restore", { briefing: "B5" });
     assert.equal(beside(up.id).split(block("briefing", "B5")).length, 2, "the thread has none: the one in force, whole");
+  });
+
+  test("a same-turn follow-up after compaction waits for a fresh briefing", async () => {
+    const up = upstream("cx-briefing-follow");
+    await turn(up, "~compact", { briefing: "retired", memory: measured });
+    const { context } = prepared("more", { briefing: "retired" });
+    await turn(up, "more", { context: { ...context, prompt: [], deferBriefing: true } });
+    assert.equal(beside(up.id), "");
+    assert.ok(besideAgainIn(join(dir, up.id + ".jsonl")).every(t => !t.includes("retired")));
+    await turn(up, "renew", { briefing: "fresh", memory: measured });
+    assert.equal(beside(up.id), briefed("fresh"));
+    await turn(up, "again", { briefing: "fresh", memory: measured });
+    assert.equal(beside(up.id), BESIDE);
+  });
+
+  test("manual compaction of a restored legacy thread drops its old instructions' briefing and keeps its goal", async () => {
+    const up = upstream("cx-briefing-legacy");
+    const goal = "Finish this";
+    const { context } = await turn(up, "first", { goal, briefing: "retired" });
+    const conv = [...bridge.convs.values()].find(c => c.upstreamId === up.id);
+    assert.ok(conv?.given && conv.instructed && conv.opened);
+    // The saved layout before briefings moved to developer items.
+    conv.opened.developerInstructions = standingText(context.standing);
+    conv.instructed.briefing = conv.given.sys.briefing = conv.given.said.briefing;
+    delete conv.given.said.briefing;
+    bridge.letGo(up.id);
+    await bridge.compactOwn({ upstream: up, conversationId: "chat", base: 0, keep: "", fork: false, record: () => 6 });
+    const dev = heard(up.id, "thread/resume").at(-1).params.developerInstructions;
+    assert.equal(dev, `${CONTEXT_HEAD}\n\n${block("goal", goal)}`);
+    await turn(up, "after", { goal, briefing: "fresh", memory: measured });
+    assert.equal(beside(up.id), briefed("fresh"));
   });
 
   // (changed in the open: the owner's of 12-20 — Filament's context went in the user's message once, which Codex keeps
@@ -1294,7 +1505,7 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
   // (fails before: yes — the review of 12-14: Codex compacts a thread as its turn begins, before it records the turn's
   // message, and lets go of the developer item that went ahead of it: its model read the message without Filament's
   // context for it)
-  test("a compaction before Codex's first word takes what went beside the prompt: said again in the turn, once; one after its words takes nothing unread", async () => {
+  test("each distinct compaction before Codex's first work replays its unread context without stale memory", async () => {
     const up = upstream("cx-again");
     const again = () => besideAgainIn(join(dir, `${up.id}.jsonl`));
     /** @param {string} text @param {string[]} dirs */
@@ -1310,10 +1521,12 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     const folders = `<filament-context kind="folders">\n${ADDED_WORDS} ${notes}.\n</filament-context>`;
     const early = await run("~compact ~twice", [notes]);
     await until(() => early.notes.some((/** @type {string} */ n) => n === "codex: Codex compacted the thread before its model read Filament's context for this message: said again in the turn, for its next step"), "the turn's note");
-    assert.deepEqual(again(), [`${PROMPT_AGAIN_HEAD}\n\n${RECALL}\n\n${UPDATE_HEAD}\n\n${folders}`], "the prompt's blocks, with what the compacted thread lacks of the standing context: once a turn");
-    assert.deepEqual([said(up.id), beside(up.id)], ["~compact ~twice", `${UPDATE_HEAD}\n\n${folders}\n\n${BESIDE}`], "as it went beside the prompt; the user's message is the prompt alone");
+    const replay = `${PROMPT_AGAIN_HEAD}\n\n${RECALL}\n\n${CONTEXT_HEAD}\n\n${folders}`;
+    assert.deepEqual(again(), [replay, replay], "one replay for each completed compaction, never the previous briefing");
+    const current = `${CONTEXT_HEAD}\n\n${block("briefing", "B1")}\n\n${folders}\n\n${BESIDE}`;
+    assert.deepEqual([said(up.id), beside(up.id)], ["~compact ~twice", current]);
     await run("after", [notes]);
-    assert.deepEqual([again().length, beside(up.id)], [1, `${UPDATE_HEAD}\n\n${folders}\n\n${BESIDE}`], "none for a turn without a compaction; what was said again counts as unsaid, so the next prompt says it");
+    assert.deepEqual([again().length, beside(up.id)], [2, current], "the first prompt of the next window includes the briefing once");
     await run("on", [notes]);
     assert.equal(beside(up.id), BESIDE, "once");
     /** A turn whose prompt has no block of its own. @param {string} text @param {any} toolsAt */
@@ -1323,13 +1536,67 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     };
     const more = join(dir, "more");
     await bare("~compact", { dirs: [notes, more] });
-    await until(() => again().length === 2, "the update said again");
-    assert.equal(again()[1], `${PROMPT_AGAIN_HEAD}\n\n${UPDATE_HEAD}\n\n<filament-context kind="folders">\n${ADDED_WORDS} ${notes}, ${more}.\n</filament-context>`, "the update alone");
+    await until(() => again().length === 3, "the update said again");
+    assert.equal(again()[2], `${PROMPT_AGAIN_HEAD}\n\n${CONTEXT_HEAD}\n\n<filament-context kind="folders">\n${ADDED_WORDS} ${notes}, ${more}.\n</filament-context>`, "the update alone");
     bridge.letGo(up.id);
     const handed = heard(up.id, "thread/inject_items").length;
     await bare("~compact", { dirs: [notes] });
     await bare("after", { dirs: [notes] });
-    assert.deepEqual([heard(up.id, "thread/inject_items").length - handed, again().length], [1, 2], "the open named what went beside the prompt, and the instructions Codex rebuilt hold it: nothing to say again");
+    assert.deepEqual([heard(up.id, "thread/inject_items").length - handed, again().length], [2, 3], "the folder is in the instructions now, the new window gets its briefing");
+  });
+
+  test("an uninterrupted string of early compactions cannot keep replaying a required job forever", async () => {
+    const up = upstream("cx-bounded-replay", { FAKE_CODEX_VERSION: "0.177.1", FAKE_CODEX_HOOKS: "0" });
+    const job = "~compact ~fourtimes";
+    const { body, context } = prepared(job);
+    await assert.rejects(bridge.run({
+      upstream: up, modelId: "gpt-6-astra", format: "anthropic", body, conversationId: up.id, signal: AbortSignal.timeout(6000),
+      context: { ...context, authored: { filament: [job], person: "", required: true } }, onEvent: () => {}, mcpBase: MCP_BASE,
+    }), { code: "CODEX_DELIVERY_REFUSED" });
+    assert.equal(besideAgainIn(join(dir, up.id + ".jsonl")).length, 3);
+  });
+
+  test("refused replay of a required job before work interrupts the turn and reports failed delivery", async () => {
+    const up = upstream("cx-required-replay", { FAKE_CODEX_VERSION: "0.177.1", FAKE_CODEX_HOOKS: "0", FAKE_CODEX_INJECT_FAIL: "running" });
+    const job = "~steer ~compactfirst";
+    const { body, context } = prepared(job);
+    await assert.rejects(bridge.run({
+      upstream: up, modelId: "gpt-6-astra", format: "anthropic", body, conversationId: up.id, signal: AbortSignal.timeout(6000),
+      context: { ...context, authored: { filament: [job], person: "", required: true } }, onEvent: () => {}, mcpBase: MCP_BASE,
+    }), { code: "CODEX_DELIVERY_REFUSED" });
+    assert.deepEqual(heard(up.id, "turn/start").map(m => m.params.input), [[]]);
+    assert.equal(heard(up.id, "turn/interrupt").length, 1);
+    assert.equal(heard(up.id, "turn/steer").length, 0);
+    const replay = besideAgainIn(join(dir, up.id + ".jsonl"));
+    assert.equal(replay.length, 1);
+    assert.ok(replay[0].includes(job) && !replay[0].includes('kind="briefing"'));
+  });
+
+  test("a required replay failure cannot wait forever for a refused interrupt or missing turn end", { timeout: 7000 }, async () => {
+    for (const refused of [true, false]) {
+      const up = upstream("cx-stuck-interrupt-" + refused, { FAKE_CODEX_VERSION: "0.177.1", FAKE_CODEX_HOOKS: "0", FAKE_CODEX_INJECT_FAIL: "running" });
+      const proc = await bridge.getProcess(up);
+      const request = proc.request.bind(proc);
+      let attempts = 0;
+      // Leave the fake's running turn open. Only the interrupt response differs from a normal app-server.
+      proc.request = (method, ...args) => {
+        if (method !== "turn/interrupt") return request(method, ...args);
+        attempts++;
+        return refused ? Promise.reject(new Error("interrupt refused")) : Promise.resolve({});
+      };
+      try {
+        const job = "~steer ~compactfirst";
+        const run = () => turn(up, job, { authored: { filament: [job], person: "", required: true } });
+        await assert.rejects(run(), { code: "CODEX_DELIVERY_UNKNOWN" });
+        await assert.rejects(run(), { code: "CODEX_DELIVERY_UNKNOWN" });
+        assert.equal(attempts, 1);
+        assert.equal(heard(up.id, "turn/start").length, 1, "an uncertain stop must block another start");
+        assert.equal(besideAgainIn(join(dir, up.id + ".jsonl")).length, 1);
+      } finally {
+        proc.request = request;
+        bridge.letGo(up.id);
+      }
+    }
   });
 
   test("what Codex refuses said again in a turn, the turn's record notes; the change of the chat's MCP servers it carried goes with the next prompt", async () => {
@@ -1391,24 +1658,24 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     assert.ok(heard("goal-cx", "turn/start").every((m) => !m.params.input[0].text.includes("Check the")), "never in a user's message");
   });
 
-  test("the developer instructions carry it as the thread opens, Filament's MCP server rides its config; a change goes beside the next prompt; the switch opens it again", async () => {
+  test("a briefing stays out of developer instructions across tool switches and is renewed after compaction", async () => {
     const up = upstream("cx");
     const first = await turn(up, "hello");
     const [start] = heard("cx", "thread/start");
-    assert.equal(start.params.developerInstructions, standingText(first.context.standing));
+    assert.equal(start.params.developerInstructions, undefined);
     const url = start.params.config["mcp_servers.filament"].url;
     assert.match(url, /^http:\/\/127\.0\.0\.1:9\/mcp\/[0-9a-f]{24}$/);
     assert.equal(start.params.config["mcp_servers.filament"].default_tools_approval_mode, "approve", "Filament's tools run without Codex asking the person first");
     // (fails before: yes — t-codex-upfront: Codex left every one of Filament's tools to its tool search)
     assert.deepEqual(start.params.config["mcp_servers.filament"].omit_tools_from, ["deferred"], "and loads them up front");
-    assert.deepEqual([said("cx"), beside("cx")], ["hello", BESIDE], "what it opened with is not said again; the recall beside the prompt");
-    assert.ok(first.out.notes.some((/** @type {string} */ n) => /^codex: Filament's context — briefing in Codex's developer instructions; memory's recall in a developer item ahead of the prompt/.test(n)), first.out.notes.join("\n"));
-    assert.deepEqual(first.out.given.system, ["briefing"]);
+    assert.deepEqual([said("cx"), beside("cx")], ["hello", briefed()]);
+    assert.ok(first.out.notes.some((/** @type {string} */ n) => /^codex: Filament's context — briefing in a developer item ahead of the prompt/.test(n)), first.out.notes.join("\n"));
+    assert.deepEqual([first.out.given.system, first.out.given.said?.added], [undefined, ["briefing"]]);
     const ctx = bridge.contextForMcpToken(url.split("/").pop());
     assert.deepEqual([ctx?.native, ctx?.chain, ctx?.graph, ctx?.cwd], [false, "ch_2", false, first.out.cwd], "Filament's own tools, never the file tools");
 
     await turn(up, "again", { briefing: "B2" });
-    assert.deepEqual([said("cx"), beside("cx")], ["again", BESIDE], "a renewed briefing is never said beside the one its instructions hold");
+    assert.deepEqual([said("cx"), beside("cx")], ["again", BESIDE], "one briefing per window");
     assert.equal(heard("cx", "thread/resume").length, 0);
 
     await turn(up, "plan it", { briefing: "B2", graph: true }, true);
@@ -1416,14 +1683,14 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     const [resume] = heard("cx", "thread/resume");
     const url2 = resume.params.config["mcp_servers.filament"].url;
     assert.notEqual(url2, url);
-    assert.ok(resume.params.developerInstructions.includes(CODER_GRAPH_TEXT) && resume.params.developerInstructions.includes(block("briefing", "B2")), "the open names the graph's words and the briefing in force");
+    assert.ok(resume.params.developerInstructions.includes(CODER_GRAPH_TEXT) && !resume.params.developerInstructions.includes('kind="briefing"'));
     assert.match(beside("cx"), /^Filament's context for this session changed since your last message:\n\n<filament-context kind="tasks">/, "a resumed thread keeps the instructions its model reads until it compacts: the change goes beside the prompt too");
     assert.ok(!beside("cx").includes(block("briefing", "B2")), "the briefing waits for the compaction that rebuilds them");
     assert.deepEqual([bridge.contextForMcpToken(url2.split("/").pop())?.graph, bridge.contextForMcpToken(url.split("/").pop())], [true, null]);
 
     await turn(up, "~compact", { briefing: "B2", graph: true }, true);
     await turn(up, "go on", { briefing: "B2", graph: true }, true);
-    assert.deepEqual([said("cx"), beside("cx")], ["go on", BESIDE], "Codex rebuilt its instructions from the resumed open's: nothing is said again");
+    assert.deepEqual([said("cx"), beside("cx")], ["go on", briefed("B2")]);
   });
 
   // (fails before: yes — s4-standing, SS-29 and SS-02: a Codex thread never heard that its chat runs in Read-only mode, nor
@@ -1442,7 +1709,7 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     const dev = String(start.params.developerInstructions);
     assert.ok(dev.includes(READ_ONLY_TEXT), dev);
     assert.ok(dev.includes(`<filament-context kind="folders">\n${ADDED_WORDS} ${notes}.\n</filament-context>`), dev);
-    assert.deepEqual([said("cxdirs"), beside("cxdirs")], ["hello", BESIDE], "what it opened with is not said again");
+    assert.deepEqual([said("cxdirs"), beside("cxdirs")], ["hello", briefed()]);
     const more = join(dir, "more");
     const both = `${UPDATE_HEAD}\n\n<filament-context kind="folders">\n${ADDED_WORDS} ${notes}, ${more}.\n</filament-context>\n\n${BESIDE}`;
     await run("again", [notes, more]);
@@ -1450,12 +1717,12 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     assert.deepEqual([said("cxdirs"), beside("cxdirs")], ["again", both]);
     await run("~compact", [notes, more]);
     await run("after", [notes, more]);
-    assert.equal(beside("cxdirs"), both, "said again: Codex rebuilt its instructions from the open's, which named the one folder");
+    assert.equal(beside("cxdirs"), both.replace(UPDATE_HEAD, UPDATE_HEAD + "\n\n" + block("briefing", "B1")), "the new window gets its briefing and the added folder");
     bridge.letGo("cxdirs");
     await run("resumed", [notes, more]);
     await run("~compact", [notes, more]);
     await run("on", [notes, more]);
-    assert.equal(beside("cxdirs"), BESIDE, "an open named both since: the instructions Codex rebuilt hold them");
+    assert.equal(beside("cxdirs"), briefed(), "an open named both since: the instructions Codex rebuilt hold them");
     await run("none", []);
     assert.ok(beside("cxdirs").includes(ADDED_GONE), beside("cxdirs"));
   });
@@ -1596,26 +1863,25 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     assert.deepEqual([await keptAt(away.token), await keptAt(here.token)], [true, true], "an address no turn speaks for keeps to the project");
   });
 
-  test("the bare retry: a seeded thread refused for its size, and the message goes again in a new one", async () => {
+  test("Codex stops on a refused seed if a compacted replacement is unavailable", async () => {
     const up = upstream("cx-tight", { FAKE_CODEX_OVERFLOW_SEEDED: "1" });
-    const r = await turn(up, "two", { history: echoed("one"), chat: "tight" });
-    assert.deepEqual([heard("cx-tight", "thread/start").length, seeds("cx-tight").length], [2, 1]);
-    assert.equal(r.out.text, "Echo: two");
-    assert.equal(r.out.seeded, false);
-    assert.ok(r.events.some((e) => e.type === "text" && e.own && /so it goes on without it, in a new thread\./.test(e.text)));
-    assert.ok(r.out.notes.includes("codex: the earlier conversation was too long for Codex (overflow): this new thread goes on without it"), r.out.notes.join("\n"));
+    for (const [chat, reseed] of /** @type {const} */ ([["none", null], ["ask", "ask"], ["failure", async () => ({ error: "no room" })]])) {
+      await assert.rejects(turn(up, "two", { history: echoed("one"), chat, reseed }), {
+        code: "CODEX_DELIVERY_REFUSED", message: /earlier conversation is required/,
+      });
+    }
+    assert.deepEqual([heard(up.id, "thread/start").length, seeds(up.id).length, heard(up.id, "turn/start").length], [3, 3, 3]);
   });
 
-  test("a harness chat's refused seed is compacted and handed to a new thread; refused again, the message goes bare", async () => {
+  test("Codex retries the compacted conversation exactly once and never restarts without history", async () => {
     const up = upstream("cx-reseed", { FAKE_CODEX_OVERFLOW_SEEDED: "1" });
     const reseed = async () => ({ body: prepared("two", { history: echoed("one, briefly") }).body, headers: { [COMPACTION_HEADER]: "7" } });
-    const r = await turn(up, "two", { history: echoed("one"), chat: "reseed", reseed });
-    const injected = seeds("cx-reseed");
-    assert.deepEqual([heard("cx-reseed", "thread/start").length, injected.length], [3, 2], "the refused thread, the compaction's, then a bare one");
-    assert.ok(JSON.stringify(injected[1].params).includes("one, briefly"), "the compacted history went to the second");
-    assert.equal(r.out.text, "Echo: two");
-    assert.ok(r.events.some((e) => e.type === "text" && e.own && /so Filament compacts its copy of it, and a new thread starts from that\./.test(e.text)));
-    assert.ok(r.events.some((e) => e.type === "text" && e.own && /compacted, the earlier conversation was still too long for .* in a new thread\./.test(e.text)));
+    await assert.rejects(turn(up, "two", { history: echoed("one"), chat: "reseed", reseed }), {
+      code: "CODEX_DELIVERY_REFUSED", message: /compacted conversation was still too long/,
+    });
+    const injected = seeds(up.id);
+    assert.deepEqual([heard(up.id, "thread/start").length, injected.length, heard(up.id, "turn/start").length], [2, 2, 2]);
+    assert.ok(JSON.stringify(injected[1].params).includes("one, briefly"), "the compacted history went to the second thread");
   });
 });
 

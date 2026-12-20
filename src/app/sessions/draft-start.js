@@ -13,7 +13,7 @@ import { sessionWindowFor } from "../../core/model-families.js";
 import { findRoute, findUpstream } from "../../core/routing.js";
 import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes, nativeCapable } from "../../core/catalogues.js";
 import { agentEnv } from "../../adapters/agents/agent-process.js";
-import { BRIEFING_TOKENS, isAgentUpstream } from "../../core/schema.js";
+import { BRIEFING_TOKENS, briefingLimit, isAgentUpstream } from "../../core/schema.js";
 import { harnessRunsLoop } from "../engine.js";
 import { loopSystem } from "../agent/system.js";
 import { coderEnvironmentText, environmentSummary } from "../agent/environment.js";
@@ -181,7 +181,7 @@ export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = nul
   const adds = memIn && autopilot && memOn;
   const memTools = !wordsOnly && adds && eff?.memory?.tools !== false && auto.tools !== false ? memoryToolDefs("anthropic") : [];
   const recall = !wordsOnly && memReady && !agent ? [recallToolDef("anthropic")] : [];
-  const briefingUpTo = adds && eff?.memory?.briefing !== false ? Math.max(300, Number(auto.briefingTokens) || BRIEFING_TOKENS) : 0;
+  const briefingUpTo = adds && eff?.memory?.briefing !== false ? briefingLimit(auto.briefingTokens) : 0;
   const turnTokens = Number(eff?.memory?.turnTokens ?? auto.turnTokens ?? 300) || 0;
   // The first turn's per-turn recall, the brain's rule (`turnBudget`): memory's turn budget where the briefing recalls on
   // the same words, half again where the session turns the briefing off.

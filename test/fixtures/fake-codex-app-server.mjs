@@ -172,6 +172,7 @@ let nextId = 1000;
 const waiting = new Map();
 /** @type {Map<string, { id: string, cwd: string, name: string | null, parent: string | null, heard?: string[], ephemeral?: boolean, injected?: boolean }>} */
 const threads = new Map();
+let refusedSeed = false;
 // FAKE_CODEX_HISTORY points at a test's empty profile. Its files outlive the process and unloads. Never
 // persist the thread's launch config, hooks or MCP addresses. The first turn makes a new thread listable.
 const history = env.FAKE_CODEX_TEST_HOME && env.CODEX_HOME === env.FAKE_CODEX_TEST_HOME ? env.FAKE_CODEX_TEST_HOME : env.FAKE_CODEX_HISTORY;
@@ -930,7 +931,8 @@ async function play(threadId, turnId, text) {
     notify("error", { threadId, turnId, error, willRetry: false });
     return end(threadId, turnId, "failed", error);
   }
-  if (env.FAKE_CODEX_OVERFLOW_SEEDED === "1" && threads.get(threadId)?.injected) {
+  if ((env.FAKE_CODEX_OVERFLOW_SEEDED === "1" || (env.FAKE_CODEX_OVERFLOW_SEEDED === "once" && !refusedSeed)) && threads.get(threadId)?.injected) {
+    refusedSeed = true;
     const error = { message: "Codex ran out of room in the model's context window.", codexErrorInfo: "contextWindowExceeded", additionalDetails: null };
     notify("error", { threadId, turnId, error, willRetry: false });
     return end(threadId, turnId, "failed", error);
@@ -1306,7 +1308,7 @@ async function play(threadId, turnId, text) {
   if (script === "compact") {
     if (/~afterwords\b/.test(text)) await say(threadId, turnId, "Working on it…");
     const calls = /~aftercall\b/.test(text);
-    for (const [k, id] of (/~twice\b/.test(text) ? ["cmp_1", "cmp_2"] : ["cmp_1"]).entries()) {
+    for (const [k, id] of (/~fourtimes\b/.test(text) ? ["cmp_1", "cmp_2", "cmp_3", "cmp_4"] : /~twice\b/.test(text) ? ["cmp_1", "cmp_2"] : ["cmp_1"]).entries()) {
       if (calls) await echoed(threadId, turnId, `cmd_c${k + 1}`, `before ${k + 1}`);
       await hook(threadId, turnId, "PreCompact", { trigger: "auto" });
       // Each named anew, as Codex names its items.
@@ -1553,6 +1555,8 @@ async function handle(msg) {
       return notify("thread/started", { thread: { id, cwd, parentThreadId: null, forkedFromId: p.threadId } });
     }
     case "thread/inject_items": {
+      if (env.FAKE_CODEX_INJECT_FAIL === "exit") return process.exit(3);
+      if (env.FAKE_CODEX_INJECT_FAIL === "unsupported") return refuse(-32601, "method not found");
       if (env.FAKE_CODEX_INJECT_FAIL === "1" || (env.FAKE_CODEX_INJECT_FAIL === "running" && running.has(p.threadId))) return refuse(-32602, "invalid items");
       // Filament's context beside a prompt, a developer item that opens with its head, is none of the thread's history.
       const texts = (/** @type {any[]} */ items) => items.flatMap((i) => (Array.isArray(i?.content) ? i.content : []).map((/** @type {any} */ c) => String(c?.text ?? ""))).filter(Boolean).join("\n\n");
@@ -1616,7 +1620,9 @@ async function handle(msg) {
       return dropped(msg.method, p.threadId).then(() => reply({}));
     }
     case "turn/start": {
+      if (env.FAKE_CODEX_TURN_START_EXIT === "1") return process.exit(3);
       if (history && !threads.has(p.threadId)) return refuse(-32600, `thread not found: ${p.threadId}`);
+      if (!p.input?.length && env.FAKE_CODEX_EMPTY_FAIL === "job") return refuse(-32602, "job refused");
       if (!p.input?.length && env.FAKE_CODEX_EMPTY_FAIL === "1") return refuse(-32602, "input must not be empty");
       const turnId = `turn_${randomUUID().slice(0, 8)}`;
       const user = (p.input || []).filter((/** @type {any} */ i) => i.type === "text").map((/** @type {any} */ i) => i.text).join("\n");

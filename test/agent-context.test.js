@@ -503,6 +503,46 @@ describe("the standing context, said once (AC4-1)", () => {
     assert.equal(t.reseat, undefined, "a session opened with it holds it");
   });
 
+  // (fails before: yes — the owner's of 12-20: memory's briefing left the system channel of Claude Code and Antigravity,
+  // so the first prompt carries it; it went under the words for a change, which it is not, and a session opened again
+  // with its history forgot it had heard it)
+  test("a block the session holds one of that no channel gave it goes with a prompt as it reads, as the session's; a session opened again with its history keeps having heard it", () => {
+    const cursor = { project: "p", epoch: "e", after: 1, at: 1 };
+    const seat = (/** @type {string} */ text) => b("briefing", text, { seated: true, gone: "No briefing.", memoryCursor: cursor });
+    const s = contextState();
+    openedWith(s, [b("graph", "T")]);
+    const first = contextUpdate(s, [b("graph", "T"), seat("A")]);
+    assert.deepEqual([first?.added, first?.text, first?.whole], [["briefing"], "A", true], "the briefing alone, with no words of a change");
+    said(s, [b("graph", "T"), seat("A")], /** @type {any} */ (first));
+    assert.equal(contextUpdate(s, [b("graph", "T"), seat("A2")]), null, "one a session: memory renews it at a compaction");
+    const both = contextUpdate(s, [b("graph", "T"), seat("A"), b("goal", "G")]);
+    assert.equal(both?.text, `${UPDATE_HEAD}\n\nG`, "what else changed, said as a change");
+    // Opened again with its history — the graph's switch, another model's process —: it still holds what it heard.
+    openedWith(s, [b("graph", "T2")], ["briefing"]);
+    assert.equal(contextUpdate(s, [b("graph", "T2"), seat("A")]), null, "not said a second time into the same history");
+    // A new session holds nothing of it.
+    openedWith(s, [b("graph", "T2")]);
+    assert.deepEqual(contextUpdate(s, [b("graph", "T2"), seat("A")])?.text, "A");
+  });
+
+  // (fails before: yes — as above: a prompt with no memory to measure it, the turn's next after the agent compacted, said
+  // the turn's briefing and so closed the renewal memory had owed since)
+  test("after the agent's own compaction a prompt memory gave nothing says the briefing it has, and the one memory renews is said once with the next prompt it prepares", () => {
+    const cursor = { project: "p", epoch: "e", after: 1, at: 1 };
+    const seat = (/** @type {string} */ text, measured = true) => b("briefing", text, { seated: true, gone: "No briefing.", ...(measured ? { memoryCursor: cursor } : {}) });
+    const s = contextState();
+    openedWith(s, [b("graph", "T")]);
+    said(s, [b("graph", "T"), seat("A")], /** @type {any} */ (contextUpdate(s, [b("graph", "T"), seat("A")])));
+    compacted(s);
+    const follow = contextUpdate(s, [b("graph", "T"), seat("A", false)]);
+    assert.deepEqual([follow?.added, follow?.text], [["briefing"], "A"], "the one it has, so the rest of the turn is not without it");
+    said(s, [b("graph", "T"), seat("A", false)], /** @type {any} */ (follow));
+    const renewed = contextUpdate(s, [b("graph", "T"), seat("A2")]);
+    assert.deepEqual([renewed?.added, renewed?.text], [["briefing"], `${UPDATE_HEAD}\n\nA2`], "the renewed one, once");
+    said(s, [b("graph", "T"), seat("A2")], /** @type {any} */ (renewed));
+    assert.equal(contextUpdate(s, [b("graph", "T"), seat("A3")]), null);
+  });
+
   test("an agent that compacted after the prompt: what the prompt said is not the session's, what went is gone; steering is said again (AC-R4)", () => {
     const blocks = [b("briefing", "A"), b("goal", "G")];
     const s = contextState();

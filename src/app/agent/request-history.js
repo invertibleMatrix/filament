@@ -520,6 +520,10 @@ export function requestHistory({ archive, chain, window = "harness", parent, wor
     endsWithTurn(id) {
       return positions.at(-1)?.[0] === id;
     },
+    // An answer can gain its own user message when a compaction replaces the asking turn mid-run.
+    joinedPause() {
+      return scope?.joined === true;
+    },
     /** @param {ReturnType<typeof import("./openings.js").openingsOf>} next @param {boolean} joined */
     recomposed(next, joined) {
       positions = next.positions;
@@ -893,12 +897,23 @@ export function requestHistory({ archive, chain, window = "harness", parent, wor
       // The first unknown change can be beyond the eight addresses kept on the request record.
       const unknown = pending.changes.find(c => !c.event)?.at ?? pending.check.draftMismatch?.at;
       if (unknown && !rewrites.has("unexplained")) rewrites.set("unexplained", { event: "unexplained", removed: 0 });
+      // The cut was measured in the draft. In a joint compaction that index can fall beyond the
+      // new request. Use the first message actually changed by either part on the accepted wire.
+      const firstSummary = pending.changes.find(c => c.at.startsWith(field) && (c.event === "compaction" || c.event === "rounds"));
+      // Translated requests have no bound thinking for omit() to count. A changed history still
+      // rebuilds the cache. Report the two parts together and never credit an unchanged request.
+      if (firstSummary && previous.wire !== "anthropic" && !rewrites.has("rounds") && !rewrites.has("compaction")) {
+        const rounds = Number.isFinite(foldedFrom);
+        const event = rounds ? "rounds" : "compaction";
+        rewrites.set(event, { event, from: rounds ? foldedFrom : 0, removed: 0, changed: firstSummary.at });
+      }
       const rows = [...rewrites.values()];
       rewrites.clear();
       for (const row of rows) {
         // Translation drops these blocks even on unchanged requests. Keep the omission for a later switch back.
         if (previous.wire !== "anthropic") row.removed = 0;
         if (row.event === "unexplained") row.changed = unknown ?? field + pending.sentIndex(row.from);
+        if (row.event === "rounds" && firstSummary && !firstSummary.at.startsWith(field + pending.sentIndex(row.from) + ".")) row.changed = firstSummary.at;
         row.changed ??= ["archive gap", "archive restored", "media", "cleared", "rounds"].includes(row.event)
           ? field + pending.sentIndex(row.from) : pending.changes.find(c => c.event === row.event)?.at;
         // A simultaneous model switch owns the wire comparison, even when a prefix change retired the reasoning.

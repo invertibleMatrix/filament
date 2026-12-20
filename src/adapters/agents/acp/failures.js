@@ -13,6 +13,16 @@ import { planStop } from "../../../core/agent-limits.js";
 /** @typedef {{ kind: FailureKind, retryable: boolean, cools: boolean }} Failure */
 
 /**
+ * A required item failed on its way to this thread. The account may be healthy, and a disconnected
+ * thread may already hold the item. Either outcome needs its own handling before reading the RPC's words.
+ * @param {any} e
+ * @param {boolean} [carrying]  a refused Speed choice also prevented a turn with pending work from starting
+ * @returns {"refused" | "unknown" | null}
+ */
+export const deliveryFailure = (e, carrying = false) =>
+  e?.code === "CODEX_DELIVERY_REFUSED" || (carrying && e?.code === "CODEX_SPEED_UNAVAILABLE") ? "refused" : e?.code === "CODEX_DELIVERY_UNKNOWN" ? "unknown" : null;
+
+/**
  * A prompt the agent's context cannot hold: Claude's adapter says so in words, sometimes as an invalid request; Gemini's
  * API as "The input token count (N) exceeds the maximum number of tokens allowed (M)".
  */
@@ -168,6 +178,7 @@ export function errorKindOf(e, known) {
  * @returns {Failure}
  */
 export function classifyFailure(e) {
+  if (deliveryFailure(e)) return { kind: "refusal", ...WEIGHT.refusal };
   const errorKind = errorKindOf(e, (k) => Object.hasOwn(BY_ERROR_KIND, k));
   const words = `${e?.message || ""} ${typeof e?.data?.details === "string" ? e.data.details : ""}`;
   /** @type {FailureKind} */
@@ -208,6 +219,7 @@ const SIGNED_OUT_KINDS = new Set(["authentication_failed", "unauthorized"]);
  * @param {any} e
  */
 export function saysSignedOut(e) {
+  if (deliveryFailure(e)) return false;
   const errorKind = typeof e?.data?.errorKind === "string" ? e.data.errorKind : "";
   if (errorKind) return SIGNED_OUT_KINDS.has(errorKind);
   const words = `${e?.message || ""} ${typeof e?.data?.details === "string" ? e.data.details : ""}`;

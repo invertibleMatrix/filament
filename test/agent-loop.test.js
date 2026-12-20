@@ -2338,10 +2338,12 @@ describe("the agent loop with memory on", () => {
       assert.equal(r.status, 200);
       await r.json();
       assert.ok(!calls[0].body.tools.some((/** @type {any} */ t) => String(t.name).startsWith("filament_memory_")), "memory's tools are not offered");
+      // (changed in the open: the briefing rides the head of the conversation, no longer the system prompt)
       const system = JSON.stringify(calls[0].body.system);
-      assert.match(system, /Long-term memory \(Filament\)/, "the briefing rides");
-      assert.match(system, /Run the linter before every commit here/);
-      assert.doesNotMatch(system, /filament_memory_/, "and names none of the tools it was not given");
+      const head = JSON.stringify(calls[0].body.messages[0]);
+      assert.match(head, /Long-term memory \(Filament\)/, "the briefing rides");
+      assert.match(head, /Run the linter before every commit here/);
+      assert.doesNotMatch(head + system, /filament_memory_/, "and names none of the tools it was not given");
       const answer = calls[1]?.body.messages.flatMap((/** @type {any} */ m) => (Array.isArray(m.content) ? m.content : [])).find((/** @type {any} */ b) => b.type === "tool_result" && b.tool_use_id === `off-${preset}`);
       assert.ok(answer, "the model heard back");
       const said = typeof answer.content === "string" ? answer.content : JSON.stringify(answer.content);

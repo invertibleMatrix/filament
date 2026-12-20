@@ -198,7 +198,10 @@ test("the next native request counts earlier memory, turn-start instructions, th
     assert.ok(JSON.stringify(sent.messages).includes("Related memory for this message"));
     assert.ok(JSON.stringify(sent.messages).includes("region from file"));
     assert.ok(JSON.stringify(sent.messages).includes(JSON.stringify(READ_ONLY_TEXT).slice(1, -1)));
-    const fixed = estimateTokens(sent.system.map((/** @type {any} */ b) => b.text).join("\n")) + estimateTokens(JSON.stringify(sent.tools, (k,v) => k === "cache_control" ? undefined : v));
+    // (changed in the open: memory's briefing rides the head of the conversation, as fixed as the system and the tools)
+    const head = sent.messages[0].content.filter((/** @type {any} */ b) => /^<filament-memory kind="briefing">/.test(b.text || "")).map((/** @type {any} */ b) => b.text).join("");
+    assert.ok(head, "the briefing at the head");
+    const fixed = estimateTokens(sent.system.map((/** @type {any} */ b) => b.text).join("\n")) + estimateTokens(head) + estimateTokens(JSON.stringify(sent.tools, (k,v) => k === "cache_control" ? undefined : v));
     const run = await (await shim.api("/api/runs/" + second.id + "/events?since=0&limit=100")).json();
     const measured = run.events.find((/** @type {any} */ e) => e.type === "window").fixed;
     assert.ok(Math.abs(measured - fixed) < 100, `system and tools measured ${measured}, sent ${fixed}`);

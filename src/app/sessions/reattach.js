@@ -549,6 +549,12 @@ export function reattachBlock({ files, plan, graph = null, root, rules, redact, 
 }
 
 /**
+ * What a concurrent summary of this turn's rounds supplies. Only the writer of the earlier turns' attachment
+ * needs this information. It stores the difference once so the live request and later replays agree.
+ * @typedef {{ files: string[], plan: boolean, graph: boolean, open: boolean, skills: string[], letters: string[] }} RoundCoverage
+ */
+
+/**
  * What comes back after a summary of a session's turns up to `toTurn`: their files read from `root` under the session
  * document's rules and redaction, their live plan, and the session's task graph (`graph`, its chain's) while it has
  * open tasks, in its planner's words — the one rule the compactor and /autofit share. `window` is the
@@ -560,15 +566,25 @@ export function reattachBlock({ files, plan, graph = null, root, rules, redact, 
  * @param {{ doc: any, turns: readonly { n: number, work?: any[] }[], toTurn: number, head?: { to_turn?: any, attached?: string | null } | null,
  *   root: string | null | undefined, window: number, graph?: import("../../core/task-graph.js").Graph | null,
  *   kept?: import("../../core/task-graph.js").Kept | null, where?: (() => string | null) | null, read?: BroughtBack | null, open?: readonly string[] | null,
- *   owed?: readonly string[], dismiss?: boolean, pointer?: boolean, fenced?: boolean }} o
+ *   owed?: readonly string[], dismiss?: boolean, pointer?: boolean, fenced?: boolean, rounds?: RoundCoverage | null }} o
  *   `owed`: the letters still waiting for the agent's reply, which `open` names; `dismiss`: whether the agent that reads
  *   the block has Filament's envelope tool; `pointer`: it rides after a coding agent's own compaction that handed no
  *   summary over; `fenced`: no file outside the folder comes back (`reattachBlock`).
  * The block is kept with its compaction and read by whoever reads the history after it, filament_recall theirs or not:
  * it names no tool, and the composer says what recall brings back to a reader that has it (`withRecall`).
  */
-export const backAfterSummary = ({ doc, turns, toTurn, head = null, root, window, graph = null, kept = null, where = null, read = null, open = null, owed = [], dismiss = true, pointer = false, fenced = true }) => {
-  return reattachBlock({ ...afterSummaryCandidates(turns, toTurn, head, { owed }), graph: openGraphText(graph, kept, where ? where() : null, { done: true }), root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, read, open, dismiss, recall: false, pointer, fenced });
+export const backAfterSummary = ({ doc, turns, toTurn, head = null, root, window, graph = null, kept = null, where = null, read = null, open = null, owed = [], dismiss = true, pointer = false, fenced = true, rounds = null }) => {
+  const candidates = afterSummaryCandidates(turns, toTurn, head, { owed });
+  if (rounds) {
+    const files = new Set(rounds.files.map(keyOf));
+    candidates.files = candidates.files.filter(path => !files.has(keyOf(path)));
+    if (rounds.plan) candidates.plan = null;
+    if (rounds.open) open = null;
+    candidates.skills = candidates.skills.filter(skill => !rounds.skills.includes(skill.name.toLowerCase()));
+    candidates.letters = candidates.letters.filter(letter => !rounds.letters.includes(letter.id));
+  }
+  const tasks = rounds?.graph ? null : openGraphText(graph, kept, where ? where() : null, { done: true });
+  return reattachBlock({ ...candidates, graph: tasks, root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, read, open, dismiss, recall: false, pointer, fenced });
 };
 
 /** What a summary's head says filament_recall brings back: the turns it stands for. @param {{ from: number, to: number }} turns */

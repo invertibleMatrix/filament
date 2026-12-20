@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world } from "./fixtures/memory-world.mjs";
 import { estimateTokens } from "../src/core/tokens.js";
-import { liftMemoryBlocks } from "../src/services/memory/brain.js";
+import { liftMemoryBlocks, memoryBlock } from "../src/services/memory/brain.js";
 import { agentContext } from "../src/app/agent-context.js";
 import { compacted, contextState, memoryChanges, openedWith, promptFor, stateOf } from "../src/adapters/agents/context.js";
 
@@ -11,6 +11,58 @@ import { compacted, contextState, memoryChanges, openedWith, promptFor, stateOf 
 const newest = result => JSON.stringify(result.r.body.messages.at(-1).content);
 const rule = "Always run the cerulean smoke test before shipping.";
 const preference = "I prefer compact annotations with the build number.";
+
+test("agent compaction refreshes task-specific recall with unchanged standing memory and no summary row", () =>
+  world({}, async w => {
+    const { prep } = await w.session("source").send("hello");
+    const quota = "Antigravity's quota bars come from cloudcode-pa's retrieveUserQuotaSummary call.";
+    const signing = "Windows code signing goes through the SignPath Foundation, whose reply reaches the owner by mail.";
+    for (const text of [quota, signing]) await w.svc.brain.fileLearned({ projectId: prep.project, chainId: prep.chain, kind: "fact", text, importance: 0.7 });
+    await w.settle();
+    const chat = w.session("fresh", { memoryChannel: "prompt" });
+    const first = await chat.send("why are Antigravity's quota bars empty?");
+    assert.ok(first.prep.briefingInForce.includes(quota));
+    assert.ok(!first.prep.briefingInForce.includes(signing));
+    const next = await chat.send("now set up SignPath code signing for the Windows build");
+    assert.equal(next.prep.briefingInForce, first.prep.briefingInForce);
+    next.prep.agentMemory.compacted();
+    const renewed = await chat.send("now set up SignPath code signing for the Windows build");
+    assert.ok(renewed.prep.briefingInForce.includes(signing), renewed.prep.briefingInForce);
+    assert.ok(!renewed.prep.briefingInForce.includes(quota));
+    assert.equal((await chat.send("go")).prep.briefingInForce, renewed.prep.briefingInForce);
+  }));
+
+test("budget includes the tagged briefing even with dense text and a smaller allowance at compaction", () =>
+  world({}, async w => {
+    const { prep } = await w.session("dense").send("hello");
+    const a = w.svc.archive;
+    for (let n = 0; n < 15; n++) a.items.add({ projectId: prep.project, kind: "rule", origin: "person", status: "confirmed", text: n + " 設定変更".repeat(25) });
+    const chat = w.session("bounded", { memoryChannel: "prompt" });
+    const before = await chat.send("hello");
+    assert.ok(before.prep.briefingInForce);
+    assert.ok(estimateTokens(memoryBlock("briefing", before.prep.briefingInForce)) <= 1200);
+    w.cfg.memory.autopilot.briefingTokens = 400;
+    before.prep.agentMemory.compacted();
+    const after = await chat.send("hello");
+    assert.ok(after.prep.briefingInForce);
+    assert.ok(estimateTokens(memoryBlock("briefing", after.prep.briefingInForce)) <= 400);
+    w.cfg.memory.autopilot.briefingTokens = 1;
+    after.prep.agentMemory.compacted();
+    assert.equal((await chat.send("hello")).prep.briefingInForce, "");
+    const empty = await chat.send("hello");
+    assert.equal(empty.prep.briefingInForce, "");
+    await chat.send("hello");
+    const last = await chat.send("hello");
+    w.cfg.memory.autopilot.briefingTokens = 1200;
+    last.prep.agentMemory.compacted();
+    const restored = await chat.send("hello");
+    assert.ok(restored.prep.briefingInForce.includes("設定変更"));
+    w.cfg.memory.autopilot.briefingTokens = 0;
+    restored.prep.agentMemory.compacted();
+    const disabled = await chat.send("hello");
+    assert.equal(disabled.prep.briefingInForce, "");
+    assert.doesNotMatch(JSON.stringify(disabled.r.body), /kind=\\"(?:briefing|repo)\\"/);
+  }));
 
 /** @param {any} turn */
 const changesOf = turn => liftMemoryBlocks("anthropic", turn.r.body).newest.find(b => b.kind === "changes")?.text || "";

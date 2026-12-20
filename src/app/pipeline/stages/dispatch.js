@@ -277,6 +277,7 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
         // Who began it, where not the person (core/turn-by.js).
         by: ctx.pre?.api === "session" ? ctx.pre.by ?? null : null,
         personBlocks: ctx.pre?.api === "session" ? ctx.pre.personBlocks ?? null : null,
+        agentDelivery: ctx.pre?.api === "session" ? ctx.pre.agentDelivery : undefined,
         // What the agent the session moved to is handed with its first prompt (sessions/reattach.js `handoverFor`).
         handover: transfer ? transfer.handover : ctx.pre?.api === "session" ? ctx.pre.handover ?? null : null,
         session: ctx.pre?.api === "session",
@@ -284,6 +285,7 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
         phase,
         named,
         reseed: transfer ? "ask" : reseedAt(candUp.id),
+        recoverFold: transfer ? undefined : ctx.pre?.recoverFold,
         toolsStale: transfer ? null : toolsStaleAt(candUp.id),
         // The session's compaction line as it stands, read at each of its agent's steps (acp/room-step.js).
         lineNow: transfer ? () => transfer.line : ctx.pre?.api === "session" ? ctx.pre.lineNow ?? null : null,

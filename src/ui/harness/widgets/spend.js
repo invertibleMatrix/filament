@@ -14,7 +14,7 @@
 import { h } from "../../lib/dom.js";
 import { listDiffers, byModelRows } from "../../lib/cost.js";
 import { planTag } from "../../lib/accounts.js";
-import { cacheSaid, hitOf, seenPrompt } from "../../lib/cache-facts.js";
+import { cacheSaid, cacheWriteCost, hitOf, seenPrompt } from "../../lib/cache-facts.js";
 import { forecastNext } from "../panes/pane-data.js";
 import { head, hero, barStrip, stackBar, legend, group, row, note, link, tok, usd, pct, chartTurns } from "./kit.js";
 
@@ -30,8 +30,7 @@ export function spendSplit(u, price) {
   const at = (/** @type {number} */ tokens, /** @type {any} */ perM) => ((Number(tokens) || 0) * (Number(perM) || 0)) / 1e6;
   const parts = [
     { key: "output", label: "Output", usd: at(u.output, price.output), color: "var(--color-sys-orange)" },
-    // An hour's writes cost twice the input price, the rest the card's write price (the owner's 1-hour cache of 10-29).
-    { key: "write", label: "Cache writes", usd: at(Math.max(0, (Number(u.cacheWrite) || 0) - (Number(u.cacheWrite1h) || 0)), price.cacheWrite) + at(u.cacheWrite1h, 2 * (Number(price.input) || 0)), color: "var(--color-sys-teal)" },
+    { key: "write", label: "Cache writes", usd: cacheWriteCost(u, price), color: "var(--color-sys-teal)" },
     { key: "read", label: "Cache reads", usd: at(u.cacheRead, price.cacheRead), color: "var(--color-sys-green)" },
     { key: "input", label: "New input", usd: at(u.input, price.input), color: "var(--color-sys-blue)" },
   ];

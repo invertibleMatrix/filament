@@ -2377,7 +2377,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    */
   let wakeComing = (_chainId, _o) => false;
   /** A chat's turn that ended, told to the waker that tries a failed wake again: set once it stands, below. */
-  let wakeEnded = (/** @type {string} */ _chainId, /** @type {boolean} */ _kept) => {};
+  let wakeEnded = (/** @type {string} */ _chainId, /** @type {boolean} */ _kept, _uncertain = false) => {};
   /** A driving goal's next round sent to a chat: set once the waker stands, below; none is before. */
   let goalRound = (/** @type {string} */ _chainId) => {};
   /** A chat's wakes and goal round asked again once the room made for it is no message's: set once the wakers stand. */
@@ -2609,7 +2609,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     remoteStandIn: (chainId, read) => remoteThreads?.standIn(chainId, read) ?? null,
     // A turn Filament started by itself that failed before its model did any work gave back what it carried (the owner's
     // of 11-11): the waker wakes the chat for it again, a few times.
-    wakeEnded: (chainId, kept) => wakeEnded(chainId, kept),
+    wakeEnded: (chainId, kept, uncertain) => wakeEnded(chainId, kept, uncertain),
     // A check Filament runs for a chat's task graph keeps its stretch going: its verdict wakes the agent.
     graphChecks: (chainId) => graphs.checking(chainId),
     goalRound: (chainId) => goalRound(chainId),
@@ -3189,7 +3189,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // A plan spent with no time to be free again said waits as any failure's tries do.
     return stop && typeof stop.freeAt === "number" ? { until: stop.freeAt, why: stop.words } : null;
   };
-  wakeEnded = (chainId, kept) => waker.ended(chainId, kept, kept ? null : wakeHold(chainId));
+  wakeEnded = (chainId, kept, uncertain) => waker.ended(chainId, kept, uncertain ? { until: null, why: "Codex did not confirm delivery" } : kept ? null : wakeHold(chainId));
   // What held a chat's model back may lift before its time — a provider's wall goes (a success there, a fix in Settings,
   // Reset on the Providers page), a coding agent's plan has room again —: each chat whose wake waits out a hold is
   // weighed again, and goes at the later of its own wait and what holds its model now (wake.js `eased`).

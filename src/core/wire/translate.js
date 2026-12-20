@@ -545,7 +545,7 @@ export function openaiToAnthropicResponse(res, { model, reasoning = true, now = 
     });
   if (!content.length) content.push({ type: "text", text: "" });
   const u = res.usage || {};
-  const cached = u.prompt_tokens_details?.cached_tokens || 0;
+  const tokens = usageFromOpenAI(u);
   return {
     id: res.id ? String(res.id).replace(/^chatcmpl-/, "msg_") : `msg_${now()}`,
     type: "message",
@@ -556,10 +556,10 @@ export function openaiToAnthropicResponse(res, { model, reasoning = true, now = 
     ...(m.refusal ? { stop_details: { explanation: m.refusal } } : {}),
     stop_sequence: null,
     usage: {
-      input_tokens: Math.max(0, (u.prompt_tokens || 0) - cached),
+      input_tokens: tokens.input || 0,
       output_tokens: u.completion_tokens || 0,
-      cache_read_input_tokens: cached,
-      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: tokens.cacheRead || 0,
+      cache_creation_input_tokens: tokens.cacheWrite || 0,
     },
   };
 }
@@ -842,7 +842,7 @@ export function createOpenaiToAnthropicStream({ model, reasoning = true, now = D
         input_tokens: u.input || 0,
         output_tokens: u.output || 0,
         cache_read_input_tokens: u.cacheRead || 0,
-        cache_creation_input_tokens: 0,
+        cache_creation_input_tokens: u.cacheWrite || 0,
       },
     });
     ev("message_stop", {});

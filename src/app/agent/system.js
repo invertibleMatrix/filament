@@ -11,6 +11,7 @@ import { instructionsBlock } from "./instructions.js";
 import { environmentText } from "./environment.js";
 import { SKILL_TOOL_NAME, loadSkills, skillsSections } from "./skills.js";
 import { cardSkillsText } from "./card-skills.js";
+import { isEffortMark } from "../../core/effort-marks.js";
 
 /**
  * The system prompt a loop turn sends, and the parts it is made of. `doc` null (a fork, which runs on the main agent's
@@ -78,9 +79,43 @@ ${hooksSaid}`] : [];
 
 /**
  * How the loop lays its system out, kept on the chat's held prefix (warm-prefix.js): 1 had memory's part first, in one
- * text with the standing prompt; 2 sends the standing prompt first and memory's part after it (R2/X13).
+ * text with the standing prompt; 2 sends the standing prompt first and memory's part after it (R2/X13); 3 sends memory's
+ * briefing at the head of the conversation instead (`laidOut`, the owner's of 12-20).
  */
-export const SYSTEM_LAYOUT = 2;
+export const SYSTEM_LAYOUT = 3;
+
+const BRIEFING = /\n*<filament-memory kind="briefing">[\s\S]*?<\/filament-memory>/; // memory/brain.js `memoryBlock`
+
+/**
+ * What a loop turn sends in the layout its held prefix goes out in: its system (`systemSent`), and from layout 3 what
+ * rides the head of its conversation (`withHead`) — memory's briefing, taken out of memory's part, so the system and the
+ * tools stay the bytes the provider cached whatever memory holds, and a briefing renewed at a compaction goes with the
+ * summary there. The goal stays in the system. `head` "" where nothing rides there.
+ * @param {string} request  memory's part as `loopSystem` keeps it @param {string} standing @param {number} [layout]
+ * @returns {{ system: string | { type: "text", text: string }[], head: string }}
+ */
+export function laidOut(request, standing, layout = SYSTEM_LAYOUT) {
+  const found = layout >= 3 ? BRIEFING.exec(request) : null;
+  if (!found) return { system: systemSent(request, standing), head: "" };
+  const rest = request.replace(BRIEFING, "").replace(/^\n+/, "");
+  return { system: systemSent(rest.trim() ? rest : "", standing), head: found[0].replace(/^\n+/, "") };
+}
+
+/**
+ * The conversation with `head` closing its first message, ahead of an effort mark, as every request of the chat puts it:
+ * one standing there already is taken out first, so a turn's start lines said on that message stay before it. A new
+ * array and a new first message: the loop's own conversation keeps none of it.
+ * @param {any[]} messages @param {string} head
+ */
+export function withHead(messages, head) {
+  const first = messages?.[0];
+  if (!head || first?.role !== "user") return messages;
+  const blocks = (typeof first.content === "string" ? [{ type: "text", text: first.content }] : Array.isArray(first.content) ? first.content : [])
+    .filter((/** @type {any} */ b) => !(b?.type === "text" && b.text === head));
+  let at = blocks.length;
+  while (at > 0 && isEffortMark(blocks[at - 1])) at--;
+  return [{ ...first, content: [...blocks.slice(0, at), { type: "text", text: head }, ...blocks.slice(at)] }, ...messages.slice(1)];
+}
 
 /**
  * The system a loop turn sends: the standing prompt, then memory's part as a block of its own, opening with the

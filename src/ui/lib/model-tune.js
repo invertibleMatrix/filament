@@ -477,7 +477,7 @@ export function openTune(o, kit) {
   };
 
   /** @type {Record<string, string>} */
-  const PRICE_LABEL = { input: "in", cacheRead: "cached in", output: "out", cacheWrite: "cache write" };
+  const PRICE_LABEL = { input: "in", cacheRead: "cached in", output: "out", cacheWrite: "cache write", cacheWrite12h: "12h write" };
   const pricing = () => {
     /**
      * The price the server reads for this model from the draft: this row's, a row that covers it, or the built-ins'.
@@ -502,12 +502,12 @@ export function openTune(o, kit) {
       note.textContent = PRICE_FIELDS.some((f) => bad.has(f))
         ? "a price is a number of at least 0 — fix it, or empty it"
         : ownPriced()
-          ? "set here — empty the four boxes to fall back to the next source that prices it"
+          ? "set here — clear the prices to fall back to the next source that prices it"
           : `automatic: ${card() && (Number(card().input) || Number(card().output)) ? `${words(card())}, ${from()}` : o.agent ? "nobody prices it — its turns show no list figure" : "nobody prices it — requests to it show no cost"}`;
     };
     for (const f of PRICE_FIELDS) {
       const p = card();
-      const i = /** @type {HTMLInputElement} */ (h("input", { type: "number", min: "0", step: "0.01", value: pend[f] ?? "", placeholder: !ownPriced() && p && statedIn(p, f) && Number(p[f]) > 0 ? String(+Number(p[f]).toFixed(4)) : f === "cacheRead" || f === "cacheWrite" ? "= in" : "–", class: "price-in", "aria-label": `${PRICE_LABEL[f]} price, USD per million tokens` }));
+      const i = /** @type {HTMLInputElement} */ (h("input", { type: "number", min: "0", step: "0.01", value: pend[f] ?? "", placeholder: !ownPriced() && p && statedIn(p, f) && Number(p[f]) > 0 ? String(+Number(p[f]).toFixed(4)) : f === "cacheWrite12h" ? "= write" : f === "cacheRead" || f === "cacheWrite" ? "= in" : "–", class: "price-in", "aria-label": `${PRICE_LABEL[f]} price, USD per million tokens` }));
       i.oninput = () => {
         const t = String(i.value).trim();
         bad.delete(f);
@@ -533,7 +533,7 @@ export function openTune(o, kit) {
     // An agent's row is its list price alone: it is always on its plan, and Filament queues none of its turns.
     if (o.agent)
       return section("Pricing — for analytics", () => `${words(card())} · on the agent's plan`, chip,
-        h("p", { class: "tune-help" }, "What the same tokens would cost per token at a metered provider. The agent's turns are paid by its plan ($0); this price only gives them the “at list” figure beside that $0 — on Usage, Traffic, the turn footer and the Spend widget. An agent counts its own tokens, so the figure is an estimate. A cache price left empty is the in price."),
+        h("p", { class: "tune-help" }, "What the same tokens would cost per token at a metered provider. The agent's turns are paid by its plan ($0); this price only gives them the “at list” figure beside that $0 — on Usage, Traffic, the turn footer and the Spend widget. An agent counts its own tokens, so the figure is an estimate. An empty 12h rate uses the cache write rate. Other empty cache rates use the input price."),
         boxRow,
         h("div", { class: "tune-row" }, note));
     // How this model is billed (Providers P4): its provider's way unless this row says otherwise — a provider may sell
@@ -554,7 +554,7 @@ export function openTune(o, kit) {
       }, "How this model is billed"),
       billNote);
     return section("Pricing — for analytics", () => `${words(card())}${entry?.billing?.billing === "plan" ? " · on a plan" : ""}`, chip,
-      h("p", { class: "tune-help" }, "The list price per million tokens at this provider. The cost figures read it — Usage, Traffic, the turn footer, the Spend widget — and so does fast mode's multiplier when its ids are priced apart. A cache price left empty is the in price: no discount is assumed.", variants ? ` Set on the family's base row “${key}”, which prices every id that starts with it unless one has a row of its own.` : ""),
+      h("p", { class: "tune-help" }, "The list price per million tokens at this provider. The cost figures read it — Usage, Traffic, the turn footer, the Spend widget — and so does fast mode's multiplier when its ids are priced apart. An empty 12h rate uses the cache write rate. Other empty cache rates use the input price.", variants ? ` Set on the family's base row “${key}”, which prices every id that starts with it unless one has a row of its own.` : ""),
       boxRow,
       h("div", { class: "tune-row" }, note),
       billRow);
@@ -566,7 +566,7 @@ export function openTune(o, kit) {
   /** Why the last Apply did not go through (a save the server refused): said in the preview until the next one. @type {string | null} */
   let applyError = null;
   /** @type {Record<string, string>} */
-  const BAD = { input: "The in price is a number of at least 0", cacheRead: "The cached-in price is a number of at least 0", output: "The out price is a number of at least 0", cacheWrite: "The cache-write price is a number of at least 0", windowMultipliers: "A window's cost is a multiplier of at least 1 (2 = twice the cheapest)", windows: "Other windows: type token counts like 200K, 1M", fastParams: "Request fields: not a JSON object yet", fastMultiplier: "The fast multiplier is at least 1 (2 = twice)", flexParams: "Flex request fields: not a JSON object yet", flexMultiplier: "The flex multiplier is above 0 and at most 1 (0.5 = half)", contextTokens: "The standard window is a token count, at least 1,000", maxOutputTokens: "Max output is a token count, at least 256" };
+  const BAD = { input: "The in price is a number of at least 0", cacheRead: "The cached-in price is a number of at least 0", output: "The out price is a number of at least 0", cacheWrite: "The cache-write price is a number of at least 0", cacheWrite12h: "The 12-hour write price must be at least 0", windowMultipliers: "A window's cost is a multiplier of at least 1 (2 = twice the cheapest)", windows: "Other windows: type token counts like 200K, 1M", fastParams: "Request fields: not a JSON object yet", fastMultiplier: "The fast multiplier is at least 1 (2 = twice)", flexParams: "Flex request fields: not a JSON object yet", flexMultiplier: "The flex multiplier is above 0 and at most 1 (0.5 = half)", contextTokens: "The standard window is a token count, at least 1,000", maxOutputTokens: "Max output is a token count, at least 256" };
   const paintPreview = () => {
     const f = entry?.offer;
     const lines = [];

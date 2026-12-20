@@ -2922,11 +2922,12 @@ export class MemoryService {
    * The spend ledger `cur` with one model call's entry added (`spendAdd`).
    * @param {any} cur
    * @param {{ usd?: number, listUsd?: number, inputTokens?: number, outputTokens?: number, cacheReadTokens?: number, cacheWriteTokens?: number,
-   *   cacheWrite1hTokens?: number, ttlMs?: number, savedUsd?: number, unpriced?: number, listUnpriced?: number, model?: string, at?: number,
+   *   cacheWrite1hTokens?: number, cacheWrite30mTokens?: number, cacheWrite12hTokens?: number,
+   *   ttlMs?: number, savedUsd?: number, unpriced?: number, listUnpriced?: number, model?: string, at?: number,
    *   call?: { input?: number, cacheRead?: number, cacheWrite?: number, ttlMs?: number } | null, own?: boolean, agent?: boolean,
    *   cacheSeen?: boolean, upstream?: string }} [entry]
    */
-  #spendAfter(cur, { usd = 0, listUsd = 0, inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0, cacheWrite1hTokens = 0, ttlMs = 0, savedUsd = 0, unpriced = 0, listUnpriced = 0, model = "", at = 0, call = null, own = true, agent = false, cacheSeen = undefined, upstream = "" } = {}) {
+  #spendAfter(cur, { usd = 0, listUsd = 0, inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0, cacheWrite1hTokens = 0, cacheWrite30mTokens, cacheWrite12hTokens, ttlMs = 0, savedUsd = 0, unpriced = 0, listUnpriced = 0, model = "", at = 0, call = null, own = true, agent = false, cacheSeen = undefined, upstream = "" } = {}) {
     const round6 = (n) => Math.round(n * 1e6) / 1e6;
     const p = call || { input: inputTokens, cacheRead: cacheReadTokens, cacheWrite: cacheWriteTokens };
     const prompt = (Number(p.input) || 0) + (Number(p.cacheRead) || 0) + (Number(p.cacheWrite) || 0);
@@ -2935,6 +2936,12 @@ export class MemoryService {
     const said = cacheSeen ?? cacheSaid(sent);
     const seenTokens = seenPrompt({ input: cur.inputTokens, cacheRead: cur.cacheReadTokens, cacheWrite: cur.cacheWriteTokens, cacheSeen: cur.cacheSeenTokens }) + (said ? promptOf(sent) : 0);
     const where = upstream ? { upstream: String(upstream) } : {};
+    // A read without a write has no new retention split. Keep the confirmed lifetime only on the
+    // same model and provider while the previous cache was warm. Do not carry it across a switch.
+    const prior = cur.last;
+    if (cacheReadTokens > 0 && !cacheWriteTokens && upstream && prior?.upstream === upstream && prior.model === model &&
+        (prior.ttlMs === 1_800_000 || prior.ttlMs === 43_200_000) && (at || this.now()) < prior.at + prior.ttlMs)
+      ttlMs = prior.ttlMs;
     const byModel = { ...(cur.byModel || {}) };
     const name = String(model || "") || "(unnamed)";
     const m = byModel[name] || {};
@@ -2965,6 +2972,8 @@ export class MemoryService {
       cacheWriteTokens: (Number(cur.cacheWriteTokens) || 0) + (Number(cacheWriteTokens) || 0),
       // the writes kept an hour, out of the writes: the Spend widget prices them at twice the input price
       cacheWrite1hTokens: (Number(cur.cacheWrite1hTokens) || 0) + (Number(cacheWrite1hTokens) || 0),
+      ...(cur.cacheWrite30mTokens != null || cacheWrite30mTokens != null ? { cacheWrite30mTokens: (Number(cur.cacheWrite30mTokens) || 0) + (Number(cacheWrite30mTokens) || 0) } : {}),
+      ...(cur.cacheWrite12hTokens != null || cacheWrite12hTokens != null ? { cacheWrite12hTokens: (Number(cur.cacheWrite12hTokens) || 0) + (Number(cacheWrite12hTokens) || 0) } : {}),
       ...(seenTokens > 0 ? { cacheSeenTokens: seenTokens } : {}),
       savedUsd: round6((Number(cur.savedUsd) || 0) + (Number(savedUsd) || 0)),
       unpricedRequests: (Number(cur.unpricedRequests) || 0) + (Number(unpriced) || 0),

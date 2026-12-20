@@ -6792,7 +6792,12 @@ export class AcpBridge extends TurnBridge {
     // otherwise holds is said ahead of its prompt (context.js `ownRead`), as the session's open may be a new one.
     // The chat's added folders, named where the agent takes none of its own (SS-02, core/added-folders.js).
     const addedNamed = () => (context ? addedBlocks(can.sessions.additionalDirectories ? [] : turn.toolsAt?.dirs || []) : []);
-    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted, ask: wantMcp && askWanted, artifact: wantMcp && artifactsWanted, thread: wantMcp && threadWanted, native }), ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(plan.offNamed) : []), ...addedNamed(), ...(wantMcp ? await doored(plan.door, mcpToken) : [])];
+    const standingNow = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted, ask: wantMcp && askWanted, artifact: wantMcp && artifactsWanted, thread: wantMcp && threadWanted, native }), ownHeld), ...(context ? modeBlocks(sessionMode()) : []), ...(context ? toolsOffBlocks(plan.offNamed) : []), ...addedNamed(), ...(wantMcp ? await doored(plan.door, mcpToken) : [])];
+    // Memory's briefing (`seated`) stays out of the system channel (the owner's of 12-20): the session's first prompt
+    // carries it, and its first after its own compaction the one memory renewed, so a renewal never moves the bytes the
+    // agent cached its system prompt with.
+    const seated = (/** @type {typeof standingNow[number]} */ b) => "seated" in b && b.seated === true;
+    const opening = standingNow.filter((b) => !seated(b));
     // Filament's hooks before Antigravity's tool calls (t-agy-own-edits, agy-hooks.js): a folder of Filament's for the
     // conversation, among the folders its session opens with, whose hook carries each call to the session's hook door.
     const hooksAt = this.#agyHooksFor({ can, turn, plan, mcpBase, convKey, title: agentTitle(upstream), notes });
@@ -6960,7 +6965,7 @@ export class AcpBridge extends TurnBridge {
       conv.mcpHeard ??= resumed ? chatNames : ((prior ?? left)?.mcpHeard ?? chatNames);
       // What of the chat's plugins its own program read as it opened, as the turn that opened it read them (`pluginsHeld`).
       conv.ownPlugins = turn.toolsAt?.ownPlugins ?? null;
-      if (can.systemPrompt && !keptPrompt) openedWith(conv.given, opening);
+      if (can.systemPrompt && !keptPrompt) openedWith(conv.given, opening, reused ? standingNow.filter(seated).map((b) => b.id) : []);
     } else if (conv.opened && optionsOf(conv.opened.sessionMeta) === optionsOf(plan.sessionMeta) && (conv.toolsChecklist !== false) === !checklistOff && String(conv.toolsHandsOff || "") === plan.handsOff.join(",")) {
       // A session that holds the options, the checklist and Filament's file tools this turn gives it holds what the turn
       // names: a switch that moved none of them (its background shells, which Filament's agent tool keeps off already) is

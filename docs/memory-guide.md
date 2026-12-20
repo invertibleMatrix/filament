@@ -171,7 +171,8 @@ the console says *session*. Chapter 3.
 
 **Turn.** One user message plus everything it caused, up to the final answer.
 
-**Briefing.** The block memory places once per session at the end of the system prompt.
+**Briefing.** The block memory places once per session at the end of the system prompt (in Filament's own chats, at
+the head of the conversation: 5.7).
 
 **Turn block.** The block memory appends to your newest message.
 
@@ -809,6 +810,17 @@ the provider cached is lost; between compactions it stands byte for byte. Where 
 one in force stands until the next. An undone compaction moves the head back and builds nothing. Another window of the
 chat keeps the briefing its system prompt went out with on its seat (`meta.briefingSeat`) until a compaction of its own
 (`meta.briefingHead`: the head the chat's briefing was built on).
+
+**In Filament's own chats** the loop takes the briefing out of the system prompt memory placed it in and sends it at
+the head of the conversation (agent/system.js `laidOut`, layout 3 of the chat's held prefix): closing your first
+message, and after a compaction the summary that stands there. The goal stays in the system prompt. The system prompt
+and the tools are then the bytes the provider cached whatever memory holds, and a renewal rewrites only what the
+compaction rewrites anyway. Older native chats move their briefing out of the system prompt once. Codex, Claude Code
+and Antigravity also open their sessions without a briefing in standing instructions. Filament supplies the tagged
+briefing alongside the first prompt and refreshes it after a confirmed compaction. For Codex it is a temporary
+developer item. Task recall is selected again even with unchanged standing rules. Filament checks the estimated
+size of the tagged text and repository snapshot together. It omits an empty or oversized replacement instead of
+bringing back the previous briefing. A thread with a briefing in its standing instructions may retain it until compaction.
 
 ### 5.8 The turn block (trace: `turn budget`, `related memory looked up`, `turn block attached` / `nothing attached`)
 

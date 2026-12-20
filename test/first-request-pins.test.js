@@ -45,22 +45,23 @@ test("the loop's first request after a compaction: its tools, prompt and memory'
     const body = chat.rounds[at];
     const whole = JSON.stringify(body);
 
-    // The loop's own part: each tool once, the standing prompt, and memory's part after it.
+    // The loop's own part: each tool once, the standing prompt, and memory's briefing at the head of the conversation
+    // (changed in the open: it closed the system prompt).
     const names = body.tools.map((/** @type {any} */ t) => t.name);
     assert.ok(names.includes("read") && names.includes("filament_recall"), names.join(", "));
     assert.equal(new Set(names).size, names.length, `each tool once: ${names.join(", ")}`);
-    const [standing, memory, ...rest] = body.system;
-    assert.deepEqual(rest, [], "the system is the standing prompt and memory's part");
+    const [standing, ...rest] = body.system;
+    assert.deepEqual(rest, [], "the system is the standing prompt");
     assert.match(standing.text, /^You are a coding agent run by Filament/);
     assert.equal(times(whole, JSON.stringify(standing.text.slice(0, 400)).slice(1, -1)), 1, "the standing prompt once");
-    assert.match(memory.text, /^\s*<filament-memory kind="briefing">/);
     assert.equal(times(whole, "<filament-memory kind=\\\"briefing\\\">"), 1, "memory's part once");
 
     // The history: the summary and its block, the acknowledgment, turn 3 whole, the new message.
     const roles = body.messages.map((/** @type {any} */ m) => m.role);
     assert.deepEqual(roles, ["user", "assistant", "user", "assistant", "user", "assistant", "user"], roles.join(", "));
-    const [lead, block, ...more] = body.messages[0].content;
+    const [lead, block, memory, ...more] = body.messages[0].content;
     assert.deepEqual(more, []);
+    assert.match(memory.text, /^<filament-memory kind="briefing">/);
     assert.equal(lead.text, summaryLead(1, 2, SUMMARY));
     assert.match(block.text, /^\[Filament brought these back after the summary: the files the work used most recently, as they are on disk now\. Any of turns 1–2 comes back/);
     assert.deepEqual([...block.text.matchAll(/<file path="([^"]+)">/g)].map((m) => m[1]), ["two.txt", "one.txt"], block.text);

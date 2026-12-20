@@ -59,3 +59,26 @@ export function carriedOf(t) {
  * @param {any} sum  the sum so far, `{ input, cacheRead, cacheWrite, cacheSeen? }` @param {any} t  the usage added
  */
 export const seenWith = (sum, t) => seenPrompt(sum) + seenPrompt(t);
+
+/** Cost in USD. Lifetime buckets are parts of the write total, never additional input.
+ * @param {any} tokens @param {any} price  USD per million tokens
+ */
+export function cacheWriteCost(tokens, price) {
+  const total = Math.max(0, Number(tokens?.cacheWrite) || 0);
+  const hour = Math.min(total, Math.max(0, Number(tokens?.cacheWrite1h) || 0));
+  const twelve = Math.min(total - hour, Math.max(0, Number(tokens?.cacheWrite12h) || 0));
+  const base = Number(price?.cacheWrite ?? price?.input) || 0;
+  const extended = Number(price?.cacheWrite12h ?? base) || 0;
+  return ((total - hour - twelve) * base + hour * 2 * (Number(price?.input) || 0) + twelve * extended) / 1e6;
+}
+
+/** Longest lifetime reported for an actual write. An absent split gives no evidence of a lifetime.
+ * @param {any} tokens
+ */
+export function reportedCacheTtlMs(tokens) {
+  if (!(Number(tokens?.cacheWrite) > 0)) return 0;
+  if (Number(tokens.cacheWrite12h) > 0) return 43_200_000;
+  if (Number(tokens.cacheWrite1h) > 0) return 3_600_000;
+  if (Number(tokens.cacheWrite30m) > 0) return 1_800_000;
+  return tokens.cacheWrite1h != null ? 300_000 : 0;
+}

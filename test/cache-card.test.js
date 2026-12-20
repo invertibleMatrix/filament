@@ -166,6 +166,17 @@ describe("a chat whose agent says its cache numbers", () => {
     }
   });
 
+  test("Responses cache lifetime labels follow the provider's reported split", () => {
+    for (const [ms, words] of /** @type {const} */ ([[1_800_000, "30-minute"], [43_200_000, "12-hour"]])) {
+      const usage = claudeUsage(NOW - 90_000);
+      usage.last.ttlMs = ms;
+      const view = settingsOf(usage, { ttl: "5m", from: "rules", settable: false, same: { at: NOW - 90_000, is: true } });
+      const spec = cacheWidget(ctxOf(view, { turns: () => CLAUDE_TURNS, live: () => agentLive() }), io);
+      const card = chipOf(spec).card();
+      assert.ok(card.includes(words + " prompt cache"), card);
+    }
+  });
+
   // (fails before: yes — the ledger's last request kept no lifetime, so an hour's cache read "Five-minute prompt cache"
   // once the page was opened again)
   test("shows the chip and the whole card: the newest request's share, the clock of the lifetime its own calls said, the forecast", async () => {

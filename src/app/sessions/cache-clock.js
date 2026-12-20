@@ -3,8 +3,9 @@
 import { autoHourCache, findRoute, findUpstream } from "../../core/routing.js";
 import { mergeRules } from "../../core/shaping.js";
 import { CARRY_WORDS } from "../../core/context-words.js";
+import { reportedCacheTtlMs } from "../../core/cache-facts.js";
 
-/** The longest any provider keeps a prompt cache: past it a coding agent's cache is cold. */
+/** The fallback for a coding agent that does not report its cache lifetime. */
 export const AGENT_CACHE_MS = 60 * 60_000;
 
 /** @param {any} last @param {string} upstream @param {number} endedAt @param {number} now */
@@ -43,16 +44,7 @@ export function routeCacheTtl(cfg, model) {
 /** A cache lifetime's milliseconds: an hour for "1h", else the five minutes a provider keeps a prefix by default. @param {string | null | undefined} ttl */
 export const ttlMsOf = (ttl) => (ttl === "1h" ? 3_600_000 : 300_000);
 
-/**
- * The life of the cache a turn's writes left, as its provider split them (`cacheWrite1h`, Anthropic's `cache_creation`):
- * an hour where any write was an hour's, five minutes where it wrote and none was; 0 where its tokens do not say — it
- * wrote nothing, or its provider gave no split. A chat's choice changed since does not move it.
- * @param {any} tokens  a turn's facts' tokens
- */
-export function writtenTtlMs(tokens) {
-  if (!(Number(tokens?.cacheWrite) > 0) || tokens?.cacheWrite1h == null) return 0;
-  return Number(tokens.cacheWrite1h) > 0 ? 60 * 60_000 : 5 * 60_000;
-}
+export const writtenTtlMs = reportedCacheTtlMs;
 
 /**
  * A session's cache as a message is sent. `state`: `warm` while the cache's life has not run out, `cold` once it has,

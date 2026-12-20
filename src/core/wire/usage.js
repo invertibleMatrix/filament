@@ -1,6 +1,6 @@
 // @ts-check
-// Token usage as each wire format reports it → Filament's one shape { input, output, cacheRead, cacheWrite, cacheWrite1h,
-// thinking, providerCost }. OpenAI-compatible servers disagree among themselves about cached tokens; both spellings are read.
+// Token usage as each wire format reports it → Filament's one shape { input, output, cacheRead, cacheWrite,
+// cacheWrite30m, cacheWrite1h, cacheWrite12h, thinking, providerCost }. Lifetime counts are shares of cacheWrite.
 // A cache count is set only where the usage carried one, at 0 too: a usage with neither `cacheRead` nor `cacheWrite`
 // is one whose provider said nothing of its cache (core/cache-facts.js `saysCache`).
 
@@ -18,6 +18,42 @@ export function usageFromAnthropic(u, into = {}) {
   return into;
 }
 
+/** Keep a real zero distinct from a missing counter. @param {unknown} value */
+const count = value => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+
+/**
+ * Responses counts cache reads and writes in the prompt. The optional lifetime breakdown can also be
+ * the only write count supplied. Bound each share by its total so a bad split cannot increase the bill.
+ * The same details travel through the loop's intermediate Chat Completions representation.
+ * @param {any} into @param {any} details
+ */
+function takeWrites(into, details) {
+  const split = details?.cache_write_tokens_details;
+  const short = count(split?.ttl_30m_tokens);
+  const long = count(split?.ttl_12h_tokens);
+  const total = count(details?.cache_write_tokens);
+  if (total == null && short == null && long == null) return;
+  const wrote = Math.min(into.input ?? Infinity, total ?? ((short ?? 0) + (long ?? 0)));
+  if (into.input != null) into.input -= wrote;
+  into.cacheWrite = wrote;
+  if (short != null) into.cacheWrite30m = Math.min(wrote, short);
+  if (long != null) into.cacheWrite12h = Math.min(Math.max(0, wrote - (short || 0)), long);
+}
+
+/** The write fields only, to carry the reported split across wire conversions. @param {any} tokens */
+export function cacheWriteDetails(tokens) {
+  if (tokens.cacheWrite == null) return {};
+  return {
+    cache_write_tokens: tokens.cacheWrite,
+    ...(tokens.cacheWrite30m != null || tokens.cacheWrite12h != null ? {
+      cache_write_tokens_details: {
+        ...(tokens.cacheWrite30m != null ? { ttl_30m_tokens: tokens.cacheWrite30m } : {}),
+        ...(tokens.cacheWrite12h != null ? { ttl_12h_tokens: tokens.cacheWrite12h } : {}),
+      },
+    } : {}),
+  };
+}
+
 export function usageFromOpenAI(u, into = {}) {
   if (!u || typeof u !== "object") return into;
   if (u.prompt_tokens != null) into.input = u.prompt_tokens;
@@ -32,18 +68,21 @@ export function usageFromOpenAI(u, into = {}) {
     into.input =
       u.prompt_cache_miss_tokens ?? (u.prompt_tokens != null ? Math.max(0, u.prompt_tokens - into.cacheRead) : into.input);
   }
+  takeWrites(into, u.prompt_tokens_details);
   if (u.completion_tokens_details?.reasoning_tokens != null)
     into.thinking = u.completion_tokens_details.reasoning_tokens;
   if (typeof u.cost_in_usd_ticks === "number") into.providerCost = u.cost_in_usd_ticks / 1e10; // xAI states what it charged (1 tick = 1e-10 USD)
   return into;
 }
 
-// A Responses object's usage; input excludes the cached part, like the OpenAI reader.
+// A Responses object's usage. Only uncached, unwritten tokens count as ordinary input.
 export function usageFromResponses(u, into = {}) {
   if (!u || typeof u !== "object") return into;
-  const cached = u.input_tokens_details?.cached_tokens || 0;
-  if (u.input_tokens != null) into.input = Math.max(0, u.input_tokens - cached);
-  if (u.input_tokens_details?.cached_tokens != null) into.cacheRead = cached;
+  const prompt = count(u.input_tokens);
+  const cached = count(u.input_tokens_details?.cached_tokens);
+  if (prompt != null) into.input = Math.max(0, prompt - (cached || 0));
+  if (cached != null) into.cacheRead = Math.min(prompt ?? Infinity, cached);
+  takeWrites(into, u.input_tokens_details);
   if (u.output_tokens != null) into.output = u.output_tokens;
   if (u.output_tokens_details?.reasoning_tokens != null)
     into.thinking = u.output_tokens_details.reasoning_tokens;

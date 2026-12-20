@@ -1608,7 +1608,7 @@ describe("through the app, on Codex", () => {
 
   // (fails before: yes — the P0 handoff's nativeguard: a thread Codex could not resume was replaced by one seeded from the
   // copy's pointer, with nothing said of what it lost)
-  test("Codex cannot resume its thread after compacting its own way with no summary: the new thread starts from the copy, and the turn says what it lacks", async () => {
+  test("Codex cannot resume after its own compaction: recover only the missing turns by local fold, once", async () => {
     const { id, thread } = await sealedChat();
     await codexAs((u) => ({ ...u, acp: { ...u.acp, env: { ...u.acp.env, FAKE_CODEX_RESUME_FAIL: "1" } } }));
     // Its app-server let go of, as a restart of Filament's would: the next turn opens the thread again.
@@ -1617,7 +1617,32 @@ describe("through the app, on Codex", () => {
       const { notes } = await say(id, "five");
       assert.notEqual(threads().at(-1), thread, "a new thread");
       assert.ok(notes.some((n) => /codex: could not resume thread .*; starting a new one/.test(n)), notes.join("\n"));
-      assert.ok(notes.some((n) => n.includes("the new thread starts from Filament's copy, which begins where Codex compacted its own context and handed no summary over: the turns before it are not in the new thread (the archive keeps them whole)")), notes.join("\n"));
+      assert.ok(notes.some((n) => n.includes("local archive fold of turns 1–2")), notes.join("\n"));
+      const recovered = () => readFileSync(heard, "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l))
+        .filter(r => r.params?.threadId === threads().at(-1) && r.method === "thread/inject_items")
+        .flatMap(r => r.params.items).filter(m => m.content[0]?.text?.startsWith("[Filament archive · folded"));
+      assert.equal(recovered().length, 1);
+      const [item] = recovered();
+      assert.equal(item.role, "assistant");
+      assert.match(item.content[0].text, /one and the words/);
+      assert.match(item.content[0].text, /two and the words/);
+      assert.doesNotMatch(item.content[0].text, /three and the words|four and the words/);
+      assert.equal(prompts().at(-1), "five");
+      await say(id, "six");
+      assert.equal(recovered().length, 1);
+    } finally {
+      await codexAs(null);
+    }
+  });
+
+  test("without archive seeding, a replacement for a lost Codex thread reports the missing history", async () => {
+    const { id } = await sealedChat();
+    await codexAs((u) => ({ ...u, acp: { ...u.acp, seedFromArchive: false, env: { ...u.acp.env, FAKE_CODEX_RESUME_FAIL: "1" } } }));
+    shim.app.codex.letGo("cx");
+    try {
+      const { notes } = await say(id, "five");
+      assert.ok(notes.some(n => n.includes("the turns before it are not in the new thread")), notes.join("\n"));
+      assert.ok(!notes.some(n => n.includes("local archive fold")));
     } finally {
       await codexAs(null);
     }

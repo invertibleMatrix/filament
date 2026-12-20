@@ -4,7 +4,7 @@
 // as deps.finish.
 import { estimateCost, billingFor } from "../core/pricing.js";
 import { billedByChildren, booksOnSession, isModelCall, ownAgentCall, spentIn, subagentCall } from "../core/turn-facts.js";
-import { cacheSaid } from "../core/cache-facts.js";
+import { cacheSaid, reportedCacheTtlMs } from "../core/cache-facts.js";
 import { isAgentUpstream } from "../core/schema.js";
 
 /**
@@ -158,6 +158,7 @@ export function createFinish({ config, usage, health, liveAborts, pushAlert, log
  */
 export function ledgerEntry(rec, upstream, own, agent = false) {
   const t = rec.tokens || {};
+  const ttlMs = reportedCacheTtlMs(t) || rec.cacheTtlMs;
   const model = String(rec.upstreamModel || rec.model || "");
   // The cache's savings, booked with the call (Step 6 §2.2 Cache): what the same request would have cost with every
   // token billed as plain input — reads at the read price instead of the input price, writes at the write price
@@ -178,6 +179,8 @@ export function ledgerEntry(rec, upstream, own, agent = false) {
     cacheReadTokens: Number(t.cacheRead) || 0,
     cacheWriteTokens: Number(t.cacheWrite) || 0,
     cacheWrite1hTokens: Number(t.cacheWrite1h) || 0,
+    ...(t.cacheWrite30m != null ? { cacheWrite30mTokens: Number(t.cacheWrite30m) || 0 } : {}),
+    ...(t.cacheWrite12h != null ? { cacheWrite12hTokens: Number(t.cacheWrite12h) || 0 } : {}),
     cacheSeen: cacheSaid(t),
     upstream: String(rec.upstream || ""),
     savedUsd: noCache != null ? Math.max(0, Math.round((noCache - rec.listCost) * 1e6) / 1e6) : 0,
@@ -187,7 +190,7 @@ export function ledgerEntry(rec, upstream, own, agent = false) {
     // agent's turn is one record for all its model calls: its newest is the last request.
     own,
     agent,
-    ...(rec.cacheTtlMs ? { ttlMs: rec.cacheTtlMs } : {}),
+    ...(ttlMs ? { ttlMs } : {}),
     ...(rec._lastModelCall ? { call: rec._lastModelCall } : {}),
   };
 }

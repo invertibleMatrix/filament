@@ -593,26 +593,48 @@ describe("Codex's fresh thread", () => {
     assert.deepEqual(said, [true], "the thread holds none of the chat before its first message");
   });
 
-  test("a refused mixed seed reaches the turn once with the person's message and a record of the fallback", async () => {
+  test("a refused mixed seed keeps the authors separate and never starts with history in the person's message", async () => {
     const refusing = { ...up, id: "cx-refuses-history", acp: { ...up.acp, env: { ...up.acp.env, FAKE_CODEX_INJECT_FAIL: "1" } } };
     const earlier = { turnId: 1, n: 1, meta: { by: "wake" }, user: { role: "user", content: "wake" }, work: [], final: { role: "assistant", content: "answer" } };
     const { body } = await compose({ turns: [earlier], settings: {}, model: "m", newUser: { role: "user", content: "latest" } });
     const starts = heard("turn/start").length;
-    const result = await bridge.run({ upstream: refusing, modelId: "gpt-6-astra", format: "anthropic", body, conversationId: "refused-notice", headers: naming(0), onEvent: () => {} });
-    assert.equal(heard("turn/start").length, starts + 1);
-    assert.equal(heard("turn/start").at(-1).params.input[0].text, `${EARLIER_WORDS}:\n\n### Filament (earlier turn)\nwake\n\n### Assistant\nanswer\n\n---\nLatest user message:\n\nlatest`);
-    assert.match(result.notes.join("\n"), /user role.*Codex refused them as history/);
+    await assert.rejects(bridge.run({ upstream: refusing, modelId: "gpt-6-astra", format: "anthropic", body, conversationId: "refused-notice", headers: naming(0), onEvent: () => {} }),
+      { code: "CODEX_DELIVERY_REFUSED", message: /as history/ });
+    assert.equal(heard("turn/start").length, starts);
+    const seed = heard("thread/inject_items").at(-1).params.items;
+    assert.deepEqual(seed.map((/** @type {any} */ i) => i.role), ["developer", "assistant"]);
+    assert.match(seed[0].content[0].text, /wake/);
+    assert.doesNotMatch(JSON.stringify(seed), /latest/);
   });
 
   // (fails before: no — a guard the mutation pass asked for: a thread whose history Codex refused counted as having it,
   // so a turn stopped then left the next to go on without the chat)
-  test("history Codex refused stays owed: a turn stopped before its message went out leaves the next to seed the thread", async () => {
+  test("refused history stays owed across restart, then Stop after acceptance leaves only the unsent user message due", async () => {
     const refusing = { ...up, id: "cx-refuses", acp: { ...up.acp, env: { ...up.acp.env, FAKE_CODEX_INJECT_FAIL: "1" } } };
     const stop = new AbortController();
-    const r = await bridge.run({ upstream: refusing, modelId: "gpt-6-astra", format: "anthropic", body: bodyOf("three", CHAT), conversationId: "refused", headers: naming(0), signal: stop.signal, onEvent: stopAtSession(stop) });
-    assert.equal(r.stopReason, "cancelled");
-    await bridge.run({ upstream: refusing, modelId: "gpt-6-astra", format: "anthropic", body: bodyOf("four", [...CHAT, { role: "user", content: "three" }]), conversationId: "refused", headers: naming(0), onEvent: () => {} });
-    assert.equal(heard("turn/start").at(-1).params.input[0].text, `${EARLIER_WORDS}:\n\n${SEEN}\n\n### User\nthree\n\n---\nLatest user message:\n\nfour`);
+    const request = { upstream: refusing, modelId: "gpt-6-astra", format: "anthropic", body: bodyOf("three", CHAT), conversationId: "refused", headers: naming(0), onEvent: () => {} };
+    const file = join(dir, "refused-history.json");
+    const count = heard("thread/inject_items").length;
+    const starts = heard("turn/start").length;
+    let b = new CodexBridge({ log: quiet, stateFile: file });
+    try {
+      await assert.rejects(b.run(request), { code: "CODEX_DELIVERY_REFUSED" });
+      await b.shutdown();
+      refusing.acp.env.FAKE_CODEX_INJECT_FAIL = "0";
+      b = new CodexBridge({ log: quiet, stateFile: file });
+      const r = await b.run({ ...request, signal: stop.signal, onEvent: stopAtSession(stop) });
+      assert.equal(r.stopReason, "cancelled");
+      assert.equal(heard("turn/start").length, starts);
+      await b.run({ ...request, body: bodyOf("four", [...CHAT, { role: "user", content: "three" }]) });
+      const sent = heard("thread/inject_items").slice(count).map(c => c.params);
+      assert.equal(sent.length, 3);
+      assert.deepEqual(sent[0], sent[1]);
+      assert.equal(sent[0].items.length, CHAT.length);
+      assert.deepEqual(sent[2].items.map((/** @type {any} */ i) => [i.role, i.content[0].text]), [["user", "three"]]);
+      assert.deepEqual(heard("turn/start").slice(starts).map(c => c.params.input[0].text), ["four"]);
+    } finally {
+      await b.shutdown();
+    }
   });
 });
 

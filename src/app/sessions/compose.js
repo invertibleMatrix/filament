@@ -195,7 +195,16 @@ export async function compose(args) {
   // trajectory it ran (`assemble`) — the same bytes its resumed requests sent, so the provider's cache holds across
   // the pause; shaped otherwise, the asking turn leaves its note out.
   // The newest turn's pause, which the new message answers (`answers`), is answered as one kept would be.
-  const asked = inWindow.map((t, i) => answeredPause(t, inWindow[i + 1]) || (args.answers === true && i === inWindow.length - 1 && !!t.meta?.notice?.kind));
+  const asked = inWindow.map((t, i) => {
+    const kind = t.meta?.notice?.kind;
+    if (!kind) return false;
+    const next = inWindow[i + 1];
+    if (!next) return args.answers === true;
+    // Folding the resumed rounds can replace the reply that asked with a summary. The transcript can
+    // only borrow that reply while it survives (answeredPause), but the model still saw one trajectory.
+    // A failed or redacted turn with no surviving work cannot supply that continuation.
+    return answeredPause(t, next) || (next.meta?.answers === kind && !!next.work?.length);
+  });
   // A completed turn can shorten a result for the first time even when the setting has not changed.
   const shownResults = new Set();
   const rememberResults = (before, after) => {

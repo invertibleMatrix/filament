@@ -14,17 +14,19 @@ import { upstreamModelOf } from "../plan.js";
 import { estimateTokens } from "../../core/tokens.js";
 import { mediaWeights } from "../pipeline/dispatch/pdfs.js";
 import { calibFactor } from "../../services/token-calib.js";
-import { systemText } from "./system.js";
+import { systemText, withHead } from "./system.js";
 
 /**
  * What one round of the loop is sent with: the model's name, Filament's level, speed and tier on it; the system
  * prompt; the tools; the most a reply may write; the thinking asked for; the level its requests ask, its name's or its
  * rules' default, null for the model's own (`effort`, core/model-caps.js `levelOfName`: where it is given, the loop
  * marks where the conversation's level changes, core/effort-marks.js); the model those marks are asked on (`levelOn`,
- * `levelOnOf`), null where no route takes the name.
+ * `levelOnOf`), null where no route takes the name; what rides the head of the conversation (`head`, system.js
+ * `laidOut`: memory's briefing from layout 3), "" for nothing.
  * @typedef {object} RoundProfile
  * @property {string} model
  * @property {string | { type: "text", text: string }[]} [system]
+ * @property {string} [head]
  * @property {readonly any[]} tools
  * @property {readonly any[]} [memoryTools]
  * @property {number} maxTokens
@@ -53,7 +55,7 @@ export function levelOnOf(cfg, name) {
 /**
  * A turn's profile: what its rounds are sent with, and what the turn weighs its conversation by on that model's wire.
  * `window`: the context window it works in, 0 where none is known, and where its number came from (`windowSource`);
- * `fixed`: the system prompt and the tools' schemas, in tokens; `factor`: the upstream's learned estimate factor, keyed
+ * `fixed`: the system prompt, what rides the head of the conversation and the tools' schemas, in tokens; `factor`: the upstream's learned estimate factor, keyed
  * by the model's name as the route renders it; `wireThinking`: which of the conversation's thinking blocks go on its
  * wire; `media`: what its pictures, PDFs and files weigh there; `cacheTtlMs`: how long its provider keeps a prefix after
  * a hit, as the cache markers ask (the chat's choice, else the route's rules).
@@ -65,11 +67,11 @@ export function levelOnOf(cfg, name) {
  * The profile of a turn on `model`, from what the turn's start made of it: its system prompt and tools, the reply's
  * room and thinking the request asked for, the window (`sessionWindowFor`'s answer) and the chat's cache lifetime.
  * @param {any} cfg
- * @param {{ model: string, system?: string | { type: "text", text: string }[], tools: readonly any[], memoryTools?: readonly any[], maxTokens: number, thinking: { type: string, budget_tokens: number } | null,
+ * @param {{ model: string, system?: string | { type: "text", text: string }[], head?: string, tools: readonly any[], memoryTools?: readonly any[], maxTokens: number, thinking: { type: string, budget_tokens: number } | null,
  *   window: { tokens: number | null, source: any }, chatTtl: string | null }} o
  * @returns {Readonly<TurnProfile>}
  */
-export function profileFor(cfg, { model, system, tools, memoryTools = [], maxTokens, thinking, window, chatTtl }) {
+export function profileFor(cfg, { model, system, head = "", tools, memoryTools = [], maxTokens, thinking, window, chatTtl }) {
   // The route found by the name as sent, Filament's words on it: the observation sites saw that name's rendered wire.
   const r = findRoute(cfg, model);
   const up = r && findUpstream(cfg, r.upstream);
@@ -77,6 +79,7 @@ export function profileFor(cfg, { model, system, tools, memoryTools = [], maxTok
   return Object.freeze({
     model,
     system,
+    head,
     tools,
     memoryTools,
     maxTokens,
@@ -85,7 +88,7 @@ export function profileFor(cfg, { model, system, tools, memoryTools = [], maxTok
     levelOn: levelOnOf(cfg, model),
     window: window.tokens || 0,
     windowSource: window.source,
-    fixed: estimateTokens(systemText(system)) + estimateTokens(JSON.stringify([...tools, ...memoryTools])),
+    fixed: fixedOf(system, head, [...tools, ...memoryTools]),
     factor: up ? calibFactor(up.id, parseModelSuffix(wire, cfg.rules).base) : null,
     wireThinking: thinkingOnWire(cfg, model),
     media: mediaWeights(cfg, model),
@@ -106,9 +109,20 @@ export function forkBaseOf(p) {
 
 const declarations = p => p.memoryTools?.length ? [...p.tools, ...p.memoryTools] : p.tools;
 
-/** Restore a fork's declarations after memory prepared the call with today's settings. */
-export function applyPrefix(prepared, source) {
+/**
+ * What rides beside a turn's conversation, in tokens: its system prompt, what rides the head of the conversation and the
+ * tools' schemas. @param {any} system @param {string} head @param {readonly any[]} tools
+ */
+export const fixedOf = (system, head, tools) => estimateTokens(systemText(system)) + (head ? estimateTokens(head) : 0) + estimateTokens(JSON.stringify(tools));
+
+/**
+ * Restore a fork's declarations after memory prepared the call with today's settings, and what rides the head of its
+ * conversation (`head`, the source's own where it has one): the request whose cache it reads sent them so.
+ * @param {any} prepared @param {any} source @param {string} [head]
+ */
+export function applyPrefix(prepared, source, head = source.head) {
   prepared.system = source.system;
+  if (head && Array.isArray(prepared.messages)) prepared.messages = withHead(prepared.messages, head);
   const tools = declarations(source);
   if (tools?.length) prepared.tools = tools;
   else delete prepared.tools;

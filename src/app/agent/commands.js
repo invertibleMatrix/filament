@@ -321,11 +321,19 @@ export function attendCommands(owner, { emit, note, heldMs = COMMANDS_HELD_MS })
       sessionSaw.add(id);
     },
   };
+  /** A watch's lines go back to the watch, ahead of those caught since (hands.js `WatchItem`). @param {Heard[]} batch */
+  const giveBack = (batch) => {
+    const back = batch.splice(0);
+    pending.unshift(...back.filter((d) => d.kind !== "lines"));
+    for (const d of back) if (d.kind === "lines") d.restore?.();
+  };
   hearing.set(key, ear);
   return {
     call: async (name) => ({ text: `Not run: Filament has no ${name} tool for this session.`, isError: true }),
-    take() {
+    take({ reserve } = {}) {
       handed = pending.splice(0);
+      const batch = handed;
+      if (batch.length) reserve?.(() => giveBack(batch));
       const ends = handed.filter((d) => d.kind !== "lines");
       const lines = handed.length - ends.length;
       // An end is drawn as the shells' row (BG-D10), as a main agent's ends are; a watch's lines are no end.
@@ -334,12 +342,7 @@ export function attendCommands(owner, { emit, note, heldMs = COMMANDS_HELD_MS })
       if (said.length) note(`agent: ${said.join(" and ")} delivered to the sub-agent, whole`);
       return handed.map((d) => d.text);
     },
-    unheard() {
-      const back = handed.splice(0);
-      pending.unshift(...back.filter((d) => d.kind !== "lines"));
-      // A watch's lines go back to it, which tells them again ahead of those caught since, as one (hands.js `WatchItem`).
-      for (const d of back) if (d.kind === "lines") d.restore?.();
-    },
+    unheard: () => giveBack(handed),
     owes() {
       if (closed || letGo || !running().length) return null;
       const since = Date.now();

@@ -666,8 +666,8 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
     // What comes back after a summary of the turns up to `toTurn` (HarnessV3-AtHome AH-D9 b): weighed with the
     // summary's stand-in here, read again when the summary is written (`backAfter`, each time it is asked).
     /** @param {number} toTurn */
-    const backAfter = (toTurn) =>
-      backAfterSummary({ doc, turns, toTurn, head, root, fenced: !chain || !!agentsFenced?.(chain.id), window: win || ASSUMED_WINDOW, graph: chain?.meta?.graph, kept: chain ? graphKept?.(chain.id) ?? null : null, where: chain && graphWhere ? () => graphWhere(chain.id) : null, open: chain ? stillOpen?.lines(chain.id) ?? null : null, owed: Object.keys(chain?.meta?.letters?.asks || {}) });
+    const backAfter = (toTurn, rounds = /** @type {import("./reattach.js").RoundCoverage | null} */ (null)) =>
+      backAfterSummary({ doc, turns, toTurn, head, root, rounds, fenced: !chain || !!agentsFenced?.(chain.id), window: win || ASSUMED_WINDOW, graph: chain?.meta?.graph, kept: chain ? graphKept?.(chain.id) ?? null : null, where: chain && graphWhere ? () => graphWhere(chain.id) : null, open: chain ? stillOpen?.lines(chain.id) ?? null : null, owed: Object.keys(chain?.meta?.letters?.asks || {}) });
     const last = inWindow[inWindow.length - 1];
     // Weighed as `run` writes it: over a pointer, with the line that says its turns are not in the copy (A11) — but by
     // the session that holds them, from where the pointer's row starts (what was sealed before it in another session
@@ -927,14 +927,14 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
    * summary whose writer fails, falls silent or is let go gives way to fold, and without it one let go writes nothing
    * (the filament-agent plan's D6). `job` and `onStep` go to the summary's writer: its calls carry the job's id, and
    * it says its steps (HarnessV3-FailurePoints §5.1 item 3).
-   * @param {{ chain: any, doc: any, turns: any[], compactions: any[], sessionModel: string, window: number | null, measure: MeasureFn, held?: number | null, live?: LiveSummary | null, inTurn?: boolean, orFold?: boolean,
+   * @param {{ chain: any, doc: any, turns: any[], compactions: any[], sessionModel: string, window: number | null, measure: MeasureFn, held?: number | null, live?: LiveSummary | null, inTurn?: boolean, rounds?: Promise<import("./reattach.js").RoundCoverage | null>, orFold?: boolean,
    *   trigger: "line" | "manual" | "fresh" | "switch", method?: string | null, signal?: AbortSignal | null, fallback?: boolean, skip?: AbortSignal | null,
    *   transfer?: ((model: string, self: boolean) => string | { message: string }) | null, guard?: (() => string | null) | null, root?: string | null, self?: SelfWriter | null, selfOnly?: boolean, job?: string | null, onStep?: StepSink | null }} o
    * @returns {Promise<{ ok: true, method: Method, kind: string, id: number, fromTurn: number, toTurn: number, chars: number, before: number, after: number, model: string | null, how: string, note: string, learning: Learning | null, refusal?: SummaryRefusal["refusal"] }
    *   | { ok: false, method: Method | null, status: number, error: string, refusal?: SummaryRefusal["refusal"], covered?: true }>} `covered`: a fold asked where every turn is
    *   folded already
    */
-  async function run({ chain, doc, turns, compactions, sessionModel, window, measure, trigger, method = null, signal = null, fallback = false, skip = null, guard = null, transfer = null, root = null, held = null, live = null, inTurn = !!live, orFold = false, self = null, selfOnly = false, job = null, onStep = null }) {
+  async function run({ chain, doc, turns, compactions, sessionModel, window, measure, trigger, method = null, signal = null, fallback = false, skip = null, guard = null, transfer = null, root = null, held = null, live = null, inTurn = !!live, rounds, orFold = false, self = null, selfOnly = false, job = null, onStep = null }) {
     // What the folder holds, read while the summary is written: the block after it says it.
     const reading = stillOpen?.refresh?.(chain.id) ?? null;
     const { plan: p, work } = await weigh({ chain, doc, turns, compactions, sessionModel, window, measure, root, held, live, sealed: !!self?.sealed });
@@ -1063,7 +1063,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
     // Read now, not when it was weighed: the summary took its time, and the files are what the disk holds when it lands.
     // What the folder holds, as its read came in — waited for a little where it is still under way.
     if (landing && reading) await Promise.race([reading, new Promise((r) => setTimeout(r, MORE_WAIT_MS).unref?.())]);
-    const back = landing ? work.backAfter(toTurn) : null;
+    const back = landing ? work.backAfter(toTurn, rounds ? await rounds : null) : null;
     // What the next request weighs with the summary as it was written — the composition itself, where the plan weighed
     // a stand-in for it (HarnessV4_Tasks U3-5: the row says what happened, not what was guessed before it). Weighed
     // before the guard is asked, so nothing waits between the guard and the write. A measure that fails keeps the

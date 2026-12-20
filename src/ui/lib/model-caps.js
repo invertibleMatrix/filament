@@ -242,7 +242,7 @@ export function spelledWords(m) {
 }
 
 /** The row fields the sheet's Pricing section owns, besides the capability fields. */
-export const PRICE_FIELDS = Object.freeze(["input", "cacheRead", "output", "cacheWrite"]);
+export const PRICE_FIELDS = Object.freeze(["input", "cacheRead", "output", "cacheWrite", "cacheWrite12h"]);
 
 /**
  * Whether the row that prices a model states this price itself (the caps answer's `stated`); an unstated cache price
@@ -263,6 +263,6 @@ export const priceWords = (p, fmtP) => (p && (Number(p.input) || Number(p.output
 export function carriedPrices(was, typed) {
   /** @type {Record<string, number>} */
   const out = {};
-  if (was) for (const g of PRICE_FIELDS) if (g !== typed && statedIn(was, g) && Number(was[g]) > 0) out[g] = Number(was[g]);
+  if (was) for (const g of PRICE_FIELDS) if (g !== typed && statedIn(was, g) && (Number(was[g]) > 0 || (g === "cacheWrite12h" && was[g] === 0))) out[g] = Number(was[g]);
   return out;
 }

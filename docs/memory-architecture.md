@@ -17,8 +17,8 @@ work through one-line shims), and the memory guide (`docs/memory-guide.md`) desc
    `@mem` commands exist for searching sessions and memory by hand. Memory is also a *tool* the model can call; Filament
    executes those calls and re-asks the model until it has what it needs.
 4. **Conservative by default.** Inject nothing when unsure. Widen with evidence (use tracking).
-5. **Cache-stable.** Injections never change a prefix the provider may have cached: one stable briefing per chain in
-   the system prompt, per-turn material attached to the newest user message and re-attached identically on replay.
+5. **Cache stability.** Reuse the briefing between compactions. Keep it outside the standing prompt of the native
+   loop and coding agents. Reattach per-turn material identically when replaying the conversation.
 6. **Node built-ins first.** `node:sqlite`, `node:crypto`, `fetch`, `child_process` carry the Node side; Python lives in
    the engine. A library is adopted only when it earns its place, with the owner's agreement (`docs/ARCHITECTURE.md` §6).
 7. **Content never leaks.** Request records, logs, telemetry and the events stream carry counts and ids, never memory
@@ -211,7 +211,7 @@ turn_legs    (turn_id INTEGER PK, names TEXT, n INT)  -- an over turn's tool leg
   quotes `interactive` and `fork` chains only (`QUOTED_KINDS`, `searchInputs({ kinds })`, M7-D22). `preview` is the first user text, capped. `settings_json` is the session's own settings
   layer (HarnessV2 §5); `projects.settings_json` the project's.
 - `state_json` on a chain: `{ status: "open"|"done"|"stale", summary, open: [..], done: [..], next: [..], updatedAt }`.
-- `briefing` on a chain is the exact string injected into the system prompt for that chain. The per-turn memory
+- `briefing` on a chain is the saved briefing text. Its placement depends on the reader. The per-turn memory
   blocks live in `blocks`, keyed by `(chain_id, user hash)`, so every request re-attaches byte for byte.
 - One resolver (`chainIdForKey`, HarnessV3 Step 3 D2) answers a key with the chain whose own key it is, and nothing
   else: an outside client's chat is its own session. An older archive may still hold a `chain_windows` table (the
@@ -462,7 +462,9 @@ opt-out and the `engine` purpose set). `GET /api/memory/benchmark` aggregates th
    is small (e1: `standingBlock`'s three lines — this folder, the other worktrees in one, its newest commit — and a
    session's row its summary cut to 160 with its open items counted); a turn block quotes at most two past sessions.
 5. **Place**: briefing → end of the system prompt inside `<filament-memory kind="briefing">…</filament-memory>`,
-   stored on the chain and re-applied byte-identically on every request of that chain. Turn block → appended to the
+   stored on the chain and re-applied byte-identically on every request of that chain; Filament's own loop sends it at
+   the head of the conversation instead (agent/system.js `laidOut`). Codex, Claude Code and Antigravity receive
+   it outside their standing instructions, once per context window. Turn block → appended to the
    newest user message text inside `<filament-memory kind="turn">…</filament-memory>`, stored in `blocks_json` by user
    hash and re-appended on replay. Tools → appended to `tools` when `autopilot.tools` is on (see §7). Records get
    `rec.memory = { chain, turn, briefing: n, injected: n, tokens, ids, tools: n, toolCalls: n }`.

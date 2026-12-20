@@ -15,12 +15,17 @@ const card = { sample: { input: 10, cacheRead: 1, cacheWrite: 12.5 } };
 
 const weigh = ({ cache_control: _, ...block }) => estimateTokens(JSON.stringify(block));
 const isMemory = block => /^\s*<filament-memory\b/.test(block?.text || "");
-/** A request part by part, in the replay's weight: the tools, the standing prompt and memory's part of the system. */
+/**
+ * A request part by part, in the replay's weight: the tools, the standing prompt, and memory's part, where it rides — the
+ * system, or the head of the conversation (changed in the open: the briefing rides the head now).
+ */
 function partsOf(body) {
   const system = typeof body.system === "string" ? [text(body.system)] : body.system || [];
+  const first = body.messages?.[0]?.content;
+  const head = Array.isArray(first) ? first.filter(isMemory) : [];
   const sum = list => list.reduce((n, b) => n + weigh(b), 0);
-  return { tools: sum(body.tools || []), standing: sum(system.filter(b => !isMemory(b))), memory: sum(system.filter(isMemory)),
-    memoryText: system.filter(isMemory).map(b => b.text).join("") };
+  return { tools: sum(body.tools || []), standing: sum(system.filter(b => !isMemory(b))), memory: sum([...system.filter(isMemory), ...head]),
+    memoryText: [...system.filter(isMemory), ...head].map(b => b.text).join("") };
 }
 const seed = (chat, words) => chat.archive.items.add({ projectId: chat.archive.getChain(chat.id).project_id, kind: "rule", origin: "person", status: "confirmed", text: words });
 const big = (root, name) => writeFileSync(join(root, name + ".txt"), Array.from({ length: 2400 }, (_, i) => name + " line " + i + ": some words to read").join("\n"));

@@ -691,20 +691,21 @@ describe("Codex's chats", () => {
 
   // (fails before: yes — the app-server let go of while the turn's first attempt opened its thread was stopped under
   // it, and the turn failed)
-  test("a turn refused for its earlier conversation and run again bare keeps to the app-server it started on, let go of meanwhile, which stops after it", async () => {
+  test("a turn retried with a compacted conversation keeps to the app-server it started on, let go of meanwhile, which stops after it", async () => {
     const b = new CodexBridge({ log: quiet });
     const upstream = up("cx-letgo3");
-    Object.assign(upstream.acp.env, { FAKE_CODEX_SLOW_START_MS: "300", FAKE_CODEX_OVERFLOW_SEEDED: "1" });
+    Object.assign(upstream.acp.env, { FAKE_CODEX_SLOW_START_MS: "300", FAKE_CODEX_OVERFLOW_SEEDED: "once" });
     const calls = join(dir, "cx-letgo3.jsonl");
     /** @type {any} */
     let codex = null;
     try {
-      const running = b.run({ upstream, modelId: "gpt-6-astra", format: "anthropic", body: seeded(), conversationId: "seeded", onEvent: () => {} });
+      const reseed = async () => ({ body: { ...seeded(), messages: [{ role: "user", content: "Summary of one" }, { role: "user", content: "two" }] }, headers: {} });
+      const running = b.run({ upstream, modelId: "gpt-6-astra", format: "anthropic", body: seeded(), conversationId: "seeded", reseed, onEvent: () => {} });
       await until(() => lines(calls).some((m) => m.method === "thread/start"), "the thread to be opening");
       codex = b.procs.get("cx-letgo3");
       b.letGo("cx-letgo3");
       const out = await running;
-      assert.deepEqual([out.stopReason, out.seeded], ["end_turn", false], "run again bare, to its end");
+      assert.deepEqual([out.stopReason, out.seeded], ["end_turn", true], "run again with the compacted conversation");
       assert.equal(lines(calls).filter((m) => m.method === "thread/start").length, 2, "both attempts on the app-server the turn started on");
       await until(() => codex?.exited, "the app-server let go of to stop once the turn ended");
       assert.equal(b.procs.size, 0, "no other app-server started");

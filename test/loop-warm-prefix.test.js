@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { promptChoice } from "../src/app/agent/warm-prefix.js";
 import { sha256 } from "../src/core/hash.js";
-import { wireChat, invalidAt, text, use, signed, reply, ticks } from "./helpers/loop-wire.js";
+import { wireChat, invalidAt, plain, text, use, signed, reply, ticks } from "./helpers/loop-wire.js";
 import { NODE } from "./helpers/runtime.js";
 
 for (const kind of ["ask", "permission"]) for (const active of [false, true])
@@ -467,14 +467,16 @@ test("a global briefing switch leaves the warm system alone, even across a later
     configure: cfg => { cfg.sessions = { ...cfg.sessions, defaults: { memory: { briefing } } }; },
     answer: (body, n) => signed(body, n === 1 ? use("initial") : text()),
   }, async chat => {
+    // (changed in the open: the briefing rides the head of the conversation, which stays as it went out too)
     const before = await chat.send("start");
-    assert.ok(JSON.stringify(before.system).includes("filament-memory"));
+    assert.ok(JSON.stringify(before.messages[0]).includes("filament-memory"));
     briefing = false;
     await chat.restart();
     const after = await chat.send("second");
     const edited = await chat.send("change reply length", { settingsPatch: { model: { maxTokens: 8000 } }, sendAsIs: true });
     for (const body of [after, edited]) {
       assert.equal(JSON.stringify(body.system) === JSON.stringify(before.system), true);
+      assert.equal(JSON.stringify(plain(body.messages[0])), JSON.stringify(plain(before.messages[0])));
       assert.equal(invalidAt(body), -1);
     }
     assert.ok(ticks(chat).flatMap(r => r.promptChecks).every(c => !c.unexplained));
@@ -561,19 +563,23 @@ for (const load of ["on-demand", "core"]) test("choosing a held " + load + " con
   });
 });
 
-test("the chat's briefing setting changes the system once and names the change", () => wireChat({
+// (changed in the open: the briefing rides the head of the conversation, so the setting moves that, and the system stays)
+test("the chat's briefing setting changes the head of its conversation once, leaves the system alone, and names the change", () => wireChat({
   answer: (body, n) => signed(body, n === 1 ? use("initial") : text()),
 }, async chat => {
   const before = await chat.send("start");
   const off = await chat.send("disable the briefing", { settingsPatch: { memory: { briefing: false } }, sendAsIs: true });
   const next = await chat.send("next");
-  const carries = body => /filament-memory kind="briefing"/.test(typeof body.system === "string" ? body.system : body.system.map(b => b.text).join("\n"));
+  const carries = body => /filament-memory kind=\\"briefing/.test(JSON.stringify([body.system, body.messages[0]]));
+  const bare = system => JSON.stringify(system, (k, v) => (k === "cache_control" ? undefined : v));
   assert.ok(carries(before));
   assert.equal(carries(off), false);
   assert.equal(invalidAt(off), -1);
+  assert.equal(bare(off.system), bare(before.system));
   assert.equal(JSON.stringify(next.system) === JSON.stringify(off.system), true);
   const checks = ticks(chat).flatMap(r => r.promptChecks);
-  assert.deepEqual(checks.flatMap(c => c.changes.filter(x => x.at.startsWith("system.")).map(x => x.event)), ["settings"]);
+  assert.deepEqual(checks.flatMap(c => c.changes.filter(x => x.at.startsWith("system.")).map(x => x.event)), []);
+  assert.deepEqual(checks.flatMap(c => c.changes.filter(x => x.at.startsWith("messages.0")).map(x => x.event)), ["settings"]);
   assert.ok(checks.every(c => !c.unexplained));
 }));
 
@@ -688,10 +694,11 @@ for (const mode of ["retry", "fold", "summary", "fold with excluded client", "in
       const boundary = rounds.at(-1);
       if (mode === "deferred briefing") {
         assert.ok(!JSON.stringify(rounds[0].system).includes("filament-memory"));
-        // Seated after the standing prompt, in a block of its own, which leaves the standing prompt's mark where it was.
-        assert.equal(boundary.system.length, 2);
-        assert.deepEqual(boundary.system[0], rounds[0].system[0]);
-        assert.match(boundary.system[1].text.slice(0, 48), /^\n\n<filament-memory kind="briefing">/);
+        // Seated at the head of the conversation, which leaves the system as it went out (changed in the open: it was a
+        // block of its own after the standing prompt).
+        const bare = system => JSON.stringify(system, (k, v) => (k === "cache_control" ? undefined : v));
+        assert.equal(bare(boundary.system), bare(rounds[0].system));
+        assert.match(JSON.stringify(boundary.messages[0]), /<filament-memory kind=\\"briefing\\">/);
       }
       if (mode === "summary tools") {
         assert.ok(summary);
@@ -722,7 +729,11 @@ for (const mode of ["retry", "fold", "summary", "fold with excluded client", "in
       }
       assert.deepEqual(Object.keys(chat.archive.getChain(id).meta.briefingSeat), ["harness"]);
       assert.equal(JSON.stringify(boundary.system) === JSON.stringify(next.system), true, "the first warm turn after the fold keeps the system sent at the fold");
-      assert.equal(JSON.stringify(boundary.system).includes("post-fold-omega"), true);
+      // The renewed briefing at the head of the conversation, kept there by the turn after (changed in the open: it closed
+      // the system prompt).
+      assert.equal(JSON.stringify(boundary.messages[0]).includes("post-fold-omega"), true);
+      assert.equal(JSON.stringify(boundary.system).includes("filament-memory"), false);
+      assert.equal(JSON.stringify(plain(next.messages[0])), JSON.stringify(plain(boundary.messages[0])));
       if (instructions) assert.equal(JSON.stringify(boundary.system).includes("v-two"), true);
       assert.deepEqual(ticks(chat).flatMap(r => r.promptChecks || []).filter(c => c.unexplained), []);
     });
@@ -731,12 +742,21 @@ for (const mode of ["retry", "fold", "summary", "fold with excluded client", "in
 
 
 const UPDATED = "Filament was updated: what it tells the agent, or its tools, changed";
-// R2/X13: memory's part moved behind the standing prompt. A chat whose last request went out in the layout before
-// (memory's part first, one text) writes its history again once, as an update, asked first, its reasoning bound to the
-// old prompt left out; a chat with no memory part sends the same bytes, and nothing is said.
+// R2/X13: memory's part moved behind the standing prompt, and its briefing to the head of the conversation since. A chat
+// whose last request went out in the first layout (memory's part first, one text) writes its history again once, as an
+// update, asked first, its reasoning bound to the old prompt left out, and goes out as chats are laid out now; a chat
+// with no memory part sends the same bytes, and nothing is said.
 for (const briefing of [true, false]) {
-  /** The system as the layout before sent it: memory's part, then the standing prompt, one text. @param {any} body */
-  const asBefore = body => body.system.length === 2 ? { ...body, system: body.system[1].text.slice(2) + "\n\n" + body.system[0].text } : body;
+  /**
+   * The request as the first layout sent it: memory's part, then the standing prompt, one text, and the conversation
+   * without the briefing at its head. @param {any} body
+   */
+  const asBefore = body => {
+    const head = body.messages[0].content.find?.((/** @type {any} */ b) => /^<filament-memory kind="briefing">/.test(b.text || ""));
+    if (!head) return body;
+    const messages = [{ ...body.messages[0], content: body.messages[0].content.filter((/** @type {any} */ b) => b !== head) }, ...body.messages.slice(1)];
+    return { ...body, system: head.text + "\n\n" + body.system[0].text, messages };
+  };
   test("a chat whose last request went out in the layout before memory's part followed the standing prompt " + (briefing ? "is asked, then written again once as an update" : "with memory off moves nothing"), () => wireChat({
     strict: true,
     ...(!briefing && { settings: { memory: { enabled: false } } }),
@@ -744,18 +764,22 @@ for (const briefing of [true, false]) {
   }, async chat => {
     const { archive, id } = chat;
     const first = await chat.send("one " + "words ".repeat(800));
-    assert.equal(first.system.length, briefing ? 2 : 1, "memory's part rides a block of its own after the standing prompt");
-    assert.ok(first.system[0].cache_control && !first.system[1]?.cache_control, "the standing prompt holds the system's mark");
-    if (briefing) assert.match(first.system[1].text, /^\n\n<filament-memory kind="briefing">/);
+    // (changed in the open: the briefing rides the head of the conversation, and the layout is 3)
+    assert.equal(first.system.length, 1, "the system is the standing prompt");
+    assert.ok(first.system[0].cache_control, "the standing prompt holds the system's mark");
+    assert.equal(JSON.stringify(first.messages[0]).includes('<filament-memory kind=\\"briefing\\">'), briefing);
     const pin = archive.getChain(id).meta.loopPrefix;
-    assert.equal(pin.layout, 2);
+    assert.equal(pin.layout, 3);
     // What the build before kept: its prefix with no layout, the system's bytes as one text, and the request's print.
     const held = archive.readLoopPrefix(id, pin.hash);
     const { layout: _, ...before } = pin;
     archive.mergeMeta(id, { loopPrefix: { ...before, sent: sha256(JSON.stringify([held.request + held.system, [...held.tools, ...held.memory]])) } });
     const old = JSON.stringify({ type: "text", text: held.request + held.system });
     const print = archive.lastPrompt(id, "harness");
-    archive.keepPrompt(id, "harness", { ...print, system: { chars: 2 + old.length, blocks: ["system:" + createHash("sha256").update(old).digest("base64url").slice(0, 24)] } });
+    // Its first message as it went out then, without the briefing: a print's message is its frame, then its blocks.
+    const at = first.messages[0].content.findIndex(b => /^<filament-memory kind="briefing">/.test(b.text || ""));
+    const messages = print.messages.map((m, i) => (i === 0 && at >= 0 ? m.filter((_, j) => j !== at + 1) : m));
+    archive.keepPrompt(id, "harness", { ...print, messages, system: { chars: 2 + old.length, blocks: ["system:" + createHash("sha256").update(old).digest("base64url").slice(0, 24)] } });
     assert.deepEqual((await chat.app.app.sessions.preview(id, {})).current.printChanged, briefing ? [UPDATED] : []);
     const asked = await chat.app.api(chat.api + "/turns", { method: "POST", body: { stream: false, content: "two" } });
     if (briefing) {
@@ -765,12 +789,14 @@ for (const briefing of [true, false]) {
       assert.deepEqual([q?.why, q?.changes], ["changed", [UPDATED]]);
       await chat.send("two", { sendAsIs: true });
     } else assert.equal(asked.status, 200, await asked.text());
-    assert.equal(archive.getChain(id).meta.loopPrefix.layout, 2, "the prefix is kept in the layout it went out in");
+    // Written again, it goes out as chats are laid out now; one that moved nothing goes on in the layout it went out in.
+    assert.equal(archive.getChain(id).meta.loopPrefix.layout, briefing ? 3 : 2);
     await chat.send("three");
     const checks = ticks(chat).flatMap(r => r.promptChecks || []);
     assert.deepEqual(checks.filter(c => c.unexplained), []);
     const changes = checks.slice(1).flatMap(c => c.changes);
-    assert.deepEqual([...new Set(changes.filter(c => c.at.startsWith("system")).map(c => c.event))], briefing ? ["update"] : [], JSON.stringify(changes));
+    assert.deepEqual([...new Set(changes.filter(c => c.at.startsWith("system") || c.at.startsWith("messages.0")).map(c => c.event))], briefing ? ["update"] : [], JSON.stringify(changes));
+    if (briefing) assert.ok(changes.some(c => c.at.startsWith("messages.0")), JSON.stringify(changes));
     assert.equal(checks.at(-1).changed, 0, "the message after goes on the cache it wrote");
   }));
 }

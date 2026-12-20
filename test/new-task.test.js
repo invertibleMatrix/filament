@@ -251,8 +251,9 @@ describe("which engine a name reaches (NT-D8)", () => {
     assert.match(turn, /const sys = loopSystem\(sysInput\);/, "the loop assembles its prompt through loopSystem");
     assert.match(turn, /let request = prefix\?\.request \?\? sys\.request;/);
     assert.match(turn, /let standing = prefix\?\.system \?\? sys\.standing;/);
-    // A chat's own loop lays memory's part after the standing prompt (`systemSent`); a request from outside, as it came.
-    assert.match(turn, /const fullSystem = forked \? forked\.system : native \? systemSent\(request, standing\) : request \+ standing;/);
+    // A chat's own loop lays its prefix out by the layout it holds (`laidOut`); a request from outside, as it came
+    // (changed in the open: memory's briefing rides the head of the conversation from layout 3).
+    assert.match(turn, /const laidStart = forked \? \{ system: forked\.system, head: "" \} : native \? laidOut\(request, standing, laidAs\) : \{ system: request \+ standing, head: "" \};\n    const fullSystem = laidStart\.system;/);
   });
 });
 

@@ -10,13 +10,14 @@ description: Load it when the person asks what Filament remembers, why it did or
 1. Every conversation is archived word for word (encrypted, `archive.db`); memory learns claims from it with its own
    model at boundaries (a compaction, 30 minutes idle, or on request).
 2. Each request gets a **briefing** (the person's rules first, then facts, the project's items, past sessions) and a
-   short per-message block. Memories whose file is gone are held back. At compaction the native loop keeps the same
-   briefing unless standing items or the dossier version changed. Git status goes with the first message at the start
-   and after compaction. A coding agent holds one briefing until its instructions are replaced.
+   short per-message block. Memories whose file is gone are held back. The native loop sends the briefing at the head
+   of the conversation. After compaction, Filament refreshes task recall and Git status within the briefing budget.
+   Codex, Claude Code and Antigravity receive it alongside the first prompt and once again after compaction.
+   Codex receives it in a temporary developer message outside its standing instructions.
    Codex retains your messages through compaction. Filament sends reports, wake notices and follow-up
    instructions as developer messages. A wake can leave a blank message or “Continue.” in Codex.
-   If Codex refuses history, the request record explains why it went in the user prompt; a refused developer item
-   never goes there: it stays due, and the record says it was not given.
+   If Codex refuses required history or the current job, the request pauses. When a thread fails to reopen,
+   the replacement may receive a bounded local fold of its missing turns. Check the request details for omissions.
    Other open chats in scope get new rules and claims once, about 300 tokens per turn beside recall.
    Your rules come first. After compaction, changes since the current briefing come again.
    A renewed briefing starts a new list. Recall can still find items that did not fit.

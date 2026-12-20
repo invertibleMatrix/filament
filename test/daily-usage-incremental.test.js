@@ -9,6 +9,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DailyUsage } from "../src/services/daily-usage.js";
+import { cacheSaved } from "../src/app/usage-breakdown.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
 /** @type {string[]} */
@@ -87,4 +88,28 @@ test("days past the ceiling leave the file and their kept text with them", async
   const { text, whole } = onDisk(d);
   assert.equal(text, whole);
   assert.equal(Object.keys(JSON.parse(text).days).length, 400);
+});
+
+test("daily savings use write lifetimes when present and preserve earlier rows through reload", async () => {
+  const dataDir = folder();
+  const d = new DailyUsage({ dataDir });
+  const model = "sample";
+  const old = { ...rec(2, model), tokens: { cacheWrite: 1000 } };
+  d.add(old);
+  await d.flush();
+  const again = new DailyUsage({ dataDir });
+  assert.ok(!("writeSplits" in Object.values(again.days)[0]));
+  again.add({ ...old, tokens: { cacheWrite: 1000, cacheWrite1h: 1000 } });
+  again.add({ ...rec(1, model), tokens: { cacheWrite: 3000, cacheWrite30m: 1000, cacheWrite12h: 2000 } });
+  again.add({ ...rec(0, model), tokens: { cacheWrite: 1000, cacheWrite12h: 1000 } });
+  await again.flush();
+  const after = new DailyUsage({ dataDir });
+  const { rows } = after.aggregate();
+  assert.equal(rows.length, 1);
+  const [r] = rows;
+  assert.deepEqual([r.cacheWrite, r.cacheWrite1h, r.cacheWrite30m, r.cacheWrite12h, r.totalTokens], [6000, 1000, 1000, 3000, 6000]);
+  const price = () => ({ [model]: { input: 2, output: 8, cacheRead: 0.2, cacheWrite: 3, cacheWrite12h: 7 } });
+  // Six thousand at the input rate would cost $0.012. Actual writes at 3, 4 and 7 cost $0.031.
+  assert.equal(cacheSaved(rows, price).usd, -0.019);
+  assert.equal(after.list().some(day => "writeSplits" in day), false);
 });

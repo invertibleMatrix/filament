@@ -3006,6 +3006,13 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
 | Cost | Tokens × the price of the model **at that upstream**: each upstream card carries its own prices in its model table (`upstreams[].pricing`), because the same model costs differently at different providers; a model with no price there takes Filament's built-in API rates. On a plan (a subscription) a request pays $0, and the same figure is shown beside it as its list price. Keys are spelled like the model (e.g. `grok-4.6`); the longest matching prefix wins after provider prefixes and date suffixes are removed. A model whose own name ends in an effort word (`qwen3-max`) is priced by its own row; a name carrying an effort lane (`claude-opus-5-xhigh`) finds its model's row by the prefix. When the provider states what it charged in its usage (xAI's `cost_in_usd_ticks`), that figure is used instead and the record says `costSource: provider`. Agent turns billed through a subscription have no cost; Claude Code's own cost figure is used when it reports one. |
 | Context fill | Reported by the agent (Claude Code): used ÷ size, shown on the request and by `/status`. |
 
+On the Responses API, the provider's input count includes cache reads and writes. Filament separates the
+reported counts so each token appears once. For example, a prompt of 12,000 tokens with 4,000 reads and
+7,000 writes has 1,000 new input tokens. A 30-minute or 12-hour breakdown divides the writes by lifetime.
+It adds no tokens. In a model's Pricing section, set **12h write** only if the provider charges a separate
+rate for those writes. Leaving it empty uses the ordinary cache write rate. The cache clock uses the
+reported lifetime when available. Changing the Anthropic cache markers does not set Responses retention.
+
 Where to see them: the Requests page (per request), the Overview (24 hours), the Usage page (per day, per model, per
 upstream, forever), `/status` and `/cost` in a Filament chat, and the tray card. The Usage page's **By client** table
 books each request to the tool that began the work it belongs to: an agent's own model calls and a sub-agent's count
@@ -3200,12 +3207,12 @@ each step. A request with tools of its own is never sent again: its tools are it
    memory says pnpm) is held back as contested, and another project's folder never speaks for this one. Each memory is
    weighed by how sure memory is of it: who said it, how many sessions said it again (`✓3`), whether a correction
    doubted it, how old a thread is. Search still finds what the autopilot held back, with the reason.
-5. *Keeps the briefing stable*. The native loop puts one **briefing** at the end of the system prompt.
-   At compaction it compares the standing items (your rules, facts shared across projects, the project,
-   dossier and procedures) and the dossier version. When those match, it reuses the same briefing,
-   including the original choice of recent sessions and relevant memories. A change to standing memory
-   gives the chat a fresh briefing. A chat opened with Git status in its briefing keeps that text until
-   its next compaction.
+5. *Keeps the briefing stable*. The native loop puts one **briefing** at the head of the conversation: with your
+   first message, and after a compaction with the summary there. The system prompt and the tools then stay the bytes
+   the provider cached when only memory changes. The goal stays in the system prompt. Older native chats move their
+   briefing out of the system prompt once, which can rewrite the cached prefix. After compaction, Filament selects
+   memory again for the current task, even when your saved rules and project notes haven't changed. It measures
+   the tagged briefing against the configured token budget, keeping whole entries that fit.
    **Where things stand** gives a dated Git snapshot with the first message at the start and after
    compaction. The small **per-message block** carries recall for your newest message. Filament puts it
    back in the same place when a client sends the history again. Allow about 4,500 tokens for the briefing
@@ -3216,18 +3223,14 @@ each step. A request with tools of its own is never sent again: its tools are it
    projects. The chat that saved an item already knows it. A sub-agent gets its own brief at launch.
    Changes have a separate allowance of about 300 tokens per turn. Your rules come first, and remaining
    items wait for later turns. A correction names the memory it replaces.
-   A coding agent holds one briefing in its system instructions. A newer one takes their place when the
-   session next receives them. Codex rebuilds those instructions at compaction from its latest thread opening.
+   Codex, Claude Code and Antigravity open without the briefing in their standing instructions. The first prompt
+   receives it separately. A resumed thread keeps the briefing it already received. A Codex thread with a briefing
+   in its standing instructions may retain that copy until compaction.
    Filament sends Git status and memory changes to Codex in a developer message beside your prompt,
    to Claude Code and Copilot with the prompt, and to Antigravity through its hook before the model call.
-   After Claude Code or Codex compacts its own context, memory rebuilds the briefing, and your next message
-   carries it once, in place of the one its instructions hold, when its standing memory changed since. An
-   agent whose compaction Filament has not measured keeps the briefing it opened with. A session can
-   run for days, and your rules and the project's facts move on meanwhile. That point after a compaction is
-   written to the cache fresh anyway, so nothing cached breaks. The agent's next compaction drops it again,
-   so briefings never pile up: Claude Code summarises it, and Codex drops developer messages (it never goes
-   in your message, which Codex keeps). Otherwise, after compaction, Filament repeats the changes made since
-   the briefing the agent holds. A renewed briefing starts a new change list, even when some items did not
+   After a confirmed compaction, the next prompt Filament prepares for Codex or Claude Code receives the fresh
+   briefing once. For Codex this is a temporary developer message. The changed conversation can require new
+   cache writes. A renewed briefing starts a new change list, even when some items did not
    fit. You can still ask about them. Copilot gets the current briefing again. Agents whose compaction behavior remains unmeasured
    keep Git status in their briefing and rely on recall and briefing renewal for new memories.
    Codex keeps your messages through compaction. Filament sends reports and follow-up instructions
@@ -3235,10 +3238,12 @@ each step. A request with tools of its own is never sent again: its tools are it
    can leave a blank message in Codex. On versions where empty input is unverified or refused, the
    short prompt “Continue.” wakes the agent. After an early compaction Filament repeats the unread
    notice. If the turn has ended, only the wake is due.
-   If Codex refuses history, Filament includes it in the user prompt and records why in the request
-   details. If it refuses a developer message, none of Filament's words go in your message: what changed
-   stays due for a later turn and the thread's next open, the turn's record says it was not given, and a
-   turn with nothing of yours does not start. Older messages without an author are treated as
+   If Codex refuses required history or a job, Filament pauses the request, even if you also typed a message.
+   An independent request can continue when only optional context was refused. Filament tracks delivery separately
+   from starting the turn. If the connection breaks before confirmation, it avoids replaying uncertain work.
+   If a thread with an internal summary cannot reopen, Filament can fold missing complete turns from its archive
+   locally, subject to the chat's instant limit and a 20,000-token ceiling. This adds no model call and only runs
+   on replacement. The request details say when history is incomplete. Older messages without an author are treated as
    yours. An agent's own command (`/compact`) goes as you typed it.
 6. *Offers the memory tools* to the model: `filament_memory_search`, `_grep`, `_load`, `_sessions`, `_remember`,
    `_correct`, `_confirm`, `_close`, `_forget`, and `filament_recall`. When the model calls one, Filament runs it and asks the model again before anything reaches
@@ -9113,14 +9118,16 @@ or fork before a later summary, the chat and CLI say when the fork had to leave 
 If a row says Filament couldn’t explain a change, report the round and the first changed address.
 Keep the prompt, tool output and account details private.
 
-Filament's own loop sends its own prompt first and memory's briefing after it, the system's cache mark on its prompt.
-The request after a compaction reads the tools and that prompt from the provider's cache and writes only the renewed
-briefing, the summary and the new message. To check it on real requests, run `filament chats cache <id> --json` after
-a turn that compacted: the `compaction` row's `cacheRead` should be about the size of the chat's tools and prompt, not
-0. In a copy of the data folder, `requests.jsonl` holds the same counts on each record whose `promptRewrites` name
-`compaction`. A 0 there, on a compaction further from the one before than the cache lifetime while the chat stayed
-busy, means the provider let the prompt's own entry run out under longer reads, and wrote it again as every
-compaction did before. A chat that last sent its briefing first is asked once after the update, as for any update.
+The native loop places the briefing at the head of the conversation. When compaction renews it, the tools
+and standing prompt stay eligible for reuse. The provider may still write the new briefing, summary and
+remaining history. Run `filament chats cache <id> --json` after compaction to check the actual counts.
+A low read count alone cannot tell you which part changed or whether a cache entry expired.
+
+When the loop summarizes earlier turns and current rounds together, the two summaries share the current
+plan, tasks and files. A reply needed to understand the next message stays with the earlier summary.
+If a question was waiting for your answer, the loop keeps the answer's memory when it rebuilds history
+and avoids repeating the exchange after folding it. The rewrite log points to the first changed message
+in the request sent to the provider.
 
 When a provider rejects an earlier reasoning signature, the Filament loop makes at most one retry without the
 affected reasoning. The entry shows the first known change, where the refusal occurred and whether the retry

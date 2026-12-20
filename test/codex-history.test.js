@@ -276,7 +276,7 @@ test("a running job never enters the resume file and cancellation unloads it", a
 // (fails before: yes — a job and each of its attempts were saved separately)
 test("Codex leaves no thread or resume key after a refused job or a retry", async () => {
   const { root, upstream, stateFile, sent, records } = profile();
-  Object.assign(upstream.acp.env, { FAKE_CODEX_OVERFLOW_SEEDED: "1" });
+  Object.assign(upstream.acp.env, { FAKE_CODEX_OVERFLOW_SEEDED: "once" });
   const b = new CodexBridge({ stateFile, log: () => {} });
   const at = {
     upstream, sessionPurpose: "job", modelId: "gpt-6-astra", format: "anthropic", cwdHint: root, onEvent: () => {},
@@ -284,7 +284,8 @@ test("Codex leaves no thread or resume key after a refused job or a retry", asyn
   };
   try {
     await assert.rejects(b.run(at), /limit/i);
-    const retried = await b.run({ ...at, conversationId: "own:retry", body: { ...at.body, messages: [
+    const reseed = async () => ({ body: { ...at.body, messages: [{ role: "user", content: "Summary of one" }, { role: "user", content: "two" }] }, headers: {} });
+    const retried = await b.run({ ...at, conversationId: "own:retry", reseed, body: { ...at.body, messages: [
       { role: "user", content: "one" }, { role: "assistant", content: "ok" }, { role: "user", content: "two" },
     ] } });
     assert.equal(retried.stopReason, "end_turn");
@@ -540,7 +541,7 @@ test("a worker keeps its own thread through an idle sweep and cannot attach to a
 // (fails before: yes — the retry left no record of purpose)
 test("an overflow retry keeps the worker on its account and a second account has its own worker", async () => {
   const { root, upstream, sent } = profile(true);
-  Object.assign(upstream.acp.env, { FAKE_CODEX_OVERFLOW_SEEDED: "1" });
+  Object.assign(upstream.acp.env, { FAKE_CODEX_OVERFLOW_SEEDED: "once" });
   const b = new CodexBridge({ log: () => {} });
   const at = {
     upstream, sessionPurpose: "worker", conversationId: "subagent:sa_00000001",
@@ -548,7 +549,8 @@ test("an overflow retry keeps the worker on its account and a second account has
     body: { max_tokens: 100, model: "cx/gpt-6-astra", messages: [{ role: "user", content: "one" }] },
   };
   try {
-    const first = await b.run({ ...at, body: { ...at.body, messages: [...at.body.messages, { role: "assistant", content: "Echo: one" }, { role: "user", content: "two" }] } });
+    const reseed = async () => ({ body: { ...at.body, messages: [{ role: "user", content: "Summary of one" }, { role: "user", content: "two" }] }, headers: {} });
+    const first = await b.run({ ...at, reseed, body: { ...at.body, messages: [...at.body.messages, { role: "assistant", content: "Echo: one" }, { role: "user", content: "two" }] } });
     assert.equal(sent("thread/start").length, 2);
     assert.equal(b.peekByRequest(at)?.sessionPurpose, "worker");
     const other = { ...at, upstream: { ...upstream, id: "second" } };
