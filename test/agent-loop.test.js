@@ -752,7 +752,7 @@ describe("the agent loop", () => {
       const fold = (await eventsOf(r.headers.get("x-filament-request-id"))).find(e => e.type === "compaction" && e.toRound);
       assert.match(fold.fallback, /called a tool/);
       assert.ok(rec.changes.some(n => n.includes(fold.fallback)));
-      assert.match((rec.changes || []).join(" "), /compacted rounds 1–\d+ of this turn at the compaction line, summarized by brain-model \(/, "the transcript's writer, not the cache");
+      assert.match((rec.changes || []).join(" "), /compacted rounds 1–\d+ of this turn at the compaction line, summarized by brain-model, 1 file brought back after it \(/, "the transcript writer and the newest file over 5K");
     } finally {
       await setWindow(200000);
     }

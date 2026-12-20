@@ -107,7 +107,8 @@ describe("Step 4: the owners", () => {
     assert.ok(loop.includes("let made = instant ? instant.pick(comesBack || null) : null;"), "the Instant fold weighs what comes back too");
     assert.ok(head >= 0 && checked > head && pointed > checked && loop.indexOf("convo.splice(workFrom, upTo - workFrom, ...head);", pointed) > pointed, "the head checked with its attachments goes in whole");
     // Composed as a compaction's checkpoint (checkpoint.js): the block that came back, then the sealed list.
-    assert.ok(loop.includes('const comesBack = [back?.text || "", backNow.blocks.find((b) => b.id === "sealed")?.text || ""].filter(Boolean).join("\\n\\n");'), "what came back is the reattached files, plan and graph, then the sealed list");
+    assert.ok(loop.includes('const sealed = backNow.blocks.find((b) => b.id === "sealed")?.text || "";'));
+    assert.ok(loop.includes('const comesBack = [back?.text || "", sealed].filter(Boolean).join("\\n\\n");'), "what came back is the reattached files, plan and graph, then the sealed list");
   });
 });
 

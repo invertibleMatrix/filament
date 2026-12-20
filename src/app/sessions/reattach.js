@@ -8,7 +8,7 @@
 // request after it sends the same bytes and the provider's cache holds.
 // A summary that takes the place of an earlier one reads the turns since that one, and what that one's block brought
 // back (`blockFiles`, `blockPlan`) — never the whole session's work again (HarnessV4_Tasks C29).
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { normalize } from "node:path";
 import { canonicalOf } from "../../core/tool-vocab.js";
 import { estimateTokens, tailWithinTokens } from "../../core/tokens.js";
@@ -27,10 +27,10 @@ import { openedLetters } from "../agent/envelopes.js";
 
 /** The most files that come back, shown or named. */
 export const REATTACH_FILES = 5;
-/** The most one file brought back may weigh; a bigger one is named instead. */
-export const REATTACH_FILE_TOKENS = 5_000;
-/** The block's room: a tenth of the model's window, never more than five whole files' worth. @param {number | null | undefined} window */
-export const reattachBudget = (window) => Math.min(REATTACH_FILES * REATTACH_FILE_TOKENS, Math.floor((Number(window) || 0) / 10));
+const FILE_POOL = 25_000;
+const MAX_READ_BYTES = 200_000;
+/** Each file may use all the room still free in the pool. @param {number | null | undefined} window */
+export const reattachBudget = (window) => Math.max(0, Math.min(FILE_POOL, Math.floor((Number(window) || 0) / 10)));
 
 /** The most of the last reply that comes back after a summary, in tokens as `estimateTokens` counts them: its end, where cut. */
 export const REATTACH_REPLY_TOKENS = 1_500;
@@ -308,9 +308,25 @@ function bringBack(path, { root, rules, redact, fenced }) {
   const kept = outside ? keptWhy(abs, realOf(abs), {}) : "";
   if (kept) return { why: kept };
   const tooBig = { why: `${sizeWords(st.size)}: too big to bring back whole` };
-  // No file of more bytes than eight a token fits; past that it is not even opened.
-  if (st.size > REATTACH_FILE_TOKENS * 8) return tooBig;
-  const bytes = readFileSync(abs);
+  if (st.size > MAX_READ_BYTES) return tooBig;
+  // Read through EOF, even for an empty file. Never bring back a prefix if the file grew after stat.
+  const buffer = Buffer.alloc(st.size + 1);
+  let fd;
+  let n = 0;
+  try {
+    fd = openSync(abs, "r");
+    while (n < buffer.length) {
+      const count = readSync(fd, buffer, n, buffer.length - n, null);
+      if (!count) break;
+      n += count;
+    }
+  } catch {
+    return { why: "could not read it" };
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+  if (n !== st.size) return { why: "changed while being read" };
+  const bytes = buffer.subarray(0, n);
   if (imageTypeOf(bytes)) return { why: "an image" };
   if (bytes.subarray(0, 5).toString("latin1") === "%PDF-") return { why: "a PDF" };
   const raw = bytes.toString("utf8");
@@ -321,7 +337,7 @@ function bringBack(path, { root, rules, redact, fenced }) {
   const lines = text.split("\n");
   if (text.endsWith("\n")) lines.pop();
   const numbered = lines.map((l, i) => lineNumber(i + 1) + l).join("\n");
-  return estimateTokens(numbered) > REATTACH_FILE_TOKENS ? tooBig : { text: numbered };
+  return { text: numbered };
 }
 
 /**
@@ -477,10 +493,11 @@ export function foldedLetters(folded, since) {
  * folder is only named — another machine's agents' chat short of Full access, and a caller that does not say (`bringBack`).
  * @param {{ files: readonly string[], plan: { text: string, status: string }[] | null, graph?: string | null, root: string, rules: readonly import("../agent/rules.js").Rule[], redact: ((text: string) => string) | null, window: number | null | undefined, room?: number | null, read?: BroughtBack | null, open?: readonly string[] | null, ended?: readonly string[] | null, reply?: { text: string, turn: number } | null, skills?: readonly { name: string, turn?: number }[] | null, handover?: { from: string } | null, own?: "now" | "since" | "seed" | null, team?: string | null,
  *   letters?: readonly { id: string, from: string, subject: string, turn: number }[] | null, dismiss?: boolean, recall?: boolean, pointer?: boolean, fenced?: boolean }} o
- * @returns {{ text: string, files: { path: string, shown: boolean, why?: string }[], plan: boolean, graph: boolean, open: number, tokens: number }}
+ * @returns {{ text: string, files: { path: string, shown: boolean, why?: string }[], fileTokens?: number, plan: boolean, graph: boolean, open: number, tokens: number }}
  */
 export function reattachBlock({ files, plan, graph = null, root, rules, redact, window, room = null, read = null, open = null, reply = null, skills = null, handover = null, own = null, letters = null, dismiss = true, recall = true, pointer = false, fenced = true }) {
   let left = room == null ? reattachBudget(window) : Math.min(reattachBudget(window), Math.max(0, Math.floor(Number(room) || 0)));
+  const budget = left;
   /** @type {{ path: string, shown: boolean, why?: string }[]} */
   const listed = [];
   /** @type {string[]} */
@@ -545,13 +562,30 @@ export function reattachBlock({ files, plan, graph = null, root, rules, redact, 
     ? `[Filament handed these over as this chat moved to you from ${handover.from}: ${said}.${listed.some((f) => !f.shown) ? " A file only named was not handed over; read it if you need it." : ""}${opened ? ` What is open is as it stands now: read a command's output or stop it by its id rather than starting it again.${through}` : ""}${skills?.length ? " A skill named was loaded before the move, and its text did not come with it: load it again with Filament's `skill` tool before you follow it." : ""}]`
     : `${pointer ? BACK_LEAD_POINTER : BACK_LEAD}${said}.${listed.some((f) => !f.shown) ? " A file only named was not brought back; read it again if you need it." : ""}${opened ? ` What was open still is unless a later message says it ended: read a command's output or stop it by its id rather than starting it again.${through}` : ""}${skills?.length ? ` A skill named was loaded in the turns ${pointer ? "before it, which are not in this copy" : "the summary stands for, and its text went with them"}: load it again with Filament's \`skill\` tool before you follow it.` : ""}]`;
   const text = [lead, ...parts].join("\n\n");
-  return { text, files: listed, plan: !!plan, graph: !!graph, open: opened?.length ?? 0, tokens: estimateTokens(text) };
+  return { text, files: listed, ...(left < budget && { fileTokens: budget - left }), plan: !!plan, graph: !!graph, open: opened?.length ?? 0, tokens: estimateTokens(text) };
+}
+
+/** Weigh the complete proposed request. If needed, reserve everything except file bodies and repack from the same reads.
+ * @param {(room: number | null) => ReturnType<typeof reattachBlock>} pack
+ * @param {(block: ReturnType<typeof reattachBlock>) => Promise<number>} weigh @param {number} limit */
+export async function fitAttachments(pack, weigh, limit) {
+  let back = pack(null);
+  let sent = await weigh(back);
+  if (sent > limit && back.files.some(f => f.shown)) {
+    const required = pack(0);
+    const base = await weigh(required);
+    if (base >= limit) return { back: required, sent: base };
+    back = pack(limit - base);
+    sent = await weigh(back);
+    if (sent > limit) return { back: required, sent: base };
+  }
+  return { back, sent };
 }
 
 /**
  * What a concurrent summary of this turn's rounds supplies. Only the writer of the earlier turns' attachment
  * needs this information. It stores the difference once so the live request and later replays agree.
- * @typedef {{ files: string[], plan: boolean, graph: boolean, open: boolean, skills: string[], letters: string[] }} RoundCoverage
+ * @typedef {{ files: string[], slots: number, fileTokens: number, workTokens?: number, plan: boolean, graph: boolean, open: boolean, skills: string[], letters: string[] }} RoundCoverage
  */
 
 /**
@@ -565,7 +599,7 @@ export function reattachBlock({ files, plan, graph = null, root, rules, redact, 
  * caller that weighs several cuts at once. `open`: what is still open in the chat now (agent/still-open.js), a line each.
  * @param {{ doc: any, turns: readonly { n: number, work?: any[] }[], toTurn: number, head?: { to_turn?: any, attached?: string | null } | null,
  *   root: string | null | undefined, window: number, graph?: import("../../core/task-graph.js").Graph | null,
- *   kept?: import("../../core/task-graph.js").Kept | null, where?: (() => string | null) | null, read?: BroughtBack | null, open?: readonly string[] | null,
+ *   kept?: import("../../core/task-graph.js").Kept | null, where?: (() => string | null) | null, room?: number | null, read?: BroughtBack | null, open?: readonly string[] | null,
  *   owed?: readonly string[], dismiss?: boolean, pointer?: boolean, fenced?: boolean, rounds?: RoundCoverage | null }} o
  *   `owed`: the letters still waiting for the agent's reply, which `open` names; `dismiss`: whether the agent that reads
  *   the block has Filament's envelope tool; `pointer`: it rides after a coding agent's own compaction that handed no
@@ -573,18 +607,19 @@ export function reattachBlock({ files, plan, graph = null, root, rules, redact, 
  * The block is kept with its compaction and read by whoever reads the history after it, filament_recall theirs or not:
  * it names no tool, and the composer says what recall brings back to a reader that has it (`withRecall`).
  */
-export const backAfterSummary = ({ doc, turns, toTurn, head = null, root, window, graph = null, kept = null, where = null, read = null, open = null, owed = [], dismiss = true, pointer = false, fenced = true, rounds = null }) => {
+export const backAfterSummary = ({ doc, turns, toTurn, head = null, root, window, graph = null, kept = null, where = null, room = null, read = null, open = null, owed = [], dismiss = true, pointer = false, fenced = true, rounds = null }) => {
   const candidates = afterSummaryCandidates(turns, toTurn, head, { owed });
   if (rounds) {
     const files = new Set(rounds.files.map(keyOf));
-    candidates.files = candidates.files.filter(path => !files.has(keyOf(path)));
+    candidates.files = candidates.files.filter(path => !files.has(keyOf(path))).slice(0, Math.max(0, REATTACH_FILES - rounds.slots));
+    room = Math.min(room ?? Infinity, reattachBudget(window) - rounds.fileTokens);
     if (rounds.plan) candidates.plan = null;
     if (rounds.open) open = null;
     candidates.skills = candidates.skills.filter(skill => !rounds.skills.includes(skill.name.toLowerCase()));
     candidates.letters = candidates.letters.filter(letter => !rounds.letters.includes(letter.id));
   }
   const tasks = rounds?.graph ? null : openGraphText(graph, kept, where ? where() : null, { done: true });
-  return reattachBlock({ ...candidates, graph: tasks, root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, read, open, dismiss, recall: false, pointer, fenced });
+  return reattachBlock({ ...candidates, graph: tasks, root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, room, read, open, dismiss, recall: false, pointer, fenced });
 };
 
 /** What a summary's head says filament_recall brings back: the turns it stands for. @param {{ from: number, to: number }} turns */
@@ -659,16 +694,16 @@ export function withRecall(text, turns) {
  * @param {{ doc: any, turns: readonly { n: number, work?: any[], meta?: any }[], head?: { id?: any, to_turn?: any, detail?: any, attached?: string | null } | null,
  *   root: string | null | undefined, window: number, graph?: import("../../core/task-graph.js").Graph | null,
  *   kept?: import("../../core/task-graph.js").Kept | null, where?: (() => string | null) | null, open?: readonly string[] | null, read?: BroughtBack | null, from: string,
- *   whole?: number, owed?: readonly string[], after?: number, recall?: boolean, fenced?: boolean }} o
+ *   room?: number | null, whole?: number, owed?: readonly string[], after?: number, recall?: boolean, fenced?: boolean }} o
  *   `fenced`: no file outside the folder is handed over (`reattachBlock`).
  */
-export const handoverFor = ({ doc, turns, head = null, root, window, graph = null, kept = null, where = null, open = null, read = null, from, whole = 0, owed = [], after = 0, recall = true, fenced = true }) => {
+export const handoverFor = ({ doc, turns, head = null, root, window, graph = null, kept = null, where = null, open = null, room = null, read = null, from, whole = 0, owed = [], after = 0, recall = true, fenced = true }) => {
   const since = Math.max(windowFrom(turns, head) - 1, Number(after) || 0);
   const ns = turns.map((t) => Number(t.n) || 0).filter((n) => n > since).sort((a, b) => a - b);
   const toTurn = whole >= ns.length ? since : ns[ns.length - 1 - whole];
   const { files, plan, skills, letters } = afterSummaryCandidates(turns, toTurn, since ? { to_turn: since } : null, { owed });
   const tasks = openGraphText(graph, kept, where ? where() : null, { done: true });
-  const o = { files, plan, skills, letters, root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, open, read: read ?? new Map(), handover: { from }, recall, fenced };
+  const o = { files, plan, skills, letters, root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, room, open, read: read ?? new Map(), handover: { from }, recall, fenced };
   const block = reattachBlock({ ...o, graph: tasks });
   // The task graph may stand word for word in the history the handover goes with — a summary's block at the head of a
   // fresh session's seed (the owner's of 12-17: a switch's seed said it three times): the handover without it (`held`).

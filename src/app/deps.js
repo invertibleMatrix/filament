@@ -121,6 +121,7 @@
  * @property {Map<string, AbortController>} liveAborts
  *   request id → the controller that stops an in-flight request (the dashboard's stop button)
  * @property {(args: any) => any} plan
+ * @property {import("./provider-count.js").ProviderCounts} [providerCounts]
  *   upstream + shaped request + headers + URL for one candidate, or `{ error }`
  * @property {(input: any, cfg?: any) => any} dryRun
  *   `plan` against the live config or a draft, in the shape the admin API shows

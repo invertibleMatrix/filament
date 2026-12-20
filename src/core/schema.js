@@ -1072,6 +1072,7 @@ export const UPSTREAM = group("An upstream is a place requests are forwarded to.
         cacheWrite: "number",
         cacheWrite12h: "number",
         contextTokens: "number",
+        maxInputTokens: "number",
         maxOutputTokens: "number",
         maxConcurrency: "number",
         keepsThinking: "boolean",

@@ -203,6 +203,10 @@ A coding agent's account is under Settings › Coding agents instead, and every 
 
 ## Endpoints
 
+The native loop can check a committed request with the selected direct OpenAI Responses or Anthropic Messages
+key. This sends the input, including tools, memory and files, to that provider again before a possible block
+or compaction. Counts are free. Drafts, previews, subscriptions, gateways and inbound count requests stay local.
+
 - With the inbound key (unless `server.requireAuth` is off): `POST /v1/messages`, `POST /v1/messages/count_tokens`
   (a local estimate, no provider called), `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/embeddings`,
   `GET /v1/models`; `/messages`, `/chat/completions`, `/responses`, `/embeddings` and `/models` answer without `/v1`

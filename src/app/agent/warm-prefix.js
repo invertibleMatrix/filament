@@ -29,7 +29,7 @@ const relaidBy = (pin, held) => !!pin && !!held?.request && ((pin.layout ?? 1) <
   : pin.layout < SYSTEM_LAYOUT && !!laidOut(held.request, held.system).head);
 
 /** The prefix kept under `hash`, undefined where it is missing or not what was kept. @param {any} archive @param {string} chain @param {string} hash */
-function keptPrefix(archive, chain, hash) {
+export function keptPrefix(archive, chain, hash) {
   try {
     const body = archive.readLoopPrefix(chain, hash);
     if (body && digest(body) === hash) return body;

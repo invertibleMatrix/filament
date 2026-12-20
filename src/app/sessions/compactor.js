@@ -35,7 +35,7 @@ import { SummaryRefusal } from "../../core/failure.js";
 import { POINTER_ACK, SUMMARY_ACK, compactionModelOf, compactionHead, heldStart, isPointer, ownStart, ownStill, pendingRow, pointerLine, summaryGone, summaryStart, copyWindow, earlierOf, earlierSummaries, summarize, summaryOfReply, summaryRequest, readMessages, summaryPieces, transcriptOf, transcriptTokens, transcriptWithin, summaryHead, usableWindow, spanWords, SUMMARY_SHAPE, SUMMARY_ESTIMATE_CEILING } from "./compaction.js";
 import { methodName } from "../../core/context-words.js";
 import { compactedShapeOf } from "./shapes.js";
-import { backAfterSummary } from "./reattach.js";
+import { backAfterSummary, fitAttachments } from "./reattach.js";
 import { placeKeptIn } from "../../core/kept-marks.js";
 import { ownCompactionKey } from "../../core/pointer.js";
 import { ownAfter } from "./agent-line.js";
@@ -665,9 +665,23 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
     const summaryOut = summaryEstimate(wholeTokens, compactions);
     // What comes back after a summary of the turns up to `toTurn` (HarnessV3-AtHome AH-D9 b): weighed with the
     // summary's stand-in here, read again when the summary is written (`backAfter`, each time it is asked).
-    /** @param {number} toTurn */
-    const backAfter = (toTurn, rounds = /** @type {import("./reattach.js").RoundCoverage | null} */ (null)) =>
-      backAfterSummary({ doc, turns, toTurn, head, root, rounds, fenced: !chain || !!agentsFenced?.(chain.id), window: win || ASSUMED_WINDOW, graph: chain?.meta?.graph, kept: chain ? graphKept?.(chain.id) ?? null : null, where: chain && graphWhere ? () => graphWhere(chain.id) : null, open: chain ? stillOpen?.lines(chain.id) ?? null : null, owed: Object.keys(chain?.meta?.letters?.asks || {}) });
+    /** @param {ReturnType<typeof summaryStart>} span @param {number} toTurn @param {string} text @param {import("./reattach.js").RoundCoverage | null} [rounds] @param {boolean} [landing] */
+    const backAfter = async (span, toTurn, text, rounds = null, landing = false) => {
+      const read = new Map();
+      const pack = (/** @type {number | null} */ room) =>
+        backAfterSummary({ doc, turns, toTurn, head, root, rounds, room, read, fenced: !chain || !!agentsFenced?.(chain.id), window: win || ASSUMED_WINDOW, graph: chain?.meta?.graph, kept: chain ? graphKept?.(chain.id) ?? null : null, where: chain && graphWhere ? () => graphWhere(chain.id) : null, open: chain ? stillOpen?.lines(chain.id) ?? null : null, owed: Object.keys(chain?.meta?.letters?.asks || {}) });
+      const weighPack = async (/** @type {ReturnType<typeof pack>} */ back) => {
+        try {
+          return (await measure({ turns, compactions: [...compactions, pendingRow(span, toTurn, text, back.text)] })).sent;
+        } catch (e) {
+          if (!landing) throw e;
+          return 0; // Keep the plan's estimate if the last measurement fails.
+        }
+      };
+      // The session composer weighs the current message, but the loop's rounds follow it on the next request.
+      const limit = Math.min(now - 1, win ? Math.min(usableWindow(win, doc?.context?.compaction) - 1, win - THINKING_MIN) - (rounds?.workTokens || 0) : Infinity);
+      return fitAttachments(pack, weighPack, limit);
+    };
     const last = inWindow[inWindow.length - 1];
     // Weighed as `run` writes it: over a pointer, with the line that says its turns are not in the copy (A11) — but by
     // the session that holds them, from where the pointer's row starts (what was sealed before it in another session
@@ -677,7 +691,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
     const start = holds ? heldStart(head) : plain;
     const toN = last ? last.n : holds ? Number(head.to_turn) : null;
     const summaryAfter = toN != null
-      ? (await measure({ turns, compactions: [...compactions, pendingRow(start, toN, filler(summaryOut), backAfter(toN).text)] })).sent
+      ? (await backAfter(start, toN, filler(summaryOut))).sent
       : cur.sent;
 
     const cache = live ? live.cache : /** @type {CacheState} */ (subagents?.cacheOf?.(chain.id) || null);
@@ -1063,14 +1077,9 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
     // Read now, not when it was weighed: the summary took its time, and the files are what the disk holds when it lands.
     // What the folder holds, as its read came in — waited for a little where it is still under way.
     if (landing && reading) await Promise.race([reading, new Promise((r) => setTimeout(r, MORE_WAIT_MS).unref?.())]);
-    const back = landing ? work.backAfter(toTurn, rounds ? await rounds : null) : null;
-    // What the next request weighs with the summary as it was written — the composition itself, where the plan weighed
-    // a stand-in for it (HarnessV4_Tasks U3-5: the row says what happened, not what was guessed before it). Weighed
-    // before the guard is asked, so nothing waits between the guard and the write. A measure that fails keeps the
-    // plan's figure, said as the estimate it is.
-    const weighed = landing
-      ? await measure({ turns, compactions: [...compactions, pendingRow(start, toTurn, w.text, back?.text)] }).then((x) => Number(x.sent) || null, () => null)
-      : null;
+    const fitted = landing ? await work.backAfter(start, toTurn, w.text, rounds ? await rounds : null, true) : null;
+    const back = fitted?.back;
+    const weighed = Number(fitted?.sent) || null;
     const stop = blocked();
     if (stop) return { ok: false, method: m, status: 409, error: stop };
     // Let go while it wrote: a slice pass ends early with the slices it has, not with an error — the person's word

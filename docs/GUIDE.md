@@ -2569,7 +2569,7 @@ Disk; `verifyPlugin` runs JetBrains' Plugin Verifier, and the **JetBrains plugin
 | Endpoint | Purpose |
 |---|---|
 | `POST /v1/messages` (also `/messages`) | Anthropic Messages, streaming or not. |
-| `POST /v1/messages/count_tokens` | Token count for a request, answered by Filament's local estimate over the session's view — no provider is ever contacted for a count. |
+| `POST /v1/messages/count_tokens` | Filament estimates the request locally using the session's view. This endpoint never contacts a provider. |
 | `POST /v1/chat/completions` (also `/chat/completions`) | OpenAI Chat Completions, streaming or not. |
 | `POST /v1/responses` (also `/responses`) | OpenAI Responses API, streaming or not (translated to Chat Completions and back; the request record says so). |
 | `POST /v1/embeddings` (also `/embeddings`) | Routed by model name to an OpenAI-compatible upstream. |
@@ -2999,7 +2999,7 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
 
 | Number | Where it comes from |
 |---|---|
-| Input, cache read, cache write, output, thinking tokens | The provider's own usage fields in the reply or the stream. For agents: the agent's report when it gives one (Claude Code does); otherwise Filament's own estimate (class-weighted per token type) marked "estimated". Counting is always local — no provider is ever contacted for a count. |
+| Input, cache read, cache write, output, thinking tokens | Usage comes from the provider's reply or stream. For coding agents Filament uses the agent's report when available and marks local estimates as estimated. Free input checks are excluded from usage and cost. |
 | Cache hit rate | cache read ÷ (fresh input + cache read + cache write). |
 | First byte | Time from the request arriving to the first byte of the answer. |
 | Tokens per second | Output tokens ÷ time after the first byte for real streams; ÷ the whole turn for agent turns (their output count covers every internal model call); not rated for replies under 10 tokens or 200 ms. |
@@ -9083,9 +9083,15 @@ older rounds, keeping the newest three or just one. When that alone would leave 
 at the same time by the chat's chosen method. A warm cache lets the same model read both summaries' source material
 from the running turn. The history writer reads through the current request and leaves that request out of
 the summary. When a turn resumes, it includes the work before the pause. The pending call stays with its answer.
-Files brought back take at most a tenth of the line and half of what the summary freed. They come back from wherever
-the agent's reads reach; outside the chat's folder, a file in Filament's data folder, a repository's `.git` or a
-credentials folder, a secret's file and a private key are only named.
+Up to five recent files share the smaller of 25,000 tokens and a tenth of the model's window, subject to the
+room left after the summary, required context and reply reserve. When the loop summarizes its own rounds,
+it also limits file contents to half the space those rounds freed. The two summaries share one file budget.
+One file can use all the remaining space.
+Filament checks the numbered, redacted text and its wrapper, newest file first. It names a file that cannot fit,
+gives the reason and tries the next one. Reads are bounded at 200,000 bytes per file. Each compaction saves the
+files as they were when the summary landed and later requests replay those same bytes.
+The agent's read rules and remote folder restrictions still apply. Outside the chat's folder, Filament only
+names files in its data folder, a repository's `.git` or a credentials folder, secret files and private keys.
 A rounds summary needs a tenth of the line in work it can replace. If the attempt fails, Filament waits for
 another tenth before trying again. Past the model's window it tries with any older work available.
 
@@ -9213,6 +9219,21 @@ for the next request. Use `--unset` in place of the value to return to the defau
 Claude Code controls its own markers. On adapters with per-session settings, Filament requests one hour
 for chats and five minutes for workers, jobs and usage checks. Your Claude Code settings and environment
 take priority. A warm session keeps its opening options.
+
+**Input checks for the native agent loop.** When you send a message, Filament can ask the selected direct API
+for a free input count. This applies to OpenAI Responses (`/v1/responses/input_tokens`) and Anthropic Messages
+(`/v1/messages/count_tokens`) with their own API keys. Large additions, tool results, changes to the request and
+requests near the compaction line can trigger a check, including in a worker. The check sends the model input
+again, including instructions, memory, history, tool definitions and attachments. The provider may receive it
+even if Filament then compacts or blocks the request. Changing the input or account can require another check.
+Filament reuses an identical count only within that operation.
+
+Typing, previews, ordinary small additions well within the window, coding-agent subscriptions, custom servers
+and the local token-count API stay local for counting. Filament reserves at least 1,024 tokens for a reply and
+allows an extra 1% (at least 64 tokens) for Claude's count variance. A failed check falls back to the local
+projection for a clear fit. When the request could overflow, shorten it or compact before continuing.
+`filament chats cache <id>` shows the local projection and provider input check separately from returned usage.
+Only generation contributes to cost and calibration.
 
 The context ring in the typing row shows the share of the window in use and the token count, for example *6% 11K*.
 Under the box, *Cache 99.1%* means the provider read 99.1% of this session's reported prompt tokens from cache.

@@ -442,7 +442,7 @@ export function runRoutes(a) {
         const of = calls === "only" && q.has("parent") ? { round: Number(q.get("round")) || 0, parent: String(q.get("parent")) } : null;
         const page = wantStream ? runs.events(id, { since, limit: PAGE }) : runs.events(id, {
           since, limit: Number(q.get("limit")) || undefined,
-          ...(q.get("cache") === "1" && { types: ["round-cache", "prompt-rewrite", "thinking-refusal"], bodies: false }),
+          ...(q.get("cache") === "1" && { types: ["input-check", "round-cache", "prompt-rewrite", "thinking-refusal"], bodies: false }),
           graphs: q.get("graphs") === "last" ? "last" : "all", calls, of,
         });
         if (!page) return sendJson(res, 404, { error: "no such run" });

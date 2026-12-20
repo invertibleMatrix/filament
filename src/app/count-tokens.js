@@ -1,9 +1,5 @@
 // @ts-check
-// /v1/messages/count_tokens, answered LOCALLY and only locally. Counting must never be a data pump: Anthropic's
-// "free" count endpoint ships the whole conversation out, and OpenAI-compatible providers have no counting
-// endpoint at all — so the owner's rule is no provider is ever contacted for a count. The answer is Filament's own
-// estimate (the same estimator compose, the context stamp and the loop's compaction edge use), over the body as it
-// would go out.
+// The inbound count_tokens API always answers locally. Only committed native turns can check a provider's count.
 import { parseModelSuffix } from "../core/shaping.js";
 import { findRoute, findUpstream } from "../core/routing.js";
 import { errorBody } from "../core/wire/errors.js";

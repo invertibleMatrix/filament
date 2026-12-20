@@ -127,14 +127,16 @@ describe("filament chats, against a running Filament", () => {
     emit({ type: "thinking-refusal", round: 3, at: "messages.99.content.0", verified: false, changed: "violet", removed: 1 });
     const addresses = ["thinking", "tool_choice", "output_config.effort", "input.8.content.0"];
     for (const changed of addresses) emit({ type: "prompt-rewrite", event: "effort", round: 4, changed, cost: 0.1 + 0.2 });
+    emit({ type: "input-check", round: 5, provider: "OpenAI", projected: 34805, counted: 54495, reason: "large", ms: 231, reused: true, text: "violet", input: 99 });
     runs.endRun("main-cache", { status: "done" });
     const filtered = await read("/runs/main-cache/events?cache=1");
     assert.deepEqual(filtered.events.map(e => e.type), ["round-cache", "prompt-rewrite", "thinking-refusal", "round-cache", "thinking-refusal",
-      ...addresses.map(() => "prompt-rewrite")]);
+      ...addresses.map(() => "prompt-rewrite"), "input-check"]);
     const saved = await inspect();
     assert.equal(saved.turn, 1);
-    assert.equal(saved.events.length, 5 + addresses.length);
-    assert.deepEqual(saved.events.slice(5).map(e => e.changed), addresses);
+    assert.equal(saved.events.length, 6 + addresses.length);
+    assert.deepEqual(saved.events.slice(5, -1).map(e => e.changed), addresses);
+    assert.deepEqual(saved.events.at(-1), { type: "input-check", round: 5, provider: "OpenAI", projected: 34805, counted: 54495, reason: "large", ms: 231, reused: true });
     assert.deepEqual(saved.events[0], { type: "round-cache", round: 1, input: 100, cacheRead: 0, cacheWrite: 220 });
     assert.equal(saved.events[1].event, "update");
     assert.equal(saved.events[2].at, "messages.5.content.0");
@@ -148,6 +150,7 @@ describe("filament chats, against a running Filament", () => {
     assert.doesNotMatch(human, /violet/);
     assert.match(human, /messages\.5\.content\.0.*messages\.2\.content\.1/);
     assert.match(human, /210 read.*35 written/);
+    assert.match(human, /Local projection 34805.*OpenAI input count 54495.*large.*231 ms.*reused/);
     assert.match(human, /unverified.*retry failed/i);
     assert.match(human, /effort.*output_config\.effort.*\$0\.30* request total/);
     const agent = start("agent-cache", "coding-agent");

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { touchedFiles, planIn, afterSummaryCandidates, reattachBlock, reattachBudget, blockFiles, blockPlan, unshown, backAfterSummary, handoverFor, withRecall, REATTACH_FILES, REATTACH_FILE_TOKENS, REATTACH_REPLY_TOKENS } from "../src/app/sessions/reattach.js";
+import { touchedFiles, planIn, afterSummaryCandidates, reattachBlock, reattachBudget, blockFiles, blockPlan, unshown, backAfterSummary, handoverFor, withRecall, REATTACH_FILES, REATTACH_REPLY_TOKENS } from "../src/app/sessions/reattach.js";
 import { estimateTokens } from "../src/core/tokens.js";
 import { Archive } from "../src/services/memory/archive.js";
 import { textOfMessage } from "../src/core/messages.js";
@@ -243,14 +243,15 @@ describe("AH-D9 step 3: the block", () => {
     outside = mkdtempSync(join(tmpdir(), "filament-reattach-out-"));
     mkdirSync(join(root, "src"));
     writeFileSync(join(root, "src", "a.js"), "const a = 1;\nexport default a;\n");
-    writeFileSync(join(root, "big.txt"), "word ".repeat(REATTACH_FILE_TOKENS * 2));
+    // Both old fixtures now fit the shared pool. Exercise the independent read bound and the whole pool.
+    writeFileSync(join(root, "big.txt"), "word ".repeat(40001));
     writeFileSync(join(root, "mid.txt"), "word ".repeat(200));
     writeFileSync(join(root, "secret.env"), "TOKEN=abc123\n");
     writeFileSync(join(root, "pic.png"), Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000", "hex"));
     writeFileSync(join(outside, "far.js"), "far away\n");
     for (const n of [1, 2, 3, 4, 5, 6]) writeFileSync(join(root, `f${n}.js`), `file ${n}\n`);
     // Under the bytes a file may weigh before it is read, over the tokens one may weigh once it is numbered.
-    writeFileSync(join(root, "wordy.txt"), "word ".repeat(6000));
+    writeFileSync(join(root, "wordy.txt"), "word ".repeat(26000));
     writeFileSync(join(root, "blob.dat"), Buffer.from([0x41, 0x42, 0x00, 0x43, 0x0a]));
   });
   after(() => {
@@ -259,6 +260,41 @@ describe("AH-D9 step 3: the block", () => {
   });
 
   // (fails before: yes — there was no reattach module)
+  // (fails before: yes — both the 5K token check and the 40,000 byte check discard a file with room to spare)
+  for (const external of [false, true]) for (const words of [6000, 9500]) {
+    test(`a ${external ? "permitted external" : "project"} file of ${words} words can use the shared room`, () => {
+      const path = join(external ? outside : root, "pool.txt");
+      const raw = "abc123 " + "word ".repeat(words) + "last line";
+      writeFileSync(path, raw);
+      assert.equal(Buffer.byteLength(raw) > 40000, words === 9500);
+      assert.ok(estimateTokens(raw) > 5000);
+      const opts = { files: [path, "f1.js"], plan: null, root, rules: [], redact: (/** @type {string} */ s) => s.replace("abc123", "[redacted]"), window: 200_000, fenced: false };
+      const full = reattachBlock(opts);
+      assert.deepEqual(full.files.map(f => f.shown), [true, true]);
+      const handoff = { doc: {}, turns: [turnOf(1, [use("one", "read", { path })])], root, window: opts.window, from: "Claude Code", fenced: false };
+      assert.equal(handoverFor(handoff).files[0].shown, true);
+      assert.equal(handoverFor({ ...handoff, room: 500 }).files[0].shown, false);
+      const first = backAfterSummary({ ...handoff, toTurn: 1 });
+      const second = backAfterSummary({ ...handoff, toTurn: 2, head: { to_turn: 1, attached: first.text } });
+      assert.equal(second.text.split("last line").length, 2, "one copy survives a second compaction");
+      assert.ok(full.text.includes("     1\t[redacted] " + "word ".repeat(words) + "last line\n</file>"));
+      assert.ok(!full.text.includes("abc123"));
+      for (const restriction of [{ room: 500 }, { window: 30_000 }, { rules: [{ tool: "read", pattern: "*pool.txt", verdict: /** @type {const} */ ("ask") }] }]) {
+        const tight = reattachBlock({ ...opts, ...restriction });
+        assert.deepEqual(tight.files.map(f => f.shown), [false, true]);
+        assert.ok(tight.files[0].why && !tight.text.includes("last line"));
+      }
+      if (external) assert.equal(reattachBlock({ ...opts, fenced: true }).files[0].shown, false);
+    });
+  }
+
+  test("summaries written together share their five files and one budget", () => {
+    const turns = [turnOf(1, ["f1.js", "f2.js", "mid.txt"].map(path => use(path, "read", { path })))];
+    const rounds = { files: [], slots: 3, fileTokens: 19900, plan: false, graph: false, open: false, skills: [], letters: [] };
+    const back = backAfterSummary({ doc: {}, turns, toTurn: 1, root, window: 200000, rounds });
+    assert.deepEqual(back.files.map(f => [f.path, f.shown]), [["mid.txt", false], ["f2.js", true]]);
+  });
+
   test("a small file comes back whole, numbered as the read hand numbers it; the plan rides after the files", () => {
     const b = reattachBlock({ files: ["src/a.js"], plan: [{ text: "ship it", status: "doing" }, { text: "tell them", status: "pending" }], root, rules: [], redact: null, window: 200_000 });
     assert.match(b.text, /^\[Filament brought these back after the summary: the files the work used most recently, as they are on disk now, and the plan as it stood\.\]/);
@@ -287,7 +323,7 @@ describe("AH-D9 step 3: the block", () => {
     // (fails before: no — added for the mutants that read a big file whole once it passed the byte check, and read a
     // binary file as text)
     const more = reattachBlock({ files: ["wordy.txt", "blob.dat"], plan: null, root, rules: [], redact: null, window: 200_000 });
-    assert.deepEqual(more.files.map((f) => [f.path, f.why ?? "shown"]), [["wordy.txt", "29 KB: too big to bring back whole"], ["blob.dat", "a binary file"]]);
+    assert.deepEqual(more.files.map((f) => [f.path, f.why ?? "shown"]), [["wordy.txt", "no room to bring it back"], ["blob.dat", "a binary file"]]);
   });
 
   // (fails before: yes — the owner's of 12-19: a chat whose agent works on a project outside its folder (ZSwarm's) got

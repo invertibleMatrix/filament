@@ -324,6 +324,10 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
     };
     const verdict = await judgeReply(ctx, deps, loop, first);
     if (verdict === "next") {
+      if (trail.lastError?.inputBlocked) {
+        failWith(trail.lastError.status, trail.lastError.message, { "x-should-retry": "false" });
+        return "replied";
+      }
       // Where it failed, this candidate with it: told as one that failed before the next only where a next is asked —
       // the last one's failure, a provider out of reach, is the reply's to name.
       const cause = trail.lastError?.cause;

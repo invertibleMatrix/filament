@@ -795,15 +795,16 @@ test("a high floor still permits a fold when another tenth of the line can give 
   assert.equal(archived(out, { role: "user", content: "x".repeat(chars(LINE * 0.7)) }), null);
 });
 
-test("roomy folds still free half a line and restore at most a tenth of the line", async () => {
+test("roomy folds still free half a line and restore at most a tenth of the window", async () => {
   const usable = 20000;
+  const window = 80000;
   const rooms = /** @type {number[]} */ ([]);
   const folds = /** @type {any[]} */ ([]);
   const out = await runAgentTurn(args({
     call: reading({ to: 15 }, []),
     runHand: async () => "z".repeat(14000),
     compact: {
-      ...writer([]), usable, target: usable / 2, window: 200000,
+      ...writer([]), usable, target: usable / 2, window,
       reattach: ({ room }) => {
         rooms.push(Number(room));
         return { files: [], text: "", plan: false, graph: false };
@@ -813,7 +814,7 @@ test("roomy folds still free half a line and restore at most a tenth of the line
   }));
   assert.equal(out.status, "done");
   assert.ok(folds.length >= 2);
-  assert.deepEqual(rooms, folds.map(() => usable / 10));
+  assert.deepEqual(rooms, folds.map(() => window / 10));
   for (const [i, f] of folds.entries()) {
     assert.ok(f.tokensAfter <= usable / 2);
     if (i) assert.ok(f.tokensBefore >= folds[i - 1].tokensAfter + usable / 2);

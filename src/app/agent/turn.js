@@ -27,6 +27,7 @@ import { SYSTEM_LAYOUT, laidOut, loopSystem, systemText, withHead } from "./syst
 import { warmPrefix } from "./warm-prefix.js";
 import { cacheLifetime, ttlMsOf } from "../sessions/cache-clock.js";
 import { applyPrefix, fixedOf, forkBaseOf, profileFor } from "./profile.js";
+import { countWords, guardInput } from "../provider-count.js";
 import { createEnvironmentKeeper } from "./environment.js";
 import { composition } from "../../core/fold.js";
 import { moveNote, toldPatch } from "../../core/move-note.js";
@@ -301,6 +302,7 @@ const TURN_META = Object.freeze(["hooksStarted", "hooksSaid", "mcpSeen", "moves"
  * @property {import("../pipeline/context.js").SwitchHook | null} [switching]  a session's own turn: a change of the
  *   chat's model or effort made while it runs, as the person chose to take it (sessions/service.js `switchHook`)
  * @property {{ ttlMs: number, until: number } | null} [warmCache]
+ * @property {import("../provider-count.js").CountScope | null} [counts]
  * @property {string | null} [lastEndedOn]  a session's own turn: the name the newest turn its history holds ended on, at
  *   its level (pipeline/context.js `lastEndedOn`)
  */
@@ -748,7 +750,7 @@ export function createAgentLoopTurn(deps) {
   }
 
   /** @param {AgentTurnArgs} args */
-  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, composed, runEvents = false, workerChoices = false, earlier = null, weights = null, handover = null, resumeAhead = null, goesOn = null, by = null, unattended = false, switching = null, warmCache = null, lastEndedOn = null }) {
+  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, composed, counts = null, runEvents = false, workerChoices = false, earlier = null, weights = null, handover = null, resumeAhead = null, goesOn = null, by = null, unattended = false, switching = null, warmCache = null, lastEndedOn = null }) {
     /** When this request began: its outcome's time (M7-D48). */
     const startedAt = Date.now();
     /** Why its request was cut: Filament's stop (`cutAll`), else its client's hang-up. */
@@ -803,6 +805,7 @@ export function createAgentLoopTurn(deps) {
     const looks = deps.secondLook || null;
     const saId = String(inboundHeaders["x-filament-subagent"] || "");
     const host = saId ? registry?.hostOf(saId) || null : null;
+    if (host) counts = deps.providerCounts?.() ?? null;
     if (saId && !host) return reject(409, `no sub-agent ${saId} is waiting for its run`);
     // A turn nobody watches — one the person did not begin, one sent unattended, a sub-agent's run — ends an MCP call of
     // a server with no clock of its own once the server falls silent long enough (core/call-clock.js `unwatchedClock`).
@@ -2020,7 +2023,7 @@ export function createAgentLoopTurn(deps) {
      */
     const onAsked = host ? (/** @type {import("../../services/call-waits.js").AskedOf} */ of) => registry?.callsGo(host.id, of) : null;
     /** @type {import("./loop.js").LoopArgs["call"]} */
-    const call = async ({ body: b, turnUser: at = -1, round = 1, reservedUpstream, weights: sending = null, onDelta = null, onCall = null, signal = null, onQueue = null, onMemory = null }) => {
+    const call = async ({ body: b, projection, turnUser: at = -1, round = 1, reservedUpstream, weights: sending = null, onDelta = null, onCall = null, signal = null, onQueue = null, onMemory = null }) => {
       const sentAt = Date.now();
       // The round's own: the turn's profile moves only at a round's start, before the loop reads it (`takeSwitch`), so
       // the one standing now is the one this body was built on.
@@ -2046,6 +2049,15 @@ export function createAgentLoopTurn(deps) {
       // On renewal memory prepares only its own part, which the standing prompt keeps ahead of it.
       const tick = native && refresh ? { ...b, system: standing && request ? request.slice(0, -2) : request } : b;
       const inspectPrompt = history.sending(b, at);
+      const scope = counts;
+      if (scope && projection) {
+        inspectPrompt.guard = (p, changed) => guardInput(scope, p, {
+          ...projection, uncertain: projection.uncertain || changed || refresh || !!host?.fork && round === 1,
+        }, signal ?? clientAbort?.signal ?? null, (reading, reason) => {
+          if (!reading.reused) (rec.changes ||= []).push(countWords(reading, reason, projection.whole));
+          onEvent({ type: "input-check", round, reason, projected: projection.whole, counted: reading.tokens, ms: reading.ms, provider: reading.claude ? "Claude" : "OpenAI", reused: reading.reused });
+        });
+      }
       // Until its first accepted request the turn's message is the newest and still its opening: what memory places there
       // goes ahead of the start's lines and is kept with the opening.
       const newest = b.messages.length - 1;
@@ -2813,15 +2825,17 @@ export function createAgentLoopTurn(deps) {
       // no reply, by this turn's number, which recall brings their words back by — none still owed a reply, which the
       // list names. Dismiss is named only to an agent whose envelope takes it (`dismiss` below): a side agent's does not.
       // Render a letter's recall hint as the composer will for the same reader.
-      reattach: (/** @type {{ files: string[], plan: { text: string, status: string }[] | null, graph: string | null, room?: number | null, letters?: { id: string, from: string, subject: string, turn?: number }[], skills?: string[] | null }} */ o) => {
+      reattach: (/** @type {{ files: string[], plan: { text: string, status: string }[] | null, graph: string | null, room?: number | null, totalRoom?: number, letters?: { id: string, from: string, subject: string, turn?: number }[], skills?: string[] | null }} */ o) => {
         const open = openNow();
         const keys = openFor?.keys(shellOwner.session);
         const turnN = Number(memState?.prep?.turnN) || 0;
         // What it says of what is open is heard once the head that carries it goes in (`heard`), never by a fold not made.
         const heard = () => openFor?.heard(shellOwner.session, /** @type {any} */ (keys));
-        return { heard, ...reattachBlock({
-          ...o,
-          ...(host ? { files: [] } : {}),
+        const pack = (files = o.files, room = o.room) => reattachBlock({
+          files: host ? [] : files,
+          plan: o.plan,
+          graph: o.graph,
+          room,
           letters: !host && turnN > 0 ? (o.letters || []).filter((l) => !open.all.includes(`letter:${l.id}`)).map((l) => ({ ...l, turn: l.turn ?? turnN })) : null,
           // The skills the folded rounds loaded, this turn's: their text went with them (c-compact, 11-10) — named with
           // the turn where it has a number, and alone where it has none (a sub-agent's run, a turn memory keeps no row of).
@@ -2830,11 +2844,14 @@ export function createAgentLoopTurn(deps) {
           rules,
           redact,
           fenced: readsFenced(),
-          window: compact.usable || profile.window || ASSUMED_WINDOW,
+          window: compact.window || profile.window || ASSUMED_WINDOW,
           open: open.lines,
           dismiss: !!openFor,
           recall: !wordsOnly,
-        }) };
+        });
+        const room = !host && o.files.length && o.room && o.totalRoom != null
+          ? Math.min(o.room, Math.max(0, o.totalRoom - pack([], 0).tokens)) : o.room;
+        return { heard, ...pack(o.files, room) };
       },
       // Room in the whole chat (HarnessV4_Tasks C33): the session's own turn has its earlier turns give way by the
       // session's method, a side agent's follow-up its earlier exchanges by itself (`exchangesGiveWay`). A side agent's
@@ -3129,6 +3146,13 @@ export function createAgentLoopTurn(deps) {
         changedTool: name => Object.hasOwn(unavailable, name),
         takeSwitch,
         learnWindow,
+        checkInput: counts ? async (messages, at, signal) => {
+          const reserved = host?.reservation?.upstream ?? switching?.reserved?.upstream;
+          if (!counts?.selected(profile.model, reserved)) return null;
+          const candidate = { ...forkBaseOf(profile), messages: messages.slice() };
+          applyPrefix(candidate, profile);
+          return counts.composed(candidate, signal, { ...tickHeaders, ...ttlHeaders(profile), "x-filament-cache-turn": String(at) }, reserved);
+        } : null,
         reserved: switching?.reserved,
         // Where the turn's first round asks another level than the conversation was last sent at, its message is marked
         // (core/effort-marks.js), and the mark kept with what its start said on it, where that is kept (`keepSaid`).

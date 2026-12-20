@@ -446,6 +446,7 @@ function omissions(was, now, removed, { sentIndex, original, carried }, hiddenTh
 
 /** @typedef {((rec: any, body: any, wire: string, json: string, translated?: number[]) => void) & {
  *   protect?: (body: any, json: string, effortAfter?: number[], canReplan?: boolean) => any,
+ *   guard?: (plan: any, changed: boolean) => Promise<string | null>,
  *   cacheBefore?: number, previousTurn?: number,
  *   expanded?: (indexOf: (at: number) => number, messages: any[]) => void,
  *   trimmed?: boolean, prepare?: (sent: any, provider: string, model: string, converted: boolean, plan?: { rules: any, caps?: any, upstream?: any }) => any,

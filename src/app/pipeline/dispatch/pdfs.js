@@ -22,6 +22,16 @@ import { parseModelSuffix } from "../../../core/shaping.js";
 export const NATIVE_PDF_PAGES = 100;
 /** The most base64 of PDFs one request to Claude carries, inside the 32 MB a request may be. */
 export const NATIVE_PDF_BYTES = 24 * 1024 * 1024;
+
+/** Same attachment selection for a native input check and for generation.
+ * @param {any} body @param {{ native: boolean, model: string, upstream: string, anthropic: boolean, there?: boolean, lent?: boolean }} opts */
+export async function preparedMedia(body, { native, model, upstream, anthropic, there = false, lent = false }) {
+  const why = `the ${MEDIA_BYTES / (1024 * 1024)} MB of pictures, PDFs and files one request carries, the newest first`;
+  const within = await mediaWithin(body, { bytes: MEDIA_BYTES, pdfs: (native || there) && !lent, why, ...(lent ? { pdftotext: null } : {}) });
+  if (!anthropic || lent || there || !carriesPdf(within.body)) return within;
+  const sent = await pdfsAsSent(within.body, { native, why: `${model || "the model"} at ${upstream} is not a Claude model on the Anthropic wire` });
+  return { body: sent.body, notes: [...within.notes, ...sent.notes] };
+}
 /** The most of one PDF's text a message carries; past it, the pages left are named. */
 export const PDF_TEXT_CHARS = 200_000;
 /** PDFs whose text is kept, the least recently sent dropped first: more than a box holds. */

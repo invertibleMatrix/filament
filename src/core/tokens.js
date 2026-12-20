@@ -524,6 +524,10 @@ export const factorKept = (f) => (Number(f) > 0 && Number(f) !== 1 ? Number(f) :
  */
 export const sameFactor = (a, b) => factorKept(a) === factorKept(b);
 
+/** A receipt can describe a prompt dominated by tools. Do not use its discount on a large new block.
+ * @param {number} projected @param {number} plain */
+export const addedTokens = (projected, plain) => plain >= 1024 ? Math.max(plain, projected) : projected;
+
 /**
  * What the provider counted of a turn's newest request. `ratio`, its count over Filament's estimate of it, made at the
  * learned factor `factor` (null: the plain estimate); a receipt that says no factor was written before it was kept,

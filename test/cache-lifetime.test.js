@@ -23,6 +23,7 @@ async function lifetimeApp(t, reply) {
   const origin = "https://api.anthropic.com";
   const real = globalThis.fetch;
   const up = await fakeUpstream(reply);
+  const counts = /** @type {any[]} */ ([]);
   let stop = async () => {};
   t.after(async () => {
     try { await stop(); }
@@ -34,6 +35,11 @@ async function lifetimeApp(t, reply) {
   });
   globalThis.fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.origin === origin && url.pathname === "/v1/messages/count_tokens") {
+      const body = JSON.parse(String(init?.body));
+      counts.push({ body });
+      return Promise.resolve(Response.json({ input_tokens: estimateBodyTokens(body, "request") }));
+    }
     if (url.origin === origin) return real(up.url + url.pathname + url.search, init);
     assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(url.hostname), url.hostname);
     return real(input, init);
@@ -54,13 +60,13 @@ async function lifetimeApp(t, reply) {
     assert.equal(r.status, 200, await r.clone().text());
     return (await r.json()).cache;
   };
-  return { app, up, cwd, open, choose };
+  return { app, up, counts, cwd, open, choose };
 }
 
 test("an Anthropic chat and its fork ask for an hour, an independent worker for five minutes", async t => {
   let fork = false, plain = false;
   let beforeReply = async () => {};
-  const { app, up, open, choose } = await lifetimeApp(t, async call => {
+  const { app, up, counts, open, choose } = await lifetimeApp(t, async call => {
     const { messages, system, model } = call.body;
     const worker = JSON.stringify(system).includes("You are a sub-agent run by Filament");
     const copied = JSON.stringify(messages).includes("from here on you are a sub-agent");
@@ -82,6 +88,7 @@ test("an Anthropic chat and its fork ask for an hour, an independent worker for 
   for (fork of [false, true]) {
     const path = await open();
     assert.deepEqual(await turn(path), [true, fork, true]);
+    assert.deepEqual(counts.map(hour), fork ? [true] : [], "only the fork checks its inherited hour-long prefix");
     const view = await (await app.api(path + "/settings")).json();
     assert.equal(view.usage.last.ttlMs, 3_600_000);
     assert.equal(view.cache.ttl, "1h");
@@ -91,6 +98,7 @@ test("an Anthropic chat and its fork ask for an hour, an independent worker for 
   fork = true;
   beforeReply = async () => { await choose(running, { cacheTtl: "1h" }); };
   assert.deepEqual(await turn(running), [false, false, true], "a fork inherits the request already sent and Now reaches the next round");
+  assert.equal(hour(counts.at(-1)), false, "the second fork counts with the same five-minute markers");
   plain = true;
   const warm = await open();
   await choose(warm, { defaultCacheTtl: "5m" });

@@ -8,7 +8,7 @@
 //
 // Determinism: the same turns, compactions and settings hash give identical bytes, so the provider's cached prefix
 // holds from one turn to the next (D8).
-import { countedHistory, contextRatio, createBlockWeights, DEFAULT_OUTPUT_TOKENS, estimateBodyTokens, factorKept, replyHeadroom, sameFactor, THINKING_MIN } from "../../core/tokens.js";
+import { addedTokens, countedHistory, contextRatio, createBlockWeights, DEFAULT_OUTPUT_TOKENS, estimateBodyTokens, factorKept, replyHeadroom, sameFactor, THINKING_MIN } from "../../core/tokens.js";
 import { personBlocksOf, renderTurn, callsOf, shapePlan, statusResults, pointerResults, lineResults, dedupeResults, rawMessages, compactedShapeOf, answeredPause, withoutNote, VIEW_VERSION } from "./shapes.js";
 import { TURN_BY, byOfTurn } from "../../core/turn-by.js";
 import { AUTHORS, authoredParts, throughWords, withShared } from "../../core/wire/flatten.js";
@@ -120,7 +120,7 @@ const lettersSaid = (msgs, recall) =>
  *   media?: ((messages: any[]) => (block: any) => string | null) | null,
  *   fixed?: number, standing?: (body: any, compactions: any[], openings: Opening[]) => { goalTokens: number, briefingTokens: number },
  *   agentHolds?: boolean,
- *   asks?: boolean,
+ *   asks?: boolean, measured?: number | null,
  *   weights?: import("../../core/tokens.js").BlockWeights | null,
  *   answers?: boolean,
  * }} args
@@ -363,10 +363,12 @@ export async function compose(args) {
   const moved = lane?.fixedTokens != null ? estimatedFixed - lane.fixedTokens : 0;
   const receipt = lane && moved ? { ...lane, input: lane.input + Math.round(ratio * moved), fixedTokens: estimatedFixed } : lane;
   const counted = countedHistory(body.messages.slice(0, -1), receipt, args.native?.thinking);
-  const fixed = counted == null ? estimatedFixed : Math.min(estimatedFixed, counted);
+  const fixed = args.measured != null ? Math.min(estimatedFixed, args.measured) : counted == null ? estimatedFixed : Math.min(estimatedFixed, counted);
   // Count only what the wire carries, at the ratio's factor. The original estimate still shapes the outgoing body.
   const wire = (/** @type {any} */ b) => estimateBodyTokens(b, "conversation", ratioAt, { weights, thinking: args.native?.thinking, media: media ? media(b.messages) : null });
-  const sent = counted == null ? Math.max(0, Math.round((fixed + wire(body)) * ratio) - fixed) : counted - fixed + Math.round(ratio * wire({ messages: [newUser] }));
+  const added = { messages: [newUser] };
+  const sent = args.measured != null ? args.measured - fixed : counted == null ? Math.max(0, Math.round((fixed + wire(body)) * ratio) - fixed) : counted - fixed + addedTokens(
+    Math.round(ratio * wire(added)), estimateBodyTokens(added, "conversation", null, { weights, media: media ? media(added.messages) : null }));
   // The ratio as the loop's rounds and the words carried in weigh by it, at the factor in force: what this request weighs
   // at the ratio's factor over what it weighs at that one — the ratio itself where the factor has not moved.
   const ratioNow = sameFactor(ratioAt, factor)
@@ -424,7 +426,7 @@ export async function compose(args) {
   const headroom = replyHeadroom(window);
   const room = window - whole;
   // Preserve the existing request shape. The loop caps each actual round against the provider count.
-  const shapeRoom = args.native ? window - estimatedFixed - estBody(body) : room;
+  const shapeRoom = args.native && args.measured == null ? window - estimatedFixed - estBody(body) : room;
   if (agentHolds && (needsCompaction || room < THINKING_MIN))
     notes.push(`Filament's copy of the chat weighs ≈${whole.toLocaleString()} of the agent's ${window.toLocaleString()}-token window, ${room < THINKING_MIN ? `leaving under the ${THINKING_MIN.toLocaleString()}-token reply floor` : `past the ${usable.toLocaleString()}-token compaction line`}. ${COPY_WORDS}`);
   if (room < THINKING_MIN) {

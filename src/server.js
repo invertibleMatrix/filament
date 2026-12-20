@@ -24,6 +24,8 @@ import { isAgentUpstream, isMachineUpstream } from "./core/schema.js";
 import { prefixRouteOf } from "./core/providers.js";
 import { modelGroups, planStop, sameIdentity } from "./core/agent-limits.js";
 import { httpDestination } from "./adapters/providers/http.js";
+import { createInputCounter } from "./adapters/providers/input-count.js";
+import { providerCounts } from "./app/provider-count.js";
 import { filamentDestination, forgetOffline } from "./adapters/providers/filament.js";
 import { fetchLimitsLifted } from "./adapters/providers/fetch.js";
 import { UsageStore, redactSecrets } from "./services/records.js";
@@ -2317,6 +2319,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     finish,
     liveAborts,
     plan: (a) => plan(config.get, wireApiFor, a),
+    providerCounts: providerCounts(createInputCounter().ticket, a => plan(config.get, wireApiFor, a), config.get),
     dryRun: (input, draft) => dryRunWith(config.get, wireApiFor, input, draft || config.get()),
     wireApiDetected,
     toolsRefused,
@@ -2544,6 +2547,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // The loop's paused turns: one whose question ended with no answer's turn is let go with its in-process work.
     parks: { letGo: (chainId) => agentLoop.letGo(chainId) },
     previewTools: agentLoop.previewTools,
+    providerCounts: deps.providerCounts,
     runs,
     // The New Task board weighs the reader model by the loop's own refusal rule (HarnessV3-NewTask NT-D6), and the
     // Environment section by the loop's own capture (HarnessV3-SystemPrompt SP-D7).

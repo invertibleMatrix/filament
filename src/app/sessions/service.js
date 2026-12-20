@@ -24,7 +24,7 @@ import { languageServers } from "../../adapters/lsp/servers.js";
 import { redactorOf } from "../../core/redact.js";
 import { AGENT_CACHE_MS, agentCacheClock, cacheClock, cacheLifetime, resumeWords, writtenTtlMs, routeCacheTtl, ttlMsOf } from "./cache-clock.js";
 import { STEERING_HEAD, relayedWords } from "../../core/relay-words.js";
-import { imageBlock } from "../../core/media.js";
+import { imageBlock, mediaIn } from "../../core/media.js";
 import { AGENT_CARRIES, LOOP_CARRIES, carryOn, handedNote, handedOf, lineRoomBy, movedLine, movedOnLine, nextMoveOf, switchWords, wayBy, wayOf } from "./switch-question.js";
 import { askPick, carryPick, chosenKind, resetPick, roomLastResort, switchPick, transferFits } from "../../core/card-picks.js";
 import { hasOpenTasks } from "../../core/task-graph.js";
@@ -53,7 +53,10 @@ import { goalBlockText, goalDeliveryProblem, goalFitProblem } from "../../servic
 import { loopToolArgs, askOf, shownCommand, shownChange, madeChange } from "../agent/tools.js";
 import { browserOffered } from "../agent/browser-tool.js";
 import { agentPrint, loopPrint, printChanges, printWithdraws } from "../agent/prefix.js";
-import { relaidOf } from "../agent/warm-prefix.js";
+import { keptPrefix, relaidOf } from "../agent/warm-prefix.js";
+import { applyPrefix } from "../agent/profile.js";
+import { laidOut } from "../agent/system.js";
+import { countWords, guardedTokens, sizeRisk } from "../provider-count.js";
 import { parallelSetting, promptChoice, promptEdit, writePromptSettings } from "../../services/memory/prompt-settings.js";
 import { kindsDue, markUndoable } from "../agent/subagents.js";
 import { deliveryId } from "../agent-inbox.js";
@@ -73,7 +76,7 @@ import { recoverFold } from "./recover-fold.js";
 import { LINE_MAX, LINE_MIN, SUMMARY_ESTIMATE_CEILING, afterOwnCompaction, compactionBases, compactionHead, compactionsInForce, copyTurns, copyWindow, earlierOf, heldIn, isPointer, linePercentOf, madeDuring, messagesTranscript, ofCopyAlone, ownStill, ownWriter, pendingRow, pointedOf, pointedUnder, sessionsWentOn, summaryGone, summaryStart, summaryTranscript, usableWindow, windowFrom } from "./compaction.js";
 import { adoptOwnMark, markUnkept, ownCompactionRow, readThread } from "./agent-copy.js";
 import { ASSUMED_WINDOW, FORK_MIN_TOKENS, createCompactor, summaryEstimate, learningWords, learningDetail, compactionSettingsOf, foldedTurnsWeight, sameRouteModel } from "./compactor.js";
-import { afterSummaryCandidates, backAfterSummary, handoverFor } from "./reattach.js";
+import { afterSummaryCandidates, backAfterSummary, fitAttachments, handoverFor } from "./reattach.js";
 import { contextRatio, createBlockWeights, estimateBodyTokens, estimateTokens, keepNamed, replyHeadroom, tailWithinTokens, THINKING_MIN } from "../../core/tokens.js";
 import { cacheSaid } from "../../core/cache-facts.js";
 import { teamsSpendOf, usageOf } from "../../services/spend.js";
@@ -633,6 +636,7 @@ export function settingsChangeOfLine(line) {
  *   publish?: ((chainId: string, event: any) => void) | null,
  *   parks?: { letGo: (chainId: string) => void } | null,
  *   previewTools?: (chainId: string, model: string, doc: any, remoteAccess?: string) => readonly any[],
+ *   providerCounts?: import("../provider-count.js").ProviderCounts,
  *   runs?: (Pick<import("../../services/runs.js").RunLog, "hasRun"> & Partial<Pick<import("../../services/runs.js").RunLog, "runningIn" | "events">>) | null,
  *   modelProblem?: ((name: string) => string | null) | null,
  *   backingModelProblem?: ((name: string) => string | null) | null,
@@ -765,7 +769,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, previewTools, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, agentsPaired = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, switchTurn = null, recoveryTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, worktreeSets = null, agentHold = null, accountRoute = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, previewTools, providerCounts, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, agentsPaired = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, switchTurn = null, recoveryTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, worktreeSets = null, agentHold = null, accountRoute = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -1543,18 +1547,33 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const briefing = !!native && eff?.memory?.briefing !== false && !!(chain.briefing || chain.meta?.briefingSeat?.harness?.text);
     const standing = weighStanding(chain, coding, briefing, continued);
     const args = { settings: eff, ...(seed || recallOf(cfg, model)), newUser, model, factor: calibFactorFor(cfg, calib), media, ...(maxTokens > 0 ? { maxTokens } : {}), stream, window, fixed, agentHolds, asks, ...(answers ? { answers: true } : {}) };
-    /** @param {any[]} turns @param {any[]} compactions @param {Formed | null} carry @param {import("./reattach.js").BroughtBack | null} read @param {any} user */
-    const once = async (turns, compactions, carry, read, user) => {
+    /** @param {any[]} turns @param {any[]} compactions @param {Formed | null} carry @param {import("./reattach.js").BroughtBack | null} read @param {any} user @param {number | null} [measured] */
+    const once = async (turns, compactions, carry, read, user, measured = null) => {
       // The PDFs it carries read first: every composition weighs what is sent of them, and counts their pages. Only the
       // turns the copy holds carry any: one its head stands for is never opened (the lead's X12 I1).
       if (media) await readPdfs({ messages: [...copyWindow(turns, compactions).inWindow.flatMap(rawMessages), user] });
-      const block = handover?.((carry ?? seed)?.form ?? null, compactions, read) ?? null;
-      const c = await composeKept({ ...args, newUser: user, ...carry, turns, compactions, standing, native: block || answers ? null : native, fixed: fixed + (block?.tokens || 0) });
+      const cache = handover ? read ?? new Map() : null;
+      const pack = (/** @type {number | null} */ room) => handover?.((carry ?? seed)?.form ?? null, compactions, cache, room) ?? null;
+      let block = pack(null);
+      const composeBlock = () => composeKept({ ...args, measured, newUser: user, ...carry, turns, compactions, standing, native: block || answers ? null : native, fixed: fixed + (block?.tokens || 0) });
+      let c = await composeBlock();
+      if (block?.files.some(f => f.shown)) {
+        const limit = Math.min(c.report.usable - 1, c.report.window - THINKING_MIN);
+        if (c.report.fixedTokens + c.report.sentTokens > limit) {
+          const required = pack(0);
+          block = pack(limit - c.report.fixedTokens - c.report.sentTokens + block.tokens - (required?.tokens || 0));
+          c = await composeBlock();
+          if (c.report.fixedTokens + c.report.sentTokens > limit && block?.files.some(f => f.shown)) {
+            block = required;
+            c = await composeBlock();
+          }
+        }
+      }
       return { ...c, handover: block };
     };
-    /** @param {any[]} turns @param {any[]} compactions @param {Formed | null} [carry] @param {import("./reattach.js").BroughtBack | null} [read] */
-    const run = async (turns, compactions, carry = null, read = null) => {
-      const c = await once(turns, compactions, carry, read, newUser);
+    /** @param {any[]} turns @param {any[]} compactions @param {Formed | null} [carry] @param {import("./reattach.js").BroughtBack | null} [read] @param {number | null} [measured] */
+    const run = async (turns, compactions, carry = null, read = null, measured = null) => {
+      const c = await once(turns, compactions, carry, read, newUser, measured);
       const user = reweigh ? await reweigh(c.report) : null;
       return user ? once(turns, compactions, carry, read, user) : c;
     };
@@ -2211,18 +2230,18 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * what is still open names others' work too (none where the agent goes on in its own session); `whole`: the newest
    * turns it carries whole; `recall`: the side has filament_recall to bring a letter's words back.
    * @param {any} chain @param {any} eff
-   * @param {{ turns: any[], compactions: any[], window: number, others: boolean, whole: number, recall: boolean, from: string, after: number, read?: import("./reattach.js").BroughtBack | null }} o
+   * @param {{ turns: any[], compactions: any[], window: number, others: boolean, whole: number, recall: boolean, from: string, after: number, room?: number | null, read?: import("./reattach.js").BroughtBack | null }} o
    */
-  const handoverOfChat = (chain, eff, { turns, compactions, window, others, whole, recall, from, after, read }) =>
-    handoverFor({ doc: eff, turns: copyTurns(turns, compactions), head: compactionHead(compactions), root: loopRootOf(chain), fenced: !!agentsFenced?.(chain.id), window, graph: chain.meta?.graph, kept: graphKept?.(chain.id) ?? null, where: graphWhere ? () => graphWhere(chain.id, { starting: true }) : null, open: stillOpen?.lines(chain.id, { others }) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}), from, whole, after, recall, read });
+  const handoverOfChat = (chain, eff, { turns, compactions, window, others, whole, recall, from, after, room, read }) =>
+    handoverFor({ doc: eff, turns: copyTurns(turns, compactions), head: compactionHead(compactions), root: loopRootOf(chain), fenced: !!agentsFenced?.(chain.id), window, graph: chain.meta?.graph, kept: graphKept?.(chain.id) ?? null, where: graphWhere ? () => graphWhere(chain.id, { starting: true }) : null, open: stillOpen?.lines(chain.id, { others }) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}), from, whole, after, recall, room, read });
 
   /** Weigh the exact handover with the form that needs it. A fold may already carry some of the files.
    * @param {any} chain @param {any} eff
    * @param {{ source: () => any[], from: string, window: number, recall: boolean, after: number, others?: boolean }} o
    */
   const transferBlock = (chain, eff, { source, from, window, recall, after, others = true }) =>
-    (/** @type {string | null} */ form, /** @type {any[]} */ compactions, /** @type {import("./reattach.js").BroughtBack | null} */ read) =>
-      handoverOfChat(chain, eff, { turns: source(), compactions, window, others, whole: form === "plain" ? Infinity : form === "fold+2" ? 2 : 0, recall, from, after, read });
+    (/** @type {string | null} */ form, /** @type {any[]} */ compactions, /** @type {import("./reattach.js").BroughtBack | null} */ read, room = /** @type {number | null} */ (null)) =>
+      handoverOfChat(chain, eff, { turns: source(), compactions, window, others, whole: form === "plain" ? Infinity : form === "fold+2" ? 2 : 0, recall, from, after, room, read });
 
   /**
    * Peek without acknowledging anything. The transfer estimate and the send must include the same reports.
@@ -5238,6 +5257,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       };
       if (!agentUp) adoptOpenings(archive(), chain, all, viewed);
       /** The composer of this turn's request, its message as it stands (`newUser`). */
+      const counts = chain.meta?.native && !agentUp && !typedCommand ? providerCounts?.() ?? null : null;
       const composerOf = () => measuredCompose(chain, eff, {
         seed: seedOf(eff, settings, agentUp, form),
         continued: goingOn ? newest.meta?.opening : null,
@@ -5260,6 +5280,46 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       let composeWith = composerOf();
       let adapted = adaptForCompose(historyOf(turnsNow), eff, chain, compactions, { loop: !agentUp });
       let c = await composeWith.compose(adapted, compactions);
+      /** @type {typeof c | null} */
+      let checked = null;
+      let measuredSend = false;
+      /** Check only a committed native send. The saved opening and prefix are read into a private copy. */
+      const checkSend = async () => {
+        if (!counts || !print?.held || goingOn || answersLoop || c.handover || fromAgent || fromModel || !counts.selected(inner) || c === checked) return;
+        checked = c;
+        measuredSend = false;
+        const r = c.report;
+        const added = estimateBodyTokens({ messages: [newUser] });
+        const projected = r.fixedTokens + r.sentTokens;
+        const risk = sizeRisk({ whole: projected, added, window: r.window, usable: r.usable, uncertain: !!mediaIn({ messages: [newUser] }).length });
+        if (!risk.reason) return;
+        const pin = archive().metaOf(chain.id, ["loopPrefix"])?.loopPrefix;
+        if (!pin?.hash || pin.unavailable || pin.head !== print.newest || archive().newestCompactionId(chain.id) !== pin.head) return;
+        const saved = keptPrefix(archive(), chain.id, pin.hash);
+        if (!saved || !Array.isArray(saved.tools) || !Array.isArray(saved.memory)) return;
+        const body = { ...c.body, model: inner, messages: structuredClone(c.body.messages) };
+        const past = openingsOf(archive(), chain, { ...c, body }, null);
+        past.restore(body, engineOf(chain, eff).leftOut ? new Set(["recall"]) : null, []);
+        applyPrefix(body, { ...laidOut(saved.request, saved.system, Math.max(2, pin.layout || 1)), tools: saved.tools, memoryTools: saved.memory });
+        const { ttl } = cacheLifetime(cfg, inner, {
+          choice: eff.model?.cacheTtl, defaultTtl: eff.model?.defaultCacheTtl, warmMs: cache?.state === "warm" ? cache.ttlMs : 0,
+        });
+        const reading = await counts.composed(body, live.cancel.signal, {
+          "x-filament-cache-ttl": ttl, "x-filament-cache-turn": String(body.messages.length - 1),
+        });
+        if (live.cancel.signal.aborted) throw refusal(409, "stopped before sending the request");
+        if (!reading) return;
+        const measured = guardedTokens(reading);
+        if (measured != null) {
+          c = await composeWith.compose(adapted, compactions, null, null, measured);
+          checked = c;
+          measuredSend = !reading.claude;
+          c.report.notes.push(countWords(reading, risk.reason, projected));
+        } else {
+          r.notes.push(countWords(reading, risk.reason, projected));
+          if (risk.unsafe) throw refusal(409, "The provider could not count this request. The local estimate leaves too little room to send safely. Shorten the message or compact first.", { needsCompaction: true, estimated: true, sentTokens: projected, usable: r.usable, window: r.window });
+        }
+      };
       /**
        * What waited rides within its budget (`carriedWithin`), weighed in the room the request `c` leaves the reader, and
        * the request composed again where the message carries other words. `held`: what a coding agent's session that goes
@@ -5280,6 +5340,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         c = await composeWith.compose(adapted, compactions);
       };
       await carryInRoom(agentUp && !seeds ? at?.held ?? null : null, true);
+      await checkSend();
       if (driving) checkRound(roundProblem(goalNow, newUser));
       // Include the pending message, files and reports the new session will receive.
       if (askSwitch) {
@@ -5464,6 +5525,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       await carryInRoom(compacted?.ok
         ? agentUp && !seeds && !leftPast && compacted.method === "own" ? Number(compacted.after) || null : null
         : agentUp && !seeds && !leftPast ? at?.held ?? null : null, false);
+      await checkSend();
       // This message again, after the turn it began failed or was cut off: the history holds that try, then the
       // message, and the chat one turn — the try's, in whose row the new one goes on (the archive's `beginTurn`, by
       // the message's key). A coding agent's session, which counts the chat's turns it has seen, is told
@@ -5512,7 +5574,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const sendsWhole = !agentUp || seeds || !!leftPast;
       if (driving && sendsWhole)
         checkRound(goalFitProblem(c.report.sentTokens + c.report.fixedTokens, c.report.window, inner, "history"));
-      if ((c.report.needsCompaction || tooLarge) && !typedCommand && sendsWhole) {
+      // Only the loop can measure a first message with its actual opening and tools. It has no history to compact.
+      const firstCheck = c.report.needsCompaction && !viewed.length && !compactions.length && counts?.eligible({ ...c.body, model: inner });
+      if ((c.report.needsCompaction && !firstCheck || tooLarge) && !typedCommand && sendsWhole) {
         const whole = c.report.sentTokens + c.report.fixedTokens;
         const parts = c.report.fixedTokens ? ` (its prompt and tools${c.report.goalTokens ? " including the goal" : ""} ≈${c.report.fixedTokens.toLocaleString()}, the history ≈${c.report.sentTokens.toLocaleString()})` : "";
         // A fresh agent session says whose copy is weighed and why it is read whole: the meter's figure is what the
@@ -5524,7 +5588,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         // A switch's form goes back with the question (`carry`, HarnessV4_Tasks A7): the answer sends it again, so the
         // form chosen on the switch's card is the one its fresh session carries once room is made — and so is a lost
         // session's, picked on its card or its own (the review of 8bcb358fc).
-        throw refusal(409, `${why} — choose how to make room and send again (Compact and send)${asks ? ", or set context.compaction.mode to auto" : ""}`, { needsCompaction: true, why, sentTokens: whole, usable: c.report.usable, window: c.report.window, estimated: true, reads, cache, ...((switchedIn || lost) && form ? { carry: form } : {}) });
+        throw refusal(409, `${why} — choose how to make room and send again (Compact and send)${asks ? ", or set context.compaction.mode to auto" : ""}`, { needsCompaction: true, why, sentTokens: whole, usable: c.report.usable, window: c.report.window, estimated: !measuredSend, reads, cache, ...((switchedIn || lost) && form ? { carry: form } : {}) });
       }
       // The session the agent can go on no further in, one it is switched back to gone cold or past what it may be handed,
       // or one the person reset, is let go of as the turn goes out (`letsGo`, `backCold`, `backPast`, `leftPast`, `resetAsked`), past every
@@ -5936,6 +6000,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         settings: eff,
         ...(!agentUp && { promptChoice: promptChoice(settings.layers.session, settings.flat) }),
         ...(selected ? { accountRoute: selected } : {}),
+        counts,
         signal: live.cancel.signal,
         // What the turn waits on before its request is sent, said on its lock: memory's lookups, which the page may let
         // go, and a coding agent's start (HarnessV3-FailurePoints §5.1 items 2 and 3).
@@ -10206,7 +10271,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return w.text;
     };
     /** What comes back after the summary of the turns up to `to` (HarnessV3-AtHome AH-D9 b), read from the loop's folder. */
-    const backAfter = (/** @type {number} */ to) => backAfterSummary({ doc: eff, turns: [...byN.values()], toTurn: to, head: headRow, root: loopRootOf(chain), fenced: !!agentsFenced?.(chain.id), window: windowTokens, graph: chain.meta?.graph, kept: graphKept?.(chain.id) ?? null, where: graphWhere ? () => graphWhere(chain.id) : null, open: stillOpen?.lines(chain.id) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}) });
+    const backAfter = (/** @type {number} */ to, /** @type {string} */ text) => {
+      const read = new Map();
+      return fitAttachments(room => backAfterSummary({ room, read, doc: eff, turns: [...byN.values()], toTurn: to, head: headRow, root: loopRootOf(chain), fenced: !!agentsFenced?.(chain.id), window: windowTokens, graph: chain.meta?.graph, kept: graphKept?.(chain.id) ?? null, where: graphWhere ? () => graphWhere(chain.id) : null, open: stillOpen?.lines(chain.id) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}) }),
+        back => weigh(to, text, back), Math.min(target, windowTokens - THINKING_MIN));
+    };
     // What the folder holds, read while the summary is written: the block after it says it.
     void stillOpen?.refresh?.(chain.id);
     /** What the next request weighs with this summary and its block standing — composed, not guessed, and nothing written. */
@@ -10219,14 +10288,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     try {
       let text = await summarizeTo(upTo);
       // The block weighed is the block written: the figure the fit names is the next request's own.
-      let back = backAfter(upTo);
-      let after = await weigh(upTo, text, back);
+      let { back, sent: after } = await backAfter(upTo, text);
       const deeper = after > target ? coverTo(upTo, after - target) : null;
       if (deeper != null) {
         upTo = deeper;
         text = await summarizeTo(upTo);
-        back = backAfter(upTo);
-        after = await weigh(upTo, text, back);
+        ({ back, sent: after } = await backAfter(upTo, text));
       }
       if (stop.signal.aborted) throw refusal(409, "stopped before anything was written");
       if (headTaken(chain, within)) throw refusal(409, "a turn started while /autofit summarized; nothing was written — run it again when the turn ends");

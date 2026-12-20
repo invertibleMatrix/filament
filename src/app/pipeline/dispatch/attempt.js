@@ -10,29 +10,25 @@ import { errorBody } from "../../../core/wire/errors.js";
 import { requestWasAborted } from "../../../services/health.js";
 import { callWaits } from "../../../services/call-waits.js";
 import { recordSource } from "../../../services/records.js";
-import { MEDIA_BYTES } from "../../../core/media.js";
 import { modelsLentTo } from "../../../services/devices.js";
 import { isMachineUpstream } from "../../../core/schema.js";
 import { keptStateNamed } from "../../../core/provider-state.js";
 import { sendJson } from "../respond.js";
 import { providerCause } from "../../../core/provider-cause.js";
 import { networkFailure, saidOf } from "../../../core/failure.js";
-import { carriesPdf, mediaWithin, pdfsAsSent, readsPdfs } from "./pdfs.js";
-
-/** The room a request has for its pictures, PDFs and files, in a note's words (core/media.js MEDIA_BYTES). */
-const MEDIA_ROOM = `the ${MEDIA_BYTES / (1024 * 1024)} MB of pictures, PDFs and files one request carries, the newest first`;
+import { carriesPdf, preparedMedia, readsPdfs } from "./pdfs.js";
 
 /** @typedef {import("../context.js").RequestContext} RequestContext */
 /** @typedef {import("../../deps.js").AppDeps} AppDeps */
 /**
- * @typedef {{ p: any, fw: { res: Response, cleanup: () => void } } | { error: { status: number, message: string } } | { p: any, thrown: any }} AttemptResult
+ * @typedef {{ p: any, fw: { res: Response, cleanup: () => void } } | { error: { status: number, message: string, inputBlocked?: boolean } } | { p: any, thrown: any }} AttemptResult
  *   `fw.cleanup` also releases the concurrency slot
  */
 
 /**
  * The failover bookkeeping one request keeps across its candidates.
  * @typedef {object} FailoverTrail
- * @property {{ status: number, message: string, upstream?: string, retryable?: boolean, cause?: import("../../../core/provider-cause.js").Cause } | null} lastError
+ * @property {{ status: number, message: string, upstream?: string, inputBlocked?: boolean, retryable?: boolean, cause?: import("../../../core/provider-cause.js").Cause } | null} lastError
  *   `upstream` and `retryable` on a provider Filament could not reach: which, and whether its adapter judged another try
  *   worth it — the dispatch's final failure says both (HarnessV3-AtHome AH-F4); `cause`, what the provider's failure
  *   said of its account or its load (core/provider-cause.js), where it answered or could not be reached — none where
@@ -174,14 +170,9 @@ export function createAttempt(
     const kept = there ? keptStateNamed(p.upstreamFormat, p.shaped.body) : "";
     if (kept)
       return { error: { status: 400, message: `${model || "this model"} at ${p.upstream.id} is another machine's, and the request names ${kept}, which this machine's provider keeps on this machine's account: send what it holds instead, or call a model of this machine's` } };
-    const within = await mediaWithin(body, { bytes: MEDIA_BYTES, pdfs: (native || there) && !lent, why: MEDIA_ROOM, ...(lent ? { pdftotext: null } : {}) });
+    const within = await preparedMedia(body, { native, model, upstream: p.upstream.id, anthropic: format === "anthropic", there, lent });
     let sent = within.body;
     const notes = within.notes;
-    if (format === "anthropic" && carriesPdf(sent) && !lent && !there) {
-      const asSent = await pdfsAsSent(sent, { native, why: `${model || "the model"} at ${p.upstream.id} is not a Claude model on the Anthropic wire` });
-      sent = asSent.body;
-      notes.push(...asSent.notes);
-    }
     const before = ctx.inspectPrompt?.cacheBefore;
     if (ctx.inspectPrompt?.prepare) sent = ctx.inspectPrompt.prepare(sent, p.upstream.id, model, sent !== body, p);
     if (sent !== body || before !== ctx.inspectPrompt?.cacheBefore) {
@@ -208,6 +199,11 @@ export function createAttempt(
         if (p.error) return { error: { status: 502, message: p.error } };
         check(false);
       }
+    }
+    if (ctx.inspectPrompt?.guard) {
+      const stop = await ctx.inspectPrompt.guard(p, index > 0 || wireNow != null || sent !== body || !!ctx.inspectPrompt.trimmed);
+      if (stop) return { error: { status: 413, message: stop, inputBlocked: true } };
+      bodyString = JSON.stringify(p.shaped.body);
     }
     p.shaped.changes.push(...notes);
     const { upstream, shaped, headers, url } = p;

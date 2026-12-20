@@ -8,8 +8,16 @@ const location = /^(?:thinking|tool_choice|output_config\.effort|(?:tools|system
 
 // Old servers can return unrelated events. Project only counters and known addresses, including for JSON.
 function cacheEvent(e) {
-  if (!["round-cache", "prompt-rewrite", "thinking-refusal"].includes(e.type)) return null;
+  if (!["input-check", "round-cache", "prompt-rewrite", "thinking-refusal"].includes(e.type)) return null;
   const out = { type: e.type };
+  if (e.type === "input-check") {
+    for (const k of ["round", "projected", "counted", "ms"]) if (Number.isSafeInteger(e[k]) && e[k] >= 0) out[k] = e[k];
+    if (e.counted === null) out.counted = null;
+    if (["Claude", "OpenAI"].includes(e.provider)) out.provider = e.provider;
+    if (["over", "large", "changed", "near"].includes(e.reason)) out.reason = e.reason;
+    out.reused = e.reused === true;
+    return out;
+  }
   for (const key of ["round", "input", "cacheRead", "cacheWrite", "removed"])
     if (Number.isSafeInteger(e[key]) && e[key] >= 0) out[key] = e[key];
   for (const key of ["cost", "writeCost"]) if (Number.isFinite(e[key]) && e[key] >= 0) out[key] = e[key];
@@ -55,6 +63,10 @@ export async function savedCache(client, id) {
 
 export function cacheLine(e) {
   const parts = ["Round " + (e.round ?? "?")];
+  if (e.type === "input-check") {
+    parts.push("Local projection " + e.projected, (e.provider || "Provider") + " input count " + (e.counted ?? "unavailable"), e.reason, e.ms + " ms", e.reused && "reused");
+    return parts.filter(Boolean).join(" · ");
+  }
   if (e.type === "thinking-refusal") {
     parts.push("Reasoning refused", e.at && (e.verified ? e.at : e.at + " (unverified)"));
     parts.push(e.retry === "accepted" ? "Retry accepted" : e.retry === "declined" ? "Retry declined" : e.retry === "failed" ? "Retry failed" : "No retry");

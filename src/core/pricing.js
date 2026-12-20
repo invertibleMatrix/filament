@@ -120,6 +120,9 @@ function pickPricingField(model, upstreamTable, field, { positive = true } = {})
   return best ? best[1] : null;
 }
 
+/** @param {string} model @param {any} upstreamTable */
+export const inputCeiling = (model, upstreamTable) => Math.floor(pickPricingField(model, upstreamTable, "maxInputTokens") || 0);
+
 /**
  * The window the provider's own model listing stated for a name, when discovery captured one: `{ [name]: tokens }`
  * keyed by the endpoint's spelling. An exact (normalized) match wins; else the longest key the name starts with —

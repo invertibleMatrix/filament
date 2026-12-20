@@ -46,11 +46,12 @@ import { MCP_RESOURCES } from "./mcp-resources.js";
 import { BROWSER, actingSite, browserGate } from "./browser-tool.js";
 import { asksGuide, toolGuide } from "./tool-guides.js";
 import { ERRORS_WAIT_MS, LSP, errorsCarded, errorsLedger, errorsOfDiagnostics } from "./lsp-tool.js";
-import { carriesReply, contextRatio, createBlockWeights, estimateBodyTokens, estimateTokens, everyNamed, factorKept, namedCopies } from "../../core/tokens.js";
-import { MediaResult, picturesIn } from "../../core/media.js";
+import { addedTokens, carriesReply, contextRatio, createBlockWeights, estimateBodyTokens, estimateTokens, everyNamed, factorKept, namedCopies, THINKING_MIN } from "../../core/tokens.js";
+import { countWords, guardedTokens, sizeRisk } from "../provider-count.js";
+import { MediaResult, mediaIn, picturesIn } from "../../core/media.js";
 import { detectOverflow } from "../../core/autofit.js";
 import { earlierRounds, foldLead, foldLeadOf, opensWithSummary, roundsHead, roundsLead, roundsSummaryOf, thinkingLine } from "../sessions/compaction.js";
-import { blockFiles, filesWorked, foldedLetters, livePlan, loadedSkills, planIn, touchedFiles, unshown } from "../sessions/reattach.js";
+import { blockFiles, filesWorked, foldedLetters, livePlan, loadedSkills, planIn, reattachBudget, touchedFiles, unshown } from "../sessions/reattach.js";
 import { canClearResult, clearResults, stripThinking } from "../sessions/shapes.js";
 import { foldLines } from "../../core/fold.js";
 import { KEEP_ROUNDS } from "../../services/session-settings.js";
@@ -225,6 +226,7 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {(() => SwitchTaken | null) | null} [takeSwitch]  at each round's start, before the profile is read: takes a
  *   change of the chat's model or effort the person chose to take while the turn runs, moving the profile, and says what
  *   it took, or null
+ * @property {((messages: any[], at: number, signal: AbortSignal | null) => Promise<import("../provider-count.js").Reading | null>) | null} [checkInput]
  * @property {(() => { window: number, source: string | null } | null) | null} [learnWindow]  at each round's start where no
  *   switch was taken: takes the window the turn's model has now where it is not the one the profile weighs by (one saved
  *   on its row, or learned from its provider, while the turn ran), moving the profile's window alone, and says it, or null
@@ -259,7 +261,7 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {string} readerModel  the reader behind delegate_read, "" when it is not offered (parked with a pause)
  * @property {number} [maxTokens]  the per-call output ceiling, where `profile` is not given
  * @property {{ type: string, budget_tokens: number } | null} [thinking]  the request's thinking parameter (the composer's clamp of `model.thinking.budget`), on every round's call, where `profile` is not given
- * @property {{ method?: string | null, stubChars?: number, readRounds?: ((ref: string) => Promise<string | null>) | null, ratio?: number, prior?: number | null, usable: number, window: number, target: number, source: "operator" | "agent" | "endpoint" | "builtin" | "session" | null, fixed: number, factor?: number | null, thinking?: "all" | "signed" | "none", media?: ((messages: any[]) => (block: any) => string | null) | null, self?: boolean, keepRounds?: ((text: string) => Promise<string>) | null, blockedWriter?: (() => boolean) | null, earlier?: ((o: EarlierAsk) => Promise<{ history: any[], ahead?: any[], joins?: boolean, openings?: ReturnType<typeof import("./openings.js").openingsOf>, fromTurn: number, toTurn: number, method: string, note: string } | { error: string }>) | null, summarize: (transcript: string, o: CompactAsk) => Promise<{ text: string, by: string, fork?: boolean, fallback?: string, error?: string }>, reattach?: ((o: { files: string[], plan: { text: string, status: string }[] | null, graph: string | null, room?: number | null, letters?: { id: string, from: string, subject: string, turn?: number }[], skills?: string[] | null }) => { text: string, files: { path: string, shown: boolean }[], plan: boolean, graph: boolean, open?: number, heard?: () => void }) | null } | null} [compact]
+ * @property {{ method?: string | null, stubChars?: number, readRounds?: ((ref: string) => Promise<string | null>) | null, ratio?: number, prior?: number | null, usable: number, window: number, target: number, source: "operator" | "agent" | "endpoint" | "builtin" | "session" | null, fixed: number, factor?: number | null, thinking?: "all" | "signed" | "none", media?: ((messages: any[]) => (block: any) => string | null) | null, self?: boolean, keepRounds?: ((text: string) => Promise<string>) | null, blockedWriter?: (() => boolean) | null, earlier?: ((o: EarlierAsk) => Promise<{ history: any[], ahead?: any[], joins?: boolean, openings?: ReturnType<typeof import("./openings.js").openingsOf>, fromTurn: number, toTurn: number, method: string, note: string } | { error: string }>) | null, summarize: (transcript: string, o: CompactAsk) => Promise<{ text: string, by: string, fork?: boolean, fallback?: string, error?: string }>, reattach?: ((o: { files: string[], plan: { text: string, status: string }[] | null, graph: string | null, room?: number | null, totalRoom?: number, letters?: { id: string, from: string, subject: string, turn?: number }[], skills?: string[] | null }) => { text: string, files: { path: string, shown: boolean }[], fileTokens?: number, plan: boolean, graph: boolean, open?: number, heard?: () => void }) | null } | null} [compact]
  *   the mid-turn compaction (§6.8): `usable` is the token budget the live conversation must fit
  *   (0 = window unknown, the machinery stands down), `target` where a fold aims to land
  *   (half the line, in tokens; 0 = window unknown), `window` the hard context window itself (0 = unknown)
@@ -276,7 +278,7 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   — and `method` the chat's compaction method as it stands each round (null for a side agent): "fold" folds the
  *   turn's rounds with no model call, one line per call at `stubChars`, the originals behind one pointer (`keepRounds`,
  *   read back by `readRounds`)
- * @property {(args: { body: any, turnUser?: number, round?: number, reservedUpstream?: string | null, weights?: import("../../core/tokens.js").BlockWeights | null, onDelta?: ((d: { kind: "text" | "thinking" | "signature", text: string }) => void) | null, onCall?: ((c: { id: string, name: string, text: string }) => void) | null, signal?: AbortSignal | null, onQueue?: ((q: import("../../services/call-waits.js").QueueNews | null) => void) | null, onMemory?: ((c: import("../../services/call-waits.js").MemoryCall) => void) | null }) => Promise<{ ok: boolean, status: number, json: any, id: string | null, upstream?: string | null, sent?: string, retryAfter?: number | null, shouldRetry?: boolean | null, failedBefore?: import("../../core/failure.js").FailedOn[] }>} call
+ * @property {(args: { body: any, projection?: import("../provider-count.js").Projection, turnUser?: number, round?: number, reservedUpstream?: string | null, weights?: import("../../core/tokens.js").BlockWeights | null, onDelta?: ((d: { kind: "text" | "thinking" | "signature", text: string }) => void) | null, onCall?: ((c: { id: string, name: string, text: string }) => void) | null, signal?: AbortSignal | null, onQueue?: ((q: import("../../services/call-waits.js").QueueNews | null) => void) | null, onMemory?: ((c: import("../../services/call-waits.js").MemoryCall) => void) | null }) => Promise<{ ok: boolean, status: number, json: any, id: string | null, upstream?: string | null, sent?: string, retryAfter?: number | null, shouldRetry?: boolean | null, failedBefore?: import("../../core/failure.js").FailedOn[] }>} call
  *   one model call through Filament's own front door; a failure names its provider and what that provider asks of
  *   another try (internal-call.js), which the round's retries read (retry.js); `onQueue` hears the call wait for a
  *   slot at its provider, and get it (HarnessV3-AtHome AH-F5); `onCall` hears each tool call as the model writes it,
@@ -2272,8 +2274,26 @@ async function loopTurn(a, ctl) {
       sealed: sealedNow.length ? sealedListText(sealedNow) : "",
     });
     const parts = backNow.blocks.find((b) => b.id === "back")?.back;
-    const back = parts && compactArg.reattach ? compactArg.reattach({ files: parts.files, plan: parts.plan, graph: parts.graph, room: whole ? Math.floor(Math.min(freed / 2, compactArg.usable > 0 ? compactArg.usable / 10 : Infinity)) : 0, letters: parts.letters, skills: parts.skills }) : null;
-    const comesBack = [back?.text || "", backNow.blocks.find((b) => b.id === "sealed")?.text || ""].filter(Boolean).join("\n\n");
+    const sealed = backNow.blocks.find((b) => b.id === "sealed")?.text || "";
+    let back = null;
+    if (parts && compactArg.reattach) {
+      let room = 0, totalRoom = 0;
+      if (whole && parts.files.length) {
+        const head = roundsHead(lead, sealed || null);
+        // The earlier writer may fail. Reserve the existing prefix until its replacement lands.
+        const before = convo.slice(0, workFrom);
+        const used = estimateConvo(compactArg, [...before, ...head, ...kept]);
+        const hard = compactArg.window > 0 ? compactArg.window - THINKING_MIN : Infinity;
+        const line = compactArg.usable || Infinity;
+        // Do not cross the line with files. If required work already holds there, guard the reply reserve.
+        const limit = Math.round(used * ratio) < line ? Math.min(line - 1, hard) : hard;
+        const pool = compactArg.window > 0 ? reattachBudget(compactArg.window) : Infinity;
+        totalRoom = Math.max(0, Math.min(freed, Math.floor(limit / Math.max(1, ratio)) - used));
+        room = Math.min(pool, Math.floor(freed / 2), totalRoom);
+      }
+      back = compactArg.reattach({ files: parts.files, plan: parts.plan, graph: parts.graph, room, totalRoom, letters: parts.letters, skills: parts.skills });
+    }
+    const comesBack = [back?.text || "", sealed].filter(Boolean).join("\n\n");
     // The summary stands for every round of the work up to `toRound`: an earlier fold's summary is in it.
     let head = roundsHead(lead, comesBack || null);
     let made = instant ? instant.pick(comesBack || null) : null;
@@ -2301,6 +2321,9 @@ async function loopTurn(a, ctl) {
       // kept, before it reads its files and saves its attachment. Wait for it before editing the prefix.
       earlier.covered(back ? {
         files: [...back.files.map(f => f.path), ...touchedFiles(kept)],
+        slots: back.files.length,
+        fileTokens: back.fileTokens || 0,
+        workTokens: Math.ceil(weighConvo([...head, ...kept], compactArg, weights) * Math.max(1, ratio)),
         plan: !!back.plan || !!planIn(kept) || !!planIn(folded),
         graph: !!back.graph,
         open: !!back.open,
@@ -2370,7 +2393,10 @@ async function loopTurn(a, ctl) {
       held += output;
       from++;
     }
-    return held + (from === convo.length ? 0 : Math.round(ratio * weighConvo(convo.slice(from), c, weights, convo)));
+    if (from === convo.length) return held;
+    const tail = convo.slice(from);
+    const next = weighConvo(tail, c, weights, convo);
+    return held + addedTokens(Math.round(ratio * next), c?.factor ? weighConvo(tail, { ...c, factor: null }, weights, convo) : next);
   };
   /** Only rounds since the previous summary count towards the next one. @param {any} c */
   const linePlan = (c, held) => {
@@ -4043,7 +4069,28 @@ async function loopTurn(a, ctl) {
     // it again (as at its start).
     if (comp && (took || learned)) emit({ type: "window", window: comp.window || null, source: comp.source ?? null, usable: comp.usable || null, fixed: comp.fixed || 0 });
     // Measured with no window known too: the meter shows what the round sends, with no line.
-    const convoTokens = comp ? measureConvo(comp) : 0;
+    let convoTokens = comp ? measureConvo(comp) : 0;
+    let projection;
+    if (comp && a.checkInput) {
+      const tail = counted && counted.prefix.every((m, i) => convo[i] === m) ? convo.slice(counted.prefix.length) : convo.slice(workFrom - 1);
+      const added = weighConvo(tail, { ...comp, factor: null }, weights, convo);
+      projection = { whole: convoTokens, added, usable: comp.usable, window: comp.window, uncertain: !!(took || learned || (a.resume || a.goesOn) && !round || mediaIn({ messages: tail }).length) };
+      const risk = sizeRisk(projection);
+      if (risk.reason && (risk.unsafe || risk.reason === "near" || risk.reason === "over")) {
+        const reading = await a.checkInput(convo, workFrom - 1, cut ?? null);
+        if (aborted() || stopCut()) return endCut();
+        if (reading) {
+          notes.push(countWords(reading, risk.reason, convoTokens));
+          const measured = guardedTokens(reading);
+          if (measured != null) {
+            counted = { ...countedPrefix(convo.slice()), input: measured, output: 0, reply: [] };
+            convoTokens = measured;
+          } else if (risk.unsafe) {
+            return endWith("stopped", { kind: "window", text: "The provider could not count the request and the local estimate leaves too little room to continue safely. Compact or shorten it before continuing." });
+          }
+        }
+      }
+    }
     const over = (/** @type {number} */ n) => !!comp && ((comp.usable > 0 && n >= comp.usable) || (comp.window > 0 && n > comp.window));
     const compactRan = over(convoTokens);
     if (!compactRan) lineHeld = false;
@@ -4228,6 +4275,7 @@ async function loopTurn(a, ctl) {
         notes.push(`agent: round ${round} goes without thinking: the window leaves ${cap.toLocaleString()} tokens for the reply, under its ${Number(thinkingParam.budget_tokens).toLocaleString()}-token thinking budget`);
       }
       return call({
+        ...(projection && comp && { projection: { ...projection, whole: compactRan || overflowRetried ? measureConvo(comp) : projection.whole, uncertain: projection.uncertain || compactRan || overflowRetried } }),
         // A model that takes no tools gets no tools field at all (HarnessV4_Tasks E4): some refuse even an empty one.
         body: { model, max_tokens: cap, ...(think ? { thinking: think } : {}), system, messages: convo, ...(tools.length ? { tools } : {}) },
         weights: sending,
