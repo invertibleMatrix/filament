@@ -1409,7 +1409,7 @@ onBus(markHeard);
  * @param {any} msg
  */
 function markHeard(msg) {
-  if (msg?.type !== "subagent-mark" || (msg.mark?.event !== "dispatch" && msg.mark?.event !== "arrival")) return;
+  if (msg?.type !== "subagent-mark" || !["dispatch", "arrival", "worker", "check"].includes(msg.mark?.event)) return;
   const chat = msg.chainId ? chatByChain(String(msg.chainId)) : null;
   if (!chat?.chainId) return;
   const mark = { ...msg.mark, type: "subagent" };

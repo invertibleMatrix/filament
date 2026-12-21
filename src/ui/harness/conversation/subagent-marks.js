@@ -35,7 +35,7 @@ export function followStore(row, onChange, gone) {
  * of the launch on this turn, and where it read the report — at this row ("here") or before a later round (its number).
  * Between turns, `told` and `carriedBy` are the session's: the turn that carried the launch's notice or the report
  * (HarnessV3-FixRound decision 23), after the turn the mark follows (`afterTurn`).
- * @typedef {{ event: "dispatch" | "arrival", agentId: string, exchange: number, description: string, model?: string,
+ * @typedef {{ event: "dispatch" | "arrival" | "worker" | "check", words?: string, agentId: string, exchange: number, description: string, model?: string,
  *   view?: string, may?: string, card?: { tag: string, name: string }, asked?: boolean, handed?: string, handedFiles?: number,
  *   memory?: boolean, pause?: boolean, inform?: boolean, deliver?: boolean,
  *   followUp?: boolean, status?: string, ms?: number, rounds?: number, toolCalls?: number,
@@ -125,6 +125,14 @@ export function arrivalWhere(m, between) {
  * @returns {HTMLElement | null}
  */
 export function subagentMarkRow(m, { between = false, shown } = {}) {
+  if (m.event === "worker") return h("div", { class: "tool-note sub-report sub-mark" }, m.description);
+  if (m.event === "check") {
+    const tone = m.status?.startsWith("passed") ? "tone-ok" : "tone-warn";
+    const elapsed = m.ms ? " · " + formatWorkedFor(m.ms) : "";
+    return h("div", { class: `tool-note sub-report sub-mark check-result ${tone}` },
+      h("span", { class: "sub-mark-text" }, `Check ${m.status} · ${m.description}${elapsed}`),
+      m.words ? h("details", {}, h("summary", {}, "Output"), h("pre", {}, m.words)) : null);
+  }
   if (m.asked) return agentCardRow(m, { follow: (row, onChange, gone) => followStore(row, onChange, gone), shown });
   const name = m.card?.name || "Agent";
   const who = m.description ? `“${m.description}”` : m.agentId;

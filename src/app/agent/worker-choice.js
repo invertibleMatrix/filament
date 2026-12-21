@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 /** @typedef {{ upstream: string, model: string, profile: string | null, inherited: boolean, privateModel?: string }} WorkerPin */
 /** @typedef {{ upstream: string, pin: WorkerPin, verify: () => void }} WorkerReservation */
 /** @typedef {{ description: string, kind: string, model: string, upstream: string, account: string, writes?: boolean, catchUp?: boolean }} WorkerTarget */
-/** @typedef {WorkerTarget & { id: string, chainId: string, at: number, until: number | null, state: "waiting" | "paused" | "checking" | "started" | "expired" | "cancelled" | "failed", agent?: string, error?: string }} WorkerChoice */
+/** @typedef {WorkerTarget & { id: string, chainId: string, at: number, until: number | null, state: "waiting" | "paused" | "checking" | "started" | "expired" | "cancelled" | "failed", agent?: string, history?: string, error?: string }} WorkerChoice */
 /** @typedef {() => null | { ok: true, id: string, target?: WorkerPreview } | { ok: false, error: string }} Start */
 /** @typedef {{ model: string, upstream: string, account: string, history: string | null, version: string, chatChanged?: boolean }} WorkerPreview */
 /** @typedef {{ chainId: string, runId: string | null, view: WorkerTarget, ms: number | null, current?: () => boolean, preview: (model: string) => Promise<WorkerPreview>, prepare: (model: string, version?: string) => Promise<Start | null>, release?: () => void }} Offer */
@@ -133,6 +133,7 @@ export function createWorkerChoices({ now, later, publish, tell }) {
         if (result.target) {
           card.upstream = result.target.upstream;
           card.account = result.target.account;
+        if (result.target.history) card.history = result.target.history;
         }
         finish(entry, "started");
       } catch (e) {

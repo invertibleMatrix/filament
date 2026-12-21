@@ -77,6 +77,7 @@ describe("worker decisions through the chat page", { skip: chromeSkip }, () => {
     const { subagents } = await read("subagents");
     assert.deepEqual(choices.map((/** @type {any} */ c) => [c.id, c.state]), [[cancelled, "cancelled"], [pending, "started"]]);
     assert.equal(subagents.length, 1);
+    await visible("document.body.textContent.includes('Reviewer started on')", "worker start in the chat");
     assert.deepEqual([subagents[0].id, subagents[0].model], [choices[1].agent, "brain-model"]);
   });
 });

@@ -55,6 +55,20 @@ const byClass = (n, cls) => every(n, (x) => String(x.attrs?.class || "").split(/
 
 describe("the machine that launched it", () => {
   // (fails before: yes — a mark said nothing of where its sub-agent ran: "You sent Builder “Run the suite” off · m-1")
+  test("a worker start and a check have their own lines, with output rendered only as text", () => {
+    const doc = stubDocument();
+    try {
+      const render = (/** @type {any} */ m) => /** @type {any} */ (subagentMarkRow(m, { between: true }));
+      const start = render({ event: "worker", description: "Builder started on Work · work/gpt · private history" });
+      assert.match(start.textContent, /Builder started on Work · work\/gpt · private history/);
+      const result = render({ event: "check", status: "failed", description: "node test", ms: 1500, words: "<b>failed</b>" });
+      assert.match(result.textContent, /Check failed · node test/);
+      assert.equal(result.querySelector("summary").textContent, "Output");
+      assert.equal(result.querySelector("pre").textContent, "<b>failed</b>");
+      assert.equal(result.querySelector("pre").querySelector("b"), null);
+    } finally { doc.restore(); }
+  });
+
   test("a remote sub-agent's dispatch and arrival rows say on its machine, its run's dot beside it; a local one's read as before", () => {
     const doc = stubDocument();
     /** @type {Map<string, any>} */

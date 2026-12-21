@@ -992,7 +992,7 @@ const actedBy = (sa, e) => {
  *   never drawn as a row of its own, a kept report the developer sent on ("sent"), which its arrival row reads after
  *   the registry has forgotten the sub-agent, and an answer the developer overruled ("overruled", HarnessV4_Tasks E15
  *   step 3), which that answer's card reads
- * @property {"dispatch" | "arrival" | "sent" | "overruled"} event
+ * @property {"dispatch" | "arrival" | "sent" | "overruled" | "worker" | "check"} event
  * @property {string} agentId
  * @property {number} exchange  which exchange (0 the launch, then each follow-up)
  * @property {string} description
@@ -4424,9 +4424,43 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     consented: (chainId) => ctx?.holdsWriters?.(chainId) !== true,
     warn: (e) => log("warn", `sub-agents: the card for sub-agents that change files: ${String(/** @type {any} */ (e)?.message || e)}`),
   });
+  /** @param {string} chainId @param {Mark} entry */
+  function receipt(chainId, entry) {
+    try {
+      const stored = ctx?.mark?.(chainId, entry);
+      if (stored) events.publish("subagents", { type: "subagent-mark", chainId, mark: stored });
+    } catch {
+      log("warn", `session ${chainId}: could not save the ${entry.event} line`);
+    }
+  }
+
+  /** @param {string} chainId @param {import("./check.js").CheckRun[]} runs */
+  function checkReceipt(chainId, runs) {
+    if (!runs.length) return;
+    const failed = runs.filter(r => r.exit !== 0);
+    const status = runs.some(r => r.stopped) ? "stopped" : failed.length ? "failed" : runs.some(r => r.first) ? "passed after retry" : "passed";
+    const detail = runs.map(r => [
+      r.command, r.first && `First attempt (exit ${r.first.exit}): ${r.first.output || ""}`,
+      `Exit ${r.exit ?? "unknown"} · ${r.ms} ms`, r.output,
+    ].filter(Boolean).join("\n")).join("\n\n");
+    const words = redactSecrets(detail);
+    const description = redactSecrets((failed[0] || runs[0]).command) + (runs.length > 1 ? ` · ${runs.length - failed.length} of ${runs.length} passed` : "");
+    receipt(chainId, { event: "check", agentId: "check_" + randomBytes(8).toString("hex"), at: now(), exchange: 0,
+      description, status, ms: runs.reduce((n, r) => n + r.ms + (r.first?.ms || 0), 0),
+      words: words.length > 4096 ? "…\n" + words.slice(-4096) : words });
+  }
+
   const choices = createWorkerChoices({
     now, later,
-    publish: (choice) => events.publish("subagents", { type: "worker-choice", chainId: choice.chainId, choice }),
+    publish: (choice) => {
+      events.publish("subagents", { type: "worker-choice", chainId: choice.chainId, choice });
+      if (choice.state === "started" && choice.agent) {
+        const where = choice.history === "separate" ? " · private history" : choice.history === "shared" ? " · shared history" : "";
+        const role = choice.kind.charAt(0).toUpperCase() + choice.kind.slice(1);
+        receipt(choice.chainId, { event: "worker", agentId: choice.agent, exchange: 0, at: now(),
+          description: `${role} started on ${choice.account} · ${choice.model}${where}` });
+      }
+    },
     tell: ({ chainId, description, state, agent, model, error }) => {
       const text = agent ? `Worker “${description}” started on ${model} as ${agent}. Its report will arrive here.`
         : `Worker “${description}” did not start. The history choice ${state}.${error ? " " + error : ""} Continue without this worker.`;
@@ -5033,6 +5067,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (r.stopped || r.exit !== 0) break;
     }
     run.progress.check = null;
+    checkReceipt(sa.chainId, done);
     // A stop between two commands leaves the rest unrun, every one before it passed.
     const cut = done.length < commands.length && done.every((r) => r.exit === 0);
     return { ran: true, commands, runs: done, bounces, stopped: done.some((r) => r.stopped) || cut };
@@ -5145,6 +5180,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       await copy.close().catch((/** @type {any} */ e) => log("warn", `session ${chainId}: the check's copy stays at ${copy.root} (${e?.message || e})`));
     }
     // A stop between two commands leaves the rest unrun.
+    checkReceipt(chainId, runs);
     const cut = signal.aborted || runs.some((r) => r.stopped);
     const warning = "warning" in copy ? copy.warning : "";
     return { ran: true, commands: list, runs, bounces: 0, stopped: cut, ...("verification" in copy ? { verification: true } : {}), ...(warning ? { warning } : {}) };
@@ -8897,6 +8933,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         if (ran && "error" in ran) return { r: /** @type {ApplyResult} */ ({ ok: false, error: ran.error }) };
         if (ran?.broke) {
           const { broke, runs } = ran;
+          checkReceipt(chain, runs.map(r => r.after));
           const back = taskBack(sa, broke);
           sa.folderUndone = { command: broke.command, exit: broke.after.exit };
           if (!("n" in back)) sa.folderRed = { ...sa.folderUndone, head };
@@ -8951,6 +8988,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if ("cut" in ran) return unchecked(not.cut);
     if ("error" in ran) return unchecked(not.failed(ran.error));
     const { runs, broke } = ran;
+    checkReceipt(chain, runs.map(r => r.after));
     const reds = new Set(runs.filter((r) => r.after.exit !== 0).map((r) => r.command));
     /** An apply that stands: what passed guards the next, what failed does not, and afterEdits is read each time. */
     const stands = () => {

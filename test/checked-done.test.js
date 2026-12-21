@@ -557,6 +557,8 @@ const checksCopies = (dir) => copiesOf(dir).filter(([name]) => !name.startsWith(
  */
 const registryOver = (dir, { own = true } = {}) => {
   /** @type {any[]} */
+  const marks = [];
+  /** @type {any[]} */
   const ends = [];
   /** @type {{ command: string, root: string }[]} */
   const ran = [];
@@ -588,7 +590,7 @@ const registryOver = (dir, { own = true } = {}) => {
       view: async () => null,
       brief: async () => null,
       modelProblem: () => null,
-      mark: () => null,
+      mark: (chainId, m) => { marks.push({ chainId, ...m }); return null; },
       folderProblem: () => null,
       exchangeEnded: (/** @type {any} */ e) => ends.push(e),
     },
@@ -604,7 +606,7 @@ const registryOver = (dir, { own = true } = {}) => {
       return { ok: true, status: 200, json: { content: [{ type: "text", text: "Reported." }] }, id: runId, upstream: "m", retryAfter: null, shouldRetry: null };
     },
   });
-  return { registry, ends, ran, checks, runs, posts, doc };
+  return { registry, ends, ran, checks, runs, posts, doc, marks };
 };
 
 // (fails before: yes — the registry had no check of the folder of its own)
@@ -618,6 +620,11 @@ test("a check of the folder runs in a worktree of a snapshot — uncommitted wor
   assert.deepEqual(checksCopies(dir), [["check-t1-c1", "free"]], "its copy is given back free, for the next check");
   writeFileSync(join(dir, "parse.js"), PARSE);
   const red = /** @type {any} */ (await r.registry.checkFolder("c1", ["node check.js", "echo after"], { id: "check-t1" }));
+  assert.deepEqual(r.marks.map(m => [m.chainId, m.event, m.status, m.description]), [
+    ["c1", "check", "passed", "node check.js"], ["c1", "check", "failed", "node check.js"],
+  ]);
+  assert.match(r.marks[1].words, /FAIL: 1/);
+  assert.match(r.marks[1].words, /First attempt/);
   assert.deepEqual(red.runs.map((/** @type {any} */ x) => [x.command, x.exit, x.first?.exit, x.output]), [["node check.js", 1, 1, "FAIL: 1"]], "red twice, and what follows is not run");
   const all = /** @type {any} */ (await r.registry.checkFolder("c1", ["node check.js", "echo after"], { id: "check-close", all: true }));
   assert.deepEqual(all.runs.map((/** @type {any} */ x) => [x.command, x.exit]), [["node check.js", 1], ["echo after", 0]]);
@@ -633,8 +640,15 @@ test("a red command that passes on its second run is flaky: both runs are kept",
   r.checks.push(() => ({ exit: 1, output: "timing out", stopped: false }), () => ({ exit: 0, output: "ok", stopped: false }));
   const fl = /** @type {any} */ (await r.registry.checkFolder("c1", ["npm test"], { id: "check-t1" }));
   assert.deepEqual(fl.runs.map((/** @type {any} */ x) => [x.exit, x.first?.exit, x.output]), [[0, 1, "ok"]]);
+  assert.equal(r.marks[0].status, "passed after retry");
+  assert.match(r.marks[0].words, /timing out[\s\S]*ok/);
   assert.equal(r.ran[0].root, r.ran[1].root, "the second run is in the same copy");
   assert.notEqual(r.ran[0].root, dir);
+  r.checks.push(() => ({ exit: null, output: "earlier".repeat(1000) + "end of output", stopped: true }));
+  await r.registry.checkFolder("c1", ["npm test"], { id: "check-t1" });
+  assert.equal(r.marks[1].status, "stopped");
+  assert.ok(r.marks[1].words.length <= 4100);
+  assert.match(r.marks[1].words, /end of output$/);
 });
 
 // (fails before: yes — case 10: nothing said why no check ran)

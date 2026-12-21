@@ -83,6 +83,15 @@ function workerCard(initial, io, reopen, folded) {
   let mode = "private";
   /** @type {Map<string, string>} */
   const picks = new Map();
+  const preference = "filament.worker-choice." + worker.upstream;
+  const remember = h("input", { type: "checkbox" });
+  try {
+    const previous = JSON.parse(localStorage.getItem(preference) || "null");
+    if (previous?.account === worker.account && ["private", "share", "other"].includes(previous.mode)) {
+      mode = previous.mode;
+      if (typeof previous.model === "string") picks.set(mode, previous.model);
+    }
+  } catch { /* A worker can always be chosen without browser storage. */ }
   const el = h("section", { class: "worker-card", "aria-label": role + " history" });
   const summary = h("button", { class: "worker-reopen", type: "button", onclick: reopen });
   const title = h("strong", {}, role + " is waiting");
@@ -95,7 +104,9 @@ function workerCard(initial, io, reopen, folded) {
   const body = h("div", { class: "worker-body" },
     h("div", { class: "worker-head" }, h("span", { class: "worker-lock", html: ICONS.lock, "aria-hidden": "true" }),
       h("div", {}, title, details), close),
-    options, note, h("div", { class: "worker-actions" }, cancel, primary));
+    options,
+    h("label", { class: "worker-remember" }, remember, "Remember this choice for workers on " + worker.account),
+    note, h("div", { class: "worker-actions" }, cancel, primary));
   body.classList.add("hidden");
   el.append(summary, body);
   body.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
@@ -134,11 +145,18 @@ function workerCard(initial, io, reopen, folded) {
     busy = true;
     const focused = el.contains(document.activeElement);
     generation++;
-    primary.disabled = cancel.disabled = true;
+    primary.disabled = cancel.disabled = remember.disabled = true;
+    const save = remember.checked;
+    const selected = mode;
     note.textContent = target ? "Checking the account…" : "Cancelling…";
     try {
       const payload = target ? { answer: "start", model: target.model, version: target.version } : { answer: "cancel" };
       const { choice } = await io.call(base, { method: "POST", body: payload });
+      if (target && save) {
+        try {
+          localStorage.setItem(preference, JSON.stringify({ account: initial.account, mode: selected, model: target.model }));
+        } catch { io.toast("The worker started, but this browser could not save the choice.", "err"); }
+      }
       if (!removed) {
         if (focused && (el.contains(document.activeElement) || document.activeElement === document.body)) io.focus();
         io.toast(target ? role + " started on " + choice.account + " · " + choice.model : role + " cancelled");
@@ -183,6 +201,7 @@ function workerCard(initial, io, reopen, folded) {
     const profile = privateRows.find((r) => !r.workerReady || accountState(r) !== "in");
     const pending = worker.state !== "waiting" || busy;
     cancel.disabled = busy;
+    remember.disabled = pending;
     const focused = options.contains(document.activeElement);
     const selectFocused = document.activeElement?.tagName === "SELECT";
     const models = mode === "private" ? privateModels : mode === "other" ? other : [];

@@ -4318,6 +4318,11 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 }
 .tool-note.sub-report { display: flex; align-items: baseline; gap: 8px; }
 .tool-note.sub-report .subagent-open { margin-left: 0; }
+.check-result { flex-wrap: wrap; }
+.check-result details { min-width: 0; max-width: 100%; }
+.check-result details[open] { flex: 0 0 100%; }
+.check-result summary { cursor: pointer; color: var(--color-sys-blue-text); }
+.check-result pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* The developer's own sub-agents in the transcript: sent off (↗), and back (✓, or ! when it did not finish). */
 .tool-note.sub-mark { display: flex; align-items: baseline; gap: 8px; }

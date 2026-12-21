@@ -7550,6 +7550,8 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   To choose a different account yourself, use **Add account** and pick its model under **Agents run on** in the
   chat's **Agents** tab. A manually added account is never chosen just because you named it Workers.
   A new worker can skip a blocked profile in its list. A follow-up stops if the worker's profile is blocked.
+  **Remember this choice** preselects your choice for workers on that account in this browser. You still review
+  the model and press **Start**. The chat records the account and model that started the worker.
   To let workers appear in your usual Recents, choose **Share worker history…** on that account's menu and
   confirm. **Block shared worker history** stops subsequent worker turns there. Ordinary chats and linked threads
   still use the account you picked for them. On paired machines, check the account where the worker runs. If the
@@ -8756,7 +8758,10 @@ reads: one whose turn would end without it is asked for it once (a coding agent'
 hook as its turn would end, another's in a message after it). Your agent's own tools carry that report tool too, so a fork's tools are its own byte
 for byte; your agent calling it is answered in words. That costs about 500 tokens a request, read from the cache.
 
-**Checks.** A task whose change is kept may carry a **check**: one to five commands that prove it done (`npm test`,
+**Checks.** When Filament checks a task or a worker’s changes, the chat shows the result. Open **Output** to
+read the end of the check log. A pass after a retry says so.
+
+A task whose change is kept may carry a **check**: one to five commands that prove it done (`npm test`,
 `node --test test/money.test.js`), each one command with its parts joined by `&&` alone. Filament runs them itself, and
 done means they passed. A worker's task: its brief lets it run them without asking, in its worktree, and once it
 reports done Filament runs them there; a red one goes back to the worker with the end of its output, twice at most, and

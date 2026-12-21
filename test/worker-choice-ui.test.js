@@ -86,6 +86,24 @@ describe("worker history in Chrome", { skip: chromeSkip }, () => {
     assert.match(await page("toasts[0]"), /started on Workers/);
   });
 
+  test("remembering the worker choice is opt-in, per account and still waits for Start", async () => {
+    await page("reset(); choose('other')");
+    assert.equal(await page("$('.worker-remember input')?.checked"), false);
+    await page("$('.worker-remember input').click(); act()");
+    await page("reset()");
+    assert.equal(await page("$('.worker-option.is-picked input').value"), "other");
+    assert.equal(await page("$('.worker-remember input').checked"), false);
+    assert.deepEqual(await page("calls"), []);
+    await page("rows[0].upstream = 'second'; rows[0].id = 'wc_second'; paint()");
+    assert.equal(await page("$('.worker-option.is-picked input').value"), "private");
+    await page("reset()");
+    await page("act()");
+    await page("reset()");
+    assert.equal(await page("$('.worker-option.is-picked input').value"), "other", "the remembered option outlasts a single worker");
+    await page("localStorage.removeItem('filament.worker-choice.personal'); reset()");
+    assert.equal(await page("$('.worker-option.is-picked input').value"), "private");
+  });
+
   test("the default Codex account has a readable label", async () => {
     await page("reset(); rows[0].account = 'Codex'; rows[0].id = 'wc_default'; paint()");
     assert.equal(await page("$('.worker-option:nth-child(2) strong').textContent"), "Use this Codex profile");

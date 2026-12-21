@@ -827,6 +827,7 @@ button.tg-fold:hover { background: var(--inst-track); }
 .worker-close { margin-left: auto; color: var(--color-foreground-subtle); }
 .worker-head svg { width: 16px; height: 16px; }
 .worker-reopen { width: 100%; padding: 9px 12px; text-align: left; font-size: inherit; color: var(--color-sys-orange-text); border-radius: inherit; }
+.worker-remember { display: flex; gap: 6px; align-items: center; font-size: var(--text-ui-caption); overflow-wrap: anywhere; }
 .worker-hint, .worker-task, .worker-note { display: block; color: var(--color-foreground-subtle); }
 .worker-task { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .worker-option { display: flex; align-items: center; border-radius: 10px; }
