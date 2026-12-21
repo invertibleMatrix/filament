@@ -60,7 +60,7 @@ import { huntBrief } from "./views/task-graph.js";
 import { askOpenAgain, keepSealed, planOf } from "./views/plan.js";
 import { createDecisions, dockKeys } from "./conversation/decisions.js";
 import { asksYou, carryOnWords, ownLast, sentBackWords, yourAsk } from "./lib/agent-words.js";
-import { familyName, locate, prettyModel, priceLine } from "./lib/families.js";
+import { familyName, locate, offeredId, prettyModel, priceLine } from "./lib/families.js";
 import { BTW_STOPPED, NO_SESSION_YET, SIDE_EFFORTS, isGuest, ownGearPaths, rowIcon } from "./lib/side.js";
 import { craftOpenedWords, craftLineOf } from "./lib/craft.js";
 import { chatReleased, chatsToLet, keptOf, noteUnseenTurn, readSince, readsOnShow, releasesWithChat } from "./lib/release.js";
@@ -3500,7 +3500,7 @@ const composer = createComposer(shell.dock, {
           chat.backingTouched = false;
           const metaCard = activeMetaCard(chat);
           if (metaCard?.models?.length) {
-            const first = metaCard.models.find((m) => (state.models || []).some((r) => r.id === m)) || metaCard.models[0];
+            const first = metaCard.models.find((m) => offeredId(state.models, m)) || metaCard.models[0];
             chat.model = first;
             composer.setModel(first);
           }
@@ -3657,7 +3657,7 @@ async function pickOrchestrator(card) {
     composer.setMeta(tag);
     if (hasModels) {
       chat.backingTouched = false;
-      const first = card.models.find((/** @type {string} */ m) => (state.models || []).some((/** @type {any} */ r) => r.id === m)) || card.models[0];
+      const first = card.models.find((/** @type {string} */ m) => offeredId(state.models, m)) || card.models[0];
       chat.model = first;
       startPicked = null;
       composer.setModel(first);
@@ -9409,7 +9409,10 @@ const steerPost = (runId, m) =>
 
 /** A model a coding agent serves: its turns run no loop of Filament's; its run says whether it takes words mid-turn.
  *  @param {string} name */
-const codingAgentModel = (name) => !!state.models.find((/** @type {any} */ m) => m?.id === name)?.codingAgent;
+const codingAgentModel = (name) => {
+  const id = offeredId(state.models, name);
+  return !!id && !!state.models.find((/** @type {any} */ m) => m?.id === id)?.codingAgent;
+};
 
 /**
  * The run is known: the messages held for it go to its mailbox in the order typed, each bubble swapped for the one

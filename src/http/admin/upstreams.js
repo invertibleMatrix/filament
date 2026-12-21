@@ -72,6 +72,7 @@ export function upstreamRoutes(a) {
     persistModelCache,
     discoveryOf,
     ownNames = null,
+    typedAs = null,
     keyedFor = null,
     labelsFor,
     destinationFor,
@@ -225,6 +226,9 @@ export function upstreamRoutes(a) {
           // a typed name is not among them.
           const own = ownNames?.(id);
           if (own) /** @type {any} */ (info).listed = own;
+          // Those of them it lists under a name of its own: offered once, as that row, which the card says (app/models.js).
+          const folded = typedAs?.(id) || {};
+          if (Object.keys(folded).length) /** @type {any} */ (info).typedAs = folded;
           // A Claude Code account on an API key: the names its key offers beyond that list, which the card marks, and
           // why they could not be asked for, which it says in a line (acp/bridge.js `#keyOffers`).
           const keyed = keyedFor?.(id);

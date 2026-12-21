@@ -501,6 +501,10 @@ describe("a new chat's start", () => {
       assert.equal(startModel([{ id: "glm-5.3" }]), "glm-5.3", "gone from the picker: the one used last");
       setNewChatModelPref("");
       assert.equal(startModel([{ id: "kimi-k3" }]), "glm-5.3");
+      // (fails before: yes — the owner's of 12-22: a name typed as a model launched, the agent's own row by now)
+      const opus = { id: "claude-code/opus", upstream: "claude-code", upstreamModel: "opus", label: "Opus 5.6", codingAgent: true };
+      setNewChatModelPref("claude-code/claude-opus-5.6");
+      assert.equal(startModel([{ id: "glm-5.3" }, opus]), "claude-code/opus", "chosen by a name the coding agent lists as its own row: that row");
     } finally {
       delete (/** @type {any} */ (globalThis).localStorage);
     }
@@ -526,6 +530,9 @@ describe("a new chat's start", () => {
       assert.equal(startPickNow(models, "gone/model"), "", "the catalogue offers it not and nothing was used last: let go, for the first offered");
       rememberModel("glm-5.3");
       assert.equal(startPickNow(models, "gone/model"), "glm-5.3", "or the one used last");
+      state.config = { ui: { newChatModel: "claude-code/claude-opus-5.6" } };
+      const opus = { id: "claude-code/opus", upstream: "claude-code", upstreamModel: "opus", label: "Opus 5.6", codingAgent: true };
+      assert.equal(startPickNow([...models, opus], "glm-5.3"), "claude-code/opus", "a coding agent's model by the name it was typed as");
     } finally {
       state.config = config;
       delete (/** @type {any} */ (globalThis).localStorage);

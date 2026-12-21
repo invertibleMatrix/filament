@@ -2,6 +2,7 @@
 import { ui } from "../runtime.js";
 import { capsLoader, capChips, capLegend, sourceLong, familyWindowWords, spelledWords, fmtPrice, normPrice } from "../lib/model-caps.js";
 import { openTune } from "../lib/model-tune.js";
+import { ownModelOf } from "../lib/own-model.js";
 import { providerFor, prefixRouteOf, prefixProblem, freePrefix, fieldsOf, fillUrl, placeholders, billingAt, keptHeaderWords } from "../lib/providers.js";
 import { providerAdd } from "./provider-add.js";
 import { listDiffers } from "../lib/cost.js";
@@ -416,19 +417,33 @@ const sdkPanel = (u) => {
           if (n.includes(",")) { out?.replaceChildren(h("span", { class: "pill err" }, "A model name has no comma: the typed names are kept as a comma list")); return; }
           const hidden = (u.hiddenModels || []).some((x) => String(x).toLowerCase() === low);
           const listedHere = !!listedLow?.has(low);
+          const own = typedLow.has(low) || listedHere ? null : ownRow(n);
+          if (own) { out?.replaceChildren(h("code", {}, n), " ", h("span", { class: "muted small" }, `is ${who}'s own ${own}, offered already`)); return; }
           if ((typedLow.has(low) || listedHere) && !hidden) { out?.replaceChildren(h("code", {}, n), " ", h("span", { class: "muted small" }, typedLow.has(low) ? "is one of the names you typed already" : `is in ${who}'s own list already`)); return; }
           keepTyped(() => {
             if (hidden) u.hiddenModels = (u.hiddenModels || []).filter((x) => String(x).toLowerCase() !== low);
             if (!typedLow.has(low) && !listedHere) u.models = [...(u.models || []), n];
           }, `${n} ${hidden && (typedLow.has(low) || listedHere) ? "is shown again" : "is kept"}${!hidden && listedLow && !listedHere ? `. ${notListed}` : "."}`);
         } }, "Add");
+        // The names typed here that the coding agent lists under names of its own by now, by that row (app/models.js `typedAs`).
+        const typedAs = Object.entries(info.typedAs || {});
+        /** The agent's own offered model that a name is, in the agent's words. @param {string} n */
+        const ownRow = (n) => {
+          const rows = agentUp ? m.models.filter((x) => x.upstream === u.id && listedLow?.has(String(x.upstreamModel).toLowerCase())) : [];
+          const labels = Object.fromEntries(rows.map((x) => [x.upstreamModel, { label: x.label, note: x.note }]));
+          const row = ownModelOf(n, rows.map((x) => x.upstreamModel), labels);
+          return row && row.toLowerCase() !== n.toLowerCase() ? labels[row].label || row : null;
+        };
+        /** @param {string} name */
+        const typedX = (name) => h("button", { type: "button", class: "typed-x", "aria-label": `Remove ${name} from the names you typed`, title: `Remove ${name} from the names you typed`, onclick: () => keepTyped(() => { const low = String(name).toLowerCase(); u.models = (u.models || []).filter((x) => String(x).toLowerCase() !== low); }, `${name} is no longer one of your typed names.`) }, "×");
+        /** The names you typed that this row is: a chat on one runs on this row. @param {string} row */
+        const typedHere = (row) => typedAs.filter(([, r]) => r === row).map(([n]) => h("span", { class: "muted small typed-mark", title: `You typed ${n}: ${who} lists that model itself, as this row. A chat on the name runs on this row, and goes on so when you remove it here.` }, ` · also typed as ${n}`, typedX(n)));
         /** A name you typed, on its row: said, with a × that takes it off your typed names. @param {string} name */
         const typedMark = (name) => {
           const low = String(name).toLowerCase();
           if (!typedLow.has(low)) return null;
           const out = !!listedLow && !listedLow.has(low);
-          return h("span", { class: "muted small typed-mark", title: out ? `You typed this name. ${notListed}` : `You typed this name; ${who} lists it too, so it stays when you remove it here` }, out ? " · typed, not in its list" : " · typed",
-            h("button", { type: "button", class: "typed-x", "aria-label": `Remove ${name} from the names you typed`, title: `Remove ${name} from the names you typed`, onclick: () => keepTyped(() => { u.models = (u.models || []).filter((x) => String(x).toLowerCase() !== low); }, `${name} is no longer one of your typed names.`) }, "×"));
+          return h("span", { class: "muted small typed-mark", title: out ? `You typed this name. ${notListed}` : `You typed this name; ${who} lists it too, so it stays when you remove it here` }, out ? " · typed, not in its list" : " · typed", typedX(name));
         };
         const readErr = cr.error ? (/not in the saved configuration/.test(cr.error) ? "Save changes first: the model list is read from the saved configuration." : `The model list could not be read: ${cr.error}`) : null;
         const why = u.enabled === false ? "This upstream is disabled, so nothing is advertised. Tick “enabled” above and save." : info.discovering ? `Asking ${u.name || u.id} for its models…` : info.error ? `Could not fetch its model list: ${String(info.error).replace(/\.\s*$/, "")}. ${agentUp ? "Once that is fixed, press Refresh list." : "Check the key or login above, then Refresh."}` : !(c.routes || []).some((r) => r.upstream === u.id && r.enabled !== false) ? "Nothing reaches it yet: no route points at it. Give it a prefix above and your tools ask for its models as prefix/model." : fams.length ? null : readErr || (info.unasked ? `Not asked yet: Filament asks ${u.name || u.id} for its models when you press Refresh list — never just to draw this page. Or add names under “extra models to advertise”.` : "Enabled, but no model names came back. Add names under “extra models to advertise”, or check the connection.");
@@ -452,7 +467,7 @@ const sdkPanel = (u) => {
         const tick = (label, title, on, disabled, names) => { const t = h("input", { type: "checkbox", class: "fam-tick", "aria-label": label, title, onchange: (e) => setHidden(names, !e.target.checked) }); t.checked = on; t.disabled = disabled; return t; };
         const memberRow = (x) => h("tr", { class: `member-line${isHidden(x) ? " off" : ""}`, "data-member": x.id },
           h("td", { class: "tick-cell" }, tick(`Offer ${x.id} in pickers`, hidable(x) ? (isHidden(x) ? "Hidden from pickers: tick to offer it" : "Offered in pickers: untick to hide just this id") : "A route names it, so it is always offered", !isHidden(x), !hidable(x), [x.name])),
-          h("td", { class: "model-cell member" }, ...pingBtn(x.id, `${x.id} → ${u.id} receives “${x.name}”. Click to ping it: a tiny real request through your routes and rules.`), h("span", { class: "muted small spells" }, ` ${spelledWords(x)}`), typedMark(x.name), isHidden(x) ? h("span", { class: "muted small" }, " · hidden") : null),
+          h("td", { class: "model-cell member" }, ...pingBtn(x.id, `${x.id} → ${u.id} receives “${x.name}”. Click to ping it: a tiny real request through your routes and rules.`), h("span", { class: "muted small spells" }, ` ${spelledWords(x)}`), typedMark(x.name), ...typedHere(x.name), isHidden(x) ? h("span", { class: "muted small" }, " · hidden") : null),
           anyUse ? h("td", { class: "num muted small" }, useWords(use.get(`${u.id}|${x.name}`) || null)) : null,
           h("td", {}), h("td", {}));
         const famRows = (f) => {
@@ -472,7 +487,7 @@ const sdkPanel = (u) => {
             : pingBtn(lead.id, `${lead.id} → ${u.id} receives “${lead.name}” (${lead.source || "discovered"}). Click to ping: a tiny real request through your routes and rules.`);
           return [h("tr", { class: `fam-line${allOff ? " off" : ""}`, "data-family": f.id },
             h("td", { class: "tick-cell" }, t),
-            h("td", { class: "model-cell" }, ...name, many ? null : typedMark(lead.name), tuneBtn, allOff ? h("span", { class: "muted small" }, " · hidden") : off.length ? h("span", { class: "muted small" }, ` · ${off.length} hidden`) : null, h("div", { class: "caps-line" }, h("span", { class: "cap-chips" }, ...chips))),
+            h("td", { class: "model-cell" }, ...name, many ? null : typedMark(lead.name), ...(many ? [] : typedHere(lead.name)), tuneBtn, allOff ? h("span", { class: "muted small" }, " · hidden") : off.length ? h("span", { class: "muted small" }, ` · ${off.length} hidden`) : null, h("div", { class: "caps-line" }, h("span", { class: "cap-chips" }, ...chips))),
             anyUse ? h("td", { class: "num muted small", title: "requests and spend through this upstream in the last 30 days, its ids added up" }, useWords(famUse(f))) : null,
             h("td", { class: "num fam-window", title: winTitle }, winText),
             priceCell(entry)),

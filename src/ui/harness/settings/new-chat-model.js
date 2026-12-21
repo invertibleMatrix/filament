@@ -5,6 +5,7 @@
 // composer's lists. Built with an injected `h`, `api`, model picker and preference, so it runs on the fake DOM.
 import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
+import { offeredId } from "../lib/families.js";
 import { createModelSelect } from "../composer/model.js";
 import { lastModel, newChatModelPref, setNewChatModelPref } from "../state.js";
 
@@ -44,7 +45,7 @@ export function newChatModelCard(cb = {}, io = {}) {
 
   function paint() {
     const chosen = pref.get();
-    const offered = !chosen || !models.length || models.some((x) => String(x?.id ?? x) === chosen);
+    const offered = !chosen || !models.length || !!offeredId(models, chosen);
     const pick = pickModel({
       onChange: (name) => { keep(name, `New chats start on ${name}; a chat's own picker changes it for that chat`); paint(); },
       onUseDefault: () => { keep("", "New chats start on the model you used last"); paint(); },

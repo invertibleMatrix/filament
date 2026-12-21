@@ -522,6 +522,32 @@ describe("a Claude Code account's models from its API key", () => {
     assert.equal(every(el, "mrows-key").length, 0, "no line while nothing went wrong");
   });
 
+  // (fails before: yes — the owner's of 12-22: a name typed as a model launched stood beside the agent's own row for it,
+  // two of one model, and nothing said so)
+  test("Claude Code's row says the typed name it is by now, with its ×; Add of another such name says the model is in the picker already", async () => {
+    const srv = fakeServer({
+      upstreams: [viewOf({ id: "cc", name: "Claude Code", type: "acp", agent: true, prefix: "cc", provider: null, models: ["claude-fable-5.2"] })],
+      families: { cc: [familyOf("cc", "fable", ["fable"]), familyOf("cc", "opus", ["opus"])] },
+      cards: { cc: [cardOf("cc/fable"), cardOf("cc/opus")] },
+      models: [{ id: "cc/fable", upstream: "cc", upstreamModel: "fable", label: "Fable 5.2", codingAgent: true }, { id: "cc/opus", upstream: "cc", upstreamModel: "opus", label: "Opus 5.6", codingAgent: true }],
+      info: { cc: { all: ["fable", "opus"], listed: ["fable", "opus"], typedAs: { "claude-fable-5.2": "fable" } } },
+    });
+    const { el } = await rowsOver(srv, { id: "cc" });
+    const mark = every(famRow(el, "cc/fable"), "mrow-typed")[0];
+    assert.match(textOf(mark), /^also typed as claude-fable-5\.2/);
+    assert.equal(every(famRow(el, "cc/opus"), "mrow-typed").length, 0);
+    button(el, "Add a model by name").dispatch("click");
+    await flush();
+    named(el, "A model's name at Claude Code").value = "claude-opus-5-6";
+    button(el, "Add").dispatch("click");
+    await flush();
+    assert.equal(textOf(every(el, "mrows-said")[0]), "claude-opus-5-6 is Claude Code's own Opus 5.6, in the picker already");
+    assert.equal(srv.made("PATCH", "/upstreams/cc").length, 0);
+    button(famRow(el, "cc/fable"), "Take claude-fable-5.2 off the names you typed").dispatch("click");
+    await flush();
+    assert.deepEqual(srv.made("PATCH", "/upstreams/cc").map((c) => c.body.models), [[]]);
+  });
+
   // (fails before: yes — there was no such line)
   test("why the key's models could not be asked for is one quiet line over the rows", async () => {
     const keyNote = "Anthropic's list of the models this account's API key can use was refused (401 authentication_error): only the models Claude Code lists itself are offered.";

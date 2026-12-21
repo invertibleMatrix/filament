@@ -30,9 +30,10 @@ describe("a coding agent that picks its model per session (Claude over ACP)", ()
    * takes as an option of its session (low, high, xhigh); `keyed`: the models the account's API key offers; `takes`:
    * whether it runs a model its list lacks when asked for it by name (claude-agent-acp hands one to Claude Code), else
    * it refuses one as Claude Code does a model it does not know.
-   * @param {string} modelId @param {string[]} [typed] @param {{ offered?: string[], effort?: string | null, keyed?: string[], takes?: boolean }} [o]
+   * `labels`: the agent's words for the models it offers.
+   * @param {string} modelId @param {string[]} [typed] @param {{ offered?: string[], effort?: string | null, keyed?: string[], takes?: boolean, labels?: Record<string, { label?: string }> }} [o]
    */
-  const apply = async (modelId, typed = [], { offered = ["default", "opus[1m]", "sonnet", "haiku"], effort = null, keyed = [], takes = true } = {}) => {
+  const apply = async (modelId, typed = [], { offered = ["default", "opus[1m]", "sonnet", "haiku"], effort = null, keyed = [], takes = true, labels = {} } = {}) => {
     /** @type {any[]} */
     const asked = [];
     /** @type {string[]} */
@@ -46,7 +47,7 @@ describe("a coding agent that picks its model per session (Claude over ACP)", ()
         return {};
       },
     };
-    const conv = { sessionId: "s1", availableModels: offered, modelId: "default", modelLabels: {}, ...(effort ? { effortOptions: ["default", "low", "high", "xhigh"], effortConfigId: "effort", effort: "default" } : {}) };
+    const conv = { sessionId: "s1", availableModels: offered, modelId: "default", modelLabels: labels, ...(effort ? { effortOptions: ["default", "low", "high", "xhigh"], effortConfigId: "effort", effort: "default" } : {}) };
     await applySessionSettings({ proc, conv, acp: { modelSelection: "session" }, modelId, typed, keyed, effort, mode: "", modeOverride: null, notes, structured });
     return { asked: asked.filter(([m]) => m === "session/set_model"), efforts: asked.filter(([m]) => m === "session/set_config_option").map(([, v]) => v), notes, structured, conv };
   };
@@ -63,6 +64,18 @@ describe("a coding agent that picks its model per session (Claude over ACP)", ()
     const cc = ["default", "opus", "fable", "sonnet", "haiku", "claude-fable-5-1", "claude-haiku-4-5-20251001", "claude-sonnet-5"];
     const newer = await apply("claude-opus-5-6-high", ["claude-opus-5-6"], { offered: cc });
     assert.deepEqual([newer.asked, newer.conv.modelId], [[["session/set_model", "claude-opus-5-6"]], "claude-opus-5-6"], "a model newer than its list, as the card holds it");
+  });
+
+  // (fails before: yes — the owner's of 12-22: claude-opus-5.6, typed before Claude Code listed the model, was asked for
+  // letter by letter once its own `opus` was that model, a name Claude Code runs as another)
+  test("a typed name the agent lists under its own name by now runs as that row, its effort with it; another version is asked for as typed", async () => {
+    const offered = ["default", "opus", "claude-opus-5-5", "fable"];
+    const labels = { opus: { label: "Opus 5.6" }, "claude-opus-5-5": { label: "Opus 5.5" }, fable: { label: "Fable 5.2" } };
+    const r = await apply("claude-opus-5.6-high", ["claude-opus-5.6"], { offered, labels, effort: "high" });
+    assert.deepEqual([r.asked, r.efforts, r.conv.modelId], [[["session/set_model", "opus"]], ["high"], "opus"]);
+    assert.ok(r.notes.includes("acp: model default -> opus (its own name for claude-opus-5.6)"), r.notes.join("\n"));
+    const next = await apply("claude-opus-5-7", ["claude-opus-5-7"], { offered, labels });
+    assert.deepEqual(next.asked, [["session/set_model", "claude-opus-5-7"]]);
   });
 
   // (fails before: yes — nothing was asked, so nothing the agent said reached the person)
@@ -364,6 +377,59 @@ describe("Claude Code given a name typed on its card that it does not list", () 
     }
   });
 
+  // (fails before: yes — a process of its own, named "claude-sonnet-5", for a model Claude Code lists as `sonnet`)
+  test("a typed name Claude Code lists under its own name starts no process of its own, by the list and words the server kept or its own", async () => {
+    const b = new AcpBridge(/** @type {any} */ ({ log: () => {} }));
+    const up = card({}, ["claude-sonnet-5"]);
+    b.listedOf = (id) => (id === up.id ? ["opus[1m]", "sonnet"] : null);
+    b.labelsOf = (id) => (id === up.id ? { sonnet: { label: "Sonnet 5" } } : null);
+    try {
+      for (const model of ["claude-sonnet-5", "claude-sonnet-5-xhigh"]) {
+        const out = await turn(b, up, model, model.endsWith("xhigh") ? "xhigh" : null);
+        assert.equal(notOffered(out), undefined, out.notes.join("\n"));
+        assert.deepEqual(b.processInfo(up.id)?.models, ["default"], "the process every listed one runs in");
+      }
+      await b.listModels(up, { force: true });
+      b.listedOf = b.labelsOf = null;
+      await turn(b, up, "claude-sonnet-5");
+      assert.deepEqual(b.processInfo(up.id)?.models, ["default"], "by its own listing too");
+    } finally {
+      b.shutdown();
+    }
+  });
+
+  // (fails before: yes — the owner's of 12-22: "i had to manually add fable 5.2 when it launched and now there are two")
+  test("through the app: a typed name Claude Code lists under its own is offered once, as that row; one it lacks, or whose row is out of the picker, stays", async () => {
+    const home = mkdtempSync(join(dir, "home-"));
+    const shim = await startApp({
+      configure: (cfg) => {
+        cfg.upstreams = [{ id: "cc", name: "Claude Code", type: "acp", models: ["claude-sonnet-5", "claude-nova-6"], acp: { command, args: [], env: { FAKE_ACP_CONFIG: "1", FAKE_ACP_ALLOW_LOAD: "1", FAKE_ACP_SETTINGS: "1" }, home, cwdDefault: dir, permissions: "allow-all", modelSelection: "session" } }];
+        cfg.routes = [{ match: "cc/*", upstream: "cc", upstreamModel: "{1}", enabled: true }];
+      },
+    });
+    const read = async (/** @type {string} */ q = "") => {
+      const r = await (await shim.api(`/api/models${q}`)).json();
+      return { ids: r.models.map((/** @type {any} */ m) => m.id).sort(), info: r.upstreams.cc };
+    };
+    try {
+      assert.deepEqual((await read()).ids, ["cc/claude-nova-6", "cc/claude-sonnet-5"], "never asked: both as typed");
+      const asked = await read("?refresh=1");
+      assert.deepEqual(asked.ids, ["cc/claude-nova-6", "cc/opus[1m]", "cc/sonnet"]);
+      assert.deepEqual(asked.info.typedAs, { "claude-sonnet-5": "sonnet" });
+      const res = await shim.post("/v1/messages", { model: "cc/claude-sonnet-5", max_tokens: 100, system: `Working directory: ${dir}`, messages: [{ role: "user", content: "hello" }] }, { "x-session-id": "folded" });
+      assert.equal(res.status, 200, await res.clone().text());
+      const record = JSON.stringify(await shim.record(String(res.headers.get("x-filament-request-id"))));
+      assert.ok(record.includes("acp: model default -> sonnet (its own name for claude-sonnet-5)"), record.slice(0, 2000));
+      const { version } = await (await shim.api("/api/upstreams")).json();
+      const saved = await shim.api("/api/upstreams/cc", { method: "PATCH", body: JSON.stringify({ hiddenModels: ["sonnet"], base: version }) });
+      assert.equal(saved.status, 200, await saved.clone().text());
+      const hidden = await read();
+      assert.deepEqual([hidden.ids, hidden.info.typedAs], [["cc/claude-nova-6", "cc/claude-sonnet-5", "cc/opus[1m]"], undefined], "the row taken out of the picker: the typed name keeps the model there");
+    } finally {
+      await shim.stop();
+    }
+  });
+
   // (fails before: yes — the Refresh's list held the name, so the chat's next turn loaded its session into the process
   // every listed model runs in, mid-chat)
   test("a Refresh moves no running chat: one whose session is open in a process named its model stays there; a new chat, and that one once its process is gone, follow the list", async () => {
@@ -505,6 +571,12 @@ describe("the card's box and rows, on the fake DOM", () => {
   let refuseSave;
   /** @type {string[] | undefined} */
   let listed;
+  /** @type {Record<string, string> | undefined} */
+  let typedAs;
+  /** @type {any[]} */
+  let offeredRows;
+  /** @type {any[]} */
+  let families;
   const member = (/** @type {string} */ name) => ({ id: `zeta/${name}`, name, effort: null, speed: null, thinking: null, window: null, source: "discovered" });
   const fam = (/** @type {string} */ name) => ({ id: `zeta/${name}`, kind: "model", name, lead: `zeta/${name}`, members: [member(name)] });
   beforeEach(() => {
@@ -513,6 +585,9 @@ describe("the card's box and rows, on the fake DOM", () => {
     saves = [];
     refuseSave = null;
     listed = ["zeta-5"];
+    typedAs = undefined;
+    offeredRows = [{ id: "zeta/zeta-5", upstream: "zeta", upstreamModel: "zeta-5", source: "discovered" }, { id: "zeta/my-typed", upstream: "zeta", upstreamModel: "my-typed", source: "discovered" }];
+    families = [fam("zeta-5"), fam("my-typed")];
     const cfg = { upstreams: [{ id: "zeta", name: "Zeta", type: "openai-compatible", baseUrl: "http://z", enabled: true, models: ["my-typed"] }], routes: [{ match: "zeta/*", upstream: "zeta", upstreamModel: "{1}", enabled: true }], rules: {} };
     Object.assign(state, { tab: "upstreams", addUp: false, addFlow: null, justAdded: null, dirty: false, requests: [], _providers: { providers: [] }, _usage30: null, config: cfg, saved: structuredClone(cfg), selUp: "zeta",
       schema: { upstreamTypes: { "openai-compatible": { label: "OpenAI-compatible server (…)", formats: ["openai"] } }, upstream: {} } });
@@ -525,8 +600,8 @@ describe("the card's box and rows, on the fake DOM", () => {
         return { config: structuredClone(body) };
       },
       api: async (/** @type {string} */ path) => {
-        if (path === "/models/caps") return { models: [{ id: "zeta/zeta-5", caps: null }, { id: "zeta/my-typed", caps: null }], errors: [], agent: false, families: [fam("zeta-5"), fam("my-typed")] };
-        if (path.startsWith("/models")) return { models: [{ id: "zeta/zeta-5", upstream: "zeta", upstreamModel: "zeta-5", source: "discovered" }, { id: "zeta/my-typed", upstream: "zeta", upstreamModel: "my-typed", source: "discovered" }], upstreams: { zeta: { count: 2, source: "cache", all: ["zeta-5", "my-typed"], ...(listed ? { listed } : {}) } } };
+        if (path === "/models/caps") return { models: [{ id: "zeta/zeta-5", caps: null }, { id: "zeta/my-typed", caps: null }], errors: [], agent: false, families };
+        if (path.startsWith("/models")) return { models: offeredRows, upstreams: { zeta: { count: 2, source: "cache", all: ["zeta-5", "my-typed"], ...(listed ? { listed } : {}), ...(typedAs ? { typedAs } : {}) } } };
         return path.startsWith("/usage") ? { total: { rows: [] } } : {};
       },
       toast: (/** @type {string} */ m) => toasts.push(m), render() {}, markDirty: (/** @type {boolean} */ on = true) => { state.dirty = on; },
@@ -615,6 +690,26 @@ describe("the card's box and rows, on the fake DOM", () => {
     assert.equal(saves.length, 1);
     assert.deepEqual(saves[0].upstreams[0].models, []);
     assert.equal(toasts.at(-1), "my-typed is no longer one of your typed names. Saved.");
+  });
+
+  // (fails before: yes — the agent's row said nothing of the name, and Add kept a second one)
+  test("a coding agent's row says the typed names it is, each with its ×; Add of another such name says it is offered already", async () => {
+    state.schema.upstreamTypes.acp = { label: "Coding agent (…)", agent: true, formats: [] };
+    Object.assign(up(), { type: "acp", models: ["my-typed", "claude-zeta-5"] });
+    state.saved = structuredClone(state.config);
+    listed = ["zeta"];
+    typedAs = { "claude-zeta-5": "zeta" };
+    offeredRows = [{ id: "zeta/zeta", upstream: "zeta", upstreamModel: "zeta", label: "Zeta 5", codingAgent: true, source: "discovered" }];
+    families = [fam("zeta"), fam("my-typed")];
+    const box = await panel();
+    const row = all(box, (n) => n.tag === "tr" && n.attrs?.["data-family"] === "zeta/zeta")[0];
+    assert.match(said(all(row, cls("typed-mark"))[0]), /^ · also typed as claude-zeta-5×$/);
+    await add(box, "zeta-5");
+    assert.match(out(box), /zeta-5 is Zeta's own Zeta 5, offered already/);
+    assert.equal(saves.length, 0, "nothing to keep");
+    all(row, cls("typed-x"))[0].dispatch("click");
+    await settle();
+    assert.deepEqual(saves.at(-1).upstreams[0].models, ["my-typed"]);
   });
 
   // (fails before: yes — there was no save to fail)

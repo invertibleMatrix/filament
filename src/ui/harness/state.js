@@ -5,6 +5,7 @@
 // conversation itself lives on the server (the session's archive chain); a chat here is a view onto it.
 import { store } from "../lib/store.js";
 import { api } from "./lib/api.js";
+import { offeredId } from "./lib/families.js";
 
 /** @typedef {object} Chat
  * @property {string} id  the chat's own id on this page (a session gets its chain id at creation; the chat keeps its own)
@@ -445,13 +446,16 @@ export function letGoOwnNewChatModel() {
 }
 /**
  * The model a new chat starts on: the one chosen for new chats while the picker offers it, else the one used last
- * (HC-90, HC-91). Before the catalogue is read, a chosen model is taken at its word.
+ * (HC-90, HC-91), each as the picker offers it by now (`offeredId`: a name a coding agent lists under one of its own is
+ * that row). Before the catalogue is read, a chosen model is taken at its word.
  * @param {readonly any[]} models  the catalogue's rows, or none yet
  */
 export function startModel(models) {
   const chosen = newChatModelPref();
-  if (chosen && (!models.length || models.some((x) => String(x?.id ?? x) === chosen))) return chosen;
-  return lastModel();
+  const offered = chosen && (models.length ? offeredId(models, chosen) : chosen);
+  if (offered) return offered;
+  const last = lastModel();
+  return (last && offeredId(models, last)) || last;
 }
 /**
  * What the unborn chat the page opened on starts on now, its model still the page's own pick (`picked`), as the
@@ -464,7 +468,7 @@ export function startModel(models) {
 export function startPickNow(models, picked) {
   const chosen = startModel(models);
   if (chosen && chosen !== picked) return chosen;
-  if (!chosen && picked && models.length && !models.some((x) => String(x?.id ?? x) === picked)) return "";
+  if (!chosen && picked && models.length && !offeredId(models, picked)) return "";
   return null;
 }
 export const lastSidebarOpen = () => store.get(SIDEBAR_KEY) !== "1";

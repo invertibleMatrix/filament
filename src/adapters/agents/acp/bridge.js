@@ -35,6 +35,7 @@ import { AcpProcess, clientCapabilitiesFor } from "./process.js";
 import { agentEnv, endGroupOnExit, resolveAgentCommand, PROBE_WAIT_MS } from "../agent-process.js";
 import { agentLaunch } from "../../tools/proc-tree.js";
 import { readSessionOffer, modelSelection, listedModels, matchOffered, modelLabels, typedName } from "./negotiate.js";
+import { ownModelOf } from "../../../core/own-model.js";
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
 import { SessionMap, forkGiven, givenAgain, ownAddress, ownedWhole, resumedConversation, newConversation, windowNamed } from "./sessions.js";
 import { authenticateMethod, promptIn, readProfile, ProfileStore, usageCommandOf, withPrompt } from "./profile.js";
@@ -900,6 +901,12 @@ export class AcpBridge extends TurnBridge {
      * @type {((upstreamId: string) => string[] | null) | null}
      */
     this.listedOf = null;
+    /**
+     * The agent's words for those names, kept beside them (app/models.js `labelsFor`): which of its own rows a typed name
+     * is, where it lists the model under another name (`ownModelOf`).
+     * @type {((upstreamId: string) => Record<string, import("../../../core/ports.js").ModelLabel> | null) | null}
+     */
+    this.labelsOf = null;
     /**
      * Claude Code's own CLI as Filament keeps it beside the adapter (the server's, adapters/agents/claude-cli.js): each
      * start of Claude Code's adapter waits for its install under way, then is named it where it is newer than the
@@ -2337,7 +2344,8 @@ export class AcpBridge extends TurnBridge {
    * (`getProcess`), as Cursor's models each run in theirs: Claude Code takes one such name, and a card may type several.
    * Where the card's own environment sets the variable, its value stays the model of the process every listed one runs
    * in, and runs there; any other name is the more specific word, and its own process — which Filament starts — is
-   * started with the variable naming it instead. Never for a name its last listing holds: this bridge's own
+   * started with the variable naming it instead. Never for a name its last listing holds, itself or as a row under a
+   * name of Claude Code's own (`ownModelOf`): this bridge's own
    * (`listModels`), else — none since it started — the one the server kept (`listedOf`: the re-read of 11-11, a typed
    * name Claude Code lists got a process of its own after every restart); with neither, a typed name gets its process.
    * A chat whose session is open in a process started naming it (`at`) stays there whatever was listed since, so a
@@ -2359,8 +2367,10 @@ export class AcpBridge extends TurnBridge {
     if (own != null && String(own).trim().toLowerCase() === card.toLowerCase()) return null;
     const held = at ? this.procs.get(at) : null;
     if (held && !held.exited && String(held.custom || "").toLowerCase() === card.toLowerCase()) return card;
-    const listed = (this.modelCache.get(upstream.id)?.names ?? this.listedOf?.(upstream.id) ?? []).map((x) => String(x).toLowerCase());
-    return listed.includes(card.toLowerCase()) || listed.includes(name.toLowerCase()) ? null : card;
+    const mine = this.modelCache.get(upstream.id);
+    const listed = mine?.names ?? this.listedOf?.(upstream.id) ?? [];
+    if (listed.some((x) => String(x).toLowerCase() === name.toLowerCase())) return null;
+    return ownModelOf(card, listed, mine ? mine.labels : this.labelsOf?.(upstream.id)) ? null : card;
   }
 
   /**

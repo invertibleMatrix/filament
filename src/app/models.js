@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { aggregateModels, findRoute, findUpstream, renderUpstreamModel, agentWindowOf } from "../core/routing.js";
 import { parseModelSuffix } from "../core/shaping.js";
+import { ownModelOf } from "../core/own-model.js";
 import { UPSTREAM_TYPES, isAgentUpstream, isMachineUpstream } from "../core/schema.js";
 import { agentKey, cursorSdkHeld } from "../core/catalogues.js";
 import { takesCodexSpeed } from "../core/model-caps.js";
@@ -131,7 +132,8 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
       let names = [];
       // A picker read must not wait for a CLI. First sign-in can fill an empty cache in the background.
       if (u.discoverModels !== false) names = force ? await askAndSay(u) : localModelCache.get(u.id)?.names || [];
-      upstreams.push({ ...u, discoverModels: false, models: [...new Set([...(u.models || []), ...names])] });
+      const listedAs = typedAs(u.id);
+      upstreams.push({ ...u, discoverModels: false, models: [...new Set([...(u.models || []).filter((/** @type {any} */ n) => !listedAs[String(n)]), ...names])] });
     }
     return { ...config.get(), upstreams };
   }
@@ -228,6 +230,25 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
     const kept = localModelCache.get(key);
     if (!kept) return discoveredNames(key) || null;
     return kept.keyed?.length ? kept.names.filter((/** @type {string} */ n) => !kept.keyed.includes(n)) : kept.names;
+  }
+  /**
+   * The names typed on a coding agent's card that its own list holds by now under a name of its own (`ownModelOf`:
+   * claude-opus-5-6, typed before Claude Code listed it as `opus`), each with that row: the same model, so the catalogue
+   * offers it once, as the agent's row (the owner's of 12-22). Never where the person took that row out of the picker:
+   * the typed name is then how they keep it there.
+   * @param {string} id @returns {Record<string, string>}
+   */
+  function typedAs(id) {
+    const u = savedUpstream(id);
+    /** @type {Record<string, string>} */
+    const out = {};
+    if (!u?.models?.length || !isAgentUpstream(u)) return out;
+    const hidden = new Set((u.hiddenModels || []).map((/** @type {any} */ x) => String(x).toLowerCase()));
+    for (const name of u.models.map(String)) {
+      const row = ownModelOf(name, ownNames(id), labelsFor(id));
+      if (row && row.toLowerCase() !== name.toLowerCase() && !hidden.has(row.toLowerCase())) out[name] = row;
+    }
+    return out;
   }
   /**
    * What a Claude Code account's API key offers beyond the list Claude Code gave, as its last listing found it
@@ -446,7 +467,7 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
     cacheSaveTimer = null;
     saveModelCache();
   }
-  return { cfgForModels, persistModelCache, windowForModel, discoveryOf, adopt, askAgent, listed, ownNames, keyedFor, labelsFor, noteAgentWindow, noteCodexOffers, noteOutputCeiling, close };
+  return { cfgForModels, persistModelCache, windowForModel, discoveryOf, adopt, askAgent, listed, ownNames, typedAs, keyedFor, labelsFor, noteAgentWindow, noteCodexOffers, noteOutputCeiling, close };
 }
 
 /**

@@ -224,6 +224,18 @@ function agentRowOf(families, name) {
 }
 
 /**
+ * The id the catalogue offers a stored model name by: the name itself, else the coding agent's own row it is
+ * (`agentRowOf`); null where it offers neither.
+ * @param {readonly any[]} models  `/api/models`' rows @param {string} name
+ * @returns {string | null}
+ */
+export function offeredId(models, name) {
+  if ((models || []).some((m) => String(m?.id ?? m) === name)) return name;
+  const rows = /** @type {any[]} */ ((models || []).filter((m) => m?.codingAgent).map((m) => ({ codingAgent: true, kind: "model", label: m.label, note: m.note, members: [{ id: String(m.id) }] })));
+  return agentRowOf(rows, String(name || ""))?.member.id ?? null;
+}
+
+/**
  * The family a stored model name belongs to and the member it names — a suffixed name (`claude-opus-5-5-high`, as
  * `/set model.name` may hold it) finds its base's family, the suffix read back as the tuning it asked for; and a name a
  * coding agent lists under one of its own finds that row (`agentRowOf`).

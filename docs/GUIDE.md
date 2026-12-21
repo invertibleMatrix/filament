@@ -1988,7 +1988,11 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
   already. A name you add there that Claude Code does not list yet (a model released
   since its list) is handed to it by `ANTHROPIC_CUSTOM_MODEL_OPTION`, so it runs: judged by the list Filament last read
   of Claude Code, kept across a restart, and a chat on it stays in the process its session opened in, so a Refresh of
-  that list moves no chat that runs. When Claude Code's own compaction
+  that list moves no chat that runs. Once a coding agent lists that model itself, under a name of its own (Claude Code's
+  `opus`, *Opus 5.6* in its words, for a `claude-opus-5-6` or `claude-opus-5.6` you added), the pickers show it once, as
+  the agent's row; the card says *also typed as claude-opus-5-6* there, with the × that takes your name off; and a chat
+  still on your name runs on that row. Only the same model at the same version counts, in the same window (`[1m]`) and,
+  where your name says a date, of the same date: any other stays a row of its own. When Claude Code's own compaction
   keeps refilling the context (it stops, saying "Autocompact is thrashing"), the turn says where it makes room (the
   line it was handed) and its share of the window: raise Your line in the Context popover, or pick the model in a larger window;
   the agent's own words are in the failure's fold.

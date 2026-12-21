@@ -14,6 +14,7 @@
 import { h } from "../../lib/dom.js";
 import { capsLoader, capChips, familyWindowWords, spelledWords, fmtPrice } from "../../lib/model-caps.js";
 import { openTune } from "../../lib/model-tune.js";
+import { ownModelOf } from "../../lib/own-model.js";
 import { api } from "./api.js";
 import { ICONS } from "./icons.js";
 import { confirmDialog, dialog } from "./ui.js";
@@ -283,8 +284,9 @@ export function createModelRows(o, io = {}) {
   /** Each model's limit across your chats and what holds it now, by `upstream\0model`, read at most every 15 s. @type {{ at: number, p: Promise<Map<string, any>> } | null} */
   let slotsP = null;
   let seq = 0;
-  /** What the last draw read of the provider's own list, for Add by name: its listed names, and what a turn says. */
-  let lastSaw = { listedLow: /** @type {Set<string> | null} */ (null), notListed: "" };
+  /** What the last draw read of the provider's own list, for Add by name: its listed names, what a turn says, and the
+   *  model of a coding agent's own in the picker that a name is, in the agent's words. */
+  let lastSaw = { listedLow: /** @type {Set<string> | null} */ (null), notListed: "", ownRow: /** @type {(n: string) => string | null} */ (() => null) };
   // The filter and the add-by-name row stay put across draws, so what is typed in them keeps its place and its focus.
   const search = /** @type {any} */ (m("input", { class: "zc-input mrows-filter", type: "search", placeholder: "Filter", spellcheck: "false" }));
   search.oninput = () => {
@@ -394,6 +396,16 @@ export function createModelRows(o, io = {}) {
     const shownCount = chat.filter((f) => f.members.some((/** @type {any} */ x) => !isHidden(x))).length;
     const typedLow = new Set((u.models || []).map(low));
     const listedLow = Array.isArray(info.listed) ? new Set(info.listed.map(low)) : null;
+    // The names typed on a coding agent's card that it lists under names of its own by now, by that row (app/models.js
+    // `typedAs`): the model shows once, on the agent's row, which says them.
+    const typedAs = Object.entries(info.typedAs || {});
+    /** @param {string} n */
+    const ownRow = (n) => {
+      const rows = agent ? (mm.models || []).filter((/** @type {any} */ r) => r.upstream === u.id && listedLow?.has(low(r.upstreamModel))) : [];
+      const labels = Object.fromEntries(rows.map((/** @type {any} */ r) => [r.upstreamModel, { label: r.label, note: r.note }]));
+      const row = ownModelOf(n, rows.map((/** @type {any} */ r) => r.upstreamModel), labels);
+      return row && low(row) !== low(n) ? labels[row].label || row : null;
+    };
     const keyedLow = new Set((Array.isArray(info.keyed) ? info.keyed : []).map(low));
     const notListed = agent ? `${who} does not list it: a turn on it says what the agent did with it.` : `It is not in ${who}'s own list: Ping tells whether it answers.`;
     const match = (/** @type {any} */ f) => !filter || [f.id, f.name, ...f.members.map((/** @type {any} */ x) => x.id)].some((s) => low(s).includes(filter));
@@ -418,15 +430,22 @@ export function createModelRows(o, io = {}) {
       t.onchange = () => setHidden(names, !t.checked, said);
       return t;
     };
+    /** @param {string} n */
+    const takeOffBtn = (n) =>
+      m("button", { type: "button", class: "mrow-x", "aria-label": `Take ${n} off the names you typed`, title: `Take ${n} off the names you typed`, html: ICONS.x,
+        onclick: () => void keep({ models: (u.models || []).filter((/** @type {string} */ x) => low(x) !== low(n)) }, `${n} is no longer one of your typed names`) });
     /** A name you typed: said, with a × that takes it off your typed names. @param {string} n */
     const typedMark = (n) => {
       if (!typedLow.has(low(n))) return null;
       const out = !!listedLow && !listedLow.has(low(n));
       return m("span", { class: "mrow-typed", title: out ? `You typed this name. ${notListed}` : `You typed this name; ${who} lists it too, so it stays when you take it off here` },
-        out ? "typed, not in its list" : "typed",
-        m("button", { type: "button", class: "mrow-x", "aria-label": `Take ${n} off the names you typed`, title: `Take ${n} off the names you typed`, html: ICONS.x,
-          onclick: () => void keep({ models: (u.models || []).filter((/** @type {string} */ x) => low(x) !== low(n)) }, `${n} is no longer one of your typed names`) }));
+        out ? "typed, not in its list" : "typed", takeOffBtn(n));
     };
+    /** The names you typed that this row is, each with its ×: a chat on one goes on, on this row. @param {string} row */
+    const typedHere = (row) =>
+      typedAs.filter(([, r]) => r === row).map(([n]) =>
+        m("span", { class: "mrow-typed", title: `You typed ${n}: ${who} lists that model itself, as this row. A chat on the name runs on this row, and goes on so when you take it off here.` },
+          `also typed as ${n}`, takeOffBtn(n)));
     /** A model the account's API key offers, which its agent does not list itself (`keyed` of GET /api/models): said. @param {string} n */
     const keyMark = (n) => (keyedLow.has(low(n)) ? m("span", { class: "mrow-quiet mrow-keyed", title: `Anthropic lists it for this account's API key. ${who} does not list it itself.` }, "from your API key") : null);
     /** @param {string} id */
@@ -538,7 +557,7 @@ export function createModelRows(o, io = {}) {
         m("div", { class: `mrow${allOff ? " is-off" : ""}`, "data-family": f.id },
           t,
           m("div", { class: "mrow-model" },
-            m("div", { class: "mrow-name" }, m("span", { class: "mrow-nm", title: f.id }, f.name), toggle, many ? null : keyMark(lead.name), many ? null : typedMark(lead.name), sub ? m("span", { class: "mrow-quiet" }, sub) : null),
+            m("div", { class: "mrow-name" }, m("span", { class: "mrow-nm", title: f.id }, f.name), toggle, many ? null : keyMark(lead.name), many ? null : typedMark(lead.name), ...(many ? [] : typedHere(lead.name)), sub ? m("span", { class: "mrow-quiet" }, sub) : null),
             m("div", { class: "mrow-caps" }, ...chips),
             // HC-46: a model in the picker with no list price says what that means, and offers to set one
             price == null && !allOff ? m("div", { class: "mrow-noprice" }, "No price: spend shows tokens only · ", m("button", { type: "button", class: "mrow-link", onclick: () => tune(f, entry) }, "Set price")) : null,
@@ -556,7 +575,7 @@ export function createModelRows(o, io = {}) {
           m("div", { class: `mrow is-member${isHidden(x) ? " is-off" : ""}`, "data-member": x.id },
             tick(`In the picker: ${x.id}`, x.name, !isHidden(x), !hidable(x), [x.name], hidable(x) ? (isHidden(x) ? "Out of the picker: tick to offer it" : "In the picker: untick to take just this id out") : "A route names it, so it is always offered"),
             m("div", { class: "mrow-model" },
-              m("div", { class: "mrow-name" }, m("code", { class: "mrow-id" }, x.name), m("span", { class: "mrow-quiet" }, spelledWords(x)), keyMark(x.name), typedMark(x.name)),
+              m("div", { class: "mrow-name" }, m("code", { class: "mrow-id" }, x.name), m("span", { class: "mrow-quiet" }, spelledWords(x)), keyMark(x.name), typedMark(x.name), ...typedHere(x.name)),
               pingLine(x.id),
               heldLine(x),
               ownWindowLine(x)),
@@ -587,7 +606,7 @@ export function createModelRows(o, io = {}) {
                   : `No model names came back. Add one by name, or check the connection.`;
 
     search.setAttribute("aria-label", `Filter ${who}'s models`);
-    lastSaw = { listedLow, notListed };
+    lastSaw = { listedLow, notListed, ownRow };
     count.replaceChildren(chat.length ? `${shownCount} of ${chat.length} in the picker` : "");
     search.classList.toggle("hidden", chat.length <= 8 && !filter);
     controls.replaceChildren(...[
@@ -655,11 +674,14 @@ export function createModelRows(o, io = {}) {
       if (n.includes(",")) return void said.replaceChildren("A model's name has no comma");
       const who = u.name || u.id;
       const typedLow = new Set((u.models || []).map(low));
-      const { listedLow, notListed } = lastSaw;
+      const { listedLow, notListed, ownRow } = lastSaw;
       const l = low(n);
       const hiddenNow = (u.hiddenModels || []).some((/** @type {string} */ x) => low(x) === l);
       const listedHere = !!listedLow?.has(l);
       if ((typedLow.has(l) || listedHere) && !hiddenNow) return void said.replaceChildren(typedLow.has(l) ? `${n} is one of your typed names already` : `${n} is in ${who}'s own list already`);
+      // A coding agent's own model under another name is in the picker already: a second name for it would add nothing.
+      const own = typedLow.has(l) || listedHere ? null : ownRow(n);
+      if (own) return void said.replaceChildren(`${n} is ${who}'s own ${own}, in the picker already`);
       /** @type {Record<string, any>} */
       const patch = {};
       if (hiddenNow) patch.hiddenModels = (u.hiddenModels || []).filter((/** @type {string} */ x) => low(x) !== l);

@@ -7,7 +7,7 @@ import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import * as core from "../src/core/own-model.js";
 import * as page from "../src/ui/lib/own-model.js";
-import { familyName, locate } from "../src/ui/harness/lib/families.js";
+import { familyName, locate, offeredId } from "../src/ui/harness/lib/families.js";
 import { lift } from "./helpers/app-lift.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
@@ -81,6 +81,14 @@ test("a chat's name the agent lists under its own is found on the agent's row, n
   assert.equal(locate(FAMILIES, "claude-opus-5-6")?.family.upstream, "anthropic", "the API's own name is the API's");
   assert.equal(locate(FAMILIES, "claude-code/claude-opus-5-7"), null, "a version it does not list is no row of its");
   assert.equal(locate(FAMILIES, "router/claude-opus-5.5"), null, "a provider's names are its ids: only an agent has names of its own for them");
+});
+
+// (fails before: yes — such a name was looked for letter by letter: a saved pick was "not offered any more")
+test("a saved name is offered as itself, as the agent's row it is, or not at all", () => {
+  const models = [{ id: "glm-5.3" }, { id: "claude-code/opus", label: "Opus 5.6", codingAgent: true }, { id: "anthropic/opus", label: "Opus 5.6" }];
+  assert.equal(offeredId(models, "glm-5.3"), "glm-5.3");
+  assert.equal(offeredId(models, "claude-code/claude-opus-5-6"), "claude-code/opus");
+  for (const gone of ["claude-code/claude-opus-5-5", "anthropic/claude-opus-5-6", "glm-5.2", ""]) assert.equal(offeredId(models, gone), null, gone);
 });
 
 describe("the picker on a chat whose model its list lacks", () => {

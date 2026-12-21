@@ -6,6 +6,7 @@
 import { pushNote } from "../../../core/notes.js";
 import { agentModeAliases } from "../../../core/catalogues.js";
 import { readSessionOffer, planVariant, matchOffered, resolveMode, modelSelection, typedName } from "./negotiate.js";
+import { ownModelOf } from "../../../core/own-model.js";
 
 /** The modes in which an agent asks before it changes anything: Claude's, Gemini's and Qoder's `default`, Cursor's `agent`. */
 const ASKING_MODES = ["default", "agent"];
@@ -246,7 +247,9 @@ export async function applySessionSettings({
     }
   } else if ((modelSelection(acp) === "session" || conv.modelConfig) && switchable) {
     // A name typed on the upstream's card is taken exactly or not at all (HarnessV4_Tasks E9): its closest match would
-    // run another model under the name. A name nobody typed — a catalogue's `claude-sonnet-5` — finds the agent's own.
+    // run another model under the name. The agent's own name for that very model is no such match (`ownModelOf`): a name
+    // typed before the agent listed it runs as its row. A name nobody typed — a catalogue's `claude-sonnet-5` — finds the
+    // agent's closest.
     // Typed, whatever effort Filament left on the id (`typedName`): the id whole where the agent offers it — one whose
     // own ids end in an effort —, else the name as the card holds it, which the note names too.
     const card = typedName(modelId, typed);
@@ -258,7 +261,7 @@ export async function applySessionSettings({
     const listed = !conv.availableModels?.length
       ? modelId
       : isTyped
-        ? offeredAs(String(modelId)) || offeredAs(card) || null
+        ? offeredAs(String(modelId)) || ownModelOf(card, conv.availableModels, conv.modelLabels)
         : matchOffered(modelId, conv.availableModels, conv.modelLabels);
     // A name the person chose — typed on the card, or the account's API key lists it — that the agent's list lacks is
     // asked for exactly, the agent to judge: its list can lag the models it runs (claude-agent-acp hands such an id to
@@ -331,7 +334,7 @@ export async function applySessionSettings({
           notes.push(
             again
               ? setAgain(target)
-              : `acp: model ${from} -> ${target}${unlisted ? ` (not in its list: asked for as ${isTyped ? "typed on the card" : "the account's API key lists it"})` : target !== (card ?? modelId) ? ` (closest match for ${modelId})` : ""}`,
+              : `acp: model ${from} -> ${target}${unlisted ? ` (not in its list: asked for as ${isTyped ? "typed on the card" : "the account's API key lists it"})` : target !== (card ?? modelId) ? (isTyped ? ` (its own name for ${card})` : ` (closest match for ${modelId})`) : ""}`,
           );
           conv.modelId = target;
           verified(target, now);

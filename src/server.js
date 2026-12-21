@@ -1308,7 +1308,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const churnWatch = createCacheChurnWatch({ onAlert: pushAlert });
   usage.setOnFinishRecord(churnWatch.note);
 
-  const { cfgForModels, persistModelCache, windowForModel, discoveryOf, adopt: adoptModels, askAgent, listed, ownNames, keyedFor, labelsFor, noteAgentWindow, noteCodexOffers, noteOutputCeiling, close: closeModelCache } = createModelCache({
+  const { cfgForModels, persistModelCache, windowForModel, discoveryOf, adopt: adoptModels, askAgent, listed, ownNames, typedAs, keyedFor, labelsFor, noteAgentWindow, noteCodexOffers, noteOutputCeiling, close: closeModelCache } = createModelCache({
     dataDir,
     config,
     log,
@@ -1471,6 +1471,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // And so is the list Claude Code gave itself: a bridge started afresh reads from it whether a name typed on the card
   // is one Claude Code lists, which runs where every listed model does (acp/bridge.js `#customModel`).
   bridge.listedOf = ownNames;
+  bridge.labelsOf = labelsFor;
 
   // Upstreams (wireApi = auto) whose Responses endpoint served a request their Chat Completions endpoint refused, by
   // id — the server has no Chat Completions —, or by id and model (`wireApiKey`) — the model asked for Responses:
@@ -4381,6 +4382,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     persistModelCache,
     discoveryOf,
     ownNames,
+    typedAs,
     keyedFor,
     labelsFor,
     dryRun: (input) => dryRunWith(config.get, wireApiFor, input),

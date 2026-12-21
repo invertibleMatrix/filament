@@ -228,7 +228,8 @@ Its request's pill in the console's Traffic names the kind:
   handed over (Codex, Cursor), a move off it has that session write one first, else says the earlier turns stay
   sealed there.
 - **It works in the home folder**: no project folder reached it; start the chat in a folder.
-- **A new model is missing**: **Refresh** on its card; for Antigravity **Update** first.
+- **A new model is missing**: **Refresh** on its card (Antigravity: **Update** first), or **Add a model by name** there.
+  Once the agent lists that model itself, its row says *also typed as …* (× takes your name off) and runs your chats on it.
 
 ## An agent's own settings (`acp.*`)
 
