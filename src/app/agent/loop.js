@@ -763,7 +763,8 @@ async function loopTurn(a, ctl) {
     spent = 0,
     toolCalls = 0;
   let reserved = a.reserved;
-  let round = a.resume ? a.resume.paused.round : Number(a.goesOn?.round) > 0 ? Number(a.goesOn?.round) : 0;
+  const startRound = a.resume ? a.resume.paused.round : Number(a.goesOn?.round) > 0 ? Number(a.goesOn?.round) : 0;
+  let round = startRound;
   /** What this loop can take, for its checkpoints (checkpoint.js): a sub-agent, the envelope tool. @type {import("./checkpoint.js").Reader} */
   const checkpointReader = { ...READERS.loop, worker: !!shellsRunning, envelopes: !!inbox?.sealed };
   /**
@@ -2397,6 +2398,13 @@ async function loopTurn(a, ctl) {
     const tail = convo.slice(from);
     const next = weighConvo(tail, c, weights, convo);
     return held + addedTokens(Math.round(ratio * next), c?.factor ? weighConvo(tail, { ...c, factor: null }, weights, convo) : next);
+  };
+  /** A fold can replace the measured prefix and remove much of the new input. @param {any} c @param {number} whole @param {boolean} changed */
+  const projectInput = (c, whole, changed) => {
+    const from = counted && counted.prefix.every((m, i) => convo[i] === m) ? counted.prefix.length : workFrom - 1;
+    const tail = convo.slice(from);
+    const added = weighConvo(tail, { ...c, factor: null }, weights, convo);
+    return { whole, added, usable: c.usable, window: c.window, uncertain: changed || mediaIn({ messages: tail }).length > 0 };
   };
   /** Only rounds since the previous summary count towards the next one. @param {any} c */
   const linePlan = (c, held) => {
@@ -4071,10 +4079,9 @@ async function loopTurn(a, ctl) {
     // Measured with no window known too: the meter shows what the round sends, with no line.
     let convoTokens = comp ? measureConvo(comp) : 0;
     let projection;
+    let countFailed = false;
     if (comp && a.checkInput) {
-      const tail = counted && counted.prefix.every((m, i) => convo[i] === m) ? convo.slice(counted.prefix.length) : convo.slice(workFrom - 1);
-      const added = weighConvo(tail, { ...comp, factor: null }, weights, convo);
-      projection = { whole: convoTokens, added, usable: comp.usable, window: comp.window, uncertain: !!(took || learned || (a.resume || a.goesOn) && !round || mediaIn({ messages: tail }).length) };
+      projection = projectInput(comp, convoTokens, !!(took || learned || (a.resume || a.goesOn) && round === startRound));
       const risk = sizeRisk(projection);
       if (risk.reason && (risk.unsafe || risk.reason === "near" || risk.reason === "over")) {
         const reading = await a.checkInput(convo, workFrom - 1, cut ?? null);
@@ -4085,9 +4092,7 @@ async function loopTurn(a, ctl) {
           if (measured != null) {
             counted = { ...countedPrefix(convo.slice()), input: measured, output: 0, reply: [] };
             convoTokens = measured;
-          } else if (risk.unsafe) {
-            return endWith("stopped", { kind: "window", text: "The provider could not count the request and the local estimate leaves too little room to continue safely. Compact or shorten it before continuing." });
-          }
+          } else countFailed = true;
         }
       }
     }
@@ -4161,6 +4166,9 @@ async function loopTurn(a, ctl) {
     // round-start, so the meter shows the loop's own measure while the turn runs (BUG-20) — not the previous turn
     // plus every block streamed since.
     const heldNow = comp ? (compactRan ? measureConvo(comp) : convoTokens) : 0;
+    if (projection && compactRan) projection = projectInput(comp, heldNow, true);
+    if (countFailed && projection && sizeRisk(projection).unsafe)
+      return endWith("stopped", { kind: "window", text: "The provider could not count the request and the local estimate leaves too little room to continue safely. Compact or shorten it before continuing." });
     if (comp && comp.window > 0 && heldNow > comp.window) {
       const overBy = heldNow;
       notes.push(`agent: stopped before round ${round + 1} — the request (≈${overBy.toLocaleString()} tokens with the system prompt and tools) cannot fit the ${comp.window.toLocaleString()}-token window even after compaction`);
@@ -4275,7 +4283,7 @@ async function loopTurn(a, ctl) {
         notes.push(`agent: round ${round} goes without thinking: the window leaves ${cap.toLocaleString()} tokens for the reply, under its ${Number(thinkingParam.budget_tokens).toLocaleString()}-token thinking budget`);
       }
       return call({
-        ...(projection && comp && { projection: { ...projection, whole: compactRan || overflowRetried ? measureConvo(comp) : projection.whole, uncertain: projection.uncertain || compactRan || overflowRetried } }),
+        ...(projection && comp && { projection: overflowRetried ? projectInput(comp, measureConvo(comp), true) : projection }),
         // A model that takes no tools gets no tools field at all (HarnessV4_Tasks E4): some refuse even an empty one.
         body: { model, max_tokens: cap, ...(think ? { thinking: think } : {}), system, messages: convo, ...(tools.length ? { tools } : {}) },
         weights: sending,

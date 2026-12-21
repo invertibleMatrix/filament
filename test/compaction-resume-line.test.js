@@ -61,6 +61,78 @@ async function pausedHalf(each, thinks = false) {
   return /** @type {any} */ (out.pause);
 }
 
+for (const fits of [true, false]) test("a failed input count after a large read lets the earlier turns give way before checking the remaining room (fits: " + fits + ")", async () => {
+  const calls = [];
+  let checks = 0, folds = 0;
+  const out = await runAgentTurn(/** @type {any} */ (argsOf({
+    messages: history(),
+    call: async c => {
+      calls.push({ body: structuredClone(c.body), projection: c.projection });
+      return calls.length === 1 ? reply([toolUse("read", "read", { path: "big.txt" })]) : reply([{ type: "text", text: "Done." }]);
+    },
+    runHand: async () => wordsOf("LARGE-RESULT", 6_000),
+    checkInput: async () => { checks++; return { tokens: null, claude: false, ms: 1, reused: false }; },
+    onEvent() {},
+    compact: {
+      usable: 11_000, window: 14_000, target: 8_000, method: "fold", source: "operator", fixed: 0, factor: null,
+      earlier: async () => {
+        folds++;
+        return { history: [{ role: "user", content: wordsOf("FOLDED", fits ? 50 : 6_200) }, { role: "assistant", content: "Understood." }], fromTurn: 1, toTurn: 2, method: "fold" };
+      },
+    },
+  })));
+  assert.equal(checks, 1);
+  assert.equal(folds, 1);
+  assert.equal(out.status, fits ? "done" : "stopped", JSON.stringify(out.notes));
+  assert.equal(calls.length, fits ? 2 : 1);
+  if (fits) {
+    const next = JSON.stringify(calls[1].body.messages);
+    assert.match(next, /FOLDED/);
+    assert.match(next, /LARGE-RESULT/);
+    assert.doesNotMatch(next, /EARLIER-ONE/);
+    assert.ok(calls[1].projection.whole < 11_000);
+  }
+});
+
+test("the first round after a pause needs a fresh input check even when its round number is high", async () => {
+  const paused = await pausedHalf(100);
+  const projections = [];
+  const out = await runAgentTurn(/** @type {any} */ (argsOf({
+    messages: history(),
+    resume: { paused, answer: "a", allow: false, modeSwitch: false },
+    call: async c => {
+      projections.push(c.projection);
+      return reply(projections.length === 1 ? [toolUse("next", "read", { path: "next.txt" })] : [{ type: "text", text: "Done." }]);
+    },
+    checkInput: async () => null,
+    runHand: async () => "a short result",
+    onEvent() {},
+    compact: { usable: 90_000, window: 100_000, target: 50_000, source: "operator", fixed: 0, factor: null },
+  })));
+  assert.equal(out.status, "done");
+  assert.deepEqual(projections.map(p => !!p.uncertain), [true, false]);
+});
+
+test("a newly learned window near the line uses the count before deciding whether to compact", async () => {
+  const calls = [];
+  let checks = 0;
+  const out = await runAgentTurn(/** @type {any} */ (argsOf({
+    messages: history(),
+    learnWindow: () => ({ window: 20_000 }),
+    checkInput: async () => { checks++; return { tokens: 10_500, claude: false, ms: 1, reused: false }; },
+    call: async c => { calls.push(c.body); return reply([{ type: "text", text: "Done." }]); },
+    onEvent() {},
+    compact: {
+      usable: 9_000, window: 20_000, target: 6_000, method: "fold", source: "operator", fixed: 0, factor: null,
+      earlier: async () => ({ history: [{ role: "user", content: "FOLDED" }, { role: "assistant", content: "Understood." }], fromTurn: 1, toTurn: 2, method: "fold" }),
+    },
+  })));
+  assert.equal(out.status, "done");
+  assert.equal(checks, 1);
+  assert.equal(calls.length, 1);
+  assert.match(text(calls[0].messages[0]), /FOLDED/);
+});
+
 // (fails before: yes — a resumed turn never gave way (`a.resume` refused it), and its fold reached only its own rounds:
 // the paused half's work went on in every request, past the line)
 test("a turn that answers a pause at its line: the earlier turns and the paused half give way together, and the turn goes on from the reply that asked", async () => {

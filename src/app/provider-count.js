@@ -14,7 +14,7 @@ export function sizeRisk({ whole, added, usable, window, maxInput, uncertain }) 
   const hard = Math.min(window > 0 ? window - THINKING_MIN : Infinity, maxInput && maxInput > 0 ? maxInput : Infinity);
   const limit = Math.min(usable > 0 ? usable - 1 : Infinity, hard);
   const near = limit - whole < Math.max(2048, limit * 0.1, added);
-  const reason = whole > limit ? "over" : uncertain ? "changed" : near ? "near" : added >= Math.min(4096, limit / 10) ? "large" : null;
+  const reason = whole > limit ? "over" : near ? "near" : uncertain ? "changed" : added >= Math.min(4096, limit / 10) ? "large" : null;
   // The projection already includes the new block. Allow for density error on just that block.
   return { reason, limit, hard, unsafe: whole + Math.ceil(added / 4) > hard };
 }
