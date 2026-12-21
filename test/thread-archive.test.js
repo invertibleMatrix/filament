@@ -94,6 +94,25 @@ describe("a thread archived, brought back or detached", () => {
   });
 
   // (fails before: yes — archiving a chat took it alone, with nothing to ask what went with it and no route to say it)
+  test("a thread in its own worktree moves independently, leaving the branch and working files in place", async () => {
+    const lead = chat("lead in the main folder");
+    const thread = await threadOn(lead, "move from a worktree", "moving-alone");
+    writeFileSync(join(thread.folder, "keep.txt"), "keep this change");
+    const folder = mkdtempSync(join(root, "to-project-"));
+    const path = "/api/memory/sessions/" + thread.id + "/move";
+    const plan = await call(path, { folder, preview: true });
+    assert.equal(plan.status, 200, plan.text);
+    assert.equal(plan.json.fromCwd, thread.folder);
+    const moved = await call(path, { folder, version: plan.json.version });
+    assert.equal(moved.status, 200, moved.text);
+    const after = archive().getChain(thread.id);
+    assert.equal(after.meta.cwd, folder);
+    assert.equal(after.meta.threadTree, undefined);
+    assert.equal(archive().threadsOf(thread.id).from, null);
+    assert.equal(readFileSync(join(thread.folder, "keep.txt"), "utf8"), "keep this change");
+    assert.ok(branched(thread.branch));
+  });
+
   test("Archive all archives the chat and every thread under it, threads of threads too; Only this chat leaves them; the dialog's words read the plan", async () => {
     const lead = chat("Ship remote access v2");
     const shared = threadSharing(lead, "Docs: remote access guide");

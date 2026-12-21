@@ -9,7 +9,7 @@ import { Sink } from "../src/services/memory/import/sink.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
-import { removeDirs } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 // (fails before: yes — moving a chat changed project_id while the loop still read files in meta.cwd)
 test("moving a chat changes both its listed project and the folder its next tool reads", async (t) => {
@@ -103,7 +103,7 @@ test("preview binds a move to the destination and the exact memories shown", asy
   // (fails before: yes — an empty list on an exposed listener was reported as a folder outside the list)
   const exposed = createProjectMove({
     memory: { archive: a }, config: { get: () => ({ server: { host: "0.0.0.0" }, agentLoop: { roots: [] } }) },
-    cwdOf: () => old, ownChat: () => chain, busyOf: () => null,
+    cwdOf: () => old, ownChat: () => chain, busyOf: () => ({}), handoff: () => false, log() {},
   });
   await assert.rejects(() => exposed(chain.id, { project, preview: true }, /** @type {any} */ ({ projectId: () => "outside" })), /roots is empty.*0\.0\.0\.0/);
   const preview = await move({ project, preview: true });
@@ -343,6 +343,80 @@ for (const withItem of [true, false]) {
 }
 
 // (fails before: yes — a send or a new link could change the chat after the last check)
+test("choosing a folder previews without registration, reuses existing projects and commits only on confirmation", async (t) => {
+  const { a, chat, project, dest, move, old } = await moveRoom(t);
+  const folder = join(old, "..", "another folder");
+  mkdirSync(folder);
+  const selected = await move({ folder, preview: true });
+  assert.equal(selected.make, true);
+  assert.equal(a.getProject(selected.to), null);
+  assert.equal(a.getChain(chat.id).project_id, chat.project_id);
+  const existing = await move({ folder: dest + "/", preview: true });
+  assert.equal(existing.to, project);
+  assert.equal(existing.make, false);
+  await move({ folder: "relative", preview: true }, 400);
+  await move({ folder, project, preview: true }, 400);
+  await move({ folder: old, preview: true }, 409);
+  await move({ folder, version: existing.version }, 409);
+  assert.equal(a.getProject(selected.to), null);
+  const result = await move({ folder, version: selected.version });
+  assert.equal(result.to, selected.to);
+  assert.equal(a.getProject(result.to).cwd, realpathSync.native(folder));
+  assert.equal(a.getChain(chat.id).meta.cwd, realpathSync.native(folder));
+  assert.equal((await move({ undo: result.undo })).to, chat.project_id);
+});
+
+test("a queued move survives a restart and completes without a new user message", async t => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "filament-move-restart-")));
+  const cwd = join(root, "first"), folder = join(root, "next"), dataDir = join(root, "data");
+  for (const dir of [cwd, folder, dataDir]) mkdirSync(dir);
+  const open = () => startApp({ memory: true, keep: true, dataDir, configure: cfg => { cfg.agentLoop = { enabled: true, roots: [root] }; } });
+  let shim = await open();
+  t.after(async () => { await shim.stop(); await removeDirs(root); });
+  const app = /** @type {any} */ (shim.app);
+  const chain = app.memory.archive.chainForKey("n:queued-move", { cwd, meta: { native: true, cwd } });
+  const api = "/api/memory/sessions/" + chain.id + "/move";
+  const held = app.sessionTurns.acquire(chain.key, { window: "harness" });
+  assert.ok(held.ok);
+  const preview = await (await shim.post(api, { folder, preview: true })).json();
+  const saved = await (await shim.post(api, { folder, version: preview.version })).json();
+  assert.ok(saved.queued);
+  assert.equal(app.memory.archive.getProject(preview.to), null);
+  await shim.stop();
+  shim = await open();
+  const archive = /** @type {any} */ (shim.app).memory.archive;
+  await until(() => archive.getChain(chain.id).project_id === preview.to, "restored move");
+  assert.equal(archive.getChain(chain.id).meta.cwd, folder);
+  assert.equal(archive.getChain(chain.id).meta.pendingProjectMove, undefined);
+});
+
+test("a running thread accepts a project move and switches once the current turn releases its lock", async (t) => {
+  const { app, a, chat, project, create, move, dest } = await moveRoom(t);
+  const lead = create("lead");
+  a.link(chat.id, lead.id, "thread");
+  const turns = app.sessionTurns;
+  const held = turns.acquire(chat.key, { window: "harness" });
+  assert.ok(held.ok);
+  try {
+    const plan = await move({ project, preview: true });
+    assert.equal(plan.waiting, true);
+    const queued = await move({ project, version: plan.version });
+    assert.equal(queued.queued, true);
+    assert.equal(a.getChain(chat.id).project_id, chat.project_id);
+    assert.ok(a.getChain(chat.id).meta.pendingProjectMove);
+    const t1 = a.beginTurn(chat.id, { userMessage: { role: "user", content: "Here" } });
+    a.finishTurn(t1.turnId, { finalMessage: { role: "assistant", content: "Ready" } });
+  } finally { turns.release(chat.key, held.token); }
+  await until(() => a.getChain(chat.id).project_id === project, "move after release");
+  const after = a.getChain(chat.id);
+  assert.equal(after.project_id, project);
+  assert.equal(after.meta.cwd, dest);
+  assert.equal(after.meta.pendingProjectMove, undefined);
+  assert.equal(after.meta.projectMovedAt, 1);
+  assert.equal(a.getChain(lead.id).project_id, chat.project_id);
+  assert.equal(a.threadsOf(chat.id).from, null);
+});
+
 test("a project move takes the turn lock and checks the current chat again inside it", async (t) => {
   const { app, a, chat, project, create, move } = await moveRoom(t);
   const turns = app.sessionTurns;
@@ -390,13 +464,17 @@ test("project moves protect both ends of links and work that can still run in th
   const { version } = await move(preview);
   for (const type of ["thread", "beside", "continues"]) {
     a.link(child.id, chat.id, type);
-    await move(preview, 409, child.id);
+    if (type === "beside") await move(preview, 409, child.id);
+    else {
+      const plan = await move(preview, 200, child.id);
+      assert.deepEqual(plan.detach || [], type === "thread" ? [chat.id] : []);
+    }
     await move({ project, version }, 409);
     a.unlink(child.id, chat.id, type);
   }
   a.setParent(child.id, chat.id);
-  await move(preview, 409);
-  await move(preview, 409, child.id);
+  assert.equal((await move(preview)).to, project);
+  assert.equal((await move(preview, 200, child.id)).to, project);
   a.setParent(child.id, null);
   for (const [key, value] of Object.entries({
     paused: { kind: "permission" }, agentDevice: "box", remoteThread: { chat: "x" }, copy: "copy", worktreeSet: "checkout",
@@ -420,7 +498,7 @@ test("a move that names a lead makes the chat its thread in the same step: its o
   // Archived with its old lead once, by an Archive all: its own again as it leaves it.
   a.mergeMeta(chat.id, { archivedWith: old.id });
   const lead = there("lead");
-  await move({ project, preview: true }, 409);
+  assert.deepEqual((await move({ project, preview: true })).detach, [old.id]);
   const plan = await move({ project, lead: lead.id, preview: true });
   assert.deepEqual([plan.lead, plan.leaves], [{ id: lead.id, title: "" }, old.id]);
   await move({ project, lead: lead.id, version: "stale" }, 409);
@@ -434,7 +512,7 @@ test("a move that names a lead makes the chat its thread in the same step: its o
   await move({ project, lead: "nobody", preview: true }, 404, other.id);
   await move({ outside: true, lead: lead.id, preview: true }, 400, other.id);
   await move({ undo: true, lead: lead.id, preview: true }, 400, other.id);
-  // Its own threads would stay behind in its project: it does not move.
+  // Attaching to a new lead in the same operation still requires a leaf.
   const kid = create("kid");
   a.link(kid.id, other.id, "thread");
   await move({ project, lead: lead.id, preview: true }, 409, other.id);
@@ -449,17 +527,22 @@ test("a move that names a lead makes the chat its thread in the same step: its o
 });
 
 // (fails before: yes — a project move would discard a usable prompt prefix or strand a coding agent's own session)
-test("a cached turn and a coding agent session stay in their working folder", async (t) => {
+test("a cached turn and a coding agent session hand off to a new project", async (t) => {
   const { a, chat, project, move } = await moveRoom(t);
   const turn = a.beginTurn(chat.id, { userMessage: { role: "user", content: "Look" } });
   a.finishTurn(turn.turnId, { finalMessage: { role: "assistant", content: "Done" } });
   const preview = { project, preview: true };
   const facts = { model: "m-1", upstream: "agent-loop", tokens: { cacheWrite: 128 } };
   a.mergeTurnMeta(turn.turnId, { facts });
-  assert.match((await move(preview, 409)).error, /cache/i);
+  assert.equal((await move(preview)).to, project);
   a.mergeTurnMeta(turn.turnId, { facts: { upstream: "cx", agentSession: true } });
-  assert.match((await move(preview, 409)).error, /coding agent/i);
-  assert.equal(a.getChain(chat.id).project_id, chat.project_id);
+  const plan = await move(preview);
+  assert.ok(plan.handoff);
+  await move({ project, version: plan.version });
+  const after = a.getChain(chat.id);
+  assert.equal(after.project_id, project);
+  assert.equal(after.meta.projectMovedAt, 1);
+  assert.equal(a.turnBodies(chat.id).length, 1);
 });
 
 // (fails before: yes — finished helpers' changes were missed, and a draft that had never run blocked a move)
@@ -487,9 +570,9 @@ test("a project move waits for a helper's changes and for started work only", as
   const turn = a.beginTurn(chat.id, { userMessage: { role: "user", content: "Look" } });
   a.finishTurn(turn.turnId, { finalMessage: { role: "assistant", content: "Done" } });
   a.mergeTurnMeta(turn.turnId, { facts: { upstream: "cx", agentSession: true } });
-  await assert.rejects(preview, /coding agent/i);
+  assert.equal((await preview()).handoff, true);
   held = false;
-  await preview();
+  assert.equal((await preview()).handoff, false);
 });
 
 // (fails before: yes — session grants, hooks and the old project's memory and instructions were reused)

@@ -16,7 +16,7 @@ import { cacheLine, savedCache } from "../src/cli/chat-cache.js";
 import { runCli } from "../src/cli/main.js";
 import { PRESS_HEADER, setPressKey } from "../src/http/guards.js";
 import { startApp, fakeUpstream } from "./helpers/app.js";
-import { removeDirs } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 /** @param {string} cwd @param {string[]} args */
@@ -447,6 +447,58 @@ describe("filament chats, against a running Filament", () => {
     } finally {
       setPressKey("");
     }
+  });
+
+  test("chats show identifies the current turn without printing its prompt or guessing from a past model", async () => {
+    const { id } = chat("Show the live turn");
+    const { memory, runs, sessionTurns } = shim.app;
+    const key = /** @type {any} */ (memory.archive).getChain(id).key;
+    const held = sessionTurns.acquire(key, { window: "harness", client: "harness" });
+    assert.ok(held.ok && held.token);
+    const inspect = async () => JSON.parse((await run(["chats", "show", id, "--json"])).out.join("\n"));
+    const requestId = "cli-live-turn";
+    runs.startRun({ id: requestId, kind: "coding-agent", meta: { chain: id, agent: "Codex", model: "current-model", session: "private field" } });
+    try {
+      assert.equal((await inspect()).running.model, null);
+      sessionTurns.renew(key, held.token, { requestId });
+      const info = await inspect();
+      assert.equal(info.running.who, "Codex");
+      assert.equal(info.running.model, "current-model");
+      assert.ok(info.running.startedAt > 0);
+      assert.doesNotMatch(JSON.stringify(info), /private field/);
+      const show = await run(["chats", "show", id]);
+      assert.match(show.text, /Running.*Codex.*current-model.*since/);
+    } finally {
+      runs.endRun(requestId, { status: "done" });
+      sessionTurns.release(key, held.token);
+    }
+    assert.equal((await inspect()).running, null);
+  });
+
+  test("chats move distinguishes a queued move from a completed move and explains detaching", async () => {
+    const { id } = chat("Move while working");
+    const lead = chat("Stays here");
+    const a = /** @type {any} */ (shim.app.memory.archive);
+    const turns = /** @type {any} */ (shim.app.sessionTurns);
+    a.link(id, lead.id, "thread");
+    const chain = a.getChain(id);
+    const held = turns.acquire(chain.key, { window: "harness", client: "harness" });
+    assert.ok(held.ok);
+    try {
+      const move = ["chats", "move", id, "--outside"];
+      const plan = await run(move);
+      assert.equal(plan.code, EXIT.ok, plan.text);
+      assert.match(plan.text, /current turn finishes/);
+      assert.match(plan.text, /Detach.*No Undo/);
+      const version = /--confirm ([a-f0-9]+)/.exec(plan.text)?.[1];
+      assert.ok(version);
+      const queued = await run([...move, "--confirm", version]);
+      assert.equal(queued.code, EXIT.ok, queued.text);
+      assert.match(queued.text, /queued.*No Project/);
+      assert.doesNotMatch(queued.text, /moved to|memories moved|undefined/);
+      assert.equal(a.getChain(id).project_id, chain.project_id);
+    } finally { turns.release(chain.key, held.token); }
+    await until(() => a.getChain(id).project_id !== chain.project_id, "move after release");
   });
 
   // (fails before: yes — chats had no move, preview or undo)

@@ -523,7 +523,7 @@ export function createSidebar(host, cb, rail = null) {
       const row = sessionOf(r.id) || listedWhole.get(r.id);
       const apply = row && row === submitted && row.project === r.from;
       if (apply) {
-        const filed = { ...row, project: r.to, projectName: r.name, cwd: r.cwd, projectMove: r.undo, previousProject: r.undo ? r.from : null };
+        const filed = { ...row, threadOf: r.relinked?.lead || null, threads: 0, project: r.to, projectName: r.name, cwd: r.cwd, projectMove: r.undo, previousProject: r.undo ? r.from : null };
         state.sessions = state.sessions.map((s) => s.id === r.id ? filed : s);
         listedWhole.set(r.id, filed);
         mergedAt.set(r.id, { ask: ++asks, row: filed, side: false });
@@ -3643,7 +3643,7 @@ export function createSidebar(host, cb, rail = null) {
      * or the page writes nothing. @param {string} id
      */
     listActs: (id) => {
-      const s = sessionOf(id);
+      const s = sessionOf(id) || listedWhole.get(id);
       return s && !cb.viewOnly?.() ? rowActs(s) : null;
     },
     /** Whether a project's deleted Space waits for Bring back, as the bar last read it: Watch this chat… is off then. */

@@ -67,6 +67,8 @@ describe("Project move dialog in Chrome", { skip: chromeSkip }, () => {
     await key("ArrowDown", 40);
     await until(() => page("!!find('.move-details summary')"), "preview");
     await key("Tab", 9);
+    assert.equal(await page("document.activeElement.textContent === 'Choose a folder…'"), true);
+    await key("Tab", 9);
     assert.equal(await page("document.activeElement === find('summary')"), true);
     await press("Enter");
     assert.equal(await page("find('details').open"), true);

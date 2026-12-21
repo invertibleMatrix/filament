@@ -4037,6 +4037,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     if (draining) return false;
     try {
       memory.start();
+      sessions.moveProject.restore(everything);
     } catch (/** @type {any} */ e) {
       log("warn", `memory: could not start: ${e.message}`);
     }

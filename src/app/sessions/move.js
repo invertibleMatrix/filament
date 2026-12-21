@@ -110,6 +110,7 @@ export const movedBoundary = (m, { newest, turns }) => ({
  * @param {any} meta @param {number | null | undefined} n
  */
 export function movedSince(meta, n) {
+  if (meta?.projectMovedAt && meta.projectMovedAt >= (Number(n) || 0) && meta.cwd) return nameOf(meta.cwd);
   const m = Array.isArray(meta?.moves) ? meta.moves.at(-1) : null;
   return m && Number(m.atTurn) >= (Number(n) || 0) ? nameOf(m.to.cwd) : null;
 }

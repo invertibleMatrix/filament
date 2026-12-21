@@ -172,6 +172,38 @@ describe("a coding agent's own turns (HarnessV3-ACP AC3-9)", () => {
   const door = (id, body) =>
     fetch(`${shim.url}/api/sessions/${encodeURIComponent(id)}/own-turns`, { method: "POST", headers: { "content-type": "application/json", ...houseAuth() }, body: JSON.stringify(body) });
 
+  test("Move to project hands an active coding agent to one fresh session and leaves files behind", async () => {
+    const id = await session();
+    const dest = join(root, "project-move");
+    mkdirSync(dest);
+    await turn(id, "Remember the violet notebook");
+    const before = prompts().at(-1);
+    const move = async body => {
+      const r = await shim.api(`/api/memory/sessions/${id}/move`, { method: "POST", body });
+      assert.equal(r.status, 200, await r.clone().text());
+      return r.json();
+    };
+    const plan = await move({ folder: dest, preview: true });
+    assert.equal(plan.handoff, true);
+    assert.ok(convOf(id));
+    await move({ folder: dest, version: plan.version });
+    assert.equal(convOf(id), undefined, "release the old folder's session on commit");
+    await turn(id, "Continue in the new folder");
+    const next = prompts().at(-1);
+    assert.equal(next.cwd, dest);
+    assert.notEqual(next.sessionId, before.sessionId);
+    assert.match(next.text, /violet notebook/);
+    assert.match(next.text, /moved this chat/);
+    assert.ok(next.text.includes(JSON.stringify(dest)));
+    await turn(id, "Check again");
+    const again = prompts().at(-1);
+    assert.equal(again.sessionId, next.sessionId);
+    assert.equal(again.cwd, dest);
+    assert.doesNotMatch(again.text, /moved this chat/);
+    assert.equal((await transcript(id)).turns.length, 3);
+    assert.equal(existsSync(join(dest, "README.md")), false);
+  });
+
   test("Claude's own cycle is a turn of its own: its run, its thought and words, the task it answers, its usage", async () => {
     const id = await session();
     await turn(id, "~wake please");

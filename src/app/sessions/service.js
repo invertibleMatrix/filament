@@ -28,7 +28,6 @@ import { STEERING_HEAD, relayedWords } from "../../core/relay-words.js";
 import { imageBlock, mediaIn } from "../../core/media.js";
 import { AGENT_CARRIES, LOOP_CARRIES, carryOn, handedNote, handedOf, lineRoomBy, movedLine, movedOnLine, nextMoveOf, switchWords, wayBy, wayOf } from "./switch-question.js";
 import { askPick, carryPick, chosenKind, resetPick, roomLastResort, switchPick, transferFits } from "../../core/card-picks.js";
-import { hasOpenTasks } from "../../core/task-graph.js";
 import { createAccountRecovery, filesProblem, recoveryChanged, recoveryLine, workProblem } from "./account-recovery.js";
 import { createProjectMove } from "./project-move.js";
 import { MOVE_WINDOW, createChatMove, movedBoundary, movedSince } from "./move.js";
@@ -2582,46 +2581,37 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /** @param {any} chain @param {string | null} lock */
   function projectBusyOf(chain, lock) {
-    const busy = busyOf(chain, lock);
-    if (busy) return busy;
     const id = chain.id;
-    if (pendingSends.has(id) || roomNow(id) || sending.has(id) || copies?.running(id)) return "a send or a change of context is pending";
-    const pending = unfinishedWork(chain);
-    if (pending) return pending;
-    if (hasOpenTasks(chain.meta?.graph)) return "this chat has unfinished tasks. Finish or close the plan first";
-
-    const kept = subagents?.cacheOf(id);
-    const warm = "the chat still has a usable prompt cache. Try again when it expires";
-    if (kept?.running || kept?.state === "warm") return warm;
-    if (kept?.forkable) return "the last request is available for side questions in this folder. Try again when it expires";
-    const cfg = config.get();
-    const turns = archive().turnBodies(id, { after: Number(chain.meta?.importedThrough) || 0 });
-    const agents = new Set();
-    for (const t of turns) {
-      const f = t.meta?.facts;
-      if (!t.finished && t.meta?.cut?.held?.upstream) agents.add(t.meta.cut.held.upstream);
-      if (f?.agentSession || (f?.upstream && isAgentUpstream(findUpstream(cfg, f.upstream)) && f.agentSession !== false))
-        agents.add(f?.upstream);
-    }
-    const bound = "a coding agent has a session tied to this folder. Start a new chat in the destination instead";
-    if (agents.size) {
-      const bases = basesOf(compactionsOf(id), modelTurnsOf(turns, bootAt));
-      for (const upstream of agents) {
-        const held = upstream && agentSelf?.holds({ upstream, chainId: id, cwd: cwdOf(chain), base: bases.of(upstream) });
-        if (held) return bound;
-        if (held !== false && now() - (Number(chain.last_at) || now()) < AGENT_CACHE_MS)
-          return "Filament cannot check the coding agent’s session. Try again after an hour of inactivity";
-      }
-    }
-    const last = turns.findLast((t) => !t.meta?.command && !t.meta?.refused && !t.meta?.rewound);
-    if (!last) return null;
-    const model = String(last.meta?.facts?.model || last.model || chain.model || "");
-    const clock = modelCache(chain, cfg, parseAgentModel(model)?.model || model, last, chain.settings?.model?.cacheTtl);
-    if (clock?.state === "warm") return warm;
-    if (!clock && now() - (endedAtOf(last) || Number(last.meta?.cut?.at) || Number(last.startedAt) || now()) < AGENT_CACHE_MS)
-      return "Filament cannot yet rule out a live prompt cache. Try again after an hour of inactivity";
-    return null;
+    const held = !lock && sessionTurns?.holder(chain.key);
+    if (held && held.window === MOVE_WINDOW) return { problem: "the chat is moving already" };
+    if (held || liveTurns.has(id) || pendingSends.has(id) || sending.has(id)) return { waiting: true };
+    const problem = busyOf(chain, lock) || (roomNow(id) || copies?.running(id) ? "a change of context is pending" : null) ||
+      unfinishedWork(chain);
+    return { problem };
   }
+
+  /** @param {any} chain */
+  function projectHandoff(chain, release = false) {
+    const cfg = config.get();
+    const compactions = compactionsOf(chain.id);
+    const after = Math.max(Number(chain.meta?.importedThrough) || 0, Number(compactionHead(compactions)?.to_turn) || 0);
+    const turns = archive().turnBodies(chain.id, { after });
+    const bases = basesOf(compactions, modelTurnsOf(turns, bootAt));
+    const checked = new Set();
+    for (const t of turns.reverse()) {
+      const facts = t.meta?.facts;
+      const upstream = (!t.finished && t.meta?.cut?.held?.upstream) || facts?.upstream;
+      if (!upstream || checked.has(upstream) || (!t.meta?.cut?.held && !facts?.agentSession &&
+          (!isAgentUpstream(findUpstream(cfg, upstream)) || facts?.agentSession === false))) continue;
+      checked.add(upstream);
+      const ref = { upstream, chainId: chain.id, cwd: cwdOf(chain), base: bases.of(upstream) };
+      if (release) agentSelf?.forget(ref);
+      else if (agentSelf?.holds(ref) !== false) return true;
+    }
+    return false;
+  }
+  const moveProject = createProjectMove({ memory, config, cwdOf, ownChat, busyOf: projectBusyOf, handoff: projectHandoff, sessionTurns, log });
+
   const chatMove = createChatMove({ memory, config, sessionTurns, cwdOf, busyOf: (chain) => chain.meta?.worktreeSet ? "this chat works in a coordinated set of worktrees" : busyOf(chain), log, now, copies, templateOf: (place) => worktreeTemplate(place).copy, moved: (id) => copyMoved(id) });
   /**
    * The folder the agent loop works in for this session, judged and resolved as the loop judges it (`folderVerdict`):
@@ -4079,6 +4069,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     /** @type {{ id: string, account?: string, transfer?: Transfer, carriedBy?: CarriedBy, roomMade?: boolean, round?: boolean }} */
     const send = { id: "" };
     let message = input;
+    if (moveProject.pending(id)) await moveProject.beforeTurn(id);
     pendingSends.set(id, (pendingSends.get(id) || 0) + 1);
     try {
       for (;;) {
@@ -4124,7 +4115,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (sending.get(send.id) === send) sending.delete(send.id);
       const left = (pendingSends.get(id) || 1) - 1;
       if (left) pendingSends.set(id, left);
-      else pendingSends.delete(id);
+      else {
+        pendingSends.delete(id);
+        if (moveProject.pending(id)) await moveProject.finish(id);
+      }
     }
   }
 
@@ -4981,7 +4975,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // what the conversation no longer does, so it is let go of, and this turn starts a fresh one from Filament's copy.
       const lastSeen = Number(seen.at(-1)?.n) || 0;
       const rewoundAway = !!ref && !typedCommand && all.some((t) => !!t.meta?.rewound && t.n > lastSeen && t.meta?.facts?.upstream === agentUp);
-      if (rewoundAway && agentSelf?.holds(ref)) agentSelf.forget(ref);
+      const newProject = !!ref && !typedCommand && !!chain.meta?.projectMovedAt && !seen.some(t =>
+        t.n > chain.meta.projectMovedAt && t.meta?.facts?.upstream === agentUp && !t.meta?.command && !t.meta?.refused);
+      if ((rewoundAway || newProject) && agentSelf?.holds(ref)) agentSelf.forget(ref);
       // A session the agent can go on no further in (`agentSpent`, the owner's of 12-03): its own compaction left it past
       // the line, or a try of it failed with its context full. This turn starts a fresh one from Filament's copy, asking
       // nothing: what the agent holds is weighed no more, and the copy is weighed at the composition's line as any fresh
@@ -5001,7 +4997,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // chat goes on from it. This agent's own turn since is no such turn — the chat went on elsewhere, and the session
       // it ran in missed that (the review of cb2d2d1f0: it went on with none of it handed over).
       const madeAlready = !!agentUp && madeAlreadyOf(seen, movedRow, agentUp);
-      const none = !!ref && !typedCommand && !resetAsked && (rewoundAway || ((lastUp === agentUp || madeAlready) && !fromOurs && !spent && agentSelf?.holds(ref) === false));
+      const none = !!ref && !typedCommand && !resetAsked && (rewoundAway || (newProject && lastUp === agentUp) || ((lastUp === agentUp || madeAlready) && !fromOurs && !spent && agentSelf?.holds(ref) === false));
       // The chat's last turn on this agent was refused by the model's provider: the bridge lets that session go, and this
       // turn starts a new one from the composition, which leaves the refused turn out. Nothing was lost to ask about.
       const lastTurnDone = done.at(-1);
@@ -5188,7 +5184,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // A resume after a restart goes as it is, as Send as it is would (TG2-D83): its every other question stops it.
       // So does a wake (E21, FO-D16): the developer asked for the chat to go on — and a sync, which the person ran. An
       // agent's session whose tools that resume finds stale starts fresh at its bridge (`toolsStale`).
-      const coldAsks = !typedCommand && !answering && !goingOn && !unattended && who.person && input?.sendAsIs !== true && compactionSettingsOf(eff).resumeQuestion;
+      const coldAsks = !newProject && !typedCommand && !answering && !goingOn && !unattended && who.person && input?.sendAsIs !== true && compactionSettingsOf(eff).resumeQuestion;
       const agentCold = coldAsks && cache?.state === "cold";
       // The page can ask for the numbers separately. A switch, lost session or a held agent still needs its
       // own decision first. Sending from this card goes through the normal size and provider checks.
@@ -11549,7 +11545,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
      * @param {string} id @param {Parameters<typeof chatMove.read>[1]} to
      */
     moveRead: async (id, to) => chatMove.read(ownChat(id, "the harness moves a fork of it").id, to),
-    moveProject: createProjectMove({ memory, config, cwdOf, ownChat, busyOf: projectBusyOf, sessionTurns }),
+    moveProject,
     /**
      * Move the chat to another place, its own uncommitted files with it (GW-D71); a client's chat works in its client's
      * folder, so the harness moves a fork of it.

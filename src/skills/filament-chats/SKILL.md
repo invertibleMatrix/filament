@@ -185,8 +185,9 @@ run inside the draft.
 
 ## Where a chat works
 
-- **Move to project…** or drag. Files stay put. Approvals reset. Earlier turns teach their original project.
-  **Undo move…** before a new turn, then **Move back to…**. For `filament chats move` use **filament-setup**.
+- Drag or right-click **Move to project…**. **Choose a folder…** opens Explorer/Finder.
+  After this turn, a fresh agent gets the history. Links detach. Files and grants stay. Past turns teach
+  the old project. **Undo move…** before sending if offered. See **filament-setup** for `chats move`.
   Exit 4 with `review`? Send that link unchanged for desktop approval. Verify with `chats show <id>`.
 - Hover *folder* for its path. **Open in** offers editors, file manager and Copy path.
 - The branch chip offers **Open Changes** and **Move to a worktree…**.

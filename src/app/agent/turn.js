@@ -265,7 +265,7 @@ const READER_MAX_CHARS = 200_000;
  * The keys of its chat's meta a turn reads as it starts (`chainMeta`), each read alone: the meta grows with the chat
  * (its helpers' threads, its letters). Its task graph is read where the turn has one.
  */
-const TURN_META = Object.freeze(["hooksStarted", "hooksSaid", "mcpSeen", "moves", "environment", "instructionsRead", "instructionsTold", "metaParallel", "routine", "loopPrefix", "openingUpgrade", "projectChange", "openingOrigin"]);
+const TURN_META = Object.freeze(["hooksStarted", "hooksSaid", "mcpSeen", "moves", "projectNotice", "environment", "instructionsRead", "instructionsTold", "metaParallel", "routine", "loopPrefix", "openingUpgrade", "projectChange", "openingOrigin"]);
 
 /**
  * @typedef {object} AgentTurnArgs
@@ -3581,7 +3581,7 @@ export function createAgentLoopTurn(deps) {
           ...(mcpTrack && JSON.stringify(mcpSeen) !== JSON.stringify(mcpNow) && out.status !== "failed" && out.status !== "aborted" ? { mcpSeen: mcpNow } : {}),
         });
         // And for a move's word (GW-D86): marked on the moves as they stand now, so one made while the turn ran is kept.
-        if (moved && out.status !== "failed" && out.status !== "aborted") archiveOf.updateMeta?.(sessionChain, (/** @type {any} */ m) => Object.assign(m, toldPatch(m, moved.ids)), ["moves"]);
+        if (moved && out.status !== "failed" && out.status !== "aborted") archiveOf.updateMeta?.(sessionChain, (/** @type {any} */ m) => Object.assign(m, toldPatch(m, moved.ids)), ["moves", "projectNotice"]);
       } catch (/** @type {any} */ e) {
         log("warn", `${rec.id} pause bookkeeping failed: ${e.message}`);
       }

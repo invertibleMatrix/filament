@@ -84,6 +84,9 @@ For moves, use `filament chats move <id> --project <project-id> --json` or repla
   It opens the desktop preview for the person to confirm. If unavailable, use the chat menu in the desktop app.
 - For a returned preview, show the destination, permissions, settings and memories. Once approved, repeat the
   command with `--confirm` and the exact `version` (or `undo` for Undo). A new turn requires a fresh move back.
+- A `waiting` preview means the turn finishes first. If `queued` is true, the move is pending.
+  A coding agent starts fresh with the history. Linked chats listed in `detach` stay behind, with no Undo.
+- `filament chats show <id> --json` includes `running` with who, start time and model when known.
 - Verify `projectId`, `cwd` and `outside` with `filament chats show <id> --json`. Files stay put. Approvals never
   transfer. Earlier turns teach Memory in their original project.
 - Asking the moved chat to undo starts a turn. Undo expires when it finishes. On exit 5 wait for any move or turn

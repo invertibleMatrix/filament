@@ -1958,8 +1958,10 @@ export class Archive {
       if (settings !== undefined) this.setChainSettings(chainId, settings);
       this.mergeMeta(String(ch.id), {
         // Even a move followed by Undo must expire any other preview of the original chat.
-        projectChange: randomBytes(16).toString("hex"),
+        projectChange: randomBytes(16).toString("hex"), projectMovedAt: through || undefined, pendingProjectMove: undefined,
+        projectNotice: through && cwd ? { id: randomBytes(16).toString("hex"), cwd } : undefined,
         cwd: cwd || p.cwd || undefined, from: undefined, alwaysRun: undefined, environment: undefined,
+        ...(cwd ? { threadTree: undefined, archivedWith: undefined } : {}),
         instructionsRead: undefined, instructionsTold: undefined, hooksStarted: undefined, hooksSaid: undefined,
         mcpSeen: undefined, mcpWeight: undefined, agentPlugins: undefined,
         briefingHead: undefined, briefingSeat: undefined, briefingTries: undefined, briefingIds: undefined, briefingListed: undefined, briefingIdentity: undefined, briefingCursor: undefined, briefingChanges: undefined,
@@ -3743,6 +3745,11 @@ export class Archive {
       .all()
       .map((r) => ({ id: String(r.id), graph: JSON.parse(String(r.graph)) }));
   }
+  projectMovesWaiting() {
+    return this.#q("SELECT id FROM chains WHERE instr(meta_json, 'pendingProjectMove') AND CASE WHEN json_valid(meta_json) THEN json_type(meta_json, '$.pendingProjectMove') END = 'object'")
+      .all().map(r => String(r.id));
+  }
+
   // The chains whose background commands ran as Filament last stopped (`shellsRunning`, kept while they run): as it
   // starts, each chat is told which its stop ended.
   /** @returns {{ id: string, shells: any[] }[]} */

@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { NO_PROJECT_ID, projectIdOf } from "../../core/project-id.js";
+import { NO_PROJECT_ID, projectIdOf, projectNameOf } from "../../core/project-id.js";
 import { THREAD_LINK, attachProblem } from "../../core/threads.js";
 import { asksLess, chainBeneath, flatten, harnessGlobalLayer, namesMode, resolveSettings, scopeOf, unflatten, valueProblems } from "../../services/session-settings.js";
 import { projectFolderOf } from "../../services/project-folder.js";
@@ -16,21 +16,21 @@ import { MOVE_WINDOW } from "./move.js";
 import { refusal } from "./service.js";
 
 /** @param {any} a @param {any} input @param {import("../everything.js").Everything} everything */
-function projectAt(a, input, everything) {
+function projectAt(a, input, everything, picked = "") {
   const outside = input?.outside === true;
-  if (outside ? input.project != null : typeof input?.project !== "string" || !input.project.trim())
+  if (!picked && (outside ? input.project != null : typeof input?.project !== "string" || !input.project.trim()))
     throw refusal(400, "Choose one project or No Project.");
-  const id = outside ? everything.projectId() : input.project;
+  const id = picked ? projectIdOf(picked) : outside ? everything.projectId() : input.project;
   const p = a.getProject(id);
-  if (!outside && !p) throw refusal(404, "That project no longer exists on this machine.");
+  if (!picked && !outside && !p) throw refusal(404, "That project no longer exists on this machine.");
   if (p && a.projectArchived(id)) throw refusal(409, "Unarchive the destination project first.");
   const managed = id === everything.projectId();
   const where = managed ? everything.where() : null;
   if (where?.refused) throw refusal(where.status || 409, where.refused);
   const absent = where?.made === false;
-  const cwd = absent ? where.cwd : p?.cwd || where?.cwd;
+  const cwd = absent ? where.cwd : p?.cwd || where?.cwd || picked;
   if (!cwd || id === NO_PROJECT_ID || !isAbsolute(cwd)) throw refusal(409, "Choose a project with a local working folder.");
-  const name = managed ? "No Project" : p.name || cwd;
+  const name = managed ? "No Project" : p?.name || projectNameOf(cwd) || cwd;
   return { id, name, cwd, absent, make: !p || absent };
 }
 
@@ -185,9 +185,11 @@ async function checkFolder(cfg, at, checked) {
 }
 
 /** @param {any} a @param {string} project @param {string} cwd @param {import("../everything.js").Everything} everything */
-function sourceAt(a, project, cwd, everything) {
+function sourceAt(a, project, cwd, everything, threadTree = /** @type {any} */ (null)) {
   const source = projectAt(a, { project }, everything);
-  if (source.absent || !isAbsolute(cwd) || projectIdOf(cwd) !== source.id)
+  const thread = threadTree && !threadTree.away && projectIdOf(threadTree.folder) === projectIdOf(cwd) &&
+    projectIdOf(threadTree.main) === source.id;
+  if (source.absent || !isAbsolute(cwd) || (!thread && projectIdOf(cwd) !== source.id))
     throw refusal(409, "The chat's working folder differs from its project. Check the folder and any linked worktree before moving it.");
   return { ...source, cwd };
 }
@@ -206,14 +208,61 @@ function checkUndo(before, now) {
 }
 
 /** @param {{ memory: any, config: { get: () => any }, cwdOf: (chain: any) => string,
- *   ownChat: (id: string, why: string) => any, busyOf: (chain: any, lock: string | null) => string | null,
+ *   ownChat: (id: string, why: string) => any, busyOf: (chain: any, lock: string | null) => { problem?: string | null, waiting?: boolean },
+ *   handoff: (chain: any, release?: boolean) => boolean, log: (level: string, msg: string) => void,
  *   sessionTurns?: import("../../services/session-turns.js").SessionTurns | null }} deps */
-export function createProjectMove({ memory, config, cwdOf, ownChat, busyOf, sessionTurns = null }) {
-  /** @param {string} id @param {any} input @param {import("../everything.js").Everything} everything */
-  return async function moveProject(id, input, everything) {
+export function createProjectMove({ memory, config, cwdOf, ownChat, busyOf, handoff, log, sessionTurns = null }) {
+  const queue = new Map();
+  const pending = id => queue.has(String(id));
+  async function finish(id) {
+    const job = queue.get(id);
+    if (!job) return;
+    if (job.running) return job.running;
+    const chain = memory.archive.getChain(id);
+    if (!chain || chain.meta?.pendingProjectMove?.proof !== job.proof) {
+      job.off?.();
+      queue.delete(id);
+      return;
+    }
+    if (busyOf(chain, null).waiting) return;
+    job.off?.();
+    job.off = null;
+    job.running = apply(id, job.input, job.everything, job.proof).then(() => {
+      queue.delete(id);
+    }).catch(e => {
+      job.running = null;
+      job.error = e instanceof Error ? e.message : String(e);
+      log("warn", `sessions: project move for ${id} is waiting (${job.error})`);
+    });
+    await job.running;
+  }
+  function watch(id, chain, everything) {
+    const saved = chain.meta.pendingProjectMove;
+    queue.get(id)?.off?.();
+    const job = { ...saved, everything };
+    queue.set(id, job);
+    if (sessionTurns?.holder(chain.key)) {
+      job.off = sessionTurns.onChange(chain.key, held => { if (!held) void finish(id); });
+    } else void finish(id);
+  }
+  async function beforeTurn(id) {
+    await finish(id);
+    if (pending(id)) throw refusal(409, queue.get(id)?.error || "The chat is moving to another project. Your message can go after this turn.");
+  }
+  function restore(everything) {
+    for (const id of memory.archive?.projectMovesWaiting() || []) {
+      const chain = memory.archive.getChain(id);
+      if (chain?.meta?.pendingProjectMove) watch(id, chain, everything);
+    }
+  }
+  /** @param {string} id @param {any} input @param {import("../everything.js").Everything} everything @param {string | null} [resuming] */
+  async function apply(id, input, everything, resuming = null) {
     const a = memory.archive;
     const first = ownChat(id, "move a fork of it instead");
     const undoing = input?.undo != null;
+    const folder = typeof input?.folder === "string" ? input.folder.trim() : "";
+    if (input?.folder != null && (!folder || !isAbsolute(folder) || input.project != null || input.outside != null || input.lead != null || undoing))
+      throw refusal(400, "Choose a single destination folder with an absolute path.");
     if (undoing && (input.outside != null || input.project != null || input.version != null || input.lead != null))
       throw refusal(400, "Choose either Undo or a destination for a new move.");
     if (input?.lead != null && (typeof input.lead !== "string" || !input.lead.trim() || input.outside != null))
@@ -222,15 +271,25 @@ export function createProjectMove({ memory, config, cwdOf, ownChat, busyOf, sess
     const previous = undoing ? a.projectMove(id) : null;
     if (undoing && (!previous || (input.undo !== previous.receipt && !(input.preview === true && input.undo === true))))
       throw undoExpired();
+    const cfg = config.get();
+    const picked = () => {
+      if (!folder) return "";
+      if (shareKeptOut(cfg, folder)) throw refusal(403, "The folder is on a share this chat cannot use.");
+      const v = folderVerdict(cfg, folder, { person: true });
+      if (!v.ok) throw refusal(403, folderRefusalOf(cfg, folder, v)?.text || "This folder is unavailable.");
+      return projectFolderOf(v.root, { canRead: path => !shareKeptOut(cfg, path) });
+    };
+    if (folder && !shareKeptOut(cfg, folder) && !await folderThere(folder)) throw refusal(409, "The selected folder is missing or unreachable.");
     const targetAt = () => previous
       ? sourceAt(a, previous.previous, previous.cwd, everything)
-      : projectAt(a, input, everything);
+      : projectAt(a, input, everything, picked());
     const checked = new Set();
     const before = targetAt();
     await checkFolder(config.get(), before, checked);
-    const origin = sourceAt(a, first.project_id, cwdOf(first), everything);
+    const origin = sourceAt(a, first.project_id, cwdOf(first), everything, first.meta.threadTree);
     await checkFolder(config.get(), origin, checked);
-    const got = input.preview !== true && sessionTurns
+    const defer = !previous && !lead && !resuming && busyOf(first, null).waiting;
+    const got = input.preview !== true && !defer && sessionTurns
       ? sessionTurns.acquire(first.key, { window: MOVE_WINDOW, projectMove: true, client: "the move to another project" })
       : { ok: true, token: null };
     if (!got.ok) throw refusal(409, "Cannot move this chat while another turn or move is in progress. Try again when it finishes.");
@@ -241,19 +300,23 @@ export function createProjectMove({ memory, config, cwdOf, ownChat, busyOf, sess
       if (chain.kind === "team" || meta.archived || a.projectArchivedOf(id)) throw refusal(409, "This chat or project is archived.");
       if (meta.agentDevice || meta.agentLead || meta.remoteThread || meta.agentWorker || meta.copy)
         throw refusal(409, "This chat is tied to another machine or a managed copy.");
-      if (meta.tree || meta.threadTree || meta.worktreeSet || meta.worktreeSetOwner || meta.moves?.length)
+      if (meta.tree || meta.worktreeSet || meta.worktreeSetOwner || meta.moves?.length)
         throw refusal(409, "This chat is tied to its worktree. A project move leaves files and worktrees in place.");
       if (meta.routine || meta.flowBox || meta.beside || meta.ask)
         throw refusal(409, "This chat belongs to work in its original project.");
       // Its own link to the lead it is a thread of gives way where it moves to its new lead's.
-      if (chain.parent_id || a.chainsChildren(id, { limit: 1 }).length ||
-          a.linksFor(id).some((/** @type {any} */ link) => [THREAD_LINK, "beside", "continues"].includes(link.type) &&
-            !(lead && link.type === THREAD_LINK && link.src === id)))
-        throw refusal(409, "This chat is linked to a thread or another chat in this project.");
+      const links = a.linksFor(id);
+      if (links.some(link => link.type === "beside"))
+        throw refusal(409, "This chat is linked to a side conversation in this project.");
+      const detach = links.filter(link => link.type === THREAD_LINK && !(lead && link.src === id))
+        .map(link => link.src === id ? link.dst : link.src).sort();
+      if (previous && detach.length) throw undoExpired("The chat’s thread links changed.");
+      if (lead && detach.length) throw refusal(409, "Move this chat on its own before attaching it to a new lead.");
       const busy = busyOf(chain, got.token ?? null);
-      if (busy) throw refusal(409, `Cannot move this chat while ${busy}.`);
+      if (busy.problem || (busy.waiting && !defer)) throw refusal(409, `Cannot move this chat while ${busy.problem || "a turn is running"}.`);
+      if (resuming && meta.pendingProjectMove?.proof !== resuming) throw refusal(409, "The requested move changed.");
       const from = chain.project_id;
-      const source = sourceAt(a, from, cwdOf(chain), everything);
+      const source = sourceAt(a, from, cwdOf(chain), everything, meta.threadTree);
       const at = targetAt();
       if (source.id !== origin.id || source.cwd !== origin.cwd || at.id !== before.id || at.cwd !== before.cwd || at.absent !== before.absent)
         throw refusal(409, "The chat or destination changed. Preview the move again.");
@@ -277,22 +340,38 @@ export function createProjectMove({ memory, config, cwdOf, ownChat, busyOf, sess
       const items = a.moveItems(id, from).filter((/** @type {any} */ m) => !only || only.has(m.id));
       const { reset, settings, own, fromPermissions, permissions } = settingsForMove(a, config.get(), chain, at.id, previous);
       const plan = {
-        id, reset, from, fromName: source.name, fromCwd: source.cwd,
+        id, reset, from, ...(detach.length && { detach }), fromName: source.name, fromCwd: source.cwd, ...(meta.threadTree && { worktree: true }),
         fromResolvedCwd: here.resolvedCwd, fromPermissions, permissions,
-        to: target.id, name: target.name, cwd: target.cwd, resolvedCwd: target.resolvedCwd, make: target.make, items: items.length,
+        to: target.id, name: target.name, cwd: target.cwd, resolvedCwd: target.resolvedCwd, make: target.make, ...(folder && { folder }), items: items.length,
         memories: items.map((/** @type {any} */ m) => ({ id: m.id, kind: m.kind, text: m.text })),
         ...(leadChat ? { lead: { id: leadChat.id, title: String(leadChat.title || leadChat.preview || "") }, leaves: a.threadsOf(id).from } : {}),
       };
-      const version = stamp([plan, state, latest?.receipt]);
-      if (input.preview === true) return { ...plan, version, ...(previous ? { undo: previous.receipt, originalReset: a.projectMoveSettings(id) } : {}) };
-      if (!previous && input.version !== version) throw refusal(409, "Open a fresh preview before moving the chat. The chat, memories or destination may have changed.");
-      const undo = previous || lead ? null : randomUUID();
+      // A running turn can change the transcript. Its destination, links, permissions and the memories
+      // the person reviewed must still be the same when the lock is released, including after a restart.
+      const proof = stamp([plan, chain.key, meta.projectChange, here, target, settings, scopeStamp(a, from), scopeStamp(a, target.id)]);
+      const version = defer ? proof : stamp([plan, state, latest?.receipt, links, chain.parent_id]);
+      if (input.preview === true) return { ...plan, version, waiting: !!defer, handoff: handoff(chain),
+        ...(previous ? { undo: previous.receipt, originalReset: a.projectMoveSettings(id) } : {}) };
+      if (!previous && (resuming ? resuming !== proof : input.version !== version && (defer || input.version !== proof)))
+        throw refusal(409, "Open a fresh preview before moving the chat. Its threads, memories or destination may have changed.");
+      if (defer) {
+        const to = folder ? { folder } : input.outside ? { outside: true } : { project: at.id };
+        a.mergeMeta(id, { pendingProjectMove: { input: to, proof } });
+        watch(id, a.getChain(id), everything);
+        return { id, from, to: target.id, name: target.name, cwd: target.cwd, queued: true };
+      }
+      const undo = previous || lead || detach.length || meta.threadTree ? null : randomUUID();
       const moved = memory.moveSession(id, target.id, {
-        settings, only, cwd: target.cwd, ...(lead ? { lead } : {}),
+        settings, only, cwd: target.cwd, detach, ...(lead ? { lead } : {}),
         ensure() {
           if (moveStamp(a, config.get(), a.getChain(id), here, target, inverse) !== state || a.projectMove(id)?.receipt !== latest?.receipt)
             throw refusal(409, "The chat changed. Preview the move again.");
           if (!target.make) return;
+          if (folder && target.id !== everything.projectId()) {
+            const made = a.ensureProject(target.cwd);
+            if (made.id !== target.id || made.cwd !== target.cwd) throw refusal(409, "The folder changed. Preview the move again.");
+            return;
+          }
           const made = everything.ensure();
           if (made.project !== target.id || made.cwd !== target.cwd) throw refusal(409, "The No Project folder changed. Preview the move again.");
           checked.add(made.cwd);
@@ -310,9 +389,17 @@ export function createProjectMove({ memory, config, cwdOf, ownChat, busyOf, sess
           });
         },
       });
+      // A failed write must leave the agent's original session usable.
+      try { handoff(chain, true); }
+      catch (e) { log("warn", `sessions: could not release the previous agent session for ${id}: ${e}`); }
+      if (!resuming && pending(id)) {
+        queue.get(id)?.off?.();
+        queue.delete(id);
+      }
       return { ...moved, cwd: target.cwd, resolvedCwd: target.resolvedCwd, name: target.name, undo };
     } finally {
       if (got.token) sessionTurns?.release(first.key, got.token);
     }
-  };
+  }
+  return Object.assign((id, input, everything) => apply(id, input, everything), { restore, pending, beforeTurn, finish });
 }

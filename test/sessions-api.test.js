@@ -515,7 +515,7 @@ describe("native sessions: the service", () => {
       now: () => later,
       agentSelf: /** @type {any} */ ({ holds: ({ base }) => { bases.push(base); return base === head.id; } }),
     });
-    await assert.rejects(s.moveProject(id, { project, preview: true }, { projectId: () => "outside" }), /coding agent/);
+    assert.equal((await s.moveProject(id, { project, preview: true }, { projectId: () => "outside" })).handoff, true);
     assert.deepEqual(bases, [head.id]);
   });
 
@@ -531,7 +531,7 @@ describe("native sessions: the service", () => {
       now: () => at + 2 * 60 * 60_000,
       agentSelf: /** @type {any} */ ({ holds: ({ upstream }) => upstream === "cx" }),
     });
-    await assert.rejects(s.moveProject(id, { project, preview: true }, { projectId: () => "outside" }), /coding agent/);
+    assert.equal((await s.moveProject(id, { project, preview: true }, { projectId: () => "outside" })).handoff, true);
   });
 
   // (fails before: yes — the move could win while an earlier send waited to open its folder)
@@ -555,10 +555,12 @@ describe("native sessions: the service", () => {
     try {
       await until(() => calls === 2);
       assert.equal(turns.holder(archive.getChain(id).key), null);
-      await assert.rejects(s.moveProject(id, { project, version }, outside), /send/);
+      await assert.rejects(s.moveProject(id, { project, version }, outside), /fresh preview/);
+      assert.equal((await s.moveProject(id, { project, preview: true }, outside)).waiting, true);
       open[0].resolve();
       await first;
-      await assert.rejects(s.moveProject(id, { project, version }, outside), /send/);
+      await assert.rejects(s.moveProject(id, { project, version }, outside), /fresh preview/);
+      assert.equal((await s.moveProject(id, { project, preview: true }, outside)).waiting, true);
     } finally {
       for (const gate of open) gate.resolve();
       await Promise.all([first, second]);

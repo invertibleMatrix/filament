@@ -2638,13 +2638,13 @@ export class MemoryService {
   }
   /**
    * @param {string} chainId @param {string} projectId
-   * @param {Parameters<Archive["moveChain"]>[2] & { ensure?: () => void, record?: () => void, lead?: string }} [opts]
+   * @param {Parameters<Archive["moveChain"]>[2] & { ensure?: () => void, record?: () => void, lead?: string, detach?: string[] }} [opts]
    *   `lead`: the chat it becomes a thread of in the same step (`attachThread`), its answer's `relinked`
    */
   moveSession(chainId, projectId, opts = {}) {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
     const a = /** @type {Archive} */ (this.archive);
-    const { lead, ...rest } = opts;
+    const { lead, detach = [], ...rest } = opts;
     const r = a.transaction(() => {
       opts.ensure?.();
       const moved = a.moveChain(chainId, String(projectId), {
@@ -2653,6 +2653,10 @@ export class MemoryService {
       if (moved.error) throw new Error(moved.error);
       this.#applyPrivacy(chainId, true, true);
       // Moved to its new lead's project, it is that lead's thread in the same step (sessions/project-move.js `lead`).
+      for (const other of detach) {
+        if (!a.unlink(chainId, other, THREAD_LINK) && !a.unlink(other, chainId, THREAD_LINK))
+          throw new Error("The thread changed. Preview the move again.");
+      }
       const relinked = lead ? { id: String(chainId), lead: String(lead), from: this.#relink(String(chainId), String(lead)) } : null;
       opts.record?.();
       return { ...moved, ...(relinked ? { relinked } : {}) };
@@ -2663,7 +2667,7 @@ export class MemoryService {
       this.log("warn", `memory: the settings hook failed for ${chainId} (${e?.message || e})`);
     }
     const relinked = r.relinked;
-    this.#listMoved([String(chainId), ...(relinked ? [relinked.lead, ...(relinked.from ? [relinked.from] : [])] : [])]);
+    this.#listMoved([String(chainId), ...detach, ...(relinked ? [relinked.lead, ...(relinked.from ? [relinked.from] : [])] : [])]);
     this.#archiveOp(`session ${chainId} moved`, {
       sub: "move-chain",
       detail: { chainId, from: r.from, to: r.to, items: r.items },

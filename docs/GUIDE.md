@@ -5195,22 +5195,30 @@ The first send in **No Project** creates Filament's own `Everything` folder if n
 If `agentLoop.roots` excludes the folder, choose a project or add that folder to the allowed roots. A chat is not made in a folder outside `agentLoop.roots`, whichever agent it runs, a coding agent's included, and Add project adds none there: the send says so. A folder on a network share (`\\host\share\…`) is judged before Filament asks the share anything: with roots listed, one whose share no root names is outside; with none listed, it is a folder like any other, and where Filament listens beyond this machine its own agent refuses it before asking, as it refuses every folder there. The check that drops gone folders from the folder list never asks a share.
 
 **Moving a chat between projects.** While the desktop app runs locally, preview and confirm in the app.
-Open the chat's **⋯** menu and choose **Move to project…**, or drag the chat
-onto a project heading. Choose a destination or **No Project** at the end of the list. Check the next working folder, settings and memories
+Run `filament chats show <id>` to see the project and folder. While a turn is running, it also
+shows who is running it, the start time and the model when known.
+
+Right-click the chat or open its **⋯** menu and choose **Move to project…**. You can also drag it
+onto a project heading. Pick a listed project, **No Project**, or **Choose a folder…** to browse in
+Explorer or Finder. An unlisted folder becomes a project when you confirm. Check the folder, settings and memories
 in the preview before you press **Move chat**. The conversation keeps its history and ID. Files and uncommitted
 changes stay in their original folders. Only the listed memories move. Global memory stays as it was.
 The next message uses the destination's instructions and permissions. Earlier approvals stay behind.
 If Memory learns from an earlier turn after the move, it files what it learns in that turn's original project.
 
-Press **Undo** on the confirmation to reverse the move. Filament checks the chat, its memories and both projects again.
+An active turn finishes in its original folder. Filament saves the move across restarts and applies it
+before the next turn. A coding agent starts a fresh session there with the conversation handed over.
+A linked thread moves on its own. Its lead and children stay behind and the preview lists the links that
+will be removed. A move that detaches links has no Undo.
+
+When available, press **Undo** on the confirmation to reverse the move. Filament checks the chat, its memories and both projects again.
 If either direction changes chat settings, review the return first. Undo can't restore cleared settings or approvals.
 You can also open **Undo move…** in the chat menu. After a new turn, **Move back to…** starts a fresh preview.
 Asking that chat to undo starts a turn, so Undo expires when it finishes. With the desktop app running,
 `filament chats move <id> --undo --json` can then return a `reviewMoveBack` link on exit 5. This opens a new
 move for approval. No files or approvals come back with it.
-Finish pending work first and let a warm prompt cache expire. Linked threads,
-managed worktrees and coding agent sessions tied to a folder can prevent a move. In that case, start a new
-chat in the destination.
+Managed copies, remote workers and worktrees have their own working folders. Finish or resolve
+outstanding changes from helpers before moving their parent chat.
 
 In the desktop app the chooser also lists your other machines, under *Your other machines*, a row each as soon as you
 open it; its projects open beside it once that machine answers, newest first, read with this app's sign-in there (a

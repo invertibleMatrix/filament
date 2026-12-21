@@ -137,14 +137,16 @@ test("a list kept again archives only the texts it did not keep last time, under
 });
 
 // (fails before: yes — a coding agent's turn read the chat's meta whole, at every turn, for the moves it had not heard of)
-test("a coding agent's turn reads the chat's moves alone of its meta, and says the same note", () => {
+test("a coding agent's turn reads the chat's worktree and project moves alone of its meta, and says the same note", () => {
   const id = chatWith(0);
   archive.mergeMeta(id, { moves: [{ id: "m1", from: { cwd: "/r" }, to: { cwd: "/r-x", branch: "x" }, files: [{ path: "a.txt" }] }, { id: "m0", told: true, from: { cwd: "/q" }, to: { cwd: "/r" }, files: [] }], other: "x".repeat(2000) });
-  assert.deepEqual(moveNote(archive.metaOf(id, ["moves"])), moveNote(archive.getChain(id).meta));
-  assert.match(String(moveNote(archive.metaOf(id, ["moves"]))?.text), /moved this chat from \/r to \/r-x \(branch x\)/);
-  assert.deepEqual([moveNote(archive.metaOf(chatWith(0), ["moves"])), moveNote(archive.metaOf("nope0000", ["moves"]))], [null, null]);
+  assert.deepEqual(moveNote(archive.metaOf(id, ["moves", "projectNotice"])), moveNote(archive.getChain(id).meta));
+  assert.match(String(moveNote(archive.metaOf(id, ["moves", "projectNotice"]))?.text), /moved this chat from \/r to \/r-x \(branch x\)/);
+  assert.deepEqual([moveNote(archive.metaOf(chatWith(0), ["moves", "projectNotice"])), moveNote(archive.metaOf("nope0000", ["moves", "projectNotice"]))], [null, null]);
+  archive.mergeMeta(id, { moves: [], projectNotice: { id: "p1", cwd: "/new" } });
+  assert.match(String(moveNote(archive.metaOf(id, ["moves", "projectNotice"]))?.text), /another project.*"\/new"/);
   const src = readFileSync(new URL("../src/app/acp-turn.js", import.meta.url), "utf8");
-  assert.match(src, /moveNote\(memory\.archive\?\.metaOf\(memChain, \["moves"\]\)\)/);
+  assert.match(src, /moveNote\(memory\.archive\?\.metaOf\(memChain, \["moves", "projectNotice"\]\)\)/);
   assert.doesNotMatch(src, /moveNote\(memory\.archive\?\.getChain\(memChain\)\?\.meta\)/);
 });
 

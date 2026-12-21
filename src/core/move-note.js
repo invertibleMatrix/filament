@@ -14,6 +14,11 @@ const NAMED_MAX = 20;
  * @returns {{ ids: string[], text: string } | null}
  */
 export function moveNote(meta) {
+  const project = meta?.projectNotice;
+  if (project?.id && project.cwd) return {
+    ids: [project.id],
+    text: `[Filament: the person moved this chat to another project. Work in ${JSON.stringify(project.cwd)} from now on. Files and uncommitted changes stayed in the old folder. Check paths from earlier turns before using them.]`,
+  };
   const untold = (Array.isArray(meta?.moves) ? meta.moves : []).filter((/** @type {any} */ m) => m && !m.told);
   const first = untold[0];
   const last = untold.at(-1);
@@ -40,6 +45,6 @@ export function moveNote(meta) {
  * The meta patch that marks the moves a turn told as told.
  * @param {any} meta @param {readonly string[]} ids
  */
-export const toldPatch = (meta, ids) => ({
+export const toldPatch = (meta, ids) => meta?.projectNotice && ids.includes(meta.projectNotice.id) ? { projectNotice: undefined } : ({
   moves: (Array.isArray(meta?.moves) ? meta.moves : []).map((/** @type {any} */ m) => (ids.includes(String(m?.id)) ? { ...m, told: true } : m)),
 });

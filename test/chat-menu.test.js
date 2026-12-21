@@ -106,7 +106,7 @@ test("the header's menu and the row's list the same items, in the same order, ea
     const row = opened();
     assert.deepEqual(header, row);
     assert.deepEqual(header.map(([w]) => w), ["Pin", "Rename…", "Archive", "Mark as unread", "Detach from its lead", "Copy path", "Copy chat path", "Copy session ID",
-      "Fork…", "New child thread…", "Load into a new chat", "Move to a worktree…", "Watch this chat…", "Reload session", "Delete chat…"], "a thread moves with its lead: no Move to project…");
+      "Fork…", "New child thread…", "Load into a new chat", "Move to project…", "Move to a worktree…", "Watch this chat…", "Reload session", "Delete chat…"], "a linked thread can move to a project by itself");
     assert.deepEqual(header.filter(([, off]) => off), [], "each on, in both");
   } finally {
     for (const [k, v] of Object.entries(had)) {

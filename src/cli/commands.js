@@ -129,6 +129,22 @@ async function chatRow(client, id) {
 /** @param {any} client @param {string} id */
 const chatActivity = async (client, id) => (await client.get(`/sessions/${encodeURIComponent(id)}/live-state`)).live;
 
+/** @param {any} client @param {string} id @param {any} live */
+async function runningTurn(client, id, live) {
+  if (!live || live.projectMove || live.window === "move") return null;
+  let meta;
+  if (live.requestId) {
+    try {
+      const { run } = await client.get(`/runs/${encodeURIComponent(live.requestId)}`);
+      if (run?.meta?.chain === id && run.endedAt == null) meta = run.meta;
+    } catch (/** @type {any} */ e) {
+      if (e.status !== 404 && e.status !== 403) throw e;
+    }
+  }
+  return { who: meta?.agent || live.own?.agent || live.label || live.client || "Filament",
+    startedAt: live.startedAt, model: meta?.model || null };
+}
+
 /** @param {string} id @param {string} from @param {string} action */
 function moveReview(id, from, action) {
   if (!/^[\w-]{1,64}$/.test(from) || !/^(outside|(?:undo|to)-[\w-]{1,64})$/.test(action))
@@ -184,6 +200,10 @@ async function moveChat(r, client, id) {
     return desktopMove(r, client, id, target);
   }
   if (json(r, plan)) return;
+  if (plan.queued) {
+    r.out(`Chat ${id} queued for a move to ${plan.name} (${plan.cwd}) after the current turn finishes. Check with filament chats show ${id}.`);
+    return;
+  }
   if (confirm) {
     r.out(`Chat ${id} moved to ${plan.name} (${plan.cwd}).${plan.relinked ? ` It is a thread of ${plan.relinked.lead} now, and its agent is told with its next message.` : ""}`);
     r.out(`${plan.items === 1 ? "1 memory moved" : plan.items + " memories moved"}. Files stayed in their original folder.`);
@@ -191,6 +211,10 @@ async function moveChat(r, client, id) {
     return;
   }
   r.out(`Chat ${id} · ${plan.fromName} → ${plan.name}\nCurrent folder  ${plan.fromCwd}\nNext folder     ${plan.cwd}`);
+  if (plan.waiting) r.out("The move will take effect after the current turn finishes.");
+  if (plan.handoff) r.out("A fresh coding-agent session will receive the chat history in the new folder.");
+  if (plan.detach?.length) r.out(`Detach from ${plan.detach.join(", ")}. The linked chats stay here. No Undo.`);
+  if (plan.worktree) r.out("The branch and worktree stay in the original project. No Undo.");
   if (plan.lead) r.out(`Becomes a thread of ${plan.lead.title || "untitled"} (${plan.lead.id})${plan.leaves ? `, no more of ${plan.leaves}` : ""}. No Undo: a thread moves with its lead.`);
   if (plan.resolvedCwd !== plan.cwd) r.out(`Resolves to     ${plan.resolvedCwd}`);
   if (plan.make) r.out("Filament will set up the No Project folder.");
@@ -911,7 +935,7 @@ export const COMMANDS = [
     more: [
       "filament chats                     the newest 20, pinned ones and threads marked; chats archived lists the archived ones",
       "filament chats search <words>      search chat names and messages. Keep double quotes around an exact phrase.",
-      "filament chats show <id>           check an active chat’s project, folder and move receipt",
+      "filament chats show <id>           show who is running a turn, its model and start time, the project, folder and move receipt",
       "filament chats changes <id> [turn]   list a turn’s saved changes and files with uncertain authorship",
       "filament chats tools <id> [turn]   inspect saved tool outcomes in a turn (latest by default), without inputs or output",
       "filament chats cache <id>          inspect the latest turn’s cache counts, rewrites and reasoning refusals",
@@ -934,6 +958,7 @@ export const COMMANDS = [
       "  Only start or cancel on request. Exit 4 asks the person to review the worker in chat. Sharing stays unchanged.",
       `filament ${MOVE_USAGE}`,
       "  When the desktop app needs your approval, exit 4 returns a review link. Send it in a Filament reply to open the preview.",
+      "  A running chat moves after the turn ends (queued in JSON). Linked chats stay behind. Check the destination with chats show.",
       "  After a new turn, Undo expires. Exit 5 may offer a fresh move back (reviewMoveBack in JSON). It requires separate approval.",
       "  Preview the move or undo, then repeat with the confirmation shown. Files stay in place. --json gives version for a move and undo for Undo.",
       "A thread's title reads (thread of <its lead's id>), a lead's ends · 3 threads; --json gives threadOf and threads.",
@@ -1061,12 +1086,16 @@ export const COMMANDS = [
       if (sub === "show") {
         if (rest.length) throw new CliError("usage: filament chats show <id>", EXIT.usage);
         const { row, project, outsideId } = await chatRow(client, need(id, "chats show <id>"));
-        const canUndo = !!row.projectMove && !(await chatActivity(client, id));
+        const live = await chatActivity(client, id);
+        const canUndo = !!row.projectMove && !live;
+        const running = await runningTurn(client, id, live);
         const info = {
           id: row.id, title: row.title || "", projectId: row.project, project, cwd: row.cwd,
-          outside: !!outsideId && row.project === outsideId, previousProject: row.previousProject || null, canUndo,
+          outside: !!outsideId && row.project === outsideId, previousProject: row.previousProject || null, canUndo, running,
         };
-        if (!json(r, info)) r.out(`Chat ${row.id} · ${info.title}\nProject  ${project} (${info.projectId})\nFolder   ${info.cwd || "—"}\nUndo move  ${canUndo ? "Preview with --undo" : "Unavailable"}`);
+        if (json(r, info)) return;
+        r.out(`Chat ${row.id} · ${info.title}\nProject  ${project} (${info.projectId})\nFolder   ${info.cwd || "—"}\nUndo move  ${canUndo ? "Preview with --undo" : "Unavailable"}`);
+        if (running) r.out(`Running  ${running.who}${running.model ? " on " + running.model : ""} since ${new Date(running.startedAt).toISOString()}`);
         return;
       }
       if (sub === "projects") {

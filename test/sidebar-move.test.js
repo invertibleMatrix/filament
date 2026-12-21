@@ -169,6 +169,48 @@ test("a review link can name a chat beyond the visible page without replacing a 
   item("Cancel").click();
 });
 
+for (const path of ["C:\\Users\\owner\\Fresh", "/Users/owner/Fresh"]) {
+  test("Move to project uses the desktop folder chooser, preserving selection on cancel " + path, async t => {
+    const { row, item, calls, body } = await bar(t);
+    const g = /** @type {any} */ (globalThis);
+    const before = g.filamentApp;
+    t.after(() => { if (before) g.filamentApp = before; else delete g.filamentApp; });
+    let cancel = true;
+    g.filamentApp = { pickFolder: () => cancel ? { cancelled: true } : { ok: true, path } };
+    row().dispatch("contextmenu");
+    item("Move to project…").click();
+    const choose = item("Choose a folder…");
+    assert.ok(choose);
+    choose.click();
+    await new Promise(done => setImmediate(done));
+    assert.equal(calls.length, 0);
+    assert.equal(body.querySelector(".move-project select").value, "*");
+    cancel = false;
+    choose.click();
+    await until(() => calls.length === 1, "native folder preview");
+    assert.deepEqual(calls[0], { folder: path, preview: true });
+    item("Cancel").click();
+    assert.equal(calls.length, 1);
+  });
+}
+
+test("a chat with no other listed projects can choose a new folder and confirm the same preview", async t => {
+  const { row, item, calls, projects, sb, moved } = await bar(t);
+  projects.splice(1);
+  await sb.load();
+  const g = /** @type {any} */ (globalThis);
+  const before = g.filamentApp;
+  t.after(() => { if (before) g.filamentApp = before; else delete g.filamentApp; });
+  g.filamentApp = { pickFolder: () => ({ ok: true, path: "/next" }) };
+  row().dispatch("contextmenu");
+  item("Move to project…").click();
+  item("Choose a folder…").click();
+  await until(() => item("Move chat")?.disabled === false, "folder ready");
+  item("Move chat").click();
+  await until(() => moved.length === 1, "folder moved");
+  assert.deepEqual(calls, [{ folder: "/next", preview: true }, { folder: "/next", version: "checked" }]);
+});
+
 test("the keyboard opens a neutral project chooser with No Project last, and Cancel leaves the chat alone", async (t) => {
   const { row, body, calls, item } = await bar(t);
   const chat = row();
@@ -250,10 +292,22 @@ test("only a chat drag can choose a different project, including No Project befo
   await sb.load();
   // A lead moves to no project with its threads; it is still dragged, onto a chat of its project (the owner's of 12-19).
   assert.equal(row().getAttribute("draggable"), "true");
-  assert.equal(drag()(host.querySelector('[data-project="p2"]').querySelector("summary")), false);
-  assert.ok(host.querySelector(".project-drops").classList.contains("hidden"), "no project to drop it on");
+  assert.equal(drag()(host.querySelector('[data-project="p2"]').querySelector("summary")), true);
+  await until(() => calls.length === 2, "lead preview");
+  item("Cancel").click();
   row().dispatch("contextmenu");
-  assert.equal(item("Move to project…"), undefined);
+  assert.ok(item("Move to project…"));
+  item("Move to project…").click();
+  item("Cancel").click();
+  const child = row("c2");
+  assert.ok(child);
+  child.dispatch("contextmenu");
+  assert.ok(item("Move to project…"));
+  item("Move to project…").click();
+  item("Cancel").click();
+  assert.equal(drag("c2")(host.querySelector('[data-project="p2"]').querySelector("summary")), true);
+  await until(() => calls.length === 3, "child preview");
+  item("Cancel").click();
 });
 
 // (fails before: yes — the owner's of 12-19, "i should be able to drag another threads into any other thread which will
@@ -321,7 +375,7 @@ test("New child thread… asks its name and whether to tell its lead, unticked; 
 });
 
 // (fails before: yes — no move preview could be cancelled or superseded)
-test("changing the selection ignores a late preview, and a send queued meanwhile blocks confirmation", async (t) => {
+test("changing the selection ignores a late preview, and a send queued meanwhile stays with the moved chat", async (t) => {
   const { calls, row, holds, item, body } = await bar(t);
   holds.first = true;
   row().dispatch("contextmenu");
@@ -336,9 +390,8 @@ test("changing the selection ignores a late preview, and a send queued meanwhile
   assert.match(body.querySelector(".move-details").textContent, /\/next/);
   holds.pending = true;
   item("Move chat").click();
-  assert.match(body.querySelector(".move-details").textContent, /message is waiting/);
-  assert.equal(calls.length, 2);
-  item("Cancel").click();
+  await until(() => calls.length === 3 && !body.querySelector(".move-project"), "move with a queued message");
+  assert.equal(calls[2].to, "p2");
 });
 
 // (fails before: a retry required changing the selection, impossible for Undo or a single destination)
