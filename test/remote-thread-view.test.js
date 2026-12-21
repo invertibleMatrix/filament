@@ -151,7 +151,31 @@ test("a laptop on a desktop sees one build thread only while the build server le
   const twin = await pairMachines({ dataDir }, desk, { scope: "view", name: laptop.remote.device.name });
   assert.equal((await read(twin.ask(path), 403)).state, "lost");
   await read(laptop.ask(path));
+  const hostApp = /** @type {any} */ (host.app);
+  const id = "watch-ask";
+  hostApp.runs.startRun({ id, kind: "coding-agent", meta: { chain: chat } });
+  hostApp.events.publish("run:" + id, { type: "ask", waits: true, id: "card1", round: 1, form: { words: "host-only" } });
+  const decision = await read(laptop.ask(path));
+  assert.equal(decision.asking, true);
+  assert.ok(!JSON.stringify(decision).includes("host-only"));
+  hostApp.events.publish("run:" + id, { type: "ask-end", id: "card1", round: 1 });
+  assert.equal((await read(laptop.ask(path))).asking, false);
+  hostApp.runs.endRun(id);
   const thread = "/api/sessions/" + chat;
+  const { subagent } = await read(host.api(thread + "/subagents", {
+    method: "POST", body: { prompt: "Check the build", description: "Check", model: "m-1", deliver: false },
+  }));
+  const permission = await until(async () => (await read(host.api(thread + "/asks"))).asks.find((/** @type {any} */ q) => q.from === subagent.id),
+    "the helper's permission", { timeoutMs: 20000 });
+  assert.equal(permission.kind, "permission");
+  assert.match(permission.command, /host-only/);
+  assert.match(permission.question, /host-only/);
+  const helper = await read(laptop.ask(path));
+  await read(host.api(thread + "/asks/" + permission.id + "/answer", { method: "POST", body: { choice: "deny" } }));
+  assert.equal(helper.asking, true);
+  assert.ok(!JSON.stringify(helper).includes("host-only"));
+  assert.ok(!JSON.stringify(helper).includes(subagent.id));
+  assert.equal((await read(laptop.ask(path))).asking, false);
   await read(host.api(thread + "/turns", { method: "POST", body: { content: "Try another build", stream: false, sendAsIs: true } }));
   assert.ok((await read(laptop.ask(path))).turns.some((/** @type {any} */ turn) => turn.user === "Try another build"));
   await read(host.api(thread + "/rewind", { method: "POST", body: { turn: 2, what: "conversation" } }));

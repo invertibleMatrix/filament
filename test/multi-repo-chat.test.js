@@ -778,6 +778,26 @@ test("an applied builder can be released unless someone edited its copies after 
   for (const name of paths) assert.equal(readFileSync(join(chat.cwd, name), "utf8"), "worker-" + name);
 });
 
+test("thread retention keeps a coordinated checkout releasable after restart", { skip: !hasGit }, async (t) => {
+  const f = await fixture(t);
+  const chat = await (await f.create()).json();
+  const launch = f.shim.app.subagents.launch({ origin: "owner", chainId: chat.id, prompt: "Check.", worker: "builder", worktree: true });
+  if (!launch.ok) assert.fail(launch.error);
+  await launch.done;
+  const sessions = f.shim.app.sessions;
+  const [thread] = sessions.loadSubagentThreads(chat.id);
+  assert.ok(thread.work?.set);
+  const root = thread.work.set.root;
+  for (let i = 0; i < 30; i++)
+    sessions.saveSubagentThread(chat.id, { ...thread, id: "sa_later" + i, startedAt: Date.now() + i, work: null, exchanges: [] }, 30);
+  const again = await f.restart();
+  assert.ok(again.app.sessions.loadSubagentThreads(chat.id).some((x) => x.id === launch.id));
+  const forgotten = await again.app.subagents.forget(launch.id, chat.id);
+  if (!forgotten.ok) assert.fail(forgotten.error);
+  assert.equal(existsSync(root), false);
+  assert.equal(again.app.memory.archive?.worktreeSets().length, 1);
+});
+
 test("an interrupted builder's files return to the pending list after restart", { skip: !hasGit }, async (t) => {
   const f = await fixture(t);
   const chat = await (await f.create()).json();

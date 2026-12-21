@@ -367,6 +367,13 @@ const startOf = (more = {}) => ({
   ...more,
 });
 
+test("a remote stand-in inherits the starter’s coordinated checkout and project", async (t) => {
+  const m = machineSide();
+  t.after(() => m.runner.stop());
+  await m.runner.start(startOf({ worktreeSet: "set1", folder: "/srv/widgets" }));
+  assert.deepEqual(m.made, [{ cwd: "/repo", model: "m-2", title: "Hello", thread: "s1", source: "s1" }]);
+});
+
 // (fails before: yes — rt2a: a thread could start on this machine alone)
 test("a thread on another machine: on the first of this chat's models that answers there, in the mode that machine runs this chat's in, kept to what narrows, in a copy sent on the person's yes; its stand-in linked here, its brief posted there as its first turn", async () => {
   const m = machineSide();

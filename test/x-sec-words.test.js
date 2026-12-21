@@ -74,7 +74,7 @@ const boxOf = (client) => {
   const m = { machine: { id: "m1" }, name: "Box", device: { scope: "agent" } };
   /** @param {string} verb @param {(...a: any[]) => any} fn */
   const counted = (verb, fn) => (/** @type {any[]} */ ...a) => (calls.push([verb, a[0]]), fn(...a));
-  const c = { state: { system: null }, get: counted("GET", client.get || (async () => null)), post: counted("POST", client.post || (async () => ({ ok: true }))), stream: counted("STREAM", client.stream || (async () => {})) };
+  const c = { state: { system: null, takes: ["worker-sessions"] }, get: counted("GET", client.get || (async () => null)), post: counted("POST", client.post || (async () => ({ ok: true }))), stream: counted("STREAM", client.stream || (async () => {})) };
   const machines = /** @type {any} */ ({ list: () => [m], find: () => m, clientOf: async () => (calls.push(["CLIENT"]), c) });
   return { machines, calls };
 };
@@ -227,7 +227,7 @@ describe("another machine's words in this Filament's", () => {
           return null;
         },
       });
-      const remote = { machine: { id: "m1", name: "Box" }, cwd: "/w", chat: "chat-1", model: null, effort: null };
+      const remote = { machine: { id: "m1", name: "Box" }, cwd: "/w", chat: "chat-1", worker: true, model: null, effort: null };
       await assert.rejects(
         createRemoteAgents({ machines: box.machines, wait: async () => {} }).turn(remote, { content: [{ type: "text", text: "and more" }], signal: new AbortController().signal, onAsk: async () => null }),
         /^Error: the message was not sent: Box did not say whether its sub-agent's chat there waits on the person/,

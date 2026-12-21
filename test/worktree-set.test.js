@@ -14,6 +14,7 @@ import { createProjectRepositories } from "../src/app/project-repositories.js";
 import { planWorktreeSet } from "../src/adapters/git/worktree-set.js";
 import { endBatch, openBatch } from "../src/adapters/git/worktree.js";
 import { createWorktreeSets } from "../src/app/worktree-sets.js";
+import { createRemoteAgents } from "../src/app/agent/remote-agents.js";
 import { worktreeFolders } from "../src/app/worktree-folders.js";
 import { NODE } from "./helpers/runtime.js";
 
@@ -83,6 +84,30 @@ test("detached planning reserves no branch and can name duplicate checkouts by f
   const p = await planWorktreeSet(await f.freeze(), { name: "main", detached: true });
   assert.equal(p.branch, null);
   assert.equal(basename(p.root), "game-main");
+});
+
+test("a remote return survives verified restore, but never a substituted root", { skip: !hasGit }, async (t) => {
+  const f = await fixture(t);
+  const sets = createWorktreeSets(f.deps);
+  const run = await sets.create(await sets.plan(await f.freeze(), { name: "remote" }), "chat");
+  const source = await sets.remoteSource(run.root, run.id);
+  assert.ok(source);
+  const set = { ...source, members: source.members.map((m, i) => ({ ...m, base: run.members[i].base, head: run.members[i].base })) };
+  const remote = createRemoteAgents({ machines: null, sourceSet: sets.remoteSource });
+  t.mock.method(remote, "takeBack", async (/** @type {string} */ _, /** @type {any} */ o) => ({ generation: 1, commit: o.base, left: [] }));
+  const bring = () => remote.takeSet("other", { chat: "chat", copy: "copy", set });
+  const back = await bring();
+  const verify = () => sets.targets(back.set, "copy", run.id, run.root);
+  await verify();
+  await sets.archive(run.id);
+  await assert.rejects(bring);
+  await sets.restore(run.id);
+  await bring();
+  await verify();
+  renameSync(run.root, run.root + "-held");
+  mkdirSync(run.root);
+  await assert.rejects(bring, /not ready/);
+  await assert.rejects(verify, /not ready/);
 });
 
 test("make, archive and restore a complete set only, keeping separate commits and dirty originals", { skip: !hasGit }, async (t) => {

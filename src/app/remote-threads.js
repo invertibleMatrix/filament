@@ -1198,7 +1198,7 @@ export function createRemoteThreads(deps) {
       /** @type {string | null} */
       let id = null;
       try {
-        id = deps.sessions.create({ cwd: o.cwd, model, title: o.title, thread: o.starter.id }).id;
+        id = deps.sessions.create({ cwd: o.cwd, model, title: o.title, thread: o.starter.id, ...(o.worktreeSet ? { source: o.starter.id } : {}) }).id;
         deps.archive().mergeMeta(id, { remoteThread: rt });
       } catch (e) {
         if (id) await deps.remove(id).catch(() => {});

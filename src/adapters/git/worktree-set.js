@@ -195,7 +195,7 @@ export async function planWorktreeSet(selection, { name, bases = {}, detached = 
 /**
  * @typedef {Awaited<ReturnType<typeof planWorktreeSet>>} SetPlan
  * @typedef {SetPlan["members"][number] & { base: string, commit: string, held: boolean, record: string, directory?: string, checkedOut: boolean, removing?: boolean, parked?: boolean, error?: string, children: Member[] }} Member
- * @typedef {Omit<SetPlan, "members"> & { id: string, owner: string, version: number, phase: string, rootId: string, error: string, members: Member[], disposable?: true, edit?: {heads: Record<string, string>, started: number, written: number} }} WorktreeSet
+ * @typedef {Omit<SetPlan, "members"> & { id: string, owner: string, version: number, phase: string, rootId: string, returnRootId?: string, error: string, members: Member[], disposable?: true, edit?: {heads: Record<string, string>, started: number, written: number} }} WorktreeSet
  * @typedef {{ save: () => void, permit: () => Promise<void> }} Control
  */
 

@@ -439,7 +439,7 @@ export function createWorktreeSets({ config, memory, inUse }) {
     const found = id || memory.archive.worktreeSets().find((s) => s.phase === "ready" && folderKey(s.root) === folderKey(root))?.id;
     if (!found) return null;
     const run = await ready(found, root);
-    return { id: run.id, root: run.root, rootId: run.rootId, members: run.members.map((m) => ({
+    return { id: run.id, root: run.root, rootId: run.returnRootId || run.rootId, members: run.members.map((m) => ({
       id: m.id, prefix: relative(run.root, m.dest).split(sep).join("/"), repo: m.dest,
     })) };
   }
@@ -617,7 +617,7 @@ export function createWorktreeSets({ config, memory, inUse }) {
   async function targets(set, owner, parent, cwd) {
     const { run, heads } = await verified(parent, cwd);
     if (set.remote) {
-      if (set.remote.owner !== owner || set.id !== parent || set.root !== run.root || set.remote.rootId !== run.rootId) throw new Error("The remote work belongs to another workspace.");
+      if (set.remote.owner !== owner || set.id !== parent || set.root !== run.root || set.remote.rootId !== (run.returnRootId || run.rootId)) throw new Error("The remote work belongs to another workspace.");
     } else await workerReady(set, owner, parent);
     if (run.members.length !== set.members.length || run.members.some((m, i) =>
       m.id !== set.members[i].id || m.dest !== set.members[i].repo || relative(run.root, m.dest).split(sep).join("/") !== set.members[i].prefix)) {
@@ -776,6 +776,9 @@ export function createWorktreeSets({ config, memory, inUse }) {
   /** @param {string} id @param {boolean} discard */
   async function putAway(id, discard) {
     const run = await inspectSet(id, discard);
+    // A restore creates a new directory. Keep the identity issued to remote copies, while verified()
+    // still checks the current directory and every member before a return or Apply.
+    if (!discard) run.returnRootId ||= run.rootId;
     run.phase = discard ? "discarding" : "archiving";
     save(run);
     try { await unwind(run); } catch (e) { left(run, e); }

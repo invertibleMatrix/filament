@@ -66,7 +66,7 @@ const deadPort = () =>
 /** One machine kept for the agents, "Box", whose admin API is `client`. @param {any} client */
 const oneMachine = (client) => {
   const m = { machine: { id: "m1" }, name: "Box", device: { scope: "agent" } };
-  return /** @type {any} */ ({ list: () => [m], find: () => m, clientOf: async () => client });
+  return /** @type {any} */ ({ list: () => [m], find: () => m, clientOf: async () => ({ state: { takes: ["worker-sessions"] }, ...client }) });
 };
 /** A chat on Box, before its first turn. @returns {import("../src/app/agent/remote-agents.js").RemoteChat} */
 const onBox = () => ({ machine: { id: "m1", name: "Box" }, cwd: "/w", chat: null, model: null, effort: null });
@@ -207,7 +207,7 @@ describe("a turn there that loses its machine", () => {
     return {
       posted,
       client: {
-        state: { takes: ["mode"] },
+        state: { takes: ["mode", "worker-sessions"] },
         post: async (/** @type {string} */ path) => (posted.push(path), path === "/sessions" ? { id: "c1", model: "m-1" } : path.endsWith("/stop") ? stop() : { ok: true }),
         stream: async () => {
           throw Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
@@ -250,7 +250,7 @@ describe("a turn there that loses its machine", () => {
     /** @type {string[]} */
     const posted = [];
     const client = {
-      state: { takes: ["mode"] },
+      state: { takes: ["mode", "worker-sessions"] },
       post: async (/** @type {string} */ path) => {
         posted.push(path);
         if (path.endsWith("/stop")) throw Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
@@ -275,7 +275,7 @@ describe("a turn there that loses its machine", () => {
     /** @type {string[]} */
     const posted = [];
     const client = {
-      state: { takes: ["mode"] },
+      state: { takes: ["mode", "worker-sessions"] },
       post: async (/** @type {string} */ path) => (posted.push(path), { id: "c1", model: "m-1" }),
       stream: async (/** @type {string} */ _p, /** @type {any} */ _b, /** @type {(e: string, d: any) => void} */ onEvent) => {
         onEvent(...runEvent({ n: 1, type: "round-text", round: 1, text: "HALF A REPORT" }));
@@ -301,7 +301,7 @@ test("a chat deleted stops its sub-agents at work, one on another machine with a
   let release = () => {};
   const held = new Promise((r) => (release = () => r(null)));
   const client = {
-    state: { system: null, takes: ["mode"] },
+    state: { system: null, takes: ["mode", "worker-sessions"] },
     post: async (/** @type {string} */ path) => (posted.push(path), path === "/sessions" ? { id: "chat-1", model: "m-1" } : { ok: true }),
     get: async (/** @type {string} */ path) => (path.endsWith("/asks") ? { asks: [] } : { events: [] }),
     stream: async (/** @type {string} */ _p, /** @type {any} */ _b, /** @type {(e: string, d: any) => void} */ onEvent, /** @type {any} */ o) => {
@@ -343,7 +343,7 @@ test("its card says the round its thread does: what its card reads is the event 
   /** @type {any[]} */
   const published = [];
   const client = {
-    state: { system: null, takes: ["mode"] },
+    state: { system: null, takes: ["mode", "worker-sessions"] },
     post: async (/** @type {string} */ path) => (path === "/sessions" ? { id: "chat-1", model: "m-1" } : { ok: true }),
     get: async (/** @type {string} */ path) => (path.endsWith("/asks") ? { asks: [] } : { events: [] }),
     stream: async (/** @type {string} */ _p, /** @type {any} */ _b, /** @type {(e: string, d: any) => void} */ onEvent, /** @type {any} */ o) => {
@@ -478,8 +478,7 @@ describe("what that machine takes and keeps", () => {
     assert.deepEqual(sent, [undefined, "inherit", "inherit"]);
   });
 
-  // (fails before: yes — a worker start carried no purpose)
-  test("a worker identifies itself to a machine that takes the distinction", async () => {
+  test("a worker identifies itself or asks before sending a message to a machine without worker history controls", async () => {
     for (const takes of [[], ["worker-sessions"]]) {
       const starts = /** @type {any[]} */ ([]);
       const client = {
@@ -496,10 +495,118 @@ describe("what that machine takes and keeps", () => {
       const remote = onBox();
       const agents = createRemoteAgents({ machines: oneMachine(client), wait: async () => {} });
       assert.equal((await agents.machinesText()).includes("Codex Recents"), !takes.length);
-      for (const text of ["go", "go on"])
-        await agents.turn(remote, { content: [{ type: "text", text }], signal: new AbortController().signal });
+      const options = { content: [{ type: "text", text: "go" }], signal: new AbortController().signal };
+      if (!takes.length) {
+        await assert.rejects(agents.turn(remote, options), /Codex Recents/);
+        await assert.rejects(agents.turn(remote, { ...options, confirmHistory: async () => false }), /Codex Recents/);
+        assert.equal(starts.length, 0);
+      }
+      let asks = 0;
+      const confirmHistory = async () => { asks++; return true; };
+      await agents.turn(remote, { ...options, confirmHistory });
+      if (!takes.length) await assert.rejects(agents.turn(remote, options), /Codex Recents/);
+      await agents.turn(remote, { ...options, confirmHistory });
+      assert.equal(asks, takes.length ? 0 : 2);
       assert.equal(starts.length, 1);
       assert.equal(starts[0].worker, takes.length ? true : undefined);
+      if (!takes.length) {
+        client.state.takes = ["worker-sessions"];
+        await assert.rejects(agents.turn(remote, options), /Codex Recents/, "an upgrade did not convert the existing chat");
+      }
+      await assert.rejects(agents.turn({ ...onBox(), chat: "legacy" }, options), /Codex Recents/, "an unknown chat needs consent");
+    }
+  });
+
+  test("only a person's Allow on the history card sends a worker to an older machine", async () => {
+    const sent = /** @type {string[]} */ ([]);
+    const client = {
+      state: { takes: ["mode"] },
+      get: async () => ({ asks: [] }),
+      post: async (/** @type {string} */ path) => (sent.push(path), { id: "c1", model: "cx/one" }),
+      stream: async (/** @type {string} */ path, /** @type {any} */ _body, /** @type {(e: string, d: any) => void} */ onEvent) => {
+        sent.push(path);
+        onEvent(...runEvent({ n: 1, type: "run-end", status: "done", summary: {} }));
+      },
+    };
+    for (const allow of [false, true]) {
+      const registry = createSubagentRegistry({
+        config: () => ({ agentLoop: {} }), log: () => {}, events: { publish: () => {} }, runs: null, machines: oneMachine(client),
+        context: /** @type {any} */ ({ settings: () => ({ subagents: {}, loop: { permissions: "auto" } }),
+          session: () => ({ cwd: process.cwd(), model: "cx/one" }), modelProblem: () => null, loadThreads: () => [] }),
+      });
+      const door = registry.openTurn({ chainId: "history", runId: "turn", cwd: process.cwd(), mode: "auto", model: "cx/one", thinking: null, fork: null });
+      try {
+        const run = door.subagents.run({ id: "worker", input: { machine: "Box", cwd: "/w", description: "Read there", prompt: "Read.", run_in_background: false }, emit: () => {}, signal: null });
+        const row = () => registry.list("history")[0];
+        await until(() => !!row()?.progress?.asking, "the history question");
+        const { id, progress } = row();
+        const { n, question } = /** @type {any} */ (progress?.asking);
+        assert.match(question, /Box.*personal Codex Recents/);
+        assert.equal(registry.answer(id, "history", "auto", { n, allow: true, modeSwitch: true }).ok, false);
+        assert.deepEqual(sent, []);
+        assert.equal(registry.answer(id, "history", allow ? "Allow" : "Deny", { n, allow }).ok, true);
+        await run;
+        assert.deepEqual(sent, allow ? ["/sessions", "/sessions/c1/turns"] : []);
+      } finally {
+        door.close();
+      }
+    }
+  });
+
+  for (const denied of [true, false]) test(`a different approved message after restart ${denied ? "omits a denied remote prompt and attachment" : "retries an approved prompt and attachment after a connection failure"}`, async () => {
+    const sent = /** @type {any[]} */ ([]);
+    const threads = new Map();
+    let offline = !denied;
+    const client = {
+      state: { takes: ["mode"] },
+      get: async () => ({ asks: [] }),
+      post: async (/** @type {string} */ _path, /** @type {any} */ body) => {
+        if (offline) throw new Error("Connection failed");
+        sent.push(body);
+        return { id: "c1", model: "cx/one" };
+      },
+      stream: async (/** @type {string} */ _path, /** @type {any} */ body, /** @type {(e: string, d: any) => void} */ onEvent) => {
+        sent.push(body);
+        onEvent(...runEvent({ n: 1, type: "run-end", status: "done", summary: {} }));
+      },
+    };
+    const chainId = "history";
+    const open = () => createSubagentRegistry({
+      config: () => ({ agentLoop: {} }), log: () => {}, events: { publish: () => {} }, runs: null, machines: oneMachine(client),
+      context: {
+        settings: () => ({ subagents: {}, loop: { permissions: "auto" } }),
+        session: () => ({ cwd: process.cwd(), model: "cx/one", projectId: null }), modelProblem: () => null,
+        view: async () => null, brief: async () => null, mark: () => null,
+        saveThread: (_chain, t) => threads.set(t.id, structuredClone(t)), loadThreads: () => structuredClone([...threads.values()]),
+      },
+    });
+    let registry = open();
+    const answer = async (/** @type {boolean} */ allow) => {
+      const row = () => registry.list(chainId)[0];
+      await until(() => !!row()?.progress?.asking, "the history question");
+      const { id, progress } = row();
+      assert.equal(registry.answer(id, chainId, allow ? "Allow" : "Deny", { n: progress?.asking?.n, allow }).ok, true);
+      return id;
+    };
+    const door = registry.openTurn({ chainId, runId: "turn", cwd: process.cwd(), mode: "auto", model: "cx/one", thinking: null, fork: null,
+      attach: () => ({ judge: (path) => path, pictures: () => [{ mediaType: "image/png", data: "QUJD" }] }) });
+    try {
+      const run = door.subagents.run({ id: "worker", input: { machine: "Box", cwd: "/w", description: "First title", prompt: "First prompt", attach: ["picture 1"], run_in_background: false }, emit: () => {}, signal: null });
+      const id = await answer(!denied);
+      await run;
+      assert.equal(sent.length, 0);
+      offline = false;
+      registry = open();
+      const more = registry.followUp(id, { chainId, prompt: "Allowed follow-up", deliver: false });
+      if (!more.ok) assert.fail(more.error);
+      await answer(true);
+      assert.equal((await more.done).ok, true);
+      assert.equal(sent.length, 2);
+      assert.match(JSON.stringify(sent[1].content), /Allowed follow-up/);
+      if (denied) assert.doesNotMatch(JSON.stringify(sent), /First title|First prompt|QUJD/);
+      else assert.match(JSON.stringify(sent[1].content), /First prompt.*QUJD/);
+    } finally {
+      door.close();
     }
   });
 
@@ -508,7 +615,7 @@ describe("what that machine takes and keeps", () => {
     const bodies = [];
     /** @param {string[]} takes */
     const clientOf = (takes) => ({
-      state: { takes },
+      state: { takes: [...takes, "worker-sessions"] },
       post: async () => ({ ok: true }),
       stream: async (/** @type {string} */ _p, /** @type {any} */ b, /** @type {(e: string, d: any) => void} */ onEvent) => {
         bodies.push(b);
@@ -517,7 +624,7 @@ describe("what that machine takes and keeps", () => {
       get: async () => ({ asks: [] }),
     });
     for (const takes of [[], ["mode"]]) {
-      const remote = { ...onBox(), chat: "c1", mode: null };
+      const remote = { ...onBox(), chat: "c1", worker: true, mode: null };
       await createRemoteAgents({ machines: oneMachine(clientOf(takes)), wait: async () => {} }).turn(remote, { content: [{ type: "text", text: "go" }], signal: new AbortController().signal, mode: "edit" });
     }
     assert.equal(bodies[0].settingsPatch, undefined, "a Filament there that takes no mode is sent none");
@@ -550,7 +657,7 @@ describe("what that machine takes and keeps", () => {
     // Never shown: the run ends all the same, a moment on, and the test says so.
     setTimeout(() => release(), 2000).unref();
     const client = {
-      state: { takes: ["mode"] },
+      state: { takes: ["mode", "worker-sessions"] },
       post: async () => ({ id: "c1", model: "m-1" }),
       stream: async (/** @type {string} */ _p, /** @type {any} */ _b, /** @type {(e: string, d: any) => void} */ onEvent) => {
         onEvent(...runEvent({ n: 1, type: "subagent-ask" }));
@@ -604,7 +711,7 @@ test("a chat there that neither its launch nor that machine names a model for ru
       },
     };
     /** @param {any} chat @param {string | null} [mode] */
-    const run = (chat, mode = null) => createRemoteAgents({ machines: oneMachine(client), wait: async () => {} }).turn(chat, { content: [{ type: "text", text: "go" }], signal: new AbortController().signal, mode });
+    const run = (chat, mode = null) => createRemoteAgents({ machines: oneMachine(client), wait: async () => {} }).turn(chat, { content: [{ type: "text", text: "go" }], signal: new AbortController().signal, mode, confirmHistory: async () => true });
     return { seen, run };
   };
   const answering = [{ id: "box-big", answers: true }, { id: "m-1", answers: true }, { id: "box-off", answers: false }];

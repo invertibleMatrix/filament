@@ -619,7 +619,7 @@ export function settingsChangeOfLine(line) {
  *     reportsDue?: (chainId: string) => boolean, dueKinds?: (chainId: string) => string[], lettersDue?: (chainId: string) => boolean, pauseLetGo?: (chainId: string) => void,
  *     lettersQueued?: (chainId: string) => number, oweLetters?: (chainId: string) => number,
  *     wakingWork?: (chainId: string) => number,
- *     list?: (chainId: string, opts: { head: boolean }) => { work?: { pending: number } | null }[],
+ *     list?: (chainId: string, opts: { head: boolean }) => { work?: { pending: number } | null, status?: string, progress?: { asking?: unknown } | null }[],
  *     held?: (chainId: string) => import("../agent/held-launch.js").HoldView[],
  *     askables?: (tags: unknown) => import("../agent/tools.js").Askable[], asks?: (chainId: string, o?: { meta?: boolean }) => import("../agent/tools.js").Askable[],
  *     placesFor?: (asks: readonly import("../agent/tools.js").Askable[]) => import("../agent/tools.js").Askable[],
@@ -638,7 +638,7 @@ export function settingsChangeOfLine(line) {
  *   parks?: { letGo: (chainId: string) => void } | null,
  *   previewTools?: (chainId: string, model: string, doc: any, remoteAccess?: string) => readonly any[],
  *   providerCounts?: import("../provider-count.js").ProviderCounts,
- *   runs?: (Pick<import("../../services/runs.js").RunLog, "hasRun"> & Partial<Pick<import("../../services/runs.js").RunLog, "runningIn" | "events">>) | null,
+ *   runs?: (Pick<import("../../services/runs.js").RunLog, "hasRun"> & Partial<Pick<import("../../services/runs.js").RunLog, "runningIn" | "events" | "waitingAsks">>) | null,
  *   modelProblem?: ((name: string) => string | null) | null,
  *   backingModelProblem?: ((name: string) => string | null) | null,
  *   walled?: ((name: string) => string | null) | null,
@@ -8383,7 +8383,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       }),
     };
     const last = (/** @type {any} */ t) => Number(t.exchanges?.at(-1)?.startedAt) || Number(t.startedAt) || 0;
-    const waits = (/** @type {any} */ t) => (Array.isArray(t.work?.files) && t.work.files.length > 0) || !!markUndoable(t);
+    // A local set, even a clean one, needs its worker record to release the checkouts after a restart.
+    const waits = (/** @type {any} */ t) => (t.work?.set && !t.work.set.remote) || (Array.isArray(t.work?.files) && t.work.files.length > 0) || !!markUndoable(t);
     const counts = (/** @type {any} */ t) => !waits(t);
     // The other threads stay as they are kept: the list is read and written back in one step, its meta parsed once.
     a.updateMeta(chainId, (meta) => {
@@ -9367,7 +9368,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const head = headOf(id);
     const chain = { ...head, meta: a.metaOf(head.id, ["paused", "archived"]) || {} };
     const busy = !!liveOf(chain);
-    const asking = !!waitingNow(chain);
+    const asking = !!waitingNow(chain) || !!runs?.runningIn?.(chain.id).some((run) => runs.waitingAsks?.(run.id).length) ||
+      !!(subagents?.atWork?.().includes(chain.id) && subagents.list?.(chain.id, { head: true }).some((s) => s.status === "running" && s.progress?.asking));
     const going = goesOn(waitsOf(chain.id));
     const archived = !!chain.meta.archived;
     const last = Number(head.last_at);

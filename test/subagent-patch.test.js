@@ -71,9 +71,9 @@ const handsOf = (host) => {
  * `subagents.workspace` (none: Auto). `over`: parts of its context.
  * @param {string} dir @param {string | null} workspace
  * @param {(o: { n: number, host: any, hands: ReturnType<typeof handsOf> }) => Promise<void>} work
- * @param {{ briefs?: string[], hosts?: any[], over?: Record<string, any> }} [o]
+ * @param {{ briefs?: string[], hosts?: any[], over?: Record<string, any>, fallback?: any[] }} [o]
  */
-const working = (dir, workspace, work, { briefs = [], hosts = [], over = {} } = {}) => {
+const working = (dir, workspace, work, { briefs = [], hosts = [], over = {}, fallback } = {}) => {
   const cards = createAgentCardStore({ dataDir: null });
   let n = 0;
   /** @type {ReturnType<typeof createSubagentRegistry>} */
@@ -101,6 +101,12 @@ const working = (dir, workspace, work, { briefs = [], hosts = [], over = {} } = 
       briefs.push(String(body.messages.at(-1).content.at(-1).text));
       hosts.push(host);
       registry.attach(id, runId);
+      fallback?.push(body);
+      if (fallback && n === 1) {
+        const failure = { what: "model call", where: body.model, said: "busy", code: null, status: 529, tries: null, began: null, at: Date.now(), streamed: null, kept: null, next: null, cause: { kind: "busy", provider: "fixture", resets: null } };
+        registry.finish(id, { status: "failed", error: failure.said, report: "", convo: body.messages, rounds: 1, toolCalls: 0, tokensIn: 0, tokensOut: 0, spentUsd: 0, roundIds: [runId], failure });
+        return { ok: true, status: 200, json: { content: [] }, id: runId, upstream: "m", retryAfter: null, shouldRetry: null };
+      }
       await work({ n, host, hands: handsOf(host) });
       registry.relay(id, { type: "tool-end", name: "write", ok: true });
       registry.finish(id, { status: "done", error: null, report: "done", convo: [...body.messages, { role: "assistant", content: [{ type: "text", text: "done" }] }], rounds: 1, toolCalls: 1, tokensIn: 1, tokensOut: 1, spentUsd: 0, roundIds: [runId] });
@@ -137,6 +143,31 @@ const overlapping = async (workspace, o = {}) => {
 };
 /** An answer's words with what differs between two runs — the sub-agent's id, a commit's — named alike. @param {string} text @param {string} id */
 const plain = (text, id) => text.replaceAll(id, "<id>").replace(/\b[0-9a-f]{40}\b/g, "<commit>");
+
+for (const first of ["loop", "coder"]) test(`an editing worker can switch engines from ${first} before acting, in a real checkout`, async () => {
+  const dir = repo();
+  const hosts = /** @type {any[]} */ ([]);
+  const fallback = /** @type {any[]} */ ([]);
+  const over = { agentOf: (/** @type {string} */ model) => model === "coder" ? { name: "Coder" } : null };
+  const registry = working(dir, null, async ({ host }) => {
+    assert.equal(read(join(host.workdir, "a.txt")), TEN);
+    writeFileSync(join(host.workdir, "a.txt"), ITS);
+  }, { hosts, fallback, over });
+  const second = first === "loop" ? "coder" : "loop";
+  const among = [first, second].map((model) => ({ model, effort: null }));
+  const r = registry.launch({ origin: "owner", chainId: "c1", prompt: "Update a.txt", among });
+  if (!r.ok) assert.fail(r.error);
+  const outcome = await r.done;
+  assert.equal(outcome.ok, true, outcome.error || "");
+  assert.deepEqual(fallback.map((b) => b.model), [first, second].map((m) => m === "loop" ? "agent/loop" : "coder"));
+  assert.equal(hosts[1].workdir, hosts[0].workdir);
+  assert.ok(!hosts[1].workspace);
+  const message = JSON.stringify(fallback[1].messages);
+  assert.equal(message.includes("Your own tools take full paths"), second === "coder");
+  assert.equal(message.includes("Your read, grep, glob"), second === "loop");
+  assert.deepEqual(registry.get(r.id)?.work?.files.map((f) => f.path), ["a.txt"]);
+  assert.equal(read(join(dir, "a.txt")), TEN);
+});
 
 // (fails before: yes — every builder's launch checked the whole project out: there was no patch workspace)
 test("Auto launches a builder on Filament's loop in a patch: no checkout, only the files it read or wrote; its work waits and applies as a worktree's does", async () => {

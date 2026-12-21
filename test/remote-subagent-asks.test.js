@@ -411,7 +411,7 @@ describe("one ask of a sub-agent's chat there shown here at a time", () => {
     /** The one ask the person here is shown, as the registry keeps it: a second takes its place. @type {any} */
     let slot = null;
     const client = {
-      state: { system: null },
+      state: { system: null, takes: ["worker-sessions"] },
       post: async (/** @type {string} */ path, /** @type {any} */ body) => (path === "/sessions" ? { id: "chat-1", model: "m-1" } : (posted.push([path, body]), { ok: true })),
       get: async (/** @type {string} */ path) => {
         if (!path.endsWith("/asks")) return { events: [], run: { endedAt: 1, status: "done" } };

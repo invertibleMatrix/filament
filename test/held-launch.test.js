@@ -394,7 +394,7 @@ describe("the card", () => {
  * A registry over the real card store, its writers held where `holds` says, and a coding agent's turn on it; with
  * `taskHelper`, a graph whose every task may take a helper; `ask`, the saved agents the chat's agent may use on its
  * own; `made`, cards of the person's in the store; `kept`, why the chat takes no work (a team's own, kept to read).
- * @param {{ holds?: boolean, taskHelper?: boolean, ask?: string[], made?: any[], kept?: () => string | null, workerChoices?: boolean, threads?: Map<string, import("../src/app/agent/subagents.js").SavedThread>, history?: { share: boolean, id: string, remote?: boolean, beforeSend?: () => void, check?: () => void, latest?: number, pool?: string[] } }} [o]
+ * @param {{ holds?: boolean, taskHelper?: boolean, ask?: string[], made?: any[], kept?: () => string | null, workerChoices?: boolean, threads?: Map<string, import("../src/app/agent/subagents.js").SavedThread>, history?: { share: boolean, id: string, asyncOnly?: boolean, linked?: boolean, remote?: boolean, beforeSend?: () => void, check?: () => void, latest?: number, pool?: string[] } }} [o]
  */
 function scripted({ holds = true, taskHelper = false, ask = [], made = [], kept = () => null, workerChoices = false, history, threads } = {}) {
   const store = createAgentCardStore({ dataDir: null });
@@ -413,7 +413,11 @@ function scripted({ holds = true, taskHelper = false, ask = [], made = [], kept 
     context: {
       card: (tag) => store.find(tag),
       cards: () => store.list(),
-      settings: () => ({ subagents: { pool: (history?.pool ?? ["m-sub"]).map((model) => ({ model })), ask }, loop: { permissions: "edit" } }),
+      settings: () => ({ subagents: { pool: (history?.pool ?? ["m-sub"]).map((model) => ({ model })), ask }, loop: { permissions: "edit" }, ...(history?.linked ? { model: { effort: "high" } } : {}) }),
+      ...(history?.linked ? {
+        privateWorker: (model) => model.startsWith("cx/") ? model.replace("cx/", "private/") : null,
+        effortOf: (model, level) => ({ level, wire: level ? `${model}-${level}` : model, levels: ["high"], spelled: false }),
+      } : {}),
       modelFacts: (name) => ({ problem: null, limit: null, at: { upstream: "u", model: name } }),
       session: () => ({ cwd: tmpdir(), model: "coder-1", projectId: "p1" }),
       view: async () => ({ text: "User: fix the parser", turns: 1 }),
@@ -421,11 +425,11 @@ function scripted({ holds = true, taskHelper = false, ask = [], made = [], kept 
       modelProblem: () => null,
       agentOf: () => null,
       agentsChat: () => history?.remote === true,
-      workerProblem: (model) => history && (model === "second" || (!history.share && model === "m-sub")) ? "Blocked Codex history" : null,
+      workerProblem: (model) => history && (model === "second" || (!history.share && model === "m-sub" && !history.asyncOnly)) ? "Blocked Codex history" : null,
       saveThread: (_chain, thread) => threads?.set(thread.id, structuredClone(thread)),
       loadThreads: () => structuredClone([...(threads?.values() ?? [])]),
       workerProfile(model) {
-        if (!history || model !== "m-sub") return null;
+        if (!history || (history.linked ? !model.startsWith("private/") : model !== "m-sub")) return null;
         const id = history.id;
         return { upstream: "u", account: "Personal", key: () => id, current: () => history.id === id, history: async () => history.share ? "shared" : "blocked", check: async () => history.check?.() };
       },
@@ -456,6 +460,53 @@ function scripted({ holds = true, taskHelper = false, ask = [], made = [], kept 
 
 describe("worker history decisions in a live turn", () => {
   const ask = { description: "Inspect parser", prompt: "Check it", subagent_type: "reviewer" };
+
+  test("history confirmation shows retained edits for a disposable worker launched in the developer's folder", async () => {
+    const history = { share: false, id: "u" };
+    const s = scripted({ workerChoices: true, history });
+    const out = await s.registry.requestWorker({ origin: "owner", chainId: "c1", prompt: "Check", worker: "builder", may: "copy", worktree: false });
+    assert.ok("choice" in out);
+    assert.equal(out.choice.writes, true);
+    history.share = true;
+    const result = await s.confirm(out.choice.id);
+    if (!result.ok) assert.fail(result.error);
+    assert.equal(s.registry.list("c1")[0].may, "edit");
+  });
+
+  test("default Catch me up offers a history choice when the cache is cold", async () => {
+    const history = { share: false, id: "u" };
+    const s = scripted({ workerChoices: true, history });
+    const out = await s.registry.requestWorker({ origin: "owner", chainId: "c1", prompt: "Catch up", worker: "reviewer", may: "read", view: "folded", running: true, since: "message", deliver: false, warm: true });
+    assert.ok("choice" in out);
+    assert.equal(out.choice.catchUp, true);
+    assert.equal(s.sends(), 0);
+    history.share = true;
+    const result = await s.confirm(out.choice.id);
+    if (!result.ok) assert.fail(result.error);
+    assert.equal(s.registry.list("c1")[0].view, "folded");
+  });
+
+  for (const owner of [true, false]) test(`a blocked alias stays excluded on the ${owner ? "owner" : "agent"} launch after preview`, async () => {
+    const s = scripted({ workerChoices: true, history: { share: false, id: "u", asyncOnly: true, pool: ["m-sub", "safe", "backup"] } });
+    if (owner) {
+      const out = await s.registry.requestWorker({ origin: "owner", chainId: "c1", prompt: "Check", worker: "reviewer" });
+      if ("choice" in out || !out.ok) assert.fail("expected a launch");
+      await out.done;
+    } else await s.turn.call("agent", ask);
+    const [row] = s.registry.list("c1");
+    assert.equal(row.model, "safe");
+    assert.deepEqual(row.models?.list, ["safe", "backup"]);
+  });
+
+  test("a linked private profile blocked at inherited high effort leaves the next pool row available", async () => {
+    const s = scripted({ workerChoices: true, history: { share: false, id: "u", linked: true, pool: ["cx/model", "safe", "backup"] } });
+    const out = await s.registry.requestWorker({ origin: "owner", chainId: "c1", prompt: "Check", worker: "reviewer" });
+    if ("choice" in out || !out.ok) assert.fail("expected a launch");
+    await out.done;
+    const [row] = s.registry.list("c1");
+    assert.equal(row.model, "safe");
+    assert.deepEqual(row.models?.list, ["safe", "backup"]);
+  });
 
   test("the turn waits for history and receives the worker once after confirmation", async () => {
     const history = { share: false, id: "u" };

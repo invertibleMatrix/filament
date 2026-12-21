@@ -44,7 +44,7 @@ test("a stop that found no turn there, its run not seen yet: the chat's live sta
     let stops = 0;
     const ctrl = new AbortController();
     const client = {
-      state: { takes: ["mode"] },
+      state: { takes: ["mode", "worker-sessions"] },
       post: async (/** @type {string} */ path) => {
         posted.push(path);
         if (path.endsWith("/stop")) return ++stops === 1 ? first() : second();
@@ -111,7 +111,7 @@ const dropped = async ({ events, stop = () => ({ ok: true, holder: { window: "ha
   const ctrl = new AbortController();
   let k = 0;
   const client = {
-    state: { takes: ["mode"] },
+    state: { takes: ["mode", "worker-sessions"] },
     post: async (/** @type {string} */ path) => {
       posted.push(path);
       if (path.endsWith("/stop")) return stop();
@@ -237,7 +237,7 @@ test("dropped before its run's first event, its machine not answering what runs 
   const waits = [];
   let asked = 0;
   const client = {
-    state: { takes: ["mode"] },
+    state: { takes: ["mode", "worker-sessions"] },
     post: async (/** @type {string} */ path) => (posted.push(path), { id: "c1", model: "m-1" }),
     stream: async () => {
       throw Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
@@ -314,7 +314,7 @@ const losingBox = () => {
   const s = { phase: /** @type {"silent" | "idle" | "end"} */ ("silent"), release: () => {} };
   const held = new Promise((r) => (s.release = () => r(null)));
   const client = {
-    state: { system: null, takes: ["mode"] },
+    state: { system: null, takes: ["mode", "worker-sessions"] },
     post: async (/** @type {string} */ path) => (posted.push(path), path === "/sessions" ? { id: "chat-1", model: "m-1" } : { ok: true, holder: { window: "harness" }, stopped: "steered" }),
     stream: async (/** @type {string} */ _p, /** @type {any} */ _b, /** @type {(e: string, d: any) => void} */ onEvent) => {
       onEvent(...runEvent({ n: 1, type: "round-start", round: 1 }));
@@ -431,7 +431,7 @@ const keptMidTurn = async (t, folder) => {
   const held = new Promise((r) => (release = () => r(null)));
   t.after(() => release());
   const client = {
-    state: { system: null, takes: ["mode"] },
+    state: { system: null, takes: ["mode", "worker-sessions"] },
     post: async (/** @type {string} */ path) => (path === "/sessions" ? { id: "chat-1", model: "m-1" } : { ok: true }),
     get: async (/** @type {string} */ path) => (path.endsWith("/asks") ? { asks: [] } : { events: [] }),
     stream: async (/** @type {string} */ _p, /** @type {any} */ _b, /** @type {(e: string, d: any) => void} */ onEvent, /** @type {any} */ o) => {
@@ -460,7 +460,7 @@ const boxAfter = () => {
   const asked = [];
   const s = { reach: false };
   const client = {
-    state: { system: null, takes: ["mode", "back"] },
+    state: { system: null, takes: ["mode", "worker-sessions", "back"] },
     post: async (/** @type {string} */ path) => {
       asked.push(path);
       if (path.endsWith("/stop")) {

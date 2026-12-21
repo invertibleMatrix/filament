@@ -2987,7 +2987,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       run: null,
       // One on another machine goes on in its chat there — from what of its conversation here that chat read, where
       // that is kept (`held`), and from its next message alone where it is not.
-      ...(t.remote?.machine?.id && typeof t.remote.cwd === "string" ? { remote: { machine: { id: String(t.remote.machine.id), name: String(t.remote.machine.name || t.remote.machine.id) }, cwd: t.remote.cwd, ...(t.remote.from ? { from: String(t.remote.from) } : {}), chat: t.remote.chat ? String(t.remote.chat) : null, model: t.remote.model ? String(t.remote.model) : null, effort: t.remote.effort ? String(t.remote.effort) : null, ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.fixed)) ? { fixed: t.remote.fixed } : {}), ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.mode)) ? { mode: t.remote.mode } : {}), ...(t.remote.modeless === true ? { modeless: true } : {}), ...(t.remote.stopOwed === true ? { stopOwed: true } : {}), ...(t.remote.prefer ? { prefer: String(t.remote.prefer) } : {}), ...(t.remote.unnamed === true ? { unnamed: true } : {}), ...(t.remote.pick ? { pick: String(t.remote.pick) } : {}), ...(t.remote.copy?.id ? { copy: { id: String(t.remote.copy.id), project: String(t.remote.copy.project || ""), commit: String(t.remote.copy.commit || ""), ...(t.remote.copy.set ? { set: t.remote.copy.set } : {}), ...(Number(t.remote.copy.keeps) > 0 ? { keeps: Number(t.remote.copy.keeps) } : {}) } } : {}), run: t.remote.run ? String(t.remote.run) : null, held: !convo ? 0 : Number.isInteger(t.remote.held) ? Number(t.remote.held) : t.remote.chat ? userBlocks(convo).length : 0 } } : {}),
+      ...(t.remote?.machine?.id && typeof t.remote.cwd === "string" ? { remote: { machine: { id: String(t.remote.machine.id), name: String(t.remote.machine.name || t.remote.machine.id) }, cwd: t.remote.cwd, ...(t.remote.from ? { from: String(t.remote.from) } : {}), worker: t.remote.worker === true, chat: t.remote.chat ? String(t.remote.chat) : null, model: t.remote.model ? String(t.remote.model) : null, effort: t.remote.effort ? String(t.remote.effort) : null, ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.fixed)) ? { fixed: t.remote.fixed } : {}), ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.mode)) ? { mode: t.remote.mode } : {}), ...(t.remote.modeless === true ? { modeless: true } : {}), ...(t.remote.stopOwed === true ? { stopOwed: true } : {}), ...(t.remote.prefer ? { prefer: String(t.remote.prefer) } : {}), ...(t.remote.unnamed === true ? { unnamed: true } : {}), ...(t.remote.pick ? { pick: String(t.remote.pick) } : {}), ...(t.remote.copy?.id ? { copy: { id: String(t.remote.copy.id), project: String(t.remote.copy.project || ""), commit: String(t.remote.copy.commit || ""), ...(t.remote.copy.set ? { set: t.remote.copy.set } : {}), ...(Number(t.remote.copy.keeps) > 0 ? { keeps: Number(t.remote.copy.keeps) } : {}) } } : {}), run: t.remote.run ? String(t.remote.run) : null, held: !convo ? 0 : Number.isInteger(t.remote.held) ? Number(t.remote.held) : t.remote.chat ? userBlocks(convo).length : 0 } } : {}),
     };
   };
   /** Sessions whose kept threads could not be read, by id: when — they are read again RECALL_AGAIN_MS after. @type {Map<string, number>} */
@@ -5489,7 +5489,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // The sending chat's mode as this message goes, where its launch fixed none (the owner's of 11-10).
       const { doc } = settingsOf(sa.chainId);
       const mode = rem.fixed || permissionMode(doc?.loop?.permissions);
-      const fin = await remote.turn(rem, { content: remoteContent(messages, rem.held ?? 0), signal, title: sa.description, mode, codexSpeed: sa.codexSpeed, inheritedSpeed: inheritedSpeedFor(sa, doc), onEvent, onAsk, onChat: () => changed(sa), onAway, words: shown?.words ?? null });
+      const confirmHistory = async (/** @type {string} */ machine) => {
+        const q = { tool: "worker_history", kind: "permission", verb: "wants to send", args: `a message to ${machine} that may appear in personal Codex Recents`, machine,
+          question: `This chat on ${machine} may appear in personal Codex Recents. Send this message anyway? For worker history controls, start a new worker on an updated machine.` };
+        return (await registryApi?.ask(sa.id, q, { signal }))?.allow === true;
+      };
+      const fin = await remote.turn(rem, { content: remoteContent(messages, rem.held ?? 0), signal, title: sa.exchanges.at(-1)?.description, mode, codexSpeed: sa.codexSpeed, inheritedSpeed: inheritedSpeedFor(sa, doc), confirmHistory, onEvent, onAsk, onChat: () => changed(sa), onAway, words: shown?.words ?? null });
       if (sa.run) sa.run.wrote = false;
       if (rem.model) sa.model = rem.model;
       shown?.end(fin.status);
@@ -5669,7 +5674,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         if (sa.remote) {
           if (!abort.signal.aborted) run.finished = await remoteTurn(sa, messages, abort.signal);
         } else {
+          // A failed promotion can leave a patch for a later exchange, including after a restart.
+          let refresh = sa.engine === "acp" && sa.work?.kind === "patch";
           for (;;) {
+            if (refresh) messages = run.messages = await switchedWorkspace(sa, messages);
             const sent = forModel(sa, messages);
             const body = sa.engine === "acp" ? { model: sentModel(sa), messages: sent } : { model: sentModel(sa), messages: sent, ...(sa.thinking ? { thinking: sa.thinking } : {}) };
             if (!abort.signal.aborted) {
@@ -5682,12 +5690,20 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             // Its earlier exchanges gave way in the try its provider failed (`HostFinish.start`): the next model goes on from
             // the seed they left, its session let go of, and makes no summary again.
             const from = run.finished?.start || null;
+            const engine = sa.engine;
             if (!movesOn(sa, run, abort.signal)) break;
             if (from) messages = run.messages = from;
+            refresh = !!sa.work && engine !== sa.engine;
           }
         }
       } catch (e) {
         thrown = e;
+        // The remote chat keeps what it already read. Discard the local replay buffer on refusal,
+        // including attachments and any earlier unsent blocks bundled into the denied message.
+        if (sa.remote && thrown?.historyDenied) {
+          messages = [];
+          sa.remote.held = 0;
+        }
       }
       const fin = run.finished;
       // Filament runs the check a worker's brief gave once it reported done (HarnessV3-TaskGraph-v2 TG2-D45), in its
@@ -6205,8 +6221,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * list since their plan of 11-05), or null: the first it was not failed on in this exchange that can run and has room
    * — in the list it took its seat from. None for a fork, one of
    * several launched at once (TG2-D53), one cut by a restart, nor while Filament stops or the person stopped the turn
-   * that launched it (`goingOnUnder`). A coding agent's turn takes Filament's loop's place, and the other way round, only where it works in no
-   * worktree: the note that tells a coding agent where its copy is was written, or left out, with its message.
+   * that launched it (`goingOnUnder`). A change of engine also changes the workspace notes (`switchedWorkspace`).
    * `movesOn` and a run's host (`rateMovesOn`) both ask it (the review of e5e7a75a0): a 429 on its first call goes
    * untried only where a row will take the run.
    * @param {Subagent} sa
@@ -6216,11 +6231,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (!m || sa.fork || sa.cutByRestart || stopping || (sa.run && !goingOnUnder(sa.chainId, sa.run.parent))) return null;
     const at = sa.exchanges.length - 1;
     const seats = seatsOfList(sa.chainId, m.main || null, listIn(sa.chainId, sa.list));
-    const acp = sa.engine === "acp";
     const doc = m.named !== undefined ? settingsOf(sa.chainId).doc : null;
     for (const model of m.list) {
       if (seatKey(model) === seatKey(sa.model) || m.failed.some((f) => f.exchange === at && seatKey(f.model) === seatKey(model))) continue;
-      if (sa.work && !!ctx?.agentOf?.(model) !== acp) continue;
       if (workerProblem(model) || roomProblem(model, seats)) continue;
       // Older runs kept only one effort for the list.
       const level = doc ? m.named || m.efforts?.[model] || null : m.effort;
@@ -6228,6 +6241,43 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (!effort.problem) return { model, named: seats.find((s) => s.key === seatKey(model))?.named ?? null, ...effort };
     }
     return null;
+  };
+  /**
+   * A coding agent needs a checkout. Keep the folder, and refresh the instructions that depend on its
+   * contents and the new engine's tools without recomposing the brief or the task.
+   * @param {Subagent} sa @param {any[]} messages
+   */
+  const switchedWorkspace = async (sa, messages) => {
+    const folder = workingFolder(sa);
+    if (!folder) return messages;
+    const acp = sa.engine === "acp";
+    const old = twinNote(folder, sa.cwd, acp ? "loop" : "acp");
+    const copy = { copy: sa.may === "copy", task: !!sa.task };
+    const patch = patchOf(sa.work?.wt);
+    const previous = patch ? workNoteOf(sa, copy) : null;
+    if (acp && patch) {
+      const moved = await movePatch(sa, "coding agent");
+      if (!moved.ok) throw new Error(moved.error);
+      if (patchOf(sa.work?.wt)) throw new Error("A coding agent needs a checkout.");
+    }
+    const notes = [...(patch && saysPointers(sa.work?.wt) ? [lfsNote(!acp)] : []), ...(patch ? sparseNoted(sa) : []), ...twinNoted(sa)];
+    let found = false;
+    /** @param {any} b */
+    const refresh = (b) => {
+      if (b?.type !== "text") return [b];
+      if (b.text === old) {
+        found = true;
+        return notes.map((text) => ({ type: "text", text }));
+      }
+      if (previous && b.text === previous) return [{ ...b, text: workNoteOf(sa, copy) }];
+      if (b.text === lfsNote(acp)) return [{ ...b, text: lfsNote(!acp) }];
+      return [b];
+    };
+    const updated = messages.map((m) => m.role === "user" && Array.isArray(m.content) ? { ...m, content: m.content.flatMap(refresh) } : m);
+    // A summary or a follow-up may no longer carry the original note.
+    const last = updated.at(-1);
+    if (!found && last?.role === "user" && Array.isArray(last.content)) last.content.unshift(...notes.map((text) => ({ type: "text", text })));
+    return updated;
   };
   /**
    * The model a run its provider failed goes on to (`nextRow`), or null: a run whose list names more than one, which its
@@ -6667,15 +6717,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
 
   /**
    * @param {LaunchSpec} spec
+   * @param {Set<string>} blocked  also excluded when the caller starts the worker
    * @param {{ runId: string, current: () => boolean, start: (spec: LaunchSpec) => ReturnType<typeof launch>, release: () => void }} [turn]
    */
-  async function offerWorker(spec, turn) {
+  async function offerWorker(spec, blocked, turn) {
     const { chainId } = spec;
-    if (!ctx?.workerProfile || ctx.agentsChat?.(chainId) || spec.task || spec.warm || spec.view === "fork") return null;
-    const blocked = new Set();
+    if (!ctx?.workerProfile || ctx.agentsChat?.(chainId) || spec.task || spec.view === "fork") return null;
     const dry = { ...spec, dry: true };
     let preview = launch(dry);
     while (preview.ok && preview.dry) {
+      if (preview.dry.fork) return null;
       const name = preview.dry.model;
       const profile = ctx.workerProfile(name);
       if (!profile || await profile.history() !== "blocked") return null;
@@ -6701,16 +6752,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const current = () => !stopping && !!ctx?.session(chainId) && !ctx.agentsChat?.(chainId) && (!turn || turn.current()) && origin.current() && stamp() === before;
     const changed = "The chat, worker or account changed. Request this worker again.";
     if (!current()) throw new Error(changed);
-    const may = spec.may || cardOf(kind)?.may;
+    const writes = preview.writes === true;
     const nonce = randomBytes(16).toString("hex");
     /** @param {string} name */
     const inspect = async (name) => {
       if (!current()) throw new Error(changed);
-      const next = name === model ? spec : { ...spec, model: name, among: undefined, chose: undefined };
+      const next = { ...spec, warm: false, ...(name === model ? {} : { model: name, among: undefined, chose: undefined }) };
       const dryRun = () => {
         const result = launch({ ...next, dry: true });
         if (!result.ok) throw new Error(result.error);
-        if (result.dry?.model !== name) throw new Error(changed);
+        if (result.dry?.model !== name || result.dry.writes !== writes) throw new Error(changed);
       };
       dryRun();
       const target = ctx?.workerProfile?.(name);
@@ -6727,7 +6778,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     };
     return choices.offer({
       chainId, current, runId: turn?.runId ?? null, ms: cardWaitMs(settingsOf(chainId).doc), release: turn?.release,
-      view: { model, kind, description, account: origin.account, upstream: origin.upstream, writes: may !== "read" && may !== "copy", ...(spec.since === "message" ? { catchUp: true } : {}) },
+      view: { model, kind, description, account: origin.account, upstream: origin.upstream, writes, ...(spec.since === "message" ? { catchUp: true } : {}) },
       preview: async (name) => (await inspect(name)).view,
       prepare: async (name, version) => {
         const { view, next, target, place, dryRun, latest } = await inspect(name);
@@ -6815,7 +6866,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * `workspace`: where its launch chose it works (workspace-kind.js, 11-09) — "none" for one that changes nothing.
    * @param {LaunchSpec} spec
    * @param {Set<string>} [blocked]
-   * @returns {{ ok: true, id: string, done: Promise<Outcome>, tree: Promise<boolean>, workspace?: "none" | "folder" | "patch" | "worktree", waiting?: string, room?: Promise<boolean>, dry?: { model: string, ownTree: boolean } } | { ok: false, error: string, history?: string }}
+   * @returns {{ ok: true, id: string, done: Promise<Outcome>, tree: Promise<boolean>, workspace?: "none" | "folder" | "patch" | "worktree", waiting?: string, room?: Promise<boolean>, dry?: { model: string, ownTree: boolean, writes: boolean, fork: boolean } } | { ok: false, error: string, history?: string, writes?: boolean }}
    */
   function launch(spec, blocked) {
     const chainId = String(spec.chainId || "");
@@ -6865,6 +6916,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const may = /** @type {Subagent["may"]} */ (mayAsked ?? card.may);
     if (!mayLower(card.may, may))
       return { ok: false, error: CARD_MAY.includes(may) ? `${card.name} ${/** @type {Record<string, string>} */ (MAY_ONLY)[card.may]}, as its card says` : `may must be one of ${CARD_MAY.join(", ")}` };
+    // Resolve access before choosing the model so a history choice shows the same permissions as the launch.
+    // Only the developer can give a disposable worker their own folder, where edits are kept (AG-85).
+    const inFolder = may === "copy" && developer && spec.worktree === false;
+    const metaReadOnly = (spec.origin === "agent" || !!task) && readOnlyMetaOf(chainId);
+    const effectiveMode = metaReadOnly ? "read-only" : spec.mode;
+    const level = (!developer && effectiveMode === "read-only") || metaReadOnly ? "read" : inFolder ? "edit" : may;
     // What it sees is its launch's choice, else its card's: nothing of the session unless one asks. A graph task
     // under the session's agent starts as one where its runner asks
     // (the owner's words of 10-26: the planner's conversation, read from the provider's cache). Any other agent may start
@@ -6938,13 +6995,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const waits = spec.waits === true && (!!task || spec.origin === "flow") && !unseated && !forkBody;
     const inList = unseated ? null : listIn(chainId, list, null, ownRows);
     const seats = inList ? seatsOfList(chainId, main, inList) : [];
-    const alias = (/** @type {string} */ m) => blocked && (blocked.has(m) || blocked.has(ctx?.privateWorker?.(m) || m)) ? "This worker would share Codex history." : null;
-    if (blocked?.size) for (const seat of seats) seat.problem ||= alias(seat.model);
-    /** @param {string} error @param {string[]} models */
-    const refused = (error, models) => {
-      const history = spec.dry && !forkBody && models.find((m) => m && !ctx?.modelProblem(m) && (alias(m) || ctx?.workerProblem?.(m)));
-      return { ok: /** @type {const} */ (false), error, ...(history ? { history } : {}) };
-    };
     // Worker model precedence (core/worker-model.js): explicit launch model/among -> chat per-card (`subagents.byCard`) ->
     // chat-own worker list (`subagents.pool` at session layer) -> active orchestrator per-card (`meta.workers.byCard`) ->
     // active orchestrator default workers (`meta.workers.models`) -> card's own models -> project/global pool -> backing model.
@@ -6953,6 +7003,24 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const cardList = forkModel || ownRows ? null : amongList || resolvedWorker?.list || { models: [], efforts: {} };
     const cardModels = forkModel || wanted ? [] : cardList?.models || [];
     const effortMain = doc?.model?.name || session?.model;
+    // One that takes no seat runs on its list's first row that can run, at that row's effort.
+    const freeRow = unseated && !forkModel && !wanted && !cardModels.length ? unseatedSeat(chainId, main) : null;
+    /** @param {string} model */
+    const listedFor = (model) => forkBody || !cardList ? null : cardList.models.find((m) => m.toLowerCase() === model.toLowerCase()) || (cardModels.length ? cardList.models.find((m) => seatKey(m) === seatKey(model)) : null) || null;
+    /** @param {string} model */
+    const effortFor = (model, listed = listedFor(model)) => effortAsked || (forkBody ? null : listed ? cardList?.efforts[listed] || null : cardModels.length ? null : freeRow ? freeRow.effort : seats.find((s) => s.key === seatKey(model))?.effort || null);
+    // The history preview checks the private profile of the name at the effort the launch will send.
+    const alias = (/** @type {string} */ m) => {
+      if (!blocked?.size || !m) return null;
+      const wire = atEffort(m, effortFor(m), doc, effortMain).ran?.wire || m;
+      return blocked.has(m) || blocked.has(ctx?.privateWorker?.(wire) || m) ? "This worker would share Codex history." : null;
+    };
+    if (blocked?.size) for (const seat of seats) seat.problem ||= alias(seat.model);
+    /** @param {string} error @param {string[]} models */
+    const refused = (error, models) => {
+      const history = spec.dry && !forkBody && models.find((m) => m && !ctx?.modelProblem(m) && (alias(m) || ctx?.workerProblem?.(m)));
+      return { ok: /** @type {const} */ (false), error, ...(history ? { history, writes: level === "edit" } : {}) };
+    };
     /** @param {string} m */
     const cardProblem = (m) => alias(m) || workerProblem(m) || atEffort(m, effortAsked || cardList?.efforts[m] || null, doc, effortMain).problem;
     const picked = cardModels.length > 1 ? pickCardModel(among.length ? "The model named" : card.name, cardModels, seats, { unseated, waits, problem: cardProblem }) : null;
@@ -6976,8 +7044,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (!s.problem && !seatFree(s))
         return { ok: false, error: `a fork runs on the main agent's model (${forkModel}), and ${s.running < s.lent ? slotsBusy(/** @type {import("../../core/slots.js").Slot} */ (s.shared)) : `${s.running} ${s.running === 1 ? "runs" : "run"} on it, as many as it takes at once now`} — wait for one to finish, or choose another view` };
     }
-    // One that takes no seat runs on its list's first row that can run, at that row's effort.
-    const freeRow = unseated && !own ? unseatedSeat(chainId, main) : null;
     let taken = unseated
       ? { ok: /** @type {const} */ (true), model: own || freeRow?.model || "", pooled: false, skipped: /** @type {{ model: string, why: string }[]} */ ([]) }
       : forkBody
@@ -7019,14 +7085,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // Each model at the highest level it takes at or below the one wanted, on its name as a session's own effort goes;
     // a name that spells its level keeps it where nobody asked for one. Then the effort of the row of its list it took, where the row says one — the person's
     // too (the owner's word of 11-05: "model · account · effort"). Nothing named: the main agent's effort.
-    const listed = forkBody || !cardList ? null : cardList.models.find((m) => m.toLowerCase() === model.toLowerCase()) || (cardModels.length ? cardList.models.find((m) => seatKey(m) === seatKey(model)) : null) || null;
-    const rowEffort = forkBody ? null : listed ? cardList?.efforts[listed] || null : cardModels.length ? null : freeRow ? freeRow.effort : seats.find((s) => s.key === seatKey(model))?.effort || null;
-    const effortPicked = effortAsked || rowEffort;
+    const listed = listedFor(model);
+    const effortPicked = effortFor(model, listed);
     const rowSpeed = forkBody ? undefined : listed ? cardList?.speeds?.[listed] : cardModels.length ? undefined : (freeRow || seats.find((s) => s.key === seatKey(model)))?.codexSpeed;
     // The rows it goes on down where its provider fails it (the owner's plan of 11-05: fallback down the rows): its
     // card's list, else the rows of the list it took its seat from, each with its effort; never where its launch named
     // the model, a fork or one that took no seat.
-    const moveList = spec.reservation || forkBody || wanted || unseated ? [] : cardModels.length ? cardModels : seats.filter((s) => s.model).map((s) => s.model);
+    const rows = spec.reservation || forkBody || wanted || unseated ? [] : cardModels.length ? cardModels : seats.filter((s) => s.model).map((s) => s.model);
+    const moveList = blocked?.size ? rows.filter((m) => !alias(m)) : rows;
     // The model its list's nameless row stood for as it took its seat, kept for a move (the review of 7cd60efc5): the
     // chat's model may change before a follow-up's.
     const nameless = poolName(main || inList?.chat.main());
@@ -7046,11 +7112,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // card's own commands go beside its brief's, whoever called it (AG-267); a call never checks them against the
     // session's rules, which still win at each command. A graph task's check is granted so too (V2-1): read as its
     // tasks call was (`checkProblem`), and a rule that came since keeps Filament from running it (`checkPlan`).
-    // A read-only orchestrator (`meta.may === "read"`, missing/deleted `model.meta`, or pinned `readOnlyMeta`) always
-    // clamps agent/graph launches to reading, even if a previously opened turn or held-launch card accepted after the
-    // switch requested an edit launch, while preserving non-read-only read scope (`readsAs`).
-    const metaReadOnly = (spec.origin === "agent" || !!task) && readOnlyMetaOf(chainId);
-    const effectiveMode = metaReadOnly ? "read-only" : spec.mode;
     const brief = spec.grants || null;
     if (!task && brief?.check?.length) {
       if ((effectiveMode || permissionMode(doc?.loop?.permissions)) === "read-only") return { ok: false, error: "this session is read-only, so Filament runs no check in it: leave check out" };
@@ -7081,13 +7142,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (!waits) return { ok: false, error: why };
       busy = why;
     }
-    // What it may do says where it works (AG-7). One that edits works in its own git worktree unless the launch or the
-    // session says otherwise. One that runs in a copy always has one: only the developer can give it their folder
-    // instead (AG-85), and there it edits — more than its card says, on their word.
-    const inFolder = may === "copy" && developer && spec.worktree === false;
-    // A read-only turn (e.g. a read-only orchestrator like Bug Hunter or a /plan turn) holds every sub-agent it
-    // launches to reading — no worktree/patch copy, no edit prompt, while preserving `readsAs` read scope.
-    const level = (!developer && effectiveMode === "read-only") || metaReadOnly ? "read" : inFolder ? "edit" : may;
     // One that only reads may run the check of the graph task it looks at (x20): the task a hunt is fired from, the one
     // it explores, the one a coding agent's helper is launched for — its commands as the task names them, in a copy of
     // the folder, each run reading them and asking again whether Filament would run them in this session now
@@ -7110,7 +7164,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const ownTree = chosen.kind === "patch" || chosen.kind === "worktree";
     // Only asked whether it would go: every refusal above said, nothing made or taken.
     const reservation = spec.reservation || privateReservation(chainId, ran?.wire || model);
-    if (spec.dry === true) return { ok: true, id: "", done: new Promise(() => {}), tree: Promise.resolve(ownTree), dry: { model: reservation?.pin.privateModel || model, ownTree } };
+    if (spec.dry === true) return { ok: true, id: "", done: new Promise(() => {}), tree: Promise.resolve(ownTree), dry: { model: reservation?.pin.privateModel || model, ownTree, writes: level === "edit", fork: !!forkBody } };
     const thinks = level === "copy" && card.tag === "reviewer" && card.thinks === shippedCard("reviewer")?.thinks
       ? card.thinks.replace("You read and judge, and change nothing.", "Review the work. Run checks as needed in your disposable copy and leave the original files untouched.")
       : card.thinks;
@@ -9639,8 +9693,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     launch,
     /** @param {LaunchSpec} spec */
     async requestWorker(spec) {
-      const choice = await offerWorker(spec);
-      return choice ? { choice } : launch(spec);
+      const blocked = new Set();
+      const choice = await offerWorker(spec, blocked);
+      return choice ? { choice } : launch(spec, blocked);
     },
     workerChoices: choices.list,
     previewWorker: choices.preview,
@@ -9769,7 +9824,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * moves.
      * @param {{ chainId: string, runId: string, cwd: string, mode: import("./prompt.js").PermissionMode | null,
      *   readsAs?: import("./prompt.js").PermissionMode | null, model: string, thinking: any,
-     *   workerChoices?: boolean, runsNow?: (() => { model: string, thinking: any }) | null, fork: LiveTurn["fork"], cache?: LiveTurn["cache"], side?: AgentCheckpoint | null, emit?: LiveTurn["emit"],
+     *   workerChoices?: boolean, keepQueued?: boolean, runsNow?: (() => { model: string, thinking: any }) | null, fork: LiveTurn["fork"], cache?: LiveTurn["cache"], side?: AgentCheckpoint | null, emit?: LiveTurn["emit"],
      *   round?: LiveTurn["round"], owes?: (() => Promise<void> | null) | null, before?: TurnSoFar | null,
      *   wakeEnvelopes?: readonly Envelope[], opens?: (() => boolean | null) | null, attach?: (() => import("./attach.js").AttachFrom) | null }} t
      *   `readsAs`: what each launch of the turn that may only read reads under (`LaunchSpec.readsAs`) — a team's that
@@ -9783,14 +9838,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      *   whose resume reads what its workers ask meanwhile (HarnessV3-TaskGraph-v2 TG2-D58); `stopped`: the person stopped
      *   it, or it hung up (`LiveTurn.stopped`)
      */
-    openTurn({ chainId, runId, cwd, mode, workerChoices = false, readsAs = undefined, model, thinking, runsNow = null, fork, cache = null, side = null, emit = null, round = null, owes = null, before = null, wakeEnvelopes = [], opens = null, attach: attachFrom = null }) {
+    openTurn({ chainId, runId, cwd, mode, workerChoices = false, keepQueued = false, readsAs = undefined, model, thinking, runsNow = null, fork, cache = null, side = null, emit = null, round = null, owes = null, before = null, wakeEnvelopes = [], opens = null, attach: attachFrom = null }) {
       /** The model and thinking the turn runs on now: what a launch now runs on. */
       const onNow = () => runsNow?.() || { model, thinking };
       const c = chainState(chainId);
       // What the turn's carry budget left owed waits for the chat's next turn; the rest is the turn's to take.
-      const owed = c.queue.filter((d) => d.owed);
-      const inbox = c.queue.filter((d) => !d.owed);
-      c.queue = owed;
+      const inbox = keepQueued ? [] : pullOut(c.queue, (d) => !d.owed);
       /** @type {LiveTurn} */
       const live = { runId, runs: new Set([...(before?.runs || []), runId]), inbox, own: new Set(before?.own || []), fork, cache, emit, round, closed: false, stopped: false, halves: [...(before?.halves || [])], wake: new Set(), shown: new Set(), opens: opens || (() => true) };
       c.turn = live;
@@ -10071,6 +10124,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
              */
             /** What `launch` is asked, here or at the card's Accept. @param {boolean} bg @param {LaunchParent | null} par */
             const asked = (bg, par) => ({ origin: /** @type {const} */ ("agent"), chainId, prompt: input?.prompt, description: input?.description, ...(own ? { worker: kind, view } : { as: kind }), ...(savedCard ? { said: true } : {}), ...(handed ? { changes: handed } : {}), ...(launchGrants ? { grants: launchGrants } : {}), ...(chosen?.ok ? chosen.fields : {}), ...(attached ? { images: attached.images, attachedFiles: attached.files } : {}), background: bg, cwd, mode, ...(readsAs !== undefined ? { readsAs } : {}), parentModel: parentOn.model, thinking: parentOn.thinking, parent: par, ...(inBatch ? { batch: inBatch } : {}), ...(taskId ? { looksAt: taskId } : {}) });
+            const blocked = new Set();
             const startNow = async (bg, par) => {
               if (helpKey) helping.set(helpKey, null);
               // Declared, so a follow-up's answer, which carries no `tree`, is not folded into a launch's.
@@ -10082,7 +10136,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
                       : follow()
                     : on
                       ? launchRemote({ chainId, prompt: input?.prompt, description: input?.description, worker: String(workerFor(named, kind)), place: await remote.place(on, { cwd: String(input?.cwd ?? input?.folder ?? "").trim() || null, folder: cwd, copy: true }), folder: cwd, model: input?.model ?? null, effort: input?.effort ?? null, mode, prefer: model || null, changes: handed || null, background: bg, parent: par, attached })
-                      : await launch(asked(bg, par));
+                      : await launch(asked(bg, par), blocked);
                 } catch (e) {
                   if (helpKey) helping.delete(helpKey);
                   throw e;
@@ -10128,7 +10182,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
               if (helpKey) helping.set(helpKey, null);
               let pending;
               try {
-                pending = await offerWorker(asked(true, null), {
+                pending = await offerWorker(asked(true, null), blocked, {
                   runId: turnKey(live),
                   current: () => {
                     const active = liveTurnOf(chainId);
@@ -10153,7 +10207,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
               if (live.closed || live.stopped || signal?.aborted) throw new Error("Not started: the turn ended");
             }
             if (holdWriter) {
-              const would = on ? null : launch({ ...asked(true, null), dry: true });
+              const would = on ? null : launch({ ...asked(true, null), dry: true }, blocked);
               if (would && !would.ok) throw new Error(would.error);
               // Its task is taken from here, before the folder's read lets another call in: a second launch for it, at once
               // or while the card holds this one, is refused as one launching. Let go where it is not held after all.

@@ -150,10 +150,11 @@ export const SEND_COPY = "send a copy";
  * names one: `unnamed`), the model so chosen (`pick`, `modelThere`) until a run there takes it, the run of its newest
  * turn there once its events name it — where that turn's asks are answered —, and how many blocks of its user
  * messages the chat there has read (`held`, the registry's): a turn refused before its run began read none, and the
- * next one carries them — the brief and task, until one began. `copy`: the copy made there for it (cp-place), its id
+ * next one carries them unless consent was refused. `worker` records how the chat was created.
+ * `copy`: the copy made there for it (cp-place), its id
  * there, its project, the commit it was checked out at and how long that machine keeps what is changed in it (`keeps`,
  * `CopyThere`); none where it works in a folder of the person's there.
- * @typedef {{ machine: { id: string, name: string }, cwd: string, from?: string, chat: string | null, model: string | null, effort: string | null, fixed?: string | null, mode?: string | null, modeless?: boolean, prefer?: string | null, unnamed?: boolean, pick?: string | null, run?: string | null, held?: number, copy?: { id: string, project: string, commit: string, keeps?: number, set?: SentSet } | null, stopOwed?: boolean }} RemoteChat
+ * @typedef {{ machine: { id: string, name: string }, cwd: string, from?: string, chat: string | null, worker?: boolean, model: string | null, effort: string | null, fixed?: string | null, mode?: string | null, modeless?: boolean, prefer?: string | null, unnamed?: boolean, pick?: string | null, run?: string | null, held?: number, copy?: { id: string, project: string, commit: string, keeps?: number, set?: SentSet } | null, stopOwed?: boolean }} RemoteChat
  */
 /**
  * Where a launch on another machine runs, read before anything starts: the machine, its system (its /api/state's), the
@@ -1459,6 +1460,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
      * `from` "chat", is neither's, and is answered where the chat's asks are listed). A pause that still waits there from
      * a turn stopped here as it waited is the person's to answer before this message goes, which would answer it else.
      * @param {RemoteChat} remote @param {{ content: any[], signal: AbortSignal, title?: string, mode?: string | null, codexSpeed?: string, inheritedSpeed?: string,
+     *   confirmHistory?: (machine: string) => Promise<boolean>,
      *   onEvent?: (e: any) => void, onAsk?: ((ask: RemoteAsk, signal: AbortSignal) => Promise<RemoteAnswer | null>) | null,
      *   onChat?: () => void, onAway?: (away: { ms: number, why: string } | null) => void,
      *   words?: { piece: (type: "text" | "thinking", text: string) => void, endBlock: () => void } | null }} o
@@ -1472,7 +1474,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
      *   run is read from its events, whose rounds carry their words whole
      * @returns {Promise<import("./subagents.js").HostFinish>}
      */
-    async turn(remote, { content, signal, title = "", mode = null, codexSpeed: explicitSpeed, inheritedSpeed, onEvent = () => {}, onAsk = null, onChat = () => {}, onAway = () => {}, words = null }) {
+    async turn(remote, { content, signal, title = "", mode = null, codexSpeed: explicitSpeed, inheritedSpeed, confirmHistory, onEvent = () => {}, onAsk = null, onChat = () => {}, onAway = () => {}, words = null }) {
       // Its newest turn's run, once this one's events name it: none, where it is refused before it began.
       remote.run = null;
       const m = machineOf(remote.machine.id);
@@ -1483,6 +1485,11 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
       const choice = speed ? explicitSpeed ?? inheritedSpeed : undefined;
       const requestSpeed = choice ? { choice, inherited: !explicitSpeed } : null;
       const had = !!remote.chat;
+      // A machine's defaults and aliases can route to Codex even when the sender named no coding agent.
+      // An upgrade only gives new chats worker history controls. Older records may not say how the chat started.
+      const workers = takes(client, "worker-sessions") && (!had || remote.worker === true);
+      if (!workers && (signal.aborted || await confirmHistory?.(m.name) !== true || signal.aborted))
+        throw Object.assign(new Error(`Message not sent. This chat on ${m.name} may appear in personal Codex Recents. For worker history controls, start a new worker on an updated machine.`), { historyDenied: true });
       if (!remote.chat) {
         if (!remote.cwd) throw new Error(`no folder on ${m.name} to start its chat in: its copy there was not made`);
         // A Filament there from before agents could set a chat's mode names none it takes (its /state's `takes`): its chat
@@ -1493,9 +1500,10 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
           remote.modeless = true;
         }
         const settings = { ...(remote.effort ? { model: { effort: remote.effort } } : {}), ...(moded ? { loop: { permissions: mode } } : {}) };
-        const made = await client.post("/sessions", { cwd: remote.cwd, ...(takes(client, "worker-sessions") ? { worker: true } : {}), ...(title ? { title } : {}), ...(remote.model ? { model: remote.model } : {}), ...(Object.keys(settings).length ? { settings } : {}) });
+        const made = await client.post("/sessions", { cwd: remote.cwd, ...(workers ? { worker: true } : {}), ...(title ? { title } : {}), ...(remote.model ? { model: remote.model } : {}), ...(Object.keys(settings).length ? { settings } : {}) });
         remote.chat = String(made?.id || "") || null;
         if (!remote.chat) throw new Error(`${m.name} started no chat`);
+        remote.worker = workers;
         if (!remote.modeless) remote.mode = mode;
         if (!remote.model && typeof made?.model === "string" && MODEL_NAME.test(made.model) && unnoticed(made.model) === made.model) remote.model = made.model;
         // A name there that does not read as one is still that machine's model: none at all, and one is chosen.
