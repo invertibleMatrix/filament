@@ -74,7 +74,7 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
  *   onSide?: (ask: { question: string, files: any[] }) => (boolean | void | Promise<boolean | void>),
  *   onCompactionCard?: (card: { message: string, files: any[] }) => (boolean | void | Promise<boolean | void>),
  *   onCraft?: (craft: { words: string }) => (boolean | void | Promise<boolean | void>),
- *   onRewind?: () => void, onWelcome?: () => void, toBox?: () => void }} cb
+ *   foldQuestion?: () => boolean, onRewind?: () => void, onWelcome?: () => void, toBox?: () => void }} cb
  *   A draft that starts with saved agents' tags is theirs (HarnessV4_Tasks E15 step 2): `agentCards` are your agents,
  *   `askFacts` what the line over the box says of the session, `onAsk` the send — false puts the draft back, a text
  *   is what is left to ask — `isFile` whether a first `@word` that names no agent names a file of the project, and
@@ -965,6 +965,7 @@ export function createComposer(host, cb) {
     }
     // Esc never stops a live run — the Stop button is the only stop. Esc twice in an empty box: the list of your
     // messages to rewind to, as in Claude Code (the Designer's §1). A view-only device's page rewinds nothing.
+    if (e.key === "Escape" && cb.foldQuestion?.()) { e.preventDefault(); return; }
     if (e.key === "Escape" && !ta.value && cb.onRewind && !shut()) {
       const now = Date.now();
       if (now - lastEsc < ESC_TWICE_MS) {

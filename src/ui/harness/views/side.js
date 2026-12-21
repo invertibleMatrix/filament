@@ -46,6 +46,8 @@ import { yourAsk } from "../lib/agent-words.js";
 import { prettyModel } from "../lib/families.js";
 import { cardIcon } from "../lib/agent-cards.js";
 import { fmt } from "../../lib/format.js";
+import { readQuestions, saveQuestions } from "./side-question.js";
+import { mdChat } from "../lib/md-stream.js";
 import { WORDS } from "../lib/words.js";
 import { comboOf } from "../shortcuts.js";
 import { group, segmented } from "../widgets/kit.js";
@@ -65,7 +67,7 @@ import { guestOn, makerMark, makerNamed, makerOf, onKey, subagentOn } from "../l
 /** @typedef {typeof h} Mk */
 /** @typedef {import("../lib/side.js").SideDraft} SideDraft */
 /** @typedef {{ text: string, model: string, effort?: string | null, upstream?: string, usage?: { input: number, output: number, cacheRead: number, cacheWrite: number } | null }} SideAnswer */
-/** @typedef {{ id: string, question: string, stop: AbortController | null, answer: SideAnswer | null, unread?: boolean }} SideQuestion */
+/** @typedef {{ id: string, question: string, stop: AbortController | null, answer: SideAnswer | null, unread?: boolean, folded?: boolean, dismissed?: boolean }} SideQuestion */
 /**
  * The flows' part of the tab — the host's (U13-D5, HarnessV4_Flow_Plan F5): `el` the pane a flow's row shows, `items`
  * the flows beside the chat as rows, `paint` that pane for a row's id, `flows` whether the list's foot offers the Flows
@@ -259,7 +261,7 @@ export function createSideView(io, o = {}) {
    *   before: { text: string, how: string, read: number } | null, title: string | null, files: any[],
    *   questions?: SideQuestion[], watch: { live: Set<string>, opened: Set<string> }, earlier: boolean, mode: "threads" | "watch" }}
    */
-  const stateOf = (c) => (c.side ||= { open: NEW, draft: null, text: "", filled: null, begin: null, before: null, title: null, files: [], watch: { live: new Set(), opened: new Set() }, earlier: false, mode: "threads", ...c.sideQuestions });
+  const stateOf = (c) => (c.side ||= { open: NEW, draft: null, text: "", filled: null, begin: null, before: null, title: null, files: [], watch: { live: new Set(), opened: new Set() }, earlier: false, mode: "threads", ...(c.sideQuestions || { questions: readQuestions(c.chainId) }) });
 
   const shortcuts = () => shortcutsOf(io.starts(), io.cards());
   /** The chat's draft: on the first start that takes your words until the person chooses. @param {ReturnType<typeof stateOf>} st @returns {SideDraft} */
@@ -1265,7 +1267,11 @@ export function createSideView(io, o = {}) {
   };
 
   const letGo = () => {
-    questionShown = "";
+    if (questionShown) {
+      ui.threadHead.replaceChildren();
+      ui.scroll.replaceChildren();
+      questionShown = "";
+    }
     shown?.conv.close();
     shown = null;
   };
@@ -1335,7 +1341,7 @@ export function createSideView(io, o = {}) {
         ...(a ? [] : [mk("button", { class: "inst-btn", type: "button", onclick: () => q.stop?.abort() }, "Stop")]));
       ui.scroll.replaceChildren(mk("div", { class: "sd-btw" },
         mk("div", { class: "sd-btw-question" }, q.question),
-        a ? mk("div", { class: "sd-btw-answer" }, a.text) : null,
+        a ? mk("div", { class: "sd-btw-answer md", html: mdChat(a.text, null).out }) : null,
         usage ? mk("div", { class: "sd-btw-usage" }, [
           `${fmt.k(usage.input)} in`, `${fmt.k(usage.output)} out`, usage.cacheRead > 0 && `${fmt.k(usage.cacheRead)} read from cache`,
           usage.cacheWrite > 0 && `${fmt.k(usage.cacheWrite)} written to cache`,
@@ -1464,7 +1470,7 @@ export function createSideView(io, o = {}) {
   }
 
   /**
-   * /btw goes straight to the original chat. Keep answers here for this view's lifetime, outside its worker list.
+   * /btw goes straight to the original chat. Its questions stay outside the worker list.
    * @param {any} c  the chat the words were typed in
    * @param {string} question
    * @param {any[]} [files]  what was attached: pictures go as pictures, any other file as its text
@@ -1483,7 +1489,7 @@ export function createSideView(io, o = {}) {
     const before = { open: st.open, mode: st.mode };
     const stop = new AbortController();
     /** @type {SideQuestion} */
-    const q = { id: `btw:${++questionNumber}`, question, stop, answer: null };
+    const q = { id: `btw:${Date.now()}:${++questionNumber}`, question, stop, answer: null };
     (st.questions ||= []).unshift(q);
     st.open = q.id;
     st.mode = "threads";
@@ -1494,6 +1500,7 @@ export function createSideView(io, o = {}) {
       if (stop.signal.aborted) return BTW_STOPPED;
       if (!answer?.text?.trim()) return "No answer arrived for the side question.";
       q.answer = answer;
+      saveQuestions(chain, st.questions || []);
       q.unread = true;
       return null;
     } catch (e) {
@@ -1509,7 +1516,7 @@ export function createSideView(io, o = {}) {
         }
       }
       if (ui && chat === c && chain === c.chainId) paint(c);
-      if (q.unread) io.questionsChanged?.();
+      io.questionsChanged?.();
     }
   }
 

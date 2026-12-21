@@ -164,7 +164,7 @@ run inside the draft.
   Rounds pause on `[goal: done]`, `[goal: blocked: …]`, Stop, your message, `/goal hold`, 20 rounds or 2 hours.
   `/goal go` resumes. `/goal done` or `/goal abandon` closes.
 - `/subagent <task>` (`model=`, `may=`, `start=ask|job|review|catchup`, `as=<tag>`…), `/subagent list|stop|apply <id>`;
-  `/btw <question>` asks a read-only fork of this chat on the same model and effort. Its answer stays in Agents.
+  `/btw <question>` asks a read-only fork of this chat on the same model and effort. Quote its answer from the card or open Agents.
   If the fork is unavailable the draft comes back. CLI: `filament chat --chat <id> "/btw <question>"`.
 - `filament chats changes <id> [turn] --json` lists paths. Commands are inferred. Undo skips uncertain
   (`during`) and newer edits. `filament chats tools <id> [turn] --json` lists outcomes without inputs or output.

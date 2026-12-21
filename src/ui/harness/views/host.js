@@ -177,7 +177,7 @@ export function createViews(o) {
     flows: () => !!o.parts.flow,
     work: () => (o.parts.work ? o.parts.work.row() : null),
   };
-  const side = createSideView({ ...o.side, teams: parts, questionsChanged: () => paintBadges() }, { h: mk, ...(o.place ? { place: o.place } : {}), ...(o.modelSelect ? { modelSelect: o.modelSelect } : {}), ...o.sideSeams });
+  const side = createSideView({ ...o.side, teams: parts, questionsChanged: () => { paintBadges(); o.side.questionsChanged?.(); } }, { h: mk, ...(o.place ? { place: o.place } : {}), ...(o.modelSelect ? { modelSelect: o.modelSelect } : {}), ...o.sideSeams });
   const sideEl = mk("div", { class: "vw vw-side", role: "tabpanel", "aria-label": "Agents" }, side.el);
   const overviewEl = mk("div", { class: "vw vw-overview", role: "tabpanel", "aria-label": "Overview" }, o.overview.el);
   /** Whether the Agents view follows a thread now: it lets go when another view shows. */
@@ -459,6 +459,7 @@ export function createViews(o) {
       }
       chat = c;
       draw();
+      o.side.questionsChanged?.();
     },
     show,
     /** A pane on top shown as the chat's view (UX10). @param {string} id  its tab's */
@@ -528,12 +529,12 @@ export function createViews(o) {
         if (viewOf(chat) === "side") side.begin(start);
       },
       /**
-       * Show the side question at send time. A late reply must not change the current tab or chat.
+       * Show the side question above the composer. A late reply must not change the current tab or chat.
        * @param {string} question @param {any[]} [files]
        * @returns {Promise<string | null>}  why it cannot start, or null
        */
       async ask(question, files) {
-        return side.ask(chat, question, files, () => show("side"));
+        return side.ask(chat, question, files, o.side.questionsChanged);
       },
       /** Open this chat's Agents in this chat gear sheet directly (e.g. from the picker's Workers… button). */
       openGear() {

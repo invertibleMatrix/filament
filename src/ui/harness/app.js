@@ -139,6 +139,7 @@ import { chipActions } from "./conversation/tools/layout.js";
 import { guideHands } from "./conversation/turn.js";
 import { applyFailure, createSubagentStore, drewIn, drewKept, madeIn, poolSeatsNow, rebaseFailure, subagentRoutes } from "./lib/subagents.js";
 import { FLOW_HOME, FLOW_USAGE, FLOW_WORD, createFlowList, createSavedFlows, flowItem, flowRoutes, flowWordsOf } from "./lib/flow.js";
+import { sideQuestionCard } from "./views/side-question.js";
 import { createFlowCards, createFlowDock, createFlowPane, createFlowStatus } from "./views/flow.js";
 import { createWorkPane } from "./views/agent-work.js";
 import { workOf } from "./lib/agent-work.js";
@@ -3248,6 +3249,15 @@ const overview = createOverview({
 
 // The session's views (HarnessV3-Views VW-D1): the tabs in the header, and the Overview, Plan and Agents views in the
 // frame after the transcript — a task's run log is the Run pane.
+const btwCard = sideQuestionCard({
+  quote: (text) => composer.add(text),
+  ask: () => {
+    if (!composer.draft().trim()) composer.fill("/btw ");
+    else { composer.focus(); toast("Keep your draft or clear it to ask another side question."); }
+  },
+  focus: () => composer.focus(),
+  open: (id) => views.side.open(id),
+});
 const views = createViews({
   frame: shell.convFrame,
   slot: shell.header.viewsSlot,
@@ -3299,6 +3309,7 @@ const views = createViews({
   // The Sub Agents tab (HarnessV4_Tasks E15 step 5, U12): a thread is one agent asked by its tag, every choice of its
   // chips named.
   side: {
+    questionsChanged: () => btwCard.paint(chatOf(state.currentId)),
     rows: () => subagentStore.rows(),
     own: () => subagentStore.own(),
     chainId: () => subagentStore.chainId(),
@@ -3448,6 +3459,7 @@ const composer = createComposer(shell.dock, {
   // opened at once; this chat carries on, a turn running in it or not.
   onCraft: ({ words }) => openCrafter({ words }),
   // `/rewind` and Esc Esc in an empty box: the list of your messages to go back to (the Designer's §1).
+  foldQuestion: () => btwCard.fold(),
   onRewind: () => void rewindList(),
   // `/welcome` on the chat alone sends nothing either: it says where the tour runs.
   onWelcome: () => (CHAT_ONLY ? toast(TOUR_CHAT_ONLY_WORDS) : openTour()),
@@ -3984,7 +3996,7 @@ const decisions = createDecisions({
   // answers: a view-only device's has no dock (paintViewOnly).
   keys: () => viewOnlyPage() ? null : dockKeys({ draft: composer.draft(), modal: !!document.querySelector('[aria-modal="true"]'), active: document.activeElement, body: document.body, box: composer.box }),
 });
-composer.asks.append(decisions.el);
+composer.asks.append(decisions.el, btwCard.el);
 const workerAccounts = accountActs({ keeper: accountKeeper, signIn: signInTo, useResetCredit, toast, paint: paintWorkers });
 const workerDock = createWorkerDock({
   accounts: accountKeeper.rows, families: () => state.families, add: workerAccounts.privateWorkers, signIn: signInTo,

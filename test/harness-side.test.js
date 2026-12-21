@@ -1135,6 +1135,30 @@ describe("Side: the view", () => {
 
   // (fails before: yes — HarnessV4_Tasks E15 step 5 (BW-16, AG-130): the tab had no launch but its own box's; and
   // built on the shortcuts' rows, `/btw` typed before the tab had ever shown was refused: they were not read yet)
+  test("/btw answers survive a page reload only in their own chat, without the attached files", async (t) => {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+    const store = new Map();
+    Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: {
+      setItem: (/** @type {string} */ k, /** @type {string} */ v) => store.set(k, v),
+      getItem: (/** @type {string} */ k) => store.get(k),
+    } });
+    t.after(() => { if (saved) Object.defineProperty(globalThis, "sessionStorage", saved); else Reflect.deleteProperty(globalThis, "sessionStorage"); });
+    const first = viewOf({ btw: async () => ({ text: "**yes**", model: "alpha", extra: "never saved" }) });
+    await first.view.ask(first.chat, "what happened?", [{ kind: "text", text: "private attachment" }]);
+    const again = viewOf();
+    again.view.paint(again.chat);
+    assert.equal(again.chat.side.questions?.[0]?.answer.text, "**yes**");
+    again.view.open(again.chat.side.questions[0].id);
+    assert.match(one(again.el, "sd-btw-answer").attrs.html, /<b>yes<\/b>/);
+    assert.doesNotMatch([...store.values()].join(""), /private attachment|never saved/);
+    const other = viewOf();
+    other.chat.chainId = "c2";
+    other.view.paint(other.chat);
+    assert.equal(other.chat.side.questions?.length || 0, 0);
+    await again.view.ask(again.chat, "a second one");
+    assert.notEqual(again.chat.side.questions[0].id, again.chat.side.questions[1].id);
+  });
+
   test("/btw asks on the original chat without a worker, keeps the tab draft and shows the answer or refusal", async () => {
     const { io, view, chat, el, threads } = viewOf();
     view.paint(chat);
@@ -1144,7 +1168,7 @@ describe("Side: the view", () => {
     assert.deepEqual(io.calls, [["btw", "c1", { prompt: "why is it slow?\n\nFile: log.txt\n```\ntook 9 s\n```", images: [{ name: "a.png", mediaType: "image/png", data: "QUJD" }] }]]);
     assert.deepEqual(chat.side.draft, draftOn("job", "builder"));
     assert.equal(threads.length, 0, "no worker thread");
-    assert.match(textOf(el), /The disk was busy\./);
+    assert.match(one(el, "sd-btw-answer").attrs.html, /The disk was busy\./);
     io.calls.length = 0;
     assert.match(String(await view.ask({ id: "draft", chainId: null }, "x")), /^A side question reads the session: send a first message/);
     assert.deepEqual(io.calls, [], "no session, no launch");
@@ -1199,12 +1223,13 @@ describe("Side: the view", () => {
     pending[2].resolve({ text: "third reply", model: "alpha", usage: { input: 90, output: 12 } });
     assert.equal(await third, null);
     assert.doesNotMatch(textOf(el), /third reply/);
+    assert.equal(byClass(el, "sd-btw-answer").length, 0);
     assert.equal(view.badge(chat)?.text, "1");
     view.paint(chat);
-    assert.equal(textOf(one(el, "sd-btw-answer")), "first reply");
+    assert.match(one(el, "sd-btw-answer").attrs.html, /first reply/);
     view.open(latest);
     assert.equal(view.badge(chat), null);
-    assert.equal(textOf(one(el, "sd-btw-answer")), "third reply");
+    assert.match(one(el, "sd-btw-answer").attrs.html, /third reply/);
     assert.equal(textOf(one(el, "sd-btw-usage")), "90 in · 12 out");
     assert.equal(threads.length, 0);
     const last = view.ask(chat, "four");
@@ -1216,7 +1241,7 @@ describe("Side: the view", () => {
     assert.equal(threads[0].closed, true);
     const restored = { id: "reopened", chainId: "c1", turns: [], sideQuestions: { open: latest, questions: chat.side.questions } };
     view.paint(restored);
-    assert.equal(textOf(one(el, "sd-btw-answer")), "third reply");
+    assert.match(one(el, "sd-btw-answer").attrs.html, /third reply/);
   });
 
   // (fails before: yes — typed while a turn ran, `/btw …` went into that turn as a note: the main agent read the words;
@@ -1235,7 +1260,7 @@ describe("Side: the view", () => {
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
     assert.match(app, /onSide: async \(\{ question, files \}\) => \{\n    try \{\n      const why = await views\.side\.ask\(question, files\);\n      if \(why === BTW_STOPPED\) return true;\n      if \(why\) toast\(why, "err"\);\n      return !why;/, "a question the person stopped ends there: nothing said in red, nothing given back");
     const host = readFileSync(new URL("../src/ui/harness/views/host.js", import.meta.url), "utf8");
-    assert.ok(host.includes('return side.ask(chat, question, files, () => show("side"));'), "show Stop as soon as the request begins");
+    assert.ok(host.includes('return side.ask(chat, question, files, o.side.questionsChanged);'), "show Stop as soon as the request begins");
   });
 
   // (fails before: yes — `/btw` picked from the `/` panel put "/btw <question> " in the box, and the question typed

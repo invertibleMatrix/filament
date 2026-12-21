@@ -7865,7 +7865,9 @@ task graph's, and a coding agent's own. Each agent is a **thread**.
   first reads the session and what was said in the thread; the thread says so where that happens.
 - **`/btw <question>`** asks a read-only fork of this conversation, while the agent works or between turns. It uses
   the last confirmed model, account and effort, even if you have a change waiting. Only the fork sees your question.
-  The answer stays in the **Agents** tab while the chat is open. **Stop** there cancels just that question.
+  The answer opens above the composer. **Esc** folds it to a chip. **Quote in message** adds it to your draft
+  without sending anything. **Open in Agents** shows all your side questions. **Stop** cancels just that question.
+  Completed answers stay in this tab through a reload when session storage is available. Closing the tab clears them.
   **Ask** and `/subagent start=ask` use the Reviewer separately.
   - Filament can use a recent request from its own loop or a supported Codex or Claude Code session fork.
     Keeping the same prompt prefix lets the provider reuse its cache. The tab shows cache reads only when reported.
