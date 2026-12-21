@@ -68,7 +68,7 @@ import { readRules, rulesFrom } from "./rules.js";
 import { keptNow } from "./chat-always.js";
 import { sideLineMostNow, sideLineOf, standingHead, summaryHead, summaryLead, usableWindow, summarize as summarizeTranscript, summaryOfReply } from "../sessions/compaction.js";
 import { afterSummaryRefusal, summaryMemory, chooseWriter, sameRouteModel, summaryEstimate, EARLIER_FORK_INSTRUCTION, roundsForkInstruction, summarizeExchanges, FORK_MIN_TOKENS, FORK_SUMMARY_INSTRUCTION, ASSUMED_WINDOW } from "../sessions/compactor.js";
-import { reattachBlock } from "../sessions/reattach.js";
+import { reattachBlock, restoredChanges } from "../sessions/reattach.js";
 import { createStillOpen } from "./still-open.js";
 import { forkLineOf, forkMessages, forkPays, forkTaskAt, forkWeight, opensForkTask } from "./subagents.js";
 import { openingPictures, readJudge } from "./attach.js";
@@ -3229,6 +3229,8 @@ export function createAgentLoopTurn(deps) {
           if (!anew || saidKept) return staleNote(await changedSightings(seen), told);
           const { changes, commit } = await peekSightings(seen);
           startTook.files = commit;
+          const block = native && !moved && openings?.summary?.checkFiles;
+          if (block) changes.push(...restoredChanges(block, { root, rules, redact, fenced }, seen));
           return staleNote(changes, told);
         },
         // What is still open, where it is due as the turn starts (`openAtStart`), under the session's redaction: with the

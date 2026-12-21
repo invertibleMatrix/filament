@@ -9,11 +9,11 @@
 // A summary that takes the place of an earlier one reads the turns since that one, and what that one's block brought
 // back (`blockFiles`, `blockPlan`) — never the whole session's work again (HarnessV4_Tasks C29).
 import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
-import { normalize } from "node:path";
+import { normalize, resolve } from "node:path";
 import { canonicalOf } from "../../core/tool-vocab.js";
 import { estimateTokens, tailWithinTokens } from "../../core/tokens.js";
 import { imageTypeOf, sizeWords } from "../../core/media.js";
-import { lineNumber, resolveInside } from "../../adapters/tools/hands.js";
+import { lineNumber, resolveInside, sightingKey } from "../../adapters/tools/hands.js";
 import { keptWords } from "../../adapters/tools/fs-fence.js";
 import { asksFirst, ruleFor, rulesFrom } from "../agent/rules.js";
 import { redactorOf } from "../../core/redact.js";
@@ -276,7 +276,7 @@ const realOf = (p) => {
  * (`fenced`), none, nor inside it a repository's own `.git` or a credentials folder, which their reads never reach
  * (fs-fence.js `keptFromAgents`), though the call that named it failed.
  * @param {string} path @param {{ root: string, rules: readonly import("../agent/rules.js").Rule[], redact: ((text: string) => string) | null, fenced: boolean }} o
- * @returns {{ text: string } | { why: string } | null}
+ * @returns {{ text: string } | { why: string, unavailable?: boolean } | { notFile: true } | null}
  */
 function bringBack(path, { root, rules, redact, fenced }) {
   const hit = ruleFor(rules, "read", { path });
@@ -301,13 +301,14 @@ function bringBack(path, { root, rules, redact, fenced }) {
   let st;
   try {
     st = statSync(abs);
-  } catch {
-    return null;
+  } catch (/** @type {any} */ e) {
+    if (e?.code === "ENOENT" || e?.code === "ENOTDIR") return null;
+    return { why: "could not read it", unavailable: true };
   }
-  if (!st.isFile()) return null;
+  if (!st.isFile()) return { notFile: true };
   const kept = outside ? keptWhy(abs, realOf(abs), {}) : "";
   if (kept) return { why: kept };
-  const tooBig = { why: `${sizeWords(st.size)}: too big to bring back whole` };
+  const tooBig = { why: `${sizeWords(st.size)}: too big to bring back whole`, unavailable: true };
   if (st.size > MAX_READ_BYTES) return tooBig;
   // Read through EOF, even for an empty file. Never bring back a prefix if the file grew after stat.
   const buffer = Buffer.alloc(st.size + 1);
@@ -321,16 +322,16 @@ function bringBack(path, { root, rules, redact, fenced }) {
       n += count;
     }
   } catch {
-    return { why: "could not read it" };
+    return { why: "could not read it", unavailable: true };
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
-  if (n !== st.size) return { why: "changed while being read" };
+  if (n !== st.size) return { why: "changed while being read", unavailable: true };
   const bytes = buffer.subarray(0, n);
-  if (imageTypeOf(bytes)) return { why: "an image" };
-  if (bytes.subarray(0, 5).toString("latin1") === "%PDF-") return { why: "a PDF" };
+  if (imageTypeOf(bytes)) return { why: "an image", unavailable: true };
+  if (bytes.subarray(0, 5).toString("latin1") === "%PDF-") return { why: "a PDF", unavailable: true };
   const raw = bytes.toString("utf8");
-  if (raw.includes("\0")) return { why: "a binary file" };
+  if (raw.includes("\0")) return { why: "a binary file", unavailable: true };
   if (outside && privateKeyIn(raw)) return { why: "a private key" };
   const text = redact ? redact(raw) : raw;
   if (!text) return { text: "(the file is empty)" };
@@ -374,6 +375,35 @@ export function blockFiles(text) {
   const s = String(text ?? "");
   if (!isBlock(s)) return null;
   return [...ownParts(s).matchAll(/^<file path="([^"]*)"/gm)].map((m) => m[1].replace(/&lt;/g, "<").replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+}
+
+/**
+ * A restart lost the loop's live file sightings. Compare only the files shown at the start of the stored
+ * attachment, under today's read rules. This supplies a note, never permission to write without a read.
+ * @param {string} block @param {Parameters<typeof bringBack>[1]} options
+ * @param {import("../../adapters/tools/hands.js").Sightings} [seen]
+ */
+export function restoredChanges(block, options, seen) {
+  if (!options.root || !isBlock(block)) return [];
+  const changes = [];
+  const paths = blockFiles(block) || [];
+  const parts = block.split("\n\n", REATTACH_FILES + 1);
+  const unnumber = (/** @type {string} */ s) => s === "(the file is empty)" ? "" : s.replace(/^ *\d+\t/gm, "");
+  for (const [i, path] of paths.slice(0, REATTACH_FILES).entries()) {
+    const part = parts[i + 1];
+    const tag = `<file path="${attr(path)}"`;
+    if (!part?.startsWith(tag)) break;
+    if (!part.startsWith(tag + ">\n") || !part.endsWith("\n</file>")) continue;
+    const abs = resolve(options.root, path);
+    if (seen?.has(sightingKey(abs))) continue;
+    const was = part.slice(tag.length + 2, part.lastIndexOf("\n</file>"));
+    const now = bringBack(path, options);
+    if (now && "why" in now && !now.unavailable) continue;
+    if (now && "text" in now && now.text === was) continue;
+    changes.push({ abs, was: unnumber(was), now: now && "text" in now ? unnumber(now.text) : null, gone: !now,
+      ...(now && "notFile" in now ? { notFile: true } : {}) });
+  }
+  return changes;
 }
 
 /**
@@ -461,7 +491,7 @@ export function foldedLetters(folded, since) {
  * caller that weighs several cuts at once — the compactor's plan weighs a summary, a trim and the newest turns, each
  * reading back the files of nearly the same turns — resolves, stats and reads each file once. One look's own, under
  * one folder, one set of rules and one redaction; never kept past it: the files change between looks.
- * @typedef {Map<string, { text: string } | { why: string } | null>} BroughtBack
+ * @typedef {Map<string, ReturnType<typeof bringBack>>} BroughtBack
  */
 
 /**
@@ -513,7 +543,7 @@ export function reattachBlock({ files, plan, graph = null, root, rules, redact, 
       r = bringBack(path, { root, rules, redact, fenced });
       read?.set(path, r);
     }
-    if (r === null) continue;
+    if (r === null || "notFile" in r) continue;
     if ("why" in r) {
       named(path, r.why);
       continue;

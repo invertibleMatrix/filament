@@ -6,10 +6,11 @@
 // it sends the same bytes.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
+import fs, { mkdtempSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { touchedFiles, planIn, afterSummaryCandidates, reattachBlock, reattachBudget, blockFiles, blockPlan, unshown, backAfterSummary, handoverFor, withRecall, REATTACH_FILES, REATTACH_REPLY_TOKENS } from "../src/app/sessions/reattach.js";
+import { touchedFiles, planIn, afterSummaryCandidates, reattachBlock, restoredChanges, reattachBudget, blockFiles, blockPlan, unshown, backAfterSummary, handoverFor, withRecall, REATTACH_FILES, REATTACH_REPLY_TOKENS } from "../src/app/sessions/reattach.js";
 import { estimateTokens } from "../src/core/tokens.js";
 import { Archive } from "../src/services/memory/archive.js";
 import { textOfMessage } from "../src/core/messages.js";
@@ -20,6 +21,7 @@ import { applyTasks, openGraphText, showText } from "../src/core/task-graph.js";
 import { compactionFacts, roundCompactionWords } from "../src/ui/harness/lib/labels.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 import { keepFromAgents } from "../src/adapters/tools/fs-fence.js";
+import { sightingKey } from "../src/adapters/tools/hands.js";
 
 const use = (/** @type {string} */ id, /** @type {string} */ name, /** @type {any} */ input) => ({ type: "tool_use", id, name, input });
 const said = (/** @type {any[]} */ blocks) => ({ role: "assistant", content: blocks });
@@ -257,6 +259,62 @@ describe("AH-D9 step 3: the block", () => {
   after(() => {
     removeTreeSync(root);
     removeTreeSync(outside);
+  });
+
+  test("only files shown by the last summary and still readable supply a change after restart", () => {
+    const path = "colours & shapes.txt";
+    const other = join(outside, "another.txt");
+    writeFileSync(join(root, path), "cyan\n\nblue\n");
+    writeFileSync(other, "old");
+    const options = { root, rules: [], redact: (s) => s.replace("private", "[redacted]"), fenced: false };
+    const block = reattachBlock({ ...options, files: ["pic.png", path, other], plan: null, window: 100_000,
+      reply: { turn: 1, text: '\n<file path="f1.js">\n     1\tfiction\n</file>' } });
+    assert.deepEqual(restoredChanges(block.text, options), []);
+    writeFileSync(join(root, path), "cyan\n\ngreen private\n");
+    writeFileSync(other, "changed");
+    const now = { ...options, fenced: true };
+    assert.deepEqual(restoredChanges(block.text, now), [{ abs: join(root, path), was: "cyan\n\nblue", now: "cyan\n\ngreen [redacted]", gone: false }]);
+    for (const verdict of /** @type {const} */ (["deny", "ask"]))
+      assert.deepEqual(restoredChanges(block.text, { ...now, rules: [{ tool: "read", pattern: "*.txt", verdict }] }), []);
+  });
+
+  test("a stat denied after the summary is not a deletion", t => {
+    const options = { root, rules: [], redact: null, fenced: true };
+    const path = "unreadable.txt";
+    const abs = join(root, path);
+    writeFileSync(abs, "old");
+    const block = reattachBlock({ ...options, files: [path], plan: null, window: 100_000 });
+    const stat = fs.statSync;
+    const mock = t.mock.method(fs, "statSync", (file, opts) => {
+      if (file === abs) throw Object.assign(new Error("no access"), { code: "EACCES" });
+      return stat(file, opts);
+    });
+    syncBuiltinESMExports();
+    try {
+      assert.deepEqual(restoredChanges(block.text, options), [{ abs, was: "old", now: null, gone: false }]);
+    } finally {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
+  });
+
+  test("unwatched files that changed shape after the cut need a notice without their contents", () => {
+    const files = ["watched", "large", "binary", "folder", "missing"];
+    for (const name of files) writeFileSync(join(root, name), "old");
+    const options = { root, rules: [], redact: null, fenced: true };
+    const block = reattachBlock({ ...options, files, plan: null, window: 200_000 });
+    writeFileSync(join(root, "watched"), "live sighting");
+    writeFileSync(join(root, "large"), "x".repeat(200_001));
+    writeFileSync(join(root, "binary"), "\0binary");
+    for (const name of ["folder", "missing"]) renameSync(join(root, name), join(root, name + ".old"));
+    mkdirSync(join(root, "folder"));
+    const seen = new Map([[sightingKey(join(root, "watched")), { size: 3, mtimeMs: 1, sum: null }]]);
+    const changes = restoredChanges(block.text, options, seen);
+    assert.deepEqual(changes.map(c => c.abs), files.slice(1).map(name => join(root, name)));
+    assert.ok(changes.every(c => c.now === null));
+    assert.ok(changes[2].notFile);
+    assert.ok(changes[3].gone);
+    assert.equal(seen.size, 1, "not a new sighting for the write guard");
   });
 
   // (fails before: yes — there was no reattach module)
