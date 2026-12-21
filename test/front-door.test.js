@@ -1044,7 +1044,7 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
     const picker = readFileSync("src/ui/harness/composer/model.js", "utf8");
     const wired = [
       "    const foot = pickerFoot({",
-      "      note: current ? `${here ? familyName(here.family) : prettyModel(shownName(current))}${note ? ` · ${note}` : \"\"}` : \"\",",
+      "      note: current ? [here ? familyName(here.family) : prettyModel(shownName(current)), homeless ? `not in ${upstreamName(homeless)}'s list` : \"\", note].filter(Boolean).join(\" · \") : \"\",",
       "      none: !sources().length,",
       "      title: cb.defaultDesc || (meta?.models?.length",
       "        ? `Unset this session's own model: ${meta.name}'s backing models apply`",

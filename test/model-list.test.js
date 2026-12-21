@@ -13,8 +13,9 @@ import { modelSelects } from "./helpers/views-io.js";
 import { all, every } from "./helpers/agents-page.js";
 
 const member = (/** @type {string} */ id) => ({ id, effort: null, speed: null, thinking: null, window: null });
-/** Grok takes three levels; GLM is none of the catalogue's: every agent level. */
-const FAMILIES = [{ id: "grok", upstream: "x", kind: "model", members: [member("grok-4.6")], effort: { via: "setting", levels: ["low", "medium", "high"] }, speed: null, thinking: null, window: null }];
+/** Grok takes three levels, GLM five; any other is none of the catalogue's. */
+const FAMILIES = [{ id: "grok", upstream: "x", kind: "model", members: [member("grok-4.6")], effort: { via: "setting", levels: ["low", "medium", "high"] }, speed: null, thinking: null, window: null },
+  { id: "glm", upstream: "x", kind: "model", members: [member("glm-5.3")], effort: { via: "setting", levels: ["low", "medium", "high", "xhigh", "max"] }, speed: null, thinking: null, window: null }];
 
 /** @param {{ models: string[], efforts?: Record<string, string> }} o */
 const rig = (o) => {
@@ -45,7 +46,7 @@ test("each row's chip says its effort, the main agent's where none is set; its m
   assert.equal(r.menus[0].find((x) => x.type === "radio").desc, "As the main agent thinks in the chat it runs in, unless that chat sets its own");
   r.menus[0].find((x) => x.label === "Low").onClick();
   r.chipOf("glm-5.3").dispatch("click");
-  assert.ok(r.menus[1].some((x) => x.label === "Max"), "a model the catalogue does not know: every level");
+  assert.deepEqual(r.menus[1].filter((x) => x.type === "radio").map((x) => x.label), ["The default: The main agent's", "The model's own", "Low", "Medium", "High", "Extra high", "Max"]);
   r.menus[1].find((x) => x.label === "Max").onClick();
   assert.deepEqual([efforts, r.changed()], [{ "grok-4.6": "low", "glm-5.3": "max" }, 2]);
   r.chipOf("grok-4.6").dispatch("click");
@@ -63,6 +64,8 @@ test("a model taken out, or picked over, takes its effort with it; a list given 
   assert.deepEqual([models, efforts], [["grok-4.6"], { "grok-4.6": "high" }]);
   r.pickers.made.findLast((p) => p.name === "grok-4.6").o.onChange("kimi-k2");
   assert.deepEqual([models, efforts, r.chips().map(([, w]) => w)], [["kimi-k2"], {}, ["The main agent's"]]);
+  r.chipOf("kimi-k2").dispatch("click");
+  assert.deepEqual([r.menus.at(-1).filter((x) => x.type === "radio").map((x) => x.label), r.menus.at(-1).at(-1).label], [["The default: The main agent's"], "The levels for this model are unknown. Refresh its model list."], "a model the catalogue does not know: no levels guessed");
   assert.deepEqual(rig({ models: ["grok-4.6"] }).chips(), [], "a member's one model: no effort of its own here");
   assert.deepEqual(effortsIn(["a", "b"], { b: "low", c: "high" }), { b: "low" }, "what an editor sends: the list's own, in its order");
 });

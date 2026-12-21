@@ -161,8 +161,10 @@ const work = [{ role: "assistant", content: [readA] }, { role: "user", content: 
 // (fails before: yes — a turn that failed in this Filament was left out of the history whatever it had done)
 test("the history: a turn that failed after doing work rides with its work, what it said and why it failed as its reply; one that did nothing drops out", () => {
   const failed = { at: 40_000, cause: "round 2's model call to m failed: the connection was reset (ECONNRESET). 1 finished round is kept.", text: "Reading a.txt first." };
-  const got = modelTurnsOf([turn(1), turn(2, { final: null, work, meta: { failed } }), turn(3, { final: null, meta: { failed } }), turn(4)], 20_000);
-  assert.deepEqual(got.map((t) => t.n), [1, 2, 4], "the failed turn with work rides; the one with none drops out");
+  const { text, ...unsaid } = failed;
+  const got = modelTurnsOf([turn(1), turn(2, { final: null, work, meta: { failed } }), turn(3, { final: null, meta: { failed: unsaid } }), turn(4), turn(5, { final: null, meta: { failed } })], 20_000);
+  assert.deepEqual(got.map((t) => t.n), [1, 2, 4, 5], "the failed turn with work rides; the one with neither work nor words drops out");
+  assert.deepEqual(got[3].final, { role: "assistant", content: failedLine({ ...unsaid, text }) }, "one that only spoke keeps its words");
   assert.deepEqual(got[1].final, { role: "assistant", content: failedLine(failed) });
   assert.equal(failedLine(failed), "Reading a.txt first.\n\n[this turn failed: round 2's model call to m failed: the connection was reset (ECONNRESET). 1 finished round is kept.]");
   assert.deepEqual(got[1].work, work, "its work as it ran");
