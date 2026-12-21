@@ -754,7 +754,7 @@ describe("through the app, on Codex", () => {
       configure: (cfg) => {
         cfg.upstreams = [
           { id: "cx", name: "Codex", type: "codex", acp: { command: NODE, args: [CODEX], env: { FAKE_CODEX_CALLS: heard, FAKE_CODEX_TICK_DIR: ticks }, cwdDefault: projDir, permissions: "allow-all" } },
-          { id: "cc", name: "Claude Code (agent via ACP)", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "cc", name: "Claude Code (agent via ACP)", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close", FAKE_ACP_LOG: join(root, "claude.jsonl") }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           // An agent that says none of its compactions, as Gemini CLI compressed its history.
           { id: "qt", name: "Quiet (agent via ACP)", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_SESSION_CAPS: "resume,close" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "cu", name: "Cursor", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: projDir, permissions: "allow-all", hints: false } },
@@ -805,9 +805,10 @@ describe("through the app, on Codex", () => {
   const preview = (id, text, more = "") => json(`${at(id)}/compose?dry=1&prompt=1&text=${encodeURIComponent(text)}${more}`);
   /** The turns a preview's composition holds, by number. @param {any} c */
   const held = (c) => c.perTurn.map((/** @type {any} */ t) => t.n);
+  const codexCalls = () => (existsSync(heard) ? readFileSync(heard, "utf8") : "").split("\n").filter(Boolean).map(l => JSON.parse(l));
   /** What Codex was sent as each turn's prompt, oldest first. */
   const prompts = () =>
-    (existsSync(heard) ? readFileSync(heard, "utf8") : "").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((c) => c.method === "turn/start").map((c) => (c.params?.input || []).map((/** @type {any} */ i) => i.text || "").join(""));
+    codexCalls().filter(c => c.method === "turn/start").map(c => (c.params?.input || []).map((/** @type {any} */ i) => i.text || "").join(""));
   /** The config as the app started with it, taken at the first change. @type {any} */
   let started = null;
   /** Upstream `id` as `change` makes it, for one test; none puts the config back as the app started. @param {string} id @param {((u: any) => any) | null} change */
@@ -1550,13 +1551,63 @@ describe("through the app, on Codex", () => {
     db.prepare("UPDATE compactions SET created_at = created_at - ? WHERE chain_id = ?").run(minutes * 60_000, id);
   };
   /** The thread each of Codex's turns went to, oldest first. */
-  const threads = () =>
-    (existsSync(heard) ? readFileSync(heard, "utf8") : "").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((c) => c.method === "turn/start").map((c) => String(c.params?.threadId || ""));
+  const threads = () => codexCalls().filter(c => c.method === "turn/start").map(c => String(c.params?.threadId || ""));
   /** Settings › Experimental › Ask before compacting, for one test. @param {boolean} on */
   const askCompaction = async (on) => {
     const set = await shim.api("/api/config/fields", { method: "PATCH", body: { set: { "experimental.askCompaction": on } } });
     assert.equal(set.status, 200, await set.clone().text());
   };
+  const claudeCalls = () => readFileSync(join(root, "claude.jsonl"), "utf8").trim().split("\n").map(l => JSON.parse(l));
+  for (const codex of [true, false]) test((codex ? "Codex without a pointer" : "Claude after its own summary") + " starts cold with the active decisions and receives the picture once", async () => {
+    const model = codex ? "cx/gpt-6-astra" : "cc/haiku";
+    const id = String((await json("/api/sessions", { method: "POST", body: { cwd: projDir, model, preset: "plain", settings: { context: { compaction: { instantTokens: 500 } } } } })).id);
+    if (!codex) {
+      await say(id, "superseded choice");
+      await say(id, "~midcompact read the decision");
+      assert.equal(rows(id).at(-1)?.method, "own");
+    }
+    const choice = "The chosen colour is cyan.";
+    await say(id, choice + " " + PAD);
+    await say(id, "Decision recorded ~holds 40000");
+    const session = () => codex ? threads().at(-1) : claudeCalls().at(-1).sessionId;
+    const was = session();
+    const question = "Does this tile use that colour?";
+    const image = { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" } };
+    age(id, 61);
+    await askCompaction(false);
+    try {
+      const sent = await send(id, question, { content: [{ type: "text", text: question }, image] });
+      assert.equal(sent.status, 200, sent.text.slice(0, 300));
+      const fresh = session();
+      assert.notEqual(fresh, was);
+      if (codex) {
+        const delivered = codexCalls().filter(c => c.params?.threadId === fresh);
+        const items = delivered.filter(c => c.method === "thread/inject_items").flatMap(c => c.params.items);
+        const input = delivered.filter(c => c.method === "turn/start").flatMap(c => c.params.input);
+        assert.deepEqual(input.filter(i => i.type === "text").map(i => i.text), [question + "\n[image]"]);
+        assert.equal(input.filter(i => i.type === "image").length, 1);
+        assert.ok(JSON.stringify(items).includes(choice));
+        assert.ok(!JSON.stringify(items).includes(question));
+        const user = items.filter(i => i.role === "user").flatMap(i => i.content.map(part => part.text));
+        assert.deepEqual(user, [choice + " " + PAD, "Decision recorded ~holds 40000"]);
+        assert.equal(items.filter(i => i.role === "assistant").length, 2);
+      } else {
+        const delivered = claudeCalls().filter(c => c.sessionId === fresh);
+        assert.equal(delivered.reduce((n, c) => n + c.images, 0), 1);
+        const prompt = delivered.map(c => c.text).join("\n");
+        assert.ok(prompt.includes(choice));
+        assert.ok(prompt.includes("Decision recorded ~holds 40000"));
+        assert.equal(prompt.split(question).length, 2);
+        assert.equal(prompt.split("Kept: the readme says hello agent.").length, 2);
+        assert.ok(!prompt.includes("superseded choice"));
+      }
+      await say(id, "Continue.");
+      assert.equal(session(), fresh);
+    } finally {
+      await askCompaction(true);
+    }
+  });
+
   /** A Codex chat whose two turns Codex compacted its own way with no summary, and two turns since: its thread.
    *  `instantTokens`, its instant line, where not the default. @param {number} [instantTokens] */
   const sealedChat = async (instantTokens) => {
@@ -1585,6 +1636,7 @@ describe("through the app, on Codex", () => {
       const { notes } = await say(id, "five");
       assert.ok(notes.includes("compose: asked: the session went on as it stands after its cache went cold: it holds turns Filament's copy has only a pointer to, which a fresh session would lose, as its card recommends: Settings › Experimental › Ask before compacting is off"), notes.join("\n"));
       assert.equal(threads().at(-1), thread, "the same thread");
+      assert.equal(prompts().at(-1), "five");
     } finally {
       await askCompaction(true);
     }
@@ -1604,6 +1656,10 @@ describe("through the app, on Codex", () => {
     const back = await send(id, "back on Codex", { sendAsIs: true });
     assert.equal(back.status, 200, back.text);
     assert.equal(threads().at(-1), thread, "the same thread");
+    assert.equal(prompts().at(-1), "back on Codex");
+    const caughtUp = codexCalls().filter(c => c.params?.threadId === thread && c.method === "thread/inject_items").flatMap(c => c.params.items);
+    assert.equal(JSON.stringify(caughtUp).split("on the loop ").length, 2);
+    assert.ok(!JSON.stringify(caughtUp).includes("back on Codex"));
   });
 
   // (fails before: yes — the P0 handoff's nativeguard: a thread Codex could not resume was replaced by one seeded from the
@@ -1618,7 +1674,7 @@ describe("through the app, on Codex", () => {
       assert.notEqual(threads().at(-1), thread, "a new thread");
       assert.ok(notes.some((n) => /codex: could not resume thread .*; starting a new one/.test(n)), notes.join("\n"));
       assert.ok(notes.some((n) => n.includes("local archive fold of turns 1–2")), notes.join("\n"));
-      const recovered = () => readFileSync(heard, "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l))
+      const recovered = () => codexCalls()
         .filter(r => r.params?.threadId === threads().at(-1) && r.method === "thread/inject_items")
         .flatMap(r => r.params.items).filter(m => m.content[0]?.text?.startsWith("[Filament archive · folded"));
       assert.equal(recovered().length, 1);

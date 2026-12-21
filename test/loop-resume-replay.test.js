@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { EARLIER_FORK_INSTRUCTION, FORK_SUMMARY_INSTRUCTION, roundsForkInstruction } from "../src/app/sessions/compactor.js";
+import { KEEP_ROUNDS } from "../src/services/session-settings.js";
 import { invalidAt, plain, reply, signed, text, ticks, use, wireChat } from "./helpers/loop-wire.js";
 
 const ask = () => use("q", "ask", { question: "Which example should I check?" });
@@ -40,6 +41,58 @@ for (const restart of [false, true]) test("a summary made while a question waite
     const after = await chat.send("Continue.");
     unchanged(chat, before, after);
     assert.deepEqual(plain(after.messages[2]).content, opening);
+  });
+});
+
+test("four round compactions during a long resumed turn keep the memory and signed prefix across restart", async () => {
+  const manual = roundsForkInstruction(1, "manual").split(".")[0];
+  let app, runId, step = 0, folds = 0;
+  await wireChat({
+    settings: { context: { compaction: { method: "summary", writer: "session", instantTokens: 0 } } },
+    answer(body) {
+      if (JSON.stringify(body.messages.at(-1)).includes(manual)) return signed(body, text(`<summary>Through step ${step}.</summary>`));
+      step++;
+      if (step === 1) return signed(body, ask());
+      if ([6, 12, 18, 24].includes(step)) assert.ok(app.runs.steer(runId, { kind: "compact", text: "", from: "harness" }).ok);
+      return signed(body, step <= 40 ? use("read" + step) : text());
+    },
+  }, async chat => {
+    app = chat.app.app;
+    const stop = app.events.subscribe("*", (e, { topic }) => {
+      if (!topic.startsWith("run:")) return;
+      runId = topic.slice(4);
+      if (e.type === "compaction" && e.toRound) folds++;
+    });
+    try {
+      await chat.send("Check an example.");
+      chat.archive.addCompaction(chat.id, {
+        fromTurn: 1, toTurn: 1, summaryText: "Previous work", kind: "autofit", method: "summary", window: "harness",
+      });
+      assert.ok(app.memory.brain);
+      app.memory.brain.buildTurnBlock = async () => ({ text: memory, count: 0, ids: [], tokens: 6 });
+      const before = await chat.send(answer);
+      assert.equal(folds, 4);
+      const sent = JSON.stringify(before.messages);
+      assert.equal(sent.split("Through step ").length, 2);
+      assert.ok(sent.includes("Through step 24."));
+      const kept = before.messages.flatMap(m => plain(m).content.flatMap(b => b.type === "tool_use" ? [b.id] : b.type === "tool_result" ? [b.tool_use_id] : []));
+      const first = 25 - KEEP_ROUNDS;
+      const ids = Array.from({ length: 41 - first }, (_, i) => "read" + (first + i));
+      assert.deepEqual(kept, ids.flatMap(id => [id, id]));
+      assert.ok(plain(before.messages[2]).content[1].text.includes(memory));
+      // The three rounds retained across the cut lost their old signatures. Later replies still have theirs.
+      assert.deepEqual(before.messages.filter(m => m.content[0]?.type === "thinking").map(m => m.content.at(-1).id), ids.slice(KEEP_ROUNDS));
+      await chat.restart();
+      const after = await chat.send("Continue.");
+      const check = ticks(chat).at(-1).promptChecks[0];
+      assert.ok(check.previous);
+      assert.equal(check.changed, 0);
+      assert.deepEqual(after.tools, before.tools);
+      assert.deepEqual(after.system, before.system);
+      unchanged(chat, before, after);
+    } finally {
+      stop();
+    }
   });
 });
 
