@@ -2264,6 +2264,8 @@ const shellFor = (id, owner) => {
  * without a code, has ended all the same. @param {{ proc: any, exited: number | null, endedAt?: number | null }} s
  */
 const isRunning = (s) => s.proc.exitCode == null && s.exited == null && s.endedAt == null;
+/** Commands a paired update would interrupt, including those with no chat. */
+export const runningShellCount = () => [...shells.values()].filter(isRunning).length;
 /** What a wait for an end gives past EXIT_DRAIN_MS, for the timer that ends it then to fire. */
 const END_SPARE_MS = 250;
 /**

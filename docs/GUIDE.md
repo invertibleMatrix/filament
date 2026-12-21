@@ -448,7 +448,7 @@ disconnected, its pairing and its sign-in kept, but this window asks nothing of 
 page of it open, no SSH tunnel — until you pick it again (or **Connect Studio** in its **⋯**), after a restart too.
 **Remove Studio from this window…** there takes it out of the window and forgets its sign-in here. A machine that cannot be reached shows why, and **Switch machine**
 takes you to another. One whose Filament is too old or too new for this app says which to update, at once: **Update
-Filament on** it — a server's from here, with its button there (below); the Filament app there updates itself —, with **Open its page** to
+Filament on** it (below), with **Open its page** to
 use it meanwhile, or **Update this app**, which opens Settings › About here. It opens as usual once the two work
 together. Its card in Settings › Remote access and the tray say the same, its switches there waiting for that update;
 `filament connect`, `--machine` and Add a machine say it too, and send nothing, and a call to the models it lends here
@@ -457,18 +457,16 @@ minute). `filament disconnect` still signs out there, so its sign-in stops.
 
 **Updating the other machines.** A machine whose Filament is older than this app, as it last answered, has **Update
 Filament on** *it* **to** *this app's version*… in its **⋯**, and the machines menu shows **Update all machines…** above
-Add a machine, with how many run an older Filament. Either asks first; then each machine's Filament downloads this
-app's version and restarts on it once no turn runs there, as `filament update --wait` typed there does, and one where
-the new version does not come up goes back to the version it ran. Its row in the menu says *updating to* the version
-meanwhile, why where it did not start or failed there, and nothing once the machine answers on the new version; one
-that failed is left out of Update all machines until it runs another version, and its **⋯** asks again. A machine
-too old for this app to open has the same as a button on its page; once it is updated, its own page opens there. Nothing
-goes to an older version than a machine runs; where an update installed there waits to restart, no other version goes
-there, and the row says so: `filament restart` there starts the one installed. It updates Filament for servers run by its
-service (`filament service install`): systemd's on a Linux server, the scheduled task on a Windows host and launchd's
-on a Mac, where the update runs apart from Filament and its runner starts the new version; the Filament app on another computer updates
-itself, and says so. A
-server on Filament 0.9.85 or older, which has no update route, is updated over SSH where this window keeps an SSH way to it — the
+Add a machine, with how many run an older Filament. After you confirm, each machine downloads and verifies this
+app's release and waits until idle to restart. The menu shows progress. A desktop app waits for background
+commands too. A long-running server can keep it waiting until you stop that command. If an update fails, a
+warning names the machine and explains why. Retry from that machine's **⋯**. A machine too old for this app to open offers
+the same button on its page.
+
+The installed Windows app and the Mac app in Applications use their own desktop updater. Older desktop builds
+that refuse remote updates need one local update from **Settings › About › Check now**. Store builds update
+through their store. A server running as a service uses `filament update --wait` and rolls back if the new
+version fails to start. A server on Filament 0.9.85 or older is updated over SSH where this window keeps an SSH way to it — the
 `filament` install.sh installed there, else the one on its PATH; refused while a turn runs there, which its row says:
 the new version is installed, and asking again once the turn ends restarts it on it —, else at its terminal with
 `filament update`.
@@ -2636,7 +2634,7 @@ with `lapsed: true` and `days`. Mutating calls from a browser page must come fro
 | `GET /api/remote-work`, `GET /api/remote-work/places?folder=`, `POST /api/remote-work`, `POST /api/remote-work/<id>/chat`, `POST /api/remote-work/<id>/check`, `POST /api/remote-work/<id>/back`, `DELETE /api/remote-work/<id>` | Run on, from this machine: `places` says where a chat in the folder may run — the folder in git (`here`), each machine kept for this Filament's agents (whether it answers and takes a chat of yours in a copy, its CPUs and load, memory, models and clones of the repository, what its grants let this Filament read), and the one it went to last (`last`). `{ machine, folder }` sends the folder's repository — uncommitted work and files in no commit with it, what stays here as a sub-agent's copy leaves it — to a machine kept for this Filament's agents, whose **Run on** or **Agents** is on there, and has it placed there for a chat of yours (`work.cwd`, where your device there starts it). The first send of a repository to a machine answers 409 with `ask` (the files, those in no commit, what stays here, and how many files Git LFS keeps, whose content stays here); the same body with `allow: { ask }`, that ask's `id`, sends it — its size is measured before any bundle is built, and it names the first 200 files in no commit and counts them all —, and a later send asks again only for a new file in no commit, or for LFS. `…/chat` `{ chat }` names the chat started there; `…/check` `{ seen? }` looks at what it changed there that the folder has not taken — the files, how each would come in, those that would stop it and the capture (`at`), nothing written; kept on the record as `waiting`, with `seen`, the chat's newest moment there the desk saw —; `…/back` brings what it changed into the folder as uncommitted edits, from where the last bring back left it — a file both sides changed stops it, nothing written (409 `conflicts` and `at`, the capture they came with), until `choices` by path (`yours`, `its`, `both`) or `overlap` (`markers`, `mine`) names a way with that `at` — changed there since, it says `moved` with what stops it now, nothing written; a file the folder will not take says so in `error`, nothing written and no choice to make (`partial` and `stuck`, the files to check by hand, where it could not all be put back); put back there as it went, the folder goes back too; 410 once its copy there went, or the folder here; 409 with `kind: "runs"` while a turn of its chat still runs there. A send or a bring back runs while its call stays open: one closed stops it. `DELETE` forgets it here, and its copy there stays that machine's to clear. Sends and bring backs are presses. |
 | `POST /api/remote/agent-device` | A full device makes its own machine's agents a device here: `{ device, machine, token }`, the token this once, its grant off. A second one replaces the first. |
 | `/api/transfers/*` | Another machine's agents' device alone: its folders sent here as bundles and placed as copies (`POST /api/transfers/place`, `for: "person"` a copy for a chat of yours its app starts, Run on), and what a chat changed in a copy captured to go back. |
-| `GET /api/update`, `POST /api/update` | This Filament's version and whether this machine updates itself (installed by `install.sh` and run by systemd, or by launchd on a Mac, or by `install.ps1` and run by its scheduled task); `{ version }` installs that release and restarts once no turn runs, as another machine's desk asks (202; 409 where this machine does not update itself, an update runs already, an installed one waits for its restart, or the version runs here already or is older than the one that runs; 400 for a version that is none; 502 where systemd, or a Windows host, does not start it). The person's alone, and a press. |
+| `GET /api/update`, `POST /api/update` | This Filament's version and whether this machine updates itself (Windows installer, Mac desktop app in Applications or a server running as a service); `{ version }` installs that release and restarts once no turn runs, as another machine's desk asks (202; 409 where this machine does not update itself, an update runs already, an installed one waits for its restart, or the version runs here already or is older than the one that runs; 400 for a version that is none; 502 where systemd, or a Windows host, does not start it). The person's alone, and a press. |
 | `POST /api/exec`, `GET /api/exec/<id>`, `POST /api/exec/<id>/stop`, `POST /api/exec/<id>/answer` | A command run here and followed: a press, or another machine's agents' as their grant and fence let them; 413 above 32 KB of words, 429 past 8 at once from one caller or 32 in all. |
 | `POST /api/artifacts/<name>/pass` | An artifact's address for Open in browser, Copy link or a link in a chat, under a pass of its own (`{ still: true }`: its still preview's, which writes nothing) where this computer's programs need the owner key; as it is otherwise. |
 | `GET /.well-known/filament` | This machine's id and name, its version, and the wire it speaks with the oldest it still speaks (`protocol`, `protocolLowest`), to anyone: what the pairing page, `filament connect` and another machine's app ask before a code or a token is sent. |
@@ -2991,7 +2989,8 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   /api/shutdown` with `{ "ifIdle": true }` stops it only while no request, no session turn, no compaction and no
   sub-agent is running (Filament's own, or a coding agent's background agent or workflow; a background shell does
   not count, since it may run for ever), and answers 409 saying what held it back otherwise, naming the chats whose
-  turns run. The harness's Settings › About restarts it this way.
+  turns run. The harness's Settings › About restarts it this way. A paired desktop update adds
+  `"pairedUpdate": true` to wait for running background commands as well.
 
 ---
 

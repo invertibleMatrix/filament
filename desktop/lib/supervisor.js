@@ -47,7 +47,7 @@ const OTHER_POLL_MS = 1000;
  * @param {{
  *   fork: () => Child,
  *   answers: () => Promise<boolean>,
- *   shutdown: (ifIdle: boolean) => Promise<Asked>,
+ *   shutdown: (ifIdle: boolean, pairedUpdate?: boolean) => Promise<Asked>,
  *   vacant?: () => Promise<import("./start.js").Found>,
  *   later?: (fn: () => void, ms: number) => unknown,
  *   cancel?: (handle: any) => void,
@@ -300,10 +300,10 @@ export function createSupervisor({ fork, answers, shutdown, vacant = async () =>
     /**
      * Stop it for good (Quit). `force`: stop even while work runs (the person chose to); else a refusal comes back as
      * it came, and nothing stops.
-     * @param {{ force?: boolean }} [o]
+     * @param {{ force?: boolean, pairedUpdate?: boolean }} [o]
      * @returns {Promise<Asked>}
      */
-    async stop({ force = false } = {}) {
+    async stop({ force = false, pairedUpdate = false } = {}) {
       if (!child) {
         stopping = true;
         become("stopped");
@@ -319,7 +319,7 @@ export function createSupervisor({ fork, answers, shutdown, vacant = async () =>
         await untilEnded();
         return { ok: true };
       }
-      const asked = await shutdown(!force).catch(unanswered);
+      const asked = await shutdown(!force, pairedUpdate).catch(unanswered);
       if (!asked.ok && !force) return asked;
       stopping = true;
       // One that ended while it was asked is stopped already: nothing to end, nothing to wait for.

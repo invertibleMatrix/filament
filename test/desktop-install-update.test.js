@@ -10,7 +10,7 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, join } from "node:path";
-import { DEB_INSTALL, installDeb, readySquirrel, relaunchOf, replaceAppImage } from "../desktop/lib/install-update.js";
+import { DEB_INSTALL, installDeb, readySquirrel, relaunchOf, replaceAppImage, restartSquirrel } from "../desktop/lib/install-update.js";
 import { updateNote, updateOutNote } from "../desktop/lib/notes.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
@@ -151,15 +151,38 @@ test("the notes: out says nothing is fetched until asked, a store's opens its st
   assert.equal(updateNote("0.9.1", "deb").text, "Restart to update, from Filament's notice or the tray.");
 });
 
+test("a Mac denied installation after idle shutdown reopens Filament once", () => {
+  for (const failure of ["none", "error", "throw"]) {
+    const calls = [];
+    const updater = Object.assign(new EventEmitter(), {
+      quitAndInstall() {
+        calls.push("install");
+        if (failure === "throw") throw new Error("unavailable");
+      },
+    });
+    restartSquirrel(updater, { relaunch: () => calls.push("relaunch"), quit: () => calls.push("quit") });
+    if (failure === "error") updater.emit("error", new Error("cannot replace app"));
+    assert.deepEqual(calls, failure === "none" ? ["install"] : ["install", "relaunch", "quit"]);
+  }
+});
+
 test("main.js: the kind from how the app was installed, the releases' repository from the build, Squirrel readied as the zip is checked, and a Mac's Restart to update ends the app by Squirrel", () => {
   const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
   assert.match(main, /kindOf\(\{ mas: !!process\.mas, windowsStore: !!process\.windowsStore, appImage: process\.env\.APPIMAGE \|\| "", packageType: resource\("package-type"\) \}\)/);
   assert.match(main, /repo: releasesRepoOf\(resource\("app-update\.yml"\)\) \?\? repoOf\(ownPackage\(\)\),/);
   assert.match(main, /prepare: updateKind === "mac" \? \(u\) => readySquirrel\(\{ autoUpdater, zip: u\.file/);
-  assert.match(main, /const squirrel = updateAs \? installUpdate\(updateAs === "restart"\) : false;/);
+  const desk = main.slice(main.indexOf("if (m?.deskUpdate)"), main.indexOf('c.on("exit"', main.indexOf("if (m?.deskUpdate)")));
+  assert.match(desk, /updateKind === "mac" && !app\.isInApplicationsFolder\(\)/);
+  assert.match(desk, /updater\.desk\(version\)[^]*c\.postMessage\(\{ deskReply: \{ id, \.\.\.answer \}/);
+  const idle = main.slice(main.indexOf("restartWhenIdle: async"), main.indexOf("prepare: updateKind"));
+  assert.match(idle, /await quit\(\{ update: "restart", idleOnly: true \}\);\s+return quitting;/);
+  assert.match(main, /function quit\(\{ update = null, idleOnly = false \} = \{\}\)[^]*?leaving = leave\(idleOnly\)/);
+  assert.match(main, /const r = await sup\.stop\(\{ pairedUpdate: idleOnly \}\);\s+if \(r\.ok\) return true;\s+if \(idleOnly\) \{\s+if \(r\.unanswered\) throw new Error\(r\.note\);\s+return false;\s+\}\s+const \{ response \} = await dialog\.showMessageBox/);
+  assert.match(main, /const squirrel = updateAs \? await installUpdate\(updateAs === "restart"\) : false;/);
+  assert.match(main, /const child = spawn\(u\.file, installArgs\(restart\)[^]*await once\(child, "spawn"\);[^]*child\.unref\(\);[^]*catch [^]*if \(restart\) app\.relaunch\(\);/);
   // (fails before: yes — the review of 11-07: a Squirrel that failed left an app with no tray, no Filament and no window,
   // and an error of Squirrel's with nothing listening threw in the app)
-  assert.match(main, /if \(squirrel\) \{\n\s+autoUpdater\.once\("error", \(\) => app\.quit\(\)\);\n\s+autoUpdater\.quitAndInstall\(\);\n\s+\} else app\.quit\(\);/);
+  assert.match(main, /if \(squirrel\) restartSquirrel\(autoUpdater, app\);\n\s+else app\.quit\(\);/);
   assert.match(main, /if \(updater && updateKind === "mac"\) autoUpdater\.on\("error", /);
   assert.match(main, /if \(id === "update-get"\) return getUpdate\(\);\n\s+if \(id === "update"\) return restartToUpdate\(\);/);
   // a Linux update is put in place before the app quits, and the app quits only where it was
@@ -170,5 +193,5 @@ test("main.js: the kind from how the app was installed, the releases' repository
   assert.ok(restart.indexOf("if (!(await stopAsked())) return;") >= 0 && restart.indexOf("if (!(await stopAsked())) return;") < restart.indexOf("installDeb(u.file, u.sha512)"), "Filament stops, asked, before anything is replaced");
   assert.match(restart, /if \(!r\.ok\) \{\n\s+sup\.start\(\);/, "where it failed, Filament starts again");
   assert.match(main, /const restartToUpdate = \(\) => \(restarting \|\|= restartNow\(\)\.finally\(\(\) => \(restarting = null\)\)\);/);
-  assert.match(main, /async function leave\(\) \{\n\s+if \(quitting\) return;\n\s+if \(!\(await stopAsked\(\)\)\) return;/, "a Quit asks the same way");
+  assert.match(main, /async function leave\(idleOnly\) \{\n\s+if \(quitting\) return;\n\s+if \(!\(await stopAsked\(idleOnly\)\)\) return;/, "a Quit passes the idle requirement to the shared stop");
 });

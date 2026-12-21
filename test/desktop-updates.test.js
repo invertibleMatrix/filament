@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { ASSETS, createUpdater, fetchInstaller, installArgs, isNewer, kindOf, lookForUpdate, releasesRepoOf, repoOf, shaIn, STORE_PAGES, updaterFetch } from "../desktop/lib/updates.js";
 import { fetchTested } from "../src/services/updates.js";
+import { updateRoutes } from "../src/http/admin/update.js";
 import { webStandIn } from "./helpers/web-stand-in.js";
 import { until } from "./helpers/wait.js";
 import { trayRows } from "../desktop/lib/tray.js";
@@ -37,17 +38,100 @@ const github = ({ tag = "v0.9.0", assets = ["Filament-0.9.0-setup-x64.exe", "lat
   const fetchImpl = async (url) => {
     const u = String(url);
     asked.push(u);
-    if (u.endsWith("/releases/latest"))
+    if (u.endsWith("/releases/latest") || u.endsWith("/releases/tags/" + tag))
       return status !== 200
         ? new Response("{}", { status })
         : Response.json({ tag_name: tag, html_url: "https://github.com/o/r/releases/tag/v0.9.0", assets: [...assets.map((name) => ({ name, size: exe.length, browser_download_url: `https://dl/${name}` })), ...set] });
-    if (u === "https://dl/latest.yml") return new Response(y);
+    if (u === "https://dl/latest.yml" || u === "https://dl/latest-mac.yml") return new Response(y);
     if (u === "https://dl/tested-agents.json") return tested ? new Response(new Uint8Array(tested)) : new Response("", { status: 404 });
     if (u.startsWith("https://dl/")) return new Response(new Uint8Array(exe));
     return new Response("", { status: 404 });
   };
   return { fetchImpl, asked };
 };
+
+test("a paired desk updates the Mac app through its own updater and waits for idle", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-desk-mac-"));
+  const zip = "Filament-0.9.0-mac-arm64.zip";
+  const g = github({ assets: [zip, "latest-mac.yml"], yml: yml(zip, sha(EXE)) });
+  const prepared = /** @type {string[]} */ ([]);
+  let busy = true;
+  let checks = 0;
+  const updater = createUpdater({
+    current: "0.8.1", kind: "mac", repo: { owner: "o", repo: "r" }, dir, fetchImpl: g.fetchImpl,
+    prepare: async u => { prepared.push(u.file); },
+    restartWhenIdle: async () => { checks++; return !busy; }, retryMs: 10,
+  });
+  const port = Object.assign(new EventEmitter(), {
+    postMessage({ deskUpdate }) {
+      const answer = updater.desk(deskUpdate.version);
+      port.emit("message", { data: { deskReply: { id: "a different request", status: 500 } } });
+      port.emit("message", { data: { deskReply: { id: deskUpdate.id, ...answer } } });
+    },
+  });
+  const rows = updateRoutes({
+    updatePort: port,
+    selfUpdate: { start: () => { throw Object.assign(new Error("The Filament app updates itself"), { status: 409 }); } },
+  });
+  const call = async (version = /** @type {string | undefined} */ (undefined)) => {
+    const row = rows.find(x => x[0] === (version ? "POST" : "GET"));
+    const result = { status: 0, body: /** @type {any} */ (null) };
+    const res = { writeHead: s => { result.status = s; }, end: b => { result.body = JSON.parse(b); } };
+    await /** @type {any} */ (row)[2]({ res, json: async () => ({ version }) });
+    return result;
+  };
+  try {
+    assert.equal((await call("../0.9.0")).status, 400);
+    assert.equal((await call("0.8.0")).status, 409);
+    assert.deepEqual(g.asked, []);
+    assert.deepEqual(await call("0.9.0"), { status: 202, body: { ok: true, version: "0.9.0" } });
+    assert.equal((await call("0.9.0")).status, 409);
+    await until(() => checks > 0, "Mac download verified, waiting for idle");
+    assert.equal(prepared.length, 1);
+    assert.deepEqual(readFileSync(prepared[0]), EXE);
+    assert.match(g.asked[0], /\/releases\/tags\/v0\.9\.0$/);
+    const status = (await call()).body;
+    assert.equal(status.running, true);
+    assert.equal(status.last.waiting, true);
+    busy = false;
+    await until(() => !updater.desk().body.running, "idle restart");
+    assert.equal((await call()).body.last.code, 0);
+    assert.ok(checks > 1);
+    assert.equal(port.listenerCount("message"), 0);
+    port.postMessage = () => { throw new Error("closed"); };
+    assert.equal((await call()).status, 502);
+    assert.equal(port.listenerCount("message"), 0);
+  } finally {
+    updater.stop();
+    removeTreeSync(dir);
+  }
+});
+
+test("a desk update never restarts on a failed checksum, another release, or a store build", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-desk-bad-"));
+  let restarts = 0;
+  try {
+    const g = github({ exe: Buffer.from("corrupt") });
+    const options = {
+      current: "0.8.1", repo: { owner: "o", repo: "r" }, dir, fetchImpl: g.fetchImpl,
+      restartWhenIdle: async () => { restarts++; return true; }, retryMs: 1,
+    };
+    const store = createUpdater({ ...options, kind: "mac-store" });
+    assert.equal(store.desk("0.9.0").status, 409);
+    assert.deepEqual(g.asked, []);
+    const updater = createUpdater(options);
+    for (const [version, why] of /** @type {const} */ ([["0.9.0", /SHA-512/], ["0.9.1", /no release/]])) {
+      assert.equal(updater.desk(version).status, 202);
+      await until(() => !updater.desk().body.running, "failed update");
+      const { last } = updater.desk().body;
+      assert.equal(last.code, 1);
+      assert.match(last.words, why);
+    }
+    assert.equal(restarts, 0);
+  } finally {
+    removeTreeSync(dir);
+  }
+});
 
 test("the repository a package.json names, versions compared, and the SHA-512 latest.yml gives a file", () => {
   assert.deepEqual(repoOf({ repository: { type: "git", url: "git+https://github.com/invertibleMatrix/web-shop.git" } }), { owner: "invertibleMatrix", repo: "web-shop" });

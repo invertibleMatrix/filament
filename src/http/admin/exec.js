@@ -515,7 +515,7 @@ export function execRoutes(a) {
   /** Why Filament's stop ended it, as it stood. @param {any} x */
   const shutWords = (x) =>
     x.state === "asking" ? "Filament here shut down before it ran" : x.held ? "Filament here shut down while it ran on with its stream gone" : "Filament here shut down while it ran";
-  a.onStop?.(() => Promise.all([...execs.values()].filter(stillThere).map((x) => haltDone(x, "closed", shutWords(x)))));
+  a.onStop?.(() => Promise.all([...execs.values()].filter(stillThere).map((x) => haltDone(x, "closed", shutWords(x)))), () => liveCount());
   // A command in a copy, asking or running, holds that copy while it goes on (services/copies.js `holdWhile`), and
   // while its stop still runs.
   a.remoteCopies?.holdWhile?.((/** @type {string} */ folder) => {

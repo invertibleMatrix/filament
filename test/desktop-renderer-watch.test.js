@@ -272,9 +272,9 @@ describe("main watches its windows and its memory", () => {
   });
   test("a pane's window is named by its place's short name, never its tab's path; the sampler stops as the app goes", () => {
     assert.match(main, /the popped-out \$\{popPlaceName\(tab\)\} pane/);
-    const leave = main.slice(main.indexOf("async function leave()"));
+    const leave = main.slice(main.indexOf("async function leave(idleOnly)"));
     assert.match(leave.slice(0, leave.indexOf("\n  }\n")), /\n\s+stopBackgroundWork\(\);/);
-    const stops = main.slice(main.indexOf("function stopBackgroundWork()"), main.indexOf("async function leave()"));
+    const stops = main.slice(main.indexOf("function stopBackgroundWork()"), main.indexOf("async function leave(idleOnly)"));
     assert.match(stops, /clearInterval\(sampling\);/);
   });
 });

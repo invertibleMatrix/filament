@@ -12,6 +12,7 @@
 // Electron would write them into `%APPDATA%\Filament`, which is Filament's data folder (NA-D6).
 import { app, autoUpdater, BrowserWindow, Menu, Notification, Tray, WebContentsView, clipboard, dialog, ipcMain, nativeImage, nativeTheme, net, screen, session, shell, utilityProcess, webContents } from "electron";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -31,7 +32,7 @@ import { nameRenderer, rendererName } from "./lib/renderer-names.js";
 import { CARD_SIZE, cardHears, cardPlace, downPage, downWords, harnessRoute, trayClick } from "./lib/card.js";
 import { alertNote, backNote, balloonOf, ideAskNote, noteLine, restartingNote, tickNote, updateNote, updateOutNote } from "./lib/notes.js";
 import { createUpdater, installArgs, kindOf, releasesRepoOf, repoOf, STORE_PAGES, updaterFetch } from "./lib/updates.js";
-import { installDeb, readySquirrel, relaunchOf, replaceAppImage } from "./lib/install-update.js";
+import { installDeb, readySquirrel, relaunchOf, replaceAppImage, restartSquirrel } from "./lib/install-update.js";
 import { WATCH_MS, chatRoute, createFleet, createWatch, shownAt, storeSignIn } from "./lib/watch.js";
 import { keepSettings, readSettings } from "./lib/settings.js";
 import { appIdOf, logonItem, oldAppIdOf, oldLogonEntry } from "./lib/logon.js";
@@ -843,6 +844,9 @@ async function run() {
         },
         // A machine too new for this app: This computer's Settings › About, where Updates' Check now takes the newest.
         updateHere: () => void openWindow("harness", "#/settings/about"),
+        updateFailed: (detail) => {
+          if (!w.isDestroyed()) void dialog.showMessageBox(w, { type: "warning", message: "Filament could not finish updating", detail, noLink: true });
+        },
         // Another machine's Filament updated to this app's version: its own update route, with the sign-in its partition
         // holds, else over SSH (lib/update-there.js).
         appVersion: app.getVersion(),
@@ -1179,6 +1183,17 @@ async function run() {
         try {
           sampler.heard(m?.census);
         } catch {}
+        if (m?.deskUpdate) {
+          const { id, version } = m.deskUpdate;
+          const why = !updater || !owned ? "Only an installed Filament app running its own server can update from another machine."
+            : updateKind === "mac" && !app.isInApplicationsFolder() ? "Move Filament to Applications on the Mac and open it there before updating." : null;
+          const answer = why || !updater
+            ? version === undefined
+              ? { status: 200, body: { can: false, why, version: app.getVersion(), running: false, last: null } }
+              : { status: 409, body: { error: why } }
+            : updater.desk(version);
+          c.postMessage({ deskReply: { id, ...answer } });
+        }
       });
       c.on("exit", (/** @type {number} */ code) => {
         try {
@@ -1201,8 +1216,8 @@ async function run() {
       };
     },
     answers: () => ask("/api/state").then((r) => r.ok, () => false),
-    shutdown: async (ifIdle) => {
-      const r = await ask("/api/shutdown", { method: "POST", body: JSON.stringify(ifIdle ? { ifIdle: true } : {}) });
+    shutdown: async (ifIdle, pairedUpdate) => {
+      const r = await ask("/api/shutdown", { method: "POST", body: JSON.stringify(ifIdle ? { ifIdle: true, ...(pairedUpdate && { pairedUpdate }) } : {}) });
       if (r.ok) return { ok: true };
       const body = /** @type {any} */ (await r.json().catch(() => null));
       return { ok: false, note: String(body?.note || body?.error || `HTTP ${r.status}`).replace(/^not stopped: /, "") };
@@ -1334,6 +1349,12 @@ async function run() {
         fetchImpl: updaterFetch(net),
         log: (line) => log.line(line),
         enabled: () => settings.updates,
+        restartWhenIdle: async () => {
+          if (!owned || leaving) throw new Error("The app is closing or no longer runs its own server.");
+          if (restarting || sup.now().state !== "up") return false;
+          await quit({ update: "restart", idleOnly: true });
+          return quitting;
+        },
         // A Mac's zip goes to Squirrel.Mac as soon as it is checked: Restart to update then installs at once.
         prepare: updateKind === "mac" ? (u) => readySquirrel({ autoUpdater, zip: u.file, log: (l) => log.line(l) }) : undefined,
         readyAgents,
@@ -1373,12 +1394,16 @@ async function run() {
    * (restartToUpdate), and the app starts again from it — a Quit puts an AppImage in place as it goes, no password
    * asked. Only where the app runs its own Filament, which it has stopped by then: an attached one — started from a
    * terminal, from the install folder — the silent installer would end unasked, a turn and all (the review of 85ff00e86).
-   * @param {boolean} restart @returns {boolean} whether Squirrel.Mac ends the app
+   * @param {boolean} restart @returns {Promise<boolean>} whether Squirrel.Mac ends the app
    */
-  function installUpdate(restart) {
+  async function installUpdate(restart) {
     const u = updater?.ready;
     if (!u || !updatesHere()) return false;
-    if (!existsSync(u.file)) return (log.line(`updates: Filament ${u.version}'s download is gone from ${u.file}: nothing installs, and asked again it is fetched again`), false);
+    if (!existsSync(u.file)) {
+      log.line(`updates: Filament ${u.version}'s download is gone from ${u.file}: nothing installs, and asked again it is fetched again`);
+      if (restart && (u.kind === "mac" || u.kind === "nsis")) app.relaunch();
+      return false;
+    }
     if (u.kind === "mac") {
       log.line(`updates: Filament ${u.version} installs as the app goes${restart ? ", then starts" : ""} (Squirrel.Mac)`);
       return restart;
@@ -1394,14 +1419,14 @@ async function run() {
       return false;
     }
     if (u.kind !== "nsis") return false;
-    const fail = (/** @type {any} */ e) => log.line(`updates: Filament ${u.version}'s installer did not start (${e?.message || e})`);
     try {
       const child = spawn(u.file, installArgs(restart), { detached: true, stdio: "ignore", windowsHide: true });
-      child.on("error", fail);
+      await once(child, "spawn");
       child.unref();
       log.line(`updates: installing Filament ${u.version}${restart ? ", then starting it" : ""}`);
     } catch (/** @type {any} */ e) {
-      fail(e);
+      log.line(`updates: Filament ${u.version}'s installer did not start (${e?.message || e})`);
+      if (restart) app.relaunch();
     }
     return false;
   }
@@ -2276,21 +2301,25 @@ async function run() {
   /**
    * Quit: Filament is stopped where the app started it — asked first while it works, never cut unasked. `update`: the
    * update fetched installs once it has stopped (a Quit the person took back installs nothing).
-   * @param {{ update?: "restart" | "quiet" | null }} [o]
+   * @param {{ update?: "restart" | "quiet" | null, idleOnly?: boolean }} [o]
    */
-  function quit({ update = null } = {}) {
+  function quit({ update = null, idleOnly = false } = {}) {
     if (update && updateAs !== "restart") updateAs = update;
-    if (!leaving) leaving = leave().finally(() => ((leaving = null), (updateAs = null)));
+    if (!leaving) leaving = leave(idleOnly).finally(() => ((leaving = null), (updateAs = null)));
     return leaving;
   }
   /**
    * Filament stopped where the app started it — asked first while it works, never cut unasked: → whether it stopped
    * (Keep it running → false). One stopped already stops at once.
    */
-  async function stopAsked() {
+  async function stopAsked(idleOnly = false) {
     if (!owned) return true;
-    const r = await sup.stop();
+    const r = await sup.stop({ pairedUpdate: idleOnly });
     if (r.ok) return true;
+    if (idleOnly) {
+      if (r.unanswered) throw new Error(r.note);
+      return false;
+    }
     const { response } = await dialog.showMessageBox({
       type: "warning",
       title: "Filament",
@@ -2320,13 +2349,14 @@ async function run() {
     link.stop();
     desk.close();
   }
-  async function leave() {
+  /** @param {boolean} idleOnly A paired update waits instead of asking the person there to stop active work. */
+  async function leave(idleOnly) {
     if (quitting) return;
-    if (!(await stopAsked())) return;
+    if (!(await stopAsked(idleOnly))) return;
     quitting = true;
     tunnels.close();
     stopBackgroundWork();
-    const squirrel = updateAs ? installUpdate(updateAs === "restart") : false;
+    const squirrel = updateAs ? await installUpdate(updateAs === "restart") : false;
     pages.destroy();
     machineBrowsers.destroy();
     desk.close();
@@ -2334,12 +2364,8 @@ async function run() {
     tray.destroy();
     log.flushSync();
     memLog.flushSync();
-    // A Mac's Restart to update ends the app by Squirrel.Mac, which installs the new one and starts it; where Squirrel
-    // fails instead, the app ends as a Quit does — its tray and Filament are gone by now — and the update waits.
-    if (squirrel) {
-      autoUpdater.once("error", () => app.quit());
-      autoUpdater.quitAndInstall();
-    } else app.quit();
+    if (squirrel) restartSquirrel(autoUpdater, app);
+    else app.quit();
   }
 
   // Closing every window leaves Filament serving your agents: the tray brings a window back.

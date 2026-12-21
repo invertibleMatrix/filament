@@ -175,7 +175,7 @@ import { createFinish, createLeftSpend } from "./app/finish.js";
 import { flushWatcher, reapedWords, SHELLS_REAPED, watcherReports } from "./adapters/tools/shell.js";
 import { endsCarriedOut, keepEnding, KILL_MS } from "./adapters/tools/kill-tree.js";
 import { makeHelperSoon, procTreeReports } from "./adapters/tools/proc-tree.js";
-import { comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onUntoldChange, onUntoldLost, runningShells, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
+import { comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onUntoldChange, onUntoldLost, runningShellCount, runningShells, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
 import { SYSTEM_WAKE_CLOCK } from "./adapters/tools/wake-clock.js";
 import { WAKE_AGAIN_MS, createWaker } from "./app/sessions/wake.js";
 import { createIdleWaker } from "./app/sessions/idle-wake.js";
@@ -313,8 +313,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const startedAt = Date.now();
   const events = createEventBus(); // the bus everything is published on
   const sseClients = new Set(); // the open dashboard streams, so shutdown can end them
-  /** What runs commands of its own and ends them as the stop ends the shells, waited for with them (`onStop`). @type {Set<() => Promise<unknown>>} */
-  const atStop = new Set();
+  /** Stops for other commands and the number each would interrupt. @type {Map<() => Promise<unknown>, () => number>} */
+  const atStop = new Map();
   const log = (level, ...args) => {
     if (LEVELS[level] <= LEVELS[config.get().server.logLevel || "info"])
       console[level === "debug" ? "log" : level](
@@ -4291,6 +4291,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     transfers,
     remoteWork,
     selfUpdate,
+    updatePort: supervisor === "desktop" ? /** @type {any} */ (process).parentPort : null,
     cfgForModels,
     discover,
     catalogue: catalogueNow,
@@ -4407,7 +4408,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     selfPort,
     selfBase,
     onShutdown,
-    onStop: (/** @type {() => Promise<unknown>} */ fn) => void atStop.add(fn),
+    onStop: (/** @type {() => Promise<unknown>} */ fn, count = () => 0) => void atStop.set(fn, count),
+    commandsNow: () => [...atStop.values()].reduce((n, count) => n + count(), runningShellCount()),
   });
 
   // A copy idle a week goes once memory has opened, so the chats in it go with it (http/admin/sessions.js hears it),
@@ -5039,7 +5041,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           handOn?.close();
           // So do the commands another machine's agents run here (http/admin/exec.js), stopped now rather than as their
           // streams close below, which no wait would follow.
-          const othersEnded = Promise.all([...atStop].map((fn) => fn().catch(() => {})));
+          const othersEnded = Promise.all([...atStop.keys()].map((fn) => fn().catch(() => {})));
           await Promise.race([Promise.all([disposeBackgroundShells(), agentsEnded, othersEnded]), new Promise((r) => setTimeout(r, SHELLS_STOP_MS + 1000).unref())]);
           // Drain updates that arrived as the agents exited, then keep old timers off the next instance's files.
           const saved = Promise.all([accounts.saved(), ...agentBridges.map((b) => b.finishSaves())]);

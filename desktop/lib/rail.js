@@ -344,7 +344,7 @@ export function updatePage(name, side, why, { dark, bar = BAR_H, install = false
   const there = side === "there";
   const how = there
     ? install
-      ? `A server's Filament is updated from here — Update Filament on ${name} —, or there with filament update; the Filament app there updates itself (its tray's Check for updates). It opens here once it runs a version this app works with.`
+      ? `Choose Update Filament on ${name}. If an older desktop app asks you to update it locally, open Settings › About › Check now there. On a server you can also run filament update.`
       : `The Filament app on ${name} updates itself (its tray's Check for updates), and a server with filament update. It opens here once it runs a version this app works with.`
     : `Update this app opens This computer's Settings › About, where Check now takes the newest. ${name} opens here once this app works with it.`;
   const own = there && install ? `<button type="button" id="inst" hidden>${esc(`Update Filament on ${name}`)}</button>` : "";
@@ -499,7 +499,7 @@ export function pageKept(said) {
  *   ownId?: () => string | null | Promise<string | null>, peers?: () => Promise<import("./tailnet-peers.js").TailnetLook>,
  *   waiting?: (id: string) => number, busy?: (id: string) => boolean, tint?: (colors: { color: string, symbolColor: string } | null) => void,
  *   browserOf?: (id: string) => { lift: (win: any) => void, parkAll: (win: any) => void } | null, onGuest?: (g: { id: string, hash: string | null }) => void,
- *   updateHere?: () => void, appVersion?: string, updateThere?: ReturnType<typeof import("./update-there.js").createUpdateThere> | null, sshPair?: typeof pairOverSsh,
+ *   updateHere?: () => void, updateFailed?: (detail: string) => void, appVersion?: string, updateThere?: ReturnType<typeof import("./update-there.js").createUpdateThere> | null, sshPair?: typeof pairOverSsh,
  *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> } | null, menuWaitMs?: number }} o
  *   `keep`: the machines kept, added, removed, disconnected and connected again, and their colour and icon chosen
  *   (lib/machines.js over the app's file); `menu`: a machine's own menu, at the pointer; `confirm`: the app's question before a machine goes; `ownId`: this computer's own Filament's id, which
@@ -517,7 +517,7 @@ export function pageKept(said) {
  *   (the data folder's `ui.desk.hidden`, src/core/desk-hidden.js), read as a machine's menu opens — null where they could
  *   not be read, or not within `menuWaitMs` — and moved by its Show chats in the left bar, → why not where it was not moved
  */
-export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500 }) {
+export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, updateFailed = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500 }) {
   const wc = win.webContents;
   /** @type {Machine[]} */
   let list = [];
@@ -839,11 +839,22 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       .then((s) => {
         u.looking = false;
         u.lookedAt = now();
-        if (gone || updates.get(m.id) !== u || "words" in s || s.running) return;
+        if (gone || updates.get(m.id) !== u || "words" in s) return;
+        // A relaunched desktop knows its running version but no longer has the previous process's update job.
+        if (s.version && (s.version === u.to || isNewer(s.version, u.to))) return updated(m, s.version);
         const last = s.last?.version === u.to ? s.last : null;
+        if (s.running) {
+          const waiting = `updating to ${u.to} — waiting for work to finish`;
+          if (last?.waiting && u.note !== waiting) {
+            u.note = waiting;
+            redraw(m);
+          }
+          return;
+        }
         if (last?.code === 0) return updated(m, u.to);
         const said = String(last?.words || "").trim().split("\n").filter(Boolean).at(-1);
         failed(m, last && last.code !== null ? `update to ${u.to} failed — ${said || `filament update ended with code ${last.code}`}` : `update to ${u.to} ended with no word of how it went — filament update there says where it stands`);
+        updateFailed(`${m.name} — ${u.note}`);
       });
   };
   /**
@@ -862,7 +873,11 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     u.looking = false;
     u.lookedAt = now();
     if (gone || updates.get(m.id) !== u) return;
-    if (!r.ok) return failed(m, r.installed ? r.words : `update not started — ${r.words}`);
+    if (!r.ok) {
+      failed(m, r.installed ? r.words : `update not started — ${r.words}`);
+      if (!r.installed) return `${m.name} — ${u.note}`;
+      return;
+    }
     if (r.ssh) updated(m, appVersion);
   };
   /**
@@ -875,12 +890,13 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     const yes = await confirm({
       title: `Update Filament on ${one ? one.name : `${ms.length} machines`}?`,
       detail: one
-        ? `${one.name} downloads Filament ${appVersion} and restarts on it once no turn runs there; where it does not come up, it goes back to the version it ran.`
-        : `${ms.map((m) => m.name).join(", ")}: each downloads Filament ${appVersion} and restarts on it once no turn runs there; one where it does not come up goes back to the version it ran.`,
+        ? `${one.name} will download Filament ${appVersion} and restart when idle. Older desktop apps may need a local update.`
+        : `Each machine will download Filament ${appVersion} and restart when idle. Older desktop apps may need a local update.\n\n${ms.map((m) => m.name).join(", ")}`,
       yes: "Update",
     });
     if (!yes || gone) return;
-    for (const m of ms) void startUpdate(m);
+    const failures = (await Promise.all(ms.map(startUpdate))).filter(Boolean);
+    if (!gone && failures.length) updateFailed(failures.join("\n\n"));
   };
   /** @param {RemoteView} v @param {import("./machines.js").Route} route */
   const openAt = (v, route) => {

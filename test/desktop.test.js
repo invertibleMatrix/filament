@@ -119,7 +119,7 @@ describe("what the app finds on Filament's port", () => {
 
 /**
  * A supervisor over a fake child and a fake clock: `tick` moves time and runs what falls due.
- * @param {{ answers?: () => Promise<boolean>, shutdown?: (ifIdle: boolean) => Promise<any>, vacant?: () => Promise<any>, killExits?: boolean }} [o]
+ * @param {{ answers?: () => Promise<boolean>, shutdown?: (ifIdle: boolean, pairedUpdate?: boolean) => Promise<any>, vacant?: () => Promise<any>, killExits?: boolean }} [o]
  */
 function rig({ answers = async () => true, shutdown = async (_ifIdle) => ({ ok: true }), vacant = undefined, killExits = true } = {}) {
   let t = 0;
@@ -140,7 +140,7 @@ function rig({ answers = async () => true, shutdown = async (_ifIdle) => ({ ok: 
       return c;
     },
     answers: () => answers(),
-    shutdown: (ifIdle) => (asked.push(ifIdle), shutdown(ifIdle)),
+    shutdown: (ifIdle, pairedUpdate) => (asked.push(ifIdle), shutdown(ifIdle, pairedUpdate)),
     ...(vacant ? { vacant } : {}),
     later: (fn, ms) => timers.push({ at: t + ms, fn }),
     now: () => t,
@@ -247,6 +247,19 @@ describe("the app's own server", () => {
     assert.deepEqual(await done, { ok: true });
     await r.tick(RESTART_GAP_MS);
     assert.equal(r.children.length, 2, "started again");
+  });
+
+  test("a paired desktop update requires an idle server with no running commands", async () => {
+    const calls = [];
+    const r = rig({ shutdown: async (idle, paired) => {
+      calls.push([idle, paired]);
+      return { ok: false, note: "1 background command running" };
+    } });
+    r.sup.start();
+    await r.tick(300);
+    assert.equal((await r.sup.stop({ pairedUpdate: true })).ok, false);
+    assert.deepEqual(calls, [[true, true]]);
+    assert.equal(r.sup.now().state, "up");
   });
 
   test("Quit stops it for good: refused while it works unless the person chose to stop anyway; its end starts nothing", async () => {

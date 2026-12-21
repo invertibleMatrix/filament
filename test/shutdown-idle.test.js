@@ -8,6 +8,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { systemRoutes } from "../src/http/admin/system.js";
+import { runHand } from "../src/adapters/tools/hands.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { gate, removeDirs, until } from "./helpers/wait.js";
 
@@ -16,10 +17,10 @@ const task = (kind) => ({ id: `t-${kind}`, kind, description: kind, background: 
 
 /**
  * The stop route over a context where nothing else runs.
- * @param {{ live?: any[], holders?: any[], compactions?: any[], running?: number, tasks?: any[],
+ * @param {{ live?: any[], holders?: any[], compactions?: any[], running?: number, tasks?: any[], commands?: number,
  *   titles?: Record<string, string | null>, previews?: Record<string, string> }} now
  */
-const shutdownRoute = ({ live = [], holders = [], compactions = [], running = 0, tasks = [], titles = {}, previews = {} }) => {
+const shutdownRoute = ({ live = [], holders = [], compactions = [], running = 0, tasks = [], commands = 0, titles = {}, previews = {} }) => {
   const stops = { drained: 0, exited: 0 };
   /** @type {Record<string, string | null>} */
   const named = titles;
@@ -34,6 +35,7 @@ const shutdownRoute = ({ live = [], holders = [], compactions = [], running = 0,
     sessions: { compactionsNow: () => compactions },
     subagents: { running: () => running },
     agentTasksNow: () => tasks,
+    commandsNow: () => commands,
     log: () => {},
     ops: { record: () => {} },
     drain: () => (stops.drained += 1),
@@ -76,6 +78,17 @@ test("an idle-only stop waits for sub-agents at work, Filament's and a coding ag
   }
 });
 
+test("a paired update waits for background commands after a turn ends, including a coding agent's shell", async () => {
+  for (const setup of [{ commands: 1 }, { tasks: [task("local_bash")] }]) {
+    const { ask, stops } = shutdownRoute(setup);
+    const r = await ask({ ifIdle: true, pairedUpdate: true });
+    assert.equal(r.status, 409);
+    assert.match(r.body.note, /1 background command running/);
+    assert.deepEqual(stops, { drained: 0, exited: 0 });
+    assert.equal((await ask({ ifIdle: true })).status, 200, "a local restart keeps its usual policy");
+  }
+});
+
 // (fails before: yes — the refusal counted the turns and named no chat: the harness's Restart could not say which to
 // wait for, HarnessV4_Settings_Plan HC-65)
 test("an idle-only stop held by turns names their chats as the sidebar does, and a key with no chat not at all", async () => {
@@ -114,11 +127,18 @@ test("a real Filament reads its running sub-agents and its coding agents' tasks 
       cfg.memory.autopilot = { enabled: false };
     },
   });
-  const stop = async () => {
-    const r = await shim.api("/api/shutdown", { method: "POST", body: { ifIdle: true } });
+  const stop = async (pairedUpdate = false) => {
+    const r = await shim.api("/api/shutdown", { method: "POST", body: { ifIdle: true, pairedUpdate } });
     return { status: r.status, body: await r.json() };
   };
   try {
+    const command = await runHand("bash_background", { command: 'node -e "setTimeout(()=>{},30000)"', grace: 0.1 }, { root: folder });
+    const shell = /bg_[0-9a-z]+/.exec(String(command))?.[0];
+    assert.ok(shell, String(command));
+    const paired = await stop(true);
+    assert.equal(paired.status, 409);
+    assert.match(paired.body.note, /1 background command running/);
+    await runHand("bash_kill", { id: shell }, { root: folder });
     // Claude's background agent, as its bridge reports it, after the turn that started it ended.
     const acp = /** @type {any} */ (shim.app).acp;
     acp.onTasks({ chain: "chat-1", sessionId: "s-1", tasks: [task("local_agent")] });

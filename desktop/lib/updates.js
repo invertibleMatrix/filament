@@ -16,6 +16,7 @@ import { tryRemoveTreeSync } from "../../src/files/remove-tree.js";
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import { fetchInstaller, fetchTested, isNewer, lookForUpdate as lookFor, shaIn } from "../../src/services/updates.js";
 
 export { fetchInstaller, isNewer, shaIn };
@@ -95,7 +96,7 @@ export function releasesRepoOf(yml) {
  * The newest release of `owner/repo`, where it is newer than `current` and — for a kind that downloads — carries its
  * file for this app's kind and that file's SHA-512; else none, and why, for the log (src/services/updates.js
  * lookForUpdate, by this app's ASSETS).
- * @param {{ current: string, owner: string, repo: string, kind?: Kind, fetchImpl?: typeof fetch, signal?: AbortSignal }} o
+ * @param {{ current: string, owner: string, repo: string, kind?: Kind, version?: string, fetchImpl?: typeof fetch, signal?: AbortSignal }} o
  * @returns {Promise<{ update: Update | null, why: string, newest?: boolean, failed?: boolean }>}  `failed`: GitHub answered with an error; `newest`: the build that runs is as new
  */
 export const lookForUpdate = ({ kind = "nsis", ...o }) => lookFor({ ...o, kind, asset: ASSETS[kind] });
@@ -183,12 +184,14 @@ export const installArgs = (restart) => ["/S", "--updated", ...(restart ? ["--fo
  * release was tested with, as its asset holds them (src/services/updates.js `fetchTested`), handed on as its download
  * begins, beside it — never waited on, its failure only said in the log (the new Filament installs them itself);
  * → whether they are readied. `start()` looks FIRST_LOOK_MS in and every LOOK_EVERY_MS after; `enabled()` false skips
- * a look by itself.
+ * a look by itself. A paired desk can ask for a release where `restartWhenIdle` can install it. A busy server
+ * returns false and is asked again after `retryMs`.
  * @param {{ current: string, repo: { owner: string, repo: string } | null, dir: string, kind?: Kind, fetchImpl?: typeof fetch, log?: (line: string) => void,
  *   onChange?: (s: UpdateState) => void, prepare?: (u: Update & { file: string }) => Promise<void>, readyAgents?: (version: string, set: unknown) => Promise<boolean>,
- *   enabled?: () => boolean, firstMs?: number, everyMs?: number, lookMs?: number }} o
+ *   enabled?: () => boolean, firstMs?: number, everyMs?: number, lookMs?: number,
+ *   restartWhenIdle?: () => Promise<boolean>, retryMs?: number }} o
  */
-export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = fetch, log = () => {}, onChange = () => {}, prepare, readyAgents, enabled = () => true, firstMs = FIRST_LOOK_MS, everyMs = LOOK_EVERY_MS, lookMs = LOOK_TIMEOUT_MS }) {
+export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = fetch, log = () => {}, onChange = () => {}, prepare, readyAgents, enabled = () => true, firstMs = FIRST_LOOK_MS, everyMs = LOOK_EVERY_MS, lookMs = LOOK_TIMEOUT_MS, restartWhenIdle, retryMs = 5000 }) {
   /** @type {Update | null} */
   let available = null;
   /** @type {(Update & { file: string }) | null} */
@@ -206,12 +209,16 @@ export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = f
     state = { ...state, ...s };
     onChange(state);
   };
-  /** @param {boolean} asked @returns {Promise<Looked>} */
-  const once = async (asked) => {
+  /** @type {{ version: string, at: number, code: number | null, words: string, waiting?: boolean } | null} */
+  let last = null;
+  const requested = () => last?.code === null ? last.version : undefined;
+  /** @param {boolean} asked @param {string} [version] @returns {Promise<Looked>} */
+  const once = async (asked, version) => {
     if (!repo) return { result: "none", why: "this build names no repository to look in" };
     if (!asked && !enabled()) return { result: "off" };
     try {
-      const { update, why, newest, failed } = await lookForUpdate({ current, ...repo, kind, fetchImpl, signal: AbortSignal.timeout(lookMs) });
+      const { update, why, newest, failed } = await lookForUpdate({ current, ...repo, kind, version, fetchImpl, signal: AbortSignal.timeout(lookMs) });
+      if (version && update && update.version !== version) return { result: "failed", why: "The release did not match the requested version." };
       if (!update) {
         if (newest && !ready && !fetching) {
           // As new as the newest: the download of the update it came by, and one a crash cut, go — and an offer not yet
@@ -256,7 +263,7 @@ export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = f
       .catch((/** @type {any} */ e) => log(`updates: the agents' programs Filament ${u.version} was tested with weren't readied (${e?.message || e}): it installs them itself once it runs`));
   };
   /** Looks now, joining a look under way; `asked`, the person's, while the looking is off too. @param {boolean} [asked] */
-  const look = (asked = false) => (looking ||= once(asked).finally(() => (looking = null)));
+  const look = (asked = false) => (looking ||= once(asked, requested()).finally(() => (looking = null)));
   /** Fetches the update found — a store's or a page's has nothing to fetch — joining a fetch under way. */
   const fetchIt = () =>
     (fetching ||= (async () => {
@@ -268,7 +275,7 @@ export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = f
       // Try again reads the release as it stands: a download that failed its SHA-512 may have met files uploaded again.
       if (again && repo)
         try {
-          const { update } = await lookForUpdate({ current, ...repo, kind, fetchImpl, signal: AbortSignal.timeout(lookMs) });
+          const { update } = await lookForUpdate({ current, ...repo, kind, version: requested(), fetchImpl, signal: AbortSignal.timeout(lookMs) });
           if (update?.version === u.version) u = available = update;
         } catch {}
       log(`updates: fetching Filament ${u.version} (${u.name})`);
@@ -292,7 +299,49 @@ export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = f
         move({ phase: "failed", why: String(e?.message || e) });
       }
     })().finally(() => (fetching = null)));
+  // A paired desk's confirmation names one release. Leave a different local download alone.
+  /** @param {string | null} [version] @returns {{ status: number, body: any }} */
+  function desk(version) {
+    const why = !restartWhenIdle || !repo || (kind !== "mac" && kind !== "nsis") ? "Update this installation on the machine itself." : null;
+    if (version === undefined) return { status: 200, body: { can: !why, why, version: current, running: !!requested(), last } };
+    if (why || !restartWhenIdle) return { status: 409, body: { error: why } };
+    if (!version || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) return { status: 400, body: { error: "Name a release version to update the app." } };
+    if (!isNewer(version, current)) return { status: 409, body: { error: `Filament ${current} is already installed.` } };
+    if (requested() || ((ready || fetching) && available?.version !== version))
+      return { status: 409, body: { error: "A Filament update is already in progress." } };
+    last = { version, at: Date.now(), code: null, words: "" };
+    void installFromDesk(last, restartWhenIdle);
+    return { status: 202, body: { ok: true, version } };
+  }
+  /** @param {NonNullable<typeof last>} job @param {() => Promise<boolean>} restart */
+  async function installFromDesk(job, restart) {
+    try {
+      if (looking) await looking;
+      if (!ready && !fetching) {
+        const result = await look(true);
+        if (result.result !== "out") throw new Error(result.why || "Could not check the requested release.");
+      }
+      if (available?.version !== job.version) throw new Error("A different update is in progress.");
+      await fetchIt();
+      if (ready?.version !== job.version) throw new Error(state.why || "The requested download is not ready.");
+      // Give the server time to answer the desk before its first idle shutdown.
+      for (;;) {
+        await delay(retryMs);
+        if (!ready || ready.version !== job.version || !lstatSync(ready.file).isFile()) throw new Error("The verified download is missing.");
+        if (await restart()) break;
+        job.waiting = true;
+      }
+      job.code = 0;
+    } catch (/** @type {any} */ e) {
+      job.code = 1;
+      job.words = String(e?.message || e);
+      log(`updates: desk update to ${job.version} failed (${job.words})`);
+    } finally {
+      delete job.waiting;
+    }
+  }
   return {
+    desk,
     look,
     fetch: fetchIt,
     get state() {

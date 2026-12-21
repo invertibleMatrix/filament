@@ -157,7 +157,8 @@ up says *Nothing to do*. Buttons: **Retry**, **Run in a terminal**.
 - Refused: a git checkout (`git pull`, then `filament restart`), the desktop app (it updates itself), a build not in
   the installer's layout.
 - **From the desk**: the machines menu's `Update Filament on <name> to <version>…`, or **Update all machines…**: the
-  machine runs `filament update --wait` itself. One on 0.9.85 or older is updated over SSH.
+  server runs `filament update --wait` itself. A server on 0.9.85 or older is updated over SSH. Desktop apps
+  use their own updater (skill **filament-machines**).
 - Running the installer again also installs a version, but restarts nothing: `filament restart` after.
 
 ## Remove it

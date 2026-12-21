@@ -195,8 +195,11 @@ See **filament-threads** for the CLI commands and history controls.
 ## Versions
 
 A machine on an older Filament is offered **Update Filament on <name> to <version>…**, and the menu **Update all
-machines…**; one on 0.9.85 or older updates over SSH or with `filament update` there (skill **filament-servers**). An
-older machine opens its whole page instead of a chat alone.
+machines…**. The Windows installer build and the Mac app in Applications download the requested release and
+restart when idle. **Waiting for work to finish** includes background commands such as a development server.
+If the remote app says it updates itself, update it once there in **Settings › About › Check now**.
+Store builds update through their store. A server on 0.9.85 or older updates over SSH or with `filament update`
+there (skill **filament-servers**). An older machine opens its whole page instead of a chat alone.
 
 ## Common problems
 

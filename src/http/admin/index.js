@@ -59,7 +59,7 @@ export const REVOKED_GRACE_MS = 1000;
  *   discover, catalogue, persistModelCache, discoveryOf, ownNames, keyedFor, labelsFor, dryRun, sessions,
  *   teams, agentCards, artifacts, spaces, spaceSync, dashboards, spaceDrafts, routines, results, letters, flows, savedFlows, spaceNames, projectSymbols, destinationFor, stopApi, drain, isDraining, onShutdown, runs, browsers, browserHost,
  *   ownSpaces, everything, pluginSources, plugins, pluginPlaces, skillStore, skillPlaces, skillLibrary, crafterChats,
- *   community, onStop }  `onStop(fn)`: `fn` runs as Filament's stop ends what it runs, and is waited for with its shells
+ *   community, onStop }  `onStop(fn, count)` registers a stop and a count of commands a paired update waits for.
  */
 export function createAdminHandler(a) {
   // Match order: replay/replays/cancel before the greedy request detail; literal rows cannot shadow each other.

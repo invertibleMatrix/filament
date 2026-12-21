@@ -296,13 +296,13 @@ function fakeContents() {
 /**
  * @param {{ kept?: any[], answers?: Record<string, any>, zoom?: number, inserts?: string[], check?: any, keep?: any, claim?: () => Promise<any>,
  *   menu?: (rows: any[]) => void, confirm?: (q: any) => Promise<boolean>, ownId?: () => string | null, peers?: () => Promise<any>,
- *   waiting?: (id: string) => number, busy?: (id: string) => boolean, platform?: string, browserOf?: (id: string) => any, onGuest?: (g: any) => void, updateHere?: () => void,
+ *   waiting?: (id: string) => number, busy?: (id: string) => boolean, platform?: string, browserOf?: (id: string) => any, onGuest?: (g: any) => void, updateHere?: () => void, updateFailed?: (detail: string) => void,
  *   appVersion?: string, updateThere?: any, sshPair?: (alias: string, machine: any) => Promise<any>,
  *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> }, menuWaitMs?: number }} [o]
  *   `sshPair`: a code made over SSH — none given, a test's ssh asks fail, never running ssh itself; `leftBar`: This
  *   computer's left bar, read as a machine's menu opens and moved by it
  */
-function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, updateHere, appVersion, updateThere, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); }, leftBar, menuWaitMs } = {}) {
+function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, updateHere, updateFailed, appVersion, updateThere, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); }, leftBar, menuWaitMs } = {}) {
   let list = [localMachine(ORIGIN), ...kept];
   /** @type {any[]} */
   const views = [];
@@ -429,6 +429,7 @@ function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ (
     ...(browserOf ? { browserOf } : {}),
     ...(onGuest ? { onGuest } : {}),
     ...(updateHere ? { updateHere } : {}),
+    updateFailed,
     ...(appVersion ? { appVersion } : {}),
     ...(updateThere ? { updateThere } : {}),
     ...(leftBar ? { leftBar } : {}),
@@ -802,7 +803,7 @@ describe("the rail, run", () => {
     // Asked first: no, nothing.
     rows.find((x) => x.label?.startsWith("Update")).click();
     await t.settle();
-    assert.deepEqual(asked, [{ title: "Update Filament on Workstation?", detail: "Workstation downloads Filament 1.0.0 and restarts on it once no turn runs there; where it does not come up, it goes back to the version it ran.", yes: "Update" }]);
+    assert.deepEqual(asked, [{ title: "Update Filament on Workstation?", detail: "Workstation will download Filament 1.0.0 and restart when idle. Older desktop apps may need a local update.", yes: "Update" }]);
     assert.deepEqual(started, []);
     // The popover: Update all machines, above Add a machine, those older than this app counted.
     t.r.openPop(LOCAL_ID, { x: 800, y: 10, width: 100, height: 28 });
@@ -889,6 +890,49 @@ describe("the rail, run", () => {
     assert.ok(!labels().some((l) => l.startsWith("Update")));
   });
 
+  test("Update all reports an older desktop app's refusal even after the popover closes", async () => {
+    const failures = [];
+    const words = "The Filament app updates itself: Settings › About's Check now, or its tray's Check for updates.";
+    const t = rig({
+      answers: { "m-mac": { route: MAC.routes[0], version: "0.9.93", tried: [] }, "m-box": { route: BOX.routes[1], version: "0.9.93", tried: [] } },
+      appVersion: "0.9.94", confirm: async () => true, updateThere: { start: async () => ({ ok: false, words }) },
+      updateFailed: detail => failures.push(detail),
+    });
+    await t.settle();
+    await t.r.updateAll();
+    await t.settle();
+    assert.deepEqual(failures, [["Workstation", "Mac mini"].map(name => name + " — update not started — " + words).join("\n\n")]);
+  });
+
+  test("a restarted Mac reports its new version before the next connection check and has no old job record", async () => {
+    const failures = [];
+    let waiting = true;
+    const t = rig({
+      kept: [MAC], answers: { "m-mac": { route: MAC.routes[0], version: "0.9.93", tried: [] } },
+      appVersion: "0.9.94", confirm: async () => true,
+      updateThere: {
+        start: async () => ({ ok: true, version: "0.9.94" }),
+        look: async () => waiting
+          ? { can: true, version: "0.9.93", running: true, last: { version: "0.9.94", waiting: true } }
+          : { can: true, version: "0.9.94", running: false, last: null },
+      },
+      updateFailed: detail => failures.push(detail),
+    });
+    await t.settle();
+    await t.r.updateAll();
+    await t.settle();
+    t.later(UPDATE_LOOK_MS);
+    await t.tick();
+    t.r.openPop(LOCAL_ID, { x: 800, y: 10, width: 100, height: 28 });
+    const list = () => t.railView().webContents.sent.filter(x => x[0] === "filament:rail-state").at(-1)[1].list;
+    assert.match(list(), /waiting for work to finish/);
+    waiting = false;
+    t.later(UPDATE_LOOK_MS);
+    await t.tick();
+    assert.deepEqual(failures, []);
+    assert.doesNotMatch(list(), /waiting for work|updating|failed|no word|data-update-all/);
+  });
+
   // (fails before: yes — s3d) An update page's Update Filament on it: asked first, updated from here, its note on the page.
   test("one on a wire too old for this app: its update page's Update Filament on it updates it from here, the page saying how it goes", async () => {
     /** @type {any[]} */
@@ -902,7 +946,7 @@ describe("the rail, run", () => {
     const v = t.viewOf("persist:machine-m-box");
     const page = () => decodeURIComponent(v.webContents.loads.at(-1));
     assert.match(page(), /<button type="button" id="inst" hidden>Update Filament on Workstation<\/button><button type="button" id="act" hidden>Open its page<\/button>/);
-    assert.match(page(), /A server's Filament is updated from here — Update Filament on Workstation —, or there with filament update/);
+    assert.match(page(), /Choose Update Filament on Workstation.*Settings › About › Check now.*server.*filament update/);
     // Its script: the press, as the view's bridge takes it.
     const script = (/** @type {string[]} */ (page().match(/<script>[^<]*<\/script>/)))[0].replace(/^<script>|<\/script>$/g, "");
     const el = () => ({ hidden: true, /** @type {any} */ onclick: null, getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) });

@@ -18,6 +18,25 @@ import { toDisk } from "../../src/services/on-disk.js";
 /** How long Squirrel.Mac may take to ready an update before it is given up (it unpacks and checks the whole app). */
 export const SQUIRREL_MS = 10 * 60_000;
 
+/** Filament already stopped. Reopen this app if Squirrel cannot install and relaunch it.
+ * @param {any} autoUpdater @param {{ relaunch: () => void, quit: () => void }} app */
+export function restartSquirrel(autoUpdater, app) {
+  let failed = false;
+  const reopen = () => {
+    if (failed) return;
+    failed = true;
+    autoUpdater.removeListener("error", reopen);
+    app.relaunch();
+    app.quit();
+  };
+  autoUpdater.once("error", reopen);
+  try {
+    autoUpdater.quitAndInstall();
+  } catch {
+    reopen();
+  }
+}
+
 /**
  * The zip handed to Squirrel.Mac and readied: Squirrel asks the feed, which answers with the zip's address on the same
  * server, fetches it from there, and says update-downloaded once the new app is unpacked and its signature checked.

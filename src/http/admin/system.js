@@ -475,8 +475,11 @@ export function systemRoutes(a) {
         const turns = holders.length;
         const compacting = sessions?.compactionsNow().length || 0;
         const working = subagents?.running() || 0;
-        const agentTasks = agentTasksNow().filter((/** @type {{ kind: string }} */ t) => AGENT_WORK.has(t.kind)).length;
-        if (b?.ifIdle === true && (inflight || turns || compacting || working || agentTasks)) {
+        const tasks = agentTasksNow();
+        const agentTasks = tasks.filter((/** @type {{ kind: string }} */ t) => AGENT_WORK.has(t.kind)).length;
+        // Local restarts may stop a long-lived shell. A paired update has nobody there to confirm that.
+        const commands = b?.pairedUpdate === true ? (a.commandsNow?.() || 0) + tasks.filter(t => t.kind === "local_bash").length : 0;
+        if (b?.ifIdle === true && (inflight || turns || compacting || working || agentTasks || commands)) {
           const many = (/** @type {number} */ n, /** @type {string} */ one, /** @type {string} */ rest) => (n ? `${n} ${one}${n === 1 ? "" : "s"} ${rest}` : "");
           // The chats whose turns hold it, named as the sidebar names them, by title or else their first words
           // (HarnessV4_Settings_Plan HC-65): the page says which to wait for.
@@ -495,10 +498,11 @@ export function systemRoutes(a) {
             many(compacting, "compaction", "running"),
             many(working, "sub-agent", "working"),
             many(agentTasks, "coding-agent task", "working"),
+            many(commands, "background command", "running"),
           ]
             .filter(Boolean)
             .join(", ");
-          log("info", `shutdown asked for only while idle; not stopped: ${held}`);
+          if (!b.pairedUpdate) log("info", `shutdown asked for only while idle; not stopped: ${held}`);
           return sendJson(r.res, 409, { ok: false, inflight, turns, chats, compacting, subagents: working, agentTasks, note: `not stopped: ${held}` });
         }
         drain();
