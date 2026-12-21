@@ -352,14 +352,21 @@ export async function changesView({ source, folder, turn, rounds, alone = null, 
         return fs.map((x) => /** @type {{ path: string, patch: string }} */ (patched.get(x)));
       },
     });
-    // What its commands changed in a folder only it works in is shown as its, and named; what else changed while its
-    // commands ran, and its files outside any repository, are named: never shown as its. A copy's: what it changed in
-    // another place is named too, as no part of the copy.
-    const ran = files.filter((x) => x.via === "command");
-    const during = copied ? copied.during : out.during;
+    // What its commands changed in a folder only it works in is shown as its, and named where no call of its agent named
+    // it (`via` marks one a call named too); what else changed while its commands ran, and its files outside any
+    // repository, are named: never shown as its. One of its own that changed while a command ran in another round is
+    // shown, and said to hold lines that may be someone else's. A copy's: what it changed in another place is named too,
+    // as no part of the copy.
+    const keyOf = (/** @type {{ place: string, agent: string }} */ x, /** @type {string} */ p) => `${x.place}\n${x.agent}\n${p}`;
+    const named = new Set(rounds.flatMap((r) => r.own.map((p) => keyOf(r, p))));
+    const ran = files.filter((x) => x.via === "command" && !named.has(keyOf(x, x.path)));
+    const shown = new Set(files.map((x) => `${x.place}\n${x.path}`));
+    const [both, during] = [true, false].map((own) => (copied ? copied.during : out.during).filter((d) => shown.has(`${d.place}\n${d.path}`) === own));
+    const mixed = [...new Set(both.map((d) => d.path))];
     const elsewhere = copied?.elsewhere ?? [];
     const also = [
       ...(ran.length ? [`(Filament: ${ran.length} of these changed through its commands, not its edit calls, in a folder only this session works in: ${listed(ran.map((x) => x.path))}.)`] : []),
+      ...(mixed.length ? [`(Filament: ${mixed.length} of these also changed while its commands ran, so what is shown of ${mixed.length === 1 ? "it" : "them"} may hold someone else's lines: ${listed(mixed)}.)`] : []),
       ...(during.length ? [`(Filament: ${during.length} more file${during.length === 1 ? "" : "s"} changed while its commands ran — by them or by someone else, Filament cannot tell: ${listed(during.map((d) => d.path))}.)`] : []),
       ...(out.outside.length ? [`(Filament: it also wrote outside any repository, so with no diff: ${listed(out.outside.map((o) => o.path))}.)`] : []),
       ...(elsewhere.length ? [`(Filament: it also changed ${elsewhere.length} file${elsewhere.length === 1 ? "" : "s"} in another repository, which the copy does not hold: ${listed(elsewhere.map((x) => `${x.place}/${x.path}`))}.)`] : []),

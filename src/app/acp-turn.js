@@ -6884,7 +6884,10 @@ export function createAcpTurn(deps) {
         };
         // Even without visible work the first prompt may have arrived. Changing accounts must not replay it.
         const uncertain = agentDelivery?.failed === "unknown";
-        let accountRecovery = !aborted && chatTurn && (uncertain || acted || col.text) ? paused : null;
+        // A turn Filament's own stop cut, its agent's exit failing it, is no account's failure: the next start goes on
+        // with it (resume-cut.js), where one held for a check waits on the person.
+        const byStop = memory?.stopCut === true && !uncertain;
+        let accountRecovery = !aborted && !byStop && chatTurn && (uncertain || acted || col.text) ? paused : null;
         if (!aborted && chatTurn && run.agent && mem?.prep?.turn) {
           try {
             const own = run.agent.archive();
@@ -6898,7 +6901,7 @@ export function createAcpTurn(deps) {
             // An undelivered prompt still carries queued reports. Keeping its provisional words alone would
             // count the reports as delivered and lose them (sessions/service.js `carriedEnded`).
             if (own.work.length || (closing && !agentDelivery?.failed)) {
-              accountRecovery = paused;
+              if (!byStop) accountRecovery = paused;
               if (own.work.length) {
                 if (memory.archive?.putMessages) await memory.archive.putMessages(own.work).catch(() => {});
                 memory.archive?.addWork?.(mem.prep.turn, own.work);

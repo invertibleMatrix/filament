@@ -1486,7 +1486,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
       const requestSpeed = choice ? { choice, inherited: !explicitSpeed } : null;
       const had = !!remote.chat;
       // A machine's defaults and aliases can route to Codex even when the sender named no coding agent.
-      // An upgrade only gives new chats worker history controls. Older records may not say how the chat started.
+      // An upgrade only gives new chats worker history controls: a chat that never said it started as a worker's has none.
       const workers = takes(client, "worker-sessions") && (!had || remote.worker === true);
       if (!workers && (signal.aborted || await confirmHistory?.(m.name) !== true || signal.aborted))
         throw Object.assign(new Error(`Message not sent. This chat on ${m.name} may appear in personal Codex Recents. For worker history controls, start a new worker on an updated machine.`), { historyDenied: true });

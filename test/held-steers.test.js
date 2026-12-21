@@ -186,7 +186,7 @@ describe("the page's wiring", () => {
     assert.match(app, /composer\.setLive\(!!chat\.live, liveRun\(chat\.live\)\);/, "the switch");
   });
   test("the composer queues a message nothing can steer, and drains what it is handed only once the turn is over", () => {
-    assert.match(composer, /else if \(ok === "queue"\) \{\s+queue\.push\(asQueued\(text, files, overrules, via\)\);\s+paintQueue\(\);\s+\}/);
+    assert.match(composer, /else if \(ok === "queue"\) \{\s+queue\.push\(asQueued\(text, files, overrules, via, automatic\)\);\s+paintQueue\(\);\s+\}/);
     const enqueue =composer.slice(composer.indexOf("enqueue(texts) {"), composer.indexOf("setStopping(on) {"));
     assert.match(enqueue, /if \(!live && !queue\.paused\(\)\) drain\(\);/);
     assert.match(composer, /: agentQueues \? "A coding agent is working — what you send now goes out when it ends"\s+(?:\/\/[^\n]*\n\s+)?: waitsForEnd\(\) \? "A turn is running — what you send now goes out when it ends"\s+(?:\/\/[^\n]*\n\s+)*: steerable \? "A turn is running — what you send now is read at its next step"\s+: agentTurn && runKnown \? "The agent is working — what you send now is read at its next step"\s+: unfollowed \? "A turn is running — what you send now goes out when it ends"\s+: agentTurn \? "The agent is starting — what you send now is held until it's up"\s+: "The turn is starting — what you send now reaches its run as soon as it starts"/);

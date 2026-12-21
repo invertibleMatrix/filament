@@ -282,7 +282,11 @@ describe("what holds a secret is in no patch", () => {
     const went = [...rounds, { ...rounds[0], round: 2, before: String(s.commit), after: String(later.commit), own: ["a.txt"], command: true }];
     const copied = b.left.map((l) => `${l.path} (${l.why})`);
     const ran = "changed while its commands ran — by them or by someone else, Filament cannot tell: b.txt.)";
-    assert.ok((await changesView({ source: "turn", folder: dir, turn: 3, rounds: went })).text.includes(ran), "the folder's read names it");
+    const here = (await changesView({ source: "turn", folder: dir, turn: 3, rounds: went })).text;
+    assert.ok(here.includes(`(Filament: 1 more file ${ran}`), "the folder's read names it");
+    // (fails before: yes — a file of its own changed by hand while a later command ran counted as one "more", with
+    // nothing said of the lines shown as its)
+    assert.ok(here.includes("(Filament: 1 of these also changed while its commands ran, so what is shown of it may hold someone else's lines: .env.example.)"), here);
     for (const source of ["turn", "running"]) {
       const v = await changesView({ source, folder: dir, turn: 3, rounds: went, snapshot });
       assert.ok(!v.text.includes("AFTER=") && !v.text.includes("three, after") && !v.text.includes("b.txt"), v.text);
