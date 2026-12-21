@@ -361,27 +361,14 @@ export function renderAccounts(body, cb, io = {}) {
 
   /** @param {AgentRow[]} rows @param {number} t */
   const ordersOf = (rows, t) => {
-    const agents = new Set(rows.filter((r) => r.priority && (r.priority.policy || !r.off)).map((r) => r.agent));
-    if (!agents.size) return null;
     return m("section", { class: "acl-orders", "data-key": "orders" },
-      m("h3", { class: "acl-h3" }, "Automatic account selection"),
-      m("p", { class: "acl-quiet" }, "Set an order here, then choose Automatic in a chat’s model picker. A manual pick overrides the order."),
-      ...[...agents].map((agent) => {
-        const group = rows.filter((r) => r.agent === agent && r.priority);
-        const first = group[0];
-        const p = /** @type {NonNullable<AgentRow["priority"]>} */ (first.priority);
-        const order = (p.policy?.order || []).map((id) => group.find((r) => r.upstream === id)).filter((r) => r != null);
-        return m("div", { class: "acl-quiets", "data-key": agent },
-          m("div", { class: "acl-qr" },
-            m("div", { class: "acl-who" },
-              m("div", { class: "acl-name" }, first.agentName),
-              m("p", { class: "acl-quiet" }, order.length ? order.map((r) => r.label).join(" → ") : "No order set")),
-            btn("secondary", p.policy ? "Edit order" : "Set order", () => accountOrderDialog(group, { ...io, toast, clock }))),
-          ...order.map((r) => billingRow(r, t)));
-      }),
-      m("p", { class: "acl-quiet" },
-        m("a", { href: routeFor("settings", { section: "experimental" }) },
-          rows.find((r) => r.priority)?.priority?.askHandoff ? "Ask before a handoff" : "Automatic handoff when history fits")));
+      m("div", { class: "fb-bottom" },
+        m("div", { class: "acl-who" }, m("h3", { class: "acl-h3" }, "Fallback order"),
+          m("p", { class: "acl-quiet" }, "Choose which accounts, providers and models to try when one runs out of room.")),
+        btn("secondary", "Edit order", () => accountOrderDialog(rows, { ...io, toast, clock }))),
+      ...rows.filter(r => r.priority?.policy?.order.includes(r.upstream)).map(r => billingRow(r, t)),
+      m("a", { href: routeFor("settings", { section: "experimental" }) },
+        rows.some(r => r.priority?.askHandoff) ? "Ask before a handoff" : "Handoff settings"));
   };
 
   /** An account's name and plan. @param {AgentRow[]} rows @param {AgentRow} r */
@@ -568,8 +555,7 @@ export function renderAccounts(body, cb, io = {}) {
     headActs.hidden = !signedIn;
     const put = (/** @type {any[]} */ kids) => (io.h ? root.replaceChildren(...kids) : morphChildren(root, kids));
     if (!signedIn) {
-      const orders = rows.some((r) => r.priority?.policy) && ordersOf(rows, t);
-      put(orders ? [emptyState(), orders] : [emptyState()]);
+      put([emptyState(), ordersOf(rows, t)]);
       return;
     }
     const carded = on.filter((r) => accountState(r) === "in" && r.account && (r.account.windows.some((w) => w.state !== "reset") || r.account.spent));

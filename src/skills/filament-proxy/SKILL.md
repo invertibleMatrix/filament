@@ -101,10 +101,10 @@ A coding agent's account is under Settings › Coding agents instead, and every 
 
 ## Automatic coding agent accounts
 
-- In **Library › Accounts & limits**, the person uses **Set order** for one coding agent. The first
-  connection is primary. The model picker opens the same editor. **Save order** applies to all chats on
-  Automatic. **Check again** previews the choice. **Use automatic** opts in this chat. Choose **Use manual** to leave
-  the order. A login row keeps the model and tuning. A model row can change the model and effort.
+- Use **Library › Accounts & limits › Edit order** or **Edit…** next to **Fallback order** in the
+  model picker. Each change saves immediately. **Undo** restores the previous order. **Check again**
+  updates the preview. Press **Fallback order** to pin one connection for this chat or rejoin the order.
+  A login keeps the model and tuning. A model row can change both and can use a different provider.
 - `filament fallback show --json` reads the full order. `filament fallback preview <chat> --json` checks
   the next choice without sending a prompt. Preview edits with `filament fallback add <connection> [model] [effort]`,
   `filament fallback move <row> <to>` or `filament fallback remove <row>`. Positions start at 1. An approved

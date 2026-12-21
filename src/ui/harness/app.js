@@ -3424,7 +3424,7 @@ const composer = createComposer(shell.dock, {
   },
   // A queued message goes with what it answers and nothing more — a card's question, a waiting call's switch its row
   // held (`queuedAnswer`) — and the row it was sent by (`queuedVia`); why the send refused it is kept on its own `why`.
-  onSend: (text, attachments, modifier, o) => sendMessage(text, attachments, modifier, { modeSwitch: o?.modeSwitch === true, queued: o?.queued === true, overrules: o?.overrules || [], sendAsIs: o?.sendAsIs === true, carry: o?.carry || null, boxed: o?.queued !== true, fresh: o?.queued !== true, via: o?.via || null, why: o?.why }),
+  onSend: (text, attachments, modifier, o) => sendMessage(text, attachments, modifier, { modeSwitch: o?.modeSwitch === true, queued: o?.queued === true, overrules: o?.overrules || [], sendAsIs: o?.sendAsIs === true, carry: o?.carry || null, fallback: o?.fallback || null, boxed: o?.queued !== true, fresh: o?.queued !== true, via: o?.via || null, why: o?.why }),
   onStop: () => stopCurrent(),
   onForceStop: () => forceStopCurrent(),
   agentCards: () => agentCards.all(),
@@ -8500,7 +8500,7 @@ function readyAway(chat, why) {
 
 /**
  * @param {string} text @param {any[]} attachments @param {string} [modifier]
- * @param {{ allow?: boolean | null, card?: string | null, modeSwitch?: boolean, sendAsIs?: boolean, queued?: boolean, overrules?: import("./composer/overrule-line.js").Overruling[], carry?: string | null, replaces?: any, chat?: any, goes?: (() => void) | null, went?: (() => void) | null, boxed?: boolean, ours?: boolean, fresh?: boolean, via?: import("./composer/queue.js").SendVia | null, brief?: { block: string, view?: any } | null, continues?: number | null, why?: Refusal }} [o]  `allow`:
+ * @param {{ allow?: boolean | null, card?: string | null, modeSwitch?: boolean, sendAsIs?: boolean, queued?: boolean, overrules?: import("./composer/overrule-line.js").Overruling[], carry?: string | null, fallback?: any, replaces?: any, chat?: any, goes?: (() => void) | null, went?: (() => void) | null, boxed?: boolean, ours?: boolean, fresh?: boolean, via?: import("./composer/queue.js").SendVia | null, brief?: { block: string, view?: any } | null, continues?: number | null, why?: Refusal }} [o]  `allow`:
  *   the person's press on the card of the call the turn waits on — Allow (true) or Deny (false), none for words; `card`:
  *   the call that card waits on, which the press answers or nothing (sessions/service.js); `modeSwitch`:
  *   the message is the permission switch answering a waiting call; `sendAsIs`: it goes past the cold-cache question, the card's answer (HarnessV4_Tasks C26); `queued`: the queue
@@ -8527,7 +8527,7 @@ function readyAway(chat, why) {
  *   this sends again (`sendAgain`), which goes on from where it failed where it can (`postTurn`'s `continues`); `why`: where
  *   the send refuses, why, kept for the caller that hands it (`Refusal`)
  */
-async function sendMessage(text, attachments, modifier, { allow = null, card = null, modeSwitch = false, sendAsIs = false, queued = false, overrules = [], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null, why = noRefusal() } = {}) {
+async function sendMessage(text, attachments, modifier, { allow = null, card = null, modeSwitch = false, sendAsIs = false, queued = false, overrules = [], carry = null, fallback = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null, why = noRefusal() } = {}) {
   const refuse = refuserOf(why);
   // A view-only device's page sends nothing: a send that reaches here from a door left standing is refused in its words.
   if (viewOnlyPage()) return refuse(VIEW_ONLY_WORDS, !away);
@@ -8962,6 +8962,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   /** An outside client's chat refused this send: its 409's words, and the fork that goes on from it. @type {any} */
   let clientsOwn = null;
   let accountUnavailable = false;
+  let fallbackQuestion;
   let goalRefused = false;
 
   // The words a card stopped go out now, by its answer: they are no draft any more.
@@ -8985,7 +8986,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
       modeSwitch,
       sendAsIs,
       overrules: overrulesSent(overrules),
-      carry,
+      carry, fallback,
       use: useTags,
       flow: flowAsk != null,
       plan: planAsk != null,
@@ -9081,7 +9082,11 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
     const holder = r.reply?.httpStatus === 409 ? r.reply.errorBody?.holder || null : null;
     // An outside client's chat is its client's alone: nothing holds it to wait for, and the harness goes on in a fork of
     // it (its 409's `fork`, where it has a finished turn) — below.
-    if (r.reply?.httpStatus === 409 && r.reply.errorBody?.accountUnavailable === true && !brief && !replaces && !goes && (boxed || queued)) accountUnavailable = true;
+    if (r.reply?.httpStatus === 409 && (r.reply.errorBody?.accountUnavailable === true || r.reply.errorBody?.fallbackQuestion) &&
+        !brief && !replaces && !goes && (boxed || queued)) {
+      fallbackQuestion = r.reply.errorBody.fallbackQuestion;
+      accountUnavailable = true;
+    }
     else if (r.reply?.httpStatus === 409 && r.reply.errorBody?.client === true) clientsOwn = r.reply.errorBody;
     // The harness's own turn holds it: this page had lost its own running turn (a reload before the turn's message
     // landed — its agent compacting first, minutes at a time). Not a queue's row, whose guess of the next turn's number
@@ -9139,7 +9144,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
     const said = "No eligible account. Review accounts or choose another model before sending again.";
     letLiveGo(said);
     chat.turns = chat.turns.filter((t) => t !== turn);
-    if (!queued) chat.accountStop = true;
+    if (!queued) chat.accountStop = fallbackQuestion ? { ...fallbackQuestion, text: typed, files: attachments } : true;
     sidebar.drawOpen();
     if (chat.hydrateAfterSend) {
       chat.hydrateAfterSend = false;

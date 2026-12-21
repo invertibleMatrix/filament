@@ -42,6 +42,10 @@ test("a fallback stays on its connection through the loop even when the route ha
     assert.ok(primary.received.filter((c) => c.body?.messages).length >= 2, text);
     assert.equal(backup.received.filter((c) => c.body?.messages).length, 0);
     assert.equal(shim.app.memory.archive?.getChain(id).meta.fallback.row.model, "other");
+    const settings = await (await shim.api(url + "/settings")).json();
+    assert.equal(settings.fallbackActive?.upstream, "u0");
+    assert.equal(settings.fallbackActive?.from, "pick");
+    assert.equal(settings.fallbackActive?.payment, null);
   } finally {
     await shim.stop();
     await Promise.all([primary.close(), backup.close()]);

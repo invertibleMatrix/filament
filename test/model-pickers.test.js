@@ -16,6 +16,9 @@ let previews = 0;
 g.fetch = async (/** @type {string} */ url) => ({
   ok: true, status: 200,
   json: async () => {
+    if (String(url).endsWith("/fallback-order")) return { order: { rows: ["home", "work", "codex", "claude-code"].map(upstream => ({ upstream, model: null })) } };
+    if (String(url).endsWith("/models?all=1")) return { models: [{ id: "codex/gpt-test", upstream: "home" }] };
+    if (String(url).endsWith("/fallback")) return null;
     if (String(url).endsWith("/account-priorities/codex/preview")) {
       previews++;
       return {
@@ -87,7 +90,7 @@ describe("the / panel and the box's picker", () => {
   test("an open model picker follows late chat settings and account updates", async () => {
     let ready = false;
     const picker = createModelSelect({ accountChoice: () => ready ? {
-      session: "s1", model: "codex/gpt-test", automatic: "codex", save: async () => true,
+      session: "s1", model: "codex/gpt-test", upstream: "home", onOrder: true, automatic: "codex", save: async () => true,
     } : null });
     const rows = /** @type {any} */ (["work", "home"].map((upstream) => ({
       upstream, agent: "codex", label: upstream === "home" ? "Personal" : "Work",
@@ -117,14 +120,14 @@ describe("the / panel and the box's picker", () => {
     assert.equal(previews, count + 1);
     picker.setAccounts([]);
     await settle();
-    assert.equal(button(), null);
+    assert.ok(button(), "API-only chats can manage the order too");
     picker.setAccounts(rows);
     await settle();
     assert.ok(button());
     doc.document.querySelector(".mp-row")?.dispatch("click");
   });
 
-  test("reviewing a paused Codex turn after changing agents opens only the Codex order", async (t) => {
+  test("reviewing a paused Codex turn after changing agents opens the shared order without changing the chat", async (t) => {
     const element = g.HTMLElement;
     g.HTMLElement = doc.document.body.constructor;
     t.after(() => { if (element) g.HTMLElement = element; else delete g.HTMLElement; });
@@ -140,8 +143,8 @@ describe("the / panel and the box's picker", () => {
     await settle();
     const sheet = doc.document.querySelector(".acl-sheet");
     assert.ok(sheet);
-    assert.match(sheet.textContent, /Codex account order/);
-    assert.doesNotMatch(sheet.textContent, /Claude|This chat only/);
+    assert.match(sheet.textContent, /Fallback order.*Codex.*Claude/);
+    assert.doesNotMatch(sheet.textContent, /This chat only/);
     assert.equal(picker.name(), "claude/opus");
     sheet.querySelector(".zc-dialog-x")?.dispatch("click");
     await settle();
@@ -153,7 +156,7 @@ describe("the / panel and the box's picker", () => {
     t.after(() => { if (element) g.HTMLElement = element; else delete g.HTMLElement; });
     const writes = /** @type {any[]} */ ([]);
     const picker = createModelSelect({ accountChoice: () => ({
-      session: "s1", model: "codex/gpt-test", automatic: "codex",
+      session: "s1", model: "codex/gpt-test", upstream: "home", onOrder: true, automatic: "codex",
       save: async (...args) => { writes.push(args); return true; },
     }) });
     const policy = { order: ["work", "home"] };
@@ -169,14 +172,14 @@ describe("the / panel and the box's picker", () => {
     assert.match(find(".mp-account-note")?.textContent, /Current · Personal.*Next turn · Work.*Backup · Personal/);
     find(".mp-account").dispatch("click");
     await settle();
-    assert.ok(find(".acl-sheet .acl-grip"));
+    assert.ok(find(".acl-sheet .fb-pin"));
     assert.match(find(".acl-result").textContent, /Next turn · Work/);
     assert.equal(writes.length, 0);
-    const manual = doc.document.querySelectorAll(".zc-dialog-foot button").find((b) => b.textContent === "Use manual");
+    const manual = doc.document.querySelectorAll(".fb-pin").find((b) => b.textContent === "Only Personal");
     assert.ok(manual);
     manual.dispatch("click");
     await settle();
-    assert.deepEqual(writes, [[null, false, policy]]);
+    assert.deepEqual(writes, [[null, false, policy, { upstream: "home", model: "codex/gpt-test" }]]);
     assert.equal(find(".acl-sheet"), null);
   });
 

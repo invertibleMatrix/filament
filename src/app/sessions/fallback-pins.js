@@ -40,6 +40,10 @@ export function createFallbackPins({ config, payments, marker }) {
   }
   return {
     start: (id, row) => take(id, row, true),
+    grant(id) {
+      const { until, remainingMs } = payments.view(id);
+      return until && remainingMs ? { until, remainingMs } : null;
+    },
     /** @returns {Pin | null} */
     call(headers, name) {
       const id = headers["x-filament-chain"] || headers["x-filament-memory-for"];

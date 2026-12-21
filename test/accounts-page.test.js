@@ -1,4 +1,5 @@
 // @ts-check
+import { fallbackOrderFrom } from "../src/core/fallback-order.js";
 // Library › Accounts & limits (ui-limits, the owner's design of 11-30): every coding agent account's plan at once — a card
 // per account whose plan shows a window (its bars with the even pace's tick, its resets, the line that matters most),
 // the plans that report none, the agents turned off, what spends each account now (Now's rows), the resets ahead; an
@@ -190,9 +191,13 @@ function open(o = {}) {
   }, {
     h: /** @type {any} */ (fakeH),
     api: async (path, x) => {
+      const order = writes.at(-1)?.order || fallbackOrderFrom({ login: list[0]?.priority?.policy });
+      if (path === "/models?all=1") return { models: [] };
+      if (path === "/fallback-order" && !x?.body) return { order };
       calls.push([x?.method || "GET", path]);
       if (x?.body) writes.push(x.body);
       if (o.failure) throw new Error(o.failure);
+      if (path === "/fallback-order") return { order: x.body.order };
       if (path.endsWith("/payment")) return { payment: { until: x.method === "POST" ? T + x.body.durationMs : null } };
       return {};
     },
@@ -482,7 +487,7 @@ test("every act on the page is a write a view-only device's page hides (harness.
       { id: "antigravity-acp", name: "Antigravity", state: "missing", install: {} },
     ],
   });
-  assert.deepEqual(marked(buttonsOf(empty.body)), [["Sign in", true], ["Connect", true], ["Install…", true]]);
+  assert.deepEqual(marked(buttonsOf(empty.body)), [["Sign in", true], ["Connect", true], ["Install…", true], ["Edit order", true]]);
 });
 
 // (fails before: yes — no page)
@@ -627,15 +632,18 @@ const ordered = (until = 0) => rows().slice(0, 2).map((r, i) => ({
   },
 }));
 
-test("reordering keeps focus, announces the move and supports cancelling a keyboard drag", () => {
+test("reordering keeps focus, announces the move and supports cancelling a keyboard drag", async () => {
   const { body, dialogs, writes } = open({ rows: ordered() });
   buttonsOf(body).find((b) => textOf(b) === "Edit order")?.dispatch("click");
+  await settle();
   const sheet = dialogs[0].body;
   buttonsOf(sheet).find((b) => b.attrs["aria-label"] === "Move Work up")?.dispatch("click");
+  await settle();
   const top = () => one(sheet, "acl-grip");
   assert.ok(top()?.focused);
   const status = () => textOf(one(sheet, "acl-announcement"));
-  assert.match(status(), /Work.*1 of 2/);
+  assert.match(status(), /Order saved/);
+  assert.match(top().attrs["aria-label"], /Work.*1 of 2/);
   top().dispatch("keydown", { key: " " });
   top().dispatch("keydown", { key: "ArrowDown" });
   const second = every(sheet, "acl-grip")[1];
@@ -646,20 +654,22 @@ test("reordering keeps focus, announces the move and supports cancelling a keybo
   assert.match(top().attrs["aria-label"], /Work/);
   top().dispatch("keydown", { key: "ArrowDown", altKey: true });
   assert.match(status(), /Work.*2 of 2/);
-  assert.equal(writes.length, 0);
+  await settle();
+  assert.equal(writes.length, 2, "only completed moves save");
 });
 
 test("a stale save keeps the reordered accounts and payment choice available for review", async () => {
-  const { body, dialogs } = open({ rows: ordered(), failure: "The account order changed." });
+  const rows = ordered();
+  Object.assign(rows[0].priority.policy, { blockPaid: true });
+  const { body, dialogs } = open({ rows, failure: "The account order changed." });
   buttonsOf(body).find((b) => textOf(b) === "Edit order")?.dispatch("click");
+  await settle();
   const d = dialogs[0];
   buttonsOf(d.body).find((b) => b.attrs["aria-label"] === "Move Work up")?.dispatch("click");
-  one(d.body, "acl-block-paid").checked = true;
-  d.actions.find((/** @type {any} */ a) => a.label === "Save order").onClick();
   await settle();
   assert.match(textOf(one(d.body, "cag-error")), /order changed/);
   assert.match(one(d.body, "acl-grip").attrs["aria-label"], /Work/);
-  assert.ok(one(d.body, "acl-block-paid").checked);
+  assert.ok("disabled" in buttonsOf(d.body).find(b => textOf(b) === "Skip it").attrs);
   assert.ok(d.guard());
 });
 
@@ -670,51 +680,52 @@ test("a legacy spending setting stays blocked until the person changes it", asyn
     rows[0].priority.policy = policy;
     const { body, dialogs, writes } = open({ rows });
     buttonsOf(body).find((b) => textOf(b) === "Edit order")?.dispatch("click");
+    await settle();
     const d = dialogs[0];
-    const block = one(d.body, "acl-block-paid");
-    assert.ok(block?.checked);
+    assert.ok("disabled" in buttonsOf(d.body).find(b => textOf(b) === "Skip it").attrs);
     assert.doesNotMatch(textOf(d.body), /US cents/);
     buttonsOf(d.body).find((b) => b.attrs["aria-label"] === "Move Work up")?.dispatch("click");
-    d.actions.find((/** @type {any} */ a) => a.label === "Save order").onClick();
     await settle();
-    assert.deepEqual(writes[0].policy, { order: [...policy.order].reverse(), monthlyLimitCents,
-      returnToPrimary: false, onPaymentDenied: "skip" });
+    assert.deepEqual(writes[0].order, { ...fallbackOrderFrom({ login: policy }),
+      rows: [...policy.order].reverse().map(upstream => ({ upstream, model: null })),
+      paid: { "claude-code": "skip", "claude-code-work": "skip" } });
   }
 });
 
-test("account order edits stay local through refresh, keep the previous policy and never approve payment", async () => {
+test("edits survive a refresh, keep the previous order for each save and never approve payment", async () => {
   const list = ordered();
   const { body, dialogs, calls, writes, page } = open({ rows: list });
-  assert.doesNotMatch(textOf(body), /Backups/, "the order itself is the consent: Backups governs a route's own backups alone");
+  assert.doesNotMatch(textOf(body), /Backups/);
   assert.match(textOf(body), /Ask before a handoff/);
   buttonsOf(body).find((b) => textOf(b) === "Edit order")?.dispatch("click");
+  await settle();
   const d = dialogs[0];
-  assert.equal(d?.title, "Claude Code account order");
-  const move = buttonsOf(d.body).find((b) => b.attrs["aria-label"] === "Move Work up");
-  assert.ok(move);
-  move.dispatch("click");
-  one(d.body, "acl-return").checked = true;
-  one(d.body, "acl-stop").checked = true;
-  const block = one(d.body, "acl-block-paid");
-  assert.equal(block.checked, false);
-  block.checked = true;
-  assert.match(textOf(d.body), /separate approval.*no guaranteed spending cap/);
-  const save = d.actions.find((/** @type {any} */ a) => a.label === "Save order");
+  assert.equal(d.title, "Fallback order");
   assert.deepEqual(calls, []);
+  buttonsOf(d.body).find(b => b.attrs["aria-label"] === "Move Work up").dispatch("click");
+  await settle();
   list[0].label = "Personal";
   page.paint();
-  save.onClick();
+  const back = one(d.body, "acl-return");
+  back.checked = true;
+  back.onchange();
   await settle();
-  assert.deepEqual(calls, [["PUT", "/account-priorities/claude-code"]]);
-  assert.deepEqual(writes, [{ was: { order: ["claude-code", "claude-code-work"] },
-    policy: { order: ["claude-code-work", "claude-code"], returnToPrimary: true, onPaymentDenied: "stop", blockPaid: true } }]);
+  for (const label of ["Stop and ask me", "Skip it"]) {
+    buttonsOf(d.body).find(b => textOf(b) === label).dispatch("click");
+    await settle();
+  }
+  assert.deepEqual(calls, Array(4).fill(["PUT", "/fallback-order"]));
+  assert.deepEqual(writes[0].was, fallbackOrderFrom({ login: list[0].priority.policy }));
+  for (const [i, write] of writes.slice(1).entries()) assert.deepEqual(write.was, writes[i].order);
+  assert.deepEqual(writes.at(-1).order, { rows: ["claude-code-work", "claude-code"].map(upstream => ({ upstream, model: null })),
+    goBack: true, then: "ask", goOn: false, paid: { "claude-code-work": "skip" } });
   assert.deepEqual(list[0].priority.policy.order, ["claude-code", "claude-code-work"]);
-  const disabled = open({ rows: list });
-  buttonsOf(disabled.body).find((b) => textOf(b) === "Edit order")?.dispatch("click");
-  disabled.dialogs[0].actions.find((/** @type {any} */ a) => a.label === "Disable").onClick();
-  await settle();
-  assert.deepEqual(disabled.writes, [{ was: list[0].priority.policy, policy: null }]);
-  assert.doesNotMatch(textOf(open().body), /Edit order|Set order/);
+  for (let i = 0; i < 2; i++) {
+    buttonsOf(d.body).find(b => textOf(b) === "Leave out").dispatch("click");
+    await settle();
+  }
+  assert.deepEqual(writes.at(-1).order.rows, []);
+  assert.match(textOf(open().body), /Edit order/, "an API-only chat can also configure fallbacks");
 });
 
 test("automatic paid use shows separate balances, requires a decision and expires, and can be revoked", async () => {

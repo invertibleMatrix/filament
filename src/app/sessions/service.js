@@ -2915,7 +2915,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
             meta.fallbackReturn = { turn: before };
           } else {
             meta.fallback = { from: marker?.from || { ...session.model, name: model.name },
-              row: { upstream: row.upstream, model: row.model, effort: row.effort ?? null }, at: now(), why,
+              row: { upstream: row.upstream, model: row.model, effort: row.effort ?? null }, at: now(), after: before, why,
               bounced: marker?.bounced || meta.fallbackReturn?.turn === before };
             delete meta.fallbackReturn;
           }
@@ -2936,6 +2936,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const chain = chainOf(id);
     const { resolved } = settingsBase(chain);
     const status = speed ? codexSpeedOf(chain, resolved) : null;
+    const marker = chain.meta?.fallback;
+    const active = marker?.row && resolved.layers.session?.model?.fallbackOrder && marker.row.model === resolved.effective.model?.name;
     return {
       chainId: chain.id,
       ...(status ? { codexSpeed: status } : {}),
@@ -2956,6 +2958,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // The coding agent whose logins its turns walk on the Fallback order (account-priority.js `orderOf`), as the turn
       // reads it from the model's route: null where it runs on its route alone.
       orderAgent: orderFor(config.get(), resolved.layers.session, modelNameOf(resolved.effective, chain.model))?.agent ?? null,
+      ...(active ? { fallbackActive: { upstream: marker.row.upstream, from: marker.from.name, why: marker.why,
+        payment: fallbackPins?.grant(marker.row.upstream) } } : {}),
     };
   }
 
@@ -3540,7 +3544,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // `usage`, `derived` and `price` ride along (Step 6 §2.2): a write can move the derivations (and, with the model,
     // the price card), and the harness view's loader (`viewSettingsOf`) expects this answer to carry the same fields
     // a full read does — a field left out here reads as null on the page after every write.
-    return { hash: s.hash, native: s.native, effective: s.effective, flat: s.flat, sources: s.sources, layers: s.layers, window: s.window, engine: s.engine, usage: s.usage, derived: s.derived, price: s.price, cache: s.cache, rulesInForce: s.rulesInForce, readOnlyPinned: s.readOnlyPinned, orderAgent: s.orderAgent };
+    return { hash: s.hash, native: s.native, effective: s.effective, flat: s.flat, sources: s.sources, layers: s.layers, window: s.window, engine: s.engine, usage: s.usage, derived: s.derived, price: s.price, cache: s.cache, rulesInForce: s.rulesInForce, readOnlyPinned: s.readOnlyPinned, orderAgent: s.orderAgent, ...(s.fallbackActive && { fallbackActive: s.fallbackActive }) };
   }
 
   /**
@@ -6367,6 +6371,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         },
       };
       for (const t of mine) a.mergeTurnMeta(t.id, stamp);
+      if (mine.length && step) {
+        const marker = a.metaOf(chain.id, ["fallback"])?.fallback;
+        if (marker?.row && Number(marker.after) === mine[0].n - 1) {
+          a.mergeTurnMeta(mine[0].id, { fallbackMove: { upstream: marker.row.upstream, model: marker.row.model,
+            why: marker.why, way: stamp.carriedBy?.way || c.report.form } });
+        }
+      }
       if (owedMove?.carrying?.length && endedWithReply(live, mine) && !mine.at(-1)?.meta?.failed) {
         a.mergeTurnMeta(mine[0].id, { receivedSteers: owedMove.carrying.map((m) => m.id) });
         owedMove.answered = true;
@@ -9051,6 +9062,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return {
         ...(choice ? { accountChoice: { agent: choice.agent, upstream: choice.upstream, billing: choice.billing,
           ...(choice.from ? { from: choice.from, reason: choice.reason } : {}) } } : {}),
+        ...(t.meta?.fallbackMove ? { fallbackMove: t.meta.fallbackMove } : {}),
         ...(accountRecovery ? { accountRecovery } : {}),
         ...(accountRecoveryOf ? { accountRecoveryOf } : {}),
       };

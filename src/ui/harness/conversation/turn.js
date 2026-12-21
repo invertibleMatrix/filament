@@ -4,6 +4,7 @@
 // footer (hover actions, the time label, the honest numbers). The timeline owns when these are built and laid out.
 import { overruleMark } from "../composer/overrule-line.js";
 import { h, setHtml } from "../../lib/dom.js";
+import { carryWords } from "../lib/account-order.js";
 import { fmt } from "../../lib/format.js";
 import { costWords } from "../../lib/cost.js";
 import { cacheSaid } from "../../lib/cache-facts.js";
@@ -1231,7 +1232,10 @@ export function footerEl(turn, cb, asked = false) {
   const progress = recovery?.tools > 0
     ? ` Filament confirmed ${recovery.tools} completed tool call${recovery.tools === 1 ? "" : "s"}.` : "";
   const billing = choice?.billing === "metered" ? "metered" : choice?.billing === "extra" ? "extra usage" : "plan";
+  const moved = turn.fallbackMove;
   const status = [
+    moved ? h(explain ? "button" : "span", { class: "a-flag fallback-move", ...(explain && { type: "button", onclick: explain }) },
+      [`Went on with ${moved.upstream}`, moved.model, moved.why, carryWords(moved), explain ? "Why" : ""].filter(Boolean).join(" · ")) : null,
     choice ? h("span", { class: "a-flag" }, [
       turn.accountRecoveryOf ? "Continuation" : "Automatic",
       choice.from ? `${choice.from} → ${choice.upstream}` : choice.upstream,

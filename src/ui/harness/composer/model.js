@@ -16,7 +16,7 @@
 import { h, morphChildren, standing } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { popover } from "../lib/ui.js";
-import { accountOrderDialog, accountSummary, previewAccounts } from "../lib/account-order.js";
+import { accountOrderDialog, nextAccount } from "../lib/account-order.js";
 import { VENDORS, familyName, prettyModel, windowWords, locate, levelWords, pickable } from "../lib/families.js";
 import { makerGlyph, makerNamed, makerOf } from "../lib/makers.js";
 import { cardIcon, cardTone, parallelWriters, tagOf } from "../lib/agent-cards.js";
@@ -289,13 +289,15 @@ export function chipLabelOf(meta, backing, blank) {
 
 /**
  * @typedef {{ automatic?: string | null, recovery?: boolean, session?: string, model: string,
- *   effort?: string | null, codexSpeed?: string | null, save: (automatic: string | null, recovery: boolean, policy: import('../../lib/accounts.js').AccountOrder | null) => Promise<boolean> }} AccountChoice
+ *   effort?: string | null, codexSpeed?: string | null, onOrder?: boolean, upstream?: string,
+ *   save: (automatic: string | null, recovery: boolean, policy: import('../../lib/accounts.js').AccountOrder | null,
+ *     target?: { upstream: string, model: string, effort?: string | null }) => Promise<boolean> }} AccountChoice
  */
 
 
 
 /**
- * @param {{ accountChoice?: () => AccountChoice | null, automatic?: () => boolean, onPick?: (family: any, member: any) => void, onChange?: (name: string) => void, onUseDefault?: () => void, defaultDesc?: string,
+ * @param {{ accountChoice?: () => AccountChoice | null, automatic?: () => boolean, fallback?: () => { upstream: string, from: string, why: string } | null, onPick?: (family: any, member: any) => void, onChange?: (name: string) => void, onUseDefault?: () => void, defaultDesc?: string,
  *   blank?: string, align?: "start" | "end", includeOrchestrators?: boolean,
  *   onPickMeta?: (card: any) => void, onClearMeta?: () => void, onOpenWorkers?: () => void }} [cb]
  *   `onPick` writes the family (the composer plans the write with the tuning in force); a caller without families
@@ -332,7 +334,7 @@ export function createModelSelect(cb = {}) {
   let accounts = [];
   /** @type {(() => void) | null} */
   let refreshMenu = null;
-  /** @type {ReturnType<typeof accountOrderDialog>} */
+  /** @type {ReturnType<typeof accountOrderDialog> | undefined} */
   let refreshOrder;
   /** The machines whose models this Filament keeps (`machinesOf`): each has its tab, listed or not yet. @type {ReturnType<typeof machinesOf>} */
   let machines = [];
@@ -346,17 +348,11 @@ export function createModelSelect(cb = {}) {
   const located = () => (current ? locate(listed(), shownName(current)) : null);
   const accountContext = (here = located()) => {
     const choice = cb.accountChoice?.();
-    if (!choice || here?.family.onMachine) return null;
-    const account = here
-      ? accounts.find((r) => r.upstream === here.family.upstream && r.priority)
-      : accounts.find((r) => r.agent === choice.automatic && r.priority);
-    if (!account?.priority) return null;
-    const group = [account, ...accounts.filter((r) => r !== account && r.agent === account.agent && r.priority)];
-    /** @param {ReturnType<typeof previewAccounts>} [preview] */
-    const show = (preview) => {
-      refreshOrder = accountOrderDialog(group, { choice, preview, onClose: () => { refreshOrder = undefined; } });
+    if (!choice || here?.family.onMachine || metaTag) return null;
+    const show = (pin = false, preview = /** @type {Promise<any> | undefined} */ (undefined)) => {
+      refreshOrder = accountOrderDialog(accounts, { choice, pin, preview, onClose: () => { refreshOrder = undefined; } });
     };
-    return { account, choice, group, priority: account.priority, show };
+    return { choice, show };
   };
   /**
    * The card the chat runs as — an orchestrator, or a Custom agent —, else a stand-in for its tag: while the cards are
@@ -376,14 +372,15 @@ export function createModelSelect(cb = {}) {
     const meta = activeMeta();
     const backing = current ? (at ? familyName(at.family) : prettyModel(shownName(current))) : "";
     const auto = current && cb.automatic?.();
-    label.textContent = chipLabelOf(meta, backing, blank) + (auto ? " · Automatic" : "");
+    const active = current && cb.fallback?.();
+    label.textContent = chipLabelOf(meta, backing, blank) + (active ? ` · on ${active.upstream}` : auto ? " · Automatic" : "");
     // Painted at every view of the chat: the tile drawn in place, under a resting pointer the element that stood.
     morphChildren(tileBox, [
       current ? modelTile(at ? familyOn(at.family, accounts) : shownName(current), { size: "sm" })
         : meta ? orchestratorTile(meta, { size: "sm" })
         : h("span", { class: "mp-tile is-sm is-empty", html: ICONS.sparkles }),
     ]);
-    chip.title = locked || (meta
+    chip.title = locked || (active ? `${active.from} → ${current} · ${active.why}` : meta
       ? [`${meta.meta === false ? "Custom agent" : meta.meta ? "Orchestrator" : "Runs as"}: ${meta.name}${meta.meta !== false && meta.may === "read" ? " (Read-only)" : ""}`, `Backing: ${[shownName(current), note].filter(Boolean).join(" · ") || "Model"}`, running].filter(Boolean).join("\n")
       : [[shownName(current), note].filter(Boolean).join(" · ") || "Model", running].filter(Boolean).join("\n"));
     chip.toggleAttribute("disabled", !!locked);
@@ -683,31 +680,31 @@ export function createModelSelect(cb = {}) {
         accountKey = "";
         return;
       }
-      const { account, choice, group, priority } = context;
-      const { policy, askHandoff } = priority;
-      const key = JSON.stringify([choice, account.agent, policy, askHandoff, group.map((r) => {
+      const { choice } = context;
+      const key = JSON.stringify([choice, accounts.map((r) => {
         const pay = r.priority?.payment;
-        return [r.upstream, r.label, accountState(r), whoOf(r), pay?.billing, pay?.busy, pay?.until, pay?.reason,
+        return [r.upstream, r.label, r.priority?.policy, accountState(r), whoOf(r), pay?.billing, pay?.busy, pay?.until, pay?.reason,
           r.account?.windows?.map((w) => [w.id, w.state, w.usedPercent])];
       })]);
       if (key === accountKey) return;
       accountKey = key;
-      const accountNote = h("span", { class: "mp-foot-note mp-account-note" }, policy ? "Account" : "Set up Automatic");
-      const preview = policy && choice.automatic === account.agent ? previewAccounts(account, choice, policy) : undefined;
+      const accountNote = h("span", { class: "mp-foot-note mp-account-note" }, choice.onOrder ? "Checks before sending" : "Only this connection");
+      const preview = choice.onOrder ? nextAccount(accounts, choice) : undefined;
       accountFoot.classList.add("mp-foot");
       const focused = accountFoot.contains(document.activeElement);
+      const show = (pin) => {
+        d.close();
+        chip.focus();
+        context.show(pin, preview);
+      };
       const button = h("button", { class: "mp-foot-btn mp-account", type: "button", "data-writes": "",
-        onclick: () => {
-          d.close();
-          chip.focus();
-          context.show(preview);
-        } },
-        choice.automatic ? "Automatic…" : `Manual · ${account.label}…`);
-      accountFoot.replaceChildren(accountNote, button);
+        onclick: () => show(true) }, "Fallback order ▾");
+      accountFoot.replaceChildren(button, accountNote, h("button", { class: "mp-foot-btn mp-edit-order", type: "button",
+        "data-writes": "", onclick: () => show(false) }, "Edit…"));
       if (focused) button.focus();
-      void preview?.then((out) => {
-        if (!accountNote.isConnected) return;
-        accountNote.textContent = accountSummary(group, out);
+      void preview?.then((p) => {
+        if (!p || !accountNote.isConnected || key !== accountKey) return;
+        accountNote.textContent = p.words;
         d.place?.();
       }).catch(() => { accountNote.textContent = "Check account availability"; });
     };
@@ -717,7 +714,6 @@ export function createModelSelect(cb = {}) {
       orchBanner,
       h("div", { class: "mp-body" }, nav, list),
       accountFoot,
-      running ? h("div", { class: "mp-running", role: "note" }, h("span", { class: "mp-running-ic", html: ICONS.arrowRightLeft }), running) : null,
       foot);
     const d = popover(chip, box, {
       side: "top", align: cb.align || "end", width: 580, label: "Choose a model",
@@ -779,16 +775,10 @@ export function createModelSelect(cb = {}) {
     setMeta(tag) { metaTag = tagOf(tag) || null; paint(); },
     /** The tag of the card the chat runs as, or null. */
     meta: () => metaTag,
-    openAccounts(agent, toast) {
+    openAccounts(_agent, toast) {
       const context = accountContext();
-      if (agent && context?.account.agent !== agent) {
-        const group = accounts.filter((r) => r.agent === agent && r.priority);
-        if (group.length) accountOrderDialog(group, { toast });
-        else toast?.("This agent no longer has an account order here. Check Accounts & limits.");
-        return;
-      }
       if (context) context.show();
-      else openMenu();
+      else accountOrderDialog(accounts, { toast });
     },
     open: (query, o) => openMenu(query, o),
     matches,

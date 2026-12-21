@@ -21,7 +21,8 @@ const PAGE = `<!doctype html><html data-motion="off"><meta charset="utf-8">
   }
   window.fetch = (url, options) => String(url).endsWith("/account-priorities/codex/preview")
     ? response({ chosen: { upstream: "work" }, current: "home", backup: "home", rows: [] })
-    : originalFetch(url, options);
+    : String(url).endsWith("/fallback-order") ? response({ order: { rows: ["home", "work"].map(upstream => ({ upstream, model: null })) } })
+    : String(url).endsWith("/models?all=1") ? response({ models: [] }) : originalFetch(url, options);
 </script><script type="module">
   import { createModelSelect } from "/ui/harness/composer/model.js";
   async function settled(ready, what) {
@@ -34,7 +35,7 @@ const PAGE = `<!doctype html><html data-motion="off"><meta charset="utf-8">
   }
   let automatic;
   const picker = createModelSelect({
-    accountChoice: () => ({ model: "codex/gpt-test", automatic, save: async () => true }),
+    accountChoice: () => ({ model: "codex/gpt-test", onOrder: !!automatic, automatic, save: async () => true }),
   });
   document.body.append(picker.el);
   picker.setModels([{ id: "codex/gpt-test", upstream: "home" }]);
@@ -58,11 +59,11 @@ const PAGE = `<!doctype html><html data-motion="off"><meta charset="utf-8">
       writes.push([o.method, o.body ? JSON.parse(o.body) : null]);
       return response({ payment: paymentRows(o.method === "POST")[1].priority.payment });
     };
-    const paymentReady = () => settled(() => document.querySelector(".acl-paid:not([aria-disabled=true])"), "the payment decision");
+    const paymentReady = () => settled(() => document.querySelector(".fb-panel:not([inert]) .acl-paid"), "the payment decision");
     const action = () => document.querySelector(".acl-paid-action");
     picker.setAccounts(paymentRows(false));
     picker.open();
-    document.querySelector(".mp-account").click();
+    document.querySelector(".mp-edit-order").click();
     await settled(action, "the payment button");
     action().focus();
     action().click();
@@ -77,7 +78,7 @@ const PAGE = `<!doctype html><html data-motion="off"><meta charset="utf-8">
     await paymentReady();
     const localExpiry = [before, Date.now()].map(t => new Date(t + 900_000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
     const active = action().textContent === "Revoke" && document.querySelector(".acl-sheet").textContent.includes("Approved until")
-      && localExpiry.some(time => action().parentElement.textContent.includes(time));
+      && localExpiry.some(time => action().closest(".acl-paid").textContent.includes(time));
     picker.setAccounts(paymentRows(true));
     picker.setAccounts(paymentRows(false));
     await frame();
@@ -85,6 +86,7 @@ const PAGE = `<!doctype html><html data-motion="off"><meta charset="utf-8">
     picker.setAccounts(paymentRows(true));
     await frame();
     document.querySelector(".acl-return").click();
+    await paymentReady();
     action().focus();
     action().click();
     await paymentReady();
@@ -101,7 +103,7 @@ const PAGE = `<!doctype html><html data-motion="off"><meta charset="utf-8">
     picker.setAccounts(rows);
     await settled(() => {
       const note = document.querySelector(".mp-account-note");
-      return note && (!active || note.textContent !== "Account");
+      return note && (!active || note.textContent.includes("Next turn"));
     }, "the account preview");
     await document.fonts.ready;
     const button = document.querySelector(".mp-account");
@@ -109,8 +111,8 @@ const PAGE = `<!doctype html><html data-motion="off"><meta charset="utf-8">
       el.getBoundingClientRect().right <= innerWidth && el.getBoundingClientRect().left >= 0;
     const note = document.querySelector(".mp-account-note");
     const pickerFits = [button, button.parentElement, note].every(fits);
-    const preview = active ? note.textContent.includes("Next turn") : button.textContent.includes(rows[0].label);
-    button.click();
+    const preview = active ? note.textContent.includes("Next turn") : button.textContent.includes("Fallback order") && note.textContent.includes("Only");
+    document.querySelector(".mp-edit-order").click();
     await settled(() => document.querySelector(".acl-rank"), "the account order");
     const names = [...document.querySelectorAll(".acl-name")];
     const sheetFits = names.length === 2 && names.every((el, i) => el.textContent.endsWith(rows[i].label) && fits(el));

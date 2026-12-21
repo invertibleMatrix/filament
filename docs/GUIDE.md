@@ -3851,19 +3851,21 @@ approval for up to an hour. A background turn can only use an approved paid row.
 payment approvals. Forks start with the original pick. Use `filament set model.fallbackOrder false --chat <id>`
 to keep one chat on its own model. A saved agent card with its own list uses that list.
 
-### Choosing a coding agent account automatically
+### Choosing a fallback account or model
 
-1. Open **Set order** or **Edit order** in **Library › Accounts & limits**. You can also open the same
-   editor from **Manual** or **Automatic** in a local chat’s model picker.
-2. Include only accounts you’re willing to share history with. Drag or tap the arrows to reorder.
-   With the handle focused, press Space, move with the arrow keys, then press Space to drop or Escape
-   to undo the move. **Save order** updates every chat using this agent on Automatic.
-3. In the picker, review which account Automatic would use, the eligible backup and why any accounts
-   were skipped. **Check again** refreshes the preview. Choose **Use automatic** to opt in this chat.
-   You can do this before the first message. A turn in progress keeps its account.
-4. Choose **Use manual** to stop using the order in this chat.
-   **Disable** in the Library removes the order. Chats still requesting it need a manual choice
-   or a new order.
+1. Open the model picker and choose **Edit…** next to **Fallback order**. You can also use
+   **Edit order** in **Library › Accounts & limits**.
+2. Choose **Add a fallback…** to include a coding-agent login or a specific model on a provider's
+   API key. A login keeps the agent's model and effort. A specific model can receive the conversation
+   in a fresh session. Include only connections you trust with the history.
+3. Drag a row or use the arrows. On a handle, press Space, move with the arrow keys, and press Space
+   to drop or Escape to cancel. Each change saves immediately for every chat on the order.
+   **Undo** restores the previous order.
+4. Choose **Go to the next** or **Stop and ask me**. **Check again** updates the preview.
+   If Filament asks, review what the next connection will receive before you continue.
+   Paid use always needs separate approval.
+5. In the model picker, press **Fallback order** to pin this chat to one connection or return
+   to the order. A turn in progress keeps its account.
 
 **Backups** controls a route’s own backups. Filament checks the route, model, effort, Codex Speed,
 permissions and current plan readings before sending. It can skip an unavailable account. It stays on

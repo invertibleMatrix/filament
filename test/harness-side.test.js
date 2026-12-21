@@ -1225,7 +1225,7 @@ describe("Side: the view", () => {
     assert.deepEqual([btwOf("/btw why?"), btwOf("  /BTW  two\nlines "), btwOf("/btw"), btwOf("/btw   "), btwOf("/btween"), btwOf("say /btw x"), btwOf("")], ["why?", "two\nlines", "", "", null, null, null]);
     assert.match(BTW_USAGE, /^\/btw needs your question after it: \/btw <question>\./);
     const composer = readFileSync(new URL("../src/ui/harness/composer/composer.js", import.meta.url), "utf8");
-    const send = composer.slice(composer.indexOf('const send = (modifier, asWritten = false, own = false, by = "click") => {'), composer.indexOf('ta.addEventListener("input"'));
+    const send = composer.slice(composer.indexOf('const send = (modifier, asWritten = false, own = false, by = "click", fallback = null) => {'), composer.indexOf('ta.addEventListener("input"'));
     const at = send.indexOf("const side = onSide ? btwOf(text) : null;");
     assert.ok(at > 0 && at < send.indexOf("cb.onAsk(") && at < send.indexOf("cb.onSend("), "first of the send's ways");
     assert.match(send, /if \(onSide && side != null\) \{\n      if \(!side\) return void cb\.onToast\?\.\(BTW_USAGE\);/, "with no words the draft stays, and the page says what to type");

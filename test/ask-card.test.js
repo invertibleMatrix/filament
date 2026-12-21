@@ -1256,7 +1256,7 @@ describe("the card a switch asks with", () => {
     // of 11-27) —, then the message past the card.
     assert.match(app, /async function roomAndSend\(chat, turn, room\) \{[^]*?made = await compactNow\(chat, \{ \.\.\.room, sending: true, message: againContent\(turn\) \}\);[^]*?return await sendAsked\(chat, turn, \{ sendAsIs: true \}\);/);
     assert.match(app, /\.\.\.\(onceTurnEnds \? \{ onceTurnEnds: true \} : \{\}\), \.\.\.\(by \? \{ by \} : \{\}\), \.\.\.\(sending \? \{ sending: true, \.\.\.\(message \? \{ message \} : \{\}\) \} : \{\}\) \} \}\);/, "the compaction asks the server as the model that answered last, its message to follow, and weighed");
-    assert.match(app, /overrules = \[\], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null, why = noRefusal\(\) \} = \{\}\) \{/);
+    assert.match(app, /overrules = \[\], carry = null, fallback = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null, why = noRefusal\(\) \} = \{\}\) \{/);
     assert.match(app, /overrules: overrulesSent\(overrules\),\s+carry,/);
     const api = readFileSync("src/ui/harness/lib/api.js", "utf8");
     assert.match(api, /\.\.\.\(carry \? \{ carry \} : \{\}\)/);

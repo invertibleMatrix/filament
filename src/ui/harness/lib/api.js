@@ -225,11 +225,11 @@ export const viaHeader = (via) =>
  * `take`: sent as the person acts in this tab, into the session on screen (lib/tab.js `takeNow`, read as the send goes): it
  * takes the session over. A queued send of a chat not shown takes nothing.
  * `card`: with a press (`allow`), the call the card pressed on waits on: the press answers that card or nothing.
- * @param {{ chainId: string, content: any, sendId?: string | null, permissions?: string | null, allow?: boolean | null, card?: string | null, modeSwitch?: boolean, settingsPatch?: any, load?: string | null, sendAsIs?: boolean, overrules?: any[], carry?: string | null, use?: string[], flow?: boolean, plan?: boolean, thread?: boolean, continues?: number | null, via?: { row: string, by: string } | null, take?: boolean, signal: AbortSignal,
+ * @param {{ chainId: string, content: any, sendId?: string | null, permissions?: string | null, allow?: boolean | null, card?: string | null, modeSwitch?: boolean, settingsPatch?: any, load?: string | null, sendAsIs?: boolean, overrules?: any[], carry?: string | null, fallback?: any, use?: string[], flow?: boolean, plan?: boolean, thread?: boolean, continues?: number | null, via?: { row: string, by: string } | null, take?: boolean, signal: AbortSignal,
  *   onHeaders?: (requestId: string | null, marks: { settingsHash: string | null, boundary: string | null, status: number, cardKind: string | null, runEvents: boolean, run: boolean, deliveries: number, asking: number, shellExits: number, shellWatch: number, shellWake: number, shellIdle: number, shellCancel: number, use: number, flow: boolean, plan: boolean, planCard: boolean, side: boolean, flowStarts: number, flowNews: number, letters: number, rewindNote: boolean, goalHalt: boolean, goalRefused: boolean, turn: number | null, goesOn: number | null }) => void,
  *   onEvent: (j: any, reply: any) => void, onRunEvent?: (e: any) => void }} o
  */
-export async function postTurn({ chainId, content, sendId = null, permissions = null, allow = null, card = null, modeSwitch = false, settingsPatch = null, load = null, sendAsIs = false, overrules = [], carry = null, use = [], flow = false, plan = false, thread = false, continues = null, via = null, take = !!chainId && takeNow() === chainId, signal, onHeaders, onEvent, onRunEvent }) {
+export async function postTurn({ chainId, content, sendId = null, permissions = null, allow = null, card = null, modeSwitch = false, settingsPatch = null, load = null, sendAsIs = false, overrules = [], carry = null, fallback = null, use = [], flow = false, plan = false, thread = false, continues = null, via = null, take = !!chainId && takeNow() === chainId, signal, onHeaders, onEvent, onRunEvent }) {
   const res = await fetch(`/api/sessions/${encodeURIComponent(chainId)}/turns`, {
     method: "POST",
     // When the page sent it: the record holds the gap to the route's own stamp (BUG-19, F3 item 17).
@@ -245,6 +245,7 @@ export async function postTurn({ chainId, content, sendId = null, permissions = 
       ...(permissions ? { permissions } : {}),
       ...(typeof allow === "boolean" ? { allow, ...(card ? { card } : {}) } : {}),
       ...(modeSwitch ? { modeSwitch: true } : {}),
+      ...(fallback ? { fallback } : {}),
       ...(settingsPatch ? { settingsPatch } : {}),
       ...(load ? { load } : {}),
       ...(sendAsIs ? { sendAsIs: true } : {}),

@@ -36,7 +36,9 @@ import { addressed, askDraft, leadingTags, unknownTagsPast } from "../lib/agent-
 import { BTW_USAGE, btwOf } from "../lib/side.js";
 import { CRAFT_USAGE, craftOf } from "../lib/craft.js";
 import { sourceWords, sourceOfKnob, agentTakesWords, compactionCardOf, steerForkOf } from "../lib/labels.js";
-import { awayKeys, putAway } from "../../lib/accounts.js";
+import { approveFallback, carryWords } from "../lib/account-order.js";
+import { changePaidUse } from "../lib/paid-use.js";
+import { awayKeys, putAway, whenWords, paymentExpiry } from "../../lib/accounts.js";
 import { prefs } from "../prefs.js";
 import { comboOf, composerKeys } from "../shortcuts.js";
 import { WORDS } from "../lib/words.js";
@@ -61,7 +63,7 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
 
 /**
  * @param {HTMLElement} host
- * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "veto", o?: { queued?: boolean, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, modeSwitch?: boolean, via?: import("./queue.js").SendVia, why?: { said: string, again: boolean } }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
+ * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "veto", o?: { queued?: boolean, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, fallback?: any, modeSwitch?: boolean, via?: import("./queue.js").SendVia, why?: { said: string, again: boolean } }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
  *   onSettingChange?: (path: string, value: any | null) => void, onSettingsWrite?: (change: { patch?: any, unset?: string[] }) => void | Promise<boolean>, onLive?: () => void, onDraft?: () => void, onHeldChange?: () => void, newChatEffort?: () => string | null, newChatCodexSpeed?: () => string | undefined, lastSpeed?: (upstream: string) => any, newChatEffortBy?: () => string | null, onTakeOver?: () => void,
  *   onForgetRule?: (rule: import("./mode.js").RuleRow) => void, onModel?: (name: string) => void,
  *   onPickMeta?: (card: any) => void, onClearMeta?: () => void, onOpenWorkers?: () => void,
@@ -146,6 +148,7 @@ export function createComposer(host, cb) {
     includeOrchestrators: true,
     accountChoice: () => accountChoice(),
     automatic: () => !!orderAgent(),
+    fallback: () => viewSettings?.fallbackActive || null,
     onPick: (f) => pickFamily(f),
     onUseDefault: () => { markModel(); cb.onSettingChange?.("model.name", null); },
     onPickMeta: (card) => cb.onPickMeta?.(card),
@@ -343,6 +346,7 @@ export function createComposer(host, cb) {
     if (session && (!eff || !cb.onSettingsWrite)) return null;
     const name = model.name();
     const automatic = orderAgent();
+    const onOrder = session ? eff?.fallbackOrder === true : chat.held?.["model.fallbackOrder"] !== false;
     const recovery = session ? eff?.accountRecovery : chat.held?.["model.accountRecovery"];
     const tune = session ? null : tuningNow()?.tuning;
     const order = () => {
@@ -353,27 +357,34 @@ export function createComposer(host, cb) {
     };
     const before = order();
     return {
-      session, automatic, recovery, model: session && eff?.name || name,
+      session, automatic, recovery, onOrder, upstream: model.family()?.upstream, model: session && eff?.name || name,
       effort: tune?.effort, codexSpeed: tune?.codexSpeed,
-      async save(agent, resume, policy) {
+      async save(agent, resume, policy, target) {
         const latest = accountChoice();
         const now = order();
         if (!latest || chat !== currentChat() || session !== latest.session || name !== model.name() ||
-            automatic !== latest.automatic || recovery !== latest.recovery || (agent && (before.route !== now.route ||
+            onOrder !== latest.onOrder || automatic !== latest.automatic || recovery !== latest.recovery || (agent && (before.route !== now.route ||
               (before.policy !== now.policy && JSON.stringify(policy) !== now.policy)))) {
           cb.onToast?.("The chat or account choice changed. Open the model picker again.");
           return false;
         }
+        const pin = target && (target.model !== name || target.effort != null);
+        const change = { fallbackOrder: !!agent, ...(pin && { name: target.model, effort: target.effort ?? null }) };
         if (session) {
-          return await cb.onSettingsWrite?.(agent ? { patch: { model: { fallbackOrder: true, accountRecovery: resume } } }
-            : { patch: { model: { fallbackOrder: false } }, unset: ["model.accountRecovery"] }) !== false;
+          return await cb.onSettingsWrite?.({ patch: { model: change }, ...(!agent && { unset: ["model.accountRecovery"] }) }) !== false;
         }
         chat.held ??= {};
-        chat.model = name;
+        chat.model = pin ? target.model : name;
         chat.held["model.fallbackOrder"] = !!agent;
         if (agent && resume) chat.held["model.accountRecovery"] = true;
-        else delete chat.held["model.accountRecovery"];
-        model.set(name);
+        else if (!agent) delete chat.held["model.accountRecovery"];
+        model.set(chat.model);
+        if (pin) {
+          markModel();
+          cb.onSettingChange?.("model.name", target.model);
+          pickNewEffort(true, target.effort ?? null);
+          repaintTuning();
+        }
         cb.onHeldChange?.();
         return true;
       },
@@ -739,8 +750,9 @@ export function createComposer(host, cb) {
    *   ⌄ menu item does what it says
    * @param {"key" | "click"} [by]  pressed with a key (the send key, the veto key) or clicked (the button, a row of the
    *   ⌄ menu): said with the row it goes by while a turn runs (`via`, the owner's of 11-09)
+   * @param {any} [fallback]  the exact switch confirmed on this chat’s Go on button
    */
-  const send = (modifier, asWritten = false, own = false, by = "click") => {
+  const send = (modifier, asWritten = false, own = false, by = "click", fallback = null) => {
     if (shut()) return;
     const text = ta.value.trim();
     const files = atts.list();
@@ -882,7 +894,7 @@ export function createComposer(host, cb) {
       return;
     }
     const sentFrom = cb.getChat();
-    Promise.resolve(cb.onSend(text, files, modifier, { overrules, ...(via ? { via } : {}) })).then(
+    Promise.resolve(cb.onSend(text, files, modifier, { overrules, ...(fallback && { fallback }), ...(via ? { via } : {}) })).then(
       (ok) => {
         // Refused: back in the box, before what it holds by then — another message refused, words typed since.
         if (ok === false) backInBox(text, files, overrules, sentFrom);
@@ -1100,6 +1112,7 @@ export function createComposer(host, cb) {
     sessionMain.classList.toggle("hidden", !hasSession);
     const s = view?.settings || {};
     viewSettings = hasSession ? s : null;
+    paintPaid();
     paintAccountStop();
     if (!hasSession) {
       model.setMeta(currentChat()?.meta || null);
@@ -1285,7 +1298,7 @@ export function createComposer(host, cb) {
     readOnlyBar.classList.toggle("hidden", !readOnly || off);
     ta.setAttribute("contenteditable", off ? "false" : "true");
     ta.setAttribute("aria-readonly", off ? "true" : "false");
-    for (const el of [addBtn, mode.el, model.el, effort.el, sendBtn, modBtn, forceBtn, stopBtn]) el.style.display = off ? "none" : "";
+    for (const el of [addBtn, mode.el, model.el, effort.el, paid, sendBtn, modBtn, forceBtn, stopBtn]) el.style.display = off ? "none" : "";
     paintPlaceholder();
     paintSendWords();
   };
@@ -1344,9 +1357,54 @@ export function createComposer(host, cb) {
   let planNotice = null;
   /** The notices put away, oldest first. */
   const away = () => awayKeys(store.get(PLAN_AWAY_KEY));
+  const paid = h("button", { type: "button", class: "ghost sm fallback-paid hidden", "data-writes": "", onclick: async () => {
+    const active = viewSettings?.fallbackActive;
+    if (!active?.payment || paid.disabled || shut() || readOnly) return;
+    paid.disabled = true;
+    try {
+      const row = { upstream: active.upstream, label: active.upstream, priority: { payment: active.payment } };
+      const revoked = await changePaidUse(/** @type {import("../../lib/accounts.js").AgentRow} */ (row), true, {});
+      if (revoked) {
+        cb.onToast?.(revoked.note);
+        if (viewSettings?.fallbackActive?.upstream === active.upstream) viewSettings.fallbackActive.payment = null;
+        paintPaid();
+      }
+    } catch (e) { cb.onToast?.(e instanceof Error ? e.message : String(e)); }
+    finally { paid.disabled = false; }
+  } });
+  let paidTimer;
+  function paintPaid() {
+    clearTimeout(paidTimer);
+    const now = Date.now();
+    const active = viewSettings?.fallbackActive;
+    const until = paymentExpiry(active?.payment, now);
+    const left = until ? until - now : 0;
+    paid.classList.toggle("hidden", left <= 0 || readOnly);
+    if (left <= 0 || readOnly) return;
+    paid.textContent = `Paid · ${Math.ceil(left / 60000)} min · Revoke`;
+    paid.title = `Revoke paid use on ${active.upstream} for all chats`;
+    paidTimer = setTimeout(paintPaid, Math.min(left, 60000));
+  }
   const accountWords = h("span", { class: "plan-words" });
+  const goOn = h("button", { class: "plan-more fallback-go", type: "button", onclick: async () => {
+    const chat = currentChat();
+    const q = chat?.accountStop;
+    const same = () => {
+      const files = atts.list();
+      return chat === currentChat() && !live && q === chat?.accountStop && ta.value.trim() === q.text &&
+        files.length === q.files.length && files.every((file, i) => file === q.files[i]) && !shut() && !readOnly;
+    };
+    if (!q?.confirm || !same()) return;
+    goOn.setAttribute("disabled", "");
+    try {
+      if (q.next.paid && !q.next.allowed && !await approveFallback(q.next)) return;
+      if (same()) send("normal", true, false, "click", q.confirm);
+    } catch (e) {
+      cb.onToast?.(e instanceof Error ? e.message : String(e));
+    } finally { goOn.removeAttribute("disabled"); }
+  } });
   const accountBar = h("div", { class: "account-stop plan-bar hidden", role: "status" },
-    accountWords,
+    accountWords, goOn,
     h("button", { class: "plan-more review-accounts", type: "button", onclick: () => model.openAccounts() }, "Review accounts…"),
     h("button", { class: "plan-more choose-model", type: "button", onclick: () => model.open() }, "Pick model…"),
     h("button", { class: "plan-more wait-account", type: "button", title: "Keep the draft until you send it",
@@ -1360,7 +1418,15 @@ export function createComposer(host, cb) {
     const stopped = currentChat()?.accountStop && effModel()?.fallbackOrder === true && !shut() && !readOnly;
     accountBar.classList.toggle("hidden", !stopped);
     if (!stopped) return;
-    const words = "No eligible account. Your draft is here until you send it." + (atts.list().length ? " Files stay in this tab until reload." : "");
+    const q = currentChat().accountStop;
+    const name = r => accounts.find(a => a.upstream === r.upstream)?.label || r.upstream;
+    const next = q.next && [name(q.next), q.next.model].filter(Boolean).join(" · ");
+    goOn.hidden = !next || q.text !== ta.value.trim() || q.files.length !== atts.list().length ||
+      atts.list().some((file, i) => file !== q.files[i]);
+    if (next) goOn.textContent = q.next.paid && !q.next.allowed ? `Review paid use on ${name(q.next)}…` : `Go on with ${name(q.next)}`;
+    const words = (next ? [q.ranOut?.reason ? `${name(q.ranOut)} is out of room${q.until ? " until " + whenWords(q.until, Date.now()) : ""}.` : "",
+      `Next in your order · ${next}.`, carryWords(q.carry), goOn.hidden ? "Send the changed draft to check again." : ""].filter(Boolean).join(" ") :
+      "No eligible account. Your draft is here until you send it.") + (atts.list().length ? " Files stay in this tab until reload." : "");
     if (accountWords.textContent !== words) accountWords.textContent = words;
   };
   const planWords = h("span", { class: "plan-words" });
@@ -1415,6 +1481,7 @@ export function createComposer(host, cb) {
     mode.el,
     h("span", { class: "grow" }),
     barSlot,
+    paid,
     model.el,
     effort.el,
     sendBtn,

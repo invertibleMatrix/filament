@@ -618,6 +618,7 @@ export function cardStands(turns, turn) {
 /** Account news can arrive before the transcript read that it supersedes.
  * @param {any} turn @param {any} row */
 export function takeAccountReceipt(turn, row) {
+  if (row.fallbackMove) turn.fallbackMove = row.fallbackMove;
   if (row.accountChoice) turn.accountChoice = row.accountChoice;
   if (row.accountRecoveryOf) turn.accountRecoveryOf = row.accountRecoveryOf;
   const saved = turn.accountRecovery;
@@ -889,6 +890,7 @@ export function transcriptTurns(transcript, was = null) {
       client: t.client || null,
       clientLabel: t.clientLabel || null,
       facts: t.facts || null,
+      ...(t.fallbackMove ? { fallbackMove: t.fallbackMove } : {}),
       ...(t.accountChoice ? { accountChoice: t.accountChoice } : {}),
       ...(t.accountRecovery ? { accountRecovery: t.accountRecovery } : {}),
       ...(t.accountRecoveryOf ? { accountRecoveryOf: t.accountRecoveryOf } : {}),

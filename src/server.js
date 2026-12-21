@@ -1319,6 +1319,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
   });
   codexBridge.onOffers = noteCodexOffers;
+  const firstListings = new Map();
+  /** @param {string} id */
+  function firstListing(id) {
+    const up = findUpstream(config.get(), id);
+    if (!isAgentUpstream(up) || up.discoverModels === false || listed(id)?.count) return;
+    if (!firstListings.has(id)) firstListings.set(id, askAgent(id).finally(() => firstListings.delete(id)));
+    return firstListings.get(id);
+  }
   // More than one account per coding agent (HarnessV3-ACP AC3-7): accounts added, renamed and removed, and signed in
   // and out in each agent's own way, in a terminal or on the agent's page; the open pages hear each change as
   // `accounts`. Where an agent doesn't say who it runs as itself — Codex and Cursor's SDK always do, an ACP agent as its
@@ -2510,10 +2518,18 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const accountRoute = createAccountRoutes(accountReads);
   const sessions = createSessions({
     fallbackPins,
-    fallback: createFallback({ ...accountReads, lastSuccess: (id) => health.state.get(id)?.lastOkAt || 0, wall: (id, sent) => {
-      const w = wallFor(id, sent);
-      return w ? { why: wallWords(w, id), until: w.until ?? null } : null;
-    } }),
+    fallback: createFallback({
+      ...accountReads,
+      fresh: async ids => {
+        await Promise.all(ids.map(firstListing));
+        return modelBook.fresh();
+      },
+      lastSuccess: (id) => health.state.get(id)?.lastOkAt || 0,
+      wall: (id, sent) => {
+        const w = wallFor(id, sent);
+        return w ? { why: wallWords(w, id), until: w.until ?? null } : null;
+      },
+    }),
     accountRoute,
     memory,
     config,

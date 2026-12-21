@@ -1382,6 +1382,40 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
   const { page, send, type } = chromePage("<body>Ready</body>", "document.body?.innerText === 'Ready'");
   const visible = (expr, what) => until(() => page(expr).catch(() => false), what);
 
+  test("the next provider needs a press and the handoff is recorded after a reload", async t => {
+    const { app, id, logs } = await chat(t, { order: priority, spent: ["codex-personal"] });
+    const { order } = await (await app.api("/api/fallback-order")).json();
+    const next = { ...order, then: "ask", rows: [
+      { upstream: "codex-personal", model: null }, { upstream: "codex-work", model: "codex-work/gpt-6-astra" },
+    ] };
+    const saved = await app.api("/api/fallback-order", { method: "PUT", body: { was: order, order: next } });
+    assert.equal(saved.status, 200, await saved.clone().text());
+    const settings = await app.api("/api/sessions/" + id + "/settings", {
+      method: "PATCH", body: { patch: { model: { fallbackOrder: true } } },
+    });
+    assert.equal(settings.status, 200, await settings.clone().text());
+    await send("Page.navigate", { url: app.url + "/ui/harness.html#/task/" + id });
+    await visible("document.querySelector('.model-chip')?.innerText.includes('Astra')", "model ready");
+    const input = "document.querySelector('.composer-input')";
+    const go = "document.querySelector('.account-stop .fallback-go')";
+    await page(input + ".focus()");
+    await type("confirm once");
+    await page("document.querySelector('.composer-bar .send').click()");
+    await visible(go + "?.offsetWidth", "fallback choice");
+    assert.equal(await page(input + ".value"), "confirm once");
+    assert.deepEqual(promptCounts(logs), [0, 0]);
+    await page(input + ".focus()");
+    await page(input + ".dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+    await visible(go + "?.offsetWidth && " + input + ".value === 'confirm once'", "same choice again");
+    assert.deepEqual(promptCounts(logs), [0, 0]);
+    await page(go + ".click()");
+    await until(() => promptCounts(logs)[1] === 1, "one approved send");
+    await visible("document.querySelector('.composer-bar .send')?.offsetWidth", "reply ready");
+    await send("Page.reload");
+    await visible("document.querySelector('.fallback-move')?.innerText.includes('codex-work')", "recorded handoff");
+    assert.deepEqual(promptCounts(logs), [0, 1]);
+  });
+
   for (const mode of ["manual", "paused", "continued"]) test("an interrupted tool call has no replay actions when " + mode, async (t) => {
     const automatic = mode !== "manual";
     const continued = mode === "continued";

@@ -452,7 +452,7 @@ describe("the page's wiring", () => {
   // (fails before: yes — the worktree plan's Phase 3 item 3: files typed while a turn ran stayed in the box ("attachments
   // wait for the next turn"), Add to queue and Send now left them behind, and a drained message the page refused was lost)
   test("while a turn runs a message with files is queued whole, Add to queue and Send now take the files, the drain loses none", () => {
-    const send = composer.slice(composer.indexOf('const send = (modifier, asWritten = false, own = false, by = "click") => {'), composer.indexOf('ta.addEventListener("input"'));
+    const send = composer.slice(composer.indexOf('const send = (modifier, asWritten = false, own = false, by = "click", fallback = null) => {'), composer.indexOf('ta.addEventListener("input"'));
     // (fails before: yes — found by hand in the browser: with a turn running, the hint under a draft to PM read "Enter
     // steers · Ctrl+Enter vetoes", and Enter asked PM)
     assert.match(composer, /hintEl\.textContent = on && asking \? `\$\{key\} asks · the running turn goes on · the Stop button stops`\n\s+(\/\/[^\n]*\n\s*)*: overruling\(\)\.length && !asking \? [^\n]*\n\s+: on\n/, "the hint says what Enter does to a draft that is the agents' — first");
@@ -594,7 +594,7 @@ describe("the page's wiring", () => {
     const drain = composer.slice(composer.indexOf("const drain = () => {"), composer.indexOf("const doneChars = "));
     assert.match(drain, /cb\.onSend\(queuedText\(next\), queuedFiles\(next\), "normal", \{ queued: true, overrules: queuedOverrules\(next\), \.\.\.queuedAnswer\(next\), \.\.\.queuedVia\(next\), why \}\)/, "the drain says the message is the queue's");
     assert.match(composer, /onSteer: \(it\) => \{[\s\S]*?cb\.onSend\(queuedText\(it\), \[\], "normal", \{ queued: true, overrules: queuedOverrules\(it\), \.\.\.queuedAnswer\(it\), /, "so does a row's Steer");
-    assert.match(app, /onSend: \(text, attachments, modifier, o\) => sendMessage\(text, attachments, modifier, \{ modeSwitch: o\?\.modeSwitch === true, queued: o\?\.queued === true, overrules: o\?\.overrules \|\| \[\], sendAsIs: o\?\.sendAsIs === true, carry: o\?\.carry \|\| null, boxed: o\?\.queued !== true, fresh: o\?\.queued !== true, via: o\?\.via \|\| null, why: o\?\.why \}\),/);
+    assert.match(app, /onSend: \(text, attachments, modifier, o\) => sendMessage\(text, attachments, modifier, \{ modeSwitch: o\?\.modeSwitch === true, queued: o\?\.queued === true, overrules: o\?\.overrules \|\| \[\], sendAsIs: o\?\.sendAsIs === true, carry: o\?\.carry \|\| null, fallback: o\?\.fallback \|\| null, boxed: o\?\.queued !== true, fresh: o\?\.queued !== true, via: o\?\.via \|\| null, why: o\?\.why \}\),/);
     const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
     assert.match(send, /^async function sendMessage\(text, attachments, modifier, \{ [^}]*queued = false[^}]*\} = \{\}\)/);
     // A waiting row's send is said to wait on its row again (live-topic-page.test.js drives it).
@@ -722,7 +722,7 @@ describe("the page's wiring", () => {
 
   test("a send for a chat not shown is that chat's own: its model and folder, none of the box's, the read-only rule the shown chat's alone; the transcript, the composer and the title left to the chat shown", () => {
     const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
-    assert.match(send, /queued = false, overrules = \[\], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null, why = noRefusal\(\) \} = \{\}\)/);
+    assert.match(send, /queued = false, overrules = \[\], carry = null, fallback = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null, why = noRefusal\(\) \} = \{\}\)/);
     assert.match(send, /let chat = away \|\| chatOf\(state\.currentId\);/);
     assert.match(send, /if \(!away && followsStill\(\)\) return refuse\(readOnlyWords\(\)\);/);
     assert.match(send, /const ready = away \? readyAway\(chat, why\) : await readySession\(chat, \{ opens: fresh, why \}\);/);

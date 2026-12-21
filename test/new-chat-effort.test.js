@@ -52,10 +52,17 @@ const box = (defaults) => {
 
 // (fails before: yes — the owner's of 12-19, one Fallback order for every chat: a new chat started on one account
 // alone, and a model picked ended Automatic)
+const settledOrder = () => new Promise(done => setImmediate(done));
+const listedOrder = (/** @type {string} */ url) => {
+  if (url.endsWith("/models?all=1")) return { models: [{ id: "a/opus", upstream: "a" }, { id: "b/opus", upstream: "b" }] };
+  if (url.endsWith("/fallback-order")) return { order: { rows: ["a", "b"].map(upstream => ({ upstream, model: null })) } };
+  return null;
+};
+
 test("a new chat starts on the Fallback order, keeps it through a model pick, and can run on one account alone", async (t) => {
   const element = g.HTMLElement;
   const fetch = g.fetch;
-  g.fetch = async () => ({ ok: true, status: 200, json: async () => ({ chosen: { upstream: "a" }, rows: [{ upstream: "a", billing: "plan" }] }) });
+  g.fetch = async url => ({ ok: true, status: 200, json: async () => listedOrder(url) || ({ chosen: { upstream: "a" }, rows: [{ upstream: "a", billing: "plan" }] }) });
   t.after(() => { g.fetch = fetch; });
   g.HTMLElement = doc.document.body.constructor;
   t.after(() => { if (element === undefined) delete g.HTMLElement; else g.HTMLElement = element; });
@@ -69,16 +76,14 @@ test("a new chat starts on the Fallback order, keeps it through a model pick, an
   b.c.openModel();
   const pick = page.querySelector(".mp-account");
   assert.ok(pick);
-  assert.match(pick.textContent, /Automatic/);
+  assert.match(pick.textContent, /Fallback order/);
   pick.dispatch("click");
+  await settledOrder();
   const sheet = page.querySelector(".zc-dialog");
-  assert.deepEqual(sheet.querySelectorAll(".acl-name").map((r) => r.textContent), ["1. Home", "2. Office"]);
-  const recovery = sheet.querySelector(".mp-recovery");
-  assert.equal(recovery.checked, false);
-  recovery.checked = true;
-  sheet.querySelectorAll(".zc-dialog-foot button").at(-1).dispatch("click");
-  await new Promise((done) => setImmediate(done));
-  assert.deepEqual(b.now().body.settings?.model, { fallbackOrder: true, accountRecovery: true });
+  assert.match(sheet.textContent, /Home → Office/);
+  sheet.querySelector(".fb-pin").dispatch("click");
+  await settledOrder();
+  assert.deepEqual(b.now().body.settings?.model, { fallbackOrder: true });
   assert.match(page.querySelector(".model-name").textContent, /Automatic/);
   b.chat.meta = "orchestrator";
   b.chat.metaPinsModel = true;
@@ -87,11 +92,12 @@ test("a new chat starts on the Fallback order, keeps it through a model pick, an
   delete b.chat.metaPinsModel;
   b.c.openModel();
   page.querySelector(".mp-row").dispatch("click");
-  assert.deepEqual(b.now().body.settings?.model, { fallbackOrder: true, accountRecovery: true }, "a model picked keeps the order");
+  assert.deepEqual(b.now().body.settings?.model, { fallbackOrder: true }, "a model picked keeps the order");
   b.c.openModel();
   page.querySelector(".mp-account").dispatch("click");
-  const buttons = page.querySelectorAll(".zc-dialog-foot button");
-  buttons.find((/** @type {any} */ button) => button.textContent === "Use manual").dispatch("click");
+  await settledOrder();
+  const buttons = page.querySelectorAll(".fb-pin");
+  buttons.find((/** @type {any} */ button) => button.textContent === "Only Home").dispatch("click");
   await new Promise((done) => setImmediate(done));
   assert.deepEqual(b.now().body.settings?.model, { fallbackOrder: false });
   assert.doesNotMatch(page.querySelector(".model-name").textContent, /Automatic/);
@@ -111,7 +117,8 @@ test("an exhausted order can be saved for later, but a stale preview cannot chan
   t.after(() => { g.fetch = fetch; if (element === undefined) delete g.HTMLElement; else g.HTMLElement = element; });
   let stale = true;
   let checks = 0;
-  g.fetch = async () => {
+  g.fetch = async url => {
+    if (listedOrder(url)) return { ok: true, status: 200, json: async () => listedOrder(url) };
     checks++;
     return { ok: true, status: 200, json: async () => stale
       ? { rows: [], error: "The account settings changed." }
@@ -124,9 +131,9 @@ test("an exhausted order can be saved for later, but a stale preview cannot chan
   b.c.openModel();
   page.querySelector(".mp-account").dispatch("click");
   const sheet = page.querySelector(".zc-dialog");
-  sheet.querySelector(".mp-recovery").checked = true;
-  const use = sheet.querySelectorAll(".zc-dialog-foot button").at(-1);
-  use.dispatch("click");
+  await settledOrder();
+  const use = () => sheet.querySelector(".fb-pin");
+  use().dispatch("click");
   await new Promise((done) => setImmediate(done));
   assert.match(sheet.textContent, /settings changed/);
   assert.equal(b.now().body.settings, undefined, "as it starts");
@@ -136,11 +143,11 @@ test("an exhausted order can be saved for later, but a stale preview cannot chan
   await new Promise((done) => setImmediate(done));
   assert.match(sheet.textContent, /Plan exhausted/);
   const before = checks;
-  use.dispatch("click");
+  use().dispatch("click");
   again.dispatch("click");
   await new Promise((done) => setImmediate(done));
   assert.equal(checks, before + 1);
-  assert.deepEqual(b.now().body.settings?.model, { fallbackOrder: true, accountRecovery: true });
+  assert.deepEqual(b.now().body.settings?.model, { fallbackOrder: true });
 });
 
 test("restoring a draft keeps its Fallback order choice through a backing model picked", () => {
@@ -163,6 +170,7 @@ test("a saved chat can preview the order, end Automatic or reject an edit opened
   /** @type {any[]} */
   const writes = [], reads = [];
   g.fetch = async (url, init) => {
+    if (!init.body) return { ok: true, status: 200, json: async () => listedOrder(url) };
     reads.push([url, JSON.parse(init.body)]);
     return { ok: true, status: 200, json: async () => ({ active: true, chosen: { upstream: "b" }, rows: [
       { upstream: "a", reason: "Plan spent" }, { upstream: "b", billing: "plan" },
@@ -182,28 +190,30 @@ test("a saved chat can preview the order, end Automatic or reject an edit opened
     return page.querySelector(".zc-dialog");
   };
   const sheet = open();
-  assert.ok(sheet.querySelector(".mp-recovery").checked);
+  assert.equal(model.accountRecovery, true);
   await new Promise((done) => setImmediate(done));
   assert.deepEqual(reads, [["/api/account-priorities/claude-code/preview", { session: "saved", model: "a/opus", was: priority.policy }]]);
   assert.match(sheet.textContent, /Next turn · Office/);
   assert.match(sheet.textContent, /Plan spent/);
   assert.equal(writes.length, 0);
-  sheet.querySelectorAll(".zc-dialog-foot button")[1].dispatch("click");
+  sheet.querySelectorAll(".fb-pin")[1].dispatch("click");
   await new Promise((done) => setImmediate(done));
   assert.deepEqual(writes, [{ patch: { model: { fallbackOrder: false } }, unset: ["model.accountRecovery"] }]);
   const next = open();
   chat.chainId = "another";
-  next.querySelectorAll(".zc-dialog-foot button").at(-1).dispatch("click");
+  await settledOrder();
+  next.querySelector(".fb-pin").dispatch("click");
   await new Promise((done) => setImmediate(done));
   assert.equal(writes.length, 1);
-  assert.match(next.textContent, /wasn’t saved/);
+  assert.match(next.textContent, /chat or model changed/);
   next.querySelector(".zc-dialog-x").dispatch("click");
   const stale = open();
   c.setAccounts(/** @type {any} */ (accounts.map((a) => ({ ...a, priority: { ...priority, policy: { order: ["b"] } } }))));
-  stale.querySelectorAll(".zc-dialog-foot button").at(-1).dispatch("click");
+  await settledOrder();
+  stale.querySelector(".fb-pin").dispatch("click");
   await new Promise((done) => setImmediate(done));
   assert.equal(writes.length, 1, "an order changed while the picker was open needs review");
-  assert.match(stale.textContent, /wasn’t saved/);
+  assert.match(stale.textContent, /chat or model changed/);
 });
 
 describe("a new chat's effort (x84)", () => {

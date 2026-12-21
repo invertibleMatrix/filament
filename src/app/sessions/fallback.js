@@ -27,7 +27,7 @@ export function rowProblem(cfg, row) {
 }
 
 /** @param {{ read: () => Book, wall: (id: string, sent: string) => { why: string, until: number | null } | null,
- *   lastSuccess?: (id: string) => number, fresh?: () => Promise<any>, refresh?: (id: string) => Promise<any> }} deps */
+ *   lastSuccess?: (id: string) => number, fresh?: (ids: string[]) => Promise<any>, refresh?: (id: string) => Promise<any> }} deps */
 export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
   /** @param {{ model: any, marker?: any, unattended?: boolean, previous?: string | null }} input */
   const inspect = ({ model, marker, unattended, previous }) => {
@@ -103,7 +103,13 @@ export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
   return {
     inspect,
     async choose(input) {
-      if (fresh && fallbackRows(read().cfg).some((r) => isLogin(read().cfg, r.upstream))) await fresh();
+      if (fresh) {
+        const { cfg } = read();
+        const first = placeOfName(cfg, inner(input.marker?.from?.name || input.model.name))?.up;
+        const ids = new Set(fallbackRows(cfg).map(r => r.upstream).filter(id => isLogin(cfg, id)));
+        if (isAgentUpstream(first)) ids.add(first.id);
+        if (ids.size) await fresh([...ids]);
+      }
       const view = inspect(input);
       if (!refresh || !view.check.size) return view;
       await Promise.all([...view.check].map((id) => refresh(id)));

@@ -34,6 +34,7 @@ export const viewSettingsOf = (doc) => ({
   // The coding agent whose logins its turns walk on the Fallback order, as the server reads its model's route: the
   // model chip's Automatic, whether or not this page's catalogue lists the model.
   orderAgent: typeof doc.orderAgent === "string" ? doc.orderAgent : null,
+  ...(doc.fallbackActive ? { fallbackActive: doc.fallbackActive } : {}),
   ...(doc.knobs ? { knobs: doc.knobs } : {}),
 });
 
