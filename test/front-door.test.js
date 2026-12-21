@@ -223,6 +223,8 @@ describe("a model can answer (LD-D1)", () => {
       assert.equal(models.some((/** @type {any} */ m) => m.answers), signedIn);
     };
     assert.equal((await auth("check")).agent.account.signedOut, true);
+    // Codex is asked for its list as Filament starts, and answers in its own time.
+    await until(async () => (await read("models?all=1")).models.some((/** @type {any} */ m) => m.upstream === "cx"), "Codex's first list");
     await checkAvailability(false);
     await auth("sign-in", { way: "chatgpt-code" });
     await until(async () => (await read("agent-accounts")).agents[0]?.lastSignIn?.outcome === "signed-in", "test account signed in");
