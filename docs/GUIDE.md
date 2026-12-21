@@ -260,6 +260,22 @@ that installer's to write: if a crash came during its install, install it again.
 Quit the desktop app (its tray's menu → Quit; on a Mac, also **Filament › Quit Filament**, ⌘Q) where it started Filament, or stop the process. `Ctrl+C` in a terminal also works. On stop Filament
 closes its agents, finishes writing the request log and closes idle connections.
 
+### Machines
+
+Open **Settings › Machines** and select a computer in **Map** or **List**. The inspector shows both directions.
+You can change what that computer may do here. Choose **Change on** to open its settings for the other direction.
+**Unlink** revokes its incoming pairing here. A connection saved in the other direction is separate.
+
+Choose **Add a machine** or focus a machine and press **L**. You can also drag **+** between this computer and
+a peer. Make a one-time code on one computer and choose **Enter a code** on the other. Check the computer name
+before **Pair**. For a new full desktop pairing, leave the checkbox on to allow agents on the connecting computer
+to run chats and commands in projects there and use coding agent sign-ins. Clear it to pair just the app.
+Model and key access, browser access and acting without asking stay off for that agent link. A view-only code
+always stays view-only.
+
+**Show** reveals your tailnet name and pairing link on this page or under **Remote access**. **Hide** conceals
+them again, including the QR code.
+
 ### Remote access: this Filament from another machine
 
 Filament runs on one computer — the one with your projects, your keys and your agents' sign-ins — and another
@@ -300,7 +316,7 @@ the chats, the agents and the terminal run where Filament runs, and the other ma
 View-only under Pair with a code and press Make a code (or run `filament pair`, `--view` for view-only, where the desktop
 app is not running: while it runs, its window makes the code). The code is good for
 five minutes and one claim, and comes with a link for each address another machine reaches it at, each carrying the
-code: the tailnet's first, where Share on my tailnet is on, then one for each network address, which carries the
+code. The tailnet link comes first once you press **Show**. Each local network address carries the
 certificate's fingerprint too. Under each link is its QR code, for a phone's camera: a phone on your tailnet opens its
 link with no warning, while one on the network's address shows its browser's certificate warning first, the fingerprint
 in its details the one to compare. `filament pair` says that fingerprint where a network link is listed, and none for the

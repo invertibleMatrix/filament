@@ -758,6 +758,18 @@ const flowOver = (t, there, o = {}) => {
   return { flow, store, picked };
 };
 
+test("a new desktop link grants chats and coding agents only when requested at Pair", async (t) => {
+  const there = scripted();
+  const { flow } = flowOver(t, there);
+  const linked = await flow.set("m-mac", true, { pairing: true });
+  assert.equal(linked.on, true);
+  const d = there.devices.find(d => d.id === "d-agents-1");
+  assert.deepEqual(d?.grants, { agents: true, codingAgents: true, models: false, browser: false, unasked: false, full: false, copies: false });
+  const other = scripted();
+  await flowOver(t, other).flow.set("m-mac", true);
+  assert.deepEqual(other.devices.find(d => d.id === "d-agents-1")?.grants, { agents: true, models: false, browser: false });
+});
+
 // (fails before: yes — no flow minted another machine's agents' device or kept its token)
 test("main's switch with fakes: on mints the agents' device with the window's sign-in, keeps its token here, switches its grant there; off keeps the token; on again mints nothing; two presses mint once; Forget revokes there and lets the token go", async (t) => {
   const there = scripted();

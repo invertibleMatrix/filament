@@ -77,7 +77,7 @@ const pressCopy = (b) => b.attrs.onclick({ currentTarget: b });
  * promise the list's answer, made as it is asked, waits for before it lands (none: at once); `pairHold`, a code's.
  * @param {{ state?: Record<string, any>, devices?: any[], devicesRefused?: boolean, devicesFail?: () => boolean, devicesHold?: () => Promise<unknown> | null, pairHold?: () => Promise<unknown> | null, links?: string[], confirm?: boolean, skew?: number, codes?: { id: string, scope: string, leftMs: number }[],
  *   lan?: { enabled?: boolean, state: (cfg: { enabled: boolean, port: number }, fresh: boolean) => any, allow?: () => any, newKey?: () => any },
- *   tailnet?: { serve?: boolean, trustOwnLogin?: boolean, state: (cfg: { serve: boolean, trustOwnLogin: boolean, port: number }, fresh: boolean) => any, retry?: (cfg: any) => any }, app?: any, qr?: () => Promise<any>,
+ *   tailnet?: { serve?: boolean, trustOwnLogin?: boolean, state: (cfg: { serve: boolean, trustOwnLogin: boolean, port: number }, fresh: boolean) => any, retry?: (cfg: any) => any }, app?: any, machines?: boolean, qr?: () => Promise<any>,
  *   sshSetup?: (o: any) => unknown, machineMap?: (o: any) => any }} [o]
  *   `app`: the desktop app's bridge, where the page runs in it. `qr`: the QR encoder's load (none: the vendored one, at once).
  *   `sshSetup`: the setup sheet's opening, recorded
@@ -173,6 +173,12 @@ async function open(o = {}) {
       return { ok: true, closed: codes.length < before };
     }
     const one = /^\/remote\/devices\/([^?]+)(\?forget=1)?$/.exec(path);
+    if (one && method === "PATCH") {
+      const d = devices.find((d) => d.id === one[1]);
+      assert.ok(d);
+      d.grants = { ...d.grants, ...init.body.grants };
+      return { device: structuredClone(d) };
+    }
     if (one && method === "DELETE") {
       const id = decodeURIComponent(one[1]);
       if (one[2]) devices = devices.filter((d) => d.id !== id);
@@ -202,6 +208,7 @@ async function open(o = {}) {
     },
     go: (/** @type {string} */ p) => void went.push(p),
     app: o.app ?? null,
+    machines: o.machines,
     machineMap: o.machineMap,
     qr: o.qr ?? (async () => qrcode),
     ...(o.sshSetup ? { sshSetup: o.sshSetup } : {}),
@@ -237,9 +244,11 @@ async function open(o = {}) {
   };
 }
 
-test("Remote access sits under Filament after Connect other apps; its search rows are the rows it draws", () => {
+test("Machines and Remote access sit together under Filament after Connect other apps", () => {
   const ids = SECTIONS.map((s) => s.id);
-  assert.equal(ids.indexOf("remote"), ids.indexOf("connect") + 1);
+  assert.equal(ids.indexOf("machines"), ids.indexOf("connect") + 1);
+  assert.equal(ids.indexOf("remote"), ids.indexOf("machines") + 1);
+  assert.deepEqual(SECTIONS.find((s) => s.id === "machines"), { id: "machines", group: "Filament", label: "Machines", icon: "monitor" });
   assert.deepEqual(SECTIONS.find((s) => s.id === "remote"), { id: "remote", group: "Filament", label: "Remote access", icon: "globe" });
   assert.equal(PAGE_ROWS.remote, SEARCH_ROWS);
 });
@@ -670,9 +679,126 @@ const tsState = (cfg, more = {}) => ({
 });
 
 // (fails before: yes — nothing shared this Filament on a tailnet: tailscale serve was the person's to run by hand)
-test("On my tailnet: off, the switch names the address to be; on, its address with Copy, where its artifacts are, and Trust my own tailnet login; a code's links carry it", async () => {
+test("Machines joins the two directions by ID, changes grants only here and opens the other side there", async () => {
+  let reads = 0, adds = 0;
+  /** @type {string[][]} */
+  const opened = [];
+  /** @type {[string, boolean][]} */
+  const browser = [];
+  const p = await open({ machines: true, devices: [
+    { id: "d1", name: "Studio", kind: "browser", machine: "studio", scope: "full" },
+    { id: "a1", name: "Studio agents", from: "Studio", scope: "agent", of: "d1", grants: { agents: true } },
+  ], app: {
+    agentMachines: async () => ({ machines: [{ id: "studio", name: "Studio", ready: true }] }),
+    machineMap: async () => ({ at: T0 + ++reads, here: { name: "Workstation" }, nodes: [
+      { id: "studio", name: "Studio", outgoing: { state: "online", access: "full", grants: ["agents", "codingAgents"] } },
+      { id: "other", name: "Portable", outgoing: { state: "offline" } },
+    ] }),
+    addMachine: () => adds++,
+    browserOn: async (/** @type {string} */ id, /** @type {boolean} */ on) => {
+      browser.push([id, on]);
+      return { id, browser: on };
+    },
+    openOn: (.../** @type {string[]} */ args) => opened.push(args),
+  } });
+  assert.equal(reads, 1);
+  assert.equal(all(p.body, "mnet-node").length, 2);
+  assert.match(textOf(p.body), /Offline/);
+  button(p.body, "List").attrs.onclick();
+  await settle();
+  assert.equal(button(p.body, "List").attrs["aria-pressed"], "true");
+  button(p.body, "Inspect Studio").attrs.onclick();
+  await settle();
+  const panel = all(p.body, "mnet-inspector")[0];
+  assert.match(textOf(panel), /Studio lets this machine/);
+  assert.match(textOf(panel), /Coding agents/);
+  assert.equal(button(panel, "Agents may work here (Studio agents)").attrs["aria-pressed"], "true");
+  assert.equal(button(panel, "May run without asking (Studio agents)").attrs["aria-pressed"], "false");
+  button(panel, "Its chats may use this machine's models (Studio agents)").attrs.onclick();
+  await settle();
+  assert.deepEqual(p.calls.filter(([m]) => m === "PATCH"), [["PATCH", "/remote/devices/a1", { grants: { models: true } }]]);
+  button(p.body, "Let Studio use this app's browser").attrs.onclick();
+  await settle();
+  assert.deepEqual(browser, [["studio", true]]);
+  assert.equal(button(p.body, "Let Studio use this app's browser").attrs["aria-pressed"], "true");
+  assert.equal(p.calls.filter(([m]) => m === "PATCH").length, 1, "the browser belongs to the app, separate from agent grants");
+  button(p.body, "Change on Studio").attrs.onclick();
+  assert.deepEqual(opened, [["studio", "#/settings/machines"]]);
+  button(p.body, "Close inspector").attrs.onclick();
+  await settle();
+  assert.equal(all(p.body, "mnet-inspector").length, 0);
+  button(p.body, "Refresh").attrs.onclick();
+  await settle();
+  assert.equal(reads, 2);
+  button(p.body, "Add a machine…").attrs.onclick();
+  await settle();
+  button(p.body, "Enter a code").attrs.onclick();
+  assert.equal(adds, 1);
+  await settle();
+  assert.equal(all(p.body, "mnet-link").length, 0);
+  button(p.body, "Add a machine…").attrs.onclick();
+  await settle();
+  assert.ok(!p.calls.some(([m]) => m === "POST"), "opening the sheet makes no code");
+  button(p.body, "Make a code").attrs.onclick();
+  await settle();
+  assert.equal(all(p.body, "rset-code").length, 1);
+  button(p.body, "Cancel").attrs.onclick();
+  await settle();
+  assert.equal(all(p.body, "rset-code").length, 0);
+});
+
+test("a remote Machines page never probes the desktop or offers a code here", async () => {
+  let probes = 0;
+  const p = await open({ machines: true, devicesRefused: true, state: { viewer: "remote", device: { id: "d", scope: "view" } },
+    app: { machineMap: async () => probes++, agentMachines: async () => probes++, addMachine: () => probes++ } });
+  assert.equal(probes, 0);
+  assert.equal(all(p.body, "mnet-add").length, 0);
+  assert.equal(all(p.body, "mnet-node").length, 0);
+  assert.ok(!textOf(p.body).includes("Make a code"));
+});
+
+test("Machines and Remote access hide tailnet identities, addresses and pairing links until shown", async () => {
+  for (const machines of [false, true]) {
+    const p = await open({ machines, tailnet: { serve: true, state: (cfg) => tsState(cfg) }, links: [`https://${TS_NAME}/ui/pair.html#code=ABCD-EFGH`] });
+    if (machines) button(p.body, "Add a machine…").attrs.onclick();
+    await settle();
+    button(p.body, "Make a code").attrs.onclick();
+    await settle();
+    assert.doesNotMatch(textOf(p.body), /tail5e6f7a|owner@example/);
+    assert.equal(all(p.body, "rset-qr").length, 0);
+    button(p.body, "Show tailnet").attrs.onclick();
+    await settle();
+    assert.ok(textOf(p.body).includes(TS_NAME));
+    assert.equal(all(p.body, "rset-qr").length, 1);
+    button(p.body, "Hide tailnet").attrs.onclick();
+    await settle();
+    assert.doesNotMatch(textOf(p.body), /tail5e6f7a|owner@example/);
+    assert.equal(all(p.body, "rset-qr").length, 0);
+    await p.pass(1000);
+  }
+});
+
+test("tailnet lookup and retry errors keep private addresses hidden", async () => {
+  const p = await open({ tailnet: {
+    serve: true,
+    state: (cfg) => tsState(cfg, { name: "", address: null, artifacts: null, error: `Cannot reach ${TS_NAME}` }),
+    retry: () => { throw new Error(`Cannot reach ${TS_NAME}`); },
+  } });
+  assert.ok(!textOf(p.body).includes(TS_NAME));
+  button(p.body, "Try again").attrs.onclick();
+  await settle();
+  assert.ok(p.toasts.length && !p.toasts[0][0].includes(TS_NAME));
+  button(p.body, "Show tailnet").attrs.onclick();
+  await settle();
+  assert.ok(textOf(p.body).includes(TS_NAME));
+});
+
+test("On my tailnet: off, Show reveals the address to be; on, its address with Copy, where its artifacts are, and Trust my own tailnet login; a code's links carry it", async () => {
   const p = await open({ tailnet: { state: (cfg) => tsState(cfg) }, links: [] });
   assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Share on my tailnet", "New code"], "off: the switch alone");
+  assert.ok(!textOf(p.body).includes(TS_NAME));
+  button(p.body, "Show tailnet").attrs.onclick();
+  await settle();
   assert.match(textOf(rowOf(p.body, "Share on my tailnet")), /an https address on your tailnet, https:\/\/desktop-1\.tail5e6f7a\.ts\.net\./);
   button(p.body, "Share on my tailnet").attrs.onclick();
   await settle();
@@ -746,6 +872,8 @@ test("a code's links: the tailnet's first, each with its QR code and what a phon
   /** @type {(() => void)[]} */
   const comes = [];
   const p = await open({ tailnet: { serve: true, state: (cfg) => tsState(cfg) }, links: [LINK], qr: () => new Promise((r) => comes.push(() => r(qrcode))) });
+  button(p.body, "Show tailnet").attrs.onclick();
+  await settle();
   button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
   await settle();
   const blocks = () => all(rowOf(p.body, "Links"), "rset-link");
@@ -787,6 +915,8 @@ test("On my tailnet: not installed, signed out, or what Tailscale asks for, said
   let enabled = false;
   const asks = (/** @type {any} */ cfg) => (enabled ? tsState(cfg) : tsState(cfg, { address: null, artifacts: null, listening: null, enable: ASK, error: `Tailscale asks for it to be turned on for your tailnet first: open ${ASK}, turn it on, then turn this on again` }));
   const p = await open({ tailnet: { serve: true, state: asks, retry: asks } });
+  button(p.body, "Show tailnet").attrs.onclick();
+  await settle();
   assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Share on my tailnet", "Turn it on", "Tailscale", "Trust my own tailnet login", "New code"]);
   assert.match(textOf(p.body), /Tailscale asks for it to be turned on for your tailnet first/);
   pressCopy(button(rowOf(p.body, "Turn it on"), "Copy the address"));

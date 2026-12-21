@@ -147,9 +147,9 @@ function addFlow(bridge, show) {
     /**
      * The sheet's main button: Continue, It is the same, or Pair. `byEnter`: Enter pressed in a field, which never says
      * a fingerprint is the same — that is the button's alone, pressed after reading it (the review of p3-add).
-     * @param {{ byEnter?: boolean }} [o]
+     * @param {{ byEnter?: boolean, startAgents?: boolean }} [o]
      */
-    async go({ byEnter = false } = {}) {
+    async go({ byEnter = false, startAgents = false } = {}) {
       if (busy) return;
       if (!link.trim()) return view("Paste the link, or type the address, that Settings › Remote access shows on the other machine.", true);
       if (phase === "compare" && byEnter) return view("Compare the fingerprint with the one that machine shows, then press It is the same — or Not the same.");
@@ -163,7 +163,7 @@ function addFlow(bridge, show) {
       let got;
       try {
         // Pair goes to the machine Continue showed alone.
-        got = await bridge.add({ op, link, code, fingerprint: print, ...(op === "pair" && who?.id ? { expect: who.id } : {}) });
+        got = await bridge.add({ op, link, code, fingerprint: print, ...(op === "pair" && who?.id ? { expect: who.id, ...(!who.kept && !who.ssh && startAgents ? { startAgents: true } : {}) } : {}) });
       } catch (/** @type {any} */ e) {
         got = { ok: false, words: String(e?.message || e) };
       }
@@ -215,6 +215,9 @@ function paintSheet(doc, v) {
   $("add-print").hidden = v.phase !== "compare";
   $("add-print-fp").textContent = v.phase === "compare" ? v.seen : "";
   $("add-who").hidden = !w;
+  $("add-agents-row").hidden = !w || !!w.kept || !!w.ssh;
+  $("add-agents").disabled = v.busy;
+  if (!w) $("add-agents").checked = true;
   $("add-who-name").textContent = !w ? "" : w.ssh ? `${w.name} answers through an SSH tunnel to ${w.ssh}` : `${w.name} answers at ${w.url}`;
   $("add-who-print").textContent = w?.ssh
     ? "No code to type: Pair makes one there over SSH (filament pair, signed in with your keys) and claims it through the tunnel, which this computer holds while the machine is in this window."
@@ -331,7 +334,7 @@ function hearSheet(doc, flow) {
     fields();
     const enter = byEnter;
     byEnter = false;
-    void flow.go({ byEnter: enter });
+    void flow.go({ byEnter: enter, startAgents: $("add-agents").checked === true });
   });
   $("add-cancel").addEventListener("click", () => flow.cancel());
   $("add-back").addEventListener("click", () => flow.notSame());

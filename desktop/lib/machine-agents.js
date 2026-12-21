@@ -350,14 +350,15 @@ export function createMachineAgents({ machines, cookieOf, keepSignIn, store, pic
 
   /**
    * Switched on: the agents' device kept here has its grant on there — minted first where none is kept, or the one
-   * kept was revoked there. @param {Machine} m @returns {Promise<AgentsRow>}
+   * kept was revoked there. @param {Machine} m @param {boolean} [pairing] @returns {Promise<AgentsRow>}
    */
-  async function switchOn(m) {
+  async function switchOn(m, pairing = false) {
     const r = await reach(m);
     if ("row" in r) return { ...r.row, said: `Not switched on: ${r.row.words}`, failed: true };
     const kept = keptOf(m);
     /** A grant asked of a device there. @param {string} id @param {boolean} on */
-    const grant = (id, on) => r.send(`/remote/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: { grants: { agents: on } } }).catch((/** @type {any} */ e) => ({ status: 0, json: { error: String(e?.message || e) } }));
+    const grant = (id, on) => r.send(`/remote/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: { grants: pairing ? { agents: true, codingAgents: true, models: false, browser: false, unasked: false, full: false, copies: false } : { agents: on } } }).catch((/** @type {any} */ e) => ({ status: 0, json: { error: String(e?.message || e) } }));
+    if (pairing && kept) return { ...await standing(m, r), failed: true, said: "An earlier agents link is still kept. Review it in Settings › Remote access." };
     if (kept) {
       const g = await grant(kept.device.id, true);
       // Still standing there: its grant is on, nothing minted, and its row takes the way this window's pairing reached
@@ -476,11 +477,11 @@ export function createMachineAgents({ machines, cookieOf, keepSignIn, store, pic
             return "row" in r ? r.row : standing(m, r);
           }),
       ),
-    /** This Filament's agents let work on a machine, or not; → the machine as it stands after. @param {string} id @param {boolean} on @returns {Promise<AgentsRow>} */
-    set(id, on) {
+    /** This Filament's agents let work on a machine, or not; → the machine as it stands after. @param {string} id @param {boolean} on @param {{ pairing?: boolean }} [options] @returns {Promise<AgentsRow>} */
+    set(id, on, { pairing = false } = {}) {
       const m = machineOf(id);
       if (!m) return Promise.resolve(none(id));
-      return inTurn(m.id, () => (on ? switchOn(m) : switchOff(m)));
+      return inTurn(m.id, () => (on ? switchOn(m, pairing) : switchOff(m)));
     },
     /**
      * A machine lends this Filament its models, or not — its agents' device's grant `models` there; → the machine as it

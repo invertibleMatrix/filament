@@ -5,6 +5,92 @@ import { h } from "../../lib/dom.js";
 import { dialog } from "../lib/ui.js";
 import { ICONS } from "../lib/icons.js";
 
+/**
+ * The map and the list share one selection. A link only starts pairing. The grant
+ * controls belong to the Filament that issued the device, never to a map snapshot.
+ * @param {typeof h} m
+ * @param {{ here: string, cards: any[], snapshot: any, selected: string, list: boolean, busy: boolean,
+ *   layout: (list: boolean) => void, select: (key: string) => void, refresh: () => void,
+ *   link?: (target: string) => void, change?: (id: string) => void, incoming: (card: any) => any }} io
+ */
+export function machinePanel(m, io) {
+  const { here, snapshot, selected, list, link, change } = io;
+  const cards = io.cards.slice();
+  for (const node of snapshot?.nodes || []) {
+    if (node.outgoing && !cards.some((c) => (c.row?.id || c.key) === node.id))
+      cards.push({ key: node.id, name: node.name, row: { id: node.id }, app: null, agents: null });
+  }
+  /** @param {string} label @param {() => void} click @param {any} [attrs] */
+  const button = (label, click, attrs = {}) => m("button", { type: "button", class: "ghost sm", onclick: click, ...attrs }, label);
+  /** @param {any} c */
+  const unique = (c) => cards.some((other) => c !== other && c.name === other.name) ? `${c.name} · ${c.key.slice(-8)}` : c.name;
+  /** @param {any} c */
+  const outgoing = (c) => snapshot?.nodes?.find((/** @type {any} */ n) => n.id === (c.row?.id || c.key))?.outgoing;
+  /** @param {any} c */
+  const direction = (c) => c.row ? (c.app || c.agents ? "↔" : "→") : "←";
+  /** @param {string} key */
+  const keyboard = (key) => (/** @type {KeyboardEvent} */ e) => {
+    if (link && !e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat && e.key.toLowerCase() === "l") {
+      e.preventDefault();
+      link(key);
+    }
+  };
+  /** @param {string} key @param {string} name */
+  const add = (key, name) => link && button("+", () => link(key), {
+    class: "mnet-add", draggable: "true", "aria-label": `Link ${name}`,
+    ondragstart: (/** @type {DragEvent} */ e) => e.dataTransfer?.setData("application/x-filament-link", key || "here"),
+  });
+  /** @param {string} key */
+  const drop = (key) => ({
+    ondragover: (/** @type {DragEvent} */ e) => {
+      if (link && e.dataTransfer?.types.includes("application/x-filament-link")) e.preventDefault();
+    },
+    ondrop: (/** @type {DragEvent} */ e) => {
+      const from = e.dataTransfer?.getData("application/x-filament-link");
+      if (!link || !from) return;
+      e.preventDefault();
+      if (from === "here" && key) link(key);
+      else if (!key && cards.some((c) => c.key === from)) link(from);
+    },
+  });
+  const nodes = cards.map((c) => {
+    const o = outgoing(c);
+    const name = unique(c);
+    const state = o ? STATES[o.state] : c.row ? (c.row.ready ? "Online" : "Not checked") : c.app?.revokedAt != null ? "Revoked" : "Connects in only";
+    return m("div", { class: "mnet-node", ...drop(c.key) },
+      m("span", { class: "mnet-edge", "aria-hidden": "true" }, direction(c)),
+      m("button", { type: "button", class: "mnet-pick", "aria-label": `Inspect ${name}`, "aria-expanded": String(selected === c.key),
+        onkeydown: keyboard(c.key), onclick: () => io.select(c.key === selected ? "" : c.key) },
+      m("strong", {}, name), m("span", { class: `mmap-state${state === "Online" ? " is-up" : ""}` },
+        [state, ROUTES[o?.via], details(o)].filter(Boolean).join(" · "))),
+      add(c.key, name));
+  });
+  const c = cards.find((v) => v.key === selected);
+  const o = c && outgoing(c);
+  const x = c?.row;
+  const grants = x?.ready ? [x.on && "Agents", x.models && "Models", x.full && "Full control"].filter(Boolean).join(", ") : "";
+  const panel = c ? m("section", { class: "mnet-inspector", tabindex: "-1", "aria-label": `Link with ${unique(c)}`,
+    onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === "Escape") { e.stopPropagation(); io.select(""); } } },
+    m("div", { class: "mmap-bar" }, m("strong", {}, `${here} ${direction(c)} ${unique(c)}`), button("×", () => io.select(""), { "aria-label": "Close inspector" })),
+    io.incoming(c),
+    m("strong", {}, `${c.name} lets this machine`),
+    m("div", { class: "mmap-note" }, o?.access ? access(o) : !x ? "No connection from this machine." : grants || "Permissions unknown."),
+    change && x && o?.access !== "view" ? button(`Change on ${c.name}`, () => change(x.id), { disabled: o && o.state !== "online" ? "" : null }) : null) : null;
+  return m("div", { class: "mnet" },
+    m("div", { class: "mmap-bar" },
+      m("div", { class: "rset-start" }, button("Map", () => io.layout(false), { "aria-pressed": String(!list) }), button("List", () => io.layout(true), { "aria-pressed": String(list) })),
+      snapshot?.at ? m("span", { class: "mmap-state" }, `Checked ${new Date(snapshot.at).toLocaleTimeString()}`) : null,
+      button(io.busy ? "Refreshing…" : "Refresh", io.refresh, { disabled: io.busy ? "" : null }),
+      link ? button("Add a machine…", () => link(""), { class: "primary sm" }) : null),
+    link ? m("div", { class: "mmap-note" }, "Drag + between this computer and another, or focus a machine and press L to link.") : null,
+    m("div", { class: `mnet-grid${list ? " is-list" : ""}` },
+      m("div", { class: "mnet-local", ...drop("") },
+        m("div", { tabindex: link ? "0" : null, onkeydown: keyboard("") }, m("strong", {}, here), m("div", { class: "mmap-state" }, ["This machine", details(snapshot?.here)].filter(Boolean).join(" · "))),
+        add("", here)),
+      m("div", { class: "mnet-peers" }, ...(nodes.length ? nodes : [m("div", { class: "mmap-note" }, "No other machines to show.")] ))),
+    panel);
+}
+
 /** @type {Record<string, string>} */
 const ROUTES = { here: "Loopback", lan: "LAN", ssh: "SSH", tailnet: "Tailnet", internet: "Internet" };
 /** @type {Record<string, string>} */

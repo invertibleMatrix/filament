@@ -24,7 +24,8 @@ import { segment } from "../lib/fields.js";
 import { mountConfigPage } from "../lib/config-rows.js";
 import { confirmDialog, dialog } from "../lib/ui.js";
 import { manageThreadViews } from "../panes/thread-view.js";
-import { openMachineMap } from "./machine-map.js";
+import { machinePanel, openMachineMap } from "./machine-map.js";
+import { routeFor } from "../lib/router.js";
 import { maskEmail } from "../../lib/accounts.js";
 import { PAIR_PAGE } from "../../lib/standing.js";
 import { openSshSetup } from "../ssh-setup.js";
@@ -338,7 +339,7 @@ const accountWords = (a) => {
  * @param {{ onToast?: (msg: string, kind?: string) => void }} [cb]
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, copy?: import("../lib/clipboard.js").Copier, confirm?: (q: any) => Promise<boolean>,
  *   now?: () => number, every?: (fn: () => void, ms: number) => () => void, go?: (path: string) => void, qr?: () => Promise<any>,
- *   app?: { addMachine?: () => void, machineMap?: () => Promise<any>, agentMachines?: () => Promise<any>, agentsOn?: (id: string, on: boolean) => Promise<any>, agentsModels?: (id: string, on: boolean) => Promise<any>, agentsFull?: (id: string, on: boolean) => Promise<any>, agentsForget?: (id: string) => Promise<any>,
+ *   machines?: boolean, app?: { addMachine?: () => void, machineMap?: () => Promise<any>, agentMachines?: () => Promise<any>, agentsOn?: (id: string, on: boolean) => Promise<any>, agentsModels?: (id: string, on: boolean) => Promise<any>, agentsFull?: (id: string, on: boolean) => Promise<any>, agentsForget?: (id: string) => Promise<any>,
  *     browserOn?: (id: string, on: boolean) => Promise<any>, onBrowserLink?: (fn: (row: any) => void) => () => void, sshSetup?: (input: any) => Promise<any>,
  *     openOn?: (id: string, route: string) => Promise<boolean>, copyKeys?: (id: string, ids: string[]) => Promise<any> } | null,
  *   machineMap?: typeof openMachineMap, sshSetup?: (o: { alias?: string }) => unknown, pickKeys?: (o: { name: string, providers: any[] }) => Promise<string[] | null>,
@@ -408,6 +409,14 @@ export function renderRemote(body, cb = {}, io = {}) {
    */
   let tsNow = null;
   let tsFor = "";
+  let showTailnet = false;
+  /** @param {string} value */
+  const tailnetDetail = (value) => {
+    if (showTailnet) return value;
+    const t = tsNow || {};
+    for (const id of [t.enable, t.artifacts, t.address, t.name, t.tailnet, t.login]) if (id) value = value.replaceAll(id, "…");
+    return value.replace(/\b(?:[\w-]+\.)+ts\.net\b/gi, "…");
+  };
   /** Try again asked, not answered yet. */
   let retrying = false;
   /** Another machine's agents' grants asked to change, not answered yet: `<device id>:<grant>`. @type {Set<string>} */
@@ -500,6 +509,7 @@ export function renderRemote(body, cb = {}, io = {}) {
   const over = (gone) => {
     stopTick();
     pairing = null;
+    linking = false;
     if (openCodes) openCodes = openCodes.filter((c) => c.id !== gone?.id);
   };
   void readDevices().then(redraw);
@@ -543,9 +553,9 @@ export function renderRemote(body, cb = {}, io = {}) {
     try {
       const got = await call("/remote/tailscale/retry", { method: "POST", body: {} });
       if (mine === tsReads) tsNow = got;
-      if (got?.address) toast(`Shared on your tailnet at ${got.address}`);
+      if (got?.address) toast(showTailnet ? `Shared on your tailnet at ${got.address}` : "Shared on your tailnet");
     } catch (/** @type {any} */ e) {
-      toast(`Not asked again: ${said(e)}`, "err");
+      toast(`Not asked again: ${tailnetDetail(said(e))}`, "err");
     }
     retrying = false;
     redraw();
@@ -761,7 +771,7 @@ export function renderRemote(body, cb = {}, io = {}) {
       machineUps ||= [];
     }
   };
-  if (typeof app?.agentMachines === "function") void Promise.all([readThere(), readUps()]).then(redraw);
+  if (!io.machines && typeof app?.agentMachines === "function") void Promise.all([readThere(), readUps()]).then(redraw);
   // A browser link's state as it moves, said on its machine's line: a press answers with it as it was then —
   // connecting — and the link is up a moment after (the owner's of 11-09). A page left stops hearing it.
   /** @type {(() => void) | null} */
@@ -1124,24 +1134,109 @@ export function renderRemote(body, cb = {}, io = {}) {
     /** @type {any[]} */
     const out = [kit.head("On my tailnet")];
     if (t?.installed === false) out.push(kit.note(`Tailscale is not installed on ${here}: install it from ${TAILSCALE_DOWNLOAD}, sign in, then turn this on.`));
-    out.push(kit.field("server.tailscale.serve", { label: "Share on my tailnet", desc: `tailscale serve gives this Filament an https address on your tailnet${t?.name ? `, https://${t.name}` : ""}. Your other machines signed in to Tailscale open it and pair with a code; an authority signs its certificate, so no browser warns.` }));
+    if (t?.name || t?.login || t?.address || t?.tailnet || t?.enable || t?.error || t?.unread) out.push(tailnetToggle());
+    out.push(kit.field("server.tailscale.serve", { label: "Share on my tailnet", desc: `tailscale serve gives this Filament an https address on your tailnet${showTailnet && t?.name ? `, https://${t.name}` : ""}. Your other machines signed in to Tailscale open it and pair with a code; an authority signs its certificate, so no browser warns.` }));
     if (!on) return t?.installed && !t.running ? [...out, kit.note(`Tailscale is ${t.stateSaid || "not running"} on ${here}: sign in from its icon, then turn this on.`)] : out;
     if (!t) return [...out, kit.note("Reading Tailscale…")];
     // The share's own read failing says it below already: the page's look says only what that does not.
-    if (t.unread && t.unread !== t.error) out.push(kit.note(`Tailscale could not be read: ${t.unread}`, "warn"));
+    if (t.unread && t.unread !== t.error) out.push(kit.note(`Tailscale could not be read: ${tailnetDetail(t.unread)}`, "warn"));
     if (t.error) {
-      out.push(kit.note(t.error, "warn"));
-      if (t.enable) out.push(kit.row("Turn it on", "Where Tailscale asks for it: open it in a browser signed in to your tailnet, turn it on, then Try again.", copyable(t.enable, "the address"), { wide: true }));
+      out.push(kit.note(tailnetDetail(t.error), "warn"));
+      if (showTailnet && t.enable) out.push(kit.row("Turn it on", "Where Tailscale asks for it: open it in a browser signed in to your tailnet, turn it on, then Try again.", copyable(t.enable, "the address"), { wide: true }));
       out.push(kit.row("Tailscale", "Ask it again, as the switch says.", m("button", { class: "ghost sm", type: "button", disabled: retrying ? "" : null, onclick: () => void retry() }, "Try again")));
     }
     if (t.address) {
-      out.push(kit.row("Tailnet address", `Open it on another machine signed in to your tailnet${t.tailnet ? ` (${t.tailnet})` : ""}, or a pairing's link below. Its artifacts are at ${t.artifacts || "port 8443 of the same name"}.`, copyable(t.address, "the address"), { wide: true }));
+      if (showTailnet) out.push(kit.row("Tailnet address", `Open it on another machine signed in to your tailnet${t.tailnet ? ` (${t.tailnet})` : ""}, or a pairing's link below. Its artifacts are at ${t.artifacts || "port 8443 of the same name"}.`, copyable(t.address, "the address"), { wide: true }));
       if (!t.https) out.push(kit.note(`HTTPS certificates are off for your tailnet: turn them on in its admin console, ${TAILSCALE_HTTPS}.`, "warn"));
       if (t.funnel) out.push(kit.note("Funnel is on for it: anyone on the internet reaches this address. A browser from there still pairs with a code.", "warn"));
     }
-    out.push(kit.field("server.tailscale.trustOwnLogin", { label: "Trust my own tailnet login", desc: `A machine signed in to Tailscale as ${t.login || "you"} drives this Filament without pairing; while the Filament app runs, a browser there answers asks once it is paired with a code. Another person's machine on your tailnet still pairs with a code.` }));
+    out.push(kit.field("server.tailscale.trustOwnLogin", { label: "Trust my own tailnet login", desc: `A machine signed in to Tailscale as ${(showTailnet && t.login) || "you"} drives this Filament without pairing; while the Filament app runs, a browser there answers asks once it is paired with a code. Another person's machine on your tailnet still pairs with a code.` }));
     return out;
   }
+
+  let list = false;
+  let selected = "";
+  let linking = false;
+  let target = "";
+  let checking = false;
+  let checked = false;
+  /** @type {any} */
+  let snapshot = null;
+  let mapError = "";
+  const refreshMap = async (initial = false) => {
+    if (checking) return;
+    checked = checking = true;
+    if (!initial) redraw();
+    const read = async () => {
+      try {
+        snapshot = await app?.machineMap?.();
+        mapError = "";
+      } catch {
+        snapshot = null;
+        mapError = "The machine map could not be read. Refresh to try again.";
+      }
+    };
+    await Promise.all([read(), !initial && readDevices(), typeof app?.agentMachines === "function" && readThere()]);
+    checking = false;
+    redraw();
+  };
+  /** @param {string} selector */
+  const focusAfter = (selector) => void page.redraw().then(() => {
+    const control = /** @type {HTMLElement | null} */ (body.querySelector?.(selector));
+    control?.focus();
+  });
+  /** @param {string} id */
+  const changeThere = async (id) => {
+    try {
+      if (await app.openOn(id, routeFor("settings", { section: "machines" }))) return;
+    } catch {}
+    toast("Open Settings › Machines on the other computer to change its permissions.", "err");
+  };
+  /** @param {import("../lib/config-rows.js").ConfigKit} kit @param {any} s @param {string} here @param {boolean} elsewhere */
+  function machinesPage(kit, s, here, elsewhere) {
+    const local = !elsewhere && !s.device;
+    if (local && !checked) void refreshMap(true);
+    const { cards } = machinesOf(devicesWhy ? [] : devices || [], local ? there || [] : []);
+    const panel = machinePanel(m, {
+      here, cards, snapshot: local ? snapshot : null, list, selected, busy: checking,
+      layout: (value) => { list = value; focusAfter('.mnet [aria-pressed="true"]'); },
+      select: (key) => {
+        selected = key;
+        focusAfter(key ? ".mnet-inspector" : ".mnet-pick");
+      },
+      refresh: () => local ? void refreshMap() : void readDevices().then(redraw),
+      link: local ? (key) => {
+        target = cards.find(c => c.key === key)?.name || snapshot?.nodes?.find((/** @type {any} */ n) => n.id === key)?.name || "";
+        linking = true;
+        selected = "";
+        redraw();
+      } : undefined,
+      change: local && app?.openOn ? changeThere : undefined,
+      incoming: (c) => {
+        if (s.device?.scope === "view") return null;
+        const x = c.row;
+        return m("div", { class: "mnet-in" },
+          inWay(c, s, elsewhere ? here : "this machine", elsewhere),
+          c.agents ? m("div", { class: "mmap-note" }, "Use of models and keys here counts toward your usage.") : null,
+          local && x && typeof app?.browserOn === "function" ? browserPill(x) : null);
+      },
+    });
+    const rows = [panel, m("a", { class: "mnet-remote", href: routeFor("settings", { section: "remote" }) }, "Remote access and network settings")];
+    if (devices === null || (checking && !snapshot)) rows.push(kit.note("Reading connections…"));
+    if (devicesWhy || devicesStale) rows.push(kit.note(devicesStale ? "Incoming connections may be out of date." : "Incoming connections are unavailable.", "warn"));
+    if (mapError || (local && thereWhy)) rows.push(kit.note(mapError || "Outgoing permissions could not be checked.", "warn"));
+    if (!local) return rows;
+    if (kit.leaf("server.tailscale.serve") && !tsFor) {
+      tsFor = JSON.stringify(kit.cfg.server?.tailscale ?? null);
+      void readTs().then(redraw);
+    }
+    if (!linking && (tsNow?.name || tsNow?.address)) rows.push(tailnetToggle());
+    return rows;
+  }
+  const tailnetToggle = () => m("div", { class: "rset-start" },
+    m("span", { class: "mmap-note" }, showTailnet ? tsNow?.name || tsNow?.address || "Tailnet details" : "Tailnet name hidden"),
+    m("button", { type: "button", class: "ghost sm", "aria-label": showTailnet ? "Hide tailnet" : "Show tailnet", "aria-expanded": String(showTailnet),
+      onclick: () => { showTailnet = !showTailnet; focusAfter(".rset-start [aria-expanded]"); } }, showTailnet ? "Hide" : "Show"));
 
   /** @param {import("../lib/config-rows.js").ConfigKit} kit */
   function rows(kit) {
@@ -1150,6 +1245,33 @@ export function renderRemote(body, cb = {}, io = {}) {
     const elsewhere = s.viewer === "remote";
     hereNow = elsewhere ? here : "this machine";
     /** @type {any[]} */
+    const out = io.machines ? machinesPage(kit, s, here, elsewhere) : remoteRows(kit, s, here, elsewhere);
+    if (io.machines && (!linking || elsewhere || s.device)) return out;
+    const pair = pairRows(kit, here, elsewhere);
+    if (!io.machines) return [...out, ...pair];
+    const closeLink = () => {
+      if (starting) return;
+      linking = false;
+      if (pairing) void cancel();
+      else focusAfter(".mnet .primary");
+    };
+    const sheet = /** @type {HTMLDialogElement} */ (m("dialog", { class: "mnet-link", "aria-label": "Link a machine",
+        onkeydown: (/** @type {KeyboardEvent} */ e) => {
+          if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); closeLink(); }
+        },
+        oncancel: (/** @type {Event} */ e) => { e.preventDefault(); closeLink(); } },
+        m("div", { class: "mmap-bar" }, m("strong", {}, target ? `Link with ${target}` : "Link a machine"),
+          m("button", { class: "ghost sm", type: "button", disabled: starting ? "" : null, "aria-label": "Close pairing", onclick: closeLink }, "×")),
+        !pairing && app?.addMachine ? m("div", { class: "mmap-bar" }, "Have a code from the other machine?", m("button", { class: "ghost sm", type: "button", onclick: () => { closeLink(); app.addMachine(); } }, "Enter a code")) : null,
+        kit.note("Make a code here to let the other computer connect. Enter it there in Settings › Machines › Add a machine."),
+        tsNow?.name || tsNow?.address ? tailnetToggle() : null, ...pair));
+    queueMicrotask(() => { if (sheet.isConnected) sheet.showModal?.(); });
+    out.push(sheet);
+    return out;
+  }
+
+  /** @param {import("../lib/config-rows.js").ConfigKit} kit @param {any} s @param {string} here @param {boolean} elsewhere */
+  function remoteRows(kit, s, here, elsewhere) {
     const out = [];
     out.push(kit.row("This machine", "The name another machine shows for it as it pairs, and in its list of machines.", m("span", { class: "cset-plain" }, s.machine?.name || "This machine")));
     if (s.device)
@@ -1171,7 +1293,12 @@ export function renderRemote(body, cb = {}, io = {}) {
     out.push(...machinesRows(kit, s, here, elsewhere));
     if (s.device?.scope !== "view") out.push(...network(kit, here, elsewhere), ...tailnet(kit, here));
 
-    out.push(kit.head("Pair with a code"));
+    return out;
+  }
+
+  /** @param {import("../lib/config-rows.js").ConfigKit} kit @param {string} here @param {boolean} elsewhere */
+  function pairRows(kit, here, elsewhere) {
+    const out = [kit.head("Pair with a code")];
     if (elsewhere) out.push(kit.note(`A pairing starts on ${here} itself: open Filament there, in Settings › Remote access.`));
     else if (!pairing) {
       out.push(kit.row("New code", "Good for five minutes, once: type it on a browser's pairing page, in filament connect, or in Add a machine on another Filament app. Full drives this Filament as you do; view-only reads it.",
@@ -1186,7 +1313,7 @@ export function renderRemote(body, cb = {}, io = {}) {
       const tail = tsNow && !tsNow.unread ? tailnetLinkOf(tsNow, String(pairing.code)) : null;
       const onTail = (/** @type {string} */ l) => !!tsNow?.name && l.startsWith(`https://${tsNow.name}/`);
       // The tailnet's first — a phone opens it with no certificate warning —, the code's own as read until Tailscale is.
-      const links = [...new Set([...(tsNow && !tsNow.unread ? lanLinks.filter((l) => !onTail(l)) : lanLinks), ...(tail ? [tail] : [])])].sort((a, b) => Number(onTailnet(b)) - Number(onTailnet(a)));
+      const links = [...new Set([...(tsNow && !tsNow.unread ? lanLinks.filter((l) => !onTail(l)) : lanLinks), ...(tail ? [tail] : [])])].filter((l) => showTailnet || !onTailnet(l)).sort((a, b) => Number(onTailnet(b)) - Number(onTailnet(a)));
       const left = m("span", { class: "rset-left" }, leftWords(deadline - now()));
       tick(left);
       const forWhat = pairing.scope === "view" ? "a view-only device: it reads" : "a full device: it drives this Filament as you do";
@@ -1200,8 +1327,9 @@ export function renderRemote(body, cb = {}, io = {}) {
         out.push(kit.row("Links", "Open one on the other machine — the one its network reaches this machine by —, or scan its code with a phone's camera. A link on your network carries the certificate's fingerprint, which the pairing page shows to compare.",
           m("div", { class: "rset-links" }, ...links.map((l) => linkBlock(l, onTailnet(l)))), { wide: true }));
         out.push(kit.note(`Or in its terminal: filament connect ${links[0]}`));
-      } else
-        out.push(kit.note("No other machine reaches Filament on the network yet: turn on Reach this machine on my network or Share on my tailnet above, and a link for each address appears here. Through an SSH tunnel, the code works on that address.", "warn"));
+      } else if (!showTailnet && (tail || lanLinks.some(onTailnet))) out.push(kit.note("Show tailnet to see its link and QR code."));
+      else
+        out.push(kit.note(io.machines ? "Open Remote access to share this machine on your network or tailnet. You can also pair through an SSH tunnel." : "No other machine reaches Filament on the network yet: turn on Reach this machine on my network or Share on my tailnet above, and a link for each address appears here. Through an SSH tunnel, the code works on that address.", "warn"));
     }
     // A code this page does not show is still a way in: said, and closed here (the review of 35049d31f).
     const others = elsewhere ? [] : otherCodes();
@@ -1225,6 +1353,7 @@ export function renderRemote(body, cb = {}, io = {}) {
     const lets = !elsewhere && typeof app?.agentMachines === "function";
     /** @type {any[]} */
     const out = [kit.head("Machines")];
+    if (s.device?.scope !== "view") out.push(m("a", { class: "mnet-remote", href: routeFor("settings", { section: "machines" }) }, "Open Machines"));
     if (!elsewhere && !s.device && typeof app?.machineMap === "function")
       out.push(kit.row("Machine map", "See connections in both directions and review where your agents can work.",
         m("button", { class: "ghost sm", type: "button", onclick: () => (io.machineMap || openMachineMap)({
@@ -1417,7 +1546,16 @@ export function renderRemote(body, cb = {}, io = {}) {
     const copies = a?.copies?.count ? a.copies : null;
     if (copies) lines.push(lineOf(`Copies from ${c.name}: ${copies.count}, ${sizeWords(copies.bytes)}, in ${copies.folder}`));
     const clears = copies ? m("button", { class: "ghost sm", type: "button", "data-clear-copies": a.id, onclick: () => void clearCopies(a, c.name) }, "Clear copies") : null;
-    return wayOf(title, lines, [a ? grantPills(a, c.name) : null, clears, m("button", { class: "ghost sm danger", type: "button", onclick: () => void revoke(d || a, c.name, !!a) }, "Revoke")], "", { "data-device": (d || a).id });
+    return wayOf(title, lines, [a ? grantPills(a, c.name) : null, clears, m("button", { class: "ghost sm danger", type: "button", onclick: () => void revoke(d || a, c.name, !!a) }, io.machines ? `Unlink ${c.name}…` : "Revoke")], "", { "data-device": (d || a).id });
+  }
+
+  /** @param {any} x */
+  function browserPill(x) {
+    const browsing = x.browser === true;
+    const link = browsing ? ({ connected: "ok", connecting: "wait", refused: "bad" })[/** @type {string} */ (x.browserLink)] || "" : "";
+    const title = !browsing && !x.ready ? String(x.words || `${x.name} does not answer now.`) : [browserWords(x.name), browsing ? x.browserWords : null].filter(Boolean).join(" ");
+    return pill(io.machines ? "Use my browser" : "Browser", browsing, { aria: browserLabel(x.name), title,
+      disabled: thereBusy.has(x.id) || (!browsing && !x.ready), dot: link, data: { "data-perm": "browser" }, onclick: () => void useBrowser(x, !browsing) });
   }
 
   /**
@@ -1479,7 +1617,6 @@ export function renderRemote(body, cb = {}, io = {}) {
     const accounts = x.ready && Array.isArray(x.agents) ? x.agents : [];
     if (accounts.length) lines.push(lineOf(`Coding agents there: ${accounts.map(accountWords).join(" · ")}`));
     const signsIn = accounts.some((a) => a.state === "out" || a.state === "unknown") && typeof app?.openOn === "function";
-    const link = browsing ? ({ connected: "ok", connecting: "wait", refused: "bad" })[/** @type {string} */ (x.browserLink)] || "" : "";
     const pills = m("span", { class: "rset-pills", role: "group", "aria-label": `What this Filament may do on ${x.name}` },
       pill("Agents", agents, { aria: `Let this Filament's agents work on ${x.name}`, unknown, title: unknown ? unknownWords : !x.ready ? notReady : [thereWords(x.name), x.words].filter(Boolean).join(" "), disabled: !x.ready || busy, data: { "data-perm": "agents" }, onclick: () => void letThere(x, !agents) }),
       has.models
@@ -1505,9 +1642,7 @@ export function renderRemote(body, cb = {}, io = {}) {
             onclick: () => void fullThere(x, x.full !== true),
           })
         : null,
-      has.browser
-        ? pill("Browser", browsing, { aria: browserLabel(x.name), title: !browsing && !x.ready ? notReady : [browserWords(x.name), browsing ? x.browserWords : null].filter(Boolean).join(" "), disabled: busy || (!browsing && !x.ready), dot: link, data: { "data-perm": "browser" }, onclick: () => void useBrowser(x, !browsing) })
-        : null);
+      has.browser ? browserPill(x) : null);
     const forgets = x.kept && !x.ready
       ? m("button", { class: "ghost sm", type: "button", title: `Forget this Filament's agents on ${x.name}`, "aria-label": `Forget this Filament's agents on ${x.name}`, disabled: busy ? "" : null, onclick: () => void forgetThere(x) }, "Forget")
       : null;

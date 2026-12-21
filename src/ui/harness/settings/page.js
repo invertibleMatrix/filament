@@ -54,6 +54,7 @@ export const SECTIONS = [
   { id: "context", group: "New chats", label: "Context", title: "How earlier turns are kept", icon: "layers" },
   { id: "memory", group: "New chats", label: "Memory", icon: "sparkles" },
   { id: "connect", group: "Filament", label: "Connect other apps", icon: "network" },
+  { id: "machines", group: "Filament", label: "Machines", icon: "monitor" },
   // This Filament from your other machines: pairing them, and the devices paired (the owner's remote Filament of 11-06).
   { id: "remote", group: "Filament", label: "Remote access", icon: "globe" },
   { id: "agent-loop", group: "Filament", label: "Agent loop", icon: "repeat" },
@@ -104,6 +105,7 @@ export const DESCRIPTIONS = {
   import: "Bring your chats from other coding agents into Filament. Each becomes a session in the sidebar, under its project, and you can go on with it on any model. The other agent's files are only read.",
   features: "Each feature's switch, its state in the open session, a number from your own sessions, and the replay-compare action.",
   experimental: "Features still being tried. Each is off until you turn it on, and may change or go in a later version; the switches few need are kept here too.",
+  machines: "See which machines are connected, manage what they can do here and pair a new one.",
   remote: "Your other machines and devices: what each may do on this machine, and what this machine may do on them. Pair a new one with a code made here.",
   connect: "What another app needs to use Filament — Claude Code, Codex, an SDK: the address, a key, and a block to copy. Memory's door for other agents is here too.",
   space: "What every Space does where it chose nothing of its own: the model its agents run on by themselves, with that model's effort — chats started from a Space start on it too —, and what an app's button that asks an agent does. A Space chooses its own in its ⋯ › Space settings….",
@@ -124,6 +126,7 @@ export const PAGE_ROWS = Object.freeze({
   context: CONTEXT_ROWS,
   memory: MEMORY_ROWS,
   connect: CONNECT_ROWS,
+  machines: [{ label: "Machine map", words: "list linked paired connections permissions grants" }, { label: "Add a machine", words: "link pair code" }],
   remote: REMOTE_ROWS,
   "agent-loop": AGENT_LOOP_ROWS,
   space: SPACE_ROWS,
@@ -241,6 +244,7 @@ function drawSection(body, section, cb) {
   if (section === "features") return renderFeatures(body, cb);
   if (section === "experimental") return renderExperimental(body, cb);
   if (section === "connect") return renderConnect(body, cb);
+  if (section === "machines") return renderRemote(body, cb, { machines: true });
   if (section === "remote") return renderRemote(body, cb);
   if (section === "agent-loop") return renderAgentLoop(body, cb);
   if (section === "space") return renderSpaceSettings(body, cb);

@@ -495,7 +495,7 @@ export function pageKept(said) {
  *   pick?: typeof pickRoute, log?: (line: string) => void, now?: () => number, every?: typeof setInterval, stopEvery?: typeof clearInterval, platform?: string,
  *   keep?: { add: (m: { id: string, name: string, routes: import("./machines.js").Route[], partition?: string }) => Machine, remove: (id: string) => boolean, off?: (id: string, off: boolean) => Machine | null, rename?: (id: string, name: string) => Machine | null,
  *     look?: (id: string, look: { color?: string | null, icon?: string | null }) => unknown },
- *   check?: typeof checkMachine, deviceName?: () => string, claimMs?: number, menu?: (rows: MenuRow[]) => void, confirm?: (q: { title: string, detail: string, yes: string }) => Promise<boolean>,
+ *   check?: typeof checkMachine, linkAgents?: (id: string) => void, deviceName?: () => string, claimMs?: number, menu?: (rows: MenuRow[]) => void, confirm?: (q: { title: string, detail: string, yes: string }) => Promise<boolean>,
  *   ownId?: () => string | null | Promise<string | null>, peers?: () => Promise<import("./tailnet-peers.js").TailnetLook>,
  *   waiting?: (id: string) => number, busy?: (id: string) => boolean, tint?: (colors: { color: string, symbolColor: string } | null) => void,
  *   browserOf?: (id: string) => { lift: (win: any) => void, parkAll: (win: any) => void } | null, onGuest?: (g: { id: string, hash: string | null }) => void,
@@ -517,7 +517,7 @@ export function pageKept(said) {
  *   (the data folder's `ui.desk.hidden`, src/core/desk-hidden.js), read as a machine's menu opens — null where they could
  *   not be read, or not within `menuWaitMs` — and moved by its Show chats in the left bar, → why not where it was not moved
  */
-export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, updateFailed = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500 }) {
+export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, linkAgents, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, updateFailed = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500 }) {
   const wc = win.webContents;
   /** @type {Machine[]} */
   let list = [];
@@ -1544,7 +1544,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
    * reached (`keepSsh`). `stay`: the window left where it is, the machine paired in the background (the setup over SSH,
    * whose sheet shows on This computer's page) — never the Add sheet's, whose bridge carries no such word; `made`: through
    * a tunnel, the code that setup made there over SSH already, claimed in place of one made anew.
-   * @param {{ op?: string, link?: string, code?: string, fingerprint?: string, expect?: string, stay?: boolean, made?: string }} input
+   * @param {{ op?: string, link?: string, code?: string, fingerprint?: string, expect?: string, startAgents?: boolean, stay?: boolean, made?: string }} input
    * @returns {Promise<any>}
    */
   async function add(input) {
@@ -1604,6 +1604,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     v.shown = "";
     /** @type {{ ok: true } | { ok: false, words: string }} */
     let out;
+    let fullPair = false;
     /** @type {ReturnType<typeof setTimeout>[]} */
     const timers = [];
     try {
@@ -1612,7 +1613,9 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       const within = (/** @type {Promise<any>} */ p, /** @type {string} */ what) =>
         Promise.race([p, new Promise((_, no) => timers.push(setTimeout(() => no(new Error(`${what} took longer than ${Math.round(claimMs / 1000)} s`)), claimMs)))]);
       await within(loadOwn(wc2, `${c.url}${CLAIM_FROM}`), `${c.url} `);
-      out = claimOutcome(await within(Promise.resolve(wc2.executeJavaScript(claimScript(c.code, deviceName(), { again: !!had, machine: me }), true)), "The claim"), m);
+      const claimed = await within(Promise.resolve(wc2.executeJavaScript(claimScript(c.code, deviceName(), { again: !!had, machine: me }), true)), "The claim");
+      out = claimOutcome(claimed, m);
+      fullPair = claimed?.body?.device?.scope === "full";
     } catch (/** @type {any} */ e) {
       out = { ok: false, words: `Not paired: ${c.url} did not answer as ${c.machine.name} (${String(e?.message || e)}).` };
     } finally {
@@ -1665,6 +1668,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     refresh();
     if (active === id || input?.stay) layout();
     else select(id);
+    if (fullPair && !had && !c.ssh && input.startAgents === true && input.expect === id) linkAgents?.(id);
     return { ok: true, id, name: c.machine.name };
   }
 

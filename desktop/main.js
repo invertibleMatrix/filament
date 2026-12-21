@@ -861,6 +861,14 @@ async function run() {
         log: (line) => log.line(line),
         pick: pickHeld,
         check: (input) => checkMachine(input, { ssh: tunnels }),
+        linkAgents: (id) => {
+          const warn = (/** @type {string} */ detail) => {
+            if (!w.isDestroyed()) void dialog.showMessageBox(w, { type: "warning", message: "Paired, but the agents link is incomplete", detail, noLink: true });
+          };
+          void agentsThere.set(id, true, { pairing: true }).then((result) => {
+            if (result.failed || !result.on) warn(result.said || "Review this machine in Settings › Remote access.");
+          }, () => warn("Review this machine in Settings › Remote access."));
+        },
         // Each change of the machines kept reaches all that follows them at once (`keptAnew`): the links of their chats'
         // browsers, this Filament's agents' ways, the desk's streams, the tray and This computer's page — its colour or
         // icon worn there too, not at the watch's next tick.

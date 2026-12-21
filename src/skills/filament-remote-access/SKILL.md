@@ -65,6 +65,9 @@ stay there whatever is switched on.
 
 ## Machine map
 
+**Settings › Machines** shows incoming and outgoing links. **Add a machine** makes a code here or takes one
+from the other computer. The tailnet name, address and QR code stay hidden until **Show** on either settings page.
+
 On the local desktop, open **Settings** › **Remote access** › **Machine map**. **Refresh** checks paired machines on demand.
 Select one or more full pairings and choose **Review links**. Only **Allow agents** changes access, separately on each
 machine. **Add a machine** opens the usual pairing flow. Older devices without a machine ID stay in the list.

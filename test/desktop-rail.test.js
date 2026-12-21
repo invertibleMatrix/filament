@@ -297,12 +297,12 @@ function fakeContents() {
  * @param {{ kept?: any[], answers?: Record<string, any>, zoom?: number, inserts?: string[], check?: any, keep?: any, claim?: () => Promise<any>,
  *   menu?: (rows: any[]) => void, confirm?: (q: any) => Promise<boolean>, ownId?: () => string | null, peers?: () => Promise<any>,
  *   waiting?: (id: string) => number, busy?: (id: string) => boolean, platform?: string, browserOf?: (id: string) => any, onGuest?: (g: any) => void, updateHere?: () => void, updateFailed?: (detail: string) => void,
- *   appVersion?: string, updateThere?: any, sshPair?: (alias: string, machine: any) => Promise<any>,
+ *   appVersion?: string, updateThere?: any, linkAgents?: (id: string) => void, sshPair?: (alias: string, machine: any) => Promise<any>,
  *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> }, menuWaitMs?: number }} [o]
  *   `sshPair`: a code made over SSH — none given, a test's ssh asks fail, never running ssh itself; `leftBar`: This
  *   computer's left bar, read as a machine's menu opens and moved by it
  */
-function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, updateHere, updateFailed, appVersion, updateThere, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); }, leftBar, menuWaitMs } = {}) {
+function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, updateHere, updateFailed, appVersion, updateThere, linkAgents, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); }, leftBar, menuWaitMs } = {}) {
   let list = [localMachine(ORIGIN), ...kept];
   /** @type {any[]} */
   const views = [];
@@ -434,7 +434,7 @@ function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ (
     ...(updateThere ? { updateThere } : {}),
     ...(leftBar ? { leftBar } : {}),
     ...(menuWaitMs ? { menuWaitMs } : {}),
-    sshPair,
+    linkAgents, sshPair,
   });
   const settle = async () => {
     for (let i = 0; i < 6; i++) await new Promise((res) => setImmediate(res));
@@ -1631,6 +1631,30 @@ describe("adding a machine", () => {
     assert.deepEqual(kept, []);
     const asked = await rig({ kept: [], check: async () => ({ ok: false, ask: "fingerprint", url: BOXC.url, seen: "CC:DD", words: "compare" }) }).r.add({ op: "pair", link: "x" });
     assert.equal(asked.ask, "fingerprint", "a pair whose certificate is not yet said the same stops there");
+  });
+
+  test("only an approved new full pairing can start the agents link", async () => {
+    for (const [scope, startAgents] of /** @type {const} */ ([["full", true], ["view", true], ["full", false]])) {
+      /** @type {string[]} */
+      const requested = [];
+      const t = rig({
+        kept: [], check: async () => BOXC, linkAgents: (id) => void requested.push(id),
+        keep: {
+          add: (/** @type {any} */ m) => {
+            const k = machine(m.id, m.name, m.routes);
+            t.setList([localMachine(ORIGIN), k]);
+            return k;
+          },
+          remove: () => false,
+        },
+        claim: async () => ({ status: 200, body: { machine: { id: "m-new" }, device: { scope } } }),
+      });
+      await t.settle();
+      t.r.openAdd();
+      const paired = await t.r.add({ op: "pair", expect: "m-new", link: "192.168.0.9:20343", startAgents });
+      assert.ok(paired.ok);
+      assert.deepEqual(requested, scope === "full" && startAgents ? ["m-new"] : []);
+    }
   });
 
   test("pair: claimed from a page of that machine in its own partition, its certificate the new one meanwhile; then kept, shown, the sheet closed", async () => {
@@ -3051,10 +3075,36 @@ describe("the app's page", () => {
     };
     /** @type {any} */
     const doc = { focused: null, createElement: make, getElementById: (/** @type {string} */ id) => els[id] ?? null };
-    for (const id of ["add-peers", "add-peers-said", "add-peers-list", "add-link", "add-code", "add-go", "add-back", "add-print", "add-print-fp", "add-who", "add-who-name", "add-who-print", "add-who-kept", "add-said"]) els[id] = make(id);
+    for (const id of ["add-peers", "add-peers-said", "add-peers-list", "add-link", "add-code", "add-go", "add-back", "add-print", "add-print-fp", "add-who", "add-who-name", "add-who-print", "add-who-kept", "add-agents-row", "add-agents", "add-said"]) els[id] = make(id);
     return { doc, els };
   };
   const turn = () => new Promise((r) => setImmediate(r));
+
+  test("Pair requests chat and coding access on a new desktop link only with the checkbox on", async () => {
+    for (const [kept, checked] of /** @type {const} */ ([[false, true], [false, false], [true, true]])) {
+      const { addFlow, paintSheet } = load();
+      const { doc, els } = sheetDoc();
+      /** @type {any[]} */
+      const sent = [];
+      const flow = addFlow({
+        add: async (/** @type {any} */ input) => {
+          sent.push(input);
+          return { ok: true, id: "studio", kept, name: "Studio", code: true };
+        },
+        closeAdd() {},
+      }, (/** @type {any} */ v) => paintSheet(doc, v));
+      flow.reset();
+      flow.edit("https://studio.example", "");
+      await flow.go();
+      assert.equal(els["add-agents-row"].hidden, kept);
+      assert.equal(els["add-agents"].checked, true);
+      els["add-agents"].checked = checked;
+      await flow.go({ startAgents: els["add-agents"].checked });
+      assert.equal(sent[0].startAgents, undefined);
+      assert.equal(sent[1].expect, "studio");
+      assert.equal(sent[1].startAgents, !kept && checked ? true : undefined);
+    }
+  });
 
   // (fails before: yes — the sheet had no list of the tailnet's machines)
   test("the tailnet's machines drawn: a button each, its name as text, its address, one added marked; none and nothing to say, hidden", () => {
