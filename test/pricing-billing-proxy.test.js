@@ -23,6 +23,7 @@ describe("a request's billing, through the proxy", () => {
         cfg.routes = [
           { match: "zeta-5", upstream: "sub", upstreamModel: "{model}", enabled: true },
           { match: "zeta-6*", upstream: "meter", upstreamModel: "{model}", enabled: true },
+          { match: "no-price-card", upstream: "meter", upstreamModel: "{model}", enabled: true },
         ];
         // `/cost` and `/status` are asked on the loop's name: an outside client's go to its model as typed.
         cfg.agentLoop = { ...cfg.agentLoop, enabled: true, roots: [], readerModel: "" };
@@ -71,6 +72,10 @@ describe("a request's billing, through the proxy", () => {
     assert.match(cost, /\$0 on a subscription plan/);
     const status = await said("/status");
     assert.match(status, /\$1\.8000 paid · \$5\.4000 at list price/, status);
+    const gap = await ask("no-price-card");
+    assert.equal(gap.cost, null);
+    assert.match(await said("/cost"), /Total cost:\s+\$1\.8000.*1 unpriced/);
+    assert.match(await said("/status"), /\$1\.8000.*1 unpriced/);
   });
 });
 

@@ -234,13 +234,12 @@ or compaction. Counts are free. Drafts, previews, subscriptions, gateways and in
 
 ## Counting
 
-Tokens come from the provider's usage; cache hit rate = cache read ÷ (fresh input + cache read + cache write); first
-byte from arrival; tokens/s after the first byte. Cost = tokens × the upstream's price (`pricing`), else built-in
-rates; a subscription costs $0 with its list price shown. See them in Traffic, Home, Usage, and `/status` and `/cost`
-in a chat.
+Traffic, Home and Usage show provider usage and timing. Cache hit rate divides reads by all input,
+including writes. Speed counts output tokens after the first byte. The provider's rates override built-in
+prices. A plan pays $0 per request and can show the list price.
 
-The **Spend** popover's **Prices** button opens the chat's model's Pricing section over the chat, a new chat's too;
-with no model chosen, it says so. When the composer narrows, the status strip folds its chips to icons from the left.
+`/status` and `/cost` flag unpriced calls. Partial totals cover known charges only. In **Spend**, **Set price**
+opens the provider and model for that request. **Prices** opens the selected model, even in a new chat.
 
 ## Common problems
 

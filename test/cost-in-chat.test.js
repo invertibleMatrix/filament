@@ -91,6 +91,17 @@ describe("/cost in a harness chat", () => {
     return (j.content || []).map((/** @type {any} */ b) => b.text || "").join("");
   };
 
+  test("an unpriced request is never presented as free in /status or /cost", async () => {
+    const id = await session("agent/brain-model");
+    assert.match(await say(id, "/cost"), /No model calls/);
+    await say(id, "hi");
+    const cost = await say(id, "/cost");
+    assert.match(cost, /Total cost:\s+Unpriced/);
+    assert.match(cost, /brain-model:.*\(Unpriced,/);
+    assert.doesNotMatch(cost, /\$0\.0000/);
+    assert.match(await say(id, "/status"), /Unpriced/);
+  });
+
   // (fails before: yes — the plain route was looked up by `agent/brain-model`, found none, and /cost went to the model)
   test("in an agent/<model> chat, /cost is answered by Filament and no model is called", async () => {
     const id = await session("agent/brain-model");

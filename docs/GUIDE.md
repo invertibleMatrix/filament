@@ -2318,7 +2318,7 @@ In a chat Filament runs with an **API model** (Anthropic, OpenAI-compatible, Qod
 | Command | What you get |
 |---|---|
 | `/status` | Where this model name goes (route → upstream → upstream model), what Filament changes on the way, this chat's spend, the upstream's health. |
-| `/cost` | Cost, durations, usage by model and cache statistics for this chat. |
+| `/cost` | Cost, durations, usage by model and cache statistics for this chat. Both `/cost` and `/status` mark requests with missing prices as unpriced. A partial total covers only known costs. |
 | `/help` | The list plus the model-name tricks. |
 
 In a chat Filament runs, the harness's, Filament answers more: `/set`, `/unset`, `/settings`, `/graph`, `/autofit`, `/subagent` on any route, `/btw` on chats that support forks, `/compact` on an API model, and `/autocompact` on a coding

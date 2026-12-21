@@ -33,6 +33,13 @@ const k = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}m` : n >= 1e3 ? `${(n / 1e3
 /** @param {string} l */
 const pad = (l) => l.padEnd(23);
 
+/** @param {number} paid @param {number} calls @param {number} missing */
+function costWords(paid, calls, missing) {
+  if (!calls) return "No model calls";
+  if (missing === calls) return "Unpriced";
+  return "$" + paid.toFixed(4) + (missing ? ` (partial, ${missing} unpriced)` : "");
+}
+
 /**
  * What `/cost`'s cache line says of a chat's model calls: the share of their prompts read from the cache and the cold
  * starts among them, of the calls whose usage said its cache numbers (core/cache-facts.js) — of how many, where some
@@ -112,34 +119,36 @@ export function answerStatusCommand(ctx, deps, { verb, primaryUp }) {
   const scoped = !!(sid || session);
   const upName = primaryUp.name || primaryUp.id;
   const chatRecs = chatRecordsOf(usage.records, sid, Date.now(), session);
+  const calls = chatRecs.filter(r => !answeredByFilament(r));
+  const unpriced = (/** @type {any} */ r) => r.cost == null && r.billing !== "plan";
+  const cost = costWords(calls.reduce((a, r) => a + (r.cost || 0), 0), calls.length, calls.filter(unpriced).length);
+  const listed = listedOf(calls);
   let text;
   if (verb === "cost") {
-    const totalCost = chatRecs.reduce((a, r) => a + (r.cost || 0), 0);
-    const listed = listedOf(chatRecs);
     const apiMs = chatRecs.reduce((a, r) => a + (r.totalMs || 0), 0);
     const wallMs = chatRecs.length ? Date.now() - new Date(chatRecs[0].ts).getTime() : 0;
-    /** @type {Map<string, { input: number, output: number, cacheRead: number, cacheWrite: number, cost: number, list: number, n: number }>} */
+    /** @type {Map<string, { input: number, output: number, cacheRead: number, cacheWrite: number, cost: number, list: number, n: number, missing: number }>} */
     const byModel = new Map();
-    for (const r of chatRecs) {
-      if (answeredByFilament(r)) continue; // no model's: a line of 0 tokens under Filament's own name is noise
+    for (const r of calls) {
       const key = r.upstreamModel || r.model;
-      const b = byModel.get(key) || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, list: 0, n: 0 };
+      const b = byModel.get(key) || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, list: 0, n: 0, missing: 0 };
       b.input += r.tokens?.input || 0;
       b.output += r.tokens?.output || 0;
       b.cacheRead += r.tokens?.cacheRead || 0;
       b.cacheWrite += r.tokens?.cacheWrite || 0;
       b.cost += r.cost || 0;
+      if (unpriced(r)) b.missing++;
       b.list += typeof r.listCost === "number" ? r.listCost : 0;
       b.n++;
       byModel.set(key, b);
     }
     const idle = chatRecs.length ? Date.now() - new Date(chatRecs[chatRecs.length - 1].ts).getTime() : 0;
-    const own = chatRecs.filter(answeredByFilament).length;
-    const modelCalls = chatRecs.length - own; // the cache is a model's: Filament's own answers never reach one
+    const modelCalls = calls.length;
+    const own = chatRecs.length - modelCalls;
     text = [
       `**Cost for ${scoped ? "this chat" : "the last 24 hours (this client sends no chat id)"}** (${chatRecs.length} request${chatRecs.length === 1 ? "" : "s"} through Filament${own ? `, ${own} of them answered by Filament itself` : ""})`,
       "```",
-      `${pad("Total cost:")}$${totalCost.toFixed(4)}`,
+      `${pad("Total cost:")}${cost}`,
       ...(listed.differs
         ? [
             `${pad("At list price:")}$${listed.usd.toFixed(4)}${listed.missing ? ` (${listed.missing} request${listed.missing === 1 ? "" : "s"} without a list price)` : ""}`,
@@ -151,9 +160,9 @@ export function answerStatusCommand(ctx, deps, { verb, primaryUp }) {
       `Usage by model:`,
       ...[...byModel.entries()].map(
         ([mm, b]) =>
-          `    ${mm}:  ${k(b.input)} input, ${k(b.output)} output, ${k(b.cacheRead)} cache read, ${k(b.cacheWrite)} cache write ($${b.cost.toFixed(4)}${listed.differs && Math.abs(b.list - b.cost) > 1e-9 ? ` paid · $${b.list.toFixed(4)} at list` : ""}, ${b.n} request${b.n === 1 ? "" : "s"})`,
+          `    ${mm}:  ${k(b.input)} input, ${k(b.output)} output, ${k(b.cacheRead)} cache read, ${k(b.cacheWrite)} cache write (${costWords(b.cost, b.n, b.missing)}${listed.differs && Math.abs(b.list - b.cost) > 1e-9 ? ` paid · $${b.list.toFixed(4)} at list` : ""}, ${b.n} request${b.n === 1 ? "" : "s"})`,
       ),
-      `${pad("Prompt cache:")}${modelCalls} request${modelCalls === 1 ? "" : "s"} · ${cacheWords(chatRecs.filter((r) => !answeredByFilament(r)))} · last activity ${dur(idle)} ago`,
+      `${pad("Prompt cache:")}${modelCalls} request${modelCalls === 1 ? "" : "s"} · ${cacheWords(calls)} · last activity ${dur(idle)} ago`,
       "```",
       `Costs use each model's price card (its upstream's, else Filament's built-in rates); the provider's invoice is the truth.${listed.differs ? " The cost is what was paid — $0 on a subscription plan; at list price is the same tokens at the price card." : ""} Code changes are made by your client, not the model, so they are not counted here.`,
     ].join("\n");
@@ -163,15 +172,13 @@ export function answerStatusCommand(ctx, deps, { verb, primaryUp }) {
     try {
       dry = dryRun({ format, body }, cfg);
     } catch {}
-    const spent = chatRecs.reduce((a, r) => a + (r.cost || 0), 0);
-    const listed = listedOf(chatRecs);
     text = [
       `**Filament status for this chat**`,
       `- model name: \`${body.model}\` → route \`${route.match}\` → **${upName}** (${primaryUp.type}) receives \`${dry?.body?.model || renderUpstreamModel(route.upstreamModel, requested.base, route.captures || [])}\``,
       dry?.changes?.length
         ? `- what Filament changes on this request: ${dry.changes.join("; ")}`
         : `- what Filament changes on this request: nothing`,
-      `- ${scoped ? "this chat" : "last 24 h"}: ${chatRecs.length} request(s) · $${spent.toFixed(4)}${listed.differs ? ` paid · $${listed.usd.toFixed(4)} at list price` : ""}`,
+      `- ${scoped ? "this chat" : "last 24 h"}: ${chatRecs.length} request(s) · ${cost}${listed.differs ? ` paid · $${listed.usd.toFixed(4)} at list price` : ""}`,
       `- upstream health: ${hb?.coolingDown ? `cooling down ${Math.ceil(hb.cooldownLeftMs / 1000)} s` : hb?.quotaExceeded ? "quota exhausted" : "ok"} · failover ${cfg.rules.resilience?.failover === true ? "on" : "off"}${(route.fallbacks || []).length ? ` · backups: ${route.fallbacks.map((f) => f.upstream).join(", ")}` : " · no backups on this route"}`,
       ``,
       `Commands here: \`/status\`, \`/cost\`, \`/help\`. Effort: add \`-low\` … \`-max\` to the model name or use your client's picker; \`-fast\` for Anthropic fast mode where supported. Filament's chats with a coding agent (Cursor, Claude Code…) also have \`/sessions\`, \`/resume\`, \`/new\`, \`/commands\`.`,
@@ -181,7 +188,7 @@ export function answerStatusCommand(ctx, deps, { verb, primaryUp }) {
     text = [
       `**Commands you can type in this chat**`,
       `- \`/status\` — where this model name goes, what Filament changes, this chat's spend, upstream health`,
-      `- \`/cost\` — cost, durations, usage by model and cache stats for this chat`,
+      `- \`/cost\` — cost, unpriced requests, durations, usage by model and cache stats for this chat`,
       ...(ctx.memory?.session?.composed ? [`- \`/compact\` — compact this session now, its own way: one summary, or the instant fold; Undo until the next message`] : []),
       `- \`/settings [all|<name>]\` — what is in force in this chat and where each value came from; \`/set <name> <value>\` and \`/unset <name>\` change one setting for this session`,
       `- \`/help\` — this list`,
