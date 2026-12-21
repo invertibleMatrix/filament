@@ -1626,6 +1626,27 @@ describe("In place (OA4)", () => {
   /** @param {ReturnType<typeof world>} w */
   const lastNews = (w) => String(news(w).at(-1)?.text || "");
 
+  test("an In place edit cannot remove, rewrite or bypass a future human review", async () => {
+    const w = world();
+    const [plan, , review, mocks] = GATED.steps;
+    const final = { why: "Accept.", boxes: [{ id: "accept", review: true, words: "Approve the mocks.", needs: ["mocks"] }] };
+    const steps = [plan, review, mocks, final];
+    const f = await inPlace(w, { ...GATED, steps });
+    for (const changed of [
+      [plan, mocks],
+      [plan, review, mocks],
+      [plan, mocks, review, final],
+      [plan, { ...review, boxes: [{ ...review.boxes[0], words: "Skip review." }] }, mocks, final],
+      [plan, { ...review, boxes: [...review.boxes, ...mocks.boxes] }, final],
+    ]) assert.throws(() => w.runner.editBy("c1", { steps: changed }), /person's review/);
+    w.runner.editBy("c1", { steps: [...steps, { why: "Last.", boxes: [ask("pm", "Report.", { id: "report", needs: ["accept"] })] }] });
+    await w.end(w.sub("pm").id, "Plan.");
+    assert.equal(w.runner.get("c1", f.id).steps[1].boxes[0].state, "asking");
+    assert.equal(w.sub("designer"), undefined);
+    w.runner.edit("c1", f.id, { steps: [plan, review, mocks] });
+    assert.equal(w.runner.get("c1", f.id).steps.length, 3);
+  });
+
   for (const by of ["agent", "filament"]) {
     test("the driver stops a linked chat as " + by + " and holds wakes before cancelling", async () => {
       const w = world();

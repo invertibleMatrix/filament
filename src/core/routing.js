@@ -101,6 +101,18 @@ export function upstreamSupports(upstream, format) {
   return !t || t.formats.includes(format);
 }
 
+/** The route's wire format and whether a request in `format` can reach this candidate. */
+export function routeFormat(route, upstream, format, rules) {
+  const other = format === "anthropic" ? "openai" : "anthropic";
+  const upstreamFormat = route.format && route.format !== "auto" ? route.format : upstreamSupports(upstream, format) ? format : other;
+  const error = !upstreamSupports(upstream, upstreamFormat)
+    ? `upstream "${upstream.id}" (${upstream.type}) does not speak ${upstreamFormat}`
+    : upstreamFormat !== format && rules.translate?.mode === "never"
+      ? `route "${route.match}" needs ${upstreamFormat} format but the request is ${format}, and rules.translate.mode is "never"`
+      : null;
+  return { upstreamFormat, error };
+}
+
 /**
  * Base URL with any trailing /vN removed, plus that version (default "v1"): for auxiliary endpoints
  * (models, embeddings) that live under the same version as chat. `verOf("…/paas/v4") -> ["…/paas", "v4"]`.

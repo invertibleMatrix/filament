@@ -1482,7 +1482,17 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
             throw refused(400, `send the steps whole: the ${from === 1 ? "step that started, as it stands" : `${from} steps that started, as they stand`} (${kept.map((st) => st.boxes.map((b) => b.id).join(", ")).join("; ")}), then the steps to come`);
           const before = (kept.at(-1)?.boxes || []).map((b) => b.id);
           const next = flowOf({ goal: flow.goal, steps: input.steps.slice(from) }, roster(), { id: flow.id, chainId, at: flow.at, taken: new Set(boxesOf({ steps: kept }).map((x) => x.box.id)), before }).steps;
-          if (who.by === "agent") keepPicks(next, input.steps.slice(from), flow);
+          if (who.by === "agent") {
+            keepPicks(next, input.steps.slice(from), flow);
+            // Dependencies alone cannot protect a review. A box moved into its step starts alongside it.
+            const last = flow.steps.findLastIndex((s) => s.boxes.some((b) => b.kind === "review"));
+            if (last >= from) {
+              const before = stepsInput({ steps: flow.steps.slice(from, last + 1) });
+              const after = stepsInput({ steps: next.slice(0, before.length) });
+              if (JSON.stringify(before) !== JSON.stringify(after))
+                throw refused(409, "Only the person can change steps through the person's review. Keep those steps as they are or ask them to edit the workflow.");
+            }
+          }
           const steps = [...kept, ...next];
           const problem = checkFlow({ ...flow, steps }, roster(), { from });
           if (problem) throw refused(400, problem);

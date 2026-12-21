@@ -6,7 +6,7 @@ import {
   findRoute,
   findUpstream,
   offWhy,
-  upstreamSupports,
+  routeFormat,
   upstreamEndpoint,
   upstreamBaseUrl,
   autoWireApi,
@@ -109,26 +109,13 @@ export function plan(
   const rules = mergeRules(cfgX.rules, upstream.rules, route.rules, cacheTtlLayer(inboundHeaders));
   const marker = inboundHeaders?.["x-filament-cache-turn"];
   const turnUser = typeof marker === "string" && /^\d+$/.test(marker) ? Number(marker) : -1;
-  // Which wire format goes upstream: the route's explicit format, else the client's format if the upstream speaks
-  // it, else the other one. A difference means translation (unless the translate rule says never).
-  const other = format === "anthropic" ? "openai" : "anthropic";
-  let upstreamFormat =
-    route.format && route.format !== "auto"
-      ? route.format
-      : upstreamSupports(upstream, format)
-        ? format
-        : other;
-  if (!upstreamSupports(upstream, upstreamFormat))
-    return { error: `upstream "${upstream.id}" (${upstream.type}) does not speak ${upstreamFormat}` };
+  const { upstreamFormat, error } = routeFormat(route, upstream, format, rules);
+  if (error) return { error };
   let translated = null,
     working = body;
   // A tool round can add several entries in either translation.
   let positions = trackPositions && upstreamFormat !== format && format === "anthropic" ? /** @type {number[]} */ ([]) : undefined;
   if (upstreamFormat !== format) {
-    if (rules.translate?.mode === "never")
-      return {
-        error: `route "${route.match}" needs ${upstreamFormat} format but the request is ${format}, and rules.translate.mode is "never"`,
-      };
     translated =
       format === "openai"
         ? // An OpenAI client that sends no max_tokens asks for all the model can write: the most it can, in its window.

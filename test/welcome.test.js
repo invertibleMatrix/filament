@@ -524,6 +524,32 @@ describe("the welcome tour", () => {
     closeIt();
   });
 
+  test("Default model excludes unavailable providers from the picker and its families", async () => {
+    const off = { id: "missing/opus", upstream: "missing", answers: false };
+    const on = { id: "ready/mini", upstream: "ready", answers: true };
+    const rows = [off];
+    /** @type {any} */
+    let cat;
+    const opts = {
+      step: stepOf("model"),
+      modelRow: (/** @type {any} */ o) => {
+        cat = o.catalogue;
+        return { row: doc.document.createElement("div"), relist() {}, show() {} };
+      },
+    };
+    const listing = { "GET /models?all=1": () => ({ models: rows, families: rows.map((x) => ({ ...x, members: [x] })) }) };
+    open(listing, opts);
+    await settle();
+    assert.match(text(q(".wel-model-pick")), /add a provider/);
+    closeIt();
+    rows.push(on);
+    open(listing, opts);
+    await settle();
+    assert.deepEqual(cat.models().map((/** @type {any} */ m) => m.id), [on.id]);
+    assert.deepEqual(cat.families().map((/** @type {any} */ m) => m.id), [on.id]);
+    closeIt();
+  });
+
   test("a provider that answers after Next restores the model picker without another navigation", async () => {
     /** @type {((result: any) => void)[]} */
     const checks = [];

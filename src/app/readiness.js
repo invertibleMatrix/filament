@@ -2,7 +2,8 @@
 // Whether Filament can answer yet (HarnessV3-Launch LD-D1, LD-D2): one rule, read by the console's Get started, Home's
 // hero and `--open` from the server, so no page keeps a copy of it.
 import { UPSTREAM_TYPES, isAgentUpstream, isMachineUpstream } from "../core/schema.js";
-import { findRoute, findUpstream, renderUpstreamModel } from "../core/routing.js";
+import { findRoute, findUpstream, renderUpstreamModel, routeFormat } from "../core/routing.js";
+import { mergeRules } from "../core/shaping.js";
 import { agentTemporarySession, agentTitle } from "../core/catalogues.js";
 import { readModelName } from "../core/model-caps.js";
 import { planStop } from "../core/agent-limits.js";
@@ -39,8 +40,11 @@ export function memoryTarget(book, name, profiles) {
   const route = findRoute(cfg, base) || findRoute(cfg, name);
   if (!route) return { problem: `No route for ${name}.` };
   const backups = cfg.rules?.resilience?.failover === true ? route.fallbacks || [] : [];
+  /** @type {Map<string, string>} */
+  const destinations = new Map();
   const agents = new Set();
-  const destinations = new Set();
+  const labels = new Set();
+  const repeated = new Set();
   let kind = "";
   const upstreams = [];
   let problem = "";
@@ -52,19 +56,33 @@ export function memoryTarget(book, name, profiles) {
     const agent = isAgentUpstream(u);
     const account = agent ? book.account?.(u.id) : null;
     const model = renderUpstreamModel(place.upstreamModel ?? route.upstreamModel, base, route.captures || []);
+    if (!isChatChoice(cfg, { id: name, upstream: u.id, upstreamModel: model }))
+      return { problem: `${model} on ${label} is not a chat model.` };
     const local = !agent && u.baseUrl && URL.canParse(u.baseUrl) && loopbackHost(new URL(u.baseUrl).hostname);
     upstreams.push(u.id);
-    destinations.add(label);
-    if (agent) agents.add(label);
-    const why = !upstreamCanAnswer(u) ? `${label} is not connected.`
+    if (!destinations.has(u.id)) {
+      if (labels.has(label)) repeated.add(label);
+      labels.add(label);
+      destinations.set(u.id, label);
+    }
+    if (agent) agents.add(u.id);
+    const { error } = routeFormat(route, u, "anthropic", mergeRules(cfg.rules, u.rules, route.rules));
+    const why = error || (!upstreamCanAnswer(u) ? `${label} is not connected.`
       : account?.signedOut ? `${label} is signed out.`
       : agent && !agentTemporarySession(u, profiles[u.id]) ? `${label} has no confirmed temporary sessions for Memory.`
       : planStop(account, model) ? `${label} has reached its plan limit.`
-      : book.held?.(u.id, model);
+      : book.held?.(u.id, model));
     if (why) problem ||= why;
     else kind ||= agent ? "agent" : isMachineUpstream(u) ? "machine" : local ? "local-provider" : "provider";
   }
-  return { kind, upstreams, destinations: [...destinations], agents: [...agents], problem: kind ? null : problem || `No enabled route for ${name}.` };
+  const names = [];
+  const agentNames = [];
+  for (const [id, label] of destinations) {
+    const name = repeated.has(label) ? `${label} (${id})` : label;
+    names.push(name);
+    if (agents.has(id)) agentNames.push(name);
+  }
+  return { kind, upstreams, destinations: names, agents: agentNames, problem: kind ? null : problem || `No enabled route for ${name}.` };
 }
 
 /** What a model in the catalogue is that answers no task of its own: the same model again. */

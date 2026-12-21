@@ -1169,8 +1169,12 @@ export function openWelcome(o, io = {}) {
             const kept = d.flat?.["model.effort"];
             state.newChatEffort = typeof kept === "string" && kept ? kept : null;
           }
-          cat.models = withProviders(c?.models || c?.data || [], st);
-          cat.families = c?.families || [];
+          // Coding agents follow live sign-in changes below. A provider needs the server's readiness check.
+          const rows = withProviders(c?.models || c?.data || [], st);
+          const unavailable = new Set(rows.filter((r) => r.answers === false && !r.codingAgent).map((r) => r.id));
+          cat.models = rows.filter((r) => !unavailable.has(r.id));
+          cat.families = (c?.families || []).filter((/** @type {any} */ f) =>
+            !unavailable.has(f.id) && !f.members?.some((/** @type {any} */ m) => unavailable.has(m.id)));
           paintChoices();
         } catch (/** @type {any} */ e) {
           if (n === reading && box.isConnected) holder.replaceChildren(m("p", { class: "wel-said bad" }, `The models did not read: ${e?.message || e}`));

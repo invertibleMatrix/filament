@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { upstreamCanAnswer, memoryTarget, modelsThatAnswer, frontDoorUrl, startFacts } from "../src/app/readiness.js";
+import { learningNotice } from "../src/ui/harness/lib/memory-learning.js";
+import { setLearningModel } from "../src/cli/memory.js";
 import { buildFamilies } from "../src/core/model-families.js";
 import { startSteps, createGetStarted, createStartReader, startActions } from "../src/ui/components/get-started.js";
 import { PAGES, HELP_TABS, TAB_ALIAS, HOME_PANES, parseHash, palettePages } from "../src/ui/nav.js";
@@ -94,6 +96,76 @@ describe("a model can answer (LD-D1)", () => {
     assert.deepEqual(target("mixed").destinations, ["provider", "agent"]);
     cfg.rules.resilience.failover = false;
     assert.deepEqual(target("mixed").agents, []);
+  });
+
+  test("Memory reviews local and hosted destinations with the same name in the app and CLI", async (t) => {
+    const shim = await startApp({
+      configure(cfg) {
+        cfg.upstreams = [
+          { id: "local", name: "Compatible", type: "openai-compatible", baseUrl: "http://localhost:11434/v1", enabled: true },
+          { id: "hosted", name: "Compatible", type: "openai-compatible", baseUrl: "https://hosted.invalid/v1", apiKey: "test", enabled: true },
+        ];
+        cfg.routes = [{ match: "example", upstream: "local", upstreamModel: "{model}", enabled: true, fallbacks: [{ upstream: "hosted" }] }];
+        cfg.rules.resilience.failover = true;
+      },
+    });
+    t.after(() => shim.stop());
+    const get = async (/** @type {string} */ path) => (await shim.api("/api" + path)).json();
+    const { target } = await get("/memory/models?preview=example");
+    assert.deepEqual(target.upstreams, ["local", "hosted"]);
+    assert.deepEqual(target.destinations, ["Compatible (local)", "Compatible (hosted)"]);
+    assert.match(learningNotice(target), /Compatible \(hosted\).*charges may apply/);
+    /** @type {string[]} */
+    const out = [];
+    const cli = /** @type {any} */ ({ client: { get, post: () => assert.fail("unapproved save") }, term: { tty: false }, flags: {}, out: (/** @type {string} */ s) => out.push(s) });
+    assert.equal(await setLearningModel(cli, "example"), null);
+    assert.match(out.join(" "), /Compatible \(hosted\).*--yes/);
+    const save = (/** @type {any} */ reviewed) => shim.api("/api/memory/models", { method: "POST", body: { summarizer: "example", reviewed } });
+    assert.equal((await save(undefined)).status, 409);
+    assert.equal((await save({ ...target, destinations: ["Compatible"] })).status, 409);
+    assert.equal((await save(target)).status, 200);
+  });
+
+  for (const mode of ["native", "auto", "never"]) test("Memory checks a backup when the primary is disabled — " + mode, async (t) => {
+    const shim = await startApp({
+      configure(cfg) {
+        cfg.upstreams = [
+          { id: "first", type: "anthropic", baseUrl: "https://first.invalid", enabled: false },
+          { id: "second", type: mode === "native" ? "anthropic" : "openai-compatible", baseUrl: "https://second.invalid", apiKey: "test", enabled: true,
+            rules: { translate: { mode: "never" } } },
+        ];
+        cfg.routes = [{ match: "example", upstream: "first", upstreamModel: "{model}", enabled: true, fallbacks: [{ upstream: "second" }],
+          ...(mode === "auto" ? { rules: { translate: { mode } } } : {}) }];
+        cfg.rules.resilience.failover = true;
+      },
+    });
+    t.after(() => shim.stop());
+    const { target } = await (await shim.api("/api/memory/models?preview=example")).json();
+    assert.deepEqual(target.upstreams, ["second"]);
+    const save = await shim.api("/api/memory/models", { method: "POST", body: { summarizer: "example", reviewed: target } });
+    if (mode === "never") {
+      assert.equal(save.status, 400);
+      assert.match(target.problem, /translate/);
+      assert.equal((await save.json()).error, target.problem);
+    } else {
+      assert.equal(target.problem, null);
+      assert.equal(save.status, 200, await save.text());
+    }
+  });
+
+  test("Memory refuses an embedding route in the CLI preview and on save", async (t) => {
+    const shim = await startApp({
+      configure(cfg) {
+        cfg.upstreams = [{ id: "api", type: "openai-compatible", baseUrl: "https://api.invalid/v1", apiKey: "test", enabled: true }];
+        cfg.routes = [{ match: "alias", upstream: "api", upstreamModel: "text-embedding-3", enabled: true }];
+      },
+    });
+    t.after(() => shim.stop());
+    const { target } = await (await shim.api("/api/memory/models?preview=alias")).json();
+    assert.match(target.problem, /chat model/);
+    const save = await shim.api("/api/memory/models", { method: "POST", body: { summarizer: "alias", reviewed: target } });
+    assert.equal(save.status, 400);
+    assert.match((await save.json()).error, /chat model/);
   });
 
   test("the Memory list and preview include an eligible backup when the first provider has no key", async (t) => {

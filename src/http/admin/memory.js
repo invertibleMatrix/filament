@@ -971,10 +971,13 @@ export function memoryRoutes(a) {
         if (b.summarizer !== undefined) {
           const v = String(b.summarizer ?? "").trim();
           if (v && v !== "auto" && v !== "off") {
-            const d = a.dryRun({ body: { model: v, messages: [{ role: "user", content: "." }] } });
-            if (!d.ok) return sendJson(r.res, 400, { error: `summarizer: ${d.error}` });
             const target = a.memoryTargetOf?.(v);
             if (target?.problem) return sendJson(r.res, 400, { error: target.problem });
+            // A dry run sees only the primary. Memory checks all enabled destinations, including backups.
+            if (!target) {
+              const d = a.dryRun({ body: { model: v, messages: [{ role: "user", content: "." }] } });
+              if (!d.ok) return sendJson(r.res, 400, { error: `summarizer: ${d.error}` });
+            }
             const review = target?.agents?.length || target?.destinations?.length > 1;
             if ((review || b.reviewed) && !isDeepStrictEqual(target, b.reviewed))
               return sendJson(r.res, 409, { error: "The model’s destinations changed. Review the model again." });
