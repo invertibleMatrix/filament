@@ -378,7 +378,7 @@ export function routineView({ r: first, place, readOnly: firstReadOnly = false, 
       : from === "space" ? "This Space's model, from its Space settings"
       : from === "default" ? "Every Space's model, from Settings › Space"
       : from === "proposed" ? `The model ${here && r.madeIn === here ? "this chat" : r.madeName || r.madeBy || "its chat"} ran on when it proposed it`
-      : "No model yet: choose one, or set one for every Space in Settings › Space";
+      : "No model chosen yet. Choose one here or in Settings › Space.";
     /** The model's row, where it runs on one of its own. @type {ReturnType<typeof modelRow> | null} */
     const runsOn = !ownChat ? null : modelRow({
       named: `The model “${r.title}” runs on`, cls: "srt-model-why", catalogue, modelSelect,

@@ -1076,7 +1076,7 @@ describe("the welcome tour", () => {
       } else {
         assert.match(text(q(".wel-memory")), /Connect a coding agent.*Use an API key/s);
         assert.match(text(q(".wel-memory")), /Don’t learn yet/);
-        assert.equal(facts().Memory, "No model yet");
+        assert.equal(facts().Memory, "No model chosen yet");
       }
       closeIt();
     }

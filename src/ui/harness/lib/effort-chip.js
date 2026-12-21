@@ -99,7 +99,7 @@ export function effortChip({ label, value = "", onChange, model, families, inher
       ...choices.map((c) => ({ type: "radio", label: c.name, ...(c.desc ? { desc: c.desc } : {}), checked: c.on, onClick: () => choose(c.id) })),
       { type: "separator" },
       { type: "label", label: unknown ? "The levels for this model are unknown. Refresh its model list." :
-        levels && !levels.length ? "This model takes no effort setting: it thinks as it does" : FITS_BELOW },
+        levels && !levels.length ? "This model does not support effort levels." : FITS_BELOW },
     ], { anchor: el, width: 320 });
   };
   paint();

@@ -32,7 +32,7 @@ export const modelAt = (model, effort, nameOf) => (model ? `${nameOf(model) || m
  * @param {Pick<RunsOn, "model" | "effort" | "from">} on @param {(id: string) => string} nameOf
  */
 export function runsOnWords(on, nameOf) {
-  if (!on.model) return "No model chosen: each routine runs on its own, and an app's ask asks for one.";
+  if (!on.model) return "No model chosen yet. Routines use their own models. Apps will ask you to choose one.";
   const at = modelAt(on.model, on.effort, nameOf);
   return on.from === "space" ? `${at}, this Space's own choice.` : `${at}, from Settings › Space.`;
 }

@@ -1055,7 +1055,7 @@ export function openWelcome(o, io = {}) {
       // Read the saved effort once. Relisting models must leave a choice made here alone.
       let defaults = io.pref ? null : call("/defaults/settings").catch(() => null);
       const shown = () => pref.get() || pref.last();
-      const words = () => (pref.get() ? "Every new chat starts on it." : pref.last() ? "The message box's model now: choose one, and every new chat starts on it." : "None chosen yet: choose one, and every new chat starts on it.");
+      const words = () => (pref.get() ? "Every new chat starts on it." : pref.last() ? "The message box's model now: choose one, and every new chat starts on it." : "No model chosen yet. Choose a default for new chats.");
       /** A choice kept for the data folder: one the server refused is said where the step says what it did, and the
        *  row shows what stands. @param {string} name */
       const keep = (name) => {
@@ -1332,7 +1332,7 @@ export function openWelcome(o, io = {}) {
               ...(target.agents.length ? [keyLink()] : []),
             );
           }
-          note("memory", !st?.enabled ? "Off" : paused ? "Learning off" : unavailable ? "Learning paused" : set ? `On · ${modelName(set)}` : models.now ? "On" : "No model yet");
+          note("memory", !st?.enabled ? "Off" : paused ? "Learning off" : unavailable ? "Learning paused" : set ? `On · ${modelName(set)}` : models.now ? "On" : "No model chosen yet");
           const naming = cfg?.config ? namingRow(cfg.config?.experimental?.nameChats === true) : null;
           const learning = m("span", { class: "wel-row-state" }, pick.el, pause,
             hint ? m("span", { class: "wel-hint wel-hint-line" }, hint) : null, ...extra, review);

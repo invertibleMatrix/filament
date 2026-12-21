@@ -221,6 +221,8 @@ describe("Grok Build's plan through the app (the fake grok 2.0, its own report)"
       // Its sign-in read as Filament reads it, by its `whoami`: the fake grok's.
       overrides: { signInOf: upstreamLogin },
       configure: (cfg, { dataDir }) => {
+        // Keep this profile intact until Check now. A signed-in agent with no cached models starts discovery at boot.
+        writeFileSync(join(dataDir, "models-cache.json"), JSON.stringify({ local: { grokkept: { names: ["grok-4.6"], at: Date.now() } } }));
         writeFileSync(join(dataDir, "acp-profiles.json"), JSON.stringify({ version: 1, profiles: { grokkept: { ...kept, at: Date.now() } } }));
         cfg.upstreams = [
           { id: "grok", name: "Grok Build", type: "acp", acp: acp("grok") },
@@ -326,6 +328,7 @@ describe("Grok Build's plan through the app (the fake grok 2.0, its own report)"
 
   // (fails before: yes — a profile kept before Filament knew grok's report kept saying it had none, until grok started again)
   test("a profile kept before Filament knew grok's report is read from the version it kept: Check now reads the plan before anything starts grok", async () => {
+    assert.deepEqual(lines(argvOf.grokkept).filter((a) => a[0] !== "whoami"), [], "a cached model list needs no start");
     const r = await check("grokkept");
     assert.deepEqual(r.checked, { read: true, said: null });
     // Check now asks for its models too, which starts it over ACP once the plan is read.

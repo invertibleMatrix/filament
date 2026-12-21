@@ -2121,7 +2121,7 @@ describe("the Space in a page", () => {
     // No model at all — none chosen, none in Settings › Space —: said, and Switch on waits for one (11-04).
     const noneSheet = routineSheet({ r: { ...R, model: "", modelBy: /** @type {const} */ ("you") }, place: "app", switchOn: async () => (switched++, true), chooseModel, catalogue, modelSelect });
     const none = /** @type {any} */ (doc.document.body.querySelectorAll(".srt-sheet").at(-1));
-    assert.deepEqual([none.querySelector(".srt-model-why").textContent, none.querySelector(".srt-on").disabled], ["No model yet: choose one, or set one for every Space in Settings › Space", true]);
+    assert.deepEqual([none.querySelector(".srt-model-why").textContent, none.querySelector(".srt-on").disabled], ["No model chosen yet. Choose one here or in Settings › Space.", true]);
     noneSheet.close();
     goneSheet.close();
     mineSheet.close();

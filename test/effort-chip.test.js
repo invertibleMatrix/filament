@@ -50,7 +50,7 @@ test("the chip: its level in words, the default's quieter; a pick goes to its ca
   model = "brain-b";
   el.attrs.onclick();
   assert.deepEqual(menus[1].items.filter((/** @type {any} */ i) => i.type === "radio").map((/** @type {any} */ r) => r.label), ["The default: High"], "one that takes none offers only the default");
-  assert.equal(menus[1].items.at(-1).label, "This model takes no effort setting: it thinks as it does");
+  assert.equal(menus[1].items.at(-1).label, "This model does not support effort levels.");
   assert.equal(chip.value(), "max", "changing the model never rewrites the saved effort");
   model = "pending-model";
   el.attrs.onclick();

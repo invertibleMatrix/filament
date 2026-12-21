@@ -267,7 +267,9 @@ describe("the list's chip and its editor", () => {
   // (fails before: yes — the owner's word of 11-05, "include reasoning effort across every model picker": a row of the
   // list said its model alone, and an edit wrote it back without the effort it said)
   test("each row says how hard its agents think on its model, the main agent's by default; a pick is written as the editor closes, every other row's kept", () => {
-    const r = rig({ rows: [{ ...GLM, effort: "low" }, MAIN], source: "session", main: "kimi-k2", inherit: { level: "high", desc: "The main agent's effort, as this chat sets it" } });
+    const r = rig({ rows: [{ ...GLM, effort: "low" }, MAIN], source: "session", main: "kimi-k2",
+      families: [{ id: "kimi-k2", members: [{ id: "kimi-k2" }], effort: { levels: ["low", "max"] } }],
+      inherit: { level: "high", desc: "The main agent's effort, as this chat sets it" } });
     assert.equal(textOf(r.el), "GLM-5.3 (Low) · Kimi K2");
     r.el.dispatch("click");
     const [low, inherited] = [r.effortIn(0), r.effortIn(1)];

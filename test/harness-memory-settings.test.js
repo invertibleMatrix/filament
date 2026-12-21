@@ -54,7 +54,10 @@ async function open(o = {}) {
     if (u.pathname === "/memory/claims/scopes") return { scopes: SCOPES };
     if (u.pathname === "/memory/models") return { models: { summarizer: "grok-4.6", effort: "", curatorUsesModel: true, now: "grok-4.6", from: "memory", whyNone: null } };
     if (u.pathname === "/memory/mcp") return { path: "/mcp/memory", keyed: true };
-    if (u.pathname === "/models") return { models: [{ id: "grok-4.6" }, { id: "codex", codingAgent: true }, { id: "glm-5.3" }] };
+    if (u.pathname === "/models") return {
+      models: [{ id: "grok-4.6" }, { id: "codex", codingAgent: true }, { id: "glm-5.3" }],
+      families: [{ id: "grok-4.6", members: [{ id: "grok-4.6" }], effort: { levels: ["low", "high"] } }],
+    };
     if (u.pathname === "/memory/inbox") return { questions: u.searchParams.get("project") === "p1" ? [QUESTION] : [] };
     if (u.pathname === "/memory/dossier")
       return { project: "p1", version: 2, written: { at: "2026-10-03T09:00:00.000Z", model: "glm-5.3", run: "r4" }, lines: 2, hidden: 1, sections: [{ title: "Pitfalls", lines: [{ text: "Don't run npm test bare: use env -u CLAUDECODE.", cites: ["i12"], flags: ["✓2"] }] }, { title: "Facts", lines: [{ text: "The api listens on port 3000.", cites: ["i7"], flags: ["file changed since"] }] }] };

@@ -472,7 +472,8 @@ test("the sheet's Runs on says how hard every task thinks, beside its model; a p
   };
   const tasks = [{ id: "nowgap", name: "Close the gap in Now", writes: ["src/ui/harness/lib/now.js"], check: [], goal: "", steps: [], acceptance: "" }];
   openSideRunSheet(
-    { chainId: "c1", ids: ["nowgap"], tasks, model: "Opus 5.5", models: () => [], started: () => {} },
+    { chainId: "c1", ids: ["nowgap"], tasks, model: "Opus 5.5", models: () => [],
+      families: () => [{ id: "Opus 5.5", members: [{ id: "Opus 5.5" }], effort: { levels: ["low", "high"] } }], started: () => {} },
     { h: fakeH, dialog: /** @type {any} */ ((o) => ((shown = o), { close: () => {} })), menu: /** @type {any} */ ((/** @type {any[]} */ x) => { items = x; }), api, modelSelect: /** @type {any} */ (pickers.make) },
   );
   await new Promise((r) => setImmediate(r));
@@ -508,7 +509,8 @@ test("a row's own effort goes back to every task's, as its model does: its chip 
     { id: "cbshow", name: "Show the callback", writes: ["src/ui/harness/lib/cb.js"], check: [], goal: "", steps: [], acceptance: "" },
   ];
   openSideRunSheet(
-    { chainId: "c1", ids: ["nowgap", "cbshow"], tasks, model: "Opus 5.5", models: () => [], started: () => {} },
+    { chainId: "c1", ids: ["nowgap", "cbshow"], tasks, model: "Opus 5.5", models: () => [],
+      families: () => [{ id: "Opus 5.5", members: [{ id: "Opus 5.5" }], effort: { levels: ["low", "high"] } }], started: () => {} },
     { h: fakeH, dialog: /** @type {any} */ ((o) => ((shown = o), { close: () => {} })), menu: /** @type {any} */ ((/** @type {any[]} */ x) => { items = x; }), api, modelSelect: /** @type {any} */ (pickers.make) },
   );
   await new Promise((r) => setImmediate(r));
