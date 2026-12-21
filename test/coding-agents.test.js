@@ -343,6 +343,14 @@ describe("Settings → Coding agents", () => {
     assert.deepEqual(buttonsOf(one(shown, "cag-acts")).map((b) => textOf(b) || b.attrs["aria-label"]), ["Sign out", checkWords(acct()), "More"]);
   });
 
+  // (fails before: yes — the owner's of 12-22: Claude Code's two weekly limits, every model's and Fable's own, both read
+  // "week", so nothing said which one stood at 100%)
+  test("an account's row: a limit on some models alone names them, so two of one length never read the same", () => {
+    const two = { ...SIGNED_IN[0], windows: [weekly(100, NOW + 3 * DAY), { ...weekly(8, NOW + 3 * DAY), id: "seven_day_overage_included", label: "Weekly · Fable" }, { ...weekly(5, NOW + 3 * DAY), id: "other_model", label: "Weekly · one model" }] };
+    const r = rowOf(settings([acct({}, [two])]).body, "claude-code");
+    assert.deepEqual(every(r, "cag-win").map((m) => textOf(m)), ["week|100%", "week · Fable|8%", "week · one model|5%"]);
+  });
+
   // (fails before: yes — the Fable 5.2 re-read's finding 10: a window extra usage covers drew its meter red here, as of
   // a plan that had stopped, while the chat's pill said amber "extra usage")
   test("an account's row: a spent window extra usage covers draws its meter amber and says so; uncovered, red", () => {

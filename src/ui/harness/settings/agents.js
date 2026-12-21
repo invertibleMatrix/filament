@@ -19,7 +19,7 @@
 // the events feed announces); every change goes through the routes, a refusal said in the server's words. Built with
 // an injected `h`, `api`, menu and dialogs, so it runs on the fake DOM.
 import { h } from "../../lib/dom.js";
-import { COVERED, accountName, accountState, cap, checkWords, keyWords, maskEmail, nobody, percentWords, readsAs, resetWords, signedInUnnamed, toneOf, whoOf, windowName, windowTag } from "../../lib/accounts.js";
+import { COVERED, accountName, accountState, cap, checkWords, keyWords, maskEmail, nobody, percentWords, readsAs, resetWords, signedInUnnamed, toneOf, whoOf, windowModels, windowName, windowTag } from "../../lib/accounts.js";
 import { accountActs } from "../lib/account-acts.js";
 import { supportsRows } from "../../lib/agent-profile.js";
 import { api } from "../lib/api.js";
@@ -148,8 +148,9 @@ export function renderAgents(body, cb, io = {}) {
   const { add, signOut, resetCredit, check } = shared;
 
   /**
-   * One window of an account's plan: its tag and share on a little meter; its name, share and reset in its title. One
-   * spent that extra usage covers is amber, and its title says so (`readsAs`).
+   * One window of an account's plan: its tag, with the models it counts where not all (two weekly limits stand side by
+   * side), and share on a little meter; its name, share and reset in its title. One spent that extra usage covers is
+   * amber, and its title says so (`readsAs`).
    * @param {any} w @param {number} t @param {any} a  its account
    */
   const meter = (w, t, a) => {
@@ -161,7 +162,7 @@ export function renderAgents(body, cb, io = {}) {
       class: `cag-win${tone}`,
       title: [`${cap(windowName(w))}: ${figure === "—" ? "its share isn't said" : `${figure} used`}`, reads === "covered" ? COVERED : "", resetWords(w.resetsAt, t)].filter(Boolean).join(", "),
     },
-      m("span", { class: "cag-win-tag" }, windowTag(w) || cap(windowName(w))),
+      m("span", { class: "cag-win-tag" }, windowTag(w) ? [windowTag(w), windowModels(w)].filter(Boolean).join(" · ") : cap(windowName(w))),
       m("span", { class: "cag-win-bar", "aria-hidden": "true" }, m("span", { class: "cag-win-fill", style: `width:${share}%` })),
       m("span", {}, figure));
   };

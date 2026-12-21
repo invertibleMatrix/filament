@@ -290,6 +290,9 @@ export function windowTag(w) {
   return w?.kind === "weekly" ? "week" : w?.kind === "monthly" ? "month" : "";
 }
 
+/** The models a window counts, where it counts some alone ("Weekly · Fable": "Fable"); "" for one of every model's. @param {{ label: string }} w */
+export const windowModels = (w) => String(w?.label || "").split(" · ").slice(1).join(" · ");
+
 /**
  * How a window of an account reads, on every page (the Fable 5.2 re-read's finding 10: the pill said amber "extra
  * usage" of a window the notice, the popover, the gauges and the tray's card said red "spent" and "free again at"): its
