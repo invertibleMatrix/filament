@@ -427,11 +427,25 @@ export function createSlashPanel(cb) {
         next = [...(await agentCommands(q)), ...cmds, ...modelRow(cb, query)];
       } else if (k === "@") {
         const agents = withAgents ? cards(q) : withUse ? uses(q) : [];
-        // The agents are on the page already: they show while the chats and files are searched. The chats come before
-        // the files, found by their names too (the owner's word of 11-02: a chat was found under every file).
-        if (reopened && agents.length) { rows = agents; hi = 0; paint(); }
-        const [chats, found] = await Promise.all([sessions(query, q), files(query)]);
-        next = [...agents, ...chats, ...found];
+        // A slow file search must not hold the chats back, or a slow chat search the files.
+        /** @type {Row[][]} */
+        const groups = [agents, [], []];
+        rows = agents;
+        loading = true;
+        hi = 0;
+        paint();
+        let left = 2;
+        await Promise.all([sessions(query, q), files(query)].map(async (search, i) => {
+          const result = await search;
+          if (mine !== seq || kind !== k) return;
+          const selected = rows[hi];
+          groups[i + 1] = result;
+          rows = groups.flat();
+          hi = selected ? rows.indexOf(selected) : 0;
+          loading = --left > 0;
+          paint();
+        }));
+        return;
       } else if (k === "#") {
         next = await sessions(query, q);
       } else if (k === "$") {

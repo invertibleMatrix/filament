@@ -24,9 +24,11 @@ const g = /** @type {any} */ (globalThis);
 const realFetch = g.fetch;
 /** @type {string[]} */
 const asked = [];
+let filesReady = Promise.resolve();
 g.fetch = async (/** @type {string} */ url) => {
   asked.push(String(url));
   const q = new URL(String(url), "http://x").searchParams.get("q") || "";
+  if (q === "pending" && String(url).startsWith("/api/files/mentions")) await filesReady;
   return {
     ok: true,
     status: 200,
@@ -36,7 +38,7 @@ g.fetch = async (/** @type {string} */ url) => {
           ? { under: "src/app/", folders: [{ name: "agent", path: "src/app/agent/" }], files: [{ name: "turn.js", path: "src/app/turn.js" }] }
           : { under: null, files: [{ name: "loop.js", path: "src/app/agent/loop.js" }], folders: [{ name: "app", path: "src/app/" }] }
         : String(url).startsWith("/api/memory/sessions")
-          ? { sessions: [] }
+          ? { sessions: q === "pending" ? [{ id: "one", title: "Pending discussion" }] : [] }
           : String(url).startsWith("/api/files/tree")
             ? { entries: [{ name: "My Notes.md", path: "docs/My Notes.md", kind: "file" }, { name: "Makefile", path: "Makefile", kind: "file" }] }
             : String(url).startsWith("/api/files/search")
@@ -115,6 +117,24 @@ describe("the @ panel and the words it writes", () => {
     assert.deepEqual(mentionParts("a.js#L7"), { path: "a.js", range: "#L7" });
     assert.deepEqual(mentionParts("a.js#L7-"), { path: "a.js", range: "#L7" });
     assert.deepEqual(mentionParts("a.js#"), { path: "a.js", range: "" });
+  });
+
+  test("the @ menu shows matching chats while files are still being read and ignores an old file search", async () => {
+    let release = () => {};
+    filesReady = new Promise(resolve => { release = () => resolve(); });
+    const panel = createSlashPanel({ onInsert() {}, getFolder: () => "H:\\p" });
+    const pending = panel.open("@", "pending");
+    try {
+      await settle();
+      assert.match(panel.el.textContent, /Pending discussion/);
+      await panel.open("@", "src/app/");
+    } finally {
+      release();
+      await pending;
+    }
+    assert.match(panel.el.textContent, /turn\.js/);
+    assert.doesNotMatch(panel.el.textContent, /Pending discussion|loop\.js/);
+    panel.close();
   });
 
   test("files, then folders; a file picked carries the lines typed; a folder picked is typed in and opens on what it holds", async () => {

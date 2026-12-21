@@ -2,9 +2,7 @@
 // How hard an agent thinks on the model beside it (the owner's word of 11-05: "include reasoning effort across every
 // model picker"): the composer's own pattern — a model chip, and beside it this chip, its level in words — the default's
 // quieter. Its menu: the default first, what the agent inherits and why; "The model's own" where the row may name it;
-// then the levels the model beside it takes — every agent level where the catalogue does not know that model ("" the
-// main agent's), none where it takes none. A level picked that the model does not take stays offered, said as what the
-// server does with it. The pick is the caller's to keep: "" the default.
+// then the levels of the current model. A model change leaves the saved preference intact.
 import { h } from "../../lib/dom.js";
 import { ICONS } from "./icons.js";
 import { menu as openMenu } from "./ui.js";
@@ -57,12 +55,11 @@ const inheritWords = (i) => i.words || effortName(i.level);
  */
 export function chipChoices({ level, levels, inherit, own }) {
   const offered = levels ?? [...AGENT_LEVELS];
-  const extra = level && level !== "model" && !offered.includes(level) ? [level] : [];
-  const shown = [...offered, ...extra].sort((a, b) => LEVEL_ORDER.indexOf(a) - LEVEL_ORDER.indexOf(b));
+  const shown = [...offered].sort((a, b) => LEVEL_ORDER.indexOf(a) - LEVEL_ORDER.indexOf(b));
   return [
     { id: "", name: `The default: ${inheritWords(inherit)}`, desc: inherit.desc, on: !level },
     ...(own && (levels === null || levels.length) ? [{ id: "model", name: effortName("model"), desc: "The level its model takes by itself", on: level === "model" }] : []),
-    ...shown.map((id) => ({ id, name: effortName(id), desc: extra.includes(id) ? (levels?.length ? FITS_BELOW : "This model takes no effort setting") : "", on: level === id })),
+    ...shown.map((id) => ({ id, name: effortName(id), desc: "", on: level === id })),
   ];
 }
 
@@ -93,13 +90,16 @@ export function effortChip({ label, value = "", onChange, model, families, inher
     onChange(id);
   };
   const open = () => {
-    const levels = levelsIn(families(), model());
-    const choices = chipChoices({ level, levels, inherit: inherit(), own });
+    const name = model();
+    const levels = levelsIn(families(), name);
+    const unknown = !!name && levels === null;
+    const choices = chipChoices({ level, levels: unknown ? [] : levels, inherit: inherit(), own });
     menu([
       { type: "label", label },
       ...choices.map((c) => ({ type: "radio", label: c.name, ...(c.desc ? { desc: c.desc } : {}), checked: c.on, onClick: () => choose(c.id) })),
       { type: "separator" },
-      { type: "label", label: levels && !levels.length ? "This model takes no effort setting: it thinks as it does" : FITS_BELOW },
+      { type: "label", label: unknown ? "The levels for this model are unknown. Refresh its model list." :
+        levels && !levels.length ? "This model takes no effort setting: it thinks as it does" : FITS_BELOW },
     ], { anchor: el, width: 320 });
   };
   paint();

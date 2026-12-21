@@ -2597,17 +2597,18 @@ export function settingChangeWords(path, to, from) {
 const DIVIDER_SAYS = new Set(["engine.mode", "engine.team"]);
 
 /**
- * What a settings row between two turns says (HarnessV3-Views V6-10): what moved, in words — none known yet, and the
- * row says only that settings changed; null where no row stands. Beside the divider that says the engine changed, the
- * row leaves the engine's mode and team to it and stands only for something else that moved: a row whose words are
- * not known yet (a turn's own, until the turn ends) says nothing the divider does not.
+ * Show only changes the history can name. A divider already describes the engine and team.
  * @param {{ changes?: { path: string, to?: any, from?: any }[] }} b @param {boolean} divider
  * @returns {string[] | null}
  */
 export function settingsRowWords(b, divider) {
   const moved = (Array.isArray(b.changes) ? b.changes : []).filter((c) => !(divider && DIVIDER_SAYS.has(String(c.path))));
-  if (divider && !moved.length) return null;
-  return moved.map((c) => settingChangeWords(String(c.path), c.to, c.from));
+  if (!moved.length) return null;
+  return moved.map(c => {
+    const words = settingChangeWords(String(c.path), c.to, c.from);
+    return ["model.effort", "model.name", "model.window", "loop.permissions"].includes(c.path)
+      ? words.replace(": ", " → ") : words;
+  });
 }
 
 /** An artifact's address: its own card says it, never a website's (AFC-77). @param {string} url */

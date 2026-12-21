@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fakeH } from "./helpers/fake-dom.js";
-import { FITS_BELOW, chipChoices, effortChip } from "../src/ui/harness/lib/effort-chip.js";
+import { chipChoices, effortChip } from "../src/ui/harness/lib/effort-chip.js";
 import { AGENT_LEVELS, levelsIn } from "../src/ui/harness/lib/families.js";
 
 const member = (/** @type {string} */ id) => ({ id, effort: null, speed: null, thinking: null, window: null });
@@ -24,7 +24,7 @@ test("its choices: the default with what it inherits, the model's own, then the 
   assert.deepEqual(ids({ level: "", levels: [] }), [""], "one that takes none");
   assert.deepEqual(chipChoices({ level: "", levels: null, inherit: INHERIT, own: false }).map((c) => c.id), ["", ...AGENT_LEVELS], "a row that takes no model's own");
   const fitted = chipChoices({ level: "medium", levels: ["low", "high", "max"], inherit: INHERIT, own: true });
-  assert.deepEqual(fitted.map((c) => [c.id, c.on, c.desc]), [["", false, "The main agent's effort"], ["model", false, "The level its model takes by itself"], ["low", false, ""], ["medium", true, FITS_BELOW], ["high", false, ""], ["max", false, ""]], "a level picked that it does not take stays, said as the server fits it");
+  assert.deepEqual(fitted.map((c) => [c.id, c.on, c.desc]), [["", false, "The main agent's effort"], ["model", false, "The level its model takes by itself"], ["low", false, ""], ["high", false, ""], ["max", false, ""]], "a previous effort outside this model’s range cannot be picked");
   assert.equal(chipChoices({ level: "", levels: null, inherit: INHERIT, own: true })[0].name, "The default: High");
 });
 
@@ -49,8 +49,12 @@ test("the chip: its level in words, the default's quieter; a pick goes to its ca
   assert.deepEqual([picks, words(), chip.el.classList.contains("is-default"), chip.value(), el.attrs.title], [["max"], "Max", false, "max", "How hard Reviewer thinks: Max"]);
   model = "brain-b";
   el.attrs.onclick();
-  assert.deepEqual(menus[1].items.filter((/** @type {any} */ i) => i.type === "radio").map((/** @type {any} */ r) => r.label), ["The default: High", "Max"], "one that takes none: its default, and the level kept");
+  assert.deepEqual(menus[1].items.filter((/** @type {any} */ i) => i.type === "radio").map((/** @type {any} */ r) => r.label), ["The default: High"], "one that takes none offers only the default");
   assert.equal(menus[1].items.at(-1).label, "This model takes no effort setting: it thinks as it does");
+  assert.equal(chip.value(), "max", "changing the model never rewrites the saved effort");
+  model = "pending-model";
+  el.attrs.onclick();
+  assert.deepEqual(menus[2].items.filter((/** @type {any} */ i) => i.type === "radio").map((/** @type {any} */ r) => r.label), ["The default: High"]);
   chip.set("");
   assert.deepEqual([words(), chip.value(), picks.length], ["High", "", 1], "set tells no one");
 });

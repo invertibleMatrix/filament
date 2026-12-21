@@ -1973,11 +1973,11 @@ export function createTimeline(host, cb) {
     // whole history is. The document hashes are the machinery's, never shown.
     const words = settingsRowWords(b, divider);
     if (!words) return null;
-    const said = words.length ? `${words.slice(0, 3).join(" · ")}${words.length > 3 ? ` · ${words.length - 3} more` : ""}` : "Settings changed";
+    const said = `${words.slice(0, 3).join(" · ")}${words.length > 3 ? ` · ${words.length - 3} more` : ""}`;
     const owner = chat;
     return h("button", {
       class: "boundary-row is-settings", type: "button",
-      title: `${words.length ? words.join("\n") : "The session's settings changed between these turns"}\nOpen the settings history`,
+      title: `${words.join("\n")}\nApplies from this turn. Open the settings history.`,
       onclick: () => cb.onInspector?.(owner, "history"),
     }, h("span", { class: "boundary-label" }, h("span", { class: "boundary-ic", html: ICONS.slidersHorizontal }), said));
   }

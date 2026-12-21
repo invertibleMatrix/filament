@@ -514,7 +514,8 @@ test("V6-10: a settings row beside the engine's divider says only what else move
   assert.equal(settingsRowWords({}, true), null, "words not known yet: the divider says the one thing known");
   assert.deepEqual(settingsRowWords({ changes: [...team, { path: "engine.supervise", to: true }] }, true), ["The lead reads along with its workers"]);
   assert.deepEqual(settingsRowWords({ changes: team }, false), ["Engine: a team", "Team: methodical"], "no divider: the row says it all, as before");
-  assert.deepEqual(settingsRowWords({}, false), [], "no divider and no words yet: the row says settings changed, as before");
+  assert.deepEqual(settingsRowWords({ changes: [{ path: "model.effort", to: "high" }] }, false), ["Effort → High"]);
+  assert.equal(settingsRowWords({}, false), null, "a placeholder never claims a change without knowing which setting");
 });
 
 // (fails before: yes — a row drawn as its turn started said "Settings changed" for good: its words reached the page
