@@ -3,7 +3,7 @@
 // loader (what it sends — never the upstream's key — and what it caches on).
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { TUNE_FIELDS, parseWindows, winWords, windowsText, capChips, capsLoader, sourceLong, windowChoices, windowWithCost, priceWords, carriedPrices, statedIn } from "../src/ui/lib/model-caps.js";
+import { TUNE_FIELDS, parseWindows, winWords, windowsText, capChips, capsLoader, sourceLong, windowChoices, windowWithCost, priceWords, carriedPrices, statedIn, typedOff } from "../src/ui/lib/model-caps.js";
 import { CAP_FIELDS } from "../src/core/model-caps.js";
 
 /** A stand-in for the dashboard's h(): the tag, its attributes, its children (nulls dropped, as h() drops them). */
@@ -197,4 +197,13 @@ describe("the Pricing section's figures", () => {
     assert.deepEqual(carriedPrices({ input: 2, output: 8, cacheRead: 0.5, cacheWrite: 0, stated: ["input", "output", "cacheRead", "cacheWrite"] }, "output"), { input: 2, cacheRead: 0.5 }, "a $0 is never carried");
     assert.deepEqual(carriedPrices(null, "input"), {});
   });
+});
+
+// (fails before: yes — a name taken off left them behind)
+test("what goes with a typed name: its own mark and row, never a row another name reads, nothing of a list not known", () => {
+  const u = { models: ["claude-opus-5.6", "nova"], hiddenModels: ["claude-opus-5.6", "haiku"], pricing: { "claude-opus-5-6": { input: 1 }, nova: { input: 2 } } };
+  assert.deepEqual(typedOff(u, "claude-opus-5.6", new Set(["opus"])), { models: ["nova"], hiddenModels: ["haiku"], pricingKey: "claude-opus-5-6" });
+  assert.deepEqual(typedOff(u, "nova", new Set(["nova-mini"])), { models: ["claude-opus-5.6"] }, "nova-mini reads nova's row");
+  assert.deepEqual(typedOff(u, "claude-opus-5.6", new Set(["claude-opus-5.6"])), { models: ["nova"] });
+  assert.deepEqual(typedOff(u, "claude-opus-5.6", null), { models: ["nova"] });
 });

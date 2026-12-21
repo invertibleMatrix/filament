@@ -84,6 +84,25 @@ export function parseWindows(text) {
  * @param {unknown} m
  */
 export const normPrice = (m) => (String(m || "").split("/").pop() || "").toLowerCase().replace(/-(low|medium|high|xhigh|max)$/, "").replace(/-\d{8}$/, "").replace(/\./g, "-");
+/**
+ * What a card saves as a name you typed is taken off it: the typed names without it and, where the provider does not
+ * list it, what was kept for that name alone — its hidden mark, and the row of settings a Tune saved for it, unless
+ * another of the provider's names reads that row too. One the provider lists keeps both, since its row stays; where the
+ * provider was never asked, only the name goes.
+ * @param {{ models?: string[], hiddenModels?: string[], pricing?: Record<string, any> }} u @param {string} name
+ * @param {Set<string> | null} listedLow  the names the provider lists itself, lower case
+ * @returns {{ models: string[], hiddenModels?: string[], pricingKey?: string }}
+ */
+export const typedOff = (u, name, listedLow) => {
+  const low = String(name).toLowerCase();
+  const others = (/** @type {string[] | undefined} */ list) => (list || []).filter((x) => String(x).toLowerCase() !== low);
+  const models = others(u.models);
+  if (!listedLow || listedLow.has(low)) return { models };
+  const hiddenModels = others(u.hiddenModels);
+  const key = Object.keys(u.pricing || {}).find((k) => normPrice(k) === normPrice(name));
+  const alone = key && ![...listedLow, ...models].some((x) => normPrice(x).startsWith(normPrice(key)));
+  return { models, ...(hiddenModels.length < (u.hiddenModels || []).length ? { hiddenModels } : {}), ...(alone ? { pricingKey: key } : {}) };
+};
 /** Whether a row states a price (or the one field asked). @param {any} v @param {string} [field] */
 export const statesPrice = (v, field) => (field ? Number.isFinite(Number(v?.[field])) && Number(v[field]) > 0 : Number.isFinite(Number(v?.input)) || Number.isFinite(Number(v?.output)));
 /**

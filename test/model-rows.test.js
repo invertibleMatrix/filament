@@ -347,6 +347,22 @@ describe("a provider's models on the fake DOM", () => {
     assert.deepEqual(srv.made("PATCH", "/upstreams/zai").map((c) => c.body), [{ models: [], base: 10 }]);
   });
 
+  // (fails before: yes — the owner's claude-opus-5.6: its hidden mark and its settings row stayed behind, seen nowhere,
+  // and hid the name when it was typed again)
+  test("a typed name taken off goes with its hidden mark and its own settings, in one save; one the provider lists keeps both", async () => {
+    const pricing = { "glm-6": { input: 1 }, "glm-4.6": { contextTokens: 200000 } };
+    const srv = zai({ upstreams: [viewOf({ models: ["glm-6", "glm-4.6"], hiddenModels: ["glm-4.6", "GLM-6"], pricing })] });
+    srv.families.zai.push(familyOf("zai", "glm-6", ["glm-6"]));
+    const { el } = await rowsOver(srv);
+    button(famRow(el, "zai/glm-6"), "Take glm-6 off the names you typed").dispatch("click");
+    await flush();
+    button(famRow(el, "zai/glm-4.6"), "Take glm-4.6 off the names you typed").dispatch("click");
+    await flush();
+    const bodies = srv.made("PATCH", "/upstreams/zai").map(({ body: { base: _, ...b } }) => b);
+    assert.deepEqual(bodies[0], { models: ["glm-4.6"], hiddenModels: ["glm-4.6"], pricingRow: { key: "glm-6", row: null } });
+    assert.deepEqual(Object.keys(bodies[1]), ["models"]);
+  });
+
   test("Ping sends a tiny request and says its answer on the row", async () => {
     const srv = zai();
     const { el } = await rowsOver(srv);

@@ -692,6 +692,21 @@ describe("the card's box and rows, on the fake DOM", () => {
     assert.equal(toasts.at(-1), "my-typed is no longer one of your typed names. Saved.");
   });
 
+  // (fails before: yes — its hidden mark and its settings row stayed behind)
+  test("the × takes a name's hidden mark and own settings with it, and a save that fails puts all three back", async () => {
+    Object.assign(up(), { hiddenModels: ["my-typed", "zeta-5"], pricing: { "my-typed": { input: 1 }, "zeta-5": { input: 2 } } });
+    state.saved = structuredClone(state.config);
+    const before = structuredClone(up());
+    const x = async () => { all(all(await panel(), (n) => n.tag === "tr" && n.attrs?.["data-family"] === "zeta/my-typed")[0], cls("typed-x"))[0].dispatch("click"); await settle(); };
+    refuseSave = "the server said no";
+    await x();
+    assert.deepEqual(up(), before);
+    refuseSave = null;
+    await x();
+    const { models, hiddenModels, pricing } = saves.at(-1).upstreams[0];
+    assert.deepEqual({ models, hiddenModels, pricing }, { models: [], hiddenModels: ["zeta-5"], pricing: { "zeta-5": { input: 2 } } });
+  });
+
   // (fails before: yes — the agent's row said nothing of the name, and Add kept a second one)
   test("a coding agent's row says the typed names it is, each with its ×; Add of another such name says it is offered already", async () => {
     state.schema.upstreamTypes.acp = { label: "Coding agent (…)", agent: true, formats: [] };

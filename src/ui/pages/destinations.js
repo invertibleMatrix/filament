@@ -1,6 +1,6 @@
 // @ts-check
 import { ui } from "../runtime.js";
-import { capsLoader, capChips, capLegend, sourceLong, familyWindowWords, spelledWords, fmtPrice, normPrice } from "../lib/model-caps.js";
+import { capsLoader, capChips, capLegend, sourceLong, familyWindowWords, spelledWords, fmtPrice, normPrice, typedOff } from "../lib/model-caps.js";
 import { openTune } from "../lib/model-tune.js";
 import { ownModelOf } from "../lib/own-model.js";
 import { providerFor, prefixRouteOf, prefixProblem, freePrefix, fieldsOf, fillUrl, placeholders, billingAt, keptHeaderWords } from "../lib/providers.js";
@@ -380,10 +380,10 @@ const sdkPanel = (u) => {
       /** @param {() => void} change @param {string} words */
       const keepTyped = async (change, words) => {
         if (state.dirty) { change(); markDirty(); toast(`${words} In your unsaved changes: press Save changes (top right).`); draw(); return; }
-        const before = { models: u.models ? [...u.models] : null, hidden: u.hiddenModels ? [...u.hiddenModels] : null };
+        const before = { models: u.models ? [...u.models] : null, hidden: u.hiddenModels ? [...u.hiddenModels] : null, pricing: u.pricing ? { ...u.pricing } : null };
         change();
         try { const r = await putConfig(state.config); state.config = r.config; state.saved = structuredClone(r.config); markDirty(false); modelsP = null; toast(`${words} Saved.`); render(); }
-        catch (/** @type {any} */ e) { if (before.models) u.models = before.models; else delete u.models; if (before.hidden) u.hiddenModels = before.hidden; else delete u.hiddenModels; toast(e.message, "err"); draw(); }
+        catch (/** @type {any} */ e) { if (before.models) u.models = before.models; else delete u.models; if (before.hidden) u.hiddenModels = before.hidden; else delete u.hiddenModels; if (before.pricing) u.pricing = before.pricing; else delete u.pricing; toast(e.message, "err"); draw(); }
       };
       const PRICE_FROM = { upstream: "set on this upstream", builtin: "Filament's built-in API rates" };
       const draw = () => { const seq = ++drawSeq; return Promise.all([models(), usage30(), loadCaps(u)]).then(([m, use, cr]) => {
@@ -435,7 +435,7 @@ const sdkPanel = (u) => {
           return row && row.toLowerCase() !== n.toLowerCase() ? labels[row].label || row : null;
         };
         /** @param {string} name */
-        const typedX = (name) => h("button", { type: "button", class: "typed-x", "aria-label": `Remove ${name} from the names you typed`, title: `Remove ${name} from the names you typed`, onclick: () => keepTyped(() => { const low = String(name).toLowerCase(); u.models = (u.models || []).filter((x) => String(x).toLowerCase() !== low); }, `${name} is no longer one of your typed names.`) }, "×");
+        const typedX = (name) => h("button", { type: "button", class: "typed-x", "aria-label": `Remove ${name} from the names you typed`, title: `Remove ${name} from the names you typed`, onclick: () => keepTyped(() => { const { pricingKey, ...off } = typedOff(u, name, listedLow); Object.assign(u, off); if (pricingKey) delete u.pricing[pricingKey]; }, `${name} is no longer one of your typed names.`) }, "×");
         /** The names you typed that this row is: a chat on one runs on this row. @param {string} row */
         const typedHere = (row) => typedAs.filter(([, r]) => r === row).map(([n]) => h("span", { class: "muted small typed-mark", title: `You typed ${n}: ${who} lists that model itself, as this row. A chat on the name runs on this row, and goes on so when you remove it here.` }, ` · also typed as ${n}`, typedX(n)));
         /** A name you typed, on its row: said, with a × that takes it off your typed names. @param {string} name */

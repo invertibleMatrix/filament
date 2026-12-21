@@ -12,7 +12,7 @@
 // page, Settings › Coding agents on an agent's card. Built with an injected `h`, `api` and dialogs, so it runs on the
 // fake DOM; the pure helpers under it are what the tests read the words from.
 import { h } from "../../lib/dom.js";
-import { capsLoader, capChips, familyWindowWords, spelledWords, fmtPrice } from "../../lib/model-caps.js";
+import { capsLoader, capChips, familyWindowWords, spelledWords, fmtPrice, typedOff } from "../../lib/model-caps.js";
 import { openTune } from "../../lib/model-tune.js";
 import { ownModelOf } from "../../lib/own-model.js";
 import { api } from "./api.js";
@@ -433,7 +433,10 @@ export function createModelRows(o, io = {}) {
     /** @param {string} n */
     const takeOffBtn = (n) =>
       m("button", { type: "button", class: "mrow-x", "aria-label": `Take ${n} off the names you typed`, title: `Take ${n} off the names you typed`, html: ICONS.x,
-        onclick: () => void keep({ models: (u.models || []).filter((/** @type {string} */ x) => low(x) !== low(n)) }, `${n} is no longer one of your typed names`) });
+        onclick: () => {
+          const { pricingKey, ...off } = typedOff(u, n, listedLow);
+          void keep({ ...off, ...(pricingKey ? { pricingRow: { key: pricingKey, row: null } } : {}) }, `${n} is no longer one of your typed names`);
+        } });
     /** A name you typed: said, with a × that takes it off your typed names. @param {string} n */
     const typedMark = (n) => {
       if (!typedLow.has(low(n))) return null;
