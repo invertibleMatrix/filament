@@ -256,15 +256,16 @@
 }
 .plan-bar.hidden { display: none; }
 .account-stop { flex-wrap: wrap; }
-.account-stop .plan-words { flex: 1 1 230px; }
 .plan-bar .plan-ic { display: inline-flex; flex: none; color: var(--color-sys-orange-text); }
 .plan-bar.is-error .plan-ic { color: var(--color-sys-red-text); }
 .plan-bar .plan-ic svg { width: 15px; height: 15px; }
 .plan-bar .plan-words { flex: 1; min-width: 0; }
+.account-stop .plan-words { flex-basis: 230px; overflow-wrap: anywhere; }
 .plan-bar .plan-more {
   flex: none; height: 24px; padding: 0 10px; border: 0; border-radius: 999px; cursor: pointer;
   font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--aq-control); color: var(--aq-label);
 }
+.account-stop .plan-more { max-width: 100%; height: auto; min-height: 24px; white-space: normal; overflow-wrap: anywhere; }
 .plan-bar .plan-more:hover { background: var(--aq-control-hover); }
 .plan-bar .plan-x {
   display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; padding: 0;

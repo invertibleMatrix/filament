@@ -853,6 +853,7 @@
 .mnet-inspector .rset-way { margin: 10px 0; padding: 10px 0; border-block: 1px solid var(--aq-hairline); }
 .mnet-inspector button, .mnet-link button { max-width: 100%; white-space: normal; }
 .mnet-inspector > button { margin-top: 6px; }
+.mnet-inspector .rset-end { flex-wrap: wrap; justify-content: flex-end; }
 .mnet-link::backdrop { background: color-mix(in srgb, var(--aq-shade) 34%, transparent); }
 .mnet-link { margin: auto; color: var(--aq-label); width: min(530px, 100%); min-width: 0; max-height: 90dvh; overflow: auto; }
 .mnet-grid.is-list { grid-template-columns: minmax(0, 1fr); gap: 8px; }

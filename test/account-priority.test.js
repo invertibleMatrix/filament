@@ -1402,6 +1402,21 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
     await type("confirm once");
     await page("document.querySelector('.composer-bar .send').click()");
     await visible(go + "?.offsetWidth", "fallback choice");
+    try {
+      await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+      await visible("document.querySelector('.account-stop').clientWidth > 230 && document.querySelector('.account-stop').clientWidth < 320", "narrow composer");
+      assert.deepEqual(await page(`(() => {
+        const bar = document.querySelector(".account-stop");
+        const greeting = document.querySelector(".empty-chat .greet");
+        return {
+          readable: bar.querySelector(".plan-words").clientWidth >= bar.clientWidth - 1,
+          transcript: document.querySelector(".transcript").clientHeight > 0,
+          clear: !greeting?.offsetHeight || greeting.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top,
+        };
+      })()`), { readable: true, transcript: true, clear: true });
+    } finally {
+      await send("Emulation.clearDeviceMetricsOverride");
+    }
     assert.equal(await page(input + ".value"), "confirm once");
     assert.deepEqual(promptCounts(logs), [0, 0]);
     await page(input + ".focus()");

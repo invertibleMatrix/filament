@@ -1318,6 +1318,10 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
   position: relative; inset: auto; flex: 1; min-height: 0;
   justify-content: flex-start; gap: 18px; overflow-y: auto; padding: max(28px, 5vh) 0 24px; overscroll-behavior: contain;
 }
+.frame > .empty-chat:not(.has-board):has(~ .dock .account-stop:not(.hidden)) {
+  position: relative; inset: auto; flex: 1; min-height: 0; overflow-y: auto; justify-content: safe center;
+}
+.frame > .transcript:has(~ .empty-chat:not(.hidden)):has(~ .dock .account-stop:not(.hidden)) { flex: 0 1 auto; }
 .frame > .transcript:has(~ .empty-chat.has-board:not(.hidden)) { display: none; }
 .empty-chat .greet {
   position: relative; z-index: 1;
@@ -2530,6 +2534,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
    it. Every control on the row is a 28px ghost; the row shrinks with its column (the side pane can leave the frame
    500px wide) and never widens it. --- */
 .composer { flex: none; padding: 0 20px; container: composer / inline-size; }
+.composer > :is(.composer-asks, .composer-shell, .composer-strip) { width: 100%; }
 .composer-shell {
   position: relative; min-width: 0; max-width: 896px; margin: 0 auto;
   display: flex; flex-direction: column; gap: 8px; padding: 12px 10px 10px 12px;

@@ -50,6 +50,7 @@ describe("Machines in Chrome", { skip: chromeSkip }, () => {
     await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 680, deviceScaleFactor: 1, mobile: false });
     await page("el('.mnet-pick').click()");
     assert.equal(await page("getComputedStyle(el('.mnet-inspector')).position"), "fixed");
+    assert.equal(await page(`el(".mnet-inspector .danger").getBoundingClientRect().top >= el(".mnet-inspector .rset-pills").getBoundingClientRect().bottom`), true, "a long Unlink action wraps below the permissions");
     assert.equal(await page("['.mnet', '.mnet-inspector'].every(s => el(s).scrollWidth <= el(s).clientWidth + 1 && el(s).getBoundingClientRect().right <= 321)"), true);
     await press("Escape");
     assert.equal(await page("!!el('.mnet-inspector')"), false);
