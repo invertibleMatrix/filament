@@ -10,7 +10,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createAgentRun } from "../src/app/agent-run.js";
-import { heldFigure, windowFacts, windowFace, contextSources, windowParts, factsAfterCompaction, factsAfterBoundary, factsOfFreshStart } from "../src/ui/harness/widgets/context.js";
+import { heldFigure, windowFacts, windowFace, lineWindowOf, contextSources, windowParts, factsAfterCompaction, factsAfterBoundary, factsOfFreshStart } from "../src/ui/harness/widgets/context.js";
 import { predictNextRead } from "../src/ui/harness/widgets/cache.js";
 import { WIDGETS } from "../src/ui/harness/widgets/registry.js";
 import { createSpeedMeter, speedNumber, speedWords, EASE_MS, LIVE_MS, pausesWriting } from "../src/ui/harness/lib/speed.js";
@@ -301,6 +301,30 @@ describe("the meter in a coding agent's session (AC3-5)", () => {
     // An agent that answered last: its own window and count, the window it named.
     const agentFacts = { held: 90_000, context: { window: 400_000, usable: null, verdict: null, source: "agent" } };
     assert.deepEqual([windowFacts(view, { ...idle, facts: agentFacts, move: { fromAgent: true } }).window, windowFacts(view, { ...idle, agent: false, facts: agentFacts, move: { pending: true } }).window], [400_000, 400_000]);
+  });
+
+  // (fails before: yes — the owner's of 12-22: a line of 40% set for the 1M model the chat moved to turned the ring red
+  // over the 42% the side that answered last held of its 258K, a line no request of it is judged by again)
+  test("while a move waits, your line acts in the next reader's window: it judges what that reader starts with, never the figure of the side that answered last", () => {
+    const next = { settings: { window: { tokens: 1_000_000, source: "builtin", model: "claude-opus-5-6" }, flat: { "context.compaction.thresholdPercent": 40 } } };
+    const astra = { ...idle, facts: { held: 109_000, context: { held: 109_000, window: 258_000, source: "agent", usable: null, verdict: null } } };
+    const move = { from: "Codex", to: "Claude Code", fromAgent: true, way: "handoff", by: "Codex", starts: null, window: 1_000_000, usable: 400_000 };
+    const face = windowFace(next, { ...astra, move });
+    assert.deepEqual([face.window, face.tokens, face.fill, face.tone], [258_000, 109_000, 109_000 / 258_000, ""], "the figure in its window, judged by no line");
+    assert.deepEqual([face.line, face.next], [{ f: 0.4, tokens: 103_200, percent: 40 }, { window: 1_000_000, line: { f: 0.4, tokens: 400_000, percent: 40 } }], "the line in the figure's window, and where it acts next");
+    assert.equal(windowFace(next, astra).tone, "error", "no move: past the line in its own window");
+    assert.equal(windowFace(next, astra).next, null);
+    // What the new session starts with, where the move says it, is what the line judges.
+    assert.deepEqual([400_000, 345_000, 300_000].map((starts) => windowFace(next, { ...astra, move: { ...move, way: "send", starts } }).tone), ["error", "warn", ""]);
+    // The window the line acts in: the move's; as last weighed while it is weighed again; the model in force's once it
+    // moves and none is weighed yet; the figure's while nothing says it moves, or while a turn runs.
+    const at = (/** @type {any} */ live) => lineWindowOf(next, live);
+    assert.deepEqual(at({ ...astra, move }), { window: 1_000_000, usable: 400_000, next: true });
+    assert.deepEqual(at({ ...astra, move: { pending: true, fromAgent: true, window: 1_000_000 } }), { window: 1_000_000, usable: null, next: true });
+    assert.deepEqual(at({ ...astra, move: { fromAgent: true } }), { window: 1_000_000, usable: null, next: true });
+    assert.deepEqual(at({ ...astra, move: { pending: true } }), { window: 258_000, usable: null, next: false });
+    assert.deepEqual(at({ ...astra, move, streaming: true, liveHeld: 109_000, liveWindow: 258_000 }), { window: 258_000, usable: null, next: false });
+    assert.deepEqual(at(astra), { window: 258_000, usable: null, next: false });
   });
 
   // (fails before: yes — the lead's X12 D3: between turns the composer's meter read as the model the settings name next,

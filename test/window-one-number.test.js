@@ -206,6 +206,50 @@ test("a move to another reader waits beside the meter: its window held until the
   assert.deepEqual([moves.at(-1), chat.move?.value], [null, null]);
 });
 
+// (fails before: yes — the owner's of 12-22: a line set for the model the chat moves to re-weighed the move, and while
+// it was weighed again the line read in the old reader's window: 400K typed, 103K shown, then 400K)
+test("a move weighed again after a settings change keeps what it knew at the same turn: who answered last and the window your line acts in", async () => {
+  const done = { n: 1, status: "done", settingsHash: "h1", facts: { held: 109_000, context: { held: 109_000, window: 258_000 } }, boundariesAfter: [] };
+  /** @type {any} */
+  const chat = { chainId: "c", turns: [done], live: null, view: { settings: { hash: "h2", window: { tokens: 1_000_000 } } } };
+  /** @type {any[]} */
+  const moves = [];
+  const composer = { setFacts() {}, setRecord() {}, setLiveHeld() {}, setCall() {}, setUsedAt() {}, setLiveOut() {}, setRunWindow() {}, setMove: (/** @type {any} */ m) => moves.push(m) };
+  /** @type {((p: any) => void)[]} */
+  const previews = [];
+  /** @type {((r: any) => void)[]} */
+  const answers = [];
+  const { paintMeter } = lift(["paintMeter", "meterRecords", "meterBack", "weighMove", "moveKnown", "previewKeyOf", "previewCache", "previewEpoch"], {
+    ...history, ...context, composer, state: { currentId: "c" }, chatOf: () => chat, sessionChat: () => chat,
+    opening: new WeakSet(), POPPED: "", plainPreview: () => new Promise(resolve => previews.push(resolve)),
+    api: () => new Promise(resolve => answers.push(resolve)),
+  });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const move = { from: "Codex", to: "Claude Code", loop: false, fromAgent: true, way: "handoff", by: "Codex", starts: null, window: 1_000_000, usable: 900_000 };
+  paintMeter(chat);
+  assert.deepEqual(moves.at(-1), { pending: true }, "no move weighed yet: nothing kept");
+  previews[0]({ current: { whole: 9_000 }, moving: { fromAgent: true } });
+  await settle();
+  answers[0]({ move });
+  await settle();
+  assert.deepEqual(moves.at(-1), move);
+  // Your line written: the settings move, and the move is weighed again.
+  chat.view.settings.hash = "h3";
+  paintMeter(chat);
+  assert.deepEqual(moves.at(-1), { pending: true, from: "Codex", fromAgent: true, window: 1_000_000 });
+  previews[1]({ current: { whole: 9_000 }, moving: { fromAgent: true } });
+  await settle();
+  assert.deepEqual(moves.at(-1), { fromAgent: true, from: "Codex", window: 1_000_000 });
+  answers[1]({ move: { ...move, usable: 400_000 } });
+  await settle();
+  assert.deepEqual(moves.at(-1), { ...move, usable: 400_000 });
+  // A turn since: what the move knew was of the turn before it.
+  chat.turns.push({ n: 2, status: "done", settingsHash: "h3", facts: { held: 30_000, context: { held: 30_000, window: 1_000_000 } }, boundariesAfter: [] });
+  chat.view.settings.hash = "h4";
+  paintMeter(chat);
+  assert.deepEqual(moves.at(-1), { pending: true });
+});
+
 test("after a compaction the meter reads the server's measure of the next request: exact, with no stale verdict", () => {
   assert.equal(factsAfterCompaction({ compactedSince: false, whole: 900 }), null, "nothing compacted since the last turn: its request stands");
   assert.equal(factsAfterCompaction(null), null);

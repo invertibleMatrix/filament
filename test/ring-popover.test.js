@@ -449,6 +449,34 @@ test("a move waiting between turns: the ring keeps the side that answered last, 
   assert.ok(!textOf(runs.draw()).includes("moves the chat"));
 });
 
+// (fails before: yes — the owner's of 12-22: switched from Astra's 258K to a 1M model, the popover named the new model
+// with Astra's window, and Your line — its chip, its stops, a number typed — read in Astra's window till a message went:
+// 400k typed was 155% of it, written as 95%)
+test("a move waiting between turns: your line reads in the window of the reader the next message goes to; the figure stays the side that answered last's, named so", () => {
+  const facts = { held: 109_000, model: "gpt-6.3-astra", context: { held: 109_000, window: 258_000, usable: null, verdict: null, source: "agent" } };
+  const models = [{ id: "gpt-6.3-astra", label: "GPT 6.3 Astra" }, { id: "claude-code/claude-opus-5-6", label: "Claude Opus 5.6" }];
+  const move = { from: "Codex · Workers", to: "Claude Code", loop: false, fromAgent: true, way: "handoff", by: "Codex · Workers", starts: null, window: 1_000_000, usable: 900_000 };
+  const p = popover({ window: 1_000_000, percent: 90, agent: true, name: "Claude Code", models, live: { facts, move } });
+  /** @type {any} */ (p.view.settings).effective = { model: { name: "claude-code/claude-opus-5-6" } };
+  const body = p.draw();
+  assert.equal(textOf(byClass(body, "inst-sub")), "GPT 6.3 Astra · 258K window", "the reader the figure is of, in its window");
+  assert.ok(textOf(body).includes("109K of 258K"), textOf(body));
+  assert.equal(textOf(byClass(body, "inst-line-row")), "Your line on Claude Opus 5.6|900K · 90%");
+  assert.ok(byClass(body, "inst-cap-rail").classList.contains("hidden"), "no thumb on a bar on another reader's scale");
+  const field = byClass(body, "inst-line-field");
+  field.value = "400k";
+  field.dispatch("keydown", { key: "Enter" });
+  assert.deepEqual(p.did, ['write {"patch":{"context":{"compaction":{"thresholdPercent":40}}}}'], "400k of the 1M window");
+  assert.equal(chipOf(body), "400K · 40%");
+  p.view.settings.flat["context.compaction.thresholdPercent"] = 40;
+  p.spec.repaint?.();
+  assert.equal(chipOf(body), "400K · 40%", "as the settings say it");
+  assert.equal(p.spec.tone?.(), "", "Astra's 42% is judged by no line of the next reader's");
+  assert.equal(sentenceOf(body), "Your next message moves the chat to Claude Code: Codex · Workers writes a summary first, from its cache, and Claude Code starts from it. The figure is what Codex · Workers holds now.");
+  // The sheet's line and the Overview's row say it in the same window.
+  assert.equal(compactionParts(/** @type {any} */ ({ view: () => p.view, live: () => p.state.live })).window(), 1_000_000);
+});
+
 // (fails before: yes — the owner's of 12-03: every fresh start said another model had answered last)
 test("after a turn that filled the agent's context: the note says so, and that its next turn starts afresh from Filament's copy", () => {
   const facts = { held: 42_000, context: { window: 400_000, usable: 340_000, verdict: null, source: null, estimated: true }, freshStart: "full" };

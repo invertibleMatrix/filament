@@ -9,7 +9,7 @@
 import { h } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
-import { compactionLine, contextSources, windowFacts, roomChoices, LINE_STOPS } from "./context.js";
+import { compactionLine, contextSources, lineWindowOf, roomChoices, LINE_STOPS } from "./context.js";
 import { compactionParts, isClientView } from "./compaction.js";
 import { prettyModel } from "../lib/families.js";
 import { settingChangeWords, sourceOfKnob } from "../lib/labels.js";
@@ -287,13 +287,14 @@ export function howKeptWidget(ctx) {
     label: "How earlier turns are kept",
     icon: "history",
     state: () => {
-      const l = compactionLine(ctx.view(), windowFacts(ctx.view(), ctx.live()).window, null);
+      const l = compactionLine(ctx.view(), lineWindowOf(ctx.view(), ctx.live()).window, null);
       return l ? `at ${tok(l.tokens)}` : "no line";
     },
     sheet: () => ctx.openHow?.(),
     tileTrail: (mk) => link(mk, "Change…", () => ctx.openHow?.()),
     tile: (mk) => {
-      const wf = windowFacts(ctx.view(), ctx.live());
+      // Your line in the window it acts in next: the next reader's while a move waits.
+      const wf = lineWindowOf(ctx.view(), ctx.live());
       const l = compactionLine(ctx.view(), wf.window, wf.usable);
       const c = coderName(ctx);
       // A client compacts by itself, its own way: its rows say so on the sheet.

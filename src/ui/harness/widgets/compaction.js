@@ -26,7 +26,7 @@ import { METHODS as METHOD_WORDS, methodOf as methodWordsOf, methodName, roomWor
 import { ICONS } from "../lib/icons.js";
 import { compactionFacts, compactionWords } from "../lib/labels.js";
 import { group, row, section, segmented, tok, usd, clock, ago, kids, spanWords } from "./kit.js";
-import { windowFacts, heldFigure } from "./context.js";
+import { lineWindowOf, heldFigure } from "./context.js";
 import { createModelSelect } from "../composer/model.js";
 import { coldPick, modelPick, roomPick, wayNow } from "../../lib/card-picks.js";
 
@@ -463,7 +463,8 @@ export function compactionParts(ctx, io = {}) {
   /** The kind in force, as the card names it: the one the session chose (`sessionKind`), else the rule's — a model
    *  named writes, a side model, else the same model. */
   const kind = () => sessionKind(ctx.view()) ?? (namedModel() ? "side" : "same");
-  const window = () => windowFacts(ctx.view(), ctx.live()).window;
+  /** The window your line acts in next: the next reader's while a move waits (`lineWindowOf`). */
+  const window = () => lineWindowOf(ctx.view(), ctx.live()).window;
   /** What the window holds, and whether a count stands behind it: an agent's draft is no count (HarnessV3-ACP AC3-5). */
   const heldFig = () => {
     const l = ctx.live() || {};

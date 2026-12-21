@@ -213,10 +213,10 @@ run inside the draft.
 ## Context and compaction
 
 - **Cache** shows hits and lifetime. `model.cacheTtl=1h-after` waits for expiry or history replacement.
-- Open the ring for chat settings, Settings › Context for defaults. **Change…** sets the global model window.
-  **How earlier turns are kept** maps to `context.compaction`. **Your line** (`thresholdPercent`, 85%),
-  **Then** (`mode`), **The way** (`method`), **Summaries written by** (`writer`, `model`).
-  `context.results` sets tool outputs.
+- Ring: chat settings; Settings › Context: defaults. **Change…** sets the global model window.
+  **How earlier turns are kept** maps to `context.compaction`. **Your line** (`thresholdPercent`, 85%; after a
+  switch, of the new model's window), **Then** (`mode`), **The way** (`method`), **Summaries written by** (`writer`,
+  `model`). `context.results` sets tool outputs.
 - Compaction keeps the newest round; **Instant fold** folds a running turn too, text whole.
   A thinking budget moves it earlier where the reply lacks room.
   A refusal or two failures allow a free fold. `filament chat` shows cost

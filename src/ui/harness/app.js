@@ -48,7 +48,7 @@ import { callOf } from "./widgets/cache.js";
 import { rowsAhead } from "./widgets/runs-on.js";
 import { NOT_STARTED } from "./lib/setting-intents.js";
 import { createModelSelect, firstModel, machinesOf } from "./composer/model.js";
-import { recordHeld, factsHeld, factsAfterCompaction, factsAfterBoundary, factsOfFreshStart, windowFace, windowFacts } from "./widgets/context.js";
+import { recordHeld, factsHeld, factsAfterCompaction, factsAfterBoundary, factsOfFreshStart, windowFace, lineWindowOf } from "./widgets/context.js";
 import { group, row, tok, usd } from "./widgets/kit.js";
 import { NAMED_MS, createSidebar } from "./sidebar.js";
 import { createPaneHost } from "./panes/pane-host.js";
@@ -2428,7 +2428,7 @@ coach.when("subagent", () => !!sessionChat() && subagentStore.rows().length > 0)
 coach.when("context-half", () => {
   const c = sessionChat();
   const f = c ? windowFace(c.view, composer.live()) : null;
-  return !!f?.line && f.fill != null && f.fill >= f.line.f / 2;
+  return !!f?.line && !f.next && f.fill != null && f.fill >= f.line.f / 2;
 });
 /**
  * The tips read (at the start, and as the events feed comes back from a restart): where the file replays them on each
@@ -4738,13 +4738,13 @@ const settingFacts = () => {
   const view = chat?.view;
   const st = view?.settings;
   if (!chat || !st?.effective) return { chat: false };
-  const wf = windowFacts(view, composer.live());
   const cp = compactionParts(widgetContext);
   const may = mayAskOf();
   return {
     chat: true,
     client: isClientView(view),
-    line: { percent: cp.percent(), window: wf.window },
+    // Your line in the window it acts in next: the next reader's while a move waits.
+    line: { percent: cp.percent(), window: lineWindowOf(view, composer.live()).window },
     permission: String(st.effective.loop?.permissions || "edit"),
     reading: readingOf(chat),
     ...composer.tuneFacts(),
@@ -5744,7 +5744,7 @@ function paintMeter(chat) {
   // window (`pending`): its count is never weighed in a window it was not counted in.
   const key = previewKeyOf(chat);
   const unsure = !!newest && String(newest.settingsHash || "") !== String(chat.view?.settings?.hash || "");
-  composer.setMove(chat.live ? null : chat.move?.key === key ? chat.move.value : unsure ? { pending: true } : null);
+  composer.setMove(chat.live ? null : chat.move?.key === key ? chat.move.value : unsure ? { pending: true, ...moveKnown(chat) } : null);
   // A popped pane's window shows no composer, so no meter: it reads nothing for one.
   if (POPPED) return;
   if (!landed && newest && !rec && newest.requestId && !meterRecords.has(newest)) {
@@ -5769,7 +5769,7 @@ function paintMeter(chat) {
         if (chat.move?.key !== key) weighMove(chat, key, p.moving);
         return;
       }
-      chat.move = { key, value: null };
+      chat.move = { key, value: null, turns: (chat.turns || []).length };
       composer.setMove(null);
       // …or, after a turn that filled a coding agent's context, Filament's copy its fresh session starts from.
       const after = factsAfterCompaction(p?.current) || factsOfFreshStart(p?.current);
@@ -5788,16 +5788,35 @@ function paintMeter(chat) {
  */
 function weighMove(chat, key, moving) {
   const shown = () => chatOf(state.currentId) === chat && !chat.live && previewKeyOf(chat) === key;
-  const marked = { fromAgent: !!moving.fromAgent };
-  chat.move = { key, value: marked };
+  const turns = (chat.turns || []).length;
+  const marked = { ...moveKnown(chat), fromAgent: !!moving.fromAgent };
+  chat.move = { key, value: marked, turns };
   if (shown()) composer.setMove(marked);
   api(`/sessions/${encodeURIComponent(String(chat.chainId))}/switch/next`)
     .then((r) => {
       if (chat.move?.key !== key || !r?.move) return;
-      chat.move = { key, value: r.move };
+      chat.move = { key, value: r.move, turns };
       if (shown()) composer.setMove(r.move);
     })
     .catch(() => {});
+}
+
+/**
+ * What the chat's last weighed move knew that a change of its settings leaves as it was, while the chat stands at the
+ * turn it was weighed at: who answered last (`from`, `fromAgent`) and the window the reader it moves to weighs your line
+ * in (`window`). A move weighed again — `pending` until the preview says whether the chat still moves, then the
+ * preview's mark — keeps them till the new answer, so your line, written for the next reader, does not read in the old
+ * reader's window and back meanwhile (the owner's of 12-22). Nothing after a turn since, or where no move was weighed.
+ * @param {any} chat
+ */
+function moveKnown(chat) {
+  const v = chat.move?.turns === (chat.turns || []).length ? chat.move.value : null;
+  if (!v) return {};
+  return {
+    ...(v.from ? { from: String(v.from) } : {}),
+    ...(typeof v.fromAgent === "boolean" ? { fromAgent: v.fromAgent } : {}),
+    ...(Number(v.window) > 0 ? { window: Number(v.window) } : {}),
+  };
 }
 
 /**

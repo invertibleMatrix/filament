@@ -123,7 +123,9 @@ import { changesWidget, forkWidget, howKeptWidget, mayWidget, rulesWidget, toldW
 /**
  * The move the chat's next turn makes, as GET …/switch/next says it (app/sessions/switch-question.js `NextMove`);
  * `fromAgent` alone until it is weighed; `pending` while the page does not know yet whether the settings changed since
- * the newest turn move the chat at all — the meter holds that turn's window, and says nothing of a move.
+ * the newest turn move the chat at all — the meter holds that turn's window, and says nothing of a move. A move weighed
+ * again at the same turn keeps what the last one knew meanwhile (app.js `moveKnown`): `from`, `fromAgent` and `window`,
+ * the window your line acts in next (`lineWindowOf`).
  * @typedef {{ from?: string, to?: string, loop?: boolean, fromAgent?: boolean, way?: string, by?: string | null, starts?: number | null,
  *   window?: number | null, usable?: number | null, pending?: boolean }} MeterMove
  */

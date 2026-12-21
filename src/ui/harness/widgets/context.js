@@ -374,6 +374,28 @@ export function windowFacts(view, live) {
 }
 
 /**
+ * The window your line acts in next, and whether that is another reader's than the meter's figure (`next`). Between
+ * turns where the next message moves the chat to another reader (`move`, the lead's X12 D3), that reader's: the window
+ * the server weighs its line in (`move.window`; as last weighed while a change of the settings is weighed again), else,
+ * once the chat is known to move and nothing is weighed yet, the window of the model in force — while the figure stays
+ * the side that answered last's, in its own window (`windowFacts`). Otherwise the meter's window, the last request's
+ * `usable` with it. The owner's of 12-22: switched from a 258K model to a 1M one, the line read in the old window till a
+ * message went, so a line meant for the new model could not be set.
+ * @param {any} view  the session view @param {any} live  the composer's live figures
+ * @returns {{ window: number | null, usable: number | null, next: boolean }}
+ */
+export function lineWindowOf(view, live) {
+  const mv = live?.move && !live.streaming ? live.move : null;
+  const said = Number(mv?.window) > 0 ? Number(mv.window) : null;
+  if (mv && (said || !mv.pending)) {
+    const inForce = Number(view?.settings?.window?.tokens) > 0 ? Number(view.settings.window.tokens) : null;
+    return { window: said ?? inForce, usable: said && Number(mv.usable) > 0 ? Number(mv.usable) : null, next: true };
+  }
+  const wf = windowFacts(view, live);
+  return { window: wf.window, usable: wf.usable, next: false };
+}
+
+/**
  * Where the next request compacts, as a fraction of the window and in tokens: the session's own percentage (the line
  * the next request is judged by — the last request's `usable` is one reply stale), else that stale edge, else none.
  * @param {any} view @param {number | null} window @param {number | null} usable
@@ -429,9 +451,13 @@ const onBand = (v) => Math.min(LINE_MAX, Math.max(LINE_MIN, Math.round(Number(v)
 /**
  * What the context ring shows of the session — the figure and whether a count stands behind it, the window, the
  * compaction line, the share held, its tone and colour, and the face's words — for the Context widget and the Team
- * view's leader card alike (HarnessV3-Views V3), so the two never read differently.
+ * view's leader card alike (HarnessV3-Views V3), so the two never read differently. `line` is the line in the figure's
+ * window; `next`, while the next message moves the chat to another reader, the window your line acts in then and the
+ * line there (`lineWindowOf`) — the figure is judged by no line meanwhile, and what that reader's session starts with,
+ * where the move says it, is.
  * @param {any} view  the session view @param {any} live  the composer's live figures
  * @returns {{ tokens: number, known: boolean, estimated: boolean, window: number | null, line: { f: number, tokens: number, percent: number } | null,
+ *   next: { window: number | null, line: { f: number, tokens: number, percent: number } | null } | null,
  *   fill: number | null, tone: "" | "warn" | "error", color: string, text: string }}
  */
 export function windowFace(view, live) {
@@ -441,12 +467,19 @@ export function windowFace(view, live) {
   const fig = heldFigure({ rec: l.rec, usage: l.usage, facts: l.facts || view?.facts || null, liveOut: l.liveOut, estimate: l.estimate, liveHeld: l.liveHeld, liveOutBase: l.liveOutBase, liveExact: l.liveExact, agent });
   // A coding agent's session has its line too: the same share of the agent's window (HarnessV3-ACP AC5-3).
   const line = compactionLine(view, wf.window, wf.usable);
+  const ahead = lineWindowOf(view, l);
+  const next = ahead.next ? { window: ahead.window, line: compactionLine(view, ahead.window, ahead.usable) } : null;
   // The share of the window held, 0..1, or null with no window known — or, in an agent's session, nothing counted yet.
   const fill = wf.window && (fig.known || !agent) ? Math.max(0, Math.min(1, fig.tokens / wf.window)) : null;
+  // What the line judges, as a share of its window: the figure; while a move waits, what the next reader's session
+  // starts with, where the move says it.
+  const starts = Number(l.move?.starts) || 0;
+  const judged = !next ? (fill != null && line ? { f: fill, line } : null)
+    : next.line && next.window && starts > 0 ? { f: starts / next.window, line: next.line } : null;
   // "" · warn (nearing the line) · error (past the line).
   /** @type {"" | "warn" | "error"} */
-  const tone = wf.verdict === "over" || (fill != null && line && fill >= line.f) ? "error"
-    : wf.verdict === "edge" || (fill != null && line && fill >= line.f * 0.85) ? "warn"
+  const tone = wf.verdict === "over" || (judged && judged.f >= judged.line.f) ? "error"
+    : wf.verdict === "edge" || (judged && judged.f >= judged.line.f * 0.85) ? "warn"
     : "";
   const color = tone === "error" ? "var(--color-sys-red)" : tone === "warn" ? "var(--color-sys-orange)" : "var(--color-sys-blue)";
   // While a turn streams the figure is the loop's own measure or the agent's count as it works, not the final count;
@@ -458,7 +491,7 @@ export function windowFace(view, live) {
   const text = fill == null
     ? (fig.tokens > 0 || fig.known ? `${approx}${tok(fig.tokens)}${fig.known ? "" : " est"}` : "")
     : p > 0 && p < 1 ? "<1%" : `${approx}${Math.round(p)}%`;
-  return { tokens: fig.tokens, known: fig.known, estimated: !!fig.estimated, window: wf.window, line, fill, tone, color, text };
+  return { tokens: fig.tokens, known: fig.known, estimated: !!fig.estimated, window: wf.window, line, next, fill, tone, color, text };
 }
 
 /**
@@ -593,9 +626,11 @@ export function contextWidget(ctx, io = {}) {
   const moveWords = () => {
     const mv = waiting();
     if (!mv || mv.pending) return "";
-    const to = mv.to ? (mv.loop ? modelName(mv.to) : mv.to) : modelName(String(ctx.view()?.settings?.effective?.model?.name || ""));
+    const to = mv.to ? (mv.loop ? modelName(mv.to) : mv.to) : modelName(inForce());
     return moveSentence(mv, { to, from: movedFrom(mv) });
   };
+  /** The model the settings name, which the next message runs on. */
+  const inForce = () => String(ctx.view()?.settings?.effective?.model?.name || "");
   /** The side that answered last, as the page names it: a coding agent by its login's title, a model as the pickers
    *  name it; null before the move says it. @param {import("./registry.js").MeterMove} mv */
   const movedFrom = (mv) => (!mv.from ? null : mv.fromAgent ? mv.from : modelName(mv.from));
@@ -606,6 +641,8 @@ export function contextWidget(ctx, io = {}) {
   const roomSentence = () => {
     const moving = moveWords();
     if (moving) return moving;
+    // A move weighed again: the figure is the side that answered last's, and no line of its judges it.
+    if (face().next) return "";
     const f = figure();
     const wf = facts();
     const l = line();
@@ -718,17 +755,22 @@ export function contextWidget(ctx, io = {}) {
       onInput: (v) => { dragging = true; thumb = v; painter?.(); },
       onChange: (v) => { dragging = false; thumb = v; writeLine(v); painter?.(); },
     });
+    // While the next message moves the chat to another reader, the bar is the side that answered last's, on its window's
+    // scale, and your line acts in the next reader's window: neither its band nor its thumb is drawn on it then.
+    const zoneEl = client ? null : m("span", { class: "inst-cap-zone", style: band });
+    const railEl = lineSlider ? m("span", { class: "inst-cap-rail", style: band }, lineSlider) : null;
     const bar = m("div", { class: "inst-cap-bar", title: client ? "What the window holds" : `The line can sit from ${LINE_MIN}% to ${LINE_MAX}% of the window` },
-      client ? null : m("span", { class: "inst-cap-zone", style: band }),
+      zoneEl,
       fillEl,
       pointEl,
-      lineSlider ? m("span", { class: "inst-cap-rail", style: band }, lineSlider) : null);
+      railEl);
     // Your line, labelled (proposal_ux §4.12 step 2): its figure as a chip whose menu has the line's stops and a number of
-    // your own; dragging the thumb stays. The agent's own point is the sentence's and its mark's title.
+    // your own; dragging the thumb stays. The agent's own point is the sentence's and its mark's title. Its tokens are
+    // the window's it acts in next (`lineWindowOf`).
     const lineCtl = lineControl(m, {
       drawIn,
       percent: () => thumb,
-      window: () => facts().window || 0,
+      window: () => lineWindowOf(ctx.view(), live()).window || 0,
       toast: (msg, kind) => ctx.toast(msg, kind),
       onSet: (v) => {
         thumb = v;
@@ -737,8 +779,8 @@ export function contextWidget(ctx, io = {}) {
         painter?.();
       },
     });
-    const lineRow = m("div", { class: "inst-line-row" },
-      m("span", { class: "inst-line-label" }, "Your line"), lineCtl.chip, lineCtl.field);
+    const lineLabel = m("span", { class: "inst-line-label" });
+    const lineRow = m("div", { class: "inst-line-row" }, lineLabel, lineCtl.chip, lineCtl.field);
     // The two choices beside your line (the design pass of 10-24: what a person changes here stays in reach, not behind
     // the sheet): how room is made — Filament's methods, or a coding agent's ways — and whether a message past the line
     // asks first (`context.compaction.mode`). The sheet keeps the rest. A client compacts by itself, its own way: neither
@@ -899,9 +941,13 @@ export function contextWidget(ctx, io = {}) {
         }
       }
       const window = wf.window || 0;
+      // The window your line acts in next: the figure's, or, while the next message moves the chat to another reader,
+      // that reader's (`next`).
+      const ahead = face().next;
+      const lineWin = (ahead ? ahead.window : window) || 0;
       // The line drawn: the thumb's while it moves and until its write lands, else the session's.
       const moving = dragging || written != null;
-      const cl = !window || client ? null : moving ? { f: thumb / 100, tokens: Math.floor((window * thumb) / 100), percent: thumb } : line();
+      const cl = !lineWin || client ? null : moving ? { f: thumb / 100, tokens: Math.floor((lineWin * thumb) / 100), percent: thumb } : ahead ? ahead.line : line();
       const rec = l.rec;
       // Reconciled against the provider's count WITHOUT the streaming estimate: the live output is not yet part of
       // any request the provider counted.
@@ -912,7 +958,7 @@ export function contextWidget(ctx, io = {}) {
       // A share of the window to draw: a window known and, in an agent's session, a count to measure against it.
       const share = fill() != null;
       /** @type {"" | "warn" | "error"} */
-      const t = client ? "" : moving && cl && share ? (held >= cl.tokens ? "error" : held >= cl.tokens * 0.85 ? "warn" : "") : tone();
+      const t = client ? "" : moving && cl && share && !ahead ? (held >= cl.tokens ? "error" : held >= cl.tokens * 0.85 ? "warn" : "") : tone();
       // An agent that has counted nothing says so in the number's place, not with a dash (V4-D212).
       const uncounted = !share && !f.known && agent();
       num.classList.toggle("is-words", uncounted);
@@ -930,7 +976,12 @@ export function contextWidget(ctx, io = {}) {
       // nothing itemised, one fill in the tone's color is the held figure.
       bar.classList.toggle("hidden", !window);
       bar.classList.toggle("is-moving", dragging);
-      lineRow.classList.toggle("hidden", !window || client || !session);
+      lineRow.classList.toggle("hidden", !lineWin || client || !session);
+      zoneEl?.classList.toggle("hidden", !!ahead);
+      railEl?.classList.toggle("hidden", !!ahead);
+      const nextName = ahead && inForce() ? modelName(inForce()) : "";
+      drawIn(lineLabel, [nextName ? `Your line on ${nextName}` : "Your line"]);
+      lineLabel.setAttribute("title", nextName ? `Your line for the next message, on ${nextName}: a share of its window` : "");
       const parts = sum && share ? wp.parts : [];
       fillEl.classList.toggle("hidden", !share);
       fillEl.classList.toggle("is-parts", parts.length > 0);
@@ -942,7 +993,7 @@ export function contextWidget(ctx, io = {}) {
       // the window it keeps from a line moved since: X14d) — none where Filament has it compact at a line under that
       // point, at its next step (`step`).
       const point = agentPointOf(ctx.view(), l);
-      const mark = agent() && cl && point?.at != null && point.at !== cl.tokens && point.at < window && !(point.step && cl.tokens < point.at) ? point.at : null;
+      const mark = !ahead && agent() && cl && point?.at != null && point.at !== cl.tokens && point.at < window && !(point.step && cl.tokens < point.at) ? point.at : null;
       pointEl.classList.toggle("hidden", mark == null);
       pointEl.setAttribute("style", mark == null ? "" : `left:${Math.round((mark / window) * 10000) / 100}%`);
       pointEl.setAttribute("title", mark == null ? "" : `${who()} compacts by itself here, at ${tok(mark)}`);
@@ -953,7 +1004,7 @@ export function contextWidget(ctx, io = {}) {
       // window known, of what is itemised. An agent's whole is never itemised.
       /** @type {{ color: string, label: string, value: string, share?: string, hollow?: boolean }[]} */
       const rows = agent() ? [] : wp.parts.map((p) => ({ color: p.color, label: p.label, value: tok(p.tokens), share: window ? pct(p.tokens * scale, 1) : pct(p.tokens, sum) }));
-      if (!agent() && cl) rows.push({ color: "", label: "Room to your line", value: tok(Math.max(0, cl.tokens - held)), hollow: true });
+      if (!agent() && cl && !ahead) rows.push({ color: "", label: "Room to your line", value: tok(Math.max(0, cl.tokens - held)), hollow: true });
       drawIn(legendBox, kids([
         rows.length ? legend(m, rows) : null,
         !agent() && !rows.length ? note(m, f.known ? "The last request isn't itemised — the figure is the turn's own." : "Counts your draft for now — the exact numbers arrive with the first reply.") : null,
@@ -961,7 +1012,7 @@ export function contextWidget(ctx, io = {}) {
       // The one sentence (U3.3); where no line is drawn, the room words.
       const words = client
         ? `${clientName()} compacts by itself; its own model writes the summary.`
-        : !cl || (agent() && !f.known) || moveWords()
+        : !cl || (agent() && !f.known) || moveWords() || ahead
           ? roomSentence()
           : lineSentence({ held, line: cl, ask: ask(), agent: agent(), who: who(), point, running: !!l.streaming });
       drawIn(sentence, [words]);
@@ -1032,9 +1083,12 @@ export function contextWidget(ctx, io = {}) {
       const ownWindow = agent() && wf.source === "agent" && sent && ranOn.toLowerCase() === sent.toLowerCase()
         ? agentWindowWords({ who: who(), model: sent, runs: wf.window, set: sw?.tokens, add: sw?.add })
         : null;
-      // The model the window is of: while a turn runs, the one it runs on (the session's model, read so).
-      const of = (l.streaming && ctx.subagents?.sessionModel?.()) || model;
-      drawIn(sub, [window ? `${of ? `${modelName(of)} · ` : ""}${tok(window)} window` : !ctx.hasSession() ? "A new chat" : agent() ? "The agent hasn't named its window" : "Window unknown for this model"]);
+      // The model the window is of: while a turn runs, the one it runs on (the session's model, read so); while a move
+      // waits, the one the side that answered last ran, whose window it holds (X12 D3) — not the model picked next.
+      const mv = waiting();
+      const of = (l.streaming && ctx.subagents?.sessionModel?.()) || (mv ? ranOn : model);
+      const ofName = of ? modelName(of) : mv ? movedFrom(mv) || "" : "";
+      drawIn(sub, [window ? `${ofName ? `${ofName} · ` : ""}${tok(window)} window` : !ctx.hasSession() ? "A new chat" : agent() ? "The agent hasn't named its window" : "Window unknown for this model"]);
       sub.setAttribute("title", `${of ? `${of} — ` : ""}${windowSourceWords(wf.source)}`);
       drawIn(extra, kids([
         wp.heldBack > 0 ? note(m, [m("b", {}, tok(wp.heldBack)), " of older history kept off the wire by a fold or the tool-result policy."]) : null,
@@ -1079,13 +1133,15 @@ export function contextWidget(ctx, io = {}) {
     const bar = parts.length ? parts.map((p) => ({ value: p.tokens, color: p.color, label: `${p.label} ${tok(p.tokens)}` })) : f.tokens > 0 ? [{ value: f.tokens, color: toneColor(), label: `Held ${tok(f.tokens)}` }] : [];
     const turns = ctx.turns().filter((t) => t?.facts && !t.command);
     const strip = foldColumns(turns.map((t) => ({ n: Number(t.n) || 0, value: factsHeld(t.facts) })));
-    const sentence = l && f.known && !moveWords() ? lineSentence({ held: f.tokens, line: l, ask: ask(), agent: agent(), who: who(), point: agentPointOf(ctx.view(), live()), running: !!live().streaming }) : roomSentence();
+    // While a move waits the figure is judged by no line on its own scale: your line acts in the next reader's window.
+    const judged = f.next ? null : l;
+    const sentence = judged && f.known && !moveWords() ? lineSentence({ held: f.tokens, line: judged, ask: ask(), agent: agent(), who: who(), point: agentPointOf(ctx.view(), live()), running: !!live().streaming }) : roomSentence();
     return kids([
       m("div", { class: "ov-ctx-fig" },
         m("span", { class: `ov-ctx-pct${tone() ? ` is-${tone()}` : ""}` }, pctText() || "—"),
         m("span", { class: "ov-quiet" }, wf.window ? `${tok(f.tokens)} of ${tok(wf.window)} tokens` : f.tokens ? `${tok(f.tokens)} tokens` : "nothing counted yet")),
-      wf.window ? stackBar(m, bar, { total: wf.window, tall: true, notch: l?.f ?? null }) : null,
-      wf.window && l ? m("div", { class: "ov-ctx-scale" }, m("span", {}, "0"), m("span", {}, `Your line · ${tok(l.tokens)}`), m("span", {}, tok(wf.window))) : null,
+      wf.window ? stackBar(m, bar, { total: wf.window, tall: true, notch: judged?.f ?? null }) : null,
+      wf.window && judged ? m("div", { class: "ov-ctx-scale" }, m("span", {}, "0"), m("span", {}, `Your line · ${tok(judged.tokens)}`), m("span", {}, tok(wf.window))) : null,
       parts.length ? m("div", { class: "ov-legend-line" }, ...parts.map((p) => m("span", { class: "ov-legend-item" }, m("span", { class: "inst-dot", style: `background:${p.color}` }), `${p.label} ${tok(p.tokens)}`))) : null,
       sentence ? m("p", { class: "ov-line" }, sentence) : null,
       size === "L" && strip.length ? barStrip(m, strip.map((c, i, all) => ({ value: c.value, label: `${c.label}: ${tok(c.value)} held`, mark: i === all.length - 1 })), { height: 30, ariaLabel: "What the chat held, turn by turn", slots: 24 }) : null,
@@ -1116,7 +1172,8 @@ export function contextWidget(ctx, io = {}) {
     },
     tileTrail: (m) => (live().streaming ? m("span", { class: "ov-quiet" }, "live") : null),
     face: (m) => m("span", { class: "inst-face" },
-      m("span", { class: "inst-face-ring", html: ringSvg({ size: 16, width: 2.6, parts: fill() != null ? [{ f: Math.max(0.001, /** @type {number} */ (fill())), color: toneColor() }] : [], notch: line()?.f ?? null }) }),
+      // No notch while a move waits: your line acts in the next reader's window, not on this ring's scale.
+      m("span", { class: "inst-face-ring", html: ringSvg({ size: 16, width: 2.6, parts: fill() != null ? [{ f: Math.max(0.001, /** @type {number} */ (fill())), color: toneColor() }] : [], notch: face().next ? null : line()?.f ?? null }) }),
       pctText() ? m("span", { class: "inst-face-text" }, pctText()) : null),
     // Hollow: no share of the window to show — no window known, or an agent that has counted nothing yet.
     marks: () => ({ hollow: fill() == null }),
@@ -1134,8 +1191,9 @@ export function contextWidget(ctx, io = {}) {
         : !agent() ? " — " + loopEstimate
         : Number(live().liveHeld) > 0 ? " — the agent's count as it works; its count at the turn's end replaces it"
         : " — where its last turn ended; its count for this turn arrives as it works";
+      const room = roomSentence();
       return wf.window
-        ? `Context: ${fmt.n(f.tokens)} of ${fmt.n(wf.window)} tokens${est} — ${roomSentence()}${hedge}`
+        ? `Context: ${fmt.n(f.tokens)} of ${fmt.n(wf.window)} tokens${est}${room ? ` — ${room}` : ""}${hedge}`
         : `Context: ${fmt.n(f.tokens)} tokens held${est} — ${agent() ? "the agent hasn't named its window" : windowSourceWords(null)}${hedge}`;
     },
     panel,

@@ -9668,8 +9668,11 @@ Then and Back after a break; under How it makes room, its way; and under Advance
   It never shows Filament's copy in the new side's window as if that side held it. While a turn runs, it shows that
   turn's own count and window, whatever the settings name next. Between turns, its popover and title say where your
   next message moves the chat, the way the switch takes now (a resumed session, the fold, a form, a summary or the copy
-  as it stands), and what the new session starts with (≈) in its window. The new side's own count takes over with its
-  first turn. `GET /api/sessions/<id>/switch/next` gives the same move.
+  as it stands), and what the new session starts with (≈) in its window. **Your line** there is the new side's: its
+  chip, its stops and a number you type (`400k`, `40%`) read in the window your next message runs in, so you can set
+  the line for the model you picked before you send. The ring draws no line on the old side's count meanwhile; it
+  warns only where what the new session starts with is near or past your line. The new side's own count takes over
+  with its first turn. `GET /api/sessions/<id>/switch/next` gives the same move.
 
 A client's session (another client's chat opened here) says that the client compacts by itself: its own model writes the
 summary.
