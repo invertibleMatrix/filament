@@ -32,7 +32,6 @@ import { ICONS, glyphOf, icon } from "./lib/icons.js";
 import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from "./lib/ui.js";
 import { copyText } from "./lib/clipboard.js";
 import { chatMenuItems } from "./lib/chat-menu.js";
-import { routeFor } from "./lib/router.js";
 import { chatCard, chatCardFacts } from "./lib/chat-card.js";
 import { chipTone, createNow } from "./now-list.js";
 import { awayWords, deskGroups, deskListKey, deskMarks, deskProjects, deskRoute, deskShows, ownKeysOf, readDesk } from "./lib/desk.js";
@@ -2577,7 +2576,6 @@ export function createSidebar(host, cb, rail = null) {
         draw();
       }).catch((e) => cb.onToast?.(errOf(e), "err")),
       ...(s.threadOf ? { detach: () => void detachThread(s) } : {}),
-      loadInto: () => cb.onLoadSession?.(s),
       child: { why: childProblem(state.sessions || [], s), run: () => newChildThread(s, (id) => childMade(s, id)) },
       moves: moves.items(s),
       remove: () => void deleteChat(s),
@@ -2585,15 +2583,14 @@ export function createSidebar(host, cb, rail = null) {
   }
 
   /**
-   * A row's menu (right-click): the chat's one menu, its name's in the header the same (lib/chat-menu.js); what needs the
-   * chat shown, the page opens it for first (`openActs`). @param {any} s @param {HTMLElement} anchor
+   * The short menu for a chat row. Actions that need the chat open use `openActs`.
+   * @param {any} s @param {HTMLElement} anchor
    */
   function chatMenu(s, anchor) {
     const id = String(s.id);
-    menu(chatMenuItems(
+    const items = chatMenuItems(
       { has: true, pinned: !!s.pinned, archived: !!s.archived, thread: !!s.threadOf, live: atWork(id, chatFor(s)), viewOnly: !!cb.viewOnly?.() },
       {
-        reload: () => cb.onOpen(s),
         ...cb.openActs?.(id),
         ...rowActs(s),
         pin: (pinning) => void api(`/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { display: { pinned: pinning } } } }).then((/** @type {any} */ r) => { s.pinned = markIn(r, "display.pinned"); load(query); }).catch((e) => cb.onToast?.(errOf(e), "err")),
@@ -2607,12 +2604,10 @@ export function createSidebar(host, cb, rail = null) {
           if (back) cb.onToast?.(back);
           load(query);
         }).catch((e) => cb.onToast?.(errOf(e), "err")),
-        copyPath: () => void copyText(s.cwd || "", { what: "the path" }),
-        copyChatPath: () => void copyText(`${location.origin}${location.pathname}${routeFor("task", { id })}`, { what: "the chat path" }),
-        copyId: () => void copyText(id, { what: "the session ID" }),
         fork: () => cb.onForkSession?.(s),
       },
-    ), { anchor, side: "bottom", align: "start" });
+    );
+    if (items.length) menu(items, { anchor, side: "bottom", align: "start", width: 248 });
   }
 
   /** @param {any} e */
@@ -3638,13 +3633,13 @@ export function createSidebar(host, cb, rail = null) {
     /** Whether a project has a Space, as the bar last read it: the chat menu's Watch this chat… asks. */
     hasSpace,
     /**
-     * What only the list does for chat `id` (lib/chat-menu.js): the header's chat menu's Mark as unread, Detach, Load into a
-     * new chat, Move to project… and Delete chat…, as its row's menu does them; null where the list holds no such chat
-     * or the page writes nothing. @param {string} id
+     * The header uses the listed session for shared actions and Load into a new chat.
+     * @param {string} id
      */
     listActs: (id) => {
-      const s = sessionOf(id) || listedWhole.get(id);
-      return s && !cb.viewOnly?.() ? rowActs(s) : null;
+      if (cb.viewOnly?.()) return null;
+      const s = sessionOf(id) || listedWhole.get(id) || openArchived.get(id) || sideChats.find((x) => String(x.id) === id);
+      return s ? { ...rowActs(s), loadInto: () => cb.onLoadSession?.(s) } : null;
     },
     /** Whether a project's deleted Space waits for Bring back, as the bar last read it: Watch this chat… is off then. */
     spaceWaits,

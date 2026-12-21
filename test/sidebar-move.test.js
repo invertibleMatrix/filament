@@ -256,6 +256,7 @@ test("dropping a pinned chat on a folded project shows its folder, settings and 
   assert.equal(scroller.scrollTop, 41);
   assert.equal(host.querySelector('[data-project="p2"]').open, false);
   await until(() => row("c2").querySelector(".chat-more"), "pinned menu");
+  assert.ok(row("c2").querySelector(".chat-more").hasAttribute("data-writes"), "switching to view-only hides a cached touch menu");
   row("c2").querySelector(".chat-more").click();
   const undo = item("Undo move…");
   assert.ok(undo);
@@ -362,7 +363,7 @@ test("a chat dropped on a chat of another project: the move's preview names the 
 test("New child thread… asks its name and whether to tell its lead, unticked; made, the thread opens", async (t) => {
   const { calls, row, item, body, opened } = await bar(t);
   row("c1").dispatch("contextmenu");
-  [...body.querySelectorAll(".zc-menu-item")].find((/** @type {any} */ i) => i.querySelector(".zc-menu-label-line")?.textContent === "New child thread…").click();
+  item("New child thread…").click();
   const box = body.querySelector(".child-thread .child-tell-box");
   assert.equal(box.checked, false, "off by default");
   assert.match(body.querySelector(".child-thread .child-tell").textContent, /^Tell “First chat” it started, with its id$/);

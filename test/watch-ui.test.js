@@ -1694,12 +1694,12 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
     };
     const on = itemOf();
     assert.ok(on, "in the chat's menu");
-    assert.deepEqual([on.hasAttribute("disabled"), on.querySelector(".zc-menu-desc").textContent], [false, "the ask in the box, for you to send: its agent proposes the watcher, and you switch it on from its card under the call"]);
+    assert.deepEqual([on.hasAttribute("disabled"), on.querySelector(".zc-menu-desc").textContent], [false, "Drafts a request for you to send. You decide whether to enable the watcher."]);
     on.dispatch("click");
     assert.equal(asked, 1);
     watchable = "project";
     const off = itemOf();
-    assert.deepEqual([off.hasAttribute("disabled"), off.querySelector(".zc-menu-desc").textContent], [true, "not here: this chat is of no project, and a watcher lives in a project's Space"]);
+    assert.deepEqual([off.hasAttribute("disabled"), off.querySelector(".zc-menu-desc").textContent], [true, "Move this chat to a project first."]);
     off.dispatch("click");
     assert.equal(asked, 1, "nothing asked");
     // A project whose deleted Space waits: a Space made now would stand in Bring back's way, so the press is off and says
@@ -1707,14 +1707,14 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
     hd.el.querySelector(".c-title-btn").dispatch("keydown", { key: "Enter", preventDefault() {} });
     watchable = "deleted";
     const waits = itemOf();
-    assert.deepEqual([waits.hasAttribute("disabled"), waits.querySelector(".zc-menu-desc").textContent], [true, "once this project's deleted Space is back, or a new one made (the project's ⋯ in the left bar): a watcher lives in one"]);
+    assert.deepEqual([waits.hasAttribute("disabled"), waits.querySelector(".zc-menu-desc").textContent], [true, "Restore or create a Space from the project menu first."]);
     waits.dispatch("click");
     assert.equal(asked, 1, "nothing asked");
     // A project with no Space: the press is on, and says that it makes the Space, where the watcher lives.
     hd.el.querySelector(".c-title-btn").dispatch("keydown", { key: "Enter", preventDefault() {} });
     watchable = "make";
     const none = itemOf();
-    assert.deepEqual([none.hasAttribute("disabled"), none.querySelector(".zc-menu-desc").textContent], [false, "the ask in the box, for you to send: its agent proposes the watcher, and you switch it on from its card under the call. This makes the project's Space, where a watcher lives"]);
+    assert.deepEqual([none.hasAttribute("disabled"), none.querySelector(".zc-menu-desc").textContent], [false, "Creates a Space and drafts a watcher request for you to send."]);
     none.dispatch("click");
     assert.equal(asked, 2, "asked: the page makes the Space, then fills the box");
     // The page's hands: whether the chat is of a project, and whether that project has a Space or a deleted one that

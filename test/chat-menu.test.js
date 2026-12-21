@@ -1,7 +1,5 @@
 // @ts-check
-// A chat's one menu (lib/chat-menu.js; the owner's of 12-19, "the right click is different than the drop down from top
-// bar"): the left bar's right-click on its row and its name's menu in the header list the same items, in one order,
-// each doing it with its own hands — the header the left bar's for what only the list does.
+// The sidebar keeps a short version of the chat title's menu. Shared actions stay in the same order.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -14,9 +12,10 @@ const all = (el, cls) => [...(el.classList?.contains(cls) ? [el] : []), ...[...(
 const rowOf = (host, chain) => all(host, "sess-row").find((r) => r.getAttribute("data-chain") === chain) || null;
 /** Every action, each a no-op. @type {import("../src/ui/harness/lib/chat-menu.js").MenuActs} */
 const acts = {
-  pin: noop, rename: noop, archive: noop, unarchive: noop, markUnread: noop, detach: noop, copyPath: noop, copyChatPath: noop, copyId: noop,
+  pin: noop, rename: noop, archive: noop, unarchive: noop, markUnread: noop, detach: noop,
+  header: { copyPath: noop, copyChatPath: noop, copyId: noop, reload: noop },
   fork: noop, child: { why: null, run: noop }, loadInto: noop, moves: [{ label: "Move to project…", icon: "folder", onClick: noop }], worktree: noop, watch: { can: true, run: noop },
-  reload: noop, hidden: { n: 2, show: noop }, remove: noop,
+  hidden: { n: 2, show: noop }, remove: noop,
 };
 const chat = { has: true, pinned: false, archived: false, thread: true, live: false, viewOnly: false };
 /** @param {any[]} items */
@@ -24,7 +23,20 @@ const labels = (items) => items.map((i) => (i.type === "separator" ? "—" : i.l
 const WHOLE = ["Pin", "Rename…", "Archive", "Mark as unread", "Detach from its lead", "—", "Copy path", "Copy chat path", "Copy session ID", "—",
   "Fork…", "New child thread…", "Load into a new chat", "Move to project…", "Move to a worktree…", "Watch this chat…", "Reload session", "Show 2 hidden agent cards", "—", "Delete chat…"];
 
-// (fails before: yes — there was no one menu: the header built its own and the left bar its own)
+const SIDE = ["Pin", "Rename…", "Archive", "Mark as unread", "Detach from its lead", "—",
+  "Fork…", "New child thread…", "Move to project…", "Move to a worktree…", "Watch this chat…", "Show 2 hidden agent cards", "—", "Delete chat…"];
+
+test("the sidebar omits the header's copy, load and reload actions and explains only exceptions", () => {
+  const { header, ...side } = acts;
+  const items = chatMenuItems(chat, side);
+  assert.deepEqual(labels(items), SIDE);
+  assert.deepEqual(items.filter((i) => i.desc), []);
+  assert.deepEqual(chatMenuItems({ ...chat, viewOnly: true }, side), []);
+  const busy = chatMenuItems({ ...chat, live: true }, { ...side, watch: { can: "make", run: noop } });
+  assert.equal(busy.find((i) => i.label === "Move to a worktree…").desc, "not while a turn runs");
+  assert.match(busy.find((i) => i.label === "Watch this chat…").desc, /creates a Space/i);
+});
+
 test("one order: what the chat is, its paths, what makes or moves a chat, Delete last; a view-only page copies and reloads", () => {
   assert.deepEqual(labels(chatMenuItems(chat, acts)), WHOLE);
   assert.deepEqual(labels(chatMenuItems({ ...chat, thread: false, pinned: true, archived: true }, { ...acts, hidden: { n: 0, show: noop } })).slice(0, 4), ["Unpin", "Rename…", "Unarchive", "Mark as unread"]);
@@ -49,9 +61,7 @@ test("an item the side cannot do here stands off and says why; an unborn chat's 
   assert.deepEqual(unborn.filter((i) => !i.disabled).map((i) => i.label), ["Copy path"]);
 });
 
-// (fails before: yes — the owner's screenshots of 12-19: the header's had Copy chat path, Reload session, Move to a
-// worktree… and Watch this chat…; the row's Mark as unread, Load into a new chat and Delete chat…, in another order)
-test("the header's menu and the row's list the same items, in the same order, each on or off alike", async () => {
+test("a linked thread can move from either menu and the header adds copy, load and reload", async () => {
   const doc = stubDocument();
   const g = /** @type {any} */ (globalThis);
   const had = { EventSource: g.EventSource, fetch: g.fetch, addEventListener: g.addEventListener, removeEventListener: g.removeEventListener, localStorage: g.localStorage };
@@ -75,20 +85,25 @@ test("the header's menu and the row's list the same items, in the same order, ea
     // Finished since you looked: it stands as a line of its own, not behind its lead's finished line.
     { id: "t1", title: "Owner gate on every path", when, project: "p1", cwd: "/x", native: true, threadOf: "lead", unread: true },
   ];
-  g.fetch = async () => ({ ok: true, status: 200, json: async () => ({ sessions, projects: [{ id: "p1", name: "/x", cwd: "/x" }], runs: [] }) });
+  const team = { id: "team", title: "Review", kind: "team", when, project: "p1", cwd: "/x" };
+  g.fetch = async (/** @type {string} */ url) => ({ ok: true, status: 200, json: async () => ({ sessions: String(url).includes("kind=team") ? [team] : sessions, projects: [{ id: "p1", name: "/x", cwd: "/x" }], runs: [] }) });
   try {
     const { createSidebar } = await import("../src/ui/harness/sidebar.js");
     const { createHeader } = await import("../src/ui/harness/header.js");
     const host = /** @type {any} */ (document.createElement("div"));
     doc.document.body.append(host);
+    const loads = /** @type {string[]} */ ([]);
     const sb = createSidebar(host, {
+      onLoadSession: (s) => loads.push(s.id),
       onNew: noop, onSettings: noop, onHide: noop, onSelectChat: noop, onOpen: noop, onChanged: noop,
-      openActs: () => ({ reload: noop, worktree: noop, watch: { can: true, run: noop }, hidden: { n: 0, show: noop } }),
+      openActs: () => ({ worktree: noop, watch: { can: true, run: noop }, hidden: { n: 0, show: noop } }),
     });
     await sb.load();
+    let current = "t1";
+    let reloads = 0;
     const hd = /** @type {any} */ (createHeader(/** @type {any} */ ({
-      onFork: noop, onReload: noop, onRenamed: noop, onArchived: noop, getChat: () => null, onToast: noop, platform: () => "win32", onOpenFolder: noop,
-      onMove: noop, watchable: () => true, onWatch: noop, closedCards: () => 0, onShowClosedCards: noop, listActs: () => sb.listActs("t1"),
+      onFork: noop, onReload: () => reloads++, onRenamed: noop, onArchived: noop, getChat: () => null, onToast: noop, platform: () => "win32", onOpenFolder: noop,
+      onMove: noop, watchable: () => true, onWatch: noop, closedCards: () => 0, onShowClosedCards: noop, listActs: () => sb.listActs(current),
     })));
     doc.document.body.append(hd.el);
     hd.setChat({ chainId: "t1", cwd: "/x" });
@@ -99,15 +114,26 @@ test("the header's menu and the row's list the same items, in the same order, ea
     };
     hd.el.querySelector(".c-title-btn").dispatch("keydown", { key: "Enter", preventDefault() {} });
     const header = opened();
-    for (const m of doc.document.body.querySelectorAll(".zc-menu")) m.remove();
+    assert.equal(doc.document.body.querySelectorAll(".zc-menu").at(-1)?.style.width, "300px");
+    const action = (/** @type {string} */ label) => all(doc.document.body, "zc-menu-item").find((i) => i.querySelector(".zc-menu-text")?.textContent === label);
+    action("Reload session").dispatch("click");
+    assert.equal(reloads, 1);
     // Its lead opened, as its chevron opens it: the thread's row drawn.
     all(rowOf(host, "lead"), "row-fold")[0].dispatch("click");
     rowOf(host, "t1").dispatch("contextmenu", { preventDefault() {} });
     const row = opened();
-    assert.deepEqual(header, row);
+    assert.equal(doc.document.body.querySelectorAll(".zc-menu").at(-1)?.style.width, "248px");
+    assert.deepEqual(row, SIDE.filter((w) => w !== "—" && w !== "Show 2 hidden agent cards").map((w) => [w, false]));
     assert.deepEqual(header.map(([w]) => w), ["Pin", "Rename…", "Archive", "Mark as unread", "Detach from its lead", "Copy path", "Copy chat path", "Copy session ID",
       "Fork…", "New child thread…", "Load into a new chat", "Move to project…", "Move to a worktree…", "Watch this chat…", "Reload session", "Delete chat…"], "a linked thread can move to a project by itself");
     assert.deepEqual(header.filter(([, off]) => off), [], "each on, in both");
+    rowOf(host, "t1").dispatch("contextmenu", { preventDefault() {} });
+    current = "team";
+    hd.setChat({ chainId: current, cwd: "/x" });
+    hd.el.querySelector(".c-title-btn").dispatch("keydown", { key: "Enter", preventDefault() {} });
+    assert.deepEqual(opened().find(([label]) => label === "Load into a new chat"), ["Load into a new chat", false]);
+    action("Load into a new chat").dispatch("click");
+    assert.deepEqual(loads, ["team"], "the title menu can load a team's separate session");
   } finally {
     for (const [k, v] of Object.entries(had)) {
       if (v === undefined) delete g[k];

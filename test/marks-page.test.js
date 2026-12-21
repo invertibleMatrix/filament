@@ -124,6 +124,7 @@ test("a chat open in this tab that is archived is drawn as archived, and its men
       const labels = all(doc.document.body, "zc-menu-item").map((x) => String(x.textContent).trim());
       assert.ok(labels.includes("Unarchive"), labels.join(", "));
       assert.ok(!labels.includes("Archive"), "no Archive of a chat archived already");
+      assert.equal(typeof sb.listActs("c9")?.loadInto, "function", "the title menu can load the open archived chat");
     });
   } finally {
     state.chats.delete("t9");

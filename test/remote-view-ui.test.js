@@ -467,15 +467,15 @@ describe("the left bar", () => {
     return doc.document.body.querySelectorAll(".zc-menu-text").map((/** @type {any} */ x) => (x.querySelector(".zc-menu-label-line") || x).textContent);
   };
 
-  // (fails before: yes — a row offered Pin, and its menu Pin, Rename, Archive, Fork and Delete; the review of p4-view-ui)
-  test("a chat's row on a view-only page: no Pin, and its menu copies and reloads alone, as the header's", async () => {
+  test("a view-only chat row has no Pin or empty menu after copy and reload move to the header", async () => {
     const view = await bar(true, [{ ...chat, id: "c1" }]);
     assert.equal(view.host.querySelectorAll(".row-act.pin").length, 0, "no Pin");
-    assert.deepEqual(rowMenu(view.host), ["Copy path", "Copy chat path", "Copy session ID", "Reload session"]);
+    assert.deepEqual(rowMenu(view.host), []);
+    assert.equal(doc.document.body.querySelectorAll(".zc-menu").length, 0);
     const full = await bar(false, [{ ...chat, id: "c1" }]);
     assert.equal(full.host.querySelectorAll(".row-act.pin").length, 1);
     const items = rowMenu(full.host);
-    for (const w of ["Pin", "Rename…", "Archive", "Fork…", "Delete chat…", "Copy path"]) assert.ok(items.includes(w), `${w} in ${items.join(", ")}`);
+    for (const w of ["Pin", "Rename…", "Archive", "Fork…", "Delete chat…"]) assert.ok(items.includes(w), `${w} in ${items.join(", ")}`);
   });
 });
 
@@ -528,7 +528,7 @@ test("the page: /api/state's device makes it view-only — the box, the left bar
   const header = readFileSync(new URL("../src/ui/harness/header.js", import.meta.url), "utf8");
   assert.match(header, /viewOnly: !!cb\.viewOnly\?\.\(\) \},/, "the chat menu's hook");
   const menuOf = readFileSync(new URL("../src/ui/harness/lib/chat-menu.js", import.meta.url), "utf8");
-  assert.match(menuOf, /if \(c\.viewOnly\) return \[\.\.\.copies, \{ type: "separator" \}, reload\];/, "the chat menu copies and reloads alone");
+  assert.match(menuOf, /if \(c\.viewOnly\) return \[\.\.\.copies, \.\.\.reload\];/, "a view-only page offers copies and reload in the header alone");
   assert.match(header, /if \(editing \|\| !chat\?\.chainId \|\| cb\.viewOnly\?\.\(\)\) return;/, "a double press renames nothing");
   assert.match(app, /onOpenFolder: \(\) => openFolder\(\),\n\s*viewOnly: \(\) => viewOnlyPage\(\),/, "the left bar's hook");
   assert.match(app, /\n    viewOnly: \(\) => viewOnlyPage\(\),\n    permission: \(\) => composer\.permissionMode/, "the Start's hooks");

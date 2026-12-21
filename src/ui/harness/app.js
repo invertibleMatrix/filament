@@ -375,7 +375,7 @@ const shell = createShell(must("app"), {
     // proposes the watcher.
     watchable: () => watchableOf(chatOf(state.currentId)),
     onWatch: () => watchAsk(),
-    // What only the left bar's list does for the chat shown, its menu the same as its row's (lib/chat-menu.js).
+    // Actions that need the sidebar's session for the chat shown.
     listActs: () => {
       const chain = chatOf(state.currentId)?.chainId;
       return chain ? sidebar.listActs(String(chain)) : null;
@@ -5218,7 +5218,6 @@ const sidebar = createSidebar(shell.sidebarHost, {
       if (chatOf(state.currentId)?.chainId === id) await act();
     });
     return {
-      reload: () => shown(() => reloadSession()),
       worktree: () => shown(() => { const c = chatOf(state.currentId); if (c) openMoveSheet(c); }),
       watch: { can: watchableOf(chatByChain(id) || { chainId: id, cwd: row?.cwd }), run: () => shown(() => watchAsk()) },
       hidden: { n: closedCards.count(id), show: () => shown(() => { if (closedCards.reopen(id)) subagentStore.touch(); }) },

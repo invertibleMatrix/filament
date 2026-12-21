@@ -1,7 +1,5 @@
 // @ts-check
-// A chat's menu, one for its row in the left bar (right-click, sidebar.js) and its name in the header (header.js): the
-// owner's of 12-19 — the two listed different items, in different orders. Each side hands the actions it does them
-// with; the items, their order and their words are these. No DOM.
+// The sidebar and chat title share an order. Only the title menu offers copy, load and reload.
 import { WORDS } from "./words.js";
 
 /**
@@ -25,16 +23,13 @@ import { WORDS } from "./words.js";
  * @property {() => void} unarchive
  * @property {() => void} [markUnread]
  * @property {() => void} [detach]
- * @property {() => void} copyPath
- * @property {() => void} copyChatPath
- * @property {() => void} copyId
+ * @property {{ copyPath: () => void, copyChatPath: () => void, copyId: () => void, reload: () => void }} [header]
  * @property {() => void} fork
  * @property {{ why: string | null, run: () => void }} [child]  New child thread…: why it makes none here, or null
  * @property {() => void} [loadInto]
  * @property {any[]} [moves]  Move to project… and its Undo (move-project.js `items`)
  * @property {() => void} [worktree]
  * @property {{ can: true | "project" | "make" | "deleted", run: () => void }} [watch]
- * @property {() => void} reload
  * @property {{ n: number, show: () => void }} [hidden]  the agents' cards hidden in the chat (E37)
  * @property {() => void} [remove]
  */
@@ -54,10 +49,10 @@ function watchItem(c, w) {
   return {
     label: "Watch this chat…", icon: "eye", disabled: !c.has || (can !== true && can !== "make") || !w,
     desc: !c.has ? ""
-      : can === true ? "the ask in the box, for you to send: its agent proposes the watcher, and you switch it on from its card under the call"
-      : can === "make" ? "the ask in the box, for you to send: its agent proposes the watcher, and you switch it on from its card under the call. This makes the project's Space, where a watcher lives"
-      : can === "deleted" ? "once this project's deleted Space is back, or a new one made (the project's ⋯ in the left bar): a watcher lives in one"
-      : "not here: this chat is of no project, and a watcher lives in a project's Space",
+      : can === true ? "Drafts a request for you to send. You decide whether to enable the watcher."
+      : can === "make" ? "Creates a Space and drafts a watcher request for you to send."
+      : can === "deleted" ? "Restore or create a Space from the project menu first."
+      : "Move this chat to a project first.",
     onClick: () => w?.run(),
   };
 }
@@ -78,16 +73,19 @@ export const worktreeItem = (has, live, act) => ({
  * @param {MenuChat} c @param {MenuActs} a @returns {any[]}
  */
 export function chatMenuItems(c, a) {
-  const copies = [
-    { label: "Copy path", icon: "copy", onClick: () => a.copyPath() },
-    { label: WORDS.copyChatPath, icon: "copy", disabled: !c.has, onClick: () => a.copyChatPath() },
-    { label: "Copy session ID", icon: "copy", disabled: !c.has, onClick: () => a.copyId() },
-  ];
-  const reload = { label: "Reload session", icon: "refreshCw", disabled: !c.has, onClick: () => a.reload() };
-  if (c.viewOnly) return [...copies, { type: "separator" }, reload];
+  const { header } = a;
+  const copies = header ? [
+    { label: "Copy path", icon: "copy", onClick: header.copyPath },
+    { label: WORDS.copyChatPath, icon: "copy", disabled: !c.has, onClick: header.copyChatPath },
+    { label: "Copy session ID", icon: "copy", disabled: !c.has, onClick: header.copyId },
+    { type: "separator" },
+  ] : [];
+  const reload = header ? [{ label: "Reload session", icon: "refreshCw", disabled: !c.has, onClick: header.reload }] : [];
+  if (c.viewOnly) return [...copies, ...reload];
   /** An item the side does with `act`, off where it has none. @param {object} item @param {(() => void) | undefined} act */
   const by = (item, act) => (act ? { ...item, disabled: !c.has, onClick: act } : { ...item, disabled: true, desc: c.has ? NOT_LISTED : "" });
-  return [
+  const watch = watchItem(c, a.watch);
+  const items = [
     { label: c.pinned ? "Unpin" : "Pin", icon: "pin", disabled: !c.has, onClick: () => a.pin(!c.pinned) },
     { label: "Rename…", icon: "pencil", disabled: !c.has, onClick: () => a.rename() },
     c.archived
@@ -99,22 +97,24 @@ export function chatMenuItems(c, a) {
     ...(c.thread ? [by({ label: "Detach from its lead", icon: "unlink" }, a.detach)] : []),
     { type: "separator" },
     ...copies,
-    { type: "separator" },
     { label: "Fork…", icon: "trending", disabled: !c.has, desc: "a second chat from a turn; this one stays", onClick: () => a.fork() },
     // The owner's of 12-19: an empty thread of this chat, in its folder; the person writes its first message.
     a.child
       ? { label: "New child thread…", icon: "plus", disabled: !c.has || !!a.child.why, desc: a.child.why || "an empty thread of this chat, in its folder; you write its first message", onClick: () => a.child?.run() }
       : by({ label: "New child thread…", icon: "plus" }, undefined),
     // The older "continue": a fresh chat that receives this session as memory material on its first request.
-    by({ label: "Load into a new chat", icon: "messageCirclePlus" }, a.loadInto),
+    ...(header ? [by({ label: "Load into a new chat", icon: "messageCirclePlus" }, a.loadInto)] : []),
     ...(a.moves ?? [{ label: "Move to project…", icon: "folder", disabled: true, desc: c.has ? NOT_LISTED : "" }]),
     worktreeItem(c.has, c.live, a.worktree),
-    watchItem(c, a.watch),
-    reload,
+    watch,
+    ...reload,
     ...(c.has && a.hidden?.n
       ? [{ label: `Show ${a.hidden.n} hidden agent card${a.hidden.n === 1 ? "" : "s"}`, icon: "eye", desc: "the cards you hid come back where they were", onClick: () => a.hidden?.show() }]
       : []),
     { type: "separator" },
     { ...by({ label: "Delete chat…", icon: "trash2" }, a.remove), variant: "destructive" },
   ];
+  if (header) return items;
+  // Keep reasons for disabled actions and the warning that Watch will create a Space.
+  return items.map((item) => !item.desc || item.disabled || (item === watch && a.watch?.can === "make") ? item : { ...item, desc: "" });
 }

@@ -145,9 +145,7 @@ export function createHeader(cb) {
     return titleEl.textContent || "";
   }
 
-  // --- the chat menu (proposal_ux V7: the chat's actions on its name), the same as its row's in the left bar
-  // (lib/chat-menu.js): what only the list does — Mark as unread, Detach, Load into a new chat, Move to project…, Delete —
-  // the left bar's own hands do (`listActs`).
+  // The title menu adds copy, load and reload to the sidebar actions. The list provides the session for Load.
   function chatMenu() {
     const c = chat;
     const has = !!c?.chainId;
@@ -160,16 +158,18 @@ export function createHeader(cb) {
         rename: () => rename(),
         archive: () => archive(),
         unarchive: () => void unarchive(),
-        copyPath: () => copyFolder(),
-        copyChatPath: () => void copyText(`${location.origin}${location.pathname}${routeFor("task", { id: c.chainId })}`, { what: "the chat path" }),
-        copyId: () => void copyText(c.chainId, { what: "the session ID" }),
+        header: {
+          copyPath: () => copyFolder(),
+          copyChatPath: () => void copyText(`${location.origin}${location.pathname}${routeFor("task", { id: c.chainId })}`, { what: "the chat path" }),
+          copyId: () => void copyText(c.chainId, { what: "the session ID" }),
+          reload: () => cb.onReload(),
+        },
         fork: () => cb.onFork(),
-        reload: () => cb.onReload(),
         ...(cb.onMove ? { worktree: () => cb.onMove?.() } : {}),
         ...(cb.onWatch ? { watch: { can: cb.watchable?.() || "project", run: () => cb.onWatch?.() } } : {}),
         ...(cb.onShowClosedCards ? { hidden: { n: cb.closedCards?.() ?? 0, show: () => cb.onShowClosedCards?.() } } : {}),
       },
-    ), { anchor: titleBtn, side: "bottom", align: "start" });
+    ), { anchor: titleBtn, side: "bottom", align: "start", width: 300 });
   }
   /** Move to a worktree…: the place card's, as the chat menu's. @param {any} c */
   const moveItem = (c) => worktreeItem(!!c?.chainId, !!c?.live, cb.onMove);

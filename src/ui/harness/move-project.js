@@ -340,7 +340,7 @@ export function createProjectMoves(o) {
       },
       // The menu's own button, where the row moved to a project before a drop could make it a thread.
       button: eligible(session) ? h("button", {
-        type: "button", class: "ghost icon chat-more", "aria-label": "Chat actions", "aria-haspopup": "menu", html: ICONS.ellipsis,
+        type: "button", class: "ghost icon chat-more", "data-writes": "", "aria-label": "Chat actions", "aria-haspopup": "menu", html: ICONS.ellipsis,
         onkeydown: (/** @type {KeyboardEvent} */ e) => e.stopPropagation(),
         onclick: (/** @type {MouseEvent} */ e) => {
           e.stopPropagation();

@@ -3678,11 +3678,12 @@ own with its branch (`⑂ space`) and, where its work is not on main yet, the ma
 with a dozen agents at work, say — the projects are a scroll away. Its **+** adds a project; its filter button groups the chats by
 project or by time, sorts them by when they were updated or created, and has three switches: **Now on top** (off puts
 Now under the projects), **Show archived**, and **Rounds and agents** (lists the transcripts of Filament's own rounds and
-of sub-agents too, each marked). Right-click a chat for its menu, the same as its name's in the header: Pin, Rename…,
-Archive (a chat whose agent started threads asks first whether they go with it: see *Threads*), Mark as unread, Detach
-from its lead (a thread's), Copy path, Copy chat path, Copy session ID, Fork…, New child thread…, Load into a new chat,
-Move to project…, Move to a worktree…, Watch this chat…, Reload session and Delete chat… — one that needs the chat open
-opens it first. Drag a chat onto another chat's row and it becomes its thread (see *Threads you make*). A
+of sub-agents too, each marked). Right-click a chat for Pin, Rename…, Archive, Mark as unread,
+Detach from its lead (for a thread), Fork…, New child thread…, Move to project…, Move to a worktree…, Watch this chat…
+and Delete chat…. Actions that need the chat open will open it first. When you archive a chat whose agent started
+threads, you can choose whether to archive its threads too (see *Threads*). Open the dropdown by the chat title at
+the top left for **Copy path**, **Copy chat path**, **Copy session ID**, **Load into a new chat** and **Reload session**.
+Drag a chat onto another chat's row and it becomes its thread (see *Threads you make*). A
 pinned chat stands under Pinned with its threads, whatever their project. On a wide bar (300px and up, or in a very
 wide window) each chat gets a second line: its branch or folder, and what it does now. A chat whose agent started
 threads is one row, here as under Pinned or by time: its threads' marks — a badge on one that waits for you or
