@@ -12,11 +12,12 @@ export const turnsWords = (from, to) => (Number(to) > Number(from) ? `turns ${fr
 
 /**
  * The rewind's line, by who rewound and what went back: the person's own here, either way; another window's.
- * @param {{ from?: any, to?: any, by?: string, what?: string, clientLabel?: string }} r @param {number} n  the turn the line stands at
+ * @param {{ from?: any, to?: any, by?: string, what?: string, kept?: number, clientLabel?: string }} r @param {number} n  the turn the line stands at
  */
 export function lineWords(r, n) {
   const span = turnsWords(r.from ?? n, r.to ?? r.from ?? n);
   if (r.by !== "harness") return `↺ ${span[0].toUpperCase()}${span.slice(1)} ${Number(r.to) > Number(r.from ?? n) ? "were" : "was"} rewound in ${r.clientLabel || "another window"}`;
+  if (r.kept) return `↺ You rewound ${span} · ${r.kept === 1 ? "1 file stayed" : `${r.kept} files stayed`} as ${r.kept === 1 ? "it was" : "they were"}`;
   return r.what === "conversation" ? `↺ You rewound ${span} · the files kept their changes` : `↺ You rewound ${span} and their files`;
 }
 

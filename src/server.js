@@ -19,7 +19,7 @@ import { parallelWriters } from "./core/meta-words.js";
 import { DRAIN_MS } from "./core/stop-limits.js";
 import { placeOfName } from "./core/model-caps.js";
 import { poolName } from "./core/pool.js";
-import { git, gitAbove, placeOf } from "./adapters/git/snapshot.js";
+import { git, gitAbove, placeOf, repositoryAbove } from "./adapters/git/snapshot.js";
 import { isAgentUpstream, isMachineUpstream } from "./core/schema.js";
 import { prefixRouteOf } from "./core/providers.js";
 import { modelGroups, planStop, sameIdentity } from "./core/agent-limits.js";
@@ -178,7 +178,7 @@ import { createFinish, createLeftSpend } from "./app/finish.js";
 import { flushWatcher, reapedWords, SHELLS_REAPED, watcherReports } from "./adapters/tools/shell.js";
 import { endsCarriedOut, keepEnding, KILL_MS } from "./adapters/tools/kill-tree.js";
 import { makeHelperSoon, procTreeReports } from "./adapters/tools/proc-tree.js";
-import { cancelComeBack, comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onUntoldChange, onUntoldLost, runningShellCount, runningShells, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
+import { cancelComeBack, comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onShellWindow, onUntoldChange, onUntoldLost, runningShellCount, runningShells, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
 import { SYSTEM_WAKE_CLOCK } from "./adapters/tools/wake-clock.js";
 import { WAKE_AGAIN_MS, createWaker } from "./app/sessions/wake.js";
 import { createIdleWaker } from "./app/sessions/idle-wake.js";
@@ -3318,6 +3318,22 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const stopTellingCommands = onShellsChange((chainId) => events.publish("turns", { type: "commands", chainId, commands: commandsOf(chainId) }));
   // …and kept with the chat while they run (`runningRecord`), so that as Filament starts again its agent is told which
   // its stop ended. Filament's own stop below ends this first: what that stop ends stays in the record.
+  memory.archive?.closeShellWindows();
+  const stopShellWindows = onShellWindow((id, s) => {
+    const archive = memory.archive;
+    if (!archive) return;
+    try {
+      if (s.endedAt !== null) return archive.shellEnded(id);
+      if (!archive.hasChain(s.owner.session)) return;
+      const place = repositoryAbove(s.cwd);
+      if (!place) return;
+      // Keep the executable or package script, never an arbitrary argument list or environment.
+      const label = /^\s*((?:npm|pnpm|bun|yarn)\s+run\s+[\w:.\-]+|[\w.\-]+)(?:\s|$)/.exec(s.command)?.[1] || "a background command";
+      archive.shellStarted(id, s.owner.session, place, label, s.startedAt);
+    } catch (/** @type {any} */ e) {
+      log("warn", `background command ${id} could not be recorded for Undo (${e?.message || e})`);
+    }
+  });
   const stopKeepingCommands = onShellsChange((chainId) => {
     const rows = runningRecord(chainId);
     memory.archive?.mergeMeta(chainId, { shellsRunning: rows.length ? rows : undefined });
@@ -5081,6 +5097,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // streams close below, which no wait would follow.
           const othersEnded = Promise.all([...atStop.keys()].map((fn) => fn().catch(() => {})));
           await Promise.race([Promise.all([disposeBackgroundShells(), agentsEnded, othersEnded]), new Promise((r) => setTimeout(r, SHELLS_STOP_MS + 1000).unref())]);
+          stopShellWindows();
           // Drain updates that arrived as the agents exited, then keep old timers off the next instance's files.
           const saved = Promise.all([accounts.saved(), ...agentBridges.map((b) => b.finishSaves())]);
           await Promise.race([saved, new Promise((r) => setTimeout(r, 3000).unref())]);

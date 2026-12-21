@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { Archive, FEED_DAYS, SCHEMA_VERSION, textOfMessage, isRetired } from "./archive.js";
+import { Archive, CHAIN_KINDS, FEED_DAYS, SCHEMA_VERSION, textOfMessage, isRetired } from "./archive.js";
 import { messageKind } from "../../core/messages.js";
 import { chainRefOf } from "../../core/conversation.js";
 import { activeCompactions } from "../../core/compaction-rows.js";
@@ -2385,15 +2385,15 @@ export class MemoryService {
    * and the last turn it marked. `what`: a rewind in place says whether its files went back too (`both`) or stayed
    * (`conversation`, app/sessions/rewind.js). `keep`: turns from `from` on that the history still holds, built on
    * none of the dropped ones (alignment's): they stay on the line.
-   * @param {string} chainId @param {{ from: number, by: string, what?: string | null, keep?: Set<number> | null }} o
+   * @param {string} chainId @param {{ from: number, by: string, what?: string | null, kept?: number, keep?: Set<number> | null }} o
    */
-  markRewound(chainId, { from, by, what = null, keep = null }) {
+  markRewound(chainId, { from, by, what = null, kept = 0, keep = null }) {
     const at = this.archiveTurnTime();
     const line = `r${at.toString(36)}${randomBytes(3).toString("hex")}`;
     let to = from;
     for (const t of /** @type {Archive} */ (this.archive).getTurns(chainId)) {
       if (t.n < from || t.meta?.rewound || keep?.has(t.n)) continue;
-      /** @type {Archive} */ (this.archive).mergeTurnMeta(t.id, { rewound: { line, by: String(by), at, ...(what ? { what: String(what) } : {}) } });
+      /** @type {Archive} */ (this.archive).mergeTurnMeta(t.id, { rewound: { line, by: String(by), at, ...(kept ? { kept } : {}), ...(what ? { what: String(what) } : {}) } });
       to = Math.max(to, t.n);
     }
     return { from, to, line };
@@ -2823,16 +2823,16 @@ export class MemoryService {
     const archive = this.archive;
     if (!list.length || !archive) return new Set();
     try {
-      const chats = this.#chatsIn(list);
+      const chats = this.#chatsIn(list, CHAIN_KINDS);
       return new Set(list.filter((p) => !(chats.get(p) || []).some((c) => c.id !== String(chainId)) &&
-        (since === null || !archive.anotherWriter(String(chainId), p, since))));
+        !archive.anotherWriter(String(chainId), p, since)));
     } catch (e) {
       this.log("warn", `memory: whose places these are not read (${String(/** @type {any} */ (e)?.message || e).slice(0, 120)})`);
       return new Set();
     }
   }
   /** `chatsIn`, throwing where the archive could not be read. @param {string[]} folders */
-  #chatsIn(folders) {
+  #chatsIn(folders, kinds = LISTED_KINDS) {
     /** @type {Map<string, { id: string, name: string, namedApart: boolean, home: boolean, own: boolean, routine: string }[]>} */
     const out = new Map(folders.map((f) => [f, []]));
     const deepest = folders.map((f) => ({ f, k: normalizeCwd(f) })).sort((a, b) => b.k.length - a.k.length);
@@ -2840,7 +2840,7 @@ export class MemoryService {
       const n = normalizeCwd(p);
       return deepest.find(({ k }) => n === k || n.startsWith(`${k}/`))?.f ?? null;
     };
-    const rows = this.archive?.chatsTouching(folders, LISTED_KINDS) || [];
+    const rows = this.archive?.chatsTouching(folders, kinds) || [];
     for (const r of rows) {
       const home = r.cwd ? homeOf(r.cwd) : null;
       const homes = new Set([home, ...r.places.map(homeOf)]);

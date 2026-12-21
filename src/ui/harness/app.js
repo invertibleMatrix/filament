@@ -9820,6 +9820,7 @@ function rewindConfirm(chat, turn, opts = {}) {
     paint();
   }
   function paint() {
+    note.classList.remove("rw-stale");
     seg.forEach((b, i) => {
       const id = ways[i][0];
       b.setAttribute("aria-pressed", String(id === what));
@@ -9831,7 +9832,7 @@ function rewindConfirm(chat, turn, opts = {}) {
     });
     if (main) {
       main.textContent = busy ? "Rewinding…" : rewindButton(what);
-      main.disabled = busy || !plan || !!plan.busy || (what === "files" && !filesAlone()) || askingStays();
+      main.disabled = busy || !plan || !!plan.busy || (what !== "conversation" && !canFiles()) || (what === "files" && !filesAlone()) || askingStays();
     }
     if (!plan) return;
     // A question waits for its answer: said up front, before what goes back.
@@ -9850,20 +9851,20 @@ function rewindConfirm(chat, turn, opts = {}) {
       const where = whereOf(f);
       return h("div", { class: "rw-file" },
         h("span", { class: "rw-file-leaf" }, leaf),
-        leaf !== f.path ? h("span", { class: "rw-file-path muted" }, f.path) : null,
+        f.oldPath || leaf !== f.path ? h("span", { class: "rw-file-path muted" }, f.oldPath ? `${f.oldPath} → ${f.path}` : f.path) : null,
         h("span", { class: "rw-file-act" }, `${fileWords(f, n)}${where}${f.via === "command" ? " · inferred from a command" : ""}`));
     });
     const left = plan.left.length
       ? h("details", { class: "rw-left" }, h("summary", { class: "muted small" }, `Keeping ${plan.left.length === 1 ? "1 file" : `${plan.left.length} files`} with edits that may be yours or another chat’s`),
-          ...plan.left.map((/** @type {any} */ f) => h("div", { class: "rw-file muted small" }, `${f.path}${whereOf(f)}`)))
+          ...plan.left.map((/** @type {any} */ f) => h("div", { class: "rw-file muted small" }, `${f.path}${whereOf(f)}${f.why ? " · " + f.why : ""}`)))
       : null;
     const cannot = plan.cannot.map((/** @type {any} */ f) => h("div", { class: "rw-file muted small" }, `${f.path}: can't go back — ${f.why}`));
-    const outside = plan.outside.length ? h("div", { class: "muted small" }, `${plan.outside.length === 1 ? "1 file" : `${plan.outside.length} files`} written outside git can't be put back`) : null;
+    const outside = plan.outside.length ? h("div", { class: "muted small" }, `Outside Git, kept · ${plan.outside.join(", ")}`) : null;
     const errs = plan.errors.map((/** @type {any} */ x) => h("div", { class: "muted small" }, `In ${x.place}: can't go back — ${x.error}`));
     const n2 = plan.files.length;
     files.replaceChildren(h("div", { class: "rw-sec-head" }, canFiles() ? `Files · ${n2 === 1 ? "1 goes back as it was" : `${n2} go back as they were`} before turn ${n}` : "Files"),
       ...(what === "conversation"
-        ? [h("div", { class: "muted small" }, n2 ? `They stay as they are now: ${n2 === 1 ? "1 file keeps" : `${n2} files keep`} what ${span()} changed. With your next message, Filament tells the agent so.` : `${span()[0].toUpperCase()}${span().slice(1)} has no files that can safely go back.`), plan.blocked ? h("div", { class: "muted small" }, filesCannot()) : null, left]
+        ? [h("div", { class: "muted small" }, n2 ? `They stay as they are now: ${n2 === 1 ? "1 file keeps" : `${n2} files keep`} what ${span()} changed. With your next message, Filament tells the agent so.` : `${span()[0].toUpperCase()}${span().slice(1)} has no files that can safely go back.`), plan.blocked ? h("div", { class: "muted small" }, filesCannot()) : null, left, ...cannot, outside, ...errs]
         : n2
           ? [...(plan.files.some((f) => f.via === "command") ? [h("div", { class: "rw-file-also" }, "Files inferred from commands may include your edits or another chat’s. Check them before restoring.")] : []), ...rows, left, ...cannot, outside, ...errs]
           : [h("div", { class: "muted small" }, filesCannot()), left, ...cannot, outside, ...errs]).filter((x) => x != null));
@@ -9881,11 +9882,11 @@ function rewindConfirm(chat, turn, opts = {}) {
     return `${span()[0].toUpperCase()}${span().slice(1)} changed no files that can go back: only the conversation goes back.`;
   }
   async function go() {
-    if (busy || !plan || plan.busy || (what === "files" && !filesAlone()) || askingStays()) return;
+    if (busy || !plan || plan.busy || (what !== "conversation" && !canFiles()) || (what === "files" && !filesAlone()) || askingStays()) return;
     busy = true;
     paint();
     try {
-      const r = await api(`/sessions/${encodeURIComponent(chainId)}/rewind`, { method: "POST", body: { turn: n, what } });
+      const r = await api(`/sessions/${encodeURIComponent(chainId)}/rewind`, { method: "POST", body: { turn: n, what, hash: plan.hash } });
       d.close();
       // Your message back in the box, for either conversation choice, above what you had typed (§5).
       if (what !== "files" && chat.id === state.currentId) {
@@ -9896,9 +9897,11 @@ function rewindConfirm(chat, turn, opts = {}) {
       }
       chat.rewind = { turn: n, what, line: r.line || null, from: r.from, to: r.to ?? null, files: Number(r.files) || 0 };
       await hydrate(chat);
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       busy = false;
+      if (e?.status === 409 && e.body?.plan) plan = e.body.plan;
       paint();
+      note.classList.add("rw-stale");
       note.textContent = errText(e);
     }
   }

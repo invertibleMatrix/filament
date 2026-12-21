@@ -111,6 +111,17 @@ test("Find draws the rows of a closed card that hold its words — a hidden one'
 
 // (fails before: yes — the review of ea5e73420, finding 10.2: Undo waited for a run's answer, so a card of a turn with
 // files and no run kept it hidden for good)
+test("a shared rename shows both names and cannot be undone alone", async () => {
+  answers.set("shared", { whole: { files: [{ path: "new.js", oldPath: "old.js", also: true }], totals: { added: 1, removed: 0 } } });
+  const card = /** @type {any} */ (fileChangeCard(["new.js"], { runId: "shared", onUndo: () => {} }));
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(card.querySelector(".file-undo").hidden, true);
+  summaryOf(card).dispatch("click");
+  card.open = true;
+  card.dispatch("toggle");
+  assert.match(rows(card).map(said).flat().join(" "), /old.js.*new.js.*shared edit.*kept by Undo/i);
+});
+
 test("a card of a turn with no run to read offers Undo at once where it has files and an Undo; with a run, once it answers", async () => {
   const undoOf = (/** @type {any} */ card) => card.querySelector(".file-undo");
   const none = /** @type {any} */ (fileChangeCard(["a.js"], { onUndo: () => {} }));

@@ -9237,6 +9237,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
                 line: t.meta.rewound.line,
                 by: t.meta.rewound.by,
                 // A rewind in place's side (rewind.js): its files went back too, or stayed.
+                ...(t.meta.rewound.kept ? { kept: t.meta.rewound.kept } : {}),
                 ...(t.meta.rewound.what ? { what: t.meta.rewound.what } : {}),
                 ...(rewoundLines.get(t.meta.rewound.line) || {}),
                 client: rewoundClient(String(t.meta.rewound.by)),
@@ -9285,7 +9286,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // The rewind that stands, while Undo can take it back (rewind.js): its line in the transcript draws it.
       ...((() => {
         const r = standingRewind(chain, all);
-        return r ? { rewind: { turn: r.turn, what: r.what, line: r.line || null, from: r.from, to: r.to ?? null, files: Array.isArray(r.spots) ? r.spots.length : 0 } } : {};
+        return r ? { rewind: { turn: r.turn, what: r.what, line: r.line || null, from: r.from, to: r.to ?? null, files: r.files ?? (Array.isArray(r.spots) ? r.spots.length : 0), ...(r.left?.length ? { left: r.left } : {}) } } : {};
       })()),
       // A waiting question names itself and its choices (TL-D11): a page loaded after the turn paused draws them. A
       // permission names its tool and the words it asked in — the card says them, and the reply's copy is left out
@@ -9786,8 +9787,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (!worktreeSets) throw refusal(409, "Worktree sets are unavailable.");
     return worktreeSets().rewind(chain.meta.worktreeSet, cwdOf(chain), chain.meta.worktreeSetOwner || chain.id, chain.project_id).catch(rewindFailed);
   };
+  /** @param {any[]} turns */
+  const rewindTurns = (turns) => turns.map(t => [t.id, t.n, t.requestIds, t.meta?.rewound]);
+  /** @param {any[]} live @param {import("./rewind.js").FilesPlan} plan @param {any} chain */
+  const previewHash = (live, plan, chain) => createHash("sha256").update(JSON.stringify([chain.id, rewindTurns(live), plan, askingNow(chain.id)?.requestId, filesBlocked(chain, plan)])).digest("hex");
   /** What a rewind from turn `n` on does to the files, read now. @param {any} chain @param {number} n @param {any[]} turns */
   const rewindFiles = async (chain, n, turns) => {
+    const since = archive().roundsNow();
     const rounds = roundsFrom(memory.roundsOf(chain.id).rounds, n);
     const alone = memory.placesAlone ? memory.placesAlone(chain.id, rounds.map((/** @type {any} */ r) => r.place)) : null;
     const plan = await planFiles(rounds, { alone });
@@ -9799,8 +9805,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (missed) plan.errors.push({ place: cwdOf(chain), error: "No complete repository snapshot for turn " + missed.n + "." });
     }
     // A writer in a different chat can record a conflicting change while Git reads the files: why they may not move now.
-    const current = () => helpersIn(chain, plan.files.map((f) => f.place)) || (heldByOther(chain) || !isDeepStrictEqual(rounds, roundsFrom(memory.roundsOf(chain.id).rounds, n)) ||
-      (alone && plan.files.some((f) => f.via === "command") && !isDeepStrictEqual(alone, memory.placesAlone(chain.id, rounds.map((r) => r.place))))
+    const current = () => helpersIn(chain, plan.files.map((f) => f.place)) || (heldByOther(chain) || !isDeepStrictEqual(rewindTurns(turns), rewindTurns(archive().getTurns(chain.id))) ||
+      !isDeepStrictEqual(rounds, roundsFrom(memory.roundsOf(chain.id).rounds, n)) ||
+      (alone && plan.files.some((f) => f.via === "command") && !isDeepStrictEqual(alone, memory.placesAlone(chain.id, rounds.map((r) => r.place), since)))
       ? "The chat or file ownership changed during the rewind." : null);
     return { ...plan, current };
   };
@@ -9879,7 +9886,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const cwd = cwdOf(chain);
     const folder = cwd ? (await placeOf(cwd)).place : null;
     const blocked = filesBlocked(chain, plan);
-    return { turn: n, conversation: { from: n, to: live.at(-1)?.n ?? n, turns: live.length }, ...plannedFiles(plan), folder, ...(blocked ? { blocked } : {}), ...(waits ? { asking: { turn: asked ? Number(asked.n) : null } } : {}), ...(busy ? { busy } : {}) };
+    return { hash: previewHash(live, plan, chain), turn: n, conversation: { from: n, to: live.at(-1)?.n ?? n, turns: live.length }, ...plannedFiles(plan), folder, ...(blocked ? { blocked } : {}), ...(waits ? { asking: { turn: asked ? Number(asked.n) : null } } : {}), ...(busy ? { busy } : {}) };
   }
 
   /**
@@ -9890,9 +9897,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * starts fresh from Filament's copy then. Refused while a turn runs or a compaction is being written, its files while
    * a helper of the chat works where they lie (`helpersIn`); while a question a turn paused on waits, the turn that
    * asked goes with the conversation, its question with it, and a rewind of the files alone is refused.
-   * @param {string} id @param {{ turn: number | string, what?: string }} o
+   * @param {string} id @param {{ turn: number | string, what?: string, hash?: string }} o
    */
-  async function rewindTo(id, { turn, what = "both" }) {
+  async function rewindTo(id, { turn, what = "both", hash }) {
     const chain = chainOf(id);
     if (!chain.meta?.native) throw clientSessionRefusal(chain, "the harness rewinds a fork of it");
     if (!REWIND_WAYS.includes(/** @type {any} */ (what))) throw refusal(400, `what is one of ${REWIND_WAYS.join(", ")}`);
@@ -9913,26 +9920,38 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const at = now();
     const edit = what === "conversation" ? null : await rewindSet(chain);
     const plan = await rewindFiles(chain, n, turns);
+    const stale = async () => refusal(409, "The rewind changed. Review the updated list before confirming again.", { plan: await rewindPreview(id, n) });
+    if (hash !== undefined && hash !== previewHash(live, plan, chain)) throw await stale();
     const blocked = what === "conversation" ? null : filesBlocked(chain, plan);
     if (blocked) throw refusal(409, blocked);
     /** @type {{ places: { place: string, pre: string }[], spots: import("./rewind.js").Spot[], kept: import("./rewind.js").Kept[] }} */
     let moved = { places: [], spots: [], kept: [] };
     if (what !== "conversation" && plan.files.length) {
       const r = await putBack(plan, { name: `${chain.id}/rewind-${n}-${now().toString(36)}`, stage: edit?.stage, current: plan.current });
-      if (!r.ok) throw refusal(409, r.error);
+      if (!r.ok) {
+        if (hash !== undefined) {
+          const fresh = await rewindPreview(id, n);
+          if (fresh.hash !== hash) throw refusal(409, r.error, { plan: fresh });
+        }
+        throw refusal(409, r.error);
+      }
       moved = r;
     }
     if (what === "files" && !moved.spots.length)
       throw refusal(409, plan.left.length ? "Nothing moved. The remaining edits may belong to you or another chat." : `nothing to put back: ${plan.cannot.length || plan.outside.length ? `the files this chat changed from turn ${n} on cannot be put back` : `the files are as they were before turn ${n}`}`);
+    // putBack checked ownership just before its synchronous writes. A staged set checks at commit.
+    if (!moved.spots.length && !isDeepStrictEqual(rewindTurns(turns), rewindTurns(archive().getTurns(chain.id)))) throw await stale();
+    const restored = what === "conversation" ? [] : plannedFiles(plan).files;
+    const left = [...(what === "conversation" ? plannedFiles(plan).files : []), ...plan.left, ...plan.cannot, ...plan.outside.map(path => ({ path, place: "", why: "Outside Git" }))];
     const recordRewind = () => {
       const changed = edit ? plan.current() : null;
       if (changed) throw refusal(409, changed);
-      const line = what === "files" ? null : memory.markRewound(chain.id, { from: n, by: "harness", what });
-      const kept = what === "conversation" ? [...plan.files, ...plan.left].map((f) => f.path) : [];
+      const line = what === "files" ? null : memory.markRewound(chain.id, { from: n, by: "harness", what, kept: what === "both" ? left.length : 0 });
+      const kept = left.flatMap(f => "oldPath" in f && f.oldPath ? [f.oldPath, f.path] : [f.path]);
       const note = rewindNote({ what, turn: n, to: line?.to ?? null, spots: moved.spots, kept });
       // A rewind whose note no message has carried yet hands its note on, oldest first.
       const owed = [rewindOf(chainOf(chain.id))?.note, note].filter(Boolean).join("\n");
-      const record = { at, turn: n, what, line: line?.line || null, from: n, to: line?.to ?? null, places: moved.places, spots: moved.spots, ...(owed ? { note: owed } : {}), ...(takesAsking ? { paused: asking } : {}) };
+      const record = { at, turn: n, what, line: line?.line || null, from: n, to: line?.to ?? null, places: moved.places, spots: moved.spots, files: restored.length, ...(left.length ? { left } : {}), ...(owed ? { note: owed } : {}), ...(takesAsking ? { paused: asking } : {}) };
       archive().mergeMeta(chain.id, { rewind: record, ...(takesAsking ? { paused: undefined } : {}) });
       return { line, record };
     };
@@ -9945,14 +9964,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // The turn that asked went with its question: it is over, and what waited on its question goes.
     if (takesAsking) questionOver(chain.id, "rewound");
     const span = line ? (line.to !== n ? `turns ${n}–${line.to}` : `turn ${n}`) : null;
-    const files = moved.spots.length ? `${moved.spots.length} file(s)` : null;
+    const files = restored.length ? `${restored.length} file(s)` : null;
     ops.record("archive", `session ${chain.id}: rewound to before turn ${n}${span ? ` (${span} out of the conversation)` : ""}${files ? `, ${files} put back` : ""}`, {
       sub: "rewind",
-      detail: { chainId: chain.id, turn: n, what, line: record.line, to: record.to, files: moved.spots.length, places: moved.places.map((p) => p.place) },
+      detail: { chainId: chain.id, turn: n, what, line: record.line, to: record.to, files: restored.length, places: moved.places.map((p) => p.place) },
       ref: { chainId: chain.id },
     });
     publish?.(chain.id, { type: "rewind", turn: n, what, line: record.line });
-    return { ok: true, turn: n, what, line: record.line, from: n, to: record.to, files: moved.spots.length, undoable: true, note: `rewound to before turn ${n}${span ? `: ${span} out of the conversation` : ""}${files ? `${span ? "," : ":"} ${files} put back` : ""}` };
+    return { ok: true, turn: n, what, line: record.line, from: n, to: record.to, files: restored.length, moved: restored, left, errors: plan.errors, undoable: true, note: `rewound to before turn ${n}${span ? `: ${span} out of the conversation` : ""}${files ? `${span ? "," : ":"} ${files} put back` : ""}` };
   }
 
   /**
@@ -9983,9 +10002,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     };
     if (edit) await edit.commit(recordUndo).catch(rewindFailed);
     else recordUndo();
-    ops.record("archive", `session ${chain.id}: the rewind to before turn ${r.turn} undone`, { sub: "rewind-undo", detail: { chainId: chain.id, turn: r.turn, what: r.what, line: r.line, files: (r.spots || []).length }, ref: { chainId: chain.id } });
+    ops.record("archive", `session ${chain.id}: the rewind to before turn ${r.turn} undone`, { sub: "rewind-undo", detail: { chainId: chain.id, turn: r.turn, what: r.what, line: r.line, files: r.files ?? (r.spots || []).length }, ref: { chainId: chain.id } });
     publish?.(chain.id, { type: "rewind-undone", turn: r.turn, line: r.line });
-    return { ok: true, turn: r.turn, what: r.what, files: (r.spots || []).length, note: `the rewind to before turn ${r.turn} undone` };
+    return { ok: true, turn: r.turn, what: r.what, files: r.files ?? (r.spots || []).length, note: `the rewind to before turn ${r.turn} undone` };
   }
 
   /**

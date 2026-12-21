@@ -6623,7 +6623,8 @@ but its screenshots are files in the temp folder, outside the project, which the
   inferred the change from snapshots while the chat had the folder to itself. Review those paths before restoring.
   In a shared folder, or for older command snapshots without that evidence, Filament shows uncertain edits
   separately. Archiving the other chat won’t give this one its changes.
-  **Undo** previews a file rewind. It leaves uncertain and later edits in place. If you change a restored
+  **Undo** previews a file rewind. It leaves uncertain and later edits in place. On a disk that ignores case,
+  restore a folder’s original spelling before undoing changes inside it. If you change a restored
   file again, undoing the rewind stops to protect that edit. An older rewind without a record of the restored file can’t
   safely undo that file change. In a set of worktrees, a conflict stops the whole file restore. While a helper of the
   chat still works in its folder, the files and their Undo wait for it; the conversation alone can go back.

@@ -2207,7 +2207,7 @@ export function sessionRoutes(a) {
       "/sessions/:id/rewind",
       guard(writes(async (r) => {
         const b = (await r.json()) || {};
-        return sendJson(r.res, 200, await native().rewindTo(r.params.id, { turn: b.turn, what: b.what ?? "both" }));
+        return sendJson(r.res, 200, await native().rewindTo(r.params.id, { turn: b.turn, what: b.what ?? "both", hash: b.hash }));
       })),
     ],
     [

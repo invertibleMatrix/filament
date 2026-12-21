@@ -25,9 +25,10 @@ const PLAN = { turn: 2, conversation: { from: 2, to: 2, turns: 1 }, files: [{ pl
 
 /**
  * The sheet opened at a turn, its read answered with `plan`: its body, the ways' buttons and the main button.
- * @param {any} plan @param {{ what?: string }} [opts]
+ * @param {any} plan @param {{ what?: string }} [opts] @param {any} [post]
  */
-const sheet = async (plan, opts = {}) => {
+const sheet = async (plan, opts = {}, post = null) => {
+  let confirm = () => {};
   /** @type {any} */
   let body = null;
   const main = mods.h("button", {}, "");
@@ -36,16 +37,18 @@ const sheet = async (plan, opts = {}) => {
     rewindRefusal: () => null,
     toast: () => {},
     coderNameOf: () => "",
-    api: async () => plan,
+    errText: (/** @type {any} */ e) => e.message,
+    api: async (/** @type {any} */ _, /** @type {any} */ req) => req ? post(req.body) : plan,
     dialog: (/** @type {any} */ o) => {
       body = o.body;
+      confirm = o.actions.at(-1).onClick;
       return { el: { querySelector: () => main, addEventListener() {} }, close() {} };
     },
   });
   fns.rewindConfirm({ id: "c1", chainId: "s1", turns: [] }, { n: 2, status: "done", userText: "edit fresh.txt then check", startedAt: Date.now() }, opts);
   await new Promise((r) => setImmediate(r));
   const ways = body.querySelectorAll(".rw-way");
-  return { body, main, way: (/** @type {string} */ label) => ways.find((/** @type {any} */ b) => b.textContent === label) };
+  return { body, main, confirm, way: (/** @type {string} */ label) => ways.find((/** @type {any} */ b) => b.textContent === label) };
 };
 
 // (fails before: yes — the sheet offered Files only and said nothing of the question: the refusal came only once
@@ -62,6 +65,31 @@ test("while a question waits: said up front, Files only not offered, the files c
   assert.equal(plain.body.querySelector(".rw-asking"), null);
   assert.equal(plain.way("Files only").attrs.has("disabled"), false);
   assert.equal(plain.way("Files only").getAttribute("aria-pressed"), "true");
+});
+
+test("a stale files-only request never switches scope to the conversation", async () => {
+  const s = await sheet({ ...PLAN, hash: "old", asking: undefined }, { what: "files" }, () => {
+    throw Object.assign(new Error("Changed"), { status: 409, body: { plan: { ...PLAN, hash: "new", files: [], asking: undefined } } });
+  });
+  s.confirm();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(s.way("Files only").getAttribute("aria-pressed"), "true");
+  assert.equal(s.main.disabled, true);
+});
+
+test("a changed preview asks again and shows every reason files stayed", async () => {
+  const fresh = { ...PLAN, hash: "new", files: [], cannot: [{ path: "old.js", why: "Missing snapshot" }], errors: [{ place: "/repo", error: "Offline" }], outside: ["external.txt"] };
+  const sent = /** @type {any[]} */ ([]);
+  const s = await sheet({ ...PLAN, hash: "first", asking: undefined }, {}, (/** @type {any} */ body) => {
+    sent.push(body);
+    throw Object.assign(new Error("Check again"), { status: 409, body: { plan: fresh } });
+  });
+  s.confirm();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].hash, "first");
+  const words = s.body.querySelectorAll(".muted.small").map((/** @type {any} */ x) => x.textContent).join(" ");
+  for (const word of ["Missing snapshot", "external.txt", "Offline", "Check again"]) assert.ok(words.includes(word), words);
 });
 
 // (fails before: yes — the review of ea5e73420, finding 10.4: a worktree set's files the server refuses to put back

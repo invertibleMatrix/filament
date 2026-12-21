@@ -15,7 +15,7 @@ import { removeFileSync } from "../../files/remove-tree.js";
 import { gitMode, oneName, spelledOnDisk } from "../../files/plain-path.js";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ownChangesOf } from "../../adapters/git/changes.js";
+import { diffFiles, ownChangesOf } from "../../adapters/git/changes.js";
 import { dropRefs } from "../../adapters/git/footprint.js";
 import { OWN_CONFIG, baseEnv, git, gitProgram, snapshotTree } from "../../adapters/git/snapshot.js";
 import { execFileOffThread } from "../../adapters/git/spawn-pool.js";
@@ -35,7 +35,7 @@ const PATHS_PER_CALL = 100;
  *   deleted since; renamed back
  * @typedef {{ place: string, path: string, oldPath: string | null, from: string | null, kind: RewindKind, via?: "command", paths: string[], expected: (Entry | undefined)[] }} RewindFile
  *   The paths to restore from `from`, and their expected entries when the backup is taken.
- * @typedef {{ files: RewindFile[], left: { place: string, path: string, turn: number | null }[], outside: string[],
+ * @typedef {{ files: RewindFile[], left: { place: string, path: string, turn: number | null, why?: string }[], outside: string[],
  *   cannot: { place: string, path: string, why: string }[], errors: { place: string, error: string }[] }} FilesPlan
  * @typedef {ReturnType<typeof import("../worktree-apply.js").stageRewind>["stage"]} Stage
  * @typedef {{ place: string, path: string, eol?: "crlf" | "lf" | null, after?: string | null, mode?: number | null }} Spot  a file a rewind wrote or removed, as git
@@ -162,28 +162,56 @@ export async function planFiles(rounds, { alone = null } = {}) {
   // A file by its name as git keeps it: two that differ by case alone are two files to git (`caseTwins`).
   const keyOf = (place, path) => join(place, path);
   const kept = new Set();
-  /** @param {string} place @param {string} path @param {number | null} [turn] */
-  const keep = (place, path, turn = null) => {
+  /** @param {string} place @param {string} path @param {number | null} [turn] @param {string[]} [background] */
+  const keep = (place, path, turn = null, background = []) => {
     const key = keyOf(place, path);
     if (kept.has(key)) return;
     kept.add(key);
-    plan.left.push({ place, path, turn });
+    const why = background.length ? "Changed while " + background.join(", ") + " ran. Kept." : "";
+    plan.left.push({ place, path, turn, ...(why && { why }) });
   };
-  for (const f of own.during) keep(f.place, f.path, f.turn);
-  const fromHead = new Set(own.places.filter((p) => p.start === "head").map((p) => p.place));
+  /** @param {RoundChange} row @param {string} from @param {string} to @param {string[]} background */
+  const keepGap = async (row, from, to, background) => {
+    const gap = await diffFiles(row.place, from, to);
+    if (!gap.ok) plan.errors.push({ place: row.place, error: gap.error || "Could not read the files changed while a background command ran." });
+    else for (const f of gap.files) {
+      keep(row.place, f.path, row.turn, background);
+      if (f.oldPath) keep(row.place, f.oldPath, row.turn, background);
+    }
+  };
+  /** @type {Map<string, RoundChange>} */
+  const previous = new Map();
+  for (const r of rounds) {
+    if (!r.place || !r.after) continue;
+    const prev = previous.get(r.place);
+    if (prev?.before === r.before && prev?.after === r.after && prev.round === r.round && prev.turn === r.turn) continue;
+    if (prev?.after && r.before && r.background?.length && prev.after !== r.before) await keepGap(r, prev.after, r.before, r.background);
+    previous.set(r.place, r);
+  }
+  for (const f of own.during) {
+    const bg = rounds.find(r => r.background && r.place === f.place && r.turn === f.turn && r.round === f.round)?.background;
+    keep(f.place, f.path, f.turn, bg);
+    if (f.oldPath) keep(f.place, f.oldPath, f.turn, bg);
+  }
+  const missing = new Set(rounds.filter((r) => r.base === "head").flatMap((r) => r.own.map((p) => keyOf(r.place, p))));
   /** @type {Map<string, typeof own.files>} */
   const byPlace = new Map();
-  for (const f of own.files) byPlace.set(f.place, [...(byPlace.get(f.place) || []), f]);
-  for (const [place, files] of byPlace) {
-    if (fromHead.has(place)) {
-      for (const f of files) plan.cannot.push({ place, path: f.path, why: "no snapshot from before the turn: Filament cannot tell how it was" });
+  for (const f of own.files) {
+    if (missing.has(keyOf(f.place, f.path)) || (f.oldPath && missing.has(keyOf(f.place, f.oldPath)))) {
+      plan.cannot.push({ place: f.place, path: f.path, why: "No snapshot from before the write. You can rewind the conversation alone." });
       continue;
     }
+    byPlace.set(f.place, [...(byPlace.get(f.place) || []), f]);
+  }
+  for (const [place, row] of previous) if (row.backgroundAfter?.length && !byPlace.has(place)) byPlace.set(place, []);
+  for (const [place, files] of byPlace) {
     const now = await snapshotTree(place, { name: "rewind-look", message: "Filament: the files as a rewind looks at them", keep: false });
     if (!now.ok || !now.at) {
       plan.errors.push({ place, error: now.error || "git could not read the folder as it stands" });
       continue;
     }
+    const lastRow = previous.get(place);
+    if (lastRow?.backgroundAfter?.length && lastRow.after && lastRow.after !== now.at) await keepGap(lastRow, lastRow.after, now.at, lastRow.backgroundAfter);
     // Compare each file at its own last write. A later snapshot of the folder can already include someone else's edit.
     const pathsOf = (f) => f.oldPath ? [f.path, f.oldPath] : [f.path];
     // A file restored once must not be restored again by a helper or the other end of a rename.
@@ -225,6 +253,16 @@ export async function planFiles(rounds, { alone = null } = {}) {
       const linked = spots.map((p) => linkInTheWay(place, join(place, p))).find(Boolean);
       if (linked) {
         plan.cannot.push({ place, path: f.path, why: LINKED[linked] });
+        continue;
+      }
+      const differentCase = spots.some(p => {
+        for (let parent = dirname(p); parent !== dirname(parent); parent = dirname(parent)) {
+          if (existsSync(join(place, parent))) return !spelledOnDisk(place, parent);
+        }
+        return false;
+      });
+      if (differentCase) {
+        plan.cannot.push({ place, path: f.path, why: "A folder changed case. Restore its original spelling before rewinding." });
         continue;
       }
       if (spots.some((p) => !nowE.entries.has(p) && spelledOnDisk(place, p))) {
@@ -499,7 +537,7 @@ export const KIND_WORDS = Object.freeze({ changed: "changed back", deleted: "del
 /**
  * The line that rides the chat's next message after a rewind that took one side back and left the other (the
  * Designer's design): the agent's view of the files, or of its own turns, is no longer what stands. Null for a rewind
- * of both, or of files where none moved.
+ * of both when all files went back, or of files where none moved.
  * @param {{ what: string, turn: number, to?: number | null, spots?: readonly Spot[], kept?: readonly string[] }} o
  * @returns {string | null}
  */
@@ -508,8 +546,10 @@ export function rewindNote({ what, turn, to = null, spots = [], kept = [] }) {
     const u = [...new Set(list)];
     return u.length > 12 ? `${u.slice(0, 12).join(", ")} and ${u.length - 12} more` : u.join(", ");
   };
+  if (what === "both" && kept.length)
+    return `[Filament: the person rewound the conversation to before turn ${turn}. These files stayed as they were: ${names(kept)}. Read them again before relying on them.]`;
   if (what === "files" && spots.length)
-    return `[Filament: the person put the files back to how they were before their message of turn ${turn}; the conversation still holds those turns, but what they changed in these files is undone: ${names(spots.map((s) => s.path))}. Read a file again before you rely on what you knew of it.]`;
+    return `[Filament: the person put the files back to how they were before their message of turn ${turn}; the conversation still holds those turns, but what they changed in these files is undone: ${names(spots.map((s) => s.path))}.${kept.length ? ` Kept: ${names(kept)}.` : ""} Read a file again before you rely on what you knew of it.]`;
   if (what === "conversation") {
     const span = to != null && to !== turn ? `turns ${turn}–${to} are` : `turn ${turn} is`;
     return `[Filament: the person rewound the conversation to before their message of turn ${turn}: ${span} out of it. The files ${kept.length ? `those turns changed were kept as they are: ${names(kept)}` : "were kept as they are"}. Read a file again before you rely on it.]`;

@@ -168,6 +168,29 @@ describe("filament chats, against a running Filament", () => {
     assert.equal(archive.turnBodies(id).length, 4);
   });
 
+  test("chats changes names a shared rename at both ends and says Undo keeps it", async () => {
+    const dir = join(root, "shared-rename");
+    git(root, ["init", "-q", "-b", "main", dir]);
+    writeFileSync(join(dir, "from.txt"), "original\n");
+    git(dir, ["add", "."]);
+    git(dir, ["commit", "-q", "-m", "before"]);
+    const before = git(dir, ["rev-parse", "HEAD"]);
+    git(dir, ["mv", "from.txt", "to.txt"]);
+    git(dir, ["commit", "-q", "-m", "rename"]);
+    const after = git(dir, ["rev-parse", "HEAD"]);
+    const { id } = sessions().create({ cwd: dir, model: "brain-model", preset: "plain" });
+    const archive = /** @type {any} */ (shim.app).memory.archive;
+    const { turnId } = archive.beginTurn(id, { userMessage: { role: "user", content: "rename" } });
+    const other = sessions().create({ cwd: dir, model: "brain-model", preset: "plain" });
+    const their = archive.beginTurn(other.id, { userMessage: { role: "user", content: "also" } });
+    archive.addRoundChange(their.turnId, { place: dir, round: 1, base: "last", own: ["from.txt"], command: false, before, after });
+    archive.addRoundChange(turnId, { place: dir, round: 1, base: "last", own: ["from.txt", "to.txt"], command: false, before, after });
+    archive.finishTurn(turnId, { finalMessage: { role: "assistant", content: "done" } });
+    const out = await run(["chats", "changes", id]);
+    assert.equal(out.code, EXIT.ok, out.text);
+    assert.match(out.text, /from.txt.*→.*to.txt.*shared edit.*kept by Undo/);
+  });
+
   test("chats changes separates named writes from uncertain edits and never reads file contents into the answer", async () => {
     const dir = join(root, "separate");
     git(root, ["init", "-q", "-b", "main", dir]);

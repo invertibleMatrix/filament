@@ -5,7 +5,7 @@
 // every engine: an adapter speaks the agent events (`text`, `thought`, `tool`, `plan`, `subagent`, `raw`), this module
 // speaks runs. The reply's words are the collector's to stream; the translator tells it where a round begins, so the
 // reply breaks its block there and the round's cards land after its own words.
-import { statSync } from "node:fs";
+import { lstatSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { cardOf, commandEnd, isCommandNote } from "../core/tool-vocab.js";
@@ -292,6 +292,13 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
    * @type {{ own: Set<string>, command: boolean, writes: import("./turn-tree.js").Writes[] }}
    */
   let roundWrote = { own: new Set(), command: false, writes: [] };
+  // A coding agent may report a write only after it ran. A repeated edit needs a matching
+  // file identity at its start, and the file must still match when its snapshot finishes.
+  /** @type {Map<string, string | null>} */
+  const lastEdit = new Map();
+  /** @type {WeakMap<Call, Set<string>>} */
+  const checked = new WeakMap();
+  const uncertain = new Set();
   /** Each place's failure to snapshot, said once a turn, and once more where its snapshot then ran past its time. @type {Set<string>} */
   const treeTold = new Set();
   /** @type {Promise<unknown>} */
@@ -579,9 +586,14 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     roundWrote = { own: new Set(), command: false, writes: [] };
     if (!tree) return;
     const t = tree;
+    const versions = new Map([...wrote.own].map((p) => [p, lastEdit.get(p)]));
+    const gaps = new Set(uncertain);
+    uncertain.clear();
+    /** @param {string} path */
+    const unverified = (path) => gaps.has(path) || versions.get(path) !== versionOf(path);
     // Queued behind the last one: each round's record follows the one before it in every place.
     snapshots = snapshots
-      .then(() => t.take(r, { own: [...wrote.own], command: wrote.command, writes: wrote.writes }))
+      .then(() => t.take(r, { own: [...wrote.own], command: wrote.command, writes: wrote.writes, unverified }))
       .then((s) => {
         for (const e of s.errors) {
           const told = e.timedOut ? `${e.place}\ttimed out` : e.place;
@@ -718,6 +730,17 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     }
   };
 
+  /** @param {string} path */
+  const versionOf = (path) => {
+    if (isAbsolute(inRoot(path))) return null;
+    try {
+      const s = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+      return s ? `${s.dev}/${s.ino}/${s.ctimeNs}/${s.mtimeNs}/${s.size}` : "absent";
+    } catch {
+      return null;
+    }
+  };
+
   /** @param {Call} c */
   const editPaths = (c) => {
     const input = inputOf(c);
@@ -763,6 +786,11 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     const envelope = filaments(c) && c.name === "envelope" ? envelopeSummary(input && typeof input === "object" ? input : {}) : null;
     const args = redactSecrets(cut(typeof command === "string" ? command : (envelope ?? mcp ?? c.card.subject), 160));
     const writes = edits(c, c.card);
+    if (tree && writes && lastEdit.size) {
+      const paths = new Set();
+      for (const p of editPaths(c)) if (p && lastEdit.get(p) && lastEdit.get(p) === versionOf(p)) paths.add(p);
+      checked.set(c, paths);
+    }
     if (c.sub) {
       const top = c.sub.top || c.sub;
       c.round = top.round;
@@ -910,7 +938,15 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       wroteSinceSnapshot = true;
       // Its own files are the ones its call named (HarnessV4_Git_Plan GWC-9); what changed while a command ran is not.
       if (c.card?.kind === "shell" || c.kind === "execute") roundWrote.command = true;
-      else for (const path of editPaths(c)) if (path) roundWrote.own.add(path);
+      else for (const path of new Set(editPaths(c))) {
+        if (!path) continue;
+        roundWrote.own.add(path);
+        if (tree) {
+          const version = versionOf(path);
+          if (!c.ok || !version || (lastEdit.has(path) && !checked.get(c)?.has(path))) uncertain.add(path);
+          lastEdit.set(path, version);
+        }
+      }
     }
     const sub = subs.get(c.id);
     if (sub && !sub.ended && !sub.background) endSub(sub, c.ok ? "completed" : how.stopped ? "cancelled" : "failed", result);

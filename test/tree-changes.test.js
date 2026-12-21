@@ -364,7 +364,7 @@ describe("a turn's record: each agent's own files, per place", { skip: !hasGit &
 
   // (fails before: yes — what a command changed was "whose, git cannot tell" everywhere: the owner's opus55 edits its
   // worktree through scripts, and its real work there sat under that line; HarnessV4_Git_Plan GW-D57)
-  test("in a place only its chat works in, what its commands changed is its own, marked; a file its calls named is not; a helper's stays the helper's", async () => {
+  test("in a place only its chat works in, what its commands changed is its own, marked even on a file its calls named; a helper's stays the helper's", async () => {
     const dir = repo("filament-d57-loop-");
     const place = top(dir);
     const mem = chainRecord();
@@ -388,14 +388,14 @@ describe("a turn's record: each agent's own files, per place", { skip: !hasGit &
     assert.deepEqual(marked(out.files), [
       ["", "made.txt", "added", true, "command"],
       ["", "made2.txt", "added", false, "command"],
-      ["", "own.txt", "added", false, null],
+      ["", "own.txt", "added", false, "command"],
       ["sa_1", "h.txt", "added", false, null],
     ]);
     assert.deepEqual([out.during, out.errors, out.totals.files], [[], [], 4]);
     // The same rounds where another chat works too: its commands' changes are apart, as before.
     const shared = await ownChangesOf(mem.of(1));
     assert.deepEqual(marked(shared.files).map((f) => f.slice(0, 2)), [["", "own.txt"], ["sa_1", "h.txt"]]);
-    assert.deepEqual([...new Set(shared.during.map((d) => d.path))].sort(), ["h.txt", "made.txt", "made2.txt"]);
+    assert.deepEqual([...new Set(shared.during.map((d) => d.path))].sort(), ["h.txt", "made.txt", "made2.txt", "own.txt"]);
     // One file asked for.
     assert.deepEqual(marked((await ownChangesOf(mem.of(1), { alone: new Set([place]), path: "made2.txt", place })).files), [["", "made2.txt", "added", false, "command"]]);
   });

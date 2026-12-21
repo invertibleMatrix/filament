@@ -1432,6 +1432,7 @@ const runCommand = (shell, input, root, opts = {}) =>
     const timeoutMs =
       Number.isFinite(timeoutSec) && timeoutSec > 0 ? Math.min(timeoutSec, 600) * 1000 : 120000;
     let proc, stop;
+    const startedAt = Date.now();
     try {
       ({ proc, stop } = startCommand(shell, String(input.command ?? ""), { cwd: resolve(root), env: withEnv(safeEnv(), opts.env) }));
     } catch (e) {
@@ -1573,7 +1574,7 @@ const runCommand = (shell, input, root, opts = {}) =>
       if (spilled) keepSpill(spilled, opts.spillTtlMs);
       const ceilingMs = Math.max(0, Number(opts.ceilingMs ?? TIMED_OUT_CEILING_MS));
       const ceiling = timedOut ? { inMs: Math.max(0, ceilingMs - (Date.now() - started)), words: spanWords(ceilingMs) } : null;
-      const { id, s } = keepShell(proc, stop, { command: String(input.command ?? ""), cwd: resolve(root), owner: opts.owner || NO_OWNER, dec, out, produced: chars, ceiling });
+      const { id, s } = keepShell(proc, stop, { command: String(input.command ?? ""), cwd: resolve(root), owner: opts.owner || NO_OWNER, dec, out, produced: chars, ceiling, startedAt });
       // What the answer shows is read, as a bash_background start's is: the next bash_output reads what follows it.
       const end = settledEnd(s, redactsNow(opts.redact));
       const so = outputBetween(s, 0, end, opts.redact);
@@ -1756,6 +1757,15 @@ export const onShellsChange = (fn) => {
   changeHearers.add(fn);
   return () => void changeHearers.delete(fn);
 };
+/** Local shells remain writers until the actual process ends, even after Stop drops the card.
+ * @type {Set<(id: string, shell: BackgroundShell) => void>} */
+const shellWindows = new Set();
+/** @param {(id: string, shell: BackgroundShell) => void} fn */
+export const onShellWindow = (fn) => {
+  shellWindows.add(fn);
+  return () => void shellWindows.delete(fn);
+};
+
 /** Who hears a background shell fail on its own (the watchers, the plan of 11-11). @type {Set<(end: { session: string, id: string, command: string, code: number }) => void>} */
 const failHearers = new Set();
 /**
@@ -2152,12 +2162,16 @@ const startShell = (command, root, owner, shell, env = null) => {
  * @param {any} proc @param {() => Promise<unknown>} stop
  * `ceiling`: stopped once it runs `inMs` more, its end told as that (`runCommand`, a command its timeout sent here).
  * `machine`: the machine it runs on, where that is another (`keepRemoteShell`).
- * @param {{ command: string, cwd: string, owner: ShellOwner, dec: StringDecoder, out?: string, produced?: number, onEnd?: ((end: ShellNow) => void) | null, logPath?: string | null, ceiling?: { inMs: number, words: string } | null, machine?: string | null }} o
+ * @param {{ command: string, cwd: string, owner: ShellOwner, dec: StringDecoder, startedAt?: number, out?: string, produced?: number, onEnd?: ((end: ShellNow) => void) | null, logPath?: string | null, ceiling?: { inMs: number, words: string } | null, machine?: string | null }} o
  */
-const keepShell = (proc, stop, { command, cwd, owner, dec, out = "", produced = 0, onEnd = null, logPath = null, ceiling = null, machine = null }) => {
+const keepShell = (proc, stop, { command, cwd, owner, dec, startedAt = Date.now(), out = "", produced = 0, onEnd = null, logPath = null, ceiling = null, machine = null }) => {
   const id = `bg_${(++shellSeq).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   /** @type {BackgroundShell} */
-  const s = { proc, stop, out: out.slice(-BG_TAIL), read: 0, produced, exited: null, command, cwd, startedAt: Date.now(), endedAt: null, onOutput: null, watchers: new Set(), owner, told: false, logPath, ...(machine ? { machine } : {}) };
+  const s = { proc, stop, out: out.slice(-BG_TAIL), read: 0, produced, exited: null, command, cwd, startedAt, endedAt: null, onOutput: null, watchers: new Set(), owner, told: false, logPath, ...(machine ? { machine } : {}) };
+  const windowChanged = () => {
+    if (!machine && owner.session) for (const fn of shellWindows) fn(id, s);
+  };
+  windowChanged();
   /** @type {import("node:fs").WriteStream | null} */
   let log = null;
   let logBytes = 0;
@@ -2224,6 +2238,8 @@ const keepShell = (proc, stop, { command, cwd, owner, dec, out = "", produced = 
   proc.on("close", (code) => {
     log?.end();
     end(code);
+    // A child can still hold a pipe after its parent's exit and the card's final update.
+    windowChanged();
   });
   // Its own exit ends it once its output had a moment to drain, as a foreground command's does (BUG-17): a process it
   // started that still holds the pipe would hold its close — and its end, told — for as long as that process lives.

@@ -36,6 +36,8 @@
  *   its credit, not enough — no other writer's window may meet its own (`met`)
  * @property {number} [since]  as it is recorded, when its window began — its first snapshot's time, an Apply's or a
  *   move's own moment —, from which another chat's writes overlap it; its turn's start where none is known
+ * @property {string[]} [backgroundAfter]  commands still writing when the snapshot was recorded
+ * @property {string[]} [background]  local background commands spanning this round or the gap before it
  * @property {RoundMet[]} [met]  as the round is read, never kept: the other chats' writes in its place whose windows met
  *   its own, live or deleted since
  * @property {number} [turn]  the chain's turn number, where several turns' rounds are read

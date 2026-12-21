@@ -416,11 +416,16 @@ export const noSparse = (r) => r.code === 129 || (r.code !== 0 && /unknown optio
  * @param {string} folder
  */
 export function gitAbove(folder) {
+  return !!repositoryAbove(folder);
+}
+
+/** @param {string} folder */
+export function repositoryAbove(folder) {
   for (let dir = resolve(folder); ; ) {
-    if (basename(dir).toLowerCase() === ".git") return false;
-    if (existsSync(join(dir, ".git"))) return true;
+    if (basename(dir).toLowerCase() === ".git") return null;
+    if (existsSync(join(dir, ".git"))) return dir;
     const up = dirname(dir);
-    if (up === dir) return false;
+    if (up === dir) return null;
     dir = up;
   }
 }

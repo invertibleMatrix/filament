@@ -44,6 +44,20 @@ const commitOf = (repo, files, parents = [], exec = []) => {
 /** @param {string} repo @param {string} rev @param {string} path */
 const show = (repo, rev, path) => gitIn(repo, "show", `${rev}:${path}`);
 
+test("redo sees a nested leaf and refuses a file blocking a parent directory", async () => {
+  const repo = repoOf();
+  const path = "src/deep/index.js";
+  const base = commitOf(repo, { [path]: "before\n" });
+  const head = commitOf(repo, { [path]: "after\n" }, [base]);
+  const clean = await redoOnto(repo, base, { base, head }, { message: "redo" });
+  assert.ok(clean.ok);
+  assert.equal(show(repo, clean.commit, path), "after");
+  const blocked = await redoOnto(repo, commitOf(repo, { "src/deep": "file\n" }), { base, head }, { message: "redo" });
+  assert.ok(blocked.ok);
+  assert.equal(blocked.left[0].kind, "place");
+  assert.match(blocked.left[0].why, /src\/deep/);
+});
+
 test("a thread retries an unreadable workspace but respects a branch checked out by the person", async () => {
   const repo = repoOf();
   const head = gitIn(repo, "rev-parse", "HEAD");

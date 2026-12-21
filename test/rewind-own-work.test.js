@@ -10,6 +10,8 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { SNAPSHOT_REF_PREFIX, refNameOf } from "../src/adapters/git/snapshot.js";
+import { onShellWindow, startCommandShell, stopShell } from "../src/adapters/tools/hands.js";
+import { createAgentRun } from "../src/app/agent-run.js";
 import { createTurnTree, placeKey } from "../src/app/turn-tree.js";
 import { planFiles, putBack, putForward, roundsFrom } from "../src/app/sessions/rewind.js";
 import { startApp } from "./helpers/app.js";
@@ -67,6 +69,237 @@ describe("Undo takes back the chat's own work", () => {
     const rounds = roundsFrom(memory().roundsOf(id).rounds, 1);
     return planFiles(rounds, { alone: memory().placesAlone(id, rounds.map((/** @type {any} */ r) => r.place)) });
   };
+
+  test("a named file still depends on the command that changed it later", async () => {
+    const root = repo({ "a.txt": "start\n" });
+    const a = join(root, "a.txt");
+    const { id, tree } = chatTurn(root, "credited-after-edit", { perRound: true });
+    await tree.before(1, { paths: [a] });
+    writeFileSync(a, "named\n");
+    await tree.take(1, { own: [a] });
+    await tree.before(2, { command: true });
+    writeFileSync(a, "command\n");
+    await tree.take(2, { command: true });
+    const plan = await planOf(id);
+    assert.deepEqual(plan.files.map(f => [f.path, f.via]), [["a.txt", "command"]]);
+  });
+
+  test("a named rename still depends on a command that changed only its source", async () => {
+    const root = repo({ "a.txt": "first\nsecond\nthird\nfourth\n" });
+    const paths = [join(root, "a.txt"), join(root, "b.txt")];
+    const { id, tree } = chatTurn(root, "credited-before-rename", { perRound: true });
+    await tree.before(1, { paths, command: true });
+    writeFileSync(paths[0], "first\nsecond\nthird\nfifth\n");
+    await tree.take(1, { own: paths, command: true });
+    await tree.before(2, { paths });
+    renameSync(paths[0], paths[1]);
+    await tree.take(2, { own: paths });
+    const plan = await planOf(id);
+    assert.deepEqual(plan.files.map(f => [f.oldPath, f.path, f.via]), [["a.txt", "b.txt", "command"]]);
+  });
+
+  test("a skipped or failed start cannot undo the previous turn's snapshot over a person's edit", async () => {
+    for (const start of ["omitted", "aborted"]) {
+      const root = repo({ "a.txt": "base\n" });
+      const a = join(root, "a.txt");
+      const { id, tree } = chatTurn(root, "fallback-" + start);
+      await tree.begin();
+      writeFileSync(a, "earlier\n");
+      await tree.take(1, { own: [a] });
+      writeFileSync(a, "by hand\n");
+      const { turnId } = memory().archive.beginTurn(id, { requestId: id + "-2", model: "m", upstream: "u", userMessage: { role: "user", content: "again" } });
+      const next = createTurnTree({ root, memory: memory(), chainId: id, turnId, turnNo: 2 });
+      if (start === "aborted") await next.begin({ signal: AbortSignal.abort() });
+      writeFileSync(a, "later\n");
+      const { rows } = await next.take(1, { own: [a] });
+      assert.equal(rows[0].base, "head");
+      for (const n of [1, 2]) {
+        const plan = await planFiles(roundsFrom(memory().roundsOf(id).rounds, n));
+        assert.deepEqual(lists(plan), { files: [], left: [], cannot: ["a.txt"] });
+        assert.match(plan.cannot[0].why, /conversation alone/);
+      }
+      assert.equal(readFileSync(a, "utf8"), "later\n");
+    }
+  });
+
+  test("a failed before in a later round leaves the affected file out of Undo", async () => {
+    const root = repo({ "a.txt": "old\n", "b.txt": "old\n" });
+    const a = join(root, "a.txt"), b = join(root, "b.txt");
+    const { id, tree } = chatTurn(root, "later-aborted", { perRound: true });
+    await tree.before(1, { paths: [a, b] });
+    writeFileSync(a, "first\n");
+    writeFileSync(b, "safe\n");
+    await tree.take(1, { own: [a, b] });
+    writeFileSync(a, "by hand\n");
+    await tree.before(2, { paths: [a], signal: AbortSignal.abort() });
+    writeFileSync(a, "second\n");
+    const { rows } = await tree.take(2, { own: [a] });
+    assert.equal(rows[0].base, "head");
+    assert.deepEqual(lists(await planOf(id)), { files: ["b.txt"], left: [], cannot: ["a.txt"] });
+  });
+
+  test("coding-agent edits between rounds keep an intervening manual change out of Undo", async () => {
+    for (const manual of [true, false]) {
+      const root = repo({ "a.txt": "old\n" });
+      const a = join(root, "a.txt");
+      const { id, tree } = chatTurn(root, "agent-gap-" + manual);
+      await tree.begin();
+      const run = createAgentRun({ root, tree, publish: () => {}, sink: { breakBlock: () => 0 } });
+      const call = (/** @type {number} */ i, /** @type {string} */ status) =>
+        run.take({ type: "tool", id: "e" + i, kind: "edit", title: "Edit a.txt", status, file: a });
+      run.take({ type: "text", text: "first" });
+      call(1, "in_progress");
+      writeFileSync(a, "one\n");
+      call(1, "completed");
+      run.take({ type: "text", text: "second" });
+      for (let i = 0; i < 200 && !memory().roundsOf(id).rounds.length; i++) await tick();
+      assert.equal(memory().roundsOf(id).rounds.length, 1);
+      if (manual) writeFileSync(a, "written by hand\n");
+      call(2, "in_progress");
+      writeFileSync(a, "two\n");
+      call(2, "completed");
+      await run.close({ status: "done" });
+      const plan = await planOf(id);
+      assert.deepEqual(lists(plan), manual ? { files: [], left: [], cannot: ["a.txt"] } : { files: ["a.txt"], left: [], cannot: [] });
+    }
+  });
+
+  test("noninteractive chains count as writers without appearing in the chat list", () => {
+    const root = repo({ "a": "original\n" });
+    const { id } = chatTurn(root, "subagent-open");
+    const other = chatTurn(root, "subagent-here");
+    memory().archive.setChainKind(other.id, "subagent");
+    assert.deepEqual(memory().chatsIn([root]).get(root).map((/** @type {any} */ c) => c.id), [id]);
+    assert.equal(memory().placesAlone(id, [root]).size, 0);
+  });
+
+  test("an archived chat's background command remains a writer past its round and deletion", async () => {
+    const root = repo({ "a": "original\n" });
+    const mine = chatTurn(root, "saw-shell", { perRound: true });
+    const other = chatTurn(root, "running-shell");
+    const owner = { session: other.id, agent: null };
+    const shell = startCommandShell("node -e \"setTimeout(()=>{},30000)\"", root, owner, { onEnd: () => {} });
+    try {
+      memory().archive.mergeMeta(other.id, { archived: true });
+      assert.equal(memory().placesAlone(mine.id, [root]).size, 0);
+      await mine.tree.before(1, { command: true });
+      writeFileSync(join(root, "bg.txt"), "from elsewhere\n");
+    } finally {
+      await stopShell(shell.id, owner);
+    }
+    memory().archive.deleteChain(other.id);
+    await mine.tree.take(1, { command: true });
+    assert.equal(memory().placesAlone(mine.id, [root]).size, 1);
+    assert.deepEqual(lists(await planOf(mine.id)), { files: [], left: ["bg.txt"], cannot: [] });
+  });
+
+  test("a server leaves a named edit reversible but not files changed in the gap", async () => {
+    const root = repo({ "a.txt": "start\n", "b.txt": "start\n" });
+    const [a, b] = [join(root, "a.txt"), join(root, "b.txt")];
+    const { id, tree } = chatTurn(root, "server-held", { perRound: true });
+    const owner = { session: id, agent: null };
+    const shell = startCommandShell("node -e \"setTimeout(()=>{},30000)\"", root, owner, { onEnd: () => {} });
+    try {
+      await tree.before(1, { paths: [a] });
+      writeFileSync(a, "mine\n");
+      await tree.take(1, { own: [a] });
+      writeFileSync(a, "by hand\n");
+      writeFileSync(join(root, "manual.txt"), "not mine\n");
+      await tree.before(2, { paths: [a, b] });
+      writeFileSync(a, "overlap\n");
+      writeFileSync(b, "mine alone\n");
+      await tree.take(2, { own: [a, b] });
+    } finally {
+      await stopShell(shell.id, owner);
+    }
+    const plan = await planOf(id);
+    assert.deepEqual(lists(plan), { files: ["b.txt"], left: ["a.txt", "manual.txt"], cannot: [] });
+    assert.match(JSON.stringify(plan.left), /changed while .*node.* ran/i);
+  });
+
+  test("Undo keeps a new file whose parent folder changed case on disk", async t => {
+    const root = repo({ "a": "old\n" });
+    mkdirSync(join(root, "Src"));
+    if (!existsSync(join(root, "src"))) return t.skip("case-sensitive storage");
+    const a = join(root, "Src", "new.txt");
+    const { id, tree } = chatTurn(root, "case-new-child", { perRound: true });
+    await tree.before(1, { paths: [a] });
+    writeFileSync(a, "mine\n");
+    await tree.take(1, { own: [a] });
+    renameSync(join(root, "Src"), join(root, "tmp"));
+    renameSync(join(root, "tmp"), join(root, "src"));
+    const plan = await planOf(id);
+    assert.deepEqual(lists(plan), { files: [], left: [], cannot: ["Src/new.txt"] });
+    assert.match(plan.cannot[0].why, /folder.*case/i);
+    assert.equal(readFileSync(a, "utf8"), "mine\n");
+  });
+
+  test("a failed coding-agent edit cannot claim a file created manually", async () => {
+    const root = repo({ "a": "old\n" });
+    const { id, tree } = chatTurn(root, "failed-agent-edit");
+    await tree.begin();
+    const run = createAgentRun({ root, tree, publish: () => {}, sink: { breakBlock: () => 0 } });
+    const file = join(root, "manual.txt");
+    writeFileSync(file, "by hand\n");
+    run.take({ type: "tool", id: "edit", kind: "edit", title: "Edit manual.txt", status: "failed", file });
+    await run.close({ status: "done" });
+    assert.deepEqual(lists(await planOf(id)), { files: [], left: [], cannot: ["manual.txt"] });
+  });
+
+  test("a recovered coding-agent capture cannot claim a manual edit after a failed snapshot", async () => {
+    const root = repo({ "a": "old\n", "b": "old\n" });
+    const { id, tree } = chatTurn(root, "lost-after");
+    await tree.begin();
+    const a = join(root, "a"), b = join(root, "b");
+    git(root, ["update-ref", "refs/filament/snapshots/" + id + "/1-1/held", "HEAD"]);
+    writeFileSync(a, "agent\n");
+    assert.equal((await tree.take(1, { own: [a], unverified: () => false })).errors.length, 1);
+    writeFileSync(a, "by hand\n");
+    writeFileSync(b, "agent\n");
+    await tree.take(2, { own: [b], unverified: () => false });
+    assert.deepEqual(lists(await planOf(id)), { files: ["b"], left: [], cannot: ["a"] });
+  });
+
+  test("a background shell stays a writer until its pipes close", async t => {
+    const root = repo({ "a": "start\n" });
+    const { id } = chatTurn(root, "late-close");
+    const owner = { session: id, agent: null };
+    const off = onShellWindow((_, s) => {
+      if (s.owner.session === id && !s.endedAt) setImmediate(() => s.proc.emit("exit", 0));
+    });
+    t.after(off);
+    const ended = new Promise(resolve => startCommandShell("node -e \"setTimeout(()=>{},2200)\"", root, owner, { onEnd: resolve }));
+    await ended;
+    assert.equal(memory().archive.anotherWriter("elsewhere", root, null), true);
+  });
+
+  test("a shell ending before a helper's row is recorded denies credit to the helper too", async () => {
+    const root = repo({ "a": "start\n" });
+    const { id } = chatTurn(root, "late-helper");
+    const archive = memory().archive;
+    const since = archive.roundsNow();
+    const [{ id: turnId }] = archive.getTurns(id);
+    archive.shellStarted("bg1", id, root, "npm run dev", archive.roundsNow());
+    archive.shellEnded("bg1");
+    const row = { since, place: root, round: 1, before: "a", after: "b", base: "round" };
+    archive.addRoundChange(turnId, { ...row, own: ["a"] });
+    archive.addRoundChange(turnId, { ...row, agent: "helper", command: true, commandAlone: true });
+    assert.equal(archive.roundChanges(id)[1].commandAlone, undefined);
+  });
+
+  test("a server's first write after the final snapshot is reported as kept", async () => {
+    const root = repo({ "a": "start\n" });
+    const { id, tree } = chatTurn(root, "server-last", { perRound: true });
+    await tree.before(1, { command: true });
+    const archive = memory().archive;
+    archive.shellStarted("bg-last", id, root, "npm run dev", archive.roundsNow());
+    await tree.take(1, { command: true });
+    writeFileSync(join(root, "late.txt"), "kept\n");
+    archive.shellEnded("bg-last");
+    const plan = await planOf(id);
+    assert.deepEqual(lists(plan), { files: [], left: ["late.txt"], cannot: [] });
+    assert.match(plan.left[0].why || "", /npm run dev/);
+  });
 
   // (fails before: yes — finding 7: the chat's agent and its own helper on one file took each other for another chat,
   // and the file was kept, never put back)

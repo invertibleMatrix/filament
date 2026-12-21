@@ -1544,6 +1544,8 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .rw-file-act { margin-left: auto; color: var(--color-foreground-subtle); }
 .rw-file-also { flex-basis: 100%; padding-left: 12px; color: var(--color-sys-orange-text); font-size: var(--text-ui-caption); }
 .rw-left summary { cursor: pointer; }
+.rw-body { overflow-wrap: anywhere; }
+.zc-dialog.rw-dialog .rw-note.rw-stale { color: var(--color-sys-orange-text); }
 .rw-more:empty { display: none; }
 /* A question that waits for its answer, said up front. */
 .rw-ask:empty { display: none; }

@@ -195,7 +195,7 @@ export const walkOf = (answer) => walks.get(answer) ?? null;
  * The walk's version, in what an answer kept past the process rests on: moved with any change to how the walk reads
  * git or shapes what it answers (a test pins it to this file's source and to the cuts the routes keep).
  */
-export const WALK_VERSION = 7;
+export const WALK_VERSION = 8;
 
 /**
  * The names of the files that differ between two commits — no counts: what a mark needs.
@@ -343,8 +343,8 @@ export async function diffPatch(repo, base, head, paths, { maxLines = MAX_PATCH_
  * @typedef {FileChange & { place: string, agent: string, from: string | null, to: string, also?: true, via?: "command" }} OwnFile
  *   an agent's own file in a place; `from`: the snapshot its change is read from, taken before the first round that
  *   named it (null: the empty tree), and `to` the one it is read to, after the last; `also`: someone else changed it
- *   too, between the first round that named it and the last; `via`: its commands changed it and its calls never named
- *   it — in a place only its chat works in (HarnessV4_Git_Plan GW-D57)
+ *   too, between the first round that named it and the last; `via`: the change relies on command credit, even
+ *   when a call also named this file (HarnessV4_Git_Plan GW-D57)
  * @typedef {FileChange & { place: string, agent: string, round: number | null, turn?: number }} DuringFile  a file that
  *   changed while one of an agent's commands ran: its own command's, or anyone's — Filament cannot tell
  * @typedef {object} OwnChanges
@@ -480,7 +480,7 @@ async function placeChanges(place, rows, { patch, path, maxPatchLines, alone, wh
   /** @param {(typeof commands)[number]} c */
   const credited = (c) => alone && c.r.commandAlone === true && !c.r.met?.length && (c.st.base === "round" || c.st.base === "last");
   const others = await othersIn(place, rows);
-  /** The files each agent's commands changed that its calls never named. @type {Map<string, Set<string>>} */
+  /** The files whose attribution depends on a command, including named edits. @type {Map<string, Set<string>>} */
   const via = new Map();
   /** @type {string | null} */
   let error = null;
@@ -490,7 +490,6 @@ async function placeChanges(place, rows, { patch, path, maxPatchLines, alone, wh
   let skipped = 0;
   const claimed = commands.filter(credited);
   if (claimed.length) {
-    const named = new Map([...spans].map(([agent, mine]) => [agent, new Set(mine.keys())]));
     const names = await namesChangedAll(place, claimed.map(({ st }) => [st.before, st.after]));
     const changed = claimed.map(({ st }) => names.get(pairKey(st.before, st.after)) ?? null);
     claimed.forEach(({ st, r }, i) => {
@@ -508,11 +507,9 @@ async function placeChanges(place, rows, { patch, path, maxPatchLines, alone, wh
         // Added to the agent's set where it stands: a set made anew for each file cost what the set had grown to, every
         // file of every command — the owner's of 11-17: a turn whose commands touched a build's files held the server
         // 344 s.
-        if (!named.get(r.agent)?.has(p)) {
-          const theirs = via.get(r.agent);
-          if (theirs) theirs.add(p);
-          else via.set(r.agent, new Set([p]));
-        }
+        const theirs = via.get(r.agent);
+        if (theirs) theirs.add(p);
+        else via.set(r.agent, new Set([p]));
       }
     });
   }
@@ -571,7 +568,7 @@ async function placeChanges(place, rows, { patch, path, maxPatchLines, alone, wh
     fewAtOnce(unclaimed, async ({ st, r }) => {
       // Every file its step changed is its agent's own: nothing else changed while it ran.
       const told = links?.get(pairKey(st.before, st.after));
-      const mine = spans.get(r.agent) || new Map();
+      const mine = new Set(r.own);
       if (told && [...told].every((p) => mine.has(p))) {
         skipped++;
         return { files: [], error: null };
@@ -579,7 +576,7 @@ async function placeChanges(place, rows, { patch, path, maxPatchLines, alone, wh
       const d = await diffFiles(place, st.before, st.after, path ? { paths: [path] } : {});
       if (!d.ok) return { files: [], error: d.error };
       if (countsUntold.has(d)) partly = true;
-      const rest = d.files.filter((f) => !mine.has(f.path));
+      const rest = d.files.filter((f) => !mine.has(f.path) || (f.oldPath && !mine.has(f.oldPath)));
       return { files: patch ? await withPatches(place, st.before, st.after, rest, maxPatchLines) : rest, error: null };
     }),
   ]);
@@ -592,10 +589,11 @@ async function placeChanges(place, rows, { patch, path, maxPatchLines, alone, wh
   const gaps = across.map(({ gap }, s) => gap && changed(gap, steps[s].before));
   const inside = across.map(({ inside }, s) => inside && changed(steps[s].before, steps[s].after));
   const trusted = new Set(claimed.map(({ r }) => r));
+  const uncertain = new Set(ran.flatMap(d => d.files.flatMap(f => f.oldPath ? [f.path, f.oldPath] : [f.path])));
   reads.forEach(({ agent, a, b }, i) => {
     error ||= own[i].error;
     for (const f of own[i].files) {
-      let also = false;
+      let also = uncertain.has(f.path) || !!(f.oldPath && uncertain.has(f.oldPath));
       for (let s = a; s <= b && !also; s++) {
         const here = steps[s].rows;
         const gap = gaps[s];
@@ -605,7 +603,8 @@ async function placeChanges(place, rows, { patch, path, maxPatchLines, alone, wh
           (s > a && s < b && (!between || between.has(p)) && !here.some((r) => r.agent === agent && (r.own.includes(p) || trusted.has(r))));
         also = !!(touched(f.path) || (f.oldPath && touched(f.oldPath)));
       }
-      const byCommand = !!via.get(agent)?.has(f.path);
+      const creditedPaths = via.get(agent);
+      const byCommand = creditedPaths?.has(f.path) || (f.oldPath && creditedPaths?.has(f.oldPath));
       files.push({ ...f, place, agent, from: steps[a].before, to: steps[b].after, ...(also ? { also: /** @type {const} */ (true) } : {}), ...(byCommand ? { via: /** @type {const} */ ("command") } : {}) });
     }
   });

@@ -615,7 +615,7 @@ function hookCard(k) {
     `⚓ hook ${where}: ${k.builtin ? `Filament's ${k.builtin}` : String(k.command || "").slice(0, 80)} → ${verdict} (${how}, ${k.ms ?? 0} ms)${note ? ` — ${note}` : ""}`);
 }
 
-/** @typedef {{ path: string, place?: string, agent?: string, added?: number, removed?: number, via?: string }} FileRow */
+/** @typedef {{ path: string, oldPath?: string, place?: string, agent?: string, added?: number, removed?: number, via?: string, also?: boolean }} FileRow */
 /**
  * A file card's rows: what they are drawn from as its newest answer has them, the lines under them (`tail`), and
  * whether they stand on its list. They stand while the card is open, and while Find's words match one of them
@@ -648,9 +648,9 @@ function fileRowWords(f, folder) {
     leaf,
     added: added ? `+${added}` : "",
     removed: removed ? `−${removed}` : "",
-    path: leaf !== f.path ? f.path : "",
+    path: f.oldPath ? `${f.oldPath} → ${f.path}` : leaf !== f.path ? f.path : "",
     where: f.place && folder && f.place !== folder ? `in ${placeName(f.place)}` : "",
-    via: f.via === "command" ? "via a command" : "",
+    via: f.also ? "shared edit · kept by Undo" : f.via === "command" ? "via a command" : "",
   };
 }
 
@@ -664,7 +664,7 @@ function fileRowEl(f, st) {
     h("span", { class: "file-counts" }, ...[w.added ? h("span", { class: "fc-add" }, w.added) : null, w.removed ? h("span", { class: "fc-del" }, w.removed) : null].filter((x) => x !== null)),
     w.path ? h("span", { class: "file-path" }, w.path) : null,
     w.where ? h("span", { class: "file-place" }, w.where) : null,
-    w.via ? h("span", { class: "file-via", title: "Inferred from snapshots. Only this chat works in this folder, but edits from outside Filament can appear here too." }, w.via) : null);
+    w.via ? h("span", { class: "file-via", title: f.also ? "This file also changed outside the agent’s edits." : "Inferred from snapshots. Only this chat works in this folder, but edits from outside Filament can appear here too." }, w.via) : null);
 }
 
 /** The row after a card's first rows that reads the rest, and draws them once in. @param {FileRows} st */
@@ -843,7 +843,7 @@ export function fileChangeCard(files, { onUndo, onChanges, runId, onOutputs, onO
     const during = c ? Number(c.during) || 0 : new Set((w.during || []).map((/** @type {any} */ d) => `${d.place}\n${d.path}`)).size;
     st.whole = count <= rows.length;
     card.hidden = !count && !outside && !during;
-    undo.hidden = !count || !onUndo;
+    undo.hidden = !count || !onUndo || (st.whole && rows.every((/** @type {FileRow} */ f) => f.also));
     undo.classList.toggle("hidden", undo.hidden);
     if (card.hidden) return;
     // Offered to the chat on screen alone, once: a card of a chat switched away from offers its panes nothing — off the

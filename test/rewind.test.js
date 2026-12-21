@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { planFiles, putBack, putForward, rewindNote } from "../src/app/sessions/rewind.js";
+import { ownChangesOf } from "../src/adapters/git/changes.js";
 import { snapshotTree } from "../src/adapters/git/snapshot.js";
 import { FAKE_ACP_AGENT, startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { afterHead } from "./helpers/agent-head.js";
@@ -28,6 +29,42 @@ const toolUse = (/** @type {string} */ id, /** @type {string} */ name, /** @type
 const reply = (/** @type {any[]} */ blocks, stop = "end_turn") => anthropicReply("", { model: "brain-model", stop, blocks, usage: { input_tokens: 30, output_tokens: 7 } });
 /** What the model was sent, as one string. @param {any} call */
 const said = (call) => JSON.stringify(call.body?.messages || []);
+
+test("a stale preview cannot rewind a conversation or silently change the files", () => wireChat({
+  answer: (b) => JSON.stringify(b.messages.at(-1)).includes("write a pair")
+    ? signed(b, use("a", "write", { path: "a1.txt", content: "mine" }), use("b", "write", { path: "b1.txt", content: "mine" }))
+    : signed(b, text()),
+}, async (chat) => {
+  const { root, id, archive, app } = chat;
+  run(root, ["init", "-q", "-b", "main"]);
+  run(root, ["add", "a.txt"]);
+  run(root, ["commit", "-q", "-m", "init"]);
+  await chat.send("write a pair");
+  const url = chat.api + "/rewind";
+  const preview = async () => (await app.api(url + "?turn=1")).json();
+  const first = await preview();
+  assert.equal(first.files.length, 2);
+  writeFileSync(join(root, "b1.txt"), "person");
+  const stale = await app.api(url, { method: "POST", body: { turn: 1, what: "both", hash: first.hash } });
+  assert.equal(stale.status, 409, await stale.clone().text());
+  const { plan } = await stale.json();
+  assert.ok(first.hash && plan.hash && plan.hash !== first.hash);
+  assert.deepEqual(plan.left.map(f => f.path), ["b1.txt"]);
+  assert.equal(readFileSync(join(root, "a1.txt"), "utf8"), "mine");
+  assert.ok(!archive.getTurns(id)[0].meta?.rewound);
+  await chat.send("one more turn");
+  const later = await app.api(url, { method: "POST", body: { turn: 1, what: "conversation", hash: plan.hash } });
+  assert.equal(later.status, 409);
+  assert.equal((await later.json()).plan.conversation.turns, 2);
+  const applied = await app.api(url, { method: "POST", body: { turn: 1, what: "both" } });
+  assert.equal(applied.status, 200, await applied.clone().text());
+  const out = await applied.json();
+  assert.deepEqual(out.moved.map(f => f.path), ["a1.txt"]);
+  assert.deepEqual(out.left.map(f => f.path), ["b1.txt"]);
+  assert.equal(readFileSync(join(root, "b1.txt"), "utf8"), "person");
+  assert.equal(existsSync(join(root, "a1.txt")), false);
+  assert.match(archive.getChain(id).meta.rewind.note, /b1.txt/);
+}));
 
 test("the live card and Undo withdraw a command claim when a writer records late", () => wireChat({
   answer: (b) => JSON.stringify(b.messages.at(-1)).includes("generate a file")
@@ -179,6 +216,9 @@ describe("protect work in a shared repository", () => {
     const snap = await snapshotTree(root, { name: "later" });
     assert.ok(snap.ok);
     const after = { ...rounds[0], round: 2, before: rounds[0].after, after: snap.at, own: [], command: true };
+    const changes = await ownChangesOf([...rounds, after]);
+    assert.deepEqual(changes.during.map(f => f.path).sort(), ["another.txt", "first.txt"]);
+    assert.equal(changes.files.find(f => f.path === "first.txt")?.also, true);
     const plan = await planFiles([...rounds, after]);
     assert.deepEqual([plan.files.length, plan.left.map((f) => f.path).sort()], [0, ["another.txt", "first.txt"]]);
   }));
@@ -312,7 +352,7 @@ describe("rewind in place, against a real Filament", () => {
 
     const bad = await rewind(id, { turn: 2, what: "everything" });
     assert.equal(bad.status, 400);
-    const done = await rewind(id, { turn: 2, what: "both" });
+    const done = await rewind(id, { turn: 2, what: "both", hash: p.hash });
     assert.equal(done.status, 200, await done.clone().text());
     const out = await done.json();
     assert.deepEqual([out.turn, out.from, out.to, out.files, out.undoable], [2, 2, 3, 3, true]);

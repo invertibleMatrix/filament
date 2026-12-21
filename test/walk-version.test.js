@@ -27,6 +27,8 @@ const PINS = {
   // A command's credit needs its chat alone and no other chat's write meeting its window; a path another chat's write
   // that met it named or changed keeps its other author (7 never shipped: pinned again as the X4 work moved).
   7: "25295d2128bd5ea70c14aa3897c89ff1edd50598d97030cc8b94c6ad78a6dce8",
+  // Recheck command credit on named files and on both ends of a rename.
+  8: "6af7df8805373b1889b655a071a95304d0191882c2cd1331bf299ca31c53aa43",
 };
 
 test("WALK_VERSION moves with the walk's source", () => {

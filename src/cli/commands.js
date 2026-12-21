@@ -1043,8 +1043,11 @@ export const COMMANDS = [
         if (busy) r.out("This chat was busy during the check. Saved results may be incomplete.");
         if (turn == null) return r.out("This chat has no turns.");
         r.out(`Turn ${turn} · ${files.length} file${files.length === 1 ? "" : "s"} changed`);
-        const pathOf = (f) => JSON.stringify(f.place && f.place !== folder ? f.place + "/" + f.path : f.path);
-        for (const f of files) r.out(`${f.status}  ${pathOf(f)}${f.via === "command" ? " · inferred from a command" : ""}${f.also ? " · shared edit" : ""}`);
+        const pathOf = (f) => {
+          const prefix = f.place && f.place !== folder ? f.place + "/" : "";
+          return (f.oldPath ? JSON.stringify(prefix + f.oldPath) + " → " : "") + JSON.stringify(prefix + f.path);
+        };
+        for (const f of files) r.out(`${f.status}  ${pathOf(f)}${f.via === "command" ? " · inferred from a command" : ""}${f.also ? " · shared edit · kept by Undo" : ""}`);
         for (const path of new Set(during.map(pathOf))) r.out("Author unclear · kept by Undo  " + path);
         for (const f of outside) r.out("Outside Git  " + pathOf(f));
         for (const e of errors) r.out("Could not read " + JSON.stringify(e.place) + " · " + JSON.stringify(e.error));

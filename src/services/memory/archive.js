@@ -73,6 +73,7 @@ export function startOverWords(root = OWN_FOLDER) {
 // own tick, a sub-agent transcript an import brought along, or an outside agent's session over `/mcp/memory`
 // (HarnessV3-Memory M7-D40: what it was shown, so errata reach it).
 export const CHAIN_KINDS = Object.freeze(["interactive", "fork", "tick", "subagent", "mcp", "team"]);
+const PLACE_COLLATION = process.platform === "win32" ? " COLLATE NOCASE" : "";
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, cwd TEXT, name TEXT, first_seen INT, last_seen INT, settings_json TEXT);
@@ -142,6 +143,8 @@ CREATE INDEX IF NOT EXISTS round_changes_place ON round_changes (place, at);
 ${process.platform === "win32" ? "CREATE INDEX IF NOT EXISTS round_changes_windows ON round_changes (place COLLATE NOCASE, at);" : ""}
 ${process.platform === "win32" ? "CREATE INDEX IF NOT EXISTS round_changes_spelled ON round_changes (replace(lower(place), char(92), '/'), at);" : ""}
 CREATE TABLE IF NOT EXISTS round_windows (turn_id INTEGER NOT NULL, seq INTEGER NOT NULL, since INT NOT NULL, solo INTEGER NOT NULL, PRIMARY KEY (turn_id, seq), FOREIGN KEY (turn_id, seq) REFERENCES round_changes(turn_id, seq) ON DELETE CASCADE) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS shell_windows (id TEXT PRIMARY KEY, chain_id TEXT NOT NULL, place TEXT NOT NULL, label TEXT NOT NULL, since INT NOT NULL, at INT);
+CREATE INDEX IF NOT EXISTS shell_windows_place ON shell_windows (place${PLACE_COLLATION}, since);
 CREATE TABLE IF NOT EXISTS writes_gone (place TEXT NOT NULL, since INT NOT NULL, at INT NOT NULL, own_json TEXT NOT NULL, command INT NOT NULL, before_commit TEXT, after_commit TEXT, chain_id TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS writes_gone_place ON writes_gone (place, at);
 ${process.platform === "win32" ? "CREATE INDEX IF NOT EXISTS writes_gone_windows ON writes_gone (place COLLATE NOCASE, at);" : ""}
@@ -287,7 +290,6 @@ function chainFilter({ project, kinds, client, archived = "exclude" }) {
   return { where, args };
 }
 /** @typedef {import("../../core/types.js").RoundChange} RoundChange */
-const PLACE_COLLATION = process.platform === "win32" ? " COLLATE NOCASE" : "";
 /** A live round's place and a gone write's, the same however Windows spells it (`placeSpellings`): read by `round_changes_spelled`. */
 const SAME_PLACE = process.platform === "win32" ? "replace(lower(c.place), char(92), '/') = replace(lower(writes_gone.place), char(92), '/')" : "c.place = writes_gone.place";
 /** @param {string} place */
@@ -672,7 +674,7 @@ export class Archive {
     this.db.exec(MESSAGE_TOTALS);
     // Rounds' windows are compared by time, strictly: their clock goes on from the newest write held, a deleted chat's
     // kept one among them, each time it hands out after the last, whatever the system's clock does.
-    let newest = Number(this.#q("SELECT MAX(m) AS m FROM (SELECT MAX(at) AS m FROM round_changes UNION ALL SELECT MAX(at) FROM writes_gone)").get()?.m) || 0;
+    let newest = Number(this.#q("SELECT MAX(m) AS m FROM (SELECT MAX(at) AS m FROM round_changes UNION ALL SELECT MAX(at) FROM writes_gone UNION ALL SELECT MAX(coalesce(at,since)) FROM shell_windows)").get()?.m) || 0;
     this.#opened = { rounds: newest, at: this.now(), reachBack: Infinity };
     /** The rounds' clock: where a round's window begins, and when its record is kept. */
     this.roundsNow = () => (newest = Math.max(newest + 1, this.now()));
@@ -4420,12 +4422,24 @@ export class Archive {
    */
   roundChanges(chainId, { turn = null } = {}) {
     const one = turn != null;
+    const previous = new Map();
     return this.#q(`SELECT c.*, t.n, coalesce(w.since, t.started_at, c.at) AS since, w.solo FROM round_changes c JOIN turns t ON t.id = c.turn_id
       LEFT JOIN round_windows w ON w.turn_id = c.turn_id AND w.seq = c.seq WHERE c.chain_id = ?${one ? " AND t.n = ?" : ""} ORDER BY t.n, c.seq`)
       .all(String(chainId), ...(one ? [Number(turn)] : []))
       .map((r) => {
         const row = this.#roundChange(r);
         const met = row.place ? this.#writesMet(String(chainId), row.place, Number(r.since), Number(r.at)) : [];
+        if (row.place) {
+          const since = Math.min(previous.get(row.place) ?? Number(r.since), Number(r.since));
+          const shells = this.shellsDuring(String(chainId), row.place, since, Number(r.at));
+          if (shells.length) {
+            row.background = shells;
+            const open = this.shellsDuring(String(chainId), row.place, Number(r.at), Number(r.at) + 1);
+            if (open.length) row.backgroundAfter = open;
+            if (row.commandAlone && this.shellsDuring(String(chainId), row.place, Number(r.since), Number(r.at)).length) delete row.commandAlone;
+          }
+          previous.set(row.place, Number(r.at));
+        }
         return met.length ? { ...row, met } : row;
       });
   }
@@ -4443,14 +4457,36 @@ export class Archive {
         LEFT JOIN round_windows w ON w.turn_id = c.turn_id AND w.seq = c.seq
         WHERE c.place${PLACE_COLLATION} IN (?, ?) AND c.chain_id <> ? AND c.at > ? AND coalesce(w.since, t.started_at, c.at) < ?
       UNION ALL SELECT own_json, command, before_commit, after_commit FROM writes_gone
-        WHERE place${PLACE_COLLATION} IN (?, ?) AND chain_id <> ? AND at > ? AND since < ?`)
-      .all(...spelled, chain, since, at, ...spelled, chain, since, at)
+        WHERE place${PLACE_COLLATION} IN (?, ?) AND chain_id <> ? AND at > ? AND since < ?
+      UNION ALL SELECT '[]', 1, NULL, NULL FROM shell_windows
+        WHERE place${PLACE_COLLATION} IN (?, ?) AND chain_id <> ? AND (at IS NULL OR at > ?) AND since < ?`)
+      .all(...spelled, chain, since, at, ...spelled, chain, since, at, ...spelled, chain, since, at)
       .map((r) => ({ own: parseJson(r.own_json, []), command: !!r.command, before: r.before_commit || null, after: r.after_commit || null }));
   }
 
-  /** Another writer may already have moved, been archived or been deleted. @param {string} chain @param {string} place @param {number} since */
+  /** @param {string} id @param {string} chain @param {string} place @param {string} label @param {number} started */
+  shellStarted(id, chain, place, label, started) {
+    const now = this.roundsNow();
+    this.#q("INSERT INTO shell_windows (id,chain_id,place,label,since) VALUES (?,?,?,?,?)").run(id, chain, place, label, Math.min(started, now));
+  }
+  /** @param {string} id */
+  shellEnded(id) {
+    this.#q("UPDATE shell_windows SET at = ? WHERE id = ? AND at IS NULL").run(this.roundsNow(), id);
+  }
+  closeShellWindows() {
+    this.#q("UPDATE shell_windows SET at = ? WHERE at IS NULL").run(this.roundsNow());
+  }
+  /** @param {string} chain @param {string} place @param {number} since @param {number} [at] */
+  shellsDuring(chain, place, since, at = Number.MAX_SAFE_INTEGER) {
+    return this.#q(`SELECT DISTINCT label FROM shell_windows WHERE place${PLACE_COLLATION} IN (?, ?) AND chain_id = ?
+      AND (at IS NULL OR at > ?) AND since < ? ORDER BY label`).all(...placeSpellings(place), chain, since, at).map(r => String(r.label));
+  }
+
+  /** Another writer may already have moved, been archived or been deleted. @param {string} chain @param {string} place @param {number | null} since */
   anotherWriter(chain, place, since) {
     const spelled = placeSpellings(place);
+    if (this.#q(`SELECT 1 FROM shell_windows WHERE place${PLACE_COLLATION} IN (?, ?) AND chain_id <> ? AND (at IS NULL OR at >= ?) LIMIT 1`).get(...spelled, chain, since)) return true;
+    if (since === null) return false;
     return !!this.#q(`SELECT 1 FROM round_changes WHERE place${PLACE_COLLATION} IN (?, ?) AND at >= ? AND chain_id <> ?
       UNION ALL SELECT 1 FROM writes_gone WHERE place${PLACE_COLLATION} IN (?, ?) AND at >= ? AND chain_id <> ? LIMIT 1`).get(...spelled, since, chain, ...spelled, since, chain);
   }

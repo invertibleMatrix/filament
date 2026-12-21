@@ -34,12 +34,12 @@ const BEGIN_TIMEOUT_MS = 30_000;
  *   a round's record: its rows as kept, the snapshots it wrote under a ref, and each place it could not snapshot this
  *   round, or as the turn began or before the round's hands ran (the turn says each place once, and once more where
  *   its snapshot then ran past its time: `timedOut`)
- * @typedef {Record<string, { from: string | null, base: RoundChange["base"], hands: Record<string, { paths: string[], command: boolean }> }>} Waiting
+ * @typedef {Record<string, { from: string | null, base: RoundChange["base"], hands: Record<string, { paths: string[], command: boolean, uncertain?: boolean }> }>} Waiting
  *   what rounds whose snapshot of a place failed wrote there, by place, as a pause parks it (`missed`)
  * @typedef {Record<string, string | { at: string, taken?: number }>} Parked
  *   where each place stood as a pause parks it, by place, and when that snapshot was taken (the rounds' clock): a round
  *   the answer goes on with begins there; a bare commit is a pause parked before its time was kept
- * @typedef {{ begin: (leash?: Leash) => Promise<void>, before: (round: number, o?: { paths?: string[], command?: boolean } & Leash) => Promise<void>, take: (round: number, o?: { own?: string[], command?: boolean, writes?: Writes[] } & Leash) => Promise<Taken>, next: () => Record<string, { at: string, taken?: number }>, waiting: () => Waiting | null }} TurnTree
+ * @typedef {{ begin: (leash?: Leash) => Promise<void>, before: (round: number, o?: { paths?: string[], command?: boolean } & Leash) => Promise<void>, take: (round: number, o?: { own?: string[], command?: boolean, writes?: Writes[], unverified?: (path: string) => boolean } & Leash) => Promise<Taken>, next: () => Record<string, { at: string, taken?: number }>, waiting: () => Waiting | null }} TurnTree
  */
 
 /**
@@ -75,7 +75,7 @@ export function createTurnTree({ memory, chainId, turnId, turnNo, root, perRound
   /**
    * What the rounds whose snapshot of a place failed wrote there, until a round's snapshot of it holds them: where the
    * first of them started (`from`, with its `base`; null where none is known) and each agent's files and commands.
-   * @type {Map<string, { from: string | null, base: RoundChange["base"], hands: Map<string, { paths: string[], command: boolean }> }>}
+   * @type {Map<string, { from: string | null, base: RoundChange["base"], hands: Map<string, { paths: string[], command: boolean, uncertain?: boolean }> }>}
    */
   const missed = new Map(
     Object.entries(waiting && typeof waiting === "object" ? waiting : {}).map(([place, m]) => [
@@ -250,7 +250,7 @@ export function createTurnTree({ memory, chainId, turnId, turnNo, root, perRound
      * and edit calls named, absolute; `command`, it ran one) and one per helper (`writes`). A file outside any
      * repository is kept by its path, with no snapshot. A round that names nothing it wrote snapshots the folder.
      */
-    async take(round, { own = [], command = false, writes = [], timeoutMs, signal = null } = {}) {
+    async take(round, { own = [], command = false, writes = [], unverified, timeoutMs, signal = null } = {}) {
       // If this capture or its final save fails, the previous snapshot can no longer stand for this turn.
       if (copies && turnId) memory.recordWorktreeSnapshot?.(turnId, null);
       /** @type {Taken} */
@@ -294,7 +294,9 @@ export function createTurnTree({ memory, chainId, turnId, turnNo, root, perRound
       for (const place of missed.keys()) targets.add(place);
       for (const place of targets) {
         if (named.has(place)) await follow(place);
+        // A snapshot from another turn can link the history, but cannot prove what was here before this write.
         const prev = at.get(place) || lastOf(place);
+        const known = at.has(place) || (!open.has(place) && last.has(place));
         const m = missed.get(place);
         // Where a failed round's writes wait, the snapshot is the child of where that round started: this round's
         // starting snapshot holds them, and one of this round that changed nothing would keep them under no ref.
@@ -303,13 +305,13 @@ export function createTurnTree({ memory, chainId, turnId, turnNo, root, perRound
           if (place === f) holdsNot(round, [...(named.get(place)?.values() || [])].flat(), hands.some((h) => h.command));
           if (!s) continue;
           out.errors.push({ place, error: s.error || "unknown", ...(s.timedOut ? { timedOut: true } : {}) });
-          const w = m || { from: prev, base: at.has(place) ? "round" : prev ? "last" : "head", hands: new Map() };
+          const w = m || { from: prev, base: at.has(place) ? "round" : known && prev ? "last" : "head", hands: new Map() };
           missed.set(place, w);
           for (const hand of hands) {
             const mine = named.get(place)?.get(hand.agent) || [];
             if (!mine.length && !hand.command) continue;
             const had = w.hands.get(hand.agent) || { paths: [], command: false };
-            w.hands.set(hand.agent, { paths: [...had.paths, ...mine], command: had.command || hand.command });
+            w.hands.set(hand.agent, { paths: [...had.paths, ...mine], command: had.command || hand.command, ...((had.uncertain || unverified) && { uncertain: true }) });
           }
           continue;
         }
@@ -322,10 +324,17 @@ export function createTurnTree({ memory, chainId, turnId, turnNo, root, perRound
         // A failed round's start the repository no longer has (or none known): from HEAD, as the snapshot is.
         const carried = !!m?.from && s.parent === m.from;
         /** @type {RoundChange["base"]} */
-        const base = m ? (carried ? m.base : "head") : at.has(place) ? "round" : prev && s.parent === prev ? "last" : "head";
+        const base = m ? (carried ? m.base : "head") : at.has(place) ? "round" : known && prev && s.parent === prev ? "last" : "head";
         const before = m ? s.parent || null : at.get(place) || s.parent || null;
         const after = s.at || null;
-        if (after === before) continue;
+        const pending = m?.hands.get("");
+        const gaps = new Set(pending?.uncertain ? pending.paths : []);
+        if (unverified) for (const p of own) {
+          const name = within(place, p);
+          if (name && unverified(p)) gaps.add(name);
+        }
+        // Even an unchanged snapshot is the boundary for a background command's later writes.
+        if (after === before && !gaps.size && !(command && memory.archive?.shellsDuring?.(chainId, place, (before && takenAt.get(before)) ?? since).length)) continue;
         /** Each agent's hand here, with what it wrote in the rounds that failed before. @type {Map<string, { paths: string[], command: boolean }>} */
         const here = new Map();
         for (const hand of hands) {
@@ -339,7 +348,11 @@ export function createTurnTree({ memory, chainId, turnId, turnNo, root, perRound
         const commandAlone = single && memory.placesAlone?.(chainId, [place], (before && takenAt.get(before)) ?? since)?.has(place);
         for (const [agent, { paths, command: ran }] of here) {
           if (!paths.length && !ran) continue;
-          out.rows.push({ place, round, agent, before, after, base, own: [...new Set(paths)], command: ran, ...(ran && commandAlone && { commandAlone: true }) });
+          const names = [...new Set(paths)];
+          const unsafe = agent || !gaps.size ? [] : names.filter((p) => gaps.has(p));
+          const safe = unsafe.length ? names.filter((p) => !gaps.has(p)) : names;
+          if (safe.length || ran) out.rows.push({ place, round, agent, before, after, base, own: safe, command: ran, ...(ran && commandAlone && { commandAlone: true }) });
+          if (unsafe.length) out.rows.push({ place, round, agent, before, after, base: "head", own: unsafe, command: false });
         }
       }
       for (const [agent, paths] of named.get("") || [])
