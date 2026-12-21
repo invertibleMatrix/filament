@@ -168,9 +168,10 @@ export function seenOf(headers) {
  * (`partial`: catch-up is off; it began without the chat before it, its seed off or that chat too long for the agent to
  * take in; or it was a session from elsewhere taken into a chat that had turns). The summary such a session writes as
  * it compacts its own context stands for less than the chat, so Filament's copy does not follow it.
- * @param {{ fresh?: boolean, heard?: number[], partial?: boolean } | null | undefined} conv
+ * @param {{ fresh?: boolean, heard?: number[], partial?: boolean, sessionId?: string } | null | undefined} conv
+ * @param {string | null} [takenIn]  Only this session writes its part. The copy supplies the turns before it.
  */
-export const owes = (conv) => !!(conv?.partial || conv?.fresh || conv?.heard?.length);
+export const owes = (conv, takenIn = null) => !!((conv?.partial && (!takenIn || conv.sessionId !== takenIn)) || conv?.fresh || conv?.heard?.length);
 
 /**
  * Whether a session taken into a chat from elsewhere — attached by `/resume`, or named by a turn that goes on in it

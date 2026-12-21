@@ -98,7 +98,10 @@ Open it again with `/welcome` to resume where you left off. Each change takes ef
   Compatible and Anthropic Compatible first, then OpenAI, Anthropic, Google Gemini and the rest by name.
 - **Default model** uses the same picker and effort control as the message box. Select the model new chats start
   on or use the default to keep the last model you used. Effort sets `model.effort` in your defaults. If there
-  are no models yet, you can return to either connection page.
+  are no models yet, you can return to either connection page. **Use the default** in an existing chat takes
+  the current new-chat choice. If none is available, the chat keeps its model. A custom agent or orchestrator
+  with its own list goes back to that list. You can also use `/unset model.name` or
+  `filament set model.name --unset --chat <id>`.
 - **How it asks:** the four modes as cards, from the least the agent may do to the most — Read-only, Ask before
   changes, Edit automatically (Filament's default), Full access, warned of — the one new chats start in lit; a pick
   writes Settings › Permissions' *New chats start in*.
@@ -3826,6 +3829,28 @@ Search, Now (its badge orange while something needs you, blue while something wo
 projects, the Library and Settings. You can also drag the bar's edge left until the bar fades, then release.
 Ctrl+B brings the bar back at its previous width. In Ctrl+K, type `pin` to pin or unpin the current chat.
 
+### Fallback order
+
+Use `filament fallback show` to see the order on this machine. Each row names a connection that may
+receive the chat’s history. A login without a model keeps the chat’s model. A row with a model hands
+the chat over to that model, optionally at a chosen effort. A chat on the order keeps its pick while it
+has room. Use `filament fallback preview <chat> --json` to check the next choice without sending a prompt.
+
+| To do this | Preview the change |
+| --- | --- |
+| Keep the current model on another login | `filament fallback add codex-work` |
+| Use a specific model on a connection | `filament fallback add codex codex/gpt-6-astra high` |
+| Put the second row first or remove it | `filament fallback move 2 1` or `filament fallback remove 2` |
+| Ask before switching or go on automatically | `filament fallback then ask` or `filament fallback then next` |
+| Skip paid use on a connection | `filament fallback paid <connection> skip` |
+| Return to the original pick once it has room | `filament fallback back on` |
+| Continue verified work after a limit on another login of the same model | `filament fallback continue on` |
+
+Repeat with `--yes` to save. The desktop may still require your approval. Paid API rows need a separate
+approval for up to an hour. A background turn can only use an approved paid row. The order changes no
+payment approvals. Forks start with the original pick. Use `filament set model.fallbackOrder false --chat <id>`
+to keep one chat on its own model. A saved agent card with its own list uses that list.
+
 ### Choosing a coding agent account automatically
 
 1. Open **Set order** or **Edit order** in **Library › Accounts & limits**. You can also open the same
@@ -3836,11 +3861,11 @@ Ctrl+B brings the bar back at its previous width. In Ctrl+K, type `pin` to pin o
 3. In the picker, review which account Automatic would use, the eligible backup and why any accounts
    were skipped. **Check again** refreshes the preview. Choose **Use automatic** to opt in this chat.
    You can do this before the first message. A turn in progress keeps its account.
-4. Choose **Use manual** or pick a model manually to stop using the order in this chat.
+4. Choose **Use manual** to stop using the order in this chat.
    **Disable** in the Library removes the order. Chats still requesting it need a manual choice
    or a new order.
 
-**Backups** must be on to use another account. Filament checks the route, model, effort, Codex Speed,
+**Backups** controls a route’s own backups. Filament checks the route, model, effort, Codex Speed,
 permissions and current plan readings before sending. It can skip an unavailable account. It stays on
 a working backup unless you choose to return to primary and a newer reading confirms room. A reset time
 alone is insufficient. **Ask before a handoff** lets you review the transfer of chat history.

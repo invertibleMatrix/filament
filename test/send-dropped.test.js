@@ -144,7 +144,7 @@ test("each send carries its own name to the turn's post, one the server keeps", 
   assert.match(send, /const turn = \{[^]*?\n\s+sendId: newSendId\(\),/, "each send's turn is named");
   assert.match(send, /const r = await postTurn\(\{\s+chainId: String\(chat\.chainId\),\s+content,\s+sendId: turn\.sendId,/, "and the post carries it");
   const api = readFileSync("src/ui/harness/lib/api.js", "utf8");
-  assert.match(api, /runEvents: true,\s+\.\.\.\(sendId \? \{ sendId \} : \{\}\),/, "in the body");
+  assert.match(api, /runEvents: true,\s+previewOptions: true,\s+\.\.\.\(sendId \? \{ sendId \} : \{\}\),/, "in the body");
 });
 
 test("the send: a broken connection asks the session before it ends the turn, and follows a turn that runs on", () => {

@@ -447,11 +447,13 @@ test("in the transcript a stop reads as a stop, never as a launch or a follow-up
 // (fails before: yes — a stop from Filament read as the developer's: a lead's dropped attempts (the D53 drive) said "the developer
 // stopped this turn", in the loop's seat and a coding agent's alike)
 test("whose stop a run's last words name: the developer's turn; the agent's or Filament's task, and an older run's team lead's", () => {
-  assert.deepEqual([undefined, "harness", "lead", "agent", "filament"].map((f) => whoseStop(f)), [
+  assert.deepEqual([undefined, "harness", "lead", "agent", "filament"].map((f) => whoseStop(f, { task: true })), [
     { who: "the developer", what: "turn" },
     { who: "the developer", what: "turn" },
     { who: "your team's lead", what: "task" },
     { who: "the agent", what: "task" },
     { who: "Filament", what: "task" },
   ]);
+  assert.deepEqual(whoseStop("agent"), { who: "the agent", what: "turn" });
+  assert.deepEqual(whoseStop("filament"), { who: "Filament", what: "turn" });
 });

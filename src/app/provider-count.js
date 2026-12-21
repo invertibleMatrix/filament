@@ -2,11 +2,11 @@
 import { placeOfName, readModelName } from "../core/model-caps.js";
 import { THINKING_MIN } from "../core/tokens.js";
 import { mediaIn } from "../core/media.js";
-import { inputCeiling } from "../core/pricing.js";
+import { maxInputAt } from "../core/routing.js";
 import { withinFrontDoor } from "./internal-call.js";
 import { preparedMedia, readsPdfs } from "./pipeline/dispatch/pdfs.js";
 
-/** @typedef {{ whole: number, added: number, usable: number, window: number, maxInput?: number, uncertain?: boolean }} Projection */
+/** @typedef {{ whole: number, added: number, usable: number, window: number, maxInput?: number | null, uncertain?: boolean }} Projection */
 
 /** The line is exclusive. The input ceiling and the space after reserving a reply are inclusive.
  * @param {Projection} p */
@@ -31,10 +31,10 @@ export function countWords(reading, reason, projected) {
 }
 
 /** Check the prepared wire after media conversion, memory and history protection, before a generation slot.
- * @param {CountScope} scope @param {any} p @param {Projection} projection @param {AbortSignal | null} signal @param {(reading: Reading, reason: string) => void} record */
+ * @param {Pick<CountScope, "check">} scope @param {any} p @param {Projection} projection @param {AbortSignal | null} signal @param {(reading: Reading, reason: string) => void} record */
 export async function guardInput(scope, p, projection, signal, record) {
   const body = p.shaped.body;
-  const maxInput = inputCeiling(body.model, p.upstream.pricing) || projection.maxInput;
+  const maxInput = maxInputAt(p.upstream, body.model) || projection.maxInput;
   const risk = sizeRisk({ ...projection, maxInput });
   if (!risk.reason) return null;
   const reading = await scope.check(p, signal);

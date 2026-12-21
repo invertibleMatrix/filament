@@ -314,6 +314,8 @@ export function createAttempt(
       };
       const answers = destination(upstream)?.answers;
       if (!answers) throw new Error(`${upstream.id} does not answer requests`);
+      if (ctx.fallbackPin && (ctx.fallbackPin.upstream !== upstream.id || !ctx.fallbackPin.current()))
+        throw new Error("The fallback connection or payment approval changed before sending.");
       const opened = await answers.open({
         url,
         headers,

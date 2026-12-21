@@ -6648,7 +6648,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const model = preview.history;
     const origin = ctx.workerProfile(model);
     if (!origin || !origin.current()) return null;
-    const kind = spec.as || workerFor(asksOf(chainId), spec.worker || "") || spec.worker || "builder";
+    const kind = spec.as || workerFor(asksOf(chainId, { meta: false }), spec.worker || "") || spec.worker || "builder";
     const description = lineOf(null, redactSecrets(String(spec.description || "").trim() || spec.prompt.trim()));
     const stamp = () => {
       const { doc, sub } = settingsOf(chainId);
@@ -6799,8 +6799,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // it may do and how it thinks, each field the launch names itself winning. Asked by its tag (`as`), it answers
     // whoever asked (AG-79); else it is a worker — the one the launch names, or Builder —
     // and `builder` and `reviewer` are whoever holds those places in the session (AG-80).
-    const named = asksOf(chainId);
     const tag = String(spec.as ?? "").trim().replace(/^@/, "").toLowerCase();
+    const named = asksOf(chainId, { meta: !!tag });
     // A saved agent the developer's newest message names in plain words (`heard`, the owner's 10-19 list), where the
     // agent's call names it so (`saved_agent`): asked or sent as its card says, its session naming it or not.
     const heardOf = spec.said === true && spec.origin === "agent" ? chainState(chainId).said : null;
@@ -9813,7 +9813,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
               const narrow = { model: input?.model ?? null, provider: input?.provider ?? null };
               let bound = null;
               if (!on) {
-                const named = asksOf(chainId);
+                const named = asksOf(chainId, { meta: false });
                 const saved = savedNamed(chainId, input?.saved_agent);
                 const kind = saved?.tag || String(input?.subagent_type ?? "").trim().replace(/^@/, "").toLowerCase();
                 const tag = workerFor(named, kind) ?? (named.some((a) => a.tag === kind) || saved ? kind : null);
@@ -9909,7 +9909,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             const savedCard = followed || on ? null : savedNamed(chainId, input?.saved_agent);
             const said = savedCard ? savedCard.tag : String(input?.subagent_type ?? "").trim().replace(/^@/, "");
             const kind = said.toLowerCase();
-            const named = asksOf(chainId);
+            const named = asksOf(chainId, { meta: false });
             const own = workerFor(named, kind) != null;
             // A word that is neither of its own two nor a tag the session names is refused in the agent's own word (AG-50).
             if (!followed && !savedCard && !own && !named.some((a) => a.tag === kind)) throw new Error(notAskable(said, named));
@@ -10714,7 +10714,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * Who holds Builder's or Reviewer's place in a session — its copy, where the session names one — as a launch by a tag
      * asks it (Catch me up: the bug round of 10-23). @param {string} chainId @param {string} word
      */
-    inPlaceOf: (chainId, word) => workerFor(asksOf(chainId), word) ?? String(word),
+    inPlaceOf: (chainId, word) => workerFor(asksOf(chainId, { meta: false }), word) ?? String(word),
     /**
      * The seat a launch that names no model would take now (AG-260), for a page to name before the launch: its model,
      * and whether it is the row that stands for the main agent's. Null where no seat is free or no row can run.

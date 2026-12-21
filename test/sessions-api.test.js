@@ -2,6 +2,7 @@
 // router. No network: the "pipeline" archives the turn the way memoryPrepare + afterReply would and answers JSON.
 import { test, after, describe } from "node:test";
 import assert from "node:assert/strict";
+import { createFallback } from "../src/app/sessions/fallback.js";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -412,6 +413,76 @@ describe("native sessions: the service", () => {
     const after = sessions.transcript(id).turns.find((t) => t.n === 2);
     assert.equal(after?.failed?.cause, "the second try failed");
     assert.equal(after?.facts?.error, "the second try failed");
+  });
+
+  test("a fallback is previewed without writing, asks before changing, then restores the pick and its tuning", async () => {
+    const pipe = fakePipeline();
+    const row = { upstream: "local", model: "small", effort: "low" };
+    const order = { rows: [row], then: "ask" };
+    const cfg = { ...config.get(), sessions: { fallbackOrder: order },
+      upstreams: ["first", "local"].map((id) => ({ id, type: "openai-compatible", baseUrl: "http://localhost:5555/v1" })),
+      routes: [{ match: "large", upstream: "first" }, { match: "small", upstream: "local" }] };
+    const read = () => ({ cfg, families: [], account: () => null, problem: () => null, now: now() });
+    let held = true;
+    const fallback = createFallback({ read, wall: (id) => id === "first" && held ? { why: "Limit", until: now() + 10 } : null });
+    const s = createSessions({ ...deps(pipe), config: { get: () => cfg }, fallback });
+    const { id } = s.create({ cwd: folder, model: "large", settings: { model: { fallbackOrder: true, effort: "high", window: 32000 } } });
+    const turn = (extra = {}) => s.turn(id, { content: "go", stream: false, ...extra }, fakeReq(), new FakeRes());
+    const preview = await s.previewFallback(id);
+    assert.equal(preview?.row?.model, "small");
+    assert.equal(archive.getChain(id).model, "large");
+    await assert.rejects(turn(), (e) => e.status === 409 && e.extra?.fallbackQuestion?.next?.model === "small");
+    assert.equal(pipe.calls.length, 0);
+    assert.equal(archive.getChain(id).meta.fallback, undefined);
+    await assert.rejects(turn({ fallback: { model: "wrong" } }), /changed/);
+    await turn({ fallback: preview.confirm });
+    assert.equal(pipe.calls[0].pre.body.model, "small-low");
+    assert.equal(archive.chainSettings(id).model.window, undefined);
+    assert.equal(archive.getChain(id).meta.fallback.from.name, "large");
+    const fork = archive.forkChain(id, { atTurn: 1, key: "n:fallback-fork" });
+    assert.equal(archive.chainSettings(fork.id).model.name, "large");
+    assert.equal(archive.getChain(fork.id).model, "large");
+    assert.equal(archive.getChain(fork.id).meta.fallback, undefined);
+    held = false;
+    await turn({ carry: "plain" });
+    assert.equal(pipe.calls[1].pre.body.model, "large-high");
+    assert.equal(archive.chainSettings(id).model.window, 32000);
+    assert.equal(archive.getChain(id).meta.fallback, undefined);
+  });
+
+  test("a concurrent send and a manual model change stop a pending fallback before it writes", async () => {
+    const pipe = fakePipeline();
+    const cfg = { ...config.get(), sessions: { fallbackOrder: { rows: [{ upstream: "local", model: "other" }] } },
+      upstreams: ["first", "local"].map((id) => ({ id, type: "openai-compatible", baseUrl: "http://localhost:5555" })),
+      routes: [{ match: "large", upstream: "first" }, { match: "other", upstream: "local" }] };
+    const base = createFallback({ read: () => ({ cfg, families: [], account: () => null, problem: () => null, now: now() }),
+      wall: (id) => id === "first" ? { why: "Limit", until: null } : null });
+    const waiting = deferred();
+    const began = deferred();
+    const s = createSessions({ ...deps(pipe), config: { get: () => cfg }, fallback: { ...base,
+      async choose(input) { began.resolve(); await waiting.promise; return base.choose(input); } } });
+    const { id } = s.create({ cwd: folder, model: "large", order: true });
+    const turn = () => s.turn(id, { content: "go", stream: false }, fakeReq(), new FakeRes());
+    const first = turn();
+    await began.promise;
+    await assert.rejects(turn(), /changed/);
+    memory.patchSessionSettings(id, { patch: { "model.name": "manual" } });
+    waiting.resolve();
+    await assert.rejects(first, /changed/);
+    assert.equal(archive.getChain(id).model, "manual");
+    assert.equal(pipe.calls.length, 0);
+  });
+
+  test("a wake in a chat without a model explains how to continue and leaves the report for the person", async () => {
+    const pipe = fakePipeline();
+    const s = createSessions({ ...deps(pipe), subagents: /** @type {any} */ ({ reportsDue: () => true, peekQueued: () => [] }) });
+    const { id } = s.create({ cwd: folder });
+    const { turnId } = archive.beginTurn(id, { userMessage: { role: "user", content: "earlier" } });
+    archive.finishTurn(turnId, { finalMessage: { role: "assistant", content: "ok" } });
+    await assert.rejects(s.turn(id, { wake: true }, fakeReq(), new FakeRes()), (e) =>
+      e.status === 400 && /no model.*Choose one.*automatic turn.*next message/.test(e.message));
+    assert.equal(pipe.calls.length, 0);
+    assert.equal(archive.newestTurnN(id), 1);
   });
 
   test("turn: no content → 400; unknown session → no such session; no model → 400; effort suffix from the document", async () => {
@@ -2329,6 +2400,20 @@ describe("native sessions: the service", () => {
   });
 
   describe("making room on resume", () => {
+    test("simultaneous previews in the same folder keep their own instructions and conversation", async () => {
+      const s = createSessions(deps(fakePipeline()));
+      const make = (session) => s.create({ cwd: folder, model: "agent/m", settings: { instructions: { session } } }).id;
+      const ids = [make("one"), make("two ".repeat(1200)), make("one")];
+      await s.turn(ids[0], { content: "This belongs only to the first chat." }, fakeReq(), new FakeRes());
+      const read = async (id) => (await s.preview(id, { compaction: true })).current;
+      const together = await Promise.all(ids.map(read));
+      assert.ok(together[1].fixed > together[0].fixed);
+      assert.equal(together[2].fixed, together[0].fixed);
+      assert.ok(together[0].historyTokens > 0);
+      assert.equal(together[2].historyTokens, 0);
+      for (const [i, id] of ids.entries()) assert.deepEqual(together[i], await read(id));
+    });
+
     function loop({ work = true, large = false, fold = true } = {}) {
       let skew = 0;
       const pipe = fakePipeline({ work, resultText: () => "reading ".repeat(2500) });
@@ -2339,9 +2424,9 @@ describe("native sessions: the service", () => {
       };
       const s = createSessions({ ...deps(pipe), config: { get: () => cfg }, now: () => Date.now() + skew });
       const { id } = s.create({ cwd: folder, model: "agent/m", settings: { context: { compaction: { model: "w-1", ...(!fold && { instantTokens: 0 }) } } } });
-      const send = async (content, sendAsIs = false) => {
+      const send = async (content, sendAsIs = false, previewOptions = false) => {
         const res = new FakeRes();
-        await s.turn(id, { content, sendAsIs }, fakeReq(), res);
+        await s.turn(id, { content, sendAsIs, previewOptions }, fakeReq(), res);
         assert.equal(res.status, 200);
         archive.mergeTurnMeta(archive.turnBodies(id).at(-1).turnId, { facts: { upstream: "u", model: "m", tokens: { cacheRead: 900, cacheWrite: 100 } } });
         return pipe.calls.at(-1).pre.body.messages;
@@ -2357,7 +2442,7 @@ describe("native sessions: the service", () => {
       assert.equal(made.compaction.method, writer === "fold" ? "fold" : "summary");
       if (writer !== "fold") assert.equal(summaries.at(-1).model, writer === "model" ? "w-1" : "m");
       const count = summaries.length;
-      const messages = await send("two");
+      const messages = await send("two", false, true);
       assert.equal(textOfMessage(messages.at(-1)), "two");
       assert.equal(summaries.length, count);
       assert.equal(archive.getCompactions(id).length, 1);
@@ -2388,11 +2473,39 @@ describe("native sessions: the service", () => {
       assert.deepEqual((await s.preview(id, {})).current.printChanged, []);
     });
 
+    test("a cold page gets Send before its copy is weighed, then the same ways the ordinary send offers", async () => {
+      const { s, id, send, idle } = loop();
+      for (let n = 1; n <= 16; n++) await send("read " + n);
+      idle();
+      await assert.rejects(send("go on", false, true), (e) => {
+        const q = e.extra.resumeQuestion;
+        assert.deepEqual([e.status, q.why, q.held, q.ways], [409, "cold", null, undefined]);
+        return true;
+      });
+      const { compaction } = await s.preview(id, { compaction: true });
+      assert.ok(compaction.resumeWays.includes("fold"));
+      await assert.rejects(send("go on"), (e) => {
+        assert.deepEqual(e.extra.resumeQuestion.ways, compaction.resumeWays);
+        return true;
+      });
+      assert.equal(archive.newestTurnN(id), 16);
+      assert.equal(textOfMessage((await send("go on", true, true)).at(-1)), "go on");
+      assert.equal(archive.newestTurnN(id), 17);
+    });
+
     test("a cold chat with no tool calls whose summary would grow it sends directly", async () => {
       const { first, send, idle } = loop({ work: false });
       await first();
       idle();
       await send("two");
+    });
+
+    test("many short replies alone do not make the page ask when every option would grow the copy", async () => {
+      const { id, send, idle } = loop({ work: false });
+      for (let n = 1; n <= 16; n++) await send("hi");
+      idle();
+      await send("go on", false, true);
+      assert.equal(archive.newestTurnN(id), 17);
     });
 
     test("each cold option saves room, both before a summary and after the next completed turn", async () => {

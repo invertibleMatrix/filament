@@ -619,7 +619,7 @@ describe("the session that goes on is told its place in the copy", () => {
   });
 
   test("which sessions hold less than the whole chat: one told to skip what it missed, a fresh one still owed its seed, one that heard turns as typed", () => {
-    assert.deepEqual([{}, { seenUserTurns: 4 }, { partial: true }, { fresh: true }, { heard: [3] }, { heard: [] }, null].map(owes), [false, false, true, true, true, false, false]);
+    assert.deepEqual([{}, { seenUserTurns: 4 }, { partial: true }, { fresh: true }, { heard: [3] }, { heard: [] }, null].map((c) => owes(c)), [false, false, true, true, true, false, false]);
     const conv = { seenUserTurns: 2 };
     told(conv, { userTurns: 5, command: false, skipped: true });
     assert.deepEqual(conv, { seenUserTurns: 5, partial: true });

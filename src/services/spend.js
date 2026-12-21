@@ -26,6 +26,7 @@ export function usageOf(chain, teams = null) {
     listUsd: num(s.listUsd),
     listUnpriced: num(s.listUnpricedRequests),
     byModel: s.byModel || {},
+    ...(s.parts ? { parts: s.parts, splitCalls: num(s.splitCalls) } : {}),
     requests: num(s.requests),
     input: num(s.inputTokens),
     output: num(s.outputTokens),
@@ -38,6 +39,7 @@ export function usageOf(chain, teams = null) {
     ...(s.cacheSeenTokens != null ? { cacheSeen: num(s.cacheSeenTokens) } : {}),
     savedUsd: num(s.savedUsd),
     unpriced: num(s.unpricedRequests),
+    ...(s.missing ? { missing: s.missing } : {}),
     turns: Number(chain?.turns) || 0,
     last: s.last || null,
   };

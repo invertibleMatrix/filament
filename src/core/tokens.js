@@ -168,19 +168,20 @@ const JOINED_KEPT = 20_000;
  * `sep`: one that keeps a piece's end apart from the next piece's start — not empty, and not starting with the second
  * half of a surrogate pair. A piece that ends in a first half keeps it alone then, as the joined text does; with no
  * separator the next piece's second half would make one letter of the two, which may join the run before the half.
- * @param {readonly string[]} pieces @param {string} sep @returns {number}
+ * @param {readonly string[]} pieces @param {string} sep
+ * @param {typeof joinedSoFar} [memo] @returns {number}
  */
-export function joinedTokens(pieces, sep) {
+export function joinedTokens(pieces, sep, memo = joinedSoFar) {
   if (!sep || /^[\uDC00-\uDFFF]/.test(sep)) throw new RangeError(`joinedTokens: the separator ${JSON.stringify(sep)} can join a piece's end to the next piece's start`);
   let key = sha256(`joined\n${sep}`);
   const keys = pieces.map((p) => (key = sha256(`${key}\n${sha256(p)}`)));
   let k = keys.length - 1;
-  while (k >= 0 && !joinedSoFar.has(keys[k])) k--;
-  const known = k >= 0 ? /** @type {{ n: number, tail: string }} */ (joinedSoFar.get(keys[k])) : null;
+  while (k >= 0 && !memo.has(keys[k])) k--;
+  const known = k >= 0 ? /** @type {{ n: number, tail: string }} */ (memo.get(keys[k])) : null;
   if (known) {
     // Read again: to the back of the line.
-    joinedSoFar.delete(keys[k]);
-    joinedSoFar.set(keys[k], known);
+    memo.delete(keys[k]);
+    memo.set(keys[k], known);
   }
   let n = known ? known.n : 0;
   let tail = known ? known.tail : "";
@@ -195,10 +196,10 @@ export function joinedTokens(pieces, sep) {
     }
     // A copy of the run, not a view into the text it was read from: the state outlives the transcript.
     tail = last === null ? "" : ` ${last}`.slice(1);
-    joinedSoFar.set(keys[i], { n, tail });
-    if (joinedSoFar.size > JOINED_KEPT) {
-      const oldest = joinedSoFar.keys().next().value;
-      if (oldest !== undefined) joinedSoFar.delete(oldest);
+    memo.set(keys[i], { n, tail });
+    if (memo.size > JOINED_KEPT) {
+      const oldest = memo.keys().next().value;
+      if (oldest !== undefined) memo.delete(oldest);
     }
   }
   return Math.ceil(tail ? n + runCost(tail) : n);

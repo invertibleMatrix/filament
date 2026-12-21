@@ -7,7 +7,14 @@ import { accountStyle, agentKey } from "../core/catalogues.js";
 import { automaticBilling, billingCurrent, currentReading } from "../core/account-priority.js";
 import { inFallbackOrder, paidUseBlock } from "../core/fallback-order.js";
 import { findUpstream } from "../core/routing.js";
-import { isAgentUpstream } from "../core/schema.js";
+import { isAgentUpstream, isMachineUpstream } from "../core/schema.js";
+import { loopbackHost } from "./config/paths.js";
+
+export const PAYMENT_REQUIRED = "Separate payment approval is required.";
+
+export function localEndpoint(up) {
+  try { return loopbackHost(new URL(up.baseUrl).hostname); } catch { return false; }
+}
 
 /** @param {{ config: { get: () => any, onChange: (fn: (cfg: any) => void) => unknown },
  *   accounts: import("./agent-accounts.js").AgentAccounts, now?: () => number }} options */
@@ -19,9 +26,10 @@ export function createAccountPayments({ config, accounts, now = Date.now }) {
   function read(id) {
     const cfg = config.get();
     const up = findUpstream(cfg, id);
-    const listed = isAgentUpstream(up) && accountStyle(up) && inFallbackOrder(cfg, id);
-    const account = accounts.view(id);
-    const billing = automaticBilling(account);
+    const api = up && !isAgentUpstream(up) && !isMachineUpstream(up) && !localEndpoint(up);
+    const listed = (api || (isAgentUpstream(up) && accountStyle(up))) && inFallbackOrder(cfg, id);
+    const account = api ? null : accounts.view(id);
+    const billing = api ? "metered" : automaticBilling(account);
     const t = now();
     const reason = !listed ? "Outside your Fallback order."
       : billing !== "metered" && billing !== "extra" ? "No automatic payment is available for this account."
@@ -32,7 +40,7 @@ export function createAccountPayments({ config, accounts, now = Date.now }) {
     if (grant && (t < grant.at || t >= grant.until || changed(grant))) grants.delete(id);
     const review = reviews.get(id);
     if (review && changed(review)) reviews.delete(id);
-    const check = !currentReading(account?.identityAt, t) ? "Check the sign-in again."
+    const check = api ? null : !currentReading(account?.identityAt, t) ? "Check the sign-in again."
       : up && !billingCurrent(account, agentKey(up), t) ? "Check the plan's extra usage and payment settings again." : null;
     return { up, account, billing: up && !check ? billing : null, grant: grants.get(id), t, reason: reason || check };
   }
@@ -45,7 +53,7 @@ export function createAccountPayments({ config, accounts, now = Date.now }) {
   function problem(id, billing) {
     const state = read(id);
     if (state.reason) return state.reason;
-    if (!state.grant || state.billing !== billing) return "Separate payment approval is required.";
+    if (!state.grant || state.billing !== billing) return PAYMENT_REQUIRED;
     return active.has(id) ? "An automatic paid turn is already using this account." : null;
   }
 

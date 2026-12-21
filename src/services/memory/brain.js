@@ -2907,7 +2907,10 @@ export class MemoryBrain {
             ...stamps,
             userMessage: sit.body.messages[sit.newestIndex],
           });
-      if (turn?.n) opened?.({ chain: chain.id, n: turn.n, turnId: turn.turnId });
+      if (turn?.n) {
+        opened?.({ chain: chain.id, n: turn.n, turnId: turn.turnId });
+        if (!dryRun) sit.ackCarried?.(chain.id);
+      }
       if (tr) {
         const last = tr.steps[tr.steps.length - 1];
         if (last?.name === "turn archived")

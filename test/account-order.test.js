@@ -603,6 +603,32 @@ test("blocking paid starts invalidates approval and leaves included plans availa
   assert.equal(choose()?.chosen?.upstream, "codex");
 });
 
+test("a paid API fallback has one revocable slot per connection, bound to its configuration", () => {
+  const cfg = config();
+  const id = "api";
+  const up = { id, type: "openai-compatible", baseUrl: "https://example.invalid/v1", enabled: true };
+  cfg.upstreams.push(up);
+  cfg.sessions.fallbackOrder.rows.push({ upstream: id, model: "api/m" });
+  const payments = createAccountPayments({ config: { get: () => cfg, onChange() {} },
+    accounts: /** @type {any} */ ({ view: () => null, onChange() {} }), now: () => 100 });
+  assert.equal(payments.view(id).billing, "metered");
+  assert.ok(payments.view(id).review);
+  assert.equal(payments.reserve(id, "metered"), null);
+  const consent = { billing: "metered", until: 1000, uncapped: true };
+  assert.ok(payments.approve(id, consent));
+  const slot = payments.reserve(id, "metered");
+  assert.ok(slot?.current());
+  assert.equal(payments.reserve(id, "metered"), null);
+  payments.revoke(id);
+  assert.equal(slot?.current(), false);
+  slot?.release();
+  assert.ok(payments.approve(id, consent));
+  cfg.upstreams = cfg.upstreams.map((u) => u.id === id ? { ...u, baseUrl: "https://other.invalid/v1" } : u);
+  assert.equal(payments.reserve(id, "metered"), null);
+  cfg.sessions.fallbackOrder.paid[id] = "skip";
+  assert.equal(payments.approve(id, consent), false);
+});
+
 test("a saved skip survives config reload, and an older order's ceiling is read as one", () => {
   for (const blockPaid of [true, false]) {
     const cfg = config();

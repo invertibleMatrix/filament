@@ -41,12 +41,16 @@ async function cancelRow(record, kind) {
   const aborted = [];
   /** @type {any[]} */
   const steered = [];
+  /** @type {string[][]} */
+  const stopped = [];
   const a = {
+    afterStop: (/** @type {string} */ id, /** @type {string} */ from) => stopped.push([id, from]),
+    memory: { archive: { chainHead: () => ({ native: true }) } },
     config: { get: () => ({ server: {} }) },
     usage: { byId: new Map([["r1", { id: "r1", ...record }]]) },
     liveAborts: new Map([["r1", { abort: () => void aborted.push("r1") }]]),
     runs: {
-      getRun: () => (kind ? { kind } : null),
+      getRun: () => (kind ? { kind, meta: { chain: "c1" } } : null),
       steer: (/** @type {string} */ id, /** @type {any} */ o) => (steered.push([id, o.kind]), { ok: true }),
     },
   };
@@ -55,6 +59,7 @@ async function cancelRow(record, kind) {
   const res = new FakeRes();
   await m.handler(/** @type {any} */ ({ req: { headers: {}, method: "POST", on() {} }, res, url: new URL("http://x/requests/r1/cancel"), path: "/requests/r1/cancel", method: "POST", params: m.params, json: async () => ({}) }), a);
   assert.equal(res.status, 200, res.body);
+  assert.deepEqual(stopped, record.api === "session" && kind ? [["c1", "harness"]] : []);
   return { aborted, steered };
 }
 

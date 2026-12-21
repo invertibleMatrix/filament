@@ -216,12 +216,12 @@ export const NO_MODEL_PRICES = "Pick a model first: Prices shows the chat's mode
 
 /**
  * Open the selected model's Pricing section over the chat; with no model chosen, say so.
- * @param {{ model: string, models: any[], current: () => boolean, toast: (msg: string, kind?: string) => void, onSaved: () => void }} o
+ * @param {{ model: string, upstream?: string, models: any[], current: () => boolean, toast: (msg: string, kind?: string) => void, onSaved: () => void }} o
  */
 export async function openModelPricing(o) {
   if (!o.model) return o.toast(NO_MODEL_PRICES);
   const state = providersState(api);
-  const load = capsLoader(api, { model: o.model });
+  const load = capsLoader(api, { model: o.model, pricingAt: o.upstream });
   const [resolved] = await Promise.all([load(null), state.read()]);
   if (!o.current()) return;
   const u = resolved.upstream ? state.get(resolved.upstream) : null;

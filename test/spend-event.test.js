@@ -9,6 +9,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { until, readEvents, removeDirs } from "./helpers/wait.js";
+import { ledgerEntry } from "../src/app/finish.js";
+import { usageOf } from "../src/services/spend.js";
+import { spendSplit } from "../src/ui/harness/widgets/spend.js";
 
 const reply = (/** @type {any[]} */ blocks, stop = "end_turn") =>
   anthropicReply("", { model: "brain-model", stop, blocks, usage: { input_tokens: 30, output_tokens: 7 } });
@@ -36,6 +39,20 @@ describe("a session's spend on the events feed", () => {
     await shim.stop();
     await up.close();
     await removeDirs(root);
+  });
+
+  test("Where it went keeps each request's rate after a reload or price change", async () => {
+    const { memory, sessions } = /** @type {any} */ (shim.app);
+    const id = sessions.create({ cwd: root, model: "brain-model", preset: "plain" }).id;
+    const up = { id: "api", type: "openai", baseUrl: "https://api.openai.com" };
+    for (const [input, cost] of [[272000, 2.216], [272001, 4.412016]]) {
+      const record = { upstream: up.id, model: "gpt-6.3-astra", tokens: { input, output: 1000 }, cost, listCost: cost };
+      memory.spendAdd(id, ledgerEntry(record, up, true));
+    }
+    const usage = usageOf(memory.archive.getChain(id));
+    const split = spendSplit(usage, { input: 99, output: 99 });
+    assert.deepEqual(split?.map((x) => [x.key, x.usd]), [["output", 0.1], ["write", 0], ["read", 0], ["input", 6.528016]]);
+    assert.equal(usage.usd, 6.628016);
   });
 
   // (fails before: yes — nothing said a booking: the feed carried no spend message, and the page's Spend waited for
@@ -70,10 +87,23 @@ describe("a session's spend on the events feed", () => {
       const { turns: _running, ...newest } = said().at(-1).usage;
       const { turns: _finished, ...held } = doc.usage;
       assert.deepEqual(newest, held);
+      assert.deepEqual(newest.missing, { model: "brain-model", upstream: "m", reason: "price" });
+      assert.equal(newest.last.billing, "metered");
       assert.ok(said().every((s, i, all) => i === 0 || s.usage.requests > all[i - 1].usage.requests), "each message is a booking, in order");
     } finally {
       await feed.stop();
     }
+  });
+
+  test("Set price uses the recorded provider and upstream model even if no route still names the model", async () => {
+    const body = { model: "no-route-for-this", pricingAt: "m" };
+    const result = await shim.api("/api/models/caps", { method: "POST", body });
+    assert.equal(result.status, 200, await result.clone().text());
+    const out = await result.json();
+    assert.equal(out.upstream, "m");
+    assert.equal(out.models[0].sent, body.model);
+    const missing = await shim.api("/api/models/caps", { method: "POST", body: { ...body, model: "brain-model", pricingAt: "removed" } });
+    assert.equal(missing.status, 404);
   });
 
   // (fails before: yes — the owner's of 11-05: a team beside the chat spent in a chat of its own, and the chat's Spend

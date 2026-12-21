@@ -10,7 +10,7 @@ import { estimateTokens } from "../../core/tokens.js";
 import { parseModelSuffix } from "../../core/shaping.js";
 import { modelCapsFor } from "../../core/model-caps.js";
 import { sessionWindowFor } from "../../core/model-families.js";
-import { findRoute, findUpstream } from "../../core/routing.js";
+import { findRoute, findUpstream, maxInputForModel } from "../../core/routing.js";
 import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes, nativeCapable } from "../../core/catalogues.js";
 import { agentEnv } from "../../adapters/agents/agent-process.js";
 import { BRIEFING_TOKENS, briefingLimit, isAgentUpstream } from "../../core/schema.js";
@@ -232,7 +232,7 @@ export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = nul
   return {
     engine,
     window: { tokens: windowTokens || null, source: windowTokens ? w.source || null : null },
-    line: { percent: Number(comp.thresholdPercent) || 85, tokens: windowTokens ? usableWindow(windowTokens, comp) : null },
+    line: { percent: Number(comp.thresholdPercent) || 85, tokens: windowTokens ? usableWindow(windowTokens, comp, maxInputForModel(cfg, engine.model)) : null },
     parts,
     // What the loop itself measures as its fixed part (its window event's `fixed`): the system prompt and its own
     // tools — the figure a test holds the board to on a real first turn.

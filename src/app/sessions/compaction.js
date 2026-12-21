@@ -64,10 +64,12 @@ export function compactionModelOf(doc, fallback) {
  * `max_tokens` clamp (`window − request`), so no hidden reserve is subtracted here. Never below 1,000 tokens.
  * @param {number} window  the model's context window, in tokens
  * @param {{ thresholdPercent?: number } | null | undefined} compaction  the document's `context.compaction` section
+ * @param {number | null} [maxInput]  inclusive ceiling, unlike the line which trips at equality
  */
-export function usableWindow(window, compaction) {
+export function usableWindow(window, compaction, maxInput = null) {
   const pct = linePercentOf(compaction);
-  return Math.max(1000, Math.floor(window * (pct / 100)));
+  const line = Math.max(1000, Math.floor(window * (pct / 100)));
+  return maxInput ? Math.min(line, maxInput + 1) : line;
 }
 
 /**
@@ -219,9 +221,9 @@ export const transcriptOf = (pieces) => pieces.join(PIECE_BREAK);
 /**
  * What the transcript its pieces make weighs, as `estimateTokens` counts it, the turns an earlier count read not
  * classified again (core/tokens.js `joinedTokens`): a long chat's transcript is tens of megabytes, weighed by every
- * plan and compaction. @param {readonly string[]} pieces
+ * plan and compaction. @param {readonly string[]} pieces @param {Parameters<typeof joinedTokens>[2]} [memo]
  */
-export const transcriptTokens = (pieces) => joinedTokens(pieces, PIECE_BREAK);
+export const transcriptTokens = (pieces, memo = undefined) => joinedTokens(pieces, PIECE_BREAK, memo);
 
 /**
  * The transcript a summary is written from (`summaryPieces`, joined).
@@ -651,9 +653,21 @@ export function compactionsInForce(archive, id) {
     const m = hash ? archive.getMessage(hash) : null;
     return m ? textOfMessage(m.message) : null;
   };
-  return activeCompactions(archive.getCompactions(id), archive.rewoundOf?.(id) || []).map((c) =>
+  const rows = activeCompactions(archive.getCompactions(id), archive.rewoundOf?.(id) || []).map((c) =>
     lazy(lazy({ ...c }, "text", () => (c.summary_hash ? textAt(c.summary_hash) ?? MISSING_SUMMARY : null)), "attached", () => textAt(c.detail?.attached?.hash)),
   );
+  const taken = archive.metaOf?.(id, ["takenIn"])?.takenIn;
+  if (!taken) return rows;
+  const head = compactionHead(rows);
+  if (Number(head?.id || 0) > Number(taken.head || 0)) return rows;
+  const t = archive.getTurn(taken.turn);
+  if (!t || t.chain_id !== id || t.meta?.rewound) return rows;
+  const { by, upstream, session, during } = taken;
+  return [...rows, {
+    id: null, from_turn: 1, to_turn: head?.to_turn ?? 0, created_at: t.started_at, method: "own", window: "harness", kind: "taken", summary_hash: null,
+    text: head ? leadOf(head) : "", attached: head?.attached ?? null,
+    detail: { by, upstream, session, during, pointer: true, takenIn: true },
+  }];
 }
 
 /**
@@ -711,7 +725,7 @@ export const headFrom = (head) => Number(head?.detail?.pointed?.from) || Number(
 /**
  * What a pointer stood for, as a summary written over it keeps it (`detail.pointed`): the turns before the turn its cut
  * fell in, and that turn's work up to the cut where the cut was known (`during`).
- * @typedef {{ by: string | null, from: number, to: number, during?: number }} Pointed
+ * @typedef {{ by: string | null, from: number, to: number, during?: number, takenIn?: boolean }} Pointed
  */
 
 /**
@@ -730,6 +744,7 @@ export const cutKnown = (c) => isPointer(c) && cutTurn(c) != null && cutCall(c) 
  */
 export function pointedOf(head) {
   const at = cutTurn(head);
+  if (head.detail?.takenIn) return { by: head.detail.by, from: 1, to: 0, during: head.detail.during, takenIn: true };
   /** @type {Pointed} */
   const p = { by: head.detail?.by ?? null, from: headFrom(head), to: at != null ? at - 1 : Number(head.to_turn) || 0, ...(at != null && cutKnown(head) ? { during: at } : {}) };
   return p.to >= p.from || p.during != null ? p : null;
@@ -921,6 +936,7 @@ export function standsFor(c) {
  * @param {{ from_turn?: any, to_turn?: any, text?: string | null, method?: string | null, detail?: any }} head
  */
 export function leadOf(head) {
+  if (head.detail?.takenIn) return [head.text, pointedLine({ by: head.detail.by, from: 1, to: 0, takenIn: true })].filter(Boolean).join("\n");
   if (isPointer(head)) {
     const at = cutTurn(head);
     return pointerLine({ by: head.detail?.by, from: headFrom(head), to: at != null ? at - 1 : Number(head.to_turn) || 0, during: at, cutKnown: cutKnown(head) });

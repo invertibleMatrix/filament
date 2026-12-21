@@ -174,7 +174,7 @@
  * conversation id (`chain:<id>`). `base` is the chat's newest compaction, as its next turn names it (AC5-1): a session
  * standing on another is not the one that turn goes to — an undo brings the one from before back — and neither writes
  * Filament's summary nor compacts itself (AC5-5).
- * @typedef {{ upstream: any, cwdHint?: string | null, conversationId: string, base?: number | null }} AgentChat
+ * @typedef {{ upstream: any, cwdHint?: string | null, conversationId: string, base?: number | null, takenIn?: string }} AgentChat
  */
 /**
  * The summary an agent wrote for Filament (HarnessV3-ACP AC5-4): what it said, where it wrote it, and the tokens it

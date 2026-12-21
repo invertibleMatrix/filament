@@ -172,8 +172,8 @@ describe("discovery: what a provider's listing states is kept, and nothing it di
     const r = await fetchUpstreamModels({ id: "disc-a", type: "anthropic", baseUrl: up.url, apiKey: "k", discoverModels: true }, { force: true });
     assert.equal(r.source, "discovered");
     const caps = /** @type {any} */ (discoveredCaps("disc-a"));
-    assert.deepEqual(caps["claude-opus-5-5"], { efforts: ["low", "medium", "high", "xhigh", "max"], thinking: true, maxOutput: 128_000 });
-    assert.deepEqual(caps["claude-haiku-4-5-20251001"], { efforts: [], thinking: true, maxOutput: 64_000 }, "supported: false is a word — no effort field");
+    assert.deepEqual(caps["claude-opus-5-5"], { efforts: ["low", "medium", "high", "xhigh", "max"], thinking: true, maxInput: 1_000_000, maxOutput: 128_000 });
+    assert.deepEqual(caps["claude-haiku-4-5-20251001"], { efforts: [], thinking: true, maxInput: 200_000, maxOutput: 64_000 }, "supported: false is a word — no effort field");
     assert.equal(caps["gateway-model"], undefined, "max_tokens without max_input_tokens is not read as an output ceiling");
     assert.deepEqual(caps["openrouter/model"], { maxOutput: 16384 });
     assert.equal(caps["names-only"], undefined);

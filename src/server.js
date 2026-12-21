@@ -45,6 +45,8 @@ import { staticMemory } from "./http/static.js";
 import { createLiveWords } from "./services/live-words.js";
 import { createAccountPayments } from "./services/account-payments.js";
 import { createAccountRoutes } from "./app/sessions/account-route.js";
+import { createFallback } from "./app/sessions/fallback.js";
+import { createFallbackPins } from "./app/sessions/fallback-pins.js";
 import { createAgentAccounts } from "./services/agent-accounts.js";
 import { createMachine } from "./services/machine.js";
 import { UNREAD_DEVICE, createDevices, fullControl, heldGrant } from "./services/devices.js";
@@ -169,13 +171,14 @@ import { STORE_FILES } from "./services/store-files.js";
 import { createProviders } from "./app/providers.js";
 import { LEFT_OPEN, TURN_RUNS, keepCutTurns } from "./app/sessions/cut-turns.js";
 import { heldAtRestart, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop } from "./app/sessions/resume-cut.js";
+import { afterStop } from "./app/sessions/turn-stop.js";
 import { createModelCache } from "./app/models.js";
 import { memoryTarget, modelsThatAnswer } from "./app/readiness.js";
 import { createFinish, createLeftSpend } from "./app/finish.js";
 import { flushWatcher, reapedWords, SHELLS_REAPED, watcherReports } from "./adapters/tools/shell.js";
 import { endsCarriedOut, keepEnding, KILL_MS } from "./adapters/tools/kill-tree.js";
 import { makeHelperSoon, procTreeReports } from "./adapters/tools/proc-tree.js";
-import { comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onUntoldChange, onUntoldLost, runningShellCount, runningShells, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
+import { cancelComeBack, comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onUntoldChange, onUntoldLost, runningShellCount, runningShells, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
 import { SYSTEM_WAKE_CLOCK } from "./adapters/tools/wake-clock.js";
 import { WAKE_AGAIN_MS, createWaker } from "./app/sessions/wake.js";
 import { createIdleWaker } from "./app/sessions/idle-wake.js";
@@ -2097,7 +2100,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // What its provider showed lowers it for a while; a price card's maxConcurrency says nothing (the owner's 10-19).
     const seen = place?.up ? health.learnedCeiling(place.up.id, place.sent) : null;
     const limit = seen || null;
-    const card = place ? priceCard(place.sent, place.up?.pricing) : null;
+    const card = place ? priceCard(place.sent, place.up?.pricing, { upstream: place.up }) : null;
     return {
       problem: subagentModelProblem(name),
       limit,
@@ -2267,8 +2270,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     const id = memory.archive?.metaOf?.(chat, ["copy"])?.copy;
     return typeof id === "string" ? remoteCopies.ownFolder(id, chat) : "";
   };
+  const payments = createAccountPayments({ config, accounts });
+  const fallbackPins = createFallbackPins({ config: config.get, payments,
+    marker: (id) => memory.archive?.metaOf(id, ["fallback"])?.fallback });
   /** @type {import("./app/deps.js").AppDeps} */
   const deps = {
+    fallbackCall: fallbackPins.call,
     config: config.get,
     selfPort,
     selfBase,
@@ -2487,12 +2494,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     log,
   });
   const stopSayingWatchers = events.subscribe("space", () => chatWatching.moved());
-  const payments = createAccountPayments({ config, accounts });
   const accountBook = () => ({
     ...launchChecks(), now: Date.now(), payments,
     families: modelBook.now()?.families || [],
   });
-  const accountRoute = createAccountRoutes({
+  const accountReads = {
     read: accountBook,
     fresh: () => modelBook.fresh(),
     refresh: async (id) => {
@@ -2500,8 +2506,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       if (up && isAgentUpstream(up)) await logins.check(up);
     },
     payments,
-  });
+  };
+  const accountRoute = createAccountRoutes(accountReads);
   const sessions = createSessions({
+    fallbackPins,
+    fallback: createFallback({ ...accountReads, lastSuccess: (id) => health.state.get(id)?.lastOkAt || 0, wall: (id, sent) => {
+      const w = wallFor(id, sent);
+      return w ? { why: wallWords(w, id), until: w.until ?? null } : null;
+    } }),
     accountRoute,
     memory,
     config,
@@ -3166,6 +3178,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     log,
     againMs: wakeAgainMs,
   });
+  /**
+   * What follows every deliberate stop of a chat's turn, at each of its doors (sessions/turn-stop.js), `from` whose it was.
+   * @param {string} chainId @param {string} [from]
+   */
+  const afterChatStop = (chainId, from = "harness") => afterStop(chainId, from, { memory, sessions, comeBack: cancelComeBack, wakes: { stop: (id) => waker.letGo(id) }, waitsMoved });
   /**
    * How a coding agent's plan stops a chat's model now (core/agent-limits.js `planStop`), with the agent and the words
    * of what is spent: the model its agent is sent, by the one rule of the plan's windows — its own group's time where
@@ -3954,6 +3971,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     registry: () => subagents,
     results: () => handOn,
     sessions,
+    afterStop: afterChatStop,
     roster: () => ({
       // Worker agents and orchestrators both join Flows; a box naming a team runs the orchestrator it moved onto.
       cards: agentCards.list().map((c) => ({ tag: c.tag, name: c.name, goodFor: c.goodFor, may: c.may, meta: !!c.meta, models: c.models, efforts: c.efforts })),
@@ -4328,8 +4346,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // in, and what each follower knows of a thread on another machine.
     threadTool: thread,
     remoteThreads,
-    // A chat's Stop: what it waits on of its threads said again, its work stretch weighed again.
-    waitsMoved: (/** @type {string} */ chainId) => waitsMoved(chainId),
+    // What follows a deliberate stop of a chat's turn, at each door: the page's Stop, its Stop of a run, Traffic's cancel row.
+    afterStop: afterChatStop,
     stillOpen,
     // A worktree removed or put back, Filament's copies cleaned up (http/admin/git.js): what each chat's Still open says
     // of its folder is read anew at the next look, not minutes on (the reviewer's of 11-10).
@@ -4369,8 +4387,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // Every session's coding-agent tasks now (`bridge.onTasks` above): an idle-only stop waits for the agents among them.
     agentTasksNow: () => [...agentTasks.values()].flat(),
     // Each chat whose woken turn failed while Filament waits to try it again, and until when (wake.js `waiting`): the
-    // holders read's, for the page; the person's Stop of the chat lets go of it (`letGo`).
-    wakesAgain: { now: () => waker.waiting().map((w) => ({ chainId: w.session, wakeAgain: { at: w.until } })), stop: (/** @type {string} */ chainId) => waker.letGo(chainId) },
+    // holders read's, for the page; a stop of the chat's turn lets go of it (`afterStop`).
+    wakesAgain: { now: () => waker.waiting().map((w) => ({ chainId: w.session, wakeAgain: { at: w.until } })) },
     // The sessions whose coding agent's own agents work now: a worktree they work in is not removed (GW-D39).
     agentWork: () => [...agentTasks].filter(([, tasks]) => tasks.some((t) => AGENT_WORK.has(t.kind))).map(([chain]) => chain),
     footprint,

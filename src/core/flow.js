@@ -158,9 +158,10 @@ export const worksIn = (p) =>
       ? `Works in: the folder — ${p.why}, so its boxes that write change your folder's files.`
       : "";
 /**
- * What was done to a flow while it ran, by the person or the main agent that drives it (OA4): kept on it, its card shows
- * the agent's, and the agent is told the person's. `n` counts them from 1, never reused.
- * @typedef {{ n: number, at: number, by: "person" | "agent", what: string, why?: string }} FlowAct
+ * What was done to a flow while it ran, by the person, the main agent that drives it (OA4), or Filament, whose own stop
+ * ended the turn that drove it: kept on it, its card shows the agent's, and the agent is told the person's and
+ * Filament's. `n` counts them from 1, never reused.
+ * @typedef {{ n: number, at: number, by: "person" | "agent" | "filament", what: string, why?: string }} FlowAct
  */
 /**
  * @typedef {object} Flow
@@ -828,7 +829,7 @@ const resultBlock = (b, step) => {
 
 /**
  * What moved in a flow the main agent drives since it was last told (`mark`), as one message to it (OA4): the person's
- * acts; each box that ended — its result whole, a gate's verdict — or now asks the person, and those that started; what
+ * acts and Filament's; each box that ended — its result whole, a gate's verdict — or now asks the person, and those that started; what
  * the flow waits for now and what the agent may do there; its end. A review the person decided is said by their act.
  * `short`: the same in a line, which the person's chat shows where the agent read it. Null where nothing moved.
  * @param {NewsMark} mark @param {Flow} flow @returns {{ text: string, short: string } | null}
@@ -840,9 +841,9 @@ export function newsOf(mark, flow) {
   const short = [];
   /** @type {string[]} */
   const blocks = [];
-  for (const a of (flow.acts || []).filter((x) => x.n > mark.act && x.by === "person")) {
-    lines.push(`The person ${a.what}${a.why ? `: "${a.why}"` : ""}.`);
-    short.push(`you ${a.what}`);
+  for (const a of (flow.acts || []).filter((x) => x.n > mark.act && x.by !== "agent")) {
+    lines.push(`${a.by === "filament" ? "Filament" : "The person"} ${a.what}${a.why ? `: "${a.why}"` : ""}.`);
+    short.push(`${a.by === "filament" ? "Filament" : "you"} ${a.what}`);
   }
   /** @type {string[]} */
   const started = [];

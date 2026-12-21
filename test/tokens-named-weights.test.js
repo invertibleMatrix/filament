@@ -309,6 +309,38 @@ const figures = (p) => ({
   plan: p.compaction ? JSON.stringify(p.compaction, (_k, v) => (typeof v === "string" ? undefined : v)) : null,
 });
 
+test("a saved preview follows an edit, a change of view and model, a fold and a new summary", async () => {
+  const id = chatWith(20);
+  const turns = archive.getTurns(id);
+  const forms = ["words", "fold", "fold+2", "plain"];
+  let stamp = "";
+  const check = async () => {
+    const [saved, meter] = await Promise.all([sessions.preview(id, { compaction: true }), sessions.preview(id)]);
+    const row = archive.db.prepare("SELECT stamp FROM preview_weights WHERE chain_id = ?").get(id);
+    assert.ok(row?.stamp && row.stamp !== stamp);
+    stamp = row.stamp;
+    const fresh = await sessionsWith().preview(id, { prompt: true, compaction: true, forms });
+    delete fresh.current.prompt;
+    assert.deepEqual(saved, fresh);
+    assert.deepEqual(meter.current, saved.current);
+    assert.deepEqual(meter.forms, saved.forms);
+    return saved;
+  };
+  const first = await check();
+  archive.addWork(turns[1].id, [{ role: "assistant", content: [{ type: "text", text: long("a correction") }] }]);
+  const edited = await check();
+  assert.notEqual(edited.current.historyTokens, first.current.historyTokens);
+  sessions.patchSettings(id, { patch: { context: { results: "pointer" } } });
+  await check();
+  sessions.patchSettings(id, { patch: { model: { name: "claude-y" } } });
+  await check();
+  archive.compactTurns(id, { turnIds: [turns[0].id], method: "fold", fromTurn: 1, toTurn: 1, window: "harness" });
+  await check();
+  archive.addCompaction(id, { fromTurn: 1, toTurn: 4, method: "summary", summaryText: "Earlier work", window: "harness" });
+  const summarized = await check();
+  assert.equal(summarized.current.underSummary, 4);
+});
+
 test("a preview's figures — across the forms, with pictures past the room, and the compactor's plan — are the ones a fresh count gives", async () => {
   const id = picturesChat();
   for (const asked of [{}, { prompt: true, compaction: true }]) {

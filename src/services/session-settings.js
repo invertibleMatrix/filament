@@ -999,7 +999,9 @@ export function asksLess(change) {
   if (set[PARALLEL_KNOB] != null && set[PARALLEL_KNOB] !== false) return true;
   const gone = [...(Array.isArray(change?.unset) ? change.unset.map(String) : []), ...Object.keys(set).filter((p) => set[p] === null)];
   const under = (/** @type {string} */ p, /** @type {string} */ k) => p === k || k.startsWith(`${p}.`);
-  if (gone.some((p) => under(p, PARALLEL_KNOB) || under(p, "model.meta"))) return true;
+  // A reset can select a new-chat model with a permission mode of its own.
+  if (gone.some((p) => under(p, PARALLEL_KNOB) || under(p, "model.meta") || under(p, "model.name")) ||
+      (typeof set["model.name"] === "string" && !set["model.name"].trim())) return true;
   return ASKING_KNOBS.some(
     (k) => gone.some((p) => under(p, k)) || Object.keys(set).some((p) => (p === k ? !asksMore(k, set[p]) : under(k, p) || under(p, k))),
   );

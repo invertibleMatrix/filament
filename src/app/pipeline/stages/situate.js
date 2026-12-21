@@ -120,6 +120,7 @@ export async function situate(ctx, { memory, config, plugins, skills }) {
     sit.by = pre?.api === "session" ? pre.by ?? null : null;
     // …and the cards of the letters its wake carried open, which only a wake has (sessions service `wakeLetters`).
     if (pre?.wakeEnvelopes) sit.wakeEnvelopes = pre.wakeEnvelopes;
+    if (pre?.api === "session" && pre.ackCarried) sit.ackCarried = pre.ackCarried;
     // …and whether it goes on with the turn its failed try began (sessions service `goingOn`): memory places on the
     // try's message what it placed there, and nothing new (brain.js `prepare`).
     sit.goesOn = pre?.api === "session" && !!pre.goesOn;

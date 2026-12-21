@@ -12,8 +12,8 @@ import { eventJson, followRunEvents, typedByDeveloper } from "../../services/run
 import { wordsFrames } from "../../services/live-words.js";
 import { tabOf, takeOf } from "../../services/session-writers.js";
 import { useLine } from "../../core/messages.js";
-import { cancelComeBack } from "../../adapters/tools/hands.js";
 import { keptAnswers } from "../../core/kept-answers.js";
+import { ownTurnChat } from "../../app/sessions/turn-stop.js";
 
 const HEARTBEAT_MS = 15_000;
 const PAGE = 5000;
@@ -76,7 +76,7 @@ export function firstOf(answer, n) {
  * @returns {import("../router.js").RouteRow[]}
  */
 export function runRoutes(a) {
-  const { runs, sseClients, sessionWriters = null, liveWords = null, bridge = null, config = null, subagents = null, memory = null, sessions = null, letters = null } = a;
+  const { runs, sseClients, sessionWriters = null, liveWords = null, bridge = null, config = null, subagents = null, memory = null, sessions = null, letters = null, afterStop = () => {} } = a;
   /**
    * The developer's waiting message changed or taken back (HarnessV4_Tasks C34). @param {any} r @param {boolean} edit
    */
@@ -286,22 +286,15 @@ export function runRoutes(a) {
         const b = await r.json();
         const id = decodeURIComponent(r.params.id);
         // The person's Stop on a chat's own turn (not a sub-agent's run) is their Stop of the chat, as the session's
-        // stop route takes it: Filament starts no turn of its own there until a newer one begins (FO-D50), and the
-        // come-back its agent set is dropped (the Hunter's find of 10-27: the page's Stop steers the run, and neither
-        // happened). A client's chat is its client's: the stop of a run Filament runs for its request (a coding agent's)
-        // ends that run and marks nothing of the chat, as the session's Stop leaves it be.
-        if (b?.kind === "stop") {
-          const meta = runs.getRun(id)?.meta;
-          const chat = meta?.chain && !meta.subagent ? String(meta.chain) : "";
-          if (chat && memory?.archive?.chainHead?.(chat)?.native) {
-            memory?.markLastStop?.(chat);
-            cancelComeBack(chat);
-            sessions?.idleStop?.(chat);
-          }
-        }
+        // stop route takes it, and what follows it is the same (sessions/turn-stop.js `afterStop`; the Hunter's find of
+        // 10-27: the page's Stop steered the run, and nothing followed). A client's chat is its client's: the stop of a
+        // run Filament runs for its request (a coding agent's) ends that run and marks nothing of the chat, as the
+        // session's Stop leaves it be.
+        const stoppedChat = b?.kind === "stop" ? ownTurnChat(id, { runs, archive: memory?.archive }) : "";
         // `force: true` on a stop is the Force stop (F2 item 13): the turn ends now, not at the loop's next step.
         if (b?.kind === "stop" && b?.force === true) {
           const forced = runs.force(id, { from: b?.from });
+          if (forced.ok && stoppedChat) afterStop(stoppedChat, String(b?.from || "harness").slice(0, 40));
           if (forced.ok) return sendJson(r.res, 200, { ok: true, forced: true, queued: forced.queued });
           return sendJson(r.res, /no loop is running|has ended/.test(forced.error) ? 409 : 400, { error: forced.error });
         }
@@ -326,6 +319,7 @@ export function runRoutes(a) {
         // `weigh`: the person asked that a fork weigh it first (the ⌄ menu's Weigh aside first, `/steer-fork`).
         const straight = whose.length ? "it overrules what agents answered, which speaks to the agent's work" : uses.length ? "it names agents for the agent to use" : "";
         const out = runs.steer(id, { kind: b?.kind, text: b?.text, from: b?.from, interrupt: b?.interrupt === true, images: b?.images, overrules: whose, weigh: b?.weigh === true, straight, via: b?.via });
+        if (out.ok && stoppedChat) afterStop(stoppedChat, String(b?.from || "harness").slice(0, 40));
         const overruled = out.ok && whose.length ? subagents?.overrule?.(String(chainOf), b.overrules, String(b?.text || "")) || 0 : 0;
         // The developer's note is their next message: the reports they sent "with my next message" go into the turn
         // with it (`carried` says how many).

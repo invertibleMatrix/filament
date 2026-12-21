@@ -27,7 +27,10 @@ describe("filament set and settings show, against a running Filament", () => {
     shim = await startApp({
       configure: (cfg) => {
         cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
-        cfg.routes = [{ match: "brain-model", upstream: "m", upstreamModel: "brain-model", enabled: true }];
+        cfg.routes = [
+          { match: "brain-model", upstream: "m", upstreamModel: "brain-model", enabled: true },
+          { match: "abs*", upstream: "m", upstreamModel: "{model}", enabled: true },
+        ];
         cfg.agentLoop = { enabled: true, permissions: "edit", roots: [root], readerModel: "" };
       },
     });
@@ -134,6 +137,82 @@ describe("filament set and settings show, against a running Filament", () => {
     const nowhere = await run(["set", "privacy.learn", "off", "--project", join(root, "no-such-folder")]);
     assert.equal(nowhere.code, EXIT.usage);
     assert.match(nowhere.text, /no project at /);
+  });
+
+  test("filament fallback proposes before saving, checks the row and rejects a stale order", async () => {
+    const path = "/api/fallback-order";
+    const prev = await shim.api(path);
+    assert.equal(prev.status, 200);
+    const { order: was } = await prev.json();
+    const propose = await run(["fallback", "add", "m", "brain-model", "high", "--json"]);
+    assert.equal(propose.code, EXIT.needsPerson, propose.text);
+    const { order } = JSON.parse(propose.text);
+    assert.deepEqual(order.rows, [{ upstream: "m", model: "brain-model", effort: "high" }]);
+    assert.deepEqual((await (await shim.api(path)).json()).order, was);
+    const put = (prior, next) => shim.api(path, { method: "PUT", body: { was: prior, order: next } });
+    assert.equal((await put(was, { ...order, rows: [{ upstream: "m", model: "missing" }] })).status, 400);
+    const ok = await put(was, order);
+    assert.equal(ok.status, 200, await ok.clone().text());
+    try {
+      const shown = await run(["fallback", "show", "--json"]);
+      assert.equal(shown.code, EXIT.ok, shown.text);
+      assert.deepEqual(JSON.parse(shown.text).order, order);
+      assert.equal((await put(was, was)).status, 409);
+      const proposed = async (...args) => JSON.parse((await run(["fallback", ...args, "--json"])).text).order;
+      assert.deepEqual((await proposed("remove", "1")).rows, []);
+      assert.equal((await proposed("then", "ask")).then, "ask");
+      assert.equal((await proposed("paid", "m", "skip")).paid.m, "skip");
+      assert.equal((await run(["fallback", "move", "2", "1"])).code, EXIT.usage);
+      assert.equal((await run(["fallback", "set", "oops"])).code, EXIT.usage);
+    } finally {
+      assert.equal((await put(order, was)).status, 200);
+    }
+  });
+
+  // (fails before: yes — resetting the name cleared the archive's model too, so the next send had none)
+  test("resetting a chat's model takes the new-chat choice once, else keeps that chat's last model", async () => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model" } });
+    assert.equal(r.status, 200);
+    const { id } = await r.json();
+    const url = `/sessions/${id}`;
+    const reset = () => run(["set", "model.name", "--unset", "--chat", id]);
+    /** @param {string} name */
+    const check = async (name) => {
+      assert.equal((await read(url + "/settings")).flat["model.name"], name);
+      assert.equal(shim.app.memory.archive?.getChain(id).model, name);
+    };
+    try {
+      assert.equal((await reset()).code, EXIT.ok);
+      await check("agent/brain-model");
+      await run(["set", "model.name", "absent", "--defaults"]);
+      const held = await reset();
+      await check("agent/brain-model");
+      assert.match(held.text, /agent\/brain-model/);
+      await run(["set", "model.name", "brain-model", "--defaults"]);
+      const urlSettings = "/api" + url + "/settings";
+      const invalid = await shim.api(urlSettings, { method: "PATCH", body: { unset: ["model.name", "bad.knob"] } });
+      assert.equal(invalid.status, 400);
+      await check("agent/brain-model");
+      const changed = await reset();
+      await check("brain-model");
+      assert.match(changed.text, /brain-model/);
+      assert.doesNotMatch(changed.text, /follows the layers below/);
+      await run(["set", "model.name", "agent/brain-model", "--defaults"]);
+      const cleared = await shim.api(urlSettings, { method: "PATCH", body: { patch: { model: { name: null } } } });
+      assert.equal(cleared.status, 200);
+      await check("agent/brain-model");
+      await run(["set", "model.name", "brain-model", "--defaults"]);
+      const unset = await shim.api("/api" + url + "/turns", { method: "POST", body: { content: "/unset model.name", stream: false } });
+      assert.equal(unset.status, 200, await unset.text());
+      await check("brain-model");
+      await run(["set", "model.name", "--unset", "--defaults"]);
+      await check("brain-model");
+      const next = await shim.api("/api" + url + "/turns", { method: "POST", body: { content: "go on", stream: false } });
+      assert.equal(next.status, 200, await next.text());
+      assert.equal(up.received.at(-1)?.body.model, "brain-model");
+    } finally {
+      await run(["set", "model.name", "--unset", "--defaults"]);
+    }
   });
 
   // (fails before: yes — New chats start on was one browser's: no agent, no other device and no command line could set it)

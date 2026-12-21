@@ -630,15 +630,15 @@ export async function fitAttachments(pack, weigh, limit) {
  * @param {{ doc: any, turns: readonly { n: number, work?: any[] }[], toTurn: number, head?: { to_turn?: any, attached?: string | null } | null,
  *   root: string | null | undefined, window: number, graph?: import("../../core/task-graph.js").Graph | null,
  *   kept?: import("../../core/task-graph.js").Kept | null, where?: (() => string | null) | null, room?: number | null, read?: BroughtBack | null, open?: readonly string[] | null,
- *   owed?: readonly string[], dismiss?: boolean, pointer?: boolean, fenced?: boolean, rounds?: RoundCoverage | null }} o
+ *   owed?: readonly string[], dismiss?: boolean, pointer?: boolean, fenced?: boolean, rounds?: RoundCoverage | null, saved?: ReturnType<typeof afterSummaryCandidates> }} o
  *   `owed`: the letters still waiting for the agent's reply, which `open` names; `dismiss`: whether the agent that reads
  *   the block has Filament's envelope tool; `pointer`: it rides after a coding agent's own compaction that handed no
  *   summary over; `fenced`: no file outside the folder comes back (`reattachBlock`).
  * The block is kept with its compaction and read by whoever reads the history after it, filament_recall theirs or not:
  * it names no tool, and the composer says what recall brings back to a reader that has it (`withRecall`).
  */
-export const backAfterSummary = ({ doc, turns, toTurn, head = null, root, window, graph = null, kept = null, where = null, room = null, read = null, open = null, owed = [], dismiss = true, pointer = false, fenced = true, rounds = null }) => {
-  const candidates = afterSummaryCandidates(turns, toTurn, head, { owed });
+export const backAfterSummary = ({ doc, saved, turns, toTurn, head = null, root, window, graph = null, kept = null, where = null, room = null, read = null, open = null, owed = [], dismiss = true, pointer = false, fenced = true, rounds = null }) => {
+  const candidates = saved && !rounds ? saved : afterSummaryCandidates(turns, toTurn, head, { owed });
   if (rounds) {
     const files = new Set(rounds.files.map(keyOf));
     candidates.files = candidates.files.filter(path => !files.has(keyOf(path))).slice(0, Math.max(0, REATTACH_FILES - rounds.slots));

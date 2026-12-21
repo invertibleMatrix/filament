@@ -93,7 +93,7 @@ import { callRoom, contextWindowForModel, findRoute, findUpstream } from "../../
 import { estimateBodyTokens } from "../../core/tokens.js";
 import { goalFitProblem } from "./goal.js";
 import { declinedOf, declinedSaid, SummaryRefusal } from "../../core/failure.js";
-import { turnModelName } from "../../core/model-caps.js";
+import { readModelName, turnModelName } from "../../core/model-caps.js";
 import { agentKey } from "../../core/catalogues.js";
 import { isAgentUpstream } from "../../core/schema.js";
 import { THREAD_LINK } from "../../core/threads.js";
@@ -368,6 +368,7 @@ export class MemoryService {
     this.modelProblem = modelProblem;
     this.learningProblem = learningProblem;
     this.policies = new SessionPolicies({
+      agentCards,
       archive: () => this.archive,
       archiveWhy: () => this.archiveWhy(),
       config: () => this.getConfig(),
@@ -1894,6 +1895,11 @@ export class MemoryService {
     /** @type {ReturnType<MemoryService["patchSessionSettings"]>} */
     const r = this.policies.patchSession(chainId, { patch, unset });
     if (r.errors.length || !r.changes.length) return r;
+    if (via !== "fallback" && r.changes.some((c) => {
+      if (c.path !== "model.name") return c.path === "model.fallbackOrder" || c.path === "model.meta";
+      const base = (name) => readModelName(this.getConfig(), String(name || "").replace(/^agent\//, "")).base;
+      return base(c.from) !== base(c.to);
+    })) this.archive?.updateMeta(chainId, (meta) => { delete meta.fallback; delete meta.fallbackReturn; }, ["fallback", "fallbackReturn"]);
     this.#mirrorSession(chainId, r.changes);
     if (before) r.card = settingsChangeCard(before, this.#cardState(chainId), { changes: r.changes });
     if (audit) {
@@ -2422,15 +2428,15 @@ export class MemoryService {
     return typeof this.archive?.now === "function" ? this.archive.now() : Date.now();
   }
   /**
-   * The person pressed Stop (HarnessV4_Four_Plan FO-D50): `meta.lastStop = { turn, at }`, `turn` the chain's newest
-   * turn then. Until a newer turn begins, Filament starts no turn of its own in the chat (a background command's end
-   * waits for the next message). Kept whichever way the stop lands — steered, forced or cancelled — and where it found
-   * no turn of the harness's to stop.
-   * @param {string} chainId
+   * A stop of the chat's turn (HarnessV4_Four_Plan FO-D50): `meta.lastStop = { turn, at, by }`, `turn` the chain's
+   * newest turn then, `by` whose stop it was (the person's, "harness", unless said). Until a newer turn begins, Filament
+   * starts no turn of its own in the chat (a background command's end waits for the next message). Kept whichever way
+   * the stop lands — steered, forced or cancelled — and where it found no turn of the harness's to stop.
+   * @param {string} chainId @param {string} [by]
    */
-  markLastStop(chainId) {
-    this.#bookkeep("marking the person's stop", () =>
-      /** @type {Archive} */ (this.archive).mergeMeta(chainId, { lastStop: { turn: /** @type {Archive} */ (this.archive).newestTurnN(chainId), at: this.archiveTurnTime() } }));
+  markLastStop(chainId, by = "harness") {
+    this.#bookkeep("marking the chat's stop", () =>
+      /** @type {Archive} */ (this.archive).mergeMeta(chainId, { lastStop: { turn: /** @type {Archive} */ (this.archive).newestTurnN(chainId), at: this.archiveTurnTime(), by: String(by) } }));
   }
   /**
    * Stamp the turn a stopped run belongs to: `meta.stopped = { by, at, forced? }` (§5's turn meta). The turn is found by
@@ -2923,11 +2929,11 @@ export class MemoryService {
    * @param {any} cur
    * @param {{ usd?: number, listUsd?: number, inputTokens?: number, outputTokens?: number, cacheReadTokens?: number, cacheWriteTokens?: number,
    *   cacheWrite1hTokens?: number, cacheWrite30mTokens?: number, cacheWrite12hTokens?: number,
-   *   ttlMs?: number, savedUsd?: number, unpriced?: number, listUnpriced?: number, model?: string, at?: number,
+   *   billing?: string, unpricedReason?: string, parts?: Record<string, number>, ttlMs?: number, savedUsd?: number, unpriced?: number, listUnpriced?: number, model?: string, at?: number,
    *   call?: { input?: number, cacheRead?: number, cacheWrite?: number, ttlMs?: number } | null, own?: boolean, agent?: boolean,
    *   cacheSeen?: boolean, upstream?: string }} [entry]
    */
-  #spendAfter(cur, { usd = 0, listUsd = 0, inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0, cacheWrite1hTokens = 0, cacheWrite30mTokens, cacheWrite12hTokens, ttlMs = 0, savedUsd = 0, unpriced = 0, listUnpriced = 0, model = "", at = 0, call = null, own = true, agent = false, cacheSeen = undefined, upstream = "" } = {}) {
+  #spendAfter(cur, { billing, unpricedReason, parts, usd = 0, listUsd = 0, inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0, cacheWrite1hTokens = 0, cacheWrite30mTokens, cacheWrite12hTokens, ttlMs = 0, savedUsd = 0, unpriced = 0, listUnpriced = 0, model = "", at = 0, call = null, own = true, agent = false, cacheSeen = undefined, upstream = "" } = {}) {
     const round6 = (n) => Math.round(n * 1e6) / 1e6;
     const p = call || { input: inputTokens, cacheRead: cacheReadTokens, cacheWrite: cacheWriteTokens };
     const prompt = (Number(p.input) || 0) + (Number(p.cacheRead) || 0) + (Number(p.cacheWrite) || 0);
@@ -2935,7 +2941,9 @@ export class MemoryService {
     // An entry that says nothing of it (one booked before the mark) is read by its figures, as the ledger before is.
     const said = cacheSeen ?? cacheSaid(sent);
     const seenTokens = seenPrompt({ input: cur.inputTokens, cacheRead: cur.cacheReadTokens, cacheWrite: cur.cacheWriteTokens, cacheSeen: cur.cacheSeenTokens }) + (said ? promptOf(sent) : 0);
-    const where = upstream ? { upstream: String(upstream) } : {};
+    const where = { ...(upstream ? { upstream: String(upstream) } : {}), ...(billing ? { billing } : {}), ...(unpricedReason ? { unpricedReason } : {}) };
+    const missing = billing === "metered" && unpriced && model && upstream
+      ? { model, upstream, reason: unpricedReason || "price" } : cur.missing;
     // A read without a write has no new retention split. Keep the confirmed lifetime only on the
     // same model and provider while the previous cache was warm. Do not carry it across a switch.
     const prior = cur.last;
@@ -2958,6 +2966,8 @@ export class MemoryService {
     };
     const agents = cur.agents || { usd: 0, listUsd: 0, requests: 0, before: round6(Number(cur.usd) || 0) };
     const spend = {
+      ...(missing ? { missing } : {}),
+      ...(parts ? { parts: Object.fromEntries(Object.entries(parts).map(([k, amount]) => [k, (Number(cur.parts?.[k]) || 0) + amount])), splitCalls: (cur.splitCalls || 0) + 1 } : cur.parts ? { parts: cur.parts, splitCalls: cur.splitCalls } : {}),
       usd: round6((Number(cur.usd) || 0) + (Number(usd) || 0)),
       // the sub-agents' share (the owner's of 11-05): the Spend tells the chat's agent, its sub-agents and its teams apart
       agents: agent

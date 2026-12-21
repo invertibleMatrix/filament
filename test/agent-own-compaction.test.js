@@ -715,6 +715,7 @@ describe("through the app", () => {
       configure: (cfg) => {
         cfg.upstreams = [
           agent("own"),
+          agent("external", { FAKE_ACP_ALLOW_LOAD: "1", CLAUDE_CONFIG_DIR: join(root, "external") }),
           agent("ownfails", { FAKE_ACP_OWN_COMPACT: "fail" }),
           agent("ownkeeps", { FAKE_ACP_OWN_COMPACT: "keeps" }),
           agent("ownbare", { FAKE_ACP_OWN_COMPACT: "keeps", FAKE_ACP_COMPACT_FORM: "tool" }),
@@ -727,7 +728,7 @@ describe("through the app", () => {
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } },
         ];
         cfg.routes = [
-          ...["own", "ownfails", "ownkeeps", "ownbare", "owngate", "ownanswer", "plain", "cx", "cxnone"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true })),
+          ...["own", "external", "ownfails", "ownkeeps", "ownbare", "owngate", "ownanswer", "plain", "cx", "cxnone"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true })),
           { match: "m-1", upstream: "m", upstreamModel: "{model}", enabled: true },
         ];
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
@@ -763,6 +764,34 @@ describe("through the app", () => {
   const composed = (rec) => (rec.changes || []).filter((/** @type {string} */ x) => /^compose: (agent|compaction):/.test(x));
   /** The sessions an agent was asked to compact, and what it was told. @param {string} id */
   const compacted = (id) => calls(id).filter((c) => c.method === "own compact");
+
+  for (const suffix of [false, true]) test(`taking in a Claude Code session by ${suffix ? "#id" : "/resume"} carries just the active window to a fresh agent`, async () => {
+    const session = suffix ? "sess_old2" : "sess_old1";
+    const dir = join(root, "external", "projects", "project");
+    mkdirSync(dir, { recursive: true });
+    const transcript = [
+      ["user", "discarded request"], ["assistant", "discarded response"],
+      ["user", "what remains of the old work", true],
+      ["user", "continue with cobalt"], ["assistant", "the active reply is indigo"],
+    ];
+    writeFileSync(join(dir, session + ".jsonl"), transcript.map(([role, text, isCompactSummary], i) =>
+      JSON.stringify({ type: role, uuid: "r" + i, sessionId: session, isCompactSummary, message: { role, content: [{ type: "text", text }] } })
+    ).join("\n"));
+    const id = await open("external/fake-a" + (suffix ? "#" + session : ""));
+    await say(id, suffix ? "first after attach" : "/resume " + session);
+    assert.equal(prompts("external").at(-1)?.sessionId, session);
+    const archived = /** @type {any} */ (shim.app.memory.archive).turnBodies(id)[0];
+    assert.equal(archived.meta?.takenIn?.session, session, JSON.stringify({ rows: rows(id), keys: Object.keys(archived.meta || {}) }));
+    assert.doesNotMatch(prompts("external").at(-1)?.text, /cobalt/, "the holding session already knows it");
+    await say(id, "second after attach");
+    assert.doesNotMatch(prompts("external").at(-1)?.text, /cobalt/);
+    const res = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "go fresh", stream: false, settingsPatch: { model: { name: "plain/fake-a" } }, sendAsIs: true } });
+    assert.equal(res.status, 200, await res.clone().text());
+    const seed = String(prompts("plain").at(-1)?.text || "");
+    assert.match(seed, /what remains of the old work[\s\S]*cobalt[\s\S]*indigo[\s\S]*second after attach[\s\S]*go fresh/);
+    assert.equal(seed.split("cobalt").length, 2);
+    assert.doesNotMatch(seed, /discarded/);
+  });
 
   test("Compact now, the way own: the agent compacts its session itself, forked first, told nothing to keep; its row, its figures, Undo; the next message goes on in the compacted session and lets the fork go", async () => {
     const id = await open("own/fake-a");

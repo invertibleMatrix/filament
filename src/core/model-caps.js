@@ -19,7 +19,7 @@ import { findRoute, findUpstream, renderUpstreamModel, listedParse, discoveredCa
 import { askedEffort, matches, mergeRules, parseModelSuffix, bareModel } from "./shaping.js";
 import { traitsOf } from "./model-traits.js";
 import { isList } from "./lists.js";
-import { contextWindowWithSource, rowFieldFor, fastMultiplierFor, flexMultiplierFor, maxOutputWithSource } from "./pricing.js";
+import { contextWindowWithSource, rowFieldFor, fastMultiplierFor, flexMultiplierFor, maxOutputWithSource, maxInputWithSource, directModel } from "./pricing.js";
 
 /** Which agents use the Codex per-turn speed setting. The live offer still decides which values are available.
  * @param {{type?: string} | null | undefined} upstream */
@@ -37,13 +37,14 @@ export const takesCodexSpeed = (upstream) => upstream?.type === "codex";
  *     params: Record<string, unknown> | null, missing?: "params" },
  *   thinking: { available: boolean, source: CapSource },
  *   window: { standard: number | null, standardSource: CapSource, options: number[], source: CapSource },
+ *   maxInput: { tokens: number | null, source: CapSource },
  *   maxOutput: { tokens: number | null, source: CapSource },
  *   tools: { available: boolean, source: CapSource },
  * }} ModelCaps
  */
 
 /** The fields of a model's row that describe what it can do rather than what it costs — the dashboard's Tune sheet. */
-export const CAP_FIELDS = Object.freeze(["efforts", "effortDefault", "fast", "fastMultiplier", "fastParams", "flex", "flexMultiplier", "flexParams", "thinking", "windows", "windowMultipliers", "contextTokens", "maxOutputTokens", "tools"]);
+export const CAP_FIELDS = Object.freeze(["efforts", "effortDefault", "fast", "fastMultiplier", "fastParams", "flex", "flexMultiplier", "flexParams", "thinking", "windows", "windowMultipliers", "contextTokens", "maxInputTokens", "maxOutputTokens", "tools"]);
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -180,7 +181,7 @@ function toolsOf(row, listed, agent) {
  * @returns {ModelCaps["window"]}
  */
 function windowOf(row, cfg, up, sent, traits) {
-  const std = contextWindowWithSource(sent, up?.pricing, up ? discoveredWindowsOf(up.id) : null, agentWindowOf(up, sent));
+  const std = contextWindowWithSource(sent, up?.pricing, up ? discoveredWindowsOf(up.id) : null, agentWindowOf(up, sent), up);
   const own = row("windows");
   const extra = own && Array.isArray(own.value)
     ? { list: own.value, source: /** @type {CapSource} */ ("operator") }
@@ -203,7 +204,7 @@ export function capsAt(cfg, up, sent, rules = mergeRules(cfg?.rules, up?.rules))
   const formats = UPSTREAM_TYPES[up?.type]?.formats || [];
   const wire = !up || agent ? null : wireOfFormats(formats);
   const listed = up ? discoveredCapsFor(up.id, sent) : null;
-  const traits = traitsOf(name);
+  const traits = directModel(up, sent) || traitsOf(name);
   const row = (/** @type {string} */ f) => rowFieldFor(sent, up?.pricing, f);
   return {
     upstream: up?.id ?? null,
@@ -221,7 +222,8 @@ export function capsAt(cfg, up, sent, rules = mergeRules(cfg?.rules, up?.rules))
     flex: flexOf(row, cfg, up, sent, wire),
     thinking: thinkingOf(row, listed, name, traits, wire),
     window: windowOf(row, cfg, up, sent, traits),
-    maxOutput: maxOutputWithSource(sent, up?.pricing, listed?.maxOutput),
+    maxInput: maxInputWithSource(up, sent, listed?.maxInput),
+    maxOutput: maxOutputWithSource(sent, up?.pricing, listed?.maxOutput, up),
     tools: toolsOf(row, listed, agent),
   };
 }

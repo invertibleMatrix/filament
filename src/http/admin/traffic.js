@@ -13,7 +13,7 @@ import { loopbackPost } from "../../services/loopback.js";
 import { selfAddress } from "../../services/config/store.js";
 import { compositionReport } from "../../app/sessions/composition.js";
 import { usageBreakdown } from "../../app/usage-breakdown.js";
-import { stopRuns } from "../../app/sessions/turn-stop.js";
+import { ownTurnChat, stopRuns } from "../../app/sessions/turn-stop.js";
 
 // Whose calls a dashboard query wants: `client` (the default — your tools), `memory` (Filament's own model calls) or
 // `all` (one feed). Every usage endpoint defaults to `client` so nothing that meant "your traffic" — the Usage page,
@@ -33,7 +33,7 @@ const DAYS_UNREAD = "from/to must look like 2026-09-13";
  * @returns {import("../router.js").RouteRow[]}
  */
 export function trafficRoutes(a) {
-  const { config, usage, ops, memory, health, liveAborts, log = () => {} } = a;
+  const { config, usage, ops, memory, health, liveAborts, afterStop = () => {}, log = () => {} } = a;
   /** Where Filament listens now, its replays' door (a port saved since waits for a restart). */
   const selfBase = a.selfBase || (() => selfAddress(config.get().server));
   const usageDays = async (r) => {
@@ -367,8 +367,12 @@ export function trafficRoutes(a) {
               id === usage.byId.get(id)?.id ? "that request already finished" : "no such in-flight request",
           });
         // A chat's turn the agent loop runs stops as the page's Stop stops it (sessions/turn-stop.js): ended stopped, its
-        // work kept. Any other request is cancelled: a coding agent's turn, an outside client's, a call inside a turn.
-        if (usage.byId.get(id)?.api !== "session" || !stopRuns([id], a.runs, { loops: true }).length) c.abort();
+        // work kept. Any other request is cancelled: a coding agent's turn, an outside client's, a call inside a turn. A
+        // chat's own turn, whatever runs it, is the person's stop of it, and what follows that follows (`afterStop`).
+        const own = usage.byId.get(id)?.api === "session";
+        const chat = own ? ownTurnChat(id, { runs: a.runs, archive: memory?.archive }) : "";
+        if (chat) afterStop(chat, "harness");
+        if (!own || !stopRuns([id], a.runs, { loops: true }).length) c.abort();
         return sendJson(res, 200, { ok: true });
       },
     ],

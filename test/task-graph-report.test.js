@@ -174,6 +174,7 @@ describe("the loop keeps the report", () => {
       },
       delegateRead: null,
       unattended: "subagent",
+      task: true,
       mailbox: { read: () => mail(n) },
       notCallable,
       permissions: null,

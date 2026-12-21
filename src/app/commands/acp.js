@@ -92,6 +92,7 @@ const ago = (iso) => {
  * @property {string} [note]  the record's word on an answer the agent may have been asked for (a harness `/compact`);
  *   without one the record says the agent was not called
  * @property {string} [intro]  text to emit as the agent's before the turn runs (`/resume` attached)
+ * @property {string} [attached]  a session taken in from outside this chat
  * @property {any} [body]  the request body the turn should run with instead (`/resume` attached)
  * @property {string} [error]  the agent could not even be started or asked (`/resume`); the turn must fail
  */
@@ -223,6 +224,7 @@ export async function answerAgentCommand(deps, ctx) {
       conversationId,
     });
   const conv0 = peek();
+  const before = conv0?.sessionId;
   if (verb === "sessions") {
     // The chat's request goes with it: Cursor's SDK lists agents by folder, the chat's too (the bug report's X6).
     const l = await bridge.listSessions(upstream, { format, body, cwdHint: inboundHeaders["x-filament-cwd"] });
@@ -528,6 +530,7 @@ export async function answerAgentCommand(deps, ctx) {
   );
   return {
     reply: null,
+    ...(!undone && at.session.sessionId !== before ? { attached: at.session.sessionId } : {}),
     intro: `Attached to **${String(at.session.title || "untitled").slice(0, 80)}** (${at.session.sessionId.slice(0, 8)}) in ${at.cwd}${undone ? ` — the session from before the compaction you undid; session ${undone} is let go` : ""}.\n\n`,
     body: {
       ...body,

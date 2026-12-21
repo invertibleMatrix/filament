@@ -364,7 +364,7 @@ describe("the page: what a running turn runs on, as its run says it", () => {
   test("the wiring: the session's model the pool reads, the run's engine for Compact, the card's agent, a gap's read", () => {
     assert.match(APP_SRC, /sessionModel: \(\) => \{\s*const c = sessionChat\(\);\s*return baseModelOf\(runningModelOf\(c\) \|\| composer\.modelName\(\) \|\| c\?\.model \|\| ""\);\s*\}/);
     assert.equal(APP_SRC.match(/\.runKind \? (chat\.)?live\.runKind === "coding-agent" : codingAgentModel\(chat\.model\)/g)?.length, 2, "the card's summon and the compact steer");
-    assert.match(APP_SRC, /const agentName = chosenAgent\(\)\?\.agentName \|\| "The agent";/, "the card asks of the message being sent");
+    assert.match(APP_SRC, /const agentName = \(sessionChat\(\) === chat \? chosenAgent\(\)\?\.agentName : ask\.reads\?\.name\) \|\| "The agent";/, "the card uses the sending chat's pick and keeps its own name when another chat is open");
     assert.match(APP_SRC, /who: \(chat\.live\?\.runKind === "coding-agent" \? coderNameOf\(chat\) : agentOf\(chat\.model\)\?\.agentName\) \|\| "The agent", tasks: chat\.agentTasks/);
     assert.match(APP_SRC, /onRunMoved: \(\) => runMoved\(\),/);
     assert.match(APP_SRC, /c\.switching\?\.pending \|\| c\.switching\?\.on\)\) void readSwitch\(c, \{ gap: true \}\);/);

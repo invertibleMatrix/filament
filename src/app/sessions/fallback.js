@@ -1,0 +1,113 @@
+// @ts-check
+import { accountChoices } from "../../core/account-priority.js";
+import { bounds, planStop } from "../../core/agent-limits.js";
+import { agentKey } from "../../core/catalogues.js";
+import { fallbackRows, isLogin, paidUseBlock, walkFallback } from "../../core/fallback-order.js";
+import { placeOfName } from "../../core/model-caps.js";
+import { isAgentUpstream, isMachineUpstream } from "../../core/schema.js";
+import { localEndpoint, PAYMENT_REQUIRED } from "../../services/account-payments.js";
+import { agentTurnModel } from "../engine.js";
+
+/** @typedef {import("../../core/fallback-order.js").FallbackChoice} Choice
+ * @typedef {import("../../core/account-priority.js").AccountBook} Book
+ */
+
+const inner = (name) => name.replace(/^agent\//, "");
+
+/** @param {any} cfg @param {import("../../core/fallback-order.js").FallbackRow} row */
+export function rowProblem(cfg, row) {
+  if (!row.model) return null;
+  const place = placeOfName(cfg, inner(row.model));
+  if (!place?.up || place.up.id !== row.upstream || isMachineUpstream(place.up)) return "This model no longer leads to this connection.";
+  if (isAgentUpstream(place.up)) {
+    const to = agentTurnModel(cfg, row.model);
+    if (!isLogin(cfg, row.upstream) || !to || to.resume || to.mode) return "Choose an agent login and a model without a session or mode override.";
+  }
+  return null;
+}
+
+/** @param {{ read: () => Book, wall: (id: string, sent: string) => { why: string, until: number | null } | null,
+ *   lastSuccess?: (id: string) => number, fresh?: () => Promise<any>, refresh?: (id: string) => Promise<any> }} deps */
+export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
+  /** @param {{ model: any, marker?: any, unattended?: boolean, previous?: string | null }} input */
+  const inspect = ({ model, marker, unattended, previous }) => {
+    const book = read();
+    const { cfg } = book;
+    const order = cfg.sessions?.fallbackOrder;
+    const rows = fallbackRows(cfg);
+    const check = new Set();
+    const pick = marker?.from || model;
+    const place = placeOfName(cfg, inner(pick.name));
+    const agent = isAgentUpstream(place?.up) ? agentKey(place?.up) : null;
+    const logins = rows.filter((r) => !r.model && agent && isLogin(cfg, r.upstream, agent)).map((r) => r.upstream);
+    const primary = place?.route?.upstream || "";
+    if (agent && !logins.includes(primary)) logins.unshift(primary);
+    const cache = new Map();
+    // Inspect billing independently of the grant so the order can offer a payment question only for a usable row.
+    const loginChoices = (name, effort, speed, ids) => {
+      const key = JSON.stringify([name, effort, speed, ids]);
+      if (!cache.has(key)) {
+        const automatic = agentKey(placeOfName(cfg, inner(name))?.up);
+        const result = accountChoices({ model: inner(name), automatic, order: ids, effort, codexSpeed: speed },
+          { ...book, payments: { problem: () => null } });
+        cache.set(key, result?.rows || []);
+      }
+      return cache.get(key);
+    };
+    /** @param {Choice} row @param {boolean} [own] @returns {Choice} */
+    function weigh(row, own = false) {
+      const { upstream: id } = row;
+      const name = row.model || pick.name;
+      const dest = placeOfName(cfg, inner(name));
+      const login = !row.model;
+      const reason = login ? (!logins.includes(id) ? "This login cannot run the chat’s model." : null) : rowProblem(cfg, row);
+      if (reason || !dest?.up) return { ...row, reason: reason || "This model is unavailable." };
+      const block = wall(id, dest.sent);
+      if (block) return { ...row, reason: block.why, until: block.until };
+      let billing = "metered";
+      let at;
+      if (isAgentUpstream(dest.up)) {
+        const choices = login ? loginChoices(name, pick.effort, pick.codexSpeed, logins) : loginChoices(name, row.effort, null, [id]);
+        const choice = choices.find((r) => r.upstream === id);
+        const account = book.account(id);
+        const stop = planStop(account, dest.sent);
+        if (choice?.refresh) check.add(id);
+        if (!choice || choice.reason) return { ...row, reason: choice?.reason || "Check this login.",
+          unknown: !stop && !!(choice?.refresh || !choice || choice.billing === null), until: stop?.freeAt ?? null };
+        billing = choice.billing;
+        const times = (account?.windows || []).filter((w) => bounds(w, dest.sent)).map((w) => w.at);
+        at = times.length ? Math.min(...times) : account?.identityAt;
+      } else {
+        const problem = book.problem(inner(name), id, dest.sent);
+        if (problem) return { ...row, reason: problem };
+        if (own || localEndpoint(dest.up)) return { ...row, at: lastSuccess?.(id) || 0 };
+      }
+      if (billing === "plan") return { ...row, at };
+      const skip = paidUseBlock(cfg, id);
+      const why = skip || book.payments?.problem(id, billing);
+      return { ...row, at, paid: true, allowed: !!book.payments && !why,
+        reason: skip || (why && why !== PAYMENT_REQUIRED ? why : null) };
+    }
+    const first = (id) => weigh({ upstream: id, model: agent ? null : pick.name }, true);
+    const own = first(previous && logins.includes(previous) ? previous : logins[0] || primary);
+    const marked = marker?.row;
+    const current = marked ? rows.some((r) => r.upstream === marked.upstream && r.model === marked.model)
+      ? weigh(marked) : { ...marked, reason: "This row was removed from the order." } : own;
+    const choices = rows.map((r) => weigh(r));
+    const back = marker ? first(logins[0] || primary) : null;
+    const decision = walkFallback({ current, rows: choices.filter((r) => !(r.upstream === current.upstream && r.model === current.model)),
+      back, since: marker?.at, lifted: !agent && !!marker && !back?.reason, bounced: marker?.bounced,
+      then: order?.then, goBack: order?.goBack, unattended });
+    return { ...decision, current, rows: choices, check };
+  };
+  return {
+    inspect,
+    async choose(input) {
+      if (fresh && fallbackRows(read().cfg).some((r) => isLogin(read().cfg, r.upstream))) await fresh();
+      const view = inspect(input);
+      if (!refresh || !view.check.size) return view;
+      await Promise.all([...view.check].map((id) => refresh(id)));
+      return inspect(input);
+    },
+  };
+}

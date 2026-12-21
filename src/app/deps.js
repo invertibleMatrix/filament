@@ -138,6 +138,7 @@
  * @property {(upstreamId: string, sent: string, tokens: number) => void} [noteOutputCeiling]
  *   keeps the most a model may write at an upstream, as the upstream said refusing more (models-cache.json): every
  *   output question after reads it
+ * @property {ReturnType<typeof import("./sessions/fallback-pins.js").createFallbackPins>["call"]} [fallbackCall]
  * @property {(upstreamId: string) => { signedOut?: boolean, spent?: boolean, freeAt?: number | null, identity?: import("../core/agent-limits.js").Identity | null,
  *   windows?: { state?: string, models?: string[], resetsAt?: number | null }[] } | null} [agentAccount]
  *   a coding agent's account as its store reads it now: whether its plan has a spent window, when it is free again,

@@ -9,7 +9,7 @@ import { findUpstream } from "../core/routing.js";
 /**
  * A session's chat with its agent: the upstream it runs on, its chain, the folder its turns name, and the chat's newest
  * compaction (`base`), as its next turn names it.
- * @typedef {{ upstream: string, chainId: string, cwd: string, base: number }} AgentSessionRef
+ * @typedef {{ upstream: string, chainId: string, cwd: string, base: number, takenIn?: string }} AgentSessionRef
  */
 
 /**
@@ -87,7 +87,7 @@ export function createAgentSelf({ config, destination }) {
      */
     how(o) {
       const c = chatOf(o);
-      return c?.bridge.summarizes ? c.bridge.summarizes(c.where) : null;
+      return c?.bridge.summarizes ? c.bridge.summarizes(o.takenIn ? { ...c.where, takenIn: o.takenIn } : c.where) : null;
     },
     /**
      * The summary the session's agent writes, prompted with `instruction`: ended by `signal`, never by a clock

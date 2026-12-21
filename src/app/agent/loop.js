@@ -261,7 +261,7 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {string} readerModel  the reader behind delegate_read, "" when it is not offered (parked with a pause)
  * @property {number} [maxTokens]  the per-call output ceiling, where `profile` is not given
  * @property {{ type: string, budget_tokens: number } | null} [thinking]  the request's thinking parameter (the composer's clamp of `model.thinking.budget`), on every round's call, where `profile` is not given
- * @property {{ method?: string | null, stubChars?: number, readRounds?: ((ref: string) => Promise<string | null>) | null, ratio?: number, prior?: number | null, usable: number, window: number, target: number, source: "operator" | "agent" | "endpoint" | "builtin" | "session" | null, fixed: number, factor?: number | null, thinking?: "all" | "signed" | "none", media?: ((messages: any[]) => (block: any) => string | null) | null, self?: boolean, keepRounds?: ((text: string) => Promise<string>) | null, blockedWriter?: (() => boolean) | null, earlier?: ((o: EarlierAsk) => Promise<{ history: any[], ahead?: any[], joins?: boolean, openings?: ReturnType<typeof import("./openings.js").openingsOf>, fromTurn: number, toTurn: number, method: string, note: string } | { error: string }>) | null, summarize: (transcript: string, o: CompactAsk) => Promise<{ text: string, by: string, fork?: boolean, fallback?: string, error?: string }>, reattach?: ((o: { files: string[], plan: { text: string, status: string }[] | null, graph: string | null, room?: number | null, totalRoom?: number, letters?: { id: string, from: string, subject: string, turn?: number }[], skills?: string[] | null }) => { text: string, files: { path: string, shown: boolean }[], fileTokens?: number, plan: boolean, graph: boolean, open?: number, heard?: () => void }) | null } | null} [compact]
+ * @property {{ method?: string | null, stubChars?: number, readRounds?: ((ref: string) => Promise<string | null>) | null, ratio?: number, prior?: number | null, usable: number, window: number, maxInput?: number | null, target: number, source: "operator" | "agent" | "endpoint" | "builtin" | "session" | null, fixed: number, factor?: number | null, thinking?: "all" | "signed" | "none", media?: ((messages: any[]) => (block: any) => string | null) | null, self?: boolean, keepRounds?: ((text: string) => Promise<string>) | null, blockedWriter?: (() => boolean) | null, earlier?: ((o: EarlierAsk) => Promise<{ history: any[], ahead?: any[], joins?: boolean, openings?: ReturnType<typeof import("./openings.js").openingsOf>, fromTurn: number, toTurn: number, method: string, note: string } | { error: string }>) | null, summarize: (transcript: string, o: CompactAsk) => Promise<{ text: string, by: string, fork?: boolean, fallback?: string, error?: string }>, reattach?: ((o: { files: string[], plan: { text: string, status: string }[] | null, graph: string | null, room?: number | null, totalRoom?: number, letters?: { id: string, from: string, subject: string, turn?: number }[], skills?: string[] | null }) => { text: string, files: { path: string, shown: boolean }[], fileTokens?: number, plan: boolean, graph: boolean, open?: number, heard?: () => void }) | null } | null} [compact]
  *   the mid-turn compaction (§6.8): `usable` is the token budget the live conversation must fit
  *   (0 = window unknown, the machinery stands down), `target` where a fold aims to land
  *   (half the line, in tokens; 0 = window unknown), `window` the hard context window itself (0 = unknown)
@@ -404,6 +404,8 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  * @property {false | import("./tools.js").Unanswered} [unattended]  a sub-agent's run, or that of an agent that
  *   started by itself: nobody can answer,
  *   so a call the gate or a rule would ask about is refused in words instead of pausing — unless `asker` can answer
+ * @property {boolean} [task]  a sub-agent's run, which a stop of another's ends as a task (relay-words.js `whoseStop`),
+ *   never a chat's turn
  * @property {{ start: (about: import("../../core/second-look.js").LookAbout) => import("../second-look.js").LookRef, stop: (look: import("../second-look.js").LookRef) => void } | null} [secondLook]
  *   a review rule's second look (HarnessV4_Space_Plan S3b): the Reviewer starts on the call that asks, in this chat, and
  *   stops once it is answered
@@ -2404,7 +2406,7 @@ async function loopTurn(a, ctl) {
     const from = counted && counted.prefix.every((m, i) => convo[i] === m) ? counted.prefix.length : workFrom - 1;
     const tail = convo.slice(from);
     const added = weighConvo(tail, { ...c, factor: null }, weights, convo);
-    return { whole, added, usable: c.usable, window: c.window, uncertain: changed || mediaIn({ messages: tail }).length > 0 };
+    return { whole, added, usable: c.usable, window: c.window, maxInput: c.maxInput, uncertain: changed || mediaIn({ messages: tail }).length > 0 };
   };
   /** Only rounds since the previous summary count towards the next one. @param {any} c */
   const linePlan = (c, held) => {
@@ -3675,7 +3677,7 @@ async function loopTurn(a, ctl) {
    * @param {{ text?: string, from?: string }} m @param {boolean} [forced] @returns {LoopResult}
    */
   const stoppedResult = (m, forced = false) => {
-    const { who, what } = whoseStop(m.from);
+    const { who, what } = whoseStop(m.from, { task: a.task === true });
     return {
       ...endWith("stopped", {
         kind: "stop",
@@ -4169,6 +4171,8 @@ async function loopTurn(a, ctl) {
     if (projection && compactRan) projection = projectInput(comp, heldNow, true);
     if (countFailed && projection && sizeRisk(projection).unsafe)
       return endWith("stopped", { kind: "window", text: "The provider could not count the request and the local estimate leaves too little room to continue safely. Compact or shorten it before continuing." });
+    if (comp?.maxInput && heldNow > comp.maxInput)
+      return endWith("stopped", { kind: "window", text: `The request has ≈${heldNow.toLocaleString()} input tokens after compaction. The model accepts ${comp.maxInput.toLocaleString()}. Shorten the message or switch models.` });
     if (comp && comp.window > 0 && heldNow > comp.window) {
       const overBy = heldNow;
       notes.push(`agent: stopped before round ${round + 1} — the request (≈${overBy.toLocaleString()} tokens with the system prompt and tools) cannot fit the ${comp.window.toLocaleString()}-token window even after compaction`);

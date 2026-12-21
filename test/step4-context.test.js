@@ -19,6 +19,7 @@ import { windowFacts, compactionLine, windowParts } from "../src/ui/harness/widg
 import { LINE_MIN, LINE_MAX, standing, isClientView } from "../src/ui/harness/widgets/compaction.js";
 import { howSection } from "../src/ui/harness/panes/context-how.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf, recordingPopover } from "./helpers/fake-dom.js";
+import { lift } from "./helpers/app-lift.js";
 import { fakeUpstream, anthropicReply, startApp } from "./helpers/app.js";
 import { chainKeyForConversationId } from "../src/services/memory/brain.js";
 import { autofit as autofitStage } from "../src/app/pipeline/stages/autofit.js";
@@ -513,10 +514,40 @@ describe("Step 4: the widget system", () => {
     for (const bit of ["When the chat is full", "Your line", "170K · 85%", "Then", "Just do it", "Back after a break", "How it makes room", "The way", "History", "1 so far", "Turns 1–12 summarized"]) assert.ok(textOf(how).includes(bit), `${bit} in ${textOf(how)}`);
   });
 
-  test("the compose cache the host holds: a compaction busts it, and a slow answer cannot land under a newer key (source contract)", () => {
-    // app.js boots a DOM at import, so its cache logic is pinned as a source contract — the two rules the bug
-    // hunt found the hard way: a compaction moves neither the settings hash nor the turn count, so Compact now
-    // busts the epoch; and a fetch that outlives its state must not overwrite the newer state's answer.
+  test("the compose cache keeps chats independent and a slow answer cannot land under a newer key", async () => {
+    const a = { chainId: "a", turns: [] };
+    const b = { chainId: "b", turns: [] };
+    const first = Promise.withResolvers();
+    const second = Promise.withResolvers();
+    const last = Promise.withResolvers();
+    /** @type {string[]} */
+    const calls = [];
+    const { composePreview, plainPreview, bustPreview } = lift([
+      "previewKeyOf", "previewCache", "previewEpoch", "composePreview", "plainPreview", "plainCache", "bustPreview",
+    ], {
+      sessionChat: () => a,
+      api: (/** @type {string} */ path) => {
+        calls.push(path);
+        return [first, second, last][calls.length - 1].promise;
+      },
+    });
+    const old = composePreview(a);
+    const other = composePreview(b);
+    assert.equal(plainPreview(), old, "the meter shares the open chat's pending plan");
+    second.resolve("B");
+    assert.equal(await other, "B");
+    bustPreview();
+    const fresh = composePreview(a);
+    assert.notEqual(fresh, old);
+    last.resolve("new A");
+    assert.equal(await fresh, "new A");
+    first.resolve("old A");
+    assert.equal(await old, "old A");
+    assert.equal(await composePreview(a), "new A");
+    assert.deepEqual(calls, ["a", "b", "a"].map(id => `/sessions/${id}/compose?dry=1&compaction=1`));
+  });
+
+  test("placing a compaction busts the compose cache even when the settings and turn count stay the same", () => {
     const src = read("src/ui/harness/app.js");
     const at = src.indexOf("async function compactNow");
     const block = src.slice(at, src.indexOf("\n}\n", src.indexOf("async function compactAsk", at)));
@@ -524,11 +555,10 @@ describe("Step 4: the widget system", () => {
     assert.match(block, /placeCompaction\(chat, r\.boundary\)/, "Compact now places its row");
     const placed = src.slice(src.indexOf("function placeCompaction"), src.indexOf("function placeCompaction") + 800);
     assert.match(placed, /bustPreview\(\)/, "placing a compaction busts the compose cache — the boundary row is the only other trace");
-    assert.match(src, /if \(previewCache\.key === asked\) previewCache\.data = p;/, "a slow compose answer cannot land under a newer key");
-    assert.match(src, /\$\{previewCache\.epoch\}/, "the epoch rides the cache key");
+    assert.match(src, /\$\{previewEpoch\}/, "the epoch rides the cache key");
     // (fails before: yes — the key held the count of turns, which the page moves when a turn starts: a preview read
     // while a turn ran was served again after its end, a turn behind)
-    assert.match(src, /const previewKeyOf = \(c\) => `\$\{c\.chainId\}\|\$\{c\.view\?\.settings\?\.hash \|\| ""\}\|\$\{\(c\.turns \|\| \[\]\)\.length - \(c\.live \? 1 : 0\)\}\|\$\{previewCache\.epoch\}`;/, "the key counts the turns that have ended: a running one joins at its end");
+    assert.match(src, /const previewKeyOf = \(c\) => `\$\{c\.chainId\}\|\$\{c\.view\?\.settings\?\.hash \|\| ""\}\|\$\{\(c\.turns \|\| \[\]\)\.length - \(c\.live \? 1 : 0\)\}\|\$\{previewEpoch\}`;/, "the key counts the turns that have ended: a running one joins at its end");
     assert.match(src, /const key = previewKeyOf\(c\);/, "the cache asks under that key");
     assert.match(src, /previewKey: \(\) => \{ const c = sessionChat\(\); return c \? previewKeyOf\(c\) : ""; \},/, "and the widgets read the same key, so a section redraws when its preview would differ");
     assert.match(src, /turns: \(\) => chatOf\(state\.currentId\)\?\.turns \|\| \[\]/, "the per-turn figures Spend and Cache chart come from the open chat");

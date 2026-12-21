@@ -188,6 +188,10 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
     const told = sendFailure(res, format, status, errorBody(format, status, said), said, { "x-filament-request-id": rec.id, ...head });
     finish(rec, { status: "error", httpStatus: told, ...(told !== status ? { _upstreamStatus: status } : {}), error: said });
   };
+  if (ctx.fallbackPin && (!ctx.fallbackPin.current() || candidates.length !== 1 || candidates[0].upstream !== ctx.fallbackPin.upstream || destination(findUpstream(cfg, candidates[0].upstream))?.agent)) {
+    failWith(409, "The fallback connection or payment approval changed. Choose again.");
+    return "replied";
+  }
   if (ctx.forkSettings && (ctx.forkSettings.deref() !== cfg || candidates.length !== 1 || destination(findUpstream(cfg, candidates[0].upstream))?.agent)) {
     failWith(409, "The original model and connection could not be confirmed. Ask again after the next reply.");
     return "replied";

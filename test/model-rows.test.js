@@ -502,7 +502,9 @@ describe("Prices over a chat", () => {
   // (fails before: yes — a new chat, no session until its first message, stopped the press with no word said)
   test("a new chat's model opens it: the page hands the open chat's, saved or not", () => {
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
-    const handler = app.match(/\n {2}openModelPricing: \(\) => \{\n([^]*?)\n {2}\},\n/)?.[1] || "";
+    const handler = app.match(/\n {2}openModelPricing: \(missing\) => \{\n([^]*?)\n {2}\},\n/)?.[1] || "";
+    assert.match(handler, /missing\?\.model \|\| composer\.modelName\(\)/);
+    assert.match(handler, /upstream: missing\?\.upstream/);
     assert.match(handler, /const c = chatOf\(state\.currentId\);/);
     assert.match(handler, /current: \(\) => chatOf\(state\.currentId\) === c && location\.hash === at && modelOf\(\) === model,/);
     assert.doesNotMatch(handler, /sessionChat\(\)|return;/, "no session needed, and no press that does nothing");

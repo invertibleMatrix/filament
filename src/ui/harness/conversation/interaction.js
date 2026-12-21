@@ -479,7 +479,7 @@ export function askFacts(ask) {
  * that writes now, "" where none can); `same`: the chat's own model, which writes the same model's summary;
  * `agentName`: the coding agent the session runs on, where it runs on one — the card's sentence names it. `range`:
  * where the copy starts at a coding agent's own compaction, in the plan's words (the lead's X12 D4).
- * @typedef {{ ways: WayChoice[], writable?: boolean, writer?: string, same?: string, agentName?: string, range?: string }} AskOptions
+ * @typedef {{ ways: WayChoice[], writable?: boolean, writer?: string, same?: string, agentName?: string, range?: string, tokens?: number, usable?: number }} AskOptions
  */
 
 /**
@@ -713,7 +713,10 @@ export function askCard(message, ask, cb = {}) {
   /** @type {CarryChoice[]} */
   let forms = [];
   /** The question as the form picked weighs it: the sentence, the Send row and the facts say that form's size. @returns {Ask} */
-  const askNow = () => (!carry || carry === ask.carry ? ask : { ...ask, carry, tokens: forms.find((x) => x.id === carry)?.tokens ?? null });
+  const askNow = () => {
+    if (ask.kind === "cold" && ask.tokens == null && opts?.tokens != null) return { ...ask, tokens: opts.tokens, usable: opts.usable ?? ask.usable };
+    return !carry || carry === ask.carry ? ask : { ...ask, carry, tokens: forms.find((x) => x.id === carry)?.tokens ?? null };
+  };
   /** The form picked, where it is not the server's own: Send it as it is sends it, so the server's own keeps its why. */
   const carryOut = () => (carry && carry !== ask.carry ? carry : undefined);
   /** What the act does now, in the card's words — a side model's reading that is the instant fold, the fold's; null
@@ -815,7 +818,9 @@ export function askCard(message, ask, cb = {}) {
   const weighing = h("div", { class: "tk-wait ix-ask-weighing hidden", role: "status" }, h("span", { class: "tk-spin", "aria-hidden": "true", html: ICONS.loader }), weighingWords);
   /** The spinner on, with what it weighs, or off. @param {boolean} on */
   const weighingNow = (on) => {
-    weighingWords.textContent = opts ? `Weighing the ways again for ${once.model || "the side model picked"}…` : "Weighing the ways: what each leaves, costs and takes…";
+    weighingWords.textContent = opts ? `Weighing the ways again for ${once.model || "the side model picked"}…`
+      : ask.kind === "cold" && ask.tokens == null ? "Checking fold and summary sizes, cost and time…"
+      : "Weighing the ways: what each leaves, costs and takes…";
     weighing.classList.toggle("hidden", !on);
   };
   const restEl = choiceGroup({ class: "ix-choices ix-ask-ways", "aria-label": "More ways to make room" });

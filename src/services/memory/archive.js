@@ -147,6 +147,9 @@ CREATE INDEX IF NOT EXISTS writes_gone_place ON writes_gone (place, at);
 ${process.platform === "win32" ? "CREATE INDEX IF NOT EXISTS writes_gone_windows ON writes_gone (place COLLATE NOCASE, at);" : ""}
 CREATE TABLE IF NOT EXISTS gone_chains (id TEXT PRIMARY KEY, helpers_json TEXT NOT NULL DEFAULT '[]', at INT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS turn_legs (turn_id INTEGER PRIMARY KEY, names TEXT NOT NULL, n INT NOT NULL);
+CREATE TABLE IF NOT EXISTS preview_weights (chain_id TEXT PRIMARY KEY REFERENCES chains(id) ON DELETE CASCADE, stamp TEXT NOT NULL, body BLOB NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS preview_parts (chain_id TEXT PRIMARY KEY REFERENCES preview_weights(chain_id) ON DELETE CASCADE, recipe TEXT NOT NULL, body BLOB NOT NULL) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS preview_weights_gone AFTER DELETE ON turns BEGIN DELETE FROM preview_weights WHERE chain_id = OLD.chain_id; END;
 CREATE TRIGGER IF NOT EXISTS turn_legs_gone AFTER DELETE ON turns BEGIN DELETE FROM turn_legs WHERE turn_id = OLD.id; END;
 CREATE TABLE IF NOT EXISTS letters (id TEXT PRIMARY KEY, from_chain TEXT NOT NULL, to_chain TEXT NOT NULL, at INT NOT NULL, words BLOB, chars INT NOT NULL DEFAULT 0) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS letters_from ON letters (from_chain, at);
@@ -2014,7 +2017,8 @@ export class Archive {
       // The session's settings layer travels (HarnessV3 Step 1), but for what a chat holds of its own alone — its pin,
       // its archive and unread marks, its name (`forkLayer`) —, and the row's flags are what that layer says (`flagsOf`).
       const sealed = parseJson(src.settings_json, null);
-      const layer = forkLayer(sealed);
+      const pick = srcMeta.fallback?.from;
+      const layer = forkLayer(pick?.name ? { ...sealed, model: pick } : sealed);
       const settingsJson = layer === sealed ? (src.settings_json ?? null) : layer && Object.keys(layer).length ? JSON.stringify(layer) : null;
       // The working tree as the fork turn left it (WP-J.2): the newest snapshot among the kept turns, null when the
       // source never wrote under the loop (or had no git). The worktree itself is the caller's to check out.
@@ -2059,7 +2063,7 @@ export class Archive {
         String(key),
         src.project_id,
         src.client,
-        src.model,
+        pick?.name || src.model,
         // Named after the source: its title, else its first message (clipped), so the fork row says what it forked.
         title ?? `${src.title || (this.firstUserText(chainId) || "").slice(0, 48) || "untitled"} (fork at turn ${at})`,
         t,
@@ -4661,6 +4665,9 @@ export class Archive {
         workCount: /** @type {number} */ (t.work.length),
       };
       Object.defineProperty(body, "userHash", { value: t.user_hash });
+      Object.defineProperty(body, "messageHashes", { value: [t.user_hash, ...t.work, t.final_hash] });
+      const taken = body.meta.takenIn;
+      if (taken?.hash) Object.defineProperty(taken, "text", { get: () => this.getMessage(taken.hash)?.message?.content });
       if (Array.isArray(body.meta.retyped)) for (const retry of body.meta.retyped) {
         Object.defineProperty(retry, "message", { get: () => this.getMessage(retry.user)?.message });
       }
@@ -4717,6 +4724,33 @@ export class Archive {
     if (!list.length) return out;
     for (const r of this.#q(`SELECT hash, body FROM messages WHERE hash ${IN_LIST}`).all(listParam(list))) out.set(String(r.hash), this.#open(r.body, r.hash));
     return out;
+  }
+
+  /** @param {string[]} hashes */
+  messageBytes(hashes) {
+    return Number(this.#q(`SELECT sum(bytes) AS n FROM messages WHERE hash ${IN_LIST}`).get(listParam(hashes))?.n) || 0;
+  }
+
+  /** One replaceable measurement per chat. Its reattachment candidates have the same protection as the messages.
+   * @param {string} id @param {string} stamp */
+  previewWeights(id, stamp) {
+    const row = this.#q("SELECT body FROM preview_weights WHERE chain_id = ? AND stamp = ?").get(id, stamp);
+    return row ? JSON.parse(this.#open(row.body, id)) : null;
+  }
+
+  /** @param {string} id @param {string} recipe */
+  previewParts(id, recipe) {
+    const row = this.#q("SELECT body FROM preview_parts WHERE chain_id = ? AND recipe = ?").get(id, recipe);
+    return row ? JSON.parse(this.#open(row.body, id)) : null;
+  }
+
+  /** @param {string} id @param {string} stamp @param {any} values @param {string} recipe @param {any} parts */
+  keepPreviewWeights(id, stamp, values, recipe, parts) {
+    if (this.#closed) return;
+    this.#tx(() => {
+      const added = this.#q("INSERT OR REPLACE INTO preview_weights (chain_id, stamp, body) SELECT id, ?, ? FROM chains WHERE id = ?").run(stamp, this.#seal(JSON.stringify(values)), id);
+      if (added.changes) this.#q("INSERT OR REPLACE INTO preview_parts (chain_id, recipe, body) VALUES (?, ?, ?)").run(id, recipe, this.#seal(JSON.stringify(parts)));
+    });
   }
   /**
    * A turn's work from the first of its messages `holds` is true of, opened — that message first, and those the archive

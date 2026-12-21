@@ -477,6 +477,30 @@ describe("a session whose agent keeps what it first read, at the bridge", () => 
     return bridge(stateFile, served);
   };
 
+  test("an idle session's address still names its own chat for memory, tasks and the stale tools card", async () => {
+    const up = agent("idle-address");
+    const served = { now: tasks(["a", "b"]) };
+    const b = bridge(join(dir, "idle-address.json"), served);
+    const chat = "chat-one";
+    try {
+      await turn(b, up, "first", { chat });
+      const token = String([...b.convs.values()].find((c) => c.upstreamId === up.id)?.mcpToken);
+      await turn(b, up, "second", { chat: "chat-two" });
+      b.sweep(Date.now() + 31 * 60_000);
+      assert.equal(b.pendingMcp.has(token), false);
+      const ctx = b.contextForMcpToken(token);
+      assert.deepEqual([ctx?.turnId, ctx?.chain, ctx?.privacyChain, ctx?.graph], [null, chat, chat, true]);
+      b.toolsReadFor = async (at, opts) => {
+        assert.equal(at, token);
+        assert.equal(opts?.chain, chat);
+        return { read: tasks(["a"]), unknown: [] };
+      };
+      assert.equal(await b.staleTools({ upstream: up, conversationId: chat, base: 0 }), "Filament's tasks takes its input otherwise");
+    } finally {
+      await b.shutdown();
+    }
+  });
+
   // (fails before: yes — the P0 review of 12-18, R-9: the person's Send as it is took the tools as they stood for what
   // the session first read, so a change since that its calls fail against went on unasked)
   test("Send as it is: the session holds what it first read still; the same change asks nothing again, after a restart too, and one since does", async () => {

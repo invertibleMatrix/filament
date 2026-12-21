@@ -224,7 +224,9 @@ describe("an ACP agent's chats", () => {
       assert.equal((await turn(b, upstream, "again")).stopReason, "end_turn");
       const reopened = lines(calls).find((c) => c.method === "session/load");
       assert.equal(reopened?.sessionId, chat.sessionId, "the chat's session reopened in the next agent");
-      assert.notEqual(reopened.pid, agent.child.pid);
+      const original = lines(calls).find((c) => c.method === "session/new");
+      assert.ok(original.pid > 0);
+      assert.notEqual(reopened.pid, original.pid);
     } finally {
       agent?.kill();
       b.shutdown();
@@ -296,11 +298,14 @@ describe("an ACP agent's chats", () => {
       const running = b.run({ upstream, modelId: "fake-a", format: "anthropic", body: seeded(), conversationId: "seeded", signal: null, onEvent: () => {} });
       await until(() => lines(calls).some((c) => c.method === "session/new"), "the session to be opening");
       agent = [...b.procs.values()][0];
+      // The agent's own PID, before it is let go. Windows runs it inside a job whose helper has a PID of its own.
+      const started = lines(calls).find((c) => c.method === "session/new").pid;
+      assert.ok(started > 0);
       b.letGo("acp-letgo3");
       const out = await running;
       assert.deepEqual([out.stopReason, out.seeded], ["end_turn", false], "run again bare, to its end");
       const opened = lines(calls).filter((c) => c.method === "session/new");
-      assert.deepEqual(opened.map((c) => c.pid), [agent.child.pid, agent.child.pid], "both attempts on the agent the turn started on");
+      assert.deepEqual(opened.map((c) => c.pid), [started, started], "both attempts on the agent the turn started on");
       await until(() => agent.exited, "the agent let go of to stop once the turn ended");
     } finally {
       agent?.kill();

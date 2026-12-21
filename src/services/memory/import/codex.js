@@ -730,7 +730,7 @@ async function turnsBefore(file, ordinal) {
  * the rollout is found nowhere else. @param {string} root @param {string} id
  * @returns {Promise<string | null>}
  */
-async function rolloutOf(root, id) {
+export async function rolloutOf(root, id) {
   const end = `-${id}.jsonl`;
   /** @type {any} */
   let failed = null;

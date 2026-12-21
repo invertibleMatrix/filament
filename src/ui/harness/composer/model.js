@@ -670,7 +670,7 @@ export function createModelSelect(cb = {}) {
       none: !sources().length,
       title: cb.defaultDesc || (meta?.models?.length
         ? `Unset this session's own model: ${meta.name}'s backing models apply`
-        : "Unset this session's own model: your project or global setting applies"),
+        : "Use the model new chats start on, or keep this chat’s model if no default is available"),
       onUseDefault: cb.onUseDefault ? () => { d.close(); cb.onUseDefault?.(); } : null,
     });
     const accountFoot = h("div");

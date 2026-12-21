@@ -39,6 +39,13 @@ function bookedProject(prep, rec, usage) {
 /** @type {import("../context.js").Stage} */
 export async function memoryPrepare(ctx, { config, memory, destination, agentProfile, usage, toolsRefused, finish }) {
   const { format, body, pre, rec, candidates, route, requested } = ctx;
+  // Starting a row after a stop would release the hold on automatic wakes.
+  if (pre?.api === "session" && (pre.signal?.aborted || ctx.client?.abort.signal.aborted)) {
+    const error = "the turn was stopped from the harness before it was sent to the model";
+    const httpStatus = sendFailure(ctx.res, format, 409, errorBody(format, 409, error), error, { "x-filament-request-id": rec.id });
+    finish(rec, { status: "aborted", httpStatus, error });
+    return "replied";
+  }
   const { sit, kept, trace } = ctx.memory;
   // Who answers: the route's first, or the coding agent a turn of its own goes to (dispatch's `ownCycle`), whatever
   // the route names first now. One switched off is passed over, as dispatch passes it: a route whose own upstream is

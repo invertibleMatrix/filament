@@ -31,8 +31,8 @@ export const MOMENT_MS = 1500;
  *   where a flow works from its first team box that writes on (HarnessV4_OneAgent_Plan OA5): a git worktree of its own,
  *   or the folder and why; `brought`, what of the folder's uncommitted files was copied into the worktree as it was made
  * @typedef {"waits" | "seat" | "working" | "asking" | "done" | "failed" | "stopped" | "skipped" | "cut"} BoxState
- * @typedef {{ n: number, at: number, by: "person" | "agent", what: string, why?: string }} FlowAct  an act on a running
- *   flow (OA4): the person's, or the main agent's that drives it
+ * @typedef {{ n: number, at: number, by: "person" | "agent" | "filament", what: string, why?: string }} FlowAct  an act
+ *   on a running flow (OA4): the person's, the main agent's that drives it, or Filament's own
  * @typedef {{ id: string, chainId: string, title: string, goal: string, state: "draft" | "running" | "holds" | "done" | "stopped" | "cut",
  *   steps: { why: string, boxes: FlowBox[] }[], tell: boolean, hold: { kind: "gate" | "box" | "driver", box: string } | null,
  *   end: { text: string, sent: { at: number, how: string } | null, missed: string | null, waits: boolean, lost: boolean } | null,

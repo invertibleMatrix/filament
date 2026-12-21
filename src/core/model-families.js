@@ -130,8 +130,8 @@ function variantFastMultiplier(cfg, kept, kv) {
   if (own?.source === "operator" && own.value > 1) return own.value;
   const j = kv.findIndex((v) => !v.speed && v.effort === kv[i].effort && v.thinking === kv[i].thinking && v.window === kv[i].window);
   const stdAt = j >= 0 ? whole(kept[j].id) : null;
-  const a = priceCard(fastAt.sent, fastAt.up?.pricing);
-  const b = stdAt ? priceCard(stdAt.sent, stdAt.up?.pricing) : null;
+  const a = priceCard(fastAt.sent, fastAt.up?.pricing, { upstream: fastAt.up });
+  const b = stdAt ? priceCard(stdAt.sent, stdAt.up?.pricing, { upstream: stdAt.up }) : null;
   return a && b && b.output > 0 && a.output > b.output ? Math.round((a.output / b.output) * 100) / 100 : null;
 }
 
@@ -165,7 +165,7 @@ function variantWindowMultipliers(cfg, kept, kv) {
     const { up, sent } = placeOf(m);
     // The window in tokens: a member's own, the plain member's standard one for option 0.
     const tokens = w || Number(m.context_window) || 0;
-    return { w, stated: stated ? stated[String(tokens)] ?? null : null, price: priceCard(sent, up?.pricing) };
+    return { w, stated: stated ? stated[String(tokens)] ?? null : null, price: priceCard(sent, up?.pricing, { upstream: up }) };
   });
   const weights = stated
     ? at.map((x) => x.stated ?? 1)
@@ -373,7 +373,7 @@ function plainFamily(cfg, m) {
   const thinks = !!caps?.thinking.available;
   const cap = String(place?.rules?.effort?.capWhenThinkingDisabled || "none");
   if (effort && thinks && cap !== "none") effort.capWithoutThinking = cap;
-  const price = place && !agent ? priceCard(place.sent, place.up?.pricing) : null;
+  const price = place && !agent ? priceCard(place.sent, place.up?.pricing, { upstream: place.up }) : null;
   // What the speed costs — the price, or on a subscription the quota — so the picker can say it.
   const multiplier = fast && Number(caps?.fast.multiplier) > 1 ? Number(caps?.fast.multiplier) : null;
   // The flex tier (Providers P5): a setting where the row declares it with its fields, and the parse reads `-flex`

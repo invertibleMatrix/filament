@@ -32,7 +32,8 @@ import { flattenMessages, textOf } from "../../../core/wire/flatten.js";
 import { conversationKey } from "../../../core/conversation.js";
 import { tookWords } from "../../../core/routines.js";
 import { AcpProcess, clientCapabilitiesFor } from "./process.js";
-import { agentEnv, resolveAgentCommand, PROBE_WAIT_MS } from "../agent-process.js";
+import { agentEnv, endGroupOnExit, resolveAgentCommand, PROBE_WAIT_MS } from "../agent-process.js";
+import { agentLaunch } from "../../tools/proc-tree.js";
 import { readSessionOffer, modelSelection, listedModels, matchOffered, modelLabels, typedName } from "./negotiate.js";
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
 import { SessionMap, forkGiven, givenAgain, ownAddress, ownedWhole, resumedConversation, newConversation, windowNamed } from "./sessions.js";
@@ -4276,7 +4277,7 @@ export class AcpBridge extends TurnBridge {
   summarizes(where) {
     const conv = this.#goesOn(where);
     const can = conv?.opened ? this.#ownCan(conv) : null;
-    if (!conv || !can || owes(conv) || moveFor(conv, where.base ?? null).move !== "stay") return null;
+    if (!conv || !can || owes(conv, where.takenIn) || moveFor(conv, where.base ?? null).move !== "stay") return null;
     return can.fork && can.reopen ? "fork" : "session";
   }
   /**
@@ -4960,7 +4961,7 @@ export class AcpBridge extends TurnBridge {
       native: c.mcpNative === true || this.pendingMcp.get(token)?.native === true,
       // The chat, as the turn opening the session names it where Filament holds no turn of the session yet (after a
       // restart): the agent lists its tools as the session opens, and the graph's and the launch's are the chat's.
-      chain: turn?.toolsAt?.chain ?? this.pendingMcp.get(token)?.chain ?? null,
+      chain: turn?.toolsAt?.chain ?? this.pendingMcp.get(token)?.chain ?? c.toolsChain ?? null,
       // The conversation's key at Filament's MCP door, the one the session's answers are kept whole under (s6 g-results).
       results: turn?.toolsAt?.door ?? this.pendingMcp.get(token)?.results ?? null,
       // The chat its answers go by between its turns too — a cycle its agent began by itself, the turn long gone —:
@@ -4994,15 +4995,15 @@ export class AcpBridge extends TurnBridge {
       // The sub-agent, and a card without the Space, as its newest turn says them, or the turn opening the session where
       // none runs yet — not that alone, which the sweep lets go of 30 minutes on, a longer turn's calls left as nobody's
       // (the bug hunt of 11-08).
-      by: turn?.toolsAt?.by ?? this.pendingMcp.get(token)?.by ?? null,
-      ...(turn?.toolsAt?.space === false || this.pendingMcp.get(token)?.space === false ? { space: false } : {}),
+      by: turn?.toolsAt?.by ?? this.pendingMcp.get(token)?.by ?? c.toolsBy ?? null,
+      ...(turn?.toolsAt?.space === false || this.pendingMcp.get(token)?.space === false || c.toolsNoSpace ? { space: false } : {}),
       // Filament's checklist kept from it where the person switched the loop's plan off (k13), as the session opened.
       ...((this.pendingMcp.has(token) ? this.pendingMcp.get(token)?.checklist : c.toolsChecklist) === false ? { checklist: false } : {}),
       // Filament's file tools kept from it where the person switched them off (k18), as the turn opening it plans, else as
       // the session opened.
       handsOff: this.pendingMcp.has(token) ? (this.pendingMcp.get(token)?.handsOff ?? []) : String(c.toolsHandsOff || "").split(",").filter(Boolean),
       // A chat Memory settings leave out, as its newest turn says, or the turn opening its session: none of memory's tools.
-      leftOut: turn?.toolsAt?.leftOut === true || this.pendingMcp.get(token)?.leftOut === true,
+      leftOut: turn?.toolsAt?.leftOut === true || this.pendingMcp.get(token)?.leftOut === true || c.toolsLeftOut === true,
       // A caller that reaches its own project's sessions alone, as its newest turn says, or the turn opening its session;
       // with neither to place the caller (a restart, a turn ended long ago), unsaid: Filament's server keeps memory's
       // tools to the project then.
@@ -6942,8 +6943,13 @@ export class AcpBridge extends TurnBridge {
     // once the prompt is taken.
     const sentPrompt = nextPrompt(conv, context, format, body, last);
     conv.given = sentPrompt.given;
-    // The chat whose settings its answers go by, kept for when no turn of it runs (`#mcpAt` `privacyChain`, k15).
-    if (turn.toolsAt?.chain) conv.toolsChain = String(turn.toolsAt.chain);
+    // An idle session can still call its address after both the opening plan and the turn have expired.
+    if (turn.toolsAt?.chain) {
+      conv.toolsChain = String(turn.toolsAt.chain);
+      conv.toolsBy = turn.toolsAt.by ?? null;
+      conv.toolsNoSpace = turn.toolsAt.space === false;
+      conv.toolsLeftOut = turn.toolsAt.leftOut === true;
+    }
     if (offeredNow) {
       switchesTaken(conv, plan);
       conv.toolsReport = wantMcp && reportWanted;
@@ -8267,11 +8273,14 @@ export class AcpBridge extends TurnBridge {
             // A command that finds another agent's program is refused as one that can't start is.
             const env = agentEnv({ NO_COLOR: "1", FORCE_COLOR: "0", ...agentLaunchEnv(upstream) }, acp.envRemove).env;
             const spec = resolveAgentCommand(acp.command || "agent", listArgs, env);
-            const child = spawn(spec.file, spec.args, {
-              env,
+            const run = agentLaunch(spec, env);
+            const child = spawn(run.file, run.args, {
+              env: run.env,
+              detached: process.platform !== "win32",
               stdio: ["ignore", "pipe", "ignore"],
               windowsHide: true,
             });
+            endGroupOnExit(child);
             child.stdout.on("data", (d) => (outText += d));
             child.stdout.on("error", () => {});
             const killTimer = setTimeout(() => {

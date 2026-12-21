@@ -45,7 +45,7 @@ import { staleNote } from "./stale.js";
 import { putSaidBack } from "./turn-said.js";
 import { additionsTo, readSaid } from "./openings.js";
 import { runWebHand, isWebTool } from "../../adapters/tools/web-hands.js";
-import { callRoom, contextWindowForModel, findUpstream, outputCeiling } from "../../core/routing.js";
+import { callRoom, contextWindowForModel, findUpstream, maxInputForModel, maxOutputForModel, outputCeiling } from "../../core/routing.js";
 import { sessionWindowFor } from "../../core/model-families.js";
 import { levelOfName, modelCapsFor, placeOfName, readModelName, routeForName, routeWires } from "../../core/model-caps.js";
 import { carriesReply, countedHistory, estimateTokens, estimateBodyTokens, fittedMaxTokens, lowerOutputTo, messageDigest, THINKING_MIN } from "../../core/tokens.js";
@@ -299,6 +299,7 @@ const TURN_META = Object.freeze(["hooksStarted", "hooksSaid", "mcpSeen", "moves"
  * @property {import("../../core/turn-by.js").TurnBy | null} [by]  a session's own turn: who began it, where it is not the
  *   person (core/turn-by.js)
  * @property {boolean} [unattended]  a session's own turn nobody is at the page for (pipeline/context.js `unattended`)
+ * @property {import("../sessions/fallback-pins.js").Pin | null} [fallbackPin]
  * @property {import("../pipeline/context.js").SwitchHook | null} [switching]  a session's own turn: a change of the
  *   chat's model or effort made while it runs, as the person chose to take it (sessions/service.js `switchHook`)
  * @property {{ ttlMs: number, until: number } | null} [warmCache]
@@ -750,7 +751,7 @@ export function createAgentLoopTurn(deps) {
   }
 
   /** @param {AgentTurnArgs} args */
-  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, composed, counts = null, runEvents = false, workerChoices = false, earlier = null, weights = null, handover = null, resumeAhead = null, goesOn = null, by = null, unattended = false, switching = null, warmCache = null, lastEndedOn = null }) {
+  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, composed, counts = null, runEvents = false, workerChoices = false, earlier = null, weights = null, handover = null, resumeAhead = null, goesOn = null, by = null, unattended = false, switching = null, fallbackPin = null, warmCache = null, lastEndedOn = null }) {
     /** When this request began: its outcome's time (M7-D48). */
     const startedAt = Date.now();
     /** Why its request was cut: Filament's stop (`cutAll`), else its client's hang-up. */
@@ -1194,11 +1195,9 @@ export function createAgentLoopTurn(deps) {
     // ride `metaContextText` and the message's `askLine` and are accepted at runtime via `saved_agent`. A sub-agent's
     // own run asks nobody.
     const askChain = chainRef || sessionChain;
-    const asks = registry && !host && askChain && !off.includes("agent") ? registry.asks(String(askChain), { meta: false }) : [];
+    const { asks, places = [] } = registry && !host && askChain && !off.includes("agent") ? registry.offer(String(askChain), { meta: false }) : { asks: [] };
     if (asks.length) (rec.changes ||= []).push(`agent: the session names ${asks.length} saved agent${asks.length === 1 ? "" : "s"} its agent may ask (subagents.ask): ${asks.map((a) => a.tag).join(", ")}`);
     // A sub-agent doing a task of the session's graph ends it with its report (G2-4), a reviewer its review (G3-3).
-    // Builder and Reviewer where what they may do is set on them (HarnessV4_ShippedAgents_Plan SA1): the list says it.
-    const places = registry && !host && askChain && !off.includes("agent") ? registry.places?.(String(askChain)) || [] : [];
     // The session's own agent carries report too while its graph is on (loopToolArgs), refused in words
     // (REPORT_NOT_YOURS): a task of its graph may start as its fork, whose tools are its own byte for byte (the owner's
     // words of 10-26).
@@ -1913,7 +1912,7 @@ export function createAgentLoopTurn(deps) {
       if (!t || !cacheSaid(t)) return { cost: r?.cost ?? null };
       const up = config().upstreams.find(u => u.id === r.upstream);
       const writeCost = estimateCost(r.upstreamModel || r.model, t, up?.pricing, {
-        oneRequest: true, writesOnly: true, fast: r.speed === "fast", flex: r.speed === "flex",
+        oneRequest: true, writesOnly: true, upstream: up, servedTier: r.servedTier, fast: r.speed === "fast", flex: r.speed === "flex",
       });
       return { cacheRead: t.cacheRead || 0, cacheWrite: t.cacheWrite || 0, writeCost, cost: r.cost ?? null };
     };
@@ -2373,7 +2372,7 @@ export function createAgentLoopTurn(deps) {
             // The most the reader can write, inside its window (HarnessV3-FailurePoints §13).
             body: { ...readerBody, max_tokens: callRoom(cfg, readerModel, estimateBodyTokens(readerBody)) },
             // The reader is Filament's own call: memory stays out entirely (no chain, no archive, no tools).
-            headers: { ...lineage, "user-agent": "filament-agent-reader/0.1" },
+            headers: { ...lineage, ...(fallbackPin && chainRef ? { "x-filament-memory-for": chainRef } : {}), "user-agent": "filament-agent-reader/0.1" },
             // The client's hang-up, and the loop's cut beside it: a Stop ends the reader's call (F4 item 21c).
             signal: stopped && clientAbort?.signal ? AbortSignal.any([clientAbort.signal, stopped]) : stopped || clientAbort?.signal,
           });
@@ -2408,7 +2407,7 @@ export function createAgentLoopTurn(deps) {
       write: async (asked, most, gone) => {
         const r = await internalCall({
           body: { ...samplingBody(asked), max_tokens: most, ...(asked.stops.length ? { stop_sequences: asked.stops } : {}) },
-          headers: { ...lineage, "user-agent": "filament-mcp-sampling/0.1" },
+          headers: { ...lineage, ...(fallbackPin && chainRef ? { "x-filament-memory-for": chainRef } : {}), "user-agent": "filament-mcp-sampling/0.1" },
           signal: clientAbort?.signal ? AbortSignal.any([gone, clientAbort.signal]) : gone,
         });
         const j = r.json;
@@ -2449,7 +2448,8 @@ export function createAgentLoopTurn(deps) {
     const tree = al.treeSnapshots !== false && chainId && turnId ? createTurnTree({ memory, chainId, turnId, turnNo, root, perRound: true, from: resume?.paused.treeFrom || null, waiting: resume?.paused.treeWaiting || null }) : null;
     // The client's own cap wins; else the model's stated maximum output, read off the model the loop runs (the name
     // asked, `agent/<model>`, is the loop's, which no route takes); else the 128,000 floor.
-    const maxTokens = forked?.maxTokens ? forked.maxTokens : Number(body.max_tokens) > 0 ? Math.floor(Number(body.max_tokens)) : outputCeiling(cfg, model);
+    const askedTokens = forked?.maxTokens ? forked.maxTokens : Number(body.max_tokens) > 0 ? Math.floor(Number(body.max_tokens)) : outputCeiling(cfg, model);
+    const maxTokens = Math.min(askedTokens, maxOutputForModel(cfg, model) || askedTokens);
     const thinking = forked
       ? forked.thinking || null
       : body.thinking && typeof body.thinking === "object" && Number(body.thinking.budget_tokens) > 0 ? { type: String(body.thinking.type || "enabled"), budget_tokens: Math.floor(Number(body.thinking.budget_tokens)) } : null;
@@ -2611,7 +2611,7 @@ export function createAgentLoopTurn(deps) {
       /** @type {{ max_tokens: number, thinking?: { type: string, budget_tokens: number } }} */
       const fit = { max_tokens: cap, ...(budget ? { thinking: { type: "enabled", budget_tokens: budget } } : {}) };
       lowerOutputTo(fit, cap);
-      const next = profileFor(cfgNow, { model: name, system: laid.system, head: laid.head, tools: selected?.tools ?? profile.tools, memoryTools: selected?.memory ?? memoryTools, maxTokens: cap, thinking: fit.thinking || null, window, chatTtl: lifetime(doc, name, cfgNow) });
+      const next = profileFor(cfgNow, { model: name, system: laid.system, head: laid.head, tools: selected?.tools ?? profile.tools, memoryTools: selected?.memory ?? memoryTools, maxTokens: Math.min(cap, maxOutputForModel(cfgNow, name) || cap), thinking: fit.thinking || null, window, chatTtl: lifetime(doc, name, cfgNow) });
       return { next, selected, choice, doc };
     };
     /**
@@ -2696,7 +2696,10 @@ export function createAgentLoopTurn(deps) {
       get usable() {
         const window = profile.window;
         if (!window) return 0;
-        return host ? sideLineOf(window, host.lineMost) : usableWindow(window, compSettingsNow()?.context?.compaction || {});
+        return host ? Math.min(sideLineOf(window, host.lineMost), (this.maxInput ?? Infinity) + 1) : usableWindow(window, compSettingsNow()?.context?.compaction || {}, this.maxInput);
+      },
+      get maxInput() {
+        return maxInputForModel(config(), profile.model);
       },
       get target() {
         return Math.floor(this.usable * MID_TURN_LAND);
@@ -3147,7 +3150,8 @@ export function createAgentLoopTurn(deps) {
         takeSwitch,
         learnWindow,
         checkInput: counts ? async (messages, at, signal) => {
-          const reserved = host?.reservation?.upstream ?? switching?.reserved?.upstream;
+          if (fallbackPin && !fallbackPin.current()) return null;
+          const reserved = host?.reservation?.upstream ?? switching?.reserved?.upstream ?? fallbackPin?.upstream;
           if (!counts?.selected(profile.model, reserved)) return null;
           const candidate = { ...forkBaseOf(profile), messages: messages.slice() };
           applyPrefix(candidate, profile);
@@ -3314,6 +3318,7 @@ export function createAgentLoopTurn(deps) {
         // goes (the transcript audit, 2026-10-23).
         expose: door || host || switching ? (c, roundNow, weigh, work) => { liveConvo = c; liveRound = roundNow; liveWeigh = weigh; liveWork = work; if (host) registry?.runConvo(host.id, c); } : null,
         unattended: host ? unansweredAs(host) : false,
+        task: !!host,
         // A team's worker in a harness session asks the developer, and so does a sub-agent they launched themselves
         // (`hostOf`'s `asks`): the registry holds its question, which the session's route answers, and the run's stop
         // ends the wait (HarnessV3-AtHome P2 step 4; HarnessV4_Tasks E15 step 5, AG-165).

@@ -87,7 +87,7 @@ function openPath({ popped = "" } = {}) {
     onScreen: () => true,
     recordHeld: () => 1, factsHeld: () => 1, factsAfterCompaction: () => null, factsOfFreshStart: () => null,
   };
-  const fns = lift(["openSession", "selectChat", "drawnChat?", "drawChat?", "hydrate", "markRead", "refreshStatus", "storesFollow?", "termSeq", "termAt", "loadTerminals", "loadGoal", "loadGit", "claimWriting", "paintMeter", "meterRecords", "sessionChat", "previewKeyOf", "composePreview", "previewCache", "plainPreview", "plainCache"], scope);
+  const fns = lift(["openSession", "selectChat", "drawnChat?", "drawChat?", "hydrate", "markRead", "refreshStatus", "storesFollow?", "termSeq", "termAt", "loadTerminals", "loadGoal", "loadGit", "claimWriting", "paintMeter", "meterRecords", "sessionChat", "previewKeyOf", "composePreview", "previewCache", "previewEpoch", "plainPreview", "plainCache"], scope);
   return { fns, calls, transcriptRead, state, renders, scope };
 }
 
@@ -115,7 +115,7 @@ test("the meter weighs the plain preview, once the chat's turns are read", () =>
   /** @type {string[]} */
   const calls = [];
   const opening = new WeakSet();
-  const { paintMeter } = lift(["paintMeter", "meterRecords", "sessionChat", "previewKeyOf", "composePreview", "previewCache", "plainPreview", "plainCache"], {
+  const { paintMeter } = lift(["paintMeter", "meterRecords", "sessionChat", "previewKeyOf", "composePreview", "previewCache", "previewEpoch", "plainPreview", "plainCache"], {
     state, POPPED: "", opening, chatOf: (/** @type {string} */ id) => state.chats.get(id) || null,
     api: (/** @type {string} */ p) => (calls.push(p), Promise.resolve({})),
     meterTurnOf, recordHeld: () => 1, factsHeld: () => 1, factsAfterCompaction: () => null, factsOfFreshStart: () => null,

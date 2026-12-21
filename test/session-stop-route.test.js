@@ -51,9 +51,9 @@ const stopRoute = (holder, running, { native = true } = {}) => {
   /** The chats whose newest turn the stop marked as the last stopped (FO-D50). @type {string[]} */
   const lastStop = [];
   const a = {
+    afterStop: (/** @type {string} */ id) => void lastStop.push(id),
     memory: {
       archive: { chainHead: (/** @type {string} */ id) => (id === "c1" ? { id: "c1", key: "k1", native } : null) },
-      markLastStop: (/** @type {string} */ id) => void lastStop.push(id),
       markPendingStop: (/** @type {string} */ id) => void marked.push(`pending ${id}`),
     },
     sessions: { cancelTurn: (/** @type {string} */ id) => (cancelled.push(id), true) },

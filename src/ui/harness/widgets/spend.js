@@ -26,13 +26,14 @@ import { head, hero, barStrip, stackBar, legend, group, row, note, link, tok, us
  * @returns {{ key: string, label: string, usd: number, color: string }[] | null}
  */
 export function spendSplit(u, price) {
-  if (!u || !price) return null;
+  if (!u || (!u.parts && !price)) return null;
+  if (u.parts && u.splitCalls !== u.requests) return null;
   const at = (/** @type {number} */ tokens, /** @type {any} */ perM) => ((Number(tokens) || 0) * (Number(perM) || 0)) / 1e6;
   const parts = [
-    { key: "output", label: "Output", usd: at(u.output, price.output), color: "var(--color-sys-orange)" },
-    { key: "write", label: "Cache writes", usd: cacheWriteCost(u, price), color: "var(--color-sys-teal)" },
-    { key: "read", label: "Cache reads", usd: at(u.cacheRead, price.cacheRead), color: "var(--color-sys-green)" },
-    { key: "input", label: "New input", usd: at(u.input, price.input), color: "var(--color-sys-blue)" },
+    { key: "output", label: "Output", usd: u.parts?.output ?? at(u.output, price.output), color: "var(--color-sys-orange)" },
+    { key: "write", label: "Cache writes", usd: u.parts?.write ?? cacheWriteCost(u, price), color: "var(--color-sys-teal)" },
+    { key: "read", label: "Cache reads", usd: u.parts?.read ?? at(u.cacheRead, price.cacheRead), color: "var(--color-sys-green)" },
+    { key: "input", label: "New input", usd: u.parts?.input ?? at(u.input, price.input), color: "var(--color-sys-blue)" },
   ];
   return parts.some((p) => p.usd > 0) ? parts : null;
 }
@@ -60,7 +61,11 @@ export function spendWidget(ctx, io = {}) {
     return n > 0 && (Number(u?.unpriced) || 0) >= n && !(total() > 0) && !(Number(listTotal()) > 0);
   };
   /** The total as the pill, the hero and the tile say it. */
-  const totalWords = () => (unknown() ? "—" : usd(total()));
+  const totalWords = () => {
+    const missing = usage()?.missing;
+    if (unknown()) return missing ? "Unpriced · Set price" : "—";
+    return usd(total()) + (missing ? " + unpriced" : "");
+  };
 
   /** @param {typeof h} m @param {() => void} close */
   const panel = (m, close) => {
@@ -88,6 +93,9 @@ export function spendWidget(ctx, io = {}) {
     };
     const lastTurn = [...shown].reverse().find((t) => costOf(t) != null);
     const models = byModelRows(u);
+    const missing = u?.missing;
+    const why = missing?.reason === "retention" ? "The response omitted the cache write duration."
+      : missing?.reason === "tier" ? "The service tier has no rate." : "No price is set.";
     const split = spendSplit(u, ctx.view()?.settings?.price || null);
     const splitSum = split ? split.reduce((n, p) => n + p.usd, 0) : 0;
     const processed = u ? (Number(u.input) || 0) + (Number(u.cacheRead) || 0) + (Number(u.cacheWrite) || 0) + (Number(u.output) || 0) : 0;
@@ -147,9 +155,9 @@ export function spendWidget(ctx, io = {}) {
           ? row(m, { icon: "zap", iconColor: "var(--color-sys-green)", label: "Saved by the cache", sub: "Against sending every token as new input", value: m("span", { class: "inst-good" }, usd(Number(u?.savedUsd) || 0)) })
           : null),
       u?.unpriced
-        ? note(m, `${u.unpriced} request${u.unpriced === 1 ? " has" : "s have"} no price. Any price you set applies to future requests.`, "warn")
+        ? note(m, `${u.unpriced} request${u.unpriced === 1 ? " has" : "s have"} no price.${missing ? ` ${missing.model} on ${missing.upstream}. ${why}` : ""} Any price you set applies to future requests.`, "warn")
         : null,
-      m("div", { class: "inst-foot" }, m("span", { class: "inst-foot-note" }, "Tracked, never capped"), ctx.openModelPricing ? link(m, "Prices", () => { close(); ctx.openModelPricing?.(); }) : null));
+      m("div", { class: "inst-foot" }, m("span", { class: "inst-foot-note" }, "Tracked, never capped"), ctx.openModelPricing ? link(m, missing ? "Set price" : "Prices", () => { close(); ctx.openModelPricing?.(missing); }) : null));
   };
 
   /**
@@ -187,12 +195,13 @@ export function spendWidget(ctx, io = {}) {
       ];
     },
     // Nothing has been spent before the session exists (Facade D9); and no pill for a total nothing priced.
-    visible: () => ctx.hasSession() && !unknown(),
+    visible: () => ctx.hasSession() && (!unknown() || !!usage()?.missing),
     state: totalWords,
     tone: () => "",
     title: () => {
       const u = usage();
       const t = teams();
+      if (u?.missing) return `Spend: ${totalWords()} · ${u.missing.model} on ${u.missing.upstream}`;
       if (unknown()) return `Spend: not priced — none of this chat's ${u.requests} request${u.requests === 1 ? "" : "s"} named a price`;
       return `Spend: ${usd(total())} this session${t.runs ? `, ${usd(Number(t.usd) || 0)} of it its teams'` : ""}${u && listDiffers(total(), listTotal()) ? ` · ${usd(Number(listTotal()))} at list price` : ""}`;
     },

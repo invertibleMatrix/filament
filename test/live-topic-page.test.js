@@ -2349,7 +2349,7 @@ describe("a message that waits for a running turn", () => {
     const draining = drainElsewhere(away);
     const typed = sendMessage("/flow", [], "normal", { fresh: true, boxed: true });
     await draining;
-    assert.deepEqual([away.queue.items, away.queue.paused, away.queue.said, away.queue.again], [["then run the tests"], true, "this chat has no model to answer it", true], "its own words, Continue offered");
+    assert.deepEqual([away.queue.items, away.queue.paused, away.queue.said, away.queue.again], [["then run the tests"], true, "this chat has no model. Open the chat and choose one in its message box", true], "its own words, Continue offered");
     assert.equal(await typed, false);
   });
 

@@ -5,7 +5,8 @@ import { spawn } from "node:child_process";
 import { delimiter } from "node:path";
 import { CANNOT_TELL, statusReading } from "../../../core/agent-limits.js";
 import { CURSOR_SDK, KNOWN_AGENTS, agentKey, agentLaunchEnv, agentUpstream, agentRoute, commandLine, seededOn, viaRegistry } from "../../../core/catalogues.js";
-import { agentEnv, commandExists, installDirsOf, packageVersion, resolveAgentCommand } from "../agent-process.js";
+import { agentEnv, commandExists, endGroupOnExit, installDirsOf, packageVersion, resolveAgentCommand } from "../agent-process.js";
+import { agentLaunch } from "../../tools/proc-tree.js";
 import { killTree } from "../../tools/kill-tree.js";
 import { findSdkDir, resetSdkCache } from "../cursor-sdk.js";
 
@@ -100,7 +101,9 @@ export function readLogin(a, { timeoutMs = 12000, env = {}, envRemove = [], comm
     let err = "";
     try {
       const spec = resolveAgentCommand(command || status.cmd, status.args || [], vars);
-      const child = spawn(spec.file, spec.args, { windowsHide: true, env: vars, stdio: ["ignore", "pipe", "pipe"] });
+      const run = agentLaunch(spec, vars);
+      const child = spawn(run.file, run.args, { windowsHide: true, env: run.env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
+      endGroupOnExit(child);
       child.stdout.on("data", (d) => (out += d));
       child.stderr.on("data", (d) => (err += d));
       child.stdout.on("error", () => {});

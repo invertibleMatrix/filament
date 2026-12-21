@@ -4,12 +4,14 @@
 // `envRemove`), and the JSON-RPC peer over its stdin/stdout — requests with timeouts, the agent's own requests answered
 // by registered handlers, notifications. ACP's process (acp/process.js) and Codex's app-server (codex/app-server.js)
 // build on it.
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, isAbsolute, relative } from "node:path";
 import { killTree } from "../tools/kill-tree.js";
+import { agentLaunch } from "../tools/proc-tree.js";
+import { START_FAILED } from "../tools/agent-job.js";
 import { RUNTIME } from "../../core/runtime.js";
 import { withoutOwnSwitch } from "../tools/own-programs.js";
 import { withEnv } from "../tools/shell.js";
@@ -46,6 +48,16 @@ const CLOSE_WAIT_MS = 1000;
  * handshake (HarnessV3-FailurePoints FP-D2). A turn waits as long as it takes, until its stop (§4 B).
  */
 export const PROBE_WAIT_MS = 60_000;
+
+/** Unix agents lead a private group. When a wrapper goes first, its children still have that group.
+ * @param {import("node:child_process").ChildProcess} child */
+export function endGroupOnExit(child) {
+  if (process.platform === "win32" || !child.pid) return;
+  const group = -child.pid;
+  child.once("exit", () => {
+    try { process.kill(group, "SIGKILL"); } catch {}
+  });
+}
 
 /** A wait its waiter's stop ended. @param {string} name @param {string} what */
 const stoppedWhile = (name, what) => Object.assign(new Error(`stopped while waiting for ${name}'s answer to ${what}`), { name: "AbortError" });
@@ -376,7 +388,19 @@ export function programVersion(command, args, env = {}, remove = [], ms = PROGRA
   return new Promise((resolve) => {
     /** @type {NodeJS.Timeout | undefined} */
     let timer;
-    const child = execFile(spec.file, spec.args, { env: built.env, windowsHide: true, maxBuffer: 64 * 1024 }, (_err, stdout) => {
+    const run = agentLaunch(spec, built.env);
+    const child = spawn(run.file, run.args, { env: run.env, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "ignore"] });
+    endGroupOnExit(child);
+    let stdout = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      if (stdout.length > 64 * 1024) return;
+      stdout += chunk;
+      if (stdout.length > 64 * 1024) void killTree(child);
+    });
+    child.stdout.on("error", () => {});
+    child.once("error", () => resolve(null));
+    child.once("close", () => {
       clearTimeout(timer);
       const said = /(?:^|[^\w.])v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)(?![\w.])/.exec(String(stdout || ""));
       resolve(said ? said[1] : null);
@@ -474,7 +498,9 @@ export class RpcProcess extends EventEmitter {
     const { env, removed } = this.#initialEnv || agentEnv(this.env, this.envRemove);
     this.#initialEnv = null;
     this.scrubbed = removed;
-    const child = spawn(this.spec.file, this.spec.args, { cwd: this.cwd || undefined, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const run = agentLaunch(this.spec, env);
+    const child = spawn(run.file, run.args, { cwd: this.cwd || undefined, env: run.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+    endGroupOnExit(child);
     this.child = child;
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (d) => this.#onData(d));
@@ -497,7 +523,8 @@ export class RpcProcess extends EventEmitter {
     });
     child.on("exit", (code, signal) => {
       this.exited = true;
-      this.exitInfo = { code, signal };
+      const unrun = run.file !== this.spec.file && code === START_FAILED;
+      this.exitInfo = unrun ? { error: `could not run ${this.spec.resolved}` } : { code, signal };
       this.emit("exit", this.exitInfo);
       // Its requests fail, and `close` is said, once what it wrote before it exited has been read: Node can say a
       // process exited before the last of its output has come (the bug report's X4: a turn that edited a file and then
@@ -507,7 +534,7 @@ export class RpcProcess extends EventEmitter {
       const closed = () => {
         clearTimeout(timer);
         child.off("close", closed);
-        const headline = `agent process exited (code ${code ?? "?"}${signal ? ", signal " + signal : ""})`;
+        const headline = unrun ? `agent could not start: ${this.spec.resolved}` : `agent process exited (code ${code ?? "?"}${signal ? ", signal " + signal : ""})`;
         const stderr = this.stderr.slice(-3).join(" ").trim().slice(0, 300);
         this.#fail(Object.assign(new Error(`${headline}${stderr ? `: ${stderr}` : ""}`), { exit: { code, signal, headline, stderr } }));
         this.emit("close", this.exitInfo);

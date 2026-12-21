@@ -75,6 +75,7 @@ function world({ kind = "harness", withPlaces = false, roster = ROSTER } = {}) {
     /** @type {any[]} */ launched: [],
     /** @type {any[]} */ followed: [],
     /** @type {string[]} */ stopped: [],
+    /** @type {string[][]} */ chatStops: [],
     /** @type {Map<string, any>} */ subs: new Map(),
     /** @type {string | null} */ refuse: null,
     noFollow: false,
@@ -215,6 +216,7 @@ function world({ kind = "harness", withPlaces = false, roster = ROSTER } = {}) {
     : null;
   const make = () =>
     createFlowRunner({
+      afterStop: (id, from) => w.chatStops.push(["hold", id, from]),
       store: w.store,
       archive: () => archive,
       registry: () => registry,
@@ -244,7 +246,8 @@ function world({ kind = "harness", withPlaces = false, roster = ROSTER } = {}) {
           return w.facts[id] || { last: null };
         },
         spentOf: () => 0.5,
-        cancelTurn: (id) => {
+        cancelTurn: (id, { from }) => {
+          w.chatStops.push(["cancel", id, from]);
           w.stopped.push(id);
           w.rows.set(id, { id, state: "stopped" });
           w.facts[id] = { busy: false, asking: false, last: { n: 1, final: false, cut: false, failed: false } };
@@ -1622,6 +1625,22 @@ describe("In place (OA4)", () => {
   const news = (w) => w.notices.filter((n) => String(n.text).startsWith(FLOW_NEWS_HEAD));
   /** @param {ReturnType<typeof world>} w */
   const lastNews = (w) => String(news(w).at(-1)?.text || "");
+
+  for (const by of ["agent", "filament"]) {
+    test("the driver stops a linked chat as " + by + " and holds wakes before cancelling", async () => {
+      const w = world();
+      const f = await inPlace(w, plain([[teamBox("builders", "Build it.")], [ask("skeptic", "Review.")]]));
+      const tid = w.fired[0].id;
+      if (by === "agent") w.runner.actBy("c1", { action: "stop" });
+      else {
+        w.facts.c1 = { busy: false, asking: false, last: { n: 2, final: true, failed: false, stopped: true, stoppedBy: by } };
+        w.events.publish("turns", { type: "turn", chainId: "c1", holder: null });
+      }
+      await settled();
+      assert.deepEqual(w.chatStops, [["hold", tid, by], ["cancel", tid, by]]);
+      assert.equal(w.runner.get("c1", f.id).acts?.at(-1)?.by, by);
+    });
+  }
 
   test("Start · In place opens a turn of the main agent through the route a message takes; each box's end reaches it as one word, its result whole; a gate is its to decide with why; the person's review is theirs; the chat's turns owe the flow until it ends (cases 1, 4, 5)", async () => {
     const w = world();

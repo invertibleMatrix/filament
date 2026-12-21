@@ -240,6 +240,7 @@ export async function postTurn({ chainId, content, sendId = null, permissions = 
       content,
       stream: true,
       runEvents: true,
+      previewOptions: true,
       ...(sendId ? { sendId } : {}),
       ...(permissions ? { permissions } : {}),
       ...(typeof allow === "boolean" ? { allow, ...(card ? { card } : {}) } : {}),

@@ -41,7 +41,7 @@ import { spaceable } from "../../core/space.js";
 import { allCommands, commandsOf, stopByPerson } from "../../app/agent/commands.js";
 import { PAST_TEAM_WORDS } from "../../core/legacy-teams.js";
 import { OUTBOX_WAIT_MOST } from "../../app/letters.js";
-import { cancelComeBack, comeBacksNow, stopChatShells } from "../../adapters/tools/hands.js";
+import { comeBacksNow, stopChatShells } from "../../adapters/tools/hands.js";
 import { cancelByPerson } from "../../app/agent/come-back.js";
 import { goalRevision } from "../../services/memory/goal.js";
 import { goalOf } from "../../services/memory/truth.js";
@@ -146,7 +146,7 @@ const OPEN_FRESH_MS = 2500;
  * @returns {import("../router.js").RouteRow[]}
  */
 export function sessionRoutes(a) {
-  const { memory, usage, ops, sessions, replayCompare = null, config, sessionTurns = null, runs = null, subagents = null, secondLook = null, sessionWriters = null, graphs = null, guests = null, artifacts = null, copies = null, flows = null, stillOpen = null, wakesAgain = null, waitsMoved = () => {}, isDraining = () => false, log = () => {} } = a;
+  const { memory, usage, ops, sessions, replayCompare = null, config, sessionTurns = null, runs = null, subagents = null, secondLook = null, sessionWriters = null, graphs = null, guests = null, artifacts = null, copies = null, flows = null, stillOpen = null, wakesAgain = null, afterStop = () => {}, isDraining = () => false, log = () => {} } = a;
   /**
    * Whether the chat's turn waits on a question it asked (its park's kind `ask`, run out of time not yet): a message
    * answers it. @param {string} id
@@ -396,18 +396,9 @@ export function sessionRoutes(a) {
    * @param {{ id: string, key: string }} chain @param {{ force?: boolean, from?: string }} [o]
    */
   const stopChat = (chain, { force = false, from = "harness" } = {}) => {
-    // Whichever way the stop lands below, Filament starts no turn of its own here until a newer one begins (FO-D50) —
-    // and a driving goal halts until `/goal go` (core/goal-drive.js), whether or not a turn ran.
-    memory.markLastStop?.(chain.id);
-    sessions.holdGoal?.(chain.id, "stopped");
-    // …and a come-back its agent set (agent/come-back.js) is dropped with it, Filament's check-in on its running
-    // commands (sessions/idle-wake.js), and its try again at a woken turn that failed (sessions/wake.js `letGo`).
-    cancelComeBack(chain.id);
-    sessions.idleStop?.(chain.id);
-    wakesAgain?.stop(chain.id);
-    // …and it waits on its threads no more: the line after its last turn goes, and its work stretch ends unless
-    // something else keeps it (sessions/service.js `threadsWaited`, `stretchWeigh`).
-    waitsMoved(chain.id);
+    // Whichever way the stop lands below, what follows every stop of a chat's turn follows it, whether or not a turn
+    // ran (sessions/turn-stop.js `afterStop`).
+    afterStop(chain.id, from);
     const took = force ? "forced" : "steered";
     const holder = sessionTurns.holder(chain.key);
     // No turn holds it yet: a send whose room Filament makes in a card's place (sessions/service.js `stopSendRoom`)
@@ -422,7 +413,7 @@ export function sessionRoutes(a) {
     // not quote words the developer never typed.
     const reached = stopRuns(heldRuns(chain.id, holder.requestId, { runs, usage }), runs, { force, from });
     const steered = reached.length > 0;
-    const cancelled = steered ? false : native().cancelTurn(chain.id);
+    const cancelled = steered ? false : native().cancelTurn(chain.id, { from });
     return { holder, stopped: steered ? took : cancelled ? "cancelled" : null, runs: steered && !holder.requestId ? reached : null };
   };
   /**
@@ -552,7 +543,7 @@ export function sessionRoutes(a) {
         });
         step("task graph", () => graphs?.stop(c.id));
         step("results", () => a.results?.drop(c.id));
-        step("flows", () => flows?.drop(c.id));
+        step("flows", () => flows?.drop(c.id, "filament"));
         await stopChatShells(c.id).catch(() => 0);
         if (chain && !(await turnEnded(chain.key, 30_000))) log("warn", `[copies] chat ${c.id}'s turn did not end within 30 s of its stop: it is deleted all the same`);
         const beside = memory.archive.besideOf?.(c.id) || [];
@@ -2444,6 +2435,11 @@ export function sessionRoutes(a) {
     ],
     // The move the chat's next turn makes, between turns (switch-question.js `NextMove`): where to, the way it takes now
     // and what the new session starts with, for the meter to say beside its own figure. Null where it switches nothing.
+    [
+      "GET",
+      "/sessions/:id/fallback",
+      guard(async (r) => sendJson(r.res, 200, await native().previewFallback(String(r.params.id || "")))),
+    ],
     [
       "GET",
       "/sessions/:id/switch/next",

@@ -2,7 +2,7 @@
 // Upstream resolution: which URL and which auth header to use for a given upstream and wire format.
 import { CODEX_SPEEDS, UPSTREAM_TYPES } from "./schema.js";
 import { CURSOR_SDK_OFF, CURSOR_SDK_SWITCH, agentKey, cursorSdkHeld } from "./catalogues.js";
-import { contextWindowFor, contextWindowWithSource, maxOutputFor, keepsThinkingInPricing, priceCard, billingFor } from "./pricing.js";
+import { contextWindowFor, contextWindowWithSource, maxOutputFor, maxInputWithSource, keepsThinkingInPricing, priceCard, billingFor } from "./pricing.js";
 import { mergeRules, parseModelSuffix } from "./shaping.js";
 import { DEFAULT_OUTPUT_TOKENS, fittedMaxTokens } from "./tokens.js";
 import { thinksUnasked } from "./model-traits.js";
@@ -305,7 +305,7 @@ export function workerSpeed(v) {
   const inherited = speed.inherited === "fast" || speed.inherited === "standard" ? speed.inherited : null;
   return { codexSpeed: { choice: speed.choice, ...(inherited ? { inherited } : {}), thread, served: null } };
 }
-/** @typedef {{ efforts?: string[], thinking?: boolean, maxOutput?: number, tools?: boolean, codexSpeed?: CodexSpeedOffer }} DiscoveredCaps */
+/** @typedef {{ efforts?: string[], thinking?: boolean, maxInput?: number, maxOutput?: number, tools?: boolean, codexSpeed?: CodexSpeedOffer }} DiscoveredCaps */
 /** @type {(upstreamId: string) => Record<string, DiscoveredCaps> | null} */
 let discoveredCapsTable = () => null;
 /** What a provider's listing stated about each model beyond its window (Anthropic's `capabilities`, output ceilings). @param {(upstreamId: string) => Record<string, DiscoveredCaps> | null} fn */
@@ -461,7 +461,7 @@ export function contextWindowWithSourceFor(cfg, model) {
   if (!r) return { tokens: null, source: null };
   const up = findUpstream(cfg, r.upstream);
   const sent = renderUpstreamModel(r.upstreamModel, base, r.captures || []) || base;
-  return contextWindowWithSource(sent, up?.pricing, up ? discoveredWindowsFor(up.id) : null, agentWindowOf(up, sent));
+  return contextWindowWithSource(sent, up?.pricing, up ? discoveredWindowsFor(up.id) : null, agentWindowOf(up, sent), up);
 }
 
 export function contextWindowForModel(cfg, model) {
@@ -477,7 +477,7 @@ export function priceCardFor(cfg, model, opts = {}) {
   if (!r) return priceCard(base, null, opts);
   const up = findUpstream(cfg, r.upstream);
   const sent = renderUpstreamModel(r.upstreamModel, base, r.captures || []) || base;
-  return priceCard(sent, up?.pricing, opts);
+  return priceCard(sent, up?.pricing, { ...opts, upstream: up });
 }
 
 /**
@@ -554,7 +554,16 @@ export function maxOutputForModel(cfg, model) {
   if (!r) return 0;
   const up = findUpstream(cfg, r.upstream);
   const sent = renderUpstreamModel(r.upstreamModel, base, r.captures || []) || base;
-  return maxOutputFor(sent, up?.pricing, up ? discoveredCapsFor(up.id, sent)?.maxOutput : null) || 0;
+  return maxOutputFor(sent, up?.pricing, up ? discoveredCapsFor(up.id, sent)?.maxOutput : null, up) || 0;
+}
+
+export function maxInputAt(up, sent) {
+  return maxInputWithSource(up, sent, up ? discoveredCapsFor(up.id, sent)?.maxInput : null).tokens;
+}
+
+export function maxInputForModel(cfg, model) {
+  const place = sentModelOf(cfg, model);
+  return place?.up ? maxInputAt(place.up, place.sent) : null;
 }
 
 /**
@@ -759,7 +768,7 @@ export async function aggregateModels(cfg, { force = false, discover = null } = 
       const pricing = up?.pricing;
       const sent = info.upstreamModel || id;
       const named = agentWindowOf(up, sent);
-      const win = contextWindowFor(sent, pricing, up ? discoveredWindowsFor(up.id) : null, named);
+      const win = contextWindowFor(sent, pricing, up ? discoveredWindowsFor(up.id) : null, named, up);
       // A coding agent that runs it in a window of its own other than the one said for it (the owner's of 11-10: Claude
       // Code ran Fable 5.2 in 200K under a Tune of 1M): its window, and on Claude Code the id that runs it in 1M.
       const differs = !!named && !!win && named !== win;

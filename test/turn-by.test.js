@@ -145,6 +145,70 @@ describe("who begins a turn, through a running Filament", () => {
     });
     tagged = await chat();
   });
+  // (fails before: yes — the row began after the stop, so a wake read it as a new turn)
+  test("a stop as memory locates the chat never starts the row that would lift the hold", async () => {
+    const id = await chat();
+    await say(id, "first");
+    const { memory, sessions } = app();
+    const n = archive().newestTurnN(id);
+    const original = memory.situate;
+    const { subagents } = app();
+    subagents.tell(id, { text: "[Filament: report before the write]", from: "", description: "the task graph", spends: [], wrote: false });
+    let waiting = 0;
+    let cancelled = false;
+    try {
+      memory.situate = function (...args) {
+        const sit = original.apply(this, args);
+        if (!cancelled && sessions.besideFacts(id).busy) {
+          waiting = subagents.queued(id);
+          memory.markLastStop(id);
+          cancelled = sessions.cancelTurn(id);
+        }
+        return sit;
+      };
+      const r = await post(id, { content: "cancel before sending" });
+      assert.equal(cancelled, true);
+      assert.equal(r.status, 409, r.text.slice(0, 200));
+      assert.match(r.text, /stopped from the harness before it was sent/);
+      assert.equal(archive().newestTurnN(id), n);
+      assert.equal(waiting, 1, "a crash here must leave the report in the saved queue");
+      assert.equal(subagents.queued(id), 1);
+      assert.equal(archive().metaOf(id, ["lastStop"]).lastStop.turn, n);
+    } finally {
+      memory.situate = original;
+    }
+    await say(id, "resume");
+    assert.equal(archive().newestTurnN(id), n + 1);
+    assert.equal(subagents.queued(id), 0);
+    assert.equal(JSON.stringify(archive().turnBodies(id).at(-1).user).split("report before the write").length, 2);
+  });
+
+  test("a queued report waits through the archive write and leaves exactly once after it", async () => {
+    const id = await chat();
+    const { subagents } = app();
+    subagents.tell(id, { text: "[Filament: ready to carry]", from: "", description: "the task graph", spends: [], wrote: false });
+    const saved = archive();
+    const original = saved.beginTurn;
+    const ack = subagents.ackQueued;
+    const seen = [];
+    try {
+      saved.beginTurn = function (/** @type {any[]} */ ...args) {
+        const row = original.apply(this, args);
+        if (args[0] === id) seen.push(["saved", subagents.queued(id)]);
+        return row;
+      };
+      subagents.ackQueued = function (/** @type {any[]} */ ...args) {
+        if (args[0] === id && args[1].length) seen.push(["ack", saved.newestTurnN(id)]);
+        return ack.apply(this, args);
+      };
+      await say(id, "receive");
+      assert.deepEqual(seen, [["saved", 1], ["ack", 1]]);
+      assert.equal(subagents.queued(id), 0);
+    } finally {
+      saved.beginTurn = original;
+      subagents.ackQueued = ack;
+    }
+  });
   after(async () => {
     await shim?.stop();
     await up?.close();

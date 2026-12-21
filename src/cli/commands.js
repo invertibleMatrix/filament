@@ -11,6 +11,7 @@ import { accountFlag, accountLabel, accountOf, accountWord, accountsNamed, addKe
 import { savedTools, savedTurn, toolLine, toolSummary } from "./chat-tools.js";
 import { cacheLine, savedCache } from "./chat-cache.js";
 import { accountOrder } from "./account-order.js";
+import { FALLBACK_USAGE, fallbackOrder } from "./fallback.js";
 import { learningModels, learningWords, modelWords, setLearningModel } from "./memory.js";
 import { runSetup } from "./setup.js";
 import { runService, startUnit, underSystemd } from "./service.js";
@@ -608,6 +609,20 @@ export const COMMANDS = [
     },
   },
   {
+    name: "fallback",
+    usage: FALLBACK_USAGE,
+    summary: "Inspect and change the Fallback order across logins and models",
+    more: [
+      "filament fallback show | preview <chat>       read the order or check a chat without sending a prompt",
+      "filament fallback add <connection> [model [effort]]    omit the model to keep it on a coding agent login",
+      "filament fallback move <row> <to> | remove <row>       count from 1",
+      "filament fallback set <rows-json>            replace the list with a JSON array of rows",
+      "filament fallback then next|ask | paid <connection> skip|ask | back on|off | continue on|off",
+      "Changes are previews until you repeat with --yes. They never grant payment.",
+    ].join("\n"),
+    async run(r) { return fallbackOrder((await ready(r)).ctx, r.words); },
+  },
+  {
     name: "agents",
     usage: "agents [list | limits | order <id> | revoke-paid <connection> | preview <id> chat <chat> | preview <id> model <model> | detect | install <id> | connect <id> | off <id> | sign-in <id> | check <id> | sign-out <id> | account add|rename|on|off|remove|workers <id>]",
     summary: "Your coding agents (Claude Code, Codex…): find them, install, connect, sign in, and their accounts",
@@ -628,8 +643,7 @@ export const COMMANDS = [
       "filament agents preview <id> chat <chat>    preview the account order with this local chat’s model and tuning",
       "filament agents preview <id> model <model>  preview for a model, e.g. codex model codex/gpt-6-astra",
       "                              May refresh plan readings. Sends no prompt. The next turn checks again.",
-      "                              Choose Automatic and optional continuation in the chat’s model picker. Picking",
-      "                              a model manually clears both. Approve or revoke paid use in Accounts & limits.",
+      "                              Use filament fallback for the full order. Pin a chat with model.fallbackOrder false.",
       "filament agents detect        look again for the ones installed",
       "filament agents install <id>  install one (claude-code, codex, grok-build, antigravity-acp…), in Filament's terminal",
       "filament agents connect <id>  let Filament run it; off <id> stops that",

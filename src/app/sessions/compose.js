@@ -115,7 +115,7 @@ const lettersSaid = (msgs, recall) =>
  *   form?: string | null, results?: string | null, recall?: boolean,
  *   newUser: any,
  *   model: string, maxTokens?: number, stream?: boolean, system?: any, tools?: any[],
- *   window?: number | null,
+ *   window?: number | null, maxInput?: number | null,
  *   factor?: number | null, native?: { model: string, upstream: string, thinking?: "all" | "signed" | "none", lane?: (name: string) => string } | null,
  *   media?: ((messages: any[]) => (block: any) => string | null) | null,
  *   fixed?: number, standing?: (body: any, compactions: any[], openings: Opening[]) => { goalTokens: number, briefingTokens: number },
@@ -176,7 +176,7 @@ export async function compose(args) {
   // The one compaction line: your percentage of the real window (compaction.js). The reply's room is not subtracted
   // here — the max_tokens clamp below guarantees the fit — so the percentage set is the percentage got, unless past it
   // the window would leave a thinking budget no room: room is made before the budget would have to move (#9).
-  const usable = thinkingLine(usableWindow(window, comp), window, thinking ?? 0);
+  const usable = thinkingLine(usableWindow(window, comp, args.maxInput), window, thinking ?? 0);
 
   // The head: the newest compaction that still covers the front of the history; turns up to its `to_turn` are gone
   // from the window (the summary stands for them, as the first user message and its acknowledgment), the archive
@@ -408,6 +408,10 @@ export async function compose(args) {
   // caller composes again; a turn that asks first (`asks`) stops here instead, and its caller asks the person.
   // The request is the body and what rides beside it (`fixed`, LD-D6): the line guards what the provider receives.
   const whole = sent + fixed;
+  if (args.maxInput && whole > args.maxInput && !args.agentHolds) {
+    needsCompaction = true;
+    notes.push(`the request has ${whole.toLocaleString()} input tokens, above the model's limit of ${args.maxInput.toLocaleString()}`);
+  }
   const weighs = fixed ? `the request weighs ${whole.toLocaleString()} (its prompt and tools${goalTokens ? " including the goal" : ""} ≈${fixed.toLocaleString()})` : `the history weighs ${sent.toLocaleString()}`;
   const overLine = whole >= usable && inWindow.length > 0;
   const agentHolds = args.agentHolds === true;

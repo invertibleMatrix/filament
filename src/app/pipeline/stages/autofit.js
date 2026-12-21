@@ -40,6 +40,7 @@ export async function autofit(ctx, deps) {
     firstUp?.pricing,
     firstUp ? discoveredWindows(firstUp.id) : null,
     agentWindowOf(firstUp, sentName),
+    firstUp,
   );
   const factor = calibFactor(firstUp?.id, parseModelSuffix(requested.base, cfg.rules).base);
   const overhead = () => estimateTokens(JSON.stringify(body.system ?? "") + JSON.stringify(body.tools ?? []));

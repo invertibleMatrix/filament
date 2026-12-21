@@ -102,7 +102,9 @@ export function settingsSetReply(memory, chainId, cmd, { agentCards = null, suba
   const after = memory.docFor(chainId).flat[path];
   const follows = sourceWord(memory.docFor(chainId).sources[path]);
   return {
-    text: `\`${path}\` follows ${follows} again: ${shownText(path, after)}.`,
+    text: path === "model.name" && after
+      ? `This chat now uses ${shownText(path, after)}.`
+      : `\`${path}\` follows ${follows} again: ${shownText(path, after)}.`,
     chainId,
     card: r.card,
   };

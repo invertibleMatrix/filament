@@ -48,10 +48,21 @@ const READ_FLOWS = 5;
  *   words, when, and the draft this ask drew — a second draft in it replaces that one
  * @typedef {{ by: "person" | "agent", why?: string }} By  who acts on a running flow: the person, or the main agent that
  *   drives it In place (OA4), with its why
+ * @typedef {By | { by: "filament", why?: string }} Actor  who did what was done to a flow: one who acts on it, or Filament,
+ *   whose own stop ended the turn that drove it
  */
 
 /** The person's own press: every route's act. @type {By} */
 const PERSON = Object.freeze({ by: "person" });
+/** Filament's own act. @type {Actor} */
+const FILAMENT = Object.freeze({ by: "filament" });
+/** A stop's author as its steer names it (relay-words.js `whoseStop`): the person's is the harness's. @param {Actor} who */
+const stopFrom = (who) => (who.by === "person" ? "harness" : who.by);
+/**
+ * Who stopped a turn, as its stop's steer named it: Filament, the agent, else the person.
+ * @param {string | null | undefined} from @returns {Actor}
+ */
+const stoppedAs = (from) => (from === "filament" ? FILAMENT : from === "agent" ? { by: "agent" } : PERSON);
 
 /** A flow's steps as an edit or a saved flow takes them: each box's own fields, none of its run. @param {Pick<Flow, "steps">} flow */
 export const stepsInput = (flow) => flow.steps.map((s) => ({ why: s.why, boxes: s.boxes.map((b) => ({ id: b.id, kind: b.kind, agent: b.agent, ...(b.meta ? { meta: true } : {}), words: b.words, needs: [...b.needs], gate: b.gate, readOnly: b.readOnly, model: b.model, ...(b.effort ? { effort: b.effort } : {}), sees: b.sees, ...(b.team ? { team: b.team } : {}) })) }));
@@ -96,7 +107,8 @@ const NO_REVIEW_BACK = "a review is not sent back: it has no run of its own — 
  *   results?: () => import("./result-delivery.js").ResultDelivery | null,
  *   sessions: { create?: (args: any) => any, launchInfo?: (id: string) => any, settingsOf?: (id: string) => any,
  *     besideFacts: (id: string) => any, spentOf?: (id: string) => number,
- *     recordFor?: (id: string, o: { model: string, box: string }) => Promise<string | null>, cancelTurn?: (id: string) => unknown },
+ *     recordFor?: (id: string, o: { model: string, box: string }) => Promise<string | null>, cancelTurn?: (id: string, o: { from: string }) => unknown },
+ *   afterStop?: ((chainId: string, from: string) => void) | null,
  *   roster: () => Roster, postTurn: (chainId: string, body: Record<string, unknown>) => Promise<{ status: number, body: any }>,
  *   events: { publish: (topic: string, msg: any) => void, subscribe?: (topic: string, fn: (msg: any) => void) => () => void },
  *   places?: FlowPlaces | null, remove?: ((chainId: string) => Promise<unknown>) | null,
@@ -107,13 +119,14 @@ const NO_REVIEW_BACK = "a review is not sent back: it has no run of its own — 
  *   saved?: import("../services/saved-flows.js").SavedFlows | null, here?: (folder: string) => boolean,
  *   uncommittedOf?: ((chainId: string) => Promise<import("../adapters/git/places.js").LeftBehind>) | null }} o
  *   `registry`: the sub-agents' registry; `results`: the end message on to the main agent (app/result-delivery.js); `postTurn`:
- *   a turn through the route a message takes, into an orchestrator box's linked thread chat; `places`: creates and manages
+ *   a turn through the route a message takes, into an orchestrator box's linked thread chat; `afterStop`: what follows a
+ *   stop of a box's chat's turn, whoever's (sessions/turn-stop.js); `places`: creates and manages
  *   the flow's own git worktree for writing orchestrator boxes; `remove`: deletes a chat on failed start or flow removal;
  *   `alert`: the alerts every page shows; `saved`: the person's saved flows (F6); `here`: whether a folder is still there
  *   — the flow's worktree, before a box works in it; `uncommittedOf`: how many uncommitted files a worktree made from a
  *   chat's folder leaves there (`count` null where none is made), or that git could not tell
  */
-export function createFlowRunner({ store, archive, registry, results = () => null, sessions, roster, postTurn, events, places = null, worktreeSets = null, remove = null, chatEffortOf = null, modeOf = null, upstreamOf = null, alert = () => {}, log = () => {}, now = Date.now, newId = () => `fl-${randomUUID().slice(0, 8)}`, saved = null, here = () => true, uncommittedOf = null }) {
+export function createFlowRunner({ store, archive, registry, results = () => null, sessions, afterStop = null, roster, postTurn, events, places = null, worktreeSets = null, remove = null, chatEffortOf = null, modeOf = null, upstreamOf = null, alert = () => {}, log = () => {}, now = Date.now, newId = () => `fl-${randomUUID().slice(0, 8)}`, saved = null, here = () => true, uncommittedOf = null }) {
   /** The sub-agents running a flow's box, by id. @type {Map<string, BoxRef>} */
   const subs = new Map();
   /** The linked thread (or legacy team) chats running a flow's orchestrator box, by chat id. @type {Map<string, BoxRef>} */
@@ -171,7 +184,7 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
     // A flow its main agent drives (OA4): what moved goes to it once this burst of changes is over.
     if (flow.drives && told.has(flow.id)) newsSoon(flow);
   };
-  /** An act on a running flow, kept on it (OA4). @param {Flow} flow @param {By} who @param {string} what */
+  /** An act on a running flow, kept on it (OA4). @param {Flow} flow @param {Actor} who @param {string} what */
   const did = (flow, who, what) => noteAct(flow, { at: now(), by: who.by, what, ...(who.why ? { why: who.why } : {}) });
   /** A flow its main agent drives, still running or holding: every turn of its chat owes it (OA4). @param {Flow} f */
   const drivenLive = (f) => !!f.drives && (f.state === "running" || f.state === "holds");
@@ -257,7 +270,7 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
     const last = f.last;
     for (const flow of flows) {
       if (last?.stopped) {
-        halt(flow, PERSON, "stopped the turn that drove it, and the workflow with it");
+        halt(flow, stoppedAs(last.stoppedBy), "stopped the turn that drove it, and the workflow with it");
         continue;
       }
       const why = last?.failed ? `your agent's turn failed${last.why ? `: ${lineOf(last.why, 300)}` : ""}` : flow.state === "cut" ? "your agent's turn ended without going on with it after the restart" : "your agent's turn ended before the workflow did";
@@ -277,7 +290,7 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
   /**
    * A flow stopped: every box at work stops, as a team or a sub-agent stops today, and a review that waited stops with
    * it; the flow says stopped. The act is kept.
-   * @param {Flow} flow @param {By} who @param {string} what
+   * @param {Flow} flow @param {Actor} who @param {string} what
    */
   function halt(flow, who, what) {
     flow.state = "stopped";
@@ -285,7 +298,7 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
     flow.endedAt = now();
     for (const { box } of boxesOf(flow)) {
       if (box.kind === "review" && box.state === "asking") Object.assign(box, { state: "stopped", endedAt: now() });
-      else if (live(box)) stopRun(box);
+      else if (live(box)) stopRun(box, stopFrom(who));
     }
     did(flow, who, what);
     save(flow);
@@ -679,10 +692,11 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
           if (place && writes(now_.box, roster())) now_.box.place = place;
           boxChats.set(row.id, ref);
           save(now_.flow);
-          // Stopped, or skipped, while it started — the flow, or the box itself: it stops at once.
+          // Stopped, or skipped, while it started — the flow, or the box itself: it stops at once, as whoever stopped it.
           if (now_.flow.state === "stopped" || now_.box.state !== "working" || /** @type {any} */ (now_.box).stopping) {
+            const by = /** @type {any} */ (now_.box).stopping;
             delete (/** @type {any} */ (now_.box).stopping);
-            return stopRun(now_.box);
+            return stopRun(now_.box, typeof by === "string" ? by : "harness");
           }
           chatLook(row.id);
         })
@@ -1100,17 +1114,23 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
     }
   }
 
-  /** Stop a box's run, where one runs. @param {FlowBox} box */
-  function stopRun(box) {
+  /**
+   * Stop a box's run, where one runs, as `from` stops it: the person ("harness"), the agent that drives its flow, or
+   * Filament. An orchestrator box still starting stops once it has its chat, as `from` (`stopping`).
+   * @param {FlowBox} box @param {string} from
+   */
+  function stopRun(box, from) {
     try {
-      if (box.run?.sub) registry().stop(box.run.sub);
+      if (box.run?.sub) registry().stop(box.run.sub, { from });
       else if (chatRunOf(box)) {
-        // An orchestrator box's chat, or the team chat an older flow's box ran in: its turn stops, and its workers.
+        // An orchestrator box's chat, or the team chat an older flow's box ran in: its turn stops, what follows a stop
+        // follows, and its workers stop.
         const id = /** @type {string} */ (chatRunOf(box));
-        sessions.cancelTurn?.(id);
-        for (const s of /** @type {any[]} */ (registry()?.list?.(id) || [])) if (s.status === "running") registry().stop(s.id);
+        afterStop?.(id, from);
+        sessions.cancelTurn?.(id, { from });
+        for (const s of /** @type {any[]} */ (registry()?.list?.(id) || [])) if (s.status === "running") registry().stop(s.id, { from });
         queueMicrotask(() => chatLook(id));
-      }
+      } else if (isMeta(box)) /** @type {any} */ (box).stopping = from;
     } catch (/** @type {any} */ e) {
       log("warn", `flows: a box's run could not be stopped (${e?.message || e})`);
     }
@@ -1657,9 +1677,9 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
         if (!live(box)) throw refused(409, `${box.name} is not at work`);
         did(flow, who, `stopped ${box.name}`);
         // An orchestrator box still starting has no run to stop yet: it stops once it has, or never starts.
-        if (isMeta(box) && !box.run) /** @type {any} */ (box).stopping = true;
+        if (isMeta(box) && !box.run) /** @type {any} */ (box).stopping = stopFrom(who);
         save(flow);
-        stopRun(box);
+        stopRun(box, stopFrom(who));
         return view(flow);
       }
       if (act === "skip") {
@@ -1670,7 +1690,7 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
           const cid = chatRunOf(box);
           if (cid) boxChats.delete(cid);
           save(flow);
-          stopRun(box);
+          stopRun(box, stopFrom(who));
           if (!box.run?.sub) boxEnds(flow, box, "skipped", "");
           return view(flow);
         }
@@ -1911,10 +1931,14 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
     },
     /** Whether the chat's main agent drives a flow that runs or holds (OA4): its wait says so. @param {string} chainId */
     driven: (chainId) => flowsOf(String(chainId || "")).some(drivenLive),
-    /** A chat goes: its flows go with it, each box at work stopped, and out of the list at work (the Hunter's of 10-28). @param {string} chainId */
-    drop(chainId) {
+    /**
+     * A chat goes: its flows go with it, each box at work stopped as `from` stops it — the person's Delete, or Filament
+     * letting the chat go —, and out of the list at work (the Hunter's of 10-28).
+     * @param {string} chainId @param {string} [from]
+     */
+    drop(chainId, from = "harness") {
       for (const flow of store.list(chainId)) {
-        for (const { box } of boxesOf(flow)) if (live(box)) stopRun(box);
+        for (const { box } of boxesOf(flow)) if (live(box)) stopRun(box, from);
         atWork?.delete(flow.id);
       }
       store.drop(chainId);

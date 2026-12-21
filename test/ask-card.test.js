@@ -358,6 +358,21 @@ describe("the card that asks before a message is sent", () => {
 
   // (fails before: yes — the owner's words: "ability to pick the model if other options were needed"; a writer could
   // only be changed in the session's settings, for every compaction after)
+  test("a cold card names the pending choices and can send before the weights arrive", async () => {
+    let sent = 0;
+    const ask = askOf({ resumeQuestion: { why: "cold", held: null, estimated: true } }, null);
+    assert.ok(ask);
+    const el = /** @type {any} */ (askCard("", ask, {
+      options: () => new Promise(() => {}),
+      onCompact: () => assert.fail("no compaction before the figures arrive"),
+      onSendAsIs: () => (++sent, true),
+    }));
+    assert.match(el.querySelector(".ix-ask-weighing").textContent, /fold.*summar/i);
+    assert.equal(actOf(el), "Send");
+    el.querySelector(".ix-ask-act").dispatch("click");
+    assert.equal(sent, 1);
+  });
+
   // (fails before: yes — Compact now's card stood with no ways and nothing said while they were weighed, the owner's of
   // 12-02: "the compaction card takes some times to show up rest of the available options")
   test("while the ways are weighed a spinner says so where they will stand, and again as a side model picked weighs them anew; one that fails leaves none turning", async () => {
@@ -649,7 +664,7 @@ describe("the card that asks before a message is sent", () => {
     assert.match(timeline, /chat = c;\s+turnTops = null;\s+cardWork = null;/);
     const app = readFileSync("src/ui/harness/app.js", "utf8");
     assert.match(app, /async function compactAndSend\(chat, turn, choice, once, carry\) \{\n {2}if \(turnRunsIn\(chat\) \|\| !chat\.chainId\) return false;\n {2}const c = choiceCompaction\(choice, once\?\.model \?\? null\);[\s\S]{0,300}?made = await compactSession\(chat, c\.method, c\.way, c\.once, \{ sending: true, message: againContent\(turn\) \}\);[\s\S]{0,200}?if \(made !== true\) return made \|\| false;/);
-    assert.match(app, /ways: askChoices\(\{ plan, agent: !!plan\.agent, agentName, now: Date\.now\(\), chosen: sessionKind\(chat\.view\), changed: ask\.kind === "changed" \|\| !!ask\.changes\?\.length, model: ask\.kind === "model", fresh: ask\.kind === "cold" && !!ask\.fresh, small: !!ask\.small, allowed: ask\.ways \}\),/, "the kind the session chose is chosen first");
+    assert.match(app, /ways: askChoices\(\{ plan, agent: !!plan\.agent, agentName, now: Date\.now\(\), chosen: sessionKind\(chat\.view\), changed: ask\.kind === "changed" \|\| !!ask\.changes\?\.length, model: ask\.kind === "model", fresh: ask\.kind === "cold" && !!ask\.fresh, small: !!ask\.small, allowed: ask\.ways \?\? \(ask\.kind === "cold" \? plan\.resumeWays : null\) \}\),/, "the kind the session chose is chosen first");
     // The message goes again past the cold question: the card was its answer.
     // The whole message: its pictures and files go again with the words (`againOf`), a message of pictures alone too.
     // Through `sendAsked`, whose answer is the card's: a send refused gives the card back with why. Room is made for it

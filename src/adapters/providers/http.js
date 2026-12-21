@@ -582,7 +582,7 @@ export function discoveredNames(upstreamId) {
  * endpoint's spelling, or null when the listing said nothing (OpenAI's and xAI's list names only; Anthropic's states
  * the first three, OpenRouter's the last two).
  * @param {string} upstreamId
- * @returns {Record<string, { efforts?: string[], thinking?: boolean, maxOutput?: number, tools?: boolean }> | null}
+ * @returns {Record<string, { efforts?: string[], thinking?: boolean, maxInput?: number, maxOutput?: number, tools?: boolean }> | null}
  */
 export function discoveredCaps(upstreamId) {
   const c = modelCache.get(String(upstreamId || ""))?.caps;
@@ -600,11 +600,13 @@ function plainWindows(w) {
  *  never trusted). @param {any} c */
 function plainCaps(c) {
   if (!c || typeof c !== "object") return null;
-  /** @type {{ efforts?: string[], thinking?: boolean, maxOutput?: number, tools?: boolean }} */
+  /** @type {{ efforts?: string[], thinking?: boolean, maxInput?: number, maxOutput?: number, tools?: boolean }} */
   const out = {};
   if (Array.isArray(c.efforts)) out.efforts = EFFORT_LEVELS.filter((l) => c.efforts.includes(l));
   if (typeof c.thinking === "boolean") out.thinking = c.thinking;
   const mo = Number(c.maxOutput);
+  const mi = Number(c.maxInput);
+  if (Number.isFinite(mi) && mi >= 1_000 && mi <= 100_000_000) out.maxInput = Math.floor(mi);
   if (c.maxOutput != null && Number.isFinite(mo) && mo >= 256 && mo <= 10_000_000) out.maxOutput = Math.floor(mo);
   if (typeof c.tools === "boolean") out.tools = c.tools;
   return Object.keys(out).length ? out : null;
@@ -647,19 +649,22 @@ function capsOf(m) {
     }
   }
   if (typeof c?.thinking?.supported === "boolean") out.thinking = c.thinking.supported;
-  const max = m.max_input_tokens != null ? m.max_tokens : m.top_provider?.max_completion_tokens ?? m.max_completion_tokens;
-  return plainCaps({ ...out, ...(max != null ? { maxOutput: max } : {}) });
+  const max = m.max_output_tokens ?? m.top_provider?.max_completion_tokens ?? m.max_completion_tokens ?? (m.max_input_tokens != null ? m.max_tokens : null);
+  return plainCaps({ ...out, maxInput: m.max_input_tokens, maxOutput: max });
 }
 // The fields a provider's model listing uses for its context window, when it states one at all. OpenRouter and
 // LM Studio are the common ones; OpenAI's and Anthropic's listings carry nothing, which is why discovery also
 // leaves this empty. First field present wins; a value outside sane bounds is dropped, not trusted.
-const WINDOW_FIELDS = ["context_length", "max_model_len", "max_context_length", "max_input_tokens", "context_window"];
+const WINDOW_FIELDS = ["context_length", "max_model_len", "max_context_length", "context_window"];
 const windowOf = (m) => {
   if (!m || typeof m !== "object") return null;
   for (const f of WINDOW_FIELDS) {
     const n = Number(m[f]);
     if (Number.isFinite(n) && n >= 1000 && n <= 100_000_000) return n;
   }
+  // Anthropic lists its window as max_input_tokens beside max_tokens.
+  const n = Number(m.max_input_tokens);
+  if (m.max_tokens != null && Number.isFinite(n) && n >= 1000 && n <= 100_000_000) return n;
   return null;
 };
 

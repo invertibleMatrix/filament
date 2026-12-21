@@ -16,12 +16,15 @@ import { forAnotherMachine, modelsLentTo } from "../../../services/devices.js";
 import { ADDS_NOTHING_LINE, addsNothing } from "../../../core/conversation.js";
 
 /** @type {import("../context.js").Stage} */
-export async function route(ctx, { config, usage, health, liveAborts, agentAccount }) {
+export async function route(ctx, { config, usage, health, liveAborts, agentAccount, fallbackCall }) {
   const cfg = config();
   const { req, res, format, body, raw, pre, headers, requested, route } = ctx;
   // A held message belongs to the account chosen on the switch card. The loop carries that
   // choice on its first model call. Its outer session request only routes to the loop itself.
-  const reserved = pre?.api === "session" && !ctx.agent ? pre.switching?.reserved?.upstream : ctx.reservedUpstream;
+  const pin = ctx.agent ? null : pre?.api === "session" ? pre.fallbackPin : ctx.house && !pre ? fallbackCall?.(headers, body.model) : null;
+  if (pin && !pre) res.once("close", pin.release);
+  ctx.fallbackPin = pin;
+  const reserved = pin?.upstream || (pre?.api === "session" && !ctx.agent ? pre.switching?.reserved?.upstream : ctx.reservedUpstream);
   const failover = !reserved && cfg.rules.resilience?.failover === true;
   // A turn of a coding agent's own goes to the agent whose cycle it shows and to no other (dispatch's `ownCycle`): its
   // one candidate is that agent's place on the route, first or a backup, failover on or off — none where the route
@@ -42,7 +45,7 @@ export async function route(ctx, { config, usage, health, liveAborts, agentAccou
   const onRoute = providers.length ? providers : named;
   // A question follows the provider that actually answered, even when it was a backup.
   // Two entries for the same account may name different models. Never guess between them.
-  const parent = ctx.forkSettings ? onRoute.filter((c) => c.upstream === reserved) : null;
+  const parent = ctx.forkSettings && !pin ? onRoute.filter((c) => c.upstream === reserved) : null;
   const eligible = parent ? (parent.length === 1 ? parent : []) : reserved ? onRoute.slice(0, 1).filter((c) => c.upstream === reserved && c.upstream === route.upstream) : onRoute;
   const automatic = pre?.api === "session" ? pre.accountRoute : null;
   // A selected account is already ordered and checked. A health fallback

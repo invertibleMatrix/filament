@@ -50,6 +50,12 @@ const cfgOf = (change = () => {}) => {
 };
 
 describe("the weighers read a mode however it is named", () => {
+  test("a reset can pick the mode named in New chats start on", () => {
+    assert.equal(asksLess({ unset: ["model.name"] }), true);
+    for (const name of [null, "", "  "]) assert.equal(asksLess({ patch: { model: { name } } }), true);
+    assert.equal(asksLess({ patch: { model: { name: "plain" } } }), false);
+  });
+
   // (fails before: yes — a list was no string, so `namesMode(["coder/agent@bypassPermissions"])` was false, and the
   // sessions service kept `String(model)` of it: the name whole, mode and all)
   test("a model's name is weighed as the sessions service keeps it: a list of names, name by name", () => {

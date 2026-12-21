@@ -46,6 +46,7 @@ const workerTurn = async ({ unattended = "subagent", asker = null, permissions =
       root: tmpdir(),
       readerModel: "",
       maxTokens: 100,
+      task: unattended === "subagent",
       unattended,
       asker,
       call: async (/** @type {any} */ { body }) => {

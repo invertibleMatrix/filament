@@ -10,7 +10,7 @@
 // turn a fold kept (`rounds`): its earlier rounds folded, its newest whole.
 import { foldGroup, resultSummary, stubKey, VIEW_VERSION } from "../../core/fold.js";
 import { shortHash } from "../../core/hash.js";
-import { lazyOver } from "../../core/lazy.js";
+import { lazy, lazyOver } from "../../core/lazy.js";
 import { estimateTokens } from "../../core/tokens.js";
 import { callsMade } from "../../core/messages.js";
 import { TURN_BY, byOfTurn } from "../../core/turn-by.js";
@@ -31,6 +31,22 @@ export function personBlocksOf(t) {
 
 /** The shapes a turn renders at. `rounds` only an older fold's mark gives (its `cutAfter`): no form plans it. */
 export const SHAPES = Object.freeze(["raw", "rounds", "fold"]);
+
+/** A previous mark can keep a turn's newest rounds. A new fold folds those too.
+ * @param {any[]} turns @returns {{turn: any, shape: "fold"}[]} */
+export function foldMarksOf(turns) {
+  const rank = (/** @type {string} */ s) => SHAPE_RANK[/** @type {keyof typeof SHAPE_RANK} */ (s)] ?? 0;
+  return turns.filter(t => rank(compactedShapeOf(t) || "raw") < SHAPE_RANK.fold).map(turn => ({ turn, shape: "fold" }));
+}
+
+/** @param {any[]} turns @param {readonly {turn: any, shape: "fold"}[]} marks */
+export function marked(turns, marks) {
+  const by = new Map(marks.map((m) => [m.turn.turnId, m]));
+  return turns.map((t) => {
+    const m = by.get(t.turnId);
+    return m ? { ...t, meta: { ...(t.meta || {}), compacted: { shape: m.shape, id: 0, at: 0 } } } : t;
+  });
+}
 /** Only these tools' results are cleared by the loop's overflow recovery. */
 export const COMPACTABLE_TOOLS = Object.freeze(["read", "bash", "powershell", "grep", "glob", "web_fetch", "web_search", "edit", "write", "apply_patch"]);
 /** @param {string | undefined} name */
@@ -235,6 +251,15 @@ export function modelTurnsOf(bodies, bootAt, continuing = null) {
           ? [lazyOver(t, { final: { role: "assistant", content: CUT_OFF_LINE }, meta: { ...t.meta, cutOff: true } })]
         : t.meta?.retyped?.length ? [beforeRetry(t)] : [],
   );
+  for (const [i, t] of turns.entries()) {
+    if (!t.meta?.takenIn?.hash) continue;
+    const part = personBlocksOf(t);
+    const meta = part ? { ...t.meta, personBlocks: { start: part.start + 1, end: part.end + 1 } } : t.meta;
+    turns[i] = lazy(lazyOver(t, { meta }), "user", () => {
+      const content = t.user?.content;
+      return { role: "user", content: [{ type: "text", text: t.meta.takenIn.text }, ...(Array.isArray(content) ? content : [{ type: "text", text: String(content || "") }])] };
+    });
+  }
   if (!continuing && !turns.some((t) => t.meta?.switchFrom)) return turns;
 
   // Keep earlier work in place. The following turn carries the actual question.

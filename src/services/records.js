@@ -596,7 +596,7 @@ export class UsageStore extends EventEmitter {
 
   /**
    * @param {any} rec @param {any} patch @param {any} [upstreamTable]
-   * @param {{ billing?: "metered" | "plan", oneRequest?: boolean }} [opts]  how the model is billed at its upstream
+   * @param {{ billing?: "metered" | "plan", oneRequest?: boolean, upstream?: any }} [opts]  how the model is billed at its upstream
    *   (`billingFor`), metered when unsaid; `oneRequest`: the record's tokens are one model call's, whose prompt picks the
    *   card where a model has two by prompt length (`estimateCost`)
    */
@@ -656,7 +656,7 @@ export class UsageStore extends EventEmitter {
       const model = rec.upstreamModel || rec.model;
       const operatorPriced = priceSourceOf(model, upstreamTable) === "upstream";
       rec.listCost =
-        patch.listCost != null ? patch.listCost : rec.estimatedTokens && !operatorPriced ? null : estimateCost(model, rec.tokens, upstreamTable, { fast: rec.speed === "fast", flex: rec.speed === "flex", oneRequest: opts.oneRequest === true });
+        patch.listCost != null ? patch.listCost : rec.estimatedTokens && !operatorPriced ? null : estimateCost(model, rec.tokens, upstreamTable, { upstream: opts.upstream, servedTier: rec.servedTier, fast: rec.speed === "fast", flex: rec.speed === "flex", oneRequest: opts.oneRequest === true });
       rec.billing = opts.billing === "plan" ? "plan" : "metered";
       if (!("cost" in patch)) rec.cost = rec.estimatedTokens ? null : rec.billing === "plan" ? 0 : rec.listCost;
     }

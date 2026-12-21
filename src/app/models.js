@@ -118,7 +118,7 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
     const sent = r
       ? renderUpstreamModel(r.upstreamModel, parseModelSuffix(n).base, r.captures || []) || n
       : n;
-    return contextWindowFor(sent, up?.pricing, up ? discoveredWindows(up.id) : null, agentWindowOf(up, sent));
+    return contextWindowFor(sent, up?.pricing, up ? discoveredWindows(up.id) : null, agentWindowOf(up, sent), up);
   }
   /** @param {boolean} force  the dashboard's Refresh; every other caller passes false and is served from disk */
   async function cfgForModels(force) {

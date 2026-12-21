@@ -345,10 +345,11 @@ describe("agents at work: the profile kept, failures by kind, sessions let go of
   // (fails before: yes — chats that shared one agent session and were swept together sent its close once each)
   test("a session two swept chats shared is closed once", async () => {
     const n = sent().length;
+    const before = new Set(app.acp.convs.values());
     await ok("ground/sw#sess_old1", "sweep-a", [{ role: "user", content: "swept first" }]);
     await ok("ground/sw#sess_old1", "sweep-b", [{ role: "user", content: "swept second" }]);
     const pid = sent().slice(n).find((c) => c.method === "session/resume" && c.sessionId === "sess_old1")?.pid;
-    for (const c of app.acp.convs.values()) if (c.sessionId === "sess_old1" && app.acp.procs.get(c.procKey)?.child?.pid === pid) c.lastUsed = 0;
+    for (const c of app.acp.convs.values()) if (c.sessionId === "sess_old1" && !before.has(c)) c.lastUsed = 0;
     assert.equal(app.acp.sweep(Date.now()), 2, "both idle chats are dropped");
     // The next session in the same process: every close the sweep sent reaches the agent before it.
     await ok("ground/sw", "after-sweep", [{ role: "user", content: "after the sweep" }]);

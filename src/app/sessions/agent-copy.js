@@ -7,17 +7,80 @@
 // model call: the summary as the copy's head, and the turn it fell in from the compaction on (`copyTurns`,
 // compaction.js). Where it hands none over, the copy starts at its cut all the same, with a pointer in the summary's
 // place (the lead's X12 A). The archive keeps every turn whole, for the page, the search and memory.
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 import { EARLIER_WORDS } from "../../adapters/agents/compactions.js";
 import { MESSAGE_HEAD } from "../../adapters/agents/context.js";
 import { placeKeptIn } from "../../core/kept-marks.js";
 import { ownCompactionKey } from "../../core/pointer.js";
 import { TURN_BY, byOfTurn } from "../../core/turn-by.js";
 import { authoredParts, stripReminders, textOf } from "../../core/wire/flatten.js";
-import { threadShows } from "../../services/memory/import/codex.js";
+import { claudeCodeReader, CLAUDE_CODE_ROOT } from "../../services/memory/import/claude-code.js";
+import { codexReader, CODEX_ROOT, rolloutOf, threadShows } from "../../services/memory/import/codex.js";
+import { readLines } from "../../services/memory/import/sink.js";
 import { ownAfter, sessionSince } from "./agent-line.js";
-import { activeCompactions, compactionHead, ofCopyAlone, ownStart, pointerLine, windowFrom } from "./compaction.js";
+import { activeCompactions, afterOwnCompaction, compactionHead, ofCopyAlone, ownStart, pointerLine, turnTranscript, windowFrom } from "./compaction.js";
 import { personBlocksOf } from "./shapes.js";
 import { modelTurnsOf } from "./shapes.js";
+
+/** A resumed session's record, under the account that opened it. @param {string} root @param {string} session */
+async function claudeFile(root, session) {
+  for (const dir of await readdir(root, { withFileTypes: true })) {
+    if (!dir.isDirectory()) continue;
+    const folder = join(root, dir.name);
+    const files = await readdir(folder, { withFileTypes: true });
+    const file = files.find(f => f.isFile() && f.name === session + ".jsonl");
+    if (file) return join(folder, file.name);
+  }
+  return null;
+}
+
+/** Read before the new prompt goes to the agent. A sealed or unreadable cut must never expose the turns behind it.
+ * @param {{ codex: boolean, home?: string, session: string, by: string }} o */
+export async function takenWindow({ codex, home, session, by }) {
+  const file = codex ? await rolloutOf(home ? join(home, "sessions") : CODEX_ROOT, session)
+    : await claudeFile(home ? join(home, "projects") : CLAUDE_CODE_ROOT, session);
+  if (!file) return null;
+  const reader = codex ? codexReader() : claudeCodeReader();
+  /** @type {any[]} */
+  let turns = [];
+  let n = 0;
+  let cuts = 0;
+  for await (const { line } of readLines(file)) {
+    if (line == null) return null;
+    for (const t of reader.push(line)) turns.push({ ...t, n: ++n });
+    if (reader.s.compactions.length !== cuts) {
+      cuts = reader.s.compactions.length;
+      const cut = reader.s.compactions.at(-1);
+      turns = turns.filter(t => t.n >= (cut.kept?.turn ?? cut.toTurn + 1));
+    }
+  }
+  for (const t of reader.end()) turns.push({ ...t, n: ++n });
+  const cut = reader.s.compactions.at(-1);
+  if (reader.s.sessionId !== session || (cut && !cut.text)) return null;
+  const parts = cut ? [cut.text] : [];
+  for (const t of turns) {
+    const mark = cut?.kept?.turn === t.n ? cut.kept : cut?.during === t.n ? cut : null;
+    const active = mark ? afterOwnCompaction(t, { detail: { by, cutAfter: mark.cutAfter } }) : t;
+    parts.push(turnTranscript(active));
+  }
+  return parts.join("\n\n");
+}
+
+/** @param {{ archive: any, at: any, upstream: string, by: string, session: string, codex: boolean, home?: string }} o */
+export async function takeIn({ archive, at, upstream, ...source }) {
+  const { by, session } = source;
+  const text = await takenWindow(source).catch(() => null);
+  if (text != null) {
+    if (text) {
+      const { hash } = archive.putMessage("system", { role: "system", content: `[Earlier conversation in the resumed ${by} session]\n${text}\n[End of earlier conversation]` });
+      archive.mergeTurnMeta(at.turn, { takenIn: { hash, upstream, session } });
+    }
+    return;
+  }
+  // The chat's earlier turns are not in this session. Attaching it never compacts any of them.
+  archive.mergeMeta(at.chain, { takenIn: { by, upstream, session, turn: at.turn, during: at.turnN, head: archive.newestCompactionId(at.chain, "harness") } });
+}
 
 /** @typedef {NonNullable<Awaited<ReturnType<typeof threadShows>>>} ThreadShows */
 /** @typedef {import("../../services/memory/import/codex.js").ThreadWords} ThreadWords */

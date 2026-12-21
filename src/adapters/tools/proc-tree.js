@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readdirSync, renameSync, statSync, utimesSync, w
 import { homedir } from "node:os";
 import { join, win32 } from "node:path";
 import { durationWords } from "../../core/text.js";
+import { JOB, jobLine } from "./agent-job.js";
 
 /**
  * The type: `Rows` prints the table, a process a line (`id`, its parent's, when it was made in ms since 1970, its
@@ -199,7 +200,7 @@ public static class FilamentProcTree {
  * are UTF-8 (a .NET message in another language comes through), and a fault is said on its error output, never in
  * Windows' crash dialog.
  */
-const MAIN = String.raw`
+const MAIN = JOB + String.raw`
 public static class FilamentProcTreeMain {
   static long[] Longs(string s) {
     if (s.Length == 0) return new long[0];
@@ -214,6 +215,7 @@ public static class FilamentProcTreeMain {
     var o = new System.IO.StreamWriter(System.Console.OpenStandardOutput(), utf8);
     var err = new System.IO.StreamWriter(System.Console.OpenStandardError(), utf8);
     try {
+      if (args.Length == 3 && args[0] == "agent") return FilamentAgentJob.Run(int.Parse(args[1]), args[2]);
       o.Write("loaded\n");
       o.Flush();
       if (args.Length == 2 && args[0] == "rows") o.Write(FilamentProcTree.Rows(args[1] == "1"));
@@ -482,6 +484,30 @@ function startMake(dir) {
 export function makeHelperSoon() {
   if (process.platform !== "win32" || helperFile || making || Date.now() < helperDown.until) return;
   void startMake(helperDir());
+}
+
+/** The first start can precede the helper build. In that case compile just the launch type for this call.
+ * The command is passed as data and never inserted in PowerShell source.
+ * @param {{file: string, args: string[]}} spec @param {Record<string, string>} env */
+export function agentLaunch(spec, env) {
+  if (process.platform !== "win32" || Date.now() < helperDown.until) return { ...spec, env };
+  makeHelperSoon();
+  const program = /^cmd\.exe$/i.test(spec.file) ? win32.join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe") : spec.file;
+  const line = jobLine(program, spec.args);
+  const file = helperFile || join(helperDir(), HELPER_NAME);
+  if (existsSync(file)) return { file, args: ["agent", String(process.pid), line], env };
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "Add-Type -TypeDefinition @'",
+    "using System; using System.Text; using System.Runtime.InteropServices;",
+    JOB,
+    "'@",
+    "$line = $env:FILAMENT_JOB_LINE",
+    "Remove-Item Env:FILAMENT_JOB_LINE",
+    `exit [FilamentAgentJob]::Run(${process.pid}, $line)`,
+  ].join("\n");
+  return { file: POWERSHELL(), args: ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+    env: { ...env, FILAMENT_JOB_LINE: line } };
 }
 
 /**

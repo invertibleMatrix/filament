@@ -80,6 +80,7 @@
  * @property {(goal: import("../../services/memory/goal.js").Goal, drive: import("../../core/goal-drive.js").Drive) => string} [goalRoundProblem]  can the command start a round?
  * @property {(instructions: string | null) => string} [checkGoal]  an automatic round checks its instructions before dispatch
  * @property {import("../agent/subagents.js").Envelope[]} [wakeEnvelopes]  the cards whose letters this wake opened
+ * @property {(chain: string) => void} [ackCarried]  release the queued reports and letters once the archive holds them
  * @property {import("../../core/wire/flatten.js").PersonBlocks | null} [personBlocks]  the person's words in a mixed message
  * @property {import("../acp-turn.js").AgentDelivery} [agentDelivery]  the session's queue receipt for the first prompt
  * @property {number} [switchFrom]  the turn whose unanswered message this switch carries
@@ -93,6 +94,7 @@
  *   its settings say it now, in tokens of the window its agent's line is drawn from, read at each of the agent's steps
  *   (adapters/agents/acp/room-step.js); null where no window is known
  * @property {import("../sessions/account-route.js").AccountRoute} [accountRoute]  the chat's automatic choice, local to this send
+ * @property {import("../sessions/fallback-pins.js").Pin | null} [fallbackPin]
  * @property {import("../../core/routing.js").WorkerSpeed} [workerSpeed]  for this worker message alone, outside the chat’s settings and prompt
  * @property {SwitchHook | null} [switching]  a session turn's: the change of its chat's model or effort made while it
  *   runs (sessions/service.js `switchHook`, the owner's of 12-05)
@@ -208,6 +210,7 @@
  *   it is (internal-call.js `sentThrough`): the keeper that weighs the body's blocks by what the blocks they copy
  *   weighed (tokens.js `namedCopies`); null for any other request
  * @property {string | null} [reservedUpstream]  only this upstream may take a round carrying a held message
+ * @property {import("../sessions/fallback-pins.js").Pin | null} [fallbackPin]
  * @property {WeakRef<object>} [forkSettings]  connection and routing settings of a side question's parent
  * @property {import("../agent/request-history.js").InspectPrompt} [inspectPrompt]
  * @property {(body: any) => void} [onStanding]

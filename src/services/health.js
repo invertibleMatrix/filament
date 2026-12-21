@@ -423,10 +423,11 @@ export class HealthBoard {
       case "least_cost": {
         const cost = (c) => {
           const m = modelFor ? modelFor(c) : c.upstreamModel;
+          const upstream = (cfg?.upstreams || []).find((u) => u.id === c.upstream);
           const p = estimateCost(
             m,
             { input: 1000, output: 1000 },
-            (cfg?.upstreams || []).find((u) => u.id === c.upstream)?.pricing || null,
+            upstream?.pricing || null, { upstream },
           );
           return p == null ? Number.POSITIVE_INFINITY : p;
         };

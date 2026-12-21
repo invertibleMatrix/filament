@@ -56,6 +56,7 @@ import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hook
  *   modelId: string | null, mode: string, title: string | null, seenUserTurns: number | null, policy: string | null,
  *   effort?: string | null, context?: { used: number, size?: number } | null, placed?: { at: number, hash: string, items?: string[], blocks?: string[] },
  *   unconfirmed?: string, wakeDue?: boolean, lostThread?: string,
+ *   toolsChain?: string, toolsBy?: any, toolsNoSpace?: boolean, toolsLeftOut?: boolean,
  *   given?: import("../context.js").ContextState, toolsGraph?: boolean, toolsMemory?: boolean, toolsReport?: boolean, toolsAsksLead?: string, toolsLaunch?: string, toolsVisuals?: boolean, toolsArtifacts?: boolean, toolsThread?: boolean, toolsFlow?: boolean, toolsBrowser?: boolean, toolsSkills?: boolean, toolsSpace?: boolean, toolsOffNamed?: string[], toolsMcp?: string, toolsShape?: string | null, toolsDoor?: import("../../../core/ports.js").McpDoor | null,
  *   sessionPurpose?: "chat" | "worker" | "job", mcpToken?: string | null, basedOn?: number, before?: any, made?: boolean, fresh?: boolean, partial?: boolean, harness?: boolean,
  *   instructed?: import("../context.js").ContextState["sys"],
@@ -1908,7 +1909,7 @@ export class CodexBridge extends TurnBridge {
    */
   summarizes(where) {
     const conv = this.convs.get(this.#chatKey(where));
-    if (!conv || owes(conv) || !this.#ownAt(conv, where.upstream) || moveFor(conv, where.base ?? null).move !== "stay") return null;
+    if (!conv || owes(conv, where.takenIn) || !this.#ownAt(conv, where.upstream) || moveFor(conv, where.base ?? null).move !== "stay") return null;
     return codexProfile(this.#versionAt(where.upstream)).sessions.fork ? "fork" : null;
   }
   /**
@@ -2400,7 +2401,7 @@ export class CodexBridge extends TurnBridge {
       cwd: c.cwd,
       upstream: { id: c.upstreamId, name: c.upstreamId, acp: this.latestAcp.get(c.upstreamId) || {} },
       native: false,
-      chain: turn?.toolsAt?.chain ?? null,
+      chain: turn?.toolsAt?.chain ?? c.toolsChain ?? null,
       // The conversation's key at Filament's MCP door, the one the thread's answers are kept whole under (s6 g-results).
       results: turn?.toolsAt?.door ?? null,
       turnId: live?.toolsAt?.turn ?? null,
@@ -2417,10 +2418,10 @@ export class CodexBridge extends TurnBridge {
       skills: c.toolsSkills === true,
       // The sub-agent, and a card without the Space, as its newest turn says them: the token the thread opened with
       // goes as it opens (the bug hunt of 11-08: its calls were nobody's, and the Space its card has none of given).
-      by: turn?.toolsAt?.by ?? null,
-      ...(turn?.toolsAt?.space === false ? { space: false } : {}),
+      by: turn?.toolsAt?.by ?? c.toolsBy ?? null,
+      ...(turn?.toolsAt?.space === false || c.toolsNoSpace ? { space: false } : {}),
       // A chat Memory settings leave out, as its newest turn says: none of memory's tools.
-      leftOut: turn?.toolsAt?.leftOut === true,
+      leftOut: turn?.toolsAt?.leftOut === true || c.toolsLeftOut === true,
       // A caller that reaches its own project's sessions alone, as its newest turn says; with none to place the caller
       // (a restart, a turn ended long ago), unsaid: Filament's server keeps memory's tools to the project then.
       ...(turn ? { confined: turn.toolsAt?.confined === true } : {}),
@@ -2968,6 +2969,12 @@ export class CodexBridge extends TurnBridge {
     // What Codex read itself of the instruction files (k5b): a new thread read them now; one loaded again keeps what it
     // read as it started.
     ownRead(conv.given, context, started ? "new" : opened ? "load" : null);
+    if (turn.toolsAt?.chain) {
+      conv.toolsChain = String(turn.toolsAt.chain);
+      conv.toolsBy = turn.toolsAt.by ?? null;
+      conv.toolsNoSpace = turn.toolsAt.space === false;
+      conv.toolsLeftOut = turn.toolsAt.leftOut === true;
+    }
     readingFor(conv, context);
     const has = givenTools({ graph: conv?.toolsGraph === true, launch: !!conv?.toolsLaunch, skills: conv?.toolsSkills === true, thread: conv?.toolsThread === true });
     // In the words for its own sub-agents as the thread holds them, on or off (`CODEX_OWN_AGENTS_OFF`).

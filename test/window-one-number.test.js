@@ -124,7 +124,7 @@ test("the Compact response wins before a queued turn starts and a late preview c
   const previews = [];
   const { paintMeter, compactAsk, compactionUndone } = lift([
     "paintMeter", "meterRecords", "meterBack", "compactAsk", "placeCompaction", "undoOnlyOn", "compactionUndone",
-    "previewKeyOf", "previewCache", "bustPreview",
+    "previewKeyOf", "previewCache", "previewEpoch", "bustPreview",
   ], {
     ...history, ...context, composer, state: { currentId: "c" }, chatOf: () => chat, sessionChat: () => chat,
     opening: new WeakSet(), POPPED: "", plainPreview: () => new Promise(resolve => previews.push(resolve)),
@@ -174,7 +174,7 @@ test("a move to another reader waits beside the meter: its window held until the
   const asked = [];
   /** @type {(r: any) => void} */
   let answer = () => {};
-  const { paintMeter } = lift(["paintMeter", "meterRecords", "meterBack", "weighMove", "previewKeyOf", "previewCache"], {
+  const { paintMeter } = lift(["paintMeter", "meterRecords", "meterBack", "weighMove", "previewKeyOf", "previewCache", "previewEpoch"], {
     ...history, ...context, composer, state: { currentId: "c" }, chatOf: () => chat, sessionChat: () => chat,
     opening: new WeakSet(), POPPED: "", plainPreview: () => new Promise(resolve => previews.push(resolve)),
     api: (/** @type {string} */ path) => (asked.push(path), new Promise(resolve => { answer = resolve; })),

@@ -5,8 +5,7 @@
 // takes 2 ms took 469 ms behind one preview, and a running turn's stream stalled with it. The preview now lets the
 // event loop in between compositions. The app runs in this process, so the test's own timer cannot fire while the
 // server is blocked: without the yields, the state request is not even sent until the preview is over.
-// It goes a quarter into a preview as long as one measured first, so it lands while the compositions run however fast
-// the machine (a fixed 20 ms landed at a 28 ms preview's end).
+// Send it during the first read. A repeat can now be answered from the archive without composing the turns again.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -15,7 +14,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { compose } from "../src/app/sessions/compose.js";
-import { removeDirs } from "./helpers/wait.js";
+import { gate, removeDirs, until } from "./helpers/wait.js";
 
 const TURNS = 20;
 const reply = (/** @type {number} */ n) => `Answer ${n}. ${"The reply goes over what the file says, line by line, at some length. ".repeat(1200)}`;
@@ -29,18 +28,21 @@ let root;
 /** @type {string} */
 let id;
 
+const open = (/** @type {string | undefined} */ dataDir = undefined) => startApp({
+  keep: true, dataDir,
+  memory: true,
+  configure: (cfg) => {
+    cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
+    cfg.routes = [{ match: "brain-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
+    cfg.memory.autopilot = { enabled: false };
+    cfg.memory.capture = { turns: true, learn: false };
+  },
+});
+
 before(async () => {
   root = mkdtempSync(join(tmpdir(), "filament-preview-yields-"));
   up = await fakeUpstream((call) => (call.kind === "anthropic" ? anthropicReply(reply(call.n), { model: "brain-model" }) : undefined));
-  shim = await startApp({
-    memory: true,
-    configure: (cfg) => {
-      cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
-      cfg.routes = [{ match: "brain-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
-      cfg.memory.autopilot = { enabled: false };
-      cfg.memory.capture = { turns: true, learn: false };
-    },
-  });
+  shim = await open();
   const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "brain-model" } });
   assert.equal(r.status, 200, await r.clone().text());
   id = (await r.json()).id;
@@ -60,7 +62,15 @@ after(async () => {
 });
 
 // (fails before: the state request waited behind every composition and finished after the preview)
-test("a request that arrives while the widgets' preview composes is answered before the preview ends", async () => {
+test("a request that arrives while the widgets' preview composes is answered before the preview ends", async (t) => {
+  const archive = shim.app.memory.archive;
+  assert.ok(archive);
+  const started = gate();
+  const read = archive.previewParts.bind(archive);
+  t.mock.method(archive, "previewParts", (chat, recipe) => {
+    started.open();
+    return read(chat, recipe);
+  });
   let previewDone = 0;
   let stateDone = 0;
   const ask = () => shim.api(`/api/sessions/${encodeURIComponent(id)}/compose?dry=1&compaction=1`).then(async (r) => {
@@ -69,11 +79,8 @@ test("a request that arrives while the widgets' preview composes is answered bef
     previewDone = performance.now();
     return pv;
   });
-  const started = performance.now();
-  await ask();
-  const took = previewDone - started;
   const preview = ask();
-  await new Promise((r) => setTimeout(r, took / 4));
+  await Promise.race([started.promise, preview.then(() => assert.fail("no history measurement began"))]);
   const state = shim.api("/api/state").then(async (r) => {
     assert.equal(r.status, 200);
     await r.text();
@@ -83,6 +90,42 @@ test("a request that arrives while the widgets' preview composes is answered bef
   assert.equal(pv.turns, TURNS, "the preview composed the whole session");
   assert.ok(pv.compaction?.methods, "with the compactor's plan");
   assert.ok(stateDone < previewDone, `the state request finished ${Math.round(stateDone - previewDone)} ms after the preview; it should have gone first`);
+});
+
+test("the first cold preview keeps each form across a restart and agrees with an uncached draft", async (test) => {
+  const path = `/api/sessions/${id}/compose?dry=1&compaction=1`;
+  const read = async (fresh = false) => {
+    const r = await shim.api(path + (fresh ? "&prompt=1&form=words,fold,fold%2B2,plain" : ""));
+    assert.equal(r.status, 200);
+    const { current, forms, compaction } = await r.json();
+    delete current.prompt;
+    // The cache lifetime passes while requests run. The writer and every figure still have to agree.
+    if (compaction.writers?.cache) delete compaction.writers.cache.leftMs;
+    return { current, forms, compaction };
+  };
+  const first = await read();
+  assert.deepEqual(first, await read(true));
+  const dir = shim.dataDir;
+  await shim.stop();
+  shim = await open(dir);
+  assert.ok(shim.app.memory.archive);
+  const db = shim.app.memory.archive.db;
+  const saved = () => db.prepare("SELECT stamp FROM preview_weights WHERE chain_id = ?").get(id)?.stamp;
+  const stamp = saved();
+  assert.ok(stamp, "the measurements survived restart");
+  const writes = test.mock.method(shim.app.memory.archive, "keepPreviewWeights");
+  const again = await read();
+  assert.equal(writes.mock.callCount(), 0, "the first ask after restart reused the previous computation");
+  assert.deepEqual(again.current, first.current);
+  assert.deepEqual(again.forms, first.forms);
+  assert.deepEqual(again, await read(true));
+  const t = await shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "one more", stream: false } });
+  assert.equal(t.status, 200, await t.text());
+  await until(() => saved() !== stamp, "the next turn prepared before the next question");
+  const next = await read();
+  assert.equal(writes.mock.callCount(), 1, "the completed turn was weighed once");
+  assert.notEqual(first.current.historyTokens, next.current.historyTokens);
+  assert.deepEqual(next, await read(true));
 });
 
 // The unit under every one of them: a composition lets the event loop in before it starts. Node runs setImmediate

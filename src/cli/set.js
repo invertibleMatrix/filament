@@ -145,11 +145,13 @@ export async function runSet(client, r) {
   const changes = Array.isArray(done?.changes) ? done.changes : [];
   const c = changes.find((x) => x.path === path);
   const held = done?.flat && path in done.flat ? done.flat[path] : undefined;
-  const lines = !c
-    ? [unset ? `${path} is not set for ${place.words}; nothing was written.` : `${path} is already ${shown(path, change.patch[path])} for ${place.words}; nothing was written.`]
-    : unset
-      ? [`${path} is no longer set for ${place.words} (it was ${shown(path, c.from)})${held !== undefined ? `: it follows the layers below again, ${shown(path, held)}` : ""}.`, place.takes]
-      : [`${path} is ${shown(path, c.to)} for ${place.words} (it was ${shown(path, c.from)}).`, place.takes];
+  const lines = unset && path === "model.name" && held && place.kind === "chat"
+    ? [`This chat ${c ? "now uses" : "keeps"} ${shown(path, held)}.`, ...(c ? [place.takes] : [])]
+    : !c
+      ? [unset ? `${path} is not set for ${place.words}; nothing was written.` : `${path} is already ${shown(path, change.patch[path])} for ${place.words}; nothing was written.`]
+      : unset
+        ? [`${path} is no longer set for ${place.words} (it was ${shown(path, c.from)})${held !== undefined ? `: it follows the layers below again, ${shown(path, held)}` : ""}.`, place.takes]
+        : [`${path} is ${shown(path, c.to)} for ${place.words} (it was ${shown(path, c.from)}).`, place.takes];
   // A turn running in the chat: the switch it may follow, answered step with --now, else said.
   const sw = place.kind === "chat" && SWITCH_KNOBS.includes(path) ? await runningSwitch(client, String(flagValue(r.flags, "chat")), { now, carry: carry || null, sideModel: sideModel || null, path, wrote: done, said: lines[0] }) : null;
   return { lines: [...lines, ...(sw?.lines || [])], json: { place: place.kind, setting: path, changed: !!c, ...(c ? { from: c.from ?? null, to: c.to ?? null } : {}), ...(sw ? { switch: sw.json } : {}) } };

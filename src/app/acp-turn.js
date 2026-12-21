@@ -72,7 +72,7 @@ import { ownArtifactsMadeLine } from "./agent/prompt.js";
 import { SHIM, workerAsker, workerNote, workerStatus, workerWords } from "./agent-worker.js";
 import { callsOf, countCalls, endedOf } from "../services/memory/outcomes.js";
 import { followedBody, joinTurns, ownTurnsOf } from "./agent-followon.js";
-import { followOwnCompaction, ownCounted } from "./sessions/agent-copy.js";
+import { followOwnCompaction, ownCounted, takeIn } from "./sessions/agent-copy.js";
 import { switchedInTurnLine } from "./sessions/switch-question.js";
 import { summarizeExchanges, ASSUMED_WINDOW, FORK_SUMMARY_INSTRUCTION } from "./sessions/compactor.js";
 import { activeCompactions, sideLineMostNow, sideLineOf, standingHead, summaryLead, summaryOfReply } from "./sessions/compaction.js";
@@ -611,6 +611,7 @@ export function createAcpTurn(deps) {
     // `claude-code/sonnet#3716601d`: continue the agent's own session whose id starts with that text.
     /** @type {string | null} */
     const resumeSessionId = sessionPurpose === "chat" ? sent.resume : null;
+    let attached = "";
     // `cursor/composer-2.5@plan`: the part after @ selects the agent mode for this turn (and the rest of the session).
     /** @type {string | null} */
     let modeOverride = sent.mode;
@@ -4842,6 +4843,14 @@ export function createAcpTurn(deps) {
         // handed over (sw-quiet), or in the task graph of the block its compaction owed, which says it as this start does.
         const given = [...(ev.facts?.given?.recall || []), ...(ev.facts?.given?.held || [])];
         whereGiven = !!whereAtStart && (given.includes(WHERE_BLOCK) || ((switched || (owes && !seededStart && !!owedBack?.graph)) && given.includes(OPEN_BLOCK)));
+        if (chatTurn && mem?.prep?.turn && ev.sessionId && (attached === ev.sessionId || (resumeSessionId && ev.facts?.resumed))) {
+          const agent = agentKey(upstream);
+          const codex = agent === "codex";
+          const home = codex ? launchEnv.CODEX_HOME : launchEnv.CLAUDE_CONFIG_DIR;
+          if (codex || agent === "claude-code" || (ev.rawMessages && home)) {
+            return Promise.resolve(opened).then(() => takeIn({ archive: memory.archive, at: mem.prep, upstream: upstream.id, by: agentName, session: ev.sessionId, codex, home }));
+          }
+        }
         return opened;
       }
       // A graph task's report, given through Filament's tool (AC6-1): its run's end hands it on.
@@ -6381,6 +6390,7 @@ export function createAcpTurn(deps) {
         return;
       }
       localReply = answer.reply;
+      attached = answer.attached || "";
       if (answer.note) localNote = answer.note;
       if (answer.intro) onEvent({ type: "text", text: answer.intro });
       if (answer.body) body = answer.body;
@@ -6981,7 +6991,7 @@ export function createAcpTurn(deps) {
       stoppedBy = { by: String(m.from || "harness"), forced };
       const n = run.agent?.counts().tools || 0;
       // Whose stop it was: a worker's lead, Filament once another attempt at its brief won (TG2-D53), or the developer.
-      const { who, what } = whoseStop(m.from);
+      const { who, what } = whoseStop(m.from, { task: !!host });
       const note = `(Filament: ${who} ${forced ? "force-stopped" : "stopped"} this ${what} after ${n} tool call${n === 1 ? "" : "s"}${m.text ? ` — "${String(m.text).slice(0, 400)}"` : ""}; ${collector.agentChars ? "what was finished is above" : "no reply had been written yet"}.)`;
       events.publish(topic, { type: "notice", kind: "stop", text: note, ...(m.text ? { quoted: true } : {}) });
       collector.breakBlock();

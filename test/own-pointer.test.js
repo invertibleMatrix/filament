@@ -753,7 +753,7 @@ describe("through the app, on Codex", () => {
     shim = await startApp({
       configure: (cfg) => {
         cfg.upstreams = [
-          { id: "cx", name: "Codex", type: "codex", acp: { command: NODE, args: [CODEX], env: { FAKE_CODEX_CALLS: heard, FAKE_CODEX_TICK_DIR: ticks }, cwdDefault: projDir, permissions: "allow-all" } },
+          { id: "cx", name: "Codex", type: "codex", acp: { command: NODE, args: [CODEX], env: { FAKE_CODEX_CALLS: heard, FAKE_CODEX_TICK_DIR: ticks, CODEX_HOME: join(root, "take-in") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "cc", name: "Claude Code (agent via ACP)", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close", FAKE_ACP_LOG: join(root, "claude.jsonl") }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           // An agent that says none of its compactions, as Gemini CLI compressed its history.
           { id: "qt", name: "Quiet (agent via ACP)", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_SESSION_CAPS: "resume,close" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
@@ -1552,6 +1552,38 @@ describe("through the app, on Codex", () => {
   };
   /** The thread each of Codex's turns went to, oldest first. */
   const threads = () => codexCalls().filter(c => c.method === "turn/start").map(c => String(c.params?.threadId || ""));
+
+  for (const [sealed, prior] of [[true, false], [true, true], [false, false]]) test(`taking in a Codex thread with a ${sealed ? "sealed" : "readable"} summary ${prior ? "in an existing chat" : "in a new chat"} before switching away`, async () => {
+    const first = await open("cx/gpt-6-astra");
+    await say(first, "the original work");
+    const session = threads().at(-1);
+    assert.ok(session);
+    const record = rollout(session).ask("behind-the-cut").say("old").done()
+      .compact(sealed ? "" : "the brief remains").ask("post-cut request").say("post-cut answer").done();
+    const folder = join(root, "take-in", "sessions");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, `rollout-${session}.jsonl`), record.text());
+    const id = await open("cx/gpt-6-astra");
+    if (prior) await say(id, "different history only in this chat");
+    await say(id, "/resume " + session);
+    assert.equal(threads().at(-1), session);
+    await pick(id, "m-1");
+    if (sealed) {
+      const asked = await send(id, "continue here");
+      assert.equal(asked.status, 409, asked.text);
+      const q = asked.body.switchQuestion;
+      assert.deepEqual([q.handoff?.way, q.handoff?.holds, q.suggested], ["self", true, "handoff"]);
+      assert.match(q.sealed, /resumed Codex session/);
+      const made = await shim.api(`${at(id)}/compact`, { method: "POST", body: { way: "self", by: "last" } });
+      assert.equal(made.status, 200, await made.clone().text());
+    }
+    const sent = await send(id, "continue here", { sendAsIs: true });
+    assert.equal(sent.status, 200, sent.text);
+    const prompt = JSON.stringify(up.received.at(-1)?.body?.messages);
+    assert.doesNotMatch(prompt, /behind-the-cut/);
+    if (prior) assert.match(prompt, /different history only in this chat/);
+    assert.match(prompt, sealed ? /the original work/ : /the brief remains.*post-cut request.*post-cut answer/);
+  });
   /** Settings › Experimental › Ask before compacting, for one test. @param {boolean} on */
   const askCompaction = async (on) => {
     const set = await shim.api("/api/config/fields", { method: "PATCH", body: { set: { "experimental.askCompaction": on } } });

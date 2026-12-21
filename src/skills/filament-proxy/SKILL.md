@@ -104,7 +104,11 @@ A coding agent's account is under Settings › Coding agents instead, and every 
 - In **Library › Accounts & limits**, the person uses **Set order** for one coding agent. The first
   connection is primary. The model picker opens the same editor. **Save order** applies to all chats on
   Automatic. **Check again** previews the choice. **Use automatic** opts in this chat. Choose **Use manual** to leave
-  the order. The order never authorizes a different model, effort, Codex Speed or worker profile.
+  the order. A login row keeps the model and tuning. A model row can change the model and effort.
+- `filament fallback show --json` reads the full order. `filament fallback preview <chat> --json` checks
+  the next choice without sending a prompt. Preview edits with `filament fallback add <connection> [model] [effort]`,
+  `filament fallback move <row> <to>` or `filament fallback remove <row>`. Positions start at 1. An approved
+  order change can be saved with `--yes`. Payment approval is separate and expires within an hour.
 - Run `filament agents order codex --json` for the connections and saved order. Substitute the agent ID.
   Preview `filament agents order codex set <first-id> <next-id>` with the complete list. Other changes
   use `return on|off`, `denied stop|skip`, `paid block|review` or `disable` in place of `set …`.

@@ -102,6 +102,24 @@ describe("a chat whose agent gives no cache numbers", () => {
     assert.doesNotMatch(String(spec.title?.()), /0%|warm|cold/i);
   });
 
+  // An unpriced metered call has a price the person can set. A plan with no list figure still has no known cost.
+  test("Spend offers the metered model that needs a price even after switching, and flags a partial total", () => {
+    const missing = { model: "actual-model", upstream: "api-a", reason: "price" };
+    const usage = { usd: 0, requests: 1, unpriced: 1, missing };
+    /** @type {any[]} */
+    const opened = [];
+    const widget = spendWidget(ctxOf(settingsOf(usage, null), { openModelPricing: (/** @type {any} */ at) => opened.push(at) }), io);
+    assert.ok(chipOf(widget).shown());
+    assert.equal(widget.state(), "Unpriced · Set price");
+    const card = cardOf(widget);
+    assert.match(textOf(card), /actual-model/);
+    card.querySelector("inst-link").dispatch("click");
+    assert.deepEqual(opened, [missing]);
+    usage.requests++;
+    usage.usd = 0.25;
+    assert.equal(widget.state(), "$0.25 + unpriced");
+  });
+
   // (fails before: yes — "$0.00", where every request of the chat was unpriced: its agent's plan paid, and nothing said what)
   test("shows no Spend chip while none of its requests has a price: the total is not known, never $0.00", () => {
     const spec = spendWidget(ctxOf(settingsOf(CURSOR_USAGE, null), { turns: () => CURSOR_TURNS, live: () => agentLive() }), io);

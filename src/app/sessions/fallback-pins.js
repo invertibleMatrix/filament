@@ -1,0 +1,62 @@
+// @ts-check
+import { fallbackRows } from "../../core/fallback-order.js";
+import { placeOfName, readModelName } from "../../core/model-caps.js";
+import { isAgentUpstream } from "../../core/schema.js";
+import { localEndpoint } from "../../services/account-payments.js";
+import { rowProblem } from "./fallback.js";
+
+/** @typedef {{ upstream: string, current: () => boolean, release: () => void }} Pin */
+
+/** The session owns one slot through every round. Calls crossing the loopback listener carry the chat on
+ * Filament's private headers. A summary outside the turn has to take its own slot.
+ * @param {{ config: () => any, payments: ReturnType<typeof import("../../services/account-payments.js").createAccountPayments>,
+ *   marker: (id: string) => any }} deps */
+export function createFallbackPins({ config, payments, marker }) {
+  const active = new Map();
+  const base = (cfg, name) => readModelName(cfg, String(name).replace(/^agent\//, "")).base;
+  /** @returns {Pin | null} */
+  function take(id, row, turn) {
+    const cfg = config();
+    if (!row?.model) return null;
+    const up = placeOfName(cfg, base(cfg, row.model))?.up;
+    if (isAgentUpstream(up) && up.id === row.upstream) return null;
+    const { upstream } = row;
+    const listed = fallbackRows(cfg).some((r) => r.upstream === upstream && r.model === row.model);
+    const ready = listed && !rowProblem(cfg, row);
+    const paid = !localEndpoint(up);
+    const slot = ready && paid ? payments.reserve(upstream, "metered") : null;
+    let released = false;
+    const pin = {
+      upstream,
+      current: () => !released && ready && config() === cfg && (!paid || !!slot?.current()),
+      release() {
+        released = true;
+        slot?.release();
+        if (active.get(id)?.pin === pin) active.delete(id);
+      },
+    };
+    if (turn && pin.current()) active.set(id, { row, pin, cfg });
+    return pin;
+  }
+  return {
+    start: (id, row) => take(id, row, true),
+    /** @returns {Pin | null} */
+    call(headers, name) {
+      const id = headers["x-filament-chain"] || headers["x-filament-memory-for"];
+      if (!id) return null;
+      const held = active.get(id);
+      const cfg = held?.cfg || config();
+      const summary = headers["x-filament-memory-purpose"] === "compact" || headers["x-filament-fork"] === "compaction";
+      if (!held && !summary && !headers["x-filament-fork"]) return null;
+      const row = held?.row || marker(id)?.row;
+      if (!row?.model) return null;
+      if (base(cfg, name) === base(cfg, row.model) ||
+          placeOfName(cfg, base(cfg, name))?.up?.id === row.upstream) {
+        if (held) return { ...held.pin, release() {} };
+        return take(id, row, false);
+      }
+      const writer = summary && fallbackRows(cfg).find((r) => r.model && base(cfg, r.model) === base(cfg, name));
+      return writer ? take(id, writer, false) : null;
+    },
+  };
+}

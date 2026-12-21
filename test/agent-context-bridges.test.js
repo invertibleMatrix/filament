@@ -1738,6 +1738,9 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     const url = String(heard("cx-sub", "thread/start").at(-1)?.params.config["mcp_servers.filament"].url);
     const ctx = bridge.contextForMcpToken(url.split("/").pop() || "");
     assert.deepEqual([ctx?.conv?.sessionId != null, ctx?.chain, ctx?.by, ctx?.space], [true, "ch_2", by, false]);
+    bridge.sweepTurns(Date.now() + 31 * 60_000);
+    const idle = bridge.contextForMcpToken(url.split("/").pop() || "");
+    assert.deepEqual([idle?.chain, idle?.turnId, idle?.by, idle?.space], ["ch_2", null, by, false]);
   });
 
   // The owner's word of 11-02: a sub-agent compacts at the lower of 400K and 85% of its window. Codex takes it as its own

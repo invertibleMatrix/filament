@@ -253,7 +253,7 @@ describe("Filament's side of a coding agent's results", () => {
       turn.finish({}, null);
       bridge.turns.delete("s1");
       const later = /** @type {any} */ (bridge.contextForMcpToken("tok1"));
-      assert.deepEqual([later.chain, later.privacyChain, later.redact], [null, "c9", null]);
+      assert.deepEqual([later.chain, later.privacyChain, later.redact], ["c9", "c9", null]);
     } finally {
       bridge.shutdown();
     }

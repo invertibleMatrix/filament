@@ -5,11 +5,14 @@
 // knob. With no chain (memory off, or a global-only read) the document is the global layer alone, and the reads return
 // the global answers. The goal stays on the chain's meta: it is state about the session, not a setting.
 import { isDeepStrictEqual } from "node:util";
+import { placeOfName, readModelName } from "../../core/model-caps.js";
+import { listedWhole } from "../../core/routing.js";
 import { writePromptSettings } from "./prompt-settings.js";
-import { applyPatch, chainBeneath, flatten, globalLayer, resolveChainSettings, resolveSettings } from "../session-settings.js";
+import { applyPatch, chainBeneath, flatten, globalLayer, resolveChainSettings, resolveSettings, sessionMetaOf } from "../session-settings.js";
 
 /**
  * @param {{
+ *   agentCards?: { find: (tag: string) => any } | null,
  *   archive: () => any,
  *   archiveWhy: () => string,
  *   config: () => any,
@@ -17,7 +20,8 @@ import { applyPatch, chainBeneath, flatten, globalLayer, resolveChainSettings, r
  * }} deps — read live: the archive opens and closes with memory, the config is the store's current object.
  */
 export class SessionPolicies {
-  constructor({ archive, archiveWhy, config, now }) {
+  constructor({ archive, archiveWhy, config, now, agentCards = /** @type {{ find: (tag: string) => any } | null} */ (null) }) {
+    this.agentCards = agentCards;
     this.archive = archive;
     this.archiveWhy = archiveWhy;
     this.config = config;
@@ -51,8 +55,32 @@ export class SessionPolicies {
     const ch = this.archive().getChain(String(chainId || ""));
     if (!ch) throw new Error("no such session");
     const head = this.archive().chainHead(ch.id);
-    const beneath = head ? chainBeneath(this.archive(), this.config(), head) : null;
-    const r = applyPatch(this.archive().chainSettings(ch.id) || {}, { patch, unset }, { at: "session", beneath });
+    const cfg = this.config();
+    const beneath = head ? chainBeneath(this.archive(), cfg, head) : null;
+    const layer = this.archive().chainSettings(ch.id) || {};
+    let r = applyPatch(layer, { patch, unset }, { at: "session", beneath });
+    // No lower layer can set model.name. Take the new-chat choice at reset time, or keep this chat's last
+    // model. A card's unset releases the pin to its own backing list.
+    const reset = unset.includes("model.name") || r.changes.some((c) => c.path === "model.name" && !String(c.to || "").trim());
+    if (!r.errors.length && head?.native && reset) {
+      const tag = sessionMetaOf(r.layer);
+      const backed = tag && this.agentCards?.find(tag)?.models?.length;
+      const pick = String(cfg.ui?.newChatModel || "").trim();
+      const inner = pick.replace(/^agent\//, "");
+      const place = inner ? placeOfName(cfg, inner) : null;
+      const offered = place?.up && place.route.listed !== false &&
+        !place.up.hiddenModels?.some((id) => id.toLowerCase() === place.sent.toLowerCase()) &&
+        (place.route.match === inner || listedWhole(cfg, readModelName(cfg, inner).base));
+      const name = backed ? null : offered ? pick : layer.model?.name || ch.model;
+      const set = flatten(patch);
+      const gone = unset.filter((p) => p !== "model.name");
+      if (name) set["model.name"] = name;
+      else {
+        delete set["model.name"];
+        gone.push("model.name");
+      }
+      r = applyPatch(layer, { patch: set, unset: gone }, { at: "session", beneath });
+    }
     if (!r.errors.length && r.changes.length)
       writePromptSettings(this.archive(), this.config(), ch.id, r.layer && Object.keys(flatten(r.layer)).length ? r.layer : null);
     return r;

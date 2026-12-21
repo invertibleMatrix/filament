@@ -212,3 +212,36 @@ export function orderWithout(fo, ids) {
  * `goOn`, or the chat's own consent (`model.accountRecovery`) given before the one order. @param {any} cfg @param {any} session the chat's own layer
  */
 export const goesOnAfterCut = (cfg, session) => cfg?.sessions?.fallbackOrder?.goOn === true || session?.model?.accountRecovery === true;
+
+/**
+ * @typedef {FallbackRow & { reason?: string | null, unknown?: boolean, paid?: boolean, allowed?: boolean,
+ *   at?: number, until?: number | null }} FallbackChoice
+ * @typedef {{ kind: "skip" | "hold" | "ask" | "stay" | "back" | "move", row: FallbackChoice | null }} FallbackDecision
+ */
+
+/**
+ * Each choice has already been checked on its own connection. An unknown reading can neither displace a working
+ * pick nor take over from one. A timer can lift an API wall once, never a coding agent's plan limit.
+ * @param {{ current: FallbackChoice, rows: FallbackChoice[], excluded?: boolean, unattended?: boolean, then?: string,
+ *   goBack?: boolean, back?: FallbackChoice | null, since?: number, lifted?: boolean, bounced?: boolean }} step
+ * @returns {FallbackDecision}
+ */
+export function walkFallback(step) {
+  if (step.excluded) return { kind: "skip", row: null };
+  const { current, back, unattended } = step;
+  const pending = (/** @type {FallbackChoice} */ row) => row.paid && !row.allowed;
+  if (back && step.goBack !== false && !back.reason && !back.unknown && !pending(back) &&
+      ((back.at ?? 0) > (step.since ?? 0) || (step.lifted && !step.bounced)))
+    return { kind: "back", row: back };
+  if (current.unknown) return { kind: "hold", row: null };
+  if (!current.reason) {
+    if (!pending(current)) return { kind: "stay", row: current };
+    if (!unattended) return { kind: "ask", row: current };
+  }
+  for (const row of step.rows) {
+    if (row.reason || row.unknown || (pending(row) && unattended)) continue;
+    if (step.then === "ask" || pending(row)) return { kind: unattended ? "hold" : "ask", row };
+    return { kind: "move", row };
+  }
+  return { kind: "hold", row: null };
+}

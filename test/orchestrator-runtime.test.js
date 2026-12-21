@@ -338,6 +338,12 @@ describe("Orchestrator runtime end-to-end on Filament's native loop", () => {
     const s = await (await shim.api(`/api/sessions/${encodeURIComponent(created.id)}/settings`)).json();
     assert.equal(s.effective.model.meta, "architect");
     assert.equal(s.effective.model.name, "brain-b");
+    const reset = await patchSession(created.id, { model: { name: null } });
+    assert.equal(reset.status, 200, await reset.clone().text());
+    assert.equal((await reset.json()).effective.model.name, "brain-arch");
+    await patchSession(workerId, { model: { name: "brain-b" } });
+    const worker = await patchSession(workerId, { model: { name: null } });
+    assert.equal((await worker.json()).effective.model.name, "brain-b", "a card without its own list keeps the model");
   });
 
   test("cache-safe persona lifecycle on native loop: Turn 1 injects once, Turn 2 silent, switch to Bug Hunter enforces read-only + clamps sub-agents, exit sends cleared block", async () => {
@@ -618,6 +624,58 @@ describe("Orchestrator runtime end-to-end on Filament's native loop", () => {
     await runTurn(id, "Follow the reviewer up");
     assert.equal(results.length, 1, results.join(" | "));
     assert.equal(/edits files and this session is read-only/.test(results[0]), false, results[0]);
+  });
+
+  test("an orchestrator's Builder copy cannot change the loop's list of the default Builder's permissions", async () => {
+    const copy = await shim.api("/api/agents", { method: "POST", body: { from: "builder", tag: "build-copy" } });
+    assert.equal(copy.status, 200, await copy.clone().text());
+    const card = await shim.api("/api/agents", { method: "POST", body: {
+      meta: true, tag: "builder-host", name: "Manager", goodFor: "Delegates", thinks: "Delegate.", may: "edit",
+      models: ["brain-main1"], workers: { ask: ["build-copy"], parallelize: true },
+    } });
+    assert.equal(card.status, 200, await card.clone().text());
+    const level = await shim.api("/api/agents/builder", { method: "PUT", body: { may: "read" } });
+    assert.equal(level.status, 200, await level.clone().text());
+    try {
+      const made = await createSession({ settings: { model: { meta: "builder-host" }, loop: { permissions: "auto" } } });
+      const { id } = await made.json();
+      let listed = "";
+      let tried = false;
+      let result = "";
+      brain = (call) => {
+        if (isSubCall(call)) {
+          if (!tried) {
+            tried = true;
+            return reply([toolUse("attempt", "write", { path: "builder-blocked.txt", content: "nope" })], "tool_use");
+          }
+          result = JSON.stringify(call.body.messages.at(-1));
+          return said("Read.");
+        }
+        if (listed) return said("Done.");
+        listed = JSON.stringify(call.body);
+        return reply([toolUse("launch", "agent", { subagent_type: "builder", description: "Inspect", prompt: "Read note.txt" })], "tool_use");
+      };
+      await runTurn(id, "Inspect note.txt");
+      assert.match(listed.match(/Who Filament's agent tool launches now.{0,160}/)?.[0] || "", /builder \(the default\): read-only/);
+      assert.match(result, /read-only/i);
+      assert.equal(existsSync(join(root, "builder-blocked.txt")), false);
+      let asked = false;
+      let called = false;
+      brain = (call) => {
+        if (isSubCall(call)) {
+          called = true;
+          return said("Read.");
+        }
+        if (asked) return said("Done.");
+        asked = true;
+        return reply([toolUse("copy", "agent", { saved_agent: "build-copy", description: "Inspect", prompt: "Read note.txt" })], "tool_use");
+      };
+      await runTurn(id, "Inspect the note again");
+      assert.ok(called, "the orchestrator can still ask the copy by its saved tag");
+    } finally {
+      const reset = await shim.api("/api/agents/builder", { method: "PUT", body: { may: null } });
+      assert.equal(reset.status, 200, await reset.clone().text());
+    }
   });
 
   test("live 6-step worker-model precedence and workers.ask: meta.byCard (including live backing ''), meta.workers, chat session pool override, chat byCard override", async () => {

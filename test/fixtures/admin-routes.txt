@@ -59,6 +59,7 @@ GET /api/env-pass
 GET /api/events
 GET /api/exec/*
 GET /api/failover
+GET /api/fallback-order
 GET /api/features
 GET /api/files/dirs
 GET /api/files/mentions
@@ -171,6 +172,7 @@ GET /api/sessions/*/browser
 GET /api/sessions/*/browser/shot
 GET /api/sessions/*/commands
 GET /api/sessions/*/compose
+GET /api/sessions/*/fallback
 GET /api/sessions/*/flows
 GET /api/sessions/*/flows/*
 GET /api/sessions/*/flows/*/boxes/*
@@ -543,6 +545,7 @@ PUT /api/account-priorities/*
 PUT /api/agents/*
 PUT /api/config
 PUT /api/env-pass/*
+PUT /api/fallback-order
 PUT /api/mcp-servers/*/*
 PUT /api/memory/import/prefs
 PUT /api/model-routes

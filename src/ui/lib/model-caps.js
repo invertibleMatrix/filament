@@ -8,7 +8,7 @@
 // elements take the page's `h`; the one that asks the server takes its `api`.
 
 /** The row fields the sheet owns — core/model-caps.js's CAP_FIELDS (a page never imports core). */
-export const TUNE_FIELDS = Object.freeze(["efforts", "effortDefault", "fast", "fastMultiplier", "fastParams", "flex", "flexMultiplier", "flexParams", "thinking", "windows", "windowMultipliers", "contextTokens", "maxOutputTokens", "tools"]);
+export const TUNE_FIELDS = Object.freeze(["efforts", "effortDefault", "fast", "fastMultiplier", "fastParams", "flex", "flexMultiplier", "flexParams", "thinking", "windows", "windowMultipliers", "contextTokens", "maxInputTokens", "maxOutputTokens", "tools"]);
 export const LEVELS = Object.freeze(["low", "medium", "high", "xhigh", "max"]);
 /** @type {Record<string, string>} */
 export const LEVEL_WORDS = { none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
@@ -109,7 +109,7 @@ export const fmtPrice = (v) => (v == null || v === "" ? "–" : `$${Number(v) % 
  * rules travel — never its key. `clear()` after a Refresh list. `families`: the answer also lists the upstream's
  * families over every name it offers, the hidden ones too (a page ticks them from its own lists), and with no names
  * asked, a card for each family's lead.
- * @param {(path: string, o?: any) => Promise<any>} api @param {{ families?: boolean, model?: string }} [opts]
+ * @param {(path: string, o?: any) => Promise<any>} api @param {{ families?: boolean, model?: string, pricingAt?: string }} [opts]
  */
 export function capsLoader(api, opts = {}) {
   const families = opts.families === true;
@@ -124,7 +124,7 @@ export function capsLoader(api, opts = {}) {
     if (hit) return hit;
     if (cache.size > 40) cache.clear();
     /** @type {Promise<CapsAnswer>} */
-    const p = api("/models/caps", { method: "POST", body: { upstream, names, ...(families ? { families: true } : {}), ...(opts.model ? { model: opts.model } : {}) } })
+    const p = api("/models/caps", { method: "POST", body: { upstream, names, ...(families ? { families: true } : {}), ...(opts.model ? { model: opts.model, ...(opts.pricingAt ? { pricingAt: opts.pricingAt } : {}) } : {}) } })
       .then((/** @type {any} */ r) => ({ byId: new Map((r.models || []).map((/** @type {any} */ m) => [m.id, m])), errors: r.errors || [], agent: !!r.agent, families: Array.isArray(r.families) ? r.families : null, upstream: r.upstream }))
       .catch((/** @type {any} */ e) => ({ byId: /** @type {Map<string, any>} */ (new Map()), errors: /** @type {string[]} */ ([]), agent: false, families: null, error: String(e?.message || e) }));
     cache.set(key, p);
@@ -202,6 +202,8 @@ export function capChips(h, entry, opts = {}) {
   /** @type {number[]} */
   const wins = windowChoices(w);
   if (wins.length && opts.window !== false) out.push(chip(h, wins.map((n) => windowWithCost(w, n)).join(" · "), w.via === "name" ? "name" : caps.window.source, `Context windows a session may choose: ${wins.map((n) => n.toLocaleString("en-US")).join(", ")} tokens${w.via === "name" ? " — each a model id of its own" : ""}`, "", row("windows")));
+  const mi = caps.maxInput;
+  if (mi?.tokens && (mi.source === "operator" || mi.source === "endpoint")) out.push(chip(h, `in ${winWords(mi.tokens)}`, mi.source, `Input ceiling: ${tokens(mi.tokens)}`, "", row("maxInputTokens")));
   const mo = caps.maxOutput;
   if (mo?.tokens && (mo.source === "operator" || mo.source === "endpoint")) out.push(chip(h, `out ${winWords(mo.tokens)}`, mo.source, `Output ceiling: ${tokens(mo.tokens)} (sessions without their own max_tokens use it)`, "", row("maxOutputTokens")));
   if (caps.tools?.available === false) out.push(chip(h, "no tools", caps.tools.source, "Takes no tools: Filament's agent answers on it in words only and memory offers it none", "muted", row("tools")));

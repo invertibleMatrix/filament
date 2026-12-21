@@ -2982,7 +2982,7 @@ const transcript = createTimeline(shell.convFrame, {
   // The card's ways: the session's plan — the one cached preview, or one weighed with the side model picked on the
   // card — each way with what it leaves, costs and takes, the one the session chose or the cache favours recommended.
   askOptions: async (chat, ask, once) => {
-    if (sessionChat() !== chat || !chat.chainId) return null;
+    if (!chat.chainId || (sessionChat() !== chat && ask.kind !== "cold")) return null;
     /** @type {any} */
     let pv = null;
     try {
@@ -2994,10 +2994,11 @@ const transcript = createTimeline(shell.convFrame, {
     const plan = pv?.compaction;
     if (!plan?.native || !plan.methods) return null;
     // The card is about the message being sent: the agent of the model it goes to, as the composer has it.
-    const agentName = chosenAgent()?.agentName || "The agent";
+    const agentName = (sessionChat() === chat ? chosenAgent()?.agentName : ask.reads?.name) || "The agent";
     return {
       // What the chat sends ahead changed, on its own card or a cold one: a compaction of Filament's is recommended.
-      ways: askChoices({ plan, agent: !!plan.agent, agentName, now: Date.now(), chosen: sessionKind(chat.view), changed: ask.kind === "changed" || !!ask.changes?.length, model: ask.kind === "model", fresh: ask.kind === "cold" && !!ask.fresh, small: !!ask.small, allowed: ask.ways }),
+      ways: askChoices({ plan, agent: !!plan.agent, agentName, now: Date.now(), chosen: sessionKind(chat.view), changed: ask.kind === "changed" || !!ask.changes?.length, model: ask.kind === "model", fresh: ask.kind === "cold" && !!ask.fresh, small: !!ask.small, allowed: ask.ways ?? (ask.kind === "cold" ? plan.resumeWays : null) }),
+      ...(!plan.agent ? { tokens: pv.current?.whole, usable: pv.current?.usable } : {}),
       // The card's sentence names the agent that makes room, or starts fresh from Filament's summary (U11).
       ...(plan.agent ? { agentName } : {}),
       writable: true,
@@ -4425,7 +4426,7 @@ const sessionChat = () => {
  * behind (the open Context section read "sends 55.4K now" after a turn that left 76K, live drive of 2026-10-11).
  * @param {any} c
  */
-const previewKeyOf = (c) => `${c.chainId}|${c.view?.settings?.hash || ""}|${(c.turns || []).length - (c.live ? 1 : 0)}|${previewCache.epoch}`;
+const previewKeyOf = (c) => `${c.chainId}|${c.view?.settings?.hash || ""}|${(c.turns || []).length - (c.live ? 1 : 0)}|${previewEpoch}`;
 /**
  * The compose preview, one cached answer per conversation state (Step 6 §2.2 Context/Strategies/Compaction;
  * `previewKeyOf`), so a settings write or a turn's end serves a fresh compose while an open popover keeps its figure
@@ -4433,40 +4434,34 @@ const previewKeyOf = (c) => `${c.chainId}|${c.view?.settings?.hash || ""}|${(c.t
  * the same answer.
  * @returns {Promise<any | null>}
  */
-function composePreview() {
-  const c = sessionChat();
+function composePreview(c = sessionChat()) {
   if (!c) return Promise.resolve(null);
   const key = previewKeyOf(c);
-  if (previewCache.key === key) {
-    if (previewCache.data) return Promise.resolve(previewCache.data);
-    if (previewCache.promise) return previewCache.promise;
-  }
-  previewCache.key = key;
-  previewCache.data = null;
+  const prior = previewCache.get(c);
+  if (prior?.key === key) return prior.promise;
   // A slow fetch that outlives its state (a turn ended, a setting moved) must not land its answer under the
   // newer key — the guard holds the cache to the state it was asked for.
-  const asked = key;
   // The compactor's plan rides the one preview (HarnessV3-Compaction §6): every way of making room, weighed.
-  previewCache.promise = /** @type {Promise<any>} */ (api(`/sessions/${encodeURIComponent(String(c.chainId))}/compose?dry=1&compaction=1`))
-    .then((p) => { if (previewCache.key === asked) previewCache.data = p; return p; })
-    .catch((e) => { if (previewCache.key === asked) previewCache.promise = null; throw e; });
-  return previewCache.promise;
+  const promise = api(`/sessions/${encodeURIComponent(String(c.chainId))}/compose?dry=1&compaction=1`)
+    .catch((e) => { if (previewCache.get(c)?.promise === promise) previewCache.delete(c); throw e; });
+  previewCache.set(c, { key, promise });
+  return promise;
 }
-/** @type {{ key: string, promise: Promise<any> | null, data: any | null, epoch: number }} */
-const previewCache = { key: "", promise: null, data: null, epoch: 0 };
+/** @type {WeakMap<object, { key: string, promise: Promise<any> }>} */
+const previewCache = new WeakMap();
+let previewEpoch = 0;
 
 /**
  * The compose preview without the compactor's plan, one per conversation state (`previewKeyOf`): what the Next request
- * pane weighs — the parts, the window, the line and the turns. The plan weighs every way of making room, which takes a
- * long chat over a minute (220 turns: 85 s, against 0.6 s without it); the pane needs none of it, so it takes the full
- * preview where that has landed for the state, else this one.
+ * pane weighs — the parts, the window, the line and the turns. Share the card's request if it has already started.
  * @returns {Promise<any | null>}
  */
 function plainPreview() {
   const c = sessionChat();
   if (!c) return Promise.resolve(null);
   const key = previewKeyOf(c);
-  if (previewCache.key === key && previewCache.data) return Promise.resolve(previewCache.data);
+  const full = previewCache.get(c);
+  if (full?.key === key) return full.promise;
   if (plainCache.key === key && plainCache.promise) return plainCache.promise;
   plainCache.key = key;
   plainCache.promise = /** @type {Promise<any>} */ (api(`/sessions/${encodeURIComponent(String(c.chainId))}/compose?dry=1`))
@@ -4483,7 +4478,7 @@ const plainCache = { key: "", promise: null };
  * @returns {Promise<any | null>}
  */
 function onceWeighed(chat, once) {
-  return once?.model ? api(`/sessions/${encodeURIComponent(String(chat.chainId))}/compose?dry=1&compaction=1&onceModel=${encodeURIComponent(once.model)}`) : composePreview();
+  return once?.model ? api(`/sessions/${encodeURIComponent(String(chat.chainId))}/compose?dry=1&compaction=1&onceModel=${encodeURIComponent(once.model)}`) : composePreview(chat);
 }
 
 /**
@@ -4586,8 +4581,7 @@ function addLine(line) {
 }
 
 function bustPreview() {
-  previewCache.epoch++;
-  previewCache.data = null;
+  previewEpoch++;
 }
 
 /** @type {import("./widgets/registry.js").WidgetContext} */
@@ -4605,14 +4599,15 @@ const widgetContext = {
   sessionRow: (id) => (state.sessions || []).find((/** @type {any} */ s) => s.id === id) || null,
   openPage: (page) => { window.open(`/ui/index.html#${page}`, "_blank", "noopener"); },
   // The open chat's model, a new chat's too, which has one before its first message: the sheet needs no session.
-  openModelPricing: () => {
+  openModelPricing: (missing) => {
     if (viewOnlyPage()) return void toast(VIEW_ONLY_REFUSED, "err");
     const c = chatOf(state.currentId);
-    const modelOf = () => composer.modelName() || c?.model || "";
+    const modelOf = () => missing?.model || composer.modelName() || c?.model || "";
     const model = modelOf();
     const at = location.hash;
     void openModelPricing({
       model,
+      upstream: missing?.upstream,
       models: state.models,
       current: () => chatOf(state.currentId) === c && location.hash === at && modelOf() === model,
       toast,
@@ -8497,7 +8492,7 @@ async function readySession(chat, { title = "", opens = false, why = noRefusal()
 function readyAway(chat, why) {
   const refuse = refuserOf(why);
   if (!chat.chainId) return (refuse("this chat has no session yet", false), null);
-  if (!chat.model) return (refuse("this chat has no model to answer it", false), null);
+  if (!chat.model) return (refuse("this chat has no model. Open the chat and choose one in its message box", false), null);
   if (!chat.cwd) return (refuse("this chat has no project folder", false), null);
   chat.following = true;
   return { chat, model: chat.model };
@@ -9251,6 +9246,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   if (turn.liveLost) transcript.liveLost(turn, false);
   chat.live = null;
   letGoOfRun();
+  if (chat.chainId && turn.reply?.errorBody?.resumeQuestion?.why === "cold") void composePreview(chat).catch(() => {});
   // A frame left pending past the end: the stream stopped, so it measures now, for the speed the reply settles to.
   if (live.meterRaf) { cancelAnimationFrame(live.meterRaf); live.meterRaf = 0; measureNow(chat, live); }
   // A reply that carried the run's events but closed before its run-end (a dropped connection): the rest comes from

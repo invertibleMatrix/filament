@@ -22,6 +22,21 @@ export function normalizeModelForPricing(model) {
   return m;
 }
 
+// https://developers.openai.com/api/docs/models/gpt-6.3-astra
+const ASTRA = Object.freeze({
+  match: "gpt-6-3-astra",
+  contextTokens: 1_050_000, maxInputTokens: 922_000, maxOutputTokens: 128_000,
+  efforts: ["low", "medium", "high", "xhigh", "max"],
+  input: 8, cacheRead: 0.4, cacheWrite: 10, cacheWrite12h: 20, output: 40,
+  longPrompt: { over: 272_000, input: 16, cacheRead: 0.8, cacheWrite: 20, cacheWrite12h: 40, output: 60 },
+});
+
+/** A direct provider's facts never follow a model name onto a different connection. */
+export function directModel(up, model) {
+  if (up?.type !== "openai" || normalizeModelForPricing(model) !== ASTRA.match) return null;
+  return providerForBaseUrl(String(up.baseUrl || "").replace(/\/v1\/?$/i, ""))?.provider.id === "openai" ? ASTRA : null;
+}
+
 // The upstream's own price table wins when it has any match for the model; the built-ins are the fallback.
 // The context window for a model, from the same tables and the same longest-prefix rule as its price — with one
 // tier between them: a window the provider's own model listing stated (OpenRouter-style `context_length`),
@@ -169,14 +184,14 @@ function bracketWindow(model) {
  * @param {number | null} [named]
  * @returns {{ tokens: number | null, source: "operator" | "agent" | "endpoint" | "builtin" | null }}
  */
-export function contextWindowWithSource(model, upstreamTable = null, discovered = null, named = null) {
+export function contextWindowWithSource(model, upstreamTable = null, discovered = null, named = null, up = null) {
   const m = normalizeModelForPricing(model);
   const own = bestRow(upstreamTable, "contextTokens", m);
   if (own) return { tokens: own[1], source: "operator" };
   if (Number(named) >= 1000) return { tokens: Number(named), source: "agent" };
   const fromEndpoint = pickDiscoveredWindow(model, discovered);
   if (fromEndpoint) return { tokens: fromEndpoint, source: "endpoint" };
-  const said = bracketWindow(model);
+  const said = bracketWindow(model) || directModel(up, model)?.contextTokens;
   if (said) return { tokens: said, source: "builtin" };
   const builtin = bestRow(PRICING_DEFAULTS, "contextTokens", m);
   return builtin ? { tokens: builtin[1], source: "builtin" } : { tokens: null, source: null };
@@ -188,8 +203,8 @@ export function contextWindowWithSource(model, upstreamTable = null, discovered 
  * @param {number | null} [named]
  * @returns {number | null}
  */
-export function contextWindowFor(model, upstreamTable = null, discovered = null, named = null) {
-  return contextWindowWithSource(model, upstreamTable, discovered, named).tokens;
+export function contextWindowFor(model, upstreamTable = null, discovered = null, named = null, up = null) {
+  return contextWindowWithSource(model, upstreamTable, discovered, named, up).tokens;
 }
 /**
  * The model's maximum OUTPUT tokens with the tier it came from: the operator's table, then what the provider's own
@@ -200,18 +215,30 @@ export function contextWindowFor(model, upstreamTable = null, discovered = null,
  * @param {string} model @param {any} [upstreamTable] @param {unknown} [discovered]  the provider's figure for this model
  * @returns {{ tokens: number | null, source: "operator" | "endpoint" | "builtin" | null }}
  */
-export function maxOutputWithSource(model, upstreamTable = null, discovered = null) {
+export function maxOutputWithSource(model, upstreamTable = null, discovered = null, up = null) {
   const m = normalizeModelForPricing(model);
   const own = bestRow(upstreamTable, "maxOutputTokens", m);
   if (own) return { tokens: Math.floor(own[1]), source: "operator" };
   const d = Number(discovered);
   if (discovered != null && Number.isFinite(d) && d >= 256 && d <= 10_000_000) return { tokens: Math.floor(d), source: "endpoint" };
+  const limit = directModel(up, model)?.maxOutputTokens;
+  if (limit) return { tokens: limit, source: "builtin" };
   const builtin = bestRow(PRICING_DEFAULTS, "maxOutputTokens", m);
   return builtin ? { tokens: Math.floor(builtin[1]), source: "builtin" } : { tokens: null, source: null };
 }
 /** The output ceiling alone (null = not stated). @param {string} model @param {any} [upstreamTable] @param {unknown} [discovered] */
-export function maxOutputFor(model, upstreamTable = null, discovered = null) {
-  return maxOutputWithSource(model, upstreamTable, discovered).tokens;
+export function maxOutputFor(model, upstreamTable = null, discovered = null, up = null) {
+  return maxOutputWithSource(model, upstreamTable, discovered, up).tokens;
+}
+
+/** @returns {{ tokens: number | null, source: "operator" | "endpoint" | "builtin" | null }} */
+export function maxInputWithSource(up, model, discovered) {
+  const own = inputCeiling(model, up?.pricing);
+  if (own) return { tokens: own, source: "operator" };
+  const n = Number(discovered);
+  if (Number.isFinite(n) && n >= 1_000 && n <= 100_000_000) return { tokens: Math.floor(n), source: "endpoint" };
+  const tokens = directModel(up, model)?.maxInputTokens || null;
+  return { tokens, source: tokens ? "builtin" : null };
 }
 
 /**
@@ -355,7 +382,7 @@ function longPromptOf(row) {
  * reprices the model keeps them). A flex request (`opts.flex`, served on the flex tier) costs them times its
  * `flexMultiplier`; with none stated, the standard price. `opts.prompt`: one request's prompt in tokens (new input,
  * cache reads and cache writes), which takes the row's `longPrompt` card when it is longer than that card's `over`.
- * @param {string} model @param {any} [upstreamTable] @param {{ fast?: boolean, flex?: boolean, prompt?: number }} [opts]
+ * @param {string} model @param {any} [upstreamTable] @param {{ fast?: boolean, flex?: boolean, prompt?: number, upstream?: any, servedTier?: string }} [opts]
  * @returns {{ input: number, output: number, cacheRead: number, cacheWrite: number, cacheWrite12h?: number } | null}
  */
 export function priceCard(model, upstreamTable = null, opts = {}) {
@@ -364,11 +391,16 @@ export function priceCard(model, upstreamTable = null, opts = {}) {
   // the longest-prefix walk and silently price a model at $0. Keys may be spelled like the model (grok-4.6) or
   // normalised (grok-4-6).
   const pick = (/** @type {any} */ t) => (t ? pricedRowOf(m, t) : null);
-  const best = pick(upstreamTable) || pick(PRICING_DEFAULTS);
-  if (!best) return null;
-  const long = longPromptOf(best[1]);
-  const p = long && Number(opts.prompt) > Number(long.over) ? long : best[1];
-  const x = opts.fast ? fastMultiplierFor(model, upstreamTable)?.value || 1 : opts.flex ? flexMultiplierFor(model, upstreamTable)?.value || 1 : 1;
+  const own = pick(upstreamTable);
+  const direct = !own && directModel(opts.upstream, model);
+  const row = own?.[1] || direct || pick(PRICING_DEFAULTS)?.[1];
+  if (!row) return null;
+  const long = longPromptOf(row);
+  const p = long && Number(opts.prompt) > Number(long.over) ? long : row;
+  // Only the tier the provider confirms changes the direct model's rate.
+  if (direct && opts.servedTier && !["default", "standard", "priority"].includes(opts.servedTier)) return null;
+  const x = direct ? (opts.servedTier === "priority" ? 2 : 1)
+    : opts.fast ? fastMultiplierFor(model, upstreamTable)?.value || 1 : opts.flex ? flexMultiplierFor(model, upstreamTable)?.value || 1 : 1;
   const input = Number(p.input) || 0;
   // A cache price the row does not state is the input price — no discount is assumed. Billing those tokens at $0
   // made every request that read the cache look nearly free on a card that named only in and out.
@@ -386,11 +418,11 @@ export function priceCard(model, upstreamTable = null, opts = {}) {
  * @param {string} model @param {any} [upstreamTable]
  * @returns {("input" | "output" | "cacheRead" | "cacheWrite" | "cacheWrite12h")[]}
  */
-export function statedPricesOf(model, upstreamTable = null) {
+export function statedPricesOf(model, upstreamTable = null, upstream = null) {
   const m = normalizeModelForPricing(model);
-  const best = (upstreamTable && pricedRowOf(m, upstreamTable)) || pricedRowOf(m, PRICING_DEFAULTS);
-  if (!best) return [];
-  return /** @type {const} */ (["input", "output", "cacheRead", "cacheWrite", "cacheWrite12h"]).filter((f) => best[1][f] != null && Number.isFinite(Number(best[1][f])));
+  const row = pricedRowOf(m, upstreamTable)?.[1] || directModel(upstream, model) || pricedRowOf(m, PRICING_DEFAULTS)?.[1];
+  if (!row) return [];
+  return /** @type {const} */ (["input", "output", "cacheRead", "cacheWrite", "cacheWrite12h"]).filter((f) => row[f] != null && Number.isFinite(Number(row[f])));
 }
 
 /**
@@ -399,10 +431,10 @@ export function statedPricesOf(model, upstreamTable = null) {
  * @param {string} model @param {any} [upstreamTable]
  * @returns {"upstream" | "builtin" | null}
  */
-export function priceSourceOf(model, upstreamTable = null) {
+export function priceSourceOf(model, upstreamTable = null, upstream = null) {
   const m = normalizeModelForPricing(model);
   if (upstreamTable && pricedRowOf(m, upstreamTable)) return "upstream";
-  return pricedRowOf(m, PRICING_DEFAULTS) ? "builtin" : null;
+  return directModel(upstream, model) || pricedRowOf(m, PRICING_DEFAULTS) ? "builtin" : null;
 }
 
 /** How a request is paid for (Providers D7): per token at the card, or by a subscription whose card is its list price. */
@@ -436,12 +468,14 @@ export const billingFor = (model, upstream) => billingOf(model, upstream).billin
  * the row has two by prompt length (`longPrompt`); a sum of several (a turn's calls, a day's) says nothing of each
  * one's length and is priced at the standard card.
  * @param {string} model @param {any} tokens @param {any} [upstreamTable]
- * @param {{ fast?: boolean, flex?: boolean, oneRequest?: boolean, writesOnly?: boolean }} [opts]
+ * @param {{ fast?: boolean, flex?: boolean, oneRequest?: boolean, writesOnly?: boolean, upstream?: any, servedTier?: string }} [opts]
  */
 export function estimateCost(model, tokens, upstreamTable = null, opts = {}) {
   const prompt = opts.oneRequest ? (tokens.input || 0) + (tokens.cacheRead || 0) + (tokens.cacheWrite || 0) : 0;
-  const p = priceCard(model, upstreamTable, { fast: opts.fast, flex: opts.flex, prompt });
+  const p = priceCard(model, upstreamTable, { ...opts, prompt });
   if (!p) return null;
+  if (tokens.cacheWrite && directModel(opts.upstream, model) && priceSourceOf(model, upstreamTable) !== "upstream" &&
+      (Number(tokens.cacheWrite30m) || 0) + (Number(tokens.cacheWrite12h) || 0) !== Number(tokens.cacheWrite)) return null;
   const writes = cacheWriteCost(tokens, p);
   const rest = opts.writesOnly ? 0 :
     (tokens.input || 0) * p.input + (tokens.output || 0) * p.output + (tokens.cacheRead || 0) * p.cacheRead;

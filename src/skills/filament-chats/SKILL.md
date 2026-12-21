@@ -120,6 +120,8 @@ Open the desktop app or use `filament open`. Requests use the archive and chat s
   Changing engine or account starts a new turn with the selected history. On Anthropic's API, loop effort
   changes keep the cache on Opus 5.5, Sonnet 5.5 and Fable 5.2 (`rules.effort.inPlaceModels`).
   Use `filament set model.name <model> --chat <id> --now`. See **filament-coding-agents**.
+- **Use the default**, `/unset model.name` or `filament set model.name --unset --chat <id>` takes the model new chats
+  start on if available, else keeps the chat's model. A card with backing models goes back to its list.
 - Pending messages and pictures follow the approved switch in order. The bubble names the model. **Edit** or
   **Delete** until handoff. Weighing stops. If the turn ends first, held messages start the next turn there.
   Stop cancels. Use **Copy to draft** for unsent messages. Check the reply before retrying an unconfirmed send.

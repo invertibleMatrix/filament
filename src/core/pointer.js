@@ -90,9 +90,10 @@ export const ownRangeWords = (head, last) => {
  * The line a summary of Filament's says after its lead where it was written over a pointer (`pointed`: what that
  * pointer stood for, as the summary's row keeps it): those turns, and the work of the turn its cut fell in up to then
  * where the cut was known (`during`), are still not in the copy, and whose they are.
- * @param {{ by?: string | null, from: number, to: number, during?: number | null }} p
+ * @param {{ by?: string | null, from: number, to: number, during?: number | null, takenIn?: boolean }} p
  */
 export const pointedLine = (p) => {
+  if (p.takenIn) return `[Earlier context is held in the resumed ${p.by || "agent"} session.]`;
   const from = Number(p.from) || 1, to = Number(p.to) || 0;
   if (p.during == null) return `[Of the turns before it, ${gonePart(from, to, null)} not in this copy: ${p.by || "the agent"} compacted them in its own session and handed Filament no summary.]`;
   return `[Before it, ${gonePart(from, to, Number(p.during))} not in this copy: ${p.by || "the agent"} compacted its own context during turn ${p.during} and handed Filament no summary.]`;
@@ -102,9 +103,10 @@ export const pointedLine = (p) => {
  * What a move that carries a pointer leaves behind (the lead's reply to lt_bdb559f7): the turns it stood for stay in the
  * session of the agent that compacted them, which alone holds them, and the side moved to can only recall them from the
  * archive — as a switch's card and its turn's notes say it. Null where the pointer left nothing out.
- * @param {{ by?: string | null, from: number, to: number, during?: number | null }} p  what it left out (`pointedOf`)
+ * @param {{ by?: string | null, from: number, to: number, during?: number | null, takenIn?: boolean }} p  what it left out (`pointedOf`)
  */
 export const sealedWords = (p) => {
+  if (p.takenIn) return `Earlier context stays in the resumed ${p.by || "agent"} session`;
   const g = goneOf(Number(p.from) || 1, Number(p.to) || 0, p.during ?? null);
   return g ? `${g.what} stay${g.many ? "" : "s"} sealed in ${p.by || "the agent"}'s session and can only be recalled` : null;
 };

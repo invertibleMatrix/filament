@@ -14,13 +14,16 @@ import { shortHash } from "./hash.js";
  */
 export const FILAMENT = "filament";
 /**
- * Whose stop ended a run, and what it ended, as the run's last words say ("the agent stopped this task"): the
- * developer's turn; or a task that was another's to end — the agent's whose task graph dropped it (HarnessV3-TaskGraph
- * G2), Filament's own, or a team worker's lead's on a run kept from before Teams became orchestrators. The loop's and a
- * coding agent's turn say it alike. @param {string | null | undefined} from
+ * Whose stop ended a run, and what it ended, as the run's last words say ("the agent stopped this task"): a chat's turn,
+ * whoever stopped it; a sub-agent's run (`task`) is the developer's turn, or a task that was another's to end — the
+ * agent's whose task graph dropped it (HarnessV3-TaskGraph G2), Filament's own, or a team worker's lead's on a run kept
+ * from before Teams became orchestrators. The loop's and a coding agent's turn say it alike.
+ * @param {string | null | undefined} from @param {{ task?: boolean }} [o]
  */
-export const whoseStop = (from) =>
-  from === "lead" ? { who: "your team's lead", what: "task" } : from === "agent" ? { who: "the agent", what: "task" } : from === FILAMENT ? { who: "Filament", what: "task" } : { who: "the developer", what: "turn" };
+export const whoseStop = (from, { task = false } = {}) => {
+  const who = from === "lead" ? "your team's lead" : from === "agent" ? "the agent" : from === FILAMENT ? "Filament" : "the developer";
+  return { who, what: task && who !== "the developer" ? "task" : "turn" };
+};
 
 export const STEERING_HEAD = "Message from the developer, relayed by Filament";
 /**

@@ -10,7 +10,8 @@ import { heldGrant } from "../../services/devices.js";
 import { houseAuth } from "../../services/house.js";
 import { loopbackPost } from "../../services/loopback.js";
 import { parseModelSuffix } from "../../core/shaping.js";
-import { accountOrderView, isLogin, withAccountOrder } from "../../core/fallback-order.js";
+import { accountOrderView, fallbackOrderErrors, isLogin, withAccountOrder } from "../../core/fallback-order.js";
+import { rowProblem } from "../../app/sessions/fallback.js";
 import { parseAgentModel } from "../../app/agent/turn.js";
 import { callRoom, findUpstream, aggregateModels, placeAgentRoute, turnOnAgentRoute, maxOutputForModel } from "../../core/routing.js";
 import { withAgentWords } from "../../app/model-book.js";
@@ -18,7 +19,7 @@ import { isChatChoice, modelsThatAnswer } from "../../app/readiness.js";
 import { estimateBodyTokens, DEFAULT_OUTPUT_TOKENS } from "../../core/tokens.js";
 import { buildFamilies } from "../../core/model-families.js";
 import { capsAt, placeOfName, withoutOperatorCaps, CAP_FIELDS } from "../../core/model-caps.js";
-import { priceCard, priceSourceOf, rowFieldFor, statedPricesOf, billingOf } from "../../core/pricing.js";
+import { priceCard, priceSourceOf, directModel, rowFieldFor, statedPricesOf, billingOf } from "../../core/pricing.js";
 import { accountIsOff, isAgentUpstream, isMachineUpstream, UPSTREAM, UPSTREAM_TYPES } from "../../core/schema.js";
 import { PROVIDERS, OTHER_KINDS, inAddOrder, providerById, providerForBaseUrl, isOtherModel } from "../../core/providers.js";
 import { CURSOR_SDK_OFF, accountStyle, agentUpstream, agentRoute, agentKey, agentTitle, cursorSdkHeld, cursorSdkOn, installCommand, signInLine, seededOn, KNOWN_AGENTS } from "../../core/catalogues.js";
@@ -88,6 +89,12 @@ export function upstreamRoutes(a) {
    * @param {any} u
    */
   const listed = (u) => isAgentUpstream(u) && (u.enabled !== false || accountIsOff(u)) && !cursorSdkHeld(config.get(), u);
+  const fallbackView = (cfg) => {
+    const order = cfg.sessions.fallbackOrder;
+    return { order, rows: order.rows.map((row) => ({
+      ...row, reason: rowProblem(cfg, row), payment: a.payments?.view(row.upstream),
+    })) };
+  };
   /**
    * An agent upstream as the accounts' readers take it: its name as the pages show it, the agent it runs, whether its
    * program is on this computer (the picker offers none that isn't), the command that signs it in (the catalogue's, with
@@ -300,7 +307,11 @@ export function upstreamRoutes(a) {
         const base = await cfgForModels(false);
         const model = typeof body?.model === "string" ? body.model.trim() : "";
         const inner = parseAgentModel(model)?.model || model;
-        const target = model ? placeOfName(base, inner) : null;
+        // A call already booked may have used a backup, a route since changed, or a model now hidden.
+        const pricingAt = model && typeof body?.pricingAt === "string" ? body.pricingAt : "";
+        const target = pricingAt
+          ? { sent: model, up: base.upstreams.find((/** @type {any} */ u) => u.id === pricingAt) }
+          : model ? placeOfName(base, inner) : null;
         if (model && !target?.up) return sendJson(r.res, 404, { error: `No provider serves ${model}` });
         if (target?.up && draft?.id && draft.id !== target.up.id) return sendJson(r.res, 409, { error: `The provider for ${model} changed. Open Prices again.` });
         const id = String(target?.up?.id || draft?.id || body?.id || "");
@@ -342,18 +353,19 @@ export function upstreamRoutes(a) {
         const models = rows
           .filter((/** @type {any} */ m) => !want || want.has(m.id) || want.has(String(m.upstreamModel)))
           .map((/** @type {any} */ m) => {
-            const place = placeOfName(cfgX, target ? inner : m.id);
+            const place = pricingAt ? { up, sent: model, rules: undefined } : placeOfName(cfgX, target ? inner : m.id);
             if (!place) return { id: m.id, upstreamModel: m.upstreamModel, caps: null, fallback: null, offer: null };
             const f = famOf.get(m.id);
             // The price as the server reads it — the built-in API rates included, which the page cannot know itself. An
             // agent's too, with its source: the page shows an agent only a row someone wrote, as its records price it
             // (records.js; HarnessV3-FixRound decision 26).
-            const card = priceCard(place.sent, place.up?.pricing);
+            const card = priceCard(place.sent, place.up?.pricing, { upstream: place.up });
+            const over = directModel(place.up, place.sent)?.longPrompt.over;
             return {
               id: m.id,
               upstreamModel: m.upstreamModel,
               sent: place.sent,
-              price: card ? { ...card, source: priceSourceOf(place.sent, place.up?.pricing), stated: statedPricesOf(place.sent, place.up?.pricing) } : null,
+              price: card ? { ...card, source: priceSourceOf(place.sent, place.up?.pricing, place.up), stated: statedPricesOf(place.sent, place.up?.pricing, place.up), ...(over ? { longOver: over } : {}) } : null,
               // How it is billed (Providers P4), and how its provider is without any row's say — what the sheet's
               // "Like the provider" stands for.
               billing: { ...billingOf(place.sent, place.up), provider: billingOf(place.sent, place.up ? { ...place.up, pricing: null } : null).billing },
@@ -420,6 +432,34 @@ export function upstreamRoutes(a) {
         return sendJson(r.res, 200, { agents: await Promise.all((config.get().upstreams || []).filter(listed).map(agentRow)) });
       },
     ],
+    ["GET", "/fallback-order", (r) => sendJson(r.res, 200, fallbackView(config.get()))],
+    [
+      "PUT",
+      "/fallback-order",
+      async (r) => {
+        const body = await r.json();
+        const cfg = config.get();
+        if (!isDeepStrictEqual(body?.was, cfg.sessions.fallbackOrder))
+          return sendJson(r.res, 409, { error: "The Fallback order changed. Read it again before saving." });
+        const order = body?.order;
+        if (!Array.isArray(order?.rows)) return sendJson(r.res, 400, { error: "Give the rows in order." });
+        const next = structuredClone(cfg);
+        next.sessions.fallbackOrder = order;
+        const errors = fallbackOrderErrors(next);
+        if (errors.length) return sendJson(r.res, 400, { error: errors.join(" "), errors });
+        for (const row of order.rows) {
+          const reason = rowProblem(cfg, row);
+          if (reason) return sendJson(r.res, 400, { error: `${row.upstream} · ${reason}` });
+        }
+        try {
+          changeConfig(config, next);
+        } catch (/** @type {any} */ e) {
+          return sendJson(r.res, e.status || 500, { error: e.message });
+        }
+        a.events.publish("accounts", { type: "accounts" });
+        return sendJson(r.res, 200, fallbackView(config.get()));
+      },
+    ],
     [
       "PUT",
       "/account-priorities/:agent",
@@ -478,9 +518,9 @@ export function upstreamRoutes(a) {
       async (r) => {
         const body = await r.json();
         const id = r.params.id;
-        const u = agentOf(id);
-        if (!u || cursorSdkHeld(config.get(), u)) return sendJson(r.res, 404, { error: "No such active coding agent." });
-        if (a.payments.needsCheck(id, body?.review)) await logins.check(u);
+        const u = findUpstream(config.get(), id);
+        if (!u) return sendJson(r.res, 404, { error: "No such active connection." });
+        if (isAgentUpstream(u) && a.payments.needsCheck(id, body?.review)) await logins.check(u);
         if (!body?.review || a.payments.view(id).review !== body.review ||
             !Number.isSafeInteger(body.durationMs) || body.durationMs <= 0 || body.durationMs > 3_600_000 ||
             !a.payments.approve(id, { billing: body.billing, uncapped: body.uncapped, until: Date.now() + body.durationMs }))

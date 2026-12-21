@@ -6,8 +6,48 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startApp } from "./helpers/app.js";
+import { startApp, fakeUpstream } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
+
+test("a fallback stays on its connection through the loop even when the route has a backup", async () => {
+  const root = mkdtempSync(join(tmpdir(), "fallback-pin-"));
+  const backup = await fakeUpstream(() => undefined);
+  let retry = true;
+  const primary = await fakeUpstream((call) => {
+    if (call.body?.messages && retry) {
+      retry = false;
+      return { status: 503, json: { error: { message: "temporarily unavailable" } } };
+    }
+  });
+  const shim = await startApp({ configure(cfg) {
+    cfg.upstreams = [primary, backup].map((up, i) => ({ id: "u" + i, name: "u" + i, type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }));
+    cfg.routes = [{ match: "pick", upstream: "u1", upstreamModel: "pick" },
+      { match: "other", upstream: "u0", upstreamModel: "other", fallbacks: [{ upstream: "u1" }] }];
+    cfg.rules.resilience.failover = true;
+    cfg.agentLoop.roots = [root];
+    cfg.sessions.fallbackOrder = { rows: [{ upstream: "u0", model: "other" }], then: "next", goBack: false, paid: {} };
+  } });
+  try {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "pick" } });
+    assert.equal(r.status, 200, await r.clone().text());
+    const { id } = await r.json();
+    shim.app.health.noteWall("u1", { kind: "out", models: ["pick"] });
+    const url = "/api/sessions/" + id;
+    const info = await shim.api(url + "/fallback");
+    assert.equal(info.status, 200, await info.clone().text());
+    assert.equal((await info.json()).row?.model, "other");
+    const res = await shim.api(url + "/turns", { method: "POST", body: { content: "go", stream: false } });
+    const text = await res.text();
+    assert.ok(primary.received.some((c) => c.body?.model === "other"), text);
+    assert.ok(primary.received.filter((c) => c.body?.messages).length >= 2, text);
+    assert.equal(backup.received.filter((c) => c.body?.messages).length, 0);
+    assert.equal(shim.app.memory.archive?.getChain(id).meta.fallback.row.model, "other");
+  } finally {
+    await shim.stop();
+    await Promise.all([primary.close(), backup.close()]);
+    await removeDirs(root);
+  }
+});
 
 describe("the chats that use the Fallback order", () => {
   /** @type {Awaited<ReturnType<typeof startApp>>} */
@@ -39,6 +79,28 @@ describe("the chats that use the Fallback order", () => {
   };
   /** @param {any} args */
   const create = (args) => String(/** @type {any} */ (shim.app).sessions.create({ cwd: root, model: "brain-model", title: "a chat", ...args }).id);
+
+  test("confirming a move does not grant paid use of an API key", async () => {
+    const up = { id: "paid", type: "anthropic", enabled: true, name: "paid", baseUrl: "https://provider.invalid", discoverModels: false };
+    const { config } = await (await shim.api("/api/state")).json();
+    config.upstreams.push(up);
+    config.routes.push({ match: "paid-model", upstream: "paid", upstreamModel: "paid-model" });
+    config.sessions.fallbackOrder = { rows: [{ upstream: up.id, model: "paid-model" }], paid: {}, then: "next", goBack: true, goOn: false };
+    const changed = await shim.api("/api/config", { method: "PUT", body: config });
+    assert.equal(changed.status, 200, await changed.clone().text());
+    const id = await made();
+    shim.app.health.noteWall("m", { kind: "out" });
+    const url = "/api/sessions/" + id;
+    const view = await (await shim.api(url + "/fallback")).json();
+    assert.equal(view.kind, "ask");
+    assert.equal(view.row.paid, true);
+    const res = await shim.api(url + "/turns", { method: "POST", body: { content: "go", stream: false, fallback: view.confirm } });
+    assert.equal(res.status, 409, await res.clone().text());
+    assert.equal((await res.json()).fallbackQuestion?.next?.upstream, "paid");
+    assert.equal(shim.app.memory.archive?.getChain(id).model, "brain-model");
+    assert.equal(shim.app.memory.archive?.newestTurnN(id), 0);
+    shim.app.health.liftWall("m");
+  });
 
   // (fails before: yes — a new chat ran on its own pick alone until the composer's Automatic was chosen in it)
   test("a new chat uses it, as its own; one whose settings say otherwise keeps them", async () => {

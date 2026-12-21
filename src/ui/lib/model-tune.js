@@ -470,6 +470,12 @@ export function openTune(o, kit) {
     return section("Context window", words, pill, ...body);
   };
 
+  const inputLimit = () => {
+    if (o.agent) return null;
+    return section("Input ceiling", () => { const t = entry?.caps?.maxInput?.tokens; return t ? tokens(t) : "not stated"; }, () => srcPill("maxInputTokens", entry?.caps?.maxInput?.source ?? null),
+      numberField("maxInputTokens", "Max input", "tokens", () => { const { v, fb } = autoPart("maxInputTokens", "maxInput"); return v.tokens ? `${tokens(v.tokens)}, ${said("maxInputTokens", v.source ?? null, fb)}` : "not stated"; }, { min: 1000, step: 1000 }));
+  };
+
   const output = () => {
     if (o.agent) return null;
     return section("Output ceiling", () => { const t = entry?.caps?.maxOutput?.tokens; return t ? tokens(t) : "not stated — sessions use 128,000"; }, () => srcPill("maxOutputTokens", entry?.caps?.maxOutput?.source ?? null),
@@ -488,6 +494,7 @@ export function openTune(o, kit) {
       const p = entry?.price || null;
       return o.agent && p && p.source !== "upstream" ? null : p;
     };
+    const longOver = card()?.longOver;
     const ownPriced = () => PRICE_FIELDS.some((f) => pend[f] !== undefined);
     const words = (/** @type {any} */ p) => priceWords(p, fmtPrice);
     const from = () => {
@@ -502,8 +509,9 @@ export function openTune(o, kit) {
       note.textContent = PRICE_FIELDS.some((f) => bad.has(f))
         ? "a price is a number of at least 0 — fix it, or empty it"
         : ownPriced()
-          ? "set here — clear the prices to fall back to the next source that prices it"
+          ? longOver ? "Your prices apply to every request. Clear them to restore long-context pricing." : "set here — clear the prices to fall back to the next source that prices it"
           : `automatic: ${card() && (Number(card().input) || Number(card().output)) ? `${words(card())}, ${from()}` : o.agent ? "nobody prices it — its turns show no list figure" : "nobody prices it — requests to it show no cost"}`;
+      if (longOver && !ownPriced()) note.textContent += `. Above ${tokens(longOver)} input tokens the whole request costs more. Setting a price replaces both rates.`;
     };
     for (const f of PRICE_FIELDS) {
       const p = card();
@@ -566,7 +574,7 @@ export function openTune(o, kit) {
   /** Why the last Apply did not go through (a save the server refused): said in the preview until the next one. @type {string | null} */
   let applyError = null;
   /** @type {Record<string, string>} */
-  const BAD = { input: "The in price is a number of at least 0", cacheRead: "The cached-in price is a number of at least 0", output: "The out price is a number of at least 0", cacheWrite: "The cache-write price is a number of at least 0", cacheWrite12h: "The 12-hour write price must be at least 0", windowMultipliers: "A window's cost is a multiplier of at least 1 (2 = twice the cheapest)", windows: "Other windows: type token counts like 200K, 1M", fastParams: "Request fields: not a JSON object yet", fastMultiplier: "The fast multiplier is at least 1 (2 = twice)", flexParams: "Flex request fields: not a JSON object yet", flexMultiplier: "The flex multiplier is above 0 and at most 1 (0.5 = half)", contextTokens: "The standard window is a token count, at least 1,000", maxOutputTokens: "Max output is a token count, at least 256" };
+  const BAD = { input: "The in price is a number of at least 0", cacheRead: "The cached-in price is a number of at least 0", output: "The out price is a number of at least 0", cacheWrite: "The cache-write price is a number of at least 0", cacheWrite12h: "The 12-hour write price must be at least 0", windowMultipliers: "A window's cost is a multiplier of at least 1 (2 = twice the cheapest)", windows: "Other windows: type token counts like 200K, 1M", fastParams: "Request fields: not a JSON object yet", fastMultiplier: "The fast multiplier is at least 1 (2 = twice)", flexParams: "Flex request fields: not a JSON object yet", flexMultiplier: "The flex multiplier is above 0 and at most 1 (0.5 = half)", contextTokens: "The standard window is a token count, at least 1,000", maxInputTokens: "Max input is a token count, at least 1,000", maxOutputTokens: "Max output is a token count, at least 256" };
   const paintPreview = () => {
     const f = entry?.offer;
     const lines = [];
@@ -596,7 +604,7 @@ export function openTune(o, kit) {
       o.pricingOnly ? h("p", { class: "muted small tune-intro" }, "Provider: ", h("b", {}, u.name || u.id)) : h("p", { class: "muted small tune-intro" }, "What this model can do at ", h("b", {}, u.name || u.id), ". Each part is Automatic — the provider's own model list, the Rules page or Filament's built-in knowledge, whichever knows — until you set it here."),
       variants ? h("p", { class: "small tune-intro" }, `These ids are one family (${entry?.offer?.family}): the sheet sets its base row “${key}”, which covers every id that starts with it.`) : null,
       covered.length ? h("p", { class: "small tune-intro tune-covers" }, h("b", {}, "Also covers "), covered.slice(0, 6).map((n, i) => [i ? ", " : "", h("code", {}, n)]).flat(), covered.length > 6 ? ` and ${covered.length - 6} more` : "", `: a row keyed “${key}” speaks for every model whose name starts with it, so what you set here applies to ${covered.length === 1 ? "it" : "them"} too — unless ${covered.length === 1 ? "its" : "their"} own row says otherwise (tune ${covered.length === 1 ? "it" : "one"} to give it one).`) : null,
-      ...(o.pricingOnly ? [] : [reasoning(), fast(), flex(), thinking(), tools(), windows(), output()]),
+      ...(o.pricingOnly ? [] : [reasoning(), fast(), flex(), thinking(), tools(), windows(), inputLimit(), output()]),
       pricing(),
       h("div", { class: "tune-foot" }, preview,
         h("div", { class: "row tune-actions" }, applyBtn,
