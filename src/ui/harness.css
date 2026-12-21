@@ -598,6 +598,12 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .c-diff:hover { background: var(--color-hover); }
 .c-diff:not(:has(.zc-diff-add, .zc-diff-del)) { display: none; }
 .c-mid { flex: 1 1 auto; display: flex; justify-content: center; min-width: max-content; }
+@media (max-width: 480px) {
+  .c-bar:not(.crumb-away) { height: auto; min-height: var(--bar-h); }
+  .c-bar:not(.crumb-away) .c-left { flex-wrap: wrap; row-gap: 2px; padding-block: 4px; }
+  .c-bar:not(.crumb-away) .c-mid { order: 1; flex: 1 0 100%; min-width: 0; justify-content: safe center; overflow-x: auto; }
+  .c-bar .ws-chip { max-width: 45%; }
+}
 /* The pane buttons: a pane's glyph and name, lit while it shows in front; Layout names how the panes arrange. */
 .hdr-panes, .hdr-layout, .pbtns { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .pbtn {
