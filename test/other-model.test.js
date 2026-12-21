@@ -19,6 +19,7 @@ import { selectSdkModel } from "../src/cursor-sdk.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { disposeTokenCalib, initTokenCalib, observeCountedModel } from "../src/services/token-calib.js";
 import { factsLine, shimLineOf } from "../src/ui/harness/lib/labels.js";
+import { pingWords } from "../src/ui/harness/lib/model-rows.js";
 import { askedState, cardFacts, cardState } from "../src/ui/harness/conversation/agent-card.js";
 import { startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
@@ -292,6 +293,36 @@ describe("through the app", () => {
     assert.ok(failed.rec.changes.includes(`acp: answered by claude-opus-5-5, not ${FABLE}, the model asked for`), failed.rec.changes.join("\n"));
     const next = await turn(id, "~ran");
     assert.equal(next.rec.acp.otherModel?.said, SAID, "the words, on the first turn that can carry them");
+  });
+
+  // (fails before: yes — the helper's count was the most the turn read: "answered by Claude Haiku 4.5", on a turn no
+  // model answered, and the session kept it as the model it runs on)
+  test("a turn its model refused, only Claude's helper counted: its spend is kept, no model is said to have answered it, and the next turn's is its own", async () => {
+    const id = await session(`claude/${FABLE}`);
+    const failed = await turn(id, "~helperfail");
+    assert.equal(failed.rec.status, "error");
+    assert.deepEqual([failed.rec.acp.modelUsage?.map((/** @type {any} */ m) => m.model), failed.rec.tokens.output], [["claude-haiku-4-5"], 12], "what it spent");
+    assert.deepEqual([failed.rec.acp.agentModel, failed.rec.acp.otherModel], [undefined, undefined]);
+    assert.ok(!failed.rec.changes.some((/** @type {string} */ c) => /answered by/.test(c)), failed.rec.changes.join("\n"));
+    const facts = await factsOf(id);
+    assert.match(factsLine(facts).find((s) => s.id === "model")?.title || "", /^asked of claude-fable-5-2\[1m\] on claude — its agent counted the turn's tokens on claude-haiku-4-5/);
+    const next = await turn(id, "~ran");
+    assert.deepEqual([next.rec.acp.agentModel, next.rec.acp.otherModel], ["claude-fable-5-2", undefined]);
+  });
+
+  // (fails before: yes — a Ping another model answered read "Answered", in green, as one its own model did)
+  test("a Ping says the model that answered it, and first where that is another than the one asked for", async () => {
+    const ping = async (/** @type {string} */ model) => (await shim.api("/api/models/ping", { method: "POST", body: { model } })).json();
+    const other = await ping("kept/sonnet");
+    assert.deepEqual([other.ok, other.agentModel, other.otherModel?.answered, other.otherModel?.chosen], [true, "claude-opus-5", "claude-opus-5", "sonnet"]);
+    assert.match(pingWords(other), /^Another model answered: claude-opus-5, not sonnet, in /);
+    const own = await ping("reopens/sonnet");
+    assert.deepEqual([own.ok, own.agentModel, own.otherModel], [true, "claude-sonnet-5", null]);
+    assert.match(pingWords(own), /^Answered by claude-sonnet-5 in /);
+    // An agent that names no model: nothing is claimed.
+    const unsaid = await ping("claude/haiku");
+    assert.deepEqual([unsaid.ok, unsaid.agentModel, unsaid.otherModel], [true, null, null]);
+    assert.match(pingWords(unsaid), /^Answered in /);
   });
 
   // (fails before: yes — an outside client's reply said nothing of it, with hints off or on)

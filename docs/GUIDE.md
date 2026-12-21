@@ -10012,7 +10012,7 @@ the model picker's tab calls it (Enter keeps it): two keys of one provider need 
 another provider has is refused with a free one to use (*Use Anthropic 2*), and two that were saved alike before
 show their ids beside the name in the picker and the list (*Anthropic (anthropic)*, *Anthropic (work)*) until one
 is renamed; the key, sealed, with Replace (an empty field keeps it; one sealed with another `secret.key` shows as unreadable, with how it opens again); how it bills; its plan; its models — a tick keeps each in the picker or out, ▸ shows a family's ids, Ping
-sends a tiny real request, **Agents at once** says how many of Filament's agents run on it at a time across your
+sends a tiny real request and says its answer, with the model a coding agent says gave it (a warning where that is another than the one asked for), **Agents at once** says how many of Filament's agents run on it at a time across your
 chats (1 to 64; empty, no limit), with any lower hold its provider showed under it, Tune › sets what it can do and
 its list price, **Backups ›** sets where it goes when the provider fails (its backups are said under its name), and a
 model can be added by name — a coding agent's card under Coding agents holds the same rows, without Backups and with

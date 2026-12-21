@@ -478,6 +478,8 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
   let rawFrom = null;
   /** The model Claude's newest message of the turn's own ran on: the model a cycle's result counts its usage under. */
   let mainModel = "";
+  /** The turn's own agent wrote a message, a thought or a call: never a sub-agent's, nor an API error's words. */
+  let spoke = false;
   /** Claude's words for an API error it met: a top-level `<synthetic>` message naming its `error`. */
   let apiError = "";
   /** The ids that message's chunks carry: its words are the failure's, not the reply's. @type {Set<string>} */
@@ -575,10 +577,16 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
     const compacting = (sub ? subCompactions : compactions).update(u);
     if (k === "agent_message_chunk") {
       const t = u.content?.type === "text" ? u.content.text || "" : "";
-      if (t && !apiErrorIds.has(u.messageId)) emit({ type: "text", text: t, ...msg });
+      if (t && !apiErrorIds.has(u.messageId)) {
+        spoke ||= !sub;
+        emit({ type: "text", text: t, ...msg });
+      }
     } else if (k === "agent_thought_chunk") {
       const t = u.content?.type === "text" ? u.content.text || "" : "";
-      if (t) emit({ type: "thought", text: t, ...msg });
+      if (t) {
+        spoke ||= !sub;
+        emit({ type: "thought", text: t, ...msg });
+      }
     } else if (compacting) {
       for (const ev of compacting) compaction(ev, emit, !!sub);
     } else if (k === "tool_call" || k === "tool_call_update") {
@@ -586,6 +594,7 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
       if (!rec) {
         rec = { id: u.toolCallId, title: u.title || "", kind: u.kind || "", status: u.status || "pending" };
         out.tools.push(rec);
+        spoke ||= !sub;
         // When it began, on the agent's process: what a stop reads to know what its command started (B13).
         turn?.proc?.callBegan?.(turn, rec.id);
       } else {
@@ -841,6 +850,8 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
   read.apiError = () => apiError;
   /** The model Claude's newest message of its own ran on, as the message names it; "" where none named one. */
   read.mainModel = () => mainModel;
+  /** Whether the turn's own agent wrote anything: a message, a thought or a call. */
+  read.spoke = () => spoke;
   /** One of Claude's raw SDK messages (AC1-2): the model's own message, a tool's result, the turn's result. @param {any} message */
   read.raw = (message) => {
     heardNow();

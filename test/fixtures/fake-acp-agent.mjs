@@ -1377,6 +1377,13 @@ async function handle(m) {
     s.resulted = false;
     raw({ type: "user", parent_tool_use_id: null, isReplay: true, message: { role: "user", content: [{ type: "text", text: sent }] } });
     if (cleared) raw({ type: "conversation_reset", new_conversation_id: `conv_${Math.random().toString(36).slice(2, 10)}`, uuid: `reset_${s.prompts.length}`, session_id: cleared, trigger: "clear" });
+    // `~helperfail` (FAKE_ACP_CLAUDE): the model asked for refuses the turn, no message of its own, thought or call; only Claude's helper
+    // (on claude-haiku-4-5) counted tokens, as the cycle's result says.
+    if (claude && /~helperfail\b/i.test(text)) {
+      spendInto(s, "claude-haiku-4-5", { inputTokens: 500, outputTokens: 12, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 });
+      raw({ type: "result", subtype: "error_during_execution", is_error: true, errors: ["the model refused the request"], origin: { kind: "human" }, total_cost_usd: 0.0006, usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, modelUsage: structuredClone(s.modelsSpent) });
+      return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error: the model refused the request", data: { errorKind: "server_error" } } });
+    }
     // The agent's own compaction, asked for (AC5-5): `/compact [what to keep]`, as Claude's adapter says a manual one.
     if (process.env.FAKE_ACP_OWN_COMPACT && /^\/compact\b/.test(text)) {
       if (process.env.FAKE_ACP_OWN_COMPACT === "refuse") return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error: compaction is unavailable" } });

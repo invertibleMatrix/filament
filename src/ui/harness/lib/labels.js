@@ -3142,12 +3142,16 @@ export function factsLine(facts) {
       tone: "warn",
       title: `this reply came from ${other.answered}${facts.upstream ? ` on ${facts.upstream}` : ""}, not ${other.chosen}, the model this chat names${countedOn}`,
     });
-  else if (facts.model)
+  else if (facts.model) {
+    // A turn that failed before anything answered it was only asked of its model: a coding agent's names the model that
+    // answered (`agentModel`), whatever helper of its own counted tokens; a provider's wrote something.
+    const unanswered = !!facts.error && !facts.agentModel && (facts.agentSession != null || !(Number(facts.tokens?.output) > 0));
     out.push({
       id: "model",
       text: `${prettyModel(facts.model) || facts.model}${counted.length > 1 ? ` +${counted.length - 1}` : ""}`,
-      title: `answered by ${facts.model}${facts.upstream ? ` on ${facts.upstream}` : ""}${countedOn}`,
+      title: `${unanswered ? "asked of" : "answered by"} ${facts.model}${facts.upstream ? ` on ${facts.upstream}` : ""}${countedOn}`,
     });
+  }
   const speed = codexSpeedReport(facts.codexSpeed);
   if (speed) out.push({ id: "codexSpeed", ...speed });
   if (counted.length > 1)

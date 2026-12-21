@@ -9,6 +9,7 @@ import { agentsDevice, drives, pressRefused, readBody } from "../guards.js";
 import { heldGrant } from "../../services/devices.js";
 import { houseAuth } from "../../services/house.js";
 import { loopbackPost } from "../../services/loopback.js";
+import { closedRecord } from "../../services/records.js";
 import { parseModelSuffix } from "../../core/shaping.js";
 import { accountOrderView, fallbackOrderErrors, isLogin, withAccountOrder } from "../../core/fallback-order.js";
 import { rowProblem } from "../../app/sessions/fallback.js";
@@ -175,7 +176,7 @@ export function upstreamRoutes(a) {
           const ms = Math.round(performance.now() - t0);
           const j = await r2.json().catch(() => null);
           const id = r2.headers.get("x-filament-request-id");
-          const rec = id ? usage.byId.get(id) : null;
+          const rec = await closedRecord(id ? usage.byId.get(id) : null);
           const text = Array.isArray(j?.content)
             ? j.content
                 .filter((b) => b.type === "text")
@@ -192,6 +193,10 @@ export function upstreamRoutes(a) {
             requestId: id,
             upstream: rec?.upstream || null,
             upstreamModel: rec?.upstreamModel || null,
+            // The model a coding agent says answered, and both names where that is not the one asked for
+            // (core/answering-model.js): null for a provider's, whose answer names none.
+            agentModel: r2.ok ? rec?.acp?.agentModel || null : null,
+            otherModel: (r2.ok && rec?.acp?.otherModel) || null,
             tokens: rec?.tokens || null,
             cost: rec?.cost ?? null,
             changes: rec?.changes || [],

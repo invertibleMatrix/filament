@@ -372,6 +372,17 @@ describe("a provider's models on the fake DOM", () => {
     assert.equal(textOf(every(famRow(el, "zai/glm-4.6"), "mrow-said")[0]), "Answered in 840 ms: “pong”");
   });
 
+  // (fails before: yes — it read "Answered", in green)
+  test("a Ping another model answered says both names, as a warning", async () => {
+    const srv = zai();
+    srv.ping = { ok: true, ms: 840, text: "pong", agentModel: "glm-4.5", otherModel: { chosen: "glm-4.6", answered: "glm-4.5" } };
+    const { el } = await rowsOver(srv);
+    button(famRow(el, "zai/glm-4.6"), "Ping zai/glm-4.6").dispatch("click");
+    await flush();
+    const said = every(famRow(el, "zai/glm-4.6"), "is-warn")[0];
+    assert.equal(textOf(said), "Another model answered: glm-4.5, not glm-4.6, in 840 ms: “pong”");
+  });
+
   test("Refresh list asks the provider again and says what is gone from its list", async () => {
     const srv = zai();
     const { el, toasts } = await rowsOver(srv);

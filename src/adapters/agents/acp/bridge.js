@@ -734,15 +734,24 @@ export const ownCommands = (conv) => ({
  * set to then (`conv.answered`), and a turn that names none — a command of the agent's, one that ended before a
  * message, one that has not begun — is answered by it while the session's model stands. An agent whose turns name
  * none: the model its model option states (`modelConfig`: its answer to a set, an offer it restated). Null where it
- * says none.
- * @param {{ mainModel?: () => string } | null} reader @param {any} out @param {any} conv
+ * says none. `unanswered`: the turn failed with nothing of its own agent's said (`failedUnanswered`): no model answered
+ * it, whatever counted its tokens — a helper's (Claude's on Haiku) alone, where the model asked for refused it.
+ * @param {{ mainModel?: () => string } | null} reader @param {any} out @param {any} conv @param {boolean} [unanswered]
  */
-function answeringModel(reader, out, conv) {
+function answeringModel(reader, out, conv, unanswered = false) {
+  if (unanswered) return null;
   const named = reader?.mainModel?.() || mainCounted(out.modelUsage)?.model || null;
   if (named) conv.answered = { model: String(named), under: conv.modelId ?? null };
   if (conv.answered && conv.answered.under === (conv.modelId ?? null)) return conv.answered.model;
   return conv.modelConfig && conv.modelId ? String(conv.modelId) : null;
 }
+
+/**
+ * Whether a turn that failed was answered by nobody: no prompt of it was answered, and its agent wrote no message,
+ * thought or call of its own before the failure.
+ * @param {{ spoke: () => boolean, mainModel: () => string }} reader @param {number} answers  its prompts answered
+ */
+const failedUnanswered = (reader, answers) => !answers && !reader.spoke() && !reader.mainModel();
 
 /** How many raw messages a session keeps (`acp.rawMessages`): the default 50, 0 for none. @param {any} acp */
 const rawKept = (acp) => {
@@ -7945,7 +7954,7 @@ export class AcpBridge extends TurnBridge {
       const spent = turnUsage(results, [...reader.resultsSince(0).slice(0, heldAt), ...reader.resultsSince(resultsAt), ...reader.followups(!queuedIn), ...reader.unlisted(resultsAt, heldAt)], profile);
       if (spent.usage) out.usage = spent.usage;
       if (spent.modelUsage) out.modelUsage = spent.modelUsage;
-      out.agentModel = answeringModel(reader, out, conv);
+      out.agentModel = answeringModel(reader, out, conv, failedUnanswered(reader, results.length));
       this.#ownCost(proc, conv.sessionId, out);
       const unshownKept = this.#bookUnshown(chain, out, notes, upstream);
       // The failure says Claude's words for the API error it met (kept off the reply): the adapter puts them in its
@@ -8272,7 +8281,7 @@ export class AcpBridge extends TurnBridge {
       const spent = turnUsage([], [...(own ? [own] : []), ...reader.resultsAfterOwn()]);
       if (spent.usage) out.usage = spent.usage;
       if (spent.modelUsage) out.modelUsage = spent.modelUsage;
-      out.agentModel = answeringModel(reader, out, conv);
+      out.agentModel = answeringModel(reader, out, conv, failedUnanswered(reader, 0));
       this.#ownCost(proc, conv.sessionId, out);
       const unshownKept = this.#bookUnshown(conv.chain, out, notes, upstream);
       const met = reader.apiError();

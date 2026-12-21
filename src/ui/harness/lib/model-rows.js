@@ -139,10 +139,15 @@ export function familyUse(use, upstream, members) {
   return out.requests ? out : null;
 }
 
-/** A Ping's answer in words. @param {any} r */
+/**
+ * A Ping's answer in words: the model that answered where a coding agent says it, first where it is not the one asked
+ * for (`otherModel`).
+ * @param {any} r
+ */
 export function pingWords(r) {
   if (!r) return "";
-  if (r.ok) return `Answered in ${r.ms >= 1000 ? `${(r.ms / 1000).toFixed(1)} s` : `${r.ms} ms`}${r.text ? `: “${String(r.text).slice(0, 60)}”` : ""}`;
+  const other = r.otherModel;
+  if (r.ok) return `${other ? `Another model answered: ${other.answered}, not ${other.chosen},` : r.agentModel ? `Answered by ${r.agentModel}` : "Answered"} in ${r.ms >= 1000 ? `${(r.ms / 1000).toFixed(1)} s` : `${r.ms} ms`}${r.text ? `: “${String(r.text).slice(0, 60)}”` : ""}`;
   return `Failed${r.status ? ` (${r.status})` : ""}: ${String(r.error || "no answer").slice(0, 160)}`;
 }
 
@@ -465,7 +470,7 @@ export function createModelRows(o, io = {}) {
     /** @param {string} id */
     const pingBtn = (id) => btn(m, pings[id] === null ? "Pinging…" : "Ping", "ghost", () => void ping(id), { title: `${PING_SAYS} (${id})`, label: `Ping ${id}`, disabled: pings[id] === null, class: "mrow-ping" });
     /** @param {string} id */
-    const pingLine = (id) => (pings[id] ? m("div", { class: `mrow-said${pings[id].ok ? " is-ok" : " is-bad"}` }, pingWords(pings[id])) : null);
+    const pingLine = (id) => (pings[id] ? m("div", { class: `mrow-said${!pings[id].ok ? " is-bad" : pings[id].otherModel ? " is-warn" : " is-ok"}` }, pingWords(pings[id])) : null);
     /** A model's limit row as the server read it: its number set, and what holds it now — its name in any case, as the server matches it. @param {any} x */
     const slotOf = (x) => held.get(`${u.id}\0${String(x.name).toLowerCase()}`) || null;
     /**

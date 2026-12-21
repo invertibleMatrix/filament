@@ -205,6 +205,12 @@ test("the footer names the model that answered, in the warning tone, with the ch
   assert.match(String(counted?.title), /^this reply came from claude-opus-5-5 on Claude Code, not claude-fable-5-2\[1m\], the model this chat names — its agent counted the turn's tokens on 2 models: /);
   // A turn answered by its model reads as it did.
   assert.deepEqual(factsLine({ model: "m1", upstream: "u1", agentModel: "m1" }).map((s) => [s.text, s.title, s.tone]), [["M1", "answered by m1 on u1", ""]]);
+  // A turn that failed before any model answered was asked of its model; one that had begun to answer reads as it did.
+  const title = (/** @type {any} */ f) => factsLine({ model: "m1", upstream: "u1", error: "refused", ...f }).find((s) => s.id === "model")?.title;
+  assert.equal(title({ agentSession: true, tokens: { output: 12 } }), "asked of m1 on u1", "a coding agent's, its helper's words alone counted");
+  assert.equal(title({}), "asked of m1 on u1", "a provider's, nothing written");
+  assert.equal(title({ agentSession: true, agentModel: "m1" }), "answered by m1 on u1");
+  assert.equal(title({ tokens: { output: 40 } }), "answered by m1 on u1", "a provider's, cut in its answer");
   // The words under the turn: the turn that said it, once.
   assert.deepEqual(shimLineOf({ facts }), { kind: "note", text: "This reply came from claude-opus-5-5, not claude-fable-5-2[1m], the model this chat names.", warn: true });
   assert.equal(shimLineOf({ facts: { ...facts, otherModel: { chosen: "a", answered: "b" } } }), null, "a later mismatching turn keeps its footer alone");

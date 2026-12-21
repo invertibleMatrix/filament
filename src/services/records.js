@@ -348,6 +348,23 @@ export {
 } from "../core/pricing.js";
 import { estimateCost, priceSourceOf } from "../core/pricing.js";
 
+/**
+ * A request's record once it has closed, its tokens, its cost and the model its agent says answered settled; as it
+ * stands after `ms` where it has not. A reply's last byte goes out before its record closes.
+ * @param {any} rec @param {number} [ms]
+ * @returns {Promise<any>}
+ */
+export const closedRecord = (rec, ms = 2000) =>
+  !rec || rec.totalMs != null
+    ? Promise.resolve(rec || null)
+    : new Promise((resolve) => {
+        const late = setTimeout(() => resolve(rec), ms);
+        (rec._onFinish ||= []).push(() => {
+          clearTimeout(late);
+          resolve(rec);
+        });
+      });
+
 export class UsageStore extends EventEmitter {
   constructor({ dataDir, options }) {
     super();
