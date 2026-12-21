@@ -308,7 +308,7 @@ export function sessionRoutes(a) {
     const id = String(p.requestId);
     if (p.kind === "ask") {
       const q = askOf(p.pending?.input);
-      const options = q.options.map((o, i) => ({ id: String(i + 1), label: o.label, ...(o.description ? { description: o.description } : {}) }));
+      const options = q.options.map((o, i) => ({ id: String(i + 1), label: o.fullLabel ?? o.label, ...(o.description ? { description: o.description } : {}) }));
       return { id, kind: "question", from: "chat", runId: id, tool: "ask", question: q.question, options, words: true, at: at || null };
     }
     const tool = String(p.pending?.name || "");

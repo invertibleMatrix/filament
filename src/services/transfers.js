@@ -14,7 +14,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, mkdirSync } from "node:fs";
 import { appendFile, open as openFile, readdir, rm, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { transferSet } from "../core/transfer-set.js";
+import { keptLeft, transferSet } from "../core/transfer-set.js";
 import { folderKeyOf, inFolder } from "./copies.js";
 
 /** The most one part carries, in bytes, before its base64. */
@@ -79,7 +79,7 @@ const sha256Of = async (file) => {
  *     idle?: (deviceId: string, project: string, o?: { repo?: string, not?: readonly string[] }) => CopyHere | null,
  *     needs?: (deviceId: string, o?: { copy?: boolean, more?: number, not?: readonly string[] }) => CopyHere[],
  *     keepState?: (id: string, k: { name: string, base: string, commit: string, files?: number, left?: { path: string, why: string }[] }) => string,
- *     keptOf?: (deviceId: string, copy: string, chat: string) => { project: string, repo?: string, name: string, base: string, commit: string, files: number, left: { path: string, why: string }[] } | null,
+ *     keptOf?: (deviceId: string, copy: string, chat: string) => { project: string, repo?: string, name: string, base: string, commit: string, files: number, left: { path: string, why: string }[], leftMore?: number } | null,
  *     keptRead?: (deviceId: string, copy: string, chat: string) => unknown, keptNames?: (deviceId: string, project: string) => string[],
  *     sent?: (id: string, commit: string) => unknown, keeps?: number,
  *     root?: string, onCleared?: (fn: (c: { keys: string[] }) => unknown) => unknown },
@@ -497,7 +497,7 @@ export function createTransfers({ copies, take, haves: havesOf, has = null, chec
      * The person's chat in a copy placed for it (`for: "person"`) is answered as a launch's is. `agents`: whether the
      * device's grant Agents is on; with it off (its grant Copies alone), only such a copy is read back.
      * @param {string} device @param {{ copy?: unknown, chat?: unknown, haves?: unknown, member?: unknown, generation?: unknown }} b @param {{ agents?: boolean }} [o]
-     * @returns {Promise<{ id: string | null, generation?: number, base: string, commit: string, unchanged: boolean, had: boolean, files: number, left: { path: string, why: string }[], bytes: number, sha256: string } | Refused>}
+     * @returns {Promise<{ id: string | null, generation?: number, base: string, commit: string, unchanged: boolean, had: boolean, files: number, left: { path: string, why: string }[], leftMore?: number, bytes: number, sha256: string } | Refused>}
      */
     async back(device, b, { agents = true } = {}) {
       if (!capture || !copies.get || !copies.copyAt) return { status: 503, error: "this Filament sends no change back" };
@@ -510,7 +510,7 @@ export function createTransfers({ copies, take, haves: havesOf, has = null, chec
       if (k) {
         const w = where(device, k.project, k.repo, false);
         if ("status" in w) return w;
-        const said = { base: k.base, commit: k.commit, unchanged: !k.name, had: false, files: k.files, left: k.left, bytes: 0, sha256: "" };
+        const said = { base: k.base, commit: k.commit, unchanged: !k.name, had: false, files: k.files, ...keptLeft(k.left, k.leftMore), bytes: 0, sha256: "" };
         if (!k.name) return { id: null, ...said };
         if (haves.includes(k.commit)) {
           copies.keptRead?.(device, id, chat);
@@ -563,7 +563,7 @@ export function createTransfers({ copies, take, haves: havesOf, has = null, chec
           return { status: 409, ...(current && current.generation !== c.generation ? { changed: /** @type {const} */ (true) } : {}), error: "The workspace changed while reading its repositories. Read it again." };
         }
       }
-      const said = { ...(member ? { generation: c.generation } : {}), base: got.base, commit: got.commit, unchanged: got.unchanged, had: got.had, files: got.files, left: got.left, bytes: got.bytes, sha256: got.sha256 };
+      const said = { ...(member ? { generation: c.generation } : {}), base: got.base, commit: got.commit, unchanged: got.unchanged, had: got.had, files: got.files, ...keptLeft(got.left), bytes: got.bytes, sha256: got.sha256 };
       // Held by its machine, as it says: what is kept of the copy later is one read back.
       if (!member && got.had) copies.sent?.(id, got.commit);
       if (!got.file || !got.dir) return { id: null, ...said };

@@ -16,7 +16,7 @@ import { isMcpTool } from "../../adapters/tools/mcp-client.js";
 import { MCP_DOOR } from "../../core/mcp-door.js";
 import { SKILL_TOOL_NAME } from "./skills.js";
 import { recallToolDef } from "../memory-tools.js";
-import { clip, durationWords } from "../../core/text.js";
+import { clip, durationWords, squash } from "../../core/text.js";
 import { COMMAND, MAX_ITEMS, PLAN_DEPTHS, REPORT_STATUSES, TASK_ACTIONS, TASK_BY, asMeant } from "../../core/task-graph.js";
 import { redactAndCap, redactSecrets } from "../../core/redact.js";
 import { SUBAGENT_VIEWS } from "../../services/session-settings.js";
@@ -119,18 +119,21 @@ const ASK_OPTIONS_MAX = 4;
  * and its choices — each a label and what choosing it means, whitespace squashed, labels unique (case-blind), at most
  * four, a bare string taken as a label. None at all when fewer than two are left: one is no choice.
  * @param {any} input
- * @returns {{ question: string, options: { label: string, description: string }[] }}
+ * @returns {{ question: string, options: { label: string, description: string, fullLabel?: string }[] }}
  */
 export function askOf(input) {
   const question = String(input?.question || "").trim() || "(the model asked a question without text)";
-  /** @type {{ label: string, description: string }[]} */
+  /** @type {{ label: string, description: string, fullLabel?: string }[]} */
   const options = [];
   const seen = new Set();
   for (const o of Array.isArray(input?.options) ? input.options : []) {
-    const label = clip(typeof o === "string" ? o : String(o?.label ?? ""), 80);
-    if (!label || seen.has(label.toLowerCase()) || options.length === ASK_OPTIONS_MAX) continue;
+    if (options.length === ASK_OPTIONS_MAX) break;
+    const label = squash(typeof o === "string" ? o : o?.label);
+    if (!label || seen.has(label.toLowerCase())) continue;
     seen.add(label.toLowerCase());
-    options.push({ label, description: typeof o === "string" ? "" : clip(String(o?.description ?? ""), 300) });
+    // Only the confirm button needs a short label. The row and its answer keep the distinguishing words.
+    const choice = label.length > 80 ? { label: `Send choice ${options.length + 1}`, fullLabel: label } : { label };
+    options.push({ ...choice, description: typeof o === "string" ? "" : clip(String(o?.description ?? ""), 300) });
   }
   return { question, options: options.length >= 2 ? options : [] };
 }
@@ -138,11 +141,11 @@ export function askOf(input) {
 /**
  * The reply a question ends its turn with: what every client reads, and the archive keeps. The choices are numbered
  * under it — the harness draws them as rows; any other client's developer types one, or their own words.
- * @param {{ question: string, options: { label: string, description: string }[] }} ask
+ * @param {ReturnType<typeof askOf>} ask
  */
 export const askText = ({ question, options }) =>
   options.length
-    ? `${question}\n\n${options.map((o, i) => `${i + 1}. ${o.label}${o.description ? ` — ${o.description}` : ""}`).join("\n")}\n\nAnswer with one of these, or in your own words.`
+    ? `${question}\n\n${options.map((o, i) => `${i + 1}. ${o.fullLabel ?? o.label}${o.description ? ` — ${o.description}` : ""}`).join("\n")}\n\nAnswer with one of these, or in your own words.`
     : question;
 export const PLAN_TOOL = Object.freeze({
   name: "plan",

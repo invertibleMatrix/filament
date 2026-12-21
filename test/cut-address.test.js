@@ -104,6 +104,7 @@ test("a remote copy's brief and its report name each file held back there whole"
   const agents = createRemoteAgents({ machines: machineStore() });
   const p = /** @type {any} */ ({ machine: { name: "Studio" }, cwd: "/w/copy", system: {}, here: null, copy: { project: "widgets", left: [{ path: LONG_PATH, why: "larger than 100 MB" }], reused: false } });
   assert.ok(agents.whereWords(p).includes(`Held back there, so not here: ${LONG_PATH} (larger than 100 MB).`), agents.whereWords(p));
+  assert.match(leftLine([{ path: LONG_PATH, why: "ignored" }], 4), /and 4 more left there$/);
   assert.equal(leftLine([{ path: LONG_PATH, why: "larger than 100 MB" }]), `larger than 100 MB: 1 (${LONG_PATH})`);
 });
 

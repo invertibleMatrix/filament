@@ -112,9 +112,9 @@ export const leftWords = (left) => {
 };
 /**
  * The Changes line that says what stayed in its copy on another machine (`leftWords`); "" where nothing did.
- * @param {readonly { path: string, why: string }[] | null | undefined} left @param {string | null} [machine]
+ * @param {readonly { path: string, why: string }[] | null | undefined} left @param {string | null} [machine] @param {number} [more]
  */
-export const leftNote = (left, machine = null) => (left?.length ? `Stayed in its copy${machine ? ` on ${machine}` : ""}, not brought here — ${leftWords(left)}.` : "");
+export const leftNote = (left, machine = null, more = 0) => (left?.length ? `Stayed in its copy${machine ? ` on ${machine}` : ""}, not brought here — ${leftWords(left)}${more ? `; and ${more} more left there` : ""}.` : "");
 /**
  * The Changes line of work with nothing waiting and nothing applied: a worktree's, which changed nothing; a copy's on
  * another machine (`there`), which changed nothing either unless a file it made there stayed there (`left`) — then

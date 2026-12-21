@@ -366,6 +366,13 @@ describe("filament threads, against a running Filament", () => {
   });
 });
 
+test("threads back includes single-repo exclusions even with nothing new", async () => {
+  const left = Array.from({ length: 10 }, (_, i) => ({ path: "large-" + i, why: "too big" }));
+  const client = { post: async () => ({ moved: false, branch: "thread/game", tip: "123", left, leftMore: 205 }) };
+  const out = await runThreads(client, { words: ["back", "st1"] });
+  assert.match(out.lines.join(" "), /215 files.*large-0.*and 207 more/);
+});
+
 test("threads back identifies each workspace branch tip even when nothing moved", async () => {
   const tips = [{ prefix: "game", tip: "1".repeat(40) }, { prefix: "pkg/tools", tip: "2".repeat(40) }];
   for (const moved of [true, false]) {

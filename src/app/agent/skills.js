@@ -154,7 +154,7 @@ export function readSkill(path, folder, plugin = "", kind = "skill", given = "",
   const own = String(given || (Array.isArray(meta.name) ? meta.name[0] : meta.name) || (/SKILL\.md$/i.test(path) ? basename(resolve(path, "..")) : basename(path).replace(/\.md$/i, "")) || "skill").trim();
   const name = plugin ? `${plugin}:${own.replace(/^.*:/, "")}` : own;
   const description = String(Array.isArray(meta.description) ? meta.description.join(" ") : meta.description || "").trim().slice(0, 300);
-  const triggers = plugin ? [] : (Array.isArray(meta.triggers) ? meta.triggers : typeof meta.triggers === "string" ? meta.triggers.split(",") : []).map((t) => String(t).trim().toLowerCase()).filter((t) => t.length >= 3).slice(0, 32);
+  const triggers = plugin ? [] : (Array.isArray(meta.triggers) ? meta.triggers : typeof meta.triggers === "string" ? meta.triggers.split(",") : []).map((t) => String(t).trim().toLowerCase()).filter((t) => t.length >= 3);
   // Keep the enabled chat's original skill line and fingerprint. Lookup uses the current description.
   const previous = alias && !plugin && given === meta.previous && typeof meta["previous-description"] === "string" ? meta["previous-description"] : "";
   /** @type {Skill} */
@@ -552,7 +552,7 @@ export const SKILL_TOOL = Object.freeze({
       action: Object.freeze({ type: "string", enum: SKILL_ACTIONS, description: "load (the default): the skill's procedure. list: the files of its folder; with no name, every skill. read: one of its files, a page at a time. find: with a name, the parts of its library that best match your words (with book, chapter and page) and the lines of its files that hold them all; with no name, the skills that best match your words, those your instructions do not list too." }),
       path: Object.freeze({ type: "string", description: "read: the file, as list names it (relative to the skill's folder). list and find: a subfolder or file to keep to." }),
       from: Object.freeze({ type: "integer", minimum: 1, description: "read: the line to start at; a page that stops early says where the next starts." }),
-      words: Object.freeze({ type: "string", description: "find: your words, in any case." }),
+      words: Object.freeze({ type: "string", description: "find: up to 12 words, in any case." }),
     }),
     additionalProperties: false,
   }),
@@ -565,7 +565,8 @@ export const SKILL_TOOL = Object.freeze({
  * @returns {{ ok: true, text: string, found: { words: string, on: number, off: number } } | { ok: false, text: string }}
  */
 function findSkills(skills, library, given) {
-  const words = String(given ?? "").toLowerCase().split(/[\s,]+/).filter((w) => w.length >= 2).slice(0, 12);
+  const words = String(given ?? "").toLowerCase().split(/[\s,]+/).filter((w) => w.length >= 2);
+  if (words.length > 12) return { ok: false, text: "find takes up to 12 words. Narrow the search or split it into two calls." };
   if (!words.length) return { ok: false, text: "find needs words: what the skill is for." };
   /** @param {{ name: string, description: string, triggers?: string[], alias?: string }} s */
   const score = (s) => {
@@ -575,22 +576,26 @@ function findSkills(skills, library, given) {
     const trig = (s.triggers || []).join(" ");
     return words.reduce((n, w) => n + (name.includes(w) || alias?.includes(w) ? 3 : 0) + (trig.includes(w) ? 2 : 0) + (desc.includes(w) ? 1 : 0), 0);
   };
-  /** @template {{ name: string }} T @param {T[]} list @param {number} most */
-  const best = (list, most) =>
+  /** @template {{ name: string }} T @param {T[]} list */
+  const best = (list) =>
     list
       .map((s) => ({ s, n: score(/** @type {any} */ (s)) }))
       .filter((x) => x.n > 0)
       .sort((a, b) => b.n - a.n || a.s.name.localeCompare(b.s.name))
-      .slice(0, most)
       .map((x) => x.s);
-  const on = best(skills.map((s) => s.catalogue ? { ...s.catalogue, alias: s.name } : s), SKILL_FIND_ON);
-  const off = best(library, SKILL_FIND_OFF);
+  const on = best(skills.map((s) => s.catalogue ? { ...s.catalogue, alias: s.name } : s));
+  const off = best(library);
   const quoted = words.map((w) => `"${w}"`).join(" or ");
   if (!on.length && !off.length) return { ok: true, found: { words: words.join(" "), on: 0, off: 0 }, text: `No skill's name or description holds ${quoted}.` };
   const line = (/** @type {{ name: string, description: string }} */ s) => `- ${s.name}${s.description ? ` — ${s.description}` : ""}`;
+  /** @param {{ name: string, description: string }[]} matches @param {number} max */
+  const show = (matches, max) => [
+    ...matches.slice(0, max).map(line),
+    ...(matches.length > max ? [`…and ${matches.length - max} more. Try more specific words.`] : []),
+  ].join("\n");
   const text = [
-    on.length ? `The skills that best match ${quoted}, best first — load one by its name:\n${on.map(line).join("\n")}` : `No skill on here holds ${quoted}.`,
-    off.length ? `In your Library, not on in this chat — load one by its name all the same:\n${off.map(line).join("\n")}` : "",
+    on.length ? `The skills that best match ${quoted}, best first — load one by its name:\n${show(on, SKILL_FIND_ON)}` : `No skill on here holds ${quoted}.`,
+    off.length ? `In your Library, not on in this chat — load one by its name all the same:\n${show(off, SKILL_FIND_OFF)}` : "",
   ].filter(Boolean).join("\n\n");
   return { ok: true, found: { words: words.join(" "), on: on.length, off: off.length }, text };
 }
@@ -778,12 +783,20 @@ function lookIn(s, action, input) {
     const next = last < all.length ? `\n[${all.length - last} more lines: read again with from ${last + 1}]` : "";
     return { ok: true, looked, text: `${named(dir, at.abs)} — lines ${first}–${last} of ${all.length}, from the folder of ${s.name}\n\n${page.join("\n")}${next}` };
   }
-  const words = String(input?.words ?? "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 12);
+  const words = String(input?.words ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length > 12) return { ok: false, text: "find takes up to 12 words. Narrow the search or split it into two calls." };
   if (!words.length) return { ok: false, text: "find needs words: the ones a line must hold." };
   // A library's parts ranked by the words (step 2), then the lines of the other files that hold them all.
-  const lib = findInLibrary(dir, words.join(" "), { under: at.abs === dir ? "" : named(dir, at.abs) });
+  let lib;
+  try {
+    lib = findInLibrary(dir, words.join(" "), { under: at.abs === dir ? "" : named(dir, at.abs) });
+  } catch (e) {
+    if (e instanceof RangeError) return { ok: false, text: e.message };
+    throw e;
+  }
   const partFiles = lib ? new Set(booksIn(dir).flatMap((b) => b.parts.map((p) => p.file))) : null;
-  const files =isDir ? walk(at.abs, FIND_FILES_MAX).files.filter((f) => !f.dir) : [{ abs: at.abs, size: statSync(at.abs).size, dir: false }];
+  const scan = isDir ? walk(at.abs, FIND_FILES_MAX) : null;
+  const files = scan ? scan.files.filter((f) => !f.dir) : [{ abs: at.abs, size: statSync(at.abs).size, dir: false }];
   /** @type {string[]} */
   const hits = [];
   let more = false;
@@ -816,6 +829,7 @@ function lookIn(s, action, input) {
     if (more) break;
   }
   const skipped = big.length ? [`Not searched, over ${sizeWords(FIND_FILE_BYTES)}: ${big.slice(0, 5).join(", ")}${big.length > 5 ? ` and ${big.length - 5} more` : ""}.`] : [];
+  if (scan?.more) skipped.push(`Search limited to the first ${FIND_FILES_MAX.toLocaleString("en-US")} entries. Use path to search a subfolder or file.`);
   const quoted = words.map((w) => `"${w}"`);
   /** @type {string[]} */
   const ranked = !lib
@@ -828,7 +842,7 @@ function lookIn(s, action, input) {
       : [`No part of ${s.name}'s library holds ${quoted.join(" or ")}.`];
   const lines = hits.length
     ? [`The lines of ${s.name}'s ${lib ? "other " : ""}files that hold ${quoted.join(" and ")} — read one with action read, its path and from:`, ...hits, ...(more ? [`…and more: add words, or keep to a file or subfolder with path.`] : [])]
-    : lib
+    : lib || skipped.length
       ? []
       : [`No line of ${s.name}'s files holds ${quoted.join(" and ")}.`];
   return { ok: true, looked, text: [...ranked, ...(ranked.length && lines.length ? [""] : []), ...lines, ...skipped].join("\n") };

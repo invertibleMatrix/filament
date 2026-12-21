@@ -432,11 +432,14 @@ export function fromGrokQuestion(params, { agent = "" } = {}) {
  * Filament's ask as its server serves it to a coding agent with none of its own (SS-08), read as the loop reads one
  * (app/agent/tools.js `askOf`): one question, its choices by their labels, and — as the loop's — the person's own words
  * instead.
- * @param {{ question: string, options: { label: string, description: string }[] }} q
+ * @param {{ question: string, options: { label: string, description: string, fullLabel?: string }[] }} q
  * @param {{ agent?: string, call?: string | null }} [o] @returns {AskForm}
  */
 export function fromFilamentAsk(q, { agent = "", call = null } = {}) {
-  const choices = q.options.map((o) => ({ id: o.label, label: keep(o.label), description: keep(o.description) }));
+  const choices = q.options.map((o) => {
+    const label = o.fullLabel ?? o.label;
+    return { id: label, label, description: keep(o.description) };
+  });
   return form("question", "filament-ask", { agent, call, questions: [question(FILAMENT_ASK, { prompt: keep(q.question), choices, words: "text" })] });
 }
 /** The id of a served ask's one question, which its answer names. */

@@ -43,6 +43,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createInternalCall, summaryAttempt } from "../internal-call.js";
 import { CHAIN_HEADER } from "../../core/conversation.js";
 import { redactSecrets } from "../../core/redact.js";
+import { keptLeft } from "../../core/transfer-set.js";
 import { clip, cut, durationWords, keptWords, listed } from "../../core/text.js";
 import { findingsOf, mergeFindings, mergedWords } from "../../core/findings.js";
 import { callLog } from "../../core/messages.js";
@@ -615,6 +616,7 @@ const THERE_OVERLAPS = Object.freeze(["markers", "mine"]);
  * @property {true} [there]  its worktree is its copy on another machine (cp-back): never one here; each exchange's end
  *   brings what it changed there back as `head` (`bringBack`), built on the copy sent
  * @property {true} [gone]  its copy there went before what it changed came back, and that with it (`error` says why)
+ * @property {number} [leftMore]  files beyond the names kept in left
  * @property {{ path: string, why: string }[]} [left]  what it made or changed in its copy there that the newest bring
  *   back left there, each with why (remote-agents.js `takeBack`: a secret's file, one too large, a link out of the
  *   tree): never brought here, said in its report's words and in its Changes (the review of 11-11)
@@ -952,7 +954,7 @@ const actedBy = (sa, e) => {
  *   first message opened with, and the brief a fresh start's message opened with (`exchange`): the kind, the count and
  *   the size of each — and of memory's brief its conversation opens with, the words and the model it was written for,
  *   which a run that goes on to a model Memory settings exclude is sent without (`forModel`)
- * @property {{ repo: string, base: string, head: string | null, files: import("../../adapters/git/worktree.js").ChangedFile[], applied: Applied[], set?: WorkState["set"], error?: string, undone?: string, kind?: "patch", copy?: { kind: "clone" | "sparse", paths: string[] }, there?: true, left?: { path: string, why: string }[], dest?: string } | null} work
+ * @property {{ repo: string, base: string, head: string | null, files: import("../../adapters/git/worktree.js").ChangedFile[], applied: Applied[], set?: WorkState["set"], error?: string, undone?: string, kind?: "patch", copy?: { kind: "clone" | "sparse", paths: string[] }, there?: true, left?: { path: string, why: string }[], leftMore?: number, dest?: string } | null} work
  * @property {SavedExchange[]} exchanges
  * @property {number} [questions]  how many questions it had asked (TG2-D42): given back, it numbers its next after them
  * @property {import("./grants.js").Grants} [grants]  what its brief and its card let it run without anyone's answer (TG2-D44): given
@@ -1905,13 +1907,13 @@ const LEFT_NAMED = 5;
  * What stayed in a sub-agent's copy on another machine in a sentence: by why, each with how many and their names, the
  * first `LEFT_NAMED` — "a secret's file by its name: 1 (.env.local); larger than 100 MB: 2 (a.bin, b.bin)". Names and
  * reasons as that machine said them (`wordsThere`), each name whole (`addressWords`), never what a file holds.
- * @param {readonly { path: string, why: string }[]} left
+ * @param {readonly { path: string, why: string }[]} left @param {number} [more]
  */
-export const leftLine = (left) => {
+export const leftLine = (left, more = 0) => {
   /** @type {Map<string, string[]>} */
   const by = new Map();
   for (const l of left) by.set(l.why, [...(by.get(l.why) || []), l.path]);
-  return [...by].map(([why, paths]) => `${wordsThere(why, 200)}: ${paths.length} (${paths.slice(0, LEFT_NAMED).map((p) => addressWords(p)).join(", ")}${paths.length > LEFT_NAMED ? `, and ${paths.length - LEFT_NAMED} more` : ""})`).join("; ");
+  return [...by].map(([why, paths]) => `${wordsThere(why, 200)}: ${paths.length} (${paths.slice(0, LEFT_NAMED).map((p) => addressWords(p)).join(", ")}${paths.length > LEFT_NAMED ? `, and ${paths.length - LEFT_NAMED} more` : ""})`).join("; ") + (more ? `; and ${more} more left there` : "");
 };
 /**
  * What a copy with no dependency folder linked into it says of them (the owner's of 11-10: a copy of a worktree with no
@@ -2425,7 +2427,7 @@ export const remoteAsked = (machine, a) => {
   // must not read as the end of the first (the security re-read of 11-11). Its short line on the card is one line.
   const command = a.command ? unnoticed(cut(redactSecrets(String(a.command)), ASKED_COMMAND_THERE)) : "";
   const permission = a.kind === "permission";
-  const options = permission ? [] : (Array.isArray(a.options) ? a.options : []).map((o) => thereWord(o?.label, NAME_THERE * 2));
+  const options = permission ? [] : (Array.isArray(a.options) ? a.options : []).map((o) => thereWord(o?.label));
   return {
     tool,
     args: clip(command, 160),
@@ -2799,7 +2801,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // fresh start's keeps its exchange.
     opening: sa.opening.map((b) => ({ kind: b.kind, count: b.count, chars: b.chars ?? b.text.length, ...(b.exchange ? { exchange: b.exchange } : {}), ...(b.kind === "brief" ? { text: b.text, ...(b.model ? { model: b.model } : {}) } : {}) })),
     // Its copy's folder too: after a restart its parked copy is its version still, where it is its own (`copyOf`).
-    work: sa.work && !sa.work.temporary ? { ...(sa.work.set ? { set: sa.work.set, ...(sa.work.error ? { error: sa.work.error } : {}) } : {}), repo: sa.work.repo, base: sa.work.base, head: sa.work.head, files: sa.work.files.slice(0, 200), applied: sa.work.applied, ...(sa.work.undone ? { undone: sa.work.undone } : {}), ...(sa.work.kind ? { kind: sa.work.kind } : {}), ...(sa.work.copy ? { copy: sa.work.copy } : {}), ...(sa.work.there ? { there: true } : {}), ...(sa.work.left?.length ? { left: sa.work.left.slice(0, 200) } : {}), ...(sa.work.wt?.dest || sa.work.dest ? { dest: String(sa.work.wt?.dest || sa.work.dest) } : {}) } : null,
+    work: sa.work && !sa.work.temporary ? { ...(sa.work.set ? { set: sa.work.set, ...(sa.work.error ? { error: sa.work.error } : {}) } : {}), repo: sa.work.repo, base: sa.work.base, head: sa.work.head, files: sa.work.files.slice(0, 200), applied: sa.work.applied, ...(sa.work.undone ? { undone: sa.work.undone } : {}), ...(sa.work.kind ? { kind: sa.work.kind } : {}), ...(sa.work.copy ? { copy: sa.work.copy } : {}), ...(sa.work.there ? { there: true } : {}), ...(sa.work.left?.length ? keptLeft(sa.work.left, sa.work.leftMore) : {}), ...(sa.work.wt?.dest || sa.work.dest ? { dest: String(sa.work.wt?.dest || sa.work.dest) } : {}) } : null,
     exchanges: sa.exchanges.map((x) => ({
       prompt: x.prompt,
       description: x.description,
@@ -2972,7 +2974,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       lastPrompt: convo ? t.lastPrompt : null,
       // Its parked copy's folder, where it is its own still (the review of d65a984a9: after a restart the Changes page
       // offered none) — a patch's while its record stands, a copy's while its record names it.
-      work: t.work ? { ...(t.work.set ? { set: t.work.set } : {}), repo: t.work.repo, base: t.work.base, head: t.work.head || null, wt: null, files: Array.isArray(t.work.files) ? t.work.files : [], applied: Array.isArray(t.work.applied) ? t.work.applied : [], error: t.work.error || null, ...(typeof t.work.undone === "string" ? { undone: t.work.undone } : {}), ...(t.work.kind === "patch" ? { kind: /** @type {const} */ ("patch") } : {}), ...(t.work.there === true && t.remote ? { there: /** @type {const} */ (true) } : {}), ...(t.work.there === true && t.remote && Array.isArray(t.work.left) && t.work.left.length ? { left: t.work.left.slice(0, 200).map((/** @type {any} */ l) => ({ path: String(l?.path ?? ""), why: String(l?.why ?? "") })) } : {}), ...(t.work.copy?.kind === "clone" || t.work.copy?.kind === "sparse" ? { copy: { kind: /** @type {"clone" | "sparse"} */ (t.work.copy.kind), paths: Array.isArray(t.work.copy.paths) ? t.work.copy.paths.map(String) : [] } } : {}), ...(typeof t.work.dest === "string" && (t.work.kind === "patch" ? patchHeldBy : copyHeldBy)(t.work.dest, t.id) ? { dest: t.work.dest } : {}) } : null,
+      work: t.work ? { ...(t.work.set ? { set: t.work.set } : {}), repo: t.work.repo, base: t.work.base, head: t.work.head || null, wt: null, files: Array.isArray(t.work.files) ? t.work.files : [], applied: Array.isArray(t.work.applied) ? t.work.applied : [], error: t.work.error || null, ...(typeof t.work.undone === "string" ? { undone: t.work.undone } : {}), ...(t.work.kind === "patch" ? { kind: /** @type {const} */ ("patch") } : {}), ...(t.work.there === true && t.remote ? { there: /** @type {const} */ (true) } : {}), ...(t.work.there === true && t.remote && Array.isArray(t.work.left) && t.work.left.length ? keptLeft(t.work.left, t.work.leftMore) : {}), ...(t.work.copy?.kind === "clone" || t.work.copy?.kind === "sparse" ? { copy: { kind: /** @type {"clone" | "sparse"} */ (t.work.copy.kind), paths: Array.isArray(t.work.copy.paths) ? t.work.copy.paths.map(String) : [] } } : {}), ...(typeof t.work.dest === "string" && (t.work.kind === "patch" ? patchHeldBy : copyHeldBy)(t.work.dest, t.id) ? { dest: t.work.dest } : {}) } : null,
       shares: t.shares || null,
       noCopy: t.noCopy || null,
       fork: null,
@@ -3498,7 +3500,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             if (!await keepTaskWork(m.repo, sa.id, m)) throw new Error("Could not keep the changes to " + m.prefix);
           }
           if (!newest()) return;
-          Object.assign(w, { set: result.set, head: result.commit, files, left: result.left, error: null });
+          Object.assign(w, { set: result.set, head: result.commit, files, left: result.left, leftMore: result.leftMore, error: null });
           delete w.gone;
           unsettle(sa);
         });
@@ -3522,6 +3524,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // was left there (the review of 11-11).
       if (got.left.length) w.left = got.left.map((l) => ({ path: String(l.path), why: String(l.why) }));
       else delete w.left;
+      w.leftMore = got.leftMore;
       await holdCopyCommit(w.repo, sa.id, r.copy.commit, w.base).catch(() => false);
       if (files.length) await keepTaskWork(w.repo, sa.id, { base: w.base, head: got.commit });
       else await dropTaskRefs(w.repo, sa.id).catch(() => false);
@@ -3805,7 +3808,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const keeps = sa.remote.copy.keeps ? `it stays on ${sa.remote.machine.name}, kept there ${keptWords(sa.remote.copy.keeps)} from its last turn or the last try to bring it` : "it stays in that copy";
       if (tw.error) return `\n\n${at}, and what it changed did not come back here (${wordsThere(tw.error, 300)}): ${keeps}, ${backsAgain.has(sa.id) ? "and is tried again in a while, and as its next exchange ends" : "and its next exchange's end tries again"}.`;
       // What the bring back left there, by why, count and name: never "changed nothing" over a file it made there.
-      const stays = tw.left?.length ? `What it made or changed there that stays in that copy, not brought here: ${leftLine(tw.left)}.` : "";
+      const stays = tw.left?.length ? `What it made or changed there that stays in that copy, not brought here: ${leftLine(tw.left, tw.leftMore)}.` : "";
       if (!tw.files.length) return tw.applied.length ? (stays ? `\n\n${stays}` : "") : stays ? `\n\n${at}, and nothing it changed came back here. ${stays}` : `\n\n${at}, and changed nothing.`;
       return `\n\n${at}, and what it changed came back here, not into your folder yet: ${filesLine(tw.files)}. To apply it, call agent with agent_id "${sa.id}" and apply_changes: true — a file you changed meanwhile is merged with yours; where changes overlap, overlap says what happens ("markers" or "mine"), and left out nothing is applied. The developer can apply it too.${stays ? ` ${stays}` : ""}`;
     }
@@ -4155,7 +4158,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             // Its copy is on another machine, its change brought back here (cp-back): no folder of its version here.
             ...(sa.work.there ? { there: /** @type {const} */ (true) } : {}),
             // What stayed in that copy and was not brought here, each with why: names, never what a file holds.
-            ...(sa.work.left?.length ? { left: sa.work.left.slice(0, 200).map((l) => ({ ...l })) } : {}),
+            ...(sa.work.left?.length ? keptLeft(sa.work.left, sa.work.leftMore) : {}),
             pending: sa.work.files.length,
             // Which work waits, as one word: a rebase or a follow-up may leave the same counts (the Hunter's of 10-28:
             // the band's dry run was keyed on the counts, and stayed as it was).

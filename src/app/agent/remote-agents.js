@@ -17,7 +17,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { remoteOf, cloneOf } from "../../adapters/git/inspect.js";
 import { git, repoOf } from "../../adapters/git/snapshot.js";
 import { BACK_PREFIX, bundlePrepared, bundleSnapshot, digestOf, importBack } from "../../adapters/git/send.js";
-import { transferSet } from "../../core/transfer-set.js";
+import { keptLeft, transferSet } from "../../core/transfer-set.js";
 import { workerSpeed } from "../../core/routing.js";
 import { CliError, EXIT } from "../../services/machines/client.js";
 import { WIRE_KEPT_MS } from "../../services/machines/remotes.js";
@@ -1025,6 +1025,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
         await confirm();
         const members = [];
         const left = [];
+        let leftMore = 0;
         /** @type {number | undefined} */
         let generation;
         for (const m of set.members) {
@@ -1032,11 +1033,12 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
           const result = await this.takeBack(which, { copy, chat, member: m.id, generation, repo: m.repo, base: m.base, signal, haves: prev ? [prev.head, prev.base] : [] });
           generation = result.generation;
           members.push({ ...m, dest: m.repo, base: prev?.base ?? m.base, head: result.commit });
+          leftMore += result.leftMore ?? 0;
           left.push(...result.left.map((f) => ({ ...f, path: m.prefix + "/" + f.path })));
         }
         await confirm();
         const result = { id: set.id, root: set.root, remote: { owner, rootId: set.rootId }, members };
-        return { set: result, commit: workspaceVersion(members), unchanged: members.every((m) => m.head === m.base), left };
+        return { set: result, commit: workspaceVersion(members), unchanged: members.every((m) => m.head === m.base), ...keptLeft(left, leftMore) };
       };
       const stop = signal ?? new AbortController().signal;
       for (let tries = 1; ; tries++) {
@@ -1060,7 +1062,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
      * `kind` a `BackFailure`.
      * @param {string} which
      * @param {{ copy: string, chat: string, repo: string, base: string, member?: string, generation?: number, haves?: readonly string[], signal?: AbortSignal | null }} o
-     * @returns {Promise<{ commit: string, generation?: number, unchanged: boolean, left: { path: string, why: string }[] }>}
+     * @returns {Promise<{ commit: string, generation?: number, unchanged: boolean, left: { path: string, why: string }[], leftMore?: number }>}
      */
     async takeBack(which, { copy, chat, repo, base, member, generation, haves = [], signal = null }) {
       /** @type {import("../../services/machines/remotes.js").Machine} */
@@ -1119,12 +1121,13 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
             (cap.unchanged && commit !== base))) throw backFailed("refused", "The workspace reply belongs to another copy or turn.");
         const turn = member ? { generation: Number(cap.generation) } : {};
         if (!/^[0-9a-f]{40}$/.test(commit)) throw backFailed("refused", `${m.name} named no capture of its copy`);
-        const left = (Array.isArray(cap?.left) ? cap.left : []).slice(0, 200).map((/** @type {any} */ l) => ({ path: addressWords(l?.path), why: fieldThere(l?.why, 200) }));
-        if (cap.unchanged === true) return { ...turn, commit: base, unchanged: true, left };
+        const stayed = keptLeft(cap?.left, cap?.leftMore);
+        stayed.left = stayed.left.map(l => ({ path: addressWords(l.path), why: fieldThere(l.why, 200) }));
+        if (cap.unchanged === true) return { ...turn, commit: base, unchanged: true, ...stayed };
         // Held here already, said there: one of the commits this side named, else asked again without it where this
         // repository no longer has it.
         if (!cap.id) {
-          if (cap.had === true && held.includes(commit) && (await here(commit))) return { ...turn, commit, unchanged: false, left };
+          if (cap.had === true && held.includes(commit) && (await here(commit))) return { ...turn, commit, unchanged: false, ...stayed };
           if (held.length > 1 && ++tries < SEND_TRIES) {
             held = [base];
             continue;
@@ -1181,7 +1184,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
           }
           if (!took.ok) throw backFailed(took.again ? "cut" : "refused", `what came back from its copy on ${m.name} was not taken here: ${took.error}`);
           if (member && took.commit !== commit) throw backFailed("refused", "The returned repository changed.");
-          return { ...turn, commit: took.commit, unchanged: false, left };
+          return { ...turn, commit: took.commit, unchanged: false, ...stayed };
         } finally {
           await removeTree(dir).catch(() => {});
         }

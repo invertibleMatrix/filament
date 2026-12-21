@@ -607,7 +607,8 @@ test("a machine keeps KEPT_MAX states of copies at most: one its machine read ba
   assert.match(c.keepState(id, { name: "1-more", base: hex(0), commit: hex(99), files: 1, left: [] }), /24 changes .* never read back/);
   // Its machine read one whole: that one gives way.
   c.keptRead(r.device, id, "chat-3");
-  assert.equal(c.keepState(id, { name: "1-more", base: hex(0), commit: hex(99), files: 1, left: [] }), "");
+  assert.equal(c.keepState(id, { name: "1-more", base: hex(0), commit: hex(99), files: 1, left: Array.from({ length: 207 }, (_, n) => ({ path: String(n), why: "ignored" })) }), "");
+  assert.equal(c.keptOf(r.device, id, "chat-more").leftMore, 7);
   assert.equal(c.keptOf(r.device, id, "chat-3"), null, "the one read back went");
   assert.equal(c.keptOf(r.device, id, "chat-more")?.commit, hex(99));
 });

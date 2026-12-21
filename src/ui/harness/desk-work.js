@@ -31,7 +31,7 @@ export const STOPS_SHOWN = 200;
  */
 /**
  * What a look answers: `yours`, the person's files that stop it as it read them, which choices made on them name back.
- * @typedef {{ work: any, unchanged: boolean, files: { path: string, status: string, added: number, removed: number }[], count: number, came: any[], conflicts: any[], yours?: Record<string, string>, at: string, left: { path: string, why: string }[] }} Look
+ * @typedef {{ work: any, unchanged: boolean, files: { path: string, status: string, added: number, removed: number }[], count: number, came: any[], conflicts: any[], yours?: Record<string, string>, at: string, left: { path: string, why: string }[], leftMore?: number }} Look
  */
 
 /** @param {unknown} v */
@@ -110,10 +110,11 @@ export function waitWords(w) {
 
 /**
  * What came back, said: how many files and how, those with conflict markers, what stayed there.
- * @param {Work} w @param {{ unchanged?: boolean, files?: any[], came?: any[], left?: any[] }} out
+ * @param {Work} w @param {{ unchanged?: boolean, files?: any[], came?: any[], left?: any[], leftMore?: number }} out
  */
 export function cameWords(w, out) {
-  if (out.unchanged) return `Nothing changed on ${w.machine.name} since ${w.state === "brought" ? "you last brought it back" : "it went"}.`;
+  const left = leftNote(/** @type {any} */ (out.left), w.machine.name, out.leftMore);
+  if (out.unchanged) return left || `Nothing changed on ${w.machine.name} since ${w.state === "brought" ? "you last brought it back" : "it went"}.`;
   const n = counted(/** @type {any} */ (out.came || []));
   const files = out.files?.length || 0;
   const how = [
@@ -124,7 +125,6 @@ export function cameWords(w, out) {
     n.deleted ? `${n.deleted} deleted` : "",
   ].filter(Boolean);
   const marked = n.markers?.length ? ` ${markersWords(n.markers)}: resolve them and save.` : "";
-  const left = leftNote(/** @type {any} */ (out.left), w.machine.name);
   return `${many(files, "file")} came back from ${w.machine.name} into ${w.project || "your folder"}${how.length > 1 || n.merged.length ? ` (${how.join(", ")})` : ""}, as uncommitted edits.${marked}${left ? ` ${left}` : ""}`;
 }
 
@@ -252,7 +252,7 @@ export function createDeskWork(io) {
               else picks.delete(c.path);
             },
           }, h("option", { value: "" }, "Choose…"), ...choicesFor(c).map((ch) => h("option", { value: ch }, choiceLabel(c.kind, ch))))));
-      const left = leftNote(got.left, w.machine.name);
+      const left = leftNote(got.left, w.machine.name, got.leftMore);
       const body = h("div", { class: "desk-work flex flex-col gap-2" },
         h("p", {}, `What its chat changed on ${w.machine.name} comes into ${w.folder || w.project || "your folder"} as uncommitted edits: nothing is committed, and your own edits stay, merged where you both changed a file.`),
         h("ul", { class: "desk-work-files" },
@@ -325,7 +325,7 @@ export function createDeskWork(io) {
           if (e?.status === 409 && Array.isArray(b?.conflicts) && b.conflicts.length && b.conflicts.every((/** @type {any} */ c) => c?.kind)) {
             if (b.work) put(b.work);
             // Your edits here moved meanwhile: what stops it now, as your files stand now.
-            return askAgain(() => ask(w, { ...got, conflicts: b.conflicts, yours: b.yours, at: String(b.at || got.at), left: b.left || got.left }, "These files overlap your edits now: choose what comes for each."));
+            return askAgain(() => ask(w, { ...got, conflicts: b.conflicts, yours: b.yours, at: String(b.at || got.at), left: b.left || got.left, leftMore: b.left ? b.leftMore : got.leftMore }, "These files overlap your edits now: choose what comes for each."));
           }
           said.textContent = String(b?.error || e?.message || e);
         }
@@ -350,7 +350,7 @@ export function createDeskWork(io) {
       return;
     }
     put(got.work);
-    if (got.unchanged) return void io.toast(cameWords(w, { unchanged: true }));
+    if (got.unchanged) return void io.toast(cameWords(w, got));
     await ask(works.find((x) => x.id === id) ?? w, got, note);
   }
 

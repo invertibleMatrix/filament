@@ -38,7 +38,7 @@ export const PLACED_MS = BIND_MS;
  * would stop an apply), null where it found none; `checkedAt`, that look's moment here; `seen`, the chat's newest
  * moment there, by that machine's clock, as the desk saw it at that look.
  * @typedef {{ id: string, machine: { id: string, name: string }, folder: string, repo: string, project: string, base: string,
- *   copy: { id: string, folder: string }, cwd: string, chat: string, back: string, applied: string, left: { path: string, why: string }[],
+ *   copy: { id: string, folder: string }, cwd: string, chat: string, back: string, applied: string, left: { path: string, why: string }[], leftMore?: number,
  *   files: number, bytes: number, madeAt: number, broughtAt: number, state: "placed" | "running" | "brought" | "gone",
  *   source?: import("../core/transfer-set.js").SentSet, result?: import("./worktree-sets.js").WorkerSet,
  *   waiting: WorkWaiting | null, checkedAt: number, seen: number }} RemoteWork
@@ -344,8 +344,8 @@ export function createRemoteWork({ dataDir, remote, sets, may = () => "", inRepo
      * status (410 where its copy there went).
      * @param {string} id
      * @param {{ choices?: Readonly<Record<string, import("../adapters/git/worktree.js").ApplyChoice>>, overlap?: import("../adapters/git/worktree.js").OverlapWay | null, at?: string, yours?: Readonly<import("../adapters/git/worktree.js").SeenYours> | null, signal?: AbortSignal | null }} [o]
-     * @returns {Promise<{ ok: true, work: RemoteWork, unchanged: boolean, files: { path: string, status: string, added: number, removed: number }[], came: { path: string, how: string }[], left: { path: string, why: string }[] }
-     *   | { ok: false, work: RemoteWork, conflicts: import("../adapters/git/worktree.js").ApplyConflict[], yours?: import("../adapters/git/worktree.js").SeenYours, stuck?: string[], partial?: true, moved?: true, error?: string, at: string, left: { path: string, why: string }[] }>}
+     * @returns {Promise<{ ok: true, work: RemoteWork, unchanged: boolean, files: { path: string, status: string, added: number, removed: number }[], came: { path: string, how: string }[], left: { path: string, why: string }[], leftMore?: number }
+     *   | { ok: false, work: RemoteWork, conflicts: import("../adapters/git/worktree.js").ApplyConflict[], yours?: import("../adapters/git/worktree.js").SeenYours, stuck?: string[], partial?: true, moved?: true, error?: string, at: string, left: { path: string, why: string }[], leftMore?: number }>}
      */
     back(id, { choices = {}, overlap = null, at = "", yours = null, signal = null } = {}) {
       return inTurn(String(id), async () => {
@@ -357,13 +357,13 @@ export function createRemoteWork({ dataDir, remote, sets, may = () => "", inRepo
         if (got.commit === from) {
           w.waiting = null;
           save();
-          return { ok: /** @type {const} */ (true), work: said(w), unchanged: true, files: [], came: [], left: got.left };
+          return { ok: /** @type {const} */ (true), work: said(w), unchanged: true, files: [], came: [], left: got.left, ...(got.leftMore ? { leftMore: got.leftMore } : {}) };
         }
         // The capture the person saw (`at`, which choices name always): one taken since is shown again with what stops it
         // now, nothing written — what they were shown is what comes, or nothing does.
         if ((at || Object.keys(choices).length || overlap) && at !== got.commit) {
           const now = await preview(w, from, got.commit).catch(() => null);
-          return { ok: /** @type {const} */ (false), work: said(w), conflicts: now?.conflicts ?? [], yours: now?.yours ?? {}, moved: true, at: got.commit, left: got.left, error: `it changed again on ${w.machine.name} since those choices: choose again for what stops it now` };
+          return { ok: /** @type {const} */ (false), work: said(w), conflicts: now?.conflicts ?? [], yours: now?.yours ?? {}, moved: true, at: got.commit, left: got.left, ...(got.leftMore ? { leftMore: got.leftMore } : {}), error: `it changed again on ${w.machine.name} since those choices: choose again for what stops it now` };
         }
         const applied = await writeIn(w.repo, () => w.result && w.source
           ? workspace().applyWorker(w.result, w.id, w.source.id, w.repo, { choices, overlap, yours, signal: signal ?? undefined })
@@ -374,18 +374,19 @@ export function createRemoteWork({ dataDir, remote, sets, may = () => "", inRepo
           // that, with none to make — Keep yours there would mark as come a change that never came —; one it could not
           // all put back names the files to check by hand.
           const failed = !!applied.stuck || applied.conflicts.some((c) => !c.kind);
-          return { ...(failed ? notApplied(applied) : { ok: /** @type {const} */ (false), conflicts: applied.conflicts, yours: applied.yours ?? {} }), work: said(w), at: got.commit, left: got.left };
+          return { ...(failed ? notApplied(applied) : { ok: /** @type {const} */ (false), conflicts: applied.conflicts, yours: applied.yours ?? {} }), work: said(w), at: got.commit, left: got.left, ...(got.leftMore ? { leftMore: got.leftMore } : {}) };
         }
         w.applied = got.commit;
         w.broughtAt = now();
         w.state = "brought";
         w.left = got.left;
+        w.leftMore = got.leftMore;
         w.waiting = null;
         if (w.result) for (const m of w.result.members) m.base = m.head;
         await holdWork(w, "applied", got.commit);
         save();
         log("info", `[remote-work] ${applied.files.length} files of ${w.project} came back from ${w.machine.name}`);
-        return { ok: /** @type {const} */ (true), work: said(w), unchanged: false, files: applied.files.map(fileOf), came: applied.came, left: got.left };
+        return { ok: /** @type {const} */ (true), work: said(w), unchanged: false, files: applied.files.map(fileOf), came: applied.came, left: got.left, ...(got.leftMore ? { leftMore: got.leftMore } : {}) };
       });
     },
     /**
@@ -396,7 +397,7 @@ export function createRemoteWork({ dataDir, remote, sets, may = () => "", inRepo
      * (`came`), those that would stop an apply and the person's files they were read with (`yours`, which choices name
      * back), the capture (`at`) and what stayed there; refused as a bring back is (409 `runs` while a turn of it runs).
      * @param {string} id @param {{ seen?: number, signal?: AbortSignal | null }} [o]
-     * @returns {Promise<{ work: RemoteWork, unchanged: boolean, files: WorkFile[], count: number, came: { path: string, how: string }[], conflicts: import("../adapters/git/worktree.js").ApplyConflict[], yours: import("../adapters/git/worktree.js").SeenYours, at: string, left: { path: string, why: string }[] }>}
+     * @returns {Promise<{ work: RemoteWork, unchanged: boolean, files: WorkFile[], count: number, came: { path: string, how: string }[], conflicts: import("../adapters/git/worktree.js").ApplyConflict[], yours: import("../adapters/git/worktree.js").SeenYours, at: string, left: { path: string, why: string }[], leftMore?: number }>}
      */
     check(id, { seen = 0, signal = null } = {}) {
       return inTurn(String(id), async () => {
@@ -411,7 +412,7 @@ export function createRemoteWork({ dataDir, remote, sets, may = () => "", inRepo
         const differ = p ? p.came.filter((c) => c.how !== "same").length + p.conflicts.length : 0;
         w.waiting = differ ? { at: got.commit, files: differ, conflicts: p?.conflicts.length ?? 0 } : null;
         save();
-        return { work: said(w), unchanged: !w.waiting, files: (p?.files ?? []).slice(0, SAID_MAX).map(fileOf), count: p?.files.length ?? 0, came: (p?.came ?? []).slice(0, SAID_MAX), conflicts: p?.conflicts ?? [], yours: p?.yours ?? {}, at: got.commit, left: got.left };
+        return { work: said(w), unchanged: !w.waiting, files: (p?.files ?? []).slice(0, SAID_MAX).map(fileOf), count: p?.files.length ?? 0, came: (p?.came ?? []).slice(0, SAID_MAX), conflicts: p?.conflicts ?? [], yours: p?.yours ?? {}, at: got.commit, left: got.left, ...(got.leftMore ? { leftMore: got.leftMore } : {}) };
       });
     },
     /**

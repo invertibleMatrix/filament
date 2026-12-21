@@ -97,6 +97,7 @@ const OPEN = new Set(["waiting", "running", "paused", "review", "merging", "fail
 export function huntBrief(t) {
   const did = String(t.summary || t.report?.did || "").trim();
   const changed = (t.report?.files || []).map((/** @type {any} */ f) => String(f.path));
+  const more = (t.report?.totals?.files ?? changed.length) - changed.length;
   const lines = [
     `Hunt for bugs in what task ${t.id} of this chat's task graph did — "${t.name}". Change nothing.`,
     "",
@@ -104,14 +105,14 @@ export function huntBrief(t) {
     ...(did ? [`What was done: ${did}`] : []),
     ...(t.acceptance ? [`Its acceptance: ${t.acceptance}`] : []),
     ...(t.writes?.length ? [`The files it named: ${t.writes.join(", ")}`] : []),
-    ...(changed.length ? [`The files it changed: ${changed.join(", ")}`] : []),
+    ...(changed.length ? [`The files it changed: ${changed.join(", ")}${more > 0 ? ` and ${more} more. This list is partial. Check the task’s other files too.` : ""}`] : []),
     ...(t.check?.length ? [`Its check: ${t.check.join(", then ")}`, "Run its check with run_check where you have it: Filament runs it in a copy of the folder as it stands, and answers how each command ended with the end of its output."] : []),
     "",
     "Read the code as it is now — those files, and what calls them — never the summary above alone. Report the bugs you can show: each with its file and line, the code that shows it, why it is a bug and the input or the order of events that sets it off. One you cannot tie to code goes under Plausible, apart. Say what you did not reach.",
     'Start your report with one line, "Subject: " and what you found in under 20 words: the agent that reads it may read that line before the rest.',
   ];
   const name = String(t.name ?? "");
-  const range = [...new Set(changed.length ? changed : (t.writes || []).map(String))];
+  const range = [...new Set([...changed, ...(!changed.length || more > 0 ? (t.writes || []).map(String) : [])])];
   return { prompt: lines.join("\n"), description: `Bug hunt: ${t.id} · ${name.length > 60 ? `${name.slice(0, 59)}…` : name}`, range };
 }
 /**
@@ -510,7 +511,7 @@ function nowLine(t, byId, now, view, progress, w) {
   // The developer's side run (10-28): its launch on its way, or waiting for the agent's turn.
   if (st === "starting") return t.side.starts === "turn" ? `when ${w.planner}'s turn ends · ${t.side.model}` : `${t.side.folder === "copy" ? "making its copy" : "in your folder"} · ${t.side.model}`;
   // Ready (the owner's of 11-02): its change waits in its copy for its apply — the planner's, or yours from Changes.
-  if (st === "yours") return `${filesWords(t.report?.files?.length || 0)} wait in its copy for its apply · Review in Changes`;
+  if (st === "yours") return `${filesWords(t.report?.totals?.files ?? t.report?.files?.length ?? 0)} wait in its copy for its apply · Review in Changes`;
   if (st === "review") return reviewLine(t, view, progress, w);
   // A step's work is its sub-tasks', under a lead too.
   if (st === "underway") return restWords(t, byId, progress, w);
@@ -1711,7 +1712,7 @@ function card(mk, t, view, byId, now, o) {
   // A change ready in its copy (the owner's of 11-02): the files there, who applies them, and your own way to them — its
   // row in Changes.
   if (st === "yours" && t.agent && o.onReview) {
-    const n = t.report?.files?.length || 0;
+    const n = t.report?.totals?.files ?? t.report?.files?.length ?? 0;
     put("yours", "its change", mk("div", { class: "tg-sec is-ask" },
       mk("div", { class: "tg-sec-h" }, mk("span", { class: "tg-sec-name" }, "Ready to apply")),
       mk("p", { class: "tg-card-text" }, `${filesWords(n)} in its copy. Nothing goes into your folder until ${w.planner} applies them, or you do; the tasks that need it wait for that apply.`),
@@ -2009,6 +2010,9 @@ function agentEnd(mk, t, st, view, open, onOpenAgent, w, onSendBack) {
     ...t.reviews.map((/** @type {any} */ r) => /** @type {[string, any]} */ ([`Review ${r.round}`, mk("span", {}, `${roundWords(r)} · `, reviewer(r.agent))])),
     ...(t.state === "review" && t.step === "reading" && t.reviewer ? [/** @type {[string, any]} */ ([`Review ${t.reviews.length + 1}`, mk("span", {}, "reading the change now · ", reviewer(t.reviewer))])] : []),
   ];
+  /** @param {string[]} paths @param {number} [total] */
+  const pathList = (paths, total = paths.length) => mk("ul", { class: "tg-list" },
+    ...paths.map(p => mk("li", {}, p)), ...(total > paths.length ? [mk("li", {}, `and ${total - paths.length} more`)] : []));
   /** @type {[string, any, string?][]} */
   const rows = a
     ? [
@@ -2016,8 +2020,8 @@ function agentEnd(mk, t, st, view, open, onOpenAgent, w, onSendBack) {
         [a.status ? "What it did" : "Last words", a.status ? a.did : a.words || "—"],
         ...(a.left ? [/** @type {[string, any]} */ (["Left", a.left])] : []),
         ...(a.evidence ? [/** @type {[string, any]} */ (["Evidence", a.evidence])] : []),
-        ...(t.merged ? [/** @type {[string, any]} */ (["Applied", mergedWords(t.merged)])] : a.files.length ? [/** @type {[string, any, string]} */ (["Changed", mk("ul", { class: "tg-list" }, ...a.files.map((/** @type {any} */ f) => mk("li", {}, `${f.path} (+${f.added} −${f.removed})`))), "is-mono"])] : []),
-        ...(a.unnamed.length ? [/** @type {[string, any, string]} */ (["Outside its writes", mk("ul", { class: "tg-list" }, ...a.unnamed.map((/** @type {string} */ p) => mk("li", {}, p))), "is-mono"])] : []),
+        ...(t.merged ? [/** @type {[string, any]} */ (["Applied", mergedWords(t.merged)])] : a.files.length ? [/** @type {[string, any, string]} */ (["Changed", pathList(a.files.map((/** @type {any} */ f) => `${f.path} (+${f.added} −${f.removed})`), a.totals?.files), "is-mono"])] : []),
+        ...(a.unnamed.length ? [/** @type {[string, any, string]} */ (["Outside its writes", pathList(a.unnamed, a.totals?.unnamed), "is-mono"])] : []),
         ...(a.ran.length ? [/** @type {[string, any, string]} */ (["Ran", mk("ul", { class: "tg-list" }, ...a.ran.map((/** @type {any} */ r) => mk("li", {}, `${r.command} → ${r.exit === null ? "no exit" : `exit ${r.exit}`}`))), "is-mono"])] : []),
         ["Spent", `${usd(a.spentUsd)} · ${minutesWords(a.ms)}${t.tries > 1 ? ` · ${usd(t.spentUsd)} over ${t.tries} tries` : t.reviews.length ? ` · ${usd(t.spentUsd)} with its review` : ""}`],
         ...rounds,

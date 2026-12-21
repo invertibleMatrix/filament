@@ -86,6 +86,12 @@ describe("the skills list and the skill tool, however many skills", () => {
     assert.match(next.text, new RegExp(`\\n\\n${line(Number(end[2]) + 1)}\\n`), "the read goes on at the line after it");
   });
 
+  test("find can discover a skill by a trigger past the first 32", () => {
+    const path = skillAt(dir, "extra", "Unusual skill.", "Read me.", "triggers: [" + Array.from({ length: 33 }, (_, i) => "trait" + i).join(", ") + "]\n");
+    const { skills } = loadSkills({ skills: { yours: [{ name: "extra", path }] } });
+    assert.match(skillAnswer(skills, { action: "find", words: "trait32" }).text, /- extra/);
+  });
+
   // (fails before: yes — the skill tool needed a name, and knew only the skills on)
   test("with no name, find names the skills that match, best first — the Library's off here marked, at most 5", () => {
     const got = skillAnswer(set.skills, { action: "find", words: "PDF forms" }, null, set.library);
@@ -93,6 +99,10 @@ describe("the skills list and the skill tool, however many skills", () => {
     assert.match(got.text, /^No skill on here holds "pdf" or "forms"\.\n\nIn your Library, not on in this chat — load one by its name all the same:\n- pdf — Read and fill PDF forms\.$/);
     const many = skillAnswer(set.skills, { action: "find", words: "numbered" }, null, set.library);
     assert.equal(many.text.split("\n").filter((l) => l.startsWith("- s")).length, SKILL_FIND_ON);
+    assert.match(many.text, /110 more/);
+    const off = Array.from({ length: 6 }, (_, i) => ({ ...set.library[0], name: "pdf" + i }));
+    assert.match(skillAnswer([], { action: "find", words: "pdf" }, null, off).text, /1 more/);
+    assert.equal(skillAnswer(set.skills, { action: "find", words: "word ".repeat(12) + "s042" }).ok, false);
     assert.match(skillAnswer(set.skills, { action: "find", words: "s042" }, null, set.library).text, /best first — load one by its name:\n- s042 — Does the thing numbered 42 for you\./);
     assert.deepEqual(skillAnswer(set.skills, { action: "find" }, null, set.library), { ok: false, text: "find needs words: what the skill is for." });
     const list = skillAnswer(set.skills, { action: "list" }, null, set.library);

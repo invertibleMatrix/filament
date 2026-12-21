@@ -183,6 +183,7 @@ describe("a skill's books", () => {
     assert.deepEqual(again.skipped.map((s) => s.why), ["it is in the books already: remove it first to add it again", "Filament reads PDF, Markdown and text files only"]);
 
     // Found by any of the words, the best first, the passage and the line to read from.
+    assert.throws(() => findInLibrary(skill, Array.from({ length: 13 }, (_, n) => "word" + n).join(",")), /12 words/);
     const found = findInLibrary(skill, "atlas packer pages");
     assert.equal(found?.books, 3);
     assert.equal(found?.hits[0].file, "references/atlas-guide/01-packing.md");
@@ -198,6 +199,9 @@ describe("a skill's books", () => {
     // The skill tool: load names the library; find ranks its parts above the lines of its other files.
     const s = { name: "unity-books", description: "Unity's manuals", triggers: [], path: join(skill, "SKILL.md"), folder: skill, body: "Look it up.", chars: 11, plugin: "", kind: /** @type {const} */ ("skill") };
     assert.match(skillAnswer([s], { name: "unity-books" }).text, /Its library: 3 books in 6 parts — references\/INDEX\.md lists them/);
+    const narrow = skillAnswer([s], { name: "unity-books", action: "find", words: Array.from({ length: 13 }, (_, n) => "word" + n).join(",") });
+    assert.equal(narrow.ok, false);
+    assert.match(narrow.text, /12 words/);
     const answer = skillAnswer([s], { name: "unity-books", action: "find", words: "atlas packer" }).text;
     assert.match(answer, /^unity-books's library \(3 books, 6 parts\): the parts that best match your words, best first/);
     assert.match(answer, /- references\/atlas-guide\/01-packing\.md:6 — atlas-guide › Packing\n {2}/);

@@ -614,7 +614,12 @@ test("a file a sub-agent changed that its task did not name is said — in its e
   const each = (n, at) => Array.from({ length: n }, (_, k) => ({ path: at(k), added: 1, removed: 0 }));
   const lastOne = ended(launch(wide, "t1", "sa-1"), "t1", END("sa-1", { files: [...each(55, (k) => `src/f${k}.js`), { path: "README.md", added: 1, removed: 0 }] }));
   assert.deepEqual(lastOne.graph.tasks[0].report.unnamed, ["README.md"]);
-  assert.equal(ended(launch(wide, "t1", "sa-1"), "t1", END("sa-1", { files: each(60, (k) => `notes/n${k}.md`) })).graph.tasks[0].report.unnamed.length, 50);
+  const sixty = ended(launch(wide, "t1", "sa-1"), "t1", END("sa-1", { files: each(60, (k) => `notes/n${k}.md`) })).graph;
+  assert.equal(sixty.tasks[0].report.unnamed.length, 50);
+  assert.equal(sixty.tasks[0].report.files.length, 50);
+  const words = ok(sixty, { action: "show", id: "t1" }).text;
+  assert.match(words, /Files: 60 files \(\+60 −0\): .*and 52 more/);
+  assert.match(words, /Outside its writes: .*and 52 more/);
   const ten = ended(launch(wide, "t1", "sa-1"), "t1", END("sa-1", { files: each(10, (k) => `notes/n${k}.md`) })).graph;
   assert.match(ok(ten, { action: "show", id: "t1" }).text, /\nOutside its writes: notes\/n0\.md, notes\/n1\.md, notes\/n2\.md, notes\/n3\.md, notes\/n4\.md, notes\/n5\.md, notes\/n6\.md, notes\/n7\.md, and 2 more\n/);
 });

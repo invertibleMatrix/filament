@@ -22,7 +22,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSy
 import { lstat, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, parse, resolve, sep } from "node:path";
-import { transferSet } from "../core/transfer-set.js";
+import { keptLeft, transferSet } from "../core/transfer-set.js";
 import { keptWords } from "../core/text.js";
 import { cleanName } from "./machine.js";
 
@@ -106,8 +106,6 @@ const keyOf = (p) => {
 const repoOf = (repo) => (typeof repo === "string" && /^[0-9a-f]{40}$/.test(repo) ? { repo } : {});
 /** Whether a value is a commit's name, 40 hex digits. @param {unknown} s */
 const shaOf = (s) => typeof s === "string" && /^[0-9a-f]{40}$/.test(s);
-/** What stayed out of a capture, as a list kept: each its path and why, 200 at most. @param {unknown} left @returns {{ path: string, why: string }[]} */
-const leftOf = (left) => (Array.isArray(left) ? left : []).slice(0, 200).map((l) => ({ path: String(l?.path ?? ""), why: String(l?.why ?? "") }));
 /** The most chats made from an owned copy's chat that it keeps beside it (`adopt`). */
 const ALSO_MAX = 100;
 /** Chats as an owned copy keeps them beside its own (`also`): ids, the newest `ALSO_MAX`; none, nothing. @param {unknown} v @returns {{ also?: string[] }} */
@@ -136,7 +134,7 @@ export { keyOf as folderKeyOf, within as inFolder };
  *   placement holds it (`own`) — never taken again by a launch nor let go for room; it goes `idleMs` after its chat last
  *   used it, or with a Clear; `also`: the person's chats made from an owned copy's chat that work in it too — a fork, a
  *   rewound line opened, a thread, a replay (`adopt`) —, whose turns hold it as its chat's do and which go with it
- * @typedef {{ copy: string, chat: string, machine: string, project: string, repo?: string, name: string, base: string, commit: string, files: number, left: { path: string, why: string }[], at: number, read?: boolean }} Kept
+ * @typedef {{ copy: string, chat: string, machine: string, project: string, repo?: string, name: string, base: string, commit: string, files: number, left: { path: string, why: string }[], leftMore?: number, at: number, read?: boolean }} Kept
  *   a copy's state as its chat left it, kept in its project's mirror before a newer launch took the copy or it went
  *   for room (the review of 11-11: what its sub-agent changed there, never brought back, went with the checkout):
  *   `name`, what it is kept under there ("": the copy was the commit it was checked out at, `base`, and nothing is
@@ -239,7 +237,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
       .map((/** @type {any} */ c) => ({ id: c.id, machine: c.machine, device: String(c.device || ""), by: (Array.isArray(c.by) ? c.by : [c.device]).map(String).filter(Boolean), project: String(c.project || ""), folder: c.folder, madeAt: Number(c.madeAt) || 0, usedAt: Number(c.usedAt) || 0, busyUntil: held(c), bytes: Number(c.bytes) || 0, chat: String(c.chat || ""), ran: c.ran === true, working: false, turn: false, ...readGroup(c), ...repoOf(c.repo), ...(shaOf(c.sent) ? { sent: c.sent } : {}), ...(c.owned === true ? { owned: /** @type {true} */ (true), ...alsoOf(c.also) } : {}) }));
     keptStates = (Array.isArray(j?.kept) ? j.kept : [])
       .filter((/** @type {any} */ k) => k && typeof k.copy === "string" && typeof k.chat === "string" && typeof k.machine === "string" && machines[k.machine] && shaOf(k.base) && shaOf(k.commit))
-      .map((/** @type {any} */ k) => ({ copy: k.copy, chat: k.chat, machine: k.machine, project: String(k.project || ""), ...repoOf(k.repo), name: String(k.name || ""), base: k.base, commit: k.commit, files: Number(k.files) || 0, left: leftOf(k.left), at: Number(k.at) || 0, ...(k.read === true ? { read: true } : {}) }));
+      .map((/** @type {any} */ k) => ({ copy: k.copy, chat: k.chat, machine: k.machine, project: String(k.project || ""), ...repoOf(k.repo), name: String(k.name || ""), base: k.base, commit: k.commit, files: Number(k.files) || 0, ...keptLeft(k.left, k.leftMore), at: Number(k.at) || 0, ...(k.read === true ? { read: true } : {}) }));
     leftovers = (Array.isArray(j?.leftovers) ? j.leftovers : [])
       .filter((/** @type {any} */ l) => inRoot(l?.folder) || void (typeof l?.folder === "string" && out(l.folder)))
       .map((/** @type {any} */ l) => ({ folder: l.folder, machine: String(l.machine || ""), devices: (Array.isArray(l.devices) ? l.devices : []).map(String).filter(Boolean), ...(typeof l.chat === "string" && l.chat ? { chat: l.chat } : {}), ...(alsoOf(l.chats).also ? { chats: alsoOf(l.chats).also } : {}) }));
@@ -997,7 +995,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
      * it once the copy is another's or gone (`keptOf`), for `idleMs` after that chat last used the copy. A machine has
      * `KEPT_MAX` kept: past it the oldest its machine read back goes, and with none read back this one is refused, in
      * words — nothing never read gives way to a newer one. A copy no chat was started in keeps nothing.
-     * @param {string} id @param {{ name: string, base: string, commit: string, files?: number, left?: { path: string, why: string }[] }} k
+     * @param {string} id @param {{ name: string, base: string, commit: string, files?: number, left?: { path: string, why: string }[], leftMore?: number }} k
      * @returns {string}  "" once said, else why not
      */
     keepState(id, k) {
@@ -1012,7 +1010,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
         out = theirs.find((x) => x.read);
         if (!out) return `${machines[c.machine]?.name || "that machine"}'s agents left ${theirs.length} changes in copies on this machine that were never read back, the most it keeps of them: each goes ${keptWords(idleMs)} after its chat last worked there`;
       }
-      keptStates = [...others.filter((x) => x !== out), { copy: c.id, chat: c.chat, machine: c.machine, project: c.project, ...repoOf(c.repo), name: String(k.name || ""), base: k.base, commit: k.commit, files: Number(k.files) || 0, left: leftOf(k.left), at: c.usedAt, ...(c.sent === k.commit || !k.name ? { read: true } : {}) }];
+      keptStates = [...others.filter((x) => x !== out), { copy: c.id, chat: c.chat, machine: c.machine, project: c.project, ...repoOf(c.repo), name: String(k.name || ""), base: k.base, commit: k.commit, files: Number(k.files) || 0, ...keptLeft(k.left, k.leftMore), at: c.usedAt, ...(c.sent === k.commit || !k.name ? { read: true } : {}) }];
       save();
       return "";
     },

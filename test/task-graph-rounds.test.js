@@ -275,6 +275,16 @@ describe("5: remembering", () => {
 });
 
 describe("6: applied, not committed", () => {
+  test("the uncommitted list counts the paths beyond ten until they are committed", () => {
+    const g = mergedGraph();
+    const paths = Array.from({ length: 11 }, (_, i) => `src/${i}.js`);
+    task(g, "t1").pendingPaths = paths;
+    const read = /** @type {any} */ (uncommittedRead(g, paths));
+    assert.match(ok(read, { action: "show", id: "t1" }).text, /src\/9\.js,? and 1 more are uncommitted/);
+    const next = /** @type {any} */ (uncommittedRead(read, paths.slice(0, 10)));
+    assert.doesNotMatch(ok(next, { action: "show", id: "t1" }).text, /more are uncommitted/);
+  });
+
   // (fails before: yes — a merged change read as finished whether or not anyone committed it)
   test("a merged task whose files are uncommitted in the folder says so, until they are committed", () => {
     const g = mergedGraph();

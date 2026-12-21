@@ -139,6 +139,17 @@ describe("the skill tool in a skill's folder", () => {
     assert.ok(!got.text.includes(".git") && !got.text.includes("outside"));
     assert.equal(ask({ name: "books", action: "find", words: "zebra" }).text, 'No line of books\'s files holds "zebra".');
     assert.deepEqual(ask({ name: "books", action: "find" }), { ok: false, text: "find needs words: the ones a line must hold." });
+    assert.equal(ask({ name: "books", action: "find", words: "retry ".repeat(12) + "absent" }).ok, false);
+  });
+
+  test("find reports a partial folder scan even when none of the files searched matched", () => {
+    const sub = join(root, "skills", "books", "many");
+    mkdirSync(sub);
+    for (let i = 0; i < 2001; i++) writeFileSync(join(sub, i + ".md"), "");
+    writeFileSync(join(sub, "z.md"), "zebra");
+    const found = ask({ name: "books", action: "find", path: "many", words: "zebra" });
+    assert.match(found.text, /first 2,000 entries/);
+    assert.doesNotMatch(found.text, /No line of books's files holds/);
   });
 
   test("the timeline names what was looked at: the card and the run's line, an MCP call's alike", () => {

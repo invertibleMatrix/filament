@@ -120,7 +120,7 @@ const MODELS_SAID = 8;
  * refusal its lead was last told of (`told`: a `BackRefusal`, null since its work came), and what came back but stays
  * off its branch.
  * @typedef {{ capture: string | null, tip: string, tips?: {prefix: string, tip: string}[], last: number | null, why: string | null, told?: BackRefusal | null,
- *   review?: import("../adapters/git/thread-branch.js").ThreadReview[], left: { path: string, why: string }[] }} ThreadBack
+ *   review?: import("../adapters/git/thread-branch.js").ThreadReview[], left: { path: string, why: string }[], leftMore?: number, excluded?: number }} ThreadBack
  */
 /**
  * Why a thread's work did not come back for good, until its next turn there ends: past what may come back, or not what
@@ -637,7 +637,7 @@ export function createRemoteThreads(deps) {
   /**
    * What a bring back came to: onto its branch (`moved` false where nothing new came), its tip, the files left with git's
    * conflict markers, and those that came back but stay off it; or why not, and whether a later read asks again.
-   * @typedef {{ ok: true, moved: boolean, tip: string, tips?: {prefix: string, tip: string}[], marked: string[], left: { path: string, why: string }[] } | { ok: false, why: string, again: boolean }} BackSaid
+   * @typedef {{ ok: true, moved: boolean, tip: string, tips?: {prefix: string, tip: string}[], marked: string[], left: { path: string, why: string }[], leftMore?: number } | { ok: false, why: string, again: boolean }} BackSaid
    */
   /** Each thread's bring back under way, the next waiting on it (`bringBack`). @type {Map<string, Promise<BackSaid>>} */
   const backing = new Map();
@@ -683,6 +683,17 @@ export function createRemoteThreads(deps) {
     const rt = threadOf(id);
     if (!rt?.branch || !rt.repo || !rt.base || !rt.copy || !rt.back) return { ok: false, why: "it keeps no branch here: what it changes stays on its machine", again: false };
     const { branch, repo, base, back: b, machine } = rt;
+    /** @param {string[]} marked @param {ThreadBack} back @param {boolean} moved */
+    const record = (marked, back, moved) => {
+      const check = [...marked.map((p) => pathWords(p) + " (conflict markers)"), ...back.left.map((l) => pathWords(l.path) + " (" + pathWords(l.why) + ")")];
+      const total = check.length + (back.leftMore || 0);
+      const notify = total && (moved || b.capture !== back.capture || b.leftMore !== back.leftMore || JSON.stringify(b.left) !== JSON.stringify(back.left));
+      const more = total > LEFT_SAID ? " and " + (total - LEFT_SAID) + " more" : "";
+      const notice = notify ? "Check these files before merging " + branch + ". " + check.slice(0, LEFT_SAID).join(", ") + more : null;
+      if (!change(id, { back, ...(notice || !total ? { reviewNotice: notice } : {}) })) return false;
+      if (notice) deliverReview(id, notice);
+      return true;
+    };
     let review = b.review;
     const { lead, title } = linkOf(id);
     /** @param {string} subject @param {string} text */
@@ -726,16 +737,11 @@ export function createRemoteThreads(deps) {
           });
           const tip = carried.tips[0].tip;
           const left = [...got.left, ...carried.left];
-          const check = [...carried.marked, ...left.map((l) => l.path)];
-          const notify = check.length && (carried.moved || b.capture !== got.commit || JSON.stringify(b.left) !== JSON.stringify(left));
-          const more = check.length > LEFT_SAID ? " and " + (check.length - LEFT_SAID) + " more" : "";
-          const notice = notify ? "Check these files before merging " + branch + ". " + check.slice(0, LEFT_SAID).map(pathWords).join(", ") + more : null;
-          const back = { capture: got.commit, last, tip, tips: carried.tips, why: null, told: null, left, review: finished };
-          if (!change(id, { back, ...(notice || !check.length ? { reviewNotice: notice } : {}) }))
+          const back = { capture: got.commit, last, tip, tips: carried.tips, why: null, told: null, left, leftMore: got.leftMore, review: finished };
+          if (!record(carried.marked, back, carried.moved))
             return notCome("Could not save the completed return. Filament will recheck the branches.", null);
-          if (notice) deliverReview(id, notice);
           deps.shown?.(id);
-          return { ok: true, tip, ...carried, left };
+          return { ok: true, tip, ...carried, left, ...(got.leftMore ? { leftMore: got.leftMore } : {}) };
         } catch (/** @type {any} */ e) {
           return notCome(wordsThere(e?.message || e, WHY_CHARS), slow.aborted ? "slow" : e.kind === "gone" ? "gone" : e.kind === "cut" ? null : "refused");
         }
@@ -757,25 +763,25 @@ export function createRemoteThreads(deps) {
         if (e?.kind === "gone") return notCome(why, "gone");
         return notCome(why, e?.kind === "cut" || e?.runs === true ? null : "refused");
       }
-      // Nothing since: the capture it holds already, or the copy as sent where it was never brought.
-      if (got.commit === from) {
-        change(id, { back: { ...b, last, why: null, told: null } });
-        if (b.why) deps.shown?.(id);
-        return { ok: true, moved: false, tip: b.tip, marked: [], left: b.left };
+      // Omitted paths can change without a commit. Keep only the branch conflicts from the previous capture.
+      const same = got.commit === from;
+      let carried;
+      if (same) {
+        carried = { moved: false, tip: b.tip, marked: [], left: b.left.slice(b.excluded || 0) };
+      } else {
+        if (!(await holdThreadCommit(repo, id, "back", got.commit))) log("warn", `threads: thread ${id}'s newest capture is not held in ${repo}: its next bring back may come whole`);
+        carried = await carryOntoBranch(repo, { branch, from, to: got.commit, message: `Filament: the thread "${title.replace(/\s+/g, " ")}" on ${machine.name}, its copy there as it stood` });
+        if (!carried.ok) return notCome(carried.error, branchRefusal(carried));
       }
-      if (!(await holdThreadCommit(repo, id, "back", got.commit))) log("warn", `threads: thread ${id}'s newest capture is not held in ${repo}: its next bring back may come whole`);
-      const carried = await carryOntoBranch(repo, { branch, from, to: got.commit, message: `Filament: the thread "${title.replace(/\s+/g, " ")}" on ${machine.name}, its copy there as it stood` });
-      if (!carried.ok) return notCome(carried.error, branchRefusal(carried));
-      change(id, { back: { capture: got.commit, tip: carried.tip, last, why: null, told: null, left: carried.left } });
-      deps.shown?.(id);
-      log("info", `threads: what thread ${id} changed on ${machine.name} came onto its branch ${branch} here (${carried.tip.slice(0, 10)})`);
-      // Its paths that machine's copy's: each named in Filament's words, on one line and opening no notice of Filament's.
-      const marked = carried.marked.length ? `, with git's conflict markers in ${carried.marked.slice(0, LEFT_SAID).map(pathWords).join(", ")}${carried.marked.length > LEFT_SAID ? `, and ${carried.marked.length - LEFT_SAID} more` : ""}` : "";
-      const left = carried.left.length
-        ? `; ${carried.left.length} ${carried.left.length === 1 ? "file stays" : "files stay"} off it, as its branch holds ${carried.left.length === 1 ? "it" : "them"}: ${carried.left.slice(0, LEFT_SAID).map((l) => `${pathWords(l.path)} (${l.why})`).join("; ")}${carried.left.length > LEFT_SAID ? `; and ${carried.left.length - LEFT_SAID} more` : ""}`
-        : "";
-      if (marked || left) tell("its work came back, some of it apart", `What the thread "${title}" (${id}) changed on ${machine.name} came onto its branch ${branch} here${marked}${left}. Look at it before it is merged.`);
-      return { ok: true, moved: carried.moved, tip: carried.tip, marked: carried.marked, left: carried.left };
+      const excluded = got.left || [];
+      const left = [...excluded, ...carried.left];
+      const more = got.leftMore ? { leftMore: got.leftMore } : {};
+      const back = { capture: same ? b.capture : got.commit, tip: carried.tip, last, why: null, told: null, left, ...more, ...(excluded.length ? { excluded: excluded.length } : {}) };
+      if (!record(carried.marked, back, carried.moved))
+        return notCome("Could not save the completed return. Filament will recheck the branch.", null);
+      if (!same || b.why || excluded.length || b.excluded) deps.shown?.(id);
+      if (!same) log("info", `threads: what thread ${id} changed on ${machine.name} came onto its branch ${branch} here (${carried.tip.slice(0, 10)})`);
+      return { ok: true, moved: carried.moved, tip: carried.tip, marked: carried.marked, left, ...more };
     } catch (/** @type {any} */ e) {
       return notCome(wordsThere(e?.message || e, WHY_CHARS), null);
     }

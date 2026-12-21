@@ -272,9 +272,12 @@ export function inputBlock(turn, cb, { h: mk = h } = {}) {
   const own = mk("textarea", { class: "ix-feedback hidden", rows: "2", placeholder: "Your answer, in your own words" });
   const list = choiceList(mk, own);
   const rows = mk("div", { class: "ix-options", role: "listbox", "aria-label": "Your answer" },
-    ...choices.map((/** @type {any} */ o) => list.option(String(o.label), String(o.description || ""), () => cb.onAnswer(String(o.label)))),
+    ...choices.map((/** @type {any} */ o) => {
+      const answer = String(o.fullLabel ?? o.label);
+      return list.option(answer, String(o.description || ""), () => cb.onAnswer(answer), { button: String(o.label) });
+    }),
     list.option("Other…", "answer in your own words", () => { const t = own.value.trim(); if (t) cb.onAnswer(t); }, { words: true, button: "Send" }));
-  return list.arm(mk("div", { class: "ix-block" }, head, reason, rows, own,
+  return list.arm(mk("div", { class: "ix-block ix-question" }, head, reason, rows, own,
     mk("div", { class: "ix-foot" }, mk("span", { class: "ix-hint" }, "↑↓ to choose · Enter to confirm"), dismiss, list.confirm)));
 }
 

@@ -118,6 +118,9 @@ describe("the brief", () => {
   // (fails before: yes — there was no brief: the developer wrote one themselves)
   test("what the task was and did, as the graph keeps it; what to report, its subject line first", () => {
     const t1 = viewAfter(RUN).tasks.find((/** @type {any} */ t) => t.id === "t1");
+    const partial = huntBrief({ ...t1, report: { files: [{ path: "a.js" }], totals: { files: 3 } } });
+    assert.match(partial.prompt, /2 more/);
+    assert.deepEqual(partial.range, ["a.js", "src/lex.js"]);
     const b = huntBrief(t1);
     assert.equal(b.description, "Bug hunt: t1 · Lexer");
     assert.equal(b.prompt.split("\n").slice(0, 5).join("\n"), [

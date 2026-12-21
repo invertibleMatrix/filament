@@ -47,7 +47,11 @@ const threadLine = (t) => {
 };
 
 /** Paths said, the first BACK_SAID of them, the rest counted. @param {string[]} paths */
-const pathsSaid = (paths) => `${paths.slice(0, BACK_SAID).join(", ")}${paths.length > BACK_SAID ? `, and ${paths.length - BACK_SAID} more` : ""}`;
+const pathsSaid = (paths, more = 0) => {
+  const shown = paths.slice(0, BACK_SAID);
+  const rest = paths.length + more - shown.length;
+  return [...shown, ...(rest ? [(shown.length ? "and " : "") + rest + " more"] : [])].join(", ");
+};
 
 /**
  * What a bring back came to, in a line: nothing new, or onto its branch, with the files left with git's conflict
@@ -61,12 +65,13 @@ const backLine = (chat, said) => {
     const result = said.moved ? `Thread ${chat} updated ${branch}.` : `No new commits on ${branch} for thread ${chat}.`;
     const warnings = [];
     if (said.marked?.length) warnings.push("Review conflict markers in " + pathsSaid(said.marked) + ".");
-    if (said.left?.length) warnings.push("Files left out include " + pathsSaid(said.left.map((/** @type {any} */ l) => `${l.path} (${l.why})`)) + ".");
+    if (said.left?.length) warnings.push("Files left out include " + pathsSaid(said.left.map((/** @type {any} */ l) => `${l.path} (${l.why})`), said.leftMore) + ".");
     return [result, ...commits, ...warnings].join("\n");
   }
-  if (!said.moved) return `Nothing new came from thread ${chat}: ${branch} stands at ${tip}.`;
   const marked = Array.isArray(said.marked) && said.marked.length ? `; git's conflict markers in ${pathsSaid(said.marked)}` : "";
-  const left = Array.isArray(said.left) && said.left.length ? `; ${said.left.length === 1 ? "1 file stays" : `${said.left.length} files stay`} off it: ${pathsSaid(said.left.map((/** @type {any} */ l) => `${l.path} (${l.why})`))}` : "";
+  const total = (said.left?.length || 0) + (said.leftMore || 0);
+  const left = total ? `; ${total === 1 ? "1 file stays" : `${total} files stay`} off it: ${pathsSaid((said.left || []).map((/** @type {any} */ l) => `${l.path} (${l.why})`), said.leftMore)}` : "";
+  if (!said.moved) return `Nothing new came from thread ${chat}: ${branch} stands at ${tip}${marked}${left}.`;
   return `What thread ${chat} changed there came onto ${branch} here, now at ${tip}${marked}${left}. Look at it before you merge it.`;
 };
 

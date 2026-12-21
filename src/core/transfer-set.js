@@ -4,6 +4,15 @@
 /** @typedef {{ id: string, root: string, rootId: string, members: {id: string, prefix: string, repo: string}[] }} SourceSet */
 /** @typedef {{ id: string, root: string, rootId: string, members: {id: string, prefix: string, repo: string, head: string, base: string}[] }} SentSet */
 
+/** A capture may travel through a saved copy and several repositories before its report is read.
+ * @param {unknown} left @param {number} [more] */
+export function keptLeft(left, more = 0) {
+  const all = Array.isArray(left) ? left : [];
+  const paths = all.slice(0, 200).map(l => ({ path: String(l?.path ?? ""), why: String(l?.why ?? "") }));
+  const count = all.length - paths.length + (Number.isSafeInteger(more) && more > 0 ? more : 0);
+  return { left: paths, ...(count > 0 ? { leftMore: count } : {}) };
+}
+
 /** A layout has the same meaning on both machines. No absolute source path travels with it.
  * @param {unknown} value @returns {TransferSet | null} */
 export function transferSet(value) {

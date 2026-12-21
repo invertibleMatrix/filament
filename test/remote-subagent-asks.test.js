@@ -72,6 +72,7 @@ describe("what a sub-agent on another machine asks", () => {
     // `LINES <file>`: a command of two lines, the second indented.
     const lines = /LINES (\S+)/.exec(said)?.[1];
     if (lines) return reply([{ type: "tool_use", id: `c${++calls}`, name: "bash", input: { command: `echo first\n\tnode -e "require('fs').writeFileSync('${lines}','1')"` } }], "tool_use");
+    if (/LONG PICK/.test(said)) return reply([{ type: "tool_use", id: `q${++calls}`, name: "ask", input: { question: "Which file?", options: ["a".repeat(220) + "one", "a".repeat(220) + "two"] } }], "tool_use");
     if (/PICK/.test(said)) return reply([{ type: "tool_use", id: `q${++calls}`, name: "ask", input: { question: "Which colour?", options: ["red", "blue"] } }], "tool_use");
     return reply([{ type: "text", text: "REPORT FROM THERE" }]);
   };
@@ -352,6 +353,17 @@ describe("what a sub-agent on another machine asks", () => {
   });
 
   // (fails before: yes — the question paused its turn there, and it ended failed here with nothing shown)
+  test("choices with the same first 200 characters stay distinct across machines", async () => {
+    const id = await launch("LONG PICK");
+    const q = await asked(id);
+    const [here] = await asksHere();
+    const r = await two.here.api(`/api/sessions/${encodeURIComponent(chainId)}/asks/${encodeURIComponent(here.id)}/answer`, { method: "POST", body: { choice: "2" } });
+    assert.equal(r.status, 200);
+    await ended(id);
+    assert.deepEqual(q.options, ["a".repeat(220) + "one", "a".repeat(220) + "two"]);
+    assert.match(String(registry.report(id)), /a{220}two/);
+  });
+
   test("a question it asks there shows here with its choices, and the person's choice answers it", async () => {
     const id = await launch("PICK a colour");
     const q = await asked(id);

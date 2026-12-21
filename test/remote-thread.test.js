@@ -1017,6 +1017,26 @@ test("a letter a stop left waiting on a stand-in goes once Filament starts again
   m.runner.stop();
 });
 
+test("single-repo exclusions reach the lead once even on an unchanged branch", async (t) => {
+  const repo = mkdtempSync(join(tmpdir(), "filament-thread-left-"));
+  t.after(() => removeDirs(repo));
+  gitIn(repo, "init", "-q", "-b", "main");
+  gitIn(repo, "commit", "--allow-empty", "-qm", "sent");
+  gitIn(repo, "branch", "thread/hello");
+  const tip = gitIn(repo, "rev-parse", "HEAD");
+  const left = Array.from({ length: 10 }, (_, i) => ({ path: "large-" + i, why: "too big" }));
+  const m = machineSide({ back: (k) => k < 2 ? { commit: tip, unchanged: true, left, leftMore: 205 } : { commit: tip, unchanged: true, left: [] } });
+  t.after(() => m.runner.stop());
+  const back = { capture: null, tip, last: null, left: [], why: null };
+  m.meta.set("a1", { remoteThread: { machine: { id: "m1", name: "Box" }, chat: "c1", copy: "cp1", cursor: 0, briefed: true, branch: "thread/hello", repo, base: tip, back } });
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await m.runner.bringBack("a1"), { ok: true, moved: false, tip, marked: [], left, leftMore: 205 });
+  }
+  assert.equal(m.letters.length, 1);
+  assert.match(m.letters[0].input.text, /large-0.*and 207 more/);
+  assert.deepEqual(await m.runner.bringBack("a1"), { ok: true, moved: false, tip, marked: [], left: [] });
+});
+
 // Before, a lead unavailable at shutdown never heard about files excluded from a completed return.
 test("a pending workspace notice reaches the lead on restart without another capture", async (t) => {
   const repo = mkdtempSync(join(tmpdir(), "filament-thread-notice-"));
@@ -1028,7 +1048,7 @@ test("a pending workspace notice reaches the lead on restart without another cap
   const id = "notice";
   const { branch } = await makeThreadGroup(id, "thread/notice", members, [], "start");
   const left = Array.from({ length: 10 }, (_, i) => ({ path: "ui/large-" + i, why: "too big" }));
-  const m = machineSide({ takeSet: () => ({ set: { members }, commit: "same", left }), refuseNotice: true });
+  const m = machineSide({ takeSet: () => ({ set: { members }, commit: "same", left, leftMore: 205 }), refuseNotice: true });
   t.after(() => m.runner.stop());
   const back = { capture: "same", tip, last: 5, left: [], why: null };
   m.meta.set(id, { remoteThread: { machine: { id: "m1", name: "Box" }, chat: "c1", copy: "cp1", cursor: 0, briefed: true, branch, repo, base: "start", workspace: { members }, back } });
@@ -1040,7 +1060,7 @@ test("a pending workspace notice reaches the lead on restart without another cap
   resumed.runner.resume();
   await until(() => resumed.reads.length, "following the remote thread");
   assert.equal(resumed.letters.length, 1, "deliver locally even while the remote read waits");
-  assert.match(resumed.letters[0].input.text, /ui\/large-0.*and 2 more/);
+  assert.match(resumed.letters[0].input.text, /ui\/large-0.*and 207 more/);
   const again = machineSide();
   t.after(() => again.runner.stop());
   again.meta.set(id, structuredClone(resumed.meta.get(id)));

@@ -232,7 +232,7 @@ export function contextGauge(p) {
  * which work waits, as one word, for what is read again when it moves; `there`: it worked in a copy on another
  * machine, and `left`: what it made or changed in that copy that stayed there, each path with why — never its content.
  * @typedef {{ pending: number, added: number, removed: number, applied: number, open: boolean, error?: string, folder?: string | null, sig?: string,
- *   there?: boolean, left?: { path: string, why: string }[],
+ *   there?: boolean, left?: { path: string, why: string }[], leftMore?: number,
  *   lastApplied?: { at: number, files: number, by?: string, reason?: string, came?: import("./apply-words.js").CameCount, marked?: string[], repo?: string, hand?: boolean, undo?: boolean } | null,
  *   files: { path: string, status: string, added: number, removed: number, binary: boolean }[] }} SubagentWork
  */

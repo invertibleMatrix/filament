@@ -51,6 +51,7 @@ describe("when the desk looks", () => {
       label: "3 files changed on Studio",
       title: "3 files its chat changed on Studio wait to come back into widgets — 1 overlaps your edits, and you choose what comes. Bring back brings them in as uncommitted edits.",
     });
+    assert.match(cameWords(w, { unchanged: true, left: [{ path: "a.log", why: "ignored" }], leftMore: 7 }), /a\.log.*7 more/);
     assert.equal(cameWords(w, { unchanged: true }), "Nothing changed on Studio since it went.");
     assert.equal(cameWords({ ...w, state: "brought" }, { unchanged: true }), "Nothing changed on Studio since you last brought it back.");
     assert.equal(

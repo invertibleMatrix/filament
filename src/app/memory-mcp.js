@@ -3,7 +3,7 @@
 // Each call stands as `agent` in the project of its folder and, in a session, on the session's chain (kind `mcp`), so
 // what it is shown is logged there and a claim retired later reaches it as an erratum at the top of its next call.
 // The verbs the models' tools share run `executeMemoryTool`, so the two answer in one format.
-import { executeMemoryTool, MEMORY_TOOL_SCHEMAS, searchResults } from "./memory-tools.js";
+import { executeMemoryTool, MEMORY_TOOL_SCHEMAS, searchPage } from "./memory-tools.js";
 
 /** The hands a coding agent has when it names none: their pitfalls come with its brief. */
 const CODING_HANDS = Object.freeze(["Bash", "Read", "Edit", "Write"]);
@@ -150,7 +150,7 @@ function standing(memory, where, { global = false, chain = true } = {}) {
 }
 /** @param {unknown} tools */
 const handsOf = (tools) => {
-  const list = Array.isArray(tools) ? tools.map((t) => String(t || "").trim().slice(0, 60)).filter(Boolean).slice(0, 30) : [];
+  const list = Array.isArray(tools) ? tools.map((t) => String(t || "").trim()).filter(Boolean) : [];
   return list.length ? list : [...CODING_HANDS];
 };
 /** Whether a shared verb's answer is a refusal. @param {string} out */
@@ -204,9 +204,9 @@ async function run(scope, name, args) {
     }
     case "search": {
       const items = await scope.search(String(args.query || ""), { everywhere: args.all_projects === true, limit: Math.min(30, Number(args.limit) || 10) });
-      const text = searchResults(items);
+      const { text, shown } = searchPage(items);
       // A topic page shows the claims its lines carry (the memory plan's f7): a retired one reaches the session as an erratum.
-      scope.shown("search", items.flatMap((/** @type {any} */ it) => (it.kind === "page" ? it.shows || [] : [it.id])), text);
+      scope.shown("search", shown.flatMap((/** @type {any} */ it) => (it.kind === "page" ? it.shows || [] : [it.id])), text);
       return ok(text);
     }
     case "claim":

@@ -22,6 +22,28 @@ import { removeTreeSync } from "../src/files/remove-tree.js";
 
 const CWD = "C:\\evals";
 
+test("a brief receives whole tool names and a search only records the rows it returned", async () => {
+  const tools = Array.from({ length: 31 }, (_, i) => "mcp__" + "x".repeat(62) + i);
+  const items = Array.from({ length: 30 }, (_, i) => ({ id: "page:" + i, kind: "page", text: "x".repeat(1000), project: "p".repeat(300), shows: ["i" + i] }));
+  const where = { folder: CWD, key: null, client: "mcp:x", meta: null };
+  let shown = /** @type {string[]} */ ([]);
+  let received = /** @type {string[]} */ ([]);
+  const scope = {
+    errata: () => "",
+    brief: (/** @type {any} */ args) => { received = args.tools; return { text: "brief" }; },
+    search: () => items,
+    shown: (/** @type {string} */ kind, /** @type {string[]} */ ids) => { shown = ids; },
+  };
+  const memory = { enabled: () => true, isOpen: () => true, mcpStand: () => null, scope: () => scope };
+  const answer = await memoryMcpCall(memory, "search", { query: "x", limit: 30 }, where);
+  const { results, left } = JSON.parse(answer.content[0].text);
+  assert.ok(left && results.length);
+  assert.equal(results[0].text, items[0].text, "a page is shown with all its citations or left out");
+  assert.deepEqual(shown, items.slice(0, results.length).flatMap(it => it.shows));
+  await memoryMcpCall(memory, "brief", { tools }, where);
+  assert.deepEqual(received, tools);
+});
+
 /** One SSE block's JSON-RPC message. @param {string} text */
 const framesIn = (text) =>
   text

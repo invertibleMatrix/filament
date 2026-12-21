@@ -562,6 +562,10 @@ test("the client brings a change back: a busy store asked again, a copy gone the
   });
   assert.deepEqual(await busy.agents.takeBack("Workstation", ask), { commit: base, unchanged: true, left: [] });
   assert.equal(busy.asked(), 3);
+  const held = over(() => ({ commit: base, unchanged: true, left: Array.from({ length: 201 }, (_, i) => ({ path: "out/" + i, why: "ignored" })) }));
+  const reply = await held.agents.takeBack("Workstation", ask);
+  assert.equal(reply.left.length, 200);
+  assert.equal(reply.leftMore, 1);
   const gone = over(() => {
     throw refused(410, "its copy here went to a newer launch of its project");
   });

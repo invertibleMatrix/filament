@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ASK_TOOL, askOf, askText } from "../src/app/agent/tools.js";
+import { fromFilamentAsk, filamentAskSaid } from "../src/adapters/agents/asks.js";
 import { inputBlock, permissionBlock } from "../src/ui/harness/conversation/interaction.js";
 import { alignEvents, offerWords, pauseOf } from "../src/ui/harness/lib/labels.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
@@ -54,6 +55,25 @@ describe("the question block", () => {
   const turn = (/** @type {any} */ paused) => ({ paused });
   /** The rows the block offers, in order. @param {any} el */
   const rows = (el) => buttonsOf(el).filter((b) => String(b.attrs.class || "").split(/\s+/).includes("ix-option"));
+
+  test("answers that share a long prefix stay distinct on the card, in text and for a coding agent", () => {
+    const prefix = "projects/".repeat(10);
+    const first = prefix + "keep";
+    const second = prefix + "remove";
+    const q = askOf({ question: "Which?", options: [first, first.toUpperCase(), { label: second, description: "other" }] });
+    assert.equal(q.options.length, 2);
+    assert.notEqual(q.options[0].label, q.options[1].label);
+    assert.ok(askText(q).includes("1. " + first + "\n2. " + second + " — other"));
+    const sent = /** @type {string[]} */ ([]);
+    const el = /** @type {any} */ (inputBlock(turn({ kind: "ask", ...q }), { onAnswer: t => sent.push(t) }, { h: fakeH }));
+    assert.ok(textOf(rows(el)[1]).includes(second));
+    rows(el)[1].dispatch("dblclick");
+    assert.deepEqual(sent, [second]);
+    const form = fromFilamentAsk(q);
+    const choices = form.questions[0].choices;
+    assert.deepEqual(choices.map(c => c.label), [first, second]);
+    assert.equal(filamentAskSaid(form, { outcome: "answered", answers: { answer: { chosen: [choices[1].id] } } }), second);
+  });
 
   // (fails before: yes — the block was a text box only; the choices were not drawn)
   test("its choices are rows, the recommendation chosen first; Enter or the button sends the chosen label", () => {

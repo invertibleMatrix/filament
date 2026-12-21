@@ -344,18 +344,19 @@ export function broughtWords(r) {
     return { words: `Not brought back: ${why}.${r?.again ? " Filament retries pending work when the thread is idle." : ""}`, ok: false };
   }
   const branch = r.branch || "its branch";
-  if (Array.isArray(r.tips) && r.tips.length) {
-    const scope = branch + " in " + r.tips.length + (r.tips.length === 1 ? " repository" : " repositories");
-    const result = r.moved ? "Review " + scope + " before merging." : "No new commits on " + scope + ".";
-    const marked = r.marked?.length ? " Check conflict markers in " + count(r.marked.length, "file") + "." : "";
-    const left = r.left?.length ? " Filament left out " + count(r.left.length, "file") + "." : "";
-    return { words: result + marked + left, ok: true };
+  const omitted = (r.left?.length || 0) + (r.leftMore || 0);
+  const grouped = Array.isArray(r.tips) && r.tips.length;
+  const scope = grouped ? branch + " in " + r.tips.length + (r.tips.length === 1 ? " repository" : " repositories") : branch;
+  if (!grouped && !r.moved && !omitted && !r.marked?.length) return { words: `Nothing new came: ${branch} holds what it changed there.`, ok: true };
+  if (!grouped && r.moved) {
+    const marked = r.marked?.length ? "; git's conflict markers in " + count(r.marked.length, "file") : "";
+    const left = omitted ? "; " + count(omitted, "file") + (omitted === 1 ? " stays" : " stay") + " off it" : "";
+    return { words: `Its work came onto ${branch}${marked}${left}. Look at it before you merge it.`, ok: true };
   }
-  if (!r.moved) return { words: `Nothing new came: ${branch} holds what it changed there.`, ok: true };
-  const marked = Array.isArray(r.marked) ? r.marked.length : 0;
-  const left = Array.isArray(r.left) ? r.left.length : 0;
-  const more = `${marked ? `; git's conflict markers in ${count(marked, "file")}` : ""}${left ? `; ${count(left, "file")} ${left === 1 ? "stays" : "stay"} off it, as the branch holds ${left === 1 ? "it" : "them"}` : ""}`;
-  return { words: `Its work came onto ${branch}${more}. Look at it before you merge it.`, ok: true };
+  const result = r.moved ? "Review " + scope + " before merging." : "No new commits on " + scope + ".";
+  const marked = r.marked?.length ? " Check conflict markers in " + count(r.marked.length, "file") + "." : "";
+  const left = omitted ? " Filament left out " + count(omitted, "file") + "." : "";
+  return { words: result + marked + left, ok: true };
 }
 
 /**

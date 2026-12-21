@@ -338,7 +338,7 @@ const capMiddle = (s, n) => {
  * A search's answer, as the models' tool and an agent's over `/mcp/memory` give it: each item with its id, kind, how
  * it is known, its marks, when and where it was said (the project of one from another), and its words. @param {any[]} items
  */
-export const searchResults = (items) => {
+export const searchPage = (items) => {
   const results = items.map((it) => ({
     id: it.id,
     kind: it.kind,
@@ -351,9 +351,11 @@ export const searchResults = (items) => {
     score: Math.round((it.score || 0) * 100) / 100,
     text: it.text,
   }));
-  const { kept, left } = listWithin(results, LIST_CHARS - LIST_BESIDE, (r, most) => ({ ...r, text: proseCut(r.text, most) }));
-  return JSON.stringify({ results: kept, ...(left ? leftWords(left) : {}) });
+  const { kept, left } = listWithin(results, LIST_CHARS - LIST_BESIDE, (r, most) => r.kind === "page" ? r : { ...r, text: proseCut(r.text, most) });
+  return { text: JSON.stringify({ results: kept, ...(left ? leftWords(left) : {}) }), shown: items.slice(0, kept.length) };
 };
+/** @param {any[]} items */
+export const searchResults = (items) => searchPage(items).text;
 /**
  * One call of a memory or recall tool, run on a memory handle (`memory.scope`): the handle says who asks
  * (its role is the `by` of a write) and where they stand. `tally` is the request's own count of past-session tokens

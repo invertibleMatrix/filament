@@ -527,7 +527,7 @@ function reindex(dir, books) {
 
 /** The words a find looks for, lower case, at most twelve. @param {unknown} words */
 const wordsOf = (words) =>
-  [...new Set(String(words ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1))].slice(0, 12);
+  [...new Set(String(words ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1))];
 
 /**
  * The passage of a part that holds the most of the words: the best line and those around it, the page it is on (the
@@ -575,6 +575,7 @@ export function findInLibrary(dir, words, { limit = FIND_PARTS, under = "" } = {
   if (!books.length) return null;
   const parts = books.reduce((n, b) => n + b.parts.length, 0);
   const asked = wordsOf(words);
+  if (asked.length > 12) throw new RangeError("Library search takes up to 12 words. Narrow the search or split it into two calls.");
   const expr = ftsExpression(asked.join(" "));
   if (!expr) return { hits: [], books: books.length, parts };
   if (!existsSync(indexOf(dir))) reindex(dir, books);

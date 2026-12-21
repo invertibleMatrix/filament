@@ -1585,7 +1585,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     if (w.error) return void draw([label, note(`Its work could not be captured (${w.error}); its worktree folder is kept.`)]);
     const said = markSaid ? [h("p", { class: "sav-work-last", "data-key": "said" }, markSaid)] : [];
     // What stayed in its copy on another machine, never brought here: by why, count and name.
-    const stayed = w.left?.length ? [note(leftNote(w.left, sa.machine?.name || null), "left")] : [];
+    const stayed = w.left?.length ? [note(leftNote(w.left, sa.machine?.name || null, w.leftMore), "left")] : [];
     if (!w.pending) {
       const last = w.lastApplied || null;
       // A mark as applied can be undone while nothing of its work came since: its changes then wait for Apply again.

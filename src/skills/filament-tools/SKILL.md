@@ -167,6 +167,8 @@ library connectors` and `filament library plugins`: the skill **filament-connect
   a SKILL.md written meanwhile (a crafter chat, another window) is never saved over unasked: **Save over it**, or
   **Discard mine and read it again**.
 - Filament ships its own, on nowhere but **filament-skill** (on everywhere unless turned off): it lists the others.
+- **Find** takes up to 12 words. If a skill list is shortened, try more specific words. A folder search that
+  reaches 2,000 entries says so when more remain. Use `path` to search one file or subfolder.
 - **Books**: a skill made in Filament has **Add books…** on its page (PDFs, Markdown, text, or a folder): each book is
   split into parts under `references/` with `references/INDEX.md`, indexed so `{"action":"find","name":…,"words":…}`
   in `skill` ranks passages with their book, chapter and page. A PDF needs pdftotext; a scanned one has no text. **×**

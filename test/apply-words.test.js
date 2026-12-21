@@ -148,6 +148,7 @@ test("what stayed in its copy on another machine, in the Changes box: by why, co
   assert.equal(w.leftWords(left), "a secret's file by its name: 1 (.env.local); larger than 100 MB: 4 (data/a.bin, data/b.bin, data/c.bin and 1 more)");
   assert.equal(w.leftWords([]), "");
   assert.equal(w.leftNote(left.slice(0, 1), "Workstation"), "Stayed in its copy on Workstation, not brought here — a secret's file by its name: 1 (.env.local).");
+  assert.match(w.leftNote(left, "Workstation", 12), /and 12 more left there\./);
   assert.equal(w.leftNote([], "Workstation"), "");
   assert.equal(w.nothingWords({ there: true, machine: "Workstation", left: left.slice(0, 1) }), "It worked in its own copy on Workstation, and nothing it changed came back here.");
   assert.equal(w.nothingWords({ there: true, machine: "Workstation", left: [] }), "It worked in its own copy on Workstation and changed nothing.");

@@ -214,14 +214,20 @@ test("a thread card identifies the branch in every workspace repository", () => 
   }
 });
 
+test("the thread card counts single-repo exclusions and workspace exclusions when nothing moved", () => {
+  for (const tips of [undefined, [{ prefix: "ui", tip: "abc" }]]) {
+    assert.match(broughtWords({ ok: true, moved: false, tips, left: [{ path: "too-big" }], leftMore: 205 }).words, /206 files/);
+  }
+});
+
 // (fails before: yes — rt3a: no Bring back on the page said what came)
 test("what a Bring back came to: nothing new, its work onto its branch with the files git's conflict markers hold and those kept off it, or why not and whether it is asked for again", () => {
   assert.deepEqual(broughtWords({ ok: true, moved: false, tip: "abc", marked: [], left: [], branch: "thread/hello" }), { words: "Nothing new came: thread/hello holds what it changed there.", ok: true });
   assert.deepEqual(broughtWords({ ok: true, moved: true, tip: "abc", marked: [], left: [], branch: "thread/hello" }), { words: "Its work came onto thread/hello. Look at it before you merge it.", ok: true });
   assert.deepEqual(broughtWords({ ok: true, moved: true, tip: "abc", marked: ["a.js"], left: [{ path: "b.bin", why: "too big" }, { path: "c.bin", why: "too big" }], branch: "thread/hello" }).words,
-    "Its work came onto thread/hello; git's conflict markers in 1 file; 2 files stay off it, as the branch holds them. Look at it before you merge it.");
+    "Its work came onto thread/hello; git's conflict markers in 1 file; 2 files stay off it. Look at it before you merge it.");
   assert.deepEqual(broughtWords({ ok: true, moved: true, tip: "abc", marked: ["a.js", "b.js"], left: [{ path: "c.bin", why: "too big" }] }).words,
-    "Its work came onto its branch; git's conflict markers in 2 files; 1 file stays off it, as the branch holds it. Look at it before you merge it.");
+    "Its work came onto its branch; git's conflict markers in 2 files; 1 file stays off it. Look at it before you merge it.");
   assert.deepEqual(broughtWords({ ok: false, error: "Mac does not answer", again: true }), { words: "Not brought back: Mac does not answer. Filament retries pending work when the thread is idle.", ok: false });
   assert.deepEqual(broughtWords({ ok: false, error: "it keeps no branch here: what it changes stays on its machine", again: false }).words, "Not brought back: it keeps no branch here: what it changes stays on its machine.");
 });

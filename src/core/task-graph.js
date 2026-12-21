@@ -239,6 +239,7 @@ const KEEP_CALLS = 30;
  * @property {string} left
  * @property {string} words
  * @property {{ path: string, added: number, removed: number }[]} files
+ * @property {{ files: number, added: number, removed: number, unnamed: number }} [totals]  before KEEP_FILES
  * @property {string[]} unnamed  the files it changed that its task's writes did not name (G2-5): said, never refused —
  *   who owns a file while the work runs is §6's
  * @property {{ command: string, exit: number | null }[]} ran  the newest KEEP_RAN commands it ran, each cut to KEEP.command
@@ -2073,12 +2074,12 @@ export const endSaid = (graph) => (graph && !graph.closed && allDone(graph) && !
 /** The graph with its all done marked said once more by a turn's start (`whereText`), or null where it is not all done or was. @param {Graph | null | undefined} graph */
 export const endHeard = (graph) => (graph && !graph.closed && allDone(graph) && !(graph.told || []).includes(END_HEARD) ? { ...structuredClone(graph), told: [...new Set([...(graph.told || []), END_SAID, END_HEARD])] } : null);
 
-/** A change list in a line: how many files, the lines, the first names. @param {readonly { path: string, added: number, removed: number }[]} files */
-const filesWords = (files) => {
-  const added = files.reduce((n, f) => n + f.added, 0);
-  const removed = files.reduce((n, f) => n + f.removed, 0);
-  return `${plural(files.length, "file")} (+${added} −${removed}): ${files.slice(0, 8).map((f) => f.path).join(", ")}${files.length > 8 ? `, and ${files.length - 8} more` : ""}`;
-};
+/** @param {readonly { added: number, removed: number }[]} files */
+const fileTotals = (files) => ({ files: files.length, added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0) });
+
+/** @param {readonly string[]} paths @param {number} [total] */
+const firstPaths = (paths, total = paths.length) => `${paths.slice(0, 8).join(", ")}${total > 8 ? `, and ${total - 8} more` : ""}`;
+
 
 /** A sub-agent's try in lines: what it reported — or its last words, when it gave no report — then Filament's record. @param {Attempt} a */
 function attemptLines(a) {
@@ -2089,9 +2090,12 @@ function attemptLines(a) {
     lines.push(`Acceptance: ${a.met ? "met" : "not met"} — ${a.evidence}`);
     if (a.left) lines.push(`Left: ${a.left}`);
   } else if (a.words) lines.push(`Its last words: ${a.words}`);
-  if (a.files.length) lines.push(`Files: ${filesWords(a.files)}`);
-  if (a.inFolder && a.written.length) lines.push(`Wrote, in the folder: ${a.written.slice(0, 8).join(", ")}${a.written.length > 8 ? `, and ${a.written.length - 8} more` : ""}`);
-  if (a.unnamed.length) lines.push(`Outside its writes: ${a.unnamed.slice(0, 8).join(", ")}${a.unnamed.length > 8 ? `, and ${a.unnamed.length - 8} more` : ""}`);
+  if (a.files.length) {
+    const { files, added, removed } = a.totals ?? fileTotals(a.files);
+    lines.push(`Files: ${plural(files, "file")} (+${added} −${removed}): ${firstPaths(a.files.map(f => f.path), files)}`);
+  }
+  if (a.inFolder && a.written.length) lines.push(`Wrote, in the folder: ${firstPaths(a.written)}`);
+  if (a.unnamed.length) lines.push(`Outside its writes: ${firstPaths(a.unnamed, a.totals?.unnamed)}`);
   if (a.ran.length) lines.push(`Ran${(a.ranMade ?? 0) > a.ran.length ? `, the newest ${a.ran.length} of ${a.ranMade}` : ""}: ${a.ran.map((r) => `${r.command} (${r.exit === null ? "no exit code" : `exit ${r.exit}`})`).join("; ")}`);
   return lines;
 }
@@ -2218,7 +2222,11 @@ function taskText(graph, id, kept = null) {
   if (t.report) lines.push(`${capital(workerWord(t.ranAs))} ${t.agent}${t.report.status ? ` reported ${t.report.status}` : " gave no report"}:`, ...attemptLines(t.report));
   for (const r of t.reviews) lines.push(...reviewLines(r));
   if (t.merged) lines.push(`Merged: ${plural(t.merged.files, "file")} (+${t.merged.added} −${t.merged.removed})`);
-  if (t.uncommitted?.length) lines.push(`Applied, not committed: ${listed(t.uncommitted)} ${t.uncommitted.length === 1 ? "is" : "are"} uncommitted in the folder.`);
+  if (t.uncommitted?.length) {
+    const more = (t.pendingPaths?.length ?? 0) - t.uncommitted.length;
+    const paths = more > 0 ? [...t.uncommitted, `${more} more`] : t.uncommitted;
+    lines.push(`Applied, not committed: ${listed(paths)} ${paths.length === 1 ? "is" : "are"} uncommitted in the folder.`);
+  }
   lines.push(...gateLines(t));
   if (t.overruled || t.overruledBy) lines.push(`${t.state === "merging" ? "Merging" : "Merged"} ${asItStood(t)}`);
   if (t.state === "done" && t.by === "you") lines.push(`Done: ${t.summary}`);
@@ -3335,7 +3343,7 @@ export function sideApplied(graph, agent, files, at, marked = [], kept = []) {
     return next;
   }
   const w = /** @type {NonNullable<ReturnType<typeof withTask>>} */ (withTask(graph, t.id));
-  const merged = { files: files.length, added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0), ...named };
+  const merged = { ...fileTotals(files), ...named };
   const how = unmerged(t) ? "Its change did not merge as it stood; the developer applied it with their own choices." : "Its task had failed; its change was brought into the folder as it stood.";
   Object.assign(w.t, { state: "done", step: null, why: "", summary: `${w.t.report?.did || ""}\n${how}${markers}`.trim(), merged, endedAt: at, gate: null });
   if (files.length) w.t.pendingPaths = files.map((f) => f.path);
@@ -5393,6 +5401,7 @@ export function taskEnded(graph, id, end, at) {
   // The commands it ran and its calls are its words, said again to whoever plans and to the worker after it: they open
   // no notice of Filament's (core/notices.js `unnoticed`). Its report and its last words come so (`readReport`, the
   // registry's outcome).
+  const outside = end.files.filter((f) => !t.writes.some((w) => names(norm(w), norm(f.path))));
   /** @type {Attempt} */
   const tried = {
     status: r ? r.status : null,
@@ -5402,7 +5411,8 @@ export function taskEnded(graph, id, end, at) {
     left: r ? r.left : "",
     words: r ? "" : cut(prose(end.words), KEEP.words),
     files: end.files.slice(0, KEEP_FILES).map(({ path, added, removed }) => ({ path, added, removed })),
-    unnamed: end.files.filter((f) => !t.writes.some((w) => names(norm(w), norm(f.path)))).slice(0, KEEP_FILES).map((f) => f.path),
+    unnamed: outside.slice(0, KEEP_FILES).map((f) => f.path),
+    ...(end.files.length > KEEP_FILES ? { totals: { ...fileTotals(end.files), unnamed: outside.length } } : {}),
     ran: end.ran.slice(-KEEP_RAN).map(({ command, exit }) => ({ command: cut(squash(unnoticed(command)), KEEP.command), exit })),
     ...(end.ran.length > KEEP_RAN ? { ranMade: end.ran.length } : {}),
     calls: end.calls.slice(-KEEP_CALLS).map((c) => cut(squash(unnoticed(c)), KEEP.call)),
@@ -5582,7 +5592,7 @@ export function startedText(graph, ids) {
 export function taskMerged(graph, id, files, at, gate = null, { marked = [], kept = [] } = {}) {
   const w = withTask(graph, id);
   if (!w || w.t.state !== "merging" || goesBack(w.t)) return null;
-  const merged = { files: files.length, added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0), ...(marked.length ? { marked: marked.slice(0, 10) } : {}), ...(kept.length ? { kept: kept.slice(0, 10) } : {}) };
+  const merged = { ...fileTotals(files), ...(marked.length ? { marked: marked.slice(0, 10) } : {}), ...(kept.length ? { kept: kept.slice(0, 10) } : {}) };
   const did = w.t.report?.did || "";
   const named = (/** @type {readonly string[]} */ ps) => listed([...ps.slice(0, 10), ...(ps.length > 10 ? [`${ps.length - 10} more`] : [])]);
   const overlap = [...(marked.length ? [`Git's conflict markers stand in ${named(marked)}, for its planner to resolve.`] : []), ...(kept.length ? [`The folder's version of ${named(kept)} was kept, its change to ${kept.length === 1 ? "it" : "them"} set aside.`] : [])];
@@ -6014,7 +6024,7 @@ export function briefText(graph, id) {
   /** @param {Task} n */
   const needLine = (n) => {
     const files = n.merged && n.report ? n.report.files.slice(0, 8).map((f) => f.path) : [];
-    return `- ${n.id} "${n.name}": ${n.summary.replace(/\n/g, "\n  ")}${files.length ? `\n  Its change, merged: ${files.join(", ")}${n.report && n.report.files.length > 8 ? `, and ${n.report.files.length - 8} more` : ""}` : ""}`;
+    return `- ${n.id} "${n.name}": ${n.summary.replace(/\n/g, "\n  ")}${files.length ? `\n  Its change, merged: ${firstPaths(files, n.report?.totals?.files ?? n.report?.files.length)}` : ""}`;
   };
   const merged = needs.some((n) => n.merged);
   return [
