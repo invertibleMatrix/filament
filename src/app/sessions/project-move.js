@@ -3,12 +3,13 @@
 // the chat moves to that chat's project and becomes its thread in the same step (the owner's of 12-19: a chat dragged
 // onto a chat of another project in the left bar); such a move keeps no Undo, as a thread moves with its lead.
 import { isDeepStrictEqual } from "node:util";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { NO_PROJECT_ID, projectIdOf, projectNameOf } from "../../core/project-id.js";
 import { THREAD_LINK, attachProblem } from "../../core/threads.js";
-import { asksLess, chainBeneath, flatten, harnessGlobalLayer, namesMode, resolveSettings, scopeOf, unflatten, valueProblems } from "../../services/session-settings.js";
+import { asksLess, chainBeneath, flatten, namesMode, resolveSettings, scopeOf, unflatten, valueProblems } from "../../services/session-settings.js";
+import { moveStamp, scopeStamp, stamp } from "../../services/project-move-state.js";
 import { projectFolderOf } from "../../services/project-folder.js";
 import { folderThere } from "../../adapters/git/folder-there.js";
 import { folderVerdict, folderRefusalOf, shareKeptOut } from "../agent/turn.js";
@@ -128,44 +129,6 @@ function settingsForMove(a, cfg, chain, project, previous) {
   const settings = reset.length ? unflatten(flat) : undefined;
   if (chain.meta.alwaysRun?.length) reset.push("Always run");
   return { reset, settings, own, fromPermissions: current["loop.permissions"], permissions: flat["loop.permissions"] ?? next["loop.permissions"] };
-}
-
-/** @param {any} a @param {string} project */
-function scopeStamp(a, project) {
-  const space = a.spaceOf(project);
-  const p = a.getProject(project);
-  return [project, p?.cwd, p?.first_seen, p?.settings_json, space, space && space !== project ? a.getProject(space)?.settings_json : null];
-}
-
-/** @param {unknown} value */
-const stamp = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-
-/** Order the pair from where the chat is now to where it would go. After moving this is the reverse pair.
- * @param {any} a @param {any} cfg @param {any} chain @param {any} here @param {any} there */
-function moveStamp(a, cfg, chain, here, there, undo = false) {
-  // Opening the chat marks it read. The page logs the move's own toast. Both survive without expiring Undo.
-  const { pageSaid, unread, ...meta } = chain.meta;
-  const settings = flatten(chain.settings);
-  delete settings["display.unread"];
-  if (undo) {
-    delete meta.learnedThrough;
-    delete meta.learnedAt;
-    delete meta.lastLearn;
-    return [
-      stamp([chain.id, chain.key, chain.project_id, chain.model, chain.turns, chain.last_at, chain.state_json, meta,
-        chain.title, chain.briefing, a.rewoundOf(chain.id), a.blocksFor(chain.id)]),
-      stamp([settings, harnessGlobalLayer(cfg), scopeStamp(a, here.id), scopeStamp(a, there.id)]),
-      stamp([here, there].map((p) => [p.cwd, p.resolvedCwd, p.identity])),
-      stamp([a.undoItems(chain.id, here.id, false), a.undoItems(chain.id, there.id, true)]),
-    ].join(".");
-  }
-  return stamp([
-    chain.id, chain.key, chain.project_id, chain.model, chain.turns, chain.last_at, chain.state_json, meta, settings,
-    chain.title, chain.briefing, a.rewoundOf(chain.id), a.blocksFor(chain.id), harnessGlobalLayer(cfg),
-    ...[here, there].map((place) => [
-      place.cwd, place.resolvedCwd, place.identity, scopeStamp(a, place.id), a.moveItems(chain.id, place.id),
-    ]),
-  ]);
 }
 
 /** Each spelling of a folder may lead to a Git record and main folder on a different drive.
@@ -338,6 +301,8 @@ export function createProjectMove({ memory, config, cwdOf, ownChat, busyOf, hand
       if (previous) checkUndo(previous.stamp, state);
       const only = previous ? new Set(previous.items) : undefined;
       const items = a.moveItems(id, from).filter((/** @type {any} */ m) => !only || only.has(m.id));
+      if (a.moveConflict(items.map((/** @type {any} */ m) => m.id), target.id))
+        throw refusal(409, "The destination already has a matching memory. Review the memories before moving this chat.");
       const { reset, settings, own, fromPermissions, permissions } = settingsForMove(a, config.get(), chain, at.id, previous);
       const plan = {
         id, reset, from, ...(detach.length && { detach }), fromName: source.name, fromCwd: source.cwd, ...(meta.threadTree && { worktree: true }),

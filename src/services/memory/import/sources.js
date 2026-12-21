@@ -248,14 +248,14 @@ export async function importOverview({ archive, home = homedir(), folder = null,
 const unreadTurns = (c) => (c.turns || 0) - (Number(c.meta?.learnedThrough) || 0);
 /**
  * The imported chats memory has not read to their end, the newest first: the person's own chats, no sub-agent's.
- * @param {any} archive @returns {any[]}
+ * @param {any} archive @param {Map<string, number>} [deferred] @returns {any[]}
  */
-export function unreadChats(archive) {
+export function unreadChats(archive, deferred = archive?.deferredLearning?.() || new Map()) {
   /** @type {any[]} */
   const out = [];
   for (const source of SOURCES)
     for (const c of archive?.chainsWithKeyPrefix?.(source.prefix) || [])
-      if (unreadTurns(c) > 0 && (!c.kind || c.kind === "interactive" || c.kind === "fork")) out.push(c);
+      if ((unreadTurns(c) > 0 || deferred.has(c.id)) && (!c.kind || c.kind === "interactive" || c.kind === "fork")) out.push(c);
   return out.sort((a, b) => (b.last_at ?? 0) - (a.last_at ?? 0));
 }
 /**
@@ -263,8 +263,9 @@ export function unreadChats(archive) {
  * @param {any} archive @returns {{ chats: number, passes: number }}
  */
 export function unreadByMemory(archive) {
-  const chats = unreadChats(archive);
-  return { chats: chats.length, passes: chats.reduce((n, c) => n + Math.ceil(unreadTurns(c) / PASS_TURNS), 0) };
+  const deferred = archive?.deferredLearning?.() || new Map();
+  const chats = unreadChats(archive, deferred);
+  return { chats: chats.length, passes: chats.reduce((n, c) => n + Math.ceil((Math.max(0, unreadTurns(c)) + (deferred.get(c.id) || 0)) / PASS_TURNS), 0) };
 }
 
 // ---- what the dashboard's Import panel asks ---------------------------------------------------------------------

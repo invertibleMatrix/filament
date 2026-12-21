@@ -683,19 +683,26 @@ export class Archive {
     if (!this.schemaMetaGet("feed")) this.schemaMetaSet("feed", randomBytes(6).toString("hex"));
     /** @type {string} */
     this.feedEpoch = String(this.schemaMetaGet("feed"));
-    // A move receipt only describes the last move. Never guess the owners of earlier turns.
-    if (!this.schemaMetaGet("learningSpans")) this.#tx(() => {
+    // Old console moves changed only project_id when there were no items. Unless the chat's own
+    // folder (or its fork parent) corroborates that id, the old turns have no provable owner.
+    const spansVersion = this.schemaMetaGet("learningSpans");
+    if (!spansVersion || spansVersion === 1) this.#tx(() => {
+      this.db.function("filament_project_id", { deterministic: true }, (/** @type {any} */ cwd) => cwd ? projectIdOf(cwd) : null);
       this.#q(`WITH RECURSIVE forks(id, parent, n) AS (
           SELECT id, json_extract(meta_json, '$.fork.from'), json_extract(meta_json, '$.fork.atTurn')
           FROM chains WHERE json_valid(meta_json) AND json_extract(meta_json, '$.fork.atTurn') > 0
         ), unknown(id, n) AS (
           SELECT id, COALESCE((SELECT MAX(n) FROM turns WHERE chain_id = c.id), 0)
-          FROM chains c WHERE json_valid(meta_json) AND json_extract(meta_json, '$.projectChange') IS NOT NULL
+          FROM chains c WHERE CASE WHEN ${jsonAt("c.meta_json", "projectChange")} IS NOT NULL THEN ?
+            ELSE filament_project_id(${jsonAt("c.meta_json", "cwd")}) IS NOT c.project_id
+              AND NOT EXISTS (SELECT 1 FROM forks f JOIN chains p ON p.id = f.parent
+                WHERE f.id = c.id AND p.project_id = c.project_id AND ${jsonAt("c.meta_json", "cwd")} IS NULL) END
           UNION SELECT id, n FROM forks f WHERE NOT EXISTS (SELECT 1 FROM chains WHERE id = f.parent)
           UNION SELECT f.id, MIN(f.n, u.n) FROM forks f JOIN unknown u ON f.parent = u.id
         ) INSERT OR IGNORE INTO learning_spans(chain_id, through_n)
-        SELECT id, MAX(n) FROM unknown WHERE n > 0 GROUP BY id`).run();
-      this.schemaMetaSet("learningSpans", 1);
+        SELECT id, MAX(n) FROM unknown u WHERE n > 0
+          AND NOT EXISTS (SELECT 1 FROM learning_spans WHERE chain_id = u.id) GROUP BY id`).run(Number(!spansVersion));
+      this.schemaMetaSet("learningSpans", 2);
     });
     // When this file began keeping the chats it deletes (`gone_chains`, the footprint plan): from then on every chat it
     // had is either here or there. A file with no stamp is stamped as it opens.
@@ -1876,6 +1883,13 @@ export class Archive {
     return this.#q("SELECT id, kind, text, status, updated_at FROM items WHERE chain_id = ? AND project_id = ? AND kind <> 'permission' ORDER BY id")
       .all(chainId, projectId);
   }
+  /** A move cannot bring two standing claims with the same dedupe key together. @param {number[]} ids @param {string} project */
+  moveConflict(ids, project) {
+    return ids.length > 0 && !!this.#q(`SELECT 1 FROM items i JOIN items d
+      ON d.project_id = ? AND d.kind = i.kind AND d.text_norm = i.text_norm
+      WHERE i.id ${IN_LIST} AND i.status NOT IN ('dismissed','superseded')
+        AND d.status NOT IN ('dismissed','superseded') LIMIT 1`).get(project, listParam(ids));
+  }
   /** @param {string} chainId @param {string} projectId @param {boolean} original */
   undoItems(chainId, projectId, original) {
     return this.#q(`SELECT id, turn_id, kind, text, status, importance, origin, superseded_by, invalid_reason, slot, slot_value, slot_multi
@@ -1920,6 +1934,17 @@ export class Archive {
   pendingLearning() {
     return this.#q("SELECT chain_id FROM learning_queue").all().map((r) => String(r.chain_id));
   }
+  // Turns the main cursor passed while their own project was waiting for a model.
+  deferredLearning() {
+    const rows = this.#q(`SELECT s.chain_id, COUNT(*) AS unread FROM learning_spans s
+      JOIN chains c ON c.id = s.chain_id JOIN turns t ON t.chain_id = s.chain_id
+        AND t.n > s.learned_n AND t.n <= s.through_n AND t.n <= ${jsonAt("c.meta_json", "learnedThrough")}
+      WHERE s.project_id IS NOT NULL AND s.learned_n < s.through_n
+        AND NOT EXISTS (SELECT 1 FROM learning_spans p WHERE p.chain_id = s.chain_id AND p.through_n >= t.n AND p.through_n < s.through_n)
+        AND NOT COALESCE(${jsonAt("t.meta_json", "command")}, 0) AND ${jsonAt("t.meta_json", "rewound")} IS NULL
+        AND ${jsonAt("t.meta_json", "apart")} IS NULL GROUP BY s.chain_id`).all();
+    return new Map(rows.map(r => [String(r.chain_id), Number(r.unread)]));
+  }
   /** The closed portions of a chat. Turn numbers survive rewind and can have gaps. A null project keeps
    * a portion private, including after the project was deleted and re-created. @param {string} chainId */
   learningSpans(chainId) {
@@ -1935,6 +1960,18 @@ export class Archive {
       AND through_n = (SELECT MIN(through_n) FROM learning_spans WHERE chain_id = ? AND through_n >= ?)`)
       .run(n, chainId, n, chainId, n);
   }
+  /** A later Sync continues the file's history, even when the chat now belongs elsewhere.
+   * Extend only a contiguous span from that source. Never revive a deleted or private source.
+   * @param {string} chainId @param {number} n @param {string} project */
+  extendImportedLearning(chainId, n, project) {
+    if (this.#q("SELECT project_id FROM chains WHERE id = ?").get(chainId)?.project_id === project) return;
+    const previous = this.#q("SELECT project_id FROM learning_spans WHERE chain_id = ? AND through_n = ?").get(chainId, n - 1);
+    if (previous && (previous.project_id === project || previous.project_id == null)) {
+      this.#q("UPDATE learning_spans SET through_n = ? WHERE chain_id = ? AND through_n = ?").run(n, chainId, n - 1);
+    } else {
+      this.#q("INSERT INTO learning_spans(chain_id, through_n) VALUES (?, ?)").run(chainId, n);
+    }
+  }
   /** @param {string} chainId @param {string} projectId @param {{ settings?: Record<string, unknown>, only?: Set<number>, cwd?: string, learningModel?: string, privateTurns?: boolean }} [opts] */
   moveChain(chainId, projectId, { settings, only, cwd, learningModel, privateTurns } = {}) {
     return this.#tx(() => {
@@ -1945,6 +1982,7 @@ export class Archive {
       if (ch.project_id === p.id) return { error: "this chat is already in that project" };
       const was = this.moveItems(String(ch.id), String(ch.project_id)).filter((r) => !only || only.has(Number(r.id)));
       if (only && was.length !== only.size) throw new Error("A memory changed before the move.");
+      if (this.moveConflict(was.map(r => Number(r.id)), projectId)) throw new Error("The destination already has a matching memory.");
       const through = this.newestTurnN(chainId);
       if (through) {
         const meta = this.metaOf(chainId, ["cwd", "muted", "noLearn", "learnedThrough"]);
@@ -2081,9 +2119,9 @@ export class Archive {
         settingsJson,
       );
       this.#q(`INSERT INTO learning_spans(chain_id, through_n, learned_n, project_id, cwd, model)
-        SELECT ?, MIN(through_n, ?), learned_n, project_id, cwd, model FROM learning_spans WHERE chain_id = ?
+        SELECT ?, MIN(through_n, ?), MIN(learned_n, ?), project_id, cwd, model FROM learning_spans WHERE chain_id = ?
         AND through_n <= COALESCE((SELECT MIN(through_n) FROM learning_spans WHERE chain_id = ? AND through_n >= ?), ?)`)
-        .run(id, at, src.id, src.id, at, at);
+        .run(id, at, at, src.id, src.id, at, at);
       const turnIds = new Map();
       const ins = this.#q(
         "INSERT INTO turns (chain_id, n, started_at, ended_at, request_ids_json, model, upstream, user_hash, final_hash, work_json, input_chars, output_chars, summary, meta_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

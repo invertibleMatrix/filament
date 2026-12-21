@@ -391,6 +391,20 @@ describe("filament chats, against a running Filament", () => {
     }
   });
 
+  test("chats show stops offering Undo when settings change before the next turn", async () => {
+    const { id } = chat("Changed settings");
+    const move = ["chats", "move", id, "--outside"];
+    const show = async () => JSON.parse((await run(["chats", "show", id, "--json"])).out.join("\n"));
+    const { projectId } = await show();
+    const { version } = JSON.parse((await run([...move, "--json"])).out.join("\n"));
+    assert.equal((await run([...move, "--confirm", version])).code, EXIT.ok);
+    assert.equal((await show()).canUndo, true);
+    shim.app.memory.archive?.setChainSettings(id, { model: { effort: "high" } });
+    const after = await show();
+    assert.equal(after.canUndo, false);
+    assert.equal(after.previousProject, projectId);
+  });
+
   test("a move in progress holds Undo and a completed turn offers a separate move back", async () => {
     const { id } = chat("Check my move");
     const move = ["chats", "move", id];

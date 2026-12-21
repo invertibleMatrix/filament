@@ -532,6 +532,17 @@ test("Undo reviews settings lost on the way out even when the way back resets no
   item("Cancel").click();
 });
 
+test("after settings or memories change the menu offers Move back without blaming a new turn", async t => {
+  const { sessions, sb, row, item, body } = await bar(t);
+  sessions[0].previousProject = "p2";
+  sessions[0].undoChanged = true;
+  await sb.load();
+  row().dispatch("contextmenu");
+  assert.doesNotMatch(body.textContent, /This chat has a new turn/);
+  assert.equal(item("Undo move…"), undefined);
+  assert.ok(item("Move back to Next…"));
+});
+
 test("after a new turn the menu explains Undo and offers a fresh move back", async (t) => {
   const { sessions, sb, row, item, calls, body } = await bar(t);
   sessions[0].previousProject = "p2";

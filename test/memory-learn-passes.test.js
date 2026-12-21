@@ -10,6 +10,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Archive } from "../src/services/memory/archive.js";
+import { Sink } from "../src/services/memory/import/sink.js";
 import { MemoryLearner, passesOf, PASS_TURNS, PASS_TOKENS, TURN_CHARS, MAX_PASSES } from "../src/services/memory/learn.js";
 import { MemoryBrain } from "../src/services/memory/brain.js";
 import { callLog } from "../src/core/messages.js";
@@ -140,6 +141,33 @@ test("a fork keeps only its copied turn boundaries and a rewind leaves the next 
   assert.match(r.prompts[3], /^Project: next\./);
 });
 
+test("divergent Sync after a move learns the replacement turn in the source project", async (t) => {
+  const r = rig(() => ({ items: [] }));
+  t.after(r.close);
+  const { a, learner, prompts } = r;
+  const project = a.ensureProject("C:/source").id;
+  const sync = (/** @type {string} */ second) => {
+    const sink = new Sink(a, { agent: "Codex" });
+    const chat = sink.chain("cx:changed", { project, meta: { import: "codex" } });
+    const writer = sink.writer(chat);
+    for (const content of ["first", second]) writer.put({ user: { role: "user", content }, work: [], final: { role: "assistant", content: "Ok" } });
+    writer.end();
+    return chat.id;
+  };
+  const id = sync("original");
+  await learner.learnChain(id);
+  assert.equal(a.getChain(id).meta.learnedThrough, 2);
+  a.moveChain(id, a.ensureProject("C:/next").id);
+  sync("replacement");
+  const fork = a.chainIdForKey("cx:changed~1");
+  assert.ok(fork);
+  await learner.learnChain(fork);
+  assert.deepEqual(prompts.map(spanOf), [[1, 2], [2, 2]]);
+  assert.match(prompts[1], /^Project: source\./);
+  assert.match(prompts[1], /replacement/);
+  assert.equal((await learner.learnChain(fork)).skipped, "nothing new");
+});
+
 test("a move while the model answers and a delayed worker report both use the originating turn", async (t) => {
   const r = rig((_, n) => {
     if (n === 1) r.a.moveChain(ch.id, dest);
@@ -237,6 +265,49 @@ test("idle learning resumes a deferred project once its model returns without an
   await learner.tick();
   assert.deepEqual(r.prompts.map(spanOf), [[2, 2], [1, 1]]);
   assert.deepEqual(a.pendingLearning(), []);
+});
+
+test("legacy console moves without memories or a projectChange keep unowned turns private", async (t) => {
+  const r = rig(() => ({}));
+  t.after(r.close);
+  const { a } = r;
+  const dest = a.ensureProject("C:/next").id;
+  const ids = ["with-folder", "unknown-folder"].map(key => {
+    const { ch } = session(a, 1, { key });
+    if (key === "with-folder") a.mergeMeta(ch.id, { cwd: "C:/filament" });
+    // Before the console recorded moves, this was the only write for a chat without items.
+    a.db.prepare("UPDATE chains SET project_id = ? WHERE id = ?").run(dest, ch.id);
+    return ch.id;
+  });
+  const same = session(a, 1, { key: "same" }).ch;
+  a.mergeMeta(same.id, { cwd: "C:/filament" });
+  a.db.exec("DROP TABLE learning_spans; DROP TABLE learning_queue; DELETE FROM schema_meta WHERE key = 'learningSpans'");
+  const { archive, resumed, calls } = r.reopen();
+  for (const id of ids) {
+    addReply(archive, id, "new work");
+    await resumed.learnChain(id, { force: true });
+  }
+  assert.deepEqual(calls.map(spanOf), [[2, 2], [2, 2]]);
+  assert.doesNotMatch(calls.join("\n"), /step 1/);
+  await resumed.learnChain(same.id);
+  assert.match(calls[2], /step 1/);
+});
+
+test("an archive already migrated keeps known spans and closes missed console moves", async t => {
+  const r = rig(() => ({}));
+  t.after(r.close);
+  const { a } = r;
+  const old = session(a, 1, { key: "legacy" }).ch;
+  const tracked = session(a, 1, { key: "tracked" }).ch;
+  const dest = a.ensureProject("C:/next").id;
+  a.mergeMeta(old.id, { cwd: "C:/filament" });
+  a.db.prepare("UPDATE chains SET project_id = ? WHERE id = ?").run(dest, old.id);
+  a.moveChain(tracked.id, dest);
+  addReply(a, tracked.id, "new work");
+  a.schemaMetaSet("learningSpans", 1);
+  const { archive } = r.reopen();
+  assert.deepEqual(archive.learningSpans(tracked.id).map(s => [s.through, s.project]), [[1, tracked.project_id]]);
+  assert.deepEqual(archive.learningSpans(old.id).map(s => [s.through, s.project]), [[1, null]]);
 });
 
 test("a move without a recorded boundary leaves unowned history private and new turns eligible", async (t) => {

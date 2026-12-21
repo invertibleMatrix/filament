@@ -191,7 +191,10 @@ test("an imported chat moves through No Project, survives restart and still sync
   const old = join(root, "here"), dataDir = join(root, "app");
   mkdirSync(old);
   mkdirSync(dataDir);
-  const open = () => startApp({ memory: true, keep: true, dataDir, configure: (cfg) => { cfg.agentLoop = { enabled: true, roots: [root] }; } });
+  const open = () => startApp({ memory: true, keep: true, dataDir, configure: (cfg) => {
+    cfg.agentLoop = { enabled: true, roots: [root] };
+    cfg.memory.capture.learn = true;
+  } });
   let shim = await open();
   t.after(async () => { await shim.stop(); await removeDirs(root); });
   const archive = () => /** @type {any} */ (shim.app).memory.archive;
@@ -261,6 +264,16 @@ test("an imported chat moves through No Project, survives restart and still sync
   assert.equal(again.meta.pinned, true);
   assert.equal(archive().getChain(chat.id).title, "My chartreuse notes");
   assert.equal(archive().getTurns(chat.id).length, 2);
+  const learner = /** @type {any} */ (shim.app.memory.learner);
+  learner.model = () => "scripted";
+  const calls = /** @type {string[]} */ ([]);
+  learner.callModel = async (/** @type {any} */ ask) => {
+    calls.push(ask.user);
+    return "{}";
+  };
+  const result = await learner.learnChain(chat.id, { force: true });
+  assert.ok(calls.some(u => u.includes("chartreuse palette 1")), JSON.stringify({ result, calls }));
+  for (const user of calls) assert.match(user, /^Project: here\./);
   const back = await post({ project: chat.project_id, preview: true });
   await post({ project: chat.project_id, version: back.version });
   assert.deepEqual(await search(chat.project_id), [chat.id]);
@@ -310,6 +323,20 @@ async function moveRoom(t, learn = false) {
   };
   return { shim, app, a, chat, project, old, dest, create, move };
 }
+
+test("a Sync interrupted by a move keeps appending under the file's project", async t => {
+  const { a, project, old } = await moveRoom(t, true);
+  const sink = new Sink(a, { agent: "Codex" });
+  const chat = sink.chain("cx:interrupted", { cwd: old, meta: { import: "codex" } });
+  const writer = sink.writer(chat);
+  const turn = (/** @type {string} */ content) => ({ user: { role: "user", content }, work: [], final: { role: "assistant", content: "Ok" } });
+  writer.put(turn("first"));
+  a.moveChain(chat.id, project, { learningModel: "m-1" });
+  writer.put(turn("second"));
+  writer.end();
+  const [span] = a.learningSpans(chat.id);
+  assert.deepEqual([span.through, span.project, span.model], [2, chat.project_id, "m-1"]);
+});
 
 for (const withItem of [true, false]) {
   test(withItem ? "idle learning after a move files the fact in its source project" : "idle learning with no new facts leaves Undo available", async (t) => {
@@ -679,6 +706,47 @@ test("undo returns this move's memories once and leaves approvals behind", async
   await move({ undo }, 409);
   assert.equal(a.items.get(carried).project_id, project);
 });
+
+test("Undo refuses a duplicate learned later from the original turn", async t => {
+  const { app, a, chat, project, move } = await moveRoom(t, true);
+  const text = "The source project draws the menus in amber.";
+  const { turnId } = a.beginTurn(chat.id, { userMessage: { role: "user", content: text } });
+  a.finishTurn(turnId, { finalMessage: { role: "assistant", content: "Done." } });
+  const carried = a.items.add({ chainId: chat.id, turnId, projectId: chat.project_id, kind: "fact", text }).id;
+  const { version } = await move({ project, preview: true });
+  const { undo } = await move({ project, version });
+  const { learner } = app.memory;
+  learner.model = () => "m-1";
+  learner.callModel = async () => JSON.stringify({ items: [{ kind: "fact", importance: 0.85, turn: 1, text }] });
+  await learner.learnChain(chat.id);
+  assert.equal(a.items.list({ projectId: chat.project_id }).length, 1);
+  assert.match((await move({ undo }, 409)).error, /memor/i);
+  assert.equal(a.items.get(carried).project_id, project);
+  assert.equal(a.getChain(chat.id).project_id, project);
+  const [duplicate] = a.items.list({ projectId: chat.project_id });
+  a.items.setStatus(duplicate.id, "dismissed", { by: "owner" });
+  const back = await move({ project: chat.project_id, preview: true });
+  await move({ project: chat.project_id, version: back.version });
+  assert.equal(a.items.get(carried).project_id, chat.project_id);
+});
+
+for (const change of ["settings", "carried memory"]) {
+  test("Undo availability reflects changed " + change + " before another turn", async t => {
+    const { app, a, chat, project, move, shim } = await moveRoom(t);
+    const claim = a.items.add({ projectId: chat.project_id, chainId: chat.id, kind: "fact", text: "Use amber menus." }).id;
+    const { version } = await move({ project, preview: true });
+    const { undo } = await move({ project, version });
+    const row = async () => (await (await shim.api("/api/memory/sessions?ids=" + chat.id)).json()).sessions[0];
+    assert.equal((await row()).projectMove, undo);
+    if (change === "settings") a.setChainSettings(chat.id, { model: { effort: "high" } });
+    else a.items.setStatus(claim, "confirmed", { by: "owner" });
+    const changed = await row();
+    assert.equal(changed.previousProject, chat.project_id);
+    assert.equal(changed.projectMove, undefined);
+    assert.equal(app.memory.session(chat.id).projectMove, null);
+    await move({ undo }, 409);
+  });
+}
 
 test("Undo survives a memory mirror write but refuses a change to the carried memory", async (t) => {
   const { a, chat, project, move } = await moveRoom(t);

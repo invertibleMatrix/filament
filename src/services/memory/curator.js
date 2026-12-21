@@ -32,7 +32,7 @@ import { valuesOf, rivals } from "./values.js";
 import { namedSymbols } from "./anchors.js";
 import { speaksForUser } from "./port.js";
 import { CONFIDENCE_GATE, DOSSIER_SECTIONS, LISTED_KINDS, SECTION_LINES, confidenceOf, dateOf, identifyingWords, itemRef, pageSource, trustOf, userBacked, wordsOfMessage } from "./brain.js";
-import { parseJson } from "./learn.js";
+import { learningOptOut, OPT_OUT_KEYS, parseJson } from "./learn.js";
 import { PROCEDURE_CHARS, procedureHead } from "./procedures.js";
 
 /** The kinds a pass curates: claims, never quotes. */
@@ -486,15 +486,16 @@ export class MemoryCurator {
   /** The claims whose lookup by meaning failed in this process (the memory plan's f6): looked up last. @type {Set<number>} */
   #nearFailed = new Set();
   /**
-   * @param {{ archive: any, brain: any, callModel: (a: any) => Promise<any>, model?: (projectId: string | null) => string, getConfig?: () => any, log?: (level: string, msg: string) => void, now?: () => number }} o
+   * @param {{ archive: any, brain: any, callModel: (a: any) => Promise<any>, model?: (projectId: string | null) => string, allowSource?: (project: string) => boolean, getConfig?: () => any, log?: (level: string, msg: string) => void, now?: () => number }} o
    *   `model`: the route the curator calls for a project (null: the global claims), "" for none; `getConfig`: the memory
    *   section of the config
    */
-  constructor({ archive, brain, callModel, model = () => "", getConfig = () => ({}), log = () => {}, now = () => Date.now() }) {
+  constructor({ archive, brain, callModel, model = () => "", allowSource = () => true, getConfig = () => ({}), log = () => {}, now = () => Date.now() }) {
     this.archive = archive;
     this.brain = brain;
     this.callModel = callModel;
     this.model = model;
+    this.allowSource = allowSource;
     this.getConfig = getConfig;
     this.log = log;
     this.now = now;
@@ -1330,6 +1331,12 @@ export class MemoryCurator {
     }
     for (const [k, v] of Object.entries(tally)) ctx.steps[`suspicions${k[0].toUpperCase()}${k.slice(1)}`] = v;
   }
+  /** @param {string} project @param {string} chain @param {number} n */
+  #ownsTurn(project, chain, n) {
+    const source = this.archive.learningSpans(chain).find((/** @type {any} */ s) => n <= s.through);
+    if (!source) return this.archive.chainHead(chain)?.project_id === project;
+    return source.project === project && this.allowSource(project) && !this.brain.turnsAsideWhy(chain, source.cwd);
+  }
   /**
    * The memory plan's f2: a claim the dossier is about to be written from is checked against the turn it was learned
    * from — what the person said, the calls that name it with what they returned, the answer (`#turnView`); a cheap
@@ -1354,7 +1361,8 @@ export class MemoryCurator {
     const turnOf = (c) => {
       if (!rows.has(c.turn_id)) rows.set(c.turn_id, this.archive.getTurn(c.turn_id) || null);
       const t = rows.get(c.turn_id);
-      return t && t.chain_id === c.chain_id && t.final_hash != null && viewed(t) && !apartTurn(t) ? t : null;
+      return t && t.chain_id === c.chain_id && t.final_hash != null && viewed(t) && !apartTurn(t) &&
+        this.#ownsTurn(ctx.projectId, c.chain_id, t.n) ? t : null;
     };
     const todo = src.claims
       .map((x) => x.c)
@@ -1384,7 +1392,11 @@ export class MemoryCurator {
       i += batch.length;
       /** @type {Map<number, any[]>} */
       const byTurn = new Map();
-      for (const c of batch) byTurn.set(c.turn_id, [...(byTurn.get(c.turn_id) || []), c]);
+      for (const c of batch) {
+        // The preceding batch may have been away at the model while this claim moved.
+        if (this.archive.items.get(c.id)?.project_id !== ctx.projectId || !turnOf(c)) continue;
+        byTurn.set(c.turn_id, [...(byTurn.get(c.turn_id) || []), c]);
+      }
       /** @type {{ c: any, n: number }[]} */
       const asked = [];
       const parts = ["Turns, each with the notes learned from it:"];
@@ -1415,7 +1427,7 @@ export class MemoryCurator {
         const why = clip(String(v?.why ?? "").replace(/\s+/g, " ").trim(), 200);
         const turn = { n };
         const cur = this.archive.items.get(c.id);
-        if (!cur || isRetired(cur.status)) continue;
+        if (!cur || cur.project_id !== ctx.projectId || isRetired(cur.status) || !this.#ownsTurn(ctx.projectId, c.chain_id, n)) continue;
         if (verdict === "wrong") {
           const did = await this.#retire(ctx, cur, { reason: `checked against session ${c.chain_id}, turn ${turn.n}: ${why || "the turn says otherwise"}`, key: `ground:${c.id}` });
           this.#count(tally, did === "retired" ? "groundWrong" : did === "asked" ? "groundAsked" : null);
@@ -1554,6 +1566,8 @@ export class MemoryCurator {
     });
     let raised = 0;
     for (const [k, p] of due.entries()) {
+      // The previous call may have outlived a move, a rewind or a change to privacy.
+      if (p.m.some((x) => x.reply != null && `t${this.#correctionTurn(ctx.projectId, x.chain, x.reply)?.id}` !== x.ref)) continue;
       if (!this.#room(ctx, "adopt")) {
         ctx.steps.adoptLeft = due.length - k;
         break;
@@ -1632,7 +1646,7 @@ export class MemoryCurator {
    * other sessions is a centre, and a correction no pattern took yet joins it where it is alike to every one there
    * already, the most alike to the centre first; then the next centre. Every two corrections of a pattern share words,
    * so one short line alike to two others joins one of them, never both into one. A pattern holds ADOPT_SESSIONS
-   * sessions or more. @param {{ ref: string, chain: string, session: string, at: number, text: string }[]} found
+   * sessions or more. @param {{ ref: string, chain: string, session: string, at: number, text: string, reply?: number }[]} found
    */
   #patterns(found) {
     const words = found.map((x) => new Set(identifyingWords(x.text).map(stem)));
@@ -1662,6 +1676,15 @@ export class MemoryCurator {
     }
     return out.sort((a, b) => b.sessions - a.sessions || (b.m.at(-1)?.at ?? 0) - (a.m.at(-1)?.at ?? 0));
   }
+  /** The reply and the message correcting it must both be this project's to read.
+   * @param {string} project @param {string} chain @param {number} reply @param {Map<string, boolean>} [keptAside] */
+  #correctionTurn(project, chain, reply, keptAside) {
+    if (this.brain?.keptToItself?.(chain, keptAside) || learningOptOut(this.archive.metaOf(chain, OPT_OUT_KEYS))) return null;
+    const before = this.archive.getTurn(reply);
+    if (!before || before.chain_id !== chain || !viewed(before) || apartTurn(before) || !this.#ownsTurn(project, chain, before.n)) return null;
+    const next = this.archive.turnAfter(chain, reply);
+    return next && !apartTurn(next) && this.#ownsTurn(project, chain, next.n) ? next : null;
+  }
   /**
    * A project's corrections of the last ADOPT_DAYS, oldest first, each its session and words, cut and its secrets
    * blanked: what the person said to a reply they pushed back on (a turn the learner, or the agent's quoted correct,
@@ -1689,18 +1712,17 @@ export class MemoryCurator {
       }
       return /** @type {string} */ (roots.get(chain));
     };
-    /** @type {Map<string, { ref: string, chain: string, session: string, at: number, text: string }>} */
+    /** @type {Map<string, { ref: string, chain: string, session: string, at: number, text: string, reply?: number }>} */
     const out = new Map();
-    const add = (/** @type {string} */ ref, /** @type {string} */ chain, /** @type {number} */ at, /** @type {string} */ text) => {
-      if (!out.has(ref)) out.set(ref, { ref, chain, session: sessionOf(chain), at, text: shorn(text) });
+    const add = (/** @type {string} */ ref, /** @type {string} */ chain, /** @type {number} */ at, /** @type {string} */ text, /** @type {number | undefined} */ reply = undefined) => {
+      if (!out.has(ref)) out.set(ref, { ref, chain, session: sessionOf(chain), at, text: shorn(text), reply });
     };
     for (const o of this.archive.outcomes.correctedSince({ since, project: projectId })) {
-      if (!open(o.chain_id)) continue;
-      const next = this.archive.turnAfter(o.chain_id, o.turn_id);
-      if (!next || apartTurn(next)) continue;
+      const next = this.#correctionTurn(projectId, o.chain_id, o.turn_id, keptAside);
+      if (!next) continue;
       const body = this.archive.turnBodies(o.chain_id, { ns: [next.n], open: "ends" })[0];
       const said = body?.user ? wordsOfMessage(body.user).said.trim() : "";
-      if (said) add(`t${next.id}`, o.chain_id, Number(next.started_at) || o.at, said);
+      if (said) add(`t${next.id}`, o.chain_id, Number(next.started_at) || o.at, said, o.turn_id);
     }
     for (const c of this.archive.items.correctionsSince(projectId, since))
       if (c.chain_id && open(c.chain_id)) add(`i${c.id}`, c.chain_id, c.created_at, c.old ? `${c.text} (it said before: ${c.old})` : c.text);
@@ -1846,7 +1868,8 @@ export class MemoryCurator {
     const sessions = this.archive
       .chainsForProject(ctx.projectId, { limit: 5, kinds: LISTED_KINDS })
       .map((/** @type {any} */ c) => ({ c, st: c.state_json ? safeJson(c.state_json) : null }))
-      .filter((/** @type {any} */ x) => x.st?.summary && !this.brain?.keptToItself?.(x.c.id));
+      .filter((/** @type {any} */ x) => x.st?.summary && !this.brain?.keptToItself?.(x.c.id) &&
+        this.#ownsTurn(ctx.projectId, x.c.id, x.st.through || 1));
     if (!claims.length && !sessions.length) return null;
     const basis = sha1(
       JSON.stringify([

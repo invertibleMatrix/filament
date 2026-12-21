@@ -240,7 +240,7 @@ export function createProjectMoves(o) {
     const list = /** @type {any[]} */ ([{ label: "Move to project…", icon: "folder", onClick: () => open(s) }]);
     if (s.projectMove) list.push({ label: "Undo move…", icon: "undo", onClick: () => open(s, undefined, s.projectMove) });
     else if (s.previousProject) {
-      list.push({ label: "Undo move", icon: "undo", disabled: true, desc: "This chat has a new turn." });
+      list.push({ label: "Undo move", icon: "undo", disabled: true, desc: s.undoChanged ? "The chat, settings or memories changed." : "This chat has a new turn." });
       const back = moveChoices(s, o.spaces()).find((p) => p.id === s.previousProject);
       if (back) list.push({ label: "Move back to " + back.name + "…", icon: "folder", onClick: () => open(s, back.id) });
     }

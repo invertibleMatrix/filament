@@ -434,7 +434,9 @@ export class Sink {
     let answered = after;
     /** @type {{ t: any, at: number[] }[]} */
     let since = [];
-    const meta = this.#opts.get(chain.key)?.meta ?? null;
+    const opts = this.#opts.get(chain.key);
+    const meta = opts?.meta ?? null;
+    const source = opts?.project || projectIdOf(opts?.cwd);
     // The chat cannot take what comes now: on to its fork, the turns read since the last one both have written there
     // first. False when the person deleted that fork: nothing more of the file is written.
     const move = () => {
@@ -488,9 +490,11 @@ export class Sink {
         n = have?.n;
       const m = t.meta || {};
       if (!have) {
-        const r = this.#at(t.at, () =>
-          this.a.beginTurn(into.id, { model: t.model ?? null, userMessage: user, client: into.client ?? null, format: m.format ?? null, command: !!m.command, own: m.own ?? null }),
-        );
+        const r = this.#at(t.at, () => this.a.transaction(() => {
+          const row = this.a.beginTurn(into.id, { model: t.model ?? null, userMessage: user, client: into.client ?? null, format: m.format ?? null, command: !!m.command, own: m.own ?? null });
+          if (row.isNew) this.a.extendImportedLearning(into.id, row.n, source);
+          return row;
+        }));
         turnId = r.turnId;
         n = r.n;
         if (r.isNew) {

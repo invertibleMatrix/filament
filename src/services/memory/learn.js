@@ -582,7 +582,7 @@ export class MemoryLearner {
         fromTurn = Math.min(fromTurn, start);
         available.add(span);
       }
-      if (waiting.length && reason === "idle") {
+      if (waiting.length && (reason === "idle" || reason === "backfill")) {
         this.note(chainId);
         this.#waitingForModel.set(chainId, waiting);
       }

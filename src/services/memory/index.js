@@ -31,6 +31,7 @@ import { booksOnSession, foldTurnFacts, lineageParentOf, ranOnOf } from "../../c
 import { cacheSaid, promptOf, saysCache, seenPrompt } from "../../core/cache-facts.js";
 import { NO_PROJECT_ID, normalizeCwd } from "../../core/project-id.js";
 import { projectFolderOf } from "../project-folder.js";
+import { currentUndo } from "../project-move-state.js";
 // For normalizing the in-flight-turn comparison below. acp.js does not import this module, so there is no cycle.
 import { stripReminders } from "../../core/wire/flatten.js";
 import { MemoryLearner, learningOptOut, OPT_OUT_KEYS, unreadWhy } from "./learn.js";
@@ -927,6 +928,7 @@ export class MemoryService {
       this.curator = new MemoryCurator({
         archive: this.archive,
         brain: this.brain,
+        allowSource: this.learner.allowSource,
         callModel: (a) => this.callModel(a),
         model: (/** @type {string | null} */ projectId) => this.curatorModel(projectId),
         getConfig: () => this.cfg(),
@@ -2647,8 +2649,13 @@ export class MemoryService {
     const { lead, detach = [], ...rest } = opts;
     const r = a.transaction(() => {
       opts.ensure?.();
+      // Keep the source's choice even when its provider is offline. Auto must never have to
+      // consult the destination's chat or compaction settings to retry these turns.
+      const choice = this.modelFor({ chainId });
+      const learningModel = (choice.from !== "default" && choice.model) ||
+        resolveChainSettings(a, this.getConfig(), chainId)?.effective?.context?.compaction?.model || this.#chatModelBase(chainId);
       const moved = a.moveChain(chainId, String(projectId), {
-        ...rest, privateTurns: !!this.#optedOut(chainId), learningModel: this.learner?.model?.(chainId),
+        ...rest, privateTurns: !!this.#optedOut(chainId), learningModel,
       });
       if (moved.error) throw new Error(moved.error);
       this.#applyPrivacy(chainId, true, true);
@@ -3510,7 +3517,13 @@ export class MemoryService {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
     const rows = this.brain.sessions(query, opts);
     const cfg = this.getConfig?.();
-    return cfg ? rows.map((r) => (r.ranOn && !r.ranOn.agent ? { ...r, ranOn: ranOnWithAgent(cfg, r.ranOn) } : r)) : rows;
+    return cfg ? rows.map((r) => {
+      if (r.projectMove && this.archive && !currentUndo(this.archive, cfg, r.id)) {
+        const { projectMove, ...rest } = r;
+        r = { ...rest, undoChanged: true };
+      }
+      return r.ranOn && !r.ranOn.agent ? { ...r, ranOn: ranOnWithAgent(cfg, r.ranOn) } : r;
+    }) : rows;
   }
   projects() {
     if (!this.archive) throw new Error(`no archive: ${this.archiveWhy()}`);
@@ -3871,7 +3884,7 @@ export class MemoryService {
     return {
       chain: ch,
       project: this.projectNamed(ch.project_id),
-      projectMove: this.archive.projectMove(id)?.receipt ?? null,
+      projectMove: currentUndo(this.archive, this.getConfig(), id),
       turns: turns.map((t) => ({
         id: t.id,
         n: t.n,
@@ -4146,9 +4159,10 @@ export class MemoryService {
   /** @param {{ limit?: number, onProgress?: (p: any) => void, imported?: boolean, signal?: AbortSignal | null }} [o] */
   async backfillLearning({ limit = 200, onProgress = () => {}, imported = false, signal = null } = {}) {
     if (!this.learner || !this.archive) return { learned: 0 };
+    const deferred = this.archive.deferredLearning();
     const waiting = imported
-      ? unreadChats(this.archive)
-      : this.archive.recentChains({ limit: 5000 }).filter((c) => (c.turns || 0) > 0 && !(c.meta?.learnedThrough >= (c.turns || 0)));
+      ? unreadChats(this.archive, deferred)
+      : this.archive.recentChains({ limit: 5000 }).filter((c) => (c.turns || 0) > 0 && (deferred.has(c.id) || !(c.meta?.learnedThrough >= c.turns)));
     const chains = waiting.slice(0, limit);
     let n = 0;
     let nothing = 0;

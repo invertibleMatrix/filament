@@ -351,6 +351,41 @@ test("a correction to words already on file is the session's that heard it: one 
   });
 });
 
+test("moved chats keep earlier corrections out of the destination curator", () => {
+  const model = lessons(() => ({ rule: null }));
+  return world({ models: { summarizer: "judge" }, callModel: model }, async (w) => {
+    const dest = w.svc.archive.ensureProject("C:/next").id;
+    for (const id of ["amber", "indigo"]) {
+      const { prep } = await pushedBack(w, id, `the private kestrel staging host runs on falcon for ${id}`);
+      w.svc.moveSession(prep.chain, dest);
+    }
+    await w.svc.curator.run(dest);
+    assert.deepEqual(model.asked, []);
+  });
+});
+
+for (const what of ["private reply", "learning off"]) test("the curator rechecks both turns of a correction between calls — " + what, () => {
+  let hide = () => {};
+  const model = lessons(() => {
+    hide();
+    return { rule: null };
+  });
+  return world({ models: { summarizer: "judge" }, callModel: model }, async (w) => {
+    const { prep } = await pushedBack(w, "s1", "the private kestrel staging host runs on falcon");
+    await pushedBack(w, "s2", "the private kestrel staging host runs on falcon too");
+    for (const id of ["s3", "s4", "s5"]) await pushedBack(w, id, "run the tests with pnpm test, never npm test");
+    const a = w.svc.archive;
+    const reply = a.turnBefore(prep.chain, prep.turn);
+    hide = () => {
+      if (what === "private reply") a.mergeTurnMeta(reply.id, { apart: true });
+      else a.mergeMeta(prep.chain, { noLearn: true });
+    };
+    await w.svc.curator.run(prep.project);
+    assert.equal(model.asked.length, 1, model.asked.join("\n"));
+    assert.match(model.asked[0], /pnpm test/);
+  });
+});
+
 // (fails before: yes — a secret set mid-line, as a message says it, was blanked only at a line's start; a turn kept apart was left out already)
 test("a correction in a turn kept apart is not read; a secret in one is blanked before the model sees it", () => {
   const model = lessons(() => ({ rule: null, why: "no lesson" }));

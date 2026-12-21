@@ -10,6 +10,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { chooseMemoryModel, plainModelOf, memoryEffort, whyNoModelWords, MEMORY_EFFORT } from "../src/services/memory/model-choice.js";
+import { unreadByMemory } from "../src/services/memory/import/sources.js";
 import { normalizeConfig } from "../src/services/config/store.js";
 import { defaultsOf, RULES } from "../src/core/schema.js";
 import { world } from "./fixtures/memory-world.mjs";
@@ -125,6 +126,74 @@ describe("the service", () => {
   };
   /** Point a chat at a model, as its requests would. @param {any} w @param {string} chain @param {string} model */
   const onModel = (w, chain, model) => w.svc.archive.db.prepare("UPDATE chains SET model = ? WHERE id = ?").run(model, chain);
+
+  test("Auto recovers a source provider that was unavailable when the chat moved", async () => {
+    await world({ callModel: async () => "{}" }, async w => {
+      served(["claude-x"])(w);
+      const { prep } = await w.session("a").send("the api listens on port 3000");
+      const { learner, archive } = w.svc;
+      w.cfg.upstreams[0].enabled = false;
+      assert.equal(learner.model(prep.chain), "");
+      w.svc.moveSession(prep.chain, archive.ensureProject("C:/next").id);
+      learner.now = () => Date.now() + 3_600_000;
+      learner.note(prep.chain);
+      await learner.tick();
+      assert.deepEqual(archive.pendingLearning(), [prep.chain]);
+      w.cfg.upstreams[0].enabled = true;
+      await learner.tick();
+      assert.equal(archive.learningSpans(prep.chain)[0].learned, 1);
+      assert.deepEqual(archive.pendingLearning(), []);
+    });
+  });
+
+  test("a move never saves Auto's newest chat fallback for the source turns", async () => {
+    const models = /** @type {string[]} */ ([]);
+    await world({ callModel: async (a) => {
+      if (a.purpose === "learn") models.push(a.model);
+      return "{}";
+    } }, async w => {
+      const { archive, learner } = w.svc;
+      w.cfg.upstreams = [up("source"), up("destination")];
+      w.cfg.routes = [route("claude-x", "source"), route("other", "destination")];
+      const { prep } = await w.session("a").send("the source api listens on port 3000");
+      const dest = archive.chainForKey("n:next", { cwd: "C:/next", model: "other" });
+      archive.db.prepare("UPDATE chains SET last_at = ? WHERE id = ?").run(Date.now() + 60_000, dest.id);
+      w.cfg.upstreams[0].enabled = false;
+      assert.deepEqual(w.svc.modelFor({ chainId: prep.chain }), { model: "other", from: "default" });
+      w.svc.moveSession(prep.chain, dest.project_id);
+      w.cfg.upstreams[0].enabled = true;
+      await learner.learnChain(prep.chain);
+      assert.deepEqual(models, ["claude-x"]);
+    });
+  });
+
+  test("backfill revisits an unavailable source after learning the destination", async () => {
+    await world({ callModel: async () => "{}" }, async w => {
+      served(["claude-x", "new-model"])(w);
+      const { archive } = w.svc;
+      const { id } = archive.chainForKey("cx:session", { cwd: "C:/source", model: "claude-x", meta: { native: true, import: "codex" } });
+      const reply = (/** @type {string} */ content) => {
+        const { turnId } = archive.beginTurn(id, { userMessage: { role: "user", content } });
+        archive.finishTurn(turnId, { finalMessage: { role: "assistant", content: "done" } });
+      };
+      reply("the api listens on port 3000");
+      w.svc.moveSession(id, archive.ensureProject("C:/next").id);
+      served(["new-model"])(w);
+      onModel(w, id, "new-model");
+      reply("new work");
+      await w.svc.backfillLearning();
+      assert.equal(archive.getChain(id).meta.learnedThrough, 2);
+      assert.equal(archive.learningSpans(id)[0].learned, 0);
+      assert.deepEqual(archive.pendingLearning(), [id]);
+      assert.deepEqual(unreadByMemory(archive), { chats: 1, passes: 1 });
+      assert.equal((await w.svc.backfillLearning({ imported: true })).considered, 1);
+      served(["claude-x", "new-model"])(w);
+      assert.equal((await w.svc.backfillLearning()).considered, 1);
+      assert.equal(archive.learningSpans(id)[0].learned, 1);
+      assert.deepEqual(unreadByMemory(archive), { chats: 0, passes: 0 });
+      assert.equal((await w.svc.backfillLearning()).considered, 0);
+    });
+  });
 
   test("a model set in Settings › Memory is first for every call: the learner, the curator, a chat's", async () => {
     await world({ models: { summarizer: "mine-1" } }, async (w) => {

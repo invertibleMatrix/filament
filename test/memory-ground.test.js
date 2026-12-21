@@ -47,6 +47,39 @@ const HOLDS = "deploys run pnpm build and the deploy script";
 const WRONG = "the deploy uses npm run deploy";
 const UNSURE = "the staging host sits in frankfurt";
 
+test("a carried claim never shows the destination curator the original turn", () => {
+  const model = scripted(byWords({ [HOLDS]: "holds" }));
+  return world({ models: { summarizer: "judge" }, callModel: model }, async (w) => {
+    const t = await turnOf(w, "private deployment question", "We use pnpm build.");
+    await t.learned(HOLDS);
+    w.svc.archive.setState(t.chain, { summary: "private deployment question from the original session" });
+    const next = w.svc.archive.ensureProject("C:/elsewhere").id;
+    w.svc.moveSession(t.chain, next);
+    await w.svc.curator.run(next);
+    assert.doesNotMatch(model.calls.map(c => c.user).join("\n"), /private deployment question/);
+    assert.equal(model.grounding().length, 0);
+  });
+});
+
+test("a grounding verdict is discarded if the claim moved during the call", () => {
+  let move = () => {};
+  const model = scripted(u => {
+    move();
+    return byWords({ [WRONG]: "wrong" })(u);
+  });
+  return world({ models: { summarizer: "judge" }, callModel: model }, async (w) => {
+    const t = await turnOf(w, "how do we deploy?", "We use pnpm build.");
+    const id = await t.learned(WRONG);
+    const next = w.svc.archive.ensureProject("C:/elsewhere").id;
+    move = () => w.svc.moveSession(t.chain, next);
+    await w.svc.curator.run(t.project);
+    assert.equal(model.grounding().length, 1);
+    const row = w.svc.archive.items.get(id);
+    assert.deepEqual([row.project_id, row.status], [next, "inferred"]);
+    assert.ok(!w.svc.archive.items.events(id).some((/** @type {any} */ e) => e.action === "grounded"));
+  });
+});
+
 // (fails before: yes — no step read the turn a claim came from)
 test("a claim is checked against the turn it came from: borne out it gains what a session saying it again gives, wrong it is retired, unsure it is kept - none asked twice; undo puts them back", () => {
   const model = scripted(byWords({ [HOLDS]: "holds", [WRONG]: "wrong", [UNSURE]: "unsure" }));
