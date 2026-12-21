@@ -38,8 +38,9 @@ running and updated in the skill **filament-servers**. One check run on every ma
 
 ## Machine map
 
-Open **Settings › Machines**. Map and List show both directions of each link. Select a machine to change the grants
-here. **Change on** opens its settings. **Add a machine** or **L** opens pairing. On a new full desktop pairing,
+Open **Settings › Machines**. Map and List show both directions of each link. Select a machine to open its
+inspector beside the map or at the bottom on a phone. Switches change what this machine allows. **Change on**
+opens the other machine's settings. **Add a machine** or **L** opens pairing. On a new full desktop pairing,
 review the chats and coding agents checkbox before **Pair**. Model access, browser access and acting without asking
 stay off. **Show** reveals the tailnet name and link.
 

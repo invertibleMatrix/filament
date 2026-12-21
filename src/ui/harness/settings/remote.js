@@ -202,12 +202,12 @@ export function qrSvg(encoder, text) {
  * alone; Agents holds it with it.
  */
 export const GRANT_ROWS = Object.freeze([
-  { grant: "agents", short: "Agents", label: "Agents may work here", says: (/** @type {string} */ n) => `${n}'s agents may start chats here and run commands as you, in your project folders. What they ask comes to you on ${n}.` },
-  { grant: "copies", short: "Run on", label: "Your chats on it may run here", says: (/** @type {string} */ n) => `${n} may send a copy of a project here for a chat of yours to run in, and bring its changes back (Run on). No agent of ${n}'s works here by it.` },
-  { grant: "models", short: "Models", label: "Its chats may use this machine's models", says: (/** @type {string} */ n) => `${n}'s chats may use the models set up here, on this machine's keys, sign-ins or its own GPU; never its coding agents. Usage counts what they spend.` },
-  { grant: "unasked", short: "Without asking", label: "May run without asking", says: (/** @type {string} */ n) => `${n}'s sub-agents, and the single commands ${n} sends, run here without asking when the chat on ${n} that sent them is in Full access. Off, Full access runs as Edit for them: their commands ask, and their command tasks and checks don't run.` },
-  { grant: "codingAgents", short: "Coding agents", label: "May use coding agents here", says: (/** @type {string} */ n) => `${n}'s chats may run on the coding agents here (Claude Code, Codex, Cursor), on their sign-ins here, without your own MCP servers; Cursor still loads its own.` },
-  { grant: "full", short: "Full control", label: "Full control: its agents act here as you", says: (/** @type {string} */ n) => `On top of Agents: ${n}'s agents act here as you, in any folder but Filament's own, with your settings, tools and memory, without asking. A command they run can read and change whatever your account can. Asks first.` },
+  { grant: "agents", short: "Agents", control: "Run agents here", label: "Agents may work here", says: (/** @type {string} */ n) => `${n}'s agents may start chats here and run commands as you, in your project folders. What they ask comes to you on ${n}.` },
+  { grant: "copies", short: "Run on", control: "Run its chats here", label: "Your chats on it may run here", says: (/** @type {string} */ n) => `${n} may send a copy of a project here for a chat of yours to run in, and bring its changes back (Run on). No agent of ${n}'s works here by it.` },
+  { grant: "models", short: "Models", control: "Use my models and keys", label: "Its chats may use this machine's models", says: (/** @type {string} */ n) => `${n}'s chats may use the models set up here, on this machine's keys, sign-ins or its own GPU; never its coding agents. Usage counts what they spend.` },
+  { grant: "unasked", short: "Without asking", control: "Act without asking", label: "May run without asking", says: (/** @type {string} */ n) => `${n}'s sub-agents, and the single commands ${n} sends, run here without asking when the chat on ${n} that sent them is in Full access. Off, Full access runs as Edit for them: their commands ask, and their command tasks and checks don't run.` },
+  { grant: "codingAgents", short: "Coding agents", control: "Use my coding agents", label: "May use coding agents here", says: (/** @type {string} */ n) => `${n}'s chats may run on the coding agents here (Claude Code, Codex, Cursor), on their sign-ins here, without your own MCP servers; Cursor still loads its own.` },
+  { grant: "full", short: "Full control", control: "Full control", label: "Full control: its agents act here as you", says: (/** @type {string} */ n) => `On top of Agents: ${n}'s agents act here as you, in any folder but Filament's own, with your settings, tools and memory, without asking. A command they run can read and change whatever your account can. Asks first.` },
 ]);
 /** The grants Full control holds while it is on (services/devices.js `heldGrant`): their pills show on, and still. */
 const FULL_HOLDS = Object.freeze(["unasked", "codingAgents"]);
@@ -1215,10 +1215,12 @@ export function renderRemote(body, cb = {}, io = {}) {
       incoming: (c) => {
         if (s.device?.scope === "view") return null;
         const x = c.row;
-        return m("div", { class: "mnet-in" },
-          inWay(c, s, elsewhere ? here : "this machine", elsewhere),
-          c.agents ? m("div", { class: "mmap-note" }, "Use of models and keys here counts toward your usage.") : null,
-          local && x && typeof app?.browserOn === "function" ? browserPill(x) : null);
+        return {
+          controls: m("div", { class: "mnet-in" },
+            inWay(c, s, elsewhere ? here : "this machine", elsewhere),
+            local && x && typeof app?.browserOn === "function" ? browserPill(x) : null),
+          unlink: (c.app || c.agents) && c.app?.revokedAt == null ? unlinkDevice(c) : null,
+        };
       },
     });
     const rows = [panel, m("a", { class: "mnet-remote", href: routeFor("settings", { section: "remote" }) }, "Remote access and network settings")];
@@ -1389,7 +1391,14 @@ export function renderRemote(body, cb = {}, io = {}) {
    * connected, refused). `unknown`: on or off there, unread — dashed, pressed neither way (`mixed`).
    * @param {string} label @param {boolean} on @param {{ aria: string, title: string, disabled?: boolean, held?: boolean, unknown?: boolean, dot?: string, data?: Record<string, string>, onclick: () => void }} o
    */
-  const pill = (label, on, o) =>
+  const pill = (label, on, o) => io.machines ?
+    m("button", { class: "mnet-toggle", type: "button", role: "switch", "aria-checked": String(on), "aria-label": o.aria, "aria-description": o.title,
+      title: o.title, disabled: o.disabled ? "" : null, ...o.data, onclick: o.onclick },
+      m("span", { class: "mnet-label" }, label, o.data?.["data-grant"] === "models"
+        ? m("small", {}, "Usage counts toward your limits.") : null),
+      o.held ? m("span", { class: "rset-pill-lock", "aria-hidden": "true", html: ICONS.lock }) : null,
+      o.dot ? m("span", { class: `rset-dot is-${o.dot}`, "aria-hidden": "true" }) : null,
+      m("span", { class: `zc-menu-switch${on ? " on" : ""}`, "aria-hidden": "true" })) :
     m("button", { class: `rset-pill${on ? " is-on" : ""}${o.held ? " is-held" : ""}${o.unknown ? " is-unknown" : ""}`, type: "button", "aria-pressed": o.unknown ? "mixed" : on ? "true" : "false", "aria-label": o.aria, title: o.title, ...(o.disabled ? { disabled: "" } : {}), ...(o.data || {}), onclick: o.onclick },
       on ? m("span", { class: "rset-pill-check", "aria-hidden": "true", html: ICONS.check }) : null,
       m("span", {}, label),
@@ -1521,6 +1530,10 @@ export function renderRemote(body, cb = {}, io = {}) {
       lets ? outWay(c, adds) : null);
   }
 
+  /** @param {{ app: any, agents: any, name: string }} c */
+  const unlinkDevice = (c) => m("button", { class: "ghost sm danger", type: "button", onclick: () => void revoke(c.app || c.agents, c.name, !!c.agents) },
+    io.machines ? `Unlink ${c.name}…` : "Revoke");
+
   /**
    * What a machine may do on this one: its app's pairing here, and its agents' pills — or that it is paired here no way,
    * or revoked. One Revoke: its app's device, its agents' with it.
@@ -1530,7 +1543,8 @@ export function renderRemote(body, cb = {}, io = {}) {
     const d = c.app;
     const a = c.agents;
     // The machine whose window this is, marked beside its own name.
-    const title = inTitle(`${c.name}${d && s.device?.id === d.id ? " (this device)" : ""}`, where);
+    const name = `${c.name}${d && s.device?.id === d.id ? " (this device)" : ""}`;
+    const title = io.machines ? `${elsewhere ? where : "This machine"} lets ${name}` : inTitle(name, where);
     if (!d && !a) return wayOf(title, [lineOf(`Not paired with ${where}`)], null, " is-muted", { "data-in": c.key });
     if (d && d.revokedAt != null) {
       const left = copiesLeft(d);
@@ -1546,7 +1560,7 @@ export function renderRemote(body, cb = {}, io = {}) {
     const copies = a?.copies?.count ? a.copies : null;
     if (copies) lines.push(lineOf(`Copies from ${c.name}: ${copies.count}, ${sizeWords(copies.bytes)}, in ${copies.folder}`));
     const clears = copies ? m("button", { class: "ghost sm", type: "button", "data-clear-copies": a.id, onclick: () => void clearCopies(a, c.name) }, "Clear copies") : null;
-    return wayOf(title, lines, [a ? grantPills(a, c.name) : null, clears, m("button", { class: "ghost sm danger", type: "button", onclick: () => void revoke(d || a, c.name, !!a) }, io.machines ? `Unlink ${c.name}…` : "Revoke")], "", { "data-device": (d || a).id });
+    return wayOf(title, lines, [a ? grantPills(a, c.name) : null, clears, io.machines ? null : unlinkDevice(c)], "", { "data-device": (d || a).id });
   }
 
   /** @param {any} x */
@@ -1554,7 +1568,7 @@ export function renderRemote(body, cb = {}, io = {}) {
     const browsing = x.browser === true;
     const link = browsing ? ({ connected: "ok", connecting: "wait", refused: "bad" })[/** @type {string} */ (x.browserLink)] || "" : "";
     const title = !browsing && !x.ready ? String(x.words || `${x.name} does not answer now.`) : [browserWords(x.name), browsing ? x.browserWords : null].filter(Boolean).join(" ");
-    return pill(io.machines ? "Use my browser" : "Browser", browsing, { aria: browserLabel(x.name), title,
+    return pill(io.machines ? "Use my browser" : "Browser", browsing, { aria: io.machines ? `Use my browser (${x.name})` : browserLabel(x.name), title,
       disabled: thereBusy.has(x.id) || (!browsing && !x.ready), dot: link, data: { "data-perm": "browser" }, onclick: () => void useBrowser(x, !browsing) });
   }
 
@@ -1574,7 +1588,7 @@ export function renderRemote(body, cb = {}, io = {}) {
         // Full control waits for Agents: on top of it, never alone.
         const waits = g.grant === "full" && !own && a.grants?.agents !== true;
         const title = held ? `${g.says(name)} On while ${byFull ? "Full control" : "Agents"} is on.` : waits ? `${g.says(name)} Turn on Agents first.` : g.says(name);
-        return pill(g.short, own || held, { aria: `${g.label} (${a.name})`, title, held, disabled: held || waits || granting.has(`${a.id}:${g.grant}`), data: { "data-grant": g.grant }, onclick: () => void setGrant(a, g.grant, !own, name) });
+        return pill(io.machines ? g.control : g.short, own || held, { aria: `${io.machines ? g.control : g.label} (${a.name})`, title, held, disabled: held || waits || granting.has(`${a.id}:${g.grant}`), data: { "data-grant": g.grant }, onclick: () => void setGrant(a, g.grant, !own, name) });
       }));
 
   /**

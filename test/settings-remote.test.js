@@ -712,15 +712,16 @@ test("Machines joins the two directions by ID, changes grants only here and open
   const panel = all(p.body, "mnet-inspector")[0];
   assert.match(textOf(panel), /Studio lets this machine/);
   assert.match(textOf(panel), /Coding agents/);
-  assert.equal(button(panel, "Agents may work here (Studio agents)").attrs["aria-pressed"], "true");
-  assert.equal(button(panel, "May run without asking (Studio agents)").attrs["aria-pressed"], "false");
-  button(panel, "Its chats may use this machine's models (Studio agents)").attrs.onclick();
+  assert.equal(button(panel, "Run agents here (Studio agents)").attrs.role, "switch");
+  assert.equal(button(panel, "Run agents here (Studio agents)").attrs["aria-checked"], "true");
+  assert.equal(button(panel, "Act without asking (Studio agents)").attrs["aria-checked"], "false");
+  button(panel, "Use my models and keys (Studio agents)").attrs.onclick();
   await settle();
   assert.deepEqual(p.calls.filter(([m]) => m === "PATCH"), [["PATCH", "/remote/devices/a1", { grants: { models: true } }]]);
-  button(p.body, "Let Studio use this app's browser").attrs.onclick();
+  button(p.body, "Use my browser (Studio)").attrs.onclick();
   await settle();
   assert.deepEqual(browser, [["studio", true]]);
-  assert.equal(button(p.body, "Let Studio use this app's browser").attrs["aria-pressed"], "true");
+  assert.equal(button(p.body, "Use my browser (Studio)").attrs["aria-checked"], "true");
   assert.equal(p.calls.filter(([m]) => m === "PATCH").length, 1, "the browser belongs to the app, separate from agent grants");
   button(p.body, "Change on Studio").attrs.onclick();
   assert.deepEqual(opened, [["studio", "#/settings/machines"]]);
@@ -745,6 +746,14 @@ test("Machines joins the two directions by ID, changes grants only here and open
   button(p.body, "Cancel").attrs.onclick();
   await settle();
   assert.equal(all(p.body, "rset-code").length, 0);
+});
+
+test("the Machines inspector identifies the remote viewer and the machine giving it access", async () => {
+  const device = { id: "d", name: "Laptop", scope: "full", machine: "laptop", kind: "browser" };
+  const p = await open({ machines: true, state: { viewer: "remote", device }, devices: [device] });
+  button(p.body, "Inspect Laptop").attrs.onclick();
+  await settle();
+  assert.match(textOf(all(p.body, "mnet-inspector")[0]), /Workstation lets Laptop \(this device\)/);
 });
 
 test("a remote Machines page never probes the desktop or offers a code here", async () => {

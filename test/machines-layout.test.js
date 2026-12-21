@@ -47,6 +47,23 @@ describe("Machines in Chrome", { skip: chromeSkip }, () => {
     await press("l");
     assert.equal(await page("!!el('.mnet-link')"), true);
     await press("Escape");
+    await send("Emulation.setDeviceMetricsOverride", { width: 1360, height: 864, deviceScaleFactor: 1, mobile: false });
+    await page("el('.mnet-pick').click()");
+    assert.deepEqual(await page(`(() => {
+      const inspector = el(".mnet-inspector"), grid = el(".mnet-grid");
+      const switches = [...inspector.querySelectorAll('[role="switch"]')];
+      return {
+        beside: grid.getBoundingClientRect().right <= inspector.getBoundingClientRect().left,
+        fits: inspector.scrollWidth <= inspector.clientWidth && grid.scrollWidth <= grid.clientWidth,
+        rows: switches.map(b => [b.dataset.grant, b.getAttribute("aria-checked"), b.disabled]),
+        separate: switches.every((b, i) => !i || b.getBoundingClientRect().top >= switches[i - 1].getBoundingClientRect().bottom),
+      };
+    })()`), {
+      beside: true, fits: true, separate: true,
+      rows: [["agents", "true", false], ["copies", "true", true], ["models", "false", false],
+        ["unasked", "false", false], ["codingAgents", "false", false], ["full", "false", false]],
+    });
+    await press("Escape");
     await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 680, deviceScaleFactor: 1, mobile: false });
     await page("el('.mnet-pick').click()");
     assert.equal(await page("getComputedStyle(el('.mnet-inspector')).position"), "fixed");
