@@ -13,8 +13,9 @@
  * @typedef {{ kind: "cwd", cwd: string, where: CwdWhere, blocked: string | null, ignored: string[] }} CwdNote
  *   `blocked` is the client's folder the allowlist refused; `ignored` lists allowlist entries skipped for not being
  *   folder paths.
- * @typedef {{ kind: "model-not-offered", model: string, offers: string[], keeping: string, typed?: boolean, keyed?: boolean }} ModelNotOfferedNote
+ * @typedef {{ kind: "model-not-offered", model: string, offers: string[], keeping: string, typed?: boolean, keyed?: boolean, refused?: string }} ModelNotOfferedNote
  *   `typed`: the name was typed on the upstream's card (HarnessV4_Tasks E9) — the person chose it, so they are told.
+ *   `refused`: the agent was asked for the name exactly, though its list lacks it, and did not take it: its own words.
  * @typedef {{ kind: "mode-not-offered", mode: string, has: string[] }} ModeNotOfferedNote
  * @typedef {{ kind: "effort-not-applied", effort: string, reason: string }} EffortNotAppliedNote
  * @typedef {{ kind: "model-name-ignored", ignored: string[] }} ModelNameIgnoredNote
@@ -109,17 +110,22 @@ export const NOTE_KINDS = {
   },
   "model-not-offered": {
     record: (n) =>
-      `acp: model ${n.model}${n.typed ? " (typed on the upstream's card)" : n.keyed ? " (from the account's API key)" : ""} not offered by this agent (offers ${n.offers.join(", ")}); keeping ${n.keeping}`,
-    hints: (n, { agentName }) => [
-      {
-        mustSay: !!(n.typed || n.keyed),
-        text: n.typed
-          ? `\u201c${n.model}\u201d, the name you typed on its card, is not a model ${agentName} offers, so it kept ${n.keeping} (it offers ${n.offers.join(", ")}).`
-          : n.keyed
-            ? `\u201c${n.model}\u201d, which Anthropic lists for this account's API key, is not a model ${agentName} offers, so it kept ${n.keeping} (it offers ${n.offers.join(", ")}).`
-            : `\u201c${n.model}\u201d is not a model ${agentName} offers, so it kept ${n.keeping} (it offers ${n.offers.join(", ")}).`,
-      },
-    ],
+      `acp: model ${n.model}${n.typed ? " (typed on the upstream's card)" : n.keyed ? " (from the account's API key)" : ""} ${n.refused ? `refused by this agent (${n.refused})` : "not offered by this agent"} (offers ${n.offers.join(", ")}); keeping ${n.keeping}`,
+    hints: (n, { agentName }) => {
+      const what = n.typed
+        ? `\u201c${n.model}\u201d, the name you typed on its card,`
+        : n.keyed
+          ? `\u201c${n.model}\u201d, which Anthropic lists for this account's API key,`
+          : `\u201c${n.model}\u201d`;
+      return [
+        {
+          mustSay: !!(n.typed || n.keyed),
+          text: n.refused
+            ? `${agentName} did not take ${what} when asked for it (${n.refused}), so it kept ${n.keeping} (it offers ${n.offers.join(", ")}).`
+            : `${what} is not a model ${agentName} offers, so it kept ${n.keeping} (it offers ${n.offers.join(", ")}).`,
+        },
+      ];
+    },
   },
   "mode-not-offered": {
     record: (n) => `acp: mode ${n.mode} not offered by this agent (has ${n.has.join("/")})`,

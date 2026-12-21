@@ -2,8 +2,8 @@
 // HarnessV4_Tasks E9 (HarnessV4_Overnight_Plan, batch 1, OC-1 to OC-17): a model name typed on an upstream's card is
 // kept. The box under the model list adds it to the upstream's typed names (its `models`, saved at once when nothing
 // else waits to be saved), the list marks it "typed" with a × that takes it off again, and says when the provider's
-// own list lacks it. A coding agent is given a typed name exactly or not at all — never its closest match — and a
-// turn on one it does not offer always says so.
+// own list lacks it. A coding agent is asked for a typed name exactly — never its closest match — its list lacking it
+// or not, and a turn on one it does not take always says so, in its words.
 import { describe, test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -27,29 +27,73 @@ import { NODE } from "./helpers/runtime.js";
 describe("a coding agent that picks its model per session (Claude over ACP)", () => {
   /**
    * The model step over a recording agent that offers Claude's four, or `offered`; `effort`: the turn's, which the agent
-   * takes as an option of its session (low, high, xhigh); `keyed`: the models the account's API key offers.
-   * @param {string} modelId @param {string[]} [typed] @param {{ offered?: string[], effort?: string | null, keyed?: string[] }} [o]
+   * takes as an option of its session (low, high, xhigh); `keyed`: the models the account's API key offers; `takes`:
+   * whether it runs a model its list lacks when asked for it by name (claude-agent-acp hands one to Claude Code), else
+   * it refuses one as Claude Code does a model it does not know.
+   * @param {string} modelId @param {string[]} [typed] @param {{ offered?: string[], effort?: string | null, keyed?: string[], takes?: boolean }} [o]
    */
-  const apply = async (modelId, typed = [], { offered = ["default", "opus[1m]", "sonnet", "haiku"], effort = null, keyed = [] } = {}) => {
+  const apply = async (modelId, typed = [], { offered = ["default", "opus[1m]", "sonnet", "haiku"], effort = null, keyed = [], takes = true } = {}) => {
     /** @type {any[]} */
     const asked = [];
     /** @type {string[]} */
     const notes = [];
     /** @type {any[]} */
     const structured = [];
-    const proc = { request: async (/** @type {string} */ method, /** @type {any} */ params) => (asked.push([method, params.modelId ?? params.value]), {}) };
+    const proc = {
+      request: async (/** @type {string} */ method, /** @type {any} */ params) => {
+        asked.push([method, params.modelId ?? params.value]);
+        if (method === "session/set_model" && !takes && !offered.includes(params.modelId)) throw new Error(`Model '${params.modelId}' not found`);
+        return {};
+      },
+    };
     const conv = { sessionId: "s1", availableModels: offered, modelId: "default", modelLabels: {}, ...(effort ? { effortOptions: ["default", "low", "high", "xhigh"], effortConfigId: "effort", effort: "default" } : {}) };
     await applySessionSettings({ proc, conv, acp: { modelSelection: "session" }, modelId, typed, keyed, effort, mode: "", modeOverride: null, notes, structured });
     return { asked: asked.filter(([m]) => m === "session/set_model"), efforts: asked.filter(([m]) => m === "session/set_config_option").map(([, v]) => v), notes, structured, conv };
   };
 
-  // (fails before: yes — "opus", typed, was taken to "opus[1m]", the closest the agent offered)
-  test("a typed name it does not list is not swapped for its closest: the agent keeps its model, and says so (OC-10)", async () => {
+  // (fails before: yes — the owner's of 12-22: claude-opus-5-6, typed on the Claude Code card, was never asked of it —
+  // "not a model Claude Code offers, so it kept opus" — though claude-agent-acp hands an id its list lacks to Claude
+  // Code, and Claude Code 2.1.341 runs it; earlier, "opus" typed was taken to "opus[1m]", the closest the agent offered)
+  test("a typed name it does not list is asked for exactly, never its closest: taken where the agent runs it (OC-10)", async () => {
     const r = await apply("opus", ["opus"]);
-    assert.deepEqual(r.asked, []);
+    assert.deepEqual(r.asked, [["session/set_model", "opus"]], "the name as typed, not opus[1m]");
+    assert.equal(r.conv.modelId, "opus");
+    assert.ok(r.notes.includes("acp: model default -> opus (not in its list: asked for as typed on the card)"), r.notes.join("\n"));
+    assert.equal(r.structured.some((s) => s.note.kind === "model-not-offered"), false);
+    const cc = ["default", "opus", "fable", "sonnet", "haiku", "claude-fable-5-1", "claude-haiku-4-5-20251001", "claude-sonnet-5"];
+    const newer = await apply("claude-opus-5-6-high", ["claude-opus-5-6"], { offered: cc });
+    assert.deepEqual([newer.asked, newer.conv.modelId], [[["session/set_model", "claude-opus-5-6"]], "claude-opus-5-6"], "a model newer than its list, as the card holds it");
+  });
+
+  // (fails before: yes — nothing was asked, so nothing the agent said reached the person)
+  test("one the agent refuses keeps the session's model, said to the person in the agent's own words", async () => {
+    const r = await apply("opus", ["opus"], { takes: false });
+    assert.deepEqual(r.asked, [["session/set_model", "opus"]]);
     assert.equal(r.conv.modelId, "default");
-    assert.ok(r.notes.includes("acp: model opus (typed on the upstream's card) not offered by this agent (offers default, opus[1m], sonnet, haiku); keeping default"), r.notes.join("\n"));
-    assert.deepEqual(r.structured.find((s) => s.note.kind === "model-not-offered")?.note, { kind: "model-not-offered", model: "opus", offers: ["default", "opus[1m]", "sonnet", "haiku"], keeping: "default", typed: true });
+    assert.ok(r.notes.includes("acp: model opus (typed on the upstream's card) refused by this agent (Model 'opus' not found) (offers default, opus[1m], sonnet, haiku); keeping default"), r.notes.join("\n"));
+    const note = r.structured.find((s) => s.note.kind === "model-not-offered")?.note;
+    assert.deepEqual(note, { kind: "model-not-offered", model: "opus", offers: ["default", "opus[1m]", "sonnet", "haiku"], keeping: "default", typed: true, refused: "Model 'opus' not found" });
+    const [said] = renderHints(/** @type {any} */ (note), { agentName: "Claude Code", firstTurn: false });
+    assert.deepEqual(said, { mustSay: true, text: "Claude Code did not take “opus”, the name you typed on its card, when asked for it (Model 'opus' not found), so it kept default (it offers default, opus[1m], sonnet, haiku)." });
+  });
+
+  // (fails before: yes — nothing was asked of it)
+  test("one the agent answers with another model is no model under the name: the session goes back to its own", async () => {
+    /** @type {any[]} */
+    const asked = [];
+    /** @type {string[]} */
+    const notes = [];
+    /** @type {any[]} */
+    const structured = [];
+    /** The agent's model option as it answers a set: a name its list lacks becomes its closest, opus[1m]. @param {string} v */
+    const option = (v) => ({ configOptions: [{ id: "model", type: "select", currentValue: v === "opus" ? "opus[1m]" : v, options: [{ value: "default" }, { value: "opus[1m]" }, { value: "sonnet" }] }] });
+    const proc = { request: async (/** @type {string} */ method, /** @type {any} */ params) => (asked.push(params.value), option(params.value)) };
+    const conv = { sessionId: "s1", availableModels: ["default", "opus[1m]", "sonnet"], modelId: "sonnet", modelLabels: {}, modelConfig: true, modelConfigId: "model" };
+    await applySessionSettings({ proc, conv, acp: { modelSelection: "session" }, modelId: "opus", typed: ["opus"], effort: null, mode: "", modeOverride: null, notes, structured });
+    assert.deepEqual(asked, ["opus", "sonnet"], "asked for exactly, then set back");
+    assert.equal(conv.modelId, "sonnet");
+    assert.ok(notes.includes("acp: model opus answered with opus[1m]; set back to sonnet"), notes.join("\n"));
+    assert.deepEqual(structured.find((s) => s.note.kind === "model-not-offered")?.note, { kind: "model-not-offered", model: "opus", offers: ["default", "opus[1m]", "sonnet"], keeping: "sonnet", typed: true, refused: "it took opus[1m] instead" });
   });
 
   // (fails before: no — an exact name was always taken; this guards that a typed one still is, in any case)
@@ -65,32 +109,37 @@ describe("a coding agent that picks its model per session (Claude over ACP)", ()
   // The owner's of 11-11: a turn's model comes with Filament's effort still on it (acp-turn.js `useFull`), and
   // "claude-fable-5-2[1m]-xhigh" was no name typed on the card: its note went out unsaid, the default answering.
   // (fails before: yes — the note had no `typed`, and named the id with its effort)
-  test("a typed name with Filament's effort riding on it is the typed name: not offered, the note names it as the card holds it and is always said", async () => {
-    const r = await apply("claude-fable-5-2[1m]-xhigh", ["claude-fable-5-2[1m]"], { effort: "xhigh" });
-    assert.deepEqual(r.asked, []);
+  test("a typed name with Filament's effort riding on it is the typed name: asked for as the card holds it, and a refusal's note names it so and is always said", async () => {
+    const r = await apply("claude-fable-5-2[1m]-xhigh", ["claude-fable-5-2[1m]"], { effort: "xhigh", takes: false });
+    assert.deepEqual(r.asked, [["session/set_model", "claude-fable-5-2[1m]"]]);
     assert.equal(r.conv.modelId, "default");
     const note = r.structured.find((s) => s.note.kind === "model-not-offered")?.note;
-    assert.deepEqual(note, { kind: "model-not-offered", model: "claude-fable-5-2[1m]", offers: ["default", "opus[1m]", "sonnet", "haiku"], keeping: "default", typed: true });
+    assert.deepEqual(note, { kind: "model-not-offered", model: "claude-fable-5-2[1m]", offers: ["default", "opus[1m]", "sonnet", "haiku"], keeping: "default", typed: true, refused: "Model 'claude-fable-5-2[1m]' not found" });
     const [said] = renderHints(/** @type {any} */ (note), { agentName: "Claude Code", firstTurn: false });
     assert.equal(said.mustSay, true);
-    assert.equal(said.text, "“claude-fable-5-2[1m]”, the name you typed on its card, is not a model Claude Code offers, so it kept default (it offers default, opus[1m], sonnet, haiku).");
+    assert.equal(said.text, "Claude Code did not take “claude-fable-5-2[1m]”, the name you typed on its card, when asked for it (Model 'claude-fable-5-2[1m]' not found), so it kept default (it offers default, opus[1m], sonnet, haiku).");
     assert.deepEqual(r.efforts, ["xhigh"], "its effort goes to the agent all the same");
+    // Unasked, as a name nobody typed it would be, the note says what the agent lists.
+    const plain = renderHints(/** @type {any} */ ({ ...note, refused: undefined }), { agentName: "Claude Code", firstTurn: false })[0].text;
+    assert.equal(plain, "“claude-fable-5-2[1m]”, the name you typed on its card, is not a model Claude Code offers, so it kept default (it offers default, opus[1m], sonnet, haiku).");
   });
 
   // The owner's of 11-11: a model the account's API key offers (bridge.js `#keyOffers`), picked from the account's own
   // list, that Claude Code then does not take, was said only with the agent's hints on, as a name nobody chose.
   // (fails before: yes — the note had no `keyed`, named the id with its effort, and was not always said)
-  test("a model from the account's API key it does not offer: the note names it as the key lists it, says where it came from, and is always said", async () => {
-    const r = await apply("claude-fable-5-2-xhigh", [], { effort: "xhigh", keyed: ["claude-fable-5-2"] });
-    assert.deepEqual(r.asked, []);
+  test("a model from the account's API key it does not offer: asked for as the key lists it; a refusal's note says where it came from, and is always said", async () => {
+    const r = await apply("claude-fable-5-2-xhigh", [], { effort: "xhigh", keyed: ["claude-fable-5-2"], takes: false });
+    assert.deepEqual(r.asked, [["session/set_model", "claude-fable-5-2"]]);
     const note = r.structured.find((s) => s.note.kind === "model-not-offered")?.note;
-    assert.deepEqual(note, { kind: "model-not-offered", model: "claude-fable-5-2", offers: ["default", "opus[1m]", "sonnet", "haiku"], keeping: "default", keyed: true });
-    assert.ok(r.notes.includes("acp: model claude-fable-5-2 (from the account's API key) not offered by this agent (offers default, opus[1m], sonnet, haiku); keeping default"), r.notes.join("\n"));
+    assert.deepEqual(note, { kind: "model-not-offered", model: "claude-fable-5-2", offers: ["default", "opus[1m]", "sonnet", "haiku"], keeping: "default", keyed: true, refused: "Model 'claude-fable-5-2' not found" });
+    assert.ok(r.notes.includes("acp: model claude-fable-5-2 (from the account's API key) refused by this agent (Model 'claude-fable-5-2' not found) (offers default, opus[1m], sonnet, haiku); keeping default"), r.notes.join("\n"));
     const [said] = renderHints(/** @type {any} */ (note), { agentName: "Claude Code", firstTurn: false });
     assert.equal(said.mustSay, true);
-    assert.equal(said.text, "“claude-fable-5-2”, which Anthropic lists for this account's API key, is not a model Claude Code offers, so it kept default (it offers default, opus[1m], sonnet, haiku).");
+    assert.equal(said.text, "Claude Code did not take “claude-fable-5-2”, which Anthropic lists for this account's API key, when asked for it (Model 'claude-fable-5-2' not found), so it kept default (it offers default, opus[1m], sonnet, haiku).");
     assert.deepEqual(r.efforts, ["xhigh"]);
-    const typed = (await apply("claude-fable-5-2", ["claude-fable-5-2"], { keyed: ["claude-fable-5-2"] })).structured.find((s) => s.note.kind === "model-not-offered")?.note;
+    const taken = await apply("claude-fable-5-2-xhigh", [], { effort: "xhigh", keyed: ["claude-fable-5-2"] });
+    assert.deepEqual([taken.asked, taken.conv.modelId], [[["session/set_model", "claude-fable-5-2"]], "claude-fable-5-2"], "taken where the agent runs it");
+    const typed = (await apply("claude-fable-5-2", ["claude-fable-5-2"], { keyed: ["claude-fable-5-2"], takes: false })).structured.find((s) => s.note.kind === "model-not-offered")?.note;
     assert.deepEqual([typed?.typed, typed?.keyed], [true, undefined], "typed on the card as well: the card's word");
     assert.deepEqual((await apply("claude-fable-5-2", [], { offered: ["default", "claude-fable-5-2"], keyed: ["claude-fable-5-2"] })).asked, [["session/set_model", "claude-fable-5-2"]], "offered, it is taken");
   });
@@ -238,15 +287,21 @@ describe("Claude Code given a name typed on its card that it does not list", () 
     }
   });
 
-  // (fails before: yes — the note of a name with its effort had no `typed`: said only with the agent's hints on)
-  test("not offered all the same — Claude Code's own settings name another — its note names it as the card holds it, typed", async () => {
+  // (fails before: yes — the owner's of 12-22: Claude Code 2.1.341 lists no model its variable names, so a typed one
+  // was "not a model Claude Code offers" and never asked of it, though it runs one asked for by name)
+  test("not listed all the same — Claude Code's own settings name another — it is asked for as the card holds it, and taken; one Claude Code stays off is said, typed", async () => {
     const b = new AcpBridge(/** @type {any} */ ({ log: () => {} }));
     try {
       const theirs = card({}, ["claude-fable-5-2[1m]"], command, { "settings.json": { env: { ANTHROPIC_CUSTOM_MODEL_OPTION: "claude-opus-6" } } });
-      const note = notOffered(await turn(b, theirs, "claude-fable-5-2[1m]-xhigh", "xhigh"));
-      assert.deepEqual(note, { kind: "model-not-offered", model: "claude-fable-5-2[1m]", offers: ["default", "opus[1m]", "sonnet", "claude-opus-6"], keeping: "default", typed: true });
+      const out = await turn(b, theirs, "claude-fable-5-2[1m]-xhigh", "xhigh");
+      assert.equal(notOffered(out), undefined, out.notes.join("\n"));
+      assert.deepEqual([switched, efforts], [["claude-fable-5-2[1m]"], ["xhigh"]], out.notes.join("\n"));
+      assert.ok(out.notes.includes("acp: model default -> claude-fable-5-2[1m] (not in its list: asked for as typed on the card)"), out.notes.join("\n"));
+      // An agent that stays on its own model when asked: the session keeps it, and the person reads why.
+      const stays = card({ FAKE_ACP_KEEPS_MODEL: "default" }, ["claude-fable-5-2[1m]"], command, { "settings.json": { env: { ANTHROPIC_CUSTOM_MODEL_OPTION: "claude-opus-6" } } });
+      const note = notOffered(await turn(b, stays, "claude-fable-5-2[1m]-xhigh", "xhigh"));
+      assert.deepEqual(note, { kind: "model-not-offered", model: "claude-fable-5-2[1m]", offers: ["default", "opus[1m]", "sonnet", "claude-opus-6"], keeping: "default", typed: true, refused: "it stayed on default" });
       assert.equal(renderHints(/** @type {any} */ (note), { agentName: "Claude Code", firstTurn: false })[0].mustSay, true);
-      assert.deepEqual(efforts, ["xhigh"]);
     } finally {
       b.shutdown();
     }
@@ -283,7 +338,8 @@ describe("Claude Code given a name typed on its card that it does not list", () 
       assert.equal(notOffered(await turn(b, listed, "sonnet")), undefined);
       assert.deepEqual(b.processInfo(listed.id)?.models, ["default"]);
       const other = card({}, ["claude-fable-5-2[1m]"], NODE);
-      assert.equal(notOffered(await turn(b, other, "claude-fable-5-2[1m]"))?.typed, true);
+      const out = await turn(b, other, "claude-fable-5-2[1m]");
+      assert.deepEqual([notOffered(out), switched], [undefined, ["claude-fable-5-2[1m]"]], "asked of it exactly, in the process it has");
       assert.deepEqual(b.processInfo(other.id)?.models, ["default"]);
     } finally {
       b.shutdown();

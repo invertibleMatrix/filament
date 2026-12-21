@@ -255,11 +255,17 @@ export async function applySessionSettings({
     // name's is.
     const fromKey = isTyped ? null : typedName(modelId, keyed);
     const offeredAs = (/** @type {string} */ name) => conv.availableModels.find((x) => String(x).toLowerCase() === name.toLowerCase());
-    const target = !conv.availableModels?.length
+    const listed = !conv.availableModels?.length
       ? modelId
       : isTyped
         ? offeredAs(String(modelId)) || offeredAs(card) || null
         : matchOffered(modelId, conv.availableModels, conv.modelLabels);
+    // A name the person chose — typed on the card, or the account's API key lists it — that the agent's list lacks is
+    // asked for exactly, the agent to judge: its list can lag the models it runs (claude-agent-acp hands such an id to
+    // Claude Code, and Claude Code 2.1.341 runs claude-opus-5-6, which its picker leaves out: the owner's of 12-22). Taken
+    // exactly or not at all: an answer naming another model sets the session back (`unlisted` below).
+    const unlisted = !listed ? card ?? fromKey : null;
+    const target = listed || unlisted;
     if (!target) {
       pushNote(notes, structured, {
         kind: "model-not-offered",
@@ -275,6 +281,18 @@ export async function applySessionSettings({
       const from = conv.modelId || "default";
       const again = target === conv.modelId;
       delete conv.modelUnproven;
+      /** The agent did not take the name its list lacks as asked: said to the person, in its words. @param {string} why */
+      const notTaken = (why) => {
+        pushNote(notes, structured, {
+          kind: "model-not-offered",
+          model: String(unlisted),
+          offers: conv.availableModels.slice(0, 8),
+          keeping: conv.modelId || "default",
+          ...(isTyped ? { typed: true } : { keyed: true }),
+          refused: why,
+        });
+        missed.model ??= `it did not take ${unlisted} (${why})`;
+      };
       try {
         say({ step: "model", to: target });
         let now = null;
@@ -291,17 +309,40 @@ export async function applySessionSettings({
             conv.modelConfigId = "model";
           }
         } // an agent that offers no model option: session/set_model, or the option where that method is unknown
-        notes.push(
-          again
-            ? setAgain(target)
-            : `acp: model ${from} -> ${target}${target !== (card ?? modelId) ? ` (closest match for ${modelId})` : ""}`,
-        );
-        conv.modelId = target;
-        verified(target, now);
+        if (unlisted && now && String(now).toLowerCase() !== unlisted.toLowerCase()) {
+          // Asked for a name its list lacks, it took another model: never that one under the name. Set back to the model
+          // the session was on; where that fails, the session is on the one it took, said as any such answer is.
+          const took = String(now);
+          if (took.toLowerCase() === from.toLowerCase()) {
+            conv.modelId = from;
+            notTaken(`it stayed on ${took}`);
+          } else {
+            try {
+              absorb(await ask("session/set_config_option", { sessionId: conv.sessionId, configId: conv.modelConfigId || "model", value: from }));
+              conv.modelId = from;
+              notes.push(`acp: model ${unlisted} answered with ${took}; set back to ${from}`);
+              notTaken(`it took ${took} instead`);
+            } catch (/** @type {any} */ e) {
+              stopped(e);
+              verified(unlisted, took);
+            }
+          }
+        } else {
+          notes.push(
+            again
+              ? setAgain(target)
+              : `acp: model ${from} -> ${target}${unlisted ? ` (not in its list: asked for as ${isTyped ? "typed on the card" : "the account's API key lists it"})` : target !== (card ?? modelId) ? ` (closest match for ${modelId})` : ""}`,
+          );
+          conv.modelId = target;
+          verified(target, now);
+        }
       } catch (/** @type {any} */ e) {
         stopped(e);
-        notes.push(`acp: model ${target} not applied (${e.message})`);
-        missed.model ??= `it refused ${target} (${e.message})`;
+        if (unlisted) notTaken(e.message);
+        else {
+          notes.push(`acp: model ${target} not applied (${e.message})`);
+          missed.model ??= `it refused ${target} (${e.message})`;
+        }
       }
     } else notes.push(`acp: model ${target}`);
   } else if (modelId) notes.push(`acp: model ${modelId}`);

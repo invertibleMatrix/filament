@@ -2302,8 +2302,10 @@ export class AcpBridge extends TurnBridge {
   }
   /**
    * A name typed on a Claude Code card that Claude Code does not list (the owner's of 11-10: `claude-fable-5-2[1m]`, the
-   * one id it runs Fable 5.2 in 1M by, was never run): Claude Code takes only the models it lists, and one more that
-   * `ANTHROPIC_CUSTOM_MODEL_OPTION` names. Such a name runs in a process of its own, started with the variable naming it
+   * one id it runs Fable 5.2 in 1M by, was never run): Claude Code lists one more model that
+   * `ANTHROPIC_CUSTOM_MODEL_OPTION` names, where its version reads the variable — 2.1.341 does not, and the session's step
+   * asks for the name exactly all the same (configure.js `unlisted`), which it runs. Such a name runs in a process of its
+   * own, started with the variable naming it
    * (`getProcess`), as Cursor's models each run in theirs: Claude Code takes one such name, and a card may type several.
    * Where the card's own environment sets the variable, its value stays the model of the process every listed one runs
    * in, and runs there; any other name is the more specific word, and its own process — which Filament starts — is

@@ -333,19 +333,26 @@ describe("a Claude Code account on an Anthropic API key, asked for its models", 
   });
 
   // The owner's of 11-11: a key's model, picked, that Claude Code then does not take — here its own settings name
-  // another, after the key's list was kept — was said only with the agent's hints on.
-  // (fails before: yes — the note had no `keyed`: not always said)
-  test("a key's model that Claude Code still does not offer is always said, by its name and where it came from", async () => {
+  // another, after the key's list was kept — was said only with the agent's hints on. The owner's of 12-22: one its list
+  // lacks is asked for by name all the same, which Claude Code runs.
+  // (fails before: yes — the note had no `keyed`: not always said; then, never asked of Claude Code)
+  test("a key's model that Claude Code does not list is asked for by name; one it stays off is always said, by its name and where it came from", async () => {
     const { b } = bridge();
-    const up = account({ files: { "settings.json": { env: { ANTHROPIC_CUSTOM_MODEL_OPTION: "claude-opus-6" } } } });
+    const settings = { "settings.json": { env: { ANTHROPIC_CUSTOM_MODEL_OPTION: "claude-opus-6" } } };
+    const body = { model: "m", max_tokens: 100, messages: [{ role: "user", content: "hello" }] };
+    const runs = account({ files: settings });
+    const stays = account({ files: settings, env: { ANTHROPIC_API_KEY: KEY, FAKE_ACP_KEEPS_MODEL: "default" } });
     try {
-      b.keyedOf = (/** @type {string} */ id) => (id === up.id ? { names: ["claude-fable-5-2"], labels: {} } : null);
-      const out = await b.run({ upstream: up, modelId: "claude-fable-5-2-high", effort: "high", format: "anthropic", body: { model: "m", max_tokens: 100, messages: [{ role: "user", content: "hello" }] }, conversationId: "D" });
+      b.keyedOf = (/** @type {string} */ id) => (id === runs.id || id === stays.id ? { names: ["claude-fable-5-2"], labels: {} } : null);
+      const taken = await b.run({ upstream: runs, modelId: "claude-fable-5-2-high", effort: "high", format: "anthropic", body, conversationId: "D" });
+      assert.equal(taken.structured.find((/** @type {any} */ s) => s.note.kind === "model-not-offered"), undefined, taken.notes.join("\n"));
+      assert.ok(taken.notes.includes("acp: model default -> claude-fable-5-2 (not in its list: asked for as the account's API key lists it)"), taken.notes.join("\n"));
+      const out = await b.run({ upstream: stays, modelId: "claude-fable-5-2-high", effort: "high", format: "anthropic", body, conversationId: "E" });
       const note = out.structured.find((/** @type {any} */ s) => s.note.kind === "model-not-offered")?.note;
-      assert.deepEqual(note, { kind: "model-not-offered", model: "claude-fable-5-2", offers: ["default", "opus[1m]", "sonnet", "claude-opus-6"], keeping: "default", keyed: true }, out.notes.join("\n"));
+      assert.deepEqual(note, { kind: "model-not-offered", model: "claude-fable-5-2", offers: ["default", "opus[1m]", "sonnet", "claude-opus-6"], keeping: "default", keyed: true, refused: "it stayed on default" }, out.notes.join("\n"));
       const [said] = renderHints(/** @type {any} */ (note), { agentName: "Claude Code", firstTurn: false });
       assert.equal(said.mustSay, true);
-      assert.ok(out.notes.includes("acp: model claude-fable-5-2 (from the account's API key) not offered by this agent (offers default, opus[1m], sonnet, claude-opus-6); keeping default"), out.notes.join("\n"));
+      assert.ok(out.notes.includes("acp: model claude-fable-5-2 (from the account's API key) refused by this agent (it stayed on default) (offers default, opus[1m], sonnet, claude-opus-6); keeping default"), out.notes.join("\n"));
     } finally {
       b.shutdown();
     }
