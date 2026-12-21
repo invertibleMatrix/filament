@@ -238,6 +238,28 @@ const world = (o = {}) => {
 };
 
 describe("a widget's tile (widgets/frame.js featureTile)", () => {
+  test("Overview goal actions apply only to the full instructions shown when opened", (t) => {
+    const doc = stubDocument();
+    t.after(() => doc.restore());
+    const { ctx, did } = world();
+    const { popover, pops } = recordingPopover();
+    const io = { popover, rows: () => null };
+    const goal = { text: "Audit", status: "proposed", revision: "a".repeat(24), slice: "Read only", instructions: "Audit locally. Read only." };
+    ctx.chat().goal = goal;
+    const tile = featureTile(WIDGETS.goal(ctx, io), io);
+    tile.open();
+    assert.equal(pops[0].body.querySelector(".goal-instructions")?.textContent, goal.instructions);
+    pops[0].body.dispatch("toggle", { target: pops[0].body.querySelector(".goal-preview") });
+    assert.equal(pops[0].placed, 1, "the expanded instructions leave the actions reachable");
+    goal.revision = "b".repeat(24);
+    for (const b of pops[0].body.querySelectorAll("button")) b.click();
+    assert.deepEqual(did, ["command /goal accept @" + "a".repeat(24), "command /goal abandon @" + "a".repeat(24)]);
+    tile.close();
+    ctx.chat().goal = { text: "Old", status: "proposed" };
+    tile.open();
+    assert.deepEqual(pops[1].body.querySelectorAll("button").map(b => b.textContent), ["Review goal"]);
+  });
+
   test("its press opens the popover its pill opens; with a sheet, the sheet; its face is handed the same door", () => {
     const { popover, pops } = recordingPopover();
     const io = { h: fakeH, drawIn: fakeDrawIn, popover, rows: () => null };

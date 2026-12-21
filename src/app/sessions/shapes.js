@@ -245,7 +245,7 @@ export function modelTurnsOf(bodies, bootAt, continuing = null) {
           : []
       : (t.finished ?? !!t.final)
         ? [t]
-        : t.meta?.failed && t.work?.length
+        : t.meta?.failed && (t.meta.failed.text || t.work?.length)
           ? [lazyOver(t, { final: { role: "assistant", content: failedLine(t.meta.failed) } })]
         : cutOffBefore(t, bootAt) || (t.meta?.retyped?.length && !t.meta.running)
           ? [lazyOver(t, { final: { role: "assistant", content: CUT_OFF_LINE }, meta: { ...t.meta, cutOff: true } })]

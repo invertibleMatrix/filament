@@ -138,6 +138,19 @@ describe("Codex follows a change of the chat's model or effort inside its runnin
     assert.equal(r.status, 200, await r.clone().text());
   };
 
+  test("a lost steering receipt never causes another automatic send", async () => {
+    const { id } = await newChat("codex/gpt-6-astra");
+    const { runId, reply } = await turn(id, "~steer");
+    await working(runId);
+    const key = await note(runId, "~lostreceipt");
+    await tick();
+    await until(() => lines(calls).some(c => c.method === "turn/steer" && c.params.input[0]?.text === "~lostreceipt"), "the note to go out");
+    await shim.api(`/api/runs/${runId}/steer`, { method: "POST", body: { kind: "stop", from: "harness" } });
+    await reply;
+    const log = await runEvents(runId);
+    assert.deepEqual(log.filter(e => e.ids?.includes(key)).map(e => [e.type, !!e.uncertain]), [["steer-sent", false], ["steer-return", true]]);
+  });
+
   test("a steer alone still reaches the running Codex turn at its next tool", async () => {
     const { id } = await newChat("codex/gpt-6-astra");
     const since = lines(calls).length;
@@ -422,10 +435,34 @@ describe("Codex follows a change of the chat's model or effort inside its runnin
     await working(runId);
     await settings(at, { model: { name: "codex/gpt-5.6-terra" } });
     assert.equal((await step(at)).status, 200);
+    const key = await note(runId, "rerouted marker");
     await tick();
     await reply;
     const rec = await recordOf(runId);
     assert.deepEqual([rec.acp.agentModel, rec.acp.otherModel?.chosen, rec.acp.otherModel?.answered], ["gpt-6-nano", "gpt-5.6-terra", "gpt-6-nano"]);
+    const log = await runEvents(runId);
+    assert.deepEqual(log.filter(e => e.ids?.includes(key)).map(e => [e.type, !!e.uncertain]), [["steer-sent", false], ["steer-return", true]]);
+  });
+
+  test("a rerouted Codex follow-up never confirms delivery on the preceding run", async () => {
+    const { at, id } = await newChat("codex/gpt-6-astra");
+    const release = join(ticks, "release-final");
+    const { runId, reply } = await turn(id, `~waitfor ${release} ~nextreroute`);
+    let key = "";
+    try {
+      await working(runId);
+      await settings(at, { model: { name: "codex/gpt-5.6-terra" } });
+      assert.equal((await step(at)).status, 200);
+      key = await note(runId, "late rerouted marker");
+    } finally {
+      writeFileSync(release, "");
+      await reply;
+    }
+    const turns = () => /** @type {any} */ (shim.app).memory.archive.turnBodies(id);
+    await until(() => turns()[0]?.meta?.steerMove && turns()[0].meta.steerMove.status !== "pending", "receipt on first turn");
+    const [source, target] = turns();
+    assert.deepEqual(source.meta.steerMove, { ids: [key], status: "uncertain" });
+    assert.equal(target.meta.receivedSteers, undefined);
   });
 
   // (fails before: yes — no part of a change was weighed apart: Codex either followed every change of its own kind or none)

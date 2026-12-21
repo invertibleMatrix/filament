@@ -1667,7 +1667,7 @@ export function createAcpTurn(deps) {
             let gone = () => {};
             atAgent.set(m.id, new Promise((r) => (gone = r)));
             let framedNow = false;
-            const took = await steer.send(words, m.text, [], host ? "filament" : "person", [LATE_OBJECTION, ...frames], () => { framedNow = true; }).catch(() => /** @type {const} */ (false));
+            const took = await steer.send(words, m.text, [], host ? "filament" : "person", [LATE_OBJECTION, ...frames], () => { framedNow = true; }).catch(() => null);
             gone();
             void (!took && !framedNow ? told?.unsaid() : framed ? frameOwed() : told?.said());
             // One it refused goes as their next message, with those after it.
@@ -1684,7 +1684,7 @@ export function createAcpTurn(deps) {
             m.id,
             steer
               .send(words, m.text, [], host ? "filament" : "person", [LATE_OBJECTION, ...frames])
-              .catch(() => /** @type {const} */ (false))
+              .catch(() => null)
               .then((took) => {
                 const left = unplaced();
                 if (left || !framed) void (!took ? told?.unsaid() : framed ? frameOwed() : told?.said());
@@ -3309,6 +3309,7 @@ export function createAcpTurn(deps) {
     };
     /** Whether the agent handed a note back: the deliveries end until the turn's next prompt. */
     let handedBack = false;
+    let unconfirmed = false;
     /** The notes that are the agent's own commands, by id → the words weighed: each waits queued for the turn's end,
      *  said once — words changed since are weighed again. @type {Map<string, string>} */
     const heldNotes = new Map();
@@ -4408,9 +4409,11 @@ export function createAcpTurn(deps) {
     /**
      * A note the agent took, read on the run and kept in the archive where it took it — or one it handed back, left
      * queued with any after it: the run's end says them unread, and the harness sends them as the next message, and the
-     * deliveries end until the turn's next prompt. → whether it was taken.
+     * deliveries end until the turn's next prompt. A lost receipt keeps the send pending for manual recovery.
+     * → whether it was taken.
      * @param {import("../services/runs.js").Mailbox} mb @param {import("../services/runs.js").SteerMessage} note
-     * @param {boolean | "after"} took @param {Steer["at"] | "interrupt" | "hook" | "tail"} how  `hook`:
+     * @param {boolean | "after" | null} took  false on refusal, null when the receipt was lost
+     * @param {Steer["at"] | "interrupt" | "hook" | "tail"} how  `hook`:
      *   Filament's own, with the agent's next hook (k3); `tail`: with Filament's next tool answer to it (`waitingOf`) — the
      *   only way a way in that takes no words while the prompt runs (`none`) takes any, the person's relayed as theirs
      * @param {SteerImage[]} pictures  the pictures that went with its words, which the archive keeps with them
@@ -4423,7 +4426,13 @@ export function createAcpTurn(deps) {
       if (took && pictures.length && theirs) heardPictures.push(...pictures);
       if (!took || !mb.took(note, { after: took === "after" })) {
         handedBack = true;
-        if (!took)
+        if (took === null) {
+          unconfirmed = true;
+          (rec.priorChanges ||= []).push(`acp: ${agentName} did not confirm delivery of a message sent while it ran. Check before resending.`);
+          return false;
+        }
+        if (!took) {
+          mb.refused(note);
           (rec.priorChanges ||= []).push(
             how === "next"
               ? `acp: ${agentName}'s turn ended before its next step; a message sent while it ran goes as the next message`
@@ -4435,6 +4444,7 @@ export function createAcpTurn(deps) {
                 ? `acp: ${agentName} never took a message queued while it worked — its turn ended or stopped first, or it refused the message; it goes as the next message`
                 : `acp: ${agentName} handed back a message sent while it ran; it goes as the next message`,
           );
+        }
         return false;
       }
       // The turn's words changed with it: a backup would answer without them (`mayHandOn`).
@@ -4567,7 +4577,7 @@ export function createAcpTurn(deps) {
                 settled(mb, note, after ? "after" : true, "queued", pictures);
               });
               return send(directWords, note.text, pictures, by, frames)
-                .catch(() => /** @type {const} */ (false))
+                .catch(() => null)
                 .then((took) => {
                   const left = unplaced();
                   if (left || !framed) toldNow(took);
@@ -4580,7 +4590,7 @@ export function createAcpTurn(deps) {
             // comes first, and they are never ahead of the words.
             const along = steer.at === "next" && !interrupting && tailOnly(steer) ? tailWords : null;
             let framedNow = false;
-            const going = send(directWords, note.text, pictures, by, frames, () => { framedNow = true; }).catch(() => /** @type {const} */ (false));
+            const going = send(directWords, note.text, pictures, by, frames, () => { framedNow = true; }).catch(() => null);
             if (along) {
               if (framed) frameOwed();
               along.byStep((text) => steer.send(text, text, [], "filament"));
@@ -4808,7 +4818,7 @@ export function createAcpTurn(deps) {
           if (!runSession.sessionId) runSession = { sessionId: ev.sessionId ?? null, cwd: ev.cwd ?? runSession.cwd };
           ownNow = ev.ownCommands || null;
           steerTo(ev.steer || null);
-          handedBack = false;
+          handedBack = unconfirmed;
           if (steerNow && run.mailbox) void deliver(run.mailbox);
           sideSaid(ev.facts);
           return;
@@ -5671,7 +5681,7 @@ export function createAcpTurn(deps) {
        * it would wake the agent with takes words alone.
        * @param {import("../services/runs.js").SteerMessage} m
        */
-      const heard = (m) => m.kind === "note" && !m.images?.length && weigh(m) === "words";
+      const heard = (m) => m.kind === "note" && !m.images?.length && !(typedByDeveloper(m) && run.mailbox?.sending()) && weigh(m) === "words";
       // What comes for the chat's own agent while it waits on its sub-agents or its team's workers — its come-back's
       // time, a command's end, a watch's lines — wakes it there, told as a turn's start tells them; it waited for the
       // whole wait (the hunt on x50). A turn that waits on nothing ends, and the chat is woken for them (`attendShells`).
@@ -5963,7 +5973,7 @@ export function createAcpTurn(deps) {
       // A turn the session made read-only — a /plan's (the owner's plan mode of 11-06) — launches its helpers read-only
       // too, as the loop's door does; any other follows the session's mode at each launch.
       const fixed = sessionMode({ config, archive: /** @type {any} */ (memory).archive || null, chain: chainId, sit: mem?.sit, header: modeAsked }).fixed;
-      const door = sa.openTurn({ chainId, workerChoices: workerChoices && !unattended, runId: rec.id, cwd: String(cwdHint || ""), mode: fixed === "read-only" ? "read-only" : null, readsAs: metaReads, model: accountRoute?.workerModel() ?? String(body.model), thinking: null, runsNow: () => ({ model: accountRoute?.workerModel() ?? nameNow, thinking: null }), fork: null, cache: null, side, emit, round: at, owes: null, before: null, wakeEnvelopes: mem?.sit?.wakeEnvelopes, opens: opensNow, attach: attachOf(String(cwdHint || "")) });
+      const door = sa.openTurn({ chainId, keepQueued: !!cmd, workerChoices: workerChoices && !unattended, runId: rec.id, cwd: String(cwdHint || ""), mode: fixed === "read-only" ? "read-only" : null, readsAs: metaReads, model: accountRoute?.workerModel() ?? String(body.model), thinking: null, runsNow: () => ({ model: accountRoute?.workerModel() ?? nameNow, thinking: null }), fork: null, cache: null, side, emit, round: at, owes: null, before: null, wakeEnvelopes: mem?.sit?.wakeEnvelopes, opens: opensNow, attach: attachOf(String(cwdHint || "")) });
       turnInbox = door.inbox;
       const lt = createLaunchTurn({
         registry: sa,
@@ -6019,7 +6029,7 @@ export function createAcpTurn(deps) {
       doorShut = () => lt.close();
     };
     /** The agent's closing words so far. */
-    const closingWords = () => (run.agent?.archive().final || []).filter((/** @type {any} */ b) => b?.type === "text").map((/** @type {any} */ b) => String(b.text || "")).join("\n").trim();
+    const closingWords = (final = run.agent?.archive().final || []) => final.filter((/** @type {any} */ b) => b?.type === "text").map((/** @type {any} */ b) => String(b.text || "")).join("\n").trim();
     /**
      * A sub-agent's conversation as the registry keeps it (HarnessV4_Tasks B2), in the shape the loop's host keeps its
      * own: what it was sent, its work as the agent gave it — each call and its result — and its closing words. A
@@ -6580,6 +6590,11 @@ export function createAcpTurn(deps) {
             promptSaid.text = "";
             promptSaid.worked = false;
             const sent = bodyWithDismiss(b, dismissOk);
+            // Codex can reroute even after output starts. Its first word confirms the prompt reached the thread,
+            // but only the completed prompt can confirm that the selected model received these notes.
+            const checkRecipient = reserved && agentKey(upstream) === "codex";
+            const pending = checkRecipient ? promptNotes : null;
+            if (pending) promptNotes = null;
             const authored = follow || authoredParts(sent.messages?.at(-1)?.content, !!beganBy, personBlocks);
             if (authored && !follow && agentDelivery?.ids) Object.assign(authored, { ids: agentDelivery.ids });
             const p = orForced(bridge.run({ ...prompted, modelId, effort: effortSent, reserved, signal: AbortSignal.any([signal, step.signal]), tasksHeldMs, context: { ...(firstContext || laterContext), authored, ...(firstContext && switching?.agentPrompt && { agentPrompt: switching.agentPrompt, personBlocks }) }, body: sent, ...(ownTurns ? { ownTurns } : {}) })).then(
@@ -6594,6 +6609,11 @@ export function createAcpTurn(deps) {
                 }
                 if (r?.stopReason === "cancelled") promptNotes = null;
                 if (!forced) reachedNow();
+                if (checkRecipient) {
+                  if (forced || r?.stopReason === "cancelled" || r?.rerouted || answeredAs(modelId, r?.agentModel || "") === "different") {
+                    if (switching?.reserved && reserved === switching.reserved) switching.reserved.unconfirmed = true;
+                  } else pending?.heard();
+                }
                 return r;
               },
               (e) => {
@@ -6857,12 +6877,14 @@ export function createAcpTurn(deps) {
         // failed with its closing words, which the next turn reads as its reply (`modelTurnsOf`) and a fresh agent
         // session's seed carries. One that did nothing drops out, and Retry sends it again; a hang-up is no failure of
         // the turn. A sub-agent's conversation is the registry's.
-        const limited = !aborted && chatTurn && failure?.kind === "limit";
+        const limited = failure?.kind === "limit";
         const paused = {
           state: "paused", from: upstream.id, at: Date.now(),
           reason: "Filament could not save a complete record of the work.",
         };
-        let accountRecovery = limited && (acted || col.text) ? paused : null;
+        // Even without visible work the first prompt may have arrived. Changing accounts must not replay it.
+        const uncertain = agentDelivery?.failed === "unknown";
+        let accountRecovery = !aborted && chatTurn && (uncertain || acted || col.text) ? paused : null;
         if (!aborted && chatTurn && run.agent && mem?.prep?.turn) {
           try {
             const own = run.agent.archive();
@@ -6872,11 +6894,15 @@ export function createAcpTurn(deps) {
             if (keepReply) {
               own.work.push({ role: "assistant", content: own.final });
             }
-            if (limited && own.work.length) accountRecovery = paused;
-            if (own.work.length) {
-              const closing = keepReply ? "" : closingWords();
-              if (memory.archive?.putMessages) await memory.archive.putMessages(own.work).catch(() => {});
-              memory.archive?.addWork?.(mem.prep.turn, own.work);
+            const closing = keepReply ? "" : closingWords(own.final);
+            // An undelivered prompt still carries queued reports. Keeping its provisional words alone would
+            // count the reports as delivered and lose them (sessions/service.js `carriedEnded`).
+            if (own.work.length || (closing && !agentDelivery?.failed)) {
+              accountRecovery = paused;
+              if (own.work.length) {
+                if (memory.archive?.putMessages) await memory.archive.putMessages(own.work).catch(() => {});
+                memory.archive?.addWork?.(mem.prep.turn, own.work);
+              }
               memory.archive?.mergeTurnMeta?.(mem.prep.turn, { failed: { at: Date.now(), cause: String(failed), ...(closing ? { text: closing } : {}) } });
               followCompaction(own, mem.prep);
             } else if (own.compacted || own.left) {
@@ -6885,12 +6911,13 @@ export function createAcpTurn(deps) {
               followCompaction(own, mem.prep);
             }
             if (accountRecovery) {
-              const interruption = stoppedNow() ? null : accountRoute?.prepareInterruption(e, () => run.agent?.recoveryWork());
-              const work = interruption?.work;
+              const work = run.agent.recoveryWork();
+              const interruption = !limited || stoppedNow() ? null : accountRoute?.prepareInterruption(e, () => work);
               const receipt = {
-                ...paused, ...(!accountRoute ? { manual: true } : {}), tools: work?.completed.length || 0,
-                commands: work?.commands || 0, files: work?.files.length || 0,
-                reason: work?.reason || "A limit interrupted work. Review progress before continuing.",
+                ...paused, ...(!accountRoute && !uncertain ? { manual: true } : {}), tools: work.completed.length,
+                commands: work.commands, files: work.files.length,
+                reason: uncertain ? "Delivery was not confirmed."
+                  : work.reason || (limited ? "A limit interrupted work. Review progress before continuing." : "The coding agent failed after starting work."),
               };
               if (memory.archive?.mergeTurnMeta?.(mem.prep.turn, { accountRecovery: receipt })?.accountRecovery) {
                 accountRecovery = receipt;

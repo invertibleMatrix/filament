@@ -63,7 +63,7 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
 
 /**
  * @param {HTMLElement} host
- * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "veto", o?: { queued?: boolean, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, fallback?: any, modeSwitch?: boolean, via?: import("./queue.js").SendVia, why?: { said: string, again: boolean } }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
+ * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "veto", o?: { queued?: boolean, orderAgent?: string, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, fallback?: any, modeSwitch?: boolean, via?: import("./queue.js").SendVia, why?: { said: string, again: boolean } }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
  *   onSettingChange?: (path: string, value: any | null) => void, onSettingsWrite?: (change: { patch?: any, unset?: string[] }) => void | Promise<boolean>, onLive?: () => void, onDraft?: () => void, onHeldChange?: () => void, newChatEffort?: () => string | null, newChatCodexSpeed?: () => string | undefined, lastSpeed?: (upstream: string) => any, newChatEffortBy?: () => string | null, onTakeOver?: () => void,
  *   onForgetRule?: (rule: import("./mode.js").RuleRow) => void, onModel?: (name: string) => void,
  *   onPickMeta?: (card: any) => void, onClearMeta?: () => void, onOpenWorkers?: () => void,
@@ -882,13 +882,14 @@ export function createComposer(host, cb) {
     const unsteered = live && files.length && !(liveReadsPictures && files.every((f) => f.kind === "image"));
     if (unsteered && weighs) return void cb.onToast?.("A message weighed aside takes words, and pictures where the turn reads them: send its other files once the turn ends");
     const overrules = takeOverruling(text);
+    const automatic = orderAgent();
     ta.value = "";
     atts.clear();
     refresh();
     const c = cb.getChat();
     if (c) saveDraft(c, "");
     if (unsteered) {
-      queue.push(asQueued(text, files, overrules, via));
+      queue.push(asQueued(text, files, overrules, via, automatic));
       paintQueue();
       cb.onToast?.("Queued with its files — it goes when this turn ends");
       return;
@@ -901,7 +902,7 @@ export function createComposer(host, cb) {
         // Nothing can steer this turn (a coding agent's): the message waits in the queue for its end, whole — its
         // pictures with it.
         else if (ok === "queue") {
-          queue.push(asQueued(text, files, overrules, via));
+          queue.push(asQueued(text, files, overrules, via, automatic));
           paintQueue();
         }
       },
@@ -992,9 +993,9 @@ export function createComposer(host, cb) {
    * A message as the queue keeps it: its files, what it overrules and the row it was sent by beside its words, when it
    * has any; its words alone, for most.
    * @param {string} text @param {any[]} files @param {import("./overrule-line.js").Overruling[]} overrules
-   * @param {import("./queue.js").SendVia | null} [via]
+   * @param {import("./queue.js").SendVia | null} [via] @param {string | null} [automatic]
    */
-  const asQueued = (text, files, overrules, via = null) => (files.length || overrules.length || via ? { text, files, ...(overrules.length ? { overrules } : {}), ...(via ? { via } : {}) } : text);
+  const asQueued = (text, files, overrules, via = null, automatic = orderAgent()) => (files.length || overrules.length || via || automatic ? { text, files, ...(automatic ? { orderAgent: automatic } : {}), ...(overrules.length ? { overrules } : {}), ...(via ? { via } : {}) } : text);
   /** The box's message as the queue keeps it, sent by `via`; null when the box is empty. @param {import("./queue.js").SendVia} via */
   const boxMessage = (via) => {
     const text = ta.value.trim();
@@ -1681,6 +1682,8 @@ export function createComposer(host, cb) {
     modelName() {
       return model.name().trim();
     },
+    orderAgent,
+    backInBox,
     /** The model as its chip names it ("Opus 5.5"): its family's name, else its id made readable; "" for none. */
     modelWords() {
       const f = model.family();

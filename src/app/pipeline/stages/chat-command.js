@@ -12,6 +12,7 @@ import { findRoute, findUpstream } from "../../../core/routing.js";
 import { parseModelSuffix } from "../../../core/shaping.js";
 import { newestUserText } from "../../../adapters/agents/client-bridge.js";
 import { chatCommandOf } from "../../commands/recognize.js";
+import { parseGoalCommand } from "../../commands/parse.js";
 import { answerMemCommand, answerMemHead, answerMemLeftOut } from "../../commands/mem.js";
 import { answerCompactCommand, answersCompact } from "../../commands/compact.js";
 import { answerAutofitCommand } from "../../commands/autofit.js";
@@ -54,7 +55,7 @@ export async function chatCommand(ctx, deps) {
   const sit = ctx.memory.sit;
   // A session turn Memory settings leave out (situate's `kept`): `@mem` is Filament's there too, answered in their words.
   const kept = ctx.memory.kept || null;
-  const newestForCmd = sit?.newest ?? (Array.isArray(body.messages) ? newestUserText(format, body) : "");
+  const newestForCmd = ctx.pre?.commandText ?? sit?.newest ?? (Array.isArray(body.messages) ? newestUserText(format, body) : "");
   const own = chatCommandOf(newestForCmd, { memory, situated: !!sit || !!kept });
   // A chat Filament runs: a harness turn — memory may leave it out, so it is known by its API — or one Filament
   // composes or its loop answers (app/engine.js).
@@ -67,9 +68,16 @@ export async function chatCommand(ctx, deps) {
       else answerMemLeftOut(ctx, deps, own.cmd);
       return "replied";
     // `/goal …`: this session's objective (WP-I). Setting one spends the intake estimate call; the rest is local.
-    case "goal":
-      await answerGoalCommand(ctx, deps, own.cmd);
+    case "goal": {
+      // Memory strips reminder and memory tags. An outside client may have typed restrictions inside them.
+      let cmd = own.cmd;
+      if (cmd.action === "accept" && ctx.pre?.commandText == null) {
+        const literal = parseGoalCommand(newestUserText(format, body));
+        cmd = literal?.action === "accept" ? literal : { ...cmd, action: "unknown", arg: "accept" };
+      }
+      await answerGoalCommand(ctx, deps, cmd);
       return "replied";
+    }
     // `/compact`: Compact now, by the session's own way. A coding agent's chat has its own (commands/acp.js): it goes on.
     case "compact":
     {

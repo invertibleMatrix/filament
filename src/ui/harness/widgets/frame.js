@@ -214,6 +214,7 @@ export function widgetBack(spec, io, anchor, at) {
         mk("button", { class: "ghost sm", type: "button", onclick: () => { close(); link.onClick(); } }, link.label)) : null,
     ].filter(Boolean);
     const body = mk("div", { class: `widget-pop widget-pop-${spec.id}` }, title, ...sections);
+    body.addEventListener("toggle", () => open?.place?.(), true);
     open = pop(anchor, body, where);
     live = { title, now: nowBox };
     anchor.classList.add("is-open");

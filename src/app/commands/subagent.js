@@ -4,6 +4,8 @@
 // goes to the session's agent, at its next round or with the next turn, or stays with the developer as the command's
 // answer (`wait=on`, a start, an agent called by its tag) until they send it on.
 import { answerWith, answerAfter, commandChain, openCommandRecord } from "./answer.js";
+import { openingPictures } from "../agent/attach.js";
+import { readImages } from "../../services/runs.js";
 import { SUBAGENT_VIEWS } from "../../services/session-settings.js";
 import { sentence } from "../../core/text.js";
 import { startFields } from "../../services/subagent-starts.js";
@@ -79,7 +81,12 @@ export async function answerSubagentCommand(ctx, deps, cmd) {
   if (cmd.action === "btw") {
     if (!registry || !chainId) return say("There is no conversation to fork yet. Send a message first.");
     return answerAfter(ctx, deps, rec, async () => {
-      const result = await registry.btw(chainId, cmd.prompt, { signal: ctx.pre?.signal });
+      const pics = readImages(openingPictures(ctx.body));
+      if ("error" in pics) return `Could not ask on the side. ${pics.error}`;
+      const content = ctx.body.messages?.findLast(m => m?.role === "user")?.content;
+      if (Array.isArray(content) && content.filter(b => ["image", "image_url", "input_image"].includes(b?.type)).length !== pics.images.length)
+        return "Could not ask on the side. Every image must include base64 data.";
+      const result = await registry.btw(chainId, cmd.prompt, { images: pics.images, signal: ctx.pre?.signal });
       return result.ok ? result.text : `Could not ask on the side. ${result.error}\n\nYour question\n\n${cmd.prompt}`;
     }, { changes, local: true });
   }

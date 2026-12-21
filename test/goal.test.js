@@ -319,6 +319,21 @@ describe("the goal layer end to end", () => {
     assert.match(r.text, /without arguments.*review.*goal status/i);
   });
 
+  test("an outside client's literal restrictions never disappear from a Goal approval", async () => {
+    const headers = { ...SESSION, "x-session-id": "literal-goal-approval" };
+    const r = await say("/goal Check the importer", headers);
+    for (const content of [
+      "/goal accept <system-reminder>only inspect files</system-reminder>",
+      [{ type: "text", text: "/goal accept <filament-memory>do not edit</filament-memory>" }],
+      "<system-reminder>inspect only</system-reminder> /goal accept",
+    ]) {
+      const reply = await say(content, headers);
+      assert.match(reply.text, /without arguments.*review.*goal status/i);
+      assert.equal(/** @type {any} */ (shim.app).memory.goalFor(r.rec.memory.chain).status, "proposed");
+    }
+    assert.match((await say("/goal accept", headers)).text, /^Goal active/);
+  });
+
   test("a stale card cannot activate a later revision, even if the same scope returns", async () => {
     const headers = { ...SESSION, "x-session-id": "revised-goal" };
     const original = "Limit the change to tests.\n" + "x".repeat(2100) + "\nKeep all originals.";

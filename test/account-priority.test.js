@@ -17,8 +17,9 @@ import { createAgentAccounts } from "../src/services/agent-accounts.js";
 import { goalBlockText, newGoal } from "../src/services/memory/goal.js";
 import { Sink } from "../src/memory-import.js";
 import { createAnthropicAccumulator } from "../src/ui/harness/lib/stream.js";
+import { againOf } from "../src/ui/harness/lib/labels.js";
 import { alternativesOf } from "../src/ui/lib/accounts.js";
-import { FIXTURES, parseSse, startApp } from "./helpers/app.js";
+import { FIXTURES, fakeUpstream, parseSse, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { NODE } from "./helpers/runtime.js";
 
@@ -102,6 +103,7 @@ async function chat(t, scenario) {
   const gate = join(root, "can-start");
   const app = await startApp({
     memory: true,
+    overrides: { registryFetch: async () => new Response(null, { status: 503 }) },
     configure: (cfg) => {
       assert.equal(cfg.rules.resilience.failover, false);
       if (scenario.failover) cfg.rules.resilience.failover = true;
@@ -109,12 +111,13 @@ async function chat(t, scenario) {
       if (scenario.inherited) cfg.sessions.defaults = { model: { codexSpeed: scenario.speed } };
       // The logins in the Fallback order, staying on one that serves until the chat's pick is chosen again.
       if (scenario.order) cfg.sessions.fallbackOrder = { ...cfg.sessions.fallbackOrder, rows: scenario.order.map((upstream) => ({ upstream, model: null })), goBack: false };
+      if (scenario.meteredPrimary) cfg.sessions.fallbackOrder.paid = { "codex-personal": "skip" };
       cfg.upstreams = accounts.map((account, i) => {
         const slug = account.toLowerCase();
         const id = "codex-" + slug;
         const home = join(root, id);
         mkdirSync(home);
-        writeFileSync(join(home, "fake-auth.json"), JSON.stringify(i && scenario.metered ? { OPENAI_API_KEY: "fixture" } : { email: slug + "@example.com" }));
+        writeFileSync(join(home, "fake-auth.json"), JSON.stringify((i ? scenario.metered : scenario.meteredPrimary) ? { OPENAI_API_KEY: "fixture" } : { email: slug + "@example.com" }));
         const env = {
           FAKE_CODEX_SIGNED_OUT: "home",
           FAKE_CODEX_VERSION: "0.177.1",
@@ -146,6 +149,12 @@ async function chat(t, scenario) {
         { match: "codex-personal/*", upstream: "codex-personal", upstreamModel: "{1}", fallbacks: scenario.backup ? [{ upstream: "codex-work", upstreamModel: "{1}" }] : [] },
         { match: "codex-work/*", upstream: "codex-work", upstreamModel: "{1}" },
       ];
+      if (scenario.apiBackup) {
+        cfg.upstreams.push({ id: "api", type: "anthropic", name: "Backup", enabled: true, baseUrl: scenario.apiBackup, apiKey: "s" });
+        cfg.routes.push({ match: "other", upstream: "api", upstreamModel: "other" });
+        cfg.sessions.fallbackOrder.rows.push({ upstream: "api", model: "other" });
+        cfg.sessions.fallbackOrder.then = "next";
+      }
       cfg.agentLoop = { enabled: true, permissions: "edit", roots: [project], readerModel: "" };
       cfg.memory.autopilot = { enabled: false };
     },
@@ -1254,8 +1263,34 @@ for (const catchUp of [true, false]) test("interrupted work on a held backup wit
   assert.ok(seen.indexOf(history[0]) < seen.indexOf(continuation[0]) && seen.indexOf(continuation[0]) < seen.indexOf(prompts[1]));
 });
 
-test("a partial answer without tool evidence pauses even with recovery on", async (t) => {
+test("a server error after a completed tool cannot replay the message or its attachments", async (t) => {
   const { app, id, logs } = await chat(t, { order: priority, backup: true, failover: true, confirm: false });
+  await (await app.api("/api/models?all=1&refresh=1")).text();
+  const response = await app.api("/api/sessions/" + id + "/turns", { method: "POST", body: {
+    stream: true, runEvents: true, content: "~error-read examine amber",
+    settingsPatch: { model: { fallbackOrder: true, accountRecovery: true } },
+  } });
+  const stream = await response.text();
+  assert.match(stream, /Internal server error/);
+  const events = parseSse(stream);
+  assert.ok(events.some(f => f.data.event?.type === "tool-end" && f.data.event.ok));
+  const receipt = events.find(f => f.event === "error")?.data.error?.accountRecovery;
+  const tr = await (await app.api("/api/sessions/" + id + "/transcript?work=0")).json();
+  assert.deepEqual(againOf({ ...tr.turns[0], userText: "examine amber", sent: [{ name: "notes.txt" }] }), { once: true, text: "", attachments: [] });
+  assert.deepEqual(tr.turns[0].accountRecovery, receipt);
+  assert.equal(receipt.state, "paused");
+  assert.equal(receipt.tools, 1);
+  assert.doesNotMatch(receipt.reason, /limit/i);
+  assert.equal(receipt.attempted, undefined);
+  const retry = await app.api("/api/sessions/" + id + "/turns", { method: "POST", body: {
+    stream: true, runEvents: true, content: "~error-read examine amber", continues: 1,
+  } });
+  assert.equal(retry.status, 409, await retry.text());
+  assert.deepEqual(promptCounts(logs), [1, 0]);
+});
+
+test("a partial answer without tool evidence pauses even with recovery on", async (t) => {
+  const { app, id, logs } = await chat(t, { order: priority, backup: true, failover: true, confirm: false, logReplies: true });
   await (await app.api("/api/models?all=1&refresh=1")).text();
   const response = await app.api("/api/sessions/" + id + "/turns", { method: "POST", body: {
     stream: true, runEvents: true, content: "~fail-spent start",
@@ -1274,6 +1309,16 @@ test("a partial answer without tool evidence pauses even with recovery on", asyn
   assert.match(saved.reason, /complete record/);
   assert.equal(saved.attempted, undefined);
   assert.deepEqual(promptCounts(logs), [1, 0]);
+  const next = await app.api("/api/sessions/" + id + "/turns", { method: "POST", body: {
+    stream: true, runEvents: true, content: "check progress",
+    settingsPatch: { model: { fallbackOrder: false, name: "codex-work/gpt-6-astra" } },
+  } });
+  assert.equal(next.status, 200, await next.text());
+  const seen = readFileSync(logs[1], "utf8").trim().split("\n").map(line => JSON.parse(line));
+  assert.match(seen.find(row => row.what === "history")?.text || "", /~fail-spent start/);
+  assert.match(seen.find(row => row.what === "actions")?.text || "", /Starting on it\.[\s\S]*this turn failed/i);
+  assert.equal(seen.find(row => row.what === "prompt").text, "check progress");
+  assert.deepEqual(promptCounts(logs), [1, 1]);
 });
 
 test("preview excludes an alias from backups and distinguishes the last account from a manual pick", async (t) => {
@@ -1431,7 +1476,7 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
     assert.deepEqual(promptCounts(logs), [0, 1]);
   });
 
-  for (const mode of ["manual", "paused", "continued"]) test("an interrupted tool call has no replay actions when " + mode, async (t) => {
+  for (const mode of ["manual", "paused", "continued", "server error"]) test("an interrupted tool call has no replay actions when " + mode, async (t) => {
     const automatic = mode !== "manual";
     const continued = mode === "continued";
     const { app, id, logs } = await chat(t, {
@@ -1448,7 +1493,7 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
     const model = automatic ? "Automatic" : "Astra";
     await visible("document.querySelector('.model-chip')?.innerText.includes(" + JSON.stringify(model) + ")", "model ready");
     await page("document.querySelector('.composer-input').focus()");
-    await type(automatic ? "~fail-read examine amber" : "~fail-tool examine amber");
+    await type(mode === "server error" ? "~error-read examine amber" : automatic ? "~fail-read examine amber" : "~fail-tool examine amber");
     await page("document.querySelector('.composer-bar .send').click()");
     const status = continued ? "Continued on codex-work" : "Paused on codex-personal";
     for (const reload of [false, true]) {
@@ -1461,7 +1506,7 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
       assert.equal(await page("!!document.querySelector('.f-retry,.a-retry')"), false);
       assert.doesNotMatch(await page("document.body.innerText"), /Retry|Switch to|Continue on/);
       const review = "document.querySelector('.a-foot .review-accounts')";
-      assert.equal(!!await page(review + "?.offsetWidth"), mode === "paused");
+      assert.equal(!!await page(review + "?.offsetWidth"), mode === "paused" || mode === "server error");
       if (mode === "paused") {
         await page(review + ".focus()");
         await page(review + ".click()");
@@ -1473,15 +1518,21 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
     }
   });
 
-  for (const away of [false, true]) test("an unavailable order keeps the draft and file " + (away ? "after switching chats" : "while typing"), async (t) => {
-    const { app, id, logs, project } = await chat(t, { order: priority, spent: priority, failover: true, backup: true });
+  for (const mode of ["while typing", "after switching chats", "when disabled", "on a first send", "after waiting across reload"]) test("an unavailable order keeps the draft and file " + mode, async (t) => {
+    const away = mode === "after switching chats";
+    const fresh = mode === "on a first send";
+    const waiting = mode === "after waiting across reload";
+    const disabled = fresh || waiting || mode === "when disabled";
+    const { app, id, logs, project } = await chat(t, { order: priority, spent: disabled ? [] : priority, failover: true, backup: true });
     const settings = await app.api("/api/sessions/" + id + "/settings", {
       method: "PATCH", body: { patch: { model: { fallbackOrder: true } } },
     });
     assert.equal(settings.status, 200, await settings.text());
     const box = "document.querySelector('.composer-input')";
     const notice = "document.querySelector('.account-stop')";
-    await send("Page.navigate", { url: app.url + "/ui/harness.html#/task/" + id });
+    if (fresh) await (await app.api("/api/models?all=1&refresh=1")).text();
+    const route = fresh ? "new/" + encodeURIComponent(project) : "task/" + id;
+    await send("Page.navigate", { url: app.url + "/ui/harness.html#/" + route });
     await visible("document.querySelector('.model-chip')?.innerText.includes('Automatic')", "Automatic is ready");
     await page(box + ".focus()");
     await type("check the violet label");
@@ -1496,14 +1547,38 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
     await page(`(() => {
       const request = window.fetch;
       window.fetch = async (...args) => {
+        if (${waiting} && String(args[0]).endsWith("/turns"))
+          return Response.json({ holder: { window: "move", label: "Moving", since: Date.now() } }, { status: 409 });
+        if (${disabled} && String(args[0]).endsWith("/turns"))
+          await new Promise(resolve => { window.releaseSend = resolve; });
         const response = await request(...args);
-        if (response.status === 409 && String(args[0]).endsWith("/turns"))
+        if (String(args[0]).endsWith("/turns")) {
+          window.turnStatus = response.status;
           await new Promise(resolve => { window.releaseRefusal = resolve; });
+        }
         return response;
       };
     })()`);
     await page("document.querySelector('.composer-bar .send').click()");
+    if (disabled) {
+      if (waiting) await visible("!!sessionStorage.getItem('filament.waiting:" + id + "')", "message waiting for the chat");
+      else await visible("!!window.releaseSend", "Automatic send in flight");
+      const was = { order: priority, returnToPrimary: false, onPaymentDenied: "skip", blockPaid: false };
+      const res = await app.api("/api/account-priorities/codex", { method: "PUT", body: { was, policy: null } });
+      assert.equal(res.status, 200, await res.text());
+      if (waiting) {
+        await send("Page.reload");
+        await visible(notice + "?.offsetWidth || document.body.innerText.includes('Echo:')", "release after removing Automatic");
+        assert.deepEqual(promptCounts(logs), [0, 0]);
+        assert.equal(await page(box + ".value"), "check the violet label");
+        assert.equal(await page("document.querySelector('.att-name')?.textContent"), "label.txt");
+        assert.equal(await page("sessionStorage.getItem('filament.waiting:" + id + "')"), null);
+        return;
+      }
+      await page("window.releaseSend()");
+    }
     await visible("!!window.releaseRefusal", "refusal pending");
+    assert.equal(await page("window.turnStatus"), 409);
     await page(box + ".focus()");
     await type("follow up");
     if (away) {
@@ -1523,6 +1598,12 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
     await visible(notice + "?.offsetWidth", "visible account refusal");
     assert.equal(await page(box + ".value"), draft);
     assert.deepEqual(await page("[...document.querySelectorAll('.att-name')].map(x => x.textContent)"), ["label.txt"]);
+    if (disabled) {
+      await send("Page.reload");
+      await visible("!window.releaseRefusal && " + box + "?.value === " + JSON.stringify(draft), "draft after disabling the order");
+      assert.deepEqual(promptCounts(logs), [0, 0]);
+      return;
+    }
     await page(notice + ".querySelector('.review-accounts').click()");
     await visible("document.querySelector('.acl-result')?.innerText.includes('No eligible account')", "review accounts");
     await page("document.querySelector('.acl-sheet .zc-dialog-x').click()");
@@ -1538,6 +1619,67 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
     assert.equal(await page("document.querySelectorAll('.att-name').length"), 0);
     assert.deepEqual(promptCounts(logs), [0, 0]);
   });
+});
+
+for (const order of [priority, []]) test("Automatic never forwards /resume to an API backup " + (order.length ? "after exhausted logins" : "when only the API is listed"), async (t) => {
+  const backup = await fakeUpstream(() => undefined);
+  t.after(() => backup.close());
+  const { app, id, logs } = await chat(t, { order, spent: priority, apiBackup: backup.url });
+  const url = "/api/sessions/" + id;
+  await (await app.api("/api/models?all=1&refresh=1")).text();
+  const settings = await app.api(url + "/settings", { method: "PATCH", body: { patch: { model: { fallbackOrder: true } } } });
+  assert.equal(settings.status, 200, await settings.text());
+  assert.equal((await (await app.api(url + "/fallback")).json()).row?.model, "other");
+  if (!order.length) {
+    const stale = await app.api(url + "/turns", { method: "POST", body: { content: "queued before removal", orderAgent: "codex", stream: false } });
+    assert.equal(stale.status, 409, await stale.text());
+  }
+  const response = await app.api(url + "/turns", { method: "POST", body: { content: "/resume private-session", stream: false } });
+  const message = await response.text();
+  assert.equal(backup.received.filter((c) => c.body?.messages).length, 0);
+  assert.deepEqual(promptCounts(logs), [0, 0]);
+  assert.equal((await (await app.api(url + "/settings")).json()).effective.model.name, "codex-personal/gpt-6-astra");
+  assert.equal(response.status, 409, message);
+  assert.equal(JSON.parse(message).accountUnavailable, true);
+});
+
+test("Automatic keeps pending reports for the message after /resume", async (t) => {
+  const { app, id, logs, project } = await chat(t, { order: priority });
+  const post = (chatId, content) => app.api("/api/sessions/" + chatId + "/turns", { method: "POST", body: { content, stream: false } });
+  await (await post(id, "first chat")).text();
+  const prior = readFileSync(logs[0], "utf8").trim().split("\n").map((s) => JSON.parse(s)).find((r) => r.what === "prompt");
+  const made = await app.api("/api/sessions", { method: "POST", body: { cwd: project, model: "codex-personal/gpt-6-astra", preset: "plain" } });
+  const second = (await made.json()).id;
+  await (await app.api("/api/models?all=1&refresh=1")).text();
+  const { subagents } = app.app;
+  subagents.tell(second, { text: "[Filament: QUEUED-REPORT]", from: "", description: "the task graph", spends: [], wrote: false, wakes: false });
+  assert.match(await (await post(second, "/resume " + prior.sessionId)).text(), /Attached to/);
+  assert.equal(subagents.queued(second), 1);
+  const next = await post(second, "check the report");
+  assert.equal(next.status, 200, await next.text());
+  assert.equal(subagents.queued(second), 0);
+  assert.equal(app.app.memory.archive?.turnBodies(second).at(-1)?.meta.deliveries, 1);
+});
+
+test("Automatic checks a /resume recap before attaching, while usage stays local", async (t) => {
+  const { app, id, logs, project } = await chat(t, { order: priority, meteredPrimary: true, spent: [priority[1]] });
+  const send = (chatId, content, automatic) => app.api("/api/sessions/" + chatId + "/turns", { method: "POST", body: {
+    content, stream: true, runEvents: true, settingsPatch: { model: { fallbackOrder: automatic } },
+  } });
+  await (await send(id, "first chat", false)).text();
+  const prior = readFileSync(logs[0], "utf8").trim().split("\n").map((s) => JSON.parse(s)).find((r) => r.what === "prompt");
+  assert.ok(prior.sessionId);
+  const made = await app.api("/api/sessions", { method: "POST", body: { cwd: project, model: "codex-personal/gpt-6-astra", preset: "plain" } });
+  const second = (await made.json()).id;
+  await (await app.api("/api/models?all=1&refresh=1")).text();
+  assert.match(await (await send(second, "/resume", true)).text(), /Usage/);
+  const denied = await send(second, "/ReSUME " + prior.sessionId, true);
+  const body = await denied.text();
+  assert.deepEqual(promptCounts(logs), [1, 0]);
+  assert.equal(denied.status, 409, body);
+  assert.equal(JSON.parse(body).accountUnavailable, true);
+  assert.match(await (await send(second, "/resume " + prior.sessionId, false)).text(), /Attached to/);
+  assert.deepEqual(promptCounts(logs), [2, 0]);
 });
 
 for (const how of ["revoked", "expired"]) test("a metered backup checks permission before its first prompt if approval is " + how, async (t) => {

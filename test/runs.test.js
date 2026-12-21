@@ -620,6 +620,31 @@ describe("run log: the edges the viewer will hit", () => {
     runs.endRun("s", { status: "done" });
   });
 
+  for (const status of ["done", "failed"]) test("an unacknowledged send blocks a later transfer on " + status, () => {
+    const runs = createRunLog({ events: createEventBus(), dataDir: scratch(), config: knobs({ persist: false }), ops: fakeOps });
+    runs.startRun({ id: "s", kind: "coding-agent", meta: { steer: "live" } });
+    const box = runs.mailbox("s");
+    const post = (/** @type {string} */ text) => {
+      const r = runs.steer("s", { kind: "note", text, from: "harness" });
+      if (!r.ok) throw Error(r.error);
+      return r.message.id;
+    };
+    const first = post("first");
+    const a = box.peek(m => m.id === first);
+    if (!a || !box.handing(a)) throw Error("no handover");
+    const moved = [];
+    box.follow({ id: 1, name: "next" }, undefined, notes => moved.push(...notes));
+    const second = post("second");
+    assert.deepEqual(box.read(), [], "a wake cannot take an unacknowledged send");
+    assert.deepEqual(box.claim(1), [], "a new prompt cannot overtake it either");
+    runs.endRun("s", { status });
+    const log = /** @type {any[]} */ (runs.events("s")?.events || []);
+    assert.deepEqual(log.filter(e => e.type === "steer-unread").flatMap(e => e.ids), []);
+    assert.deepEqual(moved, []);
+    assert.deepEqual(log.filter(e => e.type === "steer-return" && e.uncertain).flatMap(e => e.ids), [first]);
+    assert.deepEqual(log.filter(e => e.type === "steer-return" && !e.uncertain).flatMap(e => e.ids), [second]);
+  });
+
   test("an equivalent wire selection releases its notes once, only after the matching switch", async () => {
     const runs = createRunLog({ events: createEventBus(), dataDir: scratch(), config: knobs({ persist: false }), ops: fakeOps });
     runs.startRun({ id: "s", kind: "coding-agent", meta: { steer: "queued" } });

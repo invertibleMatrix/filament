@@ -371,6 +371,22 @@ describe("Claude takes what is typed while it works as Claude Code does (Harness
     assert.deepEqual(sentWhileWorking("also this"), [], "nothing reached the agent");
     assert.ok((await runEvents(runId)).some((e) => e.type === "steer-unread" && e.ids.includes(waiting)), "left for the next message");
   });
+
+  test("a queued prompt taken just before disconnection with its echo lost is returned uncertain, never unread", async () => {
+    shut();
+    const id = await session("claude/haiku");
+    const { runId, body } = await turn(id, "~queue");
+    await began(runId, "q1");
+    const sent = await note(runId, "publish the draft once");
+    open("q1");
+    await queuedAt("publish the draft once");
+    open("lose-echo");
+    open("q2");
+    await body;
+    const events = await runEvents(runId);
+    assert.deepEqual(events.filter(e => e.ids?.includes(sent)).map(e => [e.type, !!e.uncertain]), [["steer-sent", false], ["steer-return", true]]);
+    assert.deepEqual(sentWhileWorking("publish the draft once"), ["queued prompt"]);
+  });
 });
 
 describe("the prompts a turn queues at the agent (adapters/agents/acp/queued.js)", () => {
@@ -420,7 +436,7 @@ describe("the prompts a turn queues at the agent (adapters/agents/acp/queued.js)
     const dropped = q.send("never mind");
     const refused = q.send("nope");
     sent[0].answer({ stopReason: "cancelled" });
-    sent[1].fail(new Error("refused"));
+    sent[1].fail(Object.assign(new Error("refused"), { code: -32603 }));
     assert.equal(await dropped, false);
     assert.equal(await refused, false);
     assert.deepEqual(await q.drained(), [], "nothing taken");
@@ -430,6 +446,17 @@ describe("the prompts a turn queues at the agent (adapters/agents/acp/queued.js)
     assert.equal(await took, true);
     sent2[0].fail(new Error("overloaded"));
     await assert.rejects(q2.drained(), /overloaded/);
+  });
+
+  test("a queued prompt whose adapter reports a transport failure before echoing it stays unconfirmed", async () => {
+    for (const errorKind of ["transport_lost", "worker_shutdown"]) {
+      const { q, sent } = queue();
+      const took = q.send("do this once");
+      const error = Object.assign(new Error("Internal error"), { code: -32603, data: { errorKind } });
+      sent[0].fail(error);
+      await assert.rejects(took, error);
+      assert.deepEqual(await q.drained(), []);
+    }
   });
 
   test("the drain waits for prompts queued while it waits, then takes no more: words sent after are handed back at once", async () => {
@@ -503,13 +530,14 @@ describe("the prompts a turn queues at the agent (adapters/agents/acp/queued.js)
   test("cut: the answers before the one the turn goes on from are read with it, in order; those after it stay the drain's", async () => {
     const { q, sent } = queue();
     void q.send("first");
-    void q.send("never taken");
+    const lostPrompt = q.send("never taken");
     void q.send("second");
     q.heard(echo("first"));
     q.heard(echo("second"));
     const claimed = q.cutAnswer(() => true);
     sent[0].answer({ stopReason: "end_turn", n: 1 });
     sent[1].fail(new Error("session gone"));
+    await assert.rejects(lostPrompt, /session gone/);
     sent[2].answer({ stopReason: "cancelled", n: 2 });
     assert.deepEqual(await claimed, { answer: { stopReason: "cancelled", n: 2 }, before: [{ stopReason: "end_turn", n: 1 }] }, "words never taken have no answer of the turn's");
     void q.send("third");

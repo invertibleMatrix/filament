@@ -2,6 +2,7 @@
 // The person's words queued at the agent while its turn runs (HarnessV3-FailurePoints §7.2), as Claude Code takes what
 // is typed while it works: each is a plain `session/prompt` of the turn's session, which Claude Code folds into its
 // running turn between tool rounds, or runs next when the turn ends first. Nothing is aborted.
+import { classifyFailure } from "./failures.js";
 
 /**
  * The text of a user message's content: a string, or its text blocks.
@@ -38,7 +39,8 @@ export function echoOf(message) {
  * raw messages (Claude's adapter). Claude's echo of the words (its raw user message) is when it took them: into its
  * running work (`true`), or after the cycle the turn was in had ended (`"after"`): a result came since the last prompt
  * it took. One answered with no echo was never taken (`false`): a stop dropped it from Claude Code's queue, or the agent
- * refused it. The turn reads on until every prompt it queued is answered (`drained`); words sent after that are handed
+ * refused it. A lost answer before the echo rejects the send: the agent may have taken the words. The turn reads
+ * on until every prompt it queued is answered (`drained`); words sent after that are handed
  * back at once. The pictures the words carry go in the same prompt (HarnessV4_Tasks C22); pictures with no words are
  * known at their echo by how many there are. The echo's `uuid` is the prompt's, which a result names where it answered
  * the prompt (`carries`). Words taken have run once a result follows their echo (`ran`): the cycle that took them is
@@ -65,14 +67,25 @@ export function createQueued(prompt) {
       if (closed) return Promise.resolve(false);
       /** @type {(took: boolean | "after") => void} */
       let settle = () => {};
-      const took = new Promise((resolve) => (settle = resolve));
+      /** @type {(e: unknown) => void} */
+      let lost = () => {};
+      const took = new Promise((resolve, reject) => {
+        settle = resolve;
+        lost = reject;
+      });
       const answer = prompt(text, images);
       const q = { text: String(text).trim(), pictures: images.length, took: /** @type {boolean | "after"} */ (false), uuid: "", done: false, ran: false, read: false, settle, answer };
       const over = () => {
         q.done = true;
         if (!q.took) settle(false);
       };
-      answer.then(over, over);
+      answer.then(over, (e) => {
+        // A JSON-RPC refusal answers the prompt. A broken pipe or process exit leaves its delivery unknown.
+        const transport = e?.data?.errorKind && ["transport", "timeout"].includes(classifyFailure(e).kind);
+        if (typeof e?.code === "number" && !transport) return over();
+        q.done = true;
+        if (!q.took) lost(e);
+      });
       queued.push(q);
       return took;
     },

@@ -3435,7 +3435,7 @@ const composer = createComposer(shell.dock, {
   },
   // A queued message goes with what it answers and nothing more — a card's question, a waiting call's switch its row
   // held (`queuedAnswer`) — and the row it was sent by (`queuedVia`); why the send refused it is kept on its own `why`.
-  onSend: (text, attachments, modifier, o) => sendMessage(text, attachments, modifier, { modeSwitch: o?.modeSwitch === true, queued: o?.queued === true, overrules: o?.overrules || [], sendAsIs: o?.sendAsIs === true, carry: o?.carry || null, fallback: o?.fallback || null, boxed: o?.queued !== true, fresh: o?.queued !== true, via: o?.via || null, why: o?.why }),
+  onSend: (text, attachments, modifier, o) => sendMessage(text, attachments, modifier, { modeSwitch: o?.modeSwitch === true, queued: o?.queued === true, overrules: o?.overrules || [], sendAsIs: o?.sendAsIs === true, carry: o?.carry || null, fallback: o?.fallback || null, orderAgent: o?.orderAgent, boxed: o?.queued !== true, fresh: o?.queued !== true, via: o?.via || null, why: o?.why }),
   onStop: () => stopCurrent(),
   onForceStop: () => forceStopCurrent(),
   agentCards: () => agentCards.all(),
@@ -8203,7 +8203,7 @@ setInterval(() => keepQueues(), QUEUE_KEEP_MS);
  * message goes as it was sent: its words as typed, and what went with them (`opts`: a switch's answer, a card's, the
  * answers it overrules). Used by the 409 path and by the reload restore.
  * @param {any} chat @param {any} turn
- * @param {{ text: string, attachments?: any[], holder: any, opts?: { allow?: boolean, card?: string, modeSwitch?: boolean, sendAsIs?: boolean, overrules?: import("./composer/overrule-line.js").Overruling[], carry?: string | null } }} payload
+ * @param {{ text: string, attachments?: any[], holder: any, opts?: { orderAgent?: string, allow?: boolean, card?: string, modeSwitch?: boolean, sendAsIs?: boolean, overrules?: import("./composer/overrule-line.js").Overruling[], carry?: string | null } }} payload
  */
 function armWaiting(chat, turn, payload) {
   const { text, attachments = [], holder, opts = {} } = payload;
@@ -8511,7 +8511,7 @@ function readyAway(chat, why) {
 
 /**
  * @param {string} text @param {any[]} attachments @param {string} [modifier]
- * @param {{ allow?: boolean | null, card?: string | null, modeSwitch?: boolean, sendAsIs?: boolean, queued?: boolean, overrules?: import("./composer/overrule-line.js").Overruling[], carry?: string | null, fallback?: any, replaces?: any, chat?: any, goes?: (() => void) | null, went?: (() => void) | null, boxed?: boolean, ours?: boolean, fresh?: boolean, via?: import("./composer/queue.js").SendVia | null, brief?: { block: string, view?: any } | null, continues?: number | null, why?: Refusal }} [o]  `allow`:
+ * @param {{ allow?: boolean | null, card?: string | null, modeSwitch?: boolean, sendAsIs?: boolean, queued?: boolean, orderAgent?: string, overrules?: import("./composer/overrule-line.js").Overruling[], carry?: string | null, fallback?: any, replaces?: any, chat?: any, goes?: (() => void) | null, went?: (() => void) | null, boxed?: boolean, ours?: boolean, fresh?: boolean, via?: import("./composer/queue.js").SendVia | null, brief?: { block: string, view?: any } | null, continues?: number | null, why?: Refusal }} [o]  `allow`:
  *   the person's press on the card of the call the turn waits on — Allow (true) or Deny (false), none for words; `card`:
  *   the call that card waits on, which the press answers or nothing (sessions/service.js); `modeSwitch`:
  *   the message is the permission switch answering a waiting call; `sendAsIs`: it goes past the cold-cache question, the card's answer (HarnessV4_Tasks C26); `queued`: the queue
@@ -8538,7 +8538,7 @@ function readyAway(chat, why) {
  *   this sends again (`sendAgain`), which goes on from where it failed where it can (`postTurn`'s `continues`); `why`: where
  *   the send refuses, why, kept for the caller that hands it (`Refusal`)
  */
-async function sendMessage(text, attachments, modifier, { allow = null, card = null, modeSwitch = false, sendAsIs = false, queued = false, overrules = [], carry = null, fallback = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null, why = noRefusal() } = {}) {
+async function sendMessage(text, attachments, modifier, { allow = null, card = null, modeSwitch = false, sendAsIs = false, queued = false, orderAgent: requestedOrder, overrules = [], carry = null, fallback = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null, why = noRefusal() } = {}) {
   const refuse = refuserOf(why);
   // A view-only device's page sends nothing: a send that reaches here from a door left standing is refused in its words.
   if (viewOnlyPage()) return refuse(VIEW_ONLY_WORDS, !away);
@@ -8715,6 +8715,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
       return refuse("Run on sends plain words as the chat's first message: once the chat opens there, send /workflow, /plan, /goal, /steer-fork or @names in it", true, false);
     return runOnFirst(chat, text, attachments, why);
   }
+  const orderAgent = requestedOrder || (away || chat.chainId ? chat.view?.settings?.orderAgent : composer.orderAgent());
   const ready = away ? readyAway(chat, why) : await readySession(chat, { opens: fresh, why });
   if (!ready) return false;
   chat = ready.chat;
@@ -8725,7 +8726,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   if (brief && chat.live) return refuse(BRIEF_AGAIN_LATER, !away);
   if (chat.live && !chat.live.turn.paused) {
     if (chatOf(state.currentId) !== chat) {
-      queueAdd(queueOf(chat), [{ text: typed, files: attachments, ...(overrules.length ? { overrules } : {}), ...queuedAnswer({ sendAsIs, carry, modeSwitch, allow, card }) }]);
+      queueAdd(queueOf(chat), [{ text: typed, files: attachments, ...(overrules.length ? { overrules } : {}), ...queuedAnswer({ sendAsIs, carry, modeSwitch, allow, card, orderAgent }) }]);
       return;
     }
     if (!queued && !away) toast("A turn began in this chat meanwhile — your message waits in the queue, and goes when it ends");
@@ -8992,6 +8993,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
       chainId: String(chat.chainId),
       content,
       sendId: turn.sendId,
+      orderAgent,
       allow,
       card,
       modeSwitch,
@@ -9094,7 +9096,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
     // An outside client's chat is its client's alone: nothing holds it to wait for, and the harness goes on in a fork of
     // it (its 409's `fork`, where it has a finished turn) — below.
     if (r.reply?.httpStatus === 409 && (r.reply.errorBody?.accountUnavailable === true || r.reply.errorBody?.fallbackQuestion) &&
-        !brief && !replaces && !goes && (boxed || queued)) {
+        !brief && (goes || (!replaces && (boxed || queued)))) {
       fallbackQuestion = r.reply.errorBody.fallbackQuestion;
       accountUnavailable = true;
     }
@@ -9108,7 +9110,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
       turn.status = "waiting";
       turn.error = null;
       // It waits as it was sent: its words as typed (a /flow's are Filament's once it goes), and what went with them.
-      const opts = { ...(typeof allow === "boolean" ? { allow, ...(card ? { card } : {}) } : {}), ...(modeSwitch ? { modeSwitch } : {}), ...(sendAsIs ? { sendAsIs } : {}), ...(overrules.length ? { overrules } : {}), ...(carry ? { carry } : {}), ...(Number.isInteger(continues) ? { continues } : {}) };
+      const opts = { ...(orderAgent ? { orderAgent } : {}), ...(typeof allow === "boolean" ? { allow, ...(card ? { card } : {}) } : {}), ...(modeSwitch ? { modeSwitch } : {}), ...(sendAsIs ? { sendAsIs } : {}), ...(overrules.length ? { overrules } : {}), ...(carry ? { carry } : {}), ...(Number.isInteger(continues) ? { continues } : {}) };
       const waits = { text: typed, attachments, holder, opts };
       wstore.save(String(chat.chainId), waits);
       armWaiting(chat, turn, waits);
@@ -9170,6 +9172,10 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
       noticeToast("No eligible account. Your message was kept in the other chat.", "err", {
         action: { label: "Open draft", onClick: () => void (location.hash = routeFor("task", { id: chat.chainId })) },
       });
+    }
+    if (goes) {
+      composer.backInBox(typed, attachments, overrules, chat);
+      return true;
     }
     return refuse(said, false);
   }

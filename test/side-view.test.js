@@ -234,6 +234,19 @@ test("/btw is a literal question, including model and effort words, distinct fro
   assert.deepEqual([bare.action, bare.command], ["unknown", "/btw"]);
 });
 
+test("/btw slash command sends the question's pictures to the fork", async () => {
+  const id = await newSession();
+  await turnDone(id, "first question");
+  const image = { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" } };
+  const content = [{ type: "text", text: "/btw what is shown?" }, image];
+  const r = await shim.api(at(id, "/turns"), { method: "POST", body: { content, stream: false } });
+  assert.equal(r.status, 200, await r.clone().text());
+  await r.text();
+  const last = up.received.at(-1).body.messages.at(-1);
+  assert.match(textOf(last), /what is shown/);
+  assert.deepEqual(last.content.filter((b) => b.type === "image"), [{ ...image, cache_control: { type: "ephemeral" } }]);
+});
+
 test("/btw refuses an unstarted conversation or an override before dispatch", async () => {
   const id = await newSession();
   const mark = up.received.length;

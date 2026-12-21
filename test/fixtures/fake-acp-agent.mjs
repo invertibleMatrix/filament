@@ -3532,6 +3532,7 @@ async function handle(m) {
         res(step, `${step} done`);
         q.done.push(step);
         for (const p of q.waiting.splice(0)) {
+          if (existsSync(join(gate, "lose-echo"))) return process.exit(3);
           echo(p.words);
           if (joins) q.joined.push(p.id);
           else {

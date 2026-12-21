@@ -21,7 +21,7 @@ import { overruleMark } from "./overrule-line.js";
  * `modeSwitch`, a permission switch's words answering a waiting call (a message that waited on its row, app.js
  * `armWaiting`), and `allow`, the press of Allow (true) or Deny (false) on a waiting call's card, go with it too.
  * `via`: the row of the ⌄ menu it was sent by while a turn ran, and how (`SendVia`) — the turn it starts says it.
- * @typedef {{ text: string, files: any[], overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, modeSwitch?: boolean, allow?: boolean, via?: SendVia }} QueuedMessage
+ * @typedef {{ text: string, files: any[], orderAgent?: string, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, modeSwitch?: boolean, allow?: boolean, via?: SendVia }} QueuedMessage
  */
 
 /**
@@ -202,10 +202,11 @@ export const queuedOverrules = (it) => (typeof it === "string" || !Array.isArray
  * What a queued message answers, as its send takes it — a card's question (`sendAsIs`, a switch's `carry`), a waiting
  * call's permission switch (`modeSwitch`) or its card's press (`allow`), with the call that card waits on (`card`):
  * nothing, for most. Read from a message, a waiting row's options, or what a reload kept.
- * @param {string | Record<string, any>} it @returns {{ sendAsIs?: true, carry?: string, modeSwitch?: true, allow?: boolean, card?: string }}
+ * @param {string | Record<string, any>} it @returns {{ orderAgent?: string, sendAsIs?: true, carry?: string, modeSwitch?: true, allow?: boolean, card?: string }}
  */
 export const queuedAnswer = (it) =>
   typeof it === "string" ? {} : {
+    ...(typeof it?.orderAgent === "string" && it.orderAgent ? { orderAgent: it.orderAgent } : {}),
     ...(it?.sendAsIs === true ? { sendAsIs: true } : {}),
     ...(typeof it?.carry === "string" && it.carry ? { carry: it.carry } : {}),
     ...(it?.modeSwitch === true ? { modeSwitch: true } : {}),

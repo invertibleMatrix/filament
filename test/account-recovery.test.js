@@ -43,6 +43,17 @@ test("a new goal, task update, account choice, folder or revocation cancels pend
   assert.ok(recoveryChanged(step, { meta }, step.cwd, step.cfg, { ...settings, hash: "changed" }));
 });
 
+for (const stopReason of ["refusal", "cancelled"]) test("a final message with " + stopReason + " leaves the continuation paused", () => {
+  const saved = { accountRecovery: { state: "paused", attempted: true, reason: "" } };
+  const archive = () => ({ turnMeta: () => saved, mergeTurnMeta: (_, patch) => Object.assign(saved, patch) });
+  const pending = createAccountRecovery({ archive, post: null });
+  pending.ended(step, { finished: true, n: 4, meta: {
+    accountRecoveryOf: step.source, accountChoice: { upstream: "b" }, facts: { stopReason },
+  } });
+  assert.equal(saved.accountRecovery.state, "paused");
+  assert.match(saved.accountRecovery.reason, /did not finish/);
+});
+
 test("one durable decision for duplicate notifications, a lost response and a restart", async () => {
   /** @type {any} */
   const saved = { accountRecovery: { state: "paused" } };

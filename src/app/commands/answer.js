@@ -158,7 +158,7 @@ function closeAnswer(ctx, { memory, finish, config }, rec, text, { changes, loca
   const { format, body } = ctx;
   const sit = commandSit(ctx);
   if (sit?.chainRef && memory?.recordCommandTurn) {
-    const userText = said || sit.newest || newestUserText(format, body);
+    const userText = said || ctx.pre?.commandText || sit.newest || newestUserText(format, body);
     const t = memory.recordCommandTurn(sit, { requestId: rec.id, model: body.model, userText, answerText: text, card });
     if (t) rec.memory = { ...(rec.memory || {}), chain: sit.chainRef, turn: t.n, turnId: t.turnId, command: true };
   }

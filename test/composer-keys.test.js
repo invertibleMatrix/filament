@@ -137,6 +137,18 @@ describe("A message while the agent works (HS-D72)", () => {
     assert.deepEqual(b.sent.map(([t, m, o]) => [t, m, o.queued]), [["after this", "normal", true]]);
   });
 
+  test("a queued message retains the Automatic order shown on send", async () => {
+    prefs.set("whileWorking", "wait");
+    const b = box();
+    b.c.setSessionView({ settings: { orderAgent: "codex" } });
+    b.c.setLive(true, { kind: "loop" });
+    assert.equal(b.press("after this"), true);
+    b.c.setSessionView({ settings: { orderAgent: null } });
+    b.c.setLive(false, null, "done");
+    await settle();
+    assert.deepEqual(b.sent.map(([text, , o]) => [text, o.orderAgent]), [["after this", "codex"]]);
+  });
+
   // (fails before: yes — HC-140, found in HS-6's drive: a steerable run's box said "Steer the run" while Enter queued)
   test("the box's own words say what waiting does on a run that could be steered, and follow the switch at once", () => {
     prefs.set("whileWorking", "wait");

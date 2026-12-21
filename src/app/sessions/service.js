@@ -10,7 +10,7 @@ import { agentFollowsInTurn, agentFollowsNoneWhy, agentHoldsLineInTurn, agentKey
 import { isAgentUpstream, isMachineUpstream } from "../../core/schema.js";
 import { orderFor, orderOf } from "../../core/account-priority.js";
 import { modelsLentTo } from "../../services/devices.js";
-import { fallbackRows, goesOnAfterCut } from "../../core/fallback-order.js";
+import { fallbackRows, goesOnAfterCut, isLogin } from "../../core/fallback-order.js";
 import { nameIn, CARRY_WORDS } from "../../core/context-words.js";
 import { agentTurnModel, codingAgentOf, agentModeOf, agentSessionOf, harnessRunsLoop, upstreamsOffProblem } from "../engine.js";
 import { CACHE_COLD_HEADER, COMPACTION_HEADER, EARLIER_TRY_HEADER, LINE_HEADER, SEEN_HEADER, STANDS_ON_HEADER, marksSure, standsOn, standsOnHeader } from "../../adapters/agents/compactions.js";
@@ -38,7 +38,7 @@ import { mergeRules, parseModelSuffix } from "../../core/shaping.js";
 import { sessionWindowFor } from "../../core/model-families.js";
 import { modelCapsFor, placeOfName, turnModelName } from "../../core/model-caps.js";
 import { exactRowKey } from "../../core/pricing.js";
-import { capturedOut, clientLabel, goalTokens, personTextAt, projectOf, ranOnRow, systemBriefingTokens } from "../../services/memory/brain.js";
+import { capturedOut, clientLabel, goalTokens, personTextAt, projectOf, ranOnRow, systemBriefingTokens, userTextAt } from "../../services/memory/brain.js";
 import { calibFactor } from "../../services/token-calib.js";
 import { pinHashOf } from "../../core/fold.js";
 import { textOfMessage, askLine, useLine, withoutAskLine, ownTurnText } from "../../core/messages.js";
@@ -2839,6 +2839,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   const walking = new Set();
+  const orderChanged = () => refusal(409, "The account order changed. Choose again.", { accountUnavailable: true });
   const fallbackChanged = () => refusal(409, "The chat or the Fallback order changed. Check the next model again.");
   const onOrder = (cfg, chain) => fallback && !chain.meta?.agentDevice && !chain.meta?.agentWorker &&
     (chain.meta?.fallback || fallbackRows(cfg).some((r) => r.model));
@@ -2859,8 +2860,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const inner = parseAgentModel(model.name)?.model || model.name;
     const place = placeOfName(cfg, inner);
     if ((!place && !chain.meta?.fallback) || isMachineUpstream(place?.up)) return null;
-    const typed = personTextAt({ messages: [{ role: "user", content }] }, 0);
+    const typed = userTextAt({ messages: [{ role: "user", content }] }, 0).trim();
     if (!preview && answeredHere(typed, chatCommandOf(typed, { memory, situated: memory.isOpen() }), agentSessionOf(cfg, inner))) return null;
+    if (input?.orderAgent && input.orderAgent !== orderFor(cfg, session, inner)?.agent) throw orderChanged();
     const marker = chain.meta?.fallback;
     const before = a.newestTurnN(chain.id);
     const receipt = marker ? null : a.lastReplyReceipts(chain.id);
@@ -4474,7 +4476,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // A thread's brief (core/threads.js) is Filament's to post as well: its starter's agent's words, the chat's first
     // message, never the person's nor a command of theirs. Taken only in a chat the archive links as a thread, from the
     // starter that link names, and only as Filament's one block: a message the turn would read a word of as the
-    // person's (`personTextAt`, which a chat command is read from too) is refused. A brief whose turn failed is taken
+    // person's (`personTextAt`) is refused. A brief whose turn failed is taken
     // again (the page's Retry): the chat's turns are briefs with no reply. Another machine's agents' chat started as the
     // thread of a chat on their machine (`agentLead`, http/admin/sessions.js) takes its brief from that chat, by its id there.
     const threading = by === "thread";
@@ -4584,10 +4586,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const direct = owedMove.question?.direct || 0;
       carriedWords = { start, end: content.length, ...(start + direct < content.length && { direct, skip: relayedWords(STEERING_HEAD, [""]).length }) };
     }
-    // A command read as the turn reads one below (`typedCommand`), whichever engine answers: refused before anything moves.
+    // Read the person's original blocks before composition. Reminder and memory tags here are literal words,
+    // including any restrictions on a command. Memory's reading strips them for outside clients.
+    const commandText = who.person ? userTextAt({ messages: [{ role: "user", content }] }, 0).trim() : "";
     if (!commands) {
-      const said = personTextAt({ messages: [{ role: "user", content }] }, 0);
-      if (chatCommandOf(said, { memory, situated: memory.isOpen() }) || parseStatusCommand(said.trim()) || parseAgentCommand(said.trim()))
+      if (chatCommandOf(commandText, { memory, situated: memory.isOpen() }) || parseStatusCommand(commandText) || parseAgentCommand(commandText))
         throw refusal(400, "another machine's agents send a chat words: Filament's chat commands are the person's, typed here");
     }
     // A `/set` or an `/unset` that lets the agent do more unasked is a press (commands/settings.js `setAsksLess`): this
@@ -4595,7 +4598,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // So is an `@mem confirm` or `@mem correct` that makes an Always allow (commands/mem.js `memAsksLess`), as the
     // Memory page's rows are: what a row refuses unpressed, the same act typed as chat words is refused here.
     if (unpressed) {
-      const typed = chatCommandOf(personTextAt({ messages: [{ role: "user", content }] }, 0), { memory, situated: memory.isOpen() });
+      const typed = chatCommandOf(commandText, { memory, situated: memory.isOpen() });
       if ((typed?.kind === "settings" && setAsksLess(typed.cmd)) || (typed?.kind === "mem" && memAsksLess(memory, typed.cmd))) throw refusal(403, unpressed, { press: true });
     }
     if (input?.settingsPatch && typeof input.settingsPatch === "object" && Object.keys(input.settingsPatch).length)
@@ -4768,8 +4771,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // handoff's t220: it went at once on the history being compacted away, and the summary paid for was thrown away).
       // Its stop ends the wait; the compaction goes on. A command Filament answers itself reaches no model: it is
       // answered at once.
-      const typedFirst = commands ? personTextAt({ messages: [{ role: "user", content }] }, 0) : "";
-      const answersItself = !!typedFirst && answeredHere(typedFirst, chatCommandOf(typedFirst, { memory, situated: memory.isOpen() }), agentSessionOf(cfg, inner));
+      const answersItself = commands && !!commandText && answeredHere(commandText, chatCommandOf(commandText, { memory, situated: memory.isOpen() }), agentSessionOf(cfg, inner));
       for (let room = answersItself ? null : roomMaking(chain.id); room; room = roomMaking(chain.id)) {
         roomWaits.add(live);
         try {
@@ -4791,6 +4793,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const moving = movingOn ? agentHold?.(movingOn) : null;
       if (moving) await waitForAgentMove(chain, lock, live, moving);
       const all = archive().turnBodies(chain.id);
+      if (Number.isInteger(input?.continues)) {
+        const prior = all.find(t => t.n === input.continues)?.meta;
+        if (prior?.deliveryFailed === "unknown" || prior?.accountRecovery || prior?.accountRecoveryOf || (prior?.accountChoice && prior.failed))
+          throw refusal(409, "Review the interrupted work and send only what remains in a new message.");
+      }
       if (recovering) {
         const current = chainOf(chain.id);
         const hold = recoveryHold(current);
@@ -4806,7 +4813,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         const last = all.length ? all[all.length - 1] : null;
         const cut = !!last && cutOffBefore(last, bootAt);
         if (!last || last.final || !(cut || last.meta?.failed)) throw refusal(409, NOTHING_TO_RESUME);
-        if (!cut && !last.work?.length) {
+        if (!cut && !last.work?.length && !last.meta?.failed?.text) {
           const blocks = messageBlocks(last.user);
           carriedWords = personBlocksOf(last) || (TURN_BY[byOfTurn(last)].person ? { start: 0, end: blocks.length } : null);
           content = [...blocks, { type: "text", text: RESUME_LINE }];
@@ -4835,19 +4842,26 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // compacted at its start nor stopped for size below (HarnessV3-Launch LD-D6). `/status`, `/cost` and `/help`
       // are answered in every chat the harness opens — an API model's by the stage, a coding agent's by its own turn.
       const typed = personTextAt({ messages: [{ role: "user", content }] }, 0);
-      const own = chatCommandOf(typed, { memory, situated: memory.isOpen() });
+      const own = chatCommandOf(commandText, { memory, situated: memory.isOpen() });
       let agentUp = agentSessionOf(cfg, inner);
-      // A coding agent's session also has Filament's agent commands (`/compact`, `/sessions`…, commands/acp.js): none
-      // reaches the agent's model as a message.
-      const typedCommand = answeredHere(typed, own, agentUp);
+      const typedCommand = answeredHere(commandText, own, agentUp);
+      // /resume stays a command, but attaching asks this coding agent for a recap on an eligible login.
+      const cmd = agentUp && typedCommand ? parseAgentCommand(commandText) : null;
+      const needsAccount = !typedCommand || (cmd?.[1].toLowerCase() === "resume" && !!cmd[2]);
       // Resolve the account while this chat holds the turn, before measuring
       // history or asking about migration. Only this chat can opt itself in.
-      const ordered = step?.login ? { agent: agentKey(findUpstream(cfg, step.login)), order: [step.login] } : orderFor(cfg, settings.layers.session, inner);
+      const active = orderFor(cfg, settings.layers.session, inner);
+      // A page still showing Automatic must not silently send on the ordinary route after the order is removed.
+      if (!step && needsAccount && input?.orderAgent && input.orderAgent !== active?.agent) throw orderChanged();
+      // A named backup alone still puts the primary login under the order's spending rules.
+      const login = step?.login || (typedCommand && needsAccount && !active && agentUp && isLogin(cfg, agentUp) &&
+        settings.layers.session.model?.fallbackOrder && onOrder(cfg, chain) ? agentUp : null);
+      const ordered = login ? { agent: agentKey(findUpstream(cfg, login)), order: [login] } : active;
       const automatic = ordered?.agent;
       /** @type {import("./account-route.js").AccountRoute | null} */
       let selected = null;
       let origin = null;
-      if (automatic && !typedCommand && commands && !chain.meta?.agentWorker && !chain.meta?.agentDevice) {
+      if (automatic && needsAccount && commands && !chain.meta?.agentWorker && !chain.meta?.agentDevice) {
         if (owedMove) throw refusal(409, "The account choice changed during a handoff. Review the pending message before sending it again.");
         if (!accountRoute || parseAgentModel(model)) throw refusal(409, "Pick a local coding agent for automatic accounts.");
         origin = accountOrigin(chain, viewed);
@@ -4869,12 +4883,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
             const current = chainOf(chain.id);
             const next = settingsBase(current).resolved;
             if (recovering && (recoveryHold(current) || recoveryChanged(recovering, current, cwdOf(current), config.get(), next))) return false;
-            return next.hash === settings.hash && (step?.login ? cfg === config.get() : orderFor(config.get(), next.layers.session, inner)?.agent === automatic);
+            return next.hash === settings.hash && (login ? cfg === config.get() : orderFor(config.get(), next.layers.session, inner)?.agent === automatic);
           },
         });
         selected = choice.route;
         if (!selected) {
-          const unavailable = !recovering && choice.selection?.rows?.length;
+          const unavailable = !recovering && !live.cancel.signal.aborted;
           throw refusal(409, choice.error || "No eligible account.", unavailable ? { accountUnavailable: true } : {});
         }
         if (send.account && send.account !== selected.upstream) throw refusal(409, "The account changed while preparing this message. Choose again.");
@@ -6121,6 +6135,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         body: c.body,
         notes: [],
         api: "session",
+        commandText,
         responsesBody: null,
         headers: {
           "x-filament-chain": chain.id,
@@ -6378,7 +6393,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
             why: marker.why, way: stamp.carriedBy?.way || c.report.form } });
         }
       }
-      if (owedMove?.carrying?.length && endedWithReply(live, mine) && !mine.at(-1)?.meta?.failed) {
+      if (owedMove?.carrying?.length && !pre.switching?.reserved?.unconfirmed && endedWithReply(live, mine) && !mine.at(-1)?.meta?.failed) {
         a.mergeTurnMeta(mine[0].id, { receivedSteers: owedMove.carrying.map((m) => m.id) });
         owedMove.answered = true;
       }
@@ -9060,11 +9075,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // An account is chosen before the record closes. Only the record itself can settle the turn's usage.
     const accountOf = (t) => {
       const { accountChoice: choice, accountRecovery, accountRecoveryOf } = t.meta || {};
+      // Older turns can record unknown delivery without a recovery receipt. Suppress Retry on those too.
+      const recovery = accountRecovery || (t.meta?.deliveryFailed === "unknown" ? {
+        state: "paused", from: choice?.upstream || t.meta?.facts?.upstream || t.model, at: t.startedAt,
+        reason: "Delivery was not confirmed.",
+      } : null);
       return {
         ...(choice ? { accountChoice: { agent: choice.agent, upstream: choice.upstream, billing: choice.billing,
           ...(choice.from ? { from: choice.from, reason: choice.reason } : {}) } } : {}),
         ...(t.meta?.fallbackMove ? { fallbackMove: t.meta.fallbackMove } : {}),
-        ...(accountRecovery ? { accountRecovery } : {}),
+        ...(recovery ? { accountRecovery: recovery } : {}),
         ...(accountRecoveryOf ? { accountRecoveryOf } : {}),
       };
     };

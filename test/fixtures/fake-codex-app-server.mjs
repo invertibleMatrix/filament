@@ -25,6 +25,7 @@
 //   ~fail-tool       the same after a completed command, with no answer text
 //   ~fail-compact    the same after Codex compacted its context at the turn's start, with nothing else done
 //   ~fail-read       the same after a file read with a confirmed result
+//   ~error-read      the same read followed by a server error instead of a limit
 //   ~fail-ps         the same after a PowerShell file read
 //   ~fail-bash       the same after a Bash file read
 //   ~fail-effect     the same after a command with an external effect labelled as a read
@@ -1101,15 +1102,15 @@ async function play(threadId, turnId, text) {
     await say(threadId, turnId, `the sub-agent's decision: ${JSON.stringify(decision)}`);
     return end(threadId, turnId, "completed");
   }
-  if (script === "fail" || script === "fail-unsaid" || script === "fail-spent" || script === "fail-calls" || script === "fail-tool" || script === "fail-open" || script === "fail-edit" || script === "fail-read" || script === "fail-effect" || script === "fail-ps" || script === "fail-bash" || script === "fail-compact") {
+  if (script === "fail" || script === "fail-unsaid" || script === "fail-spent" || script === "fail-calls" || script === "fail-tool" || script === "fail-open" || script === "fail-edit" || script === "fail-read" || script === "error-read" || script === "fail-effect" || script === "fail-ps" || script === "fail-bash" || script === "fail-compact") {
     if (script === "fail-compact") {
       whole(threadId, turnId, { type: "contextCompaction", id: `cmp_f_${randomUUID().slice(0, 8)}` });
       notify("thread/compacted", { threadId, turnId });
     }
-    if (["fail-read", "fail-effect", "fail-ps", "fail-bash"].includes(script)) {
+    if (["fail-read", "error-read", "fail-effect", "fail-ps", "fail-bash"].includes(script)) {
       const cmd = script === "fail-ps" ? "powershell.exe -Command 'Get-Content notes.txt'" :
         script === "fail-bash" ? "/bin/bash -lc 'cat notes.txt'" :
-        script === "fail-read" ? "cat notes.txt" : "powershell.exe -Command 'npm run deploy'";
+        script === "fail-read" || script === "error-read" ? "cat notes.txt" : "powershell.exe -Command 'npm run deploy'";
       await command(threadId, turnId, { type: "commandExecution", id: "read_before_limit", command: cmd, cwd: ".", status: "completed", commandActions: [{ type: "read", path: "notes.txt", command: cmd }], aggregatedOutput: "note amber", exitCode: 0, durationMs: 2 });
     }
     if (script === "fail-open") {
@@ -1134,7 +1135,8 @@ async function play(threadId, turnId, text) {
       usage(threadId, turnId, 1000, 800, 20);
       usage(threadId, turnId, 1500, 1200, 30);
     }
-    const error = { message: "You've hit your usage limit.", codexErrorInfo: "usageLimitExceeded", additionalDetails: null };
+    const error = script === "error-read" ? { message: "Internal server error", codexErrorInfo: "internalServerError", additionalDetails: null } :
+      { message: "You've hit your usage limit.", codexErrorInfo: "usageLimitExceeded", additionalDetails: null };
     notify("error", { threadId, turnId, error, willRetry: false });
     return end(threadId, turnId, "failed", script === "fail-unsaid" ? null : error);
   }
@@ -1662,6 +1664,7 @@ async function handle(msg) {
       if (turn.stopping && turn.refusesAtStop) return refuse(-32600, "no active turn to steer");
       const words = (p.input || []).filter((/** @type {any} */ i) => i.type === "text").map((/** @type {any} */ i) => i.text).join("\n");
       seen("prompt", p.threadId, { text: words, running: true });
+      if (words.includes("~lostreceipt")) return refuse(-32603, "lost reply after delivery");
       const pictures = (p.input || []).filter((/** @type {any} */ i) => i.type === "image" && /^data:image\/[a-z]+;base64,/.test(String(i.url || ""))).length;
       reply({ turnId: turn.id });
       return turn.onSteer?.(words || note || "", pictures);

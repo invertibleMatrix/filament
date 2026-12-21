@@ -131,6 +131,7 @@ import { join } from "node:path";
  * @property {(id: number, pick?: (m: SteerMessage) => boolean) => SteerMessage[]} claim  hand the reserved notes to that step once, pending acknowledgement
  * @property {(id: number) => string[]} release  the wire already uses the chosen model, resume ordinary delivery
  * @property {() => boolean} sending  a person's message has gone out and the recipient has yet to answer
+ * @property {(m: SteerMessage) => void} refused  the recipient explicitly declined the message, so it can be sent again
  * @property {(m: SteerMessage) => boolean} handing  a peeked message a coding agent's turn hands to its agent now
  *   (HarnessV4_Tasks C34): said on the run (`steer-sent`) the first time, and from here the developer can no longer
  *   change it or take it back; false when it is no longer queued
@@ -415,6 +416,9 @@ const TYPED_FROM = new Set(["harness", "chat"]);
  * @param {{ from?: string }} m
  */
 export const typedByDeveloper = (m) => m?.from == null || m.from === "" || TYPED_FROM.has(String(m.from));
+
+/** @param {{ queue: SteerMessage[], handed: Set<string> }} entry */
+const sending = (entry) => entry.queue.some((m) => m.kind === "note" && typedByDeveloper(m) && entry.handed.has(m.id));
 /**
  * A message of the developer's that still waits on a run, to change or take back (HarnessV4_Tasks C34): a note or a
  * veto they typed, still queued, that a coding agent's turn has not handed to its agent. Else why not, in words; `gone`
@@ -1903,7 +1907,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       // A move goes on in another run. Take the final edited notes here, including arrivals during shutdown.
       const move = entry.move;
       entry.move = null;
-      if (move && entry.destination?.id === move.id && status === "done" && !entry.stopper.signal.aborted && !entry.forcer.signal.aborted) {
+      const inFlight = sending(entry);
+      if (move && !inFlight && entry.destination?.id === move.id && status === "done" && !entry.stopper.signal.aborted && !entry.forcer.signal.aborted) {
         const going = entry.queue.filter((m) => m.destination?.id === move.id);
         if (going.length && !going.some((m) => entry.handed.has(m.id) || m.aside)) {
           entry.queue = entry.queue.filter((m) => !going.includes(m));
@@ -1915,10 +1920,12 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       // the summary counts it, so the sender is never left wondering whether it was heard (§4.6).
       if (entry.queue.length) {
         const unread = entry.queue.splice(0, entry.queue.length);
-        const ordinary = unread.filter((m) => !m.destination);
+        // An unacknowledged send may already have arrived. Neither it nor a later note may be retried automatically.
+        const held = unread.filter((m) => m.destination || (typedByDeveloper(m) && (entry.handed.has(m.id) || (inFlight && m.kind === "note"))));
+        const ordinary = unread.filter((m) => !held.includes(m));
         if (ordinary.length) events.publish(`run:${runId}`, { type: "steer-unread", ids: ordinary.map((m) => m.id), kinds: ordinary.map((m) => m.kind) });
         for (const uncertain of [false, true]) {
-          const ids = unread.filter((m) => m.destination && entry.handed.has(m.id) === uncertain).map((m) => m.id);
+          const ids = held.filter((m) => entry.handed.has(m.id) === uncertain).map((m) => m.id);
           if (ids.length) events.publish(`run:${runId}`, { type: "steer-return", ids, uncertain });
         }
         summary = { ...(summary && typeof summary === "object" ? summary : {}), unreadSteer: unread.length };
@@ -2461,7 +2468,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       // nothing waiting wakes on it.
       /** @param {SteerMessage} m */
       const readable = (m) => !m.aside && !m.destination;
-      const queued = () => entry.queue.filter(readable);
+      // A send awaiting its receipt still counts as work in progress (list), but cannot wake another sender.
+      const queued = () => entry.queue.filter((m) => readable(m) && !entry.handed.has(m.id));
       /** The run ended, or a Force stop ends it: whatever waits for a message stops waiting. */
       const ending = () => entry.meta.endedAt != null || entry.forcer.signal.aborted;
       /** @param {(m: SteerMessage) => boolean} [pick] */
@@ -2469,7 +2477,12 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         if (!entry.queue.length) return [];
         /** @type {SteerMessage[]} */
         const out = [];
-        for (let i = 0; i < entry.queue.length; ) if (readable(entry.queue[i]) && (!pick || pick(entry.queue[i]))) out.push(...entry.queue.splice(i, 1)); else i++;
+        const inFlight = sending(entry);
+        for (let i = 0; i < entry.queue.length; ) {
+          const m = entry.queue[i];
+          if (readable(m) && !entry.handed.has(m.id) && !(inFlight && m.kind === "note" && typedByDeveloper(m)) && (!pick || pick(m))) out.push(...entry.queue.splice(i, 1));
+          else i++;
+        }
         if (!out.length) return [];
         events.publish(`run:${runId}`, { type: "steer-read", ids: out.map((m) => m.id), kinds: out.map((m) => m.kind) });
         return out;
@@ -2532,7 +2545,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
           });
         },
         peek: (pick) => queued().find(pick) || null,
-        list: (pick) => queued().filter(pick),
+        list: (pick) => entry.queue.filter(readable).filter(pick),
         follow: (target, applied, receive) => {
           if (ending()) return;
           entry.move = target && receive ? { id: target.id, receive } : null;
@@ -2549,7 +2562,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
           if (notes.length) events.publish(`run:${runId}`, { type: "steer-target", ids: notes.map((m) => m.id), destination: entry.destination });
         },
         release: (id) => {
-          if (entry.applied !== id || ending() || entry.stopper.signal.aborted) return [];
+          if (entry.applied !== id || ending() || entry.stopper.signal.aborted || sending(entry)) return [];
           entry.applied = undefined;
           const notes = entry.queue.filter((m) => m.destination?.id === id && !entry.handed.has(m.id));
           for (const m of notes) delete m.destination;
@@ -2560,9 +2573,9 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
           }
           return ids;
         },
-        sending: () => entry.queue.some((m) => m.kind === "note" && typedByDeveloper(m) && entry.handed.has(m.id)),
+        sending: () => sending(entry),
         claim: (id, pick) => {
-          if (ending() || entry.stopper.signal.aborted || (entry.destination?.id !== id && entry.applied !== id)) return [];
+          if (ending() || entry.stopper.signal.aborted || sending(entry) || (entry.destination?.id !== id && entry.applied !== id)) return [];
           entry.applied = undefined;
           const notes = [];
           for (const m of entry.queue) {
@@ -2584,11 +2597,20 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
           events.publish(`run:${runId}`, { type: "steer-sent", ids: [m.id] });
           return true;
         },
+        refused: (m) => {
+          if (!entry.queue.includes(m) || !entry.handed.delete(m.id)) return;
+          if (entry.destination && typedByDeveloper(m) && m.kind === "note") {
+            m.destination = entry.destination;
+            events.publish(`run:${runId}`, { type: "steer-target", ids: [m.id], destination: m.destination });
+          }
+          for (const wake of [...entry.waiters]) wake();
+        },
         took: (m, { after = false } = {}) => {
           const i = entry.queue.indexOf(m);
           if (i < 0) return false;
           entry.queue.splice(i, 1);
           events.publish(`run:${runId}`, { type: "steer-read", ids: [m.id], kinds: [m.kind], ...(after ? { after: true } : {}) });
+          for (const wake of [...entry.waiters]) wake();
           return true;
         },
         /** Aborts the moment a `stop` steer lands: the loop passes it to the model call, the hands and its foreground

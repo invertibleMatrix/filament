@@ -7,6 +7,7 @@ import { diffFiles } from "../../adapters/git/changes.js";
 import { folderKey } from "../../adapters/git/discover.js";
 import { snapshotTree } from "../../adapters/git/snapshot.js";
 import { goesOnAfterCut } from "../../core/fallback-order.js";
+import { refusedOn } from "../../core/turn-facts.js";
 
 /** @typedef {NonNullable<import("./account-route.js").AccountRoute["work"]>} Work
  * @typedef {{ source: number, n: number, from: string, tried: import("../../core/account-priority.js").Attempt[],
@@ -133,8 +134,10 @@ export function createAccountRecovery({ archive, post }) {
     },
     /** @param {Continuation} step @param {any} turn */
     ended(step, turn) {
-      const to = turn?.meta?.accountChoice?.upstream;
-      if (turn?.finished && turn.meta.accountRecoveryOf === step.source && !turn.meta.failed && to && to !== step.from)
+      const meta = turn?.meta;
+      const to = meta?.accountChoice?.upstream;
+      if (turn?.finished && meta?.accountRecoveryOf === step.source && !meta.failed && !meta.stopped &&
+          !refusedOn(meta) && meta.facts?.stopReason !== "cancelled" && to && to !== step.from)
         mark(step.source, { state: "continued", to, turn: turn.n, reason: "" }, step.changed);
       else mark(step.source, { reason: "The continuation did not finish. Check its work before continuing." }, step.changed);
     },

@@ -21,6 +21,7 @@
  * @property {any} body
  * @property {string[]} notes  what the front door changed, for the record
  * @property {"responses" | "session"} api
+ * @property {string} [commandText]  the session's literal input before composition, empty on a turn of Filament's
  * @property {any} responsesBody  the original Responses request, for a passthrough to a Responses upstream (Responses only)
  * @property {import("../../core/wire/responses.js").Source[]} [responsesSources]  where the chat body's person and tool
  *   messages came from in `responsesBody.input`: what memory adds to them rides those items to a passthrough
@@ -129,7 +130,7 @@
  * at while it runs (service.js `switchWeights`); `read` answers null while it holds nothing yet.
  * @typedef {{ now: () => TurnSwitchTo | null, asked: () => boolean, switched: (id: number) => boolean, cannot: (id: number, why: string) => boolean,
  *   agentPrompt?: (before: object | null, current: object) => number,
- *   reserved?: { upstream: string | null, pictures: boolean }, attach?: (mailbox: import("../../services/runs.js").Mailbox) => void,
+ *   reserved?: { upstream: string | null, pictures: boolean, unconfirmed?: boolean }, attach?: (mailbox: import("../../services/runs.js").Mailbox) => void,
  *   moving?: (id: number) => string | null, soFar?: (read: () => SwitchSoFar | null) => void }} SwitchHook
  */
 

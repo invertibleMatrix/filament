@@ -3504,7 +3504,12 @@ export class CodexBridge extends TurnBridge {
             ...images.map((p) => ({ type: "image", url: `data:${p.mediaType};base64,${p.data}` })),
           ];
           // No clock, and a stop does not end the wait: the words went, and whether Codex took them is its answer.
-          await proc.request("turn/steer", { threadId, input, expectedTurnId });
+          try {
+            await proc.request("turn/steer", { threadId, input, expectedTurnId });
+          } catch (e) {
+            if (definiteRefusal(e)) return false;
+            throw e;
+          }
           return true;
         }),
       };

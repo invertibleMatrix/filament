@@ -4,6 +4,7 @@
 // or one chart, at most three rows then "+N more" (§5.3) — and its back gives the rest. Their figures are
 // lib/overview.js's, the chat's changes the page's read (`chatChanges`); a widget never fetches.
 import { h } from "../../lib/dom.js";
+import { goalPreviewEl } from "../conversation/cards.js";
 import { activityOf, compactionsOf, foldColumns, modelsOf, tokensOf } from "../lib/overview.js";
 import { compactionFacts, compactionWords } from "../lib/labels.js";
 import { prettyModel } from "../lib/families.js";
@@ -267,15 +268,20 @@ export function goalWidget(ctx) {
       const p = progress();
       return [
         g ? group(h, row(h, { label: "Goal", sub: g.status || "active", value: g.drive?.words || "" }), row(h, { label: String(g.text || "") })) : note(h, "No goal set. /goal and a few words sets one."),
+        g?.slice ? row(h, { label: "Scope", sub: g.slice }) : null,
+        g?.warning ? note(h, g.warning) : null,
+        g?.instructions ? goalPreviewEl(h, g.instructions) : null,
         p.all ? group(h, ...list().slice(0, 6).map((x) => row(h, { label: String(x.text || ""), value: x.status === "done" ? "done" : x.status === "doing" ? "doing" : "" }))) : null,
       ].filter(Boolean);
     },
     actions: () => {
       const g = goal();
-      if (!g) return [];
+      if (!g || (g.status !== "proposed" && g.status !== "active")) return [];
+      const revision = g.revision;
       return [
-        g.status === "proposed" ? h("button", { class: "primary sm", type: "button", onclick: () => ctx.command("/goal accept") }, "Accept") : null,
-        h("button", { class: "ghost sm", type: "button", title: "Clear the goal", onclick: () => ctx.command("/goal abandon") }, "Clear"),
+        !revision || !g.instructions ? h("button", { class: "ghost sm", type: "button", onclick: () => ctx.command("/goal status") }, "Review goal") : null,
+        g.status === "proposed" && revision && g.instructions ? h("button", { class: "primary sm", type: "button", onclick: () => ctx.command(`/goal accept @${revision}`) }, "Accept") : null,
+        revision ? h("button", { class: "ghost sm", type: "button", title: "Clear the goal", onclick: () => ctx.command(`/goal abandon @${revision}`) }, "Clear") : null,
       ];
     },
     link: () => (list().length ? { label: "Open the plan", onClick: () => ctx.openView?.("plan") } : null),

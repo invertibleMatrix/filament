@@ -3142,7 +3142,7 @@ test("a send takes the header's other folder to a new chat for the person's new 
   };
   for (const [way, o] of Object.entries(ways)) assert.equal(await sendMessage("go on", [], "normal", o), false, way);
   assert.deepEqual(Object.keys(ways).filter((_, i) => seen[i]), ["the box"]);
-  assert.match(APP_SRC, /onSend: \(text, attachments, modifier, o\) => sendMessage\(text, attachments, modifier, \{ modeSwitch: o\?\.modeSwitch === true, queued: o\?\.queued === true, overrules: o\?\.overrules \|\| \[\], sendAsIs: o\?\.sendAsIs === true, carry: o\?\.carry \|\| null, fallback: o\?\.fallback \|\| null, boxed: o\?\.queued !== true, fresh: o\?\.queued !== true, via: o\?\.via \|\| null, why: o\?\.why \}\),/, "the box's own send, not the queue's, is fresh");
+  assert.match(APP_SRC, /onSend: \(text, attachments, modifier, o\) => sendMessage\(text, attachments, modifier, \{ modeSwitch: o\?\.modeSwitch === true, queued: o\?\.queued === true, overrules: o\?\.overrules \|\| \[\], sendAsIs: o\?\.sendAsIs === true, carry: o\?\.carry \|\| null, fallback: o\?\.fallback \|\| null, orderAgent: o\?\.orderAgent, boxed: o\?\.queued !== true, fresh: o\?\.queued !== true, via: o\?\.via \|\| null, why: o\?\.why \}\),/, "the box's own send, not the queue's, is fresh");
 });
 
 describe("two tabs on one chat: a turn's number is the session's", () => {
