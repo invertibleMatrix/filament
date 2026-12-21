@@ -212,6 +212,7 @@ export function renderProviders(body, cb = {}, io = {}) {
 
   /** @param {string | null} id */
   function go(id) {
+    if (id && id !== open) pages.get(id)?.rows.reopen();
     open = id;
     paint();
     root.scrollIntoView?.({ block: "start" });
@@ -948,8 +949,11 @@ export function renderProviders(body, cb = {}, io = {}) {
     // field was kept on leaving it) has it again in the new page.
     const active = /** @type {any} */ (globalThis.document?.activeElement);
     const label = active && root.contains?.(active) ? active.getAttribute?.("aria-label") : null;
+    // The models section is shared between paints. Reattaching it loses an edit in progress.
+    if (u && next.length === placed.length && root.contains?.(pages.get(u.id).rows.el)) {
+      next.forEach((node, i) => { if (node !== placed[i]) placed[i].replaceWith(node); });
+    } else root.replaceChildren(...next);
     placed = next;
-    root.replaceChildren(...next);
     if (label) /** @type {any} */ (root.querySelector?.(`[aria-label="${String(label).replace(/["\\]/g, "\\$&")}"]`))?.focus?.();
   }
 

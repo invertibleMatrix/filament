@@ -1358,6 +1358,7 @@ button.mcps-name:hover { color: var(--aq-accent); text-decoration: underline; te
 /* A provider's models, or a coding agent's (lib/model-rows.js): one row per model as the picker shows it. Its name and
    what it can do stack in one column; window, price, 30 days and its buttons sit in their own. */
 .mrows { container: mrows / inline-size; display: flex; flex-direction: column; gap: 8px; }
+.mrows-parts { display: contents; }
 .mrows-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mrows-head .grow { flex: 1; }
 .mrows-count { font-size: var(--text-ui-sm); color: var(--aq-label-2); }

@@ -253,7 +253,7 @@ export async function openModelPricing(o) {
  *   `subscribe`: the events stream, for a provider's list found by a save's discovery (`models-discovered`); `backups`:
  *   every model's backups, on a provider's page (a coding agent's card has none)
  * @param {ModelRowsIO} [io]
- * @returns {{ el: HTMLElement, paint: () => void }}
+ * @returns {{ el: HTMLElement, paint: () => void, reopen: () => void }}
  */
 export function createModelRows(o, io = {}) {
   const m = io.h || h;
@@ -263,6 +263,8 @@ export function createModelRows(o, io = {}) {
   const loadCaps = capsLoader(call, { families: true });
   const el = m("div", { class: "mrows", "data-upstream": o.id });
   let filter = "";
+  // A tick changes its mark in place. Re-rank on open, filter or discovery, before limiting the list.
+  const ranks = new Map();
   let showAll = false;
   let adding = false;
   let refreshing = false;
@@ -287,10 +289,16 @@ export function createModelRows(o, io = {}) {
   const search = /** @type {any} */ (m("input", { class: "zc-input mrows-filter", type: "search", placeholder: "Filter", spellcheck: "false" }));
   search.oninput = () => {
     filter = low(search.value.trim());
+    ranks.clear();
     paint();
   };
-  /** @type {any} */
-  let addBox = null;
+  const count = m("span", { class: "mrows-count" });
+  const controls = m("div", { class: "mrows-parts" });
+  const head = m("div", { class: "mrows-head" }, count, m("span", { class: "grow" }), search, controls);
+  const results = m("div", { class: "mrows-parts" });
+  const entry = m("div", { class: "mrows-parts" });
+  const actions = m("div", { class: "mrows-acts" });
+  let mounted = false;
 
   const models = (force = false) => {
     if (force || !modelsP) modelsP = call(`/models${force ? "?refresh=1" : ""}`).catch((e) => ({ models: [], upstreams: {}, error: errText(e) }));
@@ -348,6 +356,7 @@ export function createModelRows(o, io = {}) {
     const u = o.state.get(o.id);
     const my = ++seq;
     if (!u) {
+      mounted = false;
       el.replaceChildren(m("p", { class: "mrows-quiet" }, o.state.failed() || "Reading its models…"));
       return;
     }
@@ -371,7 +380,13 @@ export function createModelRows(o, io = {}) {
     const hidable = (/** @type {any} */ x) => x.source !== "route";
     const isHidden = (/** @type {any} */ x) => hidable(x) && hidden.has(low(x.name));
     /** @type {any[]} */
-    const fams = cr.families || [];
+    const fams = [...(cr.families || [])];
+    for (const f of fams) if (!ranks.has(f.id)) {
+      const can = f.members.filter(hidable);
+      const off = can.filter(isHidden).length;
+      ranks.set(f.id, !off ? 0 : off === can.length ? 2 : 1);
+    }
+    fams.sort((a, b) => ranks.get(a.id) - ranks.get(b.id));
     const chat = fams.filter((f) => f.kind !== "other");
     const other = fams.filter((f) => f.kind === "other");
     const allIds = fams.flatMap((f) => f.members);
@@ -573,12 +588,12 @@ export function createModelRows(o, io = {}) {
 
     search.setAttribute("aria-label", `Filter ${who}'s models`);
     lastSaw = { listedLow, notListed };
-    const head = m("div", { class: "mrows-head" },
-      m("span", { class: "mrows-count" }, chat.length ? `${shownCount} of ${chat.length} in the picker` : ""),
-      m("span", { class: "grow" }),
-      chat.length > 8 ? search : null,
+    count.replaceChildren(chat.length ? `${shownCount} of ${chat.length} in the picker` : "");
+    search.classList.toggle("hidden", chat.length <= 8 && !filter);
+    controls.replaceChildren(...[
       allIds.length > 1 ? btn(m, "Hide all", "ghost", () => void keep({ hiddenModels: [...new Set([...(info.all || []), ...allIds.filter(hidable).map((/** @type {any} */ x) => x.name)].filter(Boolean))] }, `Every model of ${who} is out of the picker: tick the few you want`), { title: "Take every model out of the picker, then tick the few you want" }) : null,
-      hiddenCount ? btn(m, `Show all (${hiddenCount} out)`, "ghost", () => void keep({ hiddenModels: [] }, `Every model of ${who} is in the picker`)) : null);
+      hiddenCount ? btn(m, `Show all (${hiddenCount} out)`, "ghost", () => void keep({ hiddenModels: [] }, `Every model of ${who} is in the picker`)) : null,
+    ].filter(Boolean));
     const cols = m("div", { class: "mrow is-head", "aria-hidden": "true" },
       m("span", {}), m("span", {}, "Model · what it can do"),
       m("div", { class: "mrow-figs" }, m("span", { class: "mrow-fig" }, "Window"), m("span", { class: "mrow-fig" }, agent ? "Billed" : "List price, in / out"), anyUse ? m("span", { class: "mrow-fig" }, "30 days") : null,
@@ -596,8 +611,11 @@ export function createModelRows(o, io = {}) {
           })))
       : null;
 
-    el.replaceChildren(...[
-      head,
+    if (!mounted) {
+      el.replaceChildren(head, results, entry, actions);
+      mounted = true;
+    }
+    results.replaceChildren(...[
       why ? m("p", { class: `mrows-why${info.error || cr.error ? " is-bad" : ""}` }, why) : null,
       cr.errors?.length ? m("p", { class: "mrows-why is-bad" }, `Its model rows have problems a save would refuse: ${cr.errors.join("; ")}`) : null,
       // Why the models its API key can use beyond its own list were not asked for, or did not come (`keyNote`): its own
@@ -608,13 +626,12 @@ export function createModelRows(o, io = {}) {
       filter && !shown.length ? m("p", { class: "mrows-hint" }, `No model of ${who} matches “${filter}”.`) : null,
       otherBox,
       gone?.length ? m("p", { class: "mrows-why" }, `Gone from ${who}'s list at the last Refresh: ${gone.slice(0, 8).join(", ")}${gone.length > 8 ? ` and ${gone.length - 8} more` : ""}.`) : null,
-      adding ? (addBox ||= addRow()) : null,
-      m("div", { class: "mrows-acts" },
-        adding ? null : btn(m, "Add a model by name", "outline", () => { adding = true; addBox = null; paint(); }, { html: ICONS.plus }),
-        // A coding agent's card asks for its models from its models line (settings/agents.js): one refresh, not two
-        // (the owner's settings cleanup of 11-09).
-        agent ? null : btn(m, refreshing ? "Asking…" : "Refresh list", "outline", () => void refresh(fams, u), { disabled: refreshing, title: `Ask ${who} for its model list again` }),
-        m("span", { class: "mrows-hint" }, `${PING_SAYS}${hiddenCount ? ` ${hiddenCount} id${hiddenCount === 1 ? " is" : "s are"} out of the picker.` : ""}`)),
+    ].filter(Boolean));
+    // A coding agent’s card already offers Refresh on its models line.
+    actions.replaceChildren(...[
+      adding ? null : btn(m, "Add a model by name", "outline", () => { adding = true; entry.replaceChildren(addRow()); paint(); }, { html: ICONS.plus }),
+      agent ? null : btn(m, refreshing ? "Asking…" : "Refresh list", "outline", () => void refresh(fams, u), { disabled: refreshing, title: `Ask ${who} for its model list again` }),
+      m("span", { class: "mrows-hint" }, `${PING_SAYS}${hiddenCount ? ` ${hiddenCount} id${hiddenCount === 1 ? " is" : "s are"} out of the picker.` : ""}`),
     ].filter(Boolean));
   }
 
@@ -628,7 +645,7 @@ export function createModelRows(o, io = {}) {
     const field = /** @type {any} */ (m("input", { class: "zc-input mrows-name-in", type: "text", placeholder: "Its name, as the provider spells it", "aria-label": `A model's name at ${name()}`, spellcheck: "false", autocomplete: "off" }));
     const close = () => {
       adding = false;
-      addBox = null;
+      entry.replaceChildren();
     };
     const add = async () => {
       const u = o.state.get(o.id);
@@ -678,6 +695,7 @@ export function createModelRows(o, io = {}) {
       await models(true);
       loadCaps.clear();
       const cr = await loadCaps(u);
+      ranks.clear();
       gone = goneNames(before, cr.families || [], u.models || []);
       const after = new Set((cr.families || []).flatMap((/** @type {any} */ f) => f.members.map((/** @type {any} */ x) => low(x.name))));
       const fresh = [...after].filter((n) => ![...before].some((b) => low(b) === n)).length;
@@ -688,27 +706,41 @@ export function createModelRows(o, io = {}) {
     }
   }
 
-  const offs = [o.state.listen(() => {
-    if (el.isConnected === false) return stop();
-    modelsP = null;
-    paint();
-  })];
-  if (o.backups)
-    offs.push(o.backups.listen(() => {
-      if (el.isConnected === false) return stop();
-      paint();
-    }));
-  if (o.subscribe)
-    offs.push(o.subscribe((msg) => {
-      if (msg?.type !== "models-discovered") return;
+  /** @type {Array<() => void>} */
+  const offs = [];
+  function listen() {
+    if (offs.length) return;
+    offs.push(o.state.listen(() => {
       if (el.isConnected === false) return stop();
       modelsP = null;
-      loadCaps.clear();
       paint();
     }));
+    if (o.backups)
+      offs.push(o.backups.listen(() => {
+        if (el.isConnected === false) return stop();
+        paint();
+      }));
+    if (o.subscribe)
+      offs.push(o.subscribe((msg) => {
+        if (msg?.type !== "models-discovered") return;
+        ranks.clear();
+        if (el.isConnected === false) return stop();
+        modelsP = null;
+        loadCaps.clear();
+        paint();
+      }));
+  }
   function stop() {
     while (offs.length) offs.pop()?.();
   }
+  function reopen() {
+    listen();
+    ranks.clear();
+    modelsP = null;
+    loadCaps.clear();
+    paint();
+  }
+  listen();
   paint();
-  return { el, paint };
+  return { el, paint, reopen };
 }

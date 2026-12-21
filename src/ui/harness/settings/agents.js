@@ -412,7 +412,8 @@ export function renderAgents(body, cb, io = {}) {
       let part = null;
       const det = /** @type {any} */ (m("details", { class: "cag-mrows", "data-writes": "" }, m("summary", {}, "Models: in the picker or not, add one by name, tune one"), note));
       det.ontoggle = () => {
-        if (!det.open || part) return;
+        if (!det.open) return;
+        if (part) return part.reopen();
         models ||= providersState(call, subscribe);
         part = createModelRows({ state: models, id: String(e.primary), onToast: toast, subscribe, now }, { h: m, api: call, dialog: openDialog, confirm: ask });
         det.append(part.el);

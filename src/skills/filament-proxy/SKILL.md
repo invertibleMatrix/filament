@@ -96,6 +96,7 @@ On a provider's page: **Test**, its switch, Connection (**Address**, the key wit
 and **Remove this provider…** (with the routes only it serves). Each model row has **Agents at once** (1 to 64,
 empty for no limit), **Tune ›** (what it can do here and its list price), **Backups ›**, a tick to hide it from
 pickers (its name still answers), **Hide all** / **Show all**, and **Add a model by name** for one the list leaves out.
+Checked models come first, then mixed families and unchecked models. Filter or refresh to reorder.
 A coding agent's account is under Settings › Coding agents instead, and every account's plan at once in Library ›
 **Accounts & limits** (skill **filament-coding-agents**).
 

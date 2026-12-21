@@ -15,6 +15,7 @@
 //                                            Electron over the checkout: checks 1, 2, 9, 10, 11, 26–30 and 34
 //   npm run test:desktop -- --pictures <dir>  what the browser's checks looked like, kept there as PNGs
 //   npm run test:desktop -- --desk           the desk's checks (35) alone, over two Filaments of their own
+//   npm run test:desktop -- --provider-models   typing in a provider's model list alone
 //   npm run test:desktop -- --owner          the windows' owner session's check (36) alone
 //   npm run test:desktop -- --artifacts      an artifact's own pass's check (37) alone
 //   npm run test:desktop -- --browser        the agent's browser's checks (26–30, 34) alone
@@ -52,6 +53,7 @@ const DESK_ONLY = process.argv.includes("--desk");
 const OWNER_ONLY = process.argv.includes("--owner");
 const ARTIFACTS_ONLY = process.argv.includes("--artifacts");
 const BROWSER_ONLY = process.argv.includes("--browser");
+const PROVIDER_MODELS_ONLY = process.argv.includes("--provider-models");
 if (process.platform !== "win32") {
   console.log("the desktop drive reads Windows' process list; on this platform it does not run yet");
   process.exit(0);
@@ -277,7 +279,7 @@ const ELECTRON_FILES = ["Local State", "Preferences", "Network", "GPUCache", "Co
 const appData = join(process.env.APPDATA || "", "filament");
 /** @returns {Map<string, number>} */
 const electronThere = () => new Map((existsSync(appData) ? readdirSync(appData) : []).filter((n) => ELECTRON_FILES.includes(n)).map((n) => [n, statSync(join(appData, n)).mtimeMs]));
-const appDataBefore = electronThere();
+const appDataBefore = PROVIDER_MODELS_ONLY ? new Map() : electronThere();
 /** @type {import("node:http").Server | null} */
 let squatter = null;
 
@@ -1006,6 +1008,55 @@ async function driveBrowser(portA, originA, debugA, dataA) {
   }
 }
 
+// Type in the real settings page over a throwaway provider. Reattaching the same input still blurs it.
+async function driveProviderModels() {
+  const data = Array.from({ length: 43 }, (_, i) => ({ id: "claude-drive-" + i, type: "model" }));
+  brain = c => c.kind === "models" ? { json: { data, has_more: false } } : undefined;
+  const dir = join(base, "models");
+  const port = await freePort();
+  const debug = await freePort();
+  writeConfig(dir, port, up.url, root);
+  const app = launch(dir, { debug, label: "the app (provider models)" });
+  await until(() => stateAt(port), 60000, "answer from the app's Filament");
+  const page = await until(async () => (await pagesOf(debug)).find(p => p.url.startsWith(`http://127.0.0.1:${port}/ui/harness.html`)), 30000, "harness window");
+  const run = (/** @type {string} */ expression) => evalIn(page, expression);
+  await until(() => run('!!document.querySelector(".app-shell")'), 30000, "harness drawn");
+  const opened = await run(`(async () => {
+    const { renderProviders } = await import(location.origin + "/ui/harness/settings/providers.js");
+    const panel = document.body.appendChild(document.createElement("div"));
+    window.modelPage = renderProviders(panel, { start: "provider:anthropic" });
+    return true;
+  })().catch(e => e.message)`);
+  if (opened !== true) throw new Error(`Opening providers failed (${opened})`);
+  const refresh = '[...document.querySelectorAll(".mrows button")].find(b => b.textContent.includes("Refresh list"))';
+  await until(() => run(`!!(${refresh})`), 10000, "provider controls");
+  await run(`(${refresh}).click()`);
+  const search = 'document.querySelector(".mrows-filter")';
+  const field = 'document.querySelector(".mrows-name-in")';
+  const count = 'document.querySelectorAll(".mrows [data-family]").length';
+  await until(() => run(`${search} && ${count} === 40`), 8000, "the first 40 provider models").catch(async e => {
+    const info = await run(`({ count: ${count}, state: document.querySelector(".mrows-count, .prov-quiet")?.textContent, why: document.querySelector(".mrows-why")?.textContent, other: document.querySelectorAll(".mrows [data-other]").length })`);
+    throw new Error(e.message + " " + JSON.stringify(info));
+  });
+  const type = (/** @type {string} */ text) => sendIn(page, "Input.insertText", { text });
+  await run(`${search}.focus()`);
+  await type("4");
+  await until(() => run(`${count} > 0 && ${count} < 40`), 5000, "the filtered list");
+  await type("1");
+  check("provider search keeps focus through two keystrokes", await run(`document.activeElement === ${search} && ${search}.value === "41" && ${search}.selectionStart === 2`));
+  await run(`[...document.querySelectorAll(".mrows button")].find(b => b.textContent.includes("Add a model by name")).click()`);
+  await until(() => run(`document.activeElement === ${field}`), 5000, "model by name");
+  await type("model");
+  await run(`${field}.setSelectionRange(1, 4); window.firstResult = document.querySelector(".mrows [data-family]");
+    window.modelPage.state.read()`);
+  await until(() => run('window.firstResult && !window.firstResult.isConnected'), 5000, "model rows redrawn");
+  await type("anua");
+  check("add by name keeps focus and selection after a provider refresh", await run(`document.activeElement === ${field} && ${field}.value === "manual"`));
+  const quit = launch(dir, { args: ["--quit"], label: "quit the app (provider models)" });
+  await until(() => quit.exited(), 20000, "end of its quitting launch");
+  await until(() => app.exited(), 30000, "the app's end");
+}
+
 /** `--browser`: the agent's browser's checks alone, over an app and a Filament of their own. */
 async function driveBrowserAlone() {
   const dataB = join(base, "b26");
@@ -1025,7 +1076,7 @@ async function driveBrowserAlone() {
 
 // `--desk`: the desk's checks alone; `--owner`, the windows' owner session's; `--artifacts`, an artifact's own pass;
 // `--browser`, the agent's browser's.
-const ONLY = DESK_ONLY ? driveDesk : OWNER_ONLY ? driveOwner : ARTIFACTS_ONLY ? driveArtifacts : BROWSER_ONLY ? driveBrowserAlone : null;
+const ONLY = PROVIDER_MODELS_ONLY ? driveProviderModels : DESK_ONLY ? driveDesk : OWNER_ONLY ? driveOwner : ARTIFACTS_ONLY ? driveArtifacts : BROWSER_ONLY ? driveBrowserAlone : null;
 if (ONLY) {
   try {
     await ONLY();

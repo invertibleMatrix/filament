@@ -9955,6 +9955,10 @@ memory reads and searches its chats. The rest — the mode, the told words, the 
 choice, so under a project those rows give way to one line that says its chats take what All chats sets. A project's folders add to yours;
 its other lists take the place of yours, and a list emptied there means none for that project's chats.
 
+On a provider or coding agent, checked models appear first, followed by partly checked families and
+then unchecked models. The first 40 rows use that order. Checking a box keeps the row in place until
+you filter, refresh or reopen the list.
+
 **Settings › Providers** is where models come from when you hold a key or an account (the console calls these
 upstreams; Claude Code, Codex and Cursor are under Coding agents). Each provider is a row: a dot for how its last test
 answered, its plan, how many of its models are listed and in the picker, today's spend. Above the rows, *Use backups

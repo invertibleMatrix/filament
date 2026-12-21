@@ -417,17 +417,54 @@ describe("a provider's models on the fake DOM", () => {
     assert.match(why.attrs.class, /is-bad/);
   });
 
+  test("picker order precedes the row limit, holds while ticking and resets on filter, Refresh and reopen", async () => {
+    const hidden = Array.from({ length: LIMIT }, (_, i) => "item-off-" + i);
+    const families = [...hidden.map(n => familyOf("zai", n, [n])),
+      familyOf("zai", "item-mixed", ["item-mixed", "item-mixed-fast"]),
+      familyOf("zai", "item-on", ["item-on"]), familyOf("zai", "item-next", ["item-next"])];
+    const srv = zai({ families: { zai: families }, upstreams: [viewOf({ hiddenModels: [...hidden, "item-mixed-fast"] })] });
+    const { el, rows } = await rowsOver(srv);
+    const first = () => every(el, "mrow").map(n => n.attrs["data-family"]).filter(Boolean).slice(0, 3);
+    const sorted = ["zai/item-on", "zai/item-next", "zai/item-mixed"];
+    assert.deepEqual(first(), sorted);
+    const toggle = async (name, on) => {
+      const tick = named(el, "In the picker: " + name);
+      tick.checked = on;
+      tick.onchange();
+      await flush();
+    };
+    await toggle("item-on", false);
+    assert.deepEqual(first(), sorted);
+    const filter = named(el, "Filter Z.ai's models");
+    filter.value = "item-";
+    filter.oninput();
+    await flush();
+    assert.deepEqual(first(), ["zai/item-next", "zai/item-mixed", "zai/item-off-0"]);
+    await toggle("item-off-0", true);
+    assert.equal(first()[0], "zai/item-next");
+    button(el, "Refresh list").dispatch("click");
+    await flush();
+    assert.deepEqual(first(), ["zai/item-off-0", "zai/item-next", "zai/item-mixed"]);
+    await toggle("item-off-0", false);
+    rows.reopen();
+    await flush();
+    assert.equal(first()[0], "zai/item-next");
+  });
+
   // (fails before: yes — the filter was drawn anew on each keystroke, so it lost the focus after one letter)
   test("a long list is filtered by one field that stays put; past the limit, Show all", async () => {
     const names = Array.from({ length: LIMIT + 2 }, (_, i) => `m-${i}`);
     const srv = zai({ families: { zai: names.map((n) => familyOf("zai", n, [n])) }, cards: { zai: [] } });
     const { el } = await rowsOver(srv);
     assert.equal(every(el, "mrow").filter((r) => r.attrs["data-family"]).length, LIMIT);
+    const head = every(el, "mrows-head")[0];
+    assert.ok(head && named(head, "Filter Z.ai's models"), "the toolbar owns the search field");
     const f = named(el, "Filter Z.ai's models");
     f.value = "m-4";
     f.oninput();
     await flush();
     assert.equal(named(el, "Filter Z.ai's models"), f);
+    assert.equal(every(el, "mrows-head")[0], head, "the filter's parent must stay mounted");
     assert.deepEqual(every(el, "mrow").filter((r) => r.attrs["data-family"]).map((r) => r.attrs["data-family"]), ["zai/m-4", "zai/m-40", "zai/m-41"]);
     f.value = "";
     f.oninput();
@@ -439,7 +476,7 @@ describe("a provider's models on the fake DOM", () => {
 
   test("a list found by a save's discovery is read again; the rows stop listening once off the page", async () => {
     const srv = zai();
-    const { el, bus } = await rowsOver(srv);
+    const { el, bus, rows } = await rowsOver(srv);
     const asked = () => srv.made("POST", "/models/caps").length;
     const before = asked();
     bus.say({ type: "models-discovered" });
@@ -450,6 +487,13 @@ describe("a provider's models on the fake DOM", () => {
     await flush();
     assert.equal(asked(), before + 1);
     assert.equal(bus.listeners(), 0, "neither the state's stream nor the rows' own is held");
+    el.isConnected = true;
+    rows.reopen();
+    await flush();
+    const reopened = asked();
+    bus.say({ type: "models-discovered" });
+    await flush();
+    assert.equal(asked(), reopened + 1, "the reopened provider follows discovery again");
   });
 });
 
