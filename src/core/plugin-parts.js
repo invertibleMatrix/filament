@@ -129,6 +129,13 @@ const stringsOf = (m) => (isObject(m) ? Object.fromEntries(Object.entries(m).fil
  * @param {Record<string, any>} s */
 export const connectorOff = (s) => ("enabled" in s && s.enabled !== true) || ("disabled" in s && s.disabled !== false);
 
+/** @param {Record<string, any>} s @param {string[]} args @param {Record<string, string>} env */
+export function needsCodexDesktop(s, args, env) {
+  const pipe = "CODEX_APP_TOOLS_PIPE_PATH";
+  return (Array.isArray(s.env_vars) && s.env_vars.some((v) => v === pipe || v?.name === pipe)) ||
+    Object.hasOwn(env, pipe) || [s.command, s.cwd, ...args, ...Object.values(env)].some((v) => String(v).includes("${" + pipe + "}"));
+}
+
 /**
  * A plugin's MCP servers as Filament keeps a server: `{ command, args?, env?, cwd? }` over stdio or `{ url, headers? }`
  * (an SSE one marked `type: "sse"`), from `.mcp.json` — `{ mcpServers: {…} }` or the servers alone — or the manifest's
@@ -151,9 +158,7 @@ export function mcpServersOf(doc) {
     } else if (typeof s.command === "string" && s.command.trim()) {
       const args = Array.isArray(s.args) ? s.args.map(String) : [];
       const env = stringsOf(s.env);
-      const pipe = "CODEX_APP_TOOLS_PIPE_PATH";
-      const desktop = (Array.isArray(s.env_vars) && s.env_vars.some((v) => v === pipe || v?.name === pipe)) ||
-        Object.hasOwn(env, pipe) || [s.command, s.cwd, ...args, ...Object.values(env)].some((v) => String(v).includes("${" + pipe + "}"));
+      const desktop = needsCodexDesktop(s, args, env);
       servers.push({ name, ...(desktop ? { desktop: true } : {}), spec: { ...off, command: s.command, ...(args.length ? { args } : {}), ...(Object.keys(env).length ? { env } : {}), ...(typeof s.cwd === "string" && s.cwd ? { cwd: s.cwd } : {}) } });
     } else skipped.push(name);
   }

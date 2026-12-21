@@ -31,6 +31,10 @@ import { connectorTile, connectorWelcome, openConnectorPick } from "./connector-
 import { openConnectorDetails } from "./mcp-details.js";
 import { connectorItem, pluginItem, whereButton, whereButtonWords } from "./where.js";
 
+// The composer consumes the one-time result and tests the grant bound to its recovery notice.
+/** @type {Set<string>} */
+export const recoverySignIns = new Set();
+
 /** What the server shows in place of a credential, and keeps it when sent back (services/mcp-servers.js). */
 export const SECRET_MARK = "__SECRET__";
 /** The most a server's note says (services/mcp-servers.js NOTE_MAX). */
@@ -1013,6 +1017,7 @@ export function createMcpList(o, io = {}) {
     following.set(id, f);
     const look = async () => {
       if (el.isConnected === false) return void following.delete(id);
+      if (recoverySignIns.has(id)) return void later(look, 2000);
       /** @type {any} */
       let s;
       try {
@@ -1435,14 +1440,14 @@ export function createMcpList(o, io = {}) {
         ? /** @type {any} */ (m("input", { type: "checkbox", class: "mrow-tick", "aria-label": `Add ${f.name}`, ...(f.mark === "new" ? { checked: "" } : {}), onchange: (/** @type {any} */ e) => { if (e.target.checked) picked.add(k); else picked.delete(k); paintCount(); } }))
         : m("span", { class: "mcps-imp-gap", "aria-hidden": "true" });
       const words = foundWords(f, s.label, label());
-      return m("div", { class: `mcps-row${canAdd(f) ? "" : " is-off"}`, "data-name": f.name },
+      return m("div", { class: `mcps-row${canAdd(f) || f.mark === "host" ? "" : " is-off"}`, "data-name": f.name },
         tick,
         m("div", { class: "mcps-text" },
           m("div", { class: "mcps-label" }, m("span", { class: "mcps-name" }, f.name), ...(f.mark === "new" ? [m("span", { class: "mcps-chip is-new" }, "New")] : [])),
           m("div", { class: "mcps-meta mcps-mono", title: runsTitle(f) }, runsWords(f)),
           words ? m("div", { class: `mcps-meta${f.mark === "taken" ? " is-warn" : ""}` }, words) : null,
-          // What its app keeps elsewhere, or how it comes in: said only where it can come in.
-          ...(canAdd(f) ? f.notes || [] : []).map((/** @type {string} */ n) => m("div", { class: "mcps-meta is-warn" }, n))));
+          // How it comes in, or which host requirement prevents import.
+          ...(canAdd(f) || f.mark === "host" ? f.notes || [] : []).map((/** @type {string} */ n) => m("div", { class: "mcps-meta is-warn" }, n))));
     };
     // Each app's file (Product's redesign of 12-10, 18): its name, what it holds and its path on one line, its rows under.
     list.replaceChildren(...(found.sources || []).map((/** @type {any} */ s) =>

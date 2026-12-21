@@ -21,7 +21,7 @@ const CHAT_SIGN_IN_MS = 10 * 60_000;
  * @typedef {{ id: string, name: string, address: string, key: string, account: string, host: string, state: string, verifier: string, redirectUri: string,
  *   client: import("../../services/mcp-sign-ins.js").Client, clientKey: string, resource: string, scope?: string,
  *   auth: import("../../adapters/tools/mcp-oauth.js").AuthServer, page: string, status: "waiting" | "done" | "failed",
- *   words: string, onDone?: () => void, from?: string, active?: () => boolean, expiresAt?: number }} Pending
+ *   words: string, onDone?: () => void, from?: string, active?: () => boolean, expiresAt?: number, tab?: string, timer?: ReturnType<typeof setTimeout> }} Pending
  *   `from`: the place whose row started it (a list's scope), whose rows alone show it where it is for another account
  */
 /**
@@ -101,6 +101,7 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
   const forget = (id) => {
     const p = pending.get(id);
     if (!p) return;
+    clearTimeout(p.timer);
     pending.delete(id);
     byState.delete(p.state);
   };
@@ -121,12 +122,12 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
    * Start a sign-in for a server (HC-143): what it asks for found, Filament registered where it was not yet (or the
    * client given, HS-D86), and the address of the server's page to open. One already waiting for the same account at
    * the address is replaced (HC-158).
-   * @param {{ name: string, url: string, headers?: Record<string, string>, clientId?: string, clientSecret?: string, remote?: boolean, account?: string, onDone?: () => void, from?: string, active?: () => boolean, recovery?: boolean }} o
+   * @param {{ name: string, url: string, headers?: Record<string, string>, clientId?: string, clientSecret?: string, remote?: boolean, account?: string, onDone?: () => void, from?: string, active?: () => boolean, recovery?: boolean, tab?: string }} o
    *   `remote`: the page asking is on another computer (HC-156); `account`: the account it is kept as (S4b), main
    *   where it names none; `onDone`: what follows once it is kept (the place that asked picks the new account); `from`:
    *   the place that asked. A bound selection must remain `active` through the return. Only chat recovery expires.
    */
-  async function start({ name, url, headers = {}, clientId = "", clientSecret = "", remote = false, account = "", onDone, from = "", active, recovery = !!active }) {
+  async function start({ name, url, headers = {}, clientId = "", clientSecret = "", remote = false, account = "", onDone, from = "", active, recovery = !!active, tab = "" }) {
     const host = hostOf(url);
     if (remote) throw refusal(400, `Sign in from a browser on Filament's computer: ${host}'s page sends the browser back to 127.0.0.1, which is Filament only there`);
     if (ownAuthorization(headers)) throw refusal(409, `${name} carries its own Authorization header, which goes as written: take it off in Edit to sign in instead`);
@@ -166,7 +167,9 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
       const state = unguessable(random(32));
       const id = unguessable(random(12));
       const page = authorizeUrl(found.auth.authorization_endpoint, { clientId: client.clientId, redirectUri: back, challenge, state, resource: found.resource, ...(found.scope ? { scope: found.scope } : {}) });
-      pending.set(id, { id, name, address, key, account: acct, host, state, verifier, redirectUri: back, client, clientKey, resource: found.resource, ...(found.scope ? { scope: found.scope } : {}), auth: found.auth, page, status: "waiting", words: "", ...(active ? { active } : {}), ...(recovery ? { expiresAt: now() + CHAT_SIGN_IN_MS } : {}), ...(onDone ? { onDone } : {}), ...(from ? { from } : {}) });
+      // A closed tab may never collect its result. Drop the registration at the chat request's deadline.
+      const owner = recovery ? { tab, expiresAt: now() + CHAT_SIGN_IN_MS, timer: setTimeout(() => forget(id), CHAT_SIGN_IN_MS).unref() } : {};
+      pending.set(id, { id, name, address, key, account: acct, host, state, verifier, redirectUri: back, client, clientKey, resource: found.resource, ...(found.scope ? { scope: found.scope } : {}), auth: found.auth, page, status: "waiting", words: "", ...(active ? { active } : {}), ...owner, ...(onDone ? { onDone } : {}), ...(from ? { from } : {}) });
       byState.set(state, id);
       log("info", `mcp sign-in: ${name}${acct ? ` (${acct})` : ""} waits for its page on ${hostOf(found.auth.authorization_endpoint)}`);
       return { id, url: page, host };
@@ -259,12 +262,21 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
   /**
    * Where a sign-in started from a page stands; a finished one is told once, then forgotten. `account`: the one it
    * signs in as, where that is not main (S4b).
-   * @param {string} id
+   * @param {string} id @param {string} [tab] Only the initiating tab follows a chat sign-in with its bound Test.
    */
-  function status(id) {
+  function status(id, tab = "") {
     const p = pending.get(id);
-    if (!p) return { status: "gone", words: "Filament is not waiting for this sign-in any more: press Sign in again" };
-    if (!waiting(p)) forget(id);
+    const gone = { status: "gone", words: "Filament is not waiting for this sign-in any more: press Sign in again" };
+    if (!p) return gone;
+    if (p.status !== "waiting" && p.expiresAt != null && now() >= p.expiresAt) {
+      forget(id);
+      return gone;
+    }
+    if (!waiting(p)) {
+      // Library follows the wait too. Let it refresh without consuming the composer's result.
+      if (p.tab !== undefined && p.tab !== tab) return gone;
+      forget(id);
+    }
     return { status: p.status, words: p.words, name: p.name, host: p.host, ...(p.account ? { account: p.account } : {}) };
   }
 

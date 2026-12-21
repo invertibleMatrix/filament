@@ -64,7 +64,7 @@ function sign(sub, messageId, body) {
 /** @param {Subscription} sub */
 function status(sub) {
   return {
-    active: true, lastError: sub.lastError, lastDeliveryAt: sub.lastDeliveryAt ?? null,
+    active: true, abandoned: sub.abandoned, lastError: sub.lastError, lastDeliveryAt: sub.lastDeliveryAt ?? null,
     ...(sub.failedSince ? { failedSince: sub.failedSince } : {}),
   };
 }

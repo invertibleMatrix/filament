@@ -112,7 +112,7 @@ async function setup(o = {}) {
     pluginServers: (p) => plugins.serversAt(places.onAt(p.scope), { project: p.projectId, chat: p.chainId, cwd: p.cwd, model: p.model }),
     pluginsOff: (p) => plugins.serversOff(places.onAt(p.scope), { project: p.projectId, chat: p.chainId, cwd: p.cwd }).map((s) => ({ ...s, offHere: places.at(s.plugin, p.scope).here })),
   });
-  return { st, plugins, places, servers, v, connects, started, probes, folder, dataDir, reopen };
+  return { st, sessions, plugins, places, servers, v, connects, started, probes, folder, dataDir, reopen };
 }
 
 /** The effective document a turn of the chat reads, as resolveSettings leaves it: the plugin on, your servers. @param {any[]} mcp */
@@ -440,6 +440,44 @@ test("a chat cannot silently use a plugin default when its own switches cannot b
   const turn = plugins.into(docWith(), { project: "p1", chat: "c1" });
   assert.deepEqual(await attempted(turn.plugins.mcp), []);
   assert.match(turn.plugins.notes.join(" "), /could not be read/);
+});
+
+for (const action of ["Space", "test", "probe", "sign-in"]) test(`unreadable project switches prevent plugin contact (${action})`, async () => {
+  const { servers, places, st, connects, probes, started } = await setup({ write: (dir) => codexAt(dir, true, { news: { url: "https://example.test/news" } }) });
+  places.turn("fixture@acme", { place: "all", on: true });
+  const name = "fixture-news";
+  const scope = "project:p1";
+  assert.equal(servers.serverFor("p1", name).ok, true);
+  st.projects.p1["plugins.mcp"] = [{ name, enabled: false }, { name: "invalid name" }];
+  if (action === "Space") assert.equal(servers.serverFor("p1", name).ok, false);
+  if (action === "test") await assert.rejects(servers.test(scope, { plugin: true, name, ifOn: true }), /Cannot read the connector/);
+  if (action === "probe") await assert.rejects(servers.look(scope), /Cannot read the connector/);
+  if (action === "sign-in") await assert.rejects(servers.signIn(scope, name), /Cannot read the connector/);
+  assert.deepEqual([...connects, ...probes, ...started], []);
+  assert.equal(servers.list(scope).unread.length, 1);
+});
+
+test("a missing chat head still checks the stored connector switches", async () => {
+  const { plugins, st, sessions } = await setup({ write: (dir) => codexAt(dir, true, { news: { url: "https://example.test/news" } }) });
+  const turn = () => plugins.into(docWith(), { project: "p1", chat: "c1" }).plugins;
+  sessions.launchInfo = () => null;
+  assert.deepEqual(await attempted(turn().mcp), ["fixture-news"]);
+  st.chats.c1["plugins.mcp"] = [{ name: "fixture-news", enabled: false }];
+  assert.deepEqual(await attempted(turn().mcp), []);
+});
+
+for (const issue of ["invalid entry", "invalid list", "lookup"]) test(`unreadable chat switches never restore a disabled plugin connector (${issue})`, async () => {
+  const { plugins, st, sessions } = await setup({ write: (dir) => codexAt(dir, true, { news: { url: "https://example.test/news" } }) });
+  const turn = () => plugins.into(docWith(), { project: "p1", chat: "c1" }).plugins;
+  assert.deepEqual(await attempted(turn().mcp), ["fixture-news"]);
+  st.chats.c1["plugins.mcp"] = [{ name: "fixture-news", enabled: false }];
+  assert.deepEqual(await attempted(turn().mcp), []);
+  if (issue === "lookup") sessions.launchInfo = () => { throw new Error("unavailable"); };
+  else if (issue === "invalid list") st.chats.c1["plugins.mcp"] = "unreadable";
+  else st.chats.c1["plugins.mcp"].push({ name: "invalid name" });
+  const got = turn();
+  assert.deepEqual(await attempted(got.mcp), []);
+  assert.match(got.notes.join(" "), /could not be read/);
 });
 
 // (fails before: yes — #31, an off connector was still asking for the plugin's required setup)

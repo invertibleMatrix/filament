@@ -5,13 +5,13 @@
 // offers it under and the words for what Filament cannot carry over (a token Codex reads from its environment).
 // Claude Code's own servers are not read: its file holds the CLI's account (HS-D75); Paste JSON takes them.
 import { join } from "node:path";
-import { connectorOff } from "../../core/plugin-parts.js";
+import { connectorOff, needsCodexDesktop } from "../../core/plugin-parts.js";
 import { readToml } from "../../core/toml.js";
 
 /**
  * One app's file. @typedef {{ id: "claude-desktop" | "cursor" | "codex", label: string, path: string, format: "json" | "toml" }} FoundSource
  * One server found in it: its name there, the server as Filament keeps it (no name yet), and notes in words.
- * @typedef {{ from: string, spec: Record<string, any>, notes: string[] }} FoundServer
+ * @typedef {{ from: string, spec: Record<string, any>, notes: string[], desktop?: boolean }} FoundServer
  */
 
 /**
@@ -56,6 +56,8 @@ function fromJson(from, s) {
   if (typeof s.command !== "string" || !s.command.trim()) return null;
   const args = Array.isArray(s.args) ? s.args.map(String) : [];
   const env = stringsOf(s.env);
+  if (needsCodexDesktop(s, args, env))
+    return { from, desktop: true, spec: { command: s.command }, notes: ["Cannot import this connector because it requires a connection supplied by Codex Desktop."] };
   return {
     from,
     spec: { command: s.command, ...(args.length ? { args } : {}), ...(Object.keys(env).length ? { env } : {}), ...(typeof s.cwd === "string" && s.cwd ? { cwd: s.cwd } : {}), ...(off ? { enabled: false } : {}) },
@@ -100,6 +102,8 @@ function fromCodex(from, s) {
   if (typeof s.command !== "string" || !s.command.trim()) return null;
   const args = Array.isArray(s.args) ? s.args.map(String) : [];
   const env = stringsOf(s.env);
+  if (needsCodexDesktop(s, args, env))
+    return { from, desktop: true, spec: { command: s.command }, notes: ["Cannot import this connector because it requires a connection supplied by Codex Desktop."] };
   const passed = Array.isArray(s.env_vars) ? s.env_vars.map(String) : [];
   if (passed.length) notes.push(`Codex passes ${listWords(passed)} from its environment: add ${passed.length === 1 ? "it" : "them"} here`);
   return {

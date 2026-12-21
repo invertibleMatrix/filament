@@ -10,7 +10,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CLOCKS_HINT, DEFAULT_LOAD, FOOT_WORDS, KEY_IN_ARGS, LOAD_FOR, LOAD_WORDS, NOT_JSON, OLD_SSE, PASTE_MANY, SECRET_MARK, SIGN_IN_AFTER_SAVE, TEST_SAYS,
-  agoWords, chipOf, clocksWords, countWords, createMcpList, kindLine, statusOf, joinArgs, keyInArgs, loadChipOf, loadOf, namesAccount, nameFrom, needsWords, parseServersJson, reachLine, reachWords, rowLines, runsWords, signInLine, signInOf, splitArgs,
+  agoWords, chipOf, clocksWords, countWords, createMcpList, kindLine, statusOf, joinArgs, keyInArgs, loadChipOf, loadOf, namesAccount, nameFrom, needsWords, parseServersJson, reachLine, reachWords, recoverySignIns, rowLines, runsWords, signInLine, signInOf, splitArgs,
 } from "../src/ui/harness/lib/mcp-list.js";
 import { createMcpRecovery } from "../src/ui/harness/conversation/mcp-recovery.js";
 import { changesWords, renderMcpServers } from "../src/ui/harness/settings/mcp-servers.js";
@@ -86,6 +86,39 @@ describe("connector recovery over the composer", () => {
     assert.equal(t.timers.length, 0);
   });
 
+  for (const first of ["sheet", "composer"]) test("one recovery checks the connector once when the " + first + " polls first", async () => {
+    let finished = false;
+    /** @type {any[]} */
+    const checks = [];
+    const answer = (/** @type {string} */ p, /** @type {any} */ body) => {
+      if (p.endsWith("/sign-in")) return { id: "issues-" + first, url: page };
+      if (p.endsWith("/sign-in/issues-" + first)) {
+        if (finished) return { status: "gone" };
+        finished = true;
+        return { status: "done", name: "issues", host: item.host, account: "work" };
+      }
+      if (p.endsWith("/test")) {
+        checks.push(body.server);
+        return { ok: true, words: "Ready", tools: [{ name: "list" }] };
+      }
+    };
+    const t = setup(answer);
+    t.setChain("one");
+    await flush();
+    button(t.el, "Sign in").dispatch("click");
+    await flush();
+    const row = linearRow({ name: "issues", account: "work", spec: { name: "issues", url: "https://example.test/mcp" } });
+    const sheet = listWith({ scope, answer: listOf({ scope, servers: [{ ...row, signIn: { state: "waiting", host: item.host, id: "issues-" + first, page } }] }),
+      reply: (p, _, body) => answer(p, body) });
+    await flush();
+    sheet.setAnswer(listOf({ scope, servers: [row] }));
+    if (first === "sheet") await sheet.tick();
+    await t.tick();
+    await sheet.tick();
+    assert.deepEqual(checks, [{ name: "issues", recovery: item.id }]);
+    assert.deepEqual(t.toasts, ["issues signed in as work. 1 tool available from your next message."]);
+  });
+
   test("approval before Cancel still tests the grant and never reports cancellation", async () => {
     let asked = false;
     const t = setup((p) => {
@@ -105,6 +138,21 @@ describe("connector recovery over the composer", () => {
     await t.tick();
     assert.deepEqual(t.toasts, ["issues signed in as work. 1 tool available from your next message."]);
     assert.equal(t.calls.filter(([p]) => p === "/mcp-servers/test").length, 1);
+  });
+
+  for (const status of ["gone", "failed"]) test("a sign-in cancelled or refused elsewhere never tests (" + status + ")", async () => {
+    const t = setup((p) => p.endsWith("/sign-in/wait") ? { status, words: "denied" } : undefined);
+    t.setChain("one");
+    await flush();
+    button(t.el, "Sign in").dispatch("click");
+    await flush();
+    assert.ok(recoverySignIns.has("wait"));
+    await t.tick();
+    assert.ok(!recoverySignIns.has("wait"));
+    assert.deepEqual(t.calls.filter(([p]) => p === "/mcp-servers/test"), []);
+    assert.equal(t.timers.length, 0);
+    assert.ok(button(t.el, "Sign in"));
+    assert.deepEqual(t.toasts, status === "failed" ? ["issues sign-in failed. denied"] : []);
   });
 
   // (fails before: #31 — Connectors opened the list with no way to distinguish the plugin)
@@ -1164,6 +1212,20 @@ describe("Import from other apps (HS-6, HS-D75)", () => {
       { id: "cursor", label: "Cursor", path: "C:\\Users\\me\\.cursor\\mcp.json", state: "unreadable", why: "it is not JSON (Unexpected token)", servers: [] },
       { id: "codex", label: "Codex", path: "C:\\Users\\me\\.codex\\config.toml", state: "missing", servers: [] },
     ],
+  });
+
+  test("a Codex Desktop connector shows why it cannot be added and has no checkbox", async () => {
+    const why = "Requires a connection supplied by Codex Desktop.";
+    const server = { from: "browser", name: "browser", kind: "stdio", spec: { command: "tool" }, mark: "host", notes: [why] };
+    const t = listWith({ imports: true, reply: (path) => path.startsWith("/mcp-servers/import")
+      ? { sources: [{ id: "codex", label: "Codex", state: "found", path: "config.toml", servers: [server] }] } : undefined });
+    await flush();
+    button(t.el, "Import from other apps…").dispatch("click");
+    await flush();
+    const { body } = t.dialogs[0];
+    assert.equal(labelled(body, "Add browser").length, 0);
+    assert.equal(body.querySelector(".mcps-row").classList.contains("is-off"), false, "keep the reason at full contrast");
+    assert.ok(textOf(body).includes(why), textOf(body));
   });
 
   // (fails before: yes — HC-79: there was no import)

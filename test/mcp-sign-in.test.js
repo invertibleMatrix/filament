@@ -237,6 +237,39 @@ describe("the sign-in, against a fake OAuth server", () => {
     assert.equal((await s.back((await pressAllow(c.url)).searchParams)).ok, true);
   });
 
+  test("only the initiating tab consumes a chat sign-in result, until cancellation, replacement or expiry", async () => {
+    const f = await fake();
+    let clock = Date.now();
+    const { s } = signInsAt({ now: () => clock });
+    const start = () => s.start({ name: "linear", url: f.url, active: () => true, tab: "composer" });
+    const first = await start();
+    assert.equal(s.status(first.id, "library").status, "waiting");
+    assert.equal(s.cancel(first.id).cancelled, true);
+    assert.equal(s.status(first.id, "composer").status, "gone");
+    const refused = await start();
+    const params = new URL(refused.url).searchParams;
+    params.set("error", "access_denied");
+    assert.equal((await s.back(params)).ok, false);
+    assert.equal(s.status(refused.id, "library").status, "gone");
+    assert.equal(s.status(refused.id, "composer").status, "failed");
+    assert.equal(s.status(refused.id, "composer").status, "gone");
+    const approved = await start();
+    assert.equal((await s.back((await pressAllow(approved.url)).searchParams)).ok, true);
+    assert.equal(s.status(approved.id).status, "gone");
+    assert.equal(s.status(approved.id, "library").status, "gone");
+    assert.equal(s.status(approved.id, "composer").status, "done");
+    assert.equal(s.status(approved.id, "composer").status, "gone");
+    const replaced = await start();
+    const ordinary = await s.start({ name: "linear", url: f.url, recovery: false, tab: "library" });
+    assert.equal(s.status(replaced.id, "composer").status, "gone");
+    assert.equal((await s.back((await pressAllow(ordinary.url)).searchParams)).ok, true);
+    assert.equal(s.status(ordinary.id, "other").status, "done", "ordinary Library sign-ins are still shared");
+    const abandoned = await start();
+    assert.equal((await s.back((await pressAllow(abandoned.url)).searchParams)).ok, true);
+    clock += 10 * 60_000;
+    assert.equal(s.status(abandoned.id, "composer").status, "gone");
+  });
+
   // A failure from an older exchange used to delete a newer client at the same issuer.
   for (const account of ["", "work"]) test(`an old exchange cannot remove a replacement registration for ${account || "main"}`, async () => {
     const f = await fake();

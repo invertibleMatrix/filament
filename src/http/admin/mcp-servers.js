@@ -10,7 +10,7 @@
 import { sendJson } from "../../app/pipeline/respond.js";
 import { BACK_PATH } from "../../app/sessions/mcp-sign-in.js";
 import { maskAnswer } from "../../services/mcp-servers.js";
-import { placeRefusal } from "../../services/session-writers.js";
+import { placeRefusal, tabOf } from "../../services/session-writers.js";
 import { isLocalCaller, pressRefused } from "../guards.js";
 
 /** @param {string} s */
@@ -97,7 +97,7 @@ export function mcpServerRoutes(a) {
   };
   /** A sign-in asked after or cancelled, by its id. @param {any} r @param {"status" | "cancel"} what */
   const pendingOne = (r, what) =>
-    mcpSignIns ? answer(r, () => mcpSignIns[what](decodeURIComponent(r.params.id))) : sendJson(r.res, 503, { error: "sign-ins to MCP servers are not wired in this Filament" });
+    mcpSignIns ? answer(r, () => mcpSignIns[what](decodeURIComponent(r.params.id), tabOf(r.req))) : sendJson(r.res, 503, { error: "sign-ins to MCP servers are not wired in this Filament" });
   /**
    * The address a browser on another machine came back to, pasted on the page that started the sign-in (the owner's
    * remote Filament of 11-06): the server's page sent that browser to 127.0.0.1 there — nothing, or that machine's own
@@ -166,7 +166,7 @@ export function mcpServerRoutes(a) {
       }
       // `pick: false`: an account kept at the address signed in again, which the place does not pick (a connector's Details).
       const o = { clientId: String(b?.clientId || "").trim(), clientSecret: String(b?.clientSecret || "").trim(), ...(account ? { account } : {}), ...(b?.pick === false ? { pick: false } : {}) };
-      return answer(r, () => mcpServers.signIn(scope, b?.name, { ...o, recovery: b?.recovery }));
+      return answer(r, () => mcpServers.signIn(scope, b?.name, { ...o, recovery: b?.recovery, tab: tabOf(r.req) }));
     }],
     // A return no sign-in of this Filament's waits for — a sign-in started from a page of another machine's Filament
     // lands here where this one runs on its port — says whose it may be; one it waited for, failed, says why alone (the

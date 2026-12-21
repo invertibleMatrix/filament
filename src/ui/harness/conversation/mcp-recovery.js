@@ -2,7 +2,7 @@
 // The transcript keeps the warning. Only a live, trusted request for this chat can offer a browser action.
 import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
-import { createMcpBrowser } from "../lib/mcp-list.js";
+import { createMcpBrowser, recoverySignIns } from "../lib/mcp-list.js";
 
 /** @typedef {{ name: string, host: string, account: string, id: string, state: string, plugin?: string }} Notice */
 /** @typedef {{ id: string, url: string, host?: string }} Wait */
@@ -32,16 +32,23 @@ export function createMcpRecovery(o, io = {}) {
   const error = (/** @type {unknown} */ e) => o.onToast(String(/** @type {any} */ (e)?.message || e), "err");
   const path = (/** @type {Wait} */ st) => `/mcp-servers/sign-in/${encodeURIComponent(st.id)}`;
 
+  /** @param {Notice} row @param {Wait} st */
+  function release(row, st) {
+    waits.delete(row.id);
+    recoverySignIns.delete(st.id);
+  }
+
   // Status is consumed once, including when the Library is also open. Test by warning, never by a new
   // selection of the same name. A cancelled, replaced or expired request has no matching grant.
   /** @param {string} place @param {Notice} row @param {Wait} st */
   function follow(place, row, st) {
     waits.set(row.id, st);
+    recoverySignIns.add(st.id);
     const owns = () => waits.get(row.id) === st;
     let failures = 0;
     const look = async () => {
       if (!owns()) return;
-      if (!o.allowed()) return void waits.delete(row.id);
+      if (!o.allowed()) return void release(row, st);
       if (cancelling.has(row.id)) return void later(look, 2000);
       try {
         const result = await call(path(st));
@@ -49,10 +56,10 @@ export function createMcpRecovery(o, io = {}) {
         failures = 0;
         if (result.status === "gone" && cancelling.has(row.id)) return void later(look, 2000);
         if (result.status === "waiting") return void later(look, 2000);
-        waits.delete(row.id);
+        release(row, st);
         if (!visible(place) || dismissed.has(row.id)) return;
         if (result.status === "failed") o.onToast(`${row.name} sign-in failed. ${result.words}`, "err");
-        else if (result.status === "done" || result.status === "gone") {
+        else if (result.status === "done") {
           const server = { name: row.name, recovery: row.id };
           const tested = await call("/mcp-servers/test", { method: "POST", body: { scope: place, server } });
           if (!visible(place) || dismissed.has(row.id)) return;
@@ -63,7 +70,7 @@ export function createMcpRecovery(o, io = {}) {
         }
       } catch (e) {
         if (owns() && ++failures < 3) return void later(look, 2000);
-        if (owns()) waits.delete(row.id);
+        if (owns()) release(row, st);
         if (visible(place) && !dismissed.has(row.id)) error(e);
       }
       if (visible(place)) await refresh();
@@ -79,7 +86,7 @@ export function createMcpRecovery(o, io = {}) {
     try {
       const result = await call(path(st), { method: "DELETE" });
       if (result.cancelled && waits.get(row.id) === st) {
-        waits.delete(row.id);
+        release(row, st);
         if (active(row)) o.onToast(`Cancelled sign-in to ${row.name}`);
       }
     } catch (e) {

@@ -200,6 +200,7 @@ test("stop retrying after the fourth failure, skip 410 and 413 immediately and c
   assert.deepEqual(f.sent.map((m) => JSON.parse(m.body).data.turn), [1, 1, 1, 1, 2, 3, 4]);
   const sub = f.hooks.list(f.grant.id)[0];
   assert.equal(sub.abandoned, 3);
+  assert.equal(f.hooks.subscribe(f.grant, request()).deliveryStatus.abandoned, 3);
   assert.equal(sub.deliveryStatus.lastError, null);
 });
 

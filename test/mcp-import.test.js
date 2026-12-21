@@ -213,6 +213,40 @@ describe("the files, as Filament's servers", () => {
 });
 
 describe("Import from other apps (HS-D75)", () => {
+  test("JSON command imports also require their Codex Desktop connection", async () => {
+    const file = JSON.stringify({ mcpServers: { pipe: { command: "tool", args: ["${CODEX_APP_TOOLS_PIPE_PATH}"] }, free: { command: "tool" } } });
+    const r = rig(new Map([[CLAUDE, file], [CURSOR, file]]));
+    const { sources } = await r.mcpServers.scan("all");
+    for (const source of sources.slice(0, 2)) {
+      const [pipe, free] = source.servers;
+      assert.equal(pipe.mark, "host");
+      assert.match(pipe.notes.join(" "), /requires .*Codex Desktop/i);
+      assert.notEqual(free.mark, "host");
+      const saved = await r.mcpServers.bring("all", [{ source: source.id, name: pipe.name }]);
+      assert.deepEqual(saved.added, []);
+      assert.match(saved.failed[0].error, /Codex Desktop/);
+    }
+  });
+
+  test("Codex Desktop connections cannot be imported as standalone commands, even on a stale pick", async () => {
+    const toml = [
+      '[mcp_servers.first]', 'command = "tool"', 'env_vars = ["CODEX_APP_TOOLS_PIPE_PATH"]',
+      '[mcp_servers.second]', 'command = "tool"', 'env_vars = [{ name = "CODEX_APP_TOOLS_PIPE_PATH" }]',
+      '[mcp_servers.third]', 'command = "tool"', 'args = ["${CODEX_APP_TOOLS_PIPE_PATH}"]',
+      '[mcp_servers.fourth]', 'command = "tool"', 'env = { CODEX_APP_TOOLS_PIPE_PATH = "private" }',
+      '[mcp_servers.free]', 'command = "tool"',
+    ].join("\n");
+    const r = rig(new Map([[CODEX, toml]]));
+    const { sources } = await r.mcpServers.scan("all");
+    const rows = sources[2].servers;
+    assert.deepEqual(rows.map((s) => s.mark), ["host", "host", "host", "host", "new"]);
+    for (const row of rows.slice(0, 4)) assert.match(row.notes.join(" "), /requires .*Codex Desktop/i);
+    const saved = await r.mcpServers.bring("all", rows.map((s) => ({ source: "codex", name: s.name })));
+    assert.deepEqual(saved.added, ["free"]);
+    assert.equal(saved.failed.length, 4);
+    assert.match(saved.failed[0].error, /Codex Desktop/);
+  });
+
   // (fails before: yes — HC-127: there was no import)
   test("nothing found: each file says where it looked and that nothing is there", async () => {
     const r = rig();
