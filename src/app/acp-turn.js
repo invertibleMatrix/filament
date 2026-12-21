@@ -3452,7 +3452,7 @@ export function createAcpTurn(deps) {
      * turn's end lets it go, as the loop's last reply owes none.
      */
     const quiet = createQuiet(host || ownCall ? 0 : Math.floor(Number(loopConfig(config().agentLoop || {}, mem?.sit?.settings?.loop || null).quietSteps ?? QUIET_STEPS)) || 0);
-    const quietSteps = createSteps(quiet);
+    const quietSteps = createSteps(quiet, { reports: agentKey(upstream) === "codex" });
     /** The stretch's line as it would go now; "" where none is owed, or the step under way spoke already. */
     const quietNow = () => (quiet.owes() && !quietSteps.spoke() ? quiet.line() : "");
     /** A stretch's line is on its way (a tail, a hook, a steer): no other words of Filament's carry it meanwhile. */
@@ -4897,9 +4897,15 @@ export function createAcpTurn(deps) {
       if ((ev?.type === "text" || ev?.type === "thought") && !ev.own && !ev.subagent && !ev.parentToolCallId) hooksDue.clear();
       if ((ev?.type === "ask" && ev.form?.kind !== "permission") || ev?.type === "visual") quietSteps.said();
       const callStarts = ev?.type === "tool" && ev.phase === "call" && !ev.subagent && !ev.parentToolCallId;
-      // A call of its own begins a step where its calls so far all ended — counted ahead of its end (`sawWork`), which an
-      // update that announces a call already done carries too.
+      // Its replies told apart (`createSteps`): by a call's start, counted ahead of its end (`sawWork`), which an update
+      // that announces a call already done carries too; by the name Claude's raw message gives the reply its calls are of;
+      // or by Codex's report of what a reply wrote, as it ends.
       if (callStarts) quietSteps.call();
+      else if (ev?.type === "raw") {
+        const m = ev.message;
+        if (m?.type === "assistant" && m.parent_tool_use_id == null && Array.isArray(m.message?.content) && m.message.content.some((/** @type {any} */ b) => b?.type === "tool_use")) quietSteps.call(String(m.message.id || m.uuid || ""));
+      } else if (ev?.type === "usage" && Number(ev.wrote) > 0) quietSteps.over();
+      else if (ev?.type === "thought" && !ev.own && !ev.subagent && !ev.parentToolCallId) quietSteps.thought();
       run.agent?.take(ev);
       onEvent(ev);
       // A call of the agent's own that ended with none of its own still running and none of its own agents at work is its

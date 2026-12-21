@@ -65,37 +65,56 @@ export function createQuiet(steps, from = null) {
 }
 
 /**
- * A coding agent's steps as its updates show them (t-coder-quiet), each counted in `quiet` as the loop counts a reply
- * of its model: its program says no model call, but a reply's calls start together and the next reply's only once its
- * calls ended. So a call of its own that starts after one of its calls ended — the turn's first too — begins a step,
- * and the words it said to the person since the step before began (`said`: never its thoughts, nor a sub-agent's; a
- * question, a plan or a picture put before them too, as the loop's ask and show_visual) are that reply's: whether it
- * spoke. A call that starts while the step's calls so far all run is the same step's. A
- * reply whose calls its program runs one after another is counted a step a call, as the loop would count them, said
- * sooner. → `call`: whether it began a step, after which the stretch's line may be owed (`quiet.owes`); `spoke`:
- * whether the step under way spoke already — a line owed goes no more then, its stretch over at the next step.
+ * A coding agent's steps, each counted in `quiet` as the loop counts a reply of its model, by the best sign its program
+ * gives of where one reply ends and the next begins: the reply's name on its calls (Claude Code's messages), the report
+ * that ends it (`over`: Codex's token count, which follows all the calls of one reply, run one after another), or, from
+ * a program that gives neither, that a call starts after another ended, as calls of one reply start together.
+ * What it said since the step before began (`said`: words, a question, a plan, a picture) is that reply's: whether it
+ * spoke. `spoke`: whether the step under way spoke already, so a line owed goes no more.
  * @param {ReturnType<typeof createQuiet>} quiet
+ * @param {{ reports?: boolean }} [o]  `reports`: its program reports each reply as it ends
  */
-export function createSteps(quiet) {
-  let ended = true;
+export function createSteps(quiet, { reports = false } = {}) {
+  /** @type {"calls" | "reports" | "names"} */
+  let by = reports ? "reports" : "calls";
+  /** The next call begins a step. */
+  let next = true;
+  let named = "";
   let spoke = false;
+  const thought = () => {
+    if (by === "reports") next = true;
+  };
   return {
     /** Words of its own to the person, or something else of its own put before them: a question, a plan, a picture. */
     said() {
+      thought();
       spoke = true;
     },
+    /** Its model thinks: where no report came, a reply's thoughts still come ahead of its calls. */
+    thought,
     spoke: () => spoke,
-    /** A call of its own starts. @returns {boolean} */
-    call() {
-      if (!ended) return false;
-      ended = false;
+    /** A call of its own starts, `reply` the name of the reply that made it. @param {string} [reply] @returns {boolean} whether it began a step */
+    call(reply = "") {
+      if (reply) {
+        // The first reply named may have begun its step already, with a call told ahead of its name.
+        if (by === "names") next = reply !== named;
+        by = "names";
+        named = reply;
+      } else if (by === "names") return false;
+      if (!next) return false;
+      next = false;
       quiet.reply(spoke);
       spoke = false;
       return true;
     },
     /** A call of its own ended. */
     end() {
-      ended = true;
+      if (by === "calls") next = true;
+    },
+    /** Its program reported the end of a reply. */
+    over() {
+      by = "reports";
+      next = true;
     },
   };
 }

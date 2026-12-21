@@ -444,6 +444,29 @@ test("a close's run that is flaky keeps the end of its first run's output, on th
   assert.match(tg.closeChecksText(both), /\nThe end of `npm run lint`'s output:\nFAIL parse\.test\.js\n {2}expected \[\] to equal \[''\]\nThe end of `npm test`'s first run's output:\nok 1\nnot ok 2 - the lock was held\]$/, "beside a red one, the flaky one's first run too");
 });
 
+// (fails before: yes — the close of a graph with 51 checks was said in 73,865 characters, every command whole)
+test("a close with many checks: the ones that passed are counted, the failed and flaky are named, and the words stay short", () => {
+  const long = (/** @type {number} */ i) => `node --test test/part-${i}.test.js ${"test/another-file.test.js ".repeat(15)}`.trim();
+  const ids = Array.from({ length: 60 }, (_, i) => `t${i}`);
+  let g = ok(tg.applyTasks(null, { action: "add", goal: "Ship", tasks: ids.map((id, i) => ({ id, name: id, check: [long(i)] })) }, { at: T1 })).graph;
+  for (const [i, id] of ids.entries()) {
+    g = ok(tg.applyTasks(g, { action: "done", id, summary: id }, { at: T1 })).graph;
+    g = /** @type {any} */ (tg.checked(g, id, RAN([RUN(long(i), 0)]), T1)).graph;
+  }
+  const closed = ok(tg.applyTasks(g, { action: "close", reason: "shipped" }, { at: T1 + 1 }));
+  assert.match(closed.text, /Filament runs their 60 checks once more on your folder as it stands, and you hear what comes\.$/);
+  const said = (/** @type {(i: number) => any} */ run) => tg.closeChecksText(tg.closeChecked(closed.graph, RAN(ids.map((_, i) => run(i))), T1 + 2));
+  assert.equal(said((i) => RUN(long(i), 0)), "[Filament: after the graph's close, its 60 checks passed on your folder as it stands.]");
+  const mixed = said((i) => (i === 7 ? RUN(long(i), 1, { output: "not ok 1 - the parser" }) : i === 9 ? RUN(long(i), 0, { first: { exit: 1, ms: 3000, output: "not ok 2 - the lock" } }) : RUN(long(i), 0)));
+  assert.match(mixed, /as it stands: `node --test test\/part-7\.test\.js [^`]*…` \(t7\) failed \(exit 1, 4 s\); `node --test test\/part-9\.test\.js [^`]*…` \(t9\) failed \(exit 1, 3 s\), then passed \(exit 0, 4 s\) on a second run; the other 58 passed\./);
+  assert.match(mixed, /not ok 1 - the parser\n[\s\S]*not ok 2 - the lock\]$/);
+  assert.ok(mixed.length < 2000, `${mixed.length} characters`);
+  const red = said((i) => RUN(long(i), 1, { output: "x".repeat(5000) }));
+  assert.ok(ids.every((id) => red.includes(`(${id}) failed`)), "every failed check is named");
+  assert.match(red, /\nThe output of 55 more is left out: run them to read it\.\]$/);
+  assert.ok(red.length < 30_000, `${red.length} characters`);
+});
+
 // (fails before: yes — close ran nothing)
 test("close runs each distinct check once more on the folder, owed by the turn, and its verdict is told and kept", async () => {
   const r = rig();

@@ -1672,10 +1672,10 @@ folder, and the request record's `acp: cwd …` line says why; Home → Agents s
   after five more, and three times at most until it speaks. Your own words while it works — a message, an objection, a
   Deny or an answer you type — start the count again; an Allow does not. Settings › Agent loop's *Steps before it says
   where things stand* (`agentLoop.quietSteps`) sets the count, 0 never; a sub-agent is never asked, as it reports when
-  it ends. A coding agent is asked too — Claude Code, Codex, Antigravity, Cursor and the other ACP agents. Their
-  programs say no model call, so Filament counts their steps from what they show: a call that starts after an earlier
-  one ended begins a new step, and calls that run at the same time are one step. A reply whose calls the agent runs one
-  after another counts as a step per call, so it may be asked a little sooner. What begins a new count is the same as
+  it ends. A coding agent is asked too — Claude Code, Codex, Antigravity, Cursor and the other ACP agents. Claude
+  Code and Codex tell Filament where each reply begins or ends, so a reply is one step however many calls it makes. The
+  others do not, so Filament counts their steps from what they show: a call that starts after an earlier one ended
+  begins a new step, and calls that run at the same time are one step. What begins a new count is the same as
   above: its words to you (never its thinking), a question or plan it puts to you, a picture it draws, and your own
   message, objection, Deny or answer. The question goes the way Filament's other words go into that agent's turn: with
   its next hook, at the end of Filament's next tool answer to it, or steered into its run. Where it waits for one of

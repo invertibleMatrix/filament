@@ -65,7 +65,8 @@ test("a model taken out, or picked over, takes its effort with it; a list given 
   r.pickers.made.findLast((p) => p.name === "grok-4.6").o.onChange("kimi-k2");
   assert.deepEqual([models, efforts, r.chips().map(([, w]) => w)], [["kimi-k2"], {}, ["The main agent's"]]);
   r.chipOf("kimi-k2").dispatch("click");
-  assert.deepEqual([r.menus.at(-1).filter((x) => x.type === "radio").map((x) => x.label), r.menus.at(-1).at(-1).label], [["The default: The main agent's"], "The levels for this model are unknown. Refresh its model list."], "a model the catalogue does not know: no levels guessed");
+  const menu = r.menus.at(-1) ?? [];
+  assert.deepEqual([menu.filter((x) => x.type === "radio").map((x) => x.label), menu.at(-1)?.label], [["The default: The main agent's"], "The levels for this model are unknown. Refresh its model list."], "a model the catalogue does not know: no levels guessed");
   assert.deepEqual(rig({ models: ["grok-4.6"] }).chips(), [], "a member's one model: no effort of its own here");
   assert.deepEqual(effortsIn(["a", "b"], { b: "low", c: "high" }), { b: "low" }, "what an editor sends: the list's own, in its order");
 });

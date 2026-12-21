@@ -73,6 +73,63 @@ test("a coding agent's steps read off its updates: a call after one ended begins
   assert.equal(q.due(), quietWords(2));
 });
 
+// (fails before: yes — one Codex reply that ran 15 commands was said as 15 steps, three reminders in two seconds)
+test("an agent that reports each reply as it ends: a reply's calls are one step however many run one after another", () => {
+  const q = createQuiet(2);
+  const s = createSteps(q, { reports: true });
+  /** A reply whose program runs `n` calls one after another, then reports it. @param {number} n */
+  const reply = (n) => {
+    const began = Array.from({ length: n }, () => {
+      const b = s.call();
+      s.end();
+      return b;
+    });
+    s.over();
+    return began;
+  };
+  assert.deepEqual(reply(4), [true, false, false, false]);
+  assert.equal(q.owes(), false);
+  reply(3);
+  assert.equal(q.line(), quietWords(2));
+  assert.ok(q.owes());
+  s.said();
+  reply(5);
+  assert.deepEqual(q.state(), { silent: 0, said: 0, steps: 0 }, "a reply that spoke begins a new stretch");
+  // A provider that counts no tokens has no report: the next reply's words or thoughts end the one before.
+  const r = createQuiet(5);
+  const t = createSteps(r, { reports: true });
+  for (let i = 0; i < 3; i++) {
+    t.thought();
+    for (let c = 0; c < 4; c++) (t.call(), t.end());
+  }
+  assert.equal(r.state().steps, 3);
+});
+
+// (fails before: yes — a Claude Code reply whose edits ran one after another was counted a step an edit)
+test("an agent that names each reply: its calls are one step by that name, whether they run together or one after another", () => {
+  const q = createQuiet(5);
+  const s = createSteps(q);
+  for (const [msg, n] of /** @type {const} */ ([["m1", 3], ["m2", 1], ["m3", 4]])) {
+    for (let i = 0; i < n; i++) {
+      assert.equal(s.call(msg), i === 0);
+      s.end();
+    }
+  }
+  assert.equal(q.state().steps, 3);
+  assert.equal(s.call(), false, "a call whose reply is named elsewhere begins none");
+  // The turn's first call is told ahead of its reply's name: one step.
+  const f = createQuiet(5);
+  const first = createSteps(f);
+  first.call();
+  first.call("m1");
+  first.end();
+  first.call("m1");
+  assert.equal(f.state().steps, 1);
+  s.said();
+  s.call("m4");
+  assert.equal(q.state().steps, 0);
+});
+
 // (fails before: yes — the review of t-coder-quiet, sa_70497b0b: a line said later than it fell due went after words to
 // or from the person, said the steps as they stood when it fell due, and another fell due over it, counted twice)
 test("a line said later than it falls due: owed until it went, its steps counted to then, and words to or from the person before then owe none", () => {

@@ -1242,6 +1242,8 @@ async function play(threadId, turnId, text) {
     const quietSays = Number(/~quietsay (\d+)/.exec(text)?.[1] || 0);
     for (let i = 1; i <= Number(/~quietruns (\d+)/.exec(text)?.[1] || 0) && on(); i++) {
       await command(threadId, turnId, { type: "commandExecution", id: `quiet_${i}`, command: "ls", cwd: ".", status: "completed", commandActions: [{ type: "unknown", command: "ls" }], aggregatedOutput: "a.txt\n", exitCode: 0, durationMs: 2 });
+      // Codex reports each model reply once the calls it made are over.
+      usage(threadId, turnId, 1200, 1100, 20);
       if (i === quietSays) await say(threadId, turnId, "Found it in a.txt; fixing it now.");
     }
     // `~threefolders`: `npm test` fails once in each of three folders (`cwd`), exit code 1; `~onerun`: it runs once

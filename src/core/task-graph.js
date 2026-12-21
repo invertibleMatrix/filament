@@ -119,6 +119,10 @@ export const CHECK_COMMANDS = 5;
 /** The lines of a red check's output a task keeps, and the close's verdict says of each red one. */
 const RED_LINES = 40;
 const CLOSE_RED_LINES = 20;
+/** The most characters a close's words name every check in, those of a command named past that, and the outputs they carry. */
+const CLOSE_NAMED_CHARS = 1500;
+const CLOSE_COMMAND_CHARS = 120;
+const CLOSE_OUTPUTS = 5;
 const ID = /^[a-z][a-z0-9_-]{0,23}$/i;
 /**
  * How long each text the agent or a sub-agent writes for the graph may run (G2-13): kept whole up to it, and refused past
@@ -4194,10 +4198,14 @@ function close(graph, i, at) {
   return { ok: true, graph: next, text: `Closed the graph: ${doneN} done${open.length ? `, ${open.length} still open dropped with it` : ""}.${closeRunsWords(next)}`, changed: true };
 }
 
-/** What a close says of its checks (V2-1): each distinct one runs once more, and is told — "" where none. @param {Graph} closed */
+/** What a close says of its checks (V2-1): each distinct one runs once more, and is told — "" where none; counted where naming them runs long. @param {Graph} closed */
 function closeRunsWords(closed) {
   const runs = closeRuns(closed);
-  return runs.length ? ` Filament runs their checks once more on your folder as it stands — ${runs.map((r) => q(r.command)).join(", ")} — and you hear what comes.` : "";
+  if (!runs.length) return "";
+  const named = runs.map((r) => q(r.command)).join(", ");
+  return named.length > CLOSE_NAMED_CHARS
+    ? ` Filament runs their ${runs.length} checks once more on your folder as it stands, and you hear what comes.`
+    : ` Filament runs their checks once more on your folder as it stands — ${named} — and you hear what comes.`;
 }
 
 /**
@@ -4240,21 +4248,33 @@ export function closeChecked(graph, o, at) {
   return next;
 }
 
+/** One command of a close's run in words, with the tasks whose check it is. @param {{ command: string, exit: any, ms: number, first: any, tasks: string[] }} r @param {string} [command] */
+const closeRunSaid = (r, command = r.command) => `${q(command)} (${fewIds(r.tasks)})${runWords({ ...r, command }).slice(q(command).length)}`;
+
 /**
  * What the planner hears of the close's run (V2-1): every check passed; or each command with its tasks and how it ran,
- * and the end of each red one's output; or why it did not run — and the end of a flaky one's first run's output.
+ * and the end of each red one's output; or why it did not run — and the end of a flaky one's first run's output. Where
+ * naming every command runs long, the ones that passed are counted and the failed and flaky are named, shortened.
  * @param {Graph} graph
  */
 export function closeChecksText(graph) {
   const c = graph.closed?.checks;
   if (!c) return "";
   if (!c.ran) return `[Filament: Filament did not run the graph's checks after its close: ${c.words}.]`;
-  const each = c.runs.map((r) => `${q(r.command)} (${r.tasks.join(", ")})${runWords(r).slice(q(r.command).length)}`).join("; ");
   const reds = c.runs.filter((r) => r.exit !== 0);
-  const firsts = c.runs.filter((r) => r.exit === 0 && r.output).map((r) => `\nThe end of ${q(r.command)}'s first run's output:\n${r.output}`).join("");
-  if (!reds.length) return `[Filament: after the graph's close, its checks passed on your folder as it stands: ${each}.${firsts}]`;
-  const outputs = reds.filter((r) => r.output).map((r) => `\nThe end of ${q(r.command)}'s output:\n${r.output}`).join("");
-  return `[Filament: after the graph's close, Filament ran its checks on your folder as it stands: ${each}. A check that passed when its task was done and fails now was broken by later work.${outputs}${firsts}]`;
+  const flaky = c.runs.filter((r) => r.exit === 0 && r.first && r.first.exit !== 0);
+  const all = c.runs.map((r) => closeRunSaid(r)).join("; ");
+  const long = all.length > CLOSE_NAMED_CHARS;
+  const short = (/** @type {string} */ command) => (long ? cut(squash(command), CLOSE_COMMAND_CHARS) : command);
+  const troubled = [...reds, ...flaky];
+  const passed = c.runs.length - troubled.length;
+  const each = long ? troubled.map((r) => closeRunSaid(r, short(r.command))).concat(troubled.length && passed ? `the other ${passed} passed` : []).join("; ") : all;
+  const printed = troubled.filter((r) => r.output);
+  const outputs = printed.slice(0, CLOSE_OUTPUTS).map((r) => `\nThe end of ${q(short(r.command))}'s ${r.exit === 0 ? "first run's " : ""}output:\n${r.output.slice(-RED_RUN_CHARS)}`).join("");
+  const left = printed.length - CLOSE_OUTPUTS;
+  const more = left > 0 ? `\nThe output of ${left} more is left out: run them to read it.` : "";
+  if (!reds.length) return `[Filament: after the graph's close, its ${long ? `${c.runs.length} ` : ""}checks passed on your folder as it stands${each ? `: ${each}` : ""}.${outputs}${more}]`;
+  return `[Filament: after the graph's close, Filament ran its checks on your folder as it stands: ${each}. A check that passed when its task was done and fails now was broken by later work.${outputs}${more}]`;
 }
 
 /** An action said another way → the action (HarnessV4_TaskGraphEasy_Plan E40 case 2): each word one reading. */
