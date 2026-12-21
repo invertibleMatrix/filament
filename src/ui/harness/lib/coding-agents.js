@@ -20,8 +20,25 @@
  *   installing: { terminal: string, line: string, at: number, version: string | null } | null,
  *   lastInstall: { outcome: "installed" | "failed" | "cancelled", error: string | null, at: number } | null,
  *   models: { count: number, at: number } | null, asking: boolean, modelsError: string | null,
- *   profile: import("../../lib/agent-profile.js").AgentProfile | null }} CodingAgent
+ *   profile: import("../../lib/agent-profile.js").AgentProfile | null, cli?: AgentCli }} CodingAgent
  */
+/**
+ * Claude Code's own CLI that Filament keeps beside its adapter, as the server sends it (app/coding-agents.js `CliView`).
+ * @typedef {{ version: string, installed: boolean, installing: boolean, failed: string | null, runs: boolean, adapter: string | null }} AgentCli
+ */
+
+/**
+ * The Claude Code CLI an adapter runs, in words for its card's menu: Filament's, newer than the adapter's own; one
+ * installing; one that failed to install (the adapter's own runs); else the adapter's own, where it is known.
+ * @param {AgentCli} c @returns {string | null}
+ */
+export function cliWords(c) {
+  const theirs = c.adapter ? `the adapter's ${c.adapter}` : "the adapter's own";
+  if (c.runs) return `Claude Code ${c.version} · Filament's, newer than ${theirs}`;
+  if (c.installing) return `Installing Claude Code ${c.version}, newer than ${theirs}…`;
+  if (c.failed) return `Claude Code ${c.version} couldn't be installed (${c.failed.length > 80 ? `${c.failed.slice(0, 79)}…` : c.failed}): it runs ${theirs}`;
+  return c.adapter ? `Claude Code ${c.adapter} · the adapter's own` : null;
+}
 /**
  * Where Filament's own updates of an agent stand, as the server sends them (app/agent-updates.js `UpdatesView`).
  * @typedef {{ newest: string | null, readAt: number | null, unread: string | null, asked: boolean, checking: string | null,

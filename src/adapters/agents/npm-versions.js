@@ -90,3 +90,17 @@ export async function newestRelease(get, pkg, below = null) {
     if (RELEASE.test(v) && !(/** @type {any} */ (m)?.deprecated) && (!below || newerVersion(below, v)) && !newerVersion(v, latest) && (!best || newerVersion(v, best))) best = v;
   return best;
 }
+
+/**
+ * A release's own document at npm (`<registry>/<pkg>/<version>`): its package.json as published, with its `dist`.
+ * Throws, in words, where npm can't be read or names no such release.
+ * @param {typeof fetch} get @param {string} pkg @param {string} version
+ * @returns {Promise<any>}
+ */
+export async function releaseManifest(get, pkg, version) {
+  if (!RELEASE.test(version)) throw new Error(`${version} isn't a release`);
+  /** @type {any} */
+  const m = await npmRead(get, `${NPM_REGISTRY}/${pkg.replace("/", "%2F")}/${version}`, LATEST_MAX_BYTES);
+  if (m?.name !== pkg || m?.version !== version) throw new Error(`npm names no release ${version} of ${pkg}`);
+  return m;
+}

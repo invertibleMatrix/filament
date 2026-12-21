@@ -85,22 +85,25 @@ const fullSet = ({ claude = "0.114.0", codex = "0.173.0", agy = "1.5.23", at = T
 
 /**
  * Stand-ins for a pin's steps, each call kept: npm's newest release, the resolve, the feed, the install and the check;
- * `fail` names the agents whose check fails.
- * @param {{ newest?: Record<string, string>, feed?: Record<string, any>, fail?: string[], resolve?: (pkg: string, v: string) => any }} [o]
+ * `fail` names the agents whose check fails; `cli`: the newest Agent SDK release's CLI, null where none is newer.
+ * @param {{ newest?: Record<string, string>, feed?: Record<string, any>, fail?: string[], resolve?: (pkg: string, v: string) => any, cli?: any }} [o]
  */
-function stand({ newest = { [CLAUDE_PKG]: "0.114.0", [CODEX_PKG]: "0.173.0" }, feed = allAt("1.5.23"), fail = [], resolve } = {}) {
-  /** @type {{ newest: [string, string | null][], resolve: [string, string][], installed: any[], checked: [string, string][] }} */
-  const calls = { newest: [], resolve: [], installed: [], checked: [] };
+function stand({ newest = { [CLAUDE_PKG]: "0.114.0", [CODEX_PKG]: "0.173.0" }, feed = allAt("1.5.23"), fail = [], resolve, cli = null } = {}) {
+  /** @type {{ newest: [string, string | null][], resolve: [string, string][], installed: any[], checked: [string, string][], envs: Record<string, string>[], clis: [string, string][] }} */
+  const calls = { newest: [], resolve: [], installed: [], checked: [], envs: [], clis: [] };
   /** @type {import("../scripts/pin-agents.mjs").PinSteps} */
   const steps = {
     newest: async (pkg, below) => (calls.newest.push([pkg, below]), newest[pkg] ?? null),
     resolve: (pkg, v) => (calls.resolve.push([pkg, v]), resolve ? resolve(pkg, v) : lockOf(lockfile(pkg, v), pkg)),
     feed: async () => feed,
     install: async (t) => (calls.installed.push(t), `/programs/${t.id}/${t.version}`),
-    check: async (t, command) => {
+    check: async (t, command, env = {}) => {
       calls.checked.push([t.id, command]);
+      calls.envs.push(env);
       return fail.includes(t.id) ? { ok: false, version: t.version, step: "mcp", why: "its model never heard the tool's answer", slow: false, ms: 900 } : { ok: true, version: t.version, ms: 1200 };
     },
+    newestCli: async (sdk) => (calls.clis.push(["newest", sdk]), cli),
+    installCli: async (c) => (calls.clis.push(["install", c.version]), `/programs/claude-code-cli/${c.version}/claude.exe`),
   };
   return { calls, steps };
 }
@@ -241,6 +244,37 @@ describe("a pin", () => {
     assert.match(s.o.out, /^codex 0\.173\.0: pinned$/m);
     assert.match(s.o.err, /^claude-code 0\.114\.0: passed the offline check in 1\.2 s$/m);
     assert.doesNotMatch(s.o.out + s.o.err, /—/, "no em dash in what it says");
+  });
+
+  // (fails before: yes — the owner's of 12-22: the adapter shipped Claude Code 2.1.353 days after 2.1.354, which knew Opus
+  // 5.6 and its effort levels, and a pin brought only the CLI the adapter came with)
+  test("Claude Code's adapter: the newest Agent SDK's CLI, where newer than its tree's, pinned with it and checked with it", async () => {
+    const SDK = "@anthropic-ai/claude-agent-sdk";
+    const top = `node_modules/${CLAUDE_PKG}`;
+    const withSdk = (/** @type {string} */ pkg, /** @type {string} */ v) => {
+      const l = lockfile(pkg, v, pkg === CLAUDE_PKG ? { [`node_modules/${SDK}`]: { version: "0.3.353", resolved: tarball(SDK, "0.3.353"), integrity: SHA("C") } } : {});
+      if (pkg === CLAUDE_PKG) l.packages[top].dependencies[SDK] = "0.3.353";
+      return lockOf(l, pkg);
+    };
+    const cli = { version: "2.1.354", sdk: "0.3.354", programs: Object.fromEntries(["darwin-arm64", "linux-arm64", "linux-x64", "win32-x64"].map((s) => [s, { url: `https://registry.npmjs.org/${SDK}-${s}/-/claude-agent-sdk-${s}-0.3.354.tgz`, sha512: HEX }])) };
+    const file = setFile(fullSet());
+    const { calls, steps } = stand({ resolve: withSdk, cli });
+    const s = said();
+    assert.equal(await pinAgents({ args: ["claude-code"], file, steps, today: TODAY, system: "windows_amd64", ...s }), 0, s.o.err);
+    assert.deepEqual(calls.clis, [["newest", "0.3.353"], ["install", "2.1.354"]]);
+    assert.deepEqual(calls.envs, [{ CLAUDE_CODE_EXECUTABLE: "/programs/claude-code-cli/2.1.354/claude.exe" }], "checked as Filament starts it");
+    const set = checkSet(readFileSync(file, "utf8"));
+    assert.deepEqual(set.agents["claude-code"].cli, cli);
+    assert.match(s.o.err, /^claude-code 0\.114\.0: Claude Code 2\.1\.354, in @anthropic-ai\/claude-agent-sdk 0\.3\.354, newer than its tree's 0\.3\.353$/m);
+    assert.match(s.o.err, /^claude-code 0\.114\.0 with Claude Code 2\.1\.354: passed the offline check in 1\.2 s$/m);
+    // None newer: the adapter's own, and nothing installed.
+    const none = stand({ resolve: withSdk });
+    assert.equal(await pinAgents({ args: ["claude-code"], file: setFile(fullSet()), steps: none.steps, today: TODAY, system: "windows_amd64", ...said() }), 0);
+    assert.deepEqual([none.calls.clis, none.calls.envs], [[["newest", "0.3.353"]], [{}]]);
+    // A tree with no SDK in it asks for none; Codex never.
+    const bare = stand();
+    assert.equal(await pinAgents({ args: ["claude-code", "codex"], file: setFile(fullSet()), steps: bare.steps, today: TODAY, system: "windows_amd64", ...said() }), 0);
+    assert.deepEqual(bare.calls.clis, []);
   });
 
   test("an agent that fails keeps the entry it had and says why; the rest are written, and the run ends with 1; none pinned writes nothing", async () => {

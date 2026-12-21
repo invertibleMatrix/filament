@@ -218,14 +218,17 @@ function stateFrom(a, raw, filament, t) {
  *   log: (level: string, msg: string) => void,
  *   env?: Record<string, string | undefined>,
  *   now?: () => number,
+ *   cliEnv?: (id: string, command: string) => Promise<Record<string, string>>,
  * }} o
  *   `dir`: `<data dir>/agents`; `agents`: Settings › Coding agents' entries, whether one installs from its card now, and
  *   the move of an agent's accounts (app/coding-agents.js); `check`: the offline check; `tested`: the agents' programs
  *   this Filament was tested with (its build's own set); `filament`: this Filament's
  *   version, which a check is kept under; `publish`: an agent's updates changed (its card hears it); `env`: Filament's
- *   environment, whose `FILAMENT_AGENT_UPDATES=0` keeps the looks off whatever the switch says (the test runner's does)
+ *   environment, whose `FILAMENT_AGENT_UPDATES=0` keeps the looks off whatever the switch says (the test runner's does);
+ *   `cliEnv`: what a program installed at `command` starts with beside its check's room, as Filament starts it (Claude
+ *   Code's adapter: the CLI of Filament's, claude-cli.js)
  */
-export function createAgentUpdates({ dir, config, destinationFor, installs, registry, agents, check, fetch: get = globalThis.fetch, tested = ownTested, filament, publish, log, env = process.env, now = Date.now }) {
+export function createAgentUpdates({ dir, config, destinationFor, installs, registry, agents, check, fetch: get = globalThis.fetch, tested = ownTested, filament, publish, log, env = process.env, now = Date.now, cliEnv }) {
   const file = join(dir, "updates.json");
   /** When this Filament started: a chat used before it may hold a prompt cache still, which its records may not say. */
   const startedAt = now();
@@ -599,7 +602,9 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
       /** @type {import("../adapters/agents/vet/check.js").CheckResult} */
       let r;
       try {
-        r = await check({ id, command, args: [...st.a.args], version: take.version, signal: stop.signal, log });
+        // As Filament starts it: Claude Code's adapter with the CLI of Filament's it runs (claude-cli.js), installed first.
+        const env = (await cliEnv?.(id, command)) || {};
+        r = await check({ id, command, args: [...st.a.args], version: take.version, env, signal: stop.signal, log });
       } catch (err) {
         if (stop.signal.aborted) return;
         throw err;

@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { KNOWN_AGENTS, TESTED_ASSET } from "../../core/catalogues.js";
 import { AGY_ID, agyProgram, checkRelease, feedTarget } from "./agy-feed.js";
+import { readCli, treeSdk } from "./claude-cli.js";
 import { isAgentId, platformTarget } from "./registry.js";
 import { CHECKED } from "./vet/check.js";
 
@@ -29,9 +30,11 @@ import { CHECKED } from "./vet/check.js";
  */
 /**
  * An agent's tested program: its version, the day it was checked (`at`, YYYY-MM-DD), and how it installs: an npm
- * package's tree (`npm`), or Antigravity's download by the feed's names for systems (`feed`: `windows_amd64`…).
+ * package's tree (`npm`), or Antigravity's download by the feed's names for systems (`feed`: `windows_amd64`…). Claude
+ * Code's adapter may name a CLI newer than the one its tree comes with (`cli`, claude-cli.js), checked with it, which
+ * Filament installs beside it; a program of its own, by its own version, outside the adapter's hash (`testedHash`).
  * @typedef {{ id: string, version: string, at: string, npm: { package: string, lock: Record<string, LockEntry> } | null,
- *   feed: Record<string, { url: string, sha512: string }> | null }} TestedAgent
+ *   feed: Record<string, { url: string, sha512: string }> | null, cli: import("./claude-cli.js").TestedCli | null }} TestedAgent
  */
 /** A set of tested programs, by agent. @typedef {{ agents: Record<string, TestedAgent> }} TestedSet */
 
@@ -57,6 +60,8 @@ const ALIAS = /^npm:((?:@[^/@\s]+\/)?[^/@\s]+)(?:@(.*))?$/s;
 const INTEGRITY = /^sha512-[A-Za-z0-9+/]{86}==$/;
 /** A day, as `at` names it. */
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** The agent whose adapter may run a Claude Code CLI of Filament's (claude-cli.js). */
+const CLI_AGENT = "claude-code";
 /** A lock entry's fields npm's `ci` reads, and how each is checked. */
 const ENTRY_FIELDS = new Set(["name", "version", "resolved", "integrity", "dependencies", "optionalDependencies", "peerDependencies", "peerDependenciesMeta", "bin", "os", "cpu", "libc", "optional", "peer", "engines", "hasInstallScript"]);
 
@@ -142,9 +147,12 @@ function agentOf(id, raw) {
       const lacking = needs.find((n) => !foundFrom(lock, folder, n));
       if (lacking) throw new Error(`${folder} needs ${lacking}, which its tree doesn't hold`);
     }
-    return { id, version: r.version, at: r.at, npm: { package: pkg, lock }, feed: null };
+    if (r.cli !== undefined && id !== CLI_AGENT) throw new Error("it runs no Claude Code CLI of Filament's");
+    const cli = r.cli === undefined ? null : readCli(r.cli, treeSdk(lock, pkg));
+    return { id, version: r.version, at: r.at, npm: { package: pkg, lock }, feed: null, cli };
   }
   if (id !== AGY_ID) throw new Error(`Filament doesn't install ${id} from a tested set`);
+  if (r.cli !== undefined) throw new Error("it runs no Claude Code CLI of Filament's");
   if (r.npm !== undefined) throw new Error("it installs from Google's feed, not with npm");
   if (!isObject(r.feed) || !Object.keys(r.feed).length) throw new Error("it names no download");
   /** @type {Record<string, { url: string, sha512: string }>} */
@@ -163,7 +171,7 @@ function agentOf(id, raw) {
       throw new Error(`its download for ${system} isn't ${r.version}'s`);
     feed[system] = { url: release.url, sha512: release.sha512 };
   }
-  return { id, version: r.version, at: r.at, npm: null, feed };
+  return { id, version: r.version, at: r.at, npm: null, feed, cli: null };
 }
 
 /**

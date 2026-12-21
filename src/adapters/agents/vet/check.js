@@ -362,10 +362,11 @@ function judgeTurn(at, w, stub, asked, cwd, requests, mode, step) {
 
 /**
  * A check's own: the program, its room, its stop, the step it is at, the version it said, and what closes as it ends;
- * `idle`: its idle step is taken (the catalogue's `idleOffFrom`, which Filament hands the setting from).
+ * `idle`: its idle step is taken (the catalogue's `idleOffFrom`, which Filament hands the setting from); `env`: what
+ * Filament starts the program with beside its room's (Claude Code's adapter: the CLI of Filament's, claude-cli.js).
  * @typedef {{ api: "anthropic" | "gemini" | "responses", command: string, args: string[], version: string, stop: AbortSignal,
  *   room: string, step: CheckStep, said: string | null, closers: (() => unknown)[], log: (level: string, msg: string) => void,
- *   idle: boolean }} Check
+ *   idle: boolean, env: Record<string, string> }} Check
  */
 
 /**
@@ -457,7 +458,7 @@ async function acpChecked(c, api) {
   const stand = api === "anthropic" ? await anthropicStandIn(turn.reply, { context: c.idle ? IDLE_CONTEXT : 0 }) : await geminiStandIn(turn.reply);
   c.closers.push(stand.close);
   const room = acpRoom(api, c.room, stand.base, c.args);
-  const proc = new AcpProcess({ command: c.command, args: [...c.args, ...room.args], env: { ...room.env, ...homeAt(home) }, envRemove: [...room.unset], cwd, log: c.log });
+  const proc = new AcpProcess({ command: c.command, args: [...c.args, ...room.args], env: { ...c.env, ...room.env, ...homeAt(home) }, envRemove: [...room.unset], cwd, log: c.log });
   c.closers.push(() => proc.kill());
   /** The asks before a call that names the check's folder: its own command's. */
   let asked = 0;
@@ -635,13 +636,14 @@ async function codexChecked(c) {
 
 /**
  * A program of an agent Filament checks (`CHECKED`), checked offline: `command` and `args` as Filament starts it
- * (the catalogue's arguments), `version` the one it should say it is. A stop (`signal`: the server's) ends it with no
- * verdict, thrown; the check's own time running out is a step not met.
- * @param {{ id: string, command: string, args?: string[], version: string, signal?: AbortSignal | null,
+ * (the catalogue's arguments), `version` the one it should say it is; `env`, the variables Filament starts it with
+ * beside the check's own room (Claude Code's adapter: `CLAUDE_CODE_EXECUTABLE`, claude-cli.js). A stop (`signal`: the
+ * server's) ends it with no verdict, thrown; the check's own time running out is a step not met.
+ * @param {{ id: string, command: string, args?: string[], version: string, env?: Record<string, string>, signal?: AbortSignal | null,
  *   log?: (level: string, msg: string) => void, timeoutMs?: number }} o
  * @returns {Promise<CheckResult>}
  */
-export async function checkProgram({ id, command, args = [], version, signal = null, log = () => {}, timeoutMs = CHECK_MS }) {
+export async function checkProgram({ id, command, args = [], version, env = {}, signal = null, log = () => {}, timeoutMs = CHECK_MS }) {
   const api = Object.hasOwn(CHECKED, id) ? CHECKED[/** @type {CheckedId} */ (id)] : null;
   if (!api) throw new Error(`Filament checks no program of ${id}`);
   signal?.throwIfAborted();
@@ -663,6 +665,7 @@ export async function checkProgram({ id, command, args = [], version, signal = n
     closers: [],
     log,
     idle: versionFrom(bare(version), KNOWN_AGENTS.find((a) => a.id === id)?.idleOffFrom),
+    env: { ...env },
   };
   try {
     await (api === "responses" ? codexChecked(c) : acpChecked(c, api));

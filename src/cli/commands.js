@@ -360,6 +360,21 @@ const need = (w, usage) => {
 export const agentVersion = (e) => (e.state === "missing" ? null : e.runs || e.changed?.runs || e.installed?.version || null);
 
 /**
+ * The Claude Code CLI Claude Code's adapter runs, as `filament agents` says it (its card's menu says the same,
+ * ui/harness/lib/coding-agents.js `cliWords`): Filament's, newer than the adapter's own; one installing; one that failed
+ * to install; else the adapter's own, where it is known. Null where there is nothing to say.
+ * @param {{ version: string, installed: boolean, installing: boolean, failed: string | null, runs: boolean, adapter: string | null }} c
+ * @returns {string | null}
+ */
+export function cliWords(c) {
+  const theirs = c.adapter ? `the adapter's ${c.adapter}` : "the adapter's own";
+  if (c.runs) return `Claude Code ${c.version} · Filament's, newer than ${theirs}`;
+  if (c.installing) return `Installing Claude Code ${c.version}, newer than ${theirs}…`;
+  if (c.failed) return `Claude Code ${c.version} couldn't be installed (${c.failed.length > 80 ? `${c.failed.slice(0, 79)}…` : c.failed}): it runs ${theirs}`;
+  return c.adapter ? `Claude Code ${c.adapter} · the adapter's own` : null;
+}
+
+/**
  * Where Filament's own updates of an agent stand, in a line, as `filament agents` says it (its card says the same in
  * the page's words, ui/harness/lib/coding-agents.js `updatesWords`, in the same order): what is under way or waits (its
  * move at this Filament's first start, which its chats wait for; a version checked now, for this Filament or readied
@@ -699,7 +714,7 @@ export const COMMANDS = [
           const { accounts, signedIn, apart } = s.agents.find((a) => a.id === e.id) || none;
           // Its version as it runs here, the one this Filament was tested with, and where Filament's own updates of it stand.
           // What of a change of a chat's model or effort its running turn follows, as it declared at its last start.
-          return { id: e.id, name: e.name, state: e.state, signedIn, accounts, install: e.state === "missing" ? e.install?.line || "" : "", version: agentVersion(e), tested: e.tested || null, update: e.update || null, updates: e.updates || null, inTurn: e.inTurn || [], apart };
+          return { id: e.id, name: e.name, state: e.state, signedIn, accounts, install: e.state === "missing" ? e.install?.line || "" : "", version: agentVersion(e), tested: e.tested || null, update: e.update || null, updates: e.updates || null, inTurn: e.inTurn || [], ...(e.cli ? { cli: e.cli } : {}), apart };
         });
         if (json(r, rows.map(({ apart, ...x }) => x))) return;
         // The ones not installed, of the many Filament knows, in a line after the ones here.
@@ -713,8 +728,12 @@ export const COMMANDS = [
         const mid = (x) => (x.inTurn.length ? x.inTurn.join(", ") : "next turn");
         if (here.length) r.out(table([["ID", "AGENT", "STATE", "VERSION", "MID-TURN", "SIGNED IN"], ...here.map((x) => [x.id, x.name, x.state, ver(x), mid(x), x.state === "connected" ? who(x) : x.state === "ready" ? `(filament agents connect ${x.id})` : ""])]));
         else r.out("No coding agent is installed on this computer.");
-        // Filament's own updates of each, where one is under way or waits.
+        // Filament's own updates of each, where one is under way or waits; the Claude Code CLI Claude Code's adapter runs.
         const news = here.map(updatesLine).filter(Boolean);
+        for (const x of here) {
+          const c = x.cli ? cliWords(x.cli) : null;
+          if (c) news.push(`${x.name}: ${c}`);
+        }
         if (news.length) r.out(`\n${news.join("\n")}`);
         // An agent with more than one account: each, by the name --account takes.
         for (const x of here.filter((y) => y.state === "connected" && y.accounts.length > 1))

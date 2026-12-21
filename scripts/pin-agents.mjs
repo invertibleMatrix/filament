@@ -35,7 +35,8 @@ import { newerVersion } from "../src/core/util.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { AGY_FEED_URL, AGY_ID, checkRelease, FEED_MAX_BYTES, feedTarget } from "../src/adapters/agents/agy-feed.js";
 import { createInstalls } from "../src/adapters/agents/installs.js";
-import { NPM_REGISTRY, newestRelease } from "../src/adapters/agents/npm-versions.js";
+import { NPM_REGISTRY, newestRelease, releaseManifest } from "../src/adapters/agents/npm-versions.js";
+import { CLI_VAR, SDK_PACKAGE, claudeAdapterPackage, cliRelease, createClaudeCli, treeSdk } from "../src/adapters/agents/claude-cli.js";
 import { fetchText } from "../src/adapters/agents/registry.js";
 import { readTested, testedInstallable } from "../src/adapters/agents/tested.js";
 import { CHECKED, checkProgram, STEP_WORDS } from "../src/adapters/agents/vet/check.js";
@@ -52,6 +53,8 @@ export const FEED_SYSTEMS = Object.freeze(["windows_amd64", "windows_arm64", "da
 export const SHIPPED_SYSTEMS = Object.freeze(["windows_amd64", "darwin_arm64", "linux_amd64", "linux_arm64"]);
 /** A release, as the agents name theirs: three numbers. */
 const RELEASE = /^\d{1,6}\.\d{1,6}\.\d{1,9}$/;
+/** The agent whose adapter runs a Claude Code CLI of Filament's where the newest is newer (claude-cli.js). */
+const CLI_AGENT = "claude-code";
 /** Fields of a lock's package that only describe it, which npm's `ci` doesn't read: left out of a tested tree. */
 const DESCRIBES = new Set(["license", "funding", "deprecated"]);
 /** Fields that mark a package a tested tree can't name by its own tarball, and why, in words. */
@@ -161,7 +164,7 @@ export function checkSet(text) {
  * `npm` and `feed` as one or the other, never both).
  * @param {import("../src/adapters/agents/tested.js").TestedAgent} t
  */
-const entryOf = (t) => (t.npm ? { version: t.version, at: t.at, npm: t.npm } : { version: t.version, at: t.at, feed: t.feed });
+const entryOf = (t) => (t.npm ? { version: t.version, at: t.at, npm: t.npm, ...(t.cli ? { cli: t.cli } : {}) } : { version: t.version, at: t.at, feed: t.feed });
 
 /**
  * A set as its file is written: agents by id, two spaces, a newline at its end, so a pin's diff shows what moved.
@@ -176,8 +179,12 @@ export const setText = (set) => `${JSON.stringify({ agents: Object.fromEntries(O
  *   resolve: (pkg: string, version: string, dir: string) => Record<string, Record<string, unknown>>,
  *   feed: () => ReturnType<typeof readFeed>,
  *   install: (t: import("../src/adapters/agents/tested.js").TestedAgent, dir: string) => Promise<string>,
- *   check: (t: import("../src/adapters/agents/tested.js").TestedAgent, command: string) => Promise<import("../src/adapters/agents/vet/check.js").CheckResult>,
+ *   check: (t: import("../src/adapters/agents/tested.js").TestedAgent, command: string, env?: Record<string, string>) => Promise<import("../src/adapters/agents/vet/check.js").CheckResult>,
+ *   newestCli: (sdk: string) => Promise<import("../src/adapters/agents/claude-cli.js").TestedCli | null>,
+ *   installCli: (cli: import("../src/adapters/agents/claude-cli.js").TestedCli, dir: string) => Promise<string>,
  * }} PinSteps
+ *   `newestCli`: the CLI of the newest Agent SDK release, where it is newer than `sdk` (the adapter's tree's), else
+ *   null; `installCli`: that CLI installed for this computer, as Filament installs it — its command
  */
 
 /**
@@ -221,9 +228,22 @@ export const realSteps = ({ log, say }) => ({
     if (!p) throw new Error("it has no install for this computer");
     return installs.installQuietly(p, { say: (text) => say(text.replace(/\r\n/g, "\n")), signal: new AbortController().signal });
   },
-  check(t, command) {
+  check(t, command, env = {}) {
     const a = KNOWN_AGENTS.find((x) => x.id === t.id);
-    return checkProgram({ id: t.id, command, args: [...(a?.args || [])], version: t.version, log });
+    return checkProgram({ id: t.id, command, args: [...(a?.args || [])], version: t.version, env, log });
+  },
+  async newestCli(sdk) {
+    const newest = await newestRelease(globalThis.fetch, SDK_PACKAGE, null);
+    return newest && newerVersion(newest, sdk) ? cliRelease((pkg, v) => releaseManifest(globalThis.fetch, pkg, v), newest) : null;
+  },
+  async installCli(cli, dir) {
+    const installs = createInstalls({ dir, log });
+    const own = createClaudeCli({ dir, cli: () => cli, adapter: claudeAdapterPackage(), download: (p, io) => installs.download(/** @type {any} */ (p), io), log });
+    await own.ensure();
+    const at = own.installed();
+    if (!at) throw new Error(`Claude Code ${cli.version} could not be installed: ${own.view()?.failed || "its download names no program for this computer"}`);
+    say(`claude-code: Claude Code ${cli.version} installed for its check\n`);
+    return at.command;
   },
 });
 
@@ -249,7 +269,12 @@ async function pinOne(a, asked, at, { steps, dir, system, say }) {
     held(version);
     const lock = steps.resolve(pkg, version, join(dir, "resolve", a.id));
     say(`${a.id} ${version}: ${Object.keys(lock).length} packages in its tree\n`);
-    raw = { version, at, npm: { package: pkg, lock } };
+    // Claude Code's adapter runs the CLI of the newest Agent SDK release where it is newer than the one its tree comes
+    // with (claude-cli.js: the adapter's releases trail the CLI's by days), checked with it below.
+    const sdk = a.id === CLI_AGENT ? treeSdk(/** @type {any} */ (lock), pkg) : null;
+    const cli = sdk ? await steps.newestCli(sdk) : null;
+    if (cli) say(`${a.id} ${version}: Claude Code ${cli.version}, in ${SDK_PACKAGE} ${cli.sdk}, newer than its tree's ${sdk}\n`);
+    raw = { version, at, npm: { package: pkg, lock }, ...(cli ? { cli } : {}) };
   } else if (a.id === AGY_ID) {
     if (!system) throw new Error("Google's feed names no release for this computer, where the check runs");
     const answers = await steps.feed();
@@ -268,9 +293,12 @@ async function pinOne(a, asked, at, { steps, dir, system, say }) {
   // As a Filament reads it: anything the set can't vouch for is refused here, before the install.
   const t = readTested({ agents: { [a.id]: raw } }).agents[a.id];
   const command = await steps.install(t, join(dir, "installed"));
-  const r = await steps.check(t, command);
-  if (!r.ok) throw new Error(`its check failed: it did not ${STEP_WORDS[r.step]} (${r.step}): ${r.why}`);
-  say(`${a.id} ${t.version}: passed the offline check in ${(r.ms / 1000).toFixed(1)} s\n`);
+  // With the CLI it pins, as Filament starts it (claude-cli.js `envFor`).
+  /** @type {Record<string, string>} */
+  const env = t.cli ? { [CLI_VAR]: await steps.installCli(t.cli, join(dir, "cli")) } : {};
+  const r = await steps.check(t, command, env);
+  if (!r.ok) throw new Error(`its check failed${t.cli ? ` with Claude Code ${t.cli.version}` : ""}: it did not ${STEP_WORDS[r.step]} (${r.step}): ${r.why}`);
+  say(`${a.id} ${t.version}${t.cli ? ` with Claude Code ${t.cli.version}` : ""}: passed the offline check in ${(r.ms / 1000).toFixed(1)} s\n`);
   return t;
 }
 

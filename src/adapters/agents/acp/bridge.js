@@ -900,6 +900,13 @@ export class AcpBridge extends TurnBridge {
      * @type {((upstreamId: string) => string[] | null) | null}
      */
     this.listedOf = null;
+    /**
+     * Claude Code's own CLI as Filament keeps it beside the adapter (the server's, adapters/agents/claude-cli.js): each
+     * start of Claude Code's adapter waits for its install under way, then is named it where it is newer than the
+     * adapter's own (`#launchEnv`). Without it, the adapter runs the CLI it comes with.
+     * @type {ReturnType<typeof import("../claude-cli.js").createClaudeCli> | null}
+     */
+    this.claudeCli = null;
     /** Agent lifecycle as durable operations (the server's hook). @type {((title: string, opts?: any) => void) | null} */
     this.onOp = null;
     /** The archive's version of a chat, for seeding a new session (the server's hook; null without memory). @type {((args: any, opts: any) => any) | null} */
@@ -1709,7 +1716,8 @@ export class AcpBridge extends TurnBridge {
    */
   async #usageReport(upstream, signal) {
     const acp = upstream.acp || {};
-    const p = new AcpProcess({ command: acp.command || "agent", args: [...agentArgs(acp)], env: agentLaunchEnv(upstream), envRemove: acp.envRemove, log: this.log }).start();
+    await this.#cliReady(upstream);
+    const p = new AcpProcess({ command: acp.command || "agent", args: [...agentArgs(acp)], env: this.#launchEnv(upstream), envRemove: acp.envRemove, log: this.log }).start();
     this.#usageProcs.add(p);
     /** @type {(report: any) => void} */
     let reported = () => {};
@@ -2152,6 +2160,26 @@ export class AcpBridge extends TurnBridge {
     return modelSelection(acp);
   }
   /**
+   * What a start of an upstream's agent runs with: its account's variables (`agentLaunchEnv`), and for Claude Code's
+   * adapter the CLI of Filament's where it is newer than the adapter's own and the account names none
+   * (claude-cli.js `envFor`). A start waits for its install first (`#cliReady`).
+   * @param {any} upstream @returns {Record<string, unknown>}
+   */
+  #launchEnv(upstream) {
+    const env = agentLaunchEnv(upstream);
+    return this.claudeCli && agentKey(upstream) === "claude-code" ? { ...env, ...this.claudeCli.envFor(String(upstream.acp?.command || ""), env) } : env;
+  }
+  /**
+   * Claude Code's CLI of Filament's installed, where an install of it is under way (claude-cli.js `ready`: a while at
+   * most): awaited before a start of its adapter looks for a process to go to, so the start itself waits on nothing.
+   * @param {any} upstream @param {any} [turn]  a turn that waits: said as its agent's start
+   */
+  async #cliReady(upstream, turn = null) {
+    if (!this.claudeCli || agentKey(upstream) !== "claude-code") return;
+    if (turn && this.claudeCli.view()?.installing) turn.emit({ type: "step", step: "starting" });
+    await this.claudeCli.ready();
+  }
+  /**
    * @param {any} upstream @param {string | null | undefined} modelId @param {import("./own-agents.js").HeldWants | null} [held]
    * @param {string | null} [own]  the conversation whose own process it is (`getProcess`)
    * @param {number} [nth]  which of its own: one more for each that another conversation's session holds
@@ -2429,6 +2457,9 @@ export class AcpBridge extends TurnBridge {
    * @param {{ full?: boolean, held?: import("./own-agents.js").HeldWants | null, turn?: LiveTurn | null, conv?: string | null, session?: string | null, opener?: object | null, signal?: AbortSignal | null }} [o]
    */
   async getProcess(upstream, modelId, { full = false, held = null, turn = null, conv = null, session = undefined, opener = null, signal = null } = {}) {
+    // Claude Code's CLI of Filament's, where its install is under way: before any process is looked for, so the look and
+    // a start below run on with no wait between them.
+    await this.#cliReady(upstream, turn);
     // A turn waits for the handshake until its stop; anyone else is a probe (`PROBE_WAIT_MS`). A turn names the wait
     // while the agent starts (HarnessV3-FailurePoints §5.1 item 2).
     const waiting = turn ? { waitMs: 0, signal } : { waitMs: PROBE_WAIT_MS };
@@ -2480,7 +2511,7 @@ export class AcpBridge extends TurnBridge {
     // Its own tools the turn wants held off where the agent takes that switch only as it starts (own-agents.js): Qoder's
     // and Copilot CLI's.
     const off = heldAtStart(upstream, held);
-    const named = { ...agentLaunchEnv(upstream), ...off.env, ...(custom ? { [CUSTOM_MODEL_VAR]: custom } : {}) };
+    const named = { ...this.#launchEnv(upstream), ...off.env, ...(custom ? { [CUSTOM_MODEL_VAR]: custom } : {}) };
     // Grok Build's commands run in the shell the switch reads them by: a PowerShell, named where nothing names one
     // (grok-shell.js).
     const shell = agentKey(upstream) === "grok-build" ? grokShell(agentEnv(named, acp.envRemove).env) : null;
@@ -8258,6 +8289,8 @@ export class AcpBridge extends TurnBridge {
     const acp = upstream.acp || {};
     const cached = this.modelCache.get(upstream.id);
     if (!force && cached && Date.now() - cached.at < 3600_000) return this.#listed(cached, "cache");
+    // Claude Code lists the models of the CLI it runs: Filament's, once installed (claude-cli.js).
+    await this.#cliReady(upstream);
     const listArgs = Array.isArray(acp.listModelsArgs) && acp.listModelsArgs.length ? acp.listModelsArgs : null;
     const none = { names: [], labels: {} };
     const listed = !listArgs
@@ -8273,7 +8306,7 @@ export class AcpBridge extends TurnBridge {
           };
           try {
             // A command that finds another agent's program is refused as one that can't start is.
-            const env = agentEnv({ NO_COLOR: "1", FORCE_COLOR: "0", ...agentLaunchEnv(upstream) }, acp.envRemove).env;
+            const env = agentEnv({ NO_COLOR: "1", FORCE_COLOR: "0", ...this.#launchEnv(upstream) }, acp.envRemove).env;
             const spec = resolveAgentCommand(acp.command || "agent", listArgs, env);
             const run = agentLaunch(spec, env);
             const child = spawn(run.file, run.args, {
@@ -8311,7 +8344,7 @@ export class AcpBridge extends TurnBridge {
     const p = new AcpProcess({
       command: acp.command || "agent",
       args: [...agentArgs(acp)],
-      env: agentLaunchEnv(upstream),
+      env: this.#launchEnv(upstream),
       envRemove: acp.envRemove,
       log: this.log,
     }).start();
@@ -8371,10 +8404,11 @@ export class AcpBridge extends TurnBridge {
     const cached = this.offerCache.get(upstream.id);
     if (!force && cached && Date.now() - cached.at < 600000) return cached.value;
     const acp = upstream.acp || {};
+    await this.#cliReady(upstream);
     const p = new AcpProcess({
       command: acp.command || "agent",
       args: [...agentArgs(acp)],
-      env: agentLaunchEnv(upstream),
+      env: this.#launchEnv(upstream),
       envRemove: acp.envRemove,
       log: this.log,
     }).start();
@@ -8432,13 +8466,14 @@ export class AcpBridge extends TurnBridge {
   // process for this upstream when there is one, otherwise starts a throwaway one.
   async listSessions(upstream) {
     const acp = upstream.acp || {};
+    await this.#cliReady(upstream);
     const running = [...this.procs.values()].find((p) => p.key.startsWith(`${upstream.id}|`));
     const p =
       running ||
       new AcpProcess({
         command: acp.command || "agent",
         args: [...agentArgs(acp)],
-        env: agentLaunchEnv(upstream),
+        env: this.#launchEnv(upstream),
         envRemove: acp.envRemove,
         log: this.log,
       }).start();
@@ -8466,10 +8501,11 @@ export class AcpBridge extends TurnBridge {
   async test(upstream) {
     const t0 = performance.now();
     const acp = upstream.acp || {};
+    await this.#cliReady(upstream);
     const p = new AcpProcess({
       command: acp.command || "agent",
       args: [...agentArgs(acp)],
-      env: agentLaunchEnv(upstream),
+      env: this.#launchEnv(upstream),
       envRemove: acp.envRemove,
       log: this.log,
     }).start();

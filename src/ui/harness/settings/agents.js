@@ -25,7 +25,7 @@ import { supportsRows } from "../../lib/agent-profile.js";
 import { api } from "../lib/api.js";
 import { onBus } from "../lib/bus.js";
 import { copyText } from "../lib/clipboard.js";
-import { NEEDS_PAGE, installWords, makerWords, markTile, matches, modelCount, retiredWords, updatesWords } from "../lib/coding-agents.js";
+import { NEEDS_PAGE, cliWords, installWords, makerWords, markTile, matches, modelCount, retiredWords, updatesWords } from "../lib/coding-agents.js";
 import { toggle } from "../lib/fields.js";
 import { ICONS } from "../lib/icons.js";
 import { createModelRows } from "../lib/model-rows.js";
@@ -448,10 +448,13 @@ export function renderAgents(body, cb, io = {}) {
    */
   const agentMenu = (e) => {
     const on = e.state === "connected";
+    // The Claude Code CLI its adapter runs: Filament's, newer than the adapter's own (adapters/agents/claude-cli.js).
+    const cli = e.cli ? cliWords(e.cli) : null;
     /** @type {any[]} */
     const items = [
       e.installed ? { type: "label", label: `Installed by Filament · ${e.installed.version}` } : e.runs ? { type: "label", label: `Version ${e.runs}` } : null,
       e.tested ? { type: "label", label: `Tested with this Filament · ${e.tested}` } : null,
+      cli ? { type: "label", label: cli } : null,
       on && e.update && e.install && !e.install.needs && !e.installing && !asked(e)
         ? { label: e.updates ? updateTo(e) : `${updateTo(e)}…`, icon: "download", writes: true, onClick: () => updateAgent(e) }
         : null,

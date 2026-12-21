@@ -1577,6 +1577,18 @@ no turn runs on the agent and nobody has used it for an hour (so no chat loses i
 move to it. An account you pointed at a program of your own is left as it is, and so is its agent. The program you
 installed for the whole computer stays yours; Filament runs its own copy beside it.
 
+Claude Code's adapter runs the Claude Code CLI its Agent SDK release comes with, and its releases trail Claude Code's by
+one to three days, skipping some: a model Claude Code learned the day it launched (Opus 5.6 and its effort levels, in
+2.1.354) would wait for the adapter. Where the newest CLI is newer than the adapter's own, a Filament release pins it
+beside the adapter (npm's tarball of the SDK's package for each system, with its SHA-512) and checks the two together
+offline. Filament downloads the one for this computer into `agents/claude-code-cli/<version>`, checks its SHA-512, and
+starts the adapter with `CLAUDE_CODE_EXECUTABLE` naming it: its sessions, its model list and its checks. A start of
+Claude Code waits for that download where it is under way, at most three minutes, then runs the adapter's own. Never
+where the adapter's own CLI is as new, or not known (one you installed for the whole computer), nor where the account
+sets `CLAUDE_CODE_EXECUTABLE` itself. It installs while **Keep coding agents up to date** is on; one installed runs
+either way. Claude Code's lists of its models are asked again once it is installed. The card's menu and
+`filament agents` say which CLI runs ("Claude Code 2.1.354 · Filament's, newer than the adapter's 2.1.353").
+
 An agent's first **Install** on its card takes the version this release was tested with too, whatever the switch says:
 for Claude Code and Codex, npm's install for the whole computer at that version (`npm install -g <package>@<version>`,
 the card's line), whose dependencies npm picks as it installs; for Antigravity, its tested download, which installs

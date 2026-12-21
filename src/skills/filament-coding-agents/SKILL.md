@@ -98,6 +98,9 @@ name and stays: `agents off <id>` turns it off.
    goes, with **Put back**, and a version that fails to start twice goes back by itself. **Update** takes the newest
    at once, switch or not; `FILAMENT_AGENT_UPDATES=0` keeps the looks off. A first **Install** takes the tested
    version too, switch or not: npm's for the whole computer at it, Antigravity's tested download.
+6. Claude Code's adapter trails Claude Code by days: where a release pins a newer Claude Code CLI, Filament installs it
+   (`agents/claude-code-cli/<version>`) and starts the adapter with `CLAUDE_CODE_EXECUTABLE` naming it, unless the
+   account names its own. The card's menu and `filament agents` say which CLI runs.
 
 - **Antigravity** (`antigravity/<model>`): **Install** on its card (Google's agy CLI, checked by SHA-512);
   **Update** then **Refresh** for a new model. Sign in with Google, Gemini Enterprise, a Gemini API

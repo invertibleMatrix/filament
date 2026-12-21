@@ -69,6 +69,7 @@ import { createGrokUsage } from "./adapters/agents/grok-usage.js";
 import { createInstalls } from "./adapters/agents/installs.js";
 import { checkProgram } from "./adapters/agents/vet/check.js";
 import { ownTested } from "./adapters/agents/tested.js";
+import { adapterCli, claudeAdapterPackage, createClaudeCli } from "./adapters/agents/claude-cli.js";
 import { createAgentUpdates } from "./app/agent-updates.js";
 import { speedOnRuns } from "./app/live-speed.js";
 import { createReplayCompare } from "./app/sessions/replay-compare.js";
@@ -1374,6 +1375,28 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   config.onChange((c) => void agyUsage.retain(c.upstreams || []));
   // Grok Build's report of its plan's usage runs grok as its command is, in the same folder of Filament's (grok-usage.js).
   bridge.grokUsage = createGrokUsage({ dir: join(agentsDir, "usage") });
+  // Claude Code's own CLI, kept beside its adapter where this Filament's set pins one newer than the adapter's
+  // (adapters/agents/claude-cli.js): installed once the start's sweep is done — while Filament keeps the agents' programs
+  // up to date, as their updates go (Settings › Coding agents; a test runner's FILAMENT_AGENT_UPDATES=0) —, waited for by
+  // a start of Claude Code, and named to each start of the adapter by the bridge.
+  const claudeCli = createClaudeCli({
+    dir: join(agentsDir, "claude-code-cli"),
+    cli: () => (overrides.agentTested || ownTested)().agents["claude-code"]?.cli ?? null,
+    adapter: claudeAdapterPackage(),
+    download: (p, io) => installs.download(/** @type {any} */ (p), io),
+    enabled: () => process.env.FILAMENT_AGENT_UPDATES !== "0" && config.get().codingAgents?.autoUpdate !== false,
+    log,
+    // Claude Code lists the models of the CLI it runs: each account's list, taken with the one before, is asked again.
+    onInstalled: () => {
+      for (const u of config.get().upstreams || []) {
+        if (agentKey(u) !== "claude-code") continue;
+        bridge.modelCache.delete(u.id);
+        void askAgent(u.id).catch((/** @type {any} */ e) => log("warn", `models: ${u.id}'s list could not be asked for again (${e?.message || e})`));
+      }
+      events.publish("accounts", { type: "coding-agents", id: "claude-code" });
+    },
+  });
+  bridge.claudeCli = claudeCli;
   const codingAgents = createCodingAgents({
     config,
     destinationFor,
@@ -1389,6 +1412,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       of: (id) => agentUpdates?.of(id) ?? null,
       update: (id) => agentUpdates?.update(id) ?? Promise.resolve(),
       tested: (id) => agentUpdates?.tested(id) ?? null,
+    },
+    cliOf: (command, env) => {
+      const v = claudeCli.view();
+      if (!v) return null;
+      return { version: v.version, installed: v.installed, installing: v.installing, failed: v.failed, runs: !!command && Object.keys(claudeCli.envFor(command, env)).length > 0, adapter: command ? adapterCli(command, claudeAdapterPackage()) : null };
     },
   });
   // A test hands in its own check (`agentCheck`), npm's stand-in (`registryFetch`) and the programs this Filament was
@@ -1406,6 +1434,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     filament: VERSION,
     publish: (id) => events.publish("accounts", { type: "coding-agents", id }),
     log,
+    cliEnv: async (id, command) => (id === "claude-code" ? (await claudeCli.ready(), claudeCli.envFor(command, {})) : {}),
   });
   // Each start of an agent's program, heard by the updater: a version it moved to that fails to start is put back.
   for (const b of [bridge, codexBridge]) b.onStart = (upstreamId, start) => agentUpdates?.started(upstreamId, start);
@@ -4963,6 +4992,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // cut turns below, which go on once memory has opened, wait for it in their chats, as any turn on it does. Its
           // installs begin once the sweep is done, which would take a folder they write into.
           void agentUpdates?.beforeTurns(agentsSwept);
+          // Claude Code's own CLI this Filament pins, installed where it isn't yet; a start of Claude Code waits for it.
+          void agentsSwept.then(() => claudeCli.ensure());
           // Their newer versions looked for, two minutes from now and every six hours (Settings › Coding agents).
           agentUpdates?.start();
           // The models a sub-agent's launch reads (HarnessV4_Tasks E23): read now, so the first launch finds its

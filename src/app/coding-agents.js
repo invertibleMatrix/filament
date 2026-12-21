@@ -72,7 +72,11 @@ import { changeConfig, failure } from "./config-change.js";
  *   changed: { runs: string | null, at: number | null } | null,
  *   installing: Installing | null, lastInstall: InstallEnd | null,
  *   models: { count: number, at: number } | null, asking: boolean, modelsError: string | null, profile: any,
- *   inTurn: import("../core/switch-kind.js").SwitchPart[] }} Entry
+ *   inTurn: import("../core/switch-kind.js").SwitchPart[], cli?: CliView }} Entry
+ *   `cli`: Claude Code's own CLI that Filament keeps beside its adapter (adapters/agents/claude-cli.js), where its set
+ *   pins one: its version, whether it is installed, installing or failed, whether the adapter runs it (`runs`: newer
+ *   than the adapter's own, the account naming none), and the adapter's own (`adapter`, null where not known).
+ * @typedef {{ version: string, installed: boolean, installing: boolean, failed: string | null, runs: boolean, adapter: string | null }} CliView
  */
 
 /** The registry entry an agent of the catalogue takes its mark and its makers from. @param {any} a @returns {string | null} */
@@ -98,14 +102,16 @@ const NO_UPDATES = { of: () => null, update: async () => {}, tested: () => null 
  *   log: (level: string, msg: string) => void,
  *   updates?: { of: (id: string) => import("./agent-updates.js").UpdatesView | null, update: (id: string) => Promise<void>,
  *     tested?: (id: string) => { version: string, installable: import("../adapters/agents/installs.js").Installable } | null },
+ *   cliOf?: (command: string | null, env: Record<string, unknown> | undefined) => CliView | null,
  *   platform?: string,
  *   arch?: string,
  * }} o
  *   `publish`: an entry changed (the bus tells the open pages); `profileOf`: what an upstream's agent declared;
  *   `updates`: Filament's own updates of the agents it checks (app/agent-updates.js) — where each stands, an update
- *   asked for, and the program this Filament was tested with, which a first install takes
+ *   asked for, and the program this Filament was tested with, which a first install takes; `cliOf`: Claude Code's own
+ *   CLI of Filament's as an account at `command` runs it (`Entry`'s `cli`)
  */
-export function createCodingAgents({ config, destinationFor, terminal, registry, installs, models, logins, profileOf, publish, log, updates = NO_UPDATES, platform = process.platform, arch = process.arch }) {
+export function createCodingAgents({ config, destinationFor, terminal, registry, installs, models, logins, profileOf, publish, log, updates = NO_UPDATES, cliOf = () => null, platform = process.platform, arch = process.arch }) {
   /** This computer as the registry names systems. */
   const target = platformTarget(platform, arch);
   /** @type {Map<string, Installing & { stop: () => void }>} entry id -> its install under way */
@@ -267,8 +273,12 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     const tested = testedOf(a)?.version;
     // Connected, its program is the one its accounts run: a path given, the catalogue's name, or Cursor's SDK.
     const on = ups.filter(isOn);
+    // Claude Code's own CLI of Filament's, as its Default account runs it.
+    const main = ups.find((u) => u.id === shared.primary);
+    const cli = a.id === "claude-code" ? cliOf(main?.acp?.command ?? null, main?.acp?.env) : null;
     return {
       ...(tested ? { tested } : {}),
+      ...(cli ? { cli } : {}),
       id: a.id,
       name: agentTitle({ id: a.id, name: a.name }),
       about: a.about,
