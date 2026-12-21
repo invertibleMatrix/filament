@@ -391,6 +391,40 @@ describe("the list of a chat's flows the page follows", () => {
 });
 
 describe("a flow's card", () => {
+  test("the dock gives a draft one rail, a direct replacement for a missing agent and details on demand", () => {
+    const f = flow();
+    const w = world([f]);
+    f.steps[1].boxes[0].agent = "deleted";
+    const el = w.cards.card(f, "dock");
+    const rail = one(el, "fl-route");
+    assert.ok(rail);
+    assert.match(textOf(rail), /PM.*Skeptic.*Pick an agent….*Bug Hunter/);
+    const details = one(el, "fl-details");
+    assert.equal(details.tag, "details");
+    assert.ok(!("open" in details.attrs));
+    assert.ok(one(details, "fl-steps"));
+    assert.ok("disabled" in btn(el, "Start").attrs);
+    tipped(rail, "Pick an agent").dispatch("click");
+    assert.deepEqual(w.opened, [["edit", "fl-1", 1, 0]]);
+    f.steps[1].boxes[0].agent = "skeptic";
+    const fixed = w.cards.card(f, "dock");
+    assert.ok(!("disabled" in btn(fixed, "Start").attrs));
+    assert.equal(one(w.cards.card(f, "pane"), "fl-route"), undefined);
+  });
+
+  test("a focused draft starts on Ctrl+Enter only when ready", async () => {
+    const f = flow();
+    const w = world([f]);
+    const press = () => w.cards.card(f, "dock").dispatch("keydown", { key: "Enter", ctrlKey: true, preventDefault() {}, stopPropagation() {} });
+    f.problem = "Review the steps";
+    press();
+    assert.equal(w.calls.length, 0);
+    f.problem = null;
+    press();
+    await settle();
+    assert.deepEqual(w.calls, [["start", f.id]]);
+  });
+
   test("a draft over the box: its steps top to bottom with their why, what each box needs, Start — the one press that runs it — and Discard, which puts the words back", async () => {
     const f = flow();
     const w = world([f]);

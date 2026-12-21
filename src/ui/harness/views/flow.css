@@ -43,6 +43,12 @@
 
 /* ---- the steps --------------------------------------------------------------------------------------------------- */
 .fl-steps { display: flex; flex-direction: column; }
+.fl-route { display: flex; overflow-x: auto; align-items: center; gap: 6px; }
+.fl-stop { display: flex; flex: none; align-items: center; gap: 4px; }
+.fl-stop + .fl-stop::before { content: "›"; margin-right: 4px; color: var(--inst-label-2); }
+.fl-stop .inst-btn { white-space: nowrap; }
+.fl-details > summary { font-size: var(--text-ui-caption); color: var(--inst-label-2); cursor: pointer; }
+.fl-details[open] > summary { margin-bottom: 8px; }
 .fl-step { display: flex; gap: 10px; min-width: 0; }
 .fl-rail { position: relative; width: 22px; flex: none; display: flex; justify-content: center; }
 .fl-rail::after { content: ""; position: absolute; top: 32px; bottom: -2px; width: 1.5px; background: var(--aq-hairline-strong); }
