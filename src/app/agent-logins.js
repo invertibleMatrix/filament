@@ -113,6 +113,7 @@ const unsaid = (words, key) => (key ? words.split(key).join("••••") : wo
  *   dataDir: string,
  *   adoptModels: (fromId: string, toId: string) => void,
  *   askModels: (upstreamId: string) => Promise<void>,
+ *   firstModels?: (upstreamId: string) => void,
  *   publish: (upstreamId: string) => void,
  *   log: (level: string, msg: string) => void,
  *   signInOf: (u: any) => Promise<SignInReading>,
@@ -124,7 +125,7 @@ const unsaid = (words, key) => (key ? words.split(key).join("••••") : wo
  *   turn (detect.js `upstreamLogin`); `saysWho`: whether its agent says who it runs as itself (null: not known before it
  *   first starts)
  */
-export function createAgentLogins({ config, destinationFor, terminal, accounts, dataDir, adoptModels, askModels, publish, log, signInOf, saysWho, platform = process.platform }) {
+export function createAgentLogins({ config, destinationFor, terminal, accounts, dataDir, adoptModels, askModels, firstModels, publish, log, signInOf, saysWho, platform = process.platform }) {
   /** Where the added accounts' folders are made. */
   const root = join(dataDir, "accounts");
   /** @type {Map<string, SignIn & { stop: () => Promise<void> }>} upstream id -> its sign-in under way */
@@ -139,7 +140,7 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
   /**
    * Each agent's newest reading of its sign-in: when it began, what it was read for (its program and variables), and
    * the reading, under way or done.
-   * @type {Map<string, { at: number, shape: string, seq: number, reading: Promise<SignInReading> }>}
+   * @type {Map<string, { at: number, shape: string, seq: number, signedIn?: boolean, reading: Promise<SignInReading> }>}
    */
   const readings = new Map();
   let readSeq = 0;
@@ -711,10 +712,15 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
       .then(() => signInOf(u))
       .catch(() => CANNOT_TELL)
       .then((r) => {
-        if (readings.get(u.id)?.seq === seq) keepReading(u.id, r, asked);
+        const current = readings.get(u.id);
+        if (current?.seq === seq) {
+          keepReading(u.id, r, asked);
+          if (!asked && r.signedIn === true && !current.signedIn) firstModels?.(u.id);
+          if (r.signedIn != null) current.signedIn = r.signedIn;
+        }
         return r;
       });
-    readings.set(u.id, { at: Date.now(), shape, seq, reading });
+    readings.set(u.id, { at: Date.now(), shape, seq, reading, signedIn: was?.shape === shape && was.signedIn });
     return reading;
   }
   /** What a reading said, into the store, while its upstream is configured. @param {string} id @param {SignInReading} r @param {boolean} asked */

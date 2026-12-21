@@ -1342,6 +1342,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     dataDir,
     adoptModels,
     askModels: askAgent,
+    firstModels: (id) => {
+      void firstListing(id)?.catch(() => log("warn", `models: could not get the first list for ${id}`));
+    },
     publish: (upstream) => events.publish("accounts", { type: "accounts", upstream }),
     log,
     signInOf: overrides.signInOf || upstreamLogin,

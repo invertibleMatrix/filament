@@ -1,8 +1,7 @@
 // @ts-check
 // The model list a client sees: every route's names, in the Anthropic or the OpenAI shape.
 // And the catalogue's plumbing: the discovered-model cache (lists live in models-cache.json and survive restarts;
-// providers and agent CLIs are asked by the dashboard's explicit Refresh, and an HTTP provider also once after a save
-// that added or changed it — never because a page was opened), the windows the coding agents named as their turns
+// refreshed explicitly, after provider changes or on an agent’s first sign-in), the windows the coding agents named as their turns
 // ended (kept beside the lists), the names memory's model can stand as, and the context window a name maps to.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -35,7 +34,7 @@ const windowKey = (sent) => normalizeModelForPricing(sent).replace(/-(low|medium
 
 // Config view for model discovery: ACP upstreams get their model list from the agent, not from HTTP.
 // Discovered model lists survive restarts (models-cache.json): the dashboard and /v1/models answer instantly from
-// disk, and the agent CLIs are only asked when the user presses Refresh.
+// disk without starting an agent to serve a read.
 /**
  * @param {object} mc
  * @param {string} mc.dataDir
@@ -130,8 +129,7 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
         continue;
       }
       let names = [];
-      // Same rule as the HTTP providers: the agent CLIs are asked by an explicit Refresh only, never because a picker
-      // was opened. Asking spawned CLIs here was the other half of the four-second cold start (F16).
+      // A picker read must not wait for a CLI. First sign-in can fill an empty cache in the background.
       if (u.discoverModels !== false) names = force ? await askAndSay(u) : localModelCache.get(u.id)?.names || [];
       upstreams.push({ ...u, discoverModels: false, models: [...new Set([...(u.models || []), ...names])] });
     }

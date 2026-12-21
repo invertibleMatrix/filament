@@ -195,6 +195,8 @@ describe("an agent that keeps who it runs as to itself (app/agent-logins.js)", (
       signInWays: async (/** @type {any} */ u) => (noWays.includes(u.id) ? [] : [{ id: "cli", name: "Its CLI", description: "", kind: "terminal", command: NODE, args: ["--version"], env: {} }]),
       signOut: async () => {},
     };
+    /** @type {string[]} */
+    const first = [];
     const l = logins.createAgentLogins({
       config: /** @type {any} */ ({ get: () => ({ upstreams, routes: [] }) }),
       destinationFor: () => /** @type {any} */ ({ agent: bridge }),
@@ -203,6 +205,7 @@ describe("an agent that keeps who it runs as to itself (app/agent-logins.js)", (
       dataDir: dir,
       adoptModels: () => {},
       askModels: async () => {},
+      firstModels: (id) => first.push(id),
       publish: () => {},
       log: () => {},
       signInOf: async (u) => {
@@ -212,13 +215,13 @@ describe("an agent that keeps who it runs as to itself (app/agent-logins.js)", (
       },
       saysWho: (u) => (u.id in says ? says[u.id] : false),
     });
-    return { l, accounts, said, asked, upstreams, exits };
+    return { l, accounts, said, asked, first, upstreams, exits };
   };
 
   // (fails before: yes — nothing read an agent's sign-in without a turn)
   test("read at start and as a page reads the accounts, once a minute at most: every enabled agent that doesn't say who it runs as, none that does", async (t) => {
     mockTimers(t.mock.timers, { apis: ["Date"], now: 1_000_000 });
-    const { l, accounts, said, asked } = stand({ says: { cc: true } });
+    const { l, accounts, said, asked, first } = stand({ says: { cc: true } });
     said.cur = { signedIn: true, identity: who("Ada Lovelace", "dev@example.com") };
     said.gem = { signedIn: false, identity: { ...NONE, detail: "a gateway chosen" } };
     l.refresh();
@@ -232,6 +235,12 @@ describe("an agent that keeps who it runs as to itself (app/agent-logins.js)", (
     l.refresh();
     await settle();
     assert.deepEqual(asked, ["cur", "gem", "cur", "gem"], "a minute on, again");
+    assert.deepEqual(first, ["cur"], "one first listing across repeated sign-in reads");
+    said.gem = { signedIn: true, identity: null };
+    t.mock.timers.tick(logins.SIGN_IN_READ_MS);
+    l.refresh();
+    await settle();
+    assert.deepEqual(first, ["cur", "gem"], "a new sign-in gets its own list");
   });
 
   // (fails before: yes — nothing read an agent's sign-in without a turn)
@@ -400,6 +409,7 @@ describe("through the app: the accounts' rows, Check now, and what a turn shows 
   let shim;
   /** What the stand-in reads of each agent's sign-in, by upstream. @type {Record<string, SignInReading>} */
   const said = {
+    warm: { signedIn: true, identity: who("Ada Lovelace", "dev@example.com") },
     out: { signedIn: false, identity: NONE },
     ok: { signedIn: false, identity: NONE },
   };
@@ -419,12 +429,13 @@ describe("through the app: the accounts' rows, Check now, and what a turn shows 
     shim = await startApp({
       configure: (cfg) => {
         cfg.upstreams = [
+          { id: "warm", name: "Warm", type: "acp", acp: agent({}) },
           { id: "ok", name: "Ok", type: "acp", acp: agent({}) },
           { id: "out", name: "Out", type: "acp", acp: agent({}) },
           { id: "refuser", name: "Refuser", type: "acp", acp: agent({ FAKE_ACP_FAIL_KIND: "authentication_failed" }) },
           { id: "gone", name: "Gone", type: "acp", acp: { ...agent({}), command: join(root, "no-such-agent") } },
         ];
-        cfg.routes = ["ok", "out", "refuser", "gone"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
+        cfg.routes = ["warm", "ok", "out", "refuser", "gone"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
       },
       overrides: {
         signInOf: async (/** @type {any} */ u) => {
@@ -452,6 +463,12 @@ describe("through the app: the accounts' rows, Check now, and what a turn shows 
     assert.deepEqual([out.here, out.account.identitySource], [true, "status"]);
     assert.deepEqual([(await rowOf("gone")).here, (await rowOf("refuser")).account], [false, null]);
     assert.ok(["ok", "out", "refuser", "gone"].every((id) => asked.includes(id)), "every agent read at start");
+  });
+
+  test("a signed-in agent's first list arrives without Refresh, and a signed-out agent stays quiet", async () => {
+    const ids = async () => (await (await shim.api("/api/models")).json()).models.map((/** @type {any} */ m) => m.id);
+    await until(async () => (await ids()).includes("warm/fake-a"), "models after the first sign-in reading", { timeoutMs: 5000 });
+    assert.ok(!(await ids()).includes("out/fake-a"));
   });
 
   // (fails before: yes — Check now asked an agent that keeps who it runs as to itself nothing of its sign-in)
