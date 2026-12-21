@@ -398,6 +398,12 @@ export function createModelSelect(cb = {}) {
   })));
   /** The upstream names as the dashboard spells them (the rows carry them once the config lands). */
   const upstreamName = (/** @type {string} */ id) => (id === ORCH_SOURCE ? "Orchestrators" : id === CUSTOM_SOURCE ? "Custom" : models.find((m) => m.upstream === id && m.upstreamName)?.upstreamName || machines.find((m) => m.upstream === id)?.name || id);
+  /** The source a name is of where no family holds it, by the prefix its models are routed under ("claude-code/"); null
+   *  for a name that says none. @param {string} name */
+  const sourceOf = (name) => {
+    const prefix = shownName(name).slice(0, shownName(name).indexOf("/") + 1);
+    return prefix ? listed().find((f) => f.members.some((/** @type {any} */ m) => String(m.id).startsWith(prefix)))?.upstream || null : null;
+  };
   /** What a query matches: the ids and the name, the maker as its tile wears it (`familyOn`) and the source, and what
    *  the model can be tuned for. @param {any} f @param {string} key */
   const haystack = (f, key) => [
@@ -467,6 +473,10 @@ export function createModelSelect(cb = {}) {
     let here = located();
     const meta = activeMeta();
     let active = here ? here.family.upstream : meta?.meta === false && custom.length ? CUSTOM_SOURCE : meta && orchestrators.length ? ORCH_SOURCE : null;
+    // A model its provider does not list opens on that provider's tab, never the first one's, as if it ran there (the
+    // owner's of 12-22).
+    const homeless = here ? null : sourceOf(current);
+    active ||= homeless;
     let hi = 0;
     let rowSeq = 0;
     /** The rows as this draw made them; the list is drawn in place, so the one on the page is `standing(el)`. @type {{ el: HTMLElement, id: string, isCurrent: boolean, pick: () => void }[]} */
@@ -663,7 +673,7 @@ export function createModelSelect(cb = {}) {
             cb.onClearMeta ? h("button", { class: "mp-orch-btn", type: "button", title: `Leave this ${asCustom ? "agent" : "orchestrator"} and continue as a standard agent on the same backing model`, onclick: () => { d.close(); cb.onClearMeta?.(); } }, "Standard agent") : null))
       : null;
     const foot = pickerFoot({
-      note: current ? `${here ? familyName(here.family) : prettyModel(shownName(current))}${note ? ` · ${note}` : ""}` : "",
+      note: current ? [here ? familyName(here.family) : prettyModel(shownName(current)), homeless ? `not in ${upstreamName(homeless)}'s list` : "", note].filter(Boolean).join(" · ") : "",
       none: !sources().length,
       title: cb.defaultDesc || (meta?.models?.length
         ? `Unset this session's own model: ${meta.name}'s backing models apply`

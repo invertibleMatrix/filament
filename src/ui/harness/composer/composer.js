@@ -477,15 +477,15 @@ export function createComposer(host, cb) {
   /** The model name last marked, and whether it was a coding agent's then. */
   let markedName = "";
   let markedAgent = false;
-  // Whether the picked model is a coding agent's: its row in the catalogue says so, or — for a name the list does not
-  // carry (an alias, a name typed or set by a command) — the session's own view, the server's answer for the model in
+  // Whether the picked model is a coding agent's: its row in the catalogue says so — the row the picker finds the name
+  // on, where the agent lists it under another —, or, for a name the list does not carry, the session's own view, the server's answer for the model in
   // force (`engine.coder`, HarnessV3-ACP AC3-5). The window is the server's, with the session's settings (Step 4 D4) —
   // the model list is never asked for one.
   const markModel = () => {
     const raw = model.name().trim();
     const inForce = String(viewSettings?.effective?.model?.name || "");
     const coder = !!viewSettings?.engine?.coder && !!inForce && (effortLane(inForce)?.base || inForce) === raw;
-    modelIsAgent = coder || modelRows.some((m) => m.id === raw && m.codingAgent);
+    modelIsAgent = coder || modelRows.some((m) => m.id === raw && m.codingAgent) || !!model.family()?.codingAgent;
     // The meter reads an agent's session as the agent counts it (HarnessV3-ACP AC3-5).
     if (figures.agent !== meterAgent()) setFigures({ agent: meterAgent() });
     // Whose plan the next turn spends follows the model (HarnessV3-ACP AC3-6): said once per change of the model, or of
@@ -1755,6 +1755,7 @@ export function createComposer(host, cb) {
     setFamilies(list) {
       families = Array.isArray(list) ? list : [];
       model.setFamilies(families);
+      markModel();
       repaintTuning();
     },
     /**

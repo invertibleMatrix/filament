@@ -1809,12 +1809,12 @@ function pickStart() {
 
 /**
  * The coding agent a model runs on, and its account as the page keeps it (HarnessV3-ACP AC3-6): the catalogue's row
- * names its upstream; a name the list doesn't carry is the session's model in force, whose agent the session's view
- * names (`engine.coder`). Null for any other model.
+ * names its upstream, the agent's own row for a name it lists under another (`locate`); a name neither carries is the
+ * session's model in force, whose agent the session's view names (`engine.coder`). Null for any other model.
  * @param {string} name
  */
 const agentOf = (name) => {
-  const row = state.models.find((/** @type {any} */ m) => m?.id === name);
+  const row = state.models.find((/** @type {any} */ m) => m?.id === name) || locate(state.families, name)?.family;
   const upstream = row ? (row.codingAgent ? row.upstream : null) : chatOf(state.currentId)?.view?.settings?.engine?.coder || null;
   return upstream ? state.accounts.find((r) => r.upstream === upstream) || null : null;
 };

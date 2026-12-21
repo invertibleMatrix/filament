@@ -6,6 +6,7 @@
 import { EFFORT_LEVELS } from "../../../core/schema.js";
 import { parseModelSuffix } from "../../../core/shaping.js";
 import { listOf } from "../../../core/lists.js";
+import { versionOf } from "../../../core/own-model.js";
 
 // Resolve a requested mode against what the agent offers, using aliases (Cursor "agent" == Gemini "yolo" == Qoder "yolo").
 export function resolveMode(requested, available, aliases = {}) {
@@ -129,16 +130,6 @@ export function listedModels(text) {
   return { names, labels: modelLabels(items) };
 }
 
-/**
- * The version a model's name, or an agent's words for a model, carry ("claude-opus-5-5", "grok-4.6", "Opus 5 with 1M
- * context": 5.5, 4.6, 5): its first number, with the one after a dot or dash. A size ("1M", "[1m]") is none.
- * @param {unknown} text
- * @returns {string | null}
- */
-function versionOf(text) {
-  const m = /\b(\d{1,2})(?:[-.](\d{1,2}))?\b/.exec(String(text ?? ""));
-  return m ? (m[2] ? `${m[1]}.${m[2]}` : m[1]) : null;
-}
 /**
  * Whether an offered model is of the version a name asks for (the bug report's O1): any, where the name carries none;
  * else the one its id names, or, for an id that names none ("opus[1m]"), the agent's words for it — its name, then its

@@ -4,6 +4,7 @@
 // carries, and what a choice writes — a member id for a family whose variants are ids, the model.effort /
 // model.fast / model.window / thinking settings for a model Filament tunes itself. The families are the server's
 // (`/api/models` → `families`, core/model-families.js); nothing here guesses a capability.
+import { ownModelOf } from "../../lib/own-model.js";
 
 /** The levels in display order, each with its words and its short label for the meter. */
 export const LEVELS = Object.freeze({
@@ -186,7 +187,7 @@ export function needsThinking(f, level) {
 }
 
 /** @typedef {{ id: string, effort: string | null, speed: string | null, thinking: string | null, window: number | null, context_window?: number }} Member */
-/** @typedef {{ id: string, upstream: string, kind: "variants" | "model" | "other", members: Member[], effort: any, speed: any, codexSpeed?: { supported: boolean, fast: boolean, default: string | null }, thinking: any, window: any, context_window?: number, codingAgent?: boolean, billing?: "plan", price?: { input: number, output: number } | null, noTools?: "operator" | "endpoint", onMachine?: string }} Family */
+/** @typedef {{ id: string, upstream: string, kind: "variants" | "model" | "other", members: Member[], effort: any, speed: any, codexSpeed?: { supported: boolean, fast: boolean, default: string | null }, thinking: any, window: any, context_window?: number, codingAgent?: boolean, label?: string, note?: string, billing?: "plan", price?: { input: number, output: number } | null, noTools?: "operator" | "endpoint", onMachine?: string }} Family */
 /** @typedef {{ effort: string | null, speed: string, codexSpeed?: string, thinking: string, window: number }} Tuning */
 
 const SUFFIX = /-(low|medium|high|xhigh|max|fast)$/i;
@@ -199,8 +200,33 @@ const SUFFIX = /-(low|medium|high|xhigh|max|fast)$/i;
 export const pickable = (families) => (families || []).filter((f) => f.kind !== "other");
 
 /**
+ * A coding agent's own row that a routed name is, spelled another way (`ownModelOf`): `claude-code/claude-opus-5-6` is
+ * its `claude-code/opus`, "Opus 5.6" in its words. Among the rows under the name's own prefix alone, so never another
+ * provider's model of the same id.
+ * @param {Family[]} families @param {string} name
+ * @returns {{ family: Family, member: Member } | null}
+ */
+function agentRowOf(families, name) {
+  const at = name.indexOf("/") + 1;
+  if (!at) return null;
+  /** @type {Map<string, { family: Family, member: Member }>} */
+  const rows = new Map();
+  /** @type {Record<string, { label?: string, note?: string }>} */
+  const words = {};
+  for (const f of families || [])
+    if (f.codingAgent && f.kind !== "other")
+      for (const m of f.members)
+        if (m.id.startsWith(name.slice(0, at))) {
+          rows.set(m.id.slice(at), { family: f, member: m });
+          words[m.id.slice(at)] = { label: f.label, note: f.note };
+        }
+  return rows.get(ownModelOf(name.slice(at), [...rows.keys()], words) ?? "") || null;
+}
+
+/**
  * The family a stored model name belongs to and the member it names — a suffixed name (`claude-opus-5-5-high`, as
- * `/set model.name` may hold it) finds its base's family, the suffix read back as the tuning it asked for.
+ * `/set model.name` may hold it) finds its base's family, the suffix read back as the tuning it asked for; and a name a
+ * coding agent lists under one of its own finds that row (`agentRowOf`).
  * @param {Family[]} families @param {string} name
  * @returns {{ family: Family, member: Member, fromName: Partial<Tuning> } | null}
  */
@@ -209,6 +235,8 @@ export function locate(families, name) {
   if (!n) return null;
   for (const f of families || [])
     for (const m of f.members) if (m.id === n) return { family: f, member: m, fromName: {} };
+  const own = agentRowOf(families, n);
+  if (own) return { ...own, fromName: {} };
   // A suffix Filament itself reads: strip it word by word and look again.
   let rest = n;
   /** @type {Partial<Tuning>} */
@@ -220,6 +248,8 @@ export function locate(families, name) {
     rest = rest.slice(0, -(w.length + 1));
     for (const f of families || [])
       for (const m of f.members) if (m.id === rest && f.kind === "model") return { family: f, member: m, fromName };
+    const row = agentRowOf(families, rest);
+    if (row) return { ...row, fromName };
   }
   return null;
 }
