@@ -116,6 +116,8 @@ A coding agent's account is under Settings › Coding agents instead, and every 
   Explain that the order applies to every chat that uses the Fallback order. Pinned chats stay pinned.
   After explicit approval, repeat with `--yes` and verify the saved order. If the desktop needs the
   person's confirmation, relay the review instructions. Never change global Backups to fix one order.
+- The Fallback order editor shows each connection’s billing and fullest reported usage window. A missing
+  reading says “Usage unavailable”. Paid use requires its own approval.
 - Read `filament agents limits --json` for saved orders and billing. Use
   `filament agents preview codex chat <id>` to check the chat or
   `filament agents preview codex model <model>` for a model. This may refresh readings. It sends no

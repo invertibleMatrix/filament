@@ -156,6 +156,8 @@ const groups = () => {
  */
 function open(o = {}) {
   let list = o.rows ?? rows();
+  /** @type {Set<() => void>} */
+  const listeners = new Set();
   /** @type {[() => void, number][]} */
   const ticks = [];
   /** @type {[string, string][]} */
@@ -177,7 +179,7 @@ function open(o = {}) {
   const acts = fakeH("span");
   const body = fakeH("div");
   const page = renderAccounts(/** @type {any} */ (body), {
-    accounts: { rows: () => list, listen: () => () => {}, check: async () => {}, keep: (r) => { list = list.map((x) => (x.upstream === r.upstream ? r : x)); } },
+    accounts: { rows: () => list, listen: fn => { listeners.add(fn); return () => listeners.delete(fn); }, check: async () => {}, keep: (r) => { list = list.map((x) => (x.upstream === r.upstream ? r : x)); } },
     agents: /** @type {any} */ ({ now: () => ({ entries: o.entries ?? [{ id: "copilot", name: "GitHub Copilot", state: "off" }, { id: "qoder", name: "Qoder", state: "connected" }] }), listen: () => () => {}, keep: () => {} }),
     signIn: (u) => void signIns.push(u),
     install: (id) => void installs.push(id),
@@ -209,7 +211,7 @@ function open(o = {}) {
       return () => {};
     },
   });
-  return { body, acts, page, calls, writes, checks, opened, signIns, installs, dialogs, menus, ticks };
+  return { body, acts, page, calls, writes, checks, opened, signIns, installs, dialogs, menus, ticks, listeners };
 }
 
 /** A card by its account. @param {any} body @param {string} upstream */
@@ -631,6 +633,47 @@ const ordered = (until = 0) => rows().slice(0, 2).map((r, i) => ({
       extra: { spent: 470, limit: 1000, currency: "USD", at: T, source: "/usage" } } : { billing: "plan" },
   },
 }));
+
+test("the open Library order follows the account readings and distinguishes depletion, warnings and covered use", async () => {
+  const list = /** @type {any[]} */ (ordered());
+  const a = list[0].account;
+  const w = a.windows.find(x => x.id === a.fullest);
+  Object.assign(w, { usedPercent: 30, state: "ok" });
+  Object.assign(a, { spent: true, reached: "workspace_credits_depleted" });
+  Object.assign(list[1].account, { spent: false, extraCovers: true });
+  const { body, dialogs, listeners } = open({ rows: list });
+  const before = listeners.size;
+  buttonsOf(body).find(b => textOf(b) === "Edit order").dispatch("click");
+  await settle();
+  const readings = () => every(dialogs[0].body, "fb-usage").map(textOf);
+  assert.match(readings()[0], /No credits/);
+  assert.doesNotMatch(readings()[0], /30%/);
+  assert.match(readings()[1], /extra usage/i);
+  Object.assign(a, { spent: false, reached: null });
+  Object.assign(w, { usedPercent: null, state: "warning" });
+  listeners.forEach(f => f());
+  assert.match(readings()[0], /near its limit.*resets/i);
+  dialogs[0].onClose();
+  assert.equal(listeners.size, before);
+});
+
+test("two paid connections with the same name identify their approvals and Revoke actions", async () => {
+  const list = ordered(T + 900000);
+  list[0].priority.payment = list[1].priority.payment;
+  list[1].label = list[0].label = "Default";
+  const { body, dialogs } = open({ rows: list });
+  buttonsOf(body).find(b => textOf(b) === "Edit order").dispatch("click");
+  await settle();
+  dialogs[0].onClose();
+  const cards = every(dialogs[0].body, "acl-paid");
+  assert.equal(cards.length, 2);
+  for (const [i, row] of list.entries()) {
+    const id = row.agentName + " · Default (" + row.upstream + ")";
+    assert.ok(textOf(cards[i]).includes(id));
+    assert.ok(buttonsOf(cards[i]).some(b => b.attrs["aria-label"] === "Revoke paid use for " + id));
+    assert.match(textOf(every(dialogs[0].body, "acl-rank")[i]), /Approved until/);
+  }
+});
 
 test("reordering keeps focus, announces the move and supports cancelling a keyboard drag", async () => {
   const { body, dialogs, writes } = open({ rows: ordered() });

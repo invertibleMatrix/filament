@@ -365,7 +365,10 @@ export function renderAccounts(body, cb, io = {}) {
       m("div", { class: "fb-bottom" },
         m("div", { class: "acl-who" }, m("h3", { class: "acl-h3" }, "Fallback order"),
           m("p", { class: "acl-quiet" }, "Choose which accounts, providers and models to try when one runs out of room.")),
-        btn("secondary", "Edit order", () => accountOrderDialog(rows, { ...io, toast, clock }))),
+        btn("secondary", "Edit order", () => {
+          const refresh = accountOrderDialog(keeper.rows(), { ...io, toast, clock, onClose: () => off() });
+          const off = keeper.listen(() => refresh(keeper.rows()));
+        })),
       ...rows.filter(r => r.priority?.policy?.order.includes(r.upstream)).map(r => billingRow(r, t)),
       m("a", { href: routeFor("settings", { section: "experimental" }) },
         rows.some(r => r.priority?.askHandoff) ? "Ask before a handoff" : "Handoff settings"));

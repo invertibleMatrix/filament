@@ -1,9 +1,10 @@
 // @ts-check
 import { h } from "../../lib/dom.js";
-import { accountState, fullestOf, maskEmail, paymentExpiry, percentWords, whenWords, whoOf, windowName } from "../../lib/accounts.js";
+import { accountState, fullestOf, gaugeOf, glanceOf, maskEmail, paymentExpiry, percentWords, planTag, readsAs, toneOf, whenWords, whoOf, windowName } from "../../lib/accounts.js";
 import { api } from "./api.js";
 import { changePaidUse } from "./paid-use.js";
 import { ICONS } from "./icons.js";
+import { makerOf, makerTile } from "./makers.js";
 import { routeFor } from "./router.js";
 import { dialog } from "./ui.js";
 
@@ -29,23 +30,36 @@ export function accountSummary(group, result) {
   ].filter(Boolean).join("   ");
 }
 
-/** @param {AgentRow} row @param {number} now @param {boolean} showApproval */
-function details(row, now, showApproval) {
-  const identity = whoOf(row);
+/** @param {AgentRow} row */
+function details(row) {
   const state = accountState(row);
   if (state !== "in") return { off: "Off", signing: "Signing in", out: "Signed out", unknown: "Sign-in unverified" }[state];
-  const payment = row.priority?.payment;
-  const plan = fullestOf(row.account);
-  const billing = payment?.billing;
-  const until = paymentExpiry(payment, now);
-  return [identity?.organization || (identity?.email && maskEmail(identity.email)),
-    billing === "plan" ? "Included plan" : billing === "metered" ? "Metered API" : billing === "extra" ? "Extra usage" : "Billing unverified",
-    showApproval && (until && until > now ? `Approved until ${whenWords(until, now)}` : payment?.review ? "Needs approval" : ""),
-    plan && plan.usedPercent != null && `${percentWords(plan)} of ${windowName(plan)} used`,
-    plan?.resetsAt && plan.resetsAt > now && `resets ${whenWords(plan.resetsAt, now)}`,
-  ].filter(Boolean).join(" · ");
+  const id = whoOf(row);
+  return [id?.organization || (id?.email && maskEmail(id.email)), planTag(id)].filter(Boolean).join(" · ");
 }
 
+/** The same fullest window and warning state as Accounts & limits.
+ * @param {typeof h} m @param {AgentRow | undefined} row @param {string} billing @param {number} now
+ */
+function usage(m, row, billing, now) {
+  const a = row && accountState(row) === "in" ? row.account : null;
+  const w = fullestOf(a);
+  if (a?.spent && w?.state !== "spent")
+    return m("div", { class: "fb-usage is-error" }, glanceOf(a).figure || "At limit");
+  if (!w || w.state === "reset")
+    return m("div", { class: "fb-usage" }, billing === "metered" ? "Billed per call" : "Usage unavailable");
+  const state = readsAs(a, w);
+  const tone = toneOf(state);
+  const share = gaugeOf(a);
+  const value = share == null || !Number.isFinite(share) ? null : Math.min(100, Math.max(0, Math.round(share * 100)));
+  const text = state === "covered" ? `${w.label} · extra usage` : state === "spent" ? `${w.label} spent` :
+    value != null ? `${percentWords(w)} of ${windowName(w)} used` :
+    state === "warning" ? `${w.label} near its limit` : "Usage unavailable";
+  return m("div", { class: `fb-usage${tone ? ` is-${tone}` : ""}` },
+    m("span", {}, text, w.resetsAt && w.resetsAt > now ? ` · resets ${whenWords(w.resetsAt, now)}` : ""),
+    value == null ? null : m("span", { class: "acl-wb", role: "meter", "aria-label": w.label, "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(value), "aria-valuetext": text },
+      m("span", { class: "acl-wf", style: `width:${value}%` })));
+}
 
 /** @typedef {{ upstream: string, model?: string | null, effort?: string | null }} Row */
 /** @typedef {{ rows: Row[], then: "ask" | "next", goOn: boolean, goBack: boolean, paid: Record<string, "ask" | "skip"> }} Order */
@@ -82,7 +96,7 @@ export async function nextAccount(group, choice, call = api) {
 }
 
 /** @param {AgentRow[]} group @param {{ h?: typeof h, api?: typeof api, dialog?: typeof dialog, pin?: boolean,
- * toast?: (msg: string) => void, clock?: () => number, choice?: AccountChoice, preview?: Promise<any>, onClose?: () => void }} [io] */
+ * toast?: (msg: string) => void, clock?: () => number, choice?: AccountChoice, preview?: Promise<any>, onEdit?: () => void, onClose?: () => void }} [io] */
 export function accountOrderDialog(group, io = {}) {
   const m = io.h || h;
   const call = io.api || api;
@@ -106,11 +120,19 @@ export function accountOrderDialog(group, io = {}) {
   /** @type {any[]} */
   let info = [], models = [], families = [];
   let lifting = -1, start = -1, dragged = -1, reading = 0, closed = false, busy = false, conflict = false;
+  /** @type {Row | null} */
+  let expanded = null;
   let preview = null;
   let timer;
   const login = id => group.find(a => a.upstream === id);
   const upstream = id => login(id)?.label || models.find(x => x.upstream === id)?.upstreamName || id;
-  const label = row => [upstream(row.upstream), row.model, row.effort].filter(Boolean).join(" · ");
+  const connection = id => {
+    const name = upstream(id);
+    if (!order.rows.some(r => r.upstream !== id && upstream(r.upstream) === name)) return name;
+    const agent = login(id)?.agentName;
+    return `${agent ? agent + " · " : ""}${name} (${id})`;
+  };
+  const label = row => [connection(row.upstream), row.model, row.effort].filter(Boolean).join(" · ");
   const same = (a, b) => a.upstream === b.upstream && (a.model || null) === (b.model || null);
   const again = btn("Check again", () => { if (!busy && !conflict) void load(); });
   const revert = btn("Undo", () => { if (undo) void save(undo, -1, true); });
@@ -161,8 +183,12 @@ export function accountOrderDialog(group, io = {}) {
     if (busy) return;
     updating(true);
     try {
-      const [v, listed] = await Promise.all([call("/fallback-order"), call("/models?all=1")]);
+      const before = group;
+      const [v, listed, accounts] = await Promise.all([
+        call("/fallback-order"), call("/models?all=1"), initial ? null : call("/agent-accounts"),
+      ]);
       if (closed) return;
+      if (group === before && Array.isArray(accounts?.agents)) group = accounts.agents;
       models = (listed.models || []).filter(r => !r.machine && r.answers !== false);
       families = listed.families || [];
       accepted(v);
@@ -250,7 +276,8 @@ export function accountOrderDialog(group, io = {}) {
     for (const { span, row } of hintsAt) {
       const r = preview?.rows?.find(x => same(x, row));
       const next = preview?.row && same(row, preview.row);
-      span.replaceChildren(r?.reason || (next && carryWords(preview.carry)) || (row.model ? "Hands over the active conversation" : "Keeps this agent’s model and effort"));
+      const reason = r?.reason || info.find(x => same(x, row))?.reason;
+      span.replaceChildren(reason || (next && carryWords(preview.carry)) || (row.model ? "Hands over the active conversation" : "Keeps this agent’s model and effort"));
     }
   }
 
@@ -262,6 +289,7 @@ export function accountOrderDialog(group, io = {}) {
     const active = !!until && until > clock();
     const set = mode => void change({ paid: { ...order.paid, [id]: mode } });
     const mode = order.paid?.[id] || "ask";
+    const name = connection(id);
     const toggle = async (e) => {
       const control = e?.currentTarget;
       if (busy || conflict) return;
@@ -284,11 +312,11 @@ export function accountOrderDialog(group, io = {}) {
       }
     };
     return m("div", { class: "acl-paid fb-setting" }, m("div", { class: "acl-who" },
-      m("strong", {}, `Paid use · ${upstream(id)}`),
+      m("strong", {}, `Paid use · ${name}`),
       m("p", { class: "acl-quiet" }, active ? `Approved until ${whenWords(until, clock())}` : p.reason || "Approval is separate for this connection.")),
       m("div", { class: "acl-row-actions" },
-        btn("Skip it", () => set("skip"), "", mode === "skip"), btn("Ask me", () => set("ask"), "", mode === "ask"),
-        (active || p.review) ? btn(active ? "Revoke" : "Allow paid use…", toggle, "", false, "acl-paid-action") : null));
+        btn("Skip it", () => set("skip"), `Skip it · ${name}`, mode === "skip"), btn("Ask me", () => set("ask"), `Ask me · ${name}`, mode === "ask"),
+        (active || p.review) ? btn(active ? "Revoke" : "Allow paid use…", toggle, `${active ? "Revoke" : "Allow"} paid use for ${name}`, false, "acl-paid-action") : null));
   }
   function add() {
     const source = m("div", { class: "fb-tabs" });
@@ -375,7 +403,7 @@ export function accountOrderDialog(group, io = {}) {
     const rows = order.rows.slice();
     if (choice?.upstream && !rows.some(r => r.upstream === choice.upstream && (!r.model || r.model === choice.model)))
       rows.unshift({ upstream: choice.upstream, model: choice.model });
-    const edit = () => { d.close(true); accountOrderDialog(group, { ...io, pin: false, preview: undefined }); };
+    const edit = () => { d.close(true); io.onEdit?.(); };
     panel.replaceChildren(
       btn(`${choice?.onOrder ? "✓ " : ""}Fallback order`, () => void choose(), "", false, "fb-pin"),
       m("p", { class: "acl-quiet" }, order.rows.map(label).join(" → ") || "Add a fallback to get started."),
@@ -385,7 +413,7 @@ export function accountOrderDialog(group, io = {}) {
   function draw(focus = -1) {
     clearTimeout(timer);
     if (pins) return drawPins();
-    const grips = [];
+    const grips = [], expanders = [];
     const rows = lifting >= 0 ? moved(start, lifting) : order.rows;
     const list = m("div", { class: "acl-quiets", role: "list", "aria-label": "Fallback order" });
     hintsAt.length = 0;
@@ -401,24 +429,41 @@ export function accountOrderDialog(group, io = {}) {
         ondragstart: e => { dragged = i; e.dataTransfer?.setData("text/plain", name); },
         ondragend: () => { dragged = -1; } }, m("span", { class: "cag-glyph", html: ICONS.gripVertical }));
       grips.push(grip);
+      const expand = m("button", { type: "button", class: "fb-expand", "aria-label": `Actions for ${name}`,
+        "aria-expanded": String(!!expanded && same(expanded, row)), html: ICONS.chevronDown,
+        onclick: () => {
+          expanded = expanded && same(expanded, row) ? null : row;
+          expanders.forEach((b, index) => b.setAttribute("aria-expanded", String(!!expanded && i === index)));
+        } });
+      expanders.push(expand);
       const p = payOf(id);
-      const via = agent ? [agent.agentName, details(agent, clock(), true)].filter(Boolean).join(" · ") :
-        p?.billing === "metered" ? "API key · billed per call" : "Provider";
-      const reason = info.find(x => same(x, row))?.reason;
-      const arrow = n => btn(n < 0 ? "↑" : "↓", () => move(i, i + n), `Move ${name} ${n < 0 ? "up" : "down"}`, i + n < 0 || i + n >= rows.length || lifting >= 0);
+      const billing = p?.billing;
+      const paid = billing === "extra" || billing === "metered";
+      const badge = billing === "plan" ? "Included" : billing === "extra" ? "Extra usage" : paid ? "Paid" : "Unverified";
+      const identity = agent ? [!name.includes(agent.agentName) && agent.agentName, details(agent)] : [paid ? "API key" : "Provider"];
+      const until = paymentExpiry(p, clock());
+      const approval = until && until > clock() ? `Approved until ${whenWords(until, clock())}` : p?.review ? "Needs approval" : "";
+      const note = [row.model, row.effort, ...identity, approval].filter(Boolean).join(" · ");
+      const arrow = n => btn(m("span", {},
+        m("span", { class: "fb-direction" }, n < 0 ? "↑" : "↓"),
+        m("span", { class: "fb-move" }, n < 0 ? "Move up" : "Move down")), () => move(i, i + n), `Move ${name} ${n < 0 ? "up" : "down"}`, i + n < 0 || i + n >= rows.length || lifting >= 0);
       list.append(m("div", { class: "acl-qr acl-rank", role: "listitem",
         ondragover: e => { if (dragged >= 0) e.preventDefault(); },
         ondrop: e => { if (dragged < 0) return; e.preventDefault(); move(dragged, i); dragged = -1; } },
-        grip, m("div", { class: "acl-who" }, m("div", { class: "acl-name" }, `${i+1}. ${name}`),
-          m("div", { class: "acl-quiet" }, reason || via), hint),
+        m("span", { class: "fb-index" }, String(i + 1)), grip, expand,
+        makerTile(m, makerOf({ agent: agent?.agent, model: agent ? "" : row.model || "", upstream: id })),
+        m("div", { class: "acl-who" }, m("div", { class: "acl-name" }, connection(id)),
+          note ? m("div", { class: "acl-quiet" }, note) : null),
+        usage(m, agent, billing, clock()), hint,
+        m("span", { class: `fb-billing acl-tag${paid ? " is-warn" : billing === "plan" ? " is-included" : ""}` }, badge),
         m("div", { class: "acl-row-actions" }, arrow(-1), arrow(1), btn("Leave out", () => remove(i), `Remove ${name}`, lifting >= 0))));
     });
     hints();
     const rule = (key, text, cls) => {
-      const check = /** @type {HTMLInputElement} */ (m("input", { type: "checkbox", class: cls }));
+      const check = /** @type {HTMLInputElement} */ (m("input", { type: "checkbox", role: "switch", class: cls }));
       check.checked = order[key] === true;
       check.onchange = () => void change({ [key]: check.checked });
-      return m("label", {}, check, " " + text);
+      return m("label", { class: "fb-rule" }, m("span", {}, text), check);
     };
     const then = order.then === "ask";
     const ids = [...new Set(rows.map(r => r.upstream))];
@@ -426,15 +471,18 @@ export function accountOrderDialog(group, io = {}) {
     if (left) timer = setTimeout(() => { if (!closed && !busy) draw(); }, Math.max(1, left - clock() + 10));
     const paid = ids.map(payment).filter(Boolean);
     panel.replaceChildren(m("div", { class: "fb-bottom" }, m("strong", {}, "Order"), btn("+ Add a fallback…", add)),
-      m("p", { class: "acl-quiet" }, "Drag or press Space, then ↑ or ↓. Esc cancels. Delete removes a row."),
+      m("p", { class: "acl-quiet fb-drag" }, "Drag or press Space, then ↑ or ↓. Esc cancels. Delete removes a row."),
       ...(rows.length ? [list] : [m("p", { class: "acl-quiet" }, "No fallbacks yet. Chats keep their current model.")]),
-      m("div", { class: "fb-setting" }, m("strong", {}, "When one runs out"),
-        m("div", { class: "acl-row-actions" }, btn("Go to the next", () => change({ then: "next" }), "", !then), btn("Stop and ask me", () => change({ then: "ask" }), "", then))),
-      rule("goBack", "Go back to the first when it has room", "acl-return"),
-      rule("goOn", "Go on in a new turn after a verified limit interruption", "mp-recovery"),
-      ...paid,
+      m("div", { class: "fb-options" },
+        m("div", { class: "fb-rules" },
+          m("div", { class: "fb-setting" }, m("strong", {}, "When one runs out"),
+            m("div", { class: "acl-row-actions" }, btn("Go to the next", () => change({ then: "next" }), "", !then), btn("Stop and ask me", () => change({ then: "ask" }), "", then))),
+          rule("goBack", "Go back to the first when it has room", "acl-return"),
+          rule("goOn", "Go on in a new turn after a verified limit interruption", "mp-recovery")),
+        paid.length ? m("div", { class: "fb-payments" }, ...paid) : null),
       m("p", { class: "acl-quiet" }, "A fallback can receive this chat’s history. ", m("a", { href: routeFor("settings", { section: "experimental" }), onclick: () => d.close() }, "Handoff settings")));
     grips[focus]?.focus();
+    expanders[focus]?.focus();
   }
   void load(true);
   return (/** @type {AgentRow[]} */ rows) => {

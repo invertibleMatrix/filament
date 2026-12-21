@@ -350,7 +350,7 @@ export function createModelSelect(cb = {}) {
     const choice = cb.accountChoice?.();
     if (!choice || here?.family.onMachine || metaTag) return null;
     const show = (pin = false, preview = /** @type {Promise<any> | undefined} */ (undefined)) => {
-      refreshOrder = accountOrderDialog(accounts, { choice, pin, preview, onClose: () => { refreshOrder = undefined; } });
+      refreshOrder = accountOrderDialog(accounts, { choice, pin, preview, onEdit: () => show(), onClose: () => { refreshOrder = undefined; } });
     };
     return { choice, show };
   };
@@ -778,7 +778,7 @@ export function createModelSelect(cb = {}) {
     openAccounts(_agent, toast) {
       const context = accountContext();
       if (context) context.show();
-      else accountOrderDialog(accounts, { toast });
+      else refreshOrder = accountOrderDialog(accounts, { toast, onClose: () => { refreshOrder = undefined; } });
     },
     open: (query, o) => openMenu(query, o),
     matches,
