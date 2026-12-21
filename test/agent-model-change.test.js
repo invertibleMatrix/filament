@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FAKE_ACP_AGENT, startApp } from "./helpers/app.js";
+import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
+import { wireAgentNames } from "../src/core/routing.js";
 import { scriptNode } from "../src/adapters/agents/agent-process.js";
 import { takeShellExits, tellLater } from "../src/adapters/tools/hands.js";
 import { removeDirs, until } from "./helpers/wait.js";
@@ -16,9 +17,12 @@ import { removeDirs, until } from "./helpers/wait.js";
 describe("a coding agent's model changed on its session", () => {
   /** @type {Awaited<ReturnType<typeof startApp>>} */
   let shim;
+  /** @type {Awaited<ReturnType<typeof fakeUpstream>>} */
+  let up;
   let root = "";
   let projDir = "";
   before(async () => {
+    up = await fakeUpstream(async () => anthropicReply("The side model's summary.", { model: "m-1" }));
     root = mkdtempSync(join(tmpdir(), "filament-agent-model-"));
     projDir = join(root, "project");
     mkdirSync(projDir);
@@ -28,13 +32,21 @@ describe("a coding agent's model changed on its session", () => {
         const env = { FAKE_ACP_CALLS: join(root, "calls.jsonl"), FAKE_ACP_LOG: join(root, "prompts.jsonl"), FAKE_ACP_SESSION_CAPS: "resume,close" };
         // An agent whose summary waits for the gate's file.
         const gated = { ...env, FAKE_ACP_SUMMARY_GATE: join(root, "summary-gate") };
+        const failing = { ...env, FAKE_ACP_SUMMARY_FAIL: "1" };
+        const claude = { ...env, FAKE_ACP_CLAUDE: "1" };
         cfg.upstreams = [
           { id: "ag", name: "ag", type: "acp", acp: { command: scriptNode(), args: [FAKE_ACP_AGENT], env, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "sg", name: "sg", type: "acp", acp: { command: scriptNode(), args: [FAKE_ACP_AGENT], env: gated, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "fg", name: "fg", type: "acp", acp: { command: scriptNode(), args: [FAKE_ACP_AGENT], env: failing, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "cl", name: "cl", type: "acp", acp: { command: scriptNode(), args: [FAKE_ACP_AGENT], env: claude, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
         ];
         cfg.routes = [
           { match: "ag/*", upstream: "ag", upstreamModel: "{1}", enabled: true },
           { match: "sg/*", upstream: "sg", upstreamModel: "{1}", enabled: true },
+          { match: "fg/*", upstream: "fg", upstreamModel: "{1}", enabled: true },
+          { match: "cl/*", upstream: "cl", upstreamModel: "{1}", enabled: true },
+          { match: "m-1", upstream: "m", upstreamModel: "m-1", enabled: true },
           // A route that renders a mode with the model, as a permissions preset does.
           { match: "agm/*", upstream: "ag", upstreamModel: "{1}@ask", enabled: true },
         ];
@@ -44,6 +56,7 @@ describe("a coding agent's model changed on its session", () => {
   });
   after(async () => {
     await shim?.stop();
+    await up?.close();
     await removeDirs(root);
   });
   /** A chat of the agent's on fake-a: `instantTokens` its instant line. @param {number} instantTokens @param {string} [agent] */
@@ -52,9 +65,9 @@ describe("a coding agent's model changed on its session", () => {
     assert.equal(created.status, 200, await created.clone().text());
     return String((await created.json()).id);
   };
-  /** A message as the page sends it: its answer, and what its turn noted. @param {string} id @param {string} content */
-  const send = async (id, content) => {
-    const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { stream: false, content } });
+  /** A message as the page sends it: its answer, and what its turn noted. @param {string} id @param {string} content @param {any} [more] */
+  const send = async (id, content, more = {}) => {
+    const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { stream: false, content, ...more } });
     const body = /** @type {any} */ (await r.json().catch(() => null));
     const rid = r.headers.get("x-filament-request-id");
     const rec = r.status === 200 && rid ? await shim.record(rid) : null;
@@ -216,5 +229,100 @@ describe("a coding agent's model changed on its session", () => {
     const went = await send(id, "two");
     assert.equal(went.status, 200, JSON.stringify(went.body));
     assert.equal(prompts().at(-1)?.sessionId, first?.sessionId, "the same session");
+  });
+
+  test("after a turn on the new model that failed at work, the next message is asked nothing again and goes on in that session", async () => {
+    await askHandoff(true);
+    const id = await grown("cl");
+    const failed = await send(id, "~spentfail", { sendAsIs: true });
+    assert.equal(failed.status, 502, JSON.stringify(failed.body));
+    const session = prompts().at(-1)?.sessionId;
+    const next = await send(id, "four");
+    assert.equal(next.status, 200, JSON.stringify(next.body));
+    assert.deepEqual([prompts().at(-1)?.sessionId, prompts().at(-1)?.model], [session, "fake-b"]);
+  });
+
+  test("a summary that failed for the change is the one paid: no side model is asked, and the message goes by the fold", async () => {
+    await askHandoff(false);
+    try {
+      const id = await grown("fg");
+      await patch(id, { context: { compaction: { model: "m-1" } } });
+      const asked = up.received.length;
+      const went = await send(id, "three");
+      assert.equal(went.status, 200, JSON.stringify(went.body));
+      assert.equal(up.received.length, asked, "no second summary");
+      assert.ok(went.notes.some((n) => n.startsWith("compose: asked: room was made by Filament's instant fold")), went.notes.join("\n"));
+      assert.equal(prompts().at(-1)?.model, "fake-b");
+    } finally {
+      await askHandoff(true);
+    }
+  });
+
+  /** Until the agent's summary of the chat is being written, held by the gate. @param {string | undefined} session */
+  const summaryBegun = (session) => until(() => prompts().some((p) => p.sessionId === session && String(p.text).startsWith("[Filament: this conversation has reached its compaction line.")), "the summary being written");
+  const phaseOf = async (/** @type {string} */ id) => (await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/transcript?limit=1`)).json()).live?.phase?.kind;
+
+  test("a message that waits for a compaction goes on the model picked meanwhile", async () => {
+    rmSync(join(root, "summary-gate"), { force: true });
+    const id = await open(20_000, "sg");
+    assert.equal((await send(id, `one ~holds 5000 ${"words ".repeat(800)}`)).status, 200);
+    const session = prompts().at(-1)?.sessionId;
+    const compacting = shim.api(`/api/sessions/${encodeURIComponent(id)}/compact`, { method: "POST", body: { way: "self" } });
+    await summaryBegun(session);
+    const sent = send(id, "sent while it is written");
+    await until(async () => (await phaseOf(id)) === "compacting", "the message waiting");
+    await patch(id, { model: { name: "sg/fake-b" } });
+    writeFileSync(join(root, "summary-gate"), "");
+    assert.equal((await compacting).status, 200);
+    const went = await sent;
+    assert.equal(went.status, 200, JSON.stringify(went.body));
+    const heardOf = prompts().filter((p) => String(p.text).includes("sent while it is written"));
+    assert.deepEqual(heardOf.map((p) => p.model), ["fake-b"], "once, on the newest pick");
+  });
+
+  test("a setting changed while a handoff is written keeps the summary paid for, and the message goes", async () => {
+    rmSync(join(root, "summary-gate"), { force: true });
+    await askHandoff(false);
+    try {
+      const id = await open(500, "sg");
+      assert.equal((await send(id, `one ~holds 5000 ${"words ".repeat(800)}`)).status, 200);
+      const session = prompts().at(-1)?.sessionId;
+      await patch(id, { model: { name: "ag/fake-a" } });
+      const sent = send(id, "over to ag");
+      await summaryBegun(session);
+      await patch(id, { context: { compaction: { thresholdPercent: 80 } } });
+      writeFileSync(join(root, "summary-gate"), "");
+      const went = await sent;
+      assert.equal(went.status, 200, JSON.stringify(went.body));
+      assert.match(String(prompts().at(-1)?.text), /The session heard: one/, "it starts from the summary");
+    } finally {
+      await askHandoff(true);
+    }
+  });
+
+  test("a model with a smaller window is weighed against its own window, not the one the session ran in", async () => {
+    const small = await open(20_000);
+    await patch(small, { model: { name: "ag/fake-small" } });
+    assert.equal((await send(small, "~window 30000")).status, 200);
+    const id = await open(100_000);
+    await patch(id, { context: { compaction: { mode: "ask" } } });
+    assert.equal((await send(id, "one ~holds 40000")).status, 200);
+    await patch(id, { model: { name: "ag/fake-small" } });
+    const asked = await send(id, "two");
+    const x = asked.body?.errorBody ?? asked.body;
+    assert.deepEqual([asked.status, x?.needsCompaction, x?.window], [409, true, 30_000], JSON.stringify(asked.body));
+  });
+
+  test("the same model by its id and by the name the agent lists it under is no change of model", async () => {
+    await askHandoff(true);
+    wireAgentNames(() => ["fake-a", "fake-b"], () => ({ "fake-b": { label: "Fake B 5.6" } }));
+    const created = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "ag/fake-b-5-6", preset: "plain", settings: { context: { compaction: { instantTokens: 500 } } } } });
+    const id = String((await created.json()).id);
+    assert.equal((await send(id, `one ~holds 40000 ${"words ".repeat(800)}`)).status, 200);
+    const session = prompts().at(-1)?.sessionId;
+    await patch(id, { model: { name: "ag/fake-b", effort: "high" } });
+    const went = await send(id, "two");
+    assert.equal(went.status, 200, JSON.stringify(went.body));
+    assert.equal(prompts().at(-1)?.sessionId, session);
   });
 });

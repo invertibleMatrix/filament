@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { modelTurnsOf } from "../src/app/sessions/shapes.js";
 import { movedLine, movedOnLine } from "../src/app/sessions/switch-question.js";
 import { startApp, fakeUpstream, anthropicReply, FAKE_ACP_AGENT, TEST_ENVIRONMENT } from "./helpers/app.js";
+import { newGoal } from "../src/services/memory/goal.js";
 import { authoredParts } from "../src/core/wire/flatten.js";
 import { readEvents, removeDirs, until } from "./helpers/wait.js";
 import { estimateBodyTokens } from "../src/core/tokens.js";
@@ -719,6 +720,17 @@ describe("a move to another engine, provider or account while the turn runs", ()
     shim.app.memory.archive?.mergeTurnMeta(source.turnId, { steerMove: { ...receipt, status: "pending" } });
     const tr = await (await shim.api(`/api/sessions/${id}/transcript?work=false`)).json();
     assert.deepEqual(tr.turns[1].steerMove, { ids: receipt.ids, status: "uncertain" });
+  });
+
+  test("a goal goes on where the chat was switched again while the handoff is written", async () => {
+    const { id } = await movedWhileWritten(async (at, id) => {
+      const slice = "the lexer ships";
+      const drive = { on: true, round: 0, cap: 1, since: Date.now() };
+      /** @type {any} */ (shim.app).memory.setGoal(id, { ...newGoal(slice, { now: Date.now() }), status: "active", slice, drive });
+      await setModel(at, "ag2/fake-big");
+    });
+    const all = await finished(id, 3);
+    assert.equal(all.at(-1)?.meta?.facts?.upstream, "ag2", "its next round, on the newest pick");
   });
 
   // (fails before: yes — no turn moved then; with the stopped handoff's check undone, the turn went on all the same)

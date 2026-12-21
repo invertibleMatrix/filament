@@ -221,6 +221,24 @@ describe("card picks", () => {
     assert.equal(resetPick({ plan: { native: false }, now: 0 }), "plain");
   });
 
+  test("a session that alone holds turns: the agent writes the summary, its cache cold too, and Filament's copy is never chosen before", () => {
+    const plan = (/** @type {any} */ agent = {}) => ({
+      native: true,
+      recommended: "model",
+      instantTokens: 20_000,
+      methods: { fold: { possible: true, instant: true } },
+      writers: { side: { possible: true } },
+      agent: { way: "self", suggested: true, sealed: true, warmUntil: 1000, own: null, self: "live", ...agent },
+    });
+    assert.equal(roomPick({ plan: plan(), agent: true, now: 1500 }), "way:self");
+    assert.equal(roomPick({ plan: plan({ way: "ours", self: null }), agent: true, now: 1500, chosen: "fold" }), null);
+    assert.equal(roomLastResort({ plan: plan({ way: "ours", self: null }), agent: true }), "side", "with none of its own, any way that can run");
+    assert.equal(askPick("changed", { plan: plan(), agent: true, now: 500 }), "send");
+    assert.equal(askPick("model", { plan: plan(), agent: true, now: 1500 }), "send");
+    assert.equal(askPick("model", { plan: plan(), agent: true, now: 500 }), "way:self");
+    assert.equal(resetPick({ plan: plan(), now: 1500 }), "way:self");
+  });
+
   // (fails before: yes — the owner's of 12-07: with no card, a chat whose recommended ways all failed or could not be
   // chosen for the person waited on a card nobody was asked to show)
   test("roomLastResort: any way that can run, an agent's own first, a summary on a cold cache, the side model's, the fold past its line; never a fold switched off", () => {

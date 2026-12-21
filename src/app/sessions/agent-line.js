@@ -47,27 +47,28 @@ function saidBy(t) {
  * which stands, and a summary Filament wrote for its copy alone changed nothing the agent holds (`ofCopyAlone`). Null
  * where there is nothing to judge: another engine answered last,
  * the agent counted nothing, or the next turn starts fresh. The window is the one the agent named, else `window`
- * (Filament's for the model), else what the record carries.
- * @param {{ turns: readonly any[], compactions: readonly any[], upstream: string, window: number | null }} o
+ * (Filament's for the model), else what the record carries; `next`, the window of another model the session goes on
+ * with, comes before all three.
+ * @param {{ turns: readonly any[], compactions: readonly any[], upstream: string, window: number | null, next?: number | null }} o
  * @returns {AgentHeld | null}
  */
-export function agentHeld({ turns, compactions, upstream, window }) {
-  return heldOf({ turns, compactions, upstream, window })?.at ?? null;
+export function agentHeld({ turns, compactions, upstream, window, next = null }) {
+  return heldOf({ turns, compactions, upstream, window, next })?.at ?? null;
 }
 
 /**
  * What the agent's context holds as a turn starts (`agentHeld`), with the agent's own compaction it reads that from,
  * where it does (`own`).
- * @param {{ turns: readonly any[], compactions: readonly any[], upstream: string, window: number | null }} o
+ * @param {{ turns: readonly any[], compactions: readonly any[], upstream: string, window: number | null, next?: number | null }} o
  * @returns {{ at: AgentHeld, own: any } | null}
  */
-function heldOf({ turns, compactions, upstream, window }) {
+function heldOf({ turns, compactions, upstream, window, next = null }) {
   const last = turns.findLast(counts);
   const said = last ? saidBy(last) : null;
   if (!last || !said || said.upstream !== upstream || said.held <= 0) return null;
   const since = sessionsSince(last, compactions);
   if (since.some((c) => c.method !== "own")) return null;
-  const at = { held: said.held, window: said.named || window || said.carried || null, estimated: said.estimated, endedAt: said.endedAt };
+  const at = { held: said.held, window: next || said.named || window || said.carried || null, estimated: said.estimated, endedAt: said.endedAt };
   const own = since.at(-1);
   if (!own) return { at, own: null };
   const after = Number(own.detail?.after) || 0;
@@ -289,14 +290,17 @@ export function seedRoom({ sent, max, counted }) {
 /**
  * The window the session's agent last named for itself, or null where it has named none: its newest turn that says
  * one, finished or cut off. What its line is a share of when nothing weighs the session this turn (`agentHeld` null:
- * a fresh session after Filament's compaction), so the line an agent is handed does not move with that.
- * @param {readonly any[]} turns @param {string} upstream
+ * a fresh session after Filament's compaction), so the line an agent is handed does not move with that. `model`: only
+ * a turn on that model, by the name it was sent or a test of it.
+ * @param {readonly any[]} turns @param {string} upstream @param {string | ((ran: string) => boolean)} [model]
  * @returns {number | null}
  */
 export function namedWindow(turns, upstream, model = "") {
+  const on = typeof model === "function" ? model : (/** @type {string} */ ran) => !model || ran === model;
   for (let i = turns.length - 1; i >= 0; i--) {
     const said = saidBy(turns[i]);
-    if (said.upstream === upstream && said.named > 0 && (!model || !turns[i].meta?.facts?.model || turns[i].meta.facts.model === model)) return said.named;
+    const ran = String(turns[i].meta?.facts?.model || "");
+    if (said.upstream === upstream && said.named > 0 && (!ran || on(ran))) return said.named;
   }
   return null;
 }
@@ -320,18 +324,19 @@ export const heldWords = (at, usable) =>
  * The way an agent's session makes room now, with why: the session's choice (`context.compaction.agent`) where the
  * agent has it; else the suggestion (HarnessV4_Tasks U3-6, decision 15) — the agent's own compaction where it has one
  * now; else Self while the agent's cache is warm (its last turn ended within the longest life a cache has,
- * cache-clock.js's `AGENT_CACHE_MS`: the clock the cold question asks by) and the agent can write the summary; else
- * Ours, which every agent has.
+ * cache-clock.js's `AGENT_CACHE_MS`: the clock the cold question asks by), or while its session alone holds turns the
+ * copy lacks (`sealed`), and the agent can write the summary; else Ours, which every agent has.
  * @param {"suggested" | "own" | "self" | "ours"} chosen
- * @param {{ warm: boolean, self: boolean, own: boolean }} can
+ * @param {{ warm: boolean, self: boolean, own: boolean, sealed?: boolean }} can
  * @returns {{ way: "own" | "self" | "ours", why: string }}
  */
-export function agentWay(chosen, { warm, self, own }) {
+export function agentWay(chosen, { warm, self, own, sealed = false }) {
   if (chosen === "own" && own) return { way: "own", why: "the agent's own compaction (context.compaction.agent: own)" };
   if (chosen === "self" && self) return { way: "self", why: "the agent writes the summary (context.compaction.agent: self)" };
   if (chosen === "ours") return { way: "ours", why: "Filament's methods on its copy (context.compaction.agent: ours)" };
   const lacks = chosen === "own" ? "this agent has no compaction of its own on demand; " : chosen === "self" ? "this agent cannot write Filament's summary; " : "";
   if (own) return { way: "own", why: `${lacks}suggested: the agent's own compaction` };
   if (warm && self) return { way: "self", why: `${lacks}suggested: the agent's cache is warm, so it writes the summary from it` };
+  if (sealed && self) return { way: "self", why: `${lacks}suggested: the agent's session alone holds turns Filament's copy lacks, so it writes the summary` };
   return { way: "ours", why: `${lacks}suggested: ${warm ? "the agent cannot write the summary" : "the agent's cache has gone cold"}, so Filament makes room on its copy` };
 }

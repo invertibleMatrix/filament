@@ -72,6 +72,7 @@ describe("what the agent is told, and the words for it", () => {
     assert.deepEqual(agentHeld({ ...o, compactions: [own] }), { held: 18_000, window: 200_000, estimated: false, endedAt: 3000 });
     assert.deepEqual(agentHeld({ ...o, compactions: [{ ...own, detail: { before: 180_000 } }] }), { held: 0, window: 200_000, estimated: false, endedAt: 3000, unsaid: true }, "an after it did not say: unsaid, nothing counted until its next turn");
     assert.equal(agentHeld({ ...o, compactions: [own, { created_at: 3500, method: "summary" }] }), null);
+    assert.equal(agentHeld({ ...o, compactions: [], next: 1_000_000 })?.window, 1_000_000, "the window of the model it goes on with, over the one it named");
   });
 
   // (fails before: yes — the owner's of 12-03: nothing told a session that can go on no further from one that goes on)

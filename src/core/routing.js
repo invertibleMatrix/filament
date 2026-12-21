@@ -8,6 +8,7 @@ import { DEFAULT_OUTPUT_TOKENS, fittedMaxTokens } from "./tokens.js";
 import { thinksUnasked } from "./model-traits.js";
 import { autoHourCacheAt, autoMaxTokensFieldAt, autoWireApiAt, instructionsInInputAt } from "./providers.js";
 import { orderWithout } from "./fallback-order.js";
+import { ownModelOf } from "./own-model.js";
 
 /**
  * Whether an upstream is off: by its own switch, or as Cursor's SDK while Settings › Experimental's switch for it is
@@ -344,10 +345,18 @@ export const agentWindowOf = (up, sent) => (up && UPSTREAM_TYPES[up.type]?.agent
 // its key's — kept by the model cache, which injects the lookup once (`wireAgentNames`); null where it was never asked.
 /** @type {(upstreamId: string) => string[] | null} */
 let agentNamesFor = () => null;
-/** @param {(upstreamId: string) => string[] | null} fn */
-export function wireAgentNames(fn) {
+/** @type {(upstreamId: string) => Record<string, { label?: string, note?: string }> | null} */
+let agentWordsFor = () => null;
+/** @param {(upstreamId: string) => string[] | null} fn @param {typeof agentWordsFor} [words]  the agent's words for them */
+export function wireAgentNames(fn, words) {
   agentNamesFor = typeof fn === "function" ? fn : () => null;
+  agentWordsFor = typeof words === "function" ? words : () => null;
 }
+/**
+ * A model of a coding agent's by the name the agent lists it under (core/own-model.js `ownModelOf`), else as given.
+ * @param {string | null | undefined} upstreamId @param {string} sent  the name as the agent is sent it
+ */
+export const agentRowOf = (upstreamId, sent) => (upstreamId && ownModelOf(sent, agentNamesFor(String(upstreamId)), agentWordsFor(String(upstreamId)))) || sent;
 // The output ceilings providers stated as they refused a request that asked for more (pipeline/dispatch/verdict.js),
 // kept by the model cache, which injects the lookup once as it does the listings'.
 /** @type {(upstreamId: string, sent: string) => number | null} */

@@ -82,7 +82,7 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
   // operator's row, through routing's injected lookup.
   wireAgentWindows(agentWindow);
   // What each coding agent listed itself: the name that runs a model in 1M asks it (routing's `oneMToAdd`).
-  wireAgentNames((id) => (localModelCache.has(id) ? ownNames(id) : null));
+  wireAgentNames((id) => (localModelCache.has(id) ? ownNames(id) : null), labelsFor);
   // The output ceilings providers stated in their refusals: every output question asks them with the listings' claims.
   wireOutputCeilings((upstreamId, sent) => outputCeilings.get(upstreamId)?.[windowKey(sent)] ?? null);
   /** @type {NodeJS.Timeout | null} */

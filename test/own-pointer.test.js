@@ -1694,6 +1694,29 @@ describe("through the app, on Codex", () => {
     assert.ok(!JSON.stringify(caughtUp).includes("back on Codex"));
   });
 
+  test("another Codex model, back from another side or cold after a break: the thread that holds the pointer's turns goes on", async () => {
+    const { id, thread } = await sealedChat(500);
+    await pick(id, "m-1");
+    assert.equal((await send(id, `on the loop ${PAD}`, { sendAsIs: true })).status, 200);
+    await pick(id, "cx/gpt-5.5");
+    const back = await send(id, "back on another model", { sendAsIs: true });
+    assert.equal(back.status, 200, back.text);
+    assert.equal(threads().at(-1), thread, "back from the loop");
+    await say(id, "held ~holds 40000");
+    age(id, 61);
+    await pick(id, "cx/gpt-6-astra");
+    const written = rows(id).length;
+    const ask = (/** @type {boolean} */ on) => shim.api("/api/config/fields", { method: "PATCH", body: { set: { "experimental.askHandoff": on } } });
+    await ask(false);
+    try {
+      await say(id, "cold, on another model");
+    } finally {
+      await ask(true);
+    }
+    assert.equal(threads().at(-1), thread, "after a break");
+    assert.equal(rows(id).length, written, "nothing was folded over the pointer");
+  });
+
   // (fails before: yes — the P0 handoff's nativeguard: a thread Codex could not resume was replaced by one seeded from the
   // copy's pointer, with nothing said of what it lost)
   test("Codex cannot resume after its own compaction: recover only the missing turns by local fold, once", async () => {

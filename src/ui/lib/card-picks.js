@@ -129,7 +129,7 @@ export function chosenKind(compaction) {
  * @param {any} a  the plan's `agent` @param {number} now
  * @returns {"own" | "self" | "ours"}
  */
-export const wayNow = (a, now) => (a.suggested && a.way === "self" && Number(a.warmUntil) <= now ? "ours" : a.way);
+export const wayNow = (a, now) => (a.suggested && a.way === "self" && !a.sealed && Number(a.warmUntil) <= now ? "ours" : a.way);
 
 /**
  * The way the compaction card recommends, from the server's plan (app/sessions/compactor.js `plan`), or null where none
@@ -153,7 +153,7 @@ export function roomPick({ plan, agent, now, chosen = null, changed = false, all
     if (!id || (allowed && !allowed.includes(id))) return false;
     if (id === "way:own") return !!a?.own && !changed;
     if (id === "way:self") return !!a?.self;
-    if (!kinds.includes(id)) return false;
+    if (!kinds.includes(id) || a?.sealed) return false;
     if (id === "fold") return !!fold?.possible && fold.instant === true;
     return !!(id === "same" ? w.session : w.side)?.possible;
   };
@@ -218,7 +218,7 @@ export function modelPick({ plan, now, allowed = null }) {
   const warm = !!a && Number(a.warmUntil) > now;
   if (warm && a.self && may("way:self")) return "way:self";
   if (warm && a.own && may("way:own")) return "way:own";
-  return copyPick(plan, may);
+  return a?.sealed ? "send" : copyPick(plan, may);
 }
 
 /**
@@ -247,7 +247,7 @@ export function coldPick({ plan, fresh = false, small = false, allowed = null })
 export function resetPick({ plan, now }) {
   if (!plan?.native || !plan.methods) return "plain";
   const a = plan.agent || null;
-  if (a?.self && Number(a.warmUntil) > now) return "way:self";
+  if (a?.self && (a.sealed || Number(a.warmUntil) > now)) return "way:self";
   const pick = copyPick(plan, () => true);
   return pick === "send" ? "plain" : pick;
 }

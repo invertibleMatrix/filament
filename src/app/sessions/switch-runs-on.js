@@ -8,9 +8,9 @@
 import { namesAgentUpstream } from "../../core/schema.js";
 import { agentKey } from "../../core/catalogues.js";
 import { capsAt, readModelName, takesCodexSpeed, turnModelName } from "../../core/model-caps.js";
-import { findRoute, findUpstream, upstreamSupports } from "../../core/routing.js";
+import { agentRowOf, findRoute, findUpstream, upstreamSupports } from "../../core/routing.js";
 import { bareModel, mergeRules, takesEffortInPlace, thinkingAsSent, thinkingOff } from "../../core/shaping.js";
-import { upstreamOfModel, upstreamsOffProblem } from "../engine.js";
+import { agentTurnModel, upstreamOfModel, upstreamsOffProblem } from "../engine.js";
 import { upstreamModelOf } from "../plan.js";
 import { parseAgentModel } from "../agent/turn.js";
 
@@ -119,6 +119,16 @@ export function leftAsSwitched(c, left) {
 }
 
 /**
+ * A coding agent's model as the chat names it, its last part the name the agent lists it under: the same model under two
+ * names is one side of a switch.
+ * @param {any} cfg @param {string | null} upstream @param {string} base
+ */
+function agentBase(cfg, upstream, base) {
+  const sent = agentTurnModel(cfg, base)?.model;
+  return sent && base.endsWith(sent) ? base.slice(0, base.length - sent.length) + agentRowOf(upstream, sent) : base;
+}
+
+/**
  * What a turn on the chat's settings runs on, and the name it sends (`name`, as the turn's start renders it:
  * model-caps.js `turnModelName`). Null where the chat names no model. `problem`: why no turn could run on it now (no
  * route takes it, or every upstream its route lands on is off), in words; null where one can.
@@ -144,7 +154,7 @@ export function runsOnOf(cfg, eff, fallback = null) {
       upstream,
       agent,
       agentKey: agent ? agentKey(up) : null,
-      base: readModelName(cfg, inner).base,
+      base: agent ? agentBase(cfg, upstream, readModelName(cfg, inner).base) : readModelName(cfg, inner).base,
       effort: sent.suffixEffort ?? null,
       fast: sent.suffixFast === true,
       flex: sent.suffixFlex === true,
