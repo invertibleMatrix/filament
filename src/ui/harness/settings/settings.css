@@ -853,7 +853,7 @@
 .mnet-inspector .rset-way { margin: 10px 0; padding: 10px 0; border-block: 1px solid var(--aq-hairline); }
 .mnet-inspector button, .mnet-link button { max-width: 100%; white-space: normal; }
 .mnet-inspector > button { margin-top: 6px; }
-.mnet-link::backdrop { background: rgb(0 0 0 / 28%); }
+.mnet-link::backdrop { background: color-mix(in srgb, var(--aq-shade) 34%, transparent); }
 .mnet-link { margin: auto; color: var(--aq-label); width: min(530px, 100%); min-width: 0; max-height: 90dvh; overflow: auto; }
 .mnet-grid.is-list { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .mnet-grid.is-list :is(.mnet-node, .mnet-local)::after, .mnet-grid.is-list .mnet-node::before { display: none; }
@@ -866,7 +866,7 @@
 @media (max-width: 640px) {
   .mnet-link { margin: auto auto 0; max-width: 100%; }
   .mnet-inspector, .mnet-link { border-radius: 16px 16px 0 0; padding: 12px 12px max(12px, env(safe-area-inset-bottom)); }
-  .mnet-inspector { position: fixed; z-index: 80; inset: auto 0 0; max-height: 80dvh; overflow: auto; box-shadow: 0 -8px 40px rgb(0 0 0 / 20%); }
+  .mnet-inspector { position: fixed; z-index: 80; inset: auto 0 0; max-height: 80dvh; overflow: auto; box-shadow: var(--aq-lift); }
 }
 
 .mmap-bar, .mmap-name { display: flex; align-items: center; gap: 6px 10px; }

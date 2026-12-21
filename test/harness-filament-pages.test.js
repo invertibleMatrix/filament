@@ -981,6 +981,6 @@ describe("Memory's engine and settings", () => {
 // (fails before: yes — the group was "Data and statistics", with Records in it; and since the owner's of 11-05, it had
 // no Experimental)
 test("Settings' last group is Filament's own pages, and Records is the console's", () => {
-  assert.deepEqual(SECTIONS.filter((s) => s.group === "Filament").map((s) => s.id), ["connect", "remote", "agent-loop", "space", "data", "usage", "import", "features", "experimental", "about"]);
+  assert.deepEqual(SECTIONS.filter((s) => s.group === "Filament").map((s) => s.id), ["connect", "machines", "remote", "agent-loop", "space", "data", "usage", "import", "features", "experimental", "about"]);
   assert.ok(!SECTIONS.some((s) => s.id === "records"));
 });
