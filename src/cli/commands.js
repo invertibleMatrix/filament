@@ -920,9 +920,9 @@ export const COMMANDS = [
   },
   {
     name: "memory",
-    usage: "memory [on | off | models | model <name | auto | off> [--yes]]",
+    usage: "memory [on | off | models | model <name | auto | off> [--yes] | archive [shrink [--cancel]]]",
     summary: "Manage Memory and choose how it learns from your chats",
-    more: "filament memory models lists available destinations. Choose one with filament memory model <name>. Review coding agent quota and backup destinations before approving with --yes. Automatic learning (model auto) uses eligible providers. model off pauses learning and keeps chat history and recall. memory off disables recall too.",
+    more: "filament memory models lists available destinations. Choose one with filament memory model <name>. Review coding agent quota and backup destinations before approving with --yes. Automatic learning (model auto) uses eligible providers. model off pauses learning and keeps chat history and recall. memory off disables recall too. filament memory archive says how large your chat history's file is; shrink gives its empty room back to the disk at Filament's next start.",
     async run(r) {
       const [sub = "show", arg] = r.words;
       const { client } = await ready(r);
@@ -942,6 +942,14 @@ export const COMMANDS = [
         const ms = await setLearningModel({ ...r, client }, name);
         if (!ms) return EXIT.needsPerson;
         if (!json(r, ms)) r.out(learningWords(ms));
+        return;
+      }
+      if (sub === "archive") {
+        if (arg && arg !== "shrink") throw new CliError("usage: filament memory archive [shrink [--cancel]]", EXIT.usage);
+        const { archiveSpace: room } = arg ? await client.post("/memory/archive/shrink", { on: r.flags.cancel !== true }) : await client.get("/memory/status");
+        if (json(r, room)) return;
+        r.out(room ? room.words : "The archive is not open.");
+        if (room?.canShrink) r.out("filament memory archive shrink gives the empty room back to the disk at Filament's next start.");
         return;
       }
       if (sub !== "show") throw new CliError(`no memory command "${sub}" — filament help memory`, EXIT.usage);

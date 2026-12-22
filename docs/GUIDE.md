@@ -180,6 +180,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament space [settings]` · `space set model\|effort\|asks <value>` · `space routines` · `space routine <id> [model <name>]`, with `--project <folder, name or id>` | Settings › Space from the command line: the model every Space's agents run on where a Space sets none, its effort and what an app's ask does (`ask`, `run` or `chat`); with `--project`, one Space's own, as its ⋯ › **Space settings…** sets them (`--unset` takes one away). `routines` lists a Space's routines and watchers with the model each runs on; `routine <id> model <name> [--effort <level>]` picks a routine's model as its sheet does (`--unset`: its Space's). A model that names a coding agent's mode, and `asks run`, are the person's press while the desktop app runs; a routine is proposed and switched on on its card. |
 | `filament memory` · `memory models` · `memory model <name, auto or off>` | Check the active model, list eligible destinations, choose one or pause learning. Review account quota and backups before confirming with `--yes`. |
 | `filament memory on` · `memory off` | Enable or disable Memory, including recall. Chat history stays available. |
+| `filament memory archive` · `memory archive shrink [--cancel]` | Show the size of your chat history's file and how much of it is empty, or give the empty room back to the disk when Filament next starts. No chat is lost. |
 | `filament chats projects` · `filament chats show <id>` | Find a project by name, id and folder. Check a particular active chat’s project, working folder and whether it has an Undo receipt, even when it’s outside the newest 20. Both accept `--json`. |
 | `filament chats tools <id> [turn] --json` | List saved tool names, statuses, error flags and known exit codes for an active chat. Omit the turn number for the latest turn. A busy chat may have more results coming. |
 | `filament chats changes <id> [turn] [--json]` | See the files changed by a turn and edits of uncertain origin, without their contents. Defaults to the latest turn. |
@@ -3177,6 +3178,13 @@ all on your machine:
 | **Archive** | Every conversation, byte for byte: your messages, the assistant's replies, tool activity, compaction summaries, links between sessions. Encrypted at rest. This is what session search and `@mem load` read. | `<memory folder>/archive.db` |
 | **Engine** | What was *learned*: facts, rules, preferences, decisions, per-turn summaries, identity. Mnemosyne (open source, SQLite, hybrid search with local embeddings), installed and run by Filament as its own child process. | `<memory folder>/mnemosyne/` |
 | **Autopilot** | Decides, on every request, what to add and what to learn. No commands needed. | inside Filament |
+
+**Its size.** Filament packs each message before it encrypts it, to a little under half its size. In an archive from
+before it did, it packs the older messages in the background, once, while you work; the room this leaves inside the file
+is what new chats fill next. To give that room to the disk instead, press **Free disk space** under Settings → Memory →
+*The archive*, or run `filament memory archive shrink`: Filament writes the file anew the next time it starts, about a
+minute for every 3 GB, and needs twice the new file's size free on that drive while it does. A Filament older than
+this cannot open a packed message.
 
 **On from the first start.** Memory is on in a fresh install; a config that saved it off stays off (Settings →
 Experimental → *Use memory*, or `filament memory on|off`). Its engine installs itself the first time Filament starts with memory on, in the background: `uv`,

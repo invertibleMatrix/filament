@@ -27,6 +27,7 @@ import {
   messageHash,
 } from "./brain.js";
 import { pinHashOf } from "../../core/fold.js";
+import { gib } from "../../core/text.js";
 import { booksOnSession, foldTurnFacts, lineageParentOf, ranOnOf } from "../../core/turn-facts.js";
 import { cacheSaid, promptOf, saysCache, seenPrompt } from "../../core/cache-facts.js";
 import { NO_PROJECT_ID, normalizeCwd } from "../../core/project-id.js";
@@ -180,6 +181,12 @@ const normalizeForCompare = (s) =>
     .trim();
 /** A day, for the claims feed's prune (HarnessV3-Memory M7-D32). */
 const DAY_MS = 86_400_000;
+/** How long after a start the archive's messages kept whole are packed: a start reads the disk enough of its own. */
+const PACK_AFTER_MS = 60_000;
+/** The archive's free room is worth giving back from this many bytes. */
+const SHRINK_FROM = 256 * 1024 ** 2;
+/** What SQLite takes to write a GB of the archive anew, on an SSD. */
+const SHRINK_MINUTES_PER_GB = 20 / 60;
 /** The claims feed's page: the stream's and the fan-out's (M7-D35, M7-D36). */
 export const FEED_PAGE = 200;
 
@@ -810,7 +817,10 @@ export class MemoryService {
           },
           index: m.privacy?.searchIndex !== false,
           blockKeyOf: messageHash,
+          onShrink: (free) => this.log("info", `memory: giving the archive's free ${gib(free)} back to the disk; Filament starts once it is done, a minute or more for a large archive`),
         });
+        const shrunk = this.archive.shrunk;
+        if (shrunk) this.log(shrunk.why ? "warn" : "info", shrunk.why ? `memory: the archive's free room was not given back: ${shrunk.why}` : `memory: the archive is ${gib(shrunk.freed || 0)} smaller`);
         const up = this.archive.upgraded;
         if (up) this.log("info", `memory: the archive was upgraded from version ${up.from} to ${SCHEMA_VERSION}${up.copy ? `; the file as it was is kept at ${up.copy}` : ""}`);
       }
@@ -834,7 +844,11 @@ export class MemoryService {
     archive.fullControlOf = (id) => this.fullControlOf(id);
     this.#followFeed();
     this.#prune();
-    this.#dailyPrune = setInterval(() => this.#prune(), DAY_MS);
+    archive.packMessages({ delay: PACK_AFTER_MS });
+    this.#dailyPrune = setInterval(() => {
+      this.#prune();
+      archive.packMessages();
+    }, DAY_MS);
     this.#dailyPrune.unref?.();
     const hook = sidecarHook();
     // Only an engine whose install finished (AH-D2): the venv's Python is there from 40% of an install on, and a
@@ -3094,6 +3108,28 @@ export class MemoryService {
       throw e;
     }
   }
+  /** The archive's size on disk and the room free in it (`Archive.space`), said in words; null while it is closed. */
+  archiveSpace() {
+    const s = this.archive?.space();
+    if (!s) return null;
+    const packing = s.packing != null && s.packing < 0.99;
+    const minutes = Math.max(1, Math.ceil(((s.bytes - s.free) / 1024 ** 3) * SHRINK_MINUTES_PER_GB));
+    const words = s.asked
+      ? `${gib(s.free)} goes back to the disk when Filament next starts. That start takes about ${minutes === 1 ? "a minute" : `${minutes} minutes`} longer.`
+      : packing
+        ? `${gib(s.bytes)} on disk. Older messages are being packed smaller in the background, ${Math.floor(100 * Number(s.packing))}% so far.`
+        : s.free >= SHRINK_FROM
+          ? `${gib(s.bytes)} on disk, ${gib(s.free)} of it empty. New chats fill that first.`
+          : `${gib(s.bytes)} on disk.`;
+    return { ...s, canShrink: !s.asked && !packing && s.free >= SHRINK_FROM, words: s.last?.why && !s.asked ? `${words} The last try to give room back stopped: ${s.last.why}.` : words };
+  }
+  /** Asks for the archive's free room to go back to the disk at Filament's next start, or takes that back. @param {boolean} on */
+  shrinkArchive(on) {
+    if (!this.archive) throw new Error(`no archive: ${this.archiveWhy()}`);
+    const why = this.archive.shrinkAtOpen(on);
+    if (why) throw new Error(`The free room cannot go back now: ${why}.`);
+    return this.archiveSpace();
+  }
   listBackups() {
     return this.backups.list();
   }
@@ -3106,10 +3142,11 @@ export class MemoryService {
     this.stop();
     const t0 = Date.now();
     try {
-      // The engine's process holds its database until it has ended, and a count of the archive's messages its own
-      // connection to the archive until it has stopped: the backup's copies go in after both, never under them.
+      // The engine's process holds its database until it has ended, and a count or a packing of the archive's messages
+      // its own connection to the archive until it has stopped: the backup's copies go in after them, never under them.
       await (engine?.close ? engine.close() : engine?.stop?.());
       await archive?.messagesCounted();
+      await archive?.messagesPacked();
       const out = await this.backups.restoreFiles(dir, folder);
       // Restore replaces the live databases — a destructive act that should be durable and dated.
       const restored = Array.isArray(out) ? out.length : (out?.restored?.length ?? 0);
@@ -3189,6 +3226,7 @@ export class MemoryService {
         outbox: this.archive ? this.archive.outbox.status() : null,
       },
       archive: counts,
+      archiveSpace: this.archiveSpace(),
       // Why the archive did not open, in its own words (null when it did): the Memory page says it.
       archiveError: this.archive ? null : this.archiveError,
       summarizer: this.modelFor({}).model,

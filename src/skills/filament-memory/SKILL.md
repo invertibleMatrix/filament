@@ -129,6 +129,7 @@ project rows):
 | **Memory reads its chats** | a project picked: off, memory learns nothing from them (`privacy.learn`), and what they are shown ages no memory; they still get what memory holds |
 | **Searchable** | a project picked: off, its chats leave the search index (`privacy.index`); on again, they are indexed again |
 | **The engine** | where it stands, with **Install**, **Restart**, **Uninstall** |
+| **The archive** | its size on disk and how much of it is empty. **Free disk space** returns the empty room to the disk at Filament's next start, which takes about a minute longer for every 3 GB; **Cancel** takes that back |
 | **Recall by meaning** | `memory.engine.embeddings`; off, words only (a change needs a reindex) |
 | **Back up daily**, **Backup folder**, **Hour of day**, **Backups kept** | `memory.backups.enabled`, `memory.backups.folder`, `memory.backups.hour` (0 to 23), `memory.backups.keep` (14) |
 | **Memory folder** (Advanced) | `memory.folder`: empty is `<data folder>/memory`; a folder that holds a memory already is adopted |
@@ -165,6 +166,10 @@ The console (`http://127.0.0.1:20300/`, Memory › Settings) holds the rest, sav
   practical choice), **Back up daily** on, an **Hour of day**. **Back up now** is in the console's Memory › Settings ›
   Backups. Each backup is a consistent copy of the archive, the engine's database and `memory.json`, gzipped with
   checksums; the engine itself is never backed up.
+- **The archive takes much disk space**: `filament memory archive` says its size and how much of it is empty. Filament
+  packs messages as it writes them, and older ones in the background, which leaves room inside the file for new chats.
+  To give that room to the disk: `filament memory archive shrink`, then a restart of Filament when the person chooses
+  (`--cancel` takes it back). No chat is lost. It needs free disk space of twice the size the archive will have.
 - **Restore one**: the console's Memory › Settings › Backups › **Restore** on its row. Its checksums are checked first;
   the live archive and database are replaced, the engine restarts, and anything remembered and any chat made since is
   lost. A copy that drifted in cloud sync is refused.

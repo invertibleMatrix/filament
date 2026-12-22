@@ -3,6 +3,7 @@
 import { parentPort } from "node:worker_threads";
 import { DatabaseSync } from "node:sqlite";
 import { mediaIn } from "../../core/media.js";
+import { openText } from "../../services/memory/archive-body.js";
 import { createBlockWeights, estimateTokens } from "../../core/tokens.js";
 import { textOfMessage } from "../../core/messages.js";
 import { compose } from "./compose.js";
@@ -20,7 +21,7 @@ async function weigh({ file, messages, turns, compactions, args, forms, owed, pr
     /** @param {string} hash */
     const open = (hash) => {
       if (!hash) return null;
-      const msg = JSON.parse(read ? Buffer.from(/** @type {Uint8Array} */ (read.get(hash)?.body)).toString("utf8") : messages.get(hash));
+      const msg = JSON.parse(read ? openText(/** @type {Uint8Array} */ (read.get(hash)?.body), null) : messages.get(hash));
       if (Array.isArray(msg.content)) msg.content.forEach((/** @type {any} */ b, /** @type {number} */ i) => {
         if (b && typeof b === "object") {
           const name = `${hash}:${i}`;

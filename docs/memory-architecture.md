@@ -148,6 +148,7 @@ turns        (id INTEGER PK, chain_id TEXT, n INT, started_at INT, ended_at INT,
               upstream TEXT, user_hash TEXT, final_hash TEXT, work_json TEXT, input_chars INT, output_chars INT,
               summary TEXT, meta_json TEXT)
 messages     (hash TEXT PK, role TEXT, kind TEXT, bytes INT, truncated INT, body BLOB, created_at INT)
+                                                -- body: the JSON, gzipped where smaller, then encrypted; bytes: the JSON's
 compactions  (id INTEGER PK, chain_id TEXT, from_turn INT, to_turn INT, summary_hash TEXT, kind TEXT, window TEXT,
               created_at INT, method TEXT, detail_json TEXT)
 trim_slices  (hash TEXT PK, summary_hash TEXT, tokens INT, chars INT, model TEXT, created_at INT)   -- WITHOUT ROWID
@@ -970,7 +971,7 @@ request from the traces, learning runs), `GET /api/memory/traffic` (memory's own
 learn / engine; `isMemoryRecord` in `daily.js` decides which store a record belongs to, and the general store excludes
 them from the Usage rollups, timeline and upstream stats — but **not** from Traffic, which lists every model call and
 labels each row with its `source`),
-`POST /api/memory/hygiene`, `POST /api/memory/backup`, `GET /api/memory/backups`, `POST /api/memory/restore`,
+`POST /api/memory/hygiene`, `POST /api/memory/backup`, `POST /api/memory/archive/shrink`, `GET /api/memory/backups`, `POST /api/memory/restore`,
 `POST /api/memory/import` (SSE progress), `GET /api/memory/changes?since=`. All behind the existing origin guard.
 
 The claims, the questions and the curator (HarnessV3-Memory M4, M6), for the console's and the harness's pages:

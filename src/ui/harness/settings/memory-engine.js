@@ -16,6 +16,7 @@ import { engineProgress, engineMissing, installWords, otherEngine, OTHER_ENGINE_
 /** Settings search's words for these rows (search.js, HS-D68): the engine, and memory's settings as they are drawn. */
 export const SEARCH_ROWS = Object.freeze([
   { label: "The engine", words: "install restart uninstall mnemosyne" },
+  { label: "The archive", words: "size disk space shrink" },
   { path: "memory.engine.embeddings", label: "Recall by meaning", words: "embeddings semantic" },
   { path: "memory.backups.enabled", label: "Back up daily", words: "backups" },
   { path: "memory.backups.folder", label: "Backup folder", words: "backups google drive onedrive" },
@@ -58,12 +59,12 @@ export function renderMemoryEngine(body, cb = {}, io = {}) {
     paint();
   };
 
-  /** @param {string} path @param {string} words */
-  const job = async (path, words) => {
+  /** @param {string} path @param {string} words @param {any} [body] */
+  const job = async (path, words, body = {}) => {
     busy = true;
     paint();
     try {
-      await call(path, { method: "POST", body: {} });
+      await call(path, { method: "POST", body });
       toast(words);
     } catch (/** @type {any} */ e) {
       toast(String(e?.body?.error || e?.message || e), "err");
@@ -87,6 +88,7 @@ export function renderMemoryEngine(body, cb = {}, io = {}) {
 
   function paint() {
     const e = status?.engine || {};
+    const room = status?.archiveSpace;
     const going = engineProgress(now) || (busy ? { line: "Working…" } : null);
     const missing = engineMissing(now || (e.installed ? null : { state: "missing", error: e.lastError || null, ...(e.bundle && !e.bundle.ready ? { why: e.bundle.why } : {}) }));
     const running = going || (status?.jobs || []).some((/** @type {any} */ j) => j.status === "running");
@@ -111,7 +113,14 @@ export function renderMemoryEngine(body, cb = {}, io = {}) {
           // Only with the bundle here: without it, the words say why there is nothing to install.
           (!e.installed || other) && e.bundle?.ready ? btn("Install", () => void job("/memory/install", "Installing memory's engine…")) : null,
           e.installed && status?.enabled ? btn("Restart", () => void restart(), "", RESTART_WORDS) : null,
-          e.installed ? btn("Uninstall", () => void uninstall(), "danger") : null)));
+          e.installed ? btn("Uninstall", () => void uninstall(), "danger") : null)),
+      ...(room ? [m("div", { class: "settings-row nset-row" },
+        m("div", { class: "settings-row-text" },
+          m("div", { class: "settings-row-label" }, "The archive"),
+          m("div", { class: "settings-row-desc" }, room.words)),
+        m("div", { class: "nset-acts" },
+          room.canShrink ? btn("Free disk space", () => void job("/memory/archive/shrink", "The space is freed when Filament next starts", { on: true }), "", "Give the archive's empty room back to the disk") : null,
+          room.asked ? btn("Cancel", () => void job("/memory/archive/shrink", "The archive stays as it is", { on: false })) : null))] : []));
   }
 
   // An install's percent as the feed says it; its end is read again whole.

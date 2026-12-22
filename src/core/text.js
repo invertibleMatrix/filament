@@ -16,6 +16,9 @@ export const cut = (s, n) => (s.length > n ? `${headChars(s, Math.max(0, n - 1))
 /** A one-line preview of any text: squashed, then cut. @param {unknown} s @param {number} n */
 export const clip = (s, n) => cut(squash(s), n);
 
+/** Bytes said in GB, or MB below one. @param {number} n */
+export const gib = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.max(0, Math.round(n / 1024 ** 2))} MB`);
+
 /** A word with its article, as a sentence names one of a kind: a builder, an explorer. @param {string} word */
 export const aOrAn = (word) => `${/^[aeiou]/i.test(word) ? "an" : "a"} ${word}`;
 

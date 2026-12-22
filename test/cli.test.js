@@ -635,6 +635,23 @@ describe("the review of 9fc83b83a, against a Filament that answers as told", () 
     }
   });
 
+  test("memory archive says the archive's size, and shrink asks for its empty room back or takes that back", async () => {
+    const f = await fakeFilament({
+      "GET /memory/status": () => ({ archiveSpace: { words: "10.5 GB on disk, 5.9 GB of it empty.", canShrink: true } }),
+      "POST /memory/archive/shrink": (body) => ({ archiveSpace: { words: body.on ? "5.9 GB goes back." : "It stays.", canShrink: false } }),
+    });
+    try {
+      const said = async (/** @type {string[]} */ ...args) => (await run(f.dir, ["memory", "archive", ...args])).out;
+      assert.deepEqual(await said(), ["10.5 GB on disk, 5.9 GB of it empty.", "filament memory archive shrink gives the empty room back to the disk at Filament's next start."]);
+      assert.deepEqual(await said("shrink"), ["5.9 GB goes back."]);
+      assert.deepEqual(await said("shrink", "--cancel"), ["It stays."]);
+      assert.equal((await run(f.dir, ["memory", "archive", "delete"])).code, EXIT.usage);
+      assert.deepEqual(f.came.filter((r) => r.method === "POST").map((r) => r.body), [{ on: true }, { on: false }]);
+    } finally {
+      await f.close();
+    }
+  });
+
   test("chats move never gives an older server a request it would apply immediately", async () => {
     let moved = false;
     const f = await fakeFilament({

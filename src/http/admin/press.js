@@ -313,6 +313,7 @@ export const PRESS_TABLE = [
   ["POST /memory/backup", SETTING],
   ["GET /memory/backups", READS],
   ["POST /memory/restore", ALWAYS],
+  ["POST /memory/archive/shrink", SETTING],
   ["POST /memory/learn/:id", SETTING],
   ["GET /memory/inbox", READS],
   ["POST /memory/inbox/:id", WORDS],

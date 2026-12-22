@@ -23,7 +23,7 @@ import { lstat, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, parse, resolve, sep } from "node:path";
 import { keptLeft, transferSet } from "../core/transfer-set.js";
-import { keptWords } from "../core/text.js";
+import { gib, keptWords } from "../core/text.js";
 import { cleanName } from "./machine.js";
 import { replaceFileSync } from "../files/replace-file.js";
 
@@ -1177,8 +1177,6 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
   };
 }
 
-/** Bytes said in GB, or MB below one. @param {number} n */
-export const gib = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.max(0, Math.round(n / 1024 ** 2))} MB`);
 
 /** A folder's size, links not followed, up to `MEASURE_MAX` entries. @param {string} folder */
 async function sizeOf(folder) {

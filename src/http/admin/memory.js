@@ -904,6 +904,7 @@ export function memoryRoutes(a) {
         return sendJson(r.res, 200, await memory.restore(String(b.dir)));
       }),
     ],
+    ["POST", "/memory/archive/shrink", guard(async (r) => sendJson(r.res, 200, { archiveSpace: memory.shrinkArchive((await r.json())?.on !== false) }))],
     ["POST", "/memory/learn/:id", guard(async (r) => sendJson(r.res, 200, await memory.learn(r.params.id)))],
     // The curator (HarnessV3-Memory M4): memory's questions for the owner, its passes, and undoing one. Every write is
     // the owner's, through the port.

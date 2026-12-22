@@ -337,6 +337,7 @@ POST /api/mcp-servers/look
 POST /api/mcp-servers/sign-in
 POST /api/mcp-servers/sign-out
 POST /api/mcp-servers/test
+POST /api/memory/archive/shrink
 POST /api/memory/backfill
 POST /api/memory/backup
 POST /api/memory/curator/run

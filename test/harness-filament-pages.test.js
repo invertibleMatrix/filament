@@ -928,6 +928,24 @@ describe("Memory's engine and settings", () => {
     assert.deepEqual(p.writes().map((w) => w.set), [{ "memory.backups.enabled": true }], "kept at once");
   });
 
+  // (fails before: yes — the archive's size was said nowhere, and its empty room never went back)
+  test("the archive's row says its size, gives its empty room back when pressed, and takes that back", async () => {
+    let room = /** @type {any} */ ({ words: "10.5 GB on disk, 5.9 GB of it empty. New chats fill that first.", canShrink: true, asked: false });
+    const p = await open(renderMemoryEngine, { gets: (path) => (path === "/memory/status" ? { ...STATUS, archiveSpace: room } : undefined) });
+    const row = () => rowOf(p.body, "The archive");
+    assert.equal(textOf(all(row(), "settings-row-desc")[0]), room.words);
+    room = { words: "5.9 GB goes back to the disk when Filament next starts.", canShrink: false, asked: true };
+    button(row(), "Free disk space").dispatch("click");
+    await settle();
+    assert.equal(textOf(all(row(), "settings-row-desc")[0]), room.words);
+    assert.deepEqual(buttonsOf(row()).map((b) => textOf(b)), ["Cancel"]);
+    room = { words: "2.0 GB on disk.", canShrink: false, asked: false };
+    button(row(), "Cancel").dispatch("click");
+    await settle();
+    assert.deepEqual(buttonsOf(row()), []);
+    assert.deepEqual(p.calls.filter(([m]) => m === "POST").map(([, path, body]) => [path, body]), [["/memory/archive/shrink", { on: true }], ["/memory/archive/shrink", { on: false }]]);
+  });
+
   // (fails before: yes — MEMR-8: an engine Filament restarted after it stalled said nothing of it on its row)
   test("an engine that stalled says so on its row: when, for how long, the calls it held, and that Filament restarted it", async () => {
     const stalled = { at: Date.parse("2026-10-30T10:42:00"), quietMs: 60_000, calls: 2, ops: ["recall", "get"], pid: 9, count: 2 };

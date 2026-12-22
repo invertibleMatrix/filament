@@ -6,8 +6,8 @@
 // the learned-item index and the injection log. Schema and API: docs/memory-architecture.md §5 and §5.1.
 import { removeFileSync, tryRemoveFileSync } from "../../files/remove-tree.js";
 import * as sqlite from "node:sqlite";
-import { createHash, randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, statfsSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
@@ -19,12 +19,13 @@ import { listOf } from "../../core/lists.js";
 import { pinHashOf } from "../../core/fold.js";
 import { RESULT_PREVIEW_CHARS, tallyOfWork } from "../../core/tool-vocab.js";
 import { tokensForChars } from "../../core/tokens.js";
-import { headChars, tailChars } from "../../core/text.js";
+import { gib, headChars, tailChars } from "../../core/text.js";
 import { unnoticed } from "../../core/notices.js";
 import { normalizeCwd, projectIdOf, projectNameOf } from "../../core/project-id.js";
 import { chatTagWords } from "../agent-cards.js";
 import { cryptLayer } from "../mcp-servers.js";
 import { KNOBS, MIRRORS, flagsOf, flatten, forkLayer, unflatten } from "../session-settings.js";
+import { PACKING, openBytes, openText, sealBytes, sealText } from "./archive-body.js";
 import { hasUnspaced, shortUnspaced, trigramsOf } from "./words.js";
 import { breather } from "../../core/breather.js";
 import { refusedAfterWork } from "../../core/turn-facts.js";
@@ -182,7 +183,8 @@ CREATE TEMP TRIGGER turn_changed AFTER UPDATE ON main.turns BEGIN DELETE FROM tu
 // The messages' running totals (`counts`), kept by SQLite itself in the file: each message written or deleted, by any
 // statement through any connection, moves them, and a transaction that rolls back takes its moves back. Summed at read
 // time they are a pass over every message — 2.3 GB on the owner's archive, seconds of the server's one thread. Messages
-// are content-addressed, never changed in place. A file whose messages were written before its totals row has the row
+// are content-addressed: one kept keeps its hash and its `bytes`, and only how its body is stored changes
+// (`archive-pack.js`). A file whose messages were written before its totals row has the row
 // `counted` = 0, and its messages are counted whole once on a thread of their own (`archive-count.js`); a file with no
 // messages yet has nothing to count.
 const MESSAGE_TOTALS = `
@@ -345,7 +347,6 @@ const pageRow = (r) => {
   const { sources_json, ...rest } = /** @type {any} */ (dossierRow(r));
   return { ...rest, sources: parseJson(sources_json, []) };
 };
-const toBuf = (b) => (Buffer.isBuffer(b) ? b : Buffer.from(b.buffer, b.byteOffset, b.byteLength)); // BLOBs read back as Uint8Array
 const estTokens = tokensForChars;
 const when = (t) => new Date(t || 0).toISOString().slice(0, 16).replace("T", " ");
 // Cuts by UTF-16 units keep an emoji's pair whole (the hunt of 11-08): half of one is no text, and a view's text rides
@@ -544,6 +545,8 @@ export class Archive {
   #closed = false;
   /** The count of this file's messages under way on a thread of its own (`MESSAGE_TOTALS`): its stop, and its end. @type {{ stop: Int32Array, done: Promise<void> } | null} */
   #counting = null;
+  /** The packing of this file's messages under way on a thread of its own (`archive-pack.js`): what it is told, and its end. @type {{ state: Int32Array, done: Promise<void> } | null} */
+  #packing = null;
   /**
    * Whether each chain read so far is the harness's own (`meta.native === true`), by its id: the one thing of its meta
    * `chainHead` reads, kept so a head never parses a meta that grows with the chat. Every writer that can change it
@@ -618,11 +621,11 @@ export class Archive {
   // layer holds (an MCP server's, HarnessV4_Settings_Plan HS-D8) — Filament's secret key, so they are sealed whether
   // or not the bodies are; `key` when not given. `index: false` skips the FTS copy (privacy.searchIndex).
   // `now` is injectable so tests get deterministic timestamps.
-  /** @param {{ file?: string, key?: Buffer | null, secretKey?: Buffer | null, caps?: Record<string, number>, now?: () => number, index?: boolean, blockKeyOf?: ((message: any) => string) | null, upgrades?: readonly UpgradeStep[] }} [o] */
+  /** @param {{ file?: string, key?: Buffer | null, secretKey?: Buffer | null, caps?: Record<string, number>, now?: () => number, index?: boolean, blockKeyOf?: ((message: any) => string) | null, upgrades?: readonly UpgradeStep[], onShrink?: (free: number) => void }} [o] */
   // `blockKeyOf`: memory's key of a message, which its blocks are kept under (brain.js `messageHash`) — a fork copies
   // the blocks of the messages it copies by it; without it a fork copies none. `upgrades`: the steps an older file
-  // takes (UPGRADES; a test's own).
-  constructor({ file, key = null, secretKey = undefined, caps = {}, now = () => Date.now(), index = true, blockKeyOf = null, upgrades = UPGRADES } = {}) {
+  // takes (UPGRADES; a test's own). `onShrink`: told how many bytes go back to the disk before they do (`#shrink`).
+  constructor({ file, key = null, secretKey = undefined, caps = {}, now = () => Date.now(), index = true, blockKeyOf = null, upgrades = UPGRADES, onShrink = () => {} } = {}) {
     if (!file) throw new Error("Archive: a database file is required");
     for (const k of [key, secretKey])
       if (k != null && !(Buffer.isBuffer(k) && k.length === 32)) throw new Error("Archive: a key must be a 32-byte Buffer or null");
@@ -654,6 +657,9 @@ export class Archive {
     // only a power loss or the OS's own crash can take back the last commits (SQLite's recommended setting for WAL,
     // the owner's choice). FULL made every commit wait on the disk, and a turn commits many times.
     this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;");
+    // Before `temp_store=MEMORY` below, which would have SQLite build the whole new file in memory.
+    /** What giving the file's free room back came to as it opened; null where none was asked. */
+    this.shrunk = found == null ? null : this.#shrink(onShrink);
     // The pages a connection keeps read: SQLite's default, 2 MB, holds little of an archive of gigabytes, and each turn
     // reads the same chain's rows, its compactions and its claims again; 64 MB. A sort or a list the planner builds
     // (`IN_LIST`, ORDER BY) is kept in memory, not in a file of its own.
@@ -2333,32 +2339,19 @@ export class Archive {
     this.mergeMeta(r.id, { native: true, ...(typeof cwd === "string" && cwd ? { cwd } : {}) });
     return { ...r, ...this.getChain(r.id) };
   }
-  // Body at rest: 12-byte IV + 16-byte GCM tag + ciphertext when a key is set, the bytes themselves otherwise.
-  /** @param {Buffer} buf */
-  #sealBytes(buf) {
-    if (!this.key) return buf;
-    const iv = randomBytes(12);
-    const c = createCipheriv("aes-256-gcm", this.key, iv);
-    const ct = Buffer.concat([c.update(buf), c.final()]);
-    return Buffer.concat([iv, c.getAuthTag(), ct]);
-  }
   #seal(text) {
-    return this.#sealBytes(Buffer.from(text, "utf8"));
+    return sealText(text, this.key);
   }
-  /** @param {any} blob @param {string} what @returns {Buffer} */
-  #openBytes(blob, what) {
-    const buf = toBuf(blob);
-    if (!this.key) return buf;
+  /** @template T @param {string} what @param {() => T} open */
+  #opening(what, open) {
     try {
-      const d = createDecipheriv("aes-256-gcm", this.key, buf.subarray(0, 12));
-      d.setAuthTag(buf.subarray(12, 28));
-      return Buffer.concat([d.update(buf.subarray(28)), d.final()]);
+      return open();
     } catch {
       throw new Error(`Archive: could not decrypt ${what} (wrong key?)`);
     }
   }
   #open(blob, hash) {
-    return this.#openBytes(blob, `message ${hash}`).toString("utf8");
+    return this.#opening(`message ${hash}`, () => openText(blob, this.key));
   }
   #fts(chainId, turnId, role, text) {
     if (!(this.index && text && !this.#indexOff(chainId))) return null;
@@ -3246,13 +3239,13 @@ export class Archive {
   keepWorktreeEdits(id, edits) {
     this.#q("DELETE FROM worktree_edits WHERE set_id = ?").run(id);
     const add = this.#q("INSERT INTO worktree_edits (set_id, n, detail, original) VALUES (?, ?, ?, ?)");
-    for (const [i, { before, ...detail }] of edits.entries()) add.run(id, i, JSON.stringify(detail), before && this.#sealBytes(before));
+    for (const [i, { before, ...detail }] of edits.entries()) add.run(id, i, JSON.stringify(detail), before && sealBytes(before, this.key));
   }
   /** @param {string} id @param {number} started */
   worktreeEdits(id, started) {
     return this.#q("SELECT detail, original FROM worktree_edits WHERE set_id = ? AND n < ? ORDER BY n DESC").all(id, started).map((r) => {
       const detail = JSON.parse(String(r.detail));
-      return { ...detail, before: r.original == null ? null : this.#openBytes(r.original, `the original of ${detail.path}`) };
+      return { ...detail, before: r.original == null ? null : this.#opening(`the original of ${detail.path}`, () => openBytes(r.original, this.key)) };
     });
   }
   /** Retain the slot to distinguish completed restores from missing records after a restart.
@@ -6665,11 +6658,17 @@ export class Archive {
   // in some builds) overwrites an existing target in place; the VACUUM INTO fallback needs it gone first. → { file, bytes }
   async backupTo(file) {
     mkdirSync(dirname(file), { recursive: true });
-    if (typeof sqlite.backup === "function") await sqlite.backup(this.db, file);
-    else if (typeof (/** @type {any} */ (this.db)).backup === "function") await (/** @type {any} */ (this.db)).backup(file);
-    else {
-      removeFileSync(file);
-      this.db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+    // SQLite starts a backup over at every write of another connection.
+    this.#tellPacking(PACKING.HOLD);
+    try {
+      if (typeof sqlite.backup === "function") await sqlite.backup(this.db, file);
+      else if (typeof (/** @type {any} */ (this.db)).backup === "function") await (/** @type {any} */ (this.db)).backup(file);
+      else {
+        removeFileSync(file);
+        this.db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+      }
+    } finally {
+      if (!this.#closed) this.#tellPacking(PACKING.GO);
     }
     return { file, bytes: statSync(file).size };
   }
@@ -6751,6 +6750,105 @@ export class Archive {
     });
     this.#counting = { stop, done };
   }
+  /**
+   * Packs the messages this file keeps whole, on a thread of its own that begins after `delay` ms (`archive-pack.js`);
+   * nothing where every message was gone through already, or the thread runs.
+   * @param {{ delay?: number }} [o]
+   */
+  packMessages({ delay = 0 } = {}) {
+    if (this.#closed || this.#packing || this.file === ":memory:" || this.#packedShare() === 1) return;
+    const state = new Int32Array(new SharedArrayBuffer(4));
+    /** @type {Worker} */
+    let worker;
+    try {
+      worker = new Worker(new URL("./archive-pack.js", import.meta.url), { workerData: { file: this.file, key: this.key, state, delay }, execArgv: ["--no-warnings"] });
+    } catch {
+      return;
+    }
+    worker.unref();
+    // One that fails (the file busy past its wait) goes on from where it stopped the next time it is asked.
+    worker.on("error", () => {});
+    const done = new Promise((resolve) => {
+      worker.on("exit", () => {
+        this.#packing = null;
+        resolve(undefined);
+      });
+    });
+    this.#packing = { state, done };
+  }
+  /** @param {number} word  one of PACKING */
+  #tellPacking(word) {
+    if (!this.#packing) return;
+    Atomics.store(this.#packing.state, 0, word);
+    Atomics.notify(this.#packing.state, 0);
+  }
+  /** Settles when the packing under way ends, at once without one. */
+  async messagesPacked() {
+    await this.#packing?.done;
+  }
+  /** How much of the messages the packing has gone through, 0 to 1. */
+  #packedShare() {
+    const last = Number(this.#q("SELECT MAX(rowid) AS n FROM messages").get()?.n) || 0;
+    return last ? Math.min(1, Number(this.schemaMetaGet("packedTo") || 0) / last) : 1;
+  }
+  /**
+   * The file's bytes on disk, and how many of them SQLite holds free inside it, for what is written next. `packing`:
+   * how far the packing under way is, null without one. `asked`: the free room goes back at the next opening.
+   * `last`: what the last time it was asked came to.
+   * @returns {{ bytes: number, free: number, packing: number | null, asked: boolean, last: { at: number, freed?: number, why?: string } | null }}
+   */
+  space() {
+    const one = (/** @type {string} */ name) => Number(Object.values(this.#q(`PRAGMA ${name}`).get() || {})[0]) || 0;
+    const page = one("page_size");
+    return {
+      bytes: one("page_count") * page,
+      free: one("freelist_count") * page,
+      packing: this.#packing ? this.#packedShare() : null,
+      asked: !!this.schemaMetaGet("shrinkAtOpen"),
+      last: this.schemaMetaGet("shrunk"),
+    };
+  }
+  /** Why the file cannot be written anew without its free room now, in words; null where it can. SQLite needs the new file's size twice while it works. */
+  #noShrink() {
+    const { bytes, free } = this.space();
+    const needs = 2 * (bytes - free) + 256 * 1024 ** 2;
+    let has = Infinity;
+    try {
+      const d = statfsSync(dirname(this.file));
+      has = d.bavail * d.bsize;
+    } catch {}
+    return has < needs ? `it needs ${gib(needs)} free on the archive's drive while it works, and ${gib(has)} is free` : null;
+  }
+  /**
+   * Asks for the file's free room to go back to the disk when it opens next, before anything reads it: SQLite writes
+   * the file anew, and nothing else may use it meanwhile. → why it cannot, in words, or null.
+   * @param {boolean} on
+   */
+  shrinkAtOpen(on) {
+    const why = on ? this.#noShrink() : null;
+    if (!why) this.schemaMetaSet("shrinkAtOpen", on);
+    return why;
+  }
+  /** @param {(free: number) => void} onShrink @returns {{ at: number, freed?: number, why?: string } | null} */
+  #shrink(onShrink) {
+    if (!this.schemaMetaGet("shrinkAtOpen")) return null;
+    // Asked once: a failure is said (`space`), never met again at each start.
+    this.schemaMetaSet("shrinkAtOpen", false);
+    let why = this.#noShrink();
+    const before = this.space();
+    if (!why)
+      try {
+        onShrink(before.free);
+        this.db.exec("VACUUM");
+        // The new file went through the WAL, which would keep its size.
+        this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      } catch (/** @type {any} */ e) {
+        why = String(e?.message || e);
+      }
+    const done = { at: this.now(), ...(why ? { why } : { freed: Math.max(0, before.bytes - this.space().bytes) }) };
+    this.schemaMetaSet("shrunk", done);
+    return done;
+  }
   /** Settles when the count of this file's messages under way ends (at once without one): `counts` has their figures then, unless it failed. */
   async messagesCounted() {
     await this.#counting?.done;
@@ -6769,6 +6867,7 @@ export class Archive {
     if (this.#closed) return;
     this.#closed = true;
     if (this.#counting) Atomics.store(this.#counting.stop, 0, 1);
+    this.#tellPacking(PACKING.STOP);
     this.#stmts.clear();
     this.#native.clear();
     this.#chainFacts.clear();
