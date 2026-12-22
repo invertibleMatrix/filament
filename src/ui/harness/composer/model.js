@@ -473,7 +473,9 @@ export function createModelSelect(cb = {}) {
         continue;
       }
       const tile = modelTile({ agent: login?.agent || null, upstream: key }, { size: "sm" });
-      by.agents.push({ key, items: fams, name: upstreamName(key), tile, ...planOf(key) });
+      const name = upstreamName(key);
+      const plan = planOf(key);
+      by.agents.push({ key, items: fams, name, tile, ...plan, title: [name, plan.title].filter(Boolean).join("\n") });
     }
     /** @type {Tab[]} */
     const cards = [];
