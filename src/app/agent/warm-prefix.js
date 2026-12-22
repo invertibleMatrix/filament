@@ -88,7 +88,7 @@ function difference(held, current, { overlay, launches }, bindings) {
  */
 export function warmPrefix({ archive, chain, choice: snapshot = promptChoice(archive.chainSettings(chain)), root, model, head, prior, system, tools, memory, names, connectors, destination, remoteAccess, tell, notice }) {
   const { values: effective, ...choice } = snapshot;
-  const values = effective && { ...effective, "subagents.parallelize": digest(system.parallel), "model.window": digest(system.window || null) };
+  const values = effective && { ...effective, "model.window": digest(system.window || null) };
   const build = buildPrint();
   const context = digest([root, model, destination]);
   const rules = { overlay: digest(system.overlay), parallel: system.parallel, trailer: system.trailer, launches: digest(system.launches || "") };

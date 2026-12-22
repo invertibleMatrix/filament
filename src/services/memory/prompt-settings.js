@@ -26,17 +26,15 @@ function promptValues(flat) {
 }
 
 // Record only chat edits. A later change to a project or global default must not become a chat edit.
-export function writePromptSettings(archive, cfg, id, layer, fork = false) {
-  const { loopPrefix: pin, metaParallel } = archive.metaOf?.(id, ["loopPrefix", "metaParallel"]) || {};
+export function writePromptSettings(archive, cfg, id, layer) {
+  const { loopPrefix: pin } = archive.metaOf?.(id, ["loopPrefix"]) || {};
   const write = () => archive.setChainSettings(id, layer);
   if (!pin) return write();
   const own = flatten(archive.chainSettings(id));
   const next = flatten(layer);
   const touched = paths.filter(path => !isDeepStrictEqual(own[path], next[path]));
   if (!touched.length) return write();
-  const parallel = metaParallel?.head === pin.head && metaParallel?.on === true;
   const value = (flat, path) => {
-    if (path === "subagents.parallelize") return digest(parallelSetting(flat[path], cfg, parallel));
     if (path === "model.window") {
       const model = String(flat["model.name"] || archive.chainHead(id)?.model || "").replace(/^agent\//, "");
       return digest(sessionWindowFor(cfg, model, flat[path]).tokens);
@@ -48,11 +46,8 @@ export function writePromptSettings(archive, cfg, id, layer, fork = false) {
     const after = resolveChainSettings(archive, cfg, id);
     if (!after) return true;
     const edits = { ...pin.written?.edits };
-    for (const path of touched) {
-      // Retain the latest value even on a return. An outstanding request can still change the baseline.
-      const to = value(after.flat, path);
-      edits[path] = { to, event: fork && path === "subagents.parallelize" ? "fork settings" : "settings" };
-    }
+    // Retain the latest value even on a return. An outstanding request can still change the baseline.
+    for (const path of touched) edits[path] = { to: value(after.flat, path), event: "settings" };
     archive.mergeMeta(id, { loopPrefix: { ...pin, written: { choice: promptChoice(after.layers.session), edits } } });
     return true;
   });

@@ -9143,7 +9143,9 @@ work, as your Accept would (the owner's choice of 11-14). A launch in its own co
 apply it; one in your folder itself changes it as it works, and the card says so in its warning tone. Only a launch
 with no model known stays with your agent, and the card says why.
 **Accept** starts them; **One at a time** (*Keep it with the agent*, for one) starts none, and your agent does the work
-itself, in order, starting no sub-agent that changes files for the rest of that turn. Launches that come while a card
+itself, in order, starting no sub-agent that changes files for the rest of that turn. **Always accept in this chat**
+starts them and asks no more there; its Agents tab turns it off again. Either way the agent hears it with your next
+message, and the conversation its provider holds in cache stays cached. Launches that come while a card
 waits join it, its clock starting over. Your agent is never blocked: its launch answers at once that it is held, it
 goes on with other work or waits, and your answer reaches it as a message. A turn that ends before you answer — a
 question it paused on let go included — starts nothing, nor anything more an Accept was still starting. Answered, the

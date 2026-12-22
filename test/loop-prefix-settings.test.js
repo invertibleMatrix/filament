@@ -55,13 +55,16 @@ test("the schema names every setting that can change the tools or standing instr
   // A setting a rewrite sends, whose change in a chat is held and said in a note until the next rewrite: no prompt
   // setting (session-settings.js `prompt`). Each proves itself below — no setting stands here without both.
   const held = {
-    "subagents.ask": "held: the launches note says it until the next rewrite",
+    // The launches note says it until the next rewrite.
+    "subagents.ask": /Who Filament's agent tool launches now \(subagent_type\)[^"]*Saved agents you may ask, by tag: `product` \(Product\)/,
+    // The note says the person's consent until then.
+    "subagents.parallelize": /Parallelize tasks is on: /,
   };
   assert.deepEqual(Object.keys(KNOBS).filter(path => KNOBS[path].prompt).sort(), [...changed.filter(path => !(path in held)), ...Object.keys(conditional)].sort());
   archive.setChainSettings(id, unflatten(base));
   archive.mergeMeta(id, { loopPrefix: { ...pin(), build: "before this build" } });
   const settled = await chat.send("settle", { sendAsIs: true });
-  for (const path of Object.keys(held)) {
+  for (const [path, words] of Object.entries(held)) {
     assert.ok(changed.includes(path) && !KNOBS[path].prompt, path + ": a rewrite sends it");
     const r = await chat.app.api(chat.api + "/settings", { method: "PATCH", body: { patch: unflatten({ [path]: choice(path, KNOBS[path], root) }) } });
     assert.equal(r.status, 200, path);
@@ -69,8 +72,9 @@ test("the schema names every setting that can change the tools or standing instr
     const check = ticks(chat).at(-1).promptChecks[0];
     assert.deepEqual([check.changes.filter(c => c.event).map(c => c.event), check.unexplained], [[], 0], path + ": no event");
     assert.equal(JSON.stringify([after.system, after.tools]), JSON.stringify([settled.system, settled.tools]), path + ": held as sent");
-    assert.match(JSON.stringify(after.messages.at(-1)), /Who Filament's agent tool launches now \(subagent_type\)[^"]*Saved agents you may ask, by tag: `product` \(Product\)/, path + ": the note says the list");
+    assert.match(JSON.stringify(after.messages.at(-1)), words, path + ": the note says it");
     archive.setChainSettings(id, unflatten(base));
+    await chat.send("back", { sendAsIs: true });
   }
 }));
 
@@ -120,7 +124,7 @@ function pendingSettings(t, fork = false) {
   const { turnId } = archive.beginTurn(chain, { userMessage: { role: "user", content: "start" } });
   archive.finishTurn(turnId, { finalMessage: { role: "assistant", content: "ready" } });
   const pin = () => archive.getChain(chain).meta?.loopPrefix;
-  const write = (flat, reset = false) => writePromptSettings(archive, {}, chain, unflatten(flat), reset);
+  const write = flat => writePromptSettings(archive, {}, chain, unflatten(flat));
   const select = (standing, parallel = false) => {
     const own = archive.chainSettings(chain);
     const settings = resolveChainSettings(archive, {}, chain);
@@ -140,7 +144,7 @@ function pendingSettings(t, fork = false) {
     chain = child.id;
     assert.ok(pin());
   }
-  return { write, pin, select, parallel: () => archive.mergeMeta(chain, { metaParallel: { head: 0, on: true } }) };
+  return { write, pin, select };
 }
 
 for (const fork of [false, true]) for (const two of [false, true])
@@ -208,29 +212,20 @@ test("the instruction files' switch moved mid-chat releases no held prefix: it h
   assert.deepEqual([after.event, after.held, after.system], ["", true, "original"]);
 });
 
-test("pending settings preserve a real edit beside the fork's Parallelize reset", t => {
-  const { write, select } = pendingSettings(t, true);
+// (fails before: yes — "Always accept in this chat" on a card, or off in the Agents tab, wrote the running chat again)
+for (const fork of [false, true])
+test("Parallelize tasks turned on and off in a " + (fork ? "fork" : "chat") + " releases no held prefix, and hides no real edit beside it", t => {
+  const { write, pin, select } = pendingSettings(t, fork);
+  for (const on of [true, false]) {
+    assert.ok(write({ "subagents.parallelize": on }));
+    const turned = select("drifted", on);
+    assert.deepEqual([turned.event, turned.held, turned.system], ["", true, "original"]);
+    assert.ok(turned.keep());
+    assert.equal(pin().written, undefined);
+  }
   assert.ok(write({ "plugins.browser": false }));
-  assert.ok(write({ "plugins.browser": false, "subagents.parallelize": true }, true));
-  assert.equal(select("changed", true).event, "settings");
-});
-
-test("pending settings take the current card's Parallelize choice from the accepted request", t => {
-  const { write, pin, parallel, select } = pendingSettings(t);
-  parallel();
-  assert.ok(write({ "plugins.browser": false }));
-  assert.ok(select("parallel", true).keep());
   assert.ok(write({ "plugins.browser": false, "subagents.parallelize": true }));
-  const again = select("held", true);
-  assert.equal(again.event, "");
-  assert.ok(again.held);
-  assert.ok(again.keep());
-  assert.ok(write({ "plugins.browser": false }));
-  const unset = select("held", true);
-  assert.equal(unset.event, "");
-  assert.ok(unset.held);
-  assert.ok(unset.keep());
-  assert.equal(pin().written, undefined);
+  assert.equal(select("changed", true).event, "settings");
 });
 
 test("a missing accepted setting cannot prove that an edit left the request unchanged", () => {

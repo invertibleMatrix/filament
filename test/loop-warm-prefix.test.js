@@ -368,7 +368,7 @@ for (const fault of ["lost", "corrupt"]) test("a " + fault + " tool list disclos
 }));
 
 for (const action of ["same value", "change back", "inherit on", "inherit off", "project on", "project off"])
-test("pending defaults survive unchanged chat settings and explain fork resets, " + action, async () => {
+test("pending defaults survive unchanged chat settings and a fork's reset of Parallelize tasks, " + action, async () => {
   let update = false;
   const fork = action.startsWith("inherit") || action.startsWith("project");
   const reset = action.endsWith(" off");
@@ -406,16 +406,16 @@ test("pending defaults survive unchanged chat settings and explain fork resets, 
     const result = await chat.app.api("/api/sessions/" + id + "/turns", { method: "POST", body: { content: "continue", stream: false } });
     assert.equal(result.status, 200);
     const next = chat.rounds[n];
-    assert.equal(JSON.stringify(next.system).includes("pending instructions"), reset);
-    assert.equal(JSON.stringify(next.system) === JSON.stringify(first.system), !reset);
+    assert.equal(JSON.stringify(next.system), JSON.stringify(first.system));
+    assert.equal(/Parallelize tasks is off/.test(JSON.stringify(next.messages.at(-1))), reset, "the fork's agent hears its person has not agreed");
     assert.equal(invalidAt(next), -1);
-    assert.equal(next.messages.some(m => m.content.some?.(b => b.type === "thinking")), !reset);
+    assert.ok(next.messages.some(m => m.content.some?.(b => b.type === "thinking")));
     const rows = () => chat.app.app.usage.records.flatMap(r => r.promptRewrites || []).map(r => [r.event, r.removed, r.changed]);
-    assert.deepEqual(rows(), reset ? [["fork settings", 1, "system.0"]] : []);
+    assert.deepEqual(rows(), []);
     assert.equal(pin(id).choice.settings, promptChoice(chat.archive.chainSettings(id)).settings);
     const again = await chat.send("continue in the original chat");
     assert.equal(JSON.stringify(again.system) === JSON.stringify(first.system), true);
-    assert.equal(rows().length, Number(reset));
+    assert.equal(rows().length, 0);
   });
 });
 

@@ -11600,7 +11600,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // The fork's own layer names its model when the source's did not (a session opened from another client's chain).
       const hasSettings = Object.keys(flatten(next)).length > 0;
       if (hasSettings || layerMode === "project" || ownParallel)
-        writePromptSettings(a, config.get(), forkId, hasSettings ? next : null, true);
+        writePromptSettings(a, config.get(), forkId, hasSettings ? next : null);
       a.mergeMeta(forkId, { native: true, ...(setFork ? {} : { cwd: cwdOf(chain) }), forkStrategy: { transcript: transcriptMode, results: resultsMode || undefined } });
       // A fork of the person's chat in the copy Run on placed for it works in that copy too, unless it has a worktree of its own.
       adoptCopy(chain.id, forkId);
