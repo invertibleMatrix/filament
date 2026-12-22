@@ -1,7 +1,10 @@
 // @ts-check
 import { h } from "../../lib/dom.js";
 import { fmt } from "../../lib/format.js";
+import { ICONS } from "../lib/icons.js";
+import { prettyModel } from "../lib/families.js";
 import { mdChat } from "../lib/md-stream.js";
+import { kbd, pill } from "../lib/parts.js";
 
 /** @typedef {import("./side.js").SideQuestion} Question */
 
@@ -51,8 +54,6 @@ export function sideQuestionCard(io) {
   el.addEventListener("keydown", e => {
     if (e.key === "Escape" && fold(true)) { e.preventDefault(); e.stopPropagation(); }
   });
-  /** @param {string} label @param {() => void} click */
-  const button = (label, click) => h("button", { type: "button", class: "inst-btn", onclick: click }, label);
   function draw() {
     const q = rows[0];
     const sig = q && !q.dismissed ? JSON.stringify([chain, q.id, !!q.answer, !!q.folded]) : "";
@@ -61,17 +62,19 @@ export function sideQuestionCard(io) {
     shown = sig ? q : null;
     if (!shown) return el.replaceChildren();
     const a = q.answer;
-    if (q.folded) return el.replaceChildren(button(`/btw · ${a ? "Answer" : "Asking…"} · ${q.question}`, () => fold(false)));
-    const facts = a ? [a.model, a.usage && `${fmt.k(a.usage.input)} in · ${fmt.k(a.usage.output)} out`].filter(Boolean).join(" · ") : "Asking…";
-    el.replaceChildren(h("section", { class: "btw-card", "aria-label": "Side question" },
-      h("div", { class: "btw-row" }, h("strong", {}, "/btw"), h("span", { class: "btw-q", title: q.question }, q.question),
-        h("span", { role: "status" }, facts),
-        h("button", { type: "button", class: "inst-btn", "aria-label": "Dismiss side question", onclick: () => fold(false, true) }, "×")),
+    if (q.folded) return el.replaceChildren(h("button", { type: "button", class: "pt-chip is-line btw-chip", onclick: () => fold(false) }, h("b", {}, "btw"), h("span", { class: "btw-q" }, `${a ? "" : "Asking… · "}${q.question}`)));
+    const facts = a ? [prettyModel(a.model) || a.model, a.usage && `${fmt.k(a.usage.input)} in · ${fmt.k(a.usage.output)} out`].filter(Boolean).join(" · ") : "Asking…";
+    const quiet = { class: "is-ghost" };
+    el.replaceChildren(h("section", { class: "btw-card pt-strip is-block", "aria-label": "Side question" },
+      h("div", { class: "btw-row" }, h("span", { class: "pt-chip" }, "btw"), h("b", { class: "btw-q", title: q.question }, q.question),
+        h("span", { class: "btw-facts", role: "status" }, facts),
+        h("button", { type: "button", class: "pt-x", "aria-label": "Dismiss side question", html: ICONS.x, onclick: () => fold(false, true) })),
       a ? h("div", { class: "md btw-body", tabindex: "0", html: mdChat(a.text, null).out }) : null,
-      h("div", { class: "btw-row" },
-        ...(a ? [button("Quote in message", () => io.quote(a.text.replace(/^/gm, "> ") + "\n\n")), button("Ask another", io.ask)]
-          : [button("Stop", () => q.stop?.abort())]),
-        button("Open in Agents", () => io.open(q.id)), button("Fold (Esc)", () => fold(true)))));
+      h("div", { class: "btw-row btw-acts" },
+        ...(a ? [pill(h, "Quote in message", () => io.quote(a.text.replace(/^/gm, "> ") + "\n\n")), pill(h, "Ask another", io.ask, quiet)]
+          : [pill(h, "Stop", () => q.stop?.abort())]),
+        pill(h, "Open in Agents", () => io.open(q.id), quiet),
+        h("button", { type: "button", class: "btw-fold", "aria-label": "Fold", onclick: () => fold(true) }, kbd(h, "Esc"), " folds"))));
   }
   return {
     el,

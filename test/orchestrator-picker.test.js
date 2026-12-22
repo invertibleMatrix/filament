@@ -133,12 +133,12 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
     assert.equal(sel.matches("bug hunter"), true);
     assert.equal(sel.matches("orchestrator"), true);
 
-    // Open picker: Orchestrators tab appears first, named "Orchestrators" alongside Meta (Llama) without clashing.
+    // Open picker: the providers under one tab, then Orchestrators, beside Meta (Llama) without clashing.
     sel.open();
     const pop = /** @type {any} */ (doc.document.querySelector(".is-model-picker"));
     assert.ok(pop);
     const tabs = pop.querySelectorAll(".mp-source").map((/** @type {any} */ t) => [t.getAttribute("data-key"), t.querySelector(".mp-source-name")?.textContent]);
-    assert.deepEqual(tabs, [[ORCH_SOURCE, "Orchestrators"], ["anthropic", "Anthropic"], ["meta", "Meta"]]);
+    assert.deepEqual(tabs, [["__providers__", "Providers"], ["anthropic", "Anthropic"], ["meta", "Meta"], [ORCH_SOURCE, "Orchestrators"]]);
 
     // Active-orchestrator banner shows Read-only pill + Workers… + Standard agent buttons.
     const banner = pop.querySelector(".mp-orch-banner");
@@ -324,7 +324,7 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
     sel.open();
     const pop = /** @type {any} */ (doc.document.querySelector(".is-model-picker"));
     const tabs = pop.querySelectorAll(".mp-source").map((/** @type {any} */ t) => [t.getAttribute("data-key"), t.querySelector(".mp-source-name")?.textContent]);
-    assert.deepEqual(tabs, [[ORCH_SOURCE, "Orchestrators"], [CUSTOM_SOURCE, "Custom"], ["anthropic", "Anthropic"], ["meta", "Meta"]]);
+    assert.deepEqual(tabs, [["__providers__", "Providers"], ["anthropic", "Anthropic"], ["meta", "Meta"], [ORCH_SOURCE, "Orchestrators"], [CUSTOM_SOURCE, "Custom"]]);
     const banner = pop.querySelector(".mp-orch-banner");
     assert.equal(banner.getAttribute("aria-label"), "Active agent");
     assert.equal(banner.querySelector(".mp-orch-pill"), null);

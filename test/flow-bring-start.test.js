@@ -24,6 +24,8 @@ const settled = async () => {
 };
 /** The button under `n` whose words are these. @param {any} n @param {string} words */
 const btn = (n, words) => buttonsOf(n).find((b) => textOf(b) === words);
+/** Start on a draft's card over the box, its shortcut beside its word. @param {any} n */
+const startOf = (n) => buttonsOf(n).find((b) => String(b.attrs?.class || "").split(" ").includes("fl-start"));
 /** @param {any} p @param {any[]} k */
 const place = (p, k) => p.replaceChildren(...k);
 
@@ -278,10 +280,10 @@ describe("the draft's card: Start held while the folder is checked, free on a fa
     const f = draft();
     const held = cardOf(f, { files: null, asking: true, failed: null, answered: false });
     assert.match(textOf(held.el), /Checking your folder for uncommitted files…/);
-    const start = btn(held.el, "Start");
+    const start = startOf(held.el);
     assert.ok(start && "disabled" in start.attrs, "Start held");
     assert.equal(start.attrs.title, COUNT_HELD_WORDS);
-    const more = buttonsOf(held.el).find((b) => String(b.attrs?.class || "").includes("fl-split-more"));
+    const more = buttonsOf(held.el).find((b) => String(b.attrs?.class || "").includes("fl-start-more"));
     assert.ok(more && "disabled" in more.attrs, "Start ▾ held too");
     start.dispatch("click");
     await settled();
@@ -289,7 +291,7 @@ describe("the draft's card: Start held while the folder is checked, free on a fa
     assert.equal(btn(held.el, "Count again"), undefined, "nothing to ask again");
     const known = cardOf(f, { files: 3, asking: false, failed: null, answered: true });
     assert.match(textOf(known.el), /your 3 uncommitted files stay here/);
-    const go = btn(known.el, "Start");
+    const go = startOf(known.el);
     assert.ok(go && !("disabled" in go.attrs));
     go.dispatch("click");
     await settled();
@@ -307,7 +309,7 @@ describe("the draft's card: Start held while the folder is checked, free on a fa
     btn(failed.el, "Count again").dispatch("click");
     assert.equal(failed.recounted(), 1);
     assert.ok(buttonsOf(failed.el).some((b) => b.attrs?.["aria-label"] === "Bring my uncommitted edits" || String(b.attrs?.title || "").startsWith("Bring my")) || t.includes("Bring my uncommitted edits"), "the switch stands");
-    const start = btn(failed.el, "Start");
+    const start = startOf(failed.el);
     assert.ok(start && !("disabled" in start.attrs), "Start is not held on a failure");
     start.dispatch("click");
     await settled();
@@ -316,7 +318,7 @@ describe("the draft's card: Start held while the folder is checked, free on a fa
     const again = cardOf(f, { files: null, asking: true, failed: "git status timed out", answered: true });
     assert.match(textOf(again.el), /could not be counted: git status timed out/);
     assert.doesNotMatch(textOf(again.el), /Checking your folder/);
-    const go = btn(again.el, "Start");
+    const go = startOf(again.el);
     assert.ok(go && !("disabled" in go.attrs), "Start free while a failed count is asked again");
   });
 });

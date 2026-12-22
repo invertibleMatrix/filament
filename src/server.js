@@ -2570,7 +2570,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       lastSuccess: (id) => health.state.get(id)?.lastOkAt || 0,
       wall: (id, sent) => {
         const w = wallFor(id, sent);
-        return w ? { why: wallWords(w, id), until: w.until ?? null } : null;
+        return w ? { why: wallWords(w, id), until: w.until ?? null, spent: w.kind === "out" } : null;
       },
     }),
     accountRoute,

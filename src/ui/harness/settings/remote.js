@@ -21,10 +21,11 @@ import { api } from "../lib/api.js";
 import { copyText } from "../lib/clipboard.js";
 import { ICONS } from "../lib/icons.js";
 import { segment } from "../lib/fields.js";
+import { pill } from "../lib/parts.js";
 import { mountConfigPage } from "../lib/config-rows.js";
 import { confirmDialog, dialog } from "../lib/ui.js";
 import { manageThreadViews } from "../panes/thread-view.js";
-import { machinePanel, openMachineMap } from "./machine-map.js";
+import { agoWords, machinePanel } from "./machine-map.js";
 import { routeFor } from "../lib/router.js";
 import { maskEmail } from "../../lib/accounts.js";
 import { PAIR_PAGE } from "../../lib/standing.js";
@@ -45,8 +46,8 @@ export const SEARCH_ROWS = Object.freeze([
   { path: "server.tailscale.serve", label: "Share on my tailnet", words: "tailscale tailnet ts.net serve https vpn remote access", also: ["Tailnet address", "Turn it on", "Tailscale"] },
   { path: "server.tailscale.trustOwnLogin", label: "Trust my own tailnet login", words: "tailscale login sign in trust without pairing" },
   { label: "Machines", words: "other machines computers paired connected status revoke another machine's agents grant let in sub-agents commands models use its models picker use this app's browser remote ask full access auto without asking coding agents claude code codex cursor mcp full control yolo act as you forget copies clear copies folder left bar ui.desk.hidden sidebar show hide chats threads listed declutter" },
+  { label: "Map and list", words: "machines map list links network every machine open machines page" },
   { label: "Thread views", words: "requests read-only watch remote threads approve deny end" },
-  { label: "Machine map", words: "connections routes links direction grants agents models status load GPU" },
   { label: "Add a machine", words: "other machines drive another computer workstation laptop machines menu desktop app window pair connect" },
   { label: "Set up a machine over SSH", words: "ssh server cloud vm linux install service systemd setup headless remote machine user@host" },
   { label: "Browsers and command lines", words: "paired devices phone laptop tablet browser command line terminal filament connect revoke forget view-only" },
@@ -89,15 +90,6 @@ export const CLAIM_LOOK_MS = 2000;
 export const leftWords = (ms) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-};
-
-/** How long ago, in a few words. @param {number} ms */
-const agoWords = (ms) => {
-  const m = Math.floor(ms / 60_000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m} min ago`;
-  const hrs = Math.floor(m / 60);
-  return hrs < 48 ? `${hrs} h ago` : `${Math.floor(hrs / 24)} days ago`;
 };
 
 /**
@@ -202,13 +194,16 @@ export function qrSvg(encoder, text) {
  * alone; Agents holds it with it.
  */
 export const GRANT_ROWS = Object.freeze([
-  { grant: "agents", short: "Agents", control: "Run agents here", label: "Agents may work here", says: (/** @type {string} */ n) => `${n}'s agents may start chats here and run commands as you, in your project folders. What they ask comes to you on ${n}.` },
-  { grant: "copies", short: "Run on", control: "Run its chats here", label: "Your chats on it may run here", says: (/** @type {string} */ n) => `${n} may send a copy of a project here for a chat of yours to run in, and bring its changes back (Run on). No agent of ${n}'s works here by it.` },
+  { grant: "agents", short: "Agents", control: "Run its chats here", label: "Agents may work here", says: (/** @type {string} */ n) => `${n}'s agents may start chats here and run commands as you, in your project folders. What they ask comes to you on ${n}.` },
+  { grant: "copies", short: "Run on", control: "Run chats I send from it", label: "Your chats on it may run here", says: (/** @type {string} */ n) => `${n} may send a copy of a project here for a chat of yours to run in, and bring its changes back (Run on). No agent of ${n}'s works here by it.` },
   { grant: "models", short: "Models", control: "Use my models and keys", label: "Its chats may use this machine's models", says: (/** @type {string} */ n) => `${n}'s chats may use the models set up here, on this machine's keys, sign-ins or its own GPU; never its coding agents. Usage counts what they spend.` },
   { grant: "unasked", short: "Without asking", control: "Act without asking", label: "May run without asking", says: (/** @type {string} */ n) => `${n}'s sub-agents, and the single commands ${n} sends, run here without asking when the chat on ${n} that sent them is in Full access. Off, Full access runs as Edit for them: their commands ask, and their command tasks and checks don't run.` },
   { grant: "codingAgents", short: "Coding agents", control: "Use my coding agents", label: "May use coding agents here", says: (/** @type {string} */ n) => `${n}'s chats may run on the coding agents here (Claude Code, Codex, Cursor), on their sign-ins here, without your own MCP servers; Cursor still loads its own.` },
   { grant: "full", short: "Full control", control: "Full control", label: "Full control: its agents act here as you", says: (/** @type {string} */ n) => `On top of Agents: ${n}'s agents act here as you, in any folder but Filament's own, with your settings, tools and memory, without asking. A command they run can read and change whatever your account can. Asks first.` },
 ]);
+/** The grants as the Machines page's inspector lists them, each with its quiet line. */
+const INSPECTED = [["agents"], ["copies", "by Run on there, in a copy of the project"], ["codingAgents"], ["models", "what it runs counts in my usage"], ["unasked"], ["full", "acts here as you, in any folder"]]
+  .map(([grant, sub]) => ({ .../** @type {(typeof GRANT_ROWS)[number]} */ (GRANT_ROWS.find((g) => g.grant === grant)), sub }));
 /** The grants Full control holds while it is on (services/devices.js `heldGrant`): their pills show on, and still. */
 const FULL_HOLDS = Object.freeze(["unasked", "codingAgents"]);
 /** The providers whose key Copy keys offers: an API's, as another machine adds one (http/admin/keys-copy.js `KEY_TYPES`). */
@@ -342,7 +337,7 @@ const accountWords = (a) => {
  *   machines?: boolean, app?: { addMachine?: () => void, machineMap?: () => Promise<any>, agentMachines?: () => Promise<any>, agentsOn?: (id: string, on: boolean) => Promise<any>, agentsModels?: (id: string, on: boolean) => Promise<any>, agentsFull?: (id: string, on: boolean) => Promise<any>, agentsForget?: (id: string) => Promise<any>,
  *     browserOn?: (id: string, on: boolean) => Promise<any>, onBrowserLink?: (fn: (row: any) => void) => () => void, sshSetup?: (input: any) => Promise<any>,
  *     openOn?: (id: string, route: string) => Promise<boolean>, copyKeys?: (id: string, ids: string[]) => Promise<any> } | null,
- *   machineMap?: typeof openMachineMap, sshSetup?: (o: { alias?: string }) => unknown, pickKeys?: (o: { name: string, providers: any[] }) => Promise<string[] | null>,
+ *   sshSetup?: (o: { alias?: string }) => unknown, pickKeys?: (o: { name: string, providers: any[] }) => Promise<string[] | null>,
  *   desk?: { hidden: () => ReadonlySet<string>, move: (moves: Record<string, boolean>) => Promise<{ ok: boolean, error?: string }>, onMoved?: (fn: () => void) => () => void } }} [io]
  *   `every`: a timer that runs `fn` each `ms` until stopped (the countdown, the look for a claim); `go`: where a device
  *   that signed itself out goes (the pairing page); `qr`: the QR encoder loaded (`QR_MODULE`); `app`: the desktop app's
@@ -381,6 +376,8 @@ export function renderRemote(body, cb = {}, io = {}) {
   let deadline = 0;
   /** A code asked for and not answered yet: Make a code waits. */
   let starting = false;
+  /** The link sheet stood as the page was last drawn. */
+  let sheetUp = false;
   /** The devices as last read; null before the first read. @type {any[] | null} */
   let devices = null;
   /** @type {string | null} why the list could not be read */
@@ -428,8 +425,6 @@ export function renderRemote(body, cb = {}, io = {}) {
    * work on each, as that machine says; null before the first read, or where the app has no such bridge. @type {any[] | null}
    */
   let there = null;
-  // A map approval may finish before the initial machine list reaches this page.
-  const beforeList = new Map();
   /** @type {string | null} why the app could not read them */
   let thereWhy = null;
   /** The machines whose switch was moved, not answered yet. @type {Set<string>} */
@@ -651,7 +646,7 @@ export function renderRemote(body, cb = {}, io = {}) {
     redraw();
   };
   /** Close codes by their ids, on the server; the page draws again. @param {string[]} ids */
-  const close = async (ids) => {
+  const closeCodes = async (ids) => {
     for (const id of ids)
       try {
         await call(`/remote/pair?id=${encodeURIComponent(id)}`, { method: "DELETE" });
@@ -662,8 +657,8 @@ export function renderRemote(body, cb = {}, io = {}) {
   const cancel = async () => {
     const mine = pairing;
     over(mine);
-    if (mine?.id) await close([mine.id]);
-    else redraw();
+    redraw();
+    if (mine?.id) await closeCodes([mine.id]);
   };
   /**
    * A device revoked here, asked first; a machine's card revokes its app's device, and its agents' go with it
@@ -677,7 +672,8 @@ export function renderRemote(body, cb = {}, io = {}) {
         ? `Its agents are signed out of ${hereName()} at once, and what they have open here ends. They come back when Agents is turned on again on ${machine}.`
         : `${agents ? "Its app and its agents are" : "Its app is"} signed out of ${hereName()} at once. To undo, pair it again with a code.`
       : "Its token stops now, and what it has open here — a terminal, the live view — closes. It pairs again with a new code.";
-    if (!(await ask({ title: `Revoke ${name}?`, description, confirmLabel: "Revoke", destructive: true }))) return;
+    const verb = io.machines ? "Unlink" : "Revoke";
+    if (!(await ask({ title: `${verb} ${name}?`, description, confirmLabel: verb, destructive: true }))) return;
     try {
       await call(`/remote/devices/${encodeURIComponent(d.id)}`, { method: "DELETE" });
       toast(`${name} is revoked`);
@@ -753,13 +749,11 @@ export function renderRemote(body, cb = {}, io = {}) {
   const readThere = async () => {
     try {
       const got = await app.agentMachines();
-      there = Array.isArray(got?.machines) ? got.machines.map((/** @type {any} */ x) => beforeList.has(x.id) ? { ...x, ...beforeList.get(x.id) } : x) : [];
+      there = Array.isArray(got?.machines) ? got.machines : [];
       thereWhy = null;
     } catch (/** @type {any} */ e) {
       there = [];
       thereWhy = said(e);
-    } finally {
-      beforeList.clear();
     }
   };
   /** This Filament's upstreams of other machines' models, read again; one that fails leaves them as they were read. */
@@ -803,9 +797,7 @@ export function renderRemote(body, cb = {}, io = {}) {
   // Its coding agents' line is the answer's where it read them: one that could not (`agents` null) leaves none standing
   // from before; one that never asked (a switch's, a browser's) leaves the line as it stood (the hunt on s3c).
   const tookThere = (got) => {
-    if (!got?.id) return;
-    if (there === null) beforeList.set(got.id, { ...beforeList.get(got.id), ...got });
-    else there = there.map((y) => y.id === got.id ? { ...y, ...got } : y);
+    if (got?.id && there) there = there.map((y) => (y.id === got.id ? { ...y, ...got } : y));
   };
   /**
    * This Filament's upstream of a machine's models removed here, where there is one: null where none is left, else why
@@ -862,23 +854,20 @@ export function renderRemote(body, cb = {}, io = {}) {
     thereBusy.delete(x.id);
     redraw();
   };
-  /** This Filament's agents let work on a machine, or not, by the app. @param {any} x @param {boolean} on @param {boolean} [inMap] */
-  const letThere = async (x, on, inMap = false) => {
-    if (thereBusy.has(x.id)) return false;
+  /** This Filament's agents let work on a machine, or not, by the app. @param {any} x @param {boolean} on */
+  const letThere = async (x, on) => {
+    if (thereBusy.has(x.id)) return;
     thereBusy.add(x.id);
     redraw();
     try {
       const got = await app.agentsOn(x.id, on);
       tookThere(got);
-      if (!inMap) toast(got?.said || (on ? `This Filament's agents may work on ${x.name}` : `This Filament's agents work on ${x.name} no more`), got?.failed ? "err" : undefined);
-      return got?.id === x.id && !got.failed && got.ready === true && got.on === on;
+      toast(got?.said || (on ? `This Filament's agents may work on ${x.name}` : `This Filament's agents work on ${x.name} no more`), got?.failed ? "err" : undefined);
     } catch (/** @type {any} */ e) {
-      if (!inMap) toast(`Not changed: ${said(e)}`, "err");
-      return false;
-    } finally {
-      thereBusy.delete(x.id);
-      redraw();
+      toast(`Not changed: ${said(e)}`, "err");
     }
+    thereBusy.delete(x.id);
+    redraw();
   };
   /**
    * A machine let use this app's browser, or not, by the app: its answer — the switch kept, its link's state — taken
@@ -1037,7 +1026,13 @@ export function renderRemote(body, cb = {}, io = {}) {
     stopTick();
     let n = 0;
     stopTick = every(() => {
-      if (/** @type {any} */ (body).isConnected === false || !pairing) return stopTick();
+      if (!pairing) return stopTick();
+      if (/** @type {any} */ (body).isConnected === false) {
+        stopTick();
+        // On Machines the code goes with the sheet that shows it.
+        if (linking) void call(`/remote/pair?id=${encodeURIComponent(pairing.id)}`, { method: "DELETE" }).catch(() => {});
+        return;
+      }
       const ms = deadline - now();
       left.textContent = leftWords(ms);
       if (ms <= 0) {
@@ -1180,10 +1175,10 @@ export function renderRemote(body, cb = {}, io = {}) {
     checking = false;
     redraw();
   };
-  /** @param {string} selector */
-  const focusAfter = (selector) => void page.redraw().then(() => {
-    const control = /** @type {HTMLElement | null} */ (body.querySelector?.(selector));
-    control?.focus();
+  /** Focus, once the page is drawn again, on the one that shows. @param {string} selector @param {(el: HTMLElement) => boolean} [is] */
+  const focusAfter = (selector, is = () => true) => void page.redraw().then(() => {
+    const all = /** @type {HTMLElement[]} */ (Array.from(body.querySelectorAll?.(selector) || [])).filter(is);
+    (all.find((el) => el.getClientRects?.().length) || all[0])?.focus();
   });
   /** @param {string} id */
   const changeThere = async (id) => {
@@ -1192,53 +1187,147 @@ export function renderRemote(body, cb = {}, io = {}) {
     } catch {}
     toast("Open Settings › Machines on the other computer to change its permissions.", "err");
   };
+  const toggleTailnet = () => {
+    showTailnet = !showTailnet;
+    focusAfter(linking ? ".mnet-link [aria-expanded]" : io.machines ? ".mnet-chips [aria-expanded]" : ".rset-start [aria-expanded]");
+  };
   /** @param {import("../lib/config-rows.js").ConfigKit} kit @param {any} s @param {string} here @param {boolean} elsewhere */
   function machinesPage(kit, s, here, elsewhere) {
     const local = !elsewhere && !s.device;
     if (local && !checked) void refreshMap(true);
     const { cards } = machinesOf(devicesWhy ? [] : devices || [], local ? there || [] : []);
+    /** @param {string} words */
+    const warn = (words) => m("span", { class: "pt-chip is-amber" }, words);
+    if (local && kit.leaf("server.tailscale.serve") && !tsFor) {
+      tsFor = JSON.stringify(kit.cfg.server?.tailscale ?? null);
+      void readTs().then(redraw);
+    }
+    const tail = local ? tsNow?.name || tsNow?.address : "";
     const panel = machinePanel(m, {
-      here, cards, snapshot: local ? snapshot : null, list, selected, busy: checking,
-      layout: (value) => { list = value; focusAfter('.mnet [aria-pressed="true"]'); },
+      here, elsewhere, cards, snapshot: local ? snapshot : null, list, selected, busy: checking, now,
+      remote: routeFor("settings", { section: "remote" }),
+      tailnet: tail ? { shown: showTailnet, name: tail, toggle: toggleTailnet } : null,
+      notes: [
+        devices === null || (checking && !snapshot && local) ? m("span", { class: "pt-chip is-line" }, "Reading connections…") : null,
+        devicesWhy || devicesStale ? warn(devicesStale ? "Incoming connections may be out of date" : "Incoming connections are unavailable") : null,
+        mapError || (local && thereWhy) ? warn(mapError || "Outgoing permissions could not be checked") : null,
+      ].filter(Boolean),
+      layout: (value) => { list = value; focusAfter('.mnet-bar [aria-checked="true"]'); },
       select: (key) => {
+        const was = selected;
         selected = key;
-        focusAfter(key ? ".mnet-inspector" : ".mnet-pick");
+        if (key) focusAfter(".mnet-inspector");
+        else focusAfter("[data-pick]", (el) => el.dataset.pick === was);
       },
       refresh: () => local ? void refreshMap() : void readDevices().then(redraw),
       link: local ? (key) => {
         target = cards.find(c => c.key === key)?.name || snapshot?.nodes?.find((/** @type {any} */ n) => n.id === key)?.name || "";
         linking = true;
         selected = "";
-        redraw();
+        void start();
       } : undefined,
       change: local && app?.openOn ? changeThere : undefined,
-      incoming: (c) => {
-        if (s.device?.scope === "view") return null;
-        const x = c.row;
-        return {
-          controls: m("div", { class: "mnet-in" },
-            inWay(c, s, elsewhere ? here : "this machine", elsewhere),
-            local && x && typeof app?.browserOn === "function" ? browserPill(x) : null),
-          unlink: (c.app || c.agents) && c.app?.revokedAt == null ? unlinkDevice(c) : null,
-        };
-      },
+      incoming: (c) => s.device?.scope === "view" ? null : letsIn(c, s, here, elsewhere, local),
     });
-    const rows = [panel, m("a", { class: "mnet-remote", href: routeFor("settings", { section: "remote" }) }, "Remote access and network settings")];
-    if (devices === null || (checking && !snapshot)) rows.push(kit.note("Reading connections…"));
-    if (devicesWhy || devicesStale) rows.push(kit.note(devicesStale ? "Incoming connections may be out of date." : "Incoming connections are unavailable.", "warn"));
-    if (mapError || (local && thereWhy)) rows.push(kit.note(mapError || "Outgoing permissions could not be checked.", "warn"));
-    if (!local) return rows;
-    if (kit.leaf("server.tailscale.serve") && !tsFor) {
-      tsFor = JSON.stringify(kit.cfg.server?.tailscale ?? null);
-      void readTs().then(redraw);
-    }
-    if (!linking && (tsNow?.name || tsNow?.address)) rows.push(tailnetToggle());
-    return rows;
+    const sheet = linking && local ? linkSheet(kit) : null;
+    // The sheet gone, however it went, the focus is where it was asked for.
+    if (sheetUp && !sheet) queueMicrotask(() => {
+      if (globalThis.document?.activeElement === globalThis.document?.body) /** @type {HTMLElement | null} */ (body.querySelector?.(".mnet-link-new"))?.focus();
+    });
+    sheetUp = !!sheet;
+    return [panel, sheet].filter(Boolean);
   }
   const tailnetToggle = () => m("div", { class: "rset-start" },
-    m("span", { class: "mmap-note" }, showTailnet ? tsNow?.name || tsNow?.address || "Tailnet details" : "Tailnet name hidden"),
-    m("button", { type: "button", class: "ghost sm", "aria-label": showTailnet ? "Hide tailnet" : "Show tailnet", "aria-expanded": String(showTailnet),
-      onclick: () => { showTailnet = !showTailnet; focusAfter(".rset-start [aria-expanded]"); } }, showTailnet ? "Hide" : "Show"));
+    m("span", { class: "rset-line" }, showTailnet ? tsNow?.name || tsNow?.address || "Tailnet details" : "Tailnet name hidden"),
+    m("button", { type: "button", class: "ghost sm", "aria-label": showTailnet ? "Hide tailnet" : "Show tailnet", "aria-expanded": String(showTailnet), onclick: toggleTailnet }, showTailnet ? "Hide" : "Show"));
+
+  /**
+   * What a linked machine may do here, a switch each, for the Machines page's inspector; and beside them why its chats
+   * cannot run here, and the copies of theirs kept here. Run chats I send from it shows only while Run its chats here,
+   * which holds it, is off.
+   * @param {{ name: string, app: any, agents: any, row: any }} c @param {any} s @param {string} here @param {boolean} elsewhere @param {boolean} local
+   */
+  function letsIn(c, s, here, elsewhere, local) {
+    const d = c.app;
+    const a = c.agents;
+    const x = c.row;
+    const where = elsewhere ? here : "this machine";
+    /** @type {import("./machine-map.js").Lets[]} */
+    const lets = [];
+    /** @type {any[]} */
+    const notes = [];
+    /** @param {string} words @param {...any} end */
+    const say = (words, ...end) => notes.push([m("span", { class: "pt-grow pt-d" }, words), ...end]);
+    const gone = d?.revokedAt != null;
+    if (!d && !a) say(`${c.name} has no link to ${where}.`);
+    else if (gone) {
+      const left = copiesLeft(d);
+      say(`Unlinked ${agoWords(now() - d.revokedAt)}. Link it again with a code to undo.`, m("button", { class: "pt-btn is-ghost", type: "button", onclick: () => void forget(d) }, "Forget"));
+      if (left) notes.push([leftLine(left, c.name), clearLeft(left, c.name)]);
+    } else if (a)
+      for (const g of INSPECTED) {
+        if (g.grant === "copies" && a.grants?.agents === true) continue;
+        const at = grantAt(a, g, c.name);
+        const sub = at.byFull ? "on while Full control is on" : at.waits ? "needs Run its chats here" : g.sub;
+        lets.push({ id: g.grant, label: g.control, name: `${g.control} (${c.name})`, sub, on: at.on, title: at.title, disabled: at.disabled, onChange: (on) => void setGrant(a, g.grant, on, c.name) });
+      }
+    else say(d.scope === "view" ? `${c.name} views ${where}, read-only. Link it again with a full code to let its chats run here.` : `${c.name}'s app opens ${where}. Its chats can't run here yet: on ${c.name}, turn on Agents for ${s.machine?.name || "this machine"}.`);
+    if (local && x && typeof app?.browserOn === "function") {
+      const b = browserAt(x);
+      lets.splice(lets.findIndex((r) => r.id === "models") + 1 || lets.length, 0, { id: "browser", label: "Use my browser", name: `Use my browser (${c.name})`, sub: b.sub, on: b.on, title: b.title, disabled: b.disabled, onChange: (on) => void useBrowser(x, on) });
+    }
+    if (a?.copies?.count) say(`Copies from ${c.name}: ${a.copies.count}, ${sizeWords(a.copies.bytes)}, in ${a.copies.folder}`, m("button", { class: "pt-btn is-ghost", type: "button", "data-clear-copies": a.id, onclick: () => void clearCopies(a, c.name) }, "Clear"));
+    return {
+      lets, notes, you: !!d && s.device?.id === d.id,
+      unlink: (d || a) && !gone ? m("button", { class: "pt-btn is-danger", type: "button", onclick: () => void revoke(d || a, c.name, !!a) }, `Unlink ${c.name}…`) : null,
+    };
+  }
+
+  /**
+   * The sheet a link starts in: a code made as it opens, closed with it, and the link another machine reaches this one
+   * by, since a code alone names no machine. @param {import("../lib/config-rows.js").ConfigKit} kit
+   */
+  function linkSheet(kit) {
+    const close = () => {
+      if (starting) return;
+      linking = false;
+      void cancel();
+    };
+    const { links, hidden } = pairing ? codeLinks(kit) : { links: [], hidden: false };
+    const left = m("span", {}, leftWords(deadline - now()));
+    if (pairing) tick(left);
+    const others = otherCodes();
+    const [first, ...more] = links;
+    const sheet = /** @type {HTMLDialogElement} */ (m("dialog", { class: "mnet-link", "aria-label": target ? `Link with ${target}` : "Link a machine",
+      onkeydown: (/** @type {KeyboardEvent} */ e) => {
+        if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); }
+      },
+      oncancel: (/** @type {Event} */ e) => { e.preventDefault(); close(); } },
+    m("div", { class: "mnet-link-head" },
+      m("div", { class: "pt-grow" }, m("h2", {}, target ? `Link with ${target}` : "Link a machine"),
+        m("p", {}, `On ${target || "the other machine"}, open Settings › Machines › Add a machine and type this code.`)),
+      m("button", { class: "pt-x", type: "button", "aria-label": "Close pairing", disabled: starting ? "" : null, html: ICONS.x, onclick: close })),
+    m("div", { class: "mnet-link-body" },
+      pairing ? [m("div", { class: "mnet-code" }, String(pairing.code)), m("div", { class: "pt-d", role: "status" }, "Waiting for the other machine · ", left, " left")]
+        : m("div", { class: "mnet-code-none" }, starting ? "Making a code…" : pill(m, "Make a code", () => void start())),
+      pairing ? m("div", { class: "pt-grp" },
+        first ? m("div", { class: "pt-r mnet-link-to" }, m("div", { class: "pt-grow" }, m("div", { class: "pt-d" }, "Or paste this link there: it holds the address and the code"), copyable(first, "the link"),
+          more.length ? m("details", {}, m("summary", {}, `${more.length} more address${more.length === 1 ? "" : "es"}`), ...more.map((l) => copyable(l, "the link"))) : null)) : null,
+        hidden ? m("div", { class: "pt-r" }, m("span", { class: "pt-grow pt-d" }, "Its tailnet link is hidden"),
+          pill(m, "Show", toggleTailnet, { class: "is-ghost", label: "Show tailnet", attrs: { "aria-expanded": "false" } }))
+          : showTailnet && links.some(onTailnet) ? m("div", { class: "pt-r" }, m("span", { class: "pt-grow pt-d" }, "The link names your tailnet"),
+            pill(m, "Hide", toggleTailnet, { class: "is-ghost", label: "Hide tailnet", attrs: { "aria-expanded": "true" } })) : null,
+        !first && !hidden ? m("div", { class: "pt-r" }, m("span", { class: "pt-grow pt-d mnet-warn" }, "No other machine reaches this one yet: share it on your network or tailnet first."),
+          m("a", { class: "pt-btn", href: routeFor("settings", { section: "remote" }), onclick: () => { linking = false; void cancel(); } }, "Share it…")) : null,
+        others.length ? m("div", { class: "pt-r" }, m("span", { class: "pt-grow pt-d" }, others.length === 1 ? "A code made earlier is still open" : `${others.length} codes made earlier are still open`),
+          pill(m, others.length === 1 ? "Close it" : "Close them", () => void closeCodes(others.map((c) => String(c.id))), { class: "is-ghost" })) : null,
+        m("div", { class: "pt-r" }, m("span", { class: "pt-d" }, "A new link starts with chats and coding agents allowed; models, keys, browser and acting without asking stay off until you turn them on."))) : null),
+    m("div", { class: "mnet-link-foot" },
+      app?.addMachine ? pill(m, "Enter a code instead…", () => { close(); app.addMachine(); }, { class: "is-ghost" }) : null, m("span", { class: "pt-grow" }),
+      pill(m, "Cancel", close, { disabled: starting, attrs: { autofocus: "" } }))));
+    queueMicrotask(() => { if (sheet.isConnected) sheet.showModal?.(); });
+    return sheet;
+  }
 
   /** @param {import("../lib/config-rows.js").ConfigKit} kit */
   function rows(kit) {
@@ -1248,28 +1337,23 @@ export function renderRemote(body, cb = {}, io = {}) {
     hereNow = elsewhere ? here : "this machine";
     /** @type {any[]} */
     const out = io.machines ? machinesPage(kit, s, here, elsewhere) : remoteRows(kit, s, here, elsewhere);
-    if (io.machines && (!linking || elsewhere || s.device)) return out;
-    const pair = pairRows(kit, here, elsewhere);
-    if (!io.machines) return [...out, ...pair];
-    const closeLink = () => {
-      if (starting) return;
-      linking = false;
-      if (pairing) void cancel();
-      else focusAfter(".mnet .primary");
-    };
-    const sheet = /** @type {HTMLDialogElement} */ (m("dialog", { class: "mnet-link", "aria-label": "Link a machine",
-        onkeydown: (/** @type {KeyboardEvent} */ e) => {
-          if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); closeLink(); }
-        },
-        oncancel: (/** @type {Event} */ e) => { e.preventDefault(); closeLink(); } },
-        m("div", { class: "mmap-bar" }, m("strong", {}, target ? `Link with ${target}` : "Link a machine"),
-          m("button", { class: "ghost sm", type: "button", disabled: starting ? "" : null, "aria-label": "Close pairing", onclick: closeLink }, "×")),
-        !pairing && app?.addMachine ? m("div", { class: "mmap-bar" }, "Have a code from the other machine?", m("button", { class: "ghost sm", type: "button", onclick: () => { closeLink(); app.addMachine(); } }, "Enter a code")) : null,
-        kit.note("Make a code here to let the other computer connect. Enter it there in Settings › Machines › Add a machine."),
-        tsNow?.name || tsNow?.address ? tailnetToggle() : null, ...pair));
-    queueMicrotask(() => { if (sheet.isConnected) sheet.showModal?.(); });
-    out.push(sheet);
-    return out;
+    return io.machines ? out : [...out, ...pairRows(kit, here, elsewhere)];
+  }
+
+  /**
+   * The open code's links: the network's where its listener answers now, as read since the code was made — the code's own
+   * until then —, and the tailnet's, where Filament is served there as read now; the tailnet's first, which a phone
+   * opens with no certificate warning. `hidden`: one names the tailnet, which is not shown.
+   * @param {import("../lib/config-rows.js").ConfigKit} kit @returns {{ links: string[], hidden: boolean }}
+   */
+  function codeLinks(kit) {
+    /** @type {string[]} */
+    const lan = lanNow && !lanNow.unread && lanTaken > Number(pairing.lanAt ?? Infinity) && kit.cfg.server?.lan ? linksOf(lanNow, String(pairing.code)) : Array.isArray(pairing.links) ? pairing.links : [];
+    const tail = tsNow && !tsNow.unread ? tailnetLinkOf(tsNow, String(pairing.code)) : null;
+    const onTail = (/** @type {string} */ l) => !!tsNow?.name && l.startsWith(`https://${tsNow.name}/`);
+    const all = [...new Set([...(tsNow && !tsNow.unread ? lan.filter((l) => !onTail(l)) : lan), ...(tail ? [tail] : [])])];
+    const links = all.filter((l) => showTailnet || !onTailnet(l)).sort((a, b) => Number(onTailnet(b)) - Number(onTailnet(a)));
+    return { links, hidden: !showTailnet && (!!tail || lan.some(onTailnet)) };
   }
 
   /** @param {import("../lib/config-rows.js").ConfigKit} kit @param {any} s @param {string} here @param {boolean} elsewhere */
@@ -1308,14 +1392,7 @@ export function renderRemote(body, cb = {}, io = {}) {
           segment(m, [{ value: "full", label: "Full" }, { value: "view", label: "View-only" }], scope, (v) => { scope = v; redraw(); }, "What the device may do"),
           m("button", { class: "primary sm", type: "button", disabled: starting ? "" : null, onclick: () => void start() }, "Make a code"))));
     } else {
-      // Its links where the network's listener answers now, as read since the code was made; the code's own until then.
-      /** @type {string[]} */
-      const lanLinks = lanNow && !lanNow.unread && lanTaken > Number(pairing.lanAt ?? Infinity) && kit.cfg.server?.lan ? linksOf(lanNow, String(pairing.code)) : Array.isArray(pairing.links) ? pairing.links : [];
-      // And the tailnet's, where Filament is served there as read now; the code's own carries it until Tailscale is read.
-      const tail = tsNow && !tsNow.unread ? tailnetLinkOf(tsNow, String(pairing.code)) : null;
-      const onTail = (/** @type {string} */ l) => !!tsNow?.name && l.startsWith(`https://${tsNow.name}/`);
-      // The tailnet's first — a phone opens it with no certificate warning —, the code's own as read until Tailscale is.
-      const links = [...new Set([...(tsNow && !tsNow.unread ? lanLinks.filter((l) => !onTail(l)) : lanLinks), ...(tail ? [tail] : [])])].filter((l) => showTailnet || !onTailnet(l)).sort((a, b) => Number(onTailnet(b)) - Number(onTailnet(a)));
+      const { links, hidden } = codeLinks(kit);
       const left = m("span", { class: "rset-left" }, leftWords(deadline - now()));
       tick(left);
       const forWhat = pairing.scope === "view" ? "a view-only device: it reads" : "a full device: it drives this Filament as you do";
@@ -1329,9 +1406,9 @@ export function renderRemote(body, cb = {}, io = {}) {
         out.push(kit.row("Links", "Open one on the other machine — the one its network reaches this machine by —, or scan its code with a phone's camera. A link on your network carries the certificate's fingerprint, which the pairing page shows to compare.",
           m("div", { class: "rset-links" }, ...links.map((l) => linkBlock(l, onTailnet(l)))), { wide: true }));
         out.push(kit.note(`Or in its terminal: filament connect ${links[0]}`));
-      } else if (!showTailnet && (tail || lanLinks.some(onTailnet))) out.push(kit.note("Show tailnet to see its link and QR code."));
+      } else if (hidden) out.push(kit.note("Show tailnet to see its link and QR code."));
       else
-        out.push(kit.note(io.machines ? "Open Remote access to share this machine on your network or tailnet. You can also pair through an SSH tunnel." : "No other machine reaches Filament on the network yet: turn on Reach this machine on my network or Share on my tailnet above, and a link for each address appears here. Through an SSH tunnel, the code works on that address.", "warn"));
+        out.push(kit.note("No other machine reaches Filament on the network yet: turn on Reach this machine on my network or Share on my tailnet above, and a link for each address appears here. Through an SSH tunnel, the code works on that address.", "warn"));
     }
     // A code this page does not show is still a way in: said, and closed here (the review of 35049d31f).
     const others = elsewhere ? [] : otherCodes();
@@ -1339,7 +1416,7 @@ export function renderRemote(body, cb = {}, io = {}) {
       const one = others.length === 1;
       const newest = Math.max(...others.map((c) => Number(c.leftMs) || 0)) - (now() - openRead);
       out.push(kit.row("Codes open", `${one ? "A code" : `${others.length} codes`} made earlier — in another window, by filament pair, or here before the page was opened again — ${one ? "is" : "are"} still open, the newest good for ${leftWords(newest)}. Close ${one ? "it" : "them"} unless a device is pairing with ${one ? "it" : "one"}.`,
-        m("button", { class: "ghost sm", type: "button", onclick: () => void close(others.map((c) => String(c.id))) }, one ? "Close it" : "Close them")));
+        m("button", { class: "ghost sm", type: "button", onclick: () => void closeCodes(others.map((c) => String(c.id))) }, one ? "Close it" : "Close them")));
     }
     return out;
   }
@@ -1355,22 +1432,16 @@ export function renderRemote(body, cb = {}, io = {}) {
     const lets = !elsewhere && typeof app?.agentMachines === "function";
     /** @type {any[]} */
     const out = [kit.head("Machines")];
-    if (s.device?.scope !== "view") out.push(m("a", { class: "mnet-remote", href: routeFor("settings", { section: "machines" }) }, "Open Machines"));
-    if (!elsewhere && !s.device && typeof app?.machineMap === "function")
-      out.push(kit.row("Machine map", "See connections in both directions and review where your agents can work.",
-        m("button", { class: "ghost sm", type: "button", onclick: () => (io.machineMap || openMachineMap)({
-          read: () => app.machineMap(),
-          allow: typeof app.agentsOn === "function" ? (id) => letThere({ id }, true, true) : undefined,
-          add: adds ? () => app.addMachine() : undefined,
-        }) }, "Machine map…")));
-    if (!elsewhere && !s.device)
-      out.push(kit.row("Thread views", "Review requests to watch a thread running here or end a view early.",
-        m("button", { class: "ghost sm", type: "button", onclick: () => manageThreadViews(call) }, "Thread views…")));
     if (devices === null) return [...out, kit.note("Reading the machines…")];
     if (devicesWhy) out.push(kit.note(s.device?.scope === "view" ? "A view-only device sees no list of machines or devices." : `The machines and devices paired here could not be read: ${devicesWhy}`, s.device?.scope === "view" ? undefined : "warn"));
     else if (devicesStale) out.push(kit.note(`The machines and devices paired here could not be read again just now: ${devicesStale.replace(/\.$/, "")}. They show as last read.`, "warn"));
     const { cards, loose } = machinesOf(devicesWhy ? [] : devices, lets ? there || [] : []);
     if (cards.length || adds) out.push(kit.note(MACHINES_WORDS));
+    if (s.device?.scope !== "view")
+      out.push(kit.row("Map and list", "Every machine on one page, with what each may do.", m("button", { class: "ghost sm", type: "button", onclick: () => { location.hash = routeFor("settings", { section: "machines" }); } }, "Open Machines")));
+    if (!elsewhere && !s.device)
+      out.push(kit.row("Thread views", "Review requests to watch a thread running here or end a view early.",
+        m("button", { class: "ghost sm", type: "button", onclick: () => manageThreadViews(call) }, "Thread views…")));
     if (elsewhere && cards.length) out.push(kit.note(`What ${here}'s own agents may do on other machines is set on ${here} itself.`));
     if (adds) out.push(kit.row("Add a machine", ADD_MACHINE_WORDS, m("button", { class: "ghost sm", type: "button", onclick: () => app.addMachine() }, "Add a machine…")));
     if (adds && typeof app?.sshSetup === "function")
@@ -1391,14 +1462,7 @@ export function renderRemote(body, cb = {}, io = {}) {
    * connected, refused). `unknown`: on or off there, unread — dashed, pressed neither way (`mixed`).
    * @param {string} label @param {boolean} on @param {{ aria: string, title: string, disabled?: boolean, held?: boolean, unknown?: boolean, dot?: string, data?: Record<string, string>, onclick: () => void }} o
    */
-  const pill = (label, on, o) => io.machines ?
-    m("button", { class: "mnet-toggle", type: "button", role: "switch", "aria-checked": String(on), "aria-label": o.aria, "aria-description": o.title,
-      title: o.title, disabled: o.disabled ? "" : null, ...o.data, onclick: o.onclick },
-      m("span", { class: "mnet-label" }, label, o.data?.["data-grant"] === "models"
-        ? m("small", {}, "Usage counts toward your limits.") : null),
-      o.held ? m("span", { class: "rset-pill-lock", "aria-hidden": "true", html: ICONS.lock }) : null,
-      o.dot ? m("span", { class: `rset-dot is-${o.dot}`, "aria-hidden": "true" }) : null,
-      m("span", { class: `zc-menu-switch${on ? " on" : ""}`, "aria-hidden": "true" })) :
+  const permission = (label, on, o) =>
     m("button", { class: `rset-pill${on ? " is-on" : ""}${o.held ? " is-held" : ""}${o.unknown ? " is-unknown" : ""}`, type: "button", "aria-pressed": o.unknown ? "mixed" : on ? "true" : "false", "aria-label": o.aria, title: o.title, ...(o.disabled ? { disabled: "" } : {}), ...(o.data || {}), onclick: o.onclick },
       on ? m("span", { class: "rset-pill-check", "aria-hidden": "true", html: ICONS.check }) : null,
       m("span", {}, label),
@@ -1531,8 +1595,7 @@ export function renderRemote(body, cb = {}, io = {}) {
   }
 
   /** @param {{ app: any, agents: any, name: string }} c */
-  const unlinkDevice = (c) => m("button", { class: "ghost sm danger", type: "button", onclick: () => void revoke(c.app || c.agents, c.name, !!c.agents) },
-    io.machines ? `Unlink ${c.name}…` : "Revoke");
+  const unlinkDevice = (c) => m("button", { class: "ghost sm danger", type: "button", onclick: () => void revoke(c.app || c.agents, c.name, !!c.agents) }, "Revoke");
 
   /**
    * What a machine may do on this one: its app's pairing here, and its agents' pills — or that it is paired here no way,
@@ -1544,7 +1607,7 @@ export function renderRemote(body, cb = {}, io = {}) {
     const a = c.agents;
     // The machine whose window this is, marked beside its own name.
     const name = `${c.name}${d && s.device?.id === d.id ? " (this device)" : ""}`;
-    const title = io.machines ? `${elsewhere ? where : "This machine"} lets ${name}` : inTitle(name, where);
+    const title = inTitle(name, where);
     if (!d && !a) return wayOf(title, [lineOf(`Not paired with ${where}`)], null, " is-muted", { "data-in": c.key });
     if (d && d.revokedAt != null) {
       const left = copiesLeft(d);
@@ -1560,35 +1623,46 @@ export function renderRemote(body, cb = {}, io = {}) {
     const copies = a?.copies?.count ? a.copies : null;
     if (copies) lines.push(lineOf(`Copies from ${c.name}: ${copies.count}, ${sizeWords(copies.bytes)}, in ${copies.folder}`));
     const clears = copies ? m("button", { class: "ghost sm", type: "button", "data-clear-copies": a.id, onclick: () => void clearCopies(a, c.name) }, "Clear copies") : null;
-    return wayOf(title, lines, [a ? grantPills(a, c.name) : null, clears, io.machines ? null : unlinkDevice(c)], "", { "data-device": (d || a).id });
+    return wayOf(title, lines, [a ? grantPills(a, c.name) : null, clears, unlinkDevice(c)], "", { "data-device": (d || a).id });
   }
 
+  /** A machine's use of this app's browser as it stands: on or off, its link, and why it cannot move. @param {any} x */
+  function browserAt(x) {
+    const on = x.browser === true;
+    const quiet = String(x.words || `${x.name} does not answer now.`);
+    const waits = !on && !x.ready;
+    return {
+      on, link: on ? ({ connected: "ok", connecting: "wait", refused: "bad" })[/** @type {string} */ (x.browserLink)] || "" : "",
+      title: waits ? quiet : [browserWords(x.name), on ? x.browserWords : null].filter(Boolean).join(" "),
+      sub: waits ? quiet : on && x.browserLink !== "connected" && x.browserWords ? String(x.browserWords) : undefined, disabled: thereBusy.has(x.id) || waits,
+    };
+  }
   /** @param {any} x */
   function browserPill(x) {
-    const browsing = x.browser === true;
-    const link = browsing ? ({ connected: "ok", connecting: "wait", refused: "bad" })[/** @type {string} */ (x.browserLink)] || "" : "";
-    const title = !browsing && !x.ready ? String(x.words || `${x.name} does not answer now.`) : [browserWords(x.name), browsing ? x.browserWords : null].filter(Boolean).join(" ");
-    return pill(io.machines ? "Use my browser" : "Browser", browsing, { aria: io.machines ? `Use my browser (${x.name})` : browserLabel(x.name), title,
-      disabled: thereBusy.has(x.id) || (!browsing && !x.ready), dot: link, data: { "data-perm": "browser" }, onclick: () => void useBrowser(x, !browsing) });
+    const b = browserAt(x);
+    return permission("Browser", b.on, { aria: browserLabel(x.name), title: b.title, disabled: b.disabled, dot: b.link, data: { "data-perm": "browser" }, onclick: () => void useBrowser(x, !b.on) });
   }
 
   /**
-   * A pill for each thing a machine's agents may do here, each PATCHing its grant on their device. Full control waits
-   * for Agents, and holds Without asking and Coding agents on while it is on; Agents holds Run on.
-   * @param {any} a  their device @param {string} name
+   * A grant as an agents' device holds it. Full control waits for Agents, and holds Without asking and Coding agents on
+   * while it is on; Agents holds Run on.
+   * @param {any} a  their device @param {(typeof GRANT_ROWS)[number]} g @param {string} name
    */
+  function grantAt(a, g, name) {
+    const own = a.grants?.[g.grant] === true;
+    const byFull = FULL_HOLDS.includes(g.grant) && a.grants?.full === true && a.grants?.agents === true;
+    const held = byFull || (g.grant === "copies" && a.grants?.agents === true);
+    const waits = g.grant === "full" && !own && a.grants?.agents !== true;
+    const title = held ? `${g.says(name)} On while ${byFull ? "Full control" : "Agents"} is on.` : waits ? `${g.says(name)} Turn on Agents first.` : g.says(name);
+    return { on: own || held, own, held, byFull, waits, title, disabled: held || waits || granting.has(`${a.id}:${g.grant}`) };
+  }
+
+  /** A pill for each thing a machine's agents may do here, each PATCHing its grant on their device. @param {any} a  their device @param {string} name */
   const grantPills = (a, name) =>
     m("span", { class: "rset-pills", role: "group", "aria-label": `What ${name}'s agents may do here` },
       ...GRANT_ROWS.map((g) => {
-        const own = a.grants?.[g.grant] === true;
-        // Held by Full control, which is on top of Agents: on, and still while it is on. Run on is held by Agents.
-        const byFull = FULL_HOLDS.includes(g.grant) && a.grants?.full === true && a.grants?.agents === true;
-        const byAgents = g.grant === "copies" && a.grants?.agents === true;
-        const held = byFull || byAgents;
-        // Full control waits for Agents: on top of it, never alone.
-        const waits = g.grant === "full" && !own && a.grants?.agents !== true;
-        const title = held ? `${g.says(name)} On while ${byFull ? "Full control" : "Agents"} is on.` : waits ? `${g.says(name)} Turn on Agents first.` : g.says(name);
-        return pill(io.machines ? g.control : g.short, own || held, { aria: `${io.machines ? g.control : g.label} (${a.name})`, title, held, disabled: held || waits || granting.has(`${a.id}:${g.grant}`), data: { "data-grant": g.grant }, onclick: () => void setGrant(a, g.grant, !own, name) });
+        const at = grantAt(a, g, name);
+        return permission(g.short, at.on, { aria: `${g.label} (${a.name})`, title: at.title, held: at.held, disabled: at.disabled, data: { "data-grant": g.grant }, onclick: () => void setGrant(a, g.grant, !at.own, name) });
       }));
 
   /**
@@ -1632,9 +1706,9 @@ export function renderRemote(body, cb = {}, io = {}) {
     if (accounts.length) lines.push(lineOf(`Coding agents there: ${accounts.map(accountWords).join(" · ")}`));
     const signsIn = accounts.some((a) => a.state === "out" || a.state === "unknown") && typeof app?.openOn === "function";
     const pills = m("span", { class: "rset-pills", role: "group", "aria-label": `What this Filament may do on ${x.name}` },
-      pill("Agents", agents, { aria: `Let this Filament's agents work on ${x.name}`, unknown, title: unknown ? unknownWords : !x.ready ? notReady : [thereWords(x.name), x.words].filter(Boolean).join(" "), disabled: !x.ready || busy, data: { "data-perm": "agents" }, onclick: () => void letThere(x, !agents) }),
+      permission("Agents", agents, { aria: `Let this Filament's agents work on ${x.name}`, unknown, title: unknown ? unknownWords : !x.ready ? notReady : [thereWords(x.name), x.words].filter(Boolean).join(" "), disabled: !x.ready || busy, data: { "data-perm": "agents" }, onclick: () => void letThere(x, !agents) }),
       has.models
-        ? pill("Models", used, {
+        ? permission("Models", used, {
             aria: modelsLabel(x.name),
             title: used
               ? [modelsWords(x.name), !x.kept ? `This Filament keeps no agents' device on ${x.name} now: its models answer nothing here, and a press takes them out of the model picker.` : !x.ready ? `${notReady} A press takes its models out of the model picker here at once.` : null].filter(Boolean).join(" ")
@@ -1646,7 +1720,7 @@ export function renderRemote(body, cb = {}, io = {}) {
           })
         : null,
       has.full
-        ? pill("Full control", x.full === true, {
+        ? permission("Full control", x.full === true, {
             aria: fullLabel(x.name),
             unknown,
             title: unknown ? unknownWords : x.full !== true && (!x.kept || !agents) ? `Press Agents first: Full control is on top of it. ${fullWords(x.name)}` : !x.ready ? notReady : fullWords(x.name),
@@ -1670,7 +1744,7 @@ export function renderRemote(body, cb = {}, io = {}) {
     const id = String(x.id).toLowerCase();
     const listed = !desk.hidden().has(id);
     const bar = m("span", { class: "rset-pills", role: "group", "aria-label": `How this computer's left bar shows ${x.name}` },
-      pill("Left bar", listed, {
+      permission("Left bar", listed, {
         aria: `List ${x.name}'s chats in this computer's left bar`,
         title: listed
           ? `${x.name}'s chats and threads are listed in this computer's left bar beside its own. Press to leave them out.`

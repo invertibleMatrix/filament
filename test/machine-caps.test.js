@@ -170,7 +170,7 @@ describe("GET /api/machine/caps (http/admin/system.js)", () => {
     await row[2](/** @type {any} */ ({ res, who: { kind: "device", scope: "agent", device: { id: "d1", name: "Filament agents", grants: { agents: true } } } }), {});
     assert.equal(res.status, 200);
     const j = JSON.parse(res.body);
-    assert.deepEqual(j, { ...CAPS, codingAgents: ["Claude Code", "Qoder CLI"] });
+    assert.deepEqual(j, { ...CAPS, platform: process.platform, codingAgents: ["Claude Code", "Qoder CLI"] });
     assert.doesNotMatch(res.body, /example\.com|Dev/, "never whose accounts they are");
   });
 
@@ -230,7 +230,7 @@ describe("two Filaments: what Workstation has, read by Laptop's agents", () => {
   test("the route answers the agents' device what Workstation has now, and nothing of whose machine it is; its grant off, nothing", async () => {
     const client = await createMachines({ dataDir: two.here.dataDir }).clientOf("Workstation", { agents: true });
     const caps = await client.get("/machine/caps");
-    assert.deepEqual(Object.keys(caps).sort(), ["codingAgents", "cpu", "gpus", "memory"]);
+    assert.deepEqual(Object.keys(caps).sort(), ["codingAgents", "cpu", "gpus", "memory", "platform"]);
     assert.deepEqual(Object.keys(caps.cpu).sort(), ["busyPercent", "count", "load1", "model"]);
     assert.deepEqual(Object.keys(caps.memory).sort(), ["freeBytes", "totalBytes"]);
     assert.ok(caps.cpu.count >= 1);

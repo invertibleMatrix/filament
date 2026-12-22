@@ -1527,14 +1527,13 @@ export function switchSides(sw, w) {
  * @returns {string | null}
  */
 export function switchRunsLine({ runs, sw }) {
-  const on = prettyModel(runs || sw?.on?.name || "");
   const p = sw?.pending;
-  if (!on || !p) return null;
+  if (!p || !(runs || sw?.on?.name)) return null;
   const what = switchedWhat(sw?.on || null, p);
   const blocked = !!(p.stays || p.cannot || p.problem);
-  if (p.follows === true && !blocked) return p.kind === "engine" ? `You changed ${what}: this turn ends at its next step, and the next starts there.` : `You changed ${what}: this turn takes it at its next step.`;
-  const later = `You changed ${what}: this turn finishes on ${on}, and the next turn takes the change.`;
-  return p.follows == null && !blocked ? `${later} Choose its next step on the card over the box to ${p.kind === "engine" ? "move" : "switch"} sooner.` : later;
+  if (p.follows === true && !blocked) return `You changed ${what}: it applies at this turn's next step.`;
+  const later = `You changed ${what}: it applies from the next turn.`;
+  return p.follows == null && !blocked ? `${later} The card over the box can move it sooner.` : later;
 }
 
 /**

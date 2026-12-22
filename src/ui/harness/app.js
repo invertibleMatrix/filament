@@ -1841,6 +1841,7 @@ const accountsMoved = () => {
   views.draw();
   composer.setPlanNotice(noticeOf(spendsAgent()));
   composer.setAccounts(state.accounts);
+  transcript.namesMoved(chatOf(state.currentId));
   accountsHeard.hand(undefined);
 };
 /**
@@ -3094,6 +3095,7 @@ const transcript = createTimeline(shell.convFrame, {
   onSteerBack: (turn, s, edit) => void takeBackSteer(turn, s, edit),
   // A turn its agent's plan stopped (HarnessV3-ACP AC3-6): the limit card's ways on.
   accountRows: () => state.accounts,
+  namesOf: (rows) => composer.namesOf(rows),
   onReviewAccounts: (chat, agent) => { if (chat === sessionChat()) composer.openAccounts(agent); },
   // A thread's facts under its brief, which the header keeps current (`paintThreadHead`).
   briefFoot: () => headerModule.briefFoot,
@@ -9049,6 +9051,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   let sentBefore = false;
   let accountUnavailable = false;
   let fallbackQuestion;
+  let outOfRoom;
   let goalRefused = false;
 
   // The words a card stopped go out now, by its answer: they are no draft any more.
@@ -9173,6 +9176,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
     if (r.reply?.httpStatus === 409 && (r.reply.errorBody?.accountUnavailable === true || r.reply.errorBody?.fallbackQuestion) &&
         !brief && (goes || (!replaces && (boxed || queued)))) {
       fallbackQuestion = r.reply.errorBody.fallbackQuestion;
+      outOfRoom = r.reply.errorBody.fallback?.out;
       accountUnavailable = true;
     }
     else if (r.reply?.httpStatus === 409 && r.reply.errorBody?.sent === true) sentBefore = true;
@@ -9234,7 +9238,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
     letLiveGo(said);
     chat.turns = chat.turns.filter((t) => t !== turn);
     if (queued) why.question = fallbackQuestion || null;
-    else chat.accountStop = fallbackQuestion ? { ...fallbackQuestion, text: typed, files: attachments } : true;
+    else chat.accountStop = fallbackQuestion ? { ...fallbackQuestion, text: typed, files: attachments } : { out: outOfRoom };
     sidebar.drawOpen();
     if (chat.hydrateAfterSend) {
       chat.hydrateAfterSend = false;
@@ -10824,6 +10828,7 @@ async function boot() {
       nameMachines();
       composer.setModels(state.models);
       composer.setFamilies(models.families || []);
+      transcript.namesMoved(chatOf(state.currentId));
       state.families = models.families || [];
       // A fresh install's model, once the accounts are read too. Only a read that is painted picks.
       pickFirstModel();

@@ -52,6 +52,11 @@ const btn = (n, words) => buttonsOf(n).find((b) => textOf(b) === words);
 const tipped = (n, tip) => buttonsOf(n).find((b) => String(b.attrs?.title || "").startsWith(tip));
 /** A box on a card by its id. @param {any} el @param {string} id */
 const boxAt = (el, id) => all(el, (x) => x.attrs?.["data-box"] === id)[0];
+/** A draft over the box opened for edits: its whole steps. @param {any} w @param {any} f */
+const edited = (w, f) => {
+  btn(w.cards.card(f, "dock"), "Edit").dispatch("click");
+  return w.cards.card(f, "dock");
+};
 /** @param {any} p @param {any[]} k */
 const place = (p, k) => p.replaceChildren(...k);
 const settle = () => new Promise((r) => setImmediate(r));
@@ -391,25 +396,44 @@ describe("the list of a chat's flows the page follows", () => {
 });
 
 describe("a flow's card", () => {
-  test("the dock gives a draft one rail, a direct replacement for a missing agent and details on demand", () => {
+  test("a draft over the box is one line of steps, with a direct replacement for a missing agent", () => {
     const f = flow();
     const w = world([f]);
     f.steps[1].boxes[0].agent = "deleted";
     const el = w.cards.card(f, "dock");
-    const rail = one(el, "fl-route");
-    assert.ok(rail);
-    assert.match(textOf(rail), /PM.*Skeptic.*Pick an agent….*Bug Hunter/);
-    const details = one(el, "fl-details");
-    assert.equal(details.tag, "details");
-    assert.ok(!("open" in details.attrs));
-    assert.ok(one(details, "fl-steps"));
-    assert.ok("disabled" in btn(el, "Start").attrs);
-    tipped(rail, "Pick an agent").dispatch("click");
+    const line = one(el, "fl-line");
+    assert.deepEqual(buttonsOf(line).map(textOf), ["PM", "Skeptic · Pick an agent…", "Bug Hunter"]);
+    assert.equal(textOf(one(el, "fl-short-facts")), "3 steps · 3 agents · runs here");
+    assert.equal(one(el, "fl-steps"), undefined, "its boxes in full come with Edit");
+    assert.ok("disabled" in one(el, "fl-start").attrs);
+    assert.ok("disabled" in one(el, "fl-start-more").attrs);
+    tipped(line, "Pick an agent").dispatch("click");
     assert.deepEqual(w.opened, [["edit", "fl-1", 1, 0]]);
     f.steps[1].boxes[0].agent = "skeptic";
     const fixed = w.cards.card(f, "dock");
-    assert.ok(!("disabled" in btn(fixed, "Start").attrs));
-    assert.equal(one(w.cards.card(f, "pane"), "fl-route"), undefined);
+    assert.ok(!("disabled" in one(fixed, "fl-start").attrs));
+    assert.equal(one(w.cards.card(f, "pane"), "fl-line"), undefined);
+  });
+
+  test("one agent asked twice in a step is one pill with its count, and the branch it would run on is said", () => {
+    const f = flow({ place: { kind: "worktree", branch: "parser-fix" }, steps: [{ boxes: [box({ id: "a", name: "Builder" }), box({ id: "b", name: "Builder" }), box({ id: "c", name: "PM" })] }, { boxes: [box({ id: "d", kind: "review", name: "Your review" })] }] });
+    const el = world([f]).cards.card(f, "dock");
+    assert.deepEqual(buttonsOf(one(el, "fl-line")).map(textOf), ["Builder ×2", "PM", "Your OK"]);
+    assert.equal(textOf(one(el, "fl-short-facts")), "2 steps · 3 agents · on branch parser-fix");
+  });
+
+  test("a draft folds to a chip with Esc or ×, and a press opens it again", () => {
+    const f = flow();
+    const w = world([f]);
+    const at = () => w.cards.card(f, "dock");
+    at().dispatch("keydown", { key: "Escape", preventDefault() {}, stopPropagation() {} });
+    assert.equal(textOf(at()), "Workflow|Plan, check, hunt");
+    at().dispatch("click");
+    all(at(), (x) => x.attrs?.["aria-label"] === "Fold the workflow")[0].dispatch("click");
+    assert.equal(textOf(at()), "Workflow|Plan, check, hunt");
+    at().dispatch("click");
+    assert.ok(one(at(), "fl-start"));
+    assert.equal(w.calls.length, 0);
   });
 
   test("a focused draft starts on Ctrl+Enter only when ready", async () => {
@@ -428,10 +452,17 @@ describe("a flow's card", () => {
   test("a draft over the box: its steps top to bottom with their why, what each box needs, Start — the one press that runs it — and Discard, which puts the words back", async () => {
     const f = flow();
     const w = world([f]);
-    const el = w.cards.card(f, "dock");
+    const short = w.cards.card(f, "dock");
+    assert.match(one(short, "fl-start").attrs.title, /Nothing runs until you press Start/);
+    one(short, "fl-start").dispatch("click");
+    await settle();
+    assert.deepEqual(w.calls.splice(0), [["start", "fl-1"]]);
+    btn(short, "Discard").dispatch("click");
+    await settle();
+    assert.deepEqual([w.calls.splice(0), w.putBack.splice(0)], [[["remove", "fl-1"]], [f.goal]]);
+    const el = edited(w, f);
     const t = textOf(el);
     assert.match(t, /Workflow\|drawn by your agent/);
-    assert.match(t, /“Plan, check, hunt”/);
     assert.match(t, /3 steps · 3 boxes · 1 gate · at most 1 of your 4 seats/);
     assert.match(t, /Nothing runs until you press Start: beside your chat, your agent is told the workflow as it stands; In place \(Start ▾\), your agent drives it in a turn of its own/);
     assert.match(t, /Nothing is hunted before the plan holds\./, "a step's why");
@@ -467,7 +498,7 @@ describe("a flow's card", () => {
   test("a draft's box: Move up, Move down and Remove, each an edit of the steps; none where it cannot go", async () => {
     const f = flow();
     const w = world([f]);
-    const el = w.cards.card(f, "dock");
+    const el = edited(w, f);
     const up = tipped(boxAt(el, "b1"), "PM is alone in the first step");
     assert.ok(up && "disabled" in up.attrs);
     up.dispatch("click");
@@ -490,7 +521,10 @@ describe("a flow's card", () => {
       steps: [{ boxes: [box()] }, { boxes: [box({ id: "b2", name: "Skeptic", needs: ["b3"], needsOf: [{ id: "b3", name: "Bug Hunter" }], broken: ["Bug Hunter"] }), box({ id: "b3", kind: "team", agent: "bug-hunter", name: "Bug Hunter" })] }],
     });
     const w = world([f]);
-    const el = w.cards.card(f, "dock");
+    const short = w.cards.card(f, "dock");
+    assert.match(textOf(short), /It cannot start yet: Skeptic \(step 2\) needs Bug Hunter \(step 2\)/);
+    assert.ok("disabled" in one(short, "fl-start").attrs);
+    const el = edited(w, f);
     const b2 = boxAt(el, "b2");
     assert.ok(String(b2.attrs.class).includes("is-broken"));
     assert.match(textOf(one(b2, "is-broken")), /Bug Hunter is not before it/);
@@ -501,18 +535,16 @@ describe("a flow's card", () => {
     assert.equal(w.calls.length, 0);
   });
 
-  test("Edit…: the name and the words as fields, Add a box at each step's end and Add a step under them", () => {
+  test("Edit: the name and the words as fields, Add a box at each step's end and Add a step under them", () => {
     const f = flow();
     const w = world([f]);
-    let el = w.cards.card(f, "dock");
-    btn(el, "Edit…").dispatch("click");
-    el = w.cards.card(f, "dock");
+    const el = edited(w, f);
     assert.ok(one(el, "fl-fields"), "its name and words");
     assert.equal(buttonsOf(el).filter((b) => textOf(b) === "Add a box").length, 3);
     btn(el, "Add a step").dispatch("click");
     btn(el, "Add a box").dispatch("click");
     assert.deepEqual(w.opened, [["edit", "fl-1", 3, null], ["edit", "fl-1", 0, null]]);
-    assert.ok(btn(el, "Done"), "Edit… turns to Done");
+    assert.ok(btn(el, "Done"), "Edit turns to Done");
   });
 
   test("a gate that did not say go: its verdict and why, a line of yours, Send back to each box it needs, Go on anyway, Stop the workflow", async () => {

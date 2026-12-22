@@ -1562,7 +1562,7 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
         const bar = document.querySelector(".account-stop");
         const greeting = document.querySelector(".empty-chat .greet");
         return {
-          readable: bar.querySelector(".plan-words").clientWidth >= bar.clientWidth - 1,
+          readable: bar.scrollWidth <= bar.clientWidth + 1 && [...bar.querySelectorAll("b, .pt-d, button")].every(el => el.getBoundingClientRect().right <= bar.getBoundingClientRect().right),
           transcript: document.querySelector(".transcript").clientHeight > 0,
           clear: !greeting?.offsetHeight || greeting.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top,
         };
@@ -1580,7 +1580,7 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
     await until(() => promptCounts(logs)[1] === 1, "one approved send");
     await visible("document.querySelector('.composer-bar .send')?.offsetWidth", "reply ready");
     await send("Page.reload");
-    await visible("document.querySelector('.fallback-move')?.innerText.includes('codex-work')", "recorded handoff");
+    await visible("document.querySelector('.went-on')?.innerText.startsWith('Went on with Codex Work · GPT-6 Astra at ')", "recorded handoff");
     assert.deepEqual(promptCounts(logs), [0, 1]);
   });
 
@@ -1598,8 +1598,7 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
       assert.equal(settings.status, 200, await settings.text());
     }
     await send("Page.navigate", { url: app.url + "/ui/harness.html#/task/" + id });
-    const model = automatic ? "Automatic" : "Astra";
-    await visible("document.querySelector('.model-chip')?.innerText.includes(" + JSON.stringify(model) + ")", "model ready");
+    await visible("document.querySelector('.model-chip')?.innerText.includes('Astra')", "model ready");
     await page("document.querySelector('.composer-input').focus()");
     await type(mode === "server error" ? "~error-read examine amber" : automatic ? "~fail-read examine amber" : "~fail-tool examine amber");
     await page("document.querySelector('.composer-bar .send').click()");
@@ -1618,8 +1617,8 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
       if (mode === "paused") {
         await page(review + ".focus()");
         await page(review + ".click()");
-        await visible("document.querySelector('.acl-sheet .acl-result')?.offsetWidth", "review the current accounts");
-        await page("document.querySelector('.acl-sheet .zc-dialog-x').click()");
+        await visible("document.querySelector('.fb-sheet .fb-row')?.offsetWidth", "review the current accounts");
+        await page("document.querySelector('.fb-sheet .zc-dialog-x').click()");
         await visible("document.activeElement === " + review, "focus back on the paused turn");
       }
       assert.deepEqual(promptCounts(logs), [1, continued ? 1 : 0]);
@@ -1641,7 +1640,7 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
     if (fresh) await (await app.api("/api/models?all=1&refresh=1")).text();
     const route = fresh ? "new/" + encodeURIComponent(project) : "task/" + id;
     await send("Page.navigate", { url: app.url + "/ui/harness.html#/" + route });
-    await visible("document.querySelector('.model-chip')?.innerText.includes('Automatic')", "Automatic is ready");
+    await visible("document.querySelector('.model-chip')?.innerText.includes('Astra')", "model ready");
     await page(box + ".focus()");
     await type("check the violet label");
     await page(`(() => {
@@ -1713,8 +1712,8 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
       return;
     }
     await page(notice + ".querySelector('.review-accounts').click()");
-    await visible("document.querySelector('.acl-result')?.innerText.includes('No eligible account')", "review accounts");
-    await page("document.querySelector('.acl-sheet .zc-dialog-x').click()");
+    await visible("document.querySelectorAll('.fb-sheet .fb-row').length === 2", "the order");
+    await page("document.querySelector('.fb-sheet .zc-dialog-x').click()");
     await page(notice + ".querySelector('.choose-model').click()");
     await visible("document.querySelector('.mp-account')?.offsetWidth", "model picker");
     await page("document.querySelector('.model-chip').click()");

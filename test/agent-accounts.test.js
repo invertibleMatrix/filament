@@ -735,11 +735,11 @@ describe("the words every page says an account in (ui/lib/accounts.js)", () => {
     assert.deepEqual([r.account.spent, r.account.extraCovers], [false, true], "the store's word: covered, the account has room");
     assert.deepEqual(noticeOf(r, NOW), { key: `claude|five_hour|${R5}`, tone: "warn", text: `Claude Max's 5-hour window is spent: extra usage covers it. It resets at ${time(R5)}.` });
     assert.equal(summaryWords(r, NOW), "Claude Max's 5-hour window is spent: extra usage covers it — it resets in 1 h 12 m");
-    // The picker's tab: its gauge full and amber, its chip amber.
-    assert.deepEqual([sourcePlan(r, NOW).gauge, sourcePlan(r, NOW).chip], [{ f: 1, color: "var(--color-sys-orange)" }, { tone: "warn", figure: "extra usage" }]);
+    // The picker's tab: its chip amber.
+    assert.deepEqual(sourcePlan(r, NOW).chip, { tone: "warn", figure: "extra usage" });
     // Uncovered, it is red as before: extra usage off.
     const stopped = row([{ source: "s", identity: MAX, windows: [five(100)], extra: { ...paying, enabled: false, using: false } }]);
-    assert.deepEqual([noticeOf(stopped, NOW)?.tone, sourcePlan(stopped, NOW).gauge?.color], ["error", "var(--color-sys-red)"]);
+    assert.deepEqual([noticeOf(stopped, NOW)?.tone, sourcePlan(stopped, NOW).chip?.tone], ["error", "error"]);
   });
 
   test("the notices put away in this browser: whatever its storage holds is read; each key once, the newest kept", () => {
@@ -861,20 +861,19 @@ describe("the words every page says an account in (ui/lib/accounts.js)", () => {
     assert.deepEqual([paced(null), paced(NOW - 1), paced(NOW + 2 * HOUR + 10 * MIN)], ["", "", "≈ runs out in 2 h 10 m at this pace"]);
   });
 
-  test("the picker's source tab: the gauge, a chip where the plan warns or stops, and its sentence for the tab's title", () => {
-    const gray = "var(--color-sys-gray)";
-    assert.deepEqual(sourcePlan(undefined, NOW), { title: null, gauge: null, chip: null }, "no coding agent's source");
-    assert.deepEqual(sourcePlan(row([]), NOW), { title: summaryWords(row([]), NOW), gauge: null, chip: null });
+  test("the picker's source tab: a chip where the plan warns or stops, and its sentence for the tab's title", () => {
+    assert.deepEqual(sourcePlan(undefined, NOW), { title: null, chip: null }, "no coding agent's source");
+    assert.deepEqual(sourcePlan(row([]), NOW), { title: summaryWords(row([]), NOW), chip: null });
     const ok = row([{ source: "s", identity: MAX, windows: [five(42)] }]);
-    assert.deepEqual(sourcePlan(ok, NOW), { title: "Claude Max: 42% of its 5-hour window used, resets in 1 h 12 m", gauge: { f: 0.42, color: gray }, chip: null });
+    assert.deepEqual(sourcePlan(ok, NOW), { title: "Claude Max: 42% of its 5-hour window used, resets in 1 h 12 m", chip: null });
     const warn = sourcePlan(row([{ source: "s", identity: MAX, windows: [weekly(85, NOW + 3 * DAY)] }]), NOW);
-    assert.deepEqual([warn.gauge, warn.chip], [{ f: 0.85, color: "var(--color-sys-orange)" }, { tone: "warn", figure: "85%" }]);
+    assert.deepEqual(warn.chip, { tone: "warn", figure: "85%" });
     const spent = sourcePlan(row([{ source: "s", identity: MAX, windows: [five(100)] }]), NOW);
-    assert.deepEqual([spent.gauge, spent.chip], [{ f: 1, color: "var(--color-sys-red)" }, { tone: "error", figure: "spent" }]);
+    assert.deepEqual(spent.chip, { tone: "error", figure: "spent" });
     const out = sourcePlan(row([{ source: "s", identity: NONE }]), NOW);
-    assert.deepEqual([out.gauge, out.chip], [{ f: null, color: gray }, { tone: "error", figure: "Signed out" }], "an empty gauge beside its chip");
+    assert.deepEqual(out.chip, { tone: "error", figure: "Signed out" });
     const keyed = sourcePlan(row([{ source: "s", identity: KEY, noWindows: "billed by the token" }]), NOW);
-    assert.deepEqual([keyed.gauge, keyed.chip], [null, null], "no plan windows: nothing to draw");
+    assert.equal(keyed.chip, null, "no plan windows: nothing to draw");
     const picker = read("src/ui/harness/composer/model.js");
     assert.match(picker, /const p = sourcePlan\(accounts\.find\(\(x\) => x\.upstream === key\)\);/, "the picker draws its tabs from it");
     assert.match(picker, /p\.chip \? h\("span", \{ class: `mp-source-chip is-\$\{p\.chip\.tone\}` \}, p\.chip\.figure\)/);

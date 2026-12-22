@@ -49,17 +49,20 @@ test("stale or revoked devices, browsers and unidentifiable older apps stay off 
   assert.equal(map.nodes[0].outgoing?.state, "disconnected");
 });
 
-test("a snapshot discloses only measured numbers, no names of models, hardware, accounts or work", () => {
+test("a snapshot discloses measured numbers, the system and the coding agents by name, no models, hardware, accounts or work", () => {
   const activity = { at: now - 3000, works: 2, needs: 0, paths: ["private"] };
-  const caps = { cpu: { count: 8, busyPercent: 101, load1: 0.5, model: "private" }, memory: { freeBytes: 10, totalBytes: 100 }, gpus: [{ name: "private" }], codingAgents: ["private"] };
+  const caps = { cpu: { count: 8, busyPercent: 101, load1: 0.5, model: "private" }, memory: { freeBytes: 10, totalBytes: 100 }, gpus: [{ name: "private" }], platform: "darwin", codingAgents: ["Claude Code", "", 7, "Codex"] };
   const models = { models: [{ id: "private", answers: true }, { id: "b", answers: false }, { id: "c" }] };
   const summary = machineSummary({ activity, caps, models }, now);
   assert.deepEqual(summary.activity, { at: now - 3000, works: 2, needs: 0 });
   assert.deepEqual(summary.resources, { cpus: 8, busyPercent: null, load1: 0.5, freeBytes: 10, totalBytes: 100, gpus: 1 });
   assert.equal(summary.models, 1);
+  assert.equal(summary.system, "darwin");
+  assert.deepEqual(summary.agents, ["Claude Code", "Codex"]);
+  assert.equal(machineSummary({ caps: { platform: "private" } }, now).system, null);
   assert.doesNotMatch(JSON.stringify(summary), /private/);
   for (const at of [now - 31000, now + 1]) assert.equal(machineSummary({ activity: { ...activity, at } }, now).activity, null);
-  assert.deepEqual(machineSummary({ caps: {}, models: { models: [{ id: "legacy" }] } }, now), { activity: null, resources: null, models: null });
+  assert.deepEqual(machineSummary({ caps: {}, models: { models: [{ id: "legacy" }] } }, now), { system: null, agents: null, activity: null, resources: null, models: null });
 });
 
 const machine = { ...desk, addedAt: 1, routes: [{ kind: "url", url: "https://private.invalid" }, { kind: "lan", url: "https://192.168.1.20", fingerprint: "private" }] };

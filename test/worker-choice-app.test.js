@@ -69,8 +69,8 @@ describe("worker decisions through the chat page", { skip: chromeSkip }, () => {
     await visible("!window.beforeReload && document.querySelector('.worker-card input')?.name === " + JSON.stringify(pending), "same request after reload");
     await page("document.querySelector('.worker-card input[value=other]').click()");
     const button = "document.querySelector('.worker-card .is-primary')";
-    await visible(button + ".textContent === 'Start Reviewer'", "confirmed model preview");
-    assert.match(await page("document.querySelector('.worker-note').innerText"), /brain-model/);
+    await visible(button + ".textContent === 'Start'", "confirmed model preview");
+    assert.match(await page("document.querySelector('.worker-note').innerText"), /Runs on Test · Brain Model/);
     await page(button + ".click()");
     await visible("!" + card, "started request removed");
     const { choices } = await read("worker-choices");

@@ -9,7 +9,7 @@
 // waited there for Continue); a turn that went on elsewhere — another tab's, a wake — leaves its queue paused for
 // Continue, and opening a chat never sends.
 import { h } from "../../lib/dom.js";
-import { goOnWords, nextWords } from "../lib/account-order.js";
+import { goOnWords, nextWords, rowNames } from "../lib/fallback-words.js";
 import { ICONS } from "../lib/icons.js";
 import { messageChips } from "../lib/message-chips.js";
 import { button } from "../lib/ui.js";
@@ -62,11 +62,11 @@ const WHY = {
  * A paused queue's line. A send that refused is said in its own words where it gave any: its toast has passed by the
  * time the queue is read. Continue is offered as a try again only where it could send the message as it is: a refusal
  * of the message itself says in its own words what to do instead. @param {QueueState} st
- * @param {(row: { upstream: string }) => string} name
+ * @param {any} names  who the rows of the order are (fallback-words.js `rowNames`)
  */
-const whyWords = (st, name) => {
+const whyWords = (st, names) => {
   if (st.why !== "refused") return WHY[st.why || "stopped"];
-  if (st.question) return `Paused — ${nextWords(st.question, name)}`;
+  if (st.question) return `Paused — ${nextWords(st.question, names)}`;
   const said = String(st.said || "").trim().replace(/\.$/, "");
   return `Paused — the next message was not sent${said ? `: ${said}` : ""}.${st.again === false ? "" : " Continue tries again."}`;
 };
@@ -229,7 +229,7 @@ export const queuedVia = (it) =>
 
 /**
  * The panel: it draws the queue it is shown (`bind`), and every change below is that queue's.
- * @param {{ onSteer: (it: string | QueuedMessage) => void, onEdit: (it: string | QueuedMessage) => void, onContinue: () => void, nameOf?: (row: { upstream: string }) => string, onGoOn?: (question: any) => void }} cb
+ * @param {{ onSteer: (it: string | QueuedMessage) => void, onEdit: (it: string | QueuedMessage) => void, onContinue: () => void, namesOf?: (question: any) => any, onGoOn?: (question: any) => void }} cb
  */
 export function createQueue(cb) {
   let st = queueState();
@@ -241,18 +241,18 @@ export function createQueue(cb) {
   let running = false;
   const el = h("div", { class: "queue hidden" });
 
-  const name = cb.nameOf || ((/** @type {{ upstream: string }} */ row) => row.upstream);
   const goes = () => { st.paused = false; st.why = null; st.said = ""; draw(); };
   const draw = () => {
     const items = st.items;
     const asked = st.paused && st.why === "refused" ? st.question : null;
+    const names = asked ? cb.namesOf?.(asked) || rowNames({ accounts: [] }) : null;
     el.classList.toggle("hidden", !items.length);
     el.replaceChildren(
       h("div", { class: "queue-head" },
         h("span", {}, `Queued messages (${items.length})`),
-        asked ? button({ variant: "secondary", size: "xs", label: goOnWords(asked, name), title: "Send the next message there", onClick: () => cb.onGoOn?.(asked) }) : null,
+        asked ? button({ variant: "secondary", size: "xs", label: goOnWords(asked, names), title: "Send the next message there", onClick: () => cb.onGoOn?.(asked) }) : null,
         st.paused ? button({ variant: asked ? "ghost" : "secondary", size: "xs", label: "Continue", title: asked ? "Check again and send" : "Resume sending the queue", onClick: () => { goes(); cb.onContinue(); } }) : null),
-      ...(st.paused ? [h("div", { class: "queue-why muted small" }, whyWords(st, name))] : []),
+      ...(st.paused ? [h("div", { class: "queue-why muted small" }, whyWords(st, names))] : []),
       ...items.map((it, i) => {
         const text = queuedText(it);
         const files = queuedFiles(it).length;

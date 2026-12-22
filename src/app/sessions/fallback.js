@@ -26,7 +26,7 @@ export function rowProblem(cfg, row) {
   return null;
 }
 
-/** @param {{ read: () => Book, wall: (id: string, sent: string) => { why: string, until: number | null } | null,
+/** @param {{ read: () => Book, wall: (id: string, sent: string) => { why: string, until: number | null, spent?: boolean } | null,
  *   lastSuccess?: (id: string) => number, fresh?: (ids: string[]) => Promise<any>, refresh?: (id: string) => Promise<any> }} deps */
 export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
   /** @param {{ model: any, marker?: any, unattended?: boolean, previous?: string | null }} input */
@@ -63,7 +63,7 @@ export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
       const reason = login ? (!logins.includes(id) ? "This login cannot run the chat’s model." : null) : rowProblem(cfg, row);
       if (reason || !dest?.up) return { ...row, reason: reason || "This model is unavailable." };
       const block = wall(id, dest.sent);
-      if (block) return { ...row, reason: block.why, until: block.until };
+      if (block) return { ...row, reason: block.why, until: block.until, ...(block.spent && { spent: true }) };
       let billing = "metered";
       let at;
       if (isAgentUpstream(dest.up)) {
@@ -73,7 +73,7 @@ export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
         const stop = planStop(account, dest.sent);
         if (choice?.refresh) check.add(id);
         if (!choice || choice.reason) return { ...row, reason: choice?.reason || "Check this login.",
-          unknown: !stop && !!(choice?.refresh || !choice || choice.billing === null), until: stop?.freeAt ?? null };
+          unknown: !stop && !!(choice?.refresh || !choice || choice.billing === null), until: stop?.freeAt ?? null, ...(stop && { spent: true }) };
         billing = choice.billing;
         const times = (account?.windows || []).filter((w) => bounds(w, dest.sent)).map((w) => w.at);
         at = times.length ? Math.min(...times) : account?.identityAt;
@@ -89,16 +89,17 @@ export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
         reason: skip || (why && why !== PAYMENT_REQUIRED ? why : null) };
     }
     const first = (id) => weigh({ upstream: id, model: agent ? null : pick.name }, true);
-    const own = first(previous && logins.includes(previous) ? previous : logins[0] || primary);
+    const main = first(logins[0] || primary);
+    const own = previous && logins.includes(previous) ? first(previous) : main;
     const marked = marker?.row;
     const current = marked ? rows.some((r) => r.upstream === marked.upstream && r.model === marked.model)
       ? weigh(marked) : { ...marked, reason: "This row was removed from the order." } : own;
     const choices = rows.map((r) => weigh(r));
-    const back = marker ? first(logins[0] || primary) : null;
+    const back = marker ? main : null;
     const decision = walkFallback({ current, rows: choices.filter((r) => !(r.upstream === current.upstream && r.model === current.model)),
       back, since: marker?.at, lifted: !agent && !!marker && !back?.reason, bounced: marker?.bounced,
       then: order?.then, goBack: order?.goBack, unattended });
-    return { ...decision, current, rows: choices, check };
+    return { ...decision, current, rows: choices, home: { upstream: main.upstream, until: main.until ?? null }, check };
   };
   return {
     inspect,

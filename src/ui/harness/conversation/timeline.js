@@ -33,7 +33,7 @@ import { nextFrame } from "../lib/weak-frame.js";
 import { createStreamPace } from "../lib/stream-pace.js";
 import { ICONS } from "../lib/icons.js";
 import { copyText } from "../lib/clipboard.js";
-import { userRow, ownRow, resumedRow, goneOnRow, unansweredRow, movedOnRow, goalRoundRow, wokeRow, syncRow, teamResultRow, watchedRow, guidedRow, guideCard, reviewedChip, flowSaidRow, briefRow, deliveredEl, unusedEl, flowOfferEl, planOfferEl, planReadyEl, useEl, flowEl, parallelEl, planEl, markNamed, workFold, afterFold, tallyBetween, footerEl, foldActLook, treeCard, TREE_ROWS, uncertainFiles, uncertainWords, outsideLine, shimNote, commandAnswer } from "./turn.js";
+import { userRow, ownRow, resumedRow, goneOnRow, unansweredRow, movedOnRow, wentOnRow, goalRoundRow, wokeRow, syncRow, teamResultRow, watchedRow, guidedRow, guideCard, reviewedChip, flowSaidRow, briefRow, deliveredEl, unusedEl, flowOfferEl, planOfferEl, planReadyEl, useEl, flowEl, parallelEl, planEl, markNamed, workFold, afterFold, tallyBetween, footerEl, foldActLook, treeCard, TREE_ROWS, uncertainFiles, uncertainWords, outsideLine, shimNote, commandAnswer } from "./turn.js";
 import { takeWork, takeAccountReceipt, heldWords, endedCompactions, composedCompactions, isOwnDuring, ownRowOf, unsent, newestOnRecord, turnNumbered, cardStands } from "./history.js";
 import { overruleMark } from "../composer/overrule-line.js";
 import { compactingRow } from "./compacting.js";
@@ -1018,7 +1018,7 @@ function pausePointer(turn, words, onGo) {
  *   switchOptions?: (chat: any, ask: import("./interaction.js").Ask) => Promise<import("./interaction.js").SwitchOptions | null>,
  *   carryOptions?: (chat: any, ask: import("./interaction.js").Ask) => Promise<{ ways: import("./interaction.js").CarryChoice[] } | null>,
  *   writerPicker?: (onPick: (name: string) => void) => { el: HTMLElement, set: (name: string) => void } | null,
- *   accountRows?: () => import("../../lib/accounts.js").AgentRow[], onReviewAccounts?: (chat: any, agent: string) => void,
+ *   accountRows?: () => import("../../lib/accounts.js").AgentRow[], onReviewAccounts?: (chat: any, agent: string) => void, namesOf?: (rows: any[]) => any,
  *   onContinue?: (chat: any, turn: any, upstream: string) => unknown, onContinueCancel?: (chat: any) => void, resumeAt?: (chat: any) => number | null,
  *   onResume?: (chat: any, at: number | null, turn: any) => void, onResetCredit?: (upstream: string) => Promise<string | null>,
  *   onSignIn?: (upstream: string, resend: () => void) => void,
@@ -2101,11 +2101,12 @@ export function createTimeline(host, cb) {
       const sig = engineSig(turn.engine);
       const group = h("div", { class: "assistant-turn" }, sig, fold ? fold.el : a, final);
       const before = h("div", { class: "boundaries" });
+      const seam = h("div", { class: "boundaries" });
       const after = h("div", { class: "boundaries" });
       // `data-turn` names the turn on its element; a bare past card has no number of its own.
       // `pictures`: the turn's visuals by their call's id, each one card made once, so its frame is never made twice;
       // `made`: its artifacts' cards, by the call that published each.
-      const v = { root: h("section", { class: "turn", ...(turn.n != null ? { "data-turn": String(turn.n) } : {}) }, before, userEl, group, after), userEl, a, final, fold, group, sig, steerBox, pointer: null, orders: null, ordersKey: "", foot: null, shim: null, tree: null, memoryNote: null, notices: null, noticesKey: "", blocks: new Map(), pictures: new Map(), made: new Map(), before, after, madeRow: rowMadeOf(turn), madeFold: foldMadeOf(turn) };
+      const v = { root: h("section", { class: "turn", ...(turn.n != null ? { "data-turn": String(turn.n) } : {}) }, before, userEl, seam, group, after), userEl, seam, a, final, fold, group, sig, steerBox, pointer: null, orders: null, ordersKey: "", foot: null, shim: null, tree: null, memoryNote: null, notices: null, noticesKey: "", blocks: new Map(), pictures: new Map(), made: new Map(), before, after, madeRow: rowMadeOf(turn), madeFold: foldMadeOf(turn) };
       if (fold) fold.body.append(a);
       // One of its folds opened or closed: a turn whose work holds a picture is laid out again, the picture into the
       // fold where it was made or out under the work (`picturesApart`); any other shows its copies (`showCopies`).
@@ -2487,12 +2488,12 @@ export function createTimeline(host, cb) {
               ? askShim(c, turn, ask, w.message, dismiss)
               : errorShim(c, turn, w, dismiss);
       }
-      v.foot = wentOn(turn) ? null : footerEl(turn, footActs(c, turn, texts), asked);
+      v.foot = wentOn(turn) ? null : footOf(c, turn, v, texts, asked);
       if (turn.status !== "error") whenNear(v.root, () => attachTree(turn, c.chainId || turn.rec?.memory?.chain, turn.n ?? turn.rec?.memory?.turn));
     } else if (turn.status === "waiting") {
       // A message that waits for the chat (app.js `armWaiting`): its footer is its line, Cancel and Stop it and go first,
       // drawn with the chat as the turn holds them.
-      v.foot = footerEl(turn, footActs(c, turn, replyTextOf(turn.blocks || [])));
+      v.foot = footOf(c, turn, v, replyTextOf(turn.blocks || []));
     }
     if (was) {
       v.shim = over(was.shim, v.shim);
@@ -2746,6 +2747,19 @@ export function createTimeline(host, cb) {
       made: () => view.get(turn)?.madeItems || [],
       onMade: (item) => toMade(turn, item),
     };
+  }
+
+  /** A turn's footer, and over its answer the line where the chat went on with another row of the Fallback order.
+   *  @param {any} c @param {any} turn @param {any} v @param {string} texts @param {string | false} [asked] */
+  function footOf(c, turn, v, texts, asked) {
+    drawSeam(c, turn, v);
+    return footerEl(turn, footActs(c, turn, texts), asked);
+  }
+
+  /** @param {any} c @param {any} turn @param {any} v */
+  function drawSeam(c, turn, v) {
+    const moved = turn.fallbackMove;
+    v.seam.replaceChildren(...(moved && cb.namesOf ? [wentOnRow(turn, cb.namesOf([...(moved.out || []), moved]), turn.requestId && cb.onExplain ? () => cb.onExplain?.(c, turn) : null)] : []));
   }
 
   /**
@@ -3274,8 +3288,16 @@ export function createTimeline(host, cb) {
           ? limitShim(chat, turn, detail, dismiss)
           : errorShim(chat, turn, bannerWords(turn, detail), dismiss));
       }
-      v.foot = over(v.foot, footerEl(turn, footActs(chat, turn, replyTextOf(turn.blocks || []))));
+      v.foot = over(v.foot, footOf(chat, turn, v, replyTextOf(turn.blocks || [])));
       layout(turn, v);
+    },
+
+    /** The logins' or models' names came in or changed: the lines where the chat went on with another connection say them. @param {any} chat */
+    namesMoved(chat) {
+      for (const turn of chat?.turns || []) {
+        const v = turn.fallbackMove && view.get(turn);
+        if (v?.foot) drawSeam(chat, turn, v);
+      }
     },
 
     /** A turn's reviews moved after it ended (app.js `setReviews`): its Reviewed chip made, said anew or taken away in
@@ -3906,7 +3928,7 @@ export function createTimeline(host, cb) {
               ? askShim(chat, turn, ask, w.message, dismiss)
               : errorShim(chat, turn, w, dismiss);
       }
-      v.foot = footerEl(turn, footActs(chat, turn, texts), asked);
+      v.foot = footOf(chat, turn, v, texts, asked);
       // The tree card needs the record (for the archive's turn number) — fetched just above — and the chain. The
       // record's number is the archive's own; the transcript's n only stands in when the record fetch failed.
       if (turn.status !== "error")

@@ -263,10 +263,10 @@ export function systemRoutes(a) {
         return sendJson(r.res, 200, { key, clones, folders: folders.length, looked: looked.length, cap: CLONE_FOLDERS, ...(named !== undefined ? { named } : {}), ...(refused ? { refused } : {}) });
       }),
     ],
-    // What this machine has to work with now (the remote-agents plan's p-caps): its CPUs and their load, its memory free,
+    // What this machine has to work with now (the remote-agents plan's p-caps): its system, its CPUs and their load, its memory free,
     // its GPUs (services/machine-caps.js `MachineCaps`), and the coding agents signed in here, by name — what another
     // machine's agents choose where a task runs by. Nothing of whose machine it is: no folder, user, environment or account.
-    ["GET", "/machine/caps", guard(async (r) => sendJson(r.res, 200, { ...(await machineCaps.read()), codingAgents: signedInAgents() }))],
+    ["GET", "/machine/caps", guard(async (r) => sendJson(r.res, 200, { platform: process.platform, ...(await machineCaps.read()), codingAgents: signedInAgents() }))],
     // Everything you can type into a chat, with the words THIS configuration uses (Docs → Commands).
     ["GET", "/commands", (r) => sendJson(r.res, 200, commandCatalog(config.get()))],
     // What the token estimator has learned, per upstream+model (Settings → Observability): the factor each key

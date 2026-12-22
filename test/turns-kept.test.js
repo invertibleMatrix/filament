@@ -483,7 +483,7 @@ test("what a part under a reply does acts on the element that stands, and a card
   assert.match(ix, /card\.setAttribute\("data-self", ""\);\s+return card;/, "the error banner, whose resend is spent once");
   const tl2 = read("timeline.js");
   assert.match(tl2, /if \(was\) \{\s+v\.shim = over\(was\.shim, v\.shim\);\s+v\.offer = over\(was\.offer, v\.offer\);\s+v\.memoryNote = over\(was\.memoryNote, v\.memoryNote\);\s+v\.unused = over\(was\.unused, v\.unused\);\s+v\.foot = over\(was\.foot, v\.foot\);\s+v\.tree = over\(was\.tree, v\.tree\);\s+\}\s+layout\(turn, v\);/);
-  assert.match(tl2, /v\.foot = over\(v\.foot, footerEl\(turn, footActs\(chat, turn, replyTextOf\(turn\.blocks \|\| \[\]\)\)\)\);/, "a waiting message's footer said again in place");
+  assert.match(tl2, /v\.foot = over\(v\.foot, footOf\(chat, turn, v, replyTextOf\(turn\.blocks \|\| \[\]\)\)\);/, "a waiting message's footer said again in place");
 });
 
 // ── What a turn with no row lets go of ───────────────────────────────────────────────────────────────────────────────

@@ -70,6 +70,15 @@ export function makerOf(on) {
   return { key: "other", name: "", hue: VENDORS.other.hue, letter, paths: null, model: names.length ? prettyModel(names[0]) : "" };
 }
 
+/** The hue of a provider that makes no models of its own. */
+const PROVIDER_HUE = "#5e5ce6";
+
+/** A provider's mark: its maker's where it sells its own models, else its letter. @param {string} id @param {string} [name]  as the page spells it */
+export function providerMaker(id, name = id) {
+  const own = makerOf(id);
+  return own.key !== "other" ? own : { ...makerOf({ upstream: name }), hue: PROVIDER_HUE };
+}
+
 /** A maker in words, for a mark's hover: "Claude Opus 5.5 · Anthropic". @param {Maker} mk */
 export const makerWords = (mk) => [mk.model, mk.model.toLowerCase().includes(mk.name.toLowerCase()) ? "" : mk.name].filter(Boolean).join(" · ");
 

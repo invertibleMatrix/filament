@@ -362,7 +362,7 @@ export function renderAccounts(body, cb, io = {}) {
   /** @param {AgentRow[]} rows @param {number} t */
   const ordersOf = (rows, t) => {
     return m("section", { class: "acl-orders", "data-key": "orders" },
-      m("div", { class: "fb-bottom" },
+      m("div", { class: "acl-orders-head" },
         m("div", { class: "acl-who" }, m("h3", { class: "acl-h3" }, "Fallback order"),
           m("p", { class: "acl-quiet" }, "Choose which accounts, providers and models to try when one runs out of room.")),
         btn("secondary", "Edit order", () => {

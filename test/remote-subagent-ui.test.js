@@ -63,7 +63,7 @@ describe("the machine that launched it", () => {
       assert.match(start.textContent, /Builder started on Work · work\/gpt · private history/);
       const result = render({ event: "check", status: "failed", description: "node test", ms: 1500, words: "<b>failed</b>" });
       assert.match(result.textContent, /Check failed · node test/);
-      assert.equal(result.querySelector("summary").textContent, "Output");
+      assert.equal(result.querySelector(".check-output").textContent, "Output");
       assert.equal(result.querySelector("pre").textContent, "<b>failed</b>");
       assert.equal(result.querySelector("pre").querySelector("b"), null);
     } finally { doc.restore(); }

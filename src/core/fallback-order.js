@@ -214,8 +214,8 @@ export function orderWithout(fo, ids) {
 export const goesOnAfterCut = (cfg, session) => cfg?.sessions?.fallbackOrder?.goOn === true || session?.model?.accountRecovery === true;
 
 /**
- * @typedef {FallbackRow & { reason?: string | null, unknown?: boolean, paid?: boolean, allowed?: boolean,
- *   at?: number, until?: number | null }} FallbackChoice
+ * @typedef {FallbackRow & { reason?: string | null, unknown?: boolean, spent?: boolean, paid?: boolean, allowed?: boolean,
+ *   at?: number, until?: number | null, carry?: any }} FallbackChoice
  * @typedef {{ kind: "skip" | "hold" | "ask" | "stay" | "back" | "move", row: FallbackChoice | null }} FallbackDecision
  */
 

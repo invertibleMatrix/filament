@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { EXIT } from "../src/cli/client.js";
+import { fallbackOrder } from "../src/cli/fallback.js";
 import { parseArgs, runCli } from "../src/cli/main.js";
 import { cliWords, settingOf } from "../src/cli/set.js";
 import { startApp, fakeUpstream } from "./helpers/app.js";
@@ -137,6 +138,27 @@ describe("filament set and settings show, against a running Filament", () => {
     const nowhere = await run(["set", "privacy.learn", "off", "--project", join(root, "no-such-folder")]);
     assert.equal(nowhere.code, EXIT.usage);
     assert.match(nowhere.text, /no project at /);
+  });
+
+  test("filament fallback chats counts the chats that run on one connection alone, and moves them only with --yes", async () => {
+    const sessions = /** @type {any} */ (shim.app).sessions;
+    const { id } = sessions.create({ cwd: root, model: "brain-model", title: "alone", settings: { model: { fallbackOrder: false } } });
+    const archive = /** @type {any} */ (shim.app.memory.archive);
+    const { turnId } = archive.beginTurn(id, { requestId: "req-alone", model: "brain-model", upstream: "m", client: "harness", window: "harness", userMessage: { role: "user", content: "hi" } });
+    archive.finishTurn(turnId, { finalMessage: { role: "assistant", content: "Hello." } });
+    const said = await run(["fallback", "chats"]);
+    assert.equal(said.code, EXIT.needsPerson);
+    assert.match(said.text, /^1 chat runs on one connection alone and won’t fall back\. Repeat with --yes to use the order in it\./);
+    assert.deepEqual(JSON.parse((await run(["fallback", "chats", "--json"])).text), { alone: 1, applied: false, needsPerson: true, review: "Repeat with --yes to use the order in it." });
+    assert.match((await run(["fallback", "chats", "--yes"])).text, /^1 chat now uses the order\./);
+    const none = await run(["fallback", "chats"]);
+    assert.deepEqual([none.code, none.text.trim()], [EXIT.ok, "Every chat uses the order."]);
+    assert.equal((await run(["fallback", "chats", "more"])).code, EXIT.usage);
+    /** @type {string[]} */
+    const lines = [];
+    const code = await fallbackOrder(/** @type {any} */ ({ flags: { yes: true }, out: (/** @type {string} */ s) => lines.push(s),
+      client: { get: async () => ({ alone: 2 }), post: async () => { throw Object.assign(new Error("Approve it in the app"), { status: 403, body: { press: true } }); } } }), ["chats"]);
+    assert.deepEqual([code, lines], [EXIT.needsPerson, ["2 chats run on one connection alone and won’t fall back. This change needs your approval in the desktop app."]]);
   });
 
   test("filament fallback proposes before saving, checks the row and rejects a stale order", async () => {

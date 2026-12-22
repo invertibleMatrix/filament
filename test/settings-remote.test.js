@@ -288,7 +288,7 @@ test("Programs on this computer: Owner key by default, said in words; Any progra
 // (fails before: yes — Settings had no Remote access: nothing paired another machine)
 test("a pairing here: Full or View-only, its code and links with Copy, counted down; the device that claims it closes it", async () => {
   const p = await open();
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "New code"]);
   assert.match(textOf(rowOf(p.body, "This machine")), /Workstation/);
   assert.match(textOf(p.body), /No other machine is paired with this one yet\.\|Browsers and command lines\|No browser or command line is paired yet\./);
   button(p.body, "View-only").attrs.onclick();
@@ -297,7 +297,7 @@ test("a pairing here: Full or View-only, its code and links with Copy, counted d
   button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
   await settle();
   assert.deepEqual(p.calls.find(([m, path]) => m === "POST" && path === "/remote/pair")?.[2], { scope: "view" });
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Code", "Good for", "Links"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Code", "Good for", "Links"]);
   assert.match(textOf(rowOf(p.body, "Code")), /ABCD-EFGH/);
   assert.match(textOf(rowOf(p.body, "Code")), /For a view-only device: it reads\. Type it on the other machine's pairing page, or open a link below there\./);
   assert.equal(all(p.body, "rset-left")[0].kids.join(""), "5:00");
@@ -313,7 +313,7 @@ test("a pairing here: Full or View-only, its code and links with Copy, counted d
   p.claim("MacBook");
   await p.pass(2000);
   assert.ok(p.toasts.some(([m]) => m === "MacBook is paired"), JSON.stringify(p.toasts));
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "MacBook", "New code"], "the code closed, the device listed");
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "MacBook", "New code"], "the code closed, the device listed");
   assert.match(textOf(rowOf(p.body, "MacBook")), /Browser · view-only · not seen yet/);
   assert.equal(p.timers.length, 0, "no timer left running");
 });
@@ -322,19 +322,19 @@ test("a code nobody claims runs out at 0:00; Cancel ends it; with no address ano
   const p = await open({ links: [] });
   button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
   await settle();
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Code", "Good for"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Code", "Good for"]);
   assert.doesNotMatch(textOf(rowOf(p.body, "Code")), /open a link/, "no link to open");
   assert.match(textOf(p.body), /No other machine reaches Filament on the network yet: turn on Reach this machine on my network or Share on my tailnet above/);
   await p.pass(300_000);
   assert.ok(p.toasts.some(([m]) => /^The code ran out/.test(m)));
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "New code"]);
   button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
   await settle();
   button(rowOf(p.body, "Good for"), "Cancel").attrs.onclick();
   await settle();
   assert.ok(p.calls.some(([m, path]) => m === "DELETE" && path === "/remote/pair?id=c2"), "its own code, by its id");
   assert.deepEqual(p.openIds(), []);
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "New code"], "no code it showed is said as open elsewhere");
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "New code"], "no code it showed is said as open elsewhere");
   assert.equal(p.timers.length, 0);
 });
 
@@ -347,12 +347,12 @@ test("the page knows its own code: another code's claim leaves it open, Cancel e
   const a = p.openElsewhere();
   const b = p.openElsewhere();
   await p.pass(2000);
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Code", "Good for", "Links", "Codes open"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Code", "Good for", "Links", "Codes open"]);
   assert.match(textOf(rowOf(p.body, "Codes open")), /^Codes open\|2 codes made earlier — in another window, by filament pair, or here before the page was opened again — are still open, the newest good for 4:58\./);
   p.claim("Phone", a);
   await p.pass(2000);
   assert.ok(!p.toasts.some(([m]) => /Phone is paired/.test(m)), "another code's claim is not this one's");
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Phone", "Code", "Good for", "Links", "Codes open"], "its code stays, the device is listed");
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Phone", "Code", "Good for", "Links", "Codes open"], "its code stays, the device is listed");
   button(rowOf(p.body, "Good for"), "Cancel").attrs.onclick();
   await settle();
   assert.deepEqual(p.openIds(), [b], "Cancel ends this page's code alone");
@@ -360,7 +360,7 @@ test("the page knows its own code: another code's claim leaves it open, Cancel e
   button(rowOf(p.body, "Codes open"), "Close it").attrs.onclick();
   await settle();
   assert.deepEqual(p.openIds(), []);
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Phone", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Phone", "New code"]);
 
   const again = await open({ codes: [{ id: "left", scope: "full", leftMs: 120_000 }] });
   assert.match(textOf(rowOf(again.body, "Codes open")), /A code made earlier .* is still open, the newest good for 2:00\./, "a code left open is said on coming back");
@@ -403,7 +403,7 @@ test("a claim in the code's last seconds is said as paired, its device listed; a
   await p.pass(2000);
   assert.ok(p.toasts.some(([m]) => m === "MacBook is paired"), JSON.stringify(p.toasts));
   assert.ok(!p.toasts.some(([m]) => /ran out/.test(m)), "not run out");
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "MacBook", "New code"], "the device listed");
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "MacBook", "New code"], "the device listed");
   assert.equal(p.timers.length, 0);
 
   const five = await open({ codes: ["a", "b", "c", "d", "e"].map((id) => ({ id, scope: "full", leftMs: 200_000 })) });
@@ -609,7 +609,7 @@ test("On my network: off until turned on; on, its port, its addresses and the ce
   };
   const NEW_FP = `${"CD:".repeat(31)}EF`;
   const p = await open({ lan });
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Reach this machine on my network", "New code"], "off: the switch alone");
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Reach this machine on my network", "New code"], "off: the switch alone");
   /** @type {() => void} */
   let go = () => {};
   held = { promise: new Promise((r) => (go = r)), go };
@@ -620,7 +620,7 @@ test("On my network: off until turned on; on, its port, its addresses and the ce
   held = null;
   go();
   await settle();
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Reach this machine on my network", "Port", "Addresses", "Certificate", "Certificate key", "Windows Firewall", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Reach this machine on my network", "Port", "Addresses", "Certificate", "Certificate key", "Windows Firewall", "New code"]);
   assert.equal(button(p.body, "Reach this machine on my network").attrs["aria-checked"], "true");
   assert.match(textOf(rowOf(p.body, "Addresses")), /https:\/\/192\.168\.1\.20:20343\|.*https:\/\/10\.0\.0\.7:20343/);
   assert.ok(textOf(rowOf(p.body, "Certificate")).includes(FP));
@@ -655,7 +655,7 @@ test("On my network: off until turned on; on, its port, its addresses and the ce
   button(p.body, "Reach this machine on my network").attrs.onclick();
   await settle();
   assert.match(textOf(p.body), /It does not listen: port 20343 is in use by another program: choose another port\./);
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Reach this machine on my network", "Port", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Reach this machine on my network", "Port", "New code"]);
 
   // Read from a full device on another machine: no Allow — Windows asks the person at this machine.
   busy = false;
@@ -706,16 +706,18 @@ test("Machines joins the two directions by ID, changes grants only here and open
   assert.match(textOf(p.body), /Offline/);
   button(p.body, "List").attrs.onclick();
   await settle();
-  assert.equal(button(p.body, "List").attrs["aria-pressed"], "true");
+  assert.equal(button(p.body, "List").attrs["aria-checked"], "true");
+  assert.equal(button(p.body, "Map").attrs["aria-checked"], "false");
   button(p.body, "Inspect Studio").attrs.onclick();
   await settle();
   const panel = all(p.body, "mnet-inspector")[0];
   assert.match(textOf(panel), /Studio lets this machine/);
-  assert.match(textOf(panel), /Coding agents/);
-  assert.equal(button(panel, "Run agents here (Studio agents)").attrs.role, "switch");
-  assert.equal(button(panel, "Run agents here (Studio agents)").attrs["aria-checked"], "true");
-  assert.equal(button(panel, "Act without asking (Studio agents)").attrs["aria-checked"], "false");
-  button(panel, "Use my models and keys (Studio agents)").attrs.onclick();
+  assert.match(textOf(panel), /This machine lets Studio/);
+  assert.match(textOf(panel), /Run chats there · use its coding agents\|—\|Models and keys · without asking · full control/);
+  assert.equal(button(panel, "Run its chats here (Studio)").attrs.role, "switch");
+  assert.equal(button(panel, "Run its chats here (Studio)").attrs["aria-checked"], "true");
+  assert.equal(button(panel, "Act without asking (Studio)").attrs["aria-checked"], "false");
+  button(panel, "Use my models and keys (Studio)").attrs.onclick();
   await settle();
   assert.deepEqual(p.calls.filter(([m]) => m === "PATCH"), [["PATCH", "/remote/devices/a1", { grants: { models: true } }]]);
   button(p.body, "Use my browser (Studio)").attrs.onclick();
@@ -733,19 +735,19 @@ test("Machines joins the two directions by ID, changes grants only here and open
   assert.equal(reads, 2);
   button(p.body, "Add a machine…").attrs.onclick();
   await settle();
-  button(p.body, "Enter a code").attrs.onclick();
+  assert.deepEqual(p.calls.filter(([m]) => m === "POST").map(([, path]) => path), ["/remote/pair"], "the sheet opens with its code");
+  assert.equal(textOf(all(p.body, "mnet-code")[0]), "ABCD-EFGH");
+  button(p.body, "Enter a code instead…").attrs.onclick();
   assert.equal(adds, 1);
   await settle();
   assert.equal(all(p.body, "mnet-link").length, 0);
+  assert.equal(p.calls.filter(([m]) => m === "DELETE").length, 1, "and its code goes with it");
   button(p.body, "Add a machine…").attrs.onclick();
   await settle();
-  assert.ok(!p.calls.some(([m]) => m === "POST"), "opening the sheet makes no code");
-  button(p.body, "Make a code").attrs.onclick();
-  await settle();
-  assert.equal(all(p.body, "rset-code").length, 1);
   button(p.body, "Cancel").attrs.onclick();
   await settle();
-  assert.equal(all(p.body, "rset-code").length, 0);
+  assert.equal(all(p.body, "mnet-code").length, 0);
+  assert.equal(p.calls.filter(([m]) => m === "DELETE").length, 2);
 });
 
 test("the Machines inspector identifies the remote viewer and the machine giving it access", async () => {
@@ -771,14 +773,14 @@ test("Machines and Remote access hide tailnet identities, addresses and pairing 
     const p = await open({ machines, tailnet: { serve: true, state: (cfg) => tsState(cfg) }, links: [`https://${TS_NAME}/ui/pair.html#code=ABCD-EFGH`] });
     if (machines) button(p.body, "Add a machine…").attrs.onclick();
     await settle();
-    button(p.body, "Make a code").attrs.onclick();
+    if (!machines) button(p.body, "Make a code").attrs.onclick();
     await settle();
     assert.doesNotMatch(textOf(p.body), /tail5e6f7a|owner@example/);
     assert.equal(all(p.body, "rset-qr").length, 0);
     button(p.body, "Show tailnet").attrs.onclick();
     await settle();
     assert.ok(textOf(p.body).includes(TS_NAME));
-    assert.equal(all(p.body, "rset-qr").length, 1);
+    assert.equal(all(p.body, "rset-qr").length, machines ? 0 : 1, "a picture for a phone, on Remote access alone");
     button(p.body, "Hide tailnet").attrs.onclick();
     await settle();
     assert.doesNotMatch(textOf(p.body), /tail5e6f7a|owner@example/);
@@ -804,7 +806,7 @@ test("tailnet lookup and retry errors keep private addresses hidden", async () =
 
 test("On my tailnet: off, Show reveals the address to be; on, its address with Copy, where its artifacts are, and Trust my own tailnet login; a code's links carry it", async () => {
   const p = await open({ tailnet: { state: (cfg) => tsState(cfg) }, links: [] });
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Share on my tailnet", "New code"], "off: the switch alone");
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Share on my tailnet", "New code"], "off: the switch alone");
   assert.ok(!textOf(p.body).includes(TS_NAME));
   button(p.body, "Show tailnet").attrs.onclick();
   await settle();
@@ -812,7 +814,7 @@ test("On my tailnet: off, Show reveals the address to be; on, its address with C
   button(p.body, "Share on my tailnet").attrs.onclick();
   await settle();
   assert.deepEqual(p.calls.find(([m, path]) => m === "PATCH" && path === "/config/fields")?.[2].set, { "server.tailscale.serve": true });
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Share on my tailnet", "Tailnet address", "Trust my own tailnet login", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Share on my tailnet", "Tailnet address", "Trust my own tailnet login", "New code"]);
   assert.match(textOf(rowOf(p.body, "Tailnet address")), /Its artifacts are at https:\/\/desktop-1\.tail5e6f7a\.ts\.net:8443\./);
   pressCopy(button(rowOf(p.body, "Tailnet address"), "Copy the address"));
   await settle();
@@ -926,7 +928,7 @@ test("On my tailnet: not installed, signed out, or what Tailscale asks for, said
   const p = await open({ tailnet: { serve: true, state: asks, retry: asks } });
   button(p.body, "Show tailnet").attrs.onclick();
   await settle();
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Share on my tailnet", "Turn it on", "Tailscale", "Trust my own tailnet login", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Share on my tailnet", "Turn it on", "Tailscale", "Trust my own tailnet login", "New code"]);
   assert.match(textOf(p.body), /Tailscale asks for it to be turned on for your tailnet first/);
   pressCopy(button(rowOf(p.body, "Turn it on"), "Copy the address"));
   await settle();
@@ -936,7 +938,7 @@ test("On my tailnet: not installed, signed out, or what Tailscale asks for, said
   await settle();
   assert.ok(p.calls.some(([m, path]) => m === "POST" && path === "/remote/tailscale/retry"));
   assert.ok(p.toasts.some(([m]) => m === `Shared on your tailnet at https://${TS_NAME}`), JSON.stringify(p.toasts));
-  assert.deepEqual(labels(p.body), ["This machine", "Thread views", "Share on my tailnet", "Tailnet address", "Trust my own tailnet login", "New code"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Share on my tailnet", "Tailnet address", "Trust my own tailnet login", "New code"]);
   // HTTPS off for the tailnet, or Funnel on for it: said.
   const warn = await open({ tailnet: { serve: true, state: (cfg) => tsState(cfg, { https: false, funnel: true }) } });
   assert.match(textOf(warn.body), /HTTPS certificates are off for your tailnet: turn them on in its admin console, https:\/\/login\.tailscale\.com\/admin\/dns\./);
@@ -977,7 +979,7 @@ test("the devices: last seen and from where; Revoke asks, then revokes; a revoke
 test("read from another machine: pairing is that machine's, this device signs itself out; a view-only device sees no list", async () => {
   const me = { id: "d9", name: "Laptop", scope: "full" };
   const p = await open({ state: { viewer: "remote", device: me }, devices: [{ ...me, kind: "browser", createdAt: T0, lastSeenAt: T0, lastSeenFrom: "100.88.1.2", revokedAt: null }] });
-  assert.deepEqual(labels(p.body), ["This machine", "This device", "Laptop (this device)"]);
+  assert.deepEqual(labels(p.body), ["This machine", "This device", "Map and list", "Laptop (this device)"]);
   assert.match(textOf(p.body), /A pairing starts on Workstation itself: open Filament there/);
   assert.ok(!buttonsOf(p.body).some((b) => textOf(b) === "Make a code"), "no pairing from here");
   button(rowOf(p.body, "This device"), "Sign out").attrs.onclick();
@@ -1370,33 +1372,22 @@ test("in the desktop app, This computer's page sets a machine up over SSH: its r
   assert.ok(!labels(far.body).includes("Set up a machine over SSH"), "another machine's page sets up nothing from this window");
 });
 
-test("Machine map is local to the desktop and reads nothing until opened", async () => {
+test("Remote access opens the Machines page, and reads no map itself", async () => {
   let calls = 0;
   const app = { machineMap: async () => { calls++; return {}; } };
   const p = await open({ app });
-  assert.ok(button(p.body, "Machine map…"));
-  const far = await open({ app, state: { viewer: "remote" } });
-  const device = await open({ app, state: { device: { id: "phone", name: "Phone", scope: "view" } } });
-  for (const page of [far, device, await open()]) assert.ok(!labels(page.body).includes("Machine map"));
+  assert.match(textOf(rowOf(p.body, "Map and list")), /Every machine on one page, with what each may do\./);
+  const g = /** @type {any} */ (globalThis);
+  const was = g.location;
+  g.location = { hash: "" };
+  try {
+    button(rowOf(p.body, "Map and list"), "Open Machines").attrs.onclick();
+    assert.equal(g.location.hash, "#/settings/machines");
+  } finally {
+    if (was === undefined) delete g.location;
+    else g.location = was;
+  }
+  const phone = await open({ app, state: { device: { id: "phone", name: "Phone", scope: "view" } } });
+  assert.ok(!labels(phone.body).includes("Map and list"), "a view-only device sees no machines");
   assert.equal(calls, 0);
-});
-
-test("an approval from the map wins over the machine list already on its way", async () => {
-  const row = { id: "m-lab", name: "Lab", ready: true, kept: false, on: false };
-  /** @type {any} */
-  let map;
-  /** @type {() => void} */
-  let release = () => {};
-  const pending = new Promise((resolve) => { release = () => resolve({ machines: [row] }); });
-  const app = {
-    agentMachines: () => pending,
-    machineMap: async () => ({}),
-    agentsOn: async () => ({ ...row, kept: true, on: true }),
-  };
-  const p = await open({ app, machineMap: (o) => { map = o; } });
-  button(p.body, "Machine map…").dispatch("click");
-  assert.equal(await map.allow(row.id), true);
-  release();
-  await settle();
-  assert.equal(button(p.body, "Let this Filament's agents work on Lab").attrs["aria-pressed"], "true");
 });

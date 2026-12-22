@@ -137,7 +137,7 @@ where supported. Warm sessions keep their lifetime.
 - **Library › Accounts & limits** shows usage, pace, resets and spending chats. It refreshes after ten
   minutes on open or via **Check all** or ↻. The sidebar shows availability (*3/4*), red at zero.
 - **Edit order** includes models. `filament agents order <id>` edits logins. `filament fallback show` shows the full order.
-  A model pick keeps the order. Set `model.fallbackOrder` to false to pin the chat.
+  A model pick keeps the order. Set `model.fallbackOrder` to false to pin the chat. `filament fallback chats` counts pinned ones.
   Only the person can approve charges. For order edits and limits load **filament-proxy**.
   After work hits a limit, check `filament chats recovery <id> --json`. Wait while busy, verify the
   result of any continuation, then ask only for work still outstanding. Never replay the original request.

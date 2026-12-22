@@ -2,7 +2,7 @@
 import { CliError, EXIT } from "./client.js";
 import { EFFORT_LEVELS } from "../core/schema.js";
 
-export const FALLBACK_USAGE = "fallback [show | preview <chat> | set <rows-json> | add <connection> [model [effort]] | remove <row> | move <row> <to> | then next|ask | paid <connection> ask|skip | back on|off | continue on|off] [--yes]";
+export const FALLBACK_USAGE = "fallback [show | preview <chat> | set <rows-json> | add <connection> [model [effort]] | remove <row> | move <row> <to> | then next|ask | paid <connection> ask|skip | back on|off | continue on|off | chats] [--yes]";
 
 const usage = () => new CliError("filament " + FALLBACK_USAGE, EXIT.usage);
 const words = (row) => [row.upstream, row.model || "keep model", row.effort].filter(Boolean).join(" · ");
@@ -31,6 +31,17 @@ function edit(order, action, args) {
   return order;
 }
 
+const NEEDS_APP = "This change needs your approval in the desktop app.";
+/** What a change answers, or null where only the person may make it, in the app. @template T @param {any} client @param {() => Promise<T>} change */
+async function approved(client, change) {
+  try {
+    return await change();
+  } catch (/** @type {any} */ e) {
+    if (client.remote || e.status !== 403 || !e.body?.press) throw e;
+    return null;
+  }
+}
+
 /** @param {import("./flows.js").Ctx} ctx @param {string[]} args */
 export async function fallbackOrder({ client, flags, out }, [action = "show", ...args]) {
   if (action === "preview") {
@@ -45,6 +56,25 @@ export async function fallbackOrder({ client, flags, out }, [action = "show", ..
     }
     return;
   }
+  if (action === "chats") {
+    if (args.length) throw usage();
+    const { alone } = await client.get("/fallback-order/chats");
+    const chats = (n) => `${n} chat${n === 1 ? "" : "s"}`;
+    const done = alone && flags.yes === true ? await approved(client, () => client.post("/fallback-order/chats", { all: true })) : null;
+    if (!done) {
+      const review = flags.yes === true ? NEEDS_APP : `Repeat with --yes to use the order in ${alone === 1 ? "it" : "them"}.`;
+      if (flags.json === true) out(JSON.stringify({ alone, applied: false, needsPerson: alone > 0, ...(alone && { review }) }));
+      else out(alone ? `${chats(alone)} ${alone === 1 ? "runs" : "run"} on one connection alone and won’t fall back. ${review}` : "Every chat uses the order.");
+      return alone ? EXIT.needsPerson : undefined;
+    }
+    const { was, left } = done;
+    if (flags.json === true) out(JSON.stringify({ alone: left.length, applied: true, was, left }));
+    else {
+      out(`${chats(was.length)} now use${was.length === 1 ? "s" : ""} the order.`);
+      for (const { id, error } of left) out(`Not changed · ${id} · ${error}`);
+    }
+    return left.length ? EXIT.failed : undefined;
+  }
   const { order: was, rows } = await client.get("/fallback-order");
   const show = action === "show";
   if (show && args.length) throw usage();
@@ -52,13 +82,10 @@ export async function fallbackOrder({ client, flags, out }, [action = "show", ..
   let applied = false;
   let review = "Repeat with --yes to save this order.";
   if (!show && flags.yes === true) {
-    try {
-      order = (await client.put("/fallback-order", { was, order })).order;
-      applied = true;
-    } catch (/** @type {any} */ e) {
-      if (client.remote || e.status !== 403 || !e.body?.press) throw e;
-      review = "This change needs your approval in the desktop app.";
-    }
+    const saved = await approved(client, () => client.put("/fallback-order", { was, order }));
+    if (saved) order = saved.order;
+    else review = NEEDS_APP;
+    applied = !!saved;
   }
   const needsPerson = !show && !applied;
   if (flags.json === true) out(JSON.stringify({ order, applied, needsPerson, ...(needsPerson && { review }), ...(show && { rows }) }));

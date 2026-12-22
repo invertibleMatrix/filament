@@ -24,6 +24,7 @@
 import { clocked, h, morphChildren, placeChildren } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { toggle } from "../lib/fields.js";
+import { kbd, pill } from "../lib/parts.js";
 import { kids } from "../widgets/kit.js";
 import { doneMark } from "../lib/marks.js";
 import { cardIcon, cardTone } from "../lib/agent-cards.js";
@@ -96,9 +97,9 @@ import { motion } from "../bar-flight.js";
  */
 
 /**
- * The page's state of a card, kept per flow: the box it shows, whether it is being edited, the gate's line as typed in
+ * The page's state of a card, kept per flow: the box it shows, whether it is being edited, or a draft's folded over the message box, the gate's line as typed in
  * either place, each place's fields, the answers read whole.
- * @typedef {{ sel: string | null, picked: boolean, editing: boolean, typed: string, at: { pane?: CardFields, dock?: CardFields }, whole: Map<string, string>, reading: Set<string>, live: Map<string, LiveNode> }} CardState
+ * @typedef {{ sel: string | null, picked: boolean, editing: boolean, folded: boolean, typed: string, at: { pane?: CardFields, dock?: CardFields }, whole: Map<string, string>, reading: Set<string>, live: Map<string, LiveNode> }} CardState
  *   `live`: each box at work's live line, by its place and its id
  */
 
@@ -146,7 +147,7 @@ export function createFlowCards(io, o = {}) {
   const stateOf = (f) => {
     let s = states.get(f.id);
     if (!s) {
-      s = { sel: null, picked: false, editing: false, typed: "", at: {}, whole: new Map(), reading: new Set(), live: new Map() };
+      s = { sel: null, picked: false, editing: false, folded: false, typed: "", at: {}, whole: new Map(), reading: new Set(), live: new Map() };
       states.set(f.id, s);
     }
     return s;
@@ -654,22 +655,68 @@ export function createFlowCards(io, o = {}) {
   /** @param {Flow} f */
   const missing = (f) => new Set(boxesOf(f).filter(({ box: b }) => b.kind === "agent" && b.agent && !io.cards().some(c => c.tag === b.agent)).map(({ box }) => box.id));
 
-  /** @param {Flow} f @param {CardState} s @param {Set<string>} absent */
-  const shortSteps = (f, s, absent) => {
-    const agents = boxesOf(f).filter(({ box }) => box.kind !== "review").length;
-    return [
-      mk("div", { class: "fl-route", "aria-label": "Workflow steps" },
-        ...f.steps.map((st, i) => mk("div", { class: "fl-stop" },
-          ...st.boxes.map((b, j) => button(absent.has(b.id) ? `${b.name} · Pick an agent…` : b.kind === "review" ? "Your OK" : b.name,
-            absent.has(b.id) ? `Pick an agent for ${b.name}` : `Step ${i + 1}: ${b.words || b.name}`,
-            () => io.editBox?.(f, i, j), { quiet: !absent.has(b.id) }))))),
-      mk("details", { class: "fl-details" },
-        mk("summary", {}, `${f.steps.length} step${f.steps.length === 1 ? "" : "s"} · ${agents} agent${agents === 1 ? "" : "s"} · ${f.place?.kind === "worktree" ? `Branch ${f.place.branch}` : f.place?.folder || (boxesOf(f).some(({ box }) => box.writes) ? "Separate worktree" : "Runs here")}`),
-        stepsOf(f, s, "dock"),
-        mk("div", { class: "fl-sum" }, sumLine(f, io.seats?.() ?? null)),
-        mk("p", { class: "fl-note" }, DRAFT_NOTE)),
-    ];
+  /** Where a draft would run, in a few words. @param {Flow} f */
+  const runsIn = (f) => f.place?.kind === "worktree" ? `on branch ${f.place.branch}` : f.place?.folder ? `runs in ${f.place.folder}` : boxesOf(f).some(({ box }) => box.writes) ? "runs in its own worktree" : "runs here";
+
+  /** A step's boxes as its pills: the same agent's in one, counted. @param {Flow} f @param {number} i @param {Set<string>} absent */
+  const pillsOf = (f, i, absent) => {
+    const step = f.steps[i];
+    /** @type {{ name: string, miss: boolean, at: number[] }[]} */
+    const groups = [];
+    step.boxes.forEach((b, j) => {
+      const miss = absent.has(b.id);
+      const name = b.kind === "review" ? "Your OK" : b.name;
+      const same = groups.find((g) => g.name === name && g.miss === miss);
+      if (same) same.at.push(j);
+      else groups.push({ name, miss, at: [j] });
+    });
+    return groups.map(({ name, miss, at }) => {
+      const said = name + (at.length > 1 ? ` ×${at.length}` : "");
+      return mk("button", { type: "button", class: `fl-pill${miss ? " is-miss" : ""}`, "data-writes": "", title: miss ? `Pick an agent for ${name}` : `Step ${i + 1}: ${step.boxes[at[0]].words || name}`,
+        onclick: () => io.editBox?.(f, i, at[0]) }, miss ? `${said} · Pick an agent…` : said);
+    });
   };
+
+  /** A draft's card folded over the message box, or open again, the focus with it. @param {Flow} f @param {CardState} s @param {boolean} folded */
+  const foldDraft = (f, s, folded) => {
+    s.folded = folded;
+    stale(f.id);
+    onStale?.();
+    const el = built.get(`${f.id}:dock`)?.el;
+    (folded ? el : el?.querySelector?.(".fl-start:not(:disabled)") || el?.querySelector?.("button"))?.focus?.();
+  };
+
+  /** A draft over the message box: its steps in one line, and Start. @param {Flow} f @param {CardState} s @param {Set<string>} absent */
+  const shortCard = (f, s, absent) => {
+    if (s.folded) return mk("button", { type: "button", class: "pt-chip is-line fl-folded", "data-flow": f.id, onclick: () => foldDraft(f, s, false) }, mk("b", {}, "Workflow"), mk("span", {}, f.title));
+    const agents = boxesOf(f).filter(({ box }) => box.kind !== "review").length;
+    const held = startHeld(f);
+    const start = () => { if (!startHeld(f)) void io.press((r) => r.start(f.id)); };
+    const writes = { "data-writes": "" };
+    return mk("section", { class: "fl-short pt-strip is-block", "data-flow": f.id, "aria-label": `Workflow: ${f.title}`, onkeydown: (/** @type {KeyboardEvent} */ e) => {
+      if (e.defaultPrevented || e.isComposing) return;
+      if (e.key === "Escape") foldDraft(f, s, true);
+      else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.repeat) start();
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    } },
+    mk("div", { class: "fl-short-head" }, mk("b", { title: f.goal }, f.title),
+      mk("span", { class: "fl-short-facts", title: sumLine(f, io.seats?.() ?? null) }, `${f.steps.length} step${f.steps.length === 1 ? "" : "s"} · ${agents} agent${agents === 1 ? "" : "s"} · ${runsIn(f)}`),
+      mk("button", { type: "button", class: "pt-x", "aria-label": "Fold the workflow", title: "Fold (Esc)", html: ICONS.x, onclick: () => foldDraft(f, s, true) })),
+    mk("div", { class: "fl-line", role: "list", "aria-label": "Workflow steps" }, ...f.steps.map((_, i) => mk("span", { class: "fl-stop", role: "listitem" }, ...pillsOf(f, i, absent)))),
+    ...draftWords(f, true),
+    mk("div", { class: "pt-acts" },
+      mk("span", { class: "fl-start-pair", ...writes },
+        pill(mk, ["Start ", kbd(mk, "Ctrl ↵")], start, { class: "is-blue fl-start", title: held || DRAFT_NOTE, disabled: !!held }),
+        mk("button", { class: "pt-btn is-blue fl-start-more", type: "button", title: held || "Start it another way: beside your chat, or in place", "aria-label": "Start it another way", "aria-haspopup": "menu",
+          onclick: (/** @type {any} */ e) => { if (!startHeld(f)) startWays(f, e?.currentTarget); }, ...(held ? { disabled: "" } : {}) }, glyph("chevronDown"))),
+      pill(mk, "Edit", () => { s.editing = true; stale(f.id); onStale?.(); }, { class: "is-ghost", title: "Its name, your words, its steps: add a box or a step; a box opens its sheet", attrs: writes }),
+      io.save ? pill(mk, "Save as…", () => io.save?.(f), { class: "is-ghost", title: "Keep its steps to start again on other words, from Agents › Workflows", attrs: writes }) : null,
+      pill(mk, "Discard", () => discard(f), { class: "is-ghost", title: "The draft goes; your words go back in the message box where it is empty", attrs: writes })));
+  };
+  /** @param {Flow} f */
+  const discard = (f) => void io.press((r) => r.remove(f.id)).then((out) => { if (out) io.putBack?.(f.goal); });
 
   /** @param {Flow} f */
   const startHeld = (f) => (f.problem ? `It cannot start yet: ${f.problem}` : missing(f).size ? "Pick a replacement for each missing agent." : countNote(f, io.uncommitted?.() ?? null)?.held ? COUNT_HELD_WORDS : null);
@@ -685,7 +732,7 @@ export function createFlowCards(io, o = {}) {
       toggle(mk, f.tell, TELL_WORDS.label, () => void io.press((r) => r.edit(f.id, { tell: !f.tell }))),
       mk("span", { class: "fl-sw-l", title: TELL_WORDS.title }, TELL_WORDS.label),
       mk("span", { class: "th-sp" }),
-      button("Discard", "The draft goes; your words go back in the message box where it is empty", () => void io.press((r) => r.remove(f.id)).then((out) => { if (out) io.putBack?.(f.goal); })),
+      button("Discard", "The draft goes; your words go back in the message box where it is empty", () => discard(f)),
       ...kids([saveButton(f)]),
       button(s.editing ? "Done" : "Edit…", s.editing ? "Leave edit mode" : "Its name, your words, its steps: add a box or a step; a box opens its sheet", () => { s.editing = !s.editing; stale(f.id); onStale?.(); }),
       mk("span", { class: "fl-split" },
@@ -745,30 +792,28 @@ export function createFlowCards(io, o = {}) {
     const sel = where === "pane" && s.sel ? boxOf(f, s.sel)?.box || null : null;
     // No clock in the key: a box at work says its time in place (`live`), so a card is drawn again only as it moves.
     const absent = f.state === "draft" ? missing(f) : new Set();
-    const key = JSON.stringify([f, where, [...absent], s.sel, s.editing, [...s.whole.keys()], [...s.reading], io.seats?.() ?? null, io.uncommitted?.() ?? null]);
+    const key = JSON.stringify([f, where, [...absent], s.sel, s.editing, s.folded, [...s.whole.keys()], [...s.reading], io.seats?.() ?? null, io.uncommitted?.() ?? null]);
     const had = built.get(`${f.id}:${where}`);
     syncLines(s);
     if (had?.key === key) return had.el;
     const draft = f.state === "draft";
-    const compact = where === "dock" && draft && !s.editing;
+    if (where === "dock" && draft && !s.editing) {
+      const el = shortCard(f, s, absent);
+      built.set(`${f.id}:dock`, { el, key });
+      return el;
+    }
     const el = mk("section", { class: `fl-card is-${f.state}${where === "dock" ? " in-dock" : ""}${needsYou(f) && !draft ? " needs-you" : ""}`, "data-flow": f.id, "aria-label": `Workflow: ${f.title}` },
       headOf(f, where),
       ...placeOf(f),
       ...worksOf(f),
       ...waitsOf(f, where),
       ...(draft && s.editing ? [fieldsOf(f, s, where)] : []),
-      ...(compact ? shortSteps(f, s, absent) : where === "pane" || draft ? [stepsOf(f, s, where)] : []),
+      ...(where === "pane" || draft ? [stepsOf(f, s, where)] : []),
       ...(sel && !draft ? [detailOf(f, sel, s)] : []),
-      ...(draft ? [...draftWords(f, compact), draftFoot(f, s)] : []),
+      ...(draft ? [...draftWords(f), draftFoot(f, s)] : []),
       ...(ended(f) ? endFoot(f) : []),
       ...(!draft && !ended(f) && where === "pane" ? [mk("div", { class: "fl-foot is-quiet" }, mk("span", { class: "fl-q" }, f.state !== "running" ? "" : f.drives ? "Your agent drives it in its turn; you may act on it too, and it hears what you do." : "Your chat stays yours: your agent was told the workflow at its start, and hears its end."), mk("span", { class: "th-sp" }),
         button(s.editing ? "Done" : "Edit the steps to come…", s.editing ? "Leave edit mode" : "Change a box of a step that has not started, or add one", () => { s.editing = !s.editing; stale(f.id); onStale?.(); }, { quiet: true }))] : []));
-    if (compact) el.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
-      if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.repeat || e.isComposing || e.defaultPrevented) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (!startHeld(f)) void io.press(r => r.start(f.id));
-    });
     built.set(`${f.id}:${where}`, { el, key });
     // The live lines of boxes no longer at work go.
     for (const [k, n] of s.live) if (k.startsWith(`${where}:`) && (boxOf(f, n.b.id)?.box.state !== "working" || draft)) s.live.delete(k);

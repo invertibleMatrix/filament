@@ -9,6 +9,7 @@ import { h } from "../../lib/dom.js";
 import { keyWords } from "../../lib/format.js";
 import { api } from "./api.js";
 import { keptArea, keptField, segment, toggle } from "./fields.js";
+import { keepingPlace } from "./keep-focus.js";
 
 /** @typedef {{ onToast?: (msg: string, kind?: string) => void, onChanged?: () => void }} PageCallbacks */
 /** @typedef {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any> }} PageIo */
@@ -102,7 +103,9 @@ export function mountConfigPage(body, cb, io, page) {
       if (at === seq) host.replaceChildren(m("p", { class: "set-error" }, `Filament's settings could not be read: ${String(e?.body?.error || e?.message || e)}`));
       return;
     }
-    if (at === seq) host.replaceChildren(...page.rows(configKit(schema, state, draw, cb, io)));
+    if (at !== seq) return;
+    const rows = page.rows(configKit(schema, state, draw, cb, io));
+    keepingPlace(host, () => host.replaceChildren(...rows));
   };
   void draw();
   return { redraw: draw };

@@ -115,6 +115,30 @@ describe("a view that draws itself again whole keeps the keyboard's place", () =
     assert.equal(doc.activeElement, review);
   });
 
+  // (fails before: yes — a switch is off while it saves, and the focus fell to the page there)
+  test("a control that comes back switched off has the focus once it is on again, unless the person went elsewhere", () => {
+    const body = el("body");
+    const page = /** @type {any} */ ({ get activeElement() { return doc.activeElement; }, body });
+    const root = el("div");
+    const draw = (/** @type {boolean} */ off) => keepingFocus(root, () => {
+      root.replaceChildren(Object.assign(el("button", {}, "Models"), { disabled: off }));
+      if (doc.activeElement?.parentElement === null) doc.activeElement = body;
+    }, page);
+    draw(false);
+    root.children[0].focus();
+    draw(true);
+    assert.equal(doc.activeElement, body);
+    draw(true);
+    draw(false);
+    assert.equal(doc.activeElement, root.children[0]);
+    draw(true);
+    const elsewhere = el("div", {}, el("input")).children[0];
+    elsewhere.focus();
+    draw(false);
+    draw(false);
+    assert.equal(doc.activeElement, elsewhere);
+  });
+
   // (fails before: yes — the host cleared the view and drew it again on each pulse, bare)
   test("the Plan view's redraws keep it: the host's on each pulse, and the view's own when the session's answer lands", () => {
     const host = readFileSync("src/ui/harness/views/host.js", "utf8");

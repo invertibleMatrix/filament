@@ -2,7 +2,7 @@
 import { h } from "../../lib/dom.js";
 import { accountState, offered } from "../../lib/accounts.js";
 import { ICONS } from "../lib/icons.js";
-import { pickable, priceLine } from "../lib/families.js";
+import { pickable, prettyModel, priceLine } from "../lib/families.js";
 
 /** @typedef {import("../lib/subagents.js").WorkerChoice} Worker */
 /** @typedef {import("../../lib/accounts.js").AgentRow} Account */
@@ -73,6 +73,7 @@ function workerCard(initial, io, reopen, folded) {
   let worker = initial;
   const base = "/sessions/" + encodeURIComponent(worker.chainId) + "/worker-choices/" + encodeURIComponent(worker.id);
   const role = worker.kind.charAt(0).toUpperCase() + worker.kind.slice(1);
+  const account = worker.account === "Codex" ? "Codex" : "Codex · " + worker.account;
   let expanded = false;
   let removed = false;
   let busy = false;
@@ -93,20 +94,20 @@ function workerCard(initial, io, reopen, folded) {
     }
   } catch { /* A worker can always be chosen without browser storage. */ }
   const el = h("section", { class: "worker-card", "aria-label": role + " history" });
-  const summary = h("button", { class: "worker-reopen", type: "button", onclick: reopen });
-  const title = h("strong", {}, role + " is waiting");
-  const details = h("div", { class: "worker-task" }, worker.description, worker.writes ? " · Can edit" : "");
-  const options = h("div", { role: "radiogroup", "aria-label": "Where should this worker run?" });
-  const note = h("div", { class: "worker-note", role: "status" });
-  const primary = h("button", { type: "button", class: "inst-btn is-primary", disabled: "" });
-  const cancel = h("button", { type: "button", class: "inst-btn", onclick: () => void answer(null) }, "Cancel worker");
-  const close = h("button", { type: "button", class: "worker-close", html: ICONS.x, "aria-label": "Collapse worker choices", onclick: fold });
-  const body = h("div", { class: "worker-body" },
-    h("div", { class: "worker-head" }, h("span", { class: "worker-lock", html: ICONS.lock, "aria-hidden": "true" }),
-      h("div", {}, title, details), close),
+  const summary = h("button", { class: "worker-reopen pt-chip is-blue", type: "button", onclick: reopen });
+  const options = h("div", { class: "pt-grp", role: "radiogroup", "aria-label": "Where should this worker's history go?" });
+  const note = h("span", { class: "worker-note pt-d", role: "status" });
+  const primary = h("button", { type: "button", class: "pt-btn is-blue is-primary", disabled: "" });
+  const cancel = h("button", { type: "button", class: "pt-btn is-ghost worker-cancel", onclick: () => void answer(null) }, "Cancel worker");
+  const close = h("button", { type: "button", class: "pt-x", html: ICONS.x, "aria-label": "Collapse worker choices", title: "Fold (Esc)", onclick: fold });
+  const body = h("div", { class: "worker-body pt-strip is-ask is-block" },
+    h("div", { class: "worker-head" }, h("b", {}, role + " needs a Codex answer to start"),
+      h("span", { class: "worker-task" }, worker.description, worker.writes ? " · can edit" : ""), close),
+    h("div", { class: "pt-d" }, "Codex keeps each worker's history in your profile. Where should this worker's go?"),
     options,
-    h("label", { class: "worker-remember" }, remember, "Remember this choice for workers on " + worker.account),
-    note, h("div", { class: "worker-actions" }, cancel, primary));
+    h("div", { class: "worker-actions" },
+      h("label", { class: "worker-remember" }, remember, "Use this answer for every worker on " + account),
+      cancel, primary));
   body.classList.add("hidden");
   el.append(summary, body);
   body.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
@@ -183,9 +184,9 @@ function workerCard(initial, io, reopen, folded) {
       if (generation !== ticket) return;
       if (target.model !== name || !target.version || target.upstream !== upstream || target.history !== (history || null))
         throw new Error("The account changed. Check the profile again.");
-      note.textContent = [target.chatChanged ? "The chat has newer messages. Review them before starting." : "", target.account, target.model, target.history === "shared" ? "Visible in Codex Recents" : "",
-        price && price !== "Coding agent" ? price : "Account charges may apply"].filter(Boolean).join(" · ");
-      action("Start " + role, () => { if (ticket === generation) void answer(target); });
+      note.textContent = [target.chatChanged ? "The chat has newer messages. Review them before starting." : "", "Runs on " + target.account, prettyModel(target.model) || target.model, target.history === "shared" ? "shown in Codex's Recents" : "",
+        price && price !== "Coding agent" ? price : "account charges may apply"].filter(Boolean).join(" · ");
+      action("Start", () => { if (ticket === generation) void answer(target); });
     } catch (e) {
       if (generation !== ticket) return;
       note.textContent = String(e instanceof Error ? e.message : e);
@@ -211,11 +212,11 @@ function workerCard(initial, io, reopen, folded) {
       const selected = mode === value;
       const input = h("input", { type: "radio", name: worker.id, value, checked: selected ? "" : null,
         disabled: pending ? "" : null, onchange: () => { mode = value; draw(); } });
-      const label = h("label", { class: "worker-radio" }, input, h("span", {},
-        h("strong", {}, heading), value === "private" ? h("small", {}, "Recommended") : null,
-        h("span", { class: "worker-hint" }, hint)));
-      const box = h("div", { class: "worker-option" + (selected ? " is-picked" : "") }, label);
-      if (selected && models.length) {
+      const label = h("label", { class: "worker-radio" }, input, h("span", { class: "pt-radio", "aria-hidden": "true" }), h("span", { class: "pt-grow" },
+        h("span", { class: "worker-name" }, heading, value === "private" ? h("span", { class: "pt-chip is-green" }, "Recommended") : null),
+        selected || value === "private" ? h("span", { class: "pt-d" }, hint) : null, selected ? note : null));
+      const box = h("div", { class: "pt-r worker-option" + (selected ? " is-picked" : "") }, label);
+      if (selected && models.length > 1) {
         const select = h("select", { "aria-label": heading, disabled: pending ? "" : null },
           models.map((m) => h("option", { value: m.id }, m.label)));
         select.value = pick.id;
@@ -225,9 +226,9 @@ function workerCard(initial, io, reopen, folded) {
       return box;
     };
     options.replaceChildren(
-      option("private", "Keep workers private", "Sign in once with the same account. New workers use a separate Codex profile outside your personal Recents."),
-      option("share", worker.account === "Codex" ? "Use this Codex profile" : "Use " + worker.account + " in Codex", shared ? "Workers appear in this profile’s Recents." : "Sharing applies to this account across chats. You’ll confirm it separately."),
-      option("other", "Use another model", "Only for this worker. Your chat model stays the same."));
+      option("private", "Keep workers private", "a separate history, nothing shared"),
+      option("share", worker.account === "Codex" ? "Use this Codex profile" : "Use " + worker.account + " in Codex", shared ? "workers show in its Recents" : "workers show in its Recents, in every chat; asked once more"),
+      option("other", "Use another model", "for this worker alone; your chat keeps its model"));
     if (focused && !pending) (selectFocused && options.querySelector("select") || options.querySelector("input:checked"))?.focus();
     note.textContent = "";
     if (pending) {
@@ -261,7 +262,7 @@ function workerCard(initial, io, reopen, folded) {
     update(next, visible) {
       worker = next;
       const stamp = JSON.stringify([worker.state, io.accounts().map((r) => [r.upstream, r.label, r.off, r.workerHistory, r.workerFor, r.workerReady, r.here, accountState(r)])]);
-      summary.textContent = role + " · " + worker.description + " · " + (worker.state === "paused" ? "Paused" : "Review account");
+      summary.textContent = role + " · " + worker.description + " · " + (worker.state === "paused" ? "paused" : "needs a Codex answer");
       if (stamp === key && visible === expanded && lastFamilies === io.families()) return;
       key = stamp;
       lastFamilies = io.families();

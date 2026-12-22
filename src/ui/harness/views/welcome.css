@@ -193,13 +193,17 @@ label.wel-pick-agent { cursor: pointer; }
 .wel-foot .zc-btn[hidden] { display: none; }
 .wel-gap { flex: 1; }
 
-/* A narrow window: the rail goes on top as a row of numbers, the cards one to a row. */
+/* A narrow window: the rail goes on top as step dots, the cards one to a row. */
 @media (max-width: 760px) {
   .wel-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .wel-rail { flex-direction: row; gap: 4px; padding: 8px 10px; border-right: 0; border-bottom: 1px solid var(--aq-hairline); overflow-x: auto; overflow-y: hidden; }
-  .wel-group { flex-direction: row; }
+  .wel-rail { flex-direction: row; gap: 0; padding: 0 8px; border-right: 0; border-bottom: 1px solid var(--aq-hairline); overflow: hidden; }
+  .wel-group { display: contents; }
   .wel-group-label, .wel-step-text, .wel-sub, .wel-progress { display: none; }
-  .wel-step { width: auto; padding: 5px; }
+  .wel-step { flex: 1; width: auto; min-width: 0; justify-content: center; padding: 12px 0; }
+  .wel-step.on { background: transparent; }
+  .wel-step .wel-n { width: 8px; height: 8px; border-radius: 8px; font-size: 0; background: var(--aq-hairline); }
+  .wel-step.done .wel-n { background: var(--color-sys-green-text); }
+  .wel-step.on .wel-n { width: 18px; background: var(--color-sys-blue-text); }
   .wel-main { padding: 16px 16px 20px; }
   .wel-pillars, .wel-modes { grid-template-columns: minmax(0, 1fr); }
   .wel-row-name { flex-basis: 120px; }
@@ -210,13 +214,6 @@ label.wel-pick-agent { cursor: pointer; }
   .wel-head .wel-mark { grid-row: span 2; }
   .wel-head .wel-head-at { margin: 0; font-weight: 400; }
   .wel-title { font-size: 15px; }
-  .wel-rail { gap: 0; padding: 0 8px; }
-  .wel-group { display: contents; }
-  .wel-step { flex: 1; min-width: 0; justify-content: center; padding: 12px 0; }
-  .wel-step.on { background: transparent; }
-  .wel-step .wel-n { width: 8px; height: 8px; border-radius: 8px; font-size: 0; background: var(--aq-hairline); }
-  .wel-step.done .wel-n { background: var(--color-sys-green-text); }
-  .wel-step.on .wel-n { width: 18px; background: var(--color-sys-blue-text); }
   .wel-main { gap: 12px; }
   .wel-h { font-size: 19px; line-height: 1.25; }
   .wel-pagehead .wel-eyebrow { display: none; }

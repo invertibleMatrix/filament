@@ -2438,7 +2438,25 @@ export function sessionRoutes(a) {
     [
       "GET",
       "/sessions/:id/fallback",
-      guard(async (r) => sendJson(r.res, 200, await native().previewFallback(String(r.params.id || "")))),
+      guard(async (r) => sendJson(r.res, 200, await native().previewFallback(String(r.params.id || ""), { each: r.url.searchParams.get("each") === "1" }))),
+    ],
+    // The chats that are not on the Fallback order, and the press that puts them on it; its answer says what each had, for Undo.
+    [
+      "GET",
+      "/fallback-order/chats",
+      guard(async (r) => sendJson(r.res, 200, { alone: memory.archive?.chatsOffOrder().length ?? 0 })),
+    ],
+    [
+      "POST",
+      "/fallback-order/chats",
+      guard(async (r) => {
+        const b = await r.json();
+        const chats = Array.isArray(b?.chats) ? b.chats : [];
+        if (b?.all !== true && !chats.length) return sendJson(r.res, 400, { error: "Say all: true, or name the chats: [{ id, on }]." });
+        if (chats.some((/** @type {any} */ c) => typeof c?.id !== "string" || ![true, false, null].includes(c.on)))
+          return sendJson(r.res, 400, { error: "Each chat is { id, on }, on true, false or null." });
+        return sendJson(r.res, 200, native().useOrderIn({ all: b.all === true, chats }));
+      }),
     ],
     [
       "GET",

@@ -377,7 +377,6 @@ export function createEffortControl(cb = {}, o = {}) {
       f.thinking ? thinkingSection() : null,
       f.codexSpeed ? codexSection(f) : f.speed ? speedSection() : null,
       f.window ? windowSection() : null,
-      running ? h("div", { class: "tp-running", role: "note", "data-key": "running" }, h("span", { class: "tp-running-ic", html: ICONS.arrowRightLeft }), running) : null,
       o.foot === false ? null : h("div", { class: "tp-foot", "data-key": "foot" },
         h("span", { class: "tp-foot-note", title: "Where the reasoning level in force comes from" }, footWords(note)),
         h("button", {
@@ -428,12 +427,10 @@ export function createEffortControl(cb = {}, o = {}) {
     },
     /** Whose tuning the control is showing (the session's, "from the model name"), for its title. */
     setNote: (n) => { note = n || null; paint(); },
-    /** A turn runs in the chat: what it runs on and when a change tuned here reaches it (the owner's of 12-05), on the
-     *  chip's title and over the popover's foot; none with null. The chip itself names the setting. */
+    /** When a change tuned here reaches the running turn, on the chip's title; none with null. */
     setRunning: (line) => {
       running = line || null;
       paint();
-      if (pop?.d.el.isConnected) pop.draw();
     },
     open,
     /**

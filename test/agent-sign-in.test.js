@@ -576,10 +576,10 @@ describe("the picker offers no agent nobody is signed in to (ui/lib/accounts.js 
       body.querySelector(".mp-row").dispatch("click");
       return names;
     };
-    assert.deepEqual(tabs(), ["api", "cur", "fresh"]);
+    assert.deepEqual(tabs(), ["cur", "fresh", "Providers"]);
     assert.deepEqual([s.matches("flash"), s.matches("glm")], [false, true]);
     s.setAccounts([row("cur", account(who("Ada Lovelace", "dev@example.com"))), row("gem", account(who("Google account", "dev@example.com"))), row("gone", null, false), row("fresh", null)]);
-    assert.deepEqual(tabs(), ["api", "cur", "gem", "fresh"]);
+    assert.deepEqual(tabs(), ["cur", "gem", "fresh", "Providers"]);
   });
 
   // (fails before: yes — a fresh start chose the catalogue's first model, a signed-out agent's among them)

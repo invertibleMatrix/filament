@@ -13,6 +13,7 @@ import { WORDS } from "../lib/words.js";
 import { menu as openMenu, popover } from "../lib/ui.js";
 import { effortChip, workerSpeedChip } from "../lib/effort-chip.js";
 import { ICONS } from "../lib/icons.js";
+import { pill } from "../lib/parts.js";
 import { prettyModel } from "../lib/families.js";
 import { createModelSelect } from "../composer/model.js";
 import {
@@ -190,8 +191,7 @@ export function createPoolChip(io, o = {}) {
       mk("p", { class: "pool-foot" }, io.foot || POOL_FOOT),
       mk("div", { class: "mp-foot" },
         mk("span", { class: "mp-foot-note" }, ""),
-        mk("button", { class: "mp-foot-btn", type: "button", title: io.defaultWords || "Drop this chat's own list: its agents then run on its model, as its main agent does", onclick: () => { draft = stored(); d.close(); io.onUseDefault(); } },
-          mk("span", { class: "mp-foot-ic", html: ICONS.rotateCcw }), "Use the default")));
+        pill(mk, "Use the default", () => { draft = stored(); d.close(); io.onUseDefault(); }, { class: "is-ghost", title: io.defaultWords || "Drop this chat's own list: its agents then run on its model, as its main agent does" })));
     // Drawn before it is placed, and placed again whenever a row or a note changes its height: it hangs over its
     // chip, and would else grow downward across it.
     draw();

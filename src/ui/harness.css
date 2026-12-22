@@ -452,6 +452,8 @@
 *::-webkit-scrollbar-corner { background: transparent; }
 
 * { box-sizing: border-box; }
+/* Hidden is hidden, whatever display a part's own rule gives it. */
+[hidden] { display: none !important; }
 html, body { height: 100dvh; }
 html { color-scheme: dark; }
 html.theme-zai-light { color-scheme: light; }
@@ -599,11 +601,14 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .c-diff:not(:has(.zc-diff-add, .zc-diff-del)) { display: none; }
 .c-mid { flex: 1 1 auto; display: flex; justify-content: center; min-width: max-content; }
 @media (max-width: 480px) {
-  .c-bar:not(.crumb-away) { height: auto; min-height: var(--bar-h); }
-  .c-bar:not(.crumb-away) .c-left { flex-wrap: wrap; row-gap: 2px; padding-block: 4px; }
-  .c-bar:not(.crumb-away) .c-mid { order: 1; flex: 1 0 100%; min-width: 0; justify-content: safe center; overflow-x: auto; }
+  .c-bar:not(.crumb-away) { container-name: conv-bar hdr-left; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; height: auto; min-height: var(--bar-h); padding: 4px 8px; }
+  .c-bar:not(.crumb-away) .c-left { display: contents; }
+  .c-bar:not(.crumb-away) .c-crumb { flex: 1 1 0; }
+  .c-bar:not(.crumb-away) .c-right { order: 1; flex: none; padding: 0; }
+  .c-bar:not(.crumb-away) .c-mid { order: 2; flex: 1 0 100%; min-width: 0; justify-content: safe center; overflow-x: auto; }
   .c-bar .ws-chip { max-width: 45%; }
 }
+@media (max-width: 360px) { .c-bar:not(.crumb-away) .c-crumb > :is(.ws-chip, .c-sep) { display: none; } }
 /* The pane buttons: a pane's glyph and name, lit while it shows in front; Layout names how the panes arrange. */
 .hdr-panes, .hdr-layout, .pbtns { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .pbtn {
@@ -2542,7 +2547,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
    it. Every control on the row is a 28px ghost; the row shrinks with its column (the side pane can leave the frame
    500px wide) and never widens it. --- */
 .composer { flex: none; padding: 0 20px; container: composer / inline-size; }
-.composer > :is(.composer-asks, .composer-shell, .composer-strip) { width: 100%; }
+.composer > :is(.composer-asks, .account-stop, .composer-shell, .composer-strip) { width: 100%; }
 .composer-shell {
   position: relative; min-width: 0; max-width: 896px; margin: 0 auto;
   display: flex; flex-direction: column; gap: 8px; padding: 12px 10px 10px 12px;
@@ -4333,11 +4338,20 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 }
 .tool-note.sub-report { display: flex; align-items: baseline; gap: 8px; }
 .tool-note.sub-report .subagent-open { margin-left: 0; }
-.check-result { flex-wrap: wrap; }
-.check-result details { min-width: 0; max-width: 100%; }
-.check-result details[open] { flex: 0 0 100%; }
-.check-result summary { cursor: pointer; color: var(--color-sys-blue-text); }
-.check-result pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* What Filament did between the messages: a worker started, a check it ran and its output. */
+.sub-note { margin: 4px 0 14px; }
+.sub-note-ic { flex: none; width: 14px; text-align: center; }
+.sub-note-ic svg { width: 13px; height: 13px; vertical-align: -2px; }
+.check-result.is-ok .sub-note-ic { color: var(--aq-green-text); }
+.check-result.is-warn .sub-note-ic { color: var(--aq-needs-text); }
+.check-result.is-bad .sub-note-ic { color: var(--aq-red-text); }
+.check-result.is-bad { border-color: color-mix(in oklab, var(--color-sys-red) 40%, transparent); }
+details.check-result { display: block; }
+.check-result summary { display: flex; align-items: flex-start; gap: 8px; list-style: none; cursor: pointer; }
+.check-result summary::-webkit-details-marker { display: none; }
+.check-output { flex: none; font-size: var(--text-ui-sm); text-decoration: underline; text-underline-offset: 2px; }
+.check-result summary:hover .check-output { color: var(--aq-label); }
+.check-result pre { max-height: 40vh; margin: 8px 0 2px; overflow: auto; font-size: calc(var(--ui-font-size) - 2.5px); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* The developer's own sub-agents in the transcript: sent off (↗), and back (✓, or ! when it did not finish). */
 .tool-note.sub-mark { display: flex; align-items: baseline; gap: 8px; }

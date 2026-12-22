@@ -424,14 +424,21 @@ describe("native sessions: the service", () => {
       routes: [{ match: "large", upstream: "first" }, { match: "small", upstream: "local" }] };
     const read = () => ({ cfg, families: [], account: () => null, problem: () => null, now: now() });
     let held = true;
-    const fallback = createFallback({ read, wall: (id) => id === "first" && held ? { why: "Limit", until: now() + 10 } : null });
+    const until = Date.now() + 3_600_000;
+    const fallback = createFallback({ read, wall: (id) => id === "first" && held ? { why: "Limit", until, spent: true } : null });
     const s = createSessions({ ...deps(pipe), config: { get: () => cfg }, fallback });
     const { id } = s.create({ cwd: folder, model: "large", settings: { model: { fallbackOrder: true, effort: "high", window: 32000 } } });
     const turn = (extra = {}) => s.turn(id, { content: "go", stream: false, ...extra }, fakeReq(), new FakeRes());
     const preview = await s.previewFallback(id);
     assert.equal(preview?.row?.model, "small");
     assert.equal(archive.getChain(id).model, "large");
-    await assert.rejects(turn(), (e) => e.status === 409 && e.extra?.fallbackQuestion?.next?.model === "small");
+    assert.deepEqual(preview.out, [{ upstream: "first", model: "large", until }], "who ran out, and until when");
+    assert.deepEqual([preview.lastTurn, preview.cost], [null, null], "no turn yet, and no price known");
+    await assert.rejects(turn(), (/** @type {any} */ e) => {
+      const q = e.extra?.fallbackQuestion;
+      assert.deepEqual([e.status, q?.next?.model, q?.until, q?.out], [409, "small", until, preview.out]);
+      return true;
+    });
     assert.equal(pipe.calls.length, 0);
     assert.equal(archive.getChain(id).meta.fallback, undefined);
     await assert.rejects(turn({ fallback: { model: "wrong" } }), /changed/);
@@ -439,6 +446,9 @@ describe("native sessions: the service", () => {
     assert.equal(pipe.calls[0].pre.body.model, "small-low");
     assert.equal(archive.chainSettings(id).model.window, undefined);
     assert.equal(archive.getChain(id).meta.fallback.from.name, "large");
+    assert.deepEqual(archive.getChain(id).meta.fallback.home, { upstream: "first", until });
+    const { fallbackActive } = s.settingsOf(id);
+    assert.deepEqual([fallbackActive?.model, fallbackActive?.back], ["small", { upstream: "first", until }], "where it runs now, and where it goes back to");
     const fork = archive.forkChain(id, { atTurn: 1, key: "n:fallback-fork" });
     assert.equal(archive.chainSettings(fork.id).model.name, "large");
     assert.equal(archive.getChain(fork.id).model, "large");

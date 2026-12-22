@@ -9,6 +9,9 @@ const count = (n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 
 /** @param {unknown} n */
 const measure = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : null;
 
+/** The systems a machine's card names, in Node's words for them. */
+const SYSTEMS = new Set(["win32", "darwin", "linux"]);
+
 /**
  * Now reads at ten-second intervals. Past three of them, its counts no longer describe this machine.
  * A peer from before the models list marked who answers cannot report how many answer.
@@ -23,9 +26,11 @@ export function machineSummary({ activity, caps, models }, now) {
   const totalBytes = count(caps?.memory?.totalBytes);
   const free = count(caps?.memory?.freeBytes);
   const gpus = Array.isArray(caps?.gpus) ? caps.gpus.length : null;
+  const agents = Array.isArray(caps?.codingAgents) ? caps.codingAgents.filter((/** @type {any} */ n) => typeof n === "string" && n).slice(0, 8).map((/** @type {string} */ n) => n.slice(0, 40)) : null;
   /** @type {any[] | null} */
   const rows = Array.isArray(models?.models) ? models.models : null;
   return {
+    system: SYSTEMS.has(caps?.platform) ? /** @type {string} */ (caps.platform) : null, agents,
     activity: at !== null && at <= now && now - at <= 30000 && works !== null && needs !== null ? { at, works, needs } : null,
     resources: cpus || totalBytes || gpus !== null ? {
       cpus, busyPercent: busy !== null && busy <= 100 ? busy : null, load1: measure(caps?.cpu?.load1),

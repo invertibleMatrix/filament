@@ -664,6 +664,7 @@ export const COMMANDS = [
       "filament fallback move <row> <to> | remove <row>       count from 1",
       "filament fallback set <rows-json>            replace the list with a JSON array of rows",
       "filament fallback then next|ask | paid <connection> skip|ask | back on|off | continue on|off",
+      "filament fallback chats                      count the chats on one connection alone; --yes puts them on the order",
       "Changes are previews until you repeat with --yes. They never grant payment.",
     ].join("\n"),
     async run(r) { return fallbackOrder((await ready(r)).ctx, r.words); },

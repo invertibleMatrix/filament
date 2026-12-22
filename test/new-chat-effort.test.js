@@ -69,7 +69,7 @@ test("a new chat starts on the Fallback order, keeps it through a model pick, an
   const b = box({ effort: "high" });
   const page = /** @type {any} */ (doc.document.body);
   b.c.setFamilies([{ ...FAMILIES[0], codingAgent: true }]);
-  const row = { upstream: "a", agent: "claude-code", agentName: "Claude Code", label: "Home", account: null };
+  const row = { upstream: "a", agent: "claude-code", agentName: "Claude Code", label: "Home", added: true, account: null };
   const priority = { policy: { order: ["a", "b"] }, askHandoff: false };
   b.c.setAccounts(/** @type {any} */ ([{ ...row, priority }, { ...row, upstream: "b", label: "Office", priority }]));
   assert.equal(b.now().body.settings, undefined, "untouched: the server puts it on the order");
@@ -79,12 +79,11 @@ test("a new chat starts on the Fallback order, keeps it through a model pick, an
   assert.match(pick.textContent, /Fallback order/);
   pick.dispatch("click");
   await settledOrder();
-  const sheet = page.querySelector(".zc-dialog");
-  assert.match(sheet.textContent, /Home → Office/);
-  sheet.querySelector(".fb-pin").dispatch("click");
+  const menu = page.querySelector(".fb-pinmenu");
+  assert.match(menu.textContent, /Home → Office/);
+  menu.querySelector(".fb-pin").dispatch("click");
   await settledOrder();
   assert.deepEqual(b.now().body.settings?.model, { fallbackOrder: true });
-  assert.match(page.querySelector(".model-name").textContent, /Automatic/);
   b.chat.meta = "orchestrator";
   b.chat.metaPinsModel = true;
   assert.equal(b.now().body.model, "", "an orchestrator's chat keeps its card's list");
@@ -97,10 +96,9 @@ test("a new chat starts on the Fallback order, keeps it through a model pick, an
   page.querySelector(".mp-account").dispatch("click");
   await settledOrder();
   const buttons = page.querySelectorAll(".fb-pin");
-  buttons.find((/** @type {any} */ button) => button.textContent === "Only Home").dispatch("click");
+  buttons.find((/** @type {any} */ button) => button.textContent.startsWith("Only Claude Code · Home")).dispatch("click");
   await new Promise((done) => setImmediate(done));
   assert.deepEqual(b.now().body.settings?.model, { fallbackOrder: false });
-  assert.doesNotMatch(page.querySelector(".model-name").textContent, /Automatic/);
   b.c.openModel();
   page.querySelector(".mp-row").dispatch("click");
   assert.deepEqual(b.now().body.settings?.model, { fallbackOrder: false }, "and one account alone likewise");
@@ -130,23 +128,19 @@ test("an exhausted order can be saved for later, but a stale preview cannot chan
     priority: { policy: { order: ["a"] }, askHandoff: false } }]));
   b.c.openModel();
   page.querySelector(".mp-account").dispatch("click");
-  const sheet = page.querySelector(".zc-dialog");
+  const menu = page.querySelector(".fb-pinmenu");
   await settledOrder();
-  const use = () => sheet.querySelector(".fb-pin");
+  const use = () => menu.querySelector(".fb-pin");
   use().dispatch("click");
-  await new Promise((done) => setImmediate(done));
-  assert.match(sheet.textContent, /settings changed/);
+  await settledOrder();
+  assert.match(menu.querySelector(".fb-error").textContent, /settings changed/);
   assert.equal(b.now().body.settings, undefined, "as it starts");
   stale = false;
-  const again = sheet.querySelectorAll("button").find((/** @type {any} */ btn) => btn.textContent === "Check again");
-  again.dispatch("click");
-  await new Promise((done) => setImmediate(done));
-  assert.match(sheet.textContent, /Plan exhausted/);
   const before = checks;
   use().dispatch("click");
-  again.dispatch("click");
-  await new Promise((done) => setImmediate(done));
-  assert.equal(checks, before + 1);
+  use().dispatch("click");
+  await settledOrder();
+  assert.equal(checks, before + 1, "one press, one check");
   assert.deepEqual(b.now().body.settings?.model, { fallbackOrder: true });
 });
 
@@ -186,17 +180,18 @@ test("a saved chat can preview the order, end Automatic or reject an edit opened
   c.setSessionView({ settings: { effective: { model }, orderAgent: "claude-code" } }, true);
   const open = () => {
     c.openModel();
+    // A menu left open is closed by the first press.
+    if (!page.querySelector(".mp-account")) c.openModel();
     page.querySelector(".mp-account").dispatch("click");
-    return page.querySelector(".zc-dialog");
+    return page.querySelector(".fb-pinmenu");
   };
-  const sheet = open();
+  const menu = open();
   assert.equal(model.accountRecovery, true);
   await new Promise((done) => setImmediate(done));
   assert.deepEqual(reads, [["/api/account-priorities/claude-code/preview", { session: "saved", model: "a/opus", was: priority.policy }]]);
-  assert.match(sheet.textContent, /Next turn · Office/);
-  assert.match(sheet.textContent, /Plan spent/);
+  assert.match(menu.textContent, /Home → Office/);
   assert.equal(writes.length, 0);
-  sheet.querySelectorAll(".fb-pin")[1].dispatch("click");
+  menu.querySelectorAll(".fb-pin")[1].dispatch("click");
   await new Promise((done) => setImmediate(done));
   assert.deepEqual(writes, [{ patch: { model: { fallbackOrder: false } }, unset: ["model.accountRecovery"] }]);
   const next = open();
@@ -205,15 +200,14 @@ test("a saved chat can preview the order, end Automatic or reject an edit opened
   next.querySelector(".fb-pin").dispatch("click");
   await new Promise((done) => setImmediate(done));
   assert.equal(writes.length, 1);
-  assert.match(next.textContent, /chat or model changed/);
-  next.querySelector(".zc-dialog-x").dispatch("click");
+  assert.match(next.querySelector(".fb-error").textContent, /chat or its model changed/);
   const stale = open();
   c.setAccounts(/** @type {any} */ (accounts.map((a) => ({ ...a, priority: { ...priority, policy: { order: ["b"] } } }))));
   await settledOrder();
   stale.querySelector(".fb-pin").dispatch("click");
   await new Promise((done) => setImmediate(done));
   assert.equal(writes.length, 1, "an order changed while the picker was open needs review");
-  assert.match(stale.textContent, /chat or model changed/);
+  assert.match(stale.querySelector(".fb-error").textContent, /chat or its model changed/);
 });
 
 describe("a new chat's effort (x84)", () => {

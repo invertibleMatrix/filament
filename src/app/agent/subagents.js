@@ -1000,6 +1000,8 @@ const actedBy = (sa, e) => {
  * @property {string} description
  * @property {number} at
  * @property {string} [model]
+ * @property {string} [account]  a worker's: the login it started on, and `history`, where Codex keeps it
+ * @property {string | null} [history]
  * @property {string} [view]
  * @property {string} [may]  a dispatch's: what it may do (agent-cards.js CARD_MAY)
  * @property {boolean} [memory]
@@ -4460,8 +4462,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (choice.state === "started" && choice.agent) {
         const where = choice.history === "separate" ? " · private history" : choice.history === "shared" ? " · shared history" : "";
         const role = choice.kind.charAt(0).toUpperCase() + choice.kind.slice(1);
-        receipt(choice.chainId, { event: "worker", agentId: choice.agent, exchange: 0, at: now(),
-          description: `${role} started on ${choice.account} · ${choice.model}${where}` });
+        const account = choice.history && choice.account !== "Codex" ? `Codex · ${choice.account}` : choice.account;
+        receipt(choice.chainId, { event: "worker", agentId: choice.agent, exchange: 0, at: now(), account, model: choice.model, history: choice.history ?? null,
+          description: `${role} started on ${account} · ${choice.model}${where}` });
       }
     },
     tell: ({ chainId, description, state, agent, model, error }) => {

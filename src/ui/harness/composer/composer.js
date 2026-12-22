@@ -36,9 +36,11 @@ import { addressed, askDraft, leadingTags, unknownTagsPast } from "../lib/agent-
 import { BTW_USAGE, btwOf } from "../lib/side.js";
 import { CRAFT_USAGE, craftOf } from "../lib/craft.js";
 import { sourceWords, sourceOfKnob, agentTakesWords, compactionCardOf, steerForkOf } from "../lib/labels.js";
-import { approveFallback, goOnWords, nextWords } from "../lib/account-order.js";
+import { approveFallback } from "../lib/account-order.js";
+import { goOnWords, noneWords, rowNames, stopWords } from "../lib/fallback-words.js";
 import { changePaidUse } from "../lib/paid-use.js";
-import { awayKeys, putAway, paymentExpiry } from "../../lib/accounts.js";
+import { pill } from "../lib/parts.js";
+import { awayKeys, putAway, paymentExpiry, whenWords } from "../../lib/accounts.js";
 import { prefs } from "../prefs.js";
 import { comboOf, composerKeys } from "../shortcuts.js";
 import { WORDS } from "../lib/words.js";
@@ -147,7 +149,6 @@ export function createComposer(host, cb) {
   const model = createModelSelect({
     includeOrchestrators: true,
     accountChoice: () => accountChoice(),
-    automatic: () => !!orderAgent(),
     fallback: () => viewSettings?.fallbackActive || null,
     onPick: (f) => pickFamily(f),
     onUseDefault: () => { markModel(); cb.onSettingChange?.("model.name", null); },
@@ -157,7 +158,10 @@ export function createComposer(host, cb) {
   });
   /** The coding agents' accounts (`setAccounts`): the picker's tabs, and whose maker an agent's own model's tile wears. @type {import("../../lib/accounts.js").AgentRow[]} */
   let accounts = [];
-  const accountName = (/** @type {{ upstream: string }} */ r) => accounts.find((a) => a.upstream === r.upstream)?.label || r.upstream;
+  /** Who rows of the Fallback order are, named beside each other. @param {any[]} rows */
+  const namesOf = (rows) => rowNames({ accounts, models: modelRows, families, rows });
+  /** The rows a stopped send names. @param {any} q */
+  const namesIn = (q) => namesOf([...(q.out?.length ? q.out : [q.ranOut].filter(Boolean)), q.next]);
   const effort = createEffortControl({
     onTune: (want, changed) => { const f = effort.family(); if (f) writeTuning(f, want, changed); },
     onReset: () => resetTuning(),
@@ -603,11 +607,11 @@ export function createComposer(host, cb) {
       ta.focus();
     },
     onContinue: () => drain(),
-    nameOf: accountName,
+    namesOf: namesIn,
     onGoOn: async (q) => {
       const chat = currentChat();
       try {
-        if (q.next.paid && !q.next.allowed && !await approveFallback(q.next)) return;
+        if (q.next.paid && !q.next.allowed && !await approveFallback(q, namesIn(q))) return;
         if (chat === currentChat() && queue.answers(q)) drain(q.confirm);
       } catch (e) {
         cb.onToast?.(e instanceof Error ? e.message : String(e));
@@ -1132,7 +1136,7 @@ export function createComposer(host, cb) {
     sessionMain.classList.toggle("hidden", !hasSession);
     const s = view?.settings || {};
     viewSettings = hasSession ? s : null;
-    paintPaid();
+    paintFallback();
     paintAccountStop();
     if (!hasSession) {
       model.setMeta(currentChat()?.meta || null);
@@ -1318,7 +1322,7 @@ export function createComposer(host, cb) {
     readOnlyBar.classList.toggle("hidden", !readOnly || off);
     ta.setAttribute("contenteditable", off ? "false" : "true");
     ta.setAttribute("aria-readonly", off ? "true" : "false");
-    for (const el of [addBtn, mode.el, model.el, effort.el, paid, sendBtn, modBtn, forceBtn, stopBtn]) el.style.display = off ? "none" : "";
+    for (const el of [addBtn, mode.el, model.el, effort.el, backChip, paid, sendBtn, modBtn, forceBtn, stopBtn]) el.style.display = off ? "none" : "";
     paintPlaceholder();
     paintSendWords();
   };
@@ -1377,36 +1381,51 @@ export function createComposer(host, cb) {
   let planNotice = null;
   /** The notices put away, oldest first. */
   const away = () => awayKeys(store.get(PLAN_AWAY_KEY));
-  const paid = h("button", { type: "button", class: "ghost sm fallback-paid hidden", "data-writes": "", onclick: async () => {
+  // Where a chat went on by itself: when it goes back, and how long paid use there lasts, beside the model's chip.
+  const backChip = h("span", { class: "pt-chip fallback-back hidden" });
+  const paid = h("button", { type: "button", class: "pt-chip is-amber fallback-paid hidden", "data-writes": "", onclick: async () => {
     const active = viewSettings?.fallbackActive;
     if (!active?.payment || paid.disabled || shut() || readOnly) return;
     paid.disabled = true;
     try {
-      const row = { upstream: active.upstream, label: active.upstream, priority: { payment: active.payment } };
-      const revoked = await changePaidUse(/** @type {import("../../lib/accounts.js").AgentRow} */ (row), true, {});
+      const row = { upstream: active.upstream, label: namesOf([active]).full(active), priority: { payment: active.payment } };
+      const revoked = await changePaidUse(/** @type {import("../../lib/accounts.js").AgentRow} */ (/** @type {unknown} */ (row)), true, {});
       if (revoked) {
         cb.onToast?.(revoked.note);
         if (viewSettings?.fallbackActive?.upstream === active.upstream) viewSettings.fallbackActive.payment = null;
-        paintPaid();
+        paintFallback();
       }
     } catch (e) { cb.onToast?.(e instanceof Error ? e.message : String(e)); }
     finally { paid.disabled = false; }
   } });
-  let paidTimer;
-  function paintPaid() {
-    clearTimeout(paidTimer);
+  let fallbackTimer;
+  function paintFallback() {
+    clearTimeout(fallbackTimer);
     const now = Date.now();
     const active = viewSettings?.fallbackActive;
+    const back = active?.back?.until > now ? active.back : null;
+    backChip.classList.toggle("hidden", !back);
+    if (back) {
+      const names = namesOf([back]);
+      backChip.textContent = `back on ${names.short(back)} at ${whenWords(back.until, now)}`;
+      backChip.title = `The chat goes back to ${names.full(back)} at the start of its next turn once it has room`;
+    }
     const until = paymentExpiry(active?.payment, now);
-    const left = until ? until - now : 0;
-    paid.classList.toggle("hidden", left <= 0 || readOnly);
-    if (left <= 0 || readOnly) return;
-    paid.textContent = `Paid · ${Math.ceil(left / 60000)} min · Revoke`;
-    paid.title = `Revoke paid use on ${active.upstream} for all chats`;
-    paidTimer = setTimeout(paintPaid, Math.min(left, 60000));
+    const left = until && !readOnly ? Math.max(0, until - now) : 0;
+    paid.classList.toggle("hidden", !left);
+    if (left) {
+      paid.textContent = `Paid use · ${Math.ceil(left / 60000)} min left · Revoke`;
+      paid.title = `Revoke paid use on ${namesOf([active]).full(active)} for all chats`;
+    }
+    bar.classList.toggle("has-chips", !!(left || back));
+    const again = Math.min(...[left, back ? back.until - now : 0].filter(Boolean), 60000);
+    if (left || back) fallbackTimer = setTimeout(paintFallback, again);
   }
-  const accountWords = h("span", { class: "plan-words" });
-  const goOn = h("button", { class: "plan-more fallback-go", type: "button", onclick: async () => {
+  // A send the Fallback order stopped: what ran out, what comes next, and what the person can do. Its message is back
+  // in the box.
+  const stopTitle = h("b", {});
+  const stopHow = h("div", { class: "pt-d" });
+  const goOn = pill(h, "Go on", async () => {
     const chat = currentChat();
     const q = chat?.accountStop;
     const same = () => {
@@ -1417,34 +1436,50 @@ export function createComposer(host, cb) {
     if (!q?.confirm || !same()) return;
     goOn.setAttribute("disabled", "");
     try {
-      if (q.next.paid && !q.next.allowed && !await approveFallback(q.next)) return;
+      if (q.next.paid && !q.next.allowed && !await approveFallback(q, namesIn(q))) return;
       if (same()) send("normal", true, false, "click", q.confirm);
     } catch (e) {
       cb.onToast?.(e instanceof Error ? e.message : String(e));
     } finally { goOn.removeAttribute("disabled"); }
-  } });
-  const accountBar = h("div", { class: "account-stop plan-bar hidden", role: "status" },
-    accountWords, goOn,
-    h("button", { class: "plan-more review-accounts", type: "button", onclick: () => model.openAccounts() }, "Review accounts…"),
-    h("button", { class: "plan-more choose-model", type: "button", onclick: () => model.open() }, "Pick model…"),
-    h("button", { class: "plan-more wait-account", type: "button", title: "Keep the draft until you send it",
-      onclick: () => {
-        const chat = currentChat();
-        if (chat) chat.accountStop = false;
-        paintAccountStop();
-        ta.focus();
-      } }, "Wait"));
+  }, { class: "fallback-go" });
+  const letStopGo = () => {
+    const chat = currentChat();
+    if (chat) chat.accountStop = false;
+    paintAccountStop();
+    ta.focus();
+  };
+  const wait = pill(h, "Wait", letStopGo, { class: "is-outline wait-account", title: "Your message stays in the box until you send it" });
+  const accountBar = h("div", { class: "account-stop pt-strip is-needs hidden", role: "status" },
+    h("span", { class: "pt-strip-ic", "aria-hidden": "true", html: ICONS.clock3 }),
+    h("div", { class: "pt-grow" }, stopTitle, stopHow,
+      h("div", { class: "pt-acts" }, goOn, wait,
+        pill(h, "Pick a model…", () => model.open(), { class: "is-ghost choose-model" }),
+        pill(h, "Edit order…", () => model.openAccounts(), { class: "is-ghost review-accounts" }))),
+    h("button", { class: "pt-x", type: "button", title: "Put this away. Your message stays in the box", "aria-label": "Put this away", html: ICONS.x, onclick: letStopGo }));
+  /** The stop whose Wait was given the focus: once each, so that a second Enter waits rather than sends. @type {any} */
+  let stopSeen = null;
   const paintAccountStop = () => {
-    const stopped = currentChat()?.accountStop && effModel()?.fallbackOrder === true && !shut() && !readOnly;
-    accountBar.classList.toggle("hidden", !stopped);
-    if (!stopped) return;
-    const q = currentChat().accountStop;
-    goOn.hidden = !q.next || q.text !== ta.value.trim() || q.files.length !== atts.list().length ||
-      atts.list().some((file, i) => file !== q.files[i]);
-    if (q.next) goOn.textContent = goOnWords(q, accountName);
-    const words = (q.next ? nextWords(q, accountName) + (goOn.hidden ? " Send the changed draft to check again." : "") :
-      "No eligible account. Your draft is here until you send it.") + (atts.list().length ? " Files stay in this tab until reload." : "");
-    if (accountWords.textContent !== words) accountWords.textContent = words;
+    const chat = currentChat();
+    const q = effModel()?.fallbackOrder === true && !shut() && !readOnly ? chat?.accountStop : null;
+    accountBar.classList.toggle("hidden", !q);
+    if (!q) { stopSeen = null; return; }
+    const now = Date.now();
+    const files = atts.list();
+    const same = !q.next || (q.text === ta.value.trim() && q.files.length === files.length && files.every((file, i) => file === q.files[i]));
+    const agent = orderAgent();
+    const out = q.out || accounts.filter((r) => r.agent === agent && r.account?.spent).map((r) => ({ upstream: r.upstream, until: r.account?.freeAt }));
+    const said = q.next ? { ...stopWords(q, namesIn(q), now), until: q.until } : { ...noneWords(out, namesOf(out), now), next: "" };
+    const { until } = said;
+    goOn.hidden = !q.next || !same;
+    if (q.next) goOn.textContent = goOnWords(q, namesIn(q));
+    wait.textContent = until > now ? `Wait for ${whenWords(until, now)}` : "Wait";
+    const how = [said.how, same ? "" : "Send the changed message to check again.", files.length ? "Its files stay in this tab until a reload." : ""].filter(Boolean).join(" ");
+    if (stopTitle.textContent !== said.title) stopTitle.textContent = said.title;
+    stopHow.replaceChildren(...(said.next ? ["Next in your order: ", h("b", {}, said.next), `. ${how}`] : [how]));
+    if (stopSeen !== q && same && ta.value.trim()) {
+      stopSeen = q;
+      if (document.activeElement === ta) wait.focus();
+    }
   };
   const planWords = h("span", { class: "plan-words" });
   const planBar = h("div", { class: "plan-bar hidden", role: "status" },
@@ -1498,9 +1533,10 @@ export function createComposer(host, cb) {
     mode.el,
     h("span", { class: "grow" }),
     barSlot,
-    paid,
     model.el,
     effort.el,
+    backChip,
+    paid,
     sendBtn,
     modBtn,
     forceBtn,
@@ -1511,7 +1547,6 @@ export function createComposer(host, cb) {
     thereBar,
     keptBar,
     readOnlyBar,
-    accountBar,
     planBar,
     ask.el,
     over.el,
@@ -1533,7 +1568,7 @@ export function createComposer(host, cb) {
   // What waits for the developer — the session's pause, a worker's question — stands over the box,
   // in whichever view shows (HarnessV3-Views V3); the app mounts the dock's decisions here.
   const asksSlot = h("div", { class: "composer-asks" });
-  host.append(h("div", { class: "composer" }, asksSlot, shell, strip));
+  host.append(h("div", { class: "composer" }, asksSlot, accountBar, shell, strip));
 
   return {
     setLive,
@@ -1543,6 +1578,8 @@ export function createComposer(host, cb) {
     slots: { bar: barSlot, strip: stripSlot, meters: metersSlot },
     /** Where the dock's decisions stand, over the box. */
     asks: asksSlot,
+    /** Who rows of the Fallback order are (fallback-words.js `rowNames`), for the line where a chat went on by itself. */
+    namesOf,
     /** Where the chat's status capsule stands: first in the strip under the box. */
     status: statusSlot,
     /** Where the place chip and its branch's count stand: after Overview's button, before the widgets. */
@@ -1749,7 +1786,7 @@ export function createComposer(host, cb) {
       markModel();
     },
     /** The coding agents' accounts (HarnessV3-ACP AC3-6): the picker's agents' tabs carry their plans. @param {import("../../lib/accounts.js").AgentRow[]} rows */
-    setAccounts(rows) { accounts = Array.isArray(rows) ? rows : []; model.setAccounts(rows); },
+    setAccounts(rows) { accounts = Array.isArray(rows) ? rows : []; model.setAccounts(rows); paintFallback(); paintAccountStop(); },
     /** The machines whose models this Filament keeps (model.js `machinesOf`): the picker's tab for each, listed or not yet. @param {ReturnType<typeof import("./model.js").machinesOf>} list */
     setMachines(list) { model.setMachines(list); },
     /** The plan's notice over the box, or none (`noticeOf` in lib/accounts.js): shown unless put away in this browser. @param {{ key: string, tone: "warn" | "error", text: string } | null} n */

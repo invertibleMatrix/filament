@@ -102,34 +102,34 @@ describe("what the pickers say while a turn runs", () => {
   // (fails before: yes — the Product review of 12-14: "this turn goes on on Claude Opus 5.5 to its end")
   test("a change made: at the next step once chosen, else from the next turn, the card's step offered while unanswered", () => {
     const runs = "claude-opus-5-5";
-    assert.equal(switchRunsLine({ runs, sw: sw(EFFORT) }), "You changed the effort from High to Low: this turn finishes on Claude Opus 5.5, and the next turn takes the change. Choose its next step on the card over the box to switch sooner.");
-    assert.equal(switchRunsLine({ runs, sw: sw({ ...EFFORT, follows: true }) }), "You changed the effort from High to Low: this turn takes it at its next step.");
-    assert.equal(switchRunsLine({ runs, sw: sw({ ...EFFORT, follows: false }) }), "You changed the effort from High to Low: this turn finishes on Claude Opus 5.5, and the next turn takes the change.");
+    assert.equal(switchRunsLine({ runs, sw: sw(EFFORT) }), "You changed the effort from High to Low: it applies from the next turn. The card over the box can move it sooner.");
+    assert.equal(switchRunsLine({ runs, sw: sw({ ...EFFORT, follows: true }) }), "You changed the effort from High to Low: it applies at this turn's next step.");
+    assert.equal(switchRunsLine({ runs, sw: sw({ ...EFFORT, follows: false }) }), "You changed the effort from High to Low: it applies from the next turn.");
     for (const why of [{ stays: "cc-a takes a change of its model or effort at its next turn" }, { cannot: "its provider refused" }, { problem: "no route takes it" }]) {
-      assert.equal(switchRunsLine({ runs, sw: sw({ ...EFFORT, follows: true, ...why }) }), "You changed the effort from High to Low: this turn finishes on Claude Opus 5.5, and the next turn takes the change.", `none at its step: ${JSON.stringify(why)}`);
-      assert.equal(switchRunsLine({ runs, sw: sw({ ...EFFORT, ...why }) }), "You changed the effort from High to Low: this turn finishes on Claude Opus 5.5, and the next turn takes the change.", `unanswered, none at its step to offer: ${JSON.stringify(why)}`);
+      assert.equal(switchRunsLine({ runs, sw: sw({ ...EFFORT, follows: true, ...why }) }), "You changed the effort from High to Low: it applies from the next turn.", `none at its step: ${JSON.stringify(why)}`);
+      assert.equal(switchRunsLine({ runs, sw: sw({ ...EFFORT, ...why }) }), "You changed the effort from High to Low: it applies from the next turn.", `unanswered, none at its step to offer: ${JSON.stringify(why)}`);
     }
   });
 
   test("a move to another engine: the turn ends at its next step once chosen, else runs to its end", () => {
     const runs = "claude-opus-5-5";
-    assert.equal(switchRunsLine({ runs, sw: sw({ ...ENGINE, follows: true }) }), "You changed the model from Claude Opus 5.5 to Claude Sonnet 5.5: this turn ends at its next step, and the next starts there.");
-    assert.equal(switchRunsLine({ runs, sw: sw(ENGINE) }), "You changed the model from Claude Opus 5.5 to Claude Sonnet 5.5: this turn finishes on Claude Opus 5.5, and the next turn takes the change. Choose its next step on the card over the box to move sooner.");
+    assert.equal(switchRunsLine({ runs, sw: sw({ ...ENGINE, follows: true }) }), "You changed the model from Claude Opus 5.5 to Claude Sonnet 5.5: it applies at this turn's next step.");
+    assert.equal(switchRunsLine({ runs, sw: sw(ENGINE) }), "You changed the model from Claude Opus 5.5 to Claude Sonnet 5.5: it applies from the next turn. The card over the box can move it sooner.");
   });
 
   test("the model chip and the tuning chip carry the line on their titles, the chips' faces the setting's", () => {
     const model = createModelSelect({});
     model.set("claude-opus-5-5");
     const plain = model.el.title;
-    model.setRunning("You changed the effort from High to Low: this turn takes it at its next step.");
-    assert.equal(model.el.title, `${plain}\nYou changed the effort from High to Low: this turn takes it at its next step.`);
+    model.setRunning("You changed the effort from High to Low: it applies at this turn's next step.");
+    assert.equal(model.el.title, `${plain}\nYou changed the effort from High to Low: it applies at this turn's next step.`);
     model.setRunning(null);
     assert.equal(model.el.title, plain);
     const tune = createEffortControl({});
     const btn = /** @type {any} */ (tune.el).querySelector(".effort-btn");
     const was = btn.title;
-    tune.setRunning("You changed the effort from High to Low: this turn takes it at its next step.");
-    assert.equal(btn.title, `${was}\nYou changed the effort from High to Low: this turn takes it at its next step.`);
+    tune.setRunning("You changed the effort from High to Low: it applies at this turn's next step.");
+    assert.equal(btn.title, `${was}\nYou changed the effort from High to Low: it applies at this turn's next step.`);
     tune.setRunning(null);
     assert.equal(btn.title, was);
   });
@@ -177,9 +177,9 @@ describe("the composer's figures follow the running turn", () => {
   test("the line reaches both pickers", () => {
     const { c, host } = box();
     c.setModel("brain-model");
-    c.setRunsLine("You changed the effort from High to Low: this turn takes it at its next step.");
-    assert.match(host.querySelector(".model-chip").title, /\nYou changed the effort from High to Low: this turn takes it at its next step\.$/);
-    assert.match(host.querySelector(".effort-btn").title, /\nYou changed the effort from High to Low: this turn takes it at its next step\.$/);
+    c.setRunsLine("You changed the effort from High to Low: it applies at this turn's next step.");
+    assert.match(host.querySelector(".model-chip").title, /\nYou changed the effort from High to Low: it applies at this turn's next step\.$/);
+    assert.match(host.querySelector(".effort-btn").title, /\nYou changed the effort from High to Low: it applies at this turn's next step\.$/);
     c.setRunsLine(null);
     assert.doesNotMatch(host.querySelector(".model-chip").title, /This turn runs/);
   });
@@ -336,7 +336,7 @@ describe("the page: what a running turn runs on, as its run says it", () => {
     c1.live = { runKind: "agent-turn", model: "claude-opus-5-5" };
     c1.switching = { on: ON, pending: EFFORT, move: null };
     app.runMoved();
-    assert.match(String(seen.lines.at(-1)), /^You changed the effort from High to Low: this turn finishes on Claude Opus 5\.5, and the next turn takes the change/);
+    assert.match(String(seen.lines.at(-1)), /^You changed the effort from High to Low: it applies from the next turn\./);
     c1.live = { runKind: null };
     app.paintRunsLine(c1);
     assert.equal(seen.lines.at(-1), null, "its run not known yet");

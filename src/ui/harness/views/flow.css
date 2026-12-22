@@ -43,12 +43,27 @@
 
 /* ---- the steps --------------------------------------------------------------------------------------------------- */
 .fl-steps { display: flex; flex-direction: column; }
-.fl-route { display: flex; overflow-x: auto; align-items: center; gap: 6px; }
-.fl-stop { display: flex; flex: none; align-items: center; gap: 4px; }
-.fl-stop + .fl-stop::before { content: "›"; margin-right: 4px; color: var(--inst-label-2); }
-.fl-stop .inst-btn { white-space: nowrap; }
-.fl-details > summary { font-size: var(--text-ui-caption); color: var(--inst-label-2); cursor: pointer; }
-.fl-details[open] > summary { margin-bottom: 8px; }
+/* A draft over the message box: its steps in one line. */
+.fl-short-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fl-short-head > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fl-short-facts { flex: 1; min-width: 0; overflow: hidden; color: var(--aq-label-3); font-size: var(--text-ui-sm); text-overflow: ellipsis; white-space: nowrap; }
+.fl-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.fl-stop { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.fl-stop + .fl-stop::before { content: "›"; margin-right: 2px; color: var(--aq-label-3); }
+.fl-pill { max-width: 100%; overflow: hidden; padding: 4px 9px; border: 0; border-radius: 8px; background: var(--aq-control); color: var(--aq-label); font: inherit; font-size: var(--text-ui-sm); line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.fl-pill:hover { background: var(--aq-control-hover); }
+.fl-pill.is-miss { background: color-mix(in oklab, var(--color-sys-orange) 14%, transparent); color: var(--aq-needs-text); }
+.fl-pill.is-miss:hover { background: color-mix(in oklab, var(--color-sys-orange) 22%, transparent); }
+.fl-pill:focus-visible { outline: 2px solid var(--color-sys-blue); outline-offset: 2px; }
+.fl-short > :is(.fl-note, .fl-bring) { margin-top: 9px; }
+.fl-start-pair { display: inline-flex; gap: 1px; margin-right: 2px; }
+.fl-start-pair > .fl-start { border-radius: 7px 0 0 7px; }
+.fl-start .pt-kbd { background: rgba(255, 255, 255, .2); color: #fff; }
+.fl-start-pair > .fl-start-more { padding: 0 5px; border-radius: 0 7px 7px 0; }
+.fl-start-more .inst-ic { display: inline-flex; }
+.fl-folded { align-self: flex-start; max-width: 100%; overflow: hidden; }
+.fl-folded b { color: var(--aq-label); font-weight: 600; }
+.fl-folded span { overflow: hidden; text-overflow: ellipsis; }
 .fl-step { display: flex; gap: 10px; min-width: 0; }
 .fl-rail { position: relative; width: 22px; flex: none; display: flex; justify-content: center; }
 .fl-rail::after { content: ""; position: absolute; top: 32px; bottom: -2px; width: 1.5px; background: var(--aq-hairline-strong); }

@@ -436,6 +436,14 @@ export class DailyUsage {
     };
   }
 
+  /** What each upstream's calls cost since a day, in dollars. @param {string} from YYYY-MM-DD @returns {Map<string, number>} */
+  spentSince(from) {
+    const sums = new Map();
+    for (const [day, d] of Object.entries(this.days))
+      if (day >= from) for (const r of Object.values(d.rows)) if (r.cost) sums.set(r.upstream, (sums.get(r.upstream) || 0) + r.cost);
+    return sums;
+  }
+
   /** What is on record, whatever a read asks for: how many days, the first and the last. */
   reach() {
     const keys = Object.keys(this.days).sort();

@@ -828,122 +828,100 @@
 .rset-qr { flex: none; width: 168px; height: 168px; border-radius: 6px; overflow: hidden; border: 1px solid var(--aq-hairline); }
 .rset-qr svg { display: block; width: 100%; height: 100%; }
 .rset-qr-said { margin: 0; max-width: 34ch; font-size: var(--text-ui-sm); color: var(--aq-label); line-height: 1.45; }
-/* Machine map. Each branch meets this computer, with the two directions named beside it. */
-.mmap { --branch: 26px; color: var(--aq-label); font-size: var(--text-ui-sm); overflow-wrap: anywhere; line-height: 1.45; }
-.mmap:focus { outline: none; }
-.settings-body:has(.mnet) { max-width: 1160px; }
-.mnet { container: machines / inline-size; color: var(--aq-label); overflow-wrap: anywhere; }
-.mnet button[aria-pressed="true"] { background: var(--aq-tint); color: var(--aq-accent); }
-.mnet > .mmap-bar { margin-bottom: 12px; }
-.mnet-body { display: grid; grid-template-columns: minmax(0, 1fr); border-radius: 12px; border: 1px solid var(--aq-hairline); }
-@container machines (min-width: 660px) {
-  .mnet-body:has(.mnet-inspector) { grid-template-columns: minmax(0, 1fr) clamp(290px, 34%, 340px); }
-  .mnet-body .mnet-inspector { border-width: 0 0 0 1px; border-radius: 0 12px 12px 0; }
-}
+/* Machines: this computer and those linked with it on a dotted canvas, a line for each link with what it lets on its
+   middle, or the same as a list; and one link's inspector, beside the canvas or, in a narrow page, over its foot. */
+.settings-main.is-full .settings-body { display: flex; flex-direction: column; max-width: none; min-height: 0; padding: 0; overflow: hidden; }
+.settings-main.is-full .settings-body > .nset { flex: 1; display: flex; flex-direction: column; min-height: 0; margin: 0; }
+.settings-main.is-full .settings-body > .nset > .set-error { padding: 14px 18px; }
+.mnet { position: relative; container: machines / inline-size; flex: 1; display: flex; flex-direction: column; min-height: 0; color: var(--aq-label); font-size: var(--text-ui-caption); line-height: 1.45; }
+.mnet-bar { display: flex; flex: none; align-items: center; gap: 10px; min-height: 48px; padding: 8px 14px; border-bottom: 1px solid var(--aq-hairline); }
+.mnet-title { margin: 0 8px 0 0; font-size: var(--text-ui-base); font-weight: 600; }
+.mnet-checked { color: var(--aq-label-3); font-size: var(--text-ui-sm); white-space: nowrap; }
+.mnet-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.mnet-body:has(.mnet-inspector) { grid-template-columns: minmax(0, 1fr) clamp(300px, 34%, 340px); }
 .mnet-canvas {
-  min-width: 0; container: peers / inline-size; padding: 12px; display: flex; flex-direction: column;
-  background: radial-gradient(var(--aq-hairline-strong) 0.75px, transparent 1px) 0 0 / 20px 20px; border-radius: 12px;
+  position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; container: canvas / inline-size;
+  background: radial-gradient(color-mix(in srgb, var(--aq-label) 9%, transparent) 1px, transparent 1px) 0 0 / 22px 22px var(--aq-ground);
 }
-.mnet-canvas .mmap-note { align-self: flex-start; padding: 4px 8px; font-size: var(--text-ui-xs); border-radius: 10px; background: var(--aq-panel-solid); }
-.mnet-grid { display: grid; flex: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: 48px; margin: 14px 0; }
-.mnet-grid:not(.is-list) { min-height: min(36vh, 300px); }
-.mnet-here, .mnet-pick { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; min-width: 0; }
-.mnet-avatar { grid-row: span 2; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--color-sys-purple); color: white; font-weight: 600; }
-.mnet-local .mnet-avatar { background: var(--color-sys-blue); }
-.mnet-node.is-offline { border-style: dashed; color: var(--aq-label-2); }
-.mnet-node.is-offline .mnet-avatar { background: var(--aq-label-3); }
-.mnet-node:has([aria-expanded="true"]) { outline: 2px solid var(--aq-accent); outline-offset: 2px; }
-.mnet-canvas .mmap-state.is-up::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--color-sys-green); margin-right: 5px; }
-.mnet-peers { display: grid; min-width: 0; gap: 12px; }
-.mnet-node, .mnet-local { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 10px; background: var(--aq-card); border: 1px solid var(--aq-hairline); border-radius: 12px; }
-.mnet-local, .mnet-node:has([aria-expanded="true"]) { border-color: var(--aq-accent); background: color-mix(in oklab, var(--aq-accent) 8%, transparent); }
-.mnet-node::before, .mnet-local::after { content: ""; position: absolute; top: 50%; width: 25px; border-top: 1px solid var(--aq-hairline-strong); }
-.mnet-local::after { left: 100%; }
-.mnet-node::before { right: 100%; }
-.mnet-node::after { content: ""; position: absolute; right: calc(100% + 24px); top: -8px; bottom: -8px; border-left: 1px solid var(--aq-hairline-strong); }
-.mnet-node:first-child::after { top: 50%; }
-.mnet-node:last-child::after { bottom: 50%; }
-.mnet-edge { position: absolute; right: calc(100% + 4px); background: var(--aq-panel-solid); color: var(--aq-label-2); }
-.mnet-pick { flex: 1; row-gap: 3px; padding: 2px; font: inherit; text-align: left; background: transparent; color: inherit; border: none; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
-.mnet-add { flex: none; width: 28px; height: 28px; border: 1px dashed var(--aq-hairline-strong); border-radius: 50%; background: var(--aq-control); color: var(--aq-label); cursor: grab; }
-.mnet-remote { display: inline-block; color: var(--aq-accent); margin: 6px 0 12px; }
-.mnet-pick:hover, .mnet-add:hover { color: var(--aq-accent); }
-.mnet-inspector, .mnet-link { box-sizing: border-box; padding: 16px; background: var(--aq-panel-solid); border: 1px solid var(--aq-hairline); border-radius: 14px; overflow-wrap: anywhere; }
-.mnet-inspector { min-width: 0; display: flex; flex-direction: column; gap: 14px; font-size: var(--text-ui-sm); }
-.mnet-inspector .mmap-bar { flex-wrap: nowrap; }
-.mnet-inspector .mmap-bar strong { min-width: 0; font-size: var(--text-ui-base); }
-.mnet-inspector .rset-way, .mnet-inspector .rset-end { padding: 0; margin: 0; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
-.mnet-inspector .rset-name, .mnet-out strong { text-transform: uppercase; color: var(--aq-label-2); font-weight: 600; font-size: var(--text-ui-xs); letter-spacing: .04em; }
-.mnet-inspector .rset-pills, .mnet-access { display: block; border-radius: 10px; background: var(--aq-card); }
-.mnet-inspector button, .mnet-link button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.mnet-toggle { display: flex; width: 100%; align-items: center; gap: 6px; text-align: left; font: inherit; color: inherit; border: none; background: transparent; padding: 9px 11px; min-height: 37px; cursor: pointer; }
-.mnet-toggle + .mnet-toggle { border-top: 1px solid var(--aq-hairline); }
-.mnet-toggle:not(:disabled):hover { background: var(--aq-control-hover); }
-.mnet-toggle:disabled { cursor: default; color: var(--aq-label-2); }
-.mnet-toggle:disabled .zc-menu-switch { opacity: .6; }
-.mnet-toggle .zc-menu-switch { position: relative; flex: none; right: auto; }
-.mnet-label { flex: 1; min-width: 0; }
-.mnet-label small { display: block; font-size: var(--text-ui-xs); color: var(--aq-label-2); }
-.mnet-in > .mnet-toggle { background: var(--aq-card); border-radius: 10px; margin-top: 6px; }
-.mnet-access { margin-top: 8px; }
-.mnet-access > div, .mnet-access button { width: 100%; padding: 9px 11px; }
-.mnet-access button { border-top: 1px solid var(--aq-hairline); text-align: left; height: auto; }
-.mnet .mnet-inspector > .danger { margin-top: auto; align-self: flex-start; color: var(--color-sys-red-text); }
-.mnet .mnet-access button:not(:disabled) { color: var(--aq-accent); }
-.mnet-inspector .rset-pill-lock { flex: none; }
-.mnet-link::backdrop { background: color-mix(in srgb, var(--aq-shade) 34%, transparent); }
-.mnet-link { margin: auto; color: var(--aq-label); width: min(530px, 100%); min-width: 0; max-height: 90dvh; overflow: auto; }
-.mnet-grid.is-list { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.mnet-grid.is-list :is(.mnet-node, .mnet-local)::after, .mnet-grid.is-list .mnet-node::before { display: none; }
-.mnet-grid.is-list .mnet-edge { position: static; background: transparent; }
-@container peers (min-width: 410px) {
-  .mnet-grid:not(.is-list) { padding-right: 10px; }
-  .mnet-grid:not(.is-list) :is(.mnet-local, .mnet-node) { padding: 12px 19px 12px 11px; }
-  .mnet-grid:not(.is-list) .mnet-add { position: absolute; right: -10px; width: 22px; height: 22px; background: var(--aq-panel-solid); border-style: solid; }
-  .mnet-grid:not(.is-list) .mnet-peers { gap: 38px; }
-  .mnet-node:not(:last-child)::after { bottom: -20px; }
-  .mnet-node:not(:first-child)::after { top: -20px; }
+.mnet-chips { display: flex; flex: none; flex-wrap: wrap; gap: 8px; padding: 12px 14px 0; }
+.mnet-chips .pt-chip { white-space: normal; }
+.mnet-chips .mnet-hint { gap: 5px; }
+.mnet-word { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.mnet-word:hover { color: var(--aq-label); }
+.mnet-stage { position: relative; flex: 1 0 auto; display: grid; align-content: center; padding: 28px 24px 72px; }
+.mnet-grid { display: grid; grid-template-columns: minmax(150px, 220px) minmax(44px, 200px) minmax(150px, 220px); align-items: center; justify-content: center; }
+.mnet-peers { grid-column: 3; display: grid; gap: 44px; min-width: 0; }
+.mnet-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.mnet-links path { fill: none; stroke: var(--aq-label-3); stroke-width: 1.6; }
+.mnet-links path.is-quiet { stroke-dasharray: 5 5; }
+.mnet-links path.is-selected { stroke: var(--color-sys-blue); stroke-width: 2.2; }
+.mnet-pill { position: absolute; translate: -50% -50%; padding: 3px 9px; overflow: hidden; border: 1px solid var(--aq-hairline-strong); border-radius: 999px; background: var(--aq-panel-solid); color: var(--aq-label-2); font-size: calc(var(--ui-font-size) - 2.5px); white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
+.mnet-pill.is-selected { border-color: transparent; background: var(--color-sys-blue); color: var(--color-on-accent); }
+.mnet-local, .mnet-node { position: relative; min-width: 0; border: 1px solid var(--aq-hairline-strong); border-radius: 12px; background: color-mix(in srgb, var(--aq-strip) 96%, transparent); box-shadow: var(--aq-lift); font-size: var(--text-ui-sm); }
+.mnet-local { padding: 10px 12px; border-color: color-mix(in oklab, var(--color-sys-blue) 55%, transparent); background: color-mix(in oklab, var(--color-sys-blue) 9%, var(--aq-strip)); }
+.mnet-node.is-offline { border-style: dashed; box-shadow: none; }
+.mnet-node.is-offline > * { opacity: .62; }
+.mnet-node.is-selected { border-color: var(--color-sys-blue); }
+.mnet-pick { display: block; width: 100%; padding: 10px 12px; border: 0; border-radius: 11px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.mnet-pick:hover { background: var(--aq-control-hover); }
+.mnet-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.mnet-names { min-width: 0; }
+.mnet-names strong { display: block; overflow-wrap: anywhere; font-size: var(--text-ui-caption); font-weight: 650; }
+.mnet-state { display: flex; align-items: center; gap: 6px; color: var(--aq-label-2); font-size: var(--text-ui-sm); }
+.mnet-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--aq-label-3); }
+.mnet-dot.is-up { background: var(--color-sys-green); box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-sys-green) 22%, transparent); }
+.mnet-facts { display: block; margin-top: 7px; color: var(--aq-label-2); line-height: 1.5; }
+.mnet-add { position: absolute; top: 50%; right: -11px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; translate: 0 -50%; border: 1px solid var(--aq-hairline-strong); border-radius: 50%; background: var(--aq-panel-solid); color: var(--aq-label-2); font: inherit; font-size: var(--text-ui-caption); line-height: 1; cursor: grab; }
+.mnet-add:hover { border-color: var(--color-sys-blue); color: var(--aq-blue-text); }
+.mnet-remote { align-self: flex-start; flex: none; margin: 0 14px 12px; color: var(--aq-label-2); font-size: var(--text-ui-sm); }
+.mnet-remote:hover { color: var(--aq-label); }
+.mnet-alone { flex: 1; display: grid; align-content: center; justify-items: center; gap: 8px; padding: 24px; color: var(--aq-label-2); }
+.mnet-alone p { margin: 0; }
+.mnet-list { display: none; flex: 1 0 auto; padding: 12px 14px; }
+.mnet.is-list .mnet-stage, .mnet.is-list .mnet-chips .mnet-hint { display: none; }
+.mnet.is-list .mnet-list { display: block; }
+.mnet-card { max-width: 680px; padding: 11px 12px; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-panel-solid); }
+.mnet-card-head { margin-bottom: 8px; border-radius: 7px; }
+.mnet-row { display: flex; align-items: baseline; gap: 7px; width: 100%; padding: 8px 6px; border: 0; border-top: 1px solid var(--inst-sep); background: none; color: var(--aq-label-2); font: inherit; font-size: calc(var(--ui-font-size) - 1.5px); text-align: left; cursor: pointer; }
+.mnet-row b { color: var(--aq-label); font-weight: 500; }
+.mnet-row:hover { background: var(--aq-control-hover); }
+.mnet-row[aria-expanded="true"] { background: color-mix(in oklab, var(--color-sys-blue) 14%, transparent); }
+.mnet-row-state { color: var(--aq-label-3); white-space: nowrap; }
+.mnet-inspector { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 14px 16px; overflow-y: auto; border-left: 1px solid var(--aq-hairline); background: var(--aq-panel-solid); }
+.harness .mnet-inspector:focus-visible { box-shadow: none; }
+.mnet-inspector-head { display: flex; align-items: center; gap: 8px; }
+.mnet-inspector-head h3 { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: var(--text-ui-base); font-weight: 600; }
+.mnet-inspector .pt-r[title] { cursor: default; }
+.mnet-yes { color: var(--aq-green-text); }
+.mnet-none { color: var(--aq-label-2); }
+.pt-d.mnet-warn { color: var(--aq-needs-text); }
+.mnet-unlink { margin-top: auto; padding-top: 14px; }
+:is(.mnet-pick, .mnet-row, .mnet-add, .mnet-local, .mnet-card-head, .mnet-word):focus-visible { outline: 2px solid var(--color-sys-blue); outline-offset: 2px; }
+@container canvas (width < 500px) { .mnet-pill { display: none; } .mnet-stage { padding-inline: 14px; } }
+@container machines (width < 680px) {
+  .mnet-stage, .mnet-chips .mnet-hint, .mnet-bar .pt-seg, .mnet-checked { display: none; }
+  .mnet-list { display: block; }
+  .mnet-body:has(.mnet-inspector) { grid-template-columns: minmax(0, 1fr); }
+  .mnet-inspector { position: absolute; inset: auto 0 0; z-index: 3; max-height: 82%; padding: 8px 14px max(18px, env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--aq-hairline-strong); border-radius: 16px 16px 0 0; box-shadow: var(--aq-lift); }
+  .mnet-inspector::before { content: ""; flex: none; align-self: center; width: 36px; height: 5px; margin-bottom: 10px; border-radius: 3px; background: var(--aq-hairline-strong); }
 }
-@container peers (width < 410px) {
-  .mnet-grid:not(.is-list) { min-height: 0; }
-  .mnet-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .mnet-node::after, .mnet-node::before, .mnet-local::after { display: none; }
-  .mnet-edge { position: static; background: transparent; }
-}
-@media (max-width: 640px) {
-  .mnet-link { margin: auto auto 0; max-width: 100%; }
-  .mnet-inspector, .mnet-link { border-radius: 16px 16px 0 0; padding: 12px 12px max(12px, env(safe-area-inset-bottom)); }
-  .mnet-inspector::before { content: ""; align-self: center; width: 34px; height: 4px; flex: none; background: var(--aq-hairline-strong); border-radius: 4px; }
-  .mnet-inspector { position: fixed; z-index: 80; inset: auto 0 0; max-height: 80dvh; overflow: auto; box-shadow: var(--aq-lift); }
-}
+@container machines (width < 480px) { .mnet-long, .mnet-row-state { display: none; } }
 
-.mmap-bar, .mmap-name { display: flex; align-items: center; gap: 6px 10px; }
-.mmap-bar { flex-wrap: wrap; justify-content: space-between; }
-.mmap-name { flex: 1 1 135px; min-width: 0; font-weight: 600; }
-.mmap-name span { display: inline-grid; flex: none; color: var(--aq-label-2); }
-.mmap-name svg { width: 17px; height: 17px; }
-.mmap-here { margin: 10px 0; padding: 11px 14px; background: color-mix(in oklab, var(--aq-accent) 8%, transparent); border: 1px solid color-mix(in oklab, var(--aq-accent) 32%, transparent); border-radius: 10px; }
-.mmap-here .mmap-name span { color: var(--aq-accent); }
-.mmap-note, .mmap-state { color: var(--aq-label-2); font-variant-numeric: tabular-nums; }
-.mmap-note { margin-top: 3px; }
-.mmap-state { font-size: var(--text-ui-xs); }
-.mmap-state.is-up { color: var(--color-sys-green-text); }
-.mmap-tree, .mmap-review { list-style: none; padding: 0; margin: 12px 0 0; }
-.mmap-tree { padding-left: calc(var(--branch) + 12px); }
-.mmap-node { position: relative; padding: 10px 12px; border: 1px solid var(--aq-hairline); border-radius: 10px; }
-.mmap-node + .mmap-node { margin-top: 10px; }
-.mmap-node:has(input:checked) { border-color: var(--aq-accent); }
-.mmap-node input { width: 17px; height: 17px; margin: 0; cursor: pointer; accent-color: var(--aq-accent); }
-.mmap-node input:focus-visible { outline: 2px solid var(--aq-accent); outline-offset: 2px; }
-.mmap-tree .mmap-node::before { content: ""; position: absolute; left: calc(-1 * var(--branch)); top: -13px; height: calc(100% + 13px); border-left: 1px solid var(--aq-hairline); }
-.mmap-tree .mmap-node:last-child::before { height: calc(50% + 13px); }
-.mmap-arrow { position: absolute; top: 50%; left: calc(-1 * var(--branch)); transform: translateY(-50%); width: var(--branch); color: var(--aq-label-2); text-align: center; font-size: var(--text-ui-lg); }
-.mmap-actions { margin-top: 14px; }
-.mmap-actions button:last-child { margin-left: auto; }
-@media (max-width: 490px) {
-  .mmap { --branch: 19px; }
-  .mmap-tree { padding-left: 22px; }
-  .mmap-state { order: 3; flex-basis: 100%; }
+.mnet-link { box-sizing: border-box; width: min(520px, calc(100% - 24px)); max-height: 90dvh; margin: auto; padding: 0; overflow: auto; border: 1px solid var(--aq-hairline); border-radius: 14px; background: var(--aq-panel-solid); box-shadow: var(--aq-lift); color: var(--aq-label); font-size: var(--text-ui-caption); line-height: 1.45; }
+.mnet-link::backdrop { background: color-mix(in srgb, var(--aq-shade) 34%, transparent); }
+.mnet-link-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 18px 10px; }
+.mnet-link-head h2 { margin: 0; font-size: var(--text-ui-lg); font-weight: 650; }
+.mnet-link-head p { margin: 3px 0 0; color: var(--aq-label-2); }
+.mnet-link-body { padding: 16px 18px 18px; text-align: center; }
+.mnet-code { font: 600 34px/1.3 var(--mono); letter-spacing: .2em; margin-right: -.2em; user-select: all; }
+.mnet-code + .pt-d { margin-top: 6px; }
+.mnet-code-none { display: grid; place-items: center; min-height: 70px; color: var(--aq-label-2); }
+.mnet-link-body .pt-grp { margin-top: 18px; text-align: left; }
+.mnet-link-to .cset-copy { margin-top: 6px; }
+.mnet-link-to summary { margin-top: 8px; color: var(--aq-label-2); font-size: var(--text-ui-sm); cursor: pointer; }
+.mnet-link-foot { display: flex; align-items: center; gap: 8px; padding: 11px 18px; border-top: 1px solid var(--inst-sep); }
+@media (max-width: 560px) {
+  .mnet-link { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
 }
 /* Machines, a card each (the owner's redesign of 11-09): its name and state - a dot and words - over a line for each
    way, who acts on which machine as its title, set in under the head; and the browsers and command lines, a line each
@@ -951,7 +929,7 @@
    check before its name, a lock after it while Full control holds it; its link's state a dot. A way paired no way is
    quiet; a revoked one is struck through. A long list has a filter over it. A line is never cut: it says what to do;
    one that warns is said so. */
-.rset-cards { display: flex; flex-direction: column; gap: 10px; }
+.rset-cards { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .rset-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 38px; }
 .rset-card-name { flex: 1 1 auto; min-width: 0; font-weight: 600; color: var(--aq-label); }
 .rset-state { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--aq-label-2); font-size: var(--text-ui-sm); }

@@ -60,6 +60,7 @@ GET /api/events
 GET /api/exec/*
 GET /api/failover
 GET /api/fallback-order
+GET /api/fallback-order/chats
 GET /api/features
 GET /api/files/dirs
 GET /api/files/mentions
@@ -314,6 +315,7 @@ POST /api/exec
 POST /api/exec/*/answer
 POST /api/exec/*/stop
 POST /api/failover
+POST /api/fallback-order/chats
 POST /api/files/exists
 POST /api/files/pick-folder
 POST /api/files/reveal

@@ -10,6 +10,7 @@ import { heldGrant } from "../../services/devices.js";
 import { houseAuth } from "../../services/house.js";
 import { loopbackPost } from "../../services/loopback.js";
 import { closedRecord } from "../../services/records.js";
+import { localDay } from "../../services/daily-usage.js";
 import { parseModelSuffix } from "../../core/shaping.js";
 import { accountOrderView, fallbackOrderErrors, isLogin, withAccountOrder } from "../../core/fallback-order.js";
 import { rowProblem } from "../../app/sessions/fallback.js";
@@ -93,9 +94,11 @@ export function upstreamRoutes(a) {
   const listed = (u) => isAgentUpstream(u) && (u.enabled !== false || accountIsOff(u)) && !cursorSdkHeld(config.get(), u);
   const fallbackView = (cfg) => {
     const order = cfg.sessions.fallbackOrder;
-    return { order, rows: order.rows.map((row) => ({
-      ...row, reason: rowProblem(cfg, row), payment: a.payments?.view(row.upstream),
-    })) };
+    const spent = usage?.dailyStore?.spentSince(localDay().slice(0, 8) + "01");
+    return { order, rows: order.rows.map((row) => {
+      const payment = a.payments?.view(row.upstream);
+      return { ...row, reason: rowProblem(cfg, row), payment, ...(payment?.billing === "metered" && spent && { month: spent.get(row.upstream) || 0 }) };
+    }) };
   };
   /**
    * An agent upstream as the accounts' readers take it: its name as the pages show it, the agent it runs, whether its

@@ -1,17 +1,24 @@
 // @ts-check
-// The local desktop's view of its paired machines. A selection prepares a review only.
-// Each press still goes through the same Agents switch as the machine's own card.
+// Settings › Machines: this computer and the machines linked with it, as a map or a list, and an inspector of one link.
 import { h } from "../../lib/dom.js";
-import { dialog } from "../lib/ui.js";
 import { ICONS } from "../lib/icons.js";
+import { kbd, pill, segments, switchRow, words } from "../lib/parts.js";
 
 /**
- * The map and the list share one selection. A link only starts pairing. The grant
- * controls belong to the Filament that issued the device, never to a map snapshot.
+ * A thing a linked machine may do here, as the inspector switches it.
+ * @typedef {{ id: string, label: string, sub?: string, on: boolean, title: string, name: string, disabled?: boolean, onChange: (on: boolean) => void }} Lets
+ * @typedef {{ key: string, name: string, app: any, agents: any, row: any }} Card
+ * @typedef {{ lets: Lets[], notes: any[], unlink: HTMLElement | null, you?: boolean }} Incoming
+ */
+
+/**
+ * The map and the list share one selection. A link only starts pairing. The switches belong to the Filament that issued
+ * the device, never to a map snapshot.
  * @param {typeof h} m
- * @param {{ here: string, cards: any[], snapshot: any, selected: string, list: boolean, busy: boolean,
- *   layout: (list: boolean) => void, select: (key: string) => void, refresh: () => void,
- *   link?: (target: string) => void, change?: (id: string) => void, incoming: (card: any) => { controls: HTMLElement, unlink: HTMLElement | null } | null }} io
+ * @param {{ here: string, elsewhere?: boolean, cards: Card[], snapshot: any, selected: string, list: boolean, busy: boolean, now?: () => number,
+ *   layout: (list: boolean) => void, select: (key: string) => void, refresh: () => void, notes?: any[], remote?: string,
+ *   tailnet?: { shown: boolean, name: string, toggle: () => void } | null,
+ *   link?: (target: string) => void, change?: (id: string) => void, incoming: (card: Card) => Incoming | null }} io
  */
 export function machinePanel(m, io) {
   const { here, snapshot, selected, list, link, change } = io;
@@ -20,14 +27,41 @@ export function machinePanel(m, io) {
     if (node.outgoing && !cards.some((c) => (c.row?.id || c.key) === node.id))
       cards.push({ key: node.id, name: node.name, row: { id: node.id }, app: null, agents: null });
   }
-  /** @param {string} label @param {() => void} click @param {any} [attrs] */
-  const button = (label, click, attrs = {}) => m("button", { type: "button", class: "ghost sm", onclick: click, ...attrs }, label);
-  /** @param {any} c */
+  /** @param {Card} c */
   const unique = (c) => cards.some((other) => c !== other && c.name === other.name) ? `${c.name} · ${c.key.slice(-8)}` : c.name;
-  /** @param {any} c */
-  const outgoing = (c) => snapshot?.nodes?.find((/** @type {any} */ n) => n.id === (c.row?.id || c.key))?.outgoing;
-  /** @param {any} c */
-  const direction = (c) => c.row ? (c.app || c.agents ? "↔" : "→") : "←";
+  /** @param {Card} c */
+  const nodeOf = (c) => snapshot?.nodes?.find((/** @type {any} */ n) => n.id === (c.row?.id || c.key));
+  /** @param {Card} c */
+  const arrow = (c) => c.row ? (c.app || c.agents ? "↔" : "→") : "←";
+  /** @param {Card} c */
+  const stateOf = (c) => {
+    const o = nodeOf(c)?.outgoing;
+    if (o) return STATES[o.state];
+    if (c.row) return c.row.ready ? "Online" : "Not checked";
+    return c.app?.revokedAt != null ? "Revoked" : "";
+  };
+  /** @param {Card} c */
+  const seenAt = (c) => Math.max(0, Number(c.app?.lastSeenAt) || 0, Number(c.agents?.lastSeenAt) || 0);
+  /** @param {Card} c */
+  const status = (c) => {
+    const state = stateOf(c);
+    const a = nodeOf(c)?.outgoing?.activity;
+    if (state === "Online") return a ? `Online · ${a.needs ? `${a.needs} need${a.needs === 1 ? "s" : ""} you` : a.works ? `${a.works} running` : "idle"}` : "Online";
+    const at = seenAt(c);
+    const seen = at ? `seen ${agoWords((io.now || Date.now)() - at)}` : "";
+    return state ? [state, state === "Offline" && seen].filter(Boolean).join(" · ") : at ? `Last ${seen}` : "Not seen yet";
+  };
+  /** What a link lets either side do, shortest first said. @param {Card} c */
+  const linkWords = (c) => {
+    const o = nodeOf(c)?.outgoing;
+    const held = new Set([...(o?.grants || []), ...Object.entries(c.agents?.grants || {}).filter(([, on]) => on === true).map(([k]) => k)]);
+    if (c.row?.on) held.add("agents");
+    if (c.row?.models) held.add("models");
+    if (c.row?.full) held.add("full");
+    if (!c.row) return "connects in only";
+    if (held.has("full")) return "Full control";
+    return LINK_WORDS.filter(([k]) => held.has(k) || (k === "agents" && held.has("copies"))).map(([, w]) => w).join(" · ") || (o?.access === "view" ? "View only" : "Opens it here");
+  };
   /** @param {string} key */
   const keyboard = (key) => (/** @type {KeyboardEvent} */ e) => {
     if (link && !e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat && e.key.toLowerCase() === "l") {
@@ -36,10 +70,10 @@ export function machinePanel(m, io) {
     }
   };
   /** @param {string} key @param {string} name */
-  const add = (key, name) => link && button("+", () => link(key), {
-    class: "mnet-add", draggable: "true", "aria-label": `Link ${name}`,
+  const add = (key, name) => link && m("button", {
+    type: "button", class: "mnet-add", draggable: "true", "aria-label": `Link ${name}`, title: `Link ${name}: press, or drag to another machine`, onclick: () => link(key),
     ondragstart: (/** @type {DragEvent} */ e) => e.dataTransfer?.setData("application/x-filament-link", key || "here"),
-  });
+  }, "+");
   /** @param {string} key */
   const drop = (key) => ({
     ondragover: (/** @type {DragEvent} */ e) => {
@@ -53,51 +87,98 @@ export function machinePanel(m, io) {
       else if (!key && cards.some((c) => c.key === from)) link(from);
     },
   });
-  /** @param {string} name */
-  const avatar = (name) => m("span", { class: "mnet-avatar", "aria-hidden": "true" }, Array.from(name)[0]?.toUpperCase());
-  const nodes = cards.map((c) => {
-    const o = outgoing(c);
-    const name = unique(c);
-    const state = o ? STATES[o.state] : c.row ? (c.row.ready ? "Online" : "Not checked") : c.app?.revokedAt != null ? "Revoked" : "Connects in only";
-    return m("div", { class: `mnet-node${state === "Offline" || state === "Disconnected" ? " is-offline" : ""}`, ...drop(c.key) },
-      m("span", { class: "mnet-edge", "aria-hidden": "true" }, direction(c)),
-      m("button", { type: "button", class: "mnet-pick", "aria-label": `Inspect ${name}`, "aria-expanded": String(selected === c.key),
-        onkeydown: keyboard(c.key), onclick: () => io.select(c.key === selected ? "" : c.key) },
-      avatar(name), m("strong", {}, name), m("span", { class: `mmap-state${state === "Online" ? " is-up" : ""}` },
-        [state, ROUTES[o?.via], details(o)].filter(Boolean).join(" · "))),
-      add(c.key, name));
-  });
+  /** @param {string} name @param {string} hue */
+  const mark = (name, hue) => m("span", { class: "pt-tile", style: `--tile:${hue}`, "aria-hidden": "true" }, Array.from(name)[0]?.toUpperCase());
+  /** @param {string} name @param {string} hue @param {string} state @param {string} dot */
+  const head = (name, hue, state, dot) => m("span", { class: "mnet-head" }, mark(name, hue),
+    m("span", { class: "mnet-names" }, m("strong", {}, name),
+      m("span", { class: "mnet-state" }, m("i", { class: `mnet-dot${dot}`, "aria-hidden": "true" }), state)));
+  /** @param {any} summary @param {boolean} [own] */
+  const facts = (summary, own) => {
+    const said = [SYSTEMS[summary?.system] || "", (summary?.agents || []).join(", "), own && summary?.activity?.works ? `${summary.activity.works} chat${summary.activity.works === 1 ? "" : "s"} running` : ""].filter(Boolean).join(" · ");
+    return said ? m("span", { class: "mnet-facts", title: measures(summary) || null }, said) : null;
+  };
+  const hereState = io.elsewhere ? "The machine you view" : "This machine";
+  const order = cards.slice().sort((a, b) => Number(!a.row) - Number(!b.row));
+  const quiet = (/** @type {Card} */ c) => !c.row || ["Offline", "Disconnected"].includes(stateOf(c));
+  const map = m("div", { class: "mnet-stage" },
+    svgLinks(order.map((c) => ({ key: c.key, on: c.key === selected, quiet: quiet(c) }))),
+    m("div", { class: "mnet-grid" },
+      m("div", { class: "mnet-local", tabindex: link ? "0" : null, onkeydown: keyboard(""), ...drop("") },
+        head(here, "var(--color-sys-indigo)", hereState, " is-up"), facts(snapshot?.here, true), add("", here)),
+      m("div", { class: "mnet-peers" }, ...order.map((c) => {
+        const name = unique(c);
+        const off = quiet(c) && stateOf(c) !== "Online";
+        return m("div", { class: `mnet-node${off ? " is-offline" : ""}${selected === c.key ? " is-selected" : ""}`, "data-key": c.key, ...drop(c.key) },
+          m("button", { type: "button", class: "mnet-pick", "data-pick": c.key, "aria-label": `Inspect ${name}`, "aria-expanded": String(selected === c.key),
+            onkeydown: keyboard(c.key), onclick: () => io.select(c.key === selected ? "" : c.key) },
+          head(name, off ? "var(--color-sys-gray)" : "var(--color-sys-purple)", status(c), stateOf(c) === "Online" ? " is-up" : ""), facts(nodeOf(c)?.outgoing)),
+          add(c.key, name));
+      }))),
+    ...order.map((c) => m("span", { class: `mnet-pill${c.key === selected ? " is-selected" : ""}`, "data-link": c.key }, linkWords(c))));
+  followLinks(map);
+
+  const rows = order.map((c) => m("button", { type: "button", class: "mnet-row", "data-pick": c.key, "aria-label": `Inspect ${unique(c)}`, "aria-expanded": String(selected === c.key),
+    onclick: () => io.select(c.key === selected ? "" : c.key), onkeydown: keyboard(c.key) },
+  m("span", { "aria-hidden": "true" }, arrow(c)), m("span", { class: "pt-grow" }, m("b", {}, unique(c)), ` · ${linkWords(c).toLowerCase()}`), m("span", { class: "mnet-row-state" }, status(c)), m("span", { "aria-hidden": "true" }, "›")));
+  const asList = m("div", { class: "mnet-list" },
+    m("div", { class: "mnet-card" }, m("div", { class: "mnet-card-head", tabindex: link ? "0" : null, onkeydown: keyboard("") }, head(here, "var(--color-sys-indigo)", hereState, " is-up")), ...rows));
+
   const c = cards.find((v) => v.key === selected);
-  const o = c && outgoing(c);
-  const x = c?.row;
-  const grants = x?.ready ? [x.on && "Agents", x.models && "Models", x.full && "Full control"].filter(Boolean).join(", ") : "";
-  const incoming = c && io.incoming(c);
-  const panel = c ? m("section", { class: "mnet-inspector", tabindex: "-1", "aria-label": `Link with ${unique(c)}`,
-    onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === "Escape") { e.stopPropagation(); io.select(""); } } },
-    m("div", { class: "mmap-bar" }, m("strong", {}, `${here} ${direction(c)} ${unique(c)}`), button("×", () => io.select(""), { "aria-label": "Close inspector" })),
-    incoming?.controls,
-    m("div", { class: "mnet-out" },
-      m("strong", {}, `${c.name} lets this machine`),
-      m("div", { class: "mnet-access" },
-        m("div", {}, o?.access ? access(o) : !x ? "No connection from this machine." : grants || "Permissions unknown."),
-        change && x && o?.access !== "view" ? button(`Change on ${c.name}`, () => change(x.id), { disabled: o && o.state !== "online" ? "" : null }) : null)),
-    incoming?.unlink) : null;
-  return m("div", { class: "mnet" },
-    m("div", { class: "mmap-bar" },
-      m("div", { class: "rset-start" }, button("Map", () => io.layout(false), { "aria-pressed": String(!list) }), button("List", () => io.layout(true), { "aria-pressed": String(list) })),
-      snapshot?.at ? m("span", { class: "mmap-state" }, `Checked ${new Date(snapshot.at).toLocaleTimeString()}`) : null,
-      button(io.busy ? "Refreshing…" : "Refresh", io.refresh, { disabled: io.busy ? "" : null }),
-      link ? button("Add a machine…", () => link(""), { class: "primary sm" }) : null),
+  const tail = io.tailnet;
+  return m("div", { class: `mnet${list ? " is-list" : ""}` },
+    m("div", { class: "mnet-bar" },
+      m("h2", { class: "mnet-title" }, "Machines"),
+      segments(m, { label: "Show machines as", value: list ? "list" : "map", options: [{ id: "map", label: "Map" }, { id: "list", label: "List" }], onChange: (id) => io.layout(id === "list") }),
+      m("span", { class: "pt-grow" }),
+      snapshot?.at ? m("span", { class: "mnet-checked" }, `Checked ${new Date(snapshot.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`) : null,
+      pill(m, io.busy ? "Refreshing…" : "Refresh", io.refresh, { class: "is-ghost mnet-refresh", disabled: io.busy }),
+      link ? pill(m, [m("span", { "aria-hidden": "true" }, "+"), m("span", {}, "Add", m("span", { class: "mnet-long" }, " a machine…"))], () => link(""), { class: "mnet-link-new", label: "Add a machine…" }) : null),
     m("div", { class: "mnet-body" },
       m("div", { class: "mnet-canvas" },
-        link ? m("div", { class: "mmap-note" }, "Drag + between machines, or press L on a focused machine to link.") : null,
-        m("div", { class: `mnet-grid${list ? " is-list" : ""}` },
-          m("div", { class: "mnet-local", ...drop("") },
-            m("div", { class: "mnet-here", tabindex: link ? "0" : null, onkeydown: keyboard("") }, avatar(here), m("strong", {}, here),
-              m("div", { class: "mmap-state is-up" }, ["This machine", details(snapshot?.here)].filter(Boolean).join(" · "))),
-            add("", here)),
-          m("div", { class: "mnet-peers" }, ...(nodes.length ? nodes : [m("div", { class: "mmap-note" }, "No other machines to show.")])))),
-      panel));
+        m("div", { class: "mnet-chips" },
+          tail ? m("span", { class: "pt-chip is-line" }, tail.shown ? tail.name : "Tailnet name hidden", " · ",
+            m("button", { type: "button", class: "mnet-word", "aria-label": tail.shown ? "Hide tailnet" : "Show tailnet", "aria-expanded": String(tail.shown), onclick: tail.toggle }, tail.shown ? "Hide" : "Show")) : null,
+          link ? m("span", { class: "pt-chip is-line mnet-hint" }, "Drag + to link · ", kbd(m, "L"), " links from the focused machine") : null,
+          ...(io.notes || [])),
+        order.length ? map : m("div", { class: "mnet-alone" }, head(here, "var(--color-sys-indigo)", hereState, " is-up"), m("p", {}, "No other machine is linked yet.")),
+        order.length ? asList : null,
+        io.remote ? m("a", { class: "mnet-remote", href: io.remote }, "Remote access and network settings") : null),
+      c ? inspector(c) : null));
+
+  /** @param {Card} c */
+  function inspector(c) {
+    const o = nodeOf(c)?.outgoing;
+    const x = c.row;
+    const own = io.incoming(c);
+    const name = unique(c);
+    const there = io.elsewhere ? here : "this machine";
+    const mine = io.elsewhere ? here : "This machine";
+    const grants = new Set(o?.grants || (x?.ready ? [x.on && "agents", x.models && "models", x.full && "full"].filter(Boolean) : []));
+    const known = o ? Array.isArray(o.grants) : !!x?.ready;
+    /** @param {boolean} on */
+    const saying = (on) => THERE_WORDS.filter(([k]) => (grants.has(k) || (k === "agents" && grants.has("copies")) || (grants.has("full") && k !== "models")) === on).map(([, w]) => w).join(" · ");
+    const may = saying(true);
+    const mayNot = saying(false);
+    return m("section", { class: "mnet-inspector", tabindex: "-1", "aria-label": `Link with ${name}`,
+      onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === "Escape") { e.stopPropagation(); io.select(""); } } },
+    m("div", { class: "mnet-inspector-head" }, m("h3", {}, `${here} ${arrow(c)} ${name}`),
+      m("button", { type: "button", class: "pt-x", "aria-label": "Close inspector", html: ICONS.x, onclick: () => io.select("") })),
+    own ? m("div", { class: "pt-h" }, `${mine} lets ${name}${own.you ? " (this device)" : ""}`) : null,
+    own && (own.lets.length || own.notes.length) ? m("div", { class: "pt-grp" },
+      ...own.lets.map((r) => switchRow(m, { label: r.label, sub: r.sub, on: r.on, disabled: r.disabled, onChange: r.onChange, name: r.name, title: r.title, attrs: { "data-grant": r.id } })),
+      ...own.notes.map((n) => m("div", { class: "pt-r" }, ...n))) : null,
+    m("div", { class: "pt-h" }, `${c.name} lets ${there}`),
+    m("div", { class: "pt-grp" },
+      !x ? m("div", { class: "pt-r" }, m("span", { class: "pt-faint", "aria-hidden": "true" }, "—"), words(m, m("span", { class: "mnet-none" }, `Nothing: ${there} has no link to it`)))
+        : o?.access === "view" ? m("div", { class: "pt-r" }, m("span", { class: "mnet-yes", "aria-hidden": "true" }, "✓"), words(m, "View it, read-only"))
+          : !known ? m("div", { class: "pt-r" }, words(m, m("span", { class: "mnet-none" }, `Not known until ${c.name} answers`)))
+            : [may ? m("div", { class: "pt-r" }, m("span", { class: "mnet-yes", "aria-label": "Allowed:" }, "✓"), words(m, sentence(may))) : null,
+              mayNot ? m("div", { class: "pt-r" }, m("span", { class: "pt-faint", "aria-label": "Not allowed:" }, "—"), words(m, m("span", { class: "mnet-none" }, sentence(mayNot)))) : null],
+      change && x && o?.access !== "view" ? m("div", { class: "pt-r" }, m("span", { class: "pt-grow pt-d" }, `Set on ${c.name}`),
+        pill(m, `Change on ${c.name} ↗`, () => change(x.id), { class: "is-ghost", label: `Change on ${c.name}`, disabled: !!o && o.state !== "online" })) : null),
+    own?.unlink ? m("div", { class: "mnet-unlink" }, own.unlink) : null);
+  }
 }
 
 /** @type {Record<string, string>} */
@@ -105,147 +186,74 @@ const ROUTES = { here: "Loopback", lan: "LAN", ssh: "SSH", tailnet: "Tailnet", i
 /** @type {Record<string, string>} */
 const STATES = { online: "Online", disconnected: "Disconnected", offline: "Offline", refused: "Sign in again", update: "Update needed", unknown: "Not checked" };
 /** @type {Record<string, string>} */
-const GRANTS = { agents: "Agents", copies: "Run on", models: "Models", browser: "Browser", unasked: "Without asking", codingAgents: "Coding agents", full: "Full control" };
+const SYSTEMS = { win32: "Windows", darwin: "macOS", linux: "Linux" };
+/** A link's label: each grant in two words. */
+const LINK_WORDS = [["agents", "Run chats"], ["codingAgents", "Coding agents"], ["models", "Models"], ["unasked", "Without asking"]];
+/** What another machine lets this one do, as its inspector says it. */
+const THERE_WORDS = [["agents", "run chats there"], ["codingAgents", "use its coding agents"], ["models", "models and keys"], ["unasked", "without asking"], ["full", "full control"]];
+/** @param {string} s */
+const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** @param {any} link */
-function access(link) {
-  const scope = link.access === "view" ? "View only" : link.access === "expired" ? "App expired" : "Full app access";
-  const grants = Array.isArray(link.grants) ? link.grants.map((/** @type {string} */ k) => GRANTS[k]).filter(Boolean) : null;
-  return [scope, grants ? grants.join(", ") : "Agent grants unknown"].filter(Boolean).join(" · ");
-}
+/** How long ago, in a few words. @param {number} ms */
+export const agoWords = (ms) => {
+  const m = Math.floor(ms / 60_000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const hrs = Math.floor(m / 60);
+  return hrs < 48 ? `${hrs} h ago` : `${Math.floor(hrs / 24)} days ago`;
+};
 
-/** @param {any} summary */
-function details(summary) {
-  const a = summary?.activity;
+/** What a machine has to work with now: its line's title. @param {any} summary */
+function measures(summary) {
   const r = summary?.resources;
   const info = [];
-  if (a) info.push(`${a.works} working`, `${a.needs} waiting for you`);
+  if (ROUTES[summary?.via]) info.push(`${ROUTES[summary.via]}${summary.connectMs != null ? `, ${summary.connectMs} ms` : ""}`);
   if (summary?.models != null) info.push(`${summary.models} model${summary.models === 1 ? "" : "s"}`);
   if (r?.cpus) info.push(`${r.cpus} CPUs${r.busyPercent != null ? ` at ${Math.round(r.busyPercent)}%` : r.load1 != null ? `, load ${r.load1}` : ""}`);
   if (r?.freeBytes != null) info.push(`${(r.freeBytes / 2 ** 30).toFixed(1)} GiB free`);
-  if (r?.gpus != null) info.push(`${r.gpus} GPU${r.gpus === 1 ? "" : "s"}`);
+  if (r?.gpus) info.push(`${r.gpus} GPU${r.gpus === 1 ? "" : "s"}`);
   return info.join(" · ");
 }
 
-/** @param {any} node */
-const eligible = ({ outgoing: o }) => o?.state === "online" && o.access === "full" && Array.isArray(o.grants) && !o.grants.includes("agents");
-
-/**
- * @param {{ read: () => Promise<any>, allow?: (id: string) => Promise<boolean>, add?: () => void,
- *   h?: typeof h, dialog?: typeof dialog }} io
- */
-export function openMachineMap(io) {
-  const m = io.h || h;
-  const body = m("div", { class: "mmap", tabindex: "-1" });
-  let closed = false;
-  const sheet = (io.dialog || dialog)({ title: "Machine map", body, wide: true, onClose: () => { closed = true; } });
-  /** @param {string} words @param {() => void} press */
-  const button = (words, press) => m("button", { type: "button", class: "ghost sm", onclick: press }, words);
-  /** @param {string} words */
-  const note = (words) => m("div", { class: "mmap-note" }, words);
-  /** @param {string} name @param {boolean} [here] */
-  const title = (name, here = false) => m("div", { class: "mmap-name" },
-    m("span", { "aria-hidden": "true", html: here ? ICONS.monitor : ICONS.laptop }), name);
-
-  /** @param {any} node */
-  const label = (node) => node.sameName ? `${node.name} (${node.id})` : node.name;
-
-  /** @param {any[]} nodes */
-  function review(nodes) {
-    let pending = 0;
-    const back = button("Back to map", () => { if (!pending) void load(); });
-    const rows = nodes.map((node) => {
-      const existing = node.outgoing.grants.map((/** @type {string} */ key) => GRANTS[key]).filter(Boolean);
-      const result = m("div", { role: "status", tabindex: "-1", class: "mmap-note" }, "Awaiting your approval");
-      let busy = false;
-      const approve = button("Allow agents", () => void send());
-      approve.setAttribute("aria-label", `Allow agents on ${label(node)}`);
-      async function send() {
-        if (busy || closed || !io.allow) return;
-        busy = true;
-        pending++;
-        back.disabled = true;
-        approve.setAttribute("aria-disabled", "true");
-        result.replaceChildren("Checking access…");
-        const ok = await io.allow(node.id).catch(() => false);
-        if (closed) return;
-        result.replaceChildren(ok ? "Agents allowed" : "Could not confirm access. Check the machine and retry.");
-        back.disabled = --pending > 0;
-        busy = ok;
-        if (ok && approve.ownerDocument?.activeElement === approve) result.focus();
-        approve.removeAttribute("aria-disabled");
-        approve.disabled = ok;
-        approve.replaceChildren(ok ? "Allowed" : "Retry");
-        approve.setAttribute("aria-label", `${ok ? "Allowed" : "Retry"} on ${label(node)}`);
-      }
-      return m("li", { class: "mmap-node" }, m("div", { class: "mmap-bar" }, title(label(node)), approve),
-        note(`This computer → ${node.name} · ${ROUTES[node.outgoing.via] || "Paired"}`),
-        existing.length ? note(`Existing permissions · ${existing.join(", ")}`) : null, result);
-    });
-    body.replaceChildren(m("div", { class: "mmap-bar" }, m("strong", {}, "Review agent access"), back),
-      note("On each machine you approve, agents from this computer can start chats and run commands as you. Run on can send project copies and bring changes back. Existing permissions still apply."),
-      m("ul", { class: "mmap-review" }, rows));
-    body.focus();
+/** The links' lines, their places set by `followLinks`. @param {{ key: string, on: boolean, quiet: boolean }[]} links */
+function svgLinks(links) {
+  const doc = /** @type {any} */ (globalThis).document;
+  if (!doc?.createElementNS) return null;
+  const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "mnet-links");
+  svg.setAttribute("aria-hidden", "true");
+  for (const l of links.slice().sort((a, b) => Number(a.on) - Number(b.on))) {
+    const path = doc.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("data-link", l.key);
+    path.setAttribute("class", `${l.on ? "is-selected" : ""}${l.quiet ? " is-quiet" : ""}`.trim());
+    svg.append(path);
   }
+  return svg;
+}
 
-  /** @param {any} data */
-  function draw(data) {
-    /** @type {any[]} */
-    const nodes = data.nodes.map((/** @type {any} */ node) => ({
-      ...node, sameName: data.nodes.some((/** @type {any} */ other) => node.id !== other.id && node.name === other.name),
-    }));
-    const selected = new Set();
-    const preview = button("Review links", () => {
-      const choices = nodes.filter((n) => selected.has(n.id) && eligible(n));
-      if (choices.length) review(choices);
+/** Each link drawn from this machine's card to the other's, its label on its middle, as the cards take their places. @param {HTMLElement} stage */
+function followLinks(stage) {
+  if (typeof globalThis.ResizeObserver !== "function" || !stage.querySelector) return;
+  const local = /** @type {HTMLElement} */ (stage.querySelector(".mnet-local"));
+  const nodes = /** @type {HTMLElement[]} */ (Array.from(stage.querySelectorAll(".mnet-node")));
+  const watch = new ResizeObserver(() => {
+    if (!stage.isConnected) return watch.disconnect();
+    const at = stage.getBoundingClientRect();
+    const from = local.getBoundingClientRect();
+    if (!at.width || !from.width) return;
+    const step = Math.min(40, (from.height - 30) / Math.max(1, nodes.length - 1));
+    nodes.forEach((node, i) => {
+      const to = node.getBoundingClientRect();
+      const x1 = from.right - at.left;
+      const y1 = from.top - at.top + from.height / 2 + (i - (nodes.length - 1) / 2) * step;
+      const x2 = to.left - at.left;
+      const y2 = to.top - at.top + to.height / 2;
+      const mid = (x1 + x2) / 2;
+      const key = CSS.escape(String(node.dataset.key));
+      stage.querySelector(`path[data-link="${key}"]`)?.setAttribute("d", `M${x1} ${y1}C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`);
+      const label = /** @type {HTMLElement | null} */ (stage.querySelector(`.mnet-pill[data-link="${key}"]`));
+      if (label) Object.assign(label.style, { left: `${mid}px`, top: `${(y1 + y2) / 2}px`, maxWidth: `${Math.max(0, x2 - x1 - 20)}px` });
     });
-    preview.disabled = true;
-
-    const choices = !!io.allow && nodes.some(eligible);
-    const rows = nodes.map((node) => {
-      const o = node.outgoing;
-      const both = o && node.incoming.length;
-      const state = o ? STATES[o.state] || "Not checked" : "Incoming only";
-      const route = o?.via ? ROUTES[o.via] : null;
-      const check = choices && eligible(node) ? m("input", {
-        type: "checkbox", "aria-label": `Select ${label(node)} for agent access`,
-        onchange: (/** @type {Event} */ e) => {
-          if (/** @type {HTMLInputElement} */ (e.currentTarget).checked) selected.add(node.id);
-          else selected.delete(node.id);
-          preview.disabled = !selected.size;
-          preview.replaceChildren(selected.size ? `Review links (${selected.size})` : "Review links");
-        },
-      }) : null;
-      const info = details(o);
-      return m("li", { class: "mmap-node" },
-        m("span", { class: "mmap-arrow", "aria-hidden": "true" }, both ? "↔" : o ? "→" : "←"),
-        m("div", { class: "mmap-bar" }, title(label(node)),
-          m("span", { class: `mmap-state${o?.state === "online" ? " is-up" : ""}` }, [state, route, o?.connectMs != null ? `${o.connectMs} ms` : null].filter(Boolean).join(" · ")),
-          check),
-        o ? note(`To ${node.name} · ${o.access ? access(o) : "Access unknown"}`) : null,
-        node.incoming.map((/** @type {any} */ link) => note(`From ${node.name} · ${access(link)}`)),
-        info ? note(info) : null);
-    });
-    const stamp = new Date(data.at).toLocaleTimeString();
-    const summary = details(data.here);
-    const add = io.add;
-    body.replaceChildren(
-      m("div", { class: "mmap-bar" }, note(`Checked at ${stamp}`), button("Refresh", () => void load())),
-      m("div", { class: "mmap-here" }, title(`${data.here.name} · This computer`, true), summary ? note(summary) : null),
-      ...(data.incomingKnown ? [] : [note("Incoming connections could not be read.")]),
-      ...(choices ? [note("Select machines to review where your agents can work. Each link needs your approval.")] : []),
-      rows.length ? m("ul", { class: "mmap-tree" }, rows) : note("No machines to map. Older devices without a machine ID stay in the list."),
-      m("div", { class: "mmap-bar mmap-actions" }, add ? button("Add a machine…", () => { sheet.close(); add(); }) : null, choices ? preview : null));
-  }
-
-  async function load() {
-    body.replaceChildren(note("Checking connections…"));
-    const data = await io.read().catch(() => null);
-    if (closed) return;
-    if (Array.isArray(data?.nodes) && data.here) draw(data);
-    else body.replaceChildren(note("The machine map could not be read."), button("Retry", () => void load()));
-    body.focus();
-  }
-  void load();
-  return sheet;
+  });
+  for (const el of [stage, local, ...nodes]) watch.observe(el);
 }

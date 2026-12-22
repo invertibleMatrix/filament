@@ -6,7 +6,8 @@
 // the focus on the control that sits there after the redraw when it is the same one. A control that is gone, or
 // another one now, is let go: the focus never lands somewhere the person did not put it. A redraw in place (dom.js
 // `morph`) keeps the control itself: the focus stays its own, wherever it moved — never the one now at its old place,
-// which may look the same (each row's Review).
+// which may look the same (each row's Review). A control that comes back switched off, as while its change saves, has
+// the focus once it is on again, unless the person went elsewhere.
 
 /**
  * What a control is, for telling the same one after a redraw: its tag, its kind and its label — never its state.
@@ -52,6 +53,9 @@ const afterRedraw = new Set();
  */
 export const onRedrawn = (fn) => void afterRedraw.add(fn);
 
+/** By root, the control that came back switched off with the focus it had. @type {WeakMap<object, { path: number[], sign: string }>} */
+const waiting = new WeakMap();
+
 /**
  * Run a redraw of `root`, and put the focus back on the control that had it. With no document (a test's stand-in
  * tree), or the focus elsewhere on the page, it is the redraw alone.
@@ -59,17 +63,34 @@ export const onRedrawn = (fn) => void afterRedraw.add(fn);
  */
 export function keepingFocus(root, redraw, doc = typeof document === "undefined" ? null : document) {
   const had = doc?.activeElement || null;
-  const path = had && had !== root && root?.contains?.(had) ? pathUnder(root, had) : null;
-  const sign = path ? controlSign(had) : "";
+  const own = had && had !== root && root?.contains?.(had) ? pathUnder(root, had) : null;
+  const { path, sign } = own ? { path: own, sign: controlSign(had) } : (doc && (!had || had === /** @type {any} */ (doc).body) && waiting.get(root)) || { path: null, sign: "" };
+  if (root) waiting.delete(root);
   redraw();
   for (const fn of afterRedraw) fn();
   if (!path || !doc) return;
   // Kept, moved or not: its own focus again where a move let it go.
-  if (root.contains?.(had)) {
+  if (own && root.contains?.(had)) {
     if (had !== doc.activeElement) had.focus?.({ preventScroll: true });
     return;
   }
   const now = nodeAt(root, path);
   if (!now || now === doc.activeElement || controlSign(now) !== sign) return;
-  now.focus?.({ preventScroll: true });
+  if (now.disabled) waiting.set(root, { path, sign });
+  else now.focus?.({ preventScroll: true });
+}
+
+/**
+ * `keepingFocus`, for a redraw that builds `root` anew: a part of it scrolled down stays where it was read, too.
+ * @param {any} root @param {() => void} redraw
+ */
+export function keepingPlace(root, redraw) {
+  const sign = (/** @type {any} */ el) => `${el.tagName}|${el.classList?.[0] || ""}|${el.getAttribute("aria-label") || ""}`;
+  const parts = /** @type {any[]} */ (Array.from(root.querySelectorAll?.("*") || [])).filter((el) => el.scrollTop > 0)
+    .map((el) => ({ path: pathUnder(root, el), sign: sign(el), top: el.scrollTop }));
+  keepingFocus(root, redraw);
+  for (const part of parts) {
+    const now = part.path && nodeAt(root, part.path);
+    if (now && sign(now) === part.sign) now.scrollTop = part.top;
+  }
 }

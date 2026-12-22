@@ -18,7 +18,7 @@ import { startApp, fakeUpstream, FIXTURES } from "./helpers/app.js";
 import { loadConfig } from "../src/config.js";
 import { until } from "./helpers/wait.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
-import { emptyList, pickerFoot } from "../src/ui/harness/composer/model.js";
+import { defaultButton, emptyList } from "../src/ui/harness/composer/model.js";
 import { CONNECT_URL, CONSOLE_WINDOW } from "../src/ui/harness/lib/catalogue.js";
 import { NODE } from "./helpers/runtime.js";
 
@@ -1025,36 +1025,29 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
     assert.equal(textOf(/** @type {any} */ (emptyList("gpt", true, undefined, /** @type {any} */ (fakeH)))), "No model matches “gpt”");
   });
 
-  // (fails before: yes — L2's probe: Send opens this picker, and with no model at all its footer said "No model chosen
-  // yet" and offered "Use the default", with no default to fall back on)
-  test("the picker with no model at all has no footer; with models, the one chosen and the way back to the default", () => {
+  // (fails before: yes — L2's probe: Send opens this picker, and with no model at all it offered "Use the default", with
+  // no default to fall back on)
+  test("the picker's way back to the default: none with no model at all, nor where there is no default to go back to", () => {
     const mk = /** @type {any} */ (fakeH);
-    assert.equal(pickerFoot({ note: "", none: true, title: "t", onUseDefault() {} }, mk), null);
+    assert.equal(defaultButton({ none: true, title: "t", onUseDefault() {} }, mk), null);
+    assert.equal(defaultButton({ none: false, title: "t", onUseDefault: null }, mk), null);
     let used = 0;
-    const foot = /** @type {any} */ (pickerFoot({ note: "Echo 1", none: false, title: "the project's", onUseDefault: () => used++ }, mk));
-    assert.equal(textOf(foot), "Echo 1|Use the default");
-    assert.equal(buttonsOf(foot)[0].attrs.title, "the project's");
-    buttonsOf(foot)[0].dispatch("click");
+    const back = /** @type {any} */ (defaultButton({ none: false, title: "the project's", onUseDefault: () => used++ }, mk));
+    assert.deepEqual([textOf(back), back.attrs.title], ["Use the default", "the project's"]);
+    back.dispatch("click");
     assert.equal(used, 1);
-    const unchosen = /** @type {any} */ (pickerFoot({ note: "", none: false, title: "t", onUseDefault() {} }, mk));
-    assert.equal(textOf(unchosen), "No model chosen yet|Use the default", "models, none chosen yet");
-    // (fails before: yes — E15 step 8's look: the picker under a pool's "Add a model" drew a Use the default that
-    // did nothing; a caller with no default to go back to has no button, and no footer with no model chosen)
-    assert.equal(textOf(/** @type {any} */ (pickerFoot({ note: "GLM-5.3", none: false, title: "t", onUseDefault: null }, mk))), "GLM-5.3");
-    assert.equal(pickerFoot({ note: "", none: false, title: "t", onUseDefault: null }, mk), null);
     // The picker that draws it needs a browser (L2's probe opens it): its wiring is pinned whole.
     const picker = readFileSync("src/ui/harness/composer/model.js", "utf8");
     const wired = [
-      "    const foot = pickerFoot({",
-      "      note: current ? [here ? familyName(here.family) : prettyModel(shownName(current)), homeless ? `not in ${upstreamName(homeless)}'s list` : \"\", note].filter(Boolean).join(\" · \") : \"\",",
+      "    const back = defaultButton({",
       "      none: !sources().length,",
       "      title: cb.defaultDesc || (meta?.models?.length",
       "        ? `Unset this session's own model: ${meta.name}'s backing models apply`",
       "        : \"Use the model new chats start on, or keep this chat’s model if no default is available\"),",
-      "      onUseDefault: cb.onUseDefault ? () => { d.close(); cb.onUseDefault?.(); } : null,",
+      "      onUseDefault: cb.onUseDefault ? () => { d?.close(); cb.onUseDefault?.(); } : null,",
       "    });",
     ].join("\n");
-    assert.ok(picker.includes(wired), "the footer knows when there is no model at all, what is chosen and what the default is");
+    assert.ok(picker.includes(wired), "it knows when there is no model at all, and what the default is");
   });
 
   test("Send with no model says no model can answer yet and opens the picker; the palette's console is the same window", () => {
@@ -1068,7 +1061,7 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
     assert.ok(app.includes('    composer.openModel?.();\n    return no(state.models.length ? "Choose a model first"'), "and the picker opens, on its Connect a model");
     // The picker and the greeting need a browser: their wiring is pinned by their source, their rules by the tests above.
     const picker = readFileSync("src/ui/harness/composer/model.js", "utf8");
-    assert.ok(picker.includes("emptyList(search.value.trim(), !all.length, () => d.close())"), "the list knows when there is no model at all");
+    assert.ok(picker.includes("emptyList(search.value.trim(), !all.length, () => d?.close())"), "the list knows when there is no model at all");
     const empty = readFileSync("src/ui/harness/conversation/empty.js", "utf8");
     assert.ok(empty.includes("greetingAt(now.getHours(), workedToday(state.sessions, now))"), "the greeting reads the sidebar's tasks");
     assert.ok(app.includes('run: () => window.open("/ui/", CONSOLE_WINDOW)'), "Open Filament console reuses the console's window");

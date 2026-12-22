@@ -1,0 +1,190 @@
+// @ts-check
+// The Fallback order in words, the same in the model picker's foot, the menu that pins a chat, the order's sheet, the
+// card over the message box and the line in the chat: who a row is, what it runs, how much of its plan is used, and how
+// a chat goes on there. DOM-free.
+import { accountName, accountState, fullestOf, gaugeOf, glanceOf, maskEmail, percentWords, planTag, readsAs, whenWords, whoOf, windowName } from "../../lib/accounts.js";
+import { familyName, levelWords, locate, prettyModel } from "./families.js";
+import { makerOf, providerMaker } from "./makers.js";
+
+/** @typedef {import("../../lib/accounts.js").AgentRow} AgentRow */
+/** @typedef {{ upstream: string, model?: string | null, effort?: string | null }} Row */
+/** What a row is named from: the logins, the model list with its families, and the order's rows. @typedef {{ accounts: readonly AgentRow[], models?: readonly any[], families?: readonly any[], rows?: readonly Row[] }} Book */
+
+/** Whether two rows are the same place in the order. @param {Row | null | undefined} a @param {Row | null | undefined} b */
+export const sameRow = (a, b) => !!a && !!b && a.upstream === b.upstream && (a.model || null) === (b.model || null);
+
+/** @param {Book} book */
+export function rowNames(book) {
+  const login = (/** @type {string} */ id) => book.accounts.find((a) => a.upstream === id);
+  /** A name another connection has too says its id. @param {string} id @param {string} name @param {boolean} [shared] */
+  const told = (id, name, shared) => (shared ? `${name} (${id})` : name);
+  const source = (/** @type {string} */ id) => {
+    const name = book.models?.find((m) => m.upstream === id && m.upstreamName)?.upstreamName || id;
+    return told(id, name, book.models?.some((m) => m.upstreamName === name && m.upstream !== id));
+  };
+  const twin = (/** @type {AgentRow} */ a) => book.accounts.some((x) => x.upstream !== a.upstream && accountName(x) === accountName(a));
+  /** "Claude Code · Work", "OpenRouter". @param {Row} row */
+  const full = (row) => {
+    const a = login(row.upstream);
+    return a ? told(a.upstream, accountName(a), twin(a)) : source(row.upstream);
+  };
+  /** "GPT-6.3 · High"; "" for a row that keeps the chat's model. @param {Row} row */
+  const model = (row) => {
+    if (!row.model) return "";
+    const at = locate(/** @type {any} */ (book.families || []), row.model);
+    return [at ? familyName(at.family) : prettyModel(row.model), row.effort && levelWords(row.effort)].filter(Boolean).join(" · ");
+  };
+  /** A row in a word: its login's name beside others of the order's first agent, else its agent's or provider's. @param {Row} row */
+  const short = (row) => {
+    const rows = book.rows || [];
+    const twice = rows.some((r) => !sameRow(r, row) && r.upstream === row.upstream);
+    const a = login(row.upstream);
+    if (!a) return twice ? `${source(row.upstream)} ${model(row)}` : source(row.upstream);
+    const label = told(a.upstream, a.label, book.accounts.some((x) => x.upstream !== a.upstream && x.agent === a.agent && x.label === a.label));
+    if (a.agent === (rows[0] ? login(rows[0].upstream) : a)?.agent) return twice && row.model ? `${label} ${model(row)}` : label;
+    return rows.some((r) => r.upstream !== row.upstream && login(r.upstream)?.agent === a.agent) ? `${a.agentName} ${label}` : a.agentName;
+  };
+  /** Where it runs and on what: "Codex · GPT-6.3", its login named where its agent has several; a row that keeps the chat's model by its login alone. @param {Row} row */
+  const place = (row) => {
+    if (!row.model) return short(row);
+    const a = login(row.upstream);
+    const several = !!a && book.accounts.some((x) => x.upstream !== a.upstream && x.agent === a.agent);
+    return [!a ? source(row.upstream) : several ? `${a.agentName} ${a.label}` : a.agentName, model({ ...row, effort: null })].join(" · ");
+  };
+  return {
+    login, full, model, short, place,
+    /** Whose mark a row wears: its agent's, or its provider's own. @param {Row} row */
+    maker: (row) => login(row.upstream) ? makerOf({ agent: login(row.upstream)?.agent }) : providerMaker(row.upstream, source(row.upstream)),
+    /** "Work → Personal → Codex → OpenRouter". */
+    chain: () => (book.rows || []).map(short).join(" → "),
+  };
+}
+
+/** Who a login runs as: "d••@studio.dev · Max", or why nobody does. @param {AgentRow} row */
+export function identityWords(row) {
+  const state = accountState(row);
+  if (state !== "in") return { off: "Off", signing: "Signing in", out: "Signed out", unknown: "Sign-in not checked" }[state];
+  const id = whoOf(row);
+  return [id?.organization || (id?.email && maskEmail(id.email)), planTag(id)].filter(Boolean).join(" · ") || "Signed in";
+}
+
+/** A window in a word: "5-hour", "week", "week Opus". @param {{ label: string }} w */
+const windowWord = (w) => windowName(w).replace(/ window$/, "").replace(/^weekly/, "week").replace(/^monthly/, "month");
+
+/**
+ * How much of a login's plan is used, by its fullest window: its words, the reset, and the meter's share (null where
+ * the agent said none). Null where nothing was said of the plan.
+ * @param {AgentRow | undefined} row @param {number} now
+ * @returns {{ words: string, resets: string, share: number | null, tone: "" | "high" | "full", window: string } | null}
+ */
+export function usageOf(row, now) {
+  const a = row && accountState(row) === "in" ? row.account : null;
+  const w = fullestOf(a);
+  if (a?.spent && w?.state !== "spent") return { words: glanceOf(a).figure || "At its limit", resets: "", share: 100, tone: "full", window: "" };
+  if (!w || w.state === "reset") return null;
+  const g = gaugeOf(a);
+  const share = g == null || !Number.isFinite(g) ? null : Math.min(100, Math.max(0, Math.round(g * 100)));
+  const state = readsAs(a, w);
+  const window = windowWord(w);
+  const words = state === "covered" ? `${window} spent, on extra usage` : state === "spent" ? `${window} spent` : share == null ? `${window} near its limit` : `${percentWords(w)} of ${window}`;
+  return { words, resets: w.resetsAt && w.resetsAt > now ? `resets ${whenWords(w.resetsAt, now)}` : "", share, window,
+    tone: state === "spent" ? "full" : state === "covered" || state === "warning" || (share ?? 0) >= 60 ? "high" : "" };
+}
+
+/** What a login has left: "38% left of 5-hour"; "" where nothing was said. @param {AgentRow | undefined} row @param {number} now @param {boolean} [bare] */
+export function leftWords(row, now, bare = false) {
+  const u = usageOf(row, now);
+  if (!u || u.share == null || !u.window) return "";
+  return `${100 - u.share}% left${bare ? "" : ` of ${u.window}`}`;
+}
+
+/**
+ * How a chat goes on in a row, in two lines: what it runs there, then how it gets there. `current`: the row it runs on
+ * now; `carry`: how the next turn would carry it (GET /sessions/:id/fallback), for the row that turn goes to.
+ * @param {Row} row @param {{ current: boolean, carry?: any }} o @returns {[string, string]}
+ */
+export function carryLines(row, { current, carry = null }) {
+  if (current) return [row.model ? "Runs here now" : "The chat's own model", "goes on in place"];
+  if (!row.model) return ["The chat's own model", "its session goes on, else a fresh one"];
+  if (!carry) return ["Hands over", "whole while it is small, else as a summary"];
+  return carry.way === "resume" ? ["Its own session", "goes on with the turns it missed"] : ["Hands over", handedBy(carry)];
+}
+
+/** What a way of carrying the chat gives the next model (switch-question.js `nextMoveOf`). @param {string | undefined} way */
+const kindOf = (way) => (way === "resume" ? "session" : way === "handoff" || way === "side" ? "summary" : String(way).startsWith("fold") ? "fold" : way === "words" ? "words" : "whole");
+
+/** What a handover gives the next model. @param {any} carry */
+export function handedBy(carry) {
+  const summary = `${carry?.by ? `${carry.by}'s` : "a"} summary${carry?.way === "handoff" ? " from its warm cache" : ""}`;
+  return { session: "its own session, with the turns it missed", summary, fold: "a folded copy of the chat", words: "the chat's messages without its tool work", whole: "the whole chat" }[kindOf(carry?.way)];
+}
+
+/** The same in a word or two, for a narrow row. @param {any} carry */
+export const briefCarry = (carry) => (carry ? { session: "its own session goes on", summary: "hands over by summary", fold: "hands over folded", words: "hands over the messages", whole: "hands over whole" }[kindOf(carry.way)] : "hands over");
+
+/** The same as a sentence before a send. @param {any} carry */
+const takesOver = (carry) => ({
+  session: "Its own session goes on with the turns it missed, then your message.",
+  summary: `It takes over from a summary ${carry?.by || "the model"} writes${carry?.way === "handoff" ? " from its warm cache" : ""}; your message goes after it.`,
+  fold: "It takes over a folded copy of the chat; your message goes after it.",
+  words: "It takes over the chat's messages without their tool work; your message goes after them.",
+  whole: "It gets the whole chat, then your message.",
+}[kindOf(carry?.way)]);
+
+/** @param {string[]} names */
+const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] || "");
+
+/** "Work and Personal are out of room until 16:10." @param {readonly Row[]} out @param {number | null | undefined} until @param {ReturnType<typeof rowNames>} names @param {number} now */
+const outOfRoom = (out, until, names, now) => {
+  const who = [...new Set(out.map(names.short))];
+  return who.length ? `${listed(who)} ${who.length > 1 ? "are" : "is"} out of room${until && until > now ? ` until ${whenWords(until, now)}` : ""}.` : "";
+};
+
+/**
+ * What stopped a send where nothing in the order can take it, and when the soonest has room again.
+ * @param {readonly (Row & { until?: number | null })[]} spent  those out of room @param {ReturnType<typeof rowNames>} names @param {number} [now]
+ * @returns {{ title: string, how: string, until: number | null }}
+ */
+export function noneWords(spent, names, now = Date.now()) {
+  const free = spent.map((r) => Number(r.until)).filter((t) => t > now);
+  const until = free.length ? Math.min(...free) : null;
+  return {
+    title: outOfRoom(spent, until, names, now) || "Nothing in your order can take this message.",
+    how: `${spent.length ? "Nothing else in your order can take it." : "Its connections are signed out, turned off or skipped."} Your message stays in the box until you send it.`,
+    until,
+  };
+}
+
+/**
+ * What stopped a send for the person's word on the next row of the order (`fallbackQuestion`): who ran out and until
+ * when, or why it can't run, who is next, and how it takes over.
+ * @param {any} q @param {ReturnType<typeof rowNames>} names @param {number} [now]
+ * @returns {{ title: string, next: string, how: string }}
+ */
+export function stopWords(q, names, now = Date.now()) {
+  const from = q.ranOut;
+  const out = q.out?.length ? q.out : from?.spent ? [from] : [];
+  return {
+    title: outOfRoom(out, q.until, names, now) || (from?.reason ? `${names.short(from)} can't take this message. ${from.reason}` : `${names.place(q.next)} is paid use.`),
+    next: names.place(q.next),
+    how: takesOver(q.carry),
+  };
+}
+
+/** The same in one line, for a paused queue. @param {any} q @param {ReturnType<typeof rowNames>} names */
+export const nextWords = (q, names) => {
+  const w = stopWords(q, names);
+  return `${w.title} Next in your order: ${w.next}. ${w.how}`;
+};
+
+/** The button that answers it. @param {any} q @param {ReturnType<typeof rowNames>} names */
+export const goOnWords = (q, names) => `Go on with ${names.short(q.next)}${q.next.paid && !q.next.allowed ? "…" : ""}`;
+
+/** The line where a chat went on by itself (`fallbackMove`). @param {any} move @param {ReturnType<typeof rowNames>} names @param {string} at */
+export function wentOnWords(move, names, at) {
+  const out = listed([...new Set((move.out || []).map(names.short))]);
+  const size = move.tokens ? ` (${move.tokens >= 1000 ? `${(move.tokens / 1000).toFixed(1).replace(/\.0$/, "")}K` : move.tokens})` : "";
+  const kind = kindOf(move.way);
+  const how = kind === "session" ? "its own session went on" : `handed over ${kind === "summary" ? "by" : "as"} ${handedBy(move)}${size}`;
+  return [`Went on with ${names.place(move)}${at ? ` at ${at}` : ""}`, out ? `${out} ran out` : move.why, how].filter(Boolean).join(" · ");
+}

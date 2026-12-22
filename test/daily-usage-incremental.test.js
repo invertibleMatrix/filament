@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DailyUsage } from "../src/services/daily-usage.js";
+import { DailyUsage, localDay } from "../src/services/daily-usage.js";
 import { cacheSaved } from "../src/app/usage-breakdown.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
@@ -25,6 +25,13 @@ const folder = () => {
 const DAY = 86_400_000;
 /** A finished request on a day so many back from now. @param {number} back @param {string} [model] */
 const rec = (back, model = "m1") => ({ ts: Date.now() - back * DAY, status: "ok", upstream: "u", model, tokens: { input: 100, output: 20, cacheRead: 5 }, cost: 0.01, totalMs: 900, ttftMs: 100 });
+
+test("what each connection cost since a day: the days before it left out, a free one not named", () => {
+  const d = new DailyUsage({ dataDir: folder() });
+  for (const r of [rec(0), rec(1), rec(40), { ...rec(0), upstream: "free", cost: 0 }, { ...rec(0), upstream: "v", cost: 0.5 }]) d.add(r);
+  const sums = d.spentSince(localDay(new Date(Date.now() - 2 * DAY)));
+  assert.deepEqual([...sums].map(([id, cost]) => [id, Number(cost.toFixed(4))]).sort(), [["u", 0.02], ["v", 0.5]]);
+});
 
 /** The file as written, and what one stringify of the whole gives for it. @param {DailyUsage} d */
 const onDisk = (d) => {

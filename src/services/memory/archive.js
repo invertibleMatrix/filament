@@ -2913,6 +2913,18 @@ export class Archive {
     });
   }
   /**
+   * The person's own chats in their list that do not use the Fallback order: each runs on its connection alone. An
+   * orchestrator's chat runs on its card's models, and another machine's agents' never uses this one's order.
+   * @returns {{ id: string }[]}
+   */
+  chatsOffOrder() {
+    const { where, args } = chainFilter({ kinds: ["interactive", "fork"] });
+    return /** @type {any[]} */ (this.#q(`SELECT c.id FROM chains c WHERE ${where.join(" AND ")} AND c.turns > 0
+      AND ${jsonAt("c.meta_json", "native")} = 1 AND ${jsonAt("c.meta_json", "agentDevice")} IS NULL AND ${jsonAt("c.meta_json", "agentWorker")} IS NULL
+      AND COALESCE(${jsonAt("c.settings_json", "model.fallbackOrder")}, 0) = 0 AND ${jsonAt("c.settings_json", "model.meta")} IS NULL
+      ORDER BY c.last_at DESC`).all(...args)).map((r) => ({ id: String(r.id) }));
+  }
+  /**
    * Whether any chat's or project's own settings layer chooses memory's tools (`memory.tools`, nested or dotted), on or
    * off: what a request memory could not read asks before it is given memory's tools by the config alone, its chat not
    * known (memory-prepare.js, t420). A layer that is no JSON chooses nothing.

@@ -238,16 +238,21 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
 .composer:has(.btw-card) { min-height: 0; display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); }
 .composer-asks:has(.btw-card) { overflow-y: auto; }
 .btw-slot:empty { display: none; }
-.btw-slot { min-width: 0; margin: 0 0 8px; }
-.btw-slot > button, .btw-q { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.btw-slot > button { display: block; max-width: 100%; }
-.btw-card { background: var(--aq-control); border: 1px solid var(--aq-hairline); border-radius: 14px; padding: 10px 12px; }
-.btw-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--text-ui-caption); color: var(--inst-label-2); }
-.btw-row strong { color: var(--color-sys-blue-text); }
-.btw-row .inst-btn { flex: none; max-width: 100%; height: auto; min-height: 30px; white-space: normal; overflow-wrap: anywhere; }
-.btw-row [role="status"] { overflow-wrap: anywhere; }
-.btw-q { flex: 1 1 100px; min-width: 0; color: var(--inst-label); }
-.btw-body { max-height: min(30vh, 280px); overflow: auto; margin-block: 8px; overflow-wrap: anywhere; }
+.btw-slot { container-type: inline-size; min-width: 0; margin: 0 0 8px; }
+.btw-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btw-chip { max-width: 100%; }
+.btw-chip b { color: var(--aq-label); font-weight: 600; }
+.btw-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.btw-row > .btw-q { flex: 1 1 120px; min-width: 0; }
+.btw-facts { color: var(--aq-label-3); font-size: calc(var(--ui-font-size) - 2.5px); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@container (width < 420px) { .btw-facts { order: 1; flex-basis: 100%; } }
+.btw-acts { gap: 6px; margin-top: 10px; }
+.btw-fold { margin-left: auto; padding: 2px 0; border: 0; background: none; color: var(--aq-label-3); font: inherit; font-size: calc(var(--ui-font-size) - 2.5px); cursor: pointer; }
+.btw-fold:hover { color: var(--aq-label); }
+.btw-fold:focus-visible { outline: 2px solid var(--color-sys-blue); outline-offset: 2px; border-radius: 5px; }
+.btw-body { max-height: min(30vh, 280px); margin-top: 8px; overflow: auto; overflow-wrap: anywhere; font-size: var(--text-ui-caption); }
+.btw-body > .md > :first-child, .btw-body > :first-child { margin-top: 0; }
+.btw-body > .md > :last-child, .btw-body > :last-child { margin-bottom: 0; }
 .sd-btw-question { font-weight: 500; }
 .sd-btw-answer, .sd-btw-usage { margin-top: 16px; }
 .sd-btw-usage { font-size: var(--text-ui-caption); color: var(--inst-label-2); }

@@ -14,6 +14,8 @@ import { formatWorkedFor, subagentViewFact } from "../lib/labels.js";
 import { machineWords, statusTone } from "../lib/subagents.js";
 import { handedWords } from "../lib/agent-cards.js";
 import { chipActions } from "./tools/layout.js";
+import { prettyModel } from "../lib/families.js";
+import { ICONS } from "../lib/icons.js";
 import { agentCardRow } from "./agent-card.js";
 import { waitsWords } from "../lib/apply-words.js";
 import { followWhileDrawn } from "../lib/follow-drawn.js";
@@ -35,7 +37,7 @@ export function followStore(row, onChange, gone) {
  * of the launch on this turn, and where it read the report — at this row ("here") or before a later round (its number).
  * Between turns, `told` and `carriedBy` are the session's: the turn that carried the launch's notice or the report
  * (HarnessV3-FixRound decision 23), after the turn the mark follows (`afterTurn`).
- * @typedef {{ event: "dispatch" | "arrival" | "worker" | "check", words?: string, agentId: string, exchange: number, description: string, model?: string,
+ * @typedef {{ event: "dispatch" | "arrival" | "worker" | "check", words?: string, agentId: string, exchange: number, description: string, model?: string, account?: string, history?: string | null,
  *   view?: string, may?: string, card?: { tag: string, name: string }, asked?: boolean, handed?: string, handedFiles?: number,
  *   memory?: boolean, pause?: boolean, inform?: boolean, deliver?: boolean,
  *   followUp?: boolean, status?: string, ms?: number, rounds?: number, toolCalls?: number,
@@ -125,13 +127,19 @@ export function arrivalWhere(m, between) {
  * @returns {HTMLElement | null}
  */
 export function subagentMarkRow(m, { between = false, shown } = {}) {
-  if (m.event === "worker") return h("div", { class: "tool-note sub-report sub-mark" }, m.description);
+  if (m.event === "worker") {
+    const [who, ...rest] = String(m.description).split(" started on ");
+    const kept = m.history === "separate" ? ", its history kept private" : m.history === "shared" ? ", shown in Codex's Recents" : "";
+    const where = m.account ? `${m.account} · ${prettyModel(m.model) || m.model}${kept}` : rest.join(" started on ");
+    return h("div", { class: "pt-note sub-note" }, h("span", { class: "sub-note-ic", "aria-hidden": "true", html: ICONS.bot }),
+      h("span", { class: "sub-mark-text pt-grow" }, h("b", {}, who), where ? ` started on ${where}` : ""));
+  }
   if (m.event === "check") {
-    const tone = m.status?.startsWith("passed") ? "tone-ok" : "tone-warn";
-    const elapsed = m.ms ? " · " + formatWorkedFor(m.ms) : "";
-    return h("div", { class: `tool-note sub-report sub-mark check-result ${tone}` },
-      h("span", { class: "sub-mark-text" }, `Check ${m.status} · ${m.description}${elapsed}`),
-      m.words ? h("details", {}, h("summary", {}, "Output"), h("pre", {}, m.words)) : null);
+    const tone = m.status?.startsWith("passed") ? "is-ok" : m.status === "failed" ? "is-bad" : "is-warn";
+    const line = h("span", { class: "sub-mark-text pt-grow" }, h("b", {}, `Check ${m.status}`), ` · ${m.description}${m.ms ? ` · ${formatWorkedFor(m.ms)}` : ""}`);
+    const ic = h("span", { class: "sub-note-ic", "aria-hidden": "true" }, tone === "is-ok" ? "✓" : tone === "is-bad" ? "✕" : "!");
+    return m.words ? h("details", { class: `pt-note sub-note check-result ${tone}` }, h("summary", {}, ic, line, h("span", { class: "check-output" }, "Output")), h("pre", {}, m.words))
+      : h("div", { class: `pt-note sub-note check-result ${tone}` }, ic, line);
   }
   if (m.asked) return agentCardRow(m, { follow: (row, onChange, gone) => followStore(row, onChange, gone), shown });
   const name = m.card?.name || "Agent";

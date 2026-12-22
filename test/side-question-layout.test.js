@@ -36,7 +36,7 @@ describe("Side question above the composer in Chrome", { skip: chromeSkip }, () 
     await page("document.querySelector('.btw-body').focus()");
     await press("Escape");
     assert.equal(await page("!!document.querySelector('.btw-body')"), false);
-    await page("click('/btw'); click('Quote')");
+    await page("click('btw'); click('Quote')");
     assert.equal(await page("document.querySelector('textarea').value"), "> **Two**\n> lines\n\n");
     assert.deepEqual(await page("acts"), []);
     await page("click('Ask another'); click('Open in Agents')");

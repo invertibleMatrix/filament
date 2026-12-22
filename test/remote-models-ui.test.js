@@ -410,7 +410,7 @@ test("the picker: another machine's tab is named for it, with a dot — green wh
     sel.open();
     const tabs = () => /** @type {any[]} */ (doc.document.querySelectorAll(".mp-source"));
     const tab = () => tabs().find((x) => x.getAttribute("data-key") === "workstation");
-    assert.deepEqual(tabs().map((x) => x.querySelector(".mp-source-name")?.textContent), ["Anthropic", "Workstation"]);
+    assert.deepEqual(tabs().map((x) => x.querySelector(".mp-source-name")?.textContent), ["Providers", "Workstation"]);
     assert.equal(tabs()[0].querySelector(".mp-source-dot"), null, "a provider's tab has none");
     assert.ok(tab().querySelector(".mp-source-dot")?.classList.contains("is-ok"), "green while it answers");
     assert.match(String(tab().getAttribute("title")), /^On Workstation: its models run on its keys and sign-ins/);
@@ -472,8 +472,7 @@ test("the picker: a machine whose models this Filament keeps and whose listing h
 
     sel.setMachines(machines({ discovering: true }));
     show();
-    assert.deepEqual(tabs().map((x) => x.querySelector(".mp-source-name")?.textContent), ["Anthropic", "Mac mini"], "named for the machine; a machine switched off here has none");
-    assert.equal(tab().querySelector(".mp-source-count")?.textContent, "0");
+    assert.deepEqual(tabs().map((x) => x.querySelector(".mp-source-name")?.textContent), ["Providers", "Mac mini"], "named for the machine; a machine switched off here has none");
     // (fails before: yes — the review of the m-ui hunt's fix: a machine being asked, or never asked, wore the green dot
     // of one that answers)
     assert.ok(tab().querySelector(".mp-source-dot")?.classList.contains("is-unknown"), "grey: not known to answer yet");
@@ -513,7 +512,6 @@ test("the picker: a machine whose models this Filament keeps and whose listing h
     sel.setModels([...rows, { id: "mac-mini/glm-5.3", upstream: "mac-mini", upstreamName: "Mac mini", machine: "m-mac" }]);
     show();
     assert.deepEqual(tabs().map((x) => x.getAttribute("data-key")), ["anthropic", "mac-mini"]);
-    assert.equal(tab().querySelector(".mp-source-count")?.textContent, "1");
     tab().dispatch("click");
     assert.equal(doc.document.querySelectorAll(".mp-row").length, 1);
     assert.equal(doc.document.querySelector(".mp-empty"), null);

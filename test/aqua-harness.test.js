@@ -256,7 +256,7 @@ test("aqua.css reads only custom properties a harness sheet defines (or the buil
   assert.ok(theme("theme-zai-dark").length > 10);
   assert.deepEqual(theme("theme-zai-dark"), theme("theme-zai-light"));
   const own = [...read("src/ui/harness.html").matchAll(/<link rel="stylesheet" href="(\/ui\/[^"]+\.css)"/g)].map((m) => m[1]).filter((p) => !p.includes("/vendor/"));
-  assert.equal(own.at(-1), "/ui/harness/aqua.css", "loaded after every harness sheet, over them all");
+  assert.deepEqual(own.slice(-3), ["aqua", "parts", "fallback"].map((n) => `/ui/harness/${n}.css`), "over every harness sheet, the shared parts over it");
 });
 
 test("a select's list reads in both themes: each option on the theme's solid colour, not a control's fill", () => {

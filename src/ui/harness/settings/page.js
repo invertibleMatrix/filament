@@ -79,6 +79,9 @@ export const LIBRARY_HITS = Object.freeze([
   { id: "mcp-servers", group: "Library", label: "Connectors" },
 ]);
 
+/** The sections that fill the page: their own bar holds the title, and what the section does. */
+const FULL = new Set(["machines"]);
+
 /** A section's page title: its own where it has one (Context's is the sheet's), else its name. @param {string} id */
 const sectionTitle = (id) => {
   const s = SECTIONS.find((x) => x.id === id);
@@ -196,13 +199,13 @@ export function renderSettings(host, section, cb) {
   // Overlaid, not a replacement: the transcript, composer and find bar stay mounted underneath.
   host.append(h("div", { class: `settings${listed ? " list-up" : ""}` },
     nav,
-    h("div", { class: "settings-main" },
+    h("div", { class: `settings-main${FULL.has(current) ? " is-full" : ""}` },
       h("div", { class: "settings-top" },
         h("button", { class: "ghost icon settings-back", type: "button", "aria-label": "All settings", html: ICONS.arrowLeft, onclick: () => { location.hash = routeFor("settings"); } }),
         h("span", { class: "settings-crumb" }, `Settings › ${SECTIONS.find((s) => s.id === current)?.label}`),
         h("button", { class: "ghost sm", type: "button", onclick: cb.onClose }, "Back to chat")),
-      h("h2", { class: "set-title" }, sectionTitle(current)),
-      DESCRIPTIONS[current] ? h("p", { class: "set-desc" }, DESCRIPTIONS[current]) : null,
+      FULL.has(current) ? null : h("h2", { class: "set-title" }, sectionTitle(current)),
+      DESCRIPTIONS[current] && !FULL.has(current) ? h("p", { class: "set-desc" }, DESCRIPTIONS[current]) : null,
       body)));
   const start = taken?.start || cb.start || null;
   drawSection(body, current, start === cb.start ? cb : { ...cb, start });

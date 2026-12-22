@@ -40,12 +40,11 @@ running and updated in the skill **filament-servers**. One check run on every ma
 
 Open **Settings › Machines**. Map and List show both directions of each link. Select a machine to open its
 inspector beside the map or at the bottom on a phone. Switches change what this machine allows. **Change on**
-opens the other machine's settings. **Add a machine** or **L** opens pairing. On a new full desktop pairing,
-review the chats and coding agents checkbox before **Pair**. Model access, browser access and acting without asking
-stay off. **Show** reveals the tailnet name and link.
+opens the other machine's settings. **Add a machine** or **L** opens a sheet with a one-time code. On the other
+machine, choose **Add a machine**, then **Enter a code instead…**. On a new full desktop pairing, review the chats and
+coding agents checkbox before **Pair**. Model access, browser access and acting without asking stay off.
+**Show** reveals the tailnet name and link. **Refresh** checks every machine again.
 
-**Settings › Remote access › Machine map** shows the last check. **To** and **From** are independent.
-**Review links** previews the selection. On each machine, **Allow agents** lets agents start chats and run commands as the person. It includes Run on.
 `filament desk map` reads saved links and incoming grants locally. Unknown access needs a desktop check.
 
 ## The desk

@@ -218,6 +218,8 @@ export const PRESS_TABLE = [
   ["GET /agent-accounts", READS],
   ["GET /fallback-order", READS],
   ["PUT /fallback-order", ALWAYS],
+  ["GET /fallback-order/chats", READS],
+  ["POST /fallback-order/chats", ALWAYS],
   ["PUT /account-priorities/:agent", ALWAYS],
   ["POST /account-priorities/:agent/preview", READS],
   ["POST /agent-accounts/:id/payment", ALWAYS],

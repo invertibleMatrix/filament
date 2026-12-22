@@ -76,9 +76,9 @@ describe("worker history in Chrome", { skip: chromeSkip }, () => {
     await page("reset(); act(); act();");
     assert.deepEqual(await page("calls"), ["add personal", "sign in work"]);
     await page("people[1].account = signed; people[1].workerReady = true; paint()");
-    assert.equal(await page("$('.is-primary').textContent"), "Start Reviewer");
+    assert.equal(await page("$('.is-primary').textContent"), "Start");
     assert.equal(await page("calls.length"), 2);
-    assert.match(await page("$('.worker-note').textContent"), /Workers.*work\/gpt-6/);
+    assert.match(await page("$('.worker-note').textContent"), /Runs on Workers · GPT-6/);
     await page("act(); act()");
     assert.deepEqual(await page("calls.slice(2)"), [["/sessions/c1/worker-choices/wc_one",
       { answer: "start", model: "work/gpt-6", version: "reviewed-work/gpt-6" }]]);
@@ -106,7 +106,7 @@ describe("worker history in Chrome", { skip: chromeSkip }, () => {
 
   test("the default Codex account has a readable label", async () => {
     await page("reset(); rows[0].account = 'Codex'; rows[0].id = 'wc_default'; paint()");
-    assert.equal(await page("$('.worker-option:nth-child(2) strong').textContent"), "Use this Codex profile");
+    assert.equal(await page("$('.worker-option:nth-child(2) .worker-name').textContent"), "Use this Codex profile");
   });
 
   test("sharing requires review, then an independent start on that account", async () => {
@@ -122,9 +122,11 @@ describe("worker history in Chrome", { skip: chromeSkip }, () => {
 
   test("models from an account still loading stay out of the alternative picker", async () => {
     await page("reset(); choose('other')");
-    assert.deepEqual(await page("Array.from($('.worker-card select').options, o => o.value)"), ["reader"]);
+    assert.equal(await page("$('.worker-card select')"), null, "one model: nothing to pick from");
+    assert.match(await page("$('.worker-note').textContent"), /Runs on Local · Reader/);
     await page("people.push({ type: 'claude', upstream: 'work', here: false }); paint()");
-    assert.deepEqual(await page("Array.from($('.worker-card select').options, o => o.value)"), ["reader"]);
+    assert.equal(await page("$('.worker-card select')"), null);
+    assert.match(await page("$('.worker-note').textContent"), /Runs on Local · Reader/);
   });
 
   test("a separate account with the right name is never chosen as the private default by its name", async () => {
@@ -139,7 +141,7 @@ describe("worker history in Chrome", { skip: chromeSkip }, () => {
     assert.equal(await page("$('.is-primary').textContent"), "Sign in to Workers");
     assert.match(await page("$('.worker-note').textContent"), /same Codex account/);
     await page("people[1].workerReady = true; paint()");
-    assert.equal(await page("$('.is-primary').textContent"), "Start Reviewer");
+    assert.equal(await page("$('.is-primary').textContent"), "Start");
   });
 
   test("a separate profile with no models can refresh and sign in from the card", async () => {
@@ -166,7 +168,7 @@ describe("worker history in Chrome", { skip: chromeSkip }, () => {
     assert.equal(await page("$('.is-primary').textContent"), "Check again");
     assert.match(await page("$('.worker-note').textContent"), /account changed/i);
     await page("bad = false; choose('other');");
-    assert.equal(await page("$('.worker-card select').value"), "reader");
+    assert.match(await page("$('.worker-note').textContent"), /Runs on Local · Reader/);
     await page("act()");
     assert.deepEqual(await page("calls.at(-1)[1]"), { answer: "start", model: "reader", version: "reviewed-reader" });
   });
@@ -176,7 +178,7 @@ describe("worker history in Chrome", { skip: chromeSkip }, () => {
     assert.equal(await page("document.activeElement.name"), "wc_two");
     for (const type of ["rawKeyDown", "keyUp"])
       await send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-    assert.equal(await page("paint(); document.activeElement.className"), "worker-reopen");
+    assert.equal(await page("paint(); document.activeElement.className"), "worker-reopen pt-chip is-blue");
     await press("Enter");
     assert.equal(await page("document.activeElement.name"), "wc_two");
     await page("$('.worker-body:not(.hidden) .worker-actions button').click()");
@@ -191,6 +193,6 @@ describe("worker history in Chrome", { skip: chromeSkip }, () => {
     await page("rows[0].state = 'waiting'; paint(); choose('other')");
     assert.equal(await page("$('.is-primary').disabled"), false);
     assert.equal(await page("$('.worker-card').scrollWidth <= $('.worker-card').clientWidth"), true);
-    assert.equal(await page("$('.is-primary').getBoundingClientRect().width > 270"), true);
+    assert.equal(await page("['.is-primary', '.worker-cancel', '.pt-x'].every(s => $(s).getBoundingClientRect().right <= $('.worker-card').getBoundingClientRect().right)"), true, "every press inside the card");
   });
 });

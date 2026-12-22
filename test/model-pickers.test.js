@@ -109,7 +109,7 @@ describe("the / panel and the box's picker", () => {
     await settle();
     const first = button();
     assert.ok(first);
-    assert.match(doc.document.querySelector(".mp-account-note")?.textContent || "", /Next turn · Work/);
+    assert.match(doc.document.querySelector(".mp-foot-note")?.textContent || "", /next turn on Work/);
     const count = previews;
     picker.setAccounts(rows.slice());
     await settle();
@@ -141,16 +141,15 @@ describe("the / panel and the box's picker", () => {
     picker.set("claude/opus");
     picker.openAccounts("codex");
     await settle();
-    const sheet = doc.document.querySelector(".acl-sheet");
+    const sheet = doc.document.querySelector(".fb-sheet");
     assert.ok(sheet);
     assert.match(sheet.textContent, /Fallback order.*Codex.*Claude/);
-    assert.doesNotMatch(sheet.textContent, /This chat only/);
     assert.equal(picker.name(), "claude/opus");
     sheet.querySelector(".zc-dialog-x")?.dispatch("click");
     await settle();
   });
 
-  test("the picker names the current, next and backup accounts and opens the order for this chat", async (t) => {
+  test("the picker says where the chat runs and goes next, and its menu sets the chat to one account alone", async (t) => {
     const element = g.HTMLElement;
     g.HTMLElement = doc.document.body.constructor;
     t.after(() => { if (element) g.HTMLElement = element; else delete g.HTMLElement; });
@@ -161,7 +160,7 @@ describe("the / panel and the box's picker", () => {
     }) });
     const policy = { order: ["work", "home"] };
     picker.setAccounts(/** @type {any} */ (["home", "work"].map((upstream) => ({
-      upstream, agent: "codex", agentName: "Codex", label: upstream === "home" ? "Personal" : "Work",
+      upstream, agent: "codex", agentName: "Codex", added: true, label: upstream === "home" ? "Personal" : "Work",
       priority: { policy, askHandoff: true },
     }))));
     picker.setModels([{ id: "codex/gpt-test", upstream: "home" }]);
@@ -169,18 +168,19 @@ describe("the / panel and the box's picker", () => {
     picker.open();
     await settle();
     const find = (/** @type {string} */ sel) => /** @type {any} */ (doc.document.querySelector(sel));
-    assert.match(find(".mp-account-note")?.textContent, /Current · Personal.*Next turn · Work.*Backup · Personal/);
+    assert.equal(find(".mp-foot-note")?.textContent, "Personal is out of room · next turn on Work");
     find(".mp-account").dispatch("click");
     await settle();
-    assert.ok(find(".acl-sheet .fb-pin"));
-    assert.match(find(".acl-result").textContent, /Next turn · Work/);
+    const pins = () => /** @type {any[]} */ (doc.document.querySelectorAll(".fb-pin")).filter((b) => b.getAttribute("role") === "radio");
+    assert.match(pins()[0].textContent, /^Fallback order.*On Personal$/, "the order, and where it runs now");
+    assert.equal(pins()[0].getAttribute("aria-checked"), "true");
     assert.equal(writes.length, 0);
-    const manual = doc.document.querySelectorAll(".fb-pin").find((b) => b.textContent === "Only Personal");
-    assert.ok(manual);
-    manual.dispatch("click");
+    const alone = pins().find((b) => b.textContent.startsWith("Only Codex · Personal"));
+    assert.ok(alone);
+    alone.dispatch("click");
     await settle();
     assert.deepEqual(writes, [[null, false, policy, { upstream: "home", model: "codex/gpt-test" }]]);
-    assert.equal(find(".acl-sheet"), null);
+    assert.equal(find(".fb-pinmenu"), null);
   });
 
   // (fails before: yes — the picker opened only on the model in force, and had no word for what its search finds)

@@ -195,10 +195,10 @@ describe("the catalogue as families", () => {
     // The picker's row: the agent's name, and which model it means where its description names it first.
     const opus = byId.get("cc/opus");
     assert.equal(familyName(opus), "Opus");
-    assert.deepEqual(familyFacts(opus)[0], { text: "Opus 5", title: "Opus 5 · Best for everyday, complex tasks" });
-    assert.ok(!familyFacts(byId.get("cc/haiku")).some((c) => c.text === "Haiku 4.5"), "a description that names it as its name does adds nothing");
+    assert.deepEqual(familyFacts(opus)[0], { text: "Opus 5 · Best for everyday, complex tasks", title: "Opus 5 · Best for everyday, complex tasks", said: true });
+    assert.ok(!familyFacts(byId.get("cc/haiku")).some((c) => c.text === "Haiku 4.5"), "a description that names it as its name does says the rest alone");
     assert.equal(familyName(byId.get("cursor/grok-4.5")), "Grok 4.5", "no name of its own: its id made readable");
-    assert.ok(!familyFacts({ ...opus, note: "Latest frontier agentic coding model." }).some((c) => c.text.startsWith("Latest")), "a description in one piece is the title's, not a fact");
+    assert.equal(familyFacts({ ...opus, note: "Latest frontier agentic coding model." })[0].text, "Latest frontier agentic coding model", "a description in one piece");
   });
 
   /** Kimi's coding plan as the owner has it (2026-09-30): k3 at 1M, k3-256k at 256K, tuned on the family's row. @param {any} [pricing] */
@@ -258,7 +258,7 @@ describe("the catalogue as families", () => {
     assert.deepEqual(dearVariant.window?.multipliers, { "256000": 1.5 }, "the dearer window may be the variant's own name");
     const junk = buildFamilies(kimi({ k3: { input: 0, output: 0, contextTokens: 1_000_000, windowMultipliers: { "1000000": 2, "256000": 0.5, "12": 3 } } }), kimiRows())[0];
     assert.deepEqual(junk.window?.multipliers, { "0": 2 }, "an entry under 1 or not a window is never read (the save refuses them too)");
-    assert.equal(familyFacts(stated)[0].text, "256K–1M", "the facts line spans the family's windows");
+    assert.equal(familyFacts(stated)[0].text, "256K–1M context", "the facts line spans the family's windows");
   });
 
   test("a family on a subscription plan says so (Providers P4): billing on the variants family and on a model alone, never on a metered one", () => {
@@ -268,7 +268,7 @@ describe("the catalogue as families", () => {
     assert.equal(buildFamilies(kimi(), kimiRows())[0].billing, undefined, "metered: nothing");
     const [alone] = buildFamilies(sub(), [row("kc/k3", "kc", { context_window: 1_000_000 })]);
     assert.deepEqual([alone.kind, alone.billing], ["model", "plan"]);
-    const priced = familyFacts(/** @type {any} */ ({ ...f, price: { input: 2, output: 10 } })).find((c) => c.text === "$2.00 · $10.00" || /\$2/.test(c.text));
+    const priced = familyFacts(/** @type {any} */ ({ ...f, price: { input: 2, output: 10 } })).find((c) => c.text === "$2 in, $10 out");
     assert.match(String(priced?.title), /^On your plan: paid \$0, the plan's usage instead\. At list price: /);
     assert.ok(familyFacts(/** @type {any} */ ({ ...f, price: null })).some((c) => c.text === "On your plan"), "unpriced: the plan said on its own");
     assert.ok(!familyFacts(/** @type {any} */ ({ ...f, billing: undefined, price: null })).some((c) => c.text === "On your plan"));
@@ -337,7 +337,7 @@ describe("the picker names a coding agent's models in its own words (HarnessV3-A
   const haiku = fam({ id: "cc/haiku", label: "Haiku 4.5", note: "Haiku 4.5 · Fastest for quick answers" });
   const opus = fam({ id: "cc/opus", note: "Opus 5 · Best for everyday, complex tasks" });
 
-  test("the chip, the rows, a row's facts and title, and the footer say its name; a search finds its words", () => {
+  test("the chip, the rows, a row's facts and title say its name; a search finds its words", () => {
     const body = /** @type {any} */ (doc.document.body);
     body.replaceChildren();
     const s = /** @type {any} */ (createModelSelect({ onPick: () => {} }));
@@ -348,8 +348,7 @@ describe("the picker names a coding agent's models in its own words (HarnessV3-A
     const rows = body.querySelectorAll(".mp-row");
     assert.deepEqual(rows.map((/** @type {any} */ r) => r.querySelector(".mp-row-name").textContent), ["Haiku 4.5", "Opus"]);
     assert.equal(rows[1].getAttribute("title"), "cc/opus\nOpus 5 · Best for everyday, complex tasks");
-    assert.equal(rows[1].querySelector(".mp-fact").textContent, "Opus 5", "which Opus, first");
-    assert.equal(body.querySelector(".mp-foot-note").textContent, "Haiku 4.5");
+    assert.equal(rows[1].querySelector(".mp-fact").textContent, "Opus 5 · Best for everyday, complex tasks", "which Opus, first");
     const search = body.querySelector(".mp-search-input");
     search.value = "opus 5";
     search.oninput();

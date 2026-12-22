@@ -59,6 +59,11 @@
   /* A page in a stack (the Brief's "This whole chat"): the pages under, and the one in front. */
   --aq-paper: #3a3a3f;
   --aq-paper-2: #4a4a50;
+  /* The strips and cards over the message box, a menu raised over the page, the ground the machines stand on. */
+  --aq-strip: #252528;
+  --aq-raised: rgba(40, 40, 43, 0.98);
+  --aq-ground: #141416;
+  --aq-green-text: #7ee2a0;
 }
 .theme-zai-light {
   --aq-glass: color-mix(in oklab, #ffffff 92%, transparent);
@@ -106,6 +111,10 @@
   --aq-gold-text: var(--color-sys-yellow-text);
   --aq-paper: #dcdce2;
   --aq-paper-2: #ffffff;
+  --aq-strip: #ffffff;
+  --aq-raised: rgba(255, 255, 255, 0.98);
+  --aq-ground: #f4f4f6;
+  --aq-green-text: var(--color-sys-green-text);
 }
 /* The accent: a button, a selected row and a link. White words sit on it and it colours words, so it is blue's deep
    shade — the system blue itself on dark. */
@@ -255,17 +264,14 @@
   font-size: var(--text-ui-caption); color: var(--aq-label);
 }
 .plan-bar.hidden { display: none; }
-.account-stop { flex-wrap: wrap; }
 .plan-bar .plan-ic { display: inline-flex; flex: none; color: var(--color-sys-orange-text); }
 .plan-bar.is-error .plan-ic { color: var(--color-sys-red-text); }
 .plan-bar .plan-ic svg { width: 15px; height: 15px; }
 .plan-bar .plan-words { flex: 1; min-width: 0; }
-.account-stop .plan-words { flex-basis: 230px; overflow-wrap: anywhere; }
 .plan-bar .plan-more {
   flex: none; height: 24px; padding: 0 10px; border: 0; border-radius: 999px; cursor: pointer;
   font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--aq-control); color: var(--aq-label);
 }
-.account-stop .plan-more { max-width: 100%; height: auto; min-height: 24px; white-space: normal; overflow-wrap: anywhere; }
 .plan-bar .plan-more:hover { background: var(--aq-control-hover); }
 .plan-bar .plan-x {
   display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; padding: 0;
@@ -385,19 +391,19 @@
 }
 .zc-popover[data-side="bottom"] { --inst-rise: -6px; }
 .zc-popover.aq-pop { padding: 0; gap: 0; overflow: hidden; overscroll-behavior: contain; }
+.zc-popover.is-raised { border-radius: 12px; background: var(--aq-raised); }
 
 /* ---- the model picker ----------------------------------------------------------------------------------------- */
 /* min-height 0: a popover held to the room by its anchor (positionOverlay) shrinks it, the list scrolling. */
 .mp { display: flex; flex-direction: column; min-height: 0; max-height: min(540px, calc(100vh - 140px)); font-size: 13px; }
-.mp-search { display: flex; align-items: center; gap: 8px; height: 32px; margin: 10px 10px 8px; padding: 0 10px; border-radius: 9px; background: var(--inst-seg-bg); }
-.mp-search:focus-within { box-shadow: 0 0 0 2.5px color-mix(in oklab, var(--aq-accent) 26%, transparent); }
+.mp-search { display: flex; flex: none; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-bottom: 1px solid var(--inst-sep); }
 .mp-search-ic { display: inline-flex; color: var(--aq-label-3); }
 .mp-search-ic svg { width: 14px; height: 14px; stroke-width: 2.3; }
-.mp-search-input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: none; color: var(--aq-label); font-size: 13px; }
+.mp-search-input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: none; color: var(--aq-label); font-size: var(--text-ui-caption); }
 .mp-search-input::placeholder { color: var(--aq-label-3); }
 .mp-orch-banner {
-  display: flex; align-items: center; gap: 9px; margin: 0 10px 8px; padding: 7px 10px;
-  border-radius: 9px; background: color-mix(in oklab, var(--aq-accent) 10%, var(--inst-well));
+  display: flex; align-items: center; gap: 9px; margin: 8px 6px; padding: 7px 10px;
+  border-radius: 7px; background: color-mix(in oklab, var(--aq-accent) 10%, var(--inst-well));
   border: 1px solid color-mix(in oklab, var(--aq-accent) 22%, transparent);
 }
 .mp-orch-text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
@@ -412,86 +418,86 @@
   font-size: 11.5px; font-weight: 500; cursor: pointer; white-space: nowrap;
 }
 .mp-orch-btn:hover { background: var(--inst-btn-hover); }
-.mp-source-ic { display: inline-flex; flex: none; color: var(--color-sys-purple-text); }
-.mp-source-ic svg { width: 13px; height: 13px; stroke-width: 2.2; }
-.mp-source.is-on .mp-source-ic { color: #fff; }
-.mp-source.is-orch-tab { margin-bottom: 4px; }
-.mp-row-sub { font-size: 11.5px; color: var(--aq-label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mp-row.is-hi .mp-row-sub { color: rgba(255, 255, 255, 0.85); }
-.mp-fact.is-read .mp-fact-ic { color: var(--color-sys-blue-text); }
-.mp-body { display: grid; grid-template-columns: 200px minmax(0, 1fr); flex: 1; min-height: 0; border-top: 1px solid var(--inst-sep); }
-.mp-sources { display: flex; flex-direction: column; gap: 1px; padding: 8px 6px; overflow-y: auto; border-right: 1px solid var(--inst-sep); background: color-mix(in oklab, var(--inst-well) 60%, transparent); }
+.mp-body { display: grid; grid-template-columns: fit-content(210px) minmax(0, 1fr); flex: 1; min-height: 0; }
+.mp-orch-banner + .mp-body { border-top: 1px solid var(--inst-sep); }
+.mp-sources { display: flex; flex-direction: column; min-width: 150px; min-height: 0; padding: 6px; overflow-y: auto; border-right: 1px solid var(--inst-sep); }
+.mp-tabs { display: flex; flex-direction: column; }
 .mp-source {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 28px; padding: 0 9px; flex: none;
-  border: 0; border-radius: 7px; background: none; color: var(--aq-label); font-size: 12.5px; text-align: left; cursor: pointer;
+  display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; min-height: 32px; padding: 5px 9px;
+  border: 0; border-radius: 6px; background: none; color: var(--aq-label-2); font: inherit; font-size: var(--text-ui-caption); text-align: left; cursor: pointer;
 }
-.mp-source:hover { background: var(--inst-well-hover); }
-.mp-source.is-on { background: var(--aq-accent); color: #fff; }
+.mp-source:hover { color: var(--aq-label); }
+.mp-source.is-on { background: var(--aq-control-hover); color: var(--aq-label); }
+.mp-source.is-open { color: var(--aq-label); }
+.mp-source.is-sub { min-height: 27px; padding: 3px 9px 3px 37px; font-size: calc(var(--ui-font-size) - 1.5px); }
+.mp-source:focus-visible, .mp-default:focus-visible { outline: 2px solid var(--color-sys-blue); outline-offset: -2px; }
+.mp-source > .mp-tile { width: 20px; height: 20px; border-radius: 5px; font-size: calc(var(--ui-font-size) - 3px); font-weight: 700; }
+.mp-source > .mp-tile svg { width: 12px; height: 12px; }
+.mp-tile.is-plain { background: linear-gradient(180deg, #6e6e73, #48484d); }
+.mp-tile.is-providers { background: linear-gradient(180deg, #7b79ff, #4b49d6); }
 .mp-source-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mp-source-count { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--aq-label-3); }
-.mp-source.is-on .mp-source-count { color: rgba(255, 255, 255, 0.75); }
-/* A coding agent's tab carries its plan (HarnessV3-ACP AC3-6): the fullest window's gauge, and a chip where it warns or
-   stops. On the chosen tab both turn white, as a selected row's glyphs do; the chip still says it in words. */
-.mp-source-plan { display: inline-flex; flex: none; }
-.mp-source-plan svg { display: block; overflow: visible; }
-.mp-source-plan .inst-track { stroke: var(--inst-track); }
+/* A coding agent's tab says where its plan warns or stops. */
 .mp-source-chip { flex: none; padding: 0 5px; border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mp-source-chip.is-warn { color: var(--color-sys-orange-text); background: color-mix(in oklab, var(--color-sys-orange) 14%, transparent); }
 .mp-source-chip.is-error { color: var(--color-sys-red-text); background: color-mix(in oklab, var(--color-sys-red) 14%, transparent); }
-.mp-source.is-on .mp-source-plan .inst-track { stroke: color-mix(in srgb, var(--color-on-accent) 30%, transparent); }
-.mp-source.is-on .mp-source-plan .inst-arc { stroke: var(--color-on-accent) !important; }
-.mp-source.is-on .mp-source-chip { color: var(--color-on-accent); background: color-mix(in srgb, var(--color-on-accent) 22%, transparent); }
-/* Another machine's tab (the remote-agents plan's m-ui): a dot, green while it answers, amber while it was found offline;
-   on the chosen tab a white ring keeps it apart from the accent. Its words under the list. */
+/* Another machine's tab (the remote-agents plan's m-ui): a dot, green while it answers, amber while it was found
+   offline. Its words under the list. */
 .mp-source-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--color-sys-green); }
 .mp-source-dot.is-off { background: var(--color-sys-orange); }
 .mp-source-dot.is-unknown { background: var(--aq-label-3); }
-.mp-source.is-on .mp-source-dot { box-shadow: 0 0 0 1.5px var(--color-on-accent); }
-.mp-source-note { flex: none; margin: 6px 8px 0; padding: 7px 9px; border-radius: 8px; font-size: 12px; line-height: 1.4; color: var(--color-sys-orange-text); background: color-mix(in oklab, var(--color-sys-orange) 12%, transparent); }
-.mp-list { display: flex; flex-direction: column; gap: 1px; min-height: 260px; padding: 6px 6px 14px; overflow-y: auto;
-  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 18px), transparent); }
-.mp-group { padding: 8px 8px 4px; font-size: 11px; font-weight: 600; color: var(--aq-label-3); }
+.mp-default { display: flex; flex: none; align-items: center; gap: 6px; margin-top: auto; padding: 6px 9px; border: 0; border-radius: 6px; background: none; color: var(--aq-label-3); font: inherit; font-size: var(--text-ui-sm); text-align: left; white-space: nowrap; cursor: pointer; }
+.mp-default:hover { background: var(--aq-control); color: var(--aq-label); }
+.mp-default-ic { display: inline-flex; }
+.mp-default-ic svg { width: 11px; height: 11px; stroke-width: 2.3; }
+.mp-source-note { flex: none; margin: 6px 3px 0; padding: 7px 9px; border-radius: 8px; font-size: var(--text-ui-sm); line-height: 1.4; color: var(--color-sys-orange-text); background: color-mix(in oklab, var(--color-sys-orange) 12%, transparent); }
+.mp-own { flex: none; margin-bottom: 4px; padding: 7px 9px; border-radius: 7px; background: color-mix(in oklab, var(--aq-accent) 20%, transparent); font-size: calc(var(--ui-font-size) - 1.5px); }
+.mp-list { display: flex; flex-direction: column; min-height: 162px; padding: 6px; overflow-y: auto; }
+.mp-group { flex: none; padding: 6px 9px 2px; font-size: calc(var(--ui-font-size) - 3px); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--aq-label-3); }
 .mp-row {
-  display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 10px; flex: none;
-  padding: 7px 8px; border: 0; border-radius: 9px; background: none; text-align: left; color: var(--aq-label); cursor: pointer;
+  display: flex; flex: none; align-items: center; gap: 10px; min-width: 0;
+  padding: 7px 9px; border: 0; border-radius: 7px; background: none; color: var(--aq-label); font: inherit; font-size: var(--text-ui-caption); line-height: 1.45; text-align: left; cursor: pointer;
 }
-.mp-row.is-hi { background: var(--aq-accent); color: #fff; }
-.mp-tile { width: 30px; height: 30px; border-radius: 8px; font-size: 14px; font-weight: 750; letter-spacing: -0.02em; }
-.mp-tile svg { width: 17px; height: 17px; }
-.mp-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.mp-row-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mp-row-default { flex: none; height: 17px; padding: 0 6px; border-radius: 9px; font-size: 10.5px; font-weight: 600; line-height: 17px; color: var(--aq-label-2); background: var(--inst-seg-bg); }
-.mp-row.is-hi .mp-row-default { color: #fff; background: rgba(255, 255, 255, 0.2); }
-.mp-row-facts { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; font-size: 11.5px; color: var(--aq-label-2); }
-.mp-row.is-hi .mp-row-facts { color: rgba(255, 255, 255, 0.82); }
-.mp-fact { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.mp-fact-ic { display: inline-flex; }
-.mp-fact-ic svg { width: 11px; height: 11px; stroke-width: 2.4; }
-.mp-fact.is-effort .mp-fact-ic { color: var(--aq-accent); }
-.mp-fact.is-fast .mp-fact-ic { color: var(--color-sys-orange-text); }
-.mp-fact.is-think .mp-fact-ic { color: var(--color-sys-purple-text); }
-.mp-row.is-hi .mp-fact-ic { color: #fff; }
-.mp-row-check { display: inline-flex; color: var(--aq-accent); }
-.mp-row-check svg { width: 16px; height: 16px; stroke-width: 2.6; }
-.mp-row.is-hi .mp-row-check { color: #fff; }
+.mp-row.is-hi { background: var(--aq-control); }
+.mp-row.is-current { background: color-mix(in oklab, var(--aq-accent) 20%, transparent); }
+.mp-tile { flex: none; width: 28px; height: 28px; border-radius: 7px; font-size: var(--text-ui-caption); font-weight: 700; letter-spacing: -0.02em; }
+.mp-tile svg { width: 16px; height: 16px; }
+.mp-row-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.mp-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.mp-row-facts { display: flex; min-width: 0; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.mp-fact { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mp-fact.is-said { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mp-fact + .mp-fact::before { content: "·"; margin: 0 4px; }
+.mp-row-check { display: inline-flex; flex: none; }
+.mp-row-check svg { width: 14px; height: 14px; stroke-width: 2.6; }
 .mp-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; flex: 1; padding: 36px 12px; font-size: 12.5px; color: var(--aq-label-3); text-align: center; }
 .mp-empty-ic svg { width: 22px; height: 22px; }
 .mp-empty-link { color: var(--aq-accent); font-weight: 500; text-decoration: none; }
 .mp-empty-link:hover { text-decoration: underline; text-underline-offset: 2px; }
-.mp-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px 8px 14px; border-top: 1px solid var(--inst-sep); font-size: 11.5px; color: var(--aq-label-2); }
-.mp-foot-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mp-foot-btn, .tp-reset {
+.mp-foot { display: flex; flex: none; align-items: center; gap: 10px; padding: 9px 12px; border-top: 1px solid var(--inst-sep); font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.mp-foot-note { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mp-foot-note b { color: var(--aq-label); font-weight: 600; }
+@media (max-width: 480px) {
+  .mp-foot { flex-wrap: wrap; }
+  .mp-foot .mp-edit-order { margin-left: auto; }
+  .mp-foot-note { order: -1; flex: 1 0 100%; }
+}
+.mp-account { display: inline-flex; flex: none; align-items: center; gap: 5px; max-width: 45%; padding: 4px 9px; border: 0; border-radius: 999px; background: color-mix(in oklab, var(--color-sys-blue) 18%, transparent); color: var(--aq-blue-text); font: inherit; font-size: var(--text-ui-sm); line-height: 1.45; cursor: pointer; }
+.mp-account:hover { background: color-mix(in oklab, var(--color-sys-blue) 26%, transparent); }
+.mp-account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-account-caret { display: inline-flex; }
+.mp-account-caret svg { width: 10px; height: 10px; stroke-width: 2.6; }
+.mp-edit-order { flex: none; height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--inst-btn); color: var(--aq-label); font: inherit; font-size: var(--text-ui-sm); font-weight: 500; cursor: pointer; }
+.mp-edit-order:hover { background: var(--inst-btn-hover); }
+:is(.mp-account, .mp-edit-order):focus-visible { outline: 2px solid var(--color-sys-blue); outline-offset: 2px; }
+.tp-reset {
   display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; flex: none;
   border: 0; border-radius: 12px; background: var(--inst-btn); color: var(--aq-label); font-size: 12px; font-weight: 500; cursor: pointer;
 }
-.mp-foot-btn:hover, .tp-reset:hover { background: var(--inst-btn-hover); }
-.mp-foot-ic, .tp-reset-ic { display: inline-flex; }
-.mp-foot-ic svg, .tp-reset-ic svg { width: 12px; height: 12px; stroke-width: 2.3; }
+.tp-reset:hover { background: var(--inst-btn-hover); }
+.tp-reset-ic { display: inline-flex; }
+.tp-reset-ic svg { width: 12px; height: 12px; stroke-width: 2.3; }
 /* A turn runs in the chat: what it runs on, and when a change picked reaches it (the owner's of 12-05). */
-.tp-running { display: flex; align-items: flex-start; gap: 7px; font-size: 11.5px; line-height: 1.4; color: var(--aq-label-2); }
-.tp-running { margin: 0 -14px 10px; padding: 10px 18px 0; border-top: 1px solid var(--inst-sep); }
-.tp-running-ic { display: inline-flex; flex: none; margin-top: 1px; color: var(--aq-accent); }
-.tp-running-ic svg { width: 12px; height: 12px; stroke-width: 2.3; }
 
 /* ---- an agent's effort beside its model (lib/effort-chip.js; the owner's word of 11-05) ------------------------- */
 .ec { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px 0 7px; border: 0; border-radius: 8px; background: var(--aq-control); cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 550; color: var(--aq-label); white-space: nowrap; transition: background-color 160ms var(--aq-ease); }

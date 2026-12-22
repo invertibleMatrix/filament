@@ -8,6 +8,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { queueState, queueAdd, turnEnded, turnSettled, openedIdle, queueRestored, createQueue, queuedText, queuedFiles, queuedOverrules, awayNext, awayBack } from "../src/ui/harness/composer/queue.js";
+import { rowNames } from "../src/ui/harness/lib/fallback-words.js";
 import * as queueModule from "../src/ui/harness/composer/queue.js";
 import { lift } from "./helpers/app-lift.js";
 import { keptQueues } from "../src/ui/harness/composer/kept-queue.js";
@@ -366,17 +367,18 @@ describe("the panel", () => {
 
   test("a message the Fallback order asks about says who is next, and one press sends it there", () => {
     /** @type {any} */ (globalThis).document = { createElement: (/** @type {string} */ t) => new El(t), createTextNode: (/** @type {string} */ s) => Object.assign(new El("#text"), { data: s }) };
-    const names = { work: "Work", metered: "Metered" };
+    const accounts = /** @type {any} */ ([["personal", "Personal"], ["work", "Work"]].map(([upstream, label]) => ({ upstream, label, agent: "codex", agentName: "Codex", added: true })));
+    const models = [{ id: "metered/glm", upstream: "metered", upstreamName: "Metered" }];
     /** @type {any[]} */
     const pressed = [];
-    const panel = createQueue({ onSteer() {}, onEdit() {}, onContinue() {}, nameOf: (r) => names[r.upstream] || r.upstream, onGoOn: (q) => pressed.push(q) });
+    const panel = createQueue({ onSteer() {}, onEdit() {}, onContinue() {}, namesOf: () => rowNames({ accounts, models, rows: [{ upstream: "personal" }, { upstream: "work", model: "gpt-6-astra" }, { upstream: "metered" }] }), onGoOn: (q) => pressed.push(q) });
     const el = /** @type {El} */ (/** @type {unknown} */ (panel.el));
     const st = queueState();
     panel.bind(st);
     panel.push("first");
-    const question = { ranOut: { upstream: "personal", reason: "spent" }, next: { upstream: "work", model: "gpt-6-astra" }, carry: { way: "fold" }, confirm: { hash: "h" } };
+    const question = { ranOut: { upstream: "personal", reason: "Limit reached", spent: true }, next: { upstream: "work", model: "gpt-6-astra" }, carry: { way: "fold" }, confirm: { hash: "h" } };
     panel.refused(panel.shift(), "No eligible account", true, question);
-    assert.match(el.words, /Paused — personal is out of room\. Next in your order · Work · gpt-6-astra\. Hands over a folded copy/);
+    assert.match(el.words, /Paused — Personal is out of room\. Next in your order: Codex Work · GPT-6 Astra\. It takes over a folded copy of the chat; your message goes after it\./);
     assert.doesNotMatch(el.words, /No eligible account/);
     find(el, (x) => x.words.trim() === "Go on with Work" && !!x.on.click)?.click();
     assert.deepEqual([pressed, st.paused], [[question], true], "the queue goes once the answer is taken");
@@ -384,9 +386,9 @@ describe("the panel", () => {
     assert.equal(panel.answers(question), true);
     assert.deepEqual([st.items, st.paused, st.why], [["first"], false, null]);
     panel.refused(panel.shift(), "", true, { ...question, next: { upstream: "metered", paid: true, allowed: false } });
-    assert.ok(find(el, (x) => x.words.trim() === "Review paid use on Metered…"));
+    assert.ok(find(el, (x) => x.words.trim() === "Go on with Metered…"));
     panel.refused(panel.shift(), "Choose a model first");
-    assert.ok(!find(el, (x) => /Review paid|Go on/.test(x.words) && !!x.on.click), "the next refusal is its own");
+    assert.ok(!find(el, (x) => /Go on/.test(x.words) && !!x.on.click), "the next refusal is its own");
   });
 
   // (fails before: yes — the page round of 11-02: a refusal of the message itself, a /flow with no words among them,

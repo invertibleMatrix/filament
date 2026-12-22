@@ -4,7 +4,7 @@
 // footer (hover actions, the time label, the honest numbers). The timeline owns when these are built and laid out.
 import { overruleMark } from "../composer/overrule-line.js";
 import { h, setHtml } from "../../lib/dom.js";
-import { carryWords } from "../lib/account-order.js";
+import { wentOnWords } from "../lib/fallback-words.js";
 import { fmt } from "../../lib/format.js";
 import { costWords } from "../../lib/cost.js";
 import { cacheSaid } from "../../lib/cache-facts.js";
@@ -479,6 +479,18 @@ export function movedOnRow(turn) {
   return h("div", { class: "own-turn" },
     h("div", { class: "boundary-row is-own", title },
       h("span", { class: "boundary-label" }, h("span", { class: "boundary-ic", html: ICONS.arrowRightLeft }), words)));
+}
+
+/**
+ * The line where a chat went on with another row of its Fallback order by itself: which, who ran out and how the chat
+ * was handed over. Why opens the request's record.
+ * @param {any} turn @param {any} names  fallback-words.js `rowNames` @param {(() => void) | null} onWhy
+ */
+export function wentOnRow(turn, names, onWhy) {
+  return h("div", { class: "went-on", role: "note" },
+    h("span", { class: "went-on-ic", "aria-hidden": "true", html: ICONS.cornerUpRight }),
+    h("span", { class: "went-on-words" }, wentOnWords(turn.fallbackMove, names, messageTimeLabel(turn.startedAt)),
+      onWhy ? [" · ", h("button", { type: "button", class: "went-on-why", title: "What this turn was sent, and why it ran here", onclick: onWhy }, "Why")] : null));
 }
 
 /**
@@ -1200,12 +1212,9 @@ export function footerEl(turn, cb, asked = false) {
   const progress = recovery?.tools > 0
     ? ` Filament confirmed ${recovery.tools} completed tool call${recovery.tools === 1 ? "" : "s"}.` : "";
   const billing = choice?.billing === "metered" ? "metered" : choice?.billing === "extra" ? "extra usage" : "plan";
-  const moved = turn.fallbackMove;
   const status = [
-    moved ? h(explain ? "button" : "span", { class: "a-flag fallback-move", ...(explain && { type: "button", onclick: explain }) },
-      [`Went on with ${moved.upstream}`, moved.model, moved.why, carryWords(moved), explain ? "Why" : ""].filter(Boolean).join(" · ")) : null,
     choice ? h("span", { class: "a-flag" }, [
-      turn.accountRecoveryOf ? "Continuation" : "Automatic",
+      turn.accountRecoveryOf ? "Continuation" : "Fallback order",
       choice.from ? `${choice.from} → ${choice.upstream}` : choice.upstream,
       choice.billing ? billing : "", choice.reason,
     ].filter(Boolean).join(" · ")) : null,

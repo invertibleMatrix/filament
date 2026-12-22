@@ -70,6 +70,13 @@ const fakeNode = (tag, attrs = {}, kids = []) => {
       };
       return walk(node);
     },
+    /** Every descendant carrying a class, in order. @param {string} sel */
+    querySelectorAll: (sel) => {
+      const want = String(sel).replace(/^\./, "");
+      /** @param {any} n @returns {any[]} */
+      const walk = (n) => (n.kids || []).flatMap((/** @type {any} */ k) => (k && typeof k === "object" ? [...(String(k.attrs?.class || "").split(/\s+/).includes(want) ? [k] : []), ...walk(k)] : []));
+      return walk(node);
+    },
     focus: () => { node.focused = true; },
     /** Where the page asked to be scrolled to show this node. @param {any} [o] */
     scrollIntoView: (o) => { node.scrolledIntoView = o ?? {}; },

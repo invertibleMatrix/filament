@@ -120,20 +120,20 @@ describe("the picker on a chat whose model its list lacks", () => {
   });
 
   // (fails before: yes — it opened on the first provider's tab, and nothing said whose the model was)
-  test("a name no list holds opens on its own provider's tab, and the foot says that provider does not list it", async () => {
+  test("a name no list holds opens on its own provider's tab, which says over its list that the provider does not list it", async () => {
     const sel = await picker("claude-code/claude-opus-6");
     sel.open();
     assert.equal(tabOn(), "claude-code");
     assert.deepEqual(current(), []);
-    assert.equal(all(".mp-foot-note").at(-1)?.textContent, "Claude Opus 6 · not in Claude Code's list");
+    assert.equal(all(".mp-own")[0]?.textContent, "Claude Opus 6 · not in Claude Code's list");
   });
 
   // (fails before: no — this guards the picker of a name that says no provider)
-  test("a name that says no provider opens on the first tab, as ever, its foot claiming nothing", async () => {
+  test("a name that says no provider opens on the first tab, claiming nothing of it", async () => {
     const sel = await picker("nobody-knows-me");
     sel.open();
-    assert.equal(tabOn(), "anthropic");
-    assert.equal(all(".mp-foot-note").at(-1)?.textContent, "Nobody Knows Me");
+    assert.equal(tabOn(), "claude-code", "the coding agents stand first");
+    assert.equal(all(".mp-own").length, 0);
   });
 });
 
