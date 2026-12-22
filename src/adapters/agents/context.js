@@ -149,6 +149,8 @@ export const filamentMessage = (parts) => [MESSAGE_HEAD, ...parts].join("\n\n");
 export const STEER_HEAD = "Filament's note during this turn:";
 /** The words ahead of a prompt's blocks where they go beside the prompt (`besidePrompt`). */
 export const PROMPT_HEAD = "Filament's context for the message that follows:";
+/** The same where no message follows: a turn Filament started itself. */
+export const WAKE_HEAD = "Filament's context for this turn:";
 /** The words ahead of what went beside a prompt, said again in its turn (`besideAgain`). */
 export const PROMPT_AGAIN_HEAD = "Filament's context that went with the message above, said again (the thread was compacted before you read it):";
 
@@ -566,7 +568,7 @@ export const ahead = (words, text) => (words ? `${words}\n\n---\n${text}` : text
  * update to the standing context, then the prompt's blocks under their head. "" for none.
  * @param {ContextUpdate | null} update @param {ContextBlock[]} blocks @param {boolean} [wake]
  */
-export const besidePrompt = (update, blocks, wake = false) => [...(update ? [update.text] : []), ...(blocks.length ? [wake ? "Filament's context for this turn:" : PROMPT_HEAD, ...blocks.map((b) => b.text.trim())] : [])].join("\n\n");
+export const besidePrompt = (update, blocks, wake = false) => [...(update ? [update.text] : []), ...(blocks.length ? [wake ? WAKE_HEAD : PROMPT_HEAD, ...blocks.map((b) => b.text.trim())] : [])].join("\n\n");
 
 /** @param {AgentContext | null | undefined} context */
 export function authoredPrompt(context) {

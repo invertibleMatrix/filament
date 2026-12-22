@@ -277,8 +277,8 @@ export const STEPS = {
   // of the chat's session (Codex's thread).
   async "cp-01"(stage, agent) {
     const add = { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] };
-    const long = brainSays.words(`${WORK}\n\n${WORK}`);
-    stage.brain(script([brainSays.call("t1", "tasks", add), brainSays.words("Planned."), long, long, long]));
+    const long = brainSays.words(Array(4).fill(WORK).join("\n\n"));
+    stage.brain(script([brainSays.call("t1", "tasks", add), brainSays.words("Planned."), long, long]));
     const from = stage.mark(agent);
     const id = await stage.open(agent, { settings: { context: { compaction: { mode: "auto", agent: "self", thresholdPercent: 15 } } } });
     await turn(stage, id, agent === "native" ? "plan the lexer" : mcp("tasks", add));

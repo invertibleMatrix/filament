@@ -9,7 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { CONTEXT_HEAD, PROMPT_HEAD, UPDATE_HEAD } from "../../src/adapters/agents/context.js";
+import { CONTEXT_HEAD, PROMPT_HEAD, UPDATE_HEAD, WAKE_HEAD } from "../../src/adapters/agents/context.js";
 import { MCP_DOOR } from "../../src/core/mcp-door.js";
 import { COMPACTION_SYSTEM } from "../../src/app/sessions/compaction.js";
 import { FORK_SUMMARY_INSTRUCTION } from "../../src/app/sessions/compactor.js";
@@ -23,7 +23,8 @@ import { EVIDENCE_HEAD } from "../../src/services/memory/brain.js";
 import { newGoal } from "../../src/services/memory/goal.js";
 import { createMachines } from "../../src/services/machines/index.js";
 import { agentsMachines } from "../../src/app/agent/tools.js";
-import { FAKE_ACP_AGENT, FIXTURES, TEST_CLOCK, anthropicReply, fakeUpstream, startApp, copyFakeAcp } from "../helpers/app.js";
+import { FAKE_ACP_AGENT, FIXTURES, TEST_CLOCK, anthropicReply, startApp, copyFakeAcp } from "../helpers/app.js";
+import { countedUpstream } from "../helpers/counted-upstream.js";
 import { scratchDir } from "../helpers/scratch.js";
 import { keptForAgents } from "../helpers/two-machines.js";
 import { removeDirs, until } from "../helpers/wait.js";
@@ -185,11 +186,12 @@ export function promptParts(text) {
 
 /**
  * What Filament said beside a prompt (context.js `besidePrompt`), as `promptParts` reads a prompt's: the standing
- * context or an update to it, then its blocks for the message under their head.
+ * context or an update to it, then its blocks for the message, or for a wake's turn, under their head.
  * @param {string} text @returns {ReturnType<typeof promptParts>}
  */
 export function besideParts(text) {
-  const at = text.startsWith(PROMPT_HEAD) ? 0 : text.indexOf(`\n\n${PROMPT_HEAD}`);
+  const heads = [PROMPT_HEAD, WAKE_HEAD];
+  const at = heads.some((h) => text.startsWith(h)) ? 0 : Math.max(...heads.map((h) => text.indexOf(`\n\n${h}`)));
   return [...promptParts(at < 0 ? text : text.slice(0, at)), ...(at < 0 ? [] : [{ boundary: /** @type {const} */ ("prompt"), text: text.slice(at).trimStart() }])].filter((p) => p.text);
 }
 
@@ -257,7 +259,7 @@ export async function openStage() {
   process.env.CLAUDE_CONFIG_DIR = join(home, ".claude");
   /** @type {(call: any) => any} */
   let brain = () => undefined;
-  const up = await fakeUpstream((call) => brain(call));
+  const up = await countedUpstream((call) => brain(call));
   const seenOf = (/** @type {string} */ id) => join(root, `${id}-seen.jsonl`);
   // Each lists every MCP server its session opens with, whole (`served`): what reached its model is the judge's to play.
   const env = (/** @type {string} */ id, /** @type {Record<string, string>} */ more = {}) => ({ FAKE_ACP_SEEN: seenOf(id), FAKE_ACP_CALLS: join(root, `${id}-calls.jsonl`), FAKE_ACP_SERVED: "1", ...more });
@@ -783,10 +785,14 @@ export async function runStep(stage, step, agent) {
   return { seen, fault, stopped, stuck };
 }
 
+/** A compaction's summary by the native loop's model: long enough that Filament does not read the turns again in slices. */
+const SUMMARY = `SUMMARY: ${"the work so far, and what is left of it. ".repeat(40)}`;
+
 /** A reply of the native loop's model: words, or a call of its tools. */
 export const brainSays = {
   /** @param {string} text */
   words: (text) => anthropicReply(text, { model: "brain-model", usage: { input_tokens: 10, output_tokens: 5 } }),
+  summary: () => brainSays.words(SUMMARY),
   /** @param {string} id @param {string} name @param {any} input */
   call: (id, name, input) => anthropicReply("", { model: "brain-model", stop: "tool_use", blocks: [{ type: "tool_use", id, name, input }], usage: { input_tokens: 10, output_tokens: 5 } }),
 };
@@ -804,7 +810,7 @@ export function script(main, { sub = () => brainSays.words("SUB REPORT: done.") 
   return (call) => {
     if (call.kind !== "anthropic") return undefined;
     const sys = systemOf(call.body);
-    if (sys.startsWith(COMPACTION_SYSTEM.slice(0, 60))) return brainSays.words("SUMMARY: the work so far.");
+    if (sys.startsWith(COMPACTION_SYSTEM.slice(0, 60))) return brainSays.summary();
     if (sys.includes(SUB_LOOP)) return sub(call);
     const r = main[n++];
     if (r === undefined) return brainSays.words("Done.");

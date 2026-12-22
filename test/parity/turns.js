@@ -64,7 +64,7 @@ const answeredIn = (m) => (Array.isArray(m?.content) ? m.content.filter((/** @ty
 const plays = ({ on = {}, then = {}, sub = () => brainSays.words("SUB REPORT: done.") }) => (call) => {
   if (call.kind !== "anthropic") return undefined;
   const sys = systemOf(call.body);
-  if (sys.startsWith(COMPACTION_SYSTEM.slice(0, 60))) return brainSays.words("SUMMARY: the work so far.");
+  if (sys.startsWith(COMPACTION_SYSTEM.slice(0, 60))) return brainSays.summary();
   if (sys.includes(SUB_LOOP)) return sub(call);
   const last = (call.body.messages || []).at(-1);
   const ids = answeredIn(last);
@@ -293,11 +293,13 @@ export const STEPS = {
     /** @type {(string | null)[]} */
     const sessions = [];
     if (agent === "native") {
-      // A fold keeps the newest finished turn whole and frees only what tools' answers took: a turn with calls of
-      // Filament's skill tool, then another. Two calls, as the stage reads a request past a compaction only where it
-      // holds fewer messages than the one before, and a turn of one call folds to as many as the next turn adds.
-      stage.brain(plays({ on: { "PARITY-TS09": brainSays.call("ts09a", "skill", { name: "greet" }) }, then: { ts09a: brainSays.call("ts09b", "skill", { name: "greet" }), ts09b: brainSays.words("ok") } }));
-      sessions.push((await turn(stage, id, "PARITY-TS09: greet the developer")).session);
+      // A fold keeps the newest finished turn whole and frees only what tools' answers took: a turn that reads two long
+      // files, then another. Two calls, as the stage reads a request past a compaction only where it holds fewer
+      // messages than the one before, and a turn of one call folds to as many as the next turn adds.
+      const long = ["lexer", "parser"].map((name) => join(folderOf(stage, "ts-09", agent), `${name}.txt`));
+      for (const path of long) writeFileSync(path, Array.from({ length: 400 }, (_, i) => `line ${i + 1}: a rule of ${path.slice(-10)}, and why it holds`).join("\n"));
+      stage.brain(plays({ on: { "PARITY-TS09": brainSays.call("ts09a", "read", { path: long[0] }) }, then: { ts09a: brainSays.call("ts09b", "read", { path: long[1] }), ts09b: brainSays.words("ok") } }));
+      sessions.push((await turn(stage, id, "PARITY-TS09: read both files")).session);
       stage.brain(plays({}));
       sessions.push((await turn(stage, id, "two")).session);
       command(stage, id);
