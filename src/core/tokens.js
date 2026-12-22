@@ -420,8 +420,9 @@ export function estimateBodyParts(body, scope = "conversation", { thinking = "al
       const shown = walk(v.content.filter(isMedia));
       return { text: estimateTokens({ ...v, content: v.content.filter((/** @type {any} */ b) => !isMedia(b)) }) + shown.text, fixed: shown.fixed };
     }
-    // Any other block (tool_use, tool_result, unknown): its JSON form.
-    return { text: estimateTokens(v), fixed: 0 };
+    // Any other block (tool_use, tool_result, unknown): its JSON form, less the signature Google puts on a call:
+    // opaque, and sent to Gemini models alone.
+    return { text: estimateTokens(v.extra_content ? { ...v, extra_content: undefined } : v), fixed: 0 };
   };
   /**
    * An item of a Responses input: a message by its content, a call's output by what it says (a screenshot as a
@@ -507,8 +508,12 @@ export const carriesReply = (reply, thinking = "all") => thinking !== "none" && 
 /** The band a provider's count over the plain estimate is a density in; outside it the two counted different things. */
 export const DENSITY_BAND = [0.34, 3];
 
+/** `media` for a weight of the words alone: a PDF's own weight is a guess by its bytes, many times what few pages cost. */
+export const NO_MEDIA = () => "";
+
 /**
- * Whether a provider's count can be of the whole request Filament weighs at `estimate` (made at the learned `factor`).
+ * Whether a provider's count can be of the whole request, whose words alone (`NO_MEDIA`) Filament weighs at `estimate`,
+ * made at the learned `factor`.
  * One far under it counted something else, as a provider does that states only the input its cache did not hold: the
  * estimate stands in its place. A count far over it is believed, the safer of the two.
  * @param {number} count @param {number} estimate @param {number | null} [factor]

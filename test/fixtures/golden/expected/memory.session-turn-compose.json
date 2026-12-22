@@ -3493,16 +3493,8 @@
               "tools": 43051,
               "userText": 36
             },
-            "held": 15,
-            "receipt": {
-              "fixedTokens": "<n>",
-              "input": 15,
-              "model": "big-1",
-              "output": 5,
-              "prefix": "0a8a6a8531e11d8d04b539716ac1a82e3fe3842a9c15ec21e0fdbe520e99a2b2",
-              "reply": "5b10481a461a4d055e2cda5b03634ebf94c7d824426c4d78ecd53a2d3114a532",
-              "upstream": "u"
-            },
+            "estimated": true,
+            "held": "<n>",
             "rounds": 1
           },
           "source": null,
@@ -4068,16 +4060,8 @@
               "tools": 43051,
               "userText": 73
             },
-            "held": 15,
-            "receipt": {
-              "fixedTokens": "<n>",
-              "input": 15,
-              "model": "big-1",
-              "output": 5,
-              "prefix": "6e7e6f2d759077d7a17d7a2bd8f9fc4768ece92dfaa804a1143d5430b3089c73",
-              "reply": "5b10481a461a4d055e2cda5b03634ebf94c7d824426c4d78ecd53a2d3114a532",
-              "upstream": "u"
-            },
+            "estimated": true,
+            "held": "<n>",
             "rounds": 1
           },
           "source": null,
@@ -4159,7 +4143,7 @@
               "historyTokens": 19,
               "name": "context composed",
               "phase": "before",
-              "sentTokens": 12
+              "sentTokens": 31
             },
             {
               "at": "<n>",
@@ -4300,17 +4284,8 @@
           "historyTokens": 19,
           "pointers": 0,
           "rawTurns": 1,
-          "receipt": {
-            "fixedTokens": "<n>",
-            "input": 15,
-            "model": "big-1",
-            "output": 5,
-            "prefix": "0a8a6a8531e11d8d04b539716ac1a82e3fe3842a9c15ec21e0fdbe520e99a2b2",
-            "reply": "5b10481a461a4d055e2cda5b03634ebf94c7d824426c4d78ecd53a2d3114a532",
-            "upstream": "u"
-          },
           "results": "keep",
-          "sentTokens": 12,
+          "sentTokens": 31,
           "settingsHash": "0d552672518267a9",
           "shapedTokens": 19,
           "shapes": [

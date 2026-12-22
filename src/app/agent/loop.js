@@ -46,7 +46,7 @@ import { MCP_RESOURCES } from "./mcp-resources.js";
 import { BROWSER, actingSite, browserGate } from "./browser-tool.js";
 import { asksGuide, toolGuide } from "./tool-guides.js";
 import { ERRORS_WAIT_MS, LSP, errorsCarded, errorsLedger, errorsOfDiagnostics } from "./lsp-tool.js";
-import { addedTokens, carriesReply, contextRatio, countsWhole, createBlockWeights, estimateBodyTokens, estimateTokens, everyNamed, factorKept, namedCopies, replyHeadroom, tailWithinTokens, THINKING_MIN } from "../../core/tokens.js";
+import { addedTokens, carriesReply, contextRatio, countsWhole, createBlockWeights, estimateBodyTokens, estimateTokens, everyNamed, factorKept, namedCopies, NO_MEDIA, replyHeadroom, tailWithinTokens, THINKING_MIN } from "../../core/tokens.js";
 import { countWords, guardedTokens, sizeRisk } from "../provider-count.js";
 import { MediaResult, mediaIn, picturesIn } from "../../core/media.js";
 import { detectOverflow } from "../../core/autofit.js";
@@ -2412,7 +2412,7 @@ async function loopTurn(a, ctl) {
   /** @type {{ prefix: any[], length: number | undefined, input: number, output: number, reply: any[] } | null} */
   let counted = null;
   /** Whether a provider's count can be of all the request holds now, on the scale of the line `c`. @param {number} n @param {any} c */
-  const ofWhole = (n, c, messages = convo) => !c || countsWhole(n, estimateConvo(c, messages), c.factor);
+  const ofWhole = (n, c, messages = convo) => !c || countsWhole(n, estimateConvo({ ...c, media: () => NO_MEDIA }, messages), c.factor);
   if (!a.resume && !a.goesOn && a.compact?.prior != null)
     counted = { ...countedPrefix(convo.slice(0, -1)), input: a.compact.prior, output: 0, reply: [] };
   let ratio = contextRatio(a.compact?.ratio, a.compact?.factor);

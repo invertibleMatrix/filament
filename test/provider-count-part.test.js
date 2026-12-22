@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { contextRatio, countsWhole, estimateBodyTokens } from "../src/core/tokens.js";
+import { contextRatio, countsWhole, estimateBodyTokens, NO_MEDIA } from "../src/core/tokens.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 
@@ -19,10 +19,33 @@ test("a count far under the plain estimate is of part of the request; a density,
   assert.equal(contextRatio(0.5), 0.5);
 });
 
+// (fails before: yes — a scan's guessed 100,000 tokens stood in the count's place, and the next one made room for nothing)
+test("a count is judged on the words alone: a scanned PDF's weight is a guess by its bytes", () => {
+  const messages = [{ role: "user", content: [
+    { type: "text", text: "sample ".repeat(12_000) },
+    { type: "document", source: { type: "base64", media_type: "application/pdf", data: "A".repeat(700_000) } },
+    { type: "tool_result", tool_use_id: "a", content: [{ type: "text", text: "page 1" }, { type: "image", source: { type: "base64", data: "AAAA" } }] },
+  ] }];
+  const all = estimateBodyTokens({ messages }), bare = estimateBodyTokens({ messages }, "conversation", null, { media: NO_MEDIA });
+  assert.ok(bare < 30_000 && all - bare > 100_000, `${bare} of ${all}`);
+  assert.equal(countsWhole(27_000, all), false);
+  assert.equal(countsWhole(27_000, bare), true);
+});
+
+// (fails before: yes — a chat moved from Gemini to another model weighed every signature it no longer sends)
+test("the signature Google puts on a call weighs nothing", () => {
+  const call = { type: "tool_use", id: "a", name: "read", input: { path: "a.txt" } };
+  const signed = { ...call, extra_content: { google: { thought_signature: "Qk".repeat(1000) } } };
+  const of = (/** @type {any} */ b) => estimateBodyTokens({ messages: [{ role: "assistant", content: [b] }] });
+  assert.equal(of(signed), of(call));
+  const wired = (/** @type {any} */ more) => estimateBodyTokens({ messages: [{ role: "assistant", content: null, tool_calls: [{ id: "a", type: "function", function: { name: "read", arguments: "{}" }, ...more }] }] });
+  assert.equal(wired({ extra_content: signed.extra_content }), wired({}));
+});
+
 const words = "sample ".repeat(6000);
 
 /** @param {import("node:test").TestContext} t @param {(whole: number) => number} count what the provider says of a request that weighs `whole` */
-async function session(t, count) {
+async function session(t, count, model = "m-1") {
   const root = mkdtempSync(join(tmpdir(), "filament-part-count-"));
   /** @type {any[]} */
   const sends = [];
@@ -33,8 +56,8 @@ async function session(t, count) {
   const app = await startApp({
     memory: true,
     configure(cfg) {
-      cfg.upstreams = [{ id: "fake", name: "fake", type: "anthropic", apiKey: "stub", baseUrl: up.url, enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000, maxOutputTokens: 4096 } } }];
-      cfg.routes = [{ match: "m-1", upstream: "fake", upstreamModel: "m-1", enabled: true }];
+      cfg.upstreams = [{ id: "fake", name: "fake", type: "anthropic", apiKey: "stub", baseUrl: up.url, enabled: true, pricing: { [model]: { input: 1, output: 1, contextTokens: 200000, maxOutputTokens: 4096 } } }];
+      cfg.routes = [{ match: model, upstream: "fake", upstreamModel: model, enabled: true }];
       cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
     },
   });
@@ -43,9 +66,9 @@ async function session(t, count) {
     await up.close();
     await removeDirs(root);
   });
-  const { id } = await (await app.post("/api/sessions", { cwd: root, model: "agent/m-1", preset: "plain", settings: { loop: { permissions: "auto" }, context: { compaction: { mode: "auto", method: "fold", instantTokens: 0 } } } })).json();
+  const { id } = await (await app.post("/api/sessions", { cwd: root, model: "agent/" + model, preset: "plain", settings: { loop: { permissions: "auto" }, context: { compaction: { mode: "auto", method: "fold", instantTokens: 0 } } } })).json();
   const at = "/api/sessions/" + id;
-  const send = async (/** @type {string} */ content) => {
+  const send = async (/** @type {any} */ content) => {
     const r = await app.post(at + "/turns", { content, stream: false });
     assert.equal(r.status, 200, (await r.text()).slice(0, 400));
   };
@@ -67,6 +90,15 @@ test("a chat whose provider counts part of its input is weighed by the estimate,
   assert.equal(smaller.status, 200, await smaller.text());
   await send("three " + words);
   assert.ok(estimateBodyTokens(sends.at(-1), "request") < whole * 1.3, "room was made first");
+});
+
+// (fails before: yes — no receipt was written, and the chat was held at the guess)
+test("a chat that holds a scanned PDF is weighed by its provider's count", async t => {
+  const { send, context } = await session(t, () => 20000, "claude-sonnet-5-6");
+  await send([{ type: "text", text: words }, { type: "document", source: { type: "base64", media_type: "application/pdf", data: Buffer.from("%PDF-1.4\n" + "x".repeat(500_000)).toString("base64") } }]);
+  const held = await context();
+  assert.equal(held.held, 20000);
+  assert.equal(held.receipt.input, 20000);
 });
 
 test("a chat whose provider counts the whole of it is weighed by that count", async t => {

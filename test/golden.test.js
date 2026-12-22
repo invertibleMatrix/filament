@@ -250,8 +250,9 @@ function normalise(value, tokens, key = "", sort = true) {
           ? "<n>"
           : // The prompt and tools beside a session's history (HarnessV3-Launch LD-D17) are estimated over the loop's
             // system prompt, whose Environment section names the run's temp folder three ways: the same kind of
-            // estimate, unstable by construction. A 0 stays pinned (nothing rides beside the history).
-            k === "fixedTokens" && typeof value[k] === "number" && value[k] > 0
+            // estimate, unstable by construction. A 0 stays pinned (nothing rides beside the history). What a session holds
+            // is that estimate too where its provider's count is not of the whole request.
+            (k === "fixedTokens" || (k === "held" && value.estimated === true && "rounds" in value)) && typeof value[k] === "number" && value[k] > 0
             ? "<n>"
           : // A throughput rating is null or a number by the clock alone (computeTps rates nothing under 200 ms): a
             // fast fake turn sits on that line, and a loaded machine tips it over (BUG-24) — both read the same.
