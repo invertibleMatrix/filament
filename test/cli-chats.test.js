@@ -617,6 +617,31 @@ describe("filament chats, against a running Filament", () => {
     assert.equal((await run(["chats", "delete", id])).code, EXIT.usage, "deleting one stays the harness's");
   });
 
+  // (fails before: yes — the check's Stop was the chat's: it dropped the come-back, held the goal and could stop a turn)
+  test("the check Filament runs for a chat is shown between turns, and stopped alone", async (t) => {
+    const { id } = chat("Checked");
+    const graphs = /** @type {any} */ (shim.app).graphs;
+    t.mock.method(graphs, "checkNow", () => ({ task: null, command: "npm test", k: 2, n: 5, since: 1 }));
+    const stops = t.mock.method(graphs, "stopChecks", () => 1);
+    const lastStop = () => shim.app.memory.archive?.metaOf(id, ["lastStop"])?.lastStop;
+    const shown = async () => (await run(["chats", "show", id])).out.join("\n");
+    assert.match(await shown(), new RegExp(`Checking the finished plan, command 2 of 5: npm test \\(stop it with filament chats stop ${id} --check\\)`));
+    assert.deepEqual((await run(["chats", "stop", id, "--check"])).out, [`Chat ${id}: its check is stopped.`]);
+    assert.equal(lastStop(), undefined, "the chat itself is not stopped");
+    stops.mock.mockImplementation(() => 0);
+    assert.deepEqual((await run(["chats", "stop", id, "--check"])).out, [`Chat ${id}: Filament runs no check for it now.`]);
+    const key = /** @type {any} */ (shim.app.memory.archive).getChain(id).key;
+    const turns = /** @type {any} */ (shim.app.sessionTurns);
+    const held = turns.acquire(key, { window: "harness", client: "harness" });
+    try {
+      assert.doesNotMatch(await shown(), /Checking/, "a turn runs: Stop would reach it");
+    } finally {
+      turns.release(key, held.token);
+    }
+    await run(["chats", "stop", id]);
+    assert.ok(lastStop(), "the chat's own Stop");
+  });
+
   // (fails before: yes — the list said nothing of threads: a thread read as a chat of its own, and nothing named the
   // chat that started it or how many a lead started)
   test("the list marks a thread by its lead's id and a lead by how many threads it started, the marks kept whole in a long title; --json carries both", async () => {

@@ -978,7 +978,8 @@ export const COMMANDS = [
       "  In Codex a blank message or “Continue.” can wake the agent for a report. Request details explain any fallback to the user role.",
       "filament chats recovery <id>       check the latest interruption or continuation and its original agent",
       "filament chats projects            list registered projects by id, name and folder",
-      "filament chats stop <id> [--force] stops the turn that runs there, as its Stop does, or the check Filament runs after it (--force: Force stop)",
+      "filament chats stop <id> [--force] stops the turn that runs there, as its Stop does (--force: Force stop)",
+      "  --check                          only the check Filament runs for its task graph; its come-back and goal go on",
       "filament chats reset <id>          a coding agent's next turn starts a fresh session from Filament's copy, as /reset and the Context popover's Reset do: whole where it is small, else from a summary or the instant fold",
       "filament chats archive <id>        hides it from the list, as Archive does: a thread's own folder put away, its branch kept",
       "  --threads                        every thread under it archived with it, as Archive all does; without it they stay",
@@ -1125,7 +1126,8 @@ export const COMMANDS = [
       if (sub === "show") {
         if (rest.length) throw new CliError("usage: filament chats show <id>", EXIT.usage);
         const { row, project, outsideId } = await chatRow(client, need(id, "chats show <id>"));
-        const { live, check = null } = await client.get(`/sessions/${encodeURIComponent(String(id))}/live-state`);
+        const { live, check: runs = null } = await client.get(`/sessions/${encodeURIComponent(String(id))}/live-state`);
+        const check = live ? null : runs;
         const canUndo = !!row.projectMove && !live;
         const running = await runningTurn(client, id, live);
         const info = {
@@ -1138,7 +1140,7 @@ export const COMMANDS = [
         if (row.moveWaits) r.out(`Moving   to ${row.moveWaits.name || "another project"}${row.moveWaits.why ? `, waiting: ${row.moveWaits.why}` : " when its turn ends"}. Take it back with filament chats move ${row.id} --cancel`);
         if (row.moveOff) r.out(`Move     to ${row.moveOff.name || "another project"} was called off. ${row.moveOff.why || ""}`);
         if (running) r.out(`Running  ${running.who}${running.model ? " on " + running.model : ""} since ${new Date(running.startedAt).toISOString()}`);
-        if (check) r.out(`Checking ${check.task ? `“${check.task}”` : "the finished plan"}, command ${check.k} of ${check.n}: ${check.command} (stop it with filament chats stop ${row.id})`);
+        if (check) r.out(`Checking ${check.task ? `“${check.task}”` : "the finished plan"}, command ${check.k} of ${check.n}: ${check.command} (stop it with filament chats stop ${row.id} --check)`);
         return;
       }
       if (sub === "projects") {
@@ -1182,9 +1184,9 @@ export const COMMANDS = [
       }
       if (sub === "stop") {
         /** @type {any} */
-        const done = await client.post(`${chat}/stop`, r.flags.force === true ? { force: true } : {});
+        const done = await client.post(`${chat}/stop`, r.flags.check === true ? { check: true } : r.flags.force === true ? { force: true } : {});
         const stopped = !!done?.stopped || (Array.isArray(done?.runs) && done.runs.length > 0);
-        if (!json(r, done)) r.out(done?.checks ? `Chat ${id}: its check is stopped.` : stopped ? `Chat ${id}: its turn is ${r.flags.force === true ? "force-stopped" : "stopped"}.` : `Chat ${id} has no turn running.`);
+        if (!json(r, done)) r.out(done?.checks ? `Chat ${id}: its check is stopped.` : r.flags.check === true ? `Chat ${id}: Filament runs no check for it now.` : stopped ? `Chat ${id}: its turn is ${r.flags.force === true ? "force-stopped" : "stopped"}.` : `Chat ${id} has no turn running.`);
         return;
       }
       if (sub === "archive") {

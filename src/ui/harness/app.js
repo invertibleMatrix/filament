@@ -1052,12 +1052,12 @@ async function readCommands(chat, { tick = false } = {}) {
     setCommands(chainId, r?.commands, { tick });
   } catch {} // the next tick reads again; the feed says each start and end
 }
-/** The person's Stop on a check Filament runs after the turn (conversation/waiting-on.js): the chat's Stop, as nothing else of it runs. */
+/** The person's Stop on a check Filament runs after the turn (conversation/waiting-on.js): the check alone. */
 async function stopCheck() {
   const chat = chatOf(state.currentId);
   if (!chat?.chainId) return;
   try {
-    const done = await api(`/sessions/${encodeURIComponent(chat.chainId)}/stop`, { method: "POST" });
+    const done = await api(`/sessions/${encodeURIComponent(chat.chainId)}/stop`, { method: "POST", body: { check: true } });
     toast(done?.checks ? "Check stopped. Its agent hears it with its next turn." : "The check had ended already.");
   } catch (e) {
     toast(errText(e), "err");

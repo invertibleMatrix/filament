@@ -2380,6 +2380,8 @@ export function sessionRoutes(a) {
     // the turn ends now whatever its loop or its agent does, stopped, its work kept, and its lock is free. No silence
     // ends a harness turn, so this is its way out of an agent that never ends its turn. Where the stop steers no run
     // (a turn with none under it) a forced one is the stop it was.
+    // `check: true` stops the check Filament runs for the chat's task graph and nothing else: a turn that began
+    // meanwhile, the come-back and the goal's drive go on.
     // A driving goal held at once (core/goal-drive.js): no round starts by itself until `/goal go` — mid-round too, where a
     // typed `/goal hold` would reach the running turn as a note. 409 where the goal drives no round.
     [
@@ -2408,10 +2410,11 @@ export function sessionRoutes(a) {
         const chain = memory.archive?.chainHead(id);
         if (!chain) throw Object.assign(new Error("no such session"), { status: 404 });
         if (!sessionTurns) return sendJson(r.res, 501, { error: "one turn at a time is not wired" });
-        const force = (await r.json())?.force === true;
+        const { force, check } = (await r.json()) || {};
         // A client's chat is its client's: nothing of the harness's runs or waits there, and its newest turn is its own.
         if (!chain.native) return sendJson(r.res, 200, { ok: true, holder: null, stopped: null });
-        const s = stopChat(chain, { force });
+        if (check === true) return sendJson(r.res, 200, { ok: true, holder: null, stopped: null, checks: graphs?.stopChecks(chain.id) || 0 });
+        const s = stopChat(chain, { force: force === true });
         return sendJson(r.res, 200, { ok: true, holder: s.holder, stopped: s.stopped, ...(s.runs ? { runs: s.runs } : {}), ...(s.checks ? { checks: s.checks } : {}) });
       }),
     ],
