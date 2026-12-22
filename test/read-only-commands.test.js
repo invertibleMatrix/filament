@@ -151,7 +151,7 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
   test("anything outside the syntax it reads: no, with the reason", () => {
     for (const [c, why] of /** @type {[string, RegExp][]} */ ([
       ["rm a.txt", /^`rm` is not one of the programs known to only read$/],
-      ["git push", /^git push is not one of git's reading forms: status, log, diff, show, rev-parse, branch --list$/],
+      ["git push", /^git push is not one of git's reading forms: status, log, .*, branch --list, tag --list, worktree list$/],
       ["awk 1 a.txt", /^`awk` is not one/],
       ["l? a.txt", /^`l\?` is not one/],
       ["ls $HOME", /a `\$`/],
@@ -257,6 +257,28 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       ["grep --inc*=x foo a.txt", /an option with an unquoted glob — quote it/],
       ["grep --include *.js foo src", /a value with an unquoted glob — quote it/],
       ["ls -I*.md", /an option with an unquoted glob — quote it/],
+    ]))
+      no(c, why);
+  });
+
+  test("a `$` that starts no expansion is itself in double quotes; one that does still asks", () => {
+    for (const c of ['grep -n "end$" a.txt', 'grep -nE "(a|b$)|c" a.txt', 'grep "^x$ y" a.txt', 'grep "a$|b" a.txt']) yes(c);
+    for (const c of ['echo "$HOME"', 'echo "${HOME}"', 'echo "$(id)"', 'echo "$1"', 'echo "$$"', 'echo "$!"', 'echo "$[1]"', 'echo "$-"', 'echo "$@"', 'echo "$*"', 'echo "$#"', 'echo "$_"', 'echo "$=HOME"', 'echo "$~HOME"', 'echo "$+HOME"', 'echo "a`id`"'])
+      no(c, /inside double quotes/);
+  });
+
+  test("diff, cmp, fold, nl, file and the checksums read what they are given, a folder only where reads land anywhere", () => {
+    for (const c of ["diff -u a.txt src/x.js", "cmp a.txt src/x.js", "fold -w 80 a.txt", "nl a.txt", "file -b a.txt", "md5sum a.txt", "sha256sum a.txt src/x.js"]) yes(c);
+    yes("diff -rq src src", { anywhere: true });
+    for (const [c, why] of /** @type {[string, RegExp][]} */ ([
+      ["diff -rq src src", /^diff of a folder follows the links in it$/],
+      ["diff src src", /^diff of a folder/],
+      ["diff -l a.txt a.txt", /^diff -l is not an option/],
+      ["diff a.txt ../outside/secret.txt", /outside the working folder/],
+      ["diff --to-file=x a.txt", /^diff --to-file is not an option/],
+      ["md5sum -c sums.txt", /^md5sum -c is not an option/],
+      ["file -f names.txt", /^file -f is not an option/],
+      ["file -z a.txt", /^file -z is not an option/],
     ]))
       no(c, why);
   });
@@ -886,6 +908,20 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
         "git --no-pager log --oneline -3",
         "git status && git diff --stat",
         "git log --oneline | head -5",
+        "git ls-files src | grep -v x",
+        "git ls-files -o --exclude-standard",
+        "git grep -n 'parse(' HEAD -- src ':!src/ui'",
+        "git grep -nE -e 'end$' -- src",
+        "git blame -L 1,2 --date=short src/x.js | cut -c1-70",
+        "git ls-tree -r --name-only HEAD",
+        "git cat-file -p HEAD:src/x.js",
+        "git check-ignore -v src/x.js",
+        "git merge-base HEAD main",
+        "git rev-list --count HEAD",
+        "git describe --tags --always",
+        "git tag",
+        "git tag -l 'v*'",
+        "git worktree list --porcelain",
       ])
         yes(c, at);
     });
@@ -911,6 +947,19 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
         ["git branch --list -D main", /^git branch -D is not an option known to only read$/],
         ["git branch --list -m a b", /^git branch -m is not an option known to only read$/],
         ["git branch --list feat*", /^git branch feat\*: a pattern with an unquoted glob — quote it$/],
+        ["git tag v1", /^git tag lists only with --list: with a name, it makes a tag$/],
+        ["git tag -d v1", /^git tag -d is not an option known to only read$/],
+        ["git worktree add x", /^git worktree is read only as `git worktree list`$/],
+        ["git worktree", /^git worktree is read only as/],
+        ["git grep -O x", /^git grep -O is not an option known to only read$/],
+        ["git grep -Oless x", /^git grep -O is not an option known to only read$/],
+        ["git grep --open-files-in-pager=less x", /^git grep --open-files-in-pager is not an option/],
+        ["git grep --no-index x ..", /^git grep --no-index is not an option/],
+        ["git grep -f list.txt", /^git grep -f is not an option/],
+        ["git grep x*", /^git grep's pattern has an unquoted glob/],
+        ["git blame --contents ../outside/secret.txt src/x.js", /^git blame --contents is not an option/],
+        ["git cat-file --textconv HEAD:src/x.js", /^git cat-file --textconv is not an option/],
+        ["git ls-files -X ../outside/secret.txt", /^git ls-files -X is not an option/],
         ["git log -- ../outside/secret.txt", /is outside the working folder/],
         ["git diff ../outside/secret.txt src/x.js", /is outside the working folder/],
         ["git log ~", /a `~`/],

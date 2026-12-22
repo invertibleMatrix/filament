@@ -8,13 +8,14 @@
 // - Only a real bash reads the command this way (Git Bash, bash, sh): cmd.exe's and PowerShell's quoting is another
 //   language, and a reader that guessed at it would not be conservative. PowerShell has a reader of its own
 //   (read-only-powershell.js, HarnessV4_Tasks C10).
-// - The syntax: words; single quotes; double quotes holding no `$` or backtick; `$?`, the last command's exit status,
+// - The syntax: words; single quotes; double quotes holding no backtick and no `$` that expands (one before a `"`, a
+//   space or another character that starts no expansion in bash or zsh is itself, as in `grep "end$"`); `$?`, the last command's exit status,
 //   which expands to digits alone and reads as `0` (`echo "exit: $?"`, HarnessV3-TaskGraph-v2 TG2-D44's drive), quoted
 //   or not — every other `$` is a variable or a substitution; a backslash escaping one character;
 //   `;`, `&&`, `||`, `|` and line breaks between commands; output only to /dev/null (`>`, `>>`, `1>`, `2>`), `2>&1`,
 //   `>&2`. A `~` inside a word is a letter (`HEAD~3`); one that starts it, or follows a `=` or `:`, is a home folder.
-// - The programs: ls, cat, head, tail, wc, du, grep, rg, sed, find, cut, sort, uniq, tr, pwd and echo, each with only
-//   the options known to read — none that follows links, runs or writes something, reads names or patterns from a
+// - The programs: ls, cat, head, tail, wc, du, grep, rg, sed, find, cut, sort, uniq, tr, diff, cmp, fold, nl, file, the
+//   checksums, pwd and echo, each with only the options known to read — none that follows links, runs or writes something, reads names or patterns from a
 //   file, or never ends (`tail -f`) —, sed only with a script that picks lines to print (`sed -n '1,80p'`), and uniq
 //   with one operand at most (a second is the file it writes). A `$` stays refused, `$?` aside: a variable the person
 //   passes to commands may hold a secret. Each option is read as its program reads it — a value from the next word,
@@ -34,8 +35,8 @@
 // - What the machine is (x93): uname, sw_vers, arch, hostname, date, nproc, whoami and id, each with only the flags known
 //   to print and no operand — `hostname <name>` sets the machine's name, `date <time>` the clock, and macOS's
 //   `arch -arm64 <program>` runs a program —, date with one +FORMAT besides, and GNU's date with -d, the time it prints.
-// - git's reading forms (§8 item 4): status, log, diff, show, rev-parse and branch --list, each with the options known
-//   to only read — never `--output`, `--no-index`, `--ext-diff`, nor `-c` or `--git-dir` before the form — and
+// - git's reading forms (§8 item 4; `GIT_FORM_NAMES`), each with the options known to only read — never `--output`,
+//   `--no-index`, `--ext-diff`, grep's `-O` (it runs a pager), nor `-c` or `--git-dir` before the form — and
 //   every operand read as a path inside. git runs the commands its config names (core.fsmonitor, a filter, a diff
 //   driver), so it runs only in the working folder itself, which holds its own `.git`: a write into `.git` asks in every
 //   mode (agent/tools.js `intoGit`), and in any other folder files the agent wrote could pass for a repository — a
@@ -184,7 +185,7 @@ function lex(src) {
           j++;
           continue;
         }
-        if (d === "$" || d === "`") return no("a `$` or a backtick inside double quotes");
+        if (d === "`" || (d === "$" && /[\w*@#$!{([=~^+-]/.test(src[j + 1] ?? ""))) return no("a `$` or a backtick inside double quotes");
         if (d === "\\" && src[j + 1] === "\n") return no("a line continuation");
         // Inside double quotes a backslash escapes only `"`, `\`, `$` and a backtick; before anything else it stays.
         if (d === "\\" && (src[j + 1] === '"' || src[j + 1] === "\\")) j++;
@@ -802,6 +803,32 @@ const searcher = (prog, spec) => (/** @type {Word[]} */ args, /** @type {Place} 
   return kept ? no(kept) : YES;
 };
 
+/** @type {Spec} diff: never --to-file or -X, whose file of patterns or names it reads past what is named */
+const DIFF = {
+  flags: "abBdeEinNpqrstTuwy",
+  values: "CFILSUWx",
+  long: set("normal", "brief", "report-identical-files", "context", "unified", "side-by-side", "left-column", "suppress-common-lines", "show-c-function", "initial-tab", "expand-tabs", "recursive", "no-dereference", "new-file", "unidirectional-new-file", "ignore-case", "ignore-tab-expansion", "ignore-trailing-space", "ignore-space-change", "ignore-all-space", "ignore-blank-lines", "strip-trailing-cr", "text", "minimal", "speed-large-files", "color"),
+  longValues: set("exclude", "ignore-matching-lines", "label", "width", "starting-file"),
+  longJoined: set("context", "unified", "color"),
+};
+
+/** diff reads its two operands; of a folder, every file in it (with -r, below it), the hidden ones and those behind
+ * links too. @param {Word[]} args @param {Place} at */
+function differ(args, at) {
+  const v = reader("diff", DIFF)(args, at);
+  if (!v.ok) return v;
+  const p = parse("diff", args, DIFF);
+  if (!("operands" in p)) return p;
+  const folder = p.operands.some((w) => {
+    const at_ = w.text === "-" || w.globs.length ? null : place(w.text, at);
+    return !at_?.ok || !!statSync(at_.abs, { throwIfNoEntry: false })?.isDirectory();
+  });
+  if (!folder) return v;
+  if (at.theirs || !at.anywhere) return no("diff of a folder follows the links in it");
+  const kept = at.past ? walksPast("diff", p.operands, at, null) : null;
+  return kept ? no(kept) : YES;
+}
+
 /** sed's commands that only pick what it prints: print, the line's number, print unambiguously, delete, quit. */
 const SED_PRINTS = "p=ldqQ";
 /**
@@ -1019,8 +1046,63 @@ const GIT_BRANCH = {
   longValues: set("contains", "no-contains", "merged", "no-merged", "points-at", "sort", "format"),
   longJoined: set("color", "column"),
 };
+/** @type {Spec} git tag, listing: as git branch, a name alone makes one */
+const GIT_TAG = {
+  flags: "li",
+  joined: "n",
+  long: set("list", "ignore-case", "column", "no-column", "color", "contains", "no-contains", "merged", "no-merged", "omit-empty"),
+  longValues: set("contains", "no-contains", "merged", "no-merged", "points-at", "sort", "format"),
+  longJoined: set("color", "column"),
+};
+/** @type {Spec} git grep: its first operand is the pattern. Never -O (it runs a pager), -f (patterns from a file) or --no-index */
+const GIT_GREP = {
+  flags: "vwiIaGEPFnlLzcohHWqpr",
+  values: "eABCm",
+  count: true,
+  long: set("cached", "untracked", "exclude-standard", "invert-match", "word-regexp", "ignore-case", "text", "recursive", "no-recursive", "extended-regexp", "basic-regexp", "fixed-strings", "perl-regexp", "line-number", "column", "files-with-matches", "name-only", "files-without-match", "null", "only-matching", "count", "color", "no-color", "break", "heading", "show-function", "function-context", "and", "or", "not", "all-match", "quiet", "full-name", "no-textconv"),
+  longValues: set("max-depth", "threads", "max-count", "context", "after-context", "before-context"),
+  longJoined: set("color"),
+  dashed: set("-e"),
+  patternShort: "e",
+};
+/** @type {Spec} */
+const GIT_LS_FILES = {
+  flags: "cdomsiuktvfz",
+  values: "x",
+  long: set("cached", "deleted", "others", "modified", "ignored", "stage", "unmerged", "killed", "directory", "no-empty-directory", "eol", "deduplicate", "exclude-standard", "error-unmatch", "full-name", "abbrev"),
+  longValues: set("exclude", "with-tree", "format"),
+  longJoined: set("abbrev"),
+};
+/** @type {Spec} git blame: never --contents, -S or --ignore-revs-file, which read a file of their own */
+const GIT_BLAME = {
+  flags: "bcltpfnsew",
+  values: "L",
+  joined: "MC",
+  long: set("root", "show-stats", "porcelain", "line-porcelain", "show-name", "show-number", "show-email", "first-parent", "reverse", "minimal", "abbrev"),
+  longValues: set("date", "since"),
+  longJoined: set("abbrev"),
+};
+/** @type {Spec} */
+const GIT_LS_TREE = { flags: "drtlz", long: set("name-only", "name-status", "object-only", "full-name", "full-tree", "long", "abbrev"), longJoined: set("abbrev", "format") };
+/** @type {Spec} git cat-file, one object: never --filters or --textconv, which run what the config names */
+const GIT_CAT_FILE = { flags: "epts" };
+/** @type {Spec} */
+const GIT_CHECK_IGNORE = { flags: "qvnz", long: set("quiet", "verbose", "non-matching", "no-index") };
+/** @type {Spec} */
+const GIT_MERGE_BASE = { flags: "a", long: set("all", "octopus", "independent", "is-ancestor", "fork-point") };
+/** @type {Spec} */
+const GIT_DESCRIBE = { flags: "", long: set("all", "tags", "contains", "long", "always", "exact-match", "first-parent", "abbrev"), longValues: set("match", "exclude", "candidates"), longJoined: set("abbrev") };
+/** @type {Spec} */
+const GIT_WORKTREE = { flags: "vz", long: set("porcelain", "verbose") };
 /** git's reading forms. @type {Readonly<Record<string, Spec>>} */
-const GIT_FORMS = Object.freeze({ status: GIT_STATUS, log: GIT_LOG, show: GIT_LOG, diff: GIT_DIFF, "rev-parse": GIT_REV_PARSE, branch: GIT_BRANCH });
+const GIT_FORMS = Object.freeze({
+  status: GIT_STATUS, log: GIT_LOG, show: GIT_LOG, diff: GIT_DIFF, "rev-parse": GIT_REV_PARSE,
+  "rev-list": { ...GIT_LOG, long: set(...GIT_DIFF_LONG, ...GIT_LOG_LONG, "count") },
+  grep: GIT_GREP, "ls-files": GIT_LS_FILES, blame: GIT_BLAME, "ls-tree": GIT_LS_TREE, "cat-file": GIT_CAT_FILE,
+  "check-ignore": GIT_CHECK_IGNORE, "merge-base": GIT_MERGE_BASE, describe: GIT_DESCRIBE,
+  branch: GIT_BRANCH, tag: GIT_TAG, worktree: GIT_WORKTREE,
+});
+const GIT_FORM_NAMES = Object.keys(GIT_FORMS).map((f) => (f === "branch" || f === "tag" ? `${f} --list` : f === "worktree" ? "worktree list" : f)).join(", ");
 
 /** The git folder a worktree's `.git` file names, as written; "" where it names none. @param {string} file */
 const gitdirIn = (file) => /^gitdir:[ \t]*(.+?)[ \t]*$/m.exec(readFileSync(file, "utf8"))?.[1] || "";
@@ -1185,6 +1267,14 @@ const PROGRAMS = {
   grep: searcher("grep", GREP),
   rg: searcher("rg", RG),
   cut: reader("cut", CUT),
+  diff: differ,
+  cmp: reader("cmp", { flags: "bls", values: "in", long: set("print-bytes", "verbose", "quiet", "silent") }),
+  fold: reader("fold", { flags: "bs", values: "w", long: set("bytes", "spaces"), longValues: set("width") }),
+  nl: reader("nl", { flags: "p", values: "bdfhilnsvw" }),
+  // Never -c, which reads the files a list names.
+  ...Object.fromEntries(["md5sum", "sha1sum", "sha256sum"].map((prog) => [prog, reader(prog, { flags: "btz", long: set("binary", "text", "zero", "tag") })])),
+  // Never -f (names from a file), -m (its own rules) or -z (it runs a program to unpack).
+  file: reader("file", { flags: "bhik", long: set("brief", "mime", "mime-type", "mime-encoding", "no-dereference", "keep-going") }),
   sort: reader("sort", SORT),
   // Its input, if named, is its one operand: a second is the file it writes. BSD's uniq (macOS) reads no option after
   // its first operand: one there is that second operand.
@@ -1268,7 +1358,7 @@ const PROGRAMS = {
     }
     const form = args[i]?.text ?? "";
     if (form.startsWith("-")) return no(`git ${form} before its form: only --no-pager is read here, and one -C to the working folder or a worktree of its repository that the run reads — -c, --git-dir and their like change the repository or the config it runs with`);
-    if (!Object.hasOwn(GIT_FORMS, form)) return no(form ? `git ${form} is not one of git's reading forms: status, log, diff, show, rev-parse, branch --list` : "git with no form");
+    if (!Object.hasOwn(GIT_FORMS, form)) return no(form ? `git ${form} is not one of git's reading forms: ${GIT_FORM_NAMES}` : "git with no form");
     const repo = repository(there);
     if (!repo.ok) return repo;
     const rest = args.slice(i + 1);
@@ -1279,6 +1369,20 @@ const PROGRAMS = {
       if (!rest.some((w) => w.text === "--list" || /^-[a-z]*l[a-z]*$/.test(w.text))) return no("git branch lists only with --list: with a name, it makes a branch");
       const glob = p.operands.find((w) => w.globs.length);
       return glob ? no(`git branch ${glob.text}: a pattern with an unquoted glob — quote it`) : YES;
+    }
+    if (form === "tag") {
+      if (p.operands.length && !rest.some((w) => w.text === "--list" || /^-i?li?$/.test(w.text))) return no("git tag lists only with --list: with a name, it makes a tag");
+      const glob = p.operands.find((w) => w.globs.length);
+      return glob ? no(`git tag ${glob.text}: a pattern with an unquoted glob — quote it`) : YES;
+    }
+    if (form === "worktree") return p.operands.length === 1 && p.operands[0].text === "list" ? YES : no("git worktree is read only as `git worktree list`");
+    if (form === "grep") {
+      if (there.theirs) return no(`git grep reads every file of the repository, ${NOT_READ_BY_THEM}`);
+      if (!p.patterned) {
+        const pattern = p.operands.shift();
+        if (!pattern) return no("git grep with no pattern");
+        if (pattern.globs.length) return no("git grep's pattern has an unquoted glob — quote it");
+      }
     }
     for (const w of p.operands) {
       const v = operand(w, there);
