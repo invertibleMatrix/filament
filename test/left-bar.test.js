@@ -813,7 +813,7 @@ describe("the left bar under the person's hand, and what its rows say (the Hunte
     assert.match(bar, /const theirs = own \? \[\] : deskJoined\.get\(String\(g\.id\)\) \|\| \[\];\n\s+const counted = projectCountWords\(home\.length \+ theirs\.length, inNow,/);
     assert.match(bar, /h\("span", \{ class: "proj-count", "data-key": "count", title: counted \}, String\(home\.length \+ theirs\.length\)\),/);
     // Each thread among them under the chat that started it (thread-ui.test.js): drawn still, and counted.
-    assert.match(bar, /body\.replaceChildren\(\.\.\.keptSpaceRows\(g, own, \"\", !!own\), \.\.\.\(own \? \[\] : nestThreads\(home\)\.flatMap\(\(s\) => rowsOf\(s\)\)\)\);\n(?:\s*\/\/[^\n]*\n)*\s*body\.append\(\.\.\.theirs\.map\(deskChatRow\)\);/, "the count and the rows read the same chats");
+    assert.match(bar, /const top = own \? \[\] : nestThreads\(home\);\n\s+body\.replaceChildren\(\.\.\.keptSpaceRows\(g, own, \"\", !!own\), [^\n]*rowsOf\(s\)\), [^\n]*\);\n(?:\s*\/\/[^\n]*\n)*\s*body\.append\(\.\.\.theirs\.map\(deskChatRow\)\);/, "the count and the rows read the same chats");
     assert.match(bar, /const mark = foldedMark\(home\);/);
     assert.match(bar, /if \(live && summary\) morph\(summary, summaryOf\(live\.open\)\);/, "a turn that begins or ends marks the same chats, on the head that stands");
     assert.doesNotMatch(bar, /groupEl\(g, g\.rows\.some\(\(\/\*\* @type \{any\} \*\/ s\) => s\.pinned\)/);

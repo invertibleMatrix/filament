@@ -3314,6 +3314,8 @@ textarea.zc-input { height: auto; padding: 8px; }
 }
 .sess-row .row-fold svg { width: 14px; height: 14px; }
 .sess-row .row-fold:hover { color: var(--color-foreground); background: var(--color-surface-hover); }
+.lb-older { display: block; width: 100%; padding: 4px 10px; text-align: left; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); border-radius: 8px; }
+.lb-older:hover { color: var(--color-foreground); background: var(--color-surface-hover); }
 .row-threads { position: relative; }
 .row-threads > .sess-row { position: relative; }
 .row-threads > .sess-row.is-thread { padding-left: 32px; }

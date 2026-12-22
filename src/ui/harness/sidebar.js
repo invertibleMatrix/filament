@@ -381,6 +381,25 @@ export function createSidebar(host, cb, rail = null) {
             ...(done ? [...done.lines.flatMap((t) => rowsOf(t, o)), ...finishedRows(id, done, o)] : threads.flatMap((t) => rowsOf(t, o))))]),
     ];
   };
+  /** The rows a project or the list by time draws at first, and each press of its Show older adds. */
+  const ROWS_SHOWN = 50;
+  /** Where Show older was pressed: the rows drawn there, by project (`time` for the list by time). @type {Map<string, number>} */
+  const rowsShown = new Map();
+  /** @param {string} key @param {number} total */
+  const shownOf = (key, total) => Math.min(total, rowsShown.get(key) || ROWS_SHOWN);
+  /** The line under a long list's newest rows that shows older ones; none where all are drawn. @param {string} key @param {number} total */
+  const olderRow = (key, total) => {
+    const shown = shownOf(key, total);
+    if (shown >= total) return [];
+    return [h("button", {
+      class: "ghost lb-older", type: "button", "data-key": `older:${key}`, "data-flip": `older:${key}`,
+      onclick: () => {
+        rowsShown.set(key, shown + ROWS_SHOWN);
+        draw();
+        readWhere();
+      },
+    }, `Show older (${total - shown})`)];
+  };
   /** A lead's threads opened or folded by hand, kept across reloads; the bar drawn again. @param {string} id */
   function foldLead(id) {
     if (!leadsOpen.delete(id)) leadsOpen.add(id);
@@ -1299,7 +1318,10 @@ export function createSidebar(host, cb, rail = null) {
   async function load(q = "") {
     if (listRead && !pageShown()) return void whenPageShown("the left bar's list", () => load(q));
     const kinds = showInternal ? "interactive,fork,tick,subagent" : "interactive,fork";
-    const base = `/memory/sessions?limit=200&kind=${kinds}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+    const base = `/memory/sessions?limit=${LIST_PAGE}&kind=${kinds}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+    // The page starts on the newest chats alone; the rest are read right after. A search shows its best matches.
+    const pages = q || !listRead ? 1 : Infinity;
+    const wanted = () => ask === wholeAsk;
     const askedAt = Date.now();
     const ask = ++asks;
     wholeAsk = ask;
@@ -1309,12 +1331,12 @@ export function createSidebar(host, cb, rail = null) {
     try {
       await readScope();
       const [r, p, sides] = await Promise.all([
-        api(inScopeRead(`${base}${showArchived ? "&archived=only" : ""}`)),
+        readChats(`${base}${showArchived ? "&archived=only" : ""}`, LIST_PAGE, pages, wanted),
         // In the desktop app, each with its repository's remote, which another machine's chats stand with it by (the
         // remote desk of 11-22).
         api(typeof (/** @type {any} */ (globalThis).filamentMachines?.onDesk) === "function" ? "/memory/projects?remotes=1" : "/memory/projects").catch(() => null),
         // A search or the Archived view lists the chats alone; a team's chats stand under theirs in the list of all.
-        q || showArchived ? null : api(inScopeRead("/memory/sessions?limit=100&kind=team")).catch(() => null),
+        q || showArchived ? null : readChats("/memory/sessions?limit=100&kind=team", 100, pages, wanted).catch(() => null),
       ]);
       if (ask !== wholeAsk) return;
       state.sessions = r.sessions || [];
@@ -1343,7 +1365,7 @@ export function createSidebar(host, cb, rail = null) {
       }
       if (showArchived && archivedProjects.size && !scope) {
         const seen = new Set(state.sessions.map((s) => s.id));
-        const more = await Promise.all([...archivedProjects].map((id) => api(`${base}&archived=all&project=${encodeURIComponent(id)}`).catch(() => null)));
+        const more = await Promise.all([...archivedProjects].map((id) => readChats(`${base}&archived=all&project=${encodeURIComponent(id)}`, LIST_PAGE, pages, wanted).catch(() => null)));
         if (ask !== wholeAsk) return;
         for (const m of more) for (const s of m?.sessions || []) if (!seen.has(s.id)) { seen.add(s.id); state.sessions.push(s); }
       }
@@ -1364,6 +1386,26 @@ export function createSidebar(host, cb, rail = null) {
     now.refresh();
     void readLibrary();
     for (const [c] of late) loadSoon(c);
+    if (pages === 1 && !q && (state.sessions.length >= LIST_PAGE || sideChats.length >= 100)) void load(query);
+  }
+
+  /** The chats one read of the list asks for. */
+  const LIST_PAGE = 200;
+  /**
+   * A list of chats read a page at a time until it ends, or `pages` were read. A chat that moves to the top meanwhile
+   * comes twice and is kept once.
+   * @param {string} path @param {number} size  the path's limit @param {number} pages @param {() => boolean} wanted
+   * @returns {Promise<{ sessions: any[] }>}
+   */
+  async function readChats(path, size, pages, wanted) {
+    /** @type {Map<string, any>} */
+    const read = new Map();
+    for (let page = 0; page < pages && wanted(); page++) {
+      const got = (await api(inScopeRead(page ? `${path}&offset=${page * size}` : path)))?.sessions || [];
+      for (const s of got) if (!read.has(String(s.id))) read.set(String(s.id), s);
+      if (got.length < size) break;
+    }
+    return { sessions: [...read.values()] };
   }
 
   // --- where each chat works (HarnessV4_Git_Plan GWC-36, GWC-62) ---
@@ -1431,11 +1473,13 @@ export function createSidebar(host, cb, rail = null) {
       for (const e of whereCache.values()) e.at = -Infinity;
     }
     const t = Date.now();
-    const own = new Set([...(state.sessions || []).map((s) => s.cwd), ...[...state.chats.values()].map((c) => c.cwd)].filter(Boolean));
+    // Of a long list, the newest chats' folders and the drawn rows': each folder read is several git processes.
+    const listed = (state.sessions || []).filter((s, i) => i < LIST_PAGE || rowsDrawn.has(String(s.id)));
+    const own = new Set([...listed.map((s) => s.cwd), ...[...state.chats.values()].map((c) => c.cwd)].filter(Boolean));
     // And each Space's project's folder, read lightly: its row counts its lanes from its repository's main folder
     // (`spaceRows`), a chat in it or none.
     const spaced = [...ownSpaces.map((o) => o.folder), ...(state.projects || []).filter((p) => hasSpace(p.id)).map((p) => p.cwd)];
-    const named = new Set([...own, ...(state.sessions || []).flatMap((s) => s.places || []), ...spaced].filter(Boolean));
+    const named = new Set([...own, ...listed.flatMap((s) => s.places || []), ...spaced].filter(Boolean));
     const due = [...named].filter((f) => {
       const e = whereCache.get(f);
       return !e || !(t - e.at < WHERE_FRESH_MS) || (own.has(f) && !e.apart) || whereMoved.has(f);
@@ -2846,7 +2890,8 @@ export function createSidebar(host, cb, rail = null) {
     // A Space of your own's first row is its Board: the group's head is the Space (the Designer's redesign of 10-29). Its
     // rows are its Board and its apps alone — never its chats (the owner's of 11-05): one at work or waiting on you stands
     // in Now, and the rest are found by search and on the Space's page.
-    body.replaceChildren(...keptSpaceRows(g, own, "", !!own), ...(own ? [] : nestThreads(home).flatMap((s) => rowsOf(s))));
+    const top = own ? [] : nestThreads(home);
+    body.replaceChildren(...keptSpaceRows(g, own, "", !!own), ...top.slice(0, shownOf(String(g.id), top.length)).flatMap((s) => rowsOf(s)), ...olderRow(String(g.id), top.length));
     // The other machines' chats of its repository after its own (the remote desk of 11-22).
     body.append(...theirs.map(deskChatRow));
     // Who is at work in it moved and no chat came or went: its folded head's mark again, on the head that stands.
@@ -3143,7 +3188,8 @@ export function createSidebar(host, cb, rail = null) {
       const order = ["Today", "Yesterday", "This week", "Last week", "This month", "Last month", "Older"];
       /** @type {Map<string, any[]>} */
       const buckets = new Map(order.map((k) => [k, /** @type {any[]} */ ([])]));
-      for (const s of nestThreads(rest)) {
+      const top = nestThreads(rest);
+      for (const s of top.slice(0, shownOf("time", top.length))) {
         const bucket = buckets.get(timelineBucket(s.when)) || buckets.get("Older") || [];
         bucket.push(s);
       }
@@ -3153,6 +3199,7 @@ export function createSidebar(host, cb, rail = null) {
         nodes.push(h("div", { class: "sess-group-label", "data-key": `when:${k}`, "data-flip": `when:${k}` }, k));
         nodes.push(...rows.flatMap((s) => rowsOf(s, { timeline: true })));
       }
+      nodes.push(...olderRow("time", top.length));
       return nodes;
     }
     const everyGroup = projectGroups(sessions);
