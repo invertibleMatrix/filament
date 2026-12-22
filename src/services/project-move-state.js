@@ -15,8 +15,9 @@ export const stamp = (value) => createHash("sha256").update(JSON.stringify(value
 /** Order the pair from where the chat is now to where it would go. After moving this is the reverse pair.
  * @param {any} a @param {any} cfg @param {any} chain @param {any} here @param {any} there */
 export function moveStamp(a, cfg, chain, here, there, undo = false) {
-  // Opening the chat marks it read. The page logs the move's own toast. Both survive without expiring Undo.
-  const { pageSaid, unread, ...meta } = chain.meta;
+  // Opening the chat marks it read. The page logs the move's own toast. Both survive without expiring Undo. What a
+  // queued move waits for is no change of the chat.
+  const { pageSaid, unread, pendingProjectMove, projectMoveOff, ...meta } = chain.meta;
   const settings = flatten(chain.settings);
   delete settings["display.unread"];
   if (undo) {

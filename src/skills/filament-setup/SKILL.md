@@ -69,7 +69,7 @@ providers. Check `filament agents` and `filament models` first. A subscription a
 | Find a chat, its folder and project, or a destination | `filament chats search <words>`, `chats show <id>`, `chats projects`, each with `--json` | yes |
 | Review waiting workers | `filament chats workers <id> --json` | yes |
 | Start or cancel one worker on request | `filament chats workers --help` and **filament-coding-agents** | no |
-| Preview a move or undo | `filament chats move <id>` with `--project <id, name or folder>`, `--outside` (No Project) or `--undo` | yes |
+| Preview a move or undo | `filament chats move <id>` with `--project <id, name or folder>`, `--outside` (No Project) or `--undo`; `--cancel` takes a queued one back | yes |
 | Apply the move or undo | Repeat with `--confirm <value>` from that preview | no |
 | Send a chat a message | `filament chat [--chat <id>] [--model <name>] [--folder <path>] <message>` | no |
 | Inspect and manage repository worktrees | `filament repositories --help` | no |

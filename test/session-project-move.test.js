@@ -421,6 +421,10 @@ test("a running thread accepts a project move and switches once the current turn
   const { app, a, chat, project, create, move, dest } = await moveRoom(t);
   const lead = create("lead");
   a.link(chat.id, lead.id, "thread");
+  /** @type {any[]} */
+  const detached = [];
+  const heard = app.memory.onThreadDetached;
+  app.memory.onThreadDetached = (/** @type {any} */ done) => (detached.push(done), heard(done));
   const turns = app.sessionTurns;
   const held = turns.acquire(chat.key, { window: "harness" });
   assert.ok(held.ok);
@@ -435,6 +439,7 @@ test("a running thread accepts a project move and switches once the current turn
     a.finishTurn(t1.turnId, { finalMessage: { role: "assistant", content: "Ready" } });
   } finally { turns.release(chat.key, held.token); }
   await until(() => a.getChain(chat.id).project_id === project, "move after release");
+  assert.deepEqual(detached, [{ id: chat.id, lead: lead.id }], "its old lead waits on it no more");
   const after = a.getChain(chat.id);
   assert.equal(after.project_id, project);
   assert.equal(after.meta.cwd, dest);
@@ -442,6 +447,145 @@ test("a running thread accepts a project move and switches once the current turn
   assert.equal(after.meta.projectMovedAt, 1);
   assert.equal(a.getChain(lead.id).project_id, chat.project_id);
   assert.equal(a.threadsOf(chat.id).from, null);
+});
+
+// (fails before: yes — a queued move that could not be made refused every message of the chat until it could: an answer,
+// a wake and the person's words alike)
+test("a queued move held back by a command still running lets the chat go on where it is, and is made once the command ends", async (t) => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "filament-move-blocked-")));
+  const from = join(root, "from"), to = join(root, "to"), stop = join(root, "stop");
+  for (const dir of [from, to]) mkdirSync(dir);
+  const command = `node -e "const fs=require('fs');setInterval(()=>fs.existsSync(process.argv[1])&&process.exit(0),50)" "${stop.replace(/\\/g, "/")}"`;
+  /** @type {() => void} */
+  let queued = () => {};
+  let started = false;
+  const held = new Promise((r) => (queued = () => r(undefined)));
+  const up = await fakeUpstream(async (call) => {
+    const said = JSON.stringify(call.body?.messages?.at(-1) ?? "");
+    if (said.includes("start the server")) return anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [{ type: "tool_use", id: "toolu_server", name: "bash_background", input: { command } }] });
+    if (said.includes("toolu_server")) {
+      started = true;
+      await held;
+    }
+    return anthropicReply("Done.", { model: "m-1" });
+  });
+  const shim = await startApp({ memory: true, configure: (cfg) => {
+    cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
+    cfg.routes = [{ match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
+    cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+  } });
+  t.after(async () => { writeFileSync(stop, ""); await shim.stop(); await up.close(); await removeDirs(root); });
+  const a = /** @type {any} */ (shim.app).memory.archive;
+  const post = async (/** @type {string} */ path, /** @type {any} */ body, status = 200) => {
+    const r = await shim.post("/api/" + path, body);
+    const text = await r.text();
+    assert.equal(r.status, status, text);
+    return text;
+  };
+  const chat = JSON.parse(await post("sessions", { cwd: from, model: "m-1", preset: "plain" }));
+  const project = a.ensureProject(to).id;
+  const move = `memory/sessions/${chat.id}/move`;
+  const row = async () => (await (await shim.api(`/api/memory/sessions?ids=${chat.id}`)).json()).sessions[0];
+  const first = post(`sessions/${chat.id}/turns`, { content: "start the server", stream: false });
+  await until(() => started, "the command's start");
+  const plan = JSON.parse(await post(move, { to: project, preview: true }));
+  assert.equal(plan.waiting, true);
+  assert.equal(JSON.parse(await post(move, { to: project, version: plan.version })).queued, true);
+  const claim = a.items.add({ projectId: a.getChain(chat.id).project_id, chainId: chat.id, kind: "fact", text: "Learnt while the turn ran." }).id;
+  queued();
+  await first;
+  await until(async () => !!(await row()).moveWaits?.why, "what the move waits for");
+  assert.match((await row()).moveWaits.why, /background work|command/);
+  await post(`sessions/${chat.id}/turns`, { content: "and one more thing", stream: false });
+  assert.equal(a.getChain(chat.id).meta.cwd, from, "the turn ran where the chat still is");
+  writeFileSync(stop, "");
+  await until(() => a.getChain(chat.id).project_id === project, "the move once the command ended", { timeoutMs: 30_000 });
+  assert.equal(a.getChain(chat.id).meta.cwd, to);
+  assert.ok(!(await row()).moveWaits);
+  assert.notEqual(a.items.get(claim).project_id, project, "a memory its preview did not show stays with the project the turn worked in");
+});
+
+// (fails before: yes — the same: the chat was locked for good)
+test("a queued move whose folder went is called off and says why; one taken back never comes", async (t) => {
+  const { app, a, chat, project, dest, move } = await moveRoom(t);
+  const queue = async () => {
+    const held = app.sessionTurns.acquire(chat.key, { window: "harness" });
+    assert.ok(held.ok);
+    const plan = await move({ project, preview: true });
+    assert.equal((await move({ project, version: plan.version })).queued, true);
+    return () => app.sessionTurns.release(chat.key, held.token);
+  };
+  const row = () => app.memory.sessions("", { ids: [chat.id] })[0];
+  await move({ cancel: true }, 409);
+  const back = await queue();
+  assert.equal(row().moveWaits.name, a.getProject(project).name);
+  assert.equal((await move({ cancel: true })).cancelled, true);
+  back();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual([a.getChain(chat.id).project_id, row().moveWaits], [chat.project_id, undefined]);
+
+  const release = await queue();
+  renameSync(dest, dest + "-gone");
+  release();
+  await until(() => !!row().moveOff, "the word that it was called off");
+  assert.match(row().moveOff.why, /missing/);
+  assert.equal(a.getChain(chat.id).meta.pendingProjectMove, undefined);
+  await app.sessions.moveProject.beforeTurn(chat.id);
+  assert.equal(a.getChain(chat.id).project_id, chat.project_id);
+  renameSync(dest + "-gone", dest);
+  const again = await move({ project, preview: true });
+  await move({ project, version: again.version });
+  assert.deepEqual([a.getChain(chat.id).project_id, row().moveOff], [project, undefined]);
+});
+
+// (fails before: yes — the move was made as Filament started, before the turn a stop had cut went on: it worked in the
+// new folder, its half-done edits in the old one)
+test("a move queued during a turn a restart cut waits until that turn has gone on", async (t) => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "filament-move-cut-")));
+  const from = join(root, "from"), to = join(root, "to"), dataDir = join(root, "data");
+  for (const dir of [from, to, dataDir]) mkdirSync(dir);
+  writeFileSync(join(from, "place.txt"), "old-place");
+  writeFileSync(join(to, "place.txt"), "new-place");
+  /** @type {string[]} */
+  const reads = [];
+  const up = await fakeUpstream((call) => {
+    const last = call.body?.messages?.at(-1);
+    const result = Array.isArray(last?.content) && last.content.find((/** @type {any} */ b) => b.type === "tool_result");
+    if (result) {
+      reads.push(JSON.stringify(result.content));
+      return anthropicReply("Done.", { model: "m-1" });
+    }
+    return anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [{ type: "tool_use", id: "toolu_place", name: "read", input: { path: "place.txt" } }] });
+  });
+  const open = () => startApp({ memory: true, keep: true, dataDir, configure: (cfg) => {
+    cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
+    cfg.routes = [{ match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
+    cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+  } });
+  let shim = await open();
+  t.after(async () => { await shim.stop(); await up.close(); await removeDirs(root); });
+  const app = /** @type {any} */ (shim.app);
+  const chat = await (await shim.post("/api/sessions", { cwd: from, model: "m-1", preset: "plain" })).json();
+  const chain = app.memory.archive.getChain(chat.id);
+  const held = app.sessionTurns.acquire(chain.key, { window: "harness" });
+  assert.ok(held.ok);
+  const { turnId } = app.memory.archive.beginTurn(chat.id, { model: "m-1", upstream: "m", userMessage: { role: "user", content: "where am I" } });
+  app.memory.archive.mergeTurnMeta(turnId, { window: "harness", running: Date.now() });
+  const path = `/api/memory/sessions/${chat.id}/move`;
+  const plan = await (await shim.post(path, { folder: to, preview: true })).json();
+  assert.equal((await (await shim.post(path, { folder: to, version: plan.version })).json()).queued, true);
+  await shim.stop();
+  await new Promise((r) => setTimeout(r, 5));
+  shim = await open();
+  const a = /** @type {any} */ (shim.app).memory.archive;
+  await until(() => a.getChain(chat.id).project_id === plan.to || !!a.getChain(chat.id).meta.pendingProjectMove?.why, "the start");
+  assert.equal(a.getChain(chat.id).project_id, chain.project_id, "not before the cut turn goes on");
+  if (!reads.length) {
+    const r = await shim.post(`/api/sessions/${chat.id}/turns`, { by: "resume", stream: false });
+    assert.equal(r.status, 200, await r.text());
+  }
+  await until(() => a.getChain(chat.id).project_id === plan.to, "the move after it", { timeoutMs: 30_000 });
+  assert.match(reads[0], /old-place/);
 });
 
 test("a project move takes the turn lock and checks the current chat again inside it", async (t) => {

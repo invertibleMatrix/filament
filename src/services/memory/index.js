@@ -287,6 +287,8 @@ export class MemoryService {
   onSessionsDeleted = null;
   /** @type {((chains: string[] | null) => void) | null} */
   onListMoved = null;
+  /** @type {((done: { id: string, lead: string }) => void) | null} */
+  onThreadDetached = null;
   /** @type {((chainId: string, turn: number | null, failed: boolean) => void) | null} */
   onClientTurnEnded = null;
   /** @type {((chainId: string, event: { type: string, archived?: boolean, unarchived?: boolean }) => void) | null} */
@@ -2570,8 +2572,17 @@ export class MemoryService {
     const lead = this.archive.threadsOf(id).from;
     if (!lead || !this.archive.unlink(id, lead, THREAD_LINK)) return null;
     this.#listMoved([id, lead]);
-    this.#archiveOp(`session ${id} detached from its lead ${lead}`, { sub: "thread-detach", detail: { chainId: id, lead }, ref: { chainId: id } });
+    this.#detachSaid({ id, lead });
     return { id, lead };
+  }
+  /** A thread is no more its lead's: the archive's log says so, and the server hears it. @param {{ id: string, lead: string }} done */
+  #detachSaid(done) {
+    this.#archiveOp(`session ${done.id} detached from its lead ${done.lead}`, { sub: "thread-detach", detail: { chainId: done.id, lead: done.lead }, ref: { chainId: done.id } });
+    try {
+      this.onThreadDetached?.(done);
+    } catch (/** @type {any} */ e) {
+      this.log("warn", `memory: what a detached thread leaves behind failed for ${done.id} (${e?.message || e})`);
+    }
   }
   /**
    * A chat made a thread of another (core/threads.js `attachProblem` judges whether it may be; the owner's of 12-19: a
@@ -2660,13 +2671,18 @@ export class MemoryService {
       if (moved.error) throw new Error(moved.error);
       this.#applyPrivacy(chainId, true, true);
       // Moved to its new lead's project, it is that lead's thread in the same step (sessions/project-move.js `lead`).
+      /** @type {{ id: string, lead: string }[]} */
+      const detached = [];
       for (const other of detach) {
-        if (!a.unlink(chainId, other, THREAD_LINK) && !a.unlink(other, chainId, THREAD_LINK))
-          throw new Error("The thread changed. Preview the move again.");
+        if (a.unlink(chainId, other, THREAD_LINK)) detached.push({ id: String(chainId), lead: other });
+        else if (a.unlink(other, chainId, THREAD_LINK)) detached.push({ id: other, lead: String(chainId) });
+        else throw new Error("The thread changed. Preview the move again.");
       }
+      // Archived with the lead they had, they are their own again, as Detach leaves one.
+      for (const { id } of detached) if (a.metaOf(id, ["archivedWith"])?.archivedWith) a.mergeMeta(id, { archivedWith: undefined });
       const relinked = lead ? { id: String(chainId), lead: String(lead), from: this.#relink(String(chainId), String(lead)) } : null;
       opts.record?.();
-      return { ...moved, ...(relinked ? { relinked } : {}) };
+      return { ...moved, detached, ...(relinked ? { relinked } : {}) };
     });
     try {
       this.onSessionEvent?.(chainId, { type: "settings" });
@@ -2681,6 +2697,7 @@ export class MemoryService {
       ref: { chainId },
     });
     if (relinked) this.#attachSaid(relinked);
+    for (const done of r.detached) this.#detachSaid(done);
     return r;
   }
   // Fork a session at a turn: a new chain that is the source through `atTurn` (the archive shares the message bodies;

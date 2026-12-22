@@ -113,7 +113,7 @@ async function chatWorkers(r, client, id) {
   if (!json(r, result)) r.out(cancel ? `Cancelled ${choice}.` : `Started ${c.agent} on ${c.account} · ${c.model}.`);
 }
 
-const MOVE_USAGE = "chats move <id> (--project <id|name|folder> [--lead <chat>] | --outside | --undo) [--confirm <value>]";
+const MOVE_USAGE = "chats move <id> (--project <id|name|folder> [--lead <chat>] | --outside | --undo | --cancel) [--confirm <value>]";
 
 /** @param {any} client @param {string} id */
 async function chatRow(client, id) {
@@ -185,6 +185,13 @@ async function moveChat(r, client, id) {
   const confirm = flagValue(flags, "confirm").trim();
   const undo = flags.undo === true;
   const outside = flags.outside === true;
+  if (flags.cancel === true) {
+    if (r.words.length !== 2 || [flags.project, flags.outside, flags.undo, flags.confirm, flags.lead].some((v) => v !== undefined))
+      throw new CliError(`usage: filament ${MOVE_USAGE}`, EXIT.usage);
+    const done = await client.post(`/memory/sessions/${encodeURIComponent(id)}/move`, { cancel: true });
+    if (!json(r, done)) r.out(`Chat ${id} stays where it is. Its queued move${done.name ? ` to ${done.name}` : ""} is cancelled.`);
+    return;
+  }
   // Its new lead's thread in the same step (sessions/project-move.js `lead`).
   const lead = flagValue(flags, "lead").trim();
   if (r.words.length !== 2 || [flags.project, flags.outside, flags.undo].filter((v) => v !== undefined).length !== 1
@@ -977,7 +984,8 @@ export const COMMANDS = [
       "  Only start or cancel on request. Exit 4 asks the person to review the worker in chat. Sharing stays unchanged.",
       `filament ${MOVE_USAGE}`,
       "  When the desktop app needs your approval, exit 4 returns a review link. Send it in a Filament reply to open the preview.",
-      "  A running chat moves after the turn ends (queued in JSON). Linked chats stay behind. Check the destination with chats show.",
+      "  A running chat moves once its turn and what it started have ended (queued in JSON). chats show says what it waits for, or why the move was called off. --cancel takes a queued move back.",
+      "  Linked chats stay behind.",
       "  After a new turn, Undo expires. Exit 5 may offer a fresh move back (reviewMoveBack in JSON). It requires separate approval.",
       "  Preview the move or undo, then repeat with the confirmation shown. Files stay in place. --json gives version for a move and undo for Undo.",
       "A thread's title reads (thread of <its lead's id>), a lead's ends · 3 threads; --json gives threadOf and threads.",
@@ -1114,9 +1122,12 @@ export const COMMANDS = [
         const info = {
           id: row.id, title: row.title || "", projectId: row.project, project, cwd: row.cwd,
           outside: !!outsideId && row.project === outsideId, previousProject: row.previousProject || null, canUndo, running,
+          ...(row.moveWaits ? { moveWaits: row.moveWaits } : {}), ...(row.moveOff ? { moveOff: row.moveOff } : {}),
         };
         if (json(r, info)) return;
         r.out(`Chat ${row.id} · ${info.title}\nProject  ${project} (${info.projectId})\nFolder   ${info.cwd || "—"}\nUndo move  ${canUndo ? "Preview with --undo" : "Unavailable"}`);
+        if (row.moveWaits) r.out(`Moving   to ${row.moveWaits.name || "another project"}${row.moveWaits.why ? `, waiting: ${row.moveWaits.why}` : " when its turn ends"}. Take it back with filament chats move ${row.id} --cancel`);
+        if (row.moveOff) r.out(`Move     to ${row.moveOff.name || "another project"} was called off. ${row.moveOff.why || ""}`);
         if (running) r.out(`Running  ${running.who}${running.model ? " on " + running.model : ""} since ${new Date(running.startedAt).toISOString()}`);
         return;
       }

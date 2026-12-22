@@ -311,9 +311,17 @@ export const LISTED_KINDS = Object.freeze(["interactive", "fork"]);
 // conversation that was somebody's, i.e. all but the chains Filament opened for its own calls (a loop's ticks) and an
 // outside agent's MCP session, which holds what it was shown, no conversation (HarnessV3-Memory M7-D40).
 export const SEARCH_KINDS = Object.freeze(["interactive", "fork", "subagent"]);
+/**
+ * A chat's queued project move, as its row says it: where to, and what it waits for beside the turn (`moveWaits`); or
+ * that one was called off, and why (`moveOff`). @param {any} meta
+ */
+const queuedMove = (meta) => {
+  const said = (/** @type {any} */ m) => ({ name: m.name || null, why: m.why || null });
+  return meta?.pendingProjectMove ? { moveWaits: said(meta.pendingProjectMove) } : meta?.projectMoveOff ? { moveOff: said(meta.projectMoveOff) } : {};
+};
 // The keys of a chat's meta its row in the session list reads (`sessions`), each taken out alone: a list reads fifty
 // chats, and each one's meta grows with it.
-const LISTED_META = Object.freeze(["native", "projectChange", "lastLearn", "namedApart", "cwd", "places", "import", "pinned", "archived", "unread", "fork", "agentDevice", "agentFrom", "agentLead", "craft", "beside", "ranOn", "remoteThread"]);
+const LISTED_META = Object.freeze(["native", "projectChange", "lastLearn", "namedApart", "cwd", "places", "import", "pinned", "archived", "unread", "fork", "agentDevice", "agentFrom", "agentLead", "craft", "beside", "ranOn", "remoteThread", "pendingProjectMove", "projectMoveOff"]);
 /**
  * What a row of the person's list shows of the chat on another machine whose agents started this one as its thread
  * (`agentLead`, http/admin/sessions.js): that chat's id there and its title (`lead`), and their Filament's id where they
@@ -6339,6 +6347,7 @@ export class MemoryBrain {
         projectName: ch.projectName || null,
         ...(!others && ch.meta?.native === true ? { native: true } : {}),
         ...moves?.get(ch.id),
+        ...(others ? {} : queuedMove(ch.meta)),
         // The chat's own folder, else its project's: a chat in a worktree stands in the main folder's project
         // (HarnessV4_Git_Plan GW-D46) and works in its worktree (GW-D47).
         cwd: (typeof ch.meta?.cwd === "string" && ch.meta.cwd) || ch.projectCwd || null,

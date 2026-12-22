@@ -1998,7 +1998,7 @@ export class Archive {
       if (settings !== undefined) this.setChainSettings(chainId, settings);
       this.mergeMeta(String(ch.id), {
         // Even a move followed by Undo must expire any other preview of the original chat.
-        projectChange: randomBytes(16).toString("hex"), projectMovedAt: through || undefined, pendingProjectMove: undefined,
+        projectChange: randomBytes(16).toString("hex"), projectMovedAt: through || undefined, pendingProjectMove: undefined, projectMoveOff: undefined,
         projectNotice: through && cwd ? { id: randomBytes(16).toString("hex"), cwd } : undefined,
         cwd: cwd || p.cwd || undefined, from: undefined, alwaysRun: undefined, environment: undefined,
         ...(cwd ? { threadTree: undefined, archivedWith: undefined } : {}),

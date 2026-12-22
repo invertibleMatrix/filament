@@ -3611,7 +3611,8 @@ page no clipboard, Filament copies through a selection of its own first).
 
 ### A task, a session
 
-The left bar lists your projects and their chats; **New chat** starts one. Before the first message you pick the
+The left bar lists your projects and their chats, the 50 newest of each with **Show older** under them; **New chat**
+starts one. Before the first message you pick the
 folder the agent works in, the model and the permission mode, and change what it starts with. A chat's row leads with
 the mark of the company whose model it runs on: the model its turn at work was sent to, else the one its last turn ran
 on — a backup that took the turn over shows its own; a coding agent's, the model it said answered, or where it names
@@ -5244,8 +5245,12 @@ changes stay in their original folders. Only the listed memories move. Global me
 The next message uses the destination's instructions and permissions. Earlier approvals stay behind.
 If Memory learns from an earlier turn after the move, it files what it learns in that turn's original project.
 
-An active turn finishes in its original folder. Filament saves the move across restarts and applies it
-before the next turn. A coding agent starts a fresh session there with the conversation handed over.
+An active turn finishes in its original folder, also where a restart cut it off and it goes on after. Filament saves
+the move across restarts and applies it once nothing in the chat is still running: a background command, a question
+waiting for you, an active goal or a worker's changes hold it back, and the chat goes on where it is meanwhile. The
+chat's **⋯** menu says what the move waits for and offers **Cancel move**. A move that can't be made as you confirmed
+it, because its destination, its settings or its listed memories changed, is called off, and the chat stays; the menu
+says why. What the running turn adds to memory stays with the project it worked in. A coding agent starts a fresh session there with the conversation handed over.
 A linked thread moves on its own. Its lead and children stay behind and the preview lists the links that
 will be removed. A move that detaches links has no Undo.
 

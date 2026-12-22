@@ -36,7 +36,7 @@ function effects(plan) {
   const changes = from && mode && from !== mode;
   return h("dl", {},
     ...lead,
-    ...(plan.waiting ? [h("dt", {}, "When"), h("dd", {}, "This turn finishes here. The next turn uses the new folder.")] : []),
+    ...(plan.waiting ? [h("dt", {}, "When"), h("dd", {}, "This turn finishes here. The chat moves once nothing in it is still running, and you can cancel until then.")] : []),
     ...(plan.detach?.length ? [h("dt", {}, "Links"), h("dd", {}, "This chat moves on its own. Its lead and child threads stay behind and are detached. This move can’t be undone.")] : []),
     ...(plan.worktree ? [h("dt", {}, "Worktree"), h("dd", {}, "The old branch and its working folder stay in place. Archiving this chat won’t remove them.")] : []),
     ...(plan.handoff ? [h("dt", {}, "Agent"), h("dd", {}, "A fresh coding-agent session takes over the conversation in the new folder.")] : []),
@@ -89,7 +89,9 @@ export function createProjectMoves(o) {
 
   /** @param {any} result @param {any} submitted @param {any} plan */
   function finish(result, submitted, plan) {
-    if (result.queued) return toast(`Moving to ${result.name} when this turn finishes. Queued messages stay with the chat.`);
+    if (result.queued) return toast(`Moving to ${result.name} when this turn finishes. Queued messages stay with the chat.`, "", {
+      action: { label: "Cancel", onClick: () => void cancel({ id: result.id, moveWaits: { name: result.name } }) },
+    });
     arrival = { id: result.id, project: result.to, until: Date.now() + 2000 };
     o.moved(result, submitted);
     const live = o.session(result.id);
@@ -234,10 +236,25 @@ export function createProjectMoves(o) {
     void preview(review);
   }
 
+  /** A queued move taken back, or the word that one was called off let go. @param {any} s */
+  async function cancel(s) {
+    try {
+      const r = await post(String(s.id), { cancel: true });
+      if (s.moveWaits) toast(`The chat stays here. Its move${r.name ? ` to ${r.name}` : ""} is cancelled.`);
+    } catch (/** @type {any} */ e) {
+      toast(String(e?.message || e), "err");
+    }
+  }
+
   /** @param {any} s */
   function items(s) {
     if (!eligible(s)) return [];
-    const list = /** @type {any[]} */ ([{ label: "Move to project…", icon: "folder", onClick: () => open(s) }]);
+    const queued = s.moveWaits, off = s.moveOff;
+    const where = (/** @type {{ name: string | null }} */ m) => (m.name ? ` to ${m.name}` : "");
+    const list = /** @type {any[]} */ ([
+      ...(queued ? [{ label: `Cancel move${where(queued)}`, icon: "undo", desc: queued.why ? `Waiting: ${queued.why}` : "It moves when this turn finishes.", onClick: () => void cancel(s) }] : []),
+      { label: "Move to project…", icon: "folder", ...(off ? { desc: `The move${where(off)} was called off. ${off.why || ""}`.trim() } : {}), onClick: () => open(s) },
+    ]);
     if (s.projectMove) list.push({ label: "Undo move…", icon: "undo", onClick: () => open(s, undefined, s.projectMove) });
     else if (s.previousProject) {
       list.push({ label: "Undo move", icon: "undo", disabled: true, desc: s.undoChanged ? "The chat, settings or memories changed." : "This chat has a new turn." });

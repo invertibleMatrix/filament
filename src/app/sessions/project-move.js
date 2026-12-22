@@ -139,7 +139,7 @@ async function checkFolder(cfg, at, checked) {
     if (!need) return;
     if (checked.size >= 10) throw refusal(409, "The repository changed. Preview the move again.");
     const there = await folderThere(need);
-    if (there === null) throw refusal(409, `I can't reach ${need}. Its drive or share does not answer. Try again once it does.`);
+    if (there === null) throw notYet(`I can't reach ${need}. Its drive or share does not answer. Try again once it does.`);
     if (!there && need !== at.cwd)
       throw refusal(409, `Git points to a missing folder at ${need}. Check the repository before moving this chat.`);
     if (!there) throw refusal(409, `The project folder is missing on this machine. Check ${need}.`);
@@ -170,53 +170,95 @@ function checkUndo(before, now) {
   ][changed]);
 }
 
+/** What stops a move for now alone: it goes on waiting, and the chat with it. @param {string} message */
+const notYet = (message) => refusal(409, message, { notYet: true });
+
 /** @param {{ memory: any, config: { get: () => any }, cwdOf: (chain: any) => string,
  *   ownChat: (id: string, why: string) => any, busyOf: (chain: any, lock: string | null) => { problem?: string | null, waiting?: boolean },
  *   handoff: (chain: any, release?: boolean) => boolean, log: (level: string, msg: string) => void,
- *   sessionTurns?: import("../../services/session-turns.js").SessionTurns | null }} deps */
-export function createProjectMove({ memory, config, cwdOf, ownChat, busyOf, handoff, log, sessionTurns = null }) {
+ *   unfinished?: (chain: any) => boolean, said?: (id: string, event: any) => void,
+ *   sessionTurns?: import("../../services/session-turns.js").SessionTurns | null }} deps
+ *   `unfinished`: whether the chat's newest turn was cut off and may still go on; `said`: a queued move that waits, or
+ *   was called off, for the pages showing the chat */
+export function createProjectMove({ memory, config, cwdOf, ownChat, busyOf, handoff, log, unfinished = () => false, said = () => {}, sessionTurns = null }) {
+  /** The queued moves by chat: `off` stops hearing the chat's turns, `running` is its move under way. @type {Map<string, any>} */
   const queue = new Map();
   const pending = id => queue.has(String(id));
+  /** @param {string} id */
+  function drop(id) {
+    queue.get(id)?.off?.();
+    queue.delete(id);
+  }
+  /** Why a queued move still waits, kept with it for the chat's row. @param {string} id @param {string} why */
+  function waitsFor(id, why) {
+    const saved = memory.archive.getChain(id)?.meta?.pendingProjectMove;
+    if (!saved || saved.why === why) return;
+    memory.archive.mergeMeta(id, { pendingProjectMove: { ...saved, why } });
+    log("info", `sessions: project move for ${id} is waiting (${why})`);
+    said(id, { type: "project-move", waits: why, name: saved.name || null });
+  }
+  /** A queued move that can no longer be made as it was confirmed ends, and the chat stays. @param {string} id @param {string} why */
+  function callOff(id, why) {
+    drop(id);
+    const name = memory.archive.getChain(id)?.meta?.pendingProjectMove?.name || null;
+    memory.archive.mergeMeta(id, { pendingProjectMove: undefined, projectMoveOff: { name, why } });
+    log("warn", `sessions: project move for ${id} called off (${why})`);
+    said(id, { type: "project-move", off: why, name });
+  }
+  /**
+   * Try a queued move. What stops it for now — a turn, a command or a worker of the chat still going, a question that
+   * waits — leaves it queued, tried again as each turn ends and before the next begins: most of those end in a turn, so
+   * the chat is never held for it. Anything else calls it off.
+   * @param {string} id
+   */
   async function finish(id) {
     const job = queue.get(id);
     if (!job) return;
     if (job.running) return job.running;
     const chain = memory.archive.getChain(id);
-    if (!chain || chain.meta?.pendingProjectMove?.proof !== job.proof) {
-      job.off?.();
-      queue.delete(id);
-      return;
-    }
-    if (busyOf(chain, null).waiting) return;
-    job.off?.();
-    job.off = null;
-    job.running = apply(id, job.input, job.everything, job.proof).then(() => {
-      queue.delete(id);
-    }).catch(e => {
-      job.running = null;
-      job.error = e instanceof Error ? e.message : String(e);
-      log("warn", `sessions: project move for ${id} is waiting (${job.error})`);
-    });
+    if (!chain || chain.meta?.pendingProjectMove?.proof !== job.proof) return drop(id);
+    const busy = busyOf(chain, null);
+    if (busy.waiting) return;
+    if (busy.problem) return waitsFor(id, busy.problem);
+    job.running = apply(id, job.input, job.everything, job.proof).then(() => drop(id), (e) => {
+      const why = e instanceof Error ? e.message : String(e);
+      if (e?.status && !e.extra?.notYet) callOff(id, why);
+      else waitsFor(id, why);
+    }).finally(() => { job.running = null; });
     await job.running;
   }
-  function watch(id, chain, everything) {
-    const saved = chain.meta.pendingProjectMove;
-    queue.get(id)?.off?.();
-    const job = { ...saved, everything };
+  function watch(id, chain, everything, hold = false) {
+    drop(id);
+    const job = { ...chain.meta.pendingProjectMove, everything };
     queue.set(id, job);
-    if (sessionTurns?.holder(chain.key)) {
-      job.off = sessionTurns.onChange(chain.key, held => { if (!held) void finish(id); });
-    } else void finish(id);
+    // Heard at once with how the chat stands: a move that must wait for a turn to come is tried from the first one's end.
+    let first = hold;
+    if (sessionTurns) job.off = sessionTurns.onChange(chain.key, (held) => {
+      if (first) return void (first = false);
+      if (!held) void finish(id);
+    });
+    else if (!hold) void finish(id);
+    if (hold) waitsFor(id, "its last turn was cut off, and may go on first");
   }
-  async function beforeTurn(id) {
-    await finish(id);
-    if (pending(id)) throw refusal(409, queue.get(id)?.error || "The chat is moving to another project. Your message can go after this turn.");
-  }
+  /** Before a turn begins: a queued move is made first where it can be; else the turn runs where the chat still is. @param {string} id */
+  const beforeTurn = (id) => finish(id);
+  /** The moves the last stop left queued. A turn it cut off goes on in the folder its edits are in, before its chat moves. */
   function restore(everything) {
     for (const id of memory.archive?.projectMovesWaiting() || []) {
       const chain = memory.archive.getChain(id);
-      if (chain?.meta?.pendingProjectMove) watch(id, chain, everything);
+      if (chain?.meta?.pendingProjectMove) watch(id, chain, everything, unfinished(chain));
     }
+  }
+  /** The person takes a queued move back, or the word that one was called off. @param {string} id */
+  async function cancel(id) {
+    const chain = ownChat(id, "nothing of it moves");
+    await queue.get(id)?.running;
+    const meta = memory.archive.getChain(chain.id)?.meta || {};
+    if (!meta.pendingProjectMove && !meta.projectMoveOff) throw refusal(409, "No move of this chat is waiting. It may have moved already.");
+    drop(id);
+    memory.archive.mergeMeta(id, { pendingProjectMove: undefined, projectMoveOff: undefined });
+    said(id, { type: "project-move", cancelled: true });
+    return { id, cancelled: true, name: (meta.pendingProjectMove || meta.projectMoveOff).name || null };
   }
   /** @param {string} id @param {any} input @param {import("../everything.js").Everything} everything @param {string | null} [resuming] */
   async function apply(id, input, everything, resuming = null) {
@@ -255,7 +297,7 @@ export function createProjectMove({ memory, config, cwdOf, ownChat, busyOf, hand
     const got = input.preview !== true && !defer && sessionTurns
       ? sessionTurns.acquire(first.key, { window: MOVE_WINDOW, projectMove: true, client: "the move to another project" })
       : { ok: true, token: null };
-    if (!got.ok) throw refusal(409, "Cannot move this chat while another turn or move is in progress. Try again when it finishes.");
+    if (!got.ok) throw notYet("Cannot move this chat while another turn or move is in progress. Try again when it finishes.");
     try {
       const chain = ownChat(id, "move a fork of it instead");
       if (chain.key !== first.key) throw refusal(409, "This chat changed. Preview the move again.");
@@ -276,7 +318,7 @@ export function createProjectMove({ memory, config, cwdOf, ownChat, busyOf, hand
       if (previous && detach.length) throw undoExpired("The chat’s thread links changed.");
       if (lead && detach.length) throw refusal(409, "Move this chat on its own before attaching it to a new lead.");
       const busy = busyOf(chain, got.token ?? null);
-      if (busy.problem || (busy.waiting && !defer)) throw refusal(409, `Cannot move this chat while ${busy.problem || "a turn is running"}.`);
+      if (busy.problem || (busy.waiting && !defer)) throw notYet(`Cannot move this chat while ${busy.problem || "a turn is running"}.`);
       if (resuming && meta.pendingProjectMove?.proof !== resuming) throw refusal(409, "The requested move changed.");
       const from = chain.project_id;
       const source = sourceAt(a, from, cwdOf(chain), everything, meta.threadTree);
@@ -299,7 +341,9 @@ export function createProjectMove({ memory, config, cwdOf, ownChat, busyOf, hand
       const state = moveStamp(a, config.get(), chain, here, target, inverse);
       if (previous && (previous.receipt !== latest?.receipt || target.make)) throw undoExpired();
       if (previous) checkUndo(previous.stamp, state);
-      const only = previous ? new Set(previous.items) : undefined;
+      // A queued move takes the memories its preview showed: one the turn stored since stays with the project it worked in.
+      const confirmed = previous?.items || (resuming && meta.pendingProjectMove?.items);
+      const only = confirmed ? new Set(confirmed) : undefined;
       const items = a.moveItems(id, from).filter((/** @type {any} */ m) => !only || only.has(m.id));
       if (a.moveConflict(items.map((/** @type {any} */ m) => m.id), target.id))
         throw refusal(409, "The destination already has a matching memory. Review the memories before moving this chat.");
@@ -321,7 +365,7 @@ export function createProjectMove({ memory, config, cwdOf, ownChat, busyOf, hand
         throw refusal(409, "Open a fresh preview before moving the chat. Its threads, memories or destination may have changed.");
       if (defer) {
         const to = folder ? { folder } : input.outside ? { outside: true } : { project: at.id };
-        a.mergeMeta(id, { pendingProjectMove: { input: to, proof } });
+        a.mergeMeta(id, { pendingProjectMove: { input: to, proof, name: target.name, items: items.map((/** @type {any} */ m) => m.id) }, projectMoveOff: undefined });
         watch(id, a.getChain(id), everything);
         return { id, from, to: target.id, name: target.name, cwd: target.cwd, queued: true };
       }
@@ -357,14 +401,11 @@ export function createProjectMove({ memory, config, cwdOf, ownChat, busyOf, hand
       // A failed write must leave the agent's original session usable.
       try { handoff(chain, true); }
       catch (e) { log("warn", `sessions: could not release the previous agent session for ${id}: ${e}`); }
-      if (!resuming && pending(id)) {
-        queue.get(id)?.off?.();
-        queue.delete(id);
-      }
+      if (!resuming) drop(id);
       return { ...moved, cwd: target.cwd, resolvedCwd: target.resolvedCwd, name: target.name, undo };
     } finally {
       if (got.token) sessionTurns?.release(first.key, got.token);
     }
   }
-  return Object.assign((id, input, everything) => apply(id, input, everything), { restore, pending, beforeTurn, finish });
+  return Object.assign((id, input, everything) => apply(id, input, everything), { restore, pending, beforeTurn, finish, cancel });
 }

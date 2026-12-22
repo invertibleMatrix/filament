@@ -6182,6 +6182,19 @@ onBus((msg) => {
   if (chat) switchHeard(chat, msg);
 });
 
+// A chat's queued move to another project that waits for something beside its turn, or was called off
+// (sessions/project-move.js): said where the person is; the chat's menu says it after.
+onBus((msg) => {
+  if (msg?.type !== "project-move" || !msg.chainId || !(msg.waits || msg.off)) return;
+  const id = String(msg.chainId);
+  const row = (state.sessions || []).find((/** @type {any} */ s) => String(s.id) === id);
+  const named = row?.title || chatByChain(id)?.title;
+  const chat = named ? `“${named}”` : "The chat";
+  const to = msg.name ? ` to ${msg.name}` : "";
+  if (msg.off) toast(`${chat} stays where it is: its move${to} was called off. ${msg.off}`, "err");
+  else toast(`${chat} moves${to} later. For now, ${msg.waits}.`);
+});
+
 // What a compaction cost reaches its row a beat after the row is drawn (HarnessV4_Tasks U3-11): its calls' records
 // finish after its summary lands, and the server says the sum on the same feed. The row takes it where this page holds
 // the chat; the Compactions list reads it with its rows.
@@ -9949,12 +9962,12 @@ function rewindConfirm(chat, turn, opts = {}) {
 /** Undo on the rewind's line, until the next message (§4): the files and the turns as they were; the box too. @param {any} chat */
 async function undoRewindIn(chat) {
   try {
-    await api(`/sessions/${encodeURIComponent(chat.chainId)}/rewind/undo`, { method: "POST", body: {} });
+    const undone = await api(`/sessions/${encodeURIComponent(chat.chainId)}/rewind/undo`, { method: "POST", body: {} });
     // The message the rewind put in the box leaves it, while the box is still as the rewind left it.
     const put = chat.rewindDraft;
     if (put && chat.id === state.currentId && composer.draft() === put.put) composer.setDraft(put.was || "");
     chat.rewindDraft = null;
-    chat.rewind = null;
+    chat.rewind = undone.standing || null;
     await hydrate(chat);
   } catch (e) {
     toast(errText(e), "err");

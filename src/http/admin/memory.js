@@ -703,6 +703,7 @@ export function memoryRoutes(a) {
           b.project = b.to;
         }
         try {
+          if (b?.cancel === true) return sendJson(r.res, 200, await a.sessions.moveProject.cancel(r.params.id));
           const moved = await a.sessions.moveProject(r.params.id, b, a.everything);
           // Moved to its new lead's project, it is that lead's thread now (`lead`): said as Attach says it.
           if (moved?.relinked) a.threadArchive?.relinked(moved.relinked);

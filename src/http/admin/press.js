@@ -290,7 +290,7 @@ export const PRESS_TABLE = [
   ["GET /memory/sessions/:id/changes", READS],
   ["GET /memory/sessions/:id/outputs", READS],
   ["GET /memory/sessions/:id", READS],
-  ["POST /memory/sessions/:id/move", ALWAYS],
+  ["POST /memory/sessions/:id/move", body((b) => b?.cancel !== true)],
   ["POST /memory/sessions/:id/delete", NARROWS],
   ["GET /memory/projects", READS],
   ["POST /memory/projects", SETTING],
