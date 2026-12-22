@@ -20,7 +20,7 @@ function painter(/** @type {Map<string, any>} */ chats, /** @type {{ currentId: 
   const body = src.slice(start, src.indexOf("\n}\n", start) + 2);
   /** @type {any[]} */
   const painted = [];
-  const state = { ...at, terminals: [], compacting: new Map(), commands: new Map(), comeBacks: new Map(), idleWakes: new Map(), wakesAgain: new Map(), threadWaits: new Map() };
+  const state = { ...at, terminals: [], compacting: new Map(), commands: new Map(), comeBacks: new Map(), idleWakes: new Map(), wakesAgain: new Map(), threadWaits: new Map(), stretches: new Map() };
   const sink = { set: (/** @type {any} */ m) => painted.push(m) };
   /** What the waiting line after the last turn was handed (conversation/waiting-on.js). @type {any[]} */
   const waits = [];

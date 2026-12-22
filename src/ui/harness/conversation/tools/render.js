@@ -5,6 +5,7 @@
 // The Appearance switches reach in here: the three group toggles and "Show todos".
 import { h, morph, morphChildren, on, placeChildren, setHtml, standing } from "../../../lib/dom.js";
 import { prefs } from "../../prefs.js";
+import { WORDS } from "../../lib/words.js";
 import { ICONS } from "../../lib/icons.js";
 import { toolRow, rowWords, fileChip, factsOf, statusOf, displayState, refusedWhy, chipActions } from "./layout.js";
 import { endFromList } from "../../lib/subagents.js";
@@ -954,7 +955,7 @@ function stubOf(t, o = {}) {
     const where = line(a.path || a.dir || "");
     const subject = [where && where !== pattern ? `in ${where}` : "", hits.length ? `${hits.length} hit${hits.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
     // The words searched for stand in quotes; a list's pattern and what the language server is asked of stand plain.
-    const quoted = !listing && (!t.card || t.card.title === "Search");
+    const quoted = !listing && (!t.card || t.card.title === WORDS.search);
     return toolRow({
       ...base, icon: ICONS.search,
       kind: t.card?.title || (running ? (listing ? "Listing" : "Searching") : (listing ? "Listed" : "Searched")),
@@ -1547,7 +1548,7 @@ function nameOfCall(t) {
   const a = argsOf(t);
   const subject = String(t.card?.subject ?? a.path ?? a.pattern ?? a.command ?? "").trim();
   if (key === "read" || key === "change") return leafOf(subject);
-  if (key === "search") return subject && (!t.card || t.card.title === "Search") ? `“${subject}”` : subject;
+  if (key === "search") return subject && (!t.card || t.card.title === WORDS.search) ? `“${subject}”` : subject;
   if (key === "command") return String(t.card?.said || subject);
   if (key === "mcp" || key === "other") return namedByTool(t) ? toolWords(String(t.name)).tool : t.card.title;
   return subject;

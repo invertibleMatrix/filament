@@ -198,7 +198,7 @@ test("app.js: the chat alone is read once, wears the desk's look, and the shell 
   assert.match(APP, /import \{ DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf \} from "\.\/lib\/chat-only\.js";/);
   assert.match(APP, /const CHAT_ONLY = !POPPED && chatOnlyOf\(\);\nconst fullPage = CHAT_ONLY \? fullPageOf\(\) : null;\nif \(CHAT_ONLY\) hintTheme\(themeHintOf\(\)\);/);
   // (The narrow layouts' ask between, test/narrow-layout.test.js.)
-  assert.match(APP, /const shell = createShell\(must\("app"\), \{\n  chatOnly: CHAT_ONLY,\n(?:  \/\/[^\n]*\n)*  narrow: HOST\.host !== "",\n  \.\.\.\(fullPage \? \{ onFullPage: \(\) => fullPage\(location\.hash \|\| backTo\(\)\) \} : \{\}\),/);
+  assert.match(APP, /const shell = createShell\(must\("app"\), \{\n  chatOnly: CHAT_ONLY,\n(?:  \/\/[^\n]*\n)*  narrow: HOST\.host !== "" \|\| touchPage\(\),\n  \.\.\.\(fullPage \? \{ onFullPage: \(\) => fullPage\(location\.hash \|\| backTo\(\)\) \} : \{\}\),/);
 });
 
 // (fails before: yes — a screen asked for on the chat alone covered the chat another machine's desk showed; the review of
