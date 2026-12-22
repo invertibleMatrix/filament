@@ -6,8 +6,9 @@
 // is gone (Filament was killed) is no Filament.
 import { removeFileSync, tryRemoveFileSync } from "../files/remove-tree.js";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** The file's name, in the data folder. */
 export const LISTENING_FILE = "listening.json";
@@ -21,7 +22,7 @@ export const writeWhole = (file, text) => {
   const part = `${file}.${process.pid}.part`;
   try {
     writeFileSync(part, text, { flush: true });
-    renameSync(part, file);
+    replaceFileSync(part, file);
   } catch {
     tryRemoveFileSync(part);
     writeFileSync(file, text, { flush: true });

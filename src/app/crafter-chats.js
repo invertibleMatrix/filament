@@ -12,8 +12,9 @@
 // Nothing crafts out of sight: every step is a call in that chat's transcript. A skill has one crafter chat
 // (`.library/crafter.json` in its folder): asked again — its page's button, or a chat that crafts it already — that
 // chat opens, never a second one writing the same SKILL.md. Its title says the skill once its agent names it.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** The most of the person's words a crafter chat's title takes. */
 const TITLE_WORDS = 60;
@@ -37,7 +38,7 @@ const keepCrafter = (dir, chat) => {
   // Put in its place once on the disk: a crash leaves the chat it named before, never a torn file (x92).
   const tmp = `${crafterFile(dir)}.tmp`;
   writeFileSync(tmp, JSON.stringify({ chat }), { flush: true });
-  renameSync(tmp, crafterFile(dir));
+  replaceFileSync(tmp, crafterFile(dir));
 };
 
 /**

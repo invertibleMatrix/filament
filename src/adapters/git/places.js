@@ -20,6 +20,7 @@ import { NO_LOCKS, noPlace, parsePorcelainV2, placeInfo } from "./inspect.js";
 import { blobsNow } from "./carry.js";
 import { TASK_HOME } from "./worktree.js";
 import { CHECKOUT_RESET, addThenCheckout, checkoutId, folderId, forgetWorktree, interruptedRemoval, namesCopy, recordProblem, worktreeRecords } from "./worktree-records.js";
+import { replaceFileSync } from "../../files/replace-file.js";
 
 /** What the sheet names of what git ignores in a place, at most; the rest are counted. */
 const GOES_MAX = 6;
@@ -145,7 +146,7 @@ const FORK_FILE = "filament-fork.json";
 const keepRecord = (record, name, value) => {
   const file = join(record, name);
   writeFileSync(`${file}.tmp`, JSON.stringify(value), { flush: true });
-  renameSync(`${file}.tmp`, file);
+  replaceFileSync(`${file}.tmp`, file);
 };
 
 /**

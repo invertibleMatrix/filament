@@ -5,10 +5,11 @@
 // them for an app's commands' environment (services/dashboard-runner.js), a script watcher's source for the program
 // its person switched on (app/watchers/script.js), and the sheet learns only which are set.
 import { tryRemoveFileSync } from "../files/remove-tree.js";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isSealed, loadKey, open, seal } from "./config/secrets.js";
 import { pastedNameRefusal, secretValue } from "../core/app-secrets.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 export const APP_SECRETS_FILE = "app-secrets.json";
 /** Where the values the person pasted for the variables passed to commands are kept (`createCommandSecrets`). */
@@ -66,7 +67,7 @@ export function createAppSecrets({ dataDir, encrypt = () => true, now = Date.now
     const tmp = `${file}.${process.pid}.tmp`;
     try {
       writeFileSync(tmp, JSON.stringify(body, null, 2), { mode: 0o600, flush: true });
-      renameSync(tmp, file);
+      replaceFileSync(tmp, file);
     } catch (e) {
       tryRemoveFileSync(tmp);
       throw e;

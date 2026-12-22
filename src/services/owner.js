@@ -11,8 +11,9 @@
 // counted by the program that sent them (`tokenless`), which Settings › Remote access and `filament doctor` say.
 import { removeFileSync } from "../files/remove-tree.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** The file in Filament's data folder the key is kept in, while Filament runs. */
 export const OWNER_FILE = "owner.key";
@@ -176,7 +177,7 @@ export function createOwner({ dataDir, log = () => {}, now = Date.now }) {
       try {
         chmodSync(tmp, 0o600);
       } catch {}
-      renameSync(tmp, file);
+      replaceFileSync(tmp, file);
     } catch (e) {
       try {
         unlinkSync(tmp);

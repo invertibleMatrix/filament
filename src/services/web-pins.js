@@ -8,11 +8,12 @@
 // file names it — so the page still loads it from the web; so too what was not fetched in the 30 s a publish waits, or
 // before the turn was stopped, and a file the page's `integrity=` would refuse as kept.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEVICE_NAME, artifactTypeOf } from "../core/artifacts.js";
 import { getHttps } from "../core/https-only.js";
 import { PIN_HOSTS, WEB_DIR, fetchedAddress, integrityIn, namesKept, relativeRef } from "../core/web-pins.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /**
  * How much one publish fetches at most: files, bytes in all and in one, how long each may take, and how long it waits
@@ -159,9 +160,9 @@ export function createWebPins({ dir, fetch = (url, init) => globalThis.fetch(url
     try {
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, `${key}.bin.tmp`), data, { flush: true });
-      renameSync(join(dir, `${key}.bin.tmp`), join(dir, `${key}.bin`));
+      replaceFileSync(join(dir, `${key}.bin.tmp`), join(dir, `${key}.bin`));
       writeFileSync(join(dir, `${key}.json.tmp`), JSON.stringify({ address: href, final: final.href, type, at: Date.now() }), { flush: true });
-      renameSync(join(dir, `${key}.json.tmp`), join(dir, `${key}.json`));
+      replaceFileSync(join(dir, `${key}.json.tmp`), join(dir, `${key}.json`));
     } catch (/** @type {any} */ e) {
       log("warn", `web pins: ${href} was fetched but could not be kept for later (${e?.message || e})`);
     }

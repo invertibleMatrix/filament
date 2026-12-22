@@ -13,6 +13,7 @@
 // A file that names no version is none of this: its store says it could not be read.
 // It imports nothing of Filament's: the updater reads a kept build's own copy of this file for what that build reads.
 import { copyFileSync, existsSync, readdirSync, readFileSync, renameSync } from "node:fs";
+import { whileHeldSync } from "../files/replace-file.js";
 import { basename, dirname, join } from "node:path";
 
 /**
@@ -144,7 +145,7 @@ export function readStoreFile(file, { version, starts }, log = () => {}, { now =
   /** @type {any} */
   let none = null;
   try {
-    raw = JSON.parse(readFileSync(file, "utf8"));
+    raw = JSON.parse(whileHeldSync(() => readFileSync(file, "utf8")));
   } catch (/** @type {any} */ e) {
     if (e?.code !== "ENOENT") throw e;
     none = e;
@@ -184,7 +185,7 @@ export function readStoreFile(file, { version, starts }, log = () => {}, { now =
       log("warn", back ? `${kept} and ${back}, which this build saved before, is ${name} again. Nothing was merged: what was saved since is in ${other}.` : `${kept} and this build starts with ${starts}. The build that saved it takes it back when it runs again.`);
     } else if (back) log("info", `${back}, which this build saved before another build of Filament ran, is ${name} again.`);
     if (!back) throw none;
-    raw = JSON.parse(readFileSync(file, "utf8"));
+    raw = JSON.parse(whileHeldSync(() => readFileSync(file, "utf8")));
   }
   // One of this version in place, and one set aside before: both kept, and where they differ said, once — the one
   // beside it is marked, and nothing looks at it again.

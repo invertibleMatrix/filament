@@ -11,9 +11,10 @@
 // fails on that refusal instead of being cut. So the stop notes the chats whose turn runs (`noteRunningAtStop`), and the
 // next start goes on with each one's newest turn that has no reply (`takeRunningAtStop`, `stoppedTurns`).
 import { removeFileSync } from "../../files/remove-tree.js";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { byOfTurn } from "../../core/turn-by.js";
+import { replaceFileSync } from "../../files/replace-file.js";
 
 /** The message Filament sends the chat: its own words, not the person's — the page draws them as Filament's. */
 export const RESUME_LINE =
@@ -76,7 +77,7 @@ export function noteRunningAtStop(dataDir, chains, at = Date.now()) {
   if (!chains.length) return removeFileSync(file);
   // On the disk before it takes its name: a machine switched off right after the stop still finds the note whole (x92).
   writeFileSync(`${file}.tmp`, JSON.stringify({ at, chains }), { flush: true });
-  renameSync(`${file}.tmp`, file);
+  replaceFileSync(`${file}.tmp`, file);
 }
 
 /**

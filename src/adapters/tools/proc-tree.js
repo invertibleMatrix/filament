@@ -11,11 +11,12 @@
 import { removeFileSync } from "../../files/remove-tree.js";
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, win32 } from "node:path";
 import { durationWords } from "../../core/text.js";
 import { JOB, jobLine } from "./agent-job.js";
+import { replaceFileSync } from "../../files/replace-file.js";
 
 /**
  * The type: `Rows` prints the table, a process a line (`id`, its parent's, when it was made in ms since 1970, its
@@ -434,7 +435,7 @@ async function makeHelper(dir, fresh) {
   } catch {}
   for (let tries = 1; ; tries++) {
     try {
-      renameSync(part, file);
+      replaceFileSync(part, file);
       return { file, made: true };
     } catch (e) {
       // Another make gave the name first, and its helper, the same, may be running.

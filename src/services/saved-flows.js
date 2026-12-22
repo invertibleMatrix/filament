@@ -2,11 +2,12 @@
 // Saved flows (HarnessV4_Flow_Plan F6; HarnessV4_OneAgent_Plan OA3): a drawn flow's steps and boxes kept to start
 // again from Agents › Workflows. Personal workflows keep their steps and dependencies in flows-saved.json (in memory
 // for tests). The person supplies a fresh objective each time. Shipped recipes never go into the personal file.
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BOX_KINDS, FLOW_LIMITS, boxSeesOf, lineOf } from "../core/flow.js";
 import { boxFromTeam } from "../core/legacy-teams.js";
 import { SUBAGENT_EFFORTS } from "../core/schema.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /**
  * @typedef {{ id?: string, kind: string, agent: string, meta?: boolean, words: string, needs?: string[], gate?: boolean, readOnly?: boolean, model?: string | null,
@@ -201,7 +202,7 @@ export function createSavedFlows({ dataDir, log = () => {}, now = Date.now, move
     if (!file) return;
     const flows = Object.fromEntries([...own.values()].map((f) => [f.key, { name: f.name, ...setupOf(f), steps: f.steps, at: f.at }]));
     writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, flows }), { flush: true });
-    renameSync(`${file}.tmp`, file);
+    replaceFileSync(`${file}.tmp`, file);
   };
   /** @returns {SavedFlow[]} */
   const shipped = () => Object.entries(SHIPPED_FLOWS).map(([key, f]) => ({ key, ...structuredClone(f), shipped: true }));

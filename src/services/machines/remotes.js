@@ -11,7 +11,7 @@
 // fingerprint (Part 2, pinned.js) — the link carries it — and plain http is for this machine itself (an SSH tunnel) or a
 // proxy here. Moved from cli/remotes.js, which says it still.
 import { tryRemoveFileSync } from "../../files/remove-tree.js";
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { ANSWER_MAX, CliError, EXIT, bodyText, clientAt, redirectRefusal, redirected, refusalWords } from "./client.js";
@@ -20,6 +20,7 @@ import { usePinBook } from "./key-pins.js";
 import { cleanName, gapWords, protocolGap } from "../machine.js";
 import { isSealed, loadKey, open, seal } from "../config/secrets.js";
 import { printOf } from "../../core/x509.js";
+import { replaceFileSync } from "../../files/replace-file.js";
 
 /** The file, in the data folder of the machine this command line runs on. */
 export const REMOTES_FILE = "remotes.json";
@@ -232,7 +233,7 @@ function writeRemotes(dataDir, remotes, was) {
       return;
     }
   }
-  renameSync(tmp, file);
+  replaceFileSync(tmp, file);
   try {
     chmodSync(file, 0o600);
   } catch {}

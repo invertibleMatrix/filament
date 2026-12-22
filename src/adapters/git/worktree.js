@@ -35,6 +35,7 @@ import { execFileOffThread } from "./spawn-pool.js";
 import { keepOrphanPatches, letGoPatch } from "./patch.js";
 import { CHECKOUT_RESET, namesCopy, worktreeRecords, worktreeRecordsUnless } from "./worktree-records.js";
 import { writeInside } from "../tools/fs-fence.js";
+import { replaceFileSync } from "../../files/replace-file.js";
 
 export const TASK_REF_PREFIX = "refs/filament/subagents/";
 /** The worktrees' home inside the repository's (common) git folder: the places list leaves them out (GWC-42). */
@@ -720,7 +721,7 @@ function writeMeta(dest, meta) {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     writeFileSync(tmp, JSON.stringify(HOME ? { ...meta, home: HOME } : meta), { flush: true });
-    renameSync(tmp, file);
+    replaceFileSync(tmp, file);
     return true;
   } catch {
     try {

@@ -8,7 +8,7 @@
 // installs or runs a plugin: an install copies one at a fixed commit (B2).
 import { plainPath as unlinked } from "../files/plain-path.js";
 import { tryRemoveTree, tryRemoveTreeSync } from "../files/remove-tree.js";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
@@ -22,6 +22,7 @@ import {
 } from "../core/plugins.js";
 import { git as runGit } from "../adapters/git/snapshot.js";
 import { guardCheckout } from "../adapters/git/worktree.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /**
  * A marketplace as the page lists it: its id here — `claude/<name>`, `codex/<name>`, `added/<id>` —, where it was found,
@@ -371,7 +372,7 @@ export function createPluginSources({ dataDir, home = homedir(), codexHome = "",
     mkdirSync(ownDir, { recursive: true });
     const tmp = `${addedFile}.tmp`;
     writeFileSync(tmp, JSON.stringify({ version: 1, marketplaces: list }, null, 2), { flush: true });
-    renameSync(tmp, addedFile);
+    replaceFileSync(tmp, addedFile);
   }
   /** Where an added marketplace's list is read: its clone, or its folder where it was given one. @param {AddedRecord} r */
   const addedRoot = (r) => (r.source.kind === "path" ? r.source.path : join(addedDir, r.id));

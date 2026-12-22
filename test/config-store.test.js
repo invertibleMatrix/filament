@@ -104,6 +104,35 @@ test("set() normalises, replaces the object whole, and tells every subscriber in
   }
 });
 
+test("the port and host a start listens on are its own: a save keeps the file's, a change made to them is kept", () => {
+  const dir = tempDir();
+  const file = join(dir, "config.json");
+  const onDisk = () => JSON.parse(readFileSync(file, "utf8")).server ?? {};
+  try {
+    createConfigStore({ dataDir: dir });
+    const plain = onDisk();
+    const store = createConfigStore({ dataDir: dir, overrides: { port: 4321, host: "127.0.0.9" } });
+    const change = (/** @type {Record<string, any>} */ server) => {
+      const next = structuredClone(store.get());
+      Object.assign(next.server, server);
+      store.set(next);
+      store.save();
+    };
+    change({ logLevel: "warn" });
+    assert.deepEqual([onDisk().port, onDisk().host, onDisk().logLevel], [plain.port, plain.host, "warn"]);
+    assert.deepEqual([store.get().server.port, store.get().server.host], [4321, "127.0.0.9"]);
+    store.reload();
+    assert.equal(store.get().server.port, 4321, "read again, it still listens where it does");
+    store.listensOn(4400);
+    change({ logLevel: "info" });
+    assert.deepEqual([store.get().server.port, onDisk().port], [4400, plain.port]);
+    change({ port: 5000 });
+    assert.equal(onDisk().port, 5000, "one the person sets");
+  } finally {
+    removeTreeSync(dir);
+  }
+});
+
 test("save() writes the current object and reload() reads the file back, telling subscribers", () => {
   const dir = tempDir();
   try {

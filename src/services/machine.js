@@ -10,6 +10,7 @@ import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** The wire Filaments speak to each other: a remote reads it from /.well-known/filament before it pairs. */
 export const MACHINE_PROTOCOL = 1;
@@ -157,7 +158,7 @@ export function createMachine({ dataDir = null, host = computerName, log = () =>
       writeFileSync(tmp, JSON.stringify({ version: 1, id: kept.id, name: kept.name, ...(named ? { named: true } : {}), page }, null, 1), { mode: 0o600, flush: true });
       // Its mode is given only to a file the write makes: one a write cut short left behind keeps its own (the hunt on x39).
       ownOnly(tmp);
-      renameSync(tmp, file);
+      replaceFileSync(tmp, file);
     } catch (/** @type {any} */ e) {
       log("warn", `[machine] could not keep this machine's id and name: ${e.message}`);
     }

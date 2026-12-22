@@ -23,13 +23,14 @@
 // refused: a shipped agent stays in the lists.
 import { tryRemoveFileSync } from "../files/remove-tree.js";
 import { createHash } from "node:crypto";
-import { writeFileSync, mkdirSync, renameSync } from "node:fs";
+import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { findingsFormat } from "../core/findings.js";
 import { LEGACY_LEADS } from "../core/legacy-teams.js";
 import { byCardProblem, poolKept, poolName } from "../core/pool.js";
 import { SUBAGENT_EFFORTS } from "../core/schema.js";
 import { STORE_FILES, readStoreFile } from "./store-files.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 export const AGENT_CARDS_FILE = "agents.json";
 
@@ -179,6 +180,8 @@ const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * never an agent named. The page's copy is ui/harness/lib/labels.js's, pinned equal by test/chat-tag.test.js.
  */
 export const CHAT_LINK = /\[((?:\\.|[^\]\\\n]){1,200})\]\(chat:([A-Za-z0-9_-]{1,64})\)/g;
+/** A text with each chat tagged in it by its title alone, for a name or a line that holds no links. @param {string} text */
+export const chatTagWords = (text) => String(text || "").replace(CHAT_LINK, (_, title) => title.replace(/\\(.)/g, "$1"));
 /**
  * A text with its code — fenced blocks, an unclosed fence to the end, inline spans — blanked to spaces, every other
  * character where it stood: what a person's words name, never what they pasted.
@@ -1032,7 +1035,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       try {
         const shippedSets = { ...leadSets, ...Object.fromEntries(sets) };
         writeFileSync(tmp, JSON.stringify({ version: 1, agents, ...(Object.keys(shippedSets).length ? { shipped: shippedSets } : {}), ...(nextHolds.size ? { holds: [...nextHolds] } : {}) }, null, 2), { flush: true });
-        renameSync(tmp, file);
+        replaceFileSync(tmp, file);
       } catch (e) {
         tryRemoveFileSync(tmp);
         throw e;

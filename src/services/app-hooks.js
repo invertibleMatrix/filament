@@ -6,8 +6,9 @@
 // of a deleted app. What a token lets in is a POST from this computer alone (http/hooks.js).
 import { tryRemoveFileSync } from "../files/remove-tree.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { replaceFileSync } from "../files/replace-file.js";
 
 export const APP_HOOKS_FILE = "app-hooks.json";
 
@@ -56,7 +57,7 @@ export function createAppHooks({ dataDir, now = Date.now, log = () => {} }) {
     const tmp = `${file}.${process.pid}.tmp`;
     try {
       writeFileSync(tmp, JSON.stringify(body, null, 2), { mode: 0o600, flush: true });
-      renameSync(tmp, file);
+      replaceFileSync(tmp, file);
     } catch (e) {
       tryRemoveFileSync(tmp);
       throw e;

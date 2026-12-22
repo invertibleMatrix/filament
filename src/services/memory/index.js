@@ -4,7 +4,7 @@
 // It owns the memory folder (archive.db, mnemosyne/, memory.json), runs the Mnemosyne engine as a child process,
 // runs the brain on every request, and serves the dashboard's /api/memory/* endpoints. The chat commands (`@mem`
 // and the rest) and the tool-loop glue live in the app layer (app/commands/*, app/memory-tools.js).
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -99,6 +99,7 @@ import { agentKey } from "../../core/catalogues.js";
 import { isAgentUpstream } from "../../core/schema.js";
 import { THREAD_LINK } from "../../core/threads.js";
 import { chooseMemoryModel, memoryEffort, plainModelOf, whyNoModelWords } from "./model-choice.js";
+import { replaceFileSync } from "../../files/replace-file.js";
 
 const SIDECAR = fileURLToPath(new URL("../../../sidecar/mnemosyne_sidecar.py", import.meta.url));
 // Tests run a stand-in engine: `FILAMENT_MEMORY_SIDECAR` holds its { command, args, env }.
@@ -1097,7 +1098,7 @@ export class MemoryService {
       // Put in its place once on the disk: a crash leaves the manifest as it was, never torn (x92).
       const tmp = join(folder, "memory.json.tmp");
       writeFileSync(tmp, JSON.stringify({ ...m, version: 1 }, null, 2), { flush: true });
-      renameSync(tmp, join(folder, "memory.json"));
+      replaceFileSync(tmp, join(folder, "memory.json"));
     } catch (/** @type {any} */ e) {
       this.log(
         "warn",

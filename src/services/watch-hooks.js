@@ -15,10 +15,11 @@
 // by whoever reads this folder, as the Space's own files are.
 import { removeEmptyDirSync, removeFileSync, tryRemoveFileSync, removeTreeSync } from "../files/remove-tree.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { WATCH_LIMITS } from "../core/watchers.js";
 import { isSealed, loadKey, open, seal } from "./config/secrets.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 export const WATCH_HOOKS_FILE = "watch-hooks.json";
 export const WATCH_HOOKS_DIR = "watch-hooks";
@@ -147,7 +148,7 @@ export function createWatchHooks({ dataDir, encrypt = () => true, now = Date.now
     const tmp = `${file}.${process.pid}.tmp`;
     try {
       writeFileSync(tmp, JSON.stringify(body, null, 2), { mode: 0o600, flush: true });
-      renameSync(tmp, file);
+      replaceFileSync(tmp, file);
     } catch (e) {
       tryRemoveFileSync(tmp);
       throw e;
@@ -264,7 +265,7 @@ export function createWatchHooks({ dataDir, encrypt = () => true, now = Date.now
         const tmp = `${to}.${process.pid}.tmp`;
         try {
           writeFileSync(tmp, JSON.stringify(kept), { mode: 0o600, flush: true });
-          renameSync(tmp, to);
+          replaceFileSync(tmp, to);
         } catch (e) {
           tryRemoveFileSync(tmp);
           throw e;

@@ -9,9 +9,10 @@
 // takes; one in use is kept newest, so a stranger's many never put it out (the review of s4g). Kept in Filament's data
 // folder (`usePinBook`), shared by the command line, this Filament's own calls and the desktop app; until one is
 // named, in this process alone.
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { keyPrintOf, printOf, samePrint } from "../../core/x509.js";
+import { replaceFileSync } from "../../files/replace-file.js";
 
 /** The file in Filament's data folder the keys are kept in. */
 export const KEY_PINS_FILE = "key-pins.json";
@@ -74,7 +75,7 @@ const keep = () => {
   try {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(tmp, JSON.stringify({ version: 1, keys: Object.fromEntries(book) }, null, 1), { mode: 0o600, flush: true });
-    renameSync(tmp, file);
+    replaceFileSync(tmp, file);
     unsaved = false;
   } catch {
     // Not kept (the file held by another program): tried again at the next connection that learns.

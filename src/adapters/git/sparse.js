@@ -7,10 +7,11 @@
 // the shared configuration's bytes never change. A capture of any sparse checkout keeps the files outside its cone as
 // its index has them (`skippedPaths`, `presentOf`: snapshot.js), never deleted.
 import { tryRemoveFileSync } from "../../files/remove-tree.js";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { lstat, open, readdir, readFile } from "node:fs/promises";
 import { isAbsolute, join, posix, relative, resolve } from "node:path";
 import { firstLine, git, plainIndex } from "./snapshot.js";
+import { replaceFileSync } from "../../files/replace-file.js";
 
 /**
  * What every git call that reads or applies a copy's cone is given: sparse checkout on, in cone mode, a full index in
@@ -239,7 +240,7 @@ export function writeCone(record, cone) {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     writeFileSync(tmp, conePatterns(cone), { flush: true });
-    renameSync(tmp, file);
+    replaceFileSync(tmp, file);
   } catch (e) {
     tryRemoveFileSync(tmp);
     throw e;

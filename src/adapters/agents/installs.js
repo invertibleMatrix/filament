@@ -14,7 +14,7 @@
 import { removeFileSync, removeTree } from "../../files/remove-tree.js";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, statSync, writeFileSync } from "node:fs";
 import { open, readdir, readlink, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { commandLine } from "../../core/catalogues.js";
@@ -22,6 +22,7 @@ import { getHttps } from "../../core/https-only.js";
 import { killTree } from "../tools/kill-tree.js";
 import { agentEnv, commandExists, resolveAgentCommand } from "./agent-process.js";
 import { isAgentId, platformTarget } from "./registry.js";
+import { replaceFileSync } from "../../files/replace-file.js";
 
 /**
  * How long a folder Filament lets go of is waited for: a program it stopped just now (an old version's, a check's) may
@@ -534,7 +535,7 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     const file = receiptFile(id);
     if (!r) return removeFileSync(file);
     writeFileSync(`${file}.tmp`, JSON.stringify(r, null, 2), { flush: true });
-    renameSync(`${file}.tmp`, file);
+    replaceFileSync(`${file}.tmp`, file);
   }
 
   /**

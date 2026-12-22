@@ -4,10 +4,11 @@
 // section. Write it from its books… writes the whole SKILL.md again; the lines from memory that still stood in it are
 // put back where the new draft dropped them, under their section, so a person's words outlive a model's rewrite. A line
 // taken out by hand since is no longer in the SKILL.md, and is not put back.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { holdsLines, withLines } from "../core/skill-sections.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** Where a made skill's lines from memory are noted, in its folder. */
 export const FROM_MEMORY_FILE = join(".library", "from-memory.json");
@@ -37,7 +38,7 @@ export function noteFromMemory(dir, { memory, section, lines }, at = Date.now())
   mkdirSync(join(dir, ".library"), { recursive: true });
   const tmp = `${file}.${randomBytes(4).toString("hex")}.tmp`;
   writeFileSync(tmp, JSON.stringify(all, null, 1), { flush: true });
-  renameSync(tmp, file);
+  replaceFileSync(tmp, file);
 }
 
 /**

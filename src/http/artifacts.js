@@ -16,7 +16,7 @@
 // every artifact on one https origin under its name's path, on a port of its own beside the network's listener.
 import { tryRemoveFileSync } from "../files/remove-tree.js";
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { mkdirSync, statSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, statSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { feedsOf } from "../core/artifact-content.js";
@@ -68,6 +68,7 @@ import { createLanListener, lanPortOf } from "../services/lan-tls.js";
 import { tailnetDoor } from "../services/tailscale.js";
 import { writeHeld } from "./events.js";
 import { agentsDevice, callerAddress, endsWithDevice, hostNameOf, isLocalCaller, loopbackTrusted, readBody, whoIs } from "./guards.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** The names a chart's script reads as colors: every name of the look but the type's and the corners'. */
 const COLOR_NAMES = Object.freeze([...Object.keys(LOOK_TOKENS).filter((n) => !NOT_COLORS.includes(n)), ...VISUAL_HUES.map((h) => `--${h}-fill`)]);
@@ -834,7 +835,7 @@ export function passKeyIn(dataDir) {
   try {
     mkdirSync(dataDir, { recursive: true });
     writeFileSync(tmp, key, { mode: 0o600, flush: true });
-    renameSync(tmp, file);
+    replaceFileSync(tmp, file);
   } catch {
     // An unwritable folder: its passes end with this run.
     tryRemoveFileSync(tmp);

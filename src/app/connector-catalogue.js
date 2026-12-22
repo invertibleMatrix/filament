@@ -10,12 +10,13 @@
 // Library redesign of 12-10) read the same looks, a repository's not kept yet looked at in the background, the page shown
 // before the rest (the owner's of 12-10: Anthropic's directory's cards, which the picker never reads, said nothing of
 // what they bring): each says the plugin installed that it is and what it brings.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { safeEnv } from "../adapters/tools/hands.js";
 import { launcherFiles, launcherName, pluginLaunch } from "../adapters/tools/plugin-launch.js";
 import { sourceKey } from "../core/plugins.js";
 import { DIRECTORY_MARKET } from "./plugin-sources.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** How many looks run at once; how long a look without a commit, or one that failed, is trusted; the most kept. */
 const LOOKS_AT_ONCE = 4;
@@ -143,7 +144,7 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
     try {
       mkdirSync(join(dataDir, "plugins"), { recursive: true });
       writeFileSync(`${file}.tmp`, JSON.stringify({ version: LOOKS_VERSION, looks: kept }), { flush: true });
-      renameSync(`${file}.tmp`, file);
+      replaceFileSync(`${file}.tmp`, file);
     } catch (e) {
       log("warn", `connectors: the looks at plugins were not kept (${said(e).slice(0, 160)})`);
     }

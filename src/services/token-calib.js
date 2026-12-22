@@ -33,9 +33,10 @@
 //
 // Inert until initTokenCalib names a file (the server does; tests that want it call init with a temp path) — so
 // nothing observes or applies anything as a side effect of importing.
-import { readFileSync, writeFileSync, renameSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { mainCounted } from "../core/answering-model.js";
 import { keptStateNamed } from "../core/provider-state.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 const MIN_SAMPLES = 3; // two replies' worth of noise never steers the estimator
 const ALPHA = 0.25; // EWMA weight of a new observation
@@ -129,7 +130,7 @@ function saveNow() {
   try {
     const tmp = file + ".tmp";
     writeFileSync(tmp, JSON.stringify({ ...data, ...names, ...starts }, null, 2) + "\n", { flush: true });
-    renameSync(tmp, file);
+    replaceFileSync(tmp, file);
   } catch {} // calibration is an enhancement; a failed save never takes a request down
 }
 

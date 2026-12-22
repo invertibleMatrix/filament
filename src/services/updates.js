@@ -9,12 +9,13 @@
 // `filament update` (src/cli/update.js). Plain Node.
 import { removeFileSync, tryRemoveFileSync, removeTree, cleanupWarning } from "../files/remove-tree.js";
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, renameSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { TESTED_ASSET, TESTED_MAX_BYTES } from "../core/catalogues.js";
 import { getHttps } from "../core/https-only.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /**
  * What a release carries for one kind of install: its file, by the version, and the update file its SHA-512 is in.
@@ -221,7 +222,7 @@ export async function fetchInstaller(update, dir, { fetchImpl = fetch, signal, o
         throw new Error(`the download of Filament ${update.version} does not match the SHA-512 its release gives: it was not kept`);
       }
       removeFileSync(file);
-      renameSync(part, file);
+      replaceFileSync(part, file);
     } finally {
       writing.delete(part);
     }

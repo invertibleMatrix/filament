@@ -7,9 +7,10 @@
 // its with it. One folder a task: `<dir>/<chat>/<graph's start>/<task, or _graph>/`, its `index.json` saying what it
 // holds, its notes in `notes/`, its files in `files/`. Every write is whole or not at all.
 import { removeFileSync, tryRemoveFileSync, removeTreeSync } from "../files/remove-tree.js";
-import { constants, copyFileSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { toDisk } from "./on-disk.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** How much may be kept (TN cases 13): refused past each, in words. */
 export const NOTES_LIMITS = Object.freeze({ title: 120, text: 200_000, notes: 50, files: 20, fileBytes: 10 * 1024 * 1024, chainBytes: 200 * 1024 * 1024 });
@@ -146,7 +147,7 @@ export function createTaskNotes({ dir, now = Date.now, log = () => {} }) {
     const tmp = `${path}.${process.pid}.tmp`;
     try {
       writeFileSync(tmp, data, { flush: true });
-      renameSync(tmp, path);
+      replaceFileSync(tmp, path);
     } catch (e) {
       tryRemoveFileSync(tmp);
       throw e;

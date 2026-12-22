@@ -23,7 +23,7 @@
 // release takes them as its own, installed and checked already; Filament's update waits on none of it. At a release's
 // first start each agent moves to what waits for it, or to the program that release was tested with, installed and
 // checked then, before its turns go on (`beforeTurns`): a turn on it waits meanwhile, said in its chat (`heldFor`).
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { KNOWN_AGENTS, TESTED_ASSET, TESTED_MAX_BYTES } from "../core/catalogues.js";
 import { isHttps } from "../core/https-only.js";
@@ -33,6 +33,7 @@ import { newestRelease } from "../adapters/agents/npm-versions.js";
 import { ownTested, readTested, testedHash, testedInstallable } from "../adapters/agents/tested.js";
 import { CHECKED, STEP_WORDS } from "../adapters/agents/vet/check.js";
 import { failure } from "./config-change.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** @typedef {import("../adapters/agents/installs.js").Installable} Installable */
 /** @typedef {import("../adapters/agents/installs.js").Receipt} Receipt */
@@ -323,7 +324,7 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
       mkdirSync(dir, { recursive: true });
       // Under the Filament that wrote it, by which the next start knows whether it is a release's first (`releaseStart`).
       writeFileSync(`${file}.tmp`, JSON.stringify({ ...(writtenAs ? { filament: writtenAs } : {}), agents: kept }, null, 2), { flush: true });
-      renameSync(`${file}.tmp`, file);
+      replaceFileSync(`${file}.tmp`, file);
     } catch (err) {
       log("warn", `agent updates: ${file} could not be written (${words(err)})`);
     }

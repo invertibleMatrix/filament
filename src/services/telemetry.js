@@ -14,11 +14,12 @@
 // the next hour's look; it never holds a start or a stop.
 import { removeFileSync } from "../files/remove-tree.js";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appOpened, dailySummary, whyOff } from "../core/telemetry-payload.js";
 import { localDay } from "./daily-usage.js";
 import { STORE_FILES, readStoreFile } from "./store-files.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** Where the events go: Filament's relay, which drops the address they came from and passes them on. */
 export const TELEMETRY_URL = "https://t.filamentdev.com/e";
@@ -135,7 +136,7 @@ export function createTelemetry({ dataDir = null, armed = false, onByDefault = f
     try {
       const tmp = `${file}.tmp`;
       writeFileSync(tmp, JSON.stringify(state, null, 1), { flush: true });
-      renameSync(tmp, file);
+      replaceFileSync(tmp, file);
     } catch (/** @type {any} */ e) {
       log("warn", `[telemetry] could not keep ${file}: ${e?.message || e}`);
     }

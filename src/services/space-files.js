@@ -7,10 +7,11 @@
 // as the deleted Spaces are pruned).
 import { removeEmptyDirSync, removeFileSync, tryRemoveFileSync } from "../files/remove-tree.js";
 import { randomBytes } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { imageTypeOf } from "../core/media.js";
 import { SPACE_FILE_ID, spaceable } from "../core/space.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** How old a file no Space holds must be before a sweep takes it: one being attached is written before its task holds it. */
 export const SWEEP_AFTER_MS = 3_600_000;
@@ -58,7 +59,7 @@ export function createSpaceFiles({ dir, now = Date.now, log = () => {} }) {
       const tmp = `${path}.${process.pid}.tmp`;
       try {
         writeFileSync(tmp, data, { flush: true });
-        renameSync(tmp, path);
+        replaceFileSync(tmp, path);
       } catch (e) {
         tryRemoveFileSync(tmp);
         throw e;

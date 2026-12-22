@@ -14,7 +14,7 @@
 // Its stand-in archived, deleted or detached here archives its chat there (the plan's D8; that machine keeps its
 // record), brought back here brings it back there; a machine that does not answer is owed it until it does (`owe`).
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { asSentOf, carryThreadGroup, makeThreadGroup, carryOntoBranch, dropThreadBranch, dropThreadHolds, heldThreadCommit, holdThreadCommit, makeThreadBranch, threadBranchAt } from "../adapters/git/thread-branch.js";
 import { inNotice, pathWords } from "../core/notices.js";
@@ -23,6 +23,7 @@ import { threadKeepsOf } from "../services/session-settings.js";
 import { PERMISSION_MODES } from "./agent/prompt.js";
 import { FOLLOW_MAX_MS, wordsThere } from "./agent/remote-agents.js";
 import { LETTER_CHARS, OUTBOX_WAIT_MOST } from "./letters.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** @param {number} status @param {string} message */
 const refused = (status, message) => Object.assign(new Error(message), { status });
@@ -259,7 +260,7 @@ export function createRemoteThreads(deps) {
     try {
       mkdirSync(dirname(owedFile), { recursive: true });
       writeFileSync(`${owedFile}.tmp`, JSON.stringify([...owed.values()], null, 1), { mode: 0o600, flush: true });
-      renameSync(`${owedFile}.tmp`, owedFile);
+      replaceFileSync(`${owedFile}.tmp`, owedFile);
     } catch (/** @type {any} */ e) {
       log("warn", `threads: what the threads' machines are owed could not be kept (${e?.message || e}): a restart forgets it`);
     }

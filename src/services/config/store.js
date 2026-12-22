@@ -1,6 +1,6 @@
 // @ts-check
 // Config persistence, defaults, validation, and the live store the running app reads through.
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, copyFileSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
 import { randomBytes } from "node:crypto";
 import { defaultPort, hostAndPort } from "./paths.js";
@@ -25,6 +25,7 @@ import { withoutUpstreams } from "../../core/routing.js";
 import { dataFileRefusal } from "../../core/data-file.js";
 import { LAN_PORT_MAX, lanPortOf } from "../lan-tls.js";
 import { TAILNET_PORT_MAX, tailnetPortOf } from "../tailscale.js";
+import { replaceFileSync } from "../../files/replace-file.js";
 
 export const CONFIG_VERSION = 1;
 
@@ -573,7 +574,7 @@ export function saveConfig(dataDir, cfg, { forget = [] } = {}) {
   // Its owner's alone, as secret.key is: a secret left open (encryptSecrets off) is no other account's to read (the bug
   // hunt of 10-30, SEC-7).
   writeFileSync(tmp, JSON.stringify(toWrite, null, 2) + "\n", { mode: 0o600, flush: true });
-  renameSync(tmp, file);
+  replaceFileSync(tmp, file);
   return file;
 }
 
@@ -836,8 +837,24 @@ const KEPT_VERSIONS = 50;
 export function createConfigStore({ dataDir, agents = [], overrides = {} }) {
   const loaded = loadConfig(dataDir, { agents });
   let current = loaded.config;
-  if (overrides.port != null) current.server.port = overrides.port;
-  if (overrides.host) current.server.host = overrides.host;
+  /**
+   * What this start listens on over what the file says — given on its command line, or a port picked for it —: each
+   * with the file's own, which a save keeps until another is set here. @type {Map<"port" | "host", { filed: any, now: any }>}
+   */
+  const own = new Map();
+  const overlay = (/** @type {"port" | "host"} */ k, /** @type {any} */ v) => {
+    const filed = own.has(k) ? own.get(k)?.filed : current.server[k];
+    current.server[k] = v;
+    if (v !== filed) own.set(k, { filed, now: v });
+  };
+  if (overrides.port != null) overlay("port", overrides.port);
+  if (overrides.host) overlay("host", overrides.host);
+  /** The configuration as its file keeps it. */
+  const filed = () => {
+    const server = { ...current.server };
+    for (const [k, v] of own) if (server[k] === v.now) server[k] = v.filed;
+    return { ...current, server };
+  };
   /** @type {Set<(cfg: any) => void>} */
   const listeners = new Set();
   /** @type {Set<(version: number) => void>} */
@@ -866,12 +883,18 @@ export function createConfigStore({ dataDir, agents = [], overrides = {} }) {
     reload: () => {
       const read = loadConfig(dataDir, { agents });
       unreadable = read.unreadable || [];
+      for (const [k, v] of own) {
+        v.filed = read.config.server[k];
+        read.config.server[k] = v.now;
+      }
       set(read.config);
       moved();
       return current;
     },
+    /** The port this start listens on: its own, never the file's. @param {number} port */
+    listensOn: (port) => overlay("port", port),
     save: ({ forget = [] } = {}) => {
-      const file = saveConfig(dataDir, current, { forget });
+      const file = saveConfig(dataDir, filed(), { forget });
       unreadable = stillUnreadable(current, unreadable).filter((where) => !forget.includes(where));
       moved();
       return file;

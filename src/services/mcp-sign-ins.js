@@ -5,9 +5,10 @@
 // The tokens and any client secret are sealed with `secret.key`, as the configuration's secrets are, unless
 // `server.encryptSecrets` is off; they are open only in memory, for the requests that carry them.
 import { tryRemoveFileSync } from "../files/remove-tree.js";
-import { readFileSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadKey, seal, open, isSealed } from "./config/secrets.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 export const SIGN_INS_FILE = "mcp-sign-ins.json";
 /** The fields kept sealed. */
@@ -102,7 +103,7 @@ export function createSignInStore({ dataDir, encrypt = () => true, log = () => {
       };
       try {
         writeFileSync(tmp, JSON.stringify(body, null, 2), { mode: 0o600, flush: true });
-        renameSync(tmp, file);
+        replaceFileSync(tmp, file);
       } catch (e) {
         tryRemoveFileSync(tmp);
         throw e;

@@ -19,12 +19,13 @@
 // read as grok-4.6 at medium effort); an effort or fast Grok Build does not offer is said where a turn asks for it.
 // What moved is said in the log and kept in the record.
 import { tryRemoveFileSync } from "../files/remove-tree.js";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { KNOWN_AGENTS, agentRoute, agentUpstream, entryOf } from "../core/catalogues.js";
 import { findRoute, placeAgentRoute } from "../core/routing.js";
 import { isAgentUpstream } from "../core/schema.js";
 import { flatten, unflatten } from "../services/session-settings.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 export const CURSOR_MOVED_FILE = "cursor-moved.json";
 /** The agent Cursor's connections move onto. */
@@ -75,7 +76,7 @@ function keep(dataDir, moved) {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     writeFileSync(tmp, JSON.stringify(moved, null, 2), { flush: true });
-    renameSync(tmp, file);
+    replaceFileSync(tmp, file);
   } catch (e) {
     tryRemoveFileSync(tmp);
     throw e;

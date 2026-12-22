@@ -19,11 +19,12 @@
 // (`ui.notices.teamsMoved`); a flow's box that names a team reads the same record (`movedTeams`).
 import { tryRemoveFileSync } from "../files/remove-tree.js";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LEGACY_LEADS, LEGACY_LEAD_TO_META, LEGACY_TEAM_TO_META, cardFromTeam, chatMove, effortsFor, effortsLost, plainKey } from "../core/legacy-teams.js";
 import { cardTag, savedTag } from "../services/agent-cards.js";
 import { flatten, unflatten } from "../services/session-settings.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 export const TEAMS_MOVED_FILE = "teams-moved.json";
 
@@ -134,7 +135,7 @@ function keep(dataDir, moved) {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     writeFileSync(tmp, JSON.stringify(moved, null, 2), { flush: true });
-    renameSync(tmp, file);
+    replaceFileSync(tmp, file);
   } catch (e) {
     tryRemoveFileSync(tmp);
     throw e;

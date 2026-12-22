@@ -9,10 +9,11 @@
 // synchronous, so two changes at once are one after the other. A collection keeps 64 MB at most, and an artifact's
 // collections 256 MB together.
 import { tryRemoveFileSync } from "../files/remove-tree.js";
-import { mkdirSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { keptReads } from "./kept-reads.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** Where an artifact keeps its data, inside its folder. */
 const DATA_DIR = "data";
@@ -173,7 +174,7 @@ export function createArtifactData({ store, log = () => {}, onChange = () => {},
     const tmp = `${file}.${process.pid}.tmp`;
     try {
       writeFileSync(tmp, text, { flush: true });
-      renameSync(tmp, file);
+      replaceFileSync(tmp, file);
       collectionsKept.forget(file);
     } catch (e) {
       tryRemoveFileSync(tmp);

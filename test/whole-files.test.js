@@ -101,7 +101,7 @@ test("every file a store writes beside its own and renames into place is flushed
   for (const f of FILES) {
     const text = readFileSync(join(ROOT, f), "utf8");
     // Renamed into place, or linked there where it must replace no file another named meanwhile (secret.key).
-    const renames = callsOf(text, /renameSync|rename|linkSync/);
+    const renames = callsOf(text, /renameSync|replaceFileSync|rename|linkSync/);
     const writes = callsOf(text, /writeFileSync|writeFile|createWriteStream/);
     for (const c of [...renames, ...writes]) if (!c.args) unread.push(`${f}:${c.line} ${c.name}`);
     const moved = new Set(renames.map((c) => c.args?.[0]).filter(Boolean));

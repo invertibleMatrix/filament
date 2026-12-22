@@ -4,8 +4,12 @@
 import { chmodSync, lstatSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
 import { chmod, lstat, readdir, realpath, rmdir, unlink } from "node:fs/promises";
 import { checkParent, plainPath } from "./plain-path.js";
+import { RUNTIME } from "../core/runtime.js";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+
+// Electron reads an .asar file as a folder, which no removal empties. The app is packed with none of its own.
+if (RUNTIME.electron) /** @type {any} */ (process).noAsar = true;
 
 const AGAIN = new Set(["EBUSY", "EPERM", "ENOTEMPTY", "EMFILE", "ENFILE"]);
 

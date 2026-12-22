@@ -13,12 +13,13 @@
 import https from "node:https";
 import { execFile, spawnSync } from "node:child_process";
 import { X509Certificate, createPrivateKey, createPublicKey, generateKeyPairSync } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { keyPrintOf, selfSigned } from "../core/x509.js";
 import { isList } from "../core/lists.js";
 import { RUNTIME } from "../core/runtime.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** The folder in the data folder its key and certificate are kept in. */
 export const LAN_DIR = "lan-tls";
@@ -142,7 +143,7 @@ export function lanIdentity(dataDir, { name = hostname(), now = Date.now(), nets
     mkdirSync(dir, { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, text, { mode: 0o600, flush: true });
-    renameSync(tmp, file);
+    replaceFileSync(tmp, file);
     try {
       chmodSync(file, 0o600);
     } catch {}

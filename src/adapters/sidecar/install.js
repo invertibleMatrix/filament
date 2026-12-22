@@ -53,6 +53,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { sidecarEnv as engineSidecarEnv } from "./client.js";
 import { getHttps } from "../../core/https-only.js";
 import { killTree } from "../tools/kill-tree.js";
+import { replaceFileSync } from "../../files/replace-file.js";
 
 const WIN = process.platform === "win32";
 export const DEFAULT_VERSION = "3.15.1";
@@ -119,7 +120,7 @@ const writeState = (dir, state) => {
   // Put in its place once on the disk: a crash leaves the install as it was said, never a torn file (x92).
   const tmp = `${stateFile(dir)}.tmp`;
   writeFileSync(tmp, JSON.stringify(state, null, 2), { flush: true });
-  renameSync(tmp, stateFile(dir));
+  replaceFileSync(tmp, stateFile(dir));
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const mb = (n) => (n / 1048576).toFixed(1);

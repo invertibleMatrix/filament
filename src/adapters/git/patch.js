@@ -26,6 +26,7 @@ import {
   PATCH_RECORDS, SKIP_LFS, TASK_HOME, TASK_REF_PREFIX, batchSnapshot, changedFiles, commonDirOf, copiesOwner, diffTaskWork, fetchLfsAt, forgetTaskWorktree, gitBytes, holdHome, noCopyOf, othersLive, outsideWords,
   takeTaskWorktree,
 } from "./worktree.js";
+import { replaceFileSync } from "../../files/replace-file.js";
 
 /**
  * Filament's record of a patch workspace: who holds it (as a copy's record says), its agent, the commit its work is
@@ -144,7 +145,7 @@ function writeRecord(home, id, rec) {
   const file = recordFile(home, id);
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify({ ...rec, ...copiesOwner() }), { flush: true });
-  renameSync(tmp, file);
+  replaceFileSync(tmp, file);
 }
 /** @param {string} home @param {string} id */
 const dropRecord = (home, id) => removeFileSync(recordFile(home, id));
@@ -798,7 +799,7 @@ export function noteMove(home, card, calls, id = null) {
     mkdirSync(join(home, PATCH_RECORDS), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(all), { flush: true });
-    renameSync(tmp, file);
+    replaceFileSync(tmp, file);
   } catch {}
 }
 

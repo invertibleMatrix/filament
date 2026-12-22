@@ -17,6 +17,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { same } from "../core/hash.js";
 import { cleanName } from "./machine.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** How long a pairing code is good for. */
 export const CODE_TTL_MS = 5 * 60_000;
@@ -212,7 +213,7 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
       // Written beside the file, then put in its place; readable by this account alone where the system says so.
       const tmp = `${file}.tmp`;
       writeFileSync(tmp, JSON.stringify({ version: 1, unusedFrom, devices }, null, 1), { mode: 0o600, flush: true });
-      renameSync(tmp, file);
+      replaceFileSync(tmp, file);
       for (const d of devices) written.set(d.id, d.lastSeenAt || 0);
       return "";
     } catch (/** @type {any} */ e) {

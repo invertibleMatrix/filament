@@ -25,6 +25,7 @@ import { basename, dirname, join, parse, resolve, sep } from "node:path";
 import { keptLeft, transferSet } from "../core/transfer-set.js";
 import { keptWords } from "../core/text.js";
 import { cleanName } from "./machine.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** The copies folder's name in the home folder. */
 export const COPIES = "Filament copies";
@@ -277,7 +278,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     try {
       const tmp = `${file}.tmp`;
       writeFileSync(tmp, JSON.stringify({ version: 1, machines, copies, kept: keptStates, leftovers }, null, 1), { mode: 0o600, flush: true });
-      renameSync(tmp, file);
+      replaceFileSync(tmp, file);
     } catch (/** @type {any} */ e) {
       if (required) throw e;
       log("warn", `[copies] could not keep the copies' list: ${e?.message || e}`);

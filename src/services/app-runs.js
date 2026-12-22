@@ -5,9 +5,10 @@
 // ends —, the newest `kept` of each kept and the older ones removed. A run still going when Filament stopped is read
 // back stopped, in words that say so, with what it said until then.
 import { removeFileSync, removeTree as removeOnce } from "../files/remove-tree.js";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isArtifactName } from "../core/artifacts.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** What a run a restart cut says it ended with. */
 export const CUT_WORDS = "Filament stopped while it ran: what it said until then is kept.";
@@ -38,7 +39,7 @@ export function createAppRuns({ dir, kept, log = () => {}, now = () => Date.now(
     const file = join(home, `${kept.run.id}.json`);
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(kept), { flush: true });
-    renameSync(tmp, file);
+    replaceFileSync(tmp, file);
     return home;
   };
   return {
