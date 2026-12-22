@@ -9,6 +9,7 @@ const PAGE = `<!doctype html><html class="theme-zai-dark"><meta charset="utf-8">
 <link rel="stylesheet" href="/ui/harness/instruments.css">
 <link rel="stylesheet" href="/ui/harness/views/views.css">
 <link rel="stylesheet" href="/ui/harness/aqua.css">
+<link rel="stylesheet" href="/ui/harness/parts.css">
 <body class="harness"><main class="composer-asks"></main>
 <script type="module">
   import { createWorkerDock } from "/ui/harness/conversation/worker-choice.js";
@@ -31,7 +32,7 @@ const PAGE = `<!doctype html><html class="theme-zai-dark"><meta charset="utf-8">
     window.signed = signed;
     window.toasts = [];
     const dock = window.dock = createWorkerDock({
-      families: () => families, accounts: () => people, toast: t => toasts.push(t), focus() {},
+      families: () => families, models: () => [], accounts: () => people, toast: t => toasts.push(t), focus() {},
       refresh: async () => paint(),
       check: async r => { calls.push("check " + r.upstream); r.account = { signedOut: true }; paint(); },
       add(r) {
@@ -122,10 +123,10 @@ describe("worker history in Chrome", { skip: chromeSkip }, () => {
 
   test("models from an account still loading stay out of the alternative picker", async () => {
     await page("reset(); choose('other')");
-    assert.equal(await page("$('.worker-card select')"), null, "one model: nothing to pick from");
+    assert.equal(await page("$('.worker-card .model-chip')"), null, "one model: nothing to pick from");
     assert.match(await page("$('.worker-note').textContent"), /Runs on Local · Reader/);
     await page("people.push({ type: 'claude', upstream: 'work', here: false }); paint()");
-    assert.equal(await page("$('.worker-card select')"), null);
+    assert.equal(await page("$('.worker-card .model-chip')"), null);
     assert.match(await page("$('.worker-note').textContent"), /Runs on Local · Reader/);
   });
 
@@ -133,7 +134,23 @@ describe("worker history in Chrome", { skip: chromeSkip }, () => {
     await page("reset(); people.push({ type: 'codex', upstream: 'work', workerHistory: 'separate', label: 'Workers', account: signed }); paint()");
     assert.equal(await page("$('.is-primary').textContent"), "Set up private workers…");
     await page("choose('other')");
-    assert.deepEqual(await page("Array.from($('.worker-card select').options, o => o.value)"), ["work/gpt-6", "reader"]);
+    assert.match(await page("$('.worker-card .model-chip').textContent"), /GPT-6/);
+  });
+
+  // (fails before: the owner's of 10-28 — a plain list stood where every other choice of a model opens the picker)
+  test("the model is chosen in the standard picker, of the models this worker may run on alone", async () => {
+    await page("reset(); people.push({ type: 'codex', upstream: 'work', workerHistory: 'separate', label: 'Workers', account: signed }); paint(); choose('other'); $('.worker-card .model-chip').click()");
+    assert.deepEqual(await page("Array.from(document.querySelectorAll('.is-model-picker [role=tab]'), t => t.lastChild.textContent)"), ["work", "Providers"], "not the account the chat runs on");
+    await page("paint(); people[1].label = 'Renamed'; paint()");
+    assert.equal(await page("!!$('.is-model-picker')"), true, "a repaint leaves it open");
+    await page("$('.is-model-picker input').value = 'reader'; $('.is-model-picker input').dispatchEvent(new Event('input', { bubbles: true }))");
+    await press("Enter");
+    assert.equal(await page("!!$('.is-model-picker')"), false);
+    assert.match(await page("$('.worker-card .model-chip').textContent"), /Reader/);
+    assert.match(await page("$('.worker-note').textContent"), /Runs on Local · Reader/);
+    assert.equal(await page("document.activeElement === $('.worker-card .model-chip')"), true);
+    await page("act()");
+    assert.deepEqual(await page("calls.at(-1)[1]"), { answer: "start", model: "reader", version: "reviewed-reader" });
   });
 
   test("a linked worker signed into a different account cannot be the private default", async () => {
@@ -194,5 +211,7 @@ describe("worker history in Chrome", { skip: chromeSkip }, () => {
     assert.equal(await page("$('.is-primary').disabled"), false);
     assert.equal(await page("$('.worker-card').scrollWidth <= $('.worker-card').clientWidth"), true);
     assert.equal(await page("['.is-primary', '.worker-cancel', '.pt-x'].every(s => $(s).getBoundingClientRect().right <= $('.worker-card').getBoundingClientRect().right)"), true, "every press inside the card");
+    await page("people.push({ type: 'codex', upstream: 'work', workerHistory: 'separate', label: 'Workers', account: signed }); paint()");
+    assert.equal(await page("$('.worker-card .model-chip').getBoundingClientRect().top >= $('.worker-option.is-picked .worker-radio').getBoundingClientRect().bottom"), true, "the model stands under the option's words, not beside them");
   });
 });

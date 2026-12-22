@@ -3,12 +3,13 @@ import { h } from "../../lib/dom.js";
 import { accountState, offered } from "../../lib/accounts.js";
 import { ICONS } from "../lib/icons.js";
 import { pickable, prettyModel, priceLine } from "../lib/families.js";
+import { createModelSelect } from "../composer/model.js";
 
 /** @typedef {import("../lib/subagents.js").WorkerChoice} Worker */
 /** @typedef {import("../../lib/accounts.js").AgentRow} Account */
 /** @typedef {import("../lib/families.js").Family} Family */
 /** @typedef {{ model: string, account: string, upstream: string, history: string | null, version: string, chatChanged?: boolean }} Preview */
-/** @typedef {{ accounts: () => Account[], families: () => Family[], add: (row: Account) => void, signIn: (id: string) => void, share: (row: Account) => Promise<void>, check: (row: Account) => Promise<void>, refresh: () => Promise<void>, call: (path: string, init?: any) => Promise<any>, toast: (text: string, kind?: string) => void, focus: () => void }} Actions */
+/** @typedef {{ accounts: () => Account[], families: () => Family[], models: () => any[], add: (row: Account) => void, signIn: (id: string) => void, share: (row: Account) => Promise<void>, check: (row: Account) => Promise<void>, refresh: () => Promise<void>, call: (path: string, init?: any) => Promise<any>, toast: (text: string, kind?: string) => void, focus: () => void }} Actions */
 
 /** @param {Worker} worker @param {Account[]} rows @param {Family[]} families */
 function routes(worker, rows, families) {
@@ -20,10 +21,7 @@ function routes(worker, rows, families) {
     if (f.noTools || f.onMachine || row?.off || row?.workerHistory === "blocked") return [];
     if (f.codingAgent && (!row || !offered(rows, f.upstream))) return [];
     if (row?.type === "codex" && (!row.workerHistory || accountState(row) !== "in")) return [];
-    return f.members.map(({ id }) => ({
-      id, label: [row?.label || f.upstream, id].join(" · "), history: row?.workerHistory,
-      upstream: f.upstream, price: priceLine(f),
-    }));
+    return f.members.map(({ id }) => ({ id, history: row?.workerHistory, upstream: f.upstream, price: priceLine(f) }));
   });
   const privateModels = models.filter((m) => privateRows.some((r) => r.upstream === m.upstream && r.workerReady));
   const same = privateModels.find((m) => m.id.slice(m.id.indexOf("/") + 1) === worker.model.slice(worker.model.indexOf("/") + 1));
@@ -86,6 +84,7 @@ function workerCard(initial, io, reopen, folded) {
   const picks = new Map();
   const preference = "filament.worker-choice." + worker.upstream;
   const remember = h("input", { type: "checkbox" });
+  const picker = createModelSelect({ align: "start", onChange: (id) => { picks.set(mode, id); draw(); picker.el.focus(); } });
   try {
     const previous = JSON.parse(localStorage.getItem(preference) || "null");
     if (previous?.account === worker.account && ["private", "share", "other"].includes(previous.mode)) {
@@ -204,7 +203,7 @@ function workerCard(initial, io, reopen, folded) {
     cancel.disabled = busy;
     remember.disabled = pending;
     const focused = options.contains(document.activeElement);
-    const selectFocused = document.activeElement?.tagName === "SELECT";
+    const pickerFocused = document.activeElement === picker.el;
     const models = mode === "private" ? privateModels : mode === "other" ? other : [];
     const pick = models.find((m) => m.id === picks.get(mode)) || models[0];
     /** @param {string} value @param {string} heading @param {string} hint */
@@ -217,11 +216,13 @@ function workerCard(initial, io, reopen, folded) {
         selected || value === "private" ? h("span", { class: "pt-d" }, hint) : null, selected ? note : null));
       const box = h("div", { class: "pt-r worker-option" + (selected ? " is-picked" : "") }, label);
       if (selected && models.length > 1) {
-        const select = h("select", { "aria-label": heading, disabled: pending ? "" : null },
-          models.map((m) => h("option", { value: m.id }, m.label)));
-        select.value = pick.id;
-        select.onchange = () => { picks.set(value, select.value); draw(); };
-        box.append(select);
+        const ids = new Set(models.map((m) => m.id));
+        picker.setAccounts(io.accounts());
+        picker.setModels(io.models());
+        picker.setFamilies(io.families().map((f) => ({ ...f, members: f.members.filter((m) => ids.has(m.id)) })).filter((f) => f.members.length));
+        picker.set(pick.id);
+        picker.setLocked(pending ? "Checking the account…" : null);
+        box.append(picker.el);
       }
       return box;
     };
@@ -229,7 +230,7 @@ function workerCard(initial, io, reopen, folded) {
       option("private", "Keep workers private", "a separate history, nothing shared"),
       option("share", worker.account === "Codex" ? "Use this Codex profile" : "Use " + worker.account + " in Codex", shared ? "workers show in its Recents" : "workers show in its Recents, in every chat; asked once more"),
       option("other", "Use another model", "for this worker alone; your chat keeps its model"));
-    if (focused && !pending) (selectFocused && options.querySelector("select") || options.querySelector("input:checked"))?.focus();
+    if (focused && !pending) (pickerFocused && options.contains(picker.el) ? picker.el : options.querySelector("input:checked"))?.focus();
     note.textContent = "";
     if (pending) {
       note.textContent = worker.state === "paused" ? "Resume the turn to choose a model." : "Checking the account…";
