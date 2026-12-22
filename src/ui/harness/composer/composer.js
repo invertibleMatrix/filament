@@ -22,7 +22,7 @@ import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
 import { repositoryRefusal } from "../session-start.js";
 import { createModeSwitch } from "./mode.js";
-import { createModelSelect, shownName } from "./model.js";
+import { createModelSelect, orderStart, shownName } from "./model.js";
 import { createEffortControl, splitEffortLane, lastTuning } from "./effort.js";
 import { locate, tuningOf, planWrite, planReset, heldFlat, fitLevel, fitToStandard, memberFor, familyName, prettyModel, levelWords } from "../lib/families.js";
 import { createAttachments } from "./attachments.js";
@@ -405,8 +405,9 @@ export function createComposer(host, cb) {
    * A tuning (or a model) chosen: a session writes the name and every setting that moves as one change; a new chat
    * holds them — the name on the chip, the tuning in the control — for the create call.
    * @param {any} f @param {import("../lib/families.js").Tuning} want @param {keyof import("../lib/families.js").Tuning | null} changed
+   * @param {boolean} [alone]  the chat leaves the Fallback order for the login `f` is of
    */
-  const writeTuning = (f, want, changed) => {
+  const writeTuning = (f, want, changed, alone = false) => {
     if (!viewSettings || !cb.onSettingsWrite) {
       if (!viewSettings) {
         if (!changed) model.set(model.name());
@@ -423,6 +424,11 @@ export function createComposer(host, cb) {
         }
         effort.setNote(newChatNote());
       }
+      const held = alone && currentChat();
+      if (held) {
+        held.held = { ...held.held, "model.fallbackOrder": false };
+        delete held.held["model.accountRecovery"];
+      }
       const member = memberFor(f, want, changed);
       if (member.id !== shownName(model.name().trim())) { model.set(member.id); markModel(); cb.onSettingChange?.("model.name", member.id); }
       repaintTuning();
@@ -432,26 +438,30 @@ export function createComposer(host, cb) {
     // The session's document may still be loading: then the choice is written whole, pruned against nothing.
     const eff = effModel() || {};
     const plan = planWrite(f, want, { changed, eff: { ...eff, name: eff.name || model.name().trim() }, thinkingBudget: Number(eff.thinking?.budget) || undefined });
-    if (!plan.patch) return;
-    if (plan.patch.model.name) {
+    if (!plan.patch && !alone) return;
+    if (plan.patch?.model.name) {
       model.set(plan.patch.model.name);
       markModel();
     }
-    cb.onSettingsWrite({ patch: plan.patch });
+    return cb.onSettingsWrite(alone ? { patch: { ...plan.patch, model: { ...plan.patch?.model, fallbackOrder: false } }, unset: ["model.accountRecovery"] } : { patch: plan.patch });
   };
   /** A model picked: the tuning in force carries over where the new model takes it (a level fitted to its levels).
    *  While the session's document loads, the painted tuning carries — none while nothing is painted, so the pick
-   *  names the model only. @param {any} f */
+   *  names the model only. A model picked on a login the Fallback order would not start on takes the chat off the
+   *  order: the turn runs on the login picked. @param {any} f */
   const pickFamily = (f) => {
+    const alone = !!accountChoice()?.onOrder && orderStart(f, families, accounts) !== f;
     const now = tuningNow();
     // From a model no family knows: this browser's last tuning, at the new chat's own effort where the chat is new.
     const before = now ? now.tuning : now === null ? (viewSettings ? lastTuning() : { ...lastTuning(), effort: newChatEffort() }) : effort.family() ? effort.tuning() : NO_TUNING;
-    writeTuning(f, {
+    const wrote = writeTuning(f, {
       effort: f.effort ? fitLevel(f.effort.levels, before.effort) : null,
       speed: f.speed?.options?.includes(before.speed) ? before.speed : "standard",
       thinking: f.thinking ? before.thinking : "off",
       window: f.window?.options?.includes(before.window) ? before.window : 0,
-    }, null);
+    }, null, alone);
+    const row = { upstream: f.upstream, model: null };
+    if (alone) void Promise.resolve(wrote).then((ok) => { if (ok !== false) cb.onToast?.(`This chat runs on ${namesOf([row]).full(row)} alone`); });
   };
   /** "Use the defaults": the session's own tuning unset, a family of variant ids back on its plain member. */
   const resetTuning = () => {

@@ -4,9 +4,8 @@
 // search field that crosses them all, and a quiet line per row (what the model is, its window, its price). Picking a
 // row writes the model with the tuning it keeps; the tuning itself is the chip beside this one (effort.js). ↑/↓ walk
 // the rows, ←/→ the sources while the query is empty, Enter picks, Esc closes. A session started on an `agent/` name
-// shows its base: the harness runs plain routes on the loop anyway. In a chat a coding agent has one tab whatever its
-// logins, since the foot's Fallback chip says which of them run it; elsewhere each login has its own. Its tab
-// carries a chip from 80 % of its plan. A
+// shows its base: the harness runs plain routes on the loop anyway. Each login of a coding agent has its own tab, with
+// a chip from 80 % of its plan; a chat's picker opens on the login its next turn starts on (`orderStart`). A
 // coding agent nobody is signed in to, or whose program isn't on this computer, has no tab (the owner's of 10-30): it
 // comes back once its account says someone is — at a page's next read of the accounts, a turn it serves, Check now.
 // Another machine's models (the remote-agents plan's m-ui) have a tab named for the machine, with a dot: green while it
@@ -42,6 +41,22 @@ export function firstModel(models, accounts) {
 
 /** The name as the harness shows it: the loop's prefix is Filament's own name for its loop, never displayed here. @param {string} name */
 export const shownName = (name) => String(name || "").replace(/^agent\//, "");
+
+/**
+ * Where a chat on the Fallback order starts its next turn, the model `f` picked in it: the same model on the first
+ * login of the order that offers it, or `f` where the order does not list its login (core/account-priority.js `orderOf`).
+ * @param {any} f  a family @param {readonly any[]} families @param {AgentRow[]} accounts
+ */
+export function orderStart(f, families, accounts) {
+  const order = accounts.find((r) => r.upstream === f.upstream)?.priority?.policy?.order || [];
+  if (!order.includes(f.upstream)) return f;
+  const sent = (/** @type {any} */ x) => String(x.id).slice(String(x.id).indexOf("/") + 1);
+  for (const id of order) {
+    const same = offered(accounts, id) && families.find((x) => x.upstream === id && sent(x) === sent(f));
+    if (same) return same;
+  }
+  return f;
+}
 
 /**
  * A coding agent's plan on its source tab: its sentence for the tab's title, and a chip where it warns or stops, so a
@@ -292,7 +307,7 @@ export function chipLabelOf(meta, backing, blank) {
  *   `onPick` writes the family (the composer plans the write with the tuning in force); a caller without families
  *   takes `onChange` with the picked id; `blank`: the chip's words while no model is chosen ("Your chat's model");
  *   `align`: the popover's edge against the chip's — its right (the composer's, at the box's right) unless `start`;
- *   `accountChoice`: a chat's place in the Fallback order: its foot, and one tab per coding agent;
+ *   `accountChoice`: a chat's place in the Fallback order: its foot, and the login the picker opens on;
  *   `includeOrchestrators`: opt-in Orchestrators tab and active-orchestrator banner (chat composer only, never Settings or Library pickers)
  * @returns {{ el: HTMLElement, name: () => string, set: (name: string) => void, setModels: (models: any[]) => void, setFamilies: (families: any[]) => void, setNote: (note: string | null) => void, setLocked: (reason: string | null) => void, setRunning: (line: string | null) => void,
  *   setAccounts: (rows: AgentRow[]) => void, setMachines: (list: ReturnType<typeof machinesOf>) => void,
@@ -434,67 +449,38 @@ export function createModelSelect(cb = {}) {
     return [...map.entries()];
   };
   /**
-   * One coding agent's models, each once: as the login the chat's model is on offers it, else the first login of the
-   * order that does.
-   * @param {[string, any[]][]} logins @param {string | undefined} mine
-   */
-  const merged = (logins, mine) => {
-    const order = accounts.find((r) => r.priority?.policy && logins.some(([id]) => id === r.upstream))?.priority?.policy?.order || [];
-    const rank = (/** @type {string} */ id) => (id === mine ? -1 : order.includes(id) ? order.indexOf(id) : order.length);
-    /** @type {Map<string, any>} */
-    const out = new Map();
-    for (const [, fams] of [...logins].sort((a, b) => rank(a[0]) - rank(b[0])))
-      for (const f of fams) {
-        const sent = String(f.id).slice(String(f.id).indexOf("/") + 1);
-        if (!out.has(sent)) out.set(sent, f);
-      }
-    return [...out.values()];
-  };
-  /**
-   * @typedef {{ key: string, ups: string[], items: any[], name: string, tile: HTMLElement | null, title?: string | null, chip?: HTMLElement | null,
+   * @typedef {{ key: string, items: any[], name: string, tile: HTMLElement | null, title?: string | null, chip?: HTMLElement | null,
    *   machine?: ReturnType<typeof sourceMachine>, cards?: boolean, provider?: boolean }} Tab
-   *   `ups`: the sources whose models it lists; `cards`: it lists orchestrators or Custom agents
+   *   `key`: the source whose models it lists; `cards`: it lists orchestrators or Custom agents
    */
   /**
-   * The tabs: the coding agents, the providers, the orchestrators and Custom agents (where opted in, once there are
-   * models to run them on), then other machines. @param {string | undefined} mine  the source of the chat's model @returns {Tab[]}
+   * The tabs: the coding agents' logins, the providers, the orchestrators and Custom agents (where opted in, once there
+   * are models to run them on), then other machines. @returns {Tab[]}
    */
-  const tabs = (mine) => {
+  const tabs = () => {
     /** @type {{ agents: Tab[], providers: Tab[], machines: Tab[] }} */
     const by = { agents: [], providers: [], machines: [] };
     const all = sources();
-    const together = !metaTag && !!cb.accountChoice?.();
     for (const [key, fams] of all) {
       const login = accounts.find((r) => r.upstream === key);
       const machine = login ? null : sourceMachine(models, key, machines);
       if (machine) {
-        by.machines.push({ key, ups: [key], items: fams, name: upstreamName(key), title: machine.title, machine, tile: h("span", { class: "mp-tile is-sm is-plain", "aria-hidden": "true", html: ICONS.laptop }) });
+        by.machines.push({ key, items: fams, name: upstreamName(key), title: machine.title, machine, tile: h("span", { class: "mp-tile is-sm is-plain", "aria-hidden": "true", html: ICONS.laptop }) });
         continue;
       }
       if (!login && !fams.some((f) => f.codingAgent)) {
-        by.providers.push({ key, ups: [key], items: fams, name: upstreamName(key), tile: null, provider: true });
+        by.providers.push({ key, items: fams, name: upstreamName(key), tile: null, provider: true });
         continue;
       }
       const tile = modelTile({ agent: login?.agent || null, upstream: key }, { size: "sm" });
-      if (!login || !together) {
-        by.agents.push({ key, ups: [key], items: fams, name: upstreamName(key), tile, ...planOf(key) });
-        continue;
-      }
-      if (by.agents.some((t) => t.ups.includes(key))) continue;
-      const logins = all.filter(([id]) => accounts.find((r) => r.upstream === id)?.agent === login.agent);
-      const plans = logins.map(([id]) => planOf(id));
-      by.agents.push({
-        key: `agent:${login.agent}`, ups: logins.map(([id]) => id), items: merged(logins, mine), name: login.agentName, tile,
-        title: plans.map((p) => p.title).filter(Boolean).join("\n"),
-        chip: plans.every((p) => p.chip) ? plans[0].chip : null,
-      });
+      by.agents.push({ key, items: fams, name: upstreamName(key), tile, ...planOf(key) });
     }
     /** @type {Tab[]} */
     const cards = [];
     if (cb.includeOrchestrators && all.length) {
       const tile = (/** @type {string} */ icon) => h("span", { class: "mp-tile is-sm is-plain", "aria-hidden": "true", html: icon });
-      if (orchestrators.length) cards.push({ key: ORCH_SOURCE, ups: [], items: orchestrators, cards: true, name: "Orchestrators", title: "Orchestrators: meta-models that plan and delegate to worker agents", tile: tile(ICONS.crown) });
-      if (custom.length) cards.push({ key: CUSTOM_SOURCE, ups: [], items: custom, cards: true, name: "Custom", title: "Custom: your agents from Library › Agents, run as this chat's own agent", tile: tile(ICONS.bot) });
+      if (orchestrators.length) cards.push({ key: ORCH_SOURCE, items: orchestrators, cards: true, name: "Orchestrators", title: "Orchestrators: meta-models that plan and delegate to worker agents", tile: tile(ICONS.crown) });
+      if (custom.length) cards.push({ key: CUSTOM_SOURCE, items: custom, cards: true, name: "Custom", title: "Custom: your agents from Library › Agents, run as this chat's own agent", tile: tile(ICONS.bot) });
     }
     return [...by.agents, ...by.providers, ...cards, ...by.machines];
   };
@@ -520,8 +506,11 @@ export function createModelSelect(cb = {}) {
     const nav = h("div", { class: "mp-tabs", role: "tablist", "aria-label": "Sources" });
     const list = h("div", { class: "mp-list", id: "mp-list", role: "listbox", "aria-label": "Models" });
     let here = located();
+    /** The model in force where the chat's next turn starts on it. */
+    const starting = () => (here && cb.accountChoice?.()?.onOrder ? orderStart(here.family, listed(), accounts) : here?.family) || null;
+    let start = starting();
     const meta = activeMeta();
-    let active = here ? here.family.upstream : meta?.meta === false && custom.length ? CUSTOM_SOURCE : meta && orchestrators.length ? ORCH_SOURCE : null;
+    let active = start ? start.upstream : meta?.meta === false && custom.length ? CUSTOM_SOURCE : meta && orchestrators.length ? ORCH_SOURCE : null;
     // A model its provider does not list opens on that provider's tab, never the first one's, as if it ran there (the
     // owner's of 12-22).
     const homeless = here ? null : sourceOf(current);
@@ -550,7 +539,7 @@ export function createModelSelect(cb = {}) {
         isCurrent ? h("span", { class: "mp-row-check", html: ICONS.check }) : null),
     });
     /** @param {any} f @param {boolean} tiled  the rows beside it are other makers' */
-    const rowOf = (f, tiled) => row(`row:${f.upstream}:${f.id}`, !!here && here.family === f, () => pick(f), {
+    const rowOf = (f, tiled) => row(`row:${f.upstream}:${f.id}`, start?.upstream === f.upstream && start?.id === f.id, () => pick(f), {
       title: [f.kind === "variants" ? `${f.id} — ${f.members.length} variants` : f.id, f.note, familyTuning(f)].filter(Boolean).join("\n"),
       tile: tiled ? modelTile(familyOn(f, accounts)) : null, name: familyName(f), facts: familyFacts(f),
     });
@@ -567,10 +556,10 @@ export function createModelSelect(cb = {}) {
     // Drawn again at each word typed and each source chosen: in place, the tab just pressed and the rows under the
     // pointer the elements that stood (the owner's of 11-01: buttons blinking under a resting pointer, clicks lost).
     const draw = (keep = "") => {
-      const all = tabs(here?.family.upstream);
+      const all = tabs();
       // Where nothing chose a tab (the model in force is in no family), a source of models, never Orchestrators or
       // Custom: the picker is for a model first.
-      const on = all.find((t) => t.key === active) || all.find((t) => active && t.ups.includes(active)) || all.find((t) => here && t.ups.includes(here.family.upstream)) || all.find((t) => !t.cards) || null;
+      const on = all.find((t) => t.key === active) || all.find((t) => t.key === start?.upstream) || all.find((t) => !t.cards) || null;
       active = on?.key || null;
       const q = search.value.trim().toLowerCase();
       const go = (/** @type {string} */ key) => { active = key; search.value = ""; hi = 0; draw(); search.focus(); };
@@ -605,9 +594,11 @@ export function createModelSelect(cb = {}) {
       let saidWhy = false;
       if (q) {
         // A query crosses every source (including Orchestrators and Custom when opted in); each group keeps its name as
-        // a header. The cards come last: one whose backing or worker models match the words is found too, but Enter on
-        // a model's name picks the model, never a card that runs on it.
-        const found = [...all.filter((t) => !t.cards), ...all.filter((t) => t.cards)].map((t) => ({ t, hits: t.items.filter((x) => (t.key === ORCH_SOURCE ? orchHaystack(x) : t.key === CUSTOM_SOURCE ? customHaystack(x) : haystack(x, x.upstream)).includes(q)) })).filter((g) => g.hits.length);
+        // a header. The source the chat runs on comes first, so that Enter on a model's name keeps its account; the
+        // cards last: one whose backing or worker models match the words is found too, but Enter picks the model,
+        // never a card that runs on it.
+        const rank = (/** @type {Tab} */ t) => (t.cards ? 2 : t.key === start?.upstream ? 0 : 1);
+        const found = [...all].sort((a, b) => rank(a) - rank(b)).map((t) => ({ t, hits: t.items.filter((x) => (t.key === ORCH_SOURCE ? orchHaystack(x) : t.key === CUSTOM_SOURCE ? customHaystack(x) : haystack(x, x.upstream)).includes(q)) })).filter((g) => g.hits.length);
         const tiled = mixed(found.flatMap((g) => (g.t.cards ? [] : g.hits)));
         for (const { t, hits } of found) {
           out.push(h("div", { class: "mp-group", "data-key": `group:${t.key}` }, t.name));
@@ -615,7 +606,7 @@ export function createModelSelect(cb = {}) {
         }
       } else if (on) {
         // A model its provider does not list: said over the list it is not in.
-        if (homeless && on.ups.includes(homeless)) out.push(h("div", { class: "mp-own", role: "note", "data-key": "own" }, `${prettyModel(shownName(current))} · not in ${on.name}'s list`));
+        if (homeless && on.key === homeless) out.push(h("div", { class: "mp-own", role: "note", "data-key": "own" }, `${prettyModel(shownName(current))} · not in ${on.name}'s list`));
         const tiled = !on.cards && mixed(on.items);
         if (on.provider && providers.length < 2) out.push(h("div", { class: "mp-group", "data-key": `group:${on.key}` }, on.name));
         for (const x of on.items) { const r = on.cards ? orchRowOf(x) : rowOf(x, tiled); rows.push(r); out.push(r.el); }
@@ -665,7 +656,7 @@ export function createModelSelect(cb = {}) {
         if (rows.length) { hi = (hi + (e.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length; paintHi(); }
       } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !search.value) {
         e.preventDefault();
-        const all = tabs(here?.family.upstream);
+        const all = tabs();
         if (!all.length) return;
         const at = all.findIndex((t) => t.key === active);
         active = all[(at + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length]?.key || active;
@@ -775,6 +766,7 @@ export function createModelSelect(cb = {}) {
         pending = false;
         if (!d?.el.isConnected) return;
         here = located();
+        start = starting();
         refreshAccount();
         draw(rows[hi]?.id);
       });

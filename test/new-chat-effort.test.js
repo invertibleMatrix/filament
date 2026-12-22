@@ -107,6 +107,58 @@ test("a new chat starts on the Fallback order, keeps it through a model pick, an
   assert.equal(page.querySelector(".mp-account"), null);
 });
 
+// (fails before: yes — the order ran the chat on its first login whatever login the model was picked on)
+test("a model picked on a login the order would not start on sets the chat to that login alone, and says so", async (t) => {
+  const element = g.HTMLElement;
+  const fetch = g.fetch;
+  g.fetch = async url => ({ ok: true, status: 200, json: async () => listedOrder(url) || ({ chosen: { upstream: "a" }, rows: [{ upstream: "a", billing: "plan" }] }) });
+  g.HTMLElement = doc.document.body.constructor;
+  t.after(() => { g.fetch = fetch; if (element === undefined) delete g.HTMLElement; else g.HTMLElement = element; });
+  const families = ["a", "b"].flatMap((upstream) => ["opus", "sonnet"].map((m) => ({ ...FAMILIES[0], id: `${upstream}/${m}`, upstream, codingAgent: true, members: [{ id: `${upstream}/${m}` }] })));
+  const priority = { policy: { order: ["a", "b"] }, askHandoff: false };
+  const accounts = /** @type {any} */ (["a", "b"].map((upstream) => ({ upstream, agent: "claude-code", agentName: "Claude Code", label: upstream === "a" ? "Home" : "Office", added: true, account: null, priority })));
+  const page = /** @type {any} */ (doc.document.body);
+  /** @param {any} chat @param {any} [view] */
+  const made = (chat, view = null) => {
+    page.replaceChildren();
+    const host = /** @type {any} */ (h("div"));
+    page.append(host);
+    const said = /** @type {any} */ ({ toasts: [], writes: [] });
+    const c = createComposer(host, { onSend: () => true, onStop: () => {}, getChat: () => chat, newChatEffort: () => null,
+      onToast: (/** @type {string} */ x) => said.toasts.push(x), onSettingsWrite: async (/** @type {any} */ x) => { said.writes.push(x); return true; } });
+    c.setFamilies(families);
+    c.setAccounts(accounts);
+    c.setModel("a/opus");
+    c.setSessionView(view && { settings: view }, !!view);
+    const pick = (/** @type {string} */ id) => c.pickFamilyById(id);
+    return { c, said, pick, held: () => sessionStartBody(chat, "C:\\x", c.modelName(), "", "", c.effortValue(), c.heldSettings()).settings?.model };
+  };
+
+  const fresh = made({ id: "new-1", turns: [] });
+  fresh.pick("a/sonnet");
+  assert.equal(fresh.held()?.fallbackOrder, undefined, "the login the order starts on: the chat keeps the order");
+  fresh.pick("b/sonnet");
+  assert.equal(fresh.held()?.fallbackOrder, false);
+  await settledOrder();
+  assert.deepEqual(fresh.said.toasts, ["This chat runs on Claude Code · Office alone"]);
+  fresh.pick("b/opus");
+  await settledOrder();
+  assert.equal(fresh.said.toasts.length, 1, "said once");
+
+  const view = (/** @type {boolean} */ fallbackOrder) => ({ effective: { model: { name: "a/opus", fallbackOrder } }, orderAgent: fallbackOrder ? "claude-code" : null, layers: { session: {} }, sources: {} });
+  const started = made({ id: "c1", chainId: "c1", turns: [] }, view(true));
+  started.pick("b/sonnet");
+  assert.equal(started.said.writes.length, 1, "one write, the model and its login together");
+  assert.equal(started.said.writes[0].patch.model.name, "b/sonnet");
+  assert.equal(started.said.writes[0].patch.model.fallbackOrder, false);
+  assert.deepEqual(started.said.writes[0].unset, ["model.accountRecovery"]);
+  const alone = made({ id: "c2", chainId: "c2", turns: [] }, view(false));
+  alone.pick("b/sonnet");
+  await settledOrder();
+  assert.equal("fallbackOrder" in alone.said.writes[0].patch.model, false, "a chat on one login alone only changes its model");
+  assert.deepEqual(alone.said.toasts, []);
+});
+
 test("an exhausted order can be saved for later, but a stale preview cannot change the chat", async (t) => {
   const element = g.HTMLElement;
   const fetch = g.fetch;

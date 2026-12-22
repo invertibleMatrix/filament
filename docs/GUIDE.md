@@ -3923,8 +3923,9 @@ to keep one chat on its own model. A saved agent card with its own list uses tha
 4. Choose **Go to the next** or **Stop and ask me**. The foot says what the next turn would use.
    If Filament asks, review what the next connection will receive before you continue.
    Paid use always needs separate approval.
-5. In the model picker, press **Fallback order** to pin this chat to one connection or return
-   to the order. A turn in progress keeps its account. **Use the order in them** puts the chats
+5. The model picker has a tab for each account. Picking a model on one the order would not start on
+   pins the chat to that account. Press **Fallback order** there to pin the chat to one connection or
+   return to the order. A turn in progress keeps its account. **Use the order in them** puts the chats
    pinned to one account back on the order.
 
 **Backups** controls a route’s own backups. Filament checks the route, model, effort, Codex Speed,

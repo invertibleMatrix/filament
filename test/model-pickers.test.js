@@ -183,6 +183,60 @@ describe("the / panel and the box's picker", () => {
     assert.equal(find(".fb-pinmenu"), null);
   });
 
+  const logins = (/** @type {string[]} */ order) => /** @type {any} */ ([["claude-code", ""], ["claude-code-team", "Team"]].map(([upstream, label]) => ({
+    upstream, agent: "claude-code", agentName: "Claude Code", ...(label && { added: true, label }), priority: { policy: order.length ? { order } : null },
+  })));
+  const LOGIN_MODELS = ["claude-code", "claude-code-team"].flatMap((upstream) => ["opus", "sonnet"].map((m) =>
+    ({ id: `${upstream}/${m}`, upstream, upstreamName: upstream === "claude-code" ? "Claude Code" : "Claude Code · Team", codingAgent: true })));
+  /** A chat's picker over two logins of one agent, `order` its Fallback order. @param {string} name @param {{ order?: string[], onOrder?: boolean, onChange?: (name: string) => void }} [o] */
+  const twoLogins = (name, { order = [], onOrder = false, onChange } = {}) => {
+    const sel = createModelSelect({ onChange, accountChoice: () => ({ model: name, upstream: name.split("/")[0], onOrder, automatic: null, save: async () => true }) });
+    sel.setAccounts(logins(order));
+    sel.setModels(LOGIN_MODELS);
+    sel.set(name);
+    return sel;
+  };
+  const all = (/** @type {string} */ q) => /** @type {any[]} */ (doc.document.querySelectorAll(q));
+  const keyOf = (/** @type {string} */ q) => all(q).map((e) => e.getAttribute("data-key"));
+
+  // (fails before: yes — the owner's of 12-23: one "Claude Code" tab stood for both logins, each model listed once)
+  test("each login of a coding agent has its own tab, and a model picked there is that login's", async () => {
+    /** @type {string[]} */
+    const picked = [];
+    twoLogins("claude-code-team/opus", { onChange: (name) => picked.push(name) }).open();
+    await settle();
+    assert.deepEqual(all(".mp-source-name").map((e) => e.textContent), ["Claude Code", "Claude Code · Team"]);
+    assert.deepEqual(keyOf(".mp-source.is-on"), ["claude-code-team"], "open on the login the chat runs on");
+    assert.deepEqual(keyOf(".mp-row"), ["row:claude-code-team:claude-code-team/opus", "row:claude-code-team:claude-code-team/sonnet"]);
+    all(".mp-source")[0].dispatch("click");
+    assert.deepEqual(keyOf(".mp-row"), ["row:claude-code:claude-code/opus", "row:claude-code:claude-code/sonnet"]);
+    assert.deepEqual(keyOf(".mp-row.is-current"), [], "the other login's is not the chat's");
+    all(".mp-row")[1].dispatch("click");
+    assert.deepEqual(picked, ["claude-code/sonnet"]);
+  });
+
+  test("on the Fallback order it opens on the login the order starts on, that one's model ticked", async () => {
+    const sel = twoLogins("claude-code/opus", { order: ["claude-code-team", "claude-code"], onOrder: true });
+    sel.open();
+    await settle();
+    assert.deepEqual([keyOf(".mp-source.is-on"), keyOf(".mp-row.is-current")], [["claude-code-team"], ["row:claude-code-team:claude-code-team/opus"]]);
+    doc.document.body.replaceChildren();
+    twoLogins("claude-code/opus", { order: ["claude-code-team", "claude-code"] }).open();
+    await settle();
+    assert.deepEqual(keyOf(".mp-row.is-current"), ["row:claude-code:claude-code/opus"], "off the order, its own login");
+    doc.document.body.replaceChildren();
+  });
+
+  // (fails before: yes — with a tab per login, Enter on a searched name moved the chat to the first login)
+  test("a search lists the chat's own login first, so Enter keeps the account", () => {
+    /** @type {string[]} */
+    const picked = [];
+    twoLogins("claude-code-team/opus", { onChange: (name) => picked.push(name) }).open("sonnet");
+    assert.deepEqual(all(".mp-group").map((e) => e.textContent), ["Claude Code · Team", "Claude Code"]);
+    /** @type {any} */ (doc.document.querySelector(".mp-search-input")).dispatch("keydown", { key: "Enter", preventDefault() {} });
+    assert.deepEqual(picked, ["claude-code-team/sonnet"]);
+  });
+
   // (fails before: yes — the picker opened only on the model in force, and had no word for what its search finds)
   test("the picker says whether words find a model, and opens on them, their first match highlighted; closed, the focus goes back", () => {
     /** @type {string[]} */

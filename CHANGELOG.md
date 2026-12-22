@@ -36,6 +36,8 @@ Every release's notes on GitHub start with its part of this page.
 - **Switching model, agent or account takes the cheapest way that keeps the chat:** as it is when it's small, else a
   summary from the cache that's still warm, else a fold that calls no model. At most one paid summary, never wasted if
   you change a setting meanwhile.
+- **Pick a model on the account you want.** The model picker has a tab for each account, and a model picked there runs
+  on that account, also in a chat that uses the Fallback order.
 - **Steps read in plain words.** A chat says what each command was for, names the files it touched, and says a failure
   once.
 - **A sub-agent opens beside the chat** when you press its row, instead of unfolding a second copy inside it. Long
