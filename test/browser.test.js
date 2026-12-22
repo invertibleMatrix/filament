@@ -24,6 +24,7 @@ import { runAgentTurn } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
 import { tmpdir } from "node:os";
 import { readFileSync } from "node:fs";
+import { until } from "./helpers/wait.js";
 
 /** An accessibility tree as Chrome gives it: a node per element, its children by id. */
 const tree = () => [
@@ -536,6 +537,41 @@ describe("each chat's browser", () => {
     await browsers.person("c1", { act: "take", hand: true });
     assert.deepEqual([(await browsers.stateOf("c1")).taken, (await browsers.stateOf("c1")).hand], [true, false]);
     await assert.rejects(browsers.call("c1", { action: "wait", ms: 10 }), { message: /^The developer has taken over the browser/ });
+  });
+
+  test("by hand: a page's question is the developer's to answer; one they leave up is dismissed as the page is given back, and said", async () => {
+    const app = fakeApp(pageAnswers);
+    const browsers = createBrowsers({ host: app.host });
+    await browsers.call("c1", { action: "navigate", url: "https://shop.test/login" });
+    const tab = (await browsers.stateOf("c1")).tabs[0].id;
+    const answers = () => app.sent.filter((m) => m.method === "Page.handleJavaScriptDialog").map((m) => m.params.accept);
+    const ask = () => app.take({ op: "event", tab, method: "Page.javascriptDialogOpening", params: { type: "confirm", message: "Delete?" } });
+    await browsers.person("c1", { act: "take", hand: true });
+    ask();
+    app.take({ op: "event", tab, method: "Page.javascriptDialogClosed", params: { result: true } });
+    await browsers.person("c1", { act: "give", hand: true });
+    assert.deepEqual(answers(), []);
+    await browsers.person("c1", { act: "take", hand: true });
+    ask();
+    await browsers.person("c1", { act: "give", hand: true });
+    assert.deepEqual(answers(), [false]);
+    assert.match(String(await browsers.call("c1", { action: "snapshot" })), /still showed a dialog/);
+  });
+
+  test("a page whose opening was stopped is closed once its host has opened it", async () => {
+    const app = fakeApp(pageAnswers);
+    const browsers = createBrowsers({ host: app.host });
+    const stop = new AbortController();
+    // Stopped as the host is asked for the page, before it answers.
+    const { send } = app.link;
+    app.link.send = (m) => {
+      send(m);
+      if (m.op === "open") stop.abort();
+    };
+    const going = browsers.call("c1", { action: "navigate", url: "https://shop.test/login" }, { signal: stop.signal });
+    await assert.rejects(going, /stopped/);
+    await until(() => app.sent.some((m) => m.op === "close"), "the page closed");
+    assert.equal(app.sent.find((m) => m.op === "close").tab, app.sent.find((m) => m.op === "open").tab);
   });
 
   test("a page's popup is a tab of its chat, said; the app's going opens the page again at the next call", async () => {

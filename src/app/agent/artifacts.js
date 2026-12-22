@@ -195,7 +195,7 @@ export function artifactCall(input, at, store, call = null) {
     const newest = a.versions.length;
     const v = input?.version == null ? newest : Number(input.version);
     if (!Number.isInteger(v) || v < 1 || v > newest) return { ok: false, error: `${a.title} has no version ${input.version}: it has 1 to ${newest}.` };
-    if (at.who) store.seen(name, at.who);
+    if (at.who && v === newest) store.seen(name, at.who);
     return { ok: true, text: readWords(store, a, v, at) };
   }
   if (action === "read_db" || action === "write_db") {

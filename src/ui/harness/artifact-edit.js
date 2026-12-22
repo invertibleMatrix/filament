@@ -142,17 +142,26 @@ export function artifactEditor(name, o) {
     again() {
       if (cur) show();
     },
-    /** Keep the text as the next version (AFC-115); `force` over a version that came (AFC-116). @param {boolean} force */
+    /**
+     * Keep the text as the next version (AFC-115); `force` over a version that came (AFC-116). What is typed while it
+     * is on its way stays in Edit, over the version just kept. @param {boolean} force
+     */
     async save(force) {
       if (!cur || saving) return;
       if (!force && cur.text === cur.start) return leave();
+      const d = cur;
+      const sent = d.text;
       saving = true;
       o.onChange();
       try {
         const r = /** @type {ArtifactSeen & { unchanged?: boolean }} */ (
-          await api(`/artifacts/${encodeURIComponent(name)}/versions`, { method: "POST", body: { markdown: cur.text, base: cur.base, ...(force ? { force: true } : {}) } }));
+          await api(`/artifacts/${encodeURIComponent(name)}/versions`, { method: "POST", body: { markdown: sent, base: d.base, ...(force ? { force: true } : {}) } }));
         toast(r.unchanged ? `Nothing changed in ${r.title}` : `Saved ${r.title}: v${r.versions.length}, by you`);
-        leave();
+        if (cur !== d) return;
+        if (d.text === sent) return leave();
+        Object.assign(d, { base: r.versions.at(-1)?.v ?? d.base, start: sent });
+        record = r;
+        paintStale();
       } catch (e) {
         const err = /** @type {any} */ (e);
         if (err?.status === 409 && err.body?.versions) {

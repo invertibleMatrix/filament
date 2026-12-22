@@ -8,12 +8,13 @@
 // synchronous, so two publishes at once are one after the other (AFC-30). The store also reads a project's folder for
 // a publish by its path (AFC-6), only from inside the folders it is given.
 import { cleanupWarning, tryRemoveTreeSync, tryRemoveFileSync, removeTreeSync } from "../files/remove-tree.js";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { PAGE_FILE, artifactPath, isArtifactName, nameFor } from "../core/artifacts.js";
 import { createArtifactData } from "./artifact-data.js";
 import { statKey, statStands } from "./kept-reads.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 export const ARTIFACTS_DIR = "artifacts";
 const RECORD = "artifact.json";
@@ -160,7 +161,7 @@ export function createArtifactStore({ dataDir, log = () => {}, now = () => Date.
     const text = JSON.stringify({ version: RECORD_VERSION, ...a }, null, 2);
     try {
       writeFileSync(tmp, text, { flush: true });
-      renameSync(tmp, file);
+      replaceFileSync(tmp, file);
     } catch (e) {
       // What the file holds now is the disk's to say: the next read reads it.
       records.delete(a.name);
@@ -186,7 +187,7 @@ export function createArtifactStore({ dataDir, log = () => {}, now = () => Date.
       mkdirSync(tmp, { recursive: true });
       // A folder of this number that no record names is a write a crash cut short: this one takes its place.
       removeTreeSync(target);
-      renameSync(tmp, target);
+      replaceFileSync(tmp, target);
     } catch (e) {
       tryRemoveTreeSync(tmp);
       throw e;
@@ -358,7 +359,11 @@ export function createArtifactStore({ dataDir, log = () => {}, now = () => Date.
     /** Note that the artifact's page was opened, in the harness or a browser (AFC-14). @param {string} name */
     viewed(name) {
       const a = kept(name);
-      if (a && a !== "broken") save({ ...a, viewedAt: now() });
+      if (!a || a === "broken") return;
+      // The page is served whether or not when it was opened could be kept.
+      try {
+        save({ ...a, viewedAt: now() });
+      } catch {}
     },
     /**
      * Delete an artifact: the developer's alone (AF-D14, AFC-46). Every version, file and record goes. Its title and
@@ -374,7 +379,7 @@ export function createArtifactStore({ dataDir, log = () => {}, now = () => Date.
       const note = join(home, GONE);
       const tmp = `${note}.${process.pid}.tmp`;
       writeFileSync(tmp, JSON.stringify({ title: a === "broken" ? name : a.title, deletedAt: now() }), { flush: true });
-      renameSync(tmp, note);
+      replaceFileSync(tmp, note);
       try {
         for (const e of readdirSync(home)) if (e !== GONE) tryRemoveTreeSync(join(home, e));
       } catch (e) {

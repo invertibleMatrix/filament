@@ -559,6 +559,28 @@ describe("the Browser pane", () => {
     }
   });
 
+  test("a pane left while the page is in the developer's hand: the app's word that it is over gives it back all the same", async () => {
+    const { document, restore } = stubDocument();
+    try {
+      const f = fakeApi({ available: true, taken: true, hand: true, tabs: [{ id: "t1", url: "http://localhost:1/", title: "", shown: true }] });
+      const hears = new Set();
+      const bridge = { place: async () => true, park: () => {}, onHand: (/** @type {any} */ fn) => (hears.add(fn), () => void hears.delete(fn)), handOff: () => {} };
+      const body = document.createElement("div");
+      document.body.append(body);
+      renderBrowser(/** @type {any} */ (body), { chat: { chainId: "c1" }, api: f.api, bridge, doc: /** @type {any} */ (document), working: () => true, now: () => 0 });
+      await flush();
+      body.remove();
+      refreshBrowser(/** @type {any} */ (body));
+      await flush();
+      for (const fn of [...hears]) fn({ state: "over", tab: "t1", why: "over" });
+      await flush();
+      assert.deepEqual(f.calls.at(-1), ["/sessions/c1/browser", { act: "give", hand: true }]);
+      assert.equal(hears.size, 0);
+    } finally {
+      restore();
+    }
+  });
+
   test("a chat of none: the pane says whose the browser is", () => {
     const { document, restore } = stubDocument();
     try {

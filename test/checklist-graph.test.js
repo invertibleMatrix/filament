@@ -21,7 +21,7 @@ import { CODER_GRAPH_TEXT } from "../src/app/agent-context.js";
 import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
-import { removeDirs } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 const T1 = 1000;
 const AT = { at: T1 };
@@ -339,7 +339,7 @@ function rig(/** @type {Record<string, any>} */ extra = {}) {
     openGraphs: () => [...chains.values()].filter((c) => c.meta.graph && !c.meta.graph.closed).map((c) => ({ id: c.id, graph: structuredClone(c.meta.graph) })),
   };
   const runner = createGraphRunner({ archive, registry: /** @type {any} */ (registry), events: { publish: (topic, e) => published.push({ topic, e }) }, log: () => {}, now: () => state.t++, ...extra });
-  return { runner, told, launches, published, folderChecks, graph: () => chains.get("c1").meta.graph };
+  return { runner, archive, told, launches, published, folderChecks, graph: () => chains.get("c1").meta.graph };
 }
 const TURN = { runId: "turn-1", cwd: "/p", mode: null, model: "m", thinking: null };
 /** How a check went, as the registry hands it: one command's end. @param {string} command @param {number} exit */
@@ -585,6 +585,41 @@ test("the runner: a held graph stays held — a plan call starts no sub-agent's 
   await tick();
   assert.match(s.told.at(-1).text, /^\[Filament: after the graph's close, Filament ran its checks on your folder as it stands: `npm test` \(p1\) failed/);
   assert.equal(s.graph().closed, null, "the new graph keeps nothing of the old one's run");
+});
+
+test("the runner: each of two graphs closed in a row runs its closing checks", async () => {
+  const s = rig();
+  s.runner.attach("c1", TURN);
+  const through = async (/** @type {string} */ name, /** @type {string} */ id, /** @type {string} */ command) => {
+    s.runner.plan("c1", [I(name, "doing")]);
+    ok(s.runner.apply("c1", { action: "change", tasks: [{ id, check: [command] }] }));
+    s.runner.plan("c1", [I(name, "done")]);
+    s.folderChecks.at(-1)?.done(RAN(command, 0));
+    await tick();
+  };
+  await through("Fix the parser", "p1", "npm test");
+  await through("Write the docs", "p2", "npm run docs");
+  s.runner.plan("c1", [I("Ship it", "doing")]);
+  assert.deepEqual(s.folderChecks.filter((c) => c.o.id === "check-close").map((c) => c.commands), [["npm test"], ["npm run docs"]]);
+});
+
+test("the runner: a check that ends while the session cannot be written moves its task on once it can", async () => {
+  const r = rig({ mergeRetryMs: 5 });
+  r.runner.attach("c1", TURN);
+  r.runner.plan("c1", [I("Fix the parser", "doing"), I("Write more tests")]);
+  ok(r.runner.apply("c1", { action: "change", tasks: [{ id: "p1", check: ["npm test"] }] }));
+  r.runner.plan("c1", [I("Fix the parser", "done"), I("Write more tests")]);
+  const { mergeMeta } = r.archive;
+  let tries = 0;
+  r.archive.mergeMeta = () => {
+    tries++;
+    throw new Error("database is locked");
+  };
+  r.folderChecks[0].done(RAN("npm test", 0));
+  await until(() => tries > 1, "a second try");
+  assert.equal(task(r.graph(), "p1").state, "checking");
+  r.archive.mergeMeta = mergeMeta;
+  await until(() => task(r.graph(), "p1").state === "done", "its verdict kept");
 });
 
 // ---- case 13: the loop -----------------------------------------------------------------------------------------------

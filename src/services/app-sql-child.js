@@ -10,6 +10,31 @@ import { SQL_ANSWER_MAX_BYTES, SQL_ROWS_MAX, SQL_STILL, SQL_TOO_BIG, aloneIn, si
 
 /** @type {Map<string, DatabaseSync>} */
 const open = new Map();
+/** Each database's transaction left open, with the timer that keeps it. @type {Map<string, NodeJS.Timeout>} */
+const leftOpen = new Map();
+/**
+ * A transaction a page began and did not end is kept once nothing more comes: every statement after it, of any of the
+ * app's pages, runs inside it, was answered as done, and would go with this process.
+ * @param {string} file @param {number} ms
+ */
+function keepOpen(file, ms) {
+  clearTimeout(leftOpen.get(file));
+  leftOpen.delete(file);
+  const db = /** @type {any} */ (open.get(file));
+  if (!db?.isTransaction) return;
+  leftOpen.set(
+    file,
+    setTimeout(() => {
+      leftOpen.delete(file);
+      if (!db.isTransaction) return;
+      try {
+        db.exec("COMMIT");
+      } catch {
+        db.exec("ROLLBACK");
+      }
+    }, ms),
+  );
+}
 /** The statement running now may only read (a still preview's): the authorizer holds it to that, as it is read and run. */
 let reading = false;
 
@@ -93,6 +118,8 @@ process.on("message", (/** @type {any} */ m) => {
   if (m?.close) {
     const db = open.get(m.close);
     open.delete(m.close);
+    clearTimeout(leftOpen.get(m.close));
+    leftOpen.delete(m.close);
     try {
       db?.close();
     } catch {}
@@ -106,6 +133,7 @@ process.on("message", (/** @type {any} */ m) => {
   } catch (/** @type {any} */ e) {
     answer = { ok: false, error: m.readOnly === true && /not authorized|authorization denied/i.test(String(e?.message)) ? `${SQL_STILL}.` : sqlFailure(e?.message, m.maxMb) };
   }
+  keepOpen(m.file, m.openMs);
   process.send?.({ id: m.id, ...answer });
 });
 process.on("disconnect", () => process.exit(0));

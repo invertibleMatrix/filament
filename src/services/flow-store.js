@@ -9,6 +9,7 @@ import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 
 import { join } from "node:path";
 import { FLOW_LIMITS } from "../core/flow.js";
 import { boxFromTeam } from "../core/legacy-teams.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** A chat's id as a file's name: nothing but letters, digits, dashes and underscores. @param {string} chainId */
 const fileName = (chainId) => `${String(chainId).replace(/[^A-Za-z0-9_-]/g, "_")}.json`;
@@ -45,7 +46,12 @@ export function createFlowStore({ dir, log = () => {}, movedTeams = () => null }
             })
           : [];
       } catch (/** @type {any} */ e) {
-        if (e?.code !== "ENOENT") log("warn", `flows: ${id}'s flows could not be read (${e?.message || e}); it starts with none`);
+        if (e?.code !== "ENOENT") {
+          log("warn", `flows: ${id}'s flows could not be read (${e?.message || e}); it starts with none, and the file is kept beside it as .broken`);
+          try {
+            renameSync(join(dir, fileName(id)), join(dir, `${fileName(id)}.broken`));
+          } catch {}
+        }
       }
     held.set(id, flows);
     return flows;
@@ -61,7 +67,7 @@ export function createFlowStore({ dir, log = () => {}, movedTeams = () => null }
       if (!flows.length) return removeFileSync(file);
       // Whole or not at all: a stop mid-write leaves the last good file.
       writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, flows }), { flush: true });
-      renameSync(`${file}.tmp`, file);
+      replaceFileSync(`${file}.tmp`, file);
     } catch (/** @type {any} */ e) {
       log("warn", `flows: ${chainId}'s flows could not be written (${e?.message || e})`);
     }

@@ -23,6 +23,7 @@ import { PULL_LIMITS, movedKept, movedWords, pullFault, pullKept } from "../core
 import { ASKS_WORDS, SPACE_EFFORTS, runsOnOf, settingsChange, settingsIn } from "../core/space-settings.js";
 import { unnoticed } from "../core/notices.js";
 import { STORE_FILES, readStoreFile, setAsideIn } from "./store-files.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** The file of Settings › Space, every Space's defaults (the owner's of 11-04), beside the Spaces: its name is no project's. */
 const DEFAULTS_FILE = "_space-settings.json";
@@ -34,6 +35,8 @@ export const LATER_MAX_MS = 8 * 86_400_000;
 export const SPACE_BACK_MS = 30 * 86_400_000;
 /** How often Filament's own store removes, while it runs, the deleted Spaces whose 30 days are over. */
 export const SPACE_PRUNE_EVERY_MS = 6 * 3_600_000;
+/** How long after the disk refused a Space's change it is written again. */
+const SAVE_AGAIN_MS = 5000;
 /** What a Space of before is renamed to, set aside whole (`<project>.json.before-apps`); once its tasks came back, `-brought`. */
 export const SET_ASIDE = ".before-apps";
 /** The mark that the Spaces of before were set aside, so a Space made since never is. */
@@ -959,21 +962,58 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
     }
   }
 
-  /** Write a Space whole, then make it the store's, then say so. @param {string} project @param {SpaceDoc} next */
-  function commit(project, next) {
-    if (dir) {
-      mkdirSync(dir, { recursive: true });
-      const file = fileOf(project);
-      const tmp = `${file}.${process.pid}.tmp`;
+  /** The Spaces whose newest change is not on disk yet, each with the timer that writes it again. @type {Map<string, NodeJS.Timeout>} */
+  const unsaved = new Map();
+  /** A Space's file written whole. @param {string} project @param {SpaceDoc} doc */
+  function save(project, doc) {
+    if (!dir) return;
+    mkdirSync(dir, { recursive: true });
+    const file = fileOf(project);
+    const tmp = `${file}.${process.pid}.tmp`;
+    try {
+      writeFileSync(tmp, JSON.stringify(doc), { flush: true });
+      replaceFileSync(tmp, file);
+    } catch (e) {
+      tryRemoveFileSync(tmp);
+      throw e;
+    }
+    // A project's first file is one more in the folder.
+    if (filed && !filed.includes(`${project}.json`)) filed = null;
+    saved(project);
+  }
+  /** @param {string} project */
+  const saved = (project) => {
+    clearTimeout(unsaved.get(project));
+    unsaved.delete(project);
+  };
+  /** A Space's change the disk refused, written again in a while. @param {string} project @param {any} e */
+  function saveLater(project, e) {
+    if (!unsaved.has(project)) log("error", `spaces: ${project}'s newest change could not be written (${e?.message || e}); Filament holds it and tries again`);
+    clearTimeout(unsaved.get(project));
+    const timer = setTimeout(() => {
+      const doc = docs.get(project);
+      if (!doc) return void unsaved.delete(project);
       try {
-        writeFileSync(tmp, JSON.stringify(next), { flush: true });
-        renameSync(tmp, file);
-      } catch (e) {
-        tryRemoveFileSync(tmp);
-        throw e;
+        save(project, doc);
+        log("info", `spaces: ${project}'s change is written`);
+      } catch (/** @type {any} */ e2) {
+        saveLater(project, e2);
       }
-      // A project's first file is one more in the folder.
-      if (filed && !filed.includes(`${project}.json`)) filed = null;
+    }, SAVE_AGAIN_MS);
+    timer.unref?.();
+    unsaved.set(project, timer);
+  }
+
+  /**
+   * A Space's change made the store's, written whole and said. One the disk refuses stands all the same: what it tells of
+   * was done — a routine's run started, a draft sent — and would else be done again.
+   * @param {string} project @param {SpaceDoc} next
+   */
+  function commit(project, next) {
+    try {
+      save(project, next);
+    } catch (e) {
+      saveLater(project, e);
     }
     docs.set(project, next);
     above = null;
@@ -1275,9 +1315,18 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
   }
 
   const store = {
-    /** Its prune's clock stopped, as Filament stops. */
+    /** Its prune's clock stopped, as Filament stops, and what the disk had refused written once more. */
     stop() {
       if (pruning) clearInterval(pruning);
+      for (const id of [...unsaved.keys()]) {
+        const doc = docs.get(id);
+        try {
+          if (doc) save(id, doc);
+        } catch (/** @type {any} */ e) {
+          log("error", `spaces: ${id}'s newest change is lost: it could not be written (${e?.message || e})`);
+        }
+        saved(id);
+      }
     },
 
     /** @param {unknown} project */
@@ -1333,6 +1382,7 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
       if (doc.own) throw refused(409, "A Space of your own is deleted from its own menu: its ⋯ › Delete Space….");
       const at = now();
       if (dir) {
+        if (unsaved.has(id)) save(id, doc);
         renameSync(fileOf(id), `${fileOf(id)}.deleted-${at}`);
         filed = null;
       } else bin.set(id, { at, doc });
@@ -1505,6 +1555,7 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
     drop(project) {
       const id = idOf(project);
       const had = docs.has(id) || known().includes(id);
+      saved(id);
       docs.delete(id);
       dropped.add(id);
       above = null;
@@ -3152,7 +3203,7 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
           const tmp = `${pauseFile()}.${process.pid}.tmp`;
           try {
             writeFileSync(tmp, JSON.stringify({ since: next, ...(who ? { by: who } : {}) }), { flush: true });
-            renameSync(tmp, pauseFile());
+            replaceFileSync(tmp, pauseFile());
           } catch (e) {
             tryRemoveFileSync(tmp);
             throw e;
@@ -3186,7 +3237,7 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
         const tmp = `${file}.${process.pid}.tmp`;
         try {
           writeFileSync(tmp, JSON.stringify(got.settings), { flush: true });
-          renameSync(tmp, file);
+          replaceFileSync(tmp, file);
         } catch (e) {
           tryRemoveFileSync(tmp);
           throw e;

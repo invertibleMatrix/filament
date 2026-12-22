@@ -83,7 +83,7 @@ const turnsOf = (heard) => (heard?.events || []).flatMap((e) => (e.chain && e.of
  *   { ok: false, outside: string } | { ok: false, error: string }} Owned
  * @typedef {{
  *   spaces: import("../services/spaces.js").SpaceStore,
- *   sessions: { create: (o: any) => { id: string }, besideFacts: (id: string) => { busy: boolean, asking: boolean,
+ *   sessions: { create: (o: any) => { id: string }, besideFacts: (id: string) => { busy: boolean, asking: boolean, waits?: boolean,
  *     last: { n?: number, final: boolean, text: string, cut: boolean, failed: boolean, why: string, stopped: boolean } | null },
  *     wakeOf?: (id: string, n: number) => { text: string, watch: any } | null },
  *   mark: (chainId: string, meta: Record<string, unknown>) => void,
@@ -559,8 +559,9 @@ export function createRoutines({ spaces, sessions, mark, markTurn = () => {}, po
       spaces.routineEnded(project, r.id, { ...base, state: "failed", why: "its chat is gone" });
       return false;
     }
-    // A question or a permission waits for the person: the run goes on once they answer (case 9).
-    if (f.busy || f.asking) return true;
+    // A question or a permission waits for the person: the run goes on once they answer (case 9). So does one whose chat
+    // waits on work of its own (`waits`) — not a watcher's, whose turn in the person's chat is all of its run.
+    if (f.busy || f.asking || (f.waits && run.chain !== r.madeIn)) return true;
     // The connections' tools it acted through without asking were the run's (A2c): its chat keeps naming the routine,
     // and a message the person sends there after is judged as any chat's. A watcher's turn in the chat that proposed it
     // was no run of a chat of its own — a run's chat is new, never that one —: that chat stays the person's, whatever
@@ -873,7 +874,7 @@ export function createRoutines({ spaces, sessions, mark, markTurn = () => {}, po
         if (r.last?.state !== "running") return { r, live: null };
         try {
           const f = sessions.besideFacts(r.last.chain);
-          return { r, live: { busy: f.busy, asking: f.asking } };
+          return { r, live: { busy: f.busy || !!f.waits, asking: f.asking } };
         } catch {
           // Its chat is gone — deleted, its archive lost —: the run ends now, as its next time would end it, not "running"
           // until then with an Open that opens nothing (found by the Hunter on S6).

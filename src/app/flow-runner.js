@@ -702,7 +702,8 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
         })
         .catch((e) => {
           const now_ = find(ref);
-          if (!now_) return;
+          // Skipped or stopped while it started: it ended as that.
+          if (!now_ || now_.box.state !== "working") return;
           // The copy of the folder's uncommitted files failed, and the worktree went back with it: the box's card offers
           // Retry without them, which switches the flow's choice off while it still has no place.
           if (e?.bring === true && !now_.flow.place) now_.box.failedOn = "bring";
@@ -797,7 +798,7 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
     }
     if (!f) return null;
     const workers = (/** @type {any[]} */ (registry()?.list?.(chatId) || [])).filter((s) => s.status === "running").length;
-    const state = f.asking ? "asking" : f.busy || workers > 0 ? "working" : f.last?.final ? "done" : "stopped";
+    const state = f.asking ? "asking" : f.busy || f.waits || workers > 0 ? "working" : f.last?.final ? "done" : "stopped";
     return { state, f };
   }
 
@@ -1244,16 +1245,23 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
 
   // An orchestrator box's linked thread chat changed (`turn` / `ask` / sub-agent events, or legacy `beside`), and a
   // worker box's sub-agent moved (it may have its seat now).
+  /** @param {string} chatId */
+  const lookAt = (chatId) => {
+    if (!chatId || !boxChats.has(chatId)) return;
+    try {
+      chatLook(chatId);
+    } catch (/** @type {any} */ e) {
+      log("warn", `flows: an orchestrator box could not be looked at (${e?.message || e})`);
+    }
+  };
   const offs = [
+    // What a box's chat waited on ended with no turn of it: its stretch is over.
+    events.subscribe?.("compactions", (msg) => {
+      if (msg?.type === "stretch" && !msg.since) lookAt(String(msg.chainId || ""));
+    }),
     events.subscribe?.("turns", (msg) => {
-      const chatId = msg?.type === "beside" ? String(msg.id || "") : (msg?.type === "turn" || msg?.type === "ask") ? String(msg.chainId || "") : "";
-      if (chatId && boxChats.has(chatId)) {
-        try {
-          chatLook(chatId);
-        } catch (/** @type {any} */ e) {
-          log("warn", `flows: an orchestrator box could not be looked at (${e?.message || e})`);
-        }
-      }
+      const chatId = msg?.type === "beside" ? String(msg.id || "") : msg?.type === "turn" || msg?.type === "ask" || msg?.type === "come-back" ? String(msg.chainId || "") : "";
+      lookAt(chatId);
       // A chat's turn let go of it: the flow it drove In place follows how it ended (OA4).
       if (msg?.type === "turn" && !msg.holder) {
         try {

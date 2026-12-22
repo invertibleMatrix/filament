@@ -19,10 +19,11 @@ const refused = (status, message) => Object.assign(new Error(message), { status 
 /**
  * @typedef {{
  *   spaces: import("../services/spaces.js").SpaceStore,
- *   sessions: { create: (o: any) => { id: string }, besideFacts?: (id: string) => { busy: boolean, asking: boolean,
+ *   sessions: { create: (o: any) => { id: string }, besideFacts?: (id: string) => { busy: boolean, asking: boolean, waits?: boolean,
  *     last: { final: boolean, text: string, cut: boolean, failed: boolean, why: string, stopped: boolean } | null } },
  *   postTurn: (chainId: string, body: Record<string, unknown>) => Promise<{ status: number, body: any }>,
  *   mark?: (chainId: string, meta: Record<string, unknown>) => unknown,
+ *   asked?: (chainId: string) => { project: string, app: string, at: number, open?: boolean } | null,
  *   folderOf: (project: string) => string | null,
  *   nameOf?: (project: string) => string,
  *   problemOf?: (model: string) => string | null,
@@ -55,7 +56,7 @@ export const askRunTitle = (app, words) => {
 };
 
 /** @param {AsksDeps} deps */
-export function createSpaceAsks({ spaces, sessions, postTurn, mark, folderOf, nameOf = (p) => p, problemOf = () => null, chatModel, remove, log = () => {}, now = Date.now }) {
+export function createSpaceAsks({ spaces, sessions, postTurn, mark, asked = () => null, folderOf, nameOf = (p) => p, problemOf = () => null, chatModel, remove, log = () => {}, now = Date.now }) {
   /** The asks starting, by project and words: two presses start one. @type {Set<string>} */
   const starting = new Set();
   /**
@@ -71,7 +72,9 @@ export function createSpaceAsks({ spaces, sessions, postTurn, mark, folderOf, na
    * @param {string} chainId
    */
   function released(chainId) {
-    const run = running.get(chainId);
+    // One begun before Filament last started is known by its chat's mark: its turn, cut by the restart, went on or not.
+    const was = running.has(chainId) ? null : asked(chainId);
+    const run = running.get(chainId) ?? (was?.open ? { project: was.project, app: was.app, at: was.at, begun: true, early: false } : null);
     if (!run || !sessions.besideFacts) return;
     if (!run.begun) return void (run.early = true);
     /** @type {ReturnType<NonNullable<AsksDeps["sessions"]["besideFacts"]>>} */
@@ -82,8 +85,9 @@ export function createSpaceAsks({ spaces, sessions, postTurn, mark, folderOf, na
       running.delete(chainId);
       return;
     }
-    if (f.busy || f.asking) return;
+    if (f.busy || f.asking || f.waits) return;
     running.delete(chainId);
+    mark?.(chainId, { ask: { project: run.project, app: run.app, at: run.at } });
     const l = f.last;
     const text = l?.stopped ? `${run.app}'s ask was stopped before it ended.`
       : l?.final ? `${run.app}'s ask ran (${tookWords(now() - run.at)}): ${firstLine(l.text) || "it said nothing"}`
@@ -138,8 +142,8 @@ export function createSpaceAsks({ spaces, sessions, postTurn, mark, folderOf, na
         const run = { project, app, at: now(), begun: false, early: false };
         running.set(chat.id, run);
         // Its chat names the ask it runs (`meta.ask`): its first message is Filament's, an ask's run (core/turn-by.js),
-        // which the turn takes only in a chat so marked.
-        mark?.(chat.id, { ask: { project, app, at: run.at } });
+        // which the turn takes only in a chat so marked; `open` until its end is written.
+        mark?.(chat.id, { ask: { project, app, at: run.at, open: true } });
         /** @type {{ status: number, body: any }} */
         let res;
         try {

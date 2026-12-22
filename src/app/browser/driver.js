@@ -48,10 +48,10 @@ const remoteWords = (o) => {
 export const saidUrl = (u) => (/^http:\/\/[^/?#]+\.art\.localhost\.*(?::\d+)?\/~/i.test(u) ? u.replace(/^(http:\/\/[^/?#]+)\/~[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?=[/?#]|$)/, "$1") : u);
 
 /**
- * @param {{ cdp: Cdp, now?: () => number, capture?: Capture | null }} o  `capture`: the app's picture of the page; without
- *   it, Chrome's screenshot
+ * @param {{ cdp: Cdp, now?: () => number, capture?: Capture | null, byHand?: () => boolean }} o  `capture`: the app's picture
+ *   of the page; without it, Chrome's screenshot; `byHand`: whether the page is in the developer's hand
  */
-export function createDriver({ cdp, now = Date.now, capture = null }) {
+export function createDriver({ cdp, now = Date.now, capture = null, byHand = () => false }) {
   let url = "about:blank";
   let title = "";
   /** The page's size as it said it last (its window's inner size), or null before it said one. @type {{ width: number, height: number } | null} */
@@ -71,6 +71,8 @@ export function createDriver({ cdp, now = Date.now, capture = null }) {
   const net = new Map();
   /** What the page did that the next result says: a dialog answered, a file chooser refused. @type {string[]} */
   const said = [];
+  /** A dialog left to the developer, whose hand the page is in, is up. */
+  let theirs = false;
   /** The main frame's id, once known. @type {string} */
   let mainFrame = "";
   /** @type {Set<() => void>} */
@@ -83,6 +85,14 @@ export function createDriver({ cdp, now = Date.now, capture = null }) {
     consoleRing.push(l);
     if (consoleRing.length > RING) consoleRing.splice(0, consoleRing.length - RING);
   };
+
+  /** The page is the agent's again: a dialog the developer left up holds the page, so it is dismissed, and said. */
+  function handBack() {
+    if (!theirs) return;
+    theirs = false;
+    said.push("The page still showed a dialog as the developer gave it back; it was dismissed.");
+    void cdp("Page.handleJavaScriptDialog", { accept: false }).catch(() => {});
+  }
 
   /**
    * An event of the tab's page, as the app relays it.
@@ -114,12 +124,20 @@ export function createDriver({ cdp, now = Date.now, capture = null }) {
         loads++;
         break;
       case "Page.javascriptDialogOpening": {
+        // In the developer's hand it is theirs to answer.
+        if (byHand()) {
+          theirs = true;
+          break;
+        }
         // An alert is accepted; a confirm, a prompt and a "leave this page?" are dismissed — said in the next result.
         const accept = p.type === "alert";
         said.push(`The page showed ${p.type === "alert" ? "an alert" : p.type === "beforeunload" ? `a "leave this page?" question` : `a ${p.type}`}${p.message ? `: "${String(p.message).slice(0, 300)}"` : ""} — ${accept ? "accepted" : "dismissed"}.`);
         void cdp("Page.handleJavaScriptDialog", { accept }).catch(() => {});
         break;
       }
+      case "Page.javascriptDialogClosed":
+        theirs = false;
+        break;
       case "Page.fileChooserOpened":
         said.push("The page asked for a file to upload: uploads are not the browser's yet, so nothing was chosen.");
         break;
@@ -457,6 +475,7 @@ export function createDriver({ cdp, now = Date.now, capture = null }) {
 
   return {
     feed,
+    handBack,
     enable,
     where,
     navigate,

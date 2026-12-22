@@ -1059,6 +1059,23 @@ describe("a team box's chat stopped or failed, and a team box sent back", () => 
     assert.match(w.sub("skeptic").spec.prompt, /BUILT, TESTED/);
   });
 
+  test("an orchestrator box whose chat waits on its own work is still at work: done as that ends, with or without a turn", async () => {
+    const w = world();
+    const f = started(w, plain([[teamBox("builders", "Build it.")], [ask("skeptic", "Gate.", { gate: true })]]));
+    await settled();
+    const box = () => boxNamed(w, f.id, "Orchestrator");
+    const said = (/** @type {number} */ n, /** @type {string} */ text, waits = false) =>
+      (w.facts.t1 = { busy: false, asking: false, waits, last: { n, final: true, text, cut: false, failed: false, why: "", stopped: false } });
+    said(1, "The build runs in the background.", true);
+    w.events.publish("turns", { type: "turn", chainId: "t1", holder: null });
+    await settled();
+    assert.equal(box().state, "working");
+    said(1, "The build runs in the background.");
+    w.events.publish("compactions", { type: "stretch", chainId: "t1", since: null });
+    await settled();
+    assert.deepEqual([box().state, box().result?.text], ["done", "The build runs in the background."]);
+  });
+
   // (fails before: yes — the review of 54f63529f, i1: the chat refused the line while its lead's question waited for the
   // person, and the box failed with the line lost)
   test("an orchestrator box sent back while it asks the person: the box waits with its chat, and its line goes once the answer's turn ends — never the answer's reply as its result", async () => {
@@ -1466,6 +1483,21 @@ describe("the flows hunt of 10-23: one worktree a flow, the steps whole, a chat 
     assert.equal(w.fired[1].cwd, MADE.cwd);
     assert.deepEqual(w.runner.get("c1", f.id).place, MADE);
     assert.deepEqual([boxNamed(w, f.id, "Orchestrator").state, w.stopped], ["skipped", ["t1"]], "the skipped box stops once it started");
+  });
+
+  test("an orchestrator box skipped while it starts stays skipped where that start fails", async () => {
+    const w = world({ withPlaces: true });
+    w.ownPlace = tree;
+    let fail = () => {};
+    w.fireWait = new Promise((_, no) => (fail = () => no(new Error("the model said no"))));
+    const f = started(w, WRITERS);
+    await settled();
+    w.runner.box("c1", f.id, boxNamed(w, f.id, "Orchestrator").id, "skip");
+    w.fireWait.catch(() => {});
+    fail();
+    w.fireWait = null;
+    await settled();
+    assert.deepEqual([boxNamed(w, f.id, "Orchestrator").state, boxNamed(w, f.id, "Orchestrator").error], ["skipped", null]);
   });
 
   // (fails before: yes — a box's Stop while its orchestrator started found no run to stop, and it went on working)

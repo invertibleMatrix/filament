@@ -83,7 +83,7 @@ const tooDeep = (from) =>
 /**
  * @param {{
  *   sessions: { create: (args: any) => any, launchInfo: (id: string) => any, settingsOf: (id: string) => any, folderProject: (cwd: string) => { home: string, projectId: string, known: boolean },
- *     besideFacts: (id: string) => { busy: boolean, asking?: boolean, last: { text: string, why: string, failed?: boolean, stopped?: boolean, endedAt?: number | null } | null } },
+ *     besideFacts: (id: string) => { busy: boolean, asking?: boolean, waits?: boolean, last: { text: string, why: string, failed?: boolean, stopped?: boolean, endedAt?: number | null } | null } },
  *   archive: () => any,
  *   worktreeSets?: () => ReturnType<typeof import("./worktree-sets.js").createWorktreeSets>,
  *   registry: () => any,
@@ -406,7 +406,7 @@ export function createThreads(deps) {
       log("warn", `threads: ${id}'s first reply could not be read (${e?.message || e})`);
       return;
     }
-    if (f.busy || f.asking || !f.last) return;
+    if (f.busy || f.asking || f.waits || !f.last) return;
     const l = f.last;
     if (!l.text && !l.failed && !l.stopped && !l.endedAt) return;
     notifyNow(id, l.text ? replyLetter(id, l.text) : noReply(l.why || (l.stopped ? "it was stopped" : "")));
@@ -434,7 +434,7 @@ export function createThreads(deps) {
       log("warn", `threads: ${id}'s first reply could not be read (${e?.message || e})`);
       return true;
     }
-    if (f.busy || f.asking || !f.last) return true;
+    if (f.busy || f.asking || f.waits || !f.last) return true;
     const l = f.last;
     if (!l.text && !l.failed && !l.stopped && !l.endedAt) return true;
     const title = String(deps.archive().getChain?.(id)?.title || "") || "untitled";

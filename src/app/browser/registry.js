@@ -388,7 +388,7 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
       drove: 0,
       size: pageSize(size.width, size.height),
       fit: false,
-      driver: createDriver({ cdp: (method, params = {}) => host.call("cdp", { tab: id, method, params }, { host: at }), capture: (size) => host.call("capture", { tab: id, ...size }, { host: at }), now }),
+      driver: createDriver({ byHand: () => !!b.taken && at !== HEADLESS, cdp: (method, params = {}) => host.call("cdp", { tab: id, method, params }, { host: at }), capture: (size) => host.call("capture", { tab: id, ...size }, { host: at }), now }),
     };
     b.tabs.push(t);
     tabChat.set(id, b.chain);
@@ -414,6 +414,15 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
     return spare;
   }
 
+  /** `p`, or the call's stop where it comes first; `p` runs on. @template T @param {Promise<T>} p @param {AbortSignal | null} signal @returns {Promise<T>} */
+  const unlessStopped = (p, signal) =>
+    new Promise((resolve, reject) => {
+      const stop = () => reject(new Error("stopped"));
+      if (signal?.aborted) stop();
+      signal?.addEventListener("abort", stop, { once: true });
+      p.then(resolve, reject).finally(() => signal?.removeEventListener("abort", stop));
+    });
+
   /**
    * A new tab of an agent's, opened at its size on the host the chat's new page goes to now (host.js `choose`) and
    * taking its commands; its shown tab. `id`: a page's that went with its host, opened again under it.
@@ -426,9 +435,11 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
     const spare = roomFor(b, s);
     // The room is this tab's from now: it counts among the chat's before its host has opened it.
     const t = newTab(b, s, at, id, size || PAGE_SIZE);
+    /** @type {Promise<any>} */
+    let opening = Promise.resolve();
     try {
       if (spare) await host.call("close", { tab: spare.id }, { host: spare.host }).catch(() => {});
-      await host.call("open", { tab: t.id, ...t.size }, { signal, host: at });
+      await unlessStopped((opening = host.call("open", { tab: t.id, ...t.size }, { host: at })), signal);
       if (size?.fit) await sized(t, { fit: true });
       await t.driver.enable();
     } catch (e) {
@@ -436,6 +447,11 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
       tabChat.delete(t.id);
       // A new tab whose host went as it opened was never a page of the agent's: nothing of it is opened again.
       if (id === undefined) s.away = s.away.filter((x) => x.id !== t.id);
+      // Its host may open it all the same, once stopped or late: closed there then, unless it was opened anew under its id.
+      void opening
+        .catch(() => {})
+        .then(() => tabChat.has(t.id) || host.call("close", { tab: t.id }, { host: at }))
+        .catch(() => {});
       throw e;
     }
     s.active = t.id;
@@ -1153,6 +1169,8 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
         return { ok: true };
       }
       if (act === "give") {
+        // By hand, it ends a take by hand alone: one held from the bar stays.
+        if (p.hand === true && !b.taken?.hand) return { ok: true };
         if (b.taken) {
           const ms = now() - b.taken.at;
           tellAll(
@@ -1164,6 +1182,7 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
         }
         const had = !!b.taken;
         b.taken = null;
+        for (const t of b.tabs) t.driver.handBack();
         letGo(b);
         if (had) tell(b);
         return { ok: true };

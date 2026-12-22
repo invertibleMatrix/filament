@@ -18,6 +18,8 @@ export const SQL_TIMEOUT_MS = 10_000;
  * machine, it took 0.5-2 s beside 40 busy processes on 32 cores (measured on Node 24).
  */
 export const SQL_START_MS = 30_000;
+/** How long a transaction an app's page left open waits for its next statement before it is kept. */
+export const SQL_OPEN_MS = 5000;
 /** An app's database's cap, in MB: a write past it is refused. */
 export const SQL_DB_MAX_MB = 1024;
 /** An answer's most bytes, as near as its values say: one past it is refused, never carried through Filament's own process. */

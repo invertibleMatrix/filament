@@ -116,6 +116,8 @@ const onNow = (turn) => turn.runsNow?.() || { model: turn.model, thinking: turn.
 const NO_MEMORY = "memory is off for this session, so no thread of it can go on the graph";
 /** How long a merge pass the session could not keep waits before it is tried again, the first time (`mergeLater`). */
 export const MERGE_RETRY_MS = 2000;
+/** What a close's run of its checks is held under, followed by when the graph closed: two graphs closed in a row each have theirs. */
+const CLOSE_KEY = "close:";
 /** How many times a merge pass the session could not keep is tried again before its turn's waits go. */
 const MERGE_TRIES = 5;
 
@@ -228,7 +230,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
   /** The running turns' waits on their sessions' graphs. @type {Map<string, Set<() => void>>} */
   const waiting = new Map();
   /**
-   * The checks Filament runs for a session now (V2-1): a task of the planner's own by its id, the close's as "close" —
+   * The checks Filament runs for a session now (V2-1): a task of the planner's own by its id, a close's as `close:<when>` —
    * each with its abort, whose reason is the words a cut one's verdict says. @type {Map<string, Map<string, AbortController>>}
    */
   const checks = new Map();
@@ -274,6 +276,21 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
   const soloChains = new Set();
   /** The sessions whose merge pass could not keep its end, by session: how often in a row, and the try to come (`mergeLater`). @type {Map<string, { n: number, timer: ReturnType<typeof setTimeout> }>} */
   const retried = new Map();
+  /** The tries to come of what ended and could not be kept (`endAgain`). @type {Set<ReturnType<typeof setTimeout>>} */
+  const endsAgain = new Set();
+  /**
+   * What ended — a sub-agent, a check, a command — where the session could not be written: tried again a while after,
+   * longer each time, until it is kept. Its task would else wait for that end for good. @param {(n: number) => void} end @param {number} n
+   */
+  const endAgain = (end, n) => {
+    if (stopping) return;
+    const timer = setTimeout(() => {
+      endsAgain.delete(timer);
+      end(n + 1);
+    }, mergeRetryMs * Math.min(n, 6));
+    timer.unref?.();
+    endsAgain.add(timer);
+  };
   /**
    * The side-by-side card that stands in each session, by session (the plan of 11-14): its `at`, and the timer that
    * answers it at its deadline (`armCard`). @type {Map<string, { at: number, timer: ReturnType<typeof setTimeout> }>}
@@ -1092,13 +1109,16 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
           if (why !== "drop") {
             /** @type {import("../../core/task-graph.js").CommandOutcome} */
             const outcome = why === "shutdown" ? { ran: false, words: "Filament stopped as it ran it" } : out.ran ? { ran: true, runs: out.runs, of: out.of, lanes: out.lanes, ms: out.ms, cut: why === "stop" ? "developer" : null } : out;
-            const g = get(chainId);
-            const r = g && commandEnded(g, id, outcome, now());
-            const kept = r && keep(chainId, r.graph, g);
-            if (kept) {
+            const end = (n = 1) => {
+              const g = get(chainId);
+              const r = g && commandEnded(g, id, outcome, now());
+              const kept = r && keep(chainId, r.graph, g);
+              if (r && !kept) return endAgain(end, n);
+              if (!kept) return;
               dispatch(chainId);
               tell(chainId, get(chainId) || kept, id, false, undefined, { wake: "batch", about: "command" });
-            }
+            };
+            end();
           }
         } catch (/** @type {any} */ e) {
           log("warn", `task graph of ${chainId}: ${id}'s runs were not kept (${e?.message || e})`);
@@ -1358,10 +1378,12 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
   const verify = (chainId, id) => {
     const t = get(chainId)?.tasks.find((x) => x.id === id);
     if (!t || t.state !== "checking") return;
-    runCheck(chainId, id, [...(t.check || [])], { id: `check-${id}`, all: false }, (outcome, cut) => {
+    /** @param {import("../../core/task-graph.js").CheckOutcome} outcome @param {string | null} cut */
+    const end = (outcome, cut, n = 1) => {
       const g = get(chainId);
       const r = g && checked(g, id, outcome, now(), cut ?? undefined);
       const kept = r && keep(chainId, r.graph, g);
+      if (r && !kept) return endAgain((next) => end(outcome, cut, next), n);
       if (!kept) return;
       const v = taskOf(kept, id).verdict;
       if (v?.kind === "passed") registry.guard(chainId, v.runs.map((x) => x.command));
@@ -1370,7 +1392,8 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
       // a check outlives the turn that marked its task done — a coding agent's turn holds for none of it — and its
       // verdict, told with the next message alone, left the chat idle with its next task ready until the person came back.
       tell(chainId, get(chainId) || kept, id, false, undefined, { wake: "now", about: "check" });
-    });
+    };
+    runCheck(chainId, id, [...(t.check || [])], { id: `check-${id}`, all: false }, end);
   };
   /**
    * A graph just closed (`g`; the session's, by default): each distinct check of its done tasks runs once more on the
@@ -1383,7 +1406,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
     if (!g?.closed || !runs.length) return;
     const shut = g;
     const at = g.closed.at;
-    runCheck(chainId, "close", runs.map((r) => r.command), { id: "check-close", all: true }, (outcome) => {
+    runCheck(chainId, `${CLOSE_KEY}${at}`, runs.map((r) => r.command), { id: "check-close", all: true }, (outcome) => {
       const now_ = get(chainId);
       const same = !!now_?.closed && now_.closed.at === at;
       const kept = same ? keep(chainId, closeChecked(/** @type {Graph} */ (now_), outcome, now()), now_) : closeChecked(shut, outcome, now());
@@ -1403,7 +1426,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
     if (!after) return;
     const mine = checks.get(chainId);
     for (const [key, abort] of mine || [])
-      if (key !== "close" && after.tasks.find((t) => t.id === key)?.state !== "checking") abort.abort("the close took it");
+      if (!key.startsWith(CLOSE_KEY) && after.tasks.find((t) => t.id === key)?.state !== "checking") abort.abort("the close took it");
     if (closed) closeRun(chainId, closed);
     if (after.closed && !before?.closed) closeRun(chainId);
     else for (const id of checkingIds(after)) verify(chainId, id);
@@ -2336,12 +2359,13 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
      * has started, so its words say how the graph stands, the planner woken by it where another task waits on it, else
      * once the graph's workers are done (`tell`'s "batch"). A step of the task's review is told only when the developer stopped it: the rest
      * go on by themselves, and what they spent rides the task's end.
-     * @param {{ chainId: string, task: GraphTaskEnd | null }} o
+     * @param {{ chainId: string, task: GraphTaskEnd | null }} o @param {number} [tries]
      */
-    ended({ chainId, task }) {
+    ended({ chainId, task }, tries = 1) {
       const g = task ? get(chainId) : null;
       const r = g && task ? (task.review ? reviewEnded(g, task.id, task, now()) : taskEnded(g, task.id, task, now())) : null;
       const kept = r ? keep(chainId, r.graph, g) : null;
+      if (r && !kept) endAgain((n) => runner.ended({ chainId, task }, n), tries);
       if (kept && task) {
         const k = key(chainId, task.id);
         spends.set(k, [...(spends.get(k) || []), { agent: task.agent, exchange: task.exchange, spentUsd: task.spentUsd, toolCalls: task.toolCalls, roundIds: task.roundIds, launchedBy: task.launchedBy }]);
@@ -2407,6 +2431,8 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
       // A merge pass that could not keep its end is tried again no more: a restart fails what it left merging (G2-9).
       for (const r of retried.values()) clearTimeout(r.timer);
       retried.clear();
+      for (const t of endsAgain) clearTimeout(t);
+      endsAgain.clear();
       // A card answers itself no more: it is kept with its deadline, which the next start sets again (`reconcile`).
       for (const chainId of [...cardTimers.keys()]) disarmCard(chainId);
       unhear?.();

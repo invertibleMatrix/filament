@@ -101,6 +101,25 @@ describe("an app's database, in its process apart", () => {
     }
   });
 
+  test("a transaction its page never ended is kept, with every statement answered in it; one it rolls back in time is not", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "filament-app-sql-open-"));
+    const sql = createAppSql({ dataDir, openMs: 300, idleMs: 700 });
+    try {
+      await sql.run("open-ab12", "CREATE TABLE t (x)");
+      await sql.run("open-ab12", "BEGIN");
+      await sql.run("open-ab12", "INSERT INTO t VALUES (1)");
+      await sql.run("open-ab12", "ROLLBACK");
+      await sql.run("open-ab12", "BEGIN");
+      await sql.run("open-ab12", "INSERT INTO t VALUES (2)");
+      // Past the transaction's wait, then past the process's.
+      await new Promise((r) => setTimeout(r, 1500));
+      assert.deepEqual(/** @type {any} */ (await sql.run("open-ab12", "SELECT x FROM t")).rows, [{ x: 2 }]);
+    } finally {
+      await sql.stop();
+      await removeDirs(dataDir);
+    }
+  });
+
   // (fails before: yes — the same)
   test("what its SQL reaches: one statement, its own file — no ATTACH, no copy elsewhere, no PRAGMA that changes it, no extension; rows past the most said", async () => {
     const w = world();

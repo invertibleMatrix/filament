@@ -54,6 +54,36 @@ export function followRecord(el, name, ok, failed) {
 /** @type {Set<(p: Published) => void>} */
 const hearers = new Set();
 let wired = false;
+/** One hearer's failure is said, never allowed to keep the others from the version. @param {Published} p */
+const tell = (p) => {
+  for (const f of [...hearers])
+    try {
+      f(p);
+    } catch (e) {
+      console.error(e);
+    }
+};
+
+/**
+ * The events stream came back: what was published or changed while it was away was never said, so each artifact this
+ * page has read is read again, and one that moved is told as the stream would have.
+ */
+export async function artifactsAgain() {
+  for (const [name, was] of [...records]) {
+    const before = await was.catch(() => null);
+    if (!before || records.get(name) !== was) continue;
+    records.delete(name);
+    try {
+      const now = await artifactRecord(name);
+      const v = now.versions.length;
+      if (v !== before.versions.length) tell({ name, v, title: now.title, change: "" });
+      else if (JSON.stringify(now) !== JSON.stringify(before)) tell({ name, v: 0, title: now.title, change: "renamed" });
+    } catch (/** @type {any} */ e) {
+      if (e?.status === 404) tell({ name, v: 0, title: before.title, change: "deleted" });
+    }
+  }
+}
+
 /**
  * Hear each version published and each change the developer made, of any artifact; returns the unsubscribe.
  * @param {(p: Published) => void} fn
@@ -67,13 +97,7 @@ export function onPublished(fn) {
       const change = m.change === "renamed" || m.change === "pinned" || m.change === "deleted" || m.change === "data" ? m.change : "";
       /** @type {Published} */
       const p = { name: m.name, v: Number(m.v) || 0, title: String(m.title || ""), change };
-      // One hearer's failure is said, never allowed to keep the others from the version.
-      for (const f of [...hearers])
-        try {
-          f(p);
-        } catch (e) {
-          console.error(e);
-        }
+      tell(p);
     });
   }
   hearers.add(fn);

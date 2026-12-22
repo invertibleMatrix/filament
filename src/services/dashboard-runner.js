@@ -54,6 +54,8 @@ import { CUT_WORDS } from "./app-runs.js";
 
 /** How long after Filament starts the kept watches take their first look. */
 export const WATCH_FIRST_MS = 10_000;
+/** The longest one timer waits. */
+const TIMER_MOST_MS = 2 ** 31 - 1;
 /** How much of what a button said its run's answer carries whole, for Hand to an agent… (S5d): its last characters. */
 const HAND_OUTPUT_CHARS = 2000;
 /** How many runs of its buttons a dashboard or an app keeps, and how much of what each said. */
@@ -524,12 +526,14 @@ export function createDashboardRunner({ spaces, artifacts, folderOf, projectOfCh
     for (const t of timers) clearTimeout(t);
     timers.clear();
   };
-  /** @param {() => void} fn @param {number} ms */
+  /** A wait past what one timer holds (24.8 days) goes on in another. @param {() => void} fn @param {number} ms */
   const later = (fn, ms) => {
+    const now_ = Math.min(ms, TIMER_MOST_MS);
     const t = setTimeout(() => {
       timers.delete(t);
-      fn();
-    }, ms);
+      if (ms > now_) later(fn, ms - now_);
+      else fn();
+    }, now_);
     t.unref?.();
     timers.add(t);
   };

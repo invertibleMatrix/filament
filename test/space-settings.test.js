@@ -208,7 +208,11 @@ describe("an app's ask run here, in the background", () => {
     /** Each chat's facts, as the test sets them. @type {Map<string, any>} */
     const facts = new Map();
     const clock = { at: 1_000_000 };
-    const asks = createSpaceAsks({
+    /** @type {Map<string, any>} */
+    const marks = new Map();
+    const make = () => createSpaceAsks({
+      mark: (id, meta) => void marks.set(id, { ...marks.get(id), ...meta }),
+      asked: (id) => marks.get(id)?.ask ?? null,
       spaces: store,
       now: () => clock.at,
       sessions: {
@@ -225,7 +229,8 @@ describe("an app's ask run here, in the background", () => {
       problemOf: (m) => o.problems?.[m] || null,
       remove: async (id) => void removed.push(id),
     });
-    return { store, asks, created, posted, removed, facts, clock };
+    const asks = make();
+    return { store, asks, again: make, created, posted, removed, facts, clock };
   };
 
   test("its end, as its turn lets go: what it answered in What happened, once; a failure says why; one waiting for the person goes on", async () => {
@@ -237,6 +242,9 @@ describe("an app's ask run here, in the background", () => {
     w.facts.set(chain, { busy: false, asking: true, last: null });
     w.asks.released(chain);
     assert.ok(!w.store.get("p1").log.some((e) => e.text.startsWith("Extra Life HQ's ask ran")), "waiting for the person: it goes on");
+    w.facts.set(chain, { busy: false, asking: false, waits: true, last: { final: true, text: "I wait for the build.", cut: false, failed: false, why: "", stopped: false } });
+    w.asks.released(chain);
+    assert.ok(!w.store.get("p1").log.some((e) => e.text.startsWith("Extra Life HQ's ask ran")), "waiting on its own work: it goes on");
     w.clock.at += 41_000;
     w.facts.set(chain, { busy: false, asking: false, last: { final: true, text: "## Saved: a quiet Tuesday — 12 commits\n\nThemes…", cut: false, failed: false, why: "", stopped: false } });
     w.asks.released(chain);
@@ -249,6 +257,21 @@ describe("an app's ask run here, in the background", () => {
     w.facts.set(second.chain, { busy: false, asking: false, last: { final: false, text: "", cut: false, failed: true, why: "the upstream refused the key", stopped: false } });
     w.asks.released(second.chain);
     assert.equal(w.store.get("p1").log.at(-1)?.text, "Extra Life HQ's ask failed: the upstream refused the key");
+  });
+
+  test("an ask under way as Filament stopped is told once its turn ends after the start, and only once", async () => {
+    const w = asksOf();
+    w.store.setSettings("p1", { model: "space-m" });
+    const { chain } = await w.asks.run("p1", { words: "Summarize the day.", app: "Extra Life HQ" });
+    const after = w.again();
+    after.released(chain);
+    assert.ok(!w.store.get("p1").log.some((e) => e.text.startsWith("Extra Life HQ's ask ran")), "still at work");
+    w.facts.set(chain, { busy: false, asking: false, last: { final: true, text: "Saved.", cut: false, failed: false, why: "", stopped: false } });
+    after.released(chain);
+    assert.match(String(w.store.get("p1").log.at(-1)?.text), /^Extra Life HQ's ask ran \(.*\): Saved\.$/);
+    const lines = w.store.get("p1").log.length;
+    w.again().released(chain);
+    assert.equal(w.store.get("p1").log.length, lines);
   });
 
   // (fails before: yes — found by the review of 11-04: a turn refused as it started let go first, its failure written

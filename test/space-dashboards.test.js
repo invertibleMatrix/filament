@@ -603,6 +603,21 @@ describe("the runner: drafts, Keep, reads and watches", () => {
     assert.equal(w.ran.length, ran);
   });
 
+  test("a watch that looks once a month waits, and does not look without end", async () => {
+    const w = worldOf();
+    w.publish({ type: "dashboard", title: "Deploys", ...DEPLOYS, watch: [{ ...DEPLOYS.watch[0], every: "720h" }] });
+    w.runner.keep("p1", "deploys-ab12", 1);
+    let looks = 0;
+    const { watchSaw } = w.spaces;
+    w.spaces.watchSaw = (/** @type {any[]} */ ...a) => (looks++, /** @type {any} */ (watchSaw)(...a));
+    const one = createDashboardRunner({ ...w.deps, firstMs: 1 });
+    one.start();
+    await until(() => looks > 0, "the first look");
+    await new Promise((r) => setTimeout(r, 60));
+    one.stop();
+    assert.equal(looks, 1);
+  });
+
   // (fails before: yes — there was no Pause all, and no list of the watches)
   test("Pause all (HarnessV4_Space_Plan S6-D4): no watch looks while it is on, and the list of watches has no next look; off, they look again", async () => {
     const w = worldOf();

@@ -746,6 +746,14 @@ export function renderBrowser(body, ctx) {
     screens?.disconnect();
     sizes?.disconnect();
     unhear?.();
+    // Left with the page in the developer's hand: the app's word that it is over still gives it back.
+    if (hand || (st?.taken && st?.hand)) {
+      const off = bridge?.onHand?.((/** @type {any} */ m) => {
+        if (m?.state !== "over") return;
+        off?.();
+        void call(path, { method: "POST", body: { act: "give", hand: true } }).catch(() => {});
+      });
+    }
     if (moveTimer) clearTimeout(moveTimer);
     const w = watching;
     watching = null;

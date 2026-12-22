@@ -13,7 +13,7 @@ import { mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SQL_DB_MAX_MB, SQL_DIR, SQL_START_MS, SQL_TIMEOUT_MS, SQL_WAITING_MAX, sqlRefusal } from "../core/app-sql.js";
+import { SQL_DB_MAX_MB, SQL_DIR, SQL_OPEN_MS, SQL_START_MS, SQL_TIMEOUT_MS, SQL_WAITING_MAX, sqlRefusal } from "../core/app-sql.js";
 import { isArtifactName } from "../core/artifacts.js";
 
 const CHILD = fileURLToPath(new URL("./app-sql-child.js", import.meta.url));
@@ -43,14 +43,14 @@ export const sqlEnvOf = (tmp) => {
  */
 
 /**
- * @param {{ dataDir: string, timeoutMs?: number, startMs?: number, maxMb?: number, idleMs?: number, log?: (line: string) => void,
+ * @param {{ dataDir: string, timeoutMs?: number, startMs?: number, maxMb?: number, idleMs?: number, openMs?: number, log?: (line: string) => void,
  *   removeTree?: (path: string, o?: { tries?: number, delayMs?: number }) => Promise<void> }} o
  *   `timeoutMs`: one statement's time; `startMs`: the longest an app's process may take to come ready; `maxMb`: each
- *   database's cap; `idleMs`: how long an app's process waits for its next; `removeTree`: how a folder is deleted,
+ *   database's cap; `idleMs`: how long an app's process waits for its next; `openMs`: how long a transaction does; `removeTree`: how a folder is deleted,
  *   tried again while a file in it is held (server.js gives files/remove-tree.js, one try where none is given)
  * @returns {AppSql}
  */
-export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, startMs = SQL_START_MS, maxMb = SQL_DB_MAX_MB, idleMs = 60_000, log = () => {}, removeTree = (p) => removeOnce(p) }) {
+export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, startMs = SQL_START_MS, maxMb = SQL_DB_MAX_MB, idleMs = 60_000, openMs = SQL_OPEN_MS, log = () => {}, removeTree = (p) => removeOnce(p) }) {
   const dir = join(dataDir, SQL_DIR);
   /** @type {Map<string, Lane>} */
   const lanes = new Map();
@@ -195,7 +195,7 @@ export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, startMs = SQ
       // A page that sends without waiting is told so, rather than held in memory behind its own statements.
       if (l.queued >= SQL_WAITING_MAX) return Promise.resolve({ ok: false, error: `Not run: ${SQL_WAITING_MAX} statements wait their turn already. Await each before sending the next.` });
       l.queued++;
-      return inTurn(l, () => ask(l, { file: fileOf(name), sql, params: params ?? null, maxMb, ...(readOnly ? { readOnly } : {}) })).finally(() => l.queued--);
+      return inTurn(l, () => ask(l, { file: fileOf(name), sql, params: params ?? null, maxMb, openMs, ...(readOnly ? { readOnly } : {}) })).finally(() => l.queued--);
     },
     async drop(name) {
       if (!isArtifactName(name)) return;

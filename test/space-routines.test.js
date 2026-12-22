@@ -644,6 +644,10 @@ describe("the runner", () => {
     w.facts.set("run1", { busy: false, asking: true, last: null });
     w.routines.released("run1");
     assert.equal(w.r1().last?.state, "running");
+    // Its agent waits on work of its own: it still runs.
+    w.facts.set("run1", { busy: false, asking: false, waits: true, last: { final: true, text: "I started the build and wait for it.", cut: false, failed: false, why: "", stopped: false } });
+    w.routines.released("run1");
+    assert.deepEqual([w.r1().last?.state, w.routines.live("p1")[0].live?.busy], ["running", true]);
     w.clock.at = at(MON, 9) + 41_000;
     w.answered("run1", "## 3 PRs wait for you\n\n- #412 …");
     w.routines.released("run1");

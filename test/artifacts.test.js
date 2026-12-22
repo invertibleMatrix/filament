@@ -630,6 +630,17 @@ describe("the store keeps every version whole (AF-D5)", () => {
     assert.deepEqual(madeIn(null, "c1"), [], "no store: none");
   });
 
+  test("an older version read is no read of the newest: a publish over it is still refused", () => {
+    const { store } = storeOf(["k3f9"]);
+    const name = /** @type {any} */ (store.publish({ title: "Plan", files: files({ "index.html": "v1" }), by: maker("c1"), who: "c1" })).artifact.name;
+    store.publish({ name, files: files({ "index.html": "v2" }), by: maker("c1"), who: "c1" });
+    const at = atOf({ chain: "c2" });
+    assert.equal(/** @type {any} */ (artifactCall({ action: "read", id: name, version: 1 }, at, store)).ok, true);
+    assert.deepEqual(store.get(name)?.seen, { c1: 2 });
+    assert.equal(/** @type {any} */ (artifactCall({ action: "read", id: name }, at, store)).ok, true);
+    assert.deepEqual(store.get(name)?.seen, { c1: 2, c2: 2 });
+  });
+
   // (fails before: yes — nothing named what a helper published once Filament had let the helper go)
   test("what a session's helpers published: each artifact once for each helper and exchange, at that exchange's newest version, the first made first (AFC-100)", () => {
     const { store } = storeOf(["k3f9", "q7w2"]);
