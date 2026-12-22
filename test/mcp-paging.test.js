@@ -275,6 +275,24 @@ test("Bash: the tail survives, and the exit code can never be pushed out of the 
   assert.match(out, /Narrow the command, or redirect it to a file/, "and it is told how to get the rest");
 });
 
+test("Bash: the turn's stop stops the command, and one stopped before it starts runs nothing", async () => {
+  /** @type {any[]} */
+  const terms = [];
+  const slow = {
+    runTerminal: (/** @type {any} */ _p, /** @type {any} */ term) => (terms.push(term), new Promise((r) => (term.end = r))),
+    kill: async (/** @type {any} */ term) => ((term.exit = { exitCode: null, signal: "SIGKILL" }), term.end()),
+  };
+  const srv = new McpToolServer({ bridge: { askClient: async () => "", permitLocal: async () => null }, hands: slow });
+  const stop = new AbortController();
+  const going = srv.call("Bash", { command: "sleep 600" }, ctx({}), {}, null, stop.signal);
+  await new Promise((r) => setImmediate(r));
+  stop.abort();
+  await going;
+  assert.equal(terms[0].exit.signal, "SIGKILL");
+  await assert.rejects(srv.call("Bash", { command: "sleep 600" }, ctx({}), {}, null, stop.signal), /stopped before the command started/);
+  assert.equal(terms.length, 1);
+});
+
 test("Bash: the exit code survives a CHARACTER ceiling too, not just a line cap", async () => {
   // The line-cap case is the easy one. Here every line is long, so the character ceiling is what bites — and the
   // property that matters is unchanged: the exit code is appended after the cut, so no amount of output can push the

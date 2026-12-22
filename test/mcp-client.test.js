@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import childProcess, { spawn } from "node:child_process";
 import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { EventEmitter } from "node:events";
+import { createServer } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { copyFileSync, mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -626,6 +627,62 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
     });
     await assert.rejects(connectMcp({ name: "ghost", command: "no-such-binary-filament-xyz" }, { cwd: dir, timeoutMs: 5000 }), /MCP server ghost (could not start|exited)/);
     await assert.rejects(connectMcp({ name: "mute", command: NODE, args: ["-e", "setTimeout(()=>{}, 5000)"] }, { cwd: dir, timeoutMs: 400 }), /mute: initialize did not answer within 0 s/);
+  });
+
+  /** A server that hands out sessions and keeps a stream of its own; one it `forgot` is answered with a 400. */
+  const sessionServer = async () => {
+    const state = { forgot: false, gets: 0, refuse: /** @type {number[]} */ ([]) };
+    const server = createServer(async (req, res) => {
+      const json = (/** @type {number} */ status, /** @type {any} */ body, more = {}) => res.writeHead(status, { "content-type": "application/json", ...more }).end(JSON.stringify(body));
+      if (req.method === "GET") {
+        state.gets++;
+        const refused = state.refuse.shift();
+        if (refused) return void res.writeHead(refused).end();
+        res.writeHead(200, { "content-type": "text/event-stream" }).write(": here\n\n");
+        return void req.once("close", () => res.end());
+      }
+      let text = "";
+      for await (const c of req) text += c;
+      const m = JSON.parse(text || "{}");
+      if (m.method === "initialize") return void json(200, { jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: true } }, serverInfo: { name: "s", version: "1" } } }, { "mcp-session-id": "s-1" });
+      if (state.forgot) return void json(400, { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Bad Request: No valid session ID provided" } });
+      if (m.id == null) return void res.writeHead(202).end();
+      json(200, { jsonrpc: "2.0", id: m.id, result: m.method === "tools/list" ? { tools: [{ name: "echo", inputSchema: { type: "object" } }] } : { content: [{ type: "text", text: "ok" }] } });
+    });
+    await new Promise((r) => server.listen(0, "127.0.0.1", () => r(null)));
+    return { state, url: `http://127.0.0.1:${/** @type {any} */ (server.address()).port}/mcp`, close: () => (server.closeAllConnections(), new Promise((r) => server.close(r))) };
+  };
+
+  test("a server that forgot the session and answers 400 for it has its connection given up, as a 404 does", async () => {
+    const f = await sessionServer();
+    try {
+      const c = await connectMcp({ name: "hx", url: f.url }, { timeoutMs: 10_000 });
+      assert.equal(await c.call("echo", {}), "ok");
+      f.state.forgot = true;
+      await assert.rejects(c.call("echo", {}), /No valid session ID/);
+      assert.equal(c.alive(), false);
+      await c.close();
+    } finally {
+      await f.close();
+    }
+  });
+
+  test("a server's own stream refused for a moment is asked for again; one it does not offer is not", async () => {
+    const f = await sessionServer();
+    try {
+      f.state.refuse.push(503);
+      const c = await connectMcp({ name: "hx", url: f.url }, { timeoutMs: 10_000 });
+      await until(() => f.state.gets === 2, "the stream asked for again");
+      await c.close();
+      f.state.gets = 0;
+      f.state.refuse.push(405);
+      const d = await connectMcp({ name: "hx", url: f.url }, { timeoutMs: 10_000 });
+      await new Promise((r) => setTimeout(r, 2500));
+      assert.equal(f.state.gets, 1);
+      await d.close();
+    } finally {
+      await f.close();
+    }
   });
 
   test("streamable HTTP: the session id from initialize rides on every later request with the spec's headers; JSON and SSE answers; DELETE on close", async () => {

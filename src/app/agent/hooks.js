@@ -41,6 +41,7 @@ const PLUGIN_HOOK_TIMEOUT_MS = 60_000;
  * @property {"allow" | "block"} verdict
  * @property {string} note  what the hook said (its JSON note, else its output), clipped; "" when nothing
  * @property {any | null} args  a pre-tool rewrite of the tool's input, when the hook gave one
+ * @property {string} [asks]  a plugin's pre-tool hook wants the person's yes first (`permissionDecision: "ask"`): its reason, "" where it gave none
  * @property {number} ms
  * @property {number | null} exit  the exit code; null when it did not exit (timed out, could not start)
  * @property {boolean} timedOut
@@ -237,14 +238,15 @@ export function runHook(hook, payload, { timeoutMs = DEFAULT_HOOK_TIMEOUT_MS, si
       if (claude) {
         const v = claudeVerdict(hook.on, code, code === 0 ? parsed : null, stdout, stderr);
         const args = v.args && hook.on === "pre-tool" ? filamentArgs(String(payload.tool || ""), v.args) : null;
-        resolveP(done({ verdict: v.verdict, note: said(v.note), args, exit: code }));
+        resolveP(done({ verdict: v.verdict, note: said(v.note), args, exit: code, ...(v.asks != null ? { asks: said(v.asks) } : {}) }));
         return;
       }
       const output = said([stdout.trim(), stderr.trim()].filter(Boolean).join("\n"));
       if (parsed) {
-        const verdict = parsed.verdict === "block" ? "block" : "allow";
+        // A command that fails and prints JSON of its own (a linter's report) said no verdict: its exit code does.
+        const verdict = parsed.verdict === "block" || (code !== 0 && parsed.verdict !== "allow") ? "block" : "allow";
         const args = hook.on === "pre-tool" && parsed.args && typeof parsed.args === "object" && !Array.isArray(parsed.args) ? parsed.args : null;
-        resolveP(done({ verdict, note: said(parsed.note ?? ""), args, exit: code }));
+        resolveP(done({ verdict, note: parsed.note != null || verdict === "allow" ? said(parsed.note ?? "") : output, args, exit: code }));
         return;
       }
       resolveP(done({ verdict: code === 0 ? "allow" : "block", note: code === 0 ? output : output || (code == null ? "the hook ended on a signal, without an exit code" : `exit ${code}`), exit: code }));
@@ -313,11 +315,20 @@ export const startedMeta = (started) => {
  */
 export const hookLabel = (o) => (o.plugin ? `of the plugin ${o.plugin}` : `\`${o.command}\``);
 
+/**
+ * What a call's pre-tool hooks want the person asked first, or null: the first that does, as `askedByHook` reads it.
+ * @param {HookOutcome[]} ran @returns {import("./tools.js").HookAsk | null}
+ */
+export const hooksAsk = (ran) => {
+  const o = ran.find((x) => x.asks != null);
+  return o ? { by: hookLabel(o), why: String(o.asks) } : null;
+};
+
 /** The one-line form the record, the ops log and the card use. @param {HookOutcome} o */
 export function describeHook(o) {
   const head = `${o.on}${o.tool ? `(${o.tool})` : ""}${o.plugin ? ` [${o.plugin}]` : ""} ${o.command}`;
   const how = o.timedOut ? "timed out" : o.exit == null ? "did not run" : `exit ${o.exit}`;
-  return `${head} → ${o.verdict} (${how}, ${o.ms} ms)${o.note ? ` — ${o.note.split(/\r?\n/)[0].slice(0, 200)}` : ""}`;
+  return `${head} → ${o.asks != null ? "ask" : o.verdict} (${how}, ${o.ms} ms)${o.note ? ` — ${o.note.split(/\r?\n/)[0].slice(0, 200)}` : ""}`;
 }
 
 /**

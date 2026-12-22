@@ -23,6 +23,7 @@ import { redactorOf } from "../../core/redact.js";
 // smart quote where an ASCII apostrophe should be is a parse error (the tray scripts taught this). The topmost
 // owner form is what brings the dialog over the browser window that asked for it.
 const PICK_FOLDER_PS = [
+  "[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false",
   "Add-Type -AssemblyName System.Windows.Forms | Out-Null",
   "$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }",
   "$d = New-Object System.Windows.Forms.FolderBrowserDialog",

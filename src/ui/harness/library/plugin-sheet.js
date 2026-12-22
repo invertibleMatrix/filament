@@ -194,7 +194,7 @@ export function valueFields(asks, kept = {}) {
       input = h("select", { class: "zc-input" }, h("option", { value: "" }, "—"), ...a.options.map((/** @type {string} */ o) => h("option", { value: o, ...((had ?? a.default) === o ? { selected: "" } : {}) }, o)));
       reads.set(a.key, () => /** @type {HTMLSelectElement} */ (input).value);
     } else {
-      input = h("input", { class: "zc-input", type: a.sensitive ? "password" : a.type === "number" ? "number" : "text", spellcheck: "false", autocomplete: "off", placeholder: a.sensitive && had ? "Kept — type to change it" : a.default != null ? String(a.default) : "", value: a.sensitive ? "" : had != null ? String(had) : "" });
+      input = h("input", { class: "zc-input", type: a.sensitive ? "password" : a.type === "number" ? "number" : "text", spellcheck: "false", autocomplete: "off", placeholder: a.sensitive && had ? "Kept — type to change it" : a.inEnv ? "Set in Filament’s environment" : a.default != null ? String(a.default) : "", value: a.sensitive ? "" : had != null ? String(had) : "" });
       reads.set(a.key, () => {
         const t = /** @type {HTMLInputElement} */ (input).value.trim();
         if (!t) return a.sensitive && had ? "__SECRET__" : undefined;
@@ -202,14 +202,14 @@ export function valueFields(asks, kept = {}) {
       });
     }
     return h("label", { class: "plg-value", "data-key": a.key },
-      h("span", { class: "plg-value-name" }, a.title || a.key, a.required ? h("span", { class: "plg-req", title: "Needed" }, " *") : null),
+      h("span", { class: "plg-value-name" }, a.title || a.key, a.required && !a.inEnv ? h("span", { class: "plg-req", title: "Needed" }, " *") : null),
       input,
       a.description ? h("span", { class: "plg-value-desc" }, a.description) : null);
   });
   const read = () => Object.fromEntries([...reads].map(([k, f]) => [k, f()]).filter(([, v]) => v !== undefined && v !== ""));
   const missing = () => {
     const got = read();
-    return asks.filter((a) => a.required && a.default == null && (got[a.key] === undefined || got[a.key] === "")).map((a) => a.title || a.key);
+    return asks.filter((a) => a.required && !a.inEnv && a.default == null && (got[a.key] === undefined || got[a.key] === "")).map((a) => a.title || a.key);
   };
   return { el: h("div", { class: "plg-values" }, ...rows), read, missing, inputs: () => rows.map((r) => r.querySelector("input, select")).filter(Boolean) };
 }

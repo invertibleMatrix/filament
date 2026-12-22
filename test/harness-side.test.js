@@ -484,7 +484,7 @@ describe("Side: the words held for an agent still at work (AG-101)", () => {
   test("the thread part holds what its working agent's run could not take, sends it when it answers, and draws the lines over its box", () => {
     const viewer = readFileSync(new URL("../src/ui/harness/subagent-viewer.js", import.meta.url), "utf8");
     assert.match(viewer, /export function subagentConversation\(\{ chainId, id, toast, main, held = null, onAskSelf = null, answer = null, always = null, again = null \}\) \{/);
-    assert.match(viewer, /const why = String\(\/\*\* @type \{any\} \*\/ \(e\)\?\.message \|\| e\);\n\s*if \(held && running\(\)\) \{\n\s*held\.hold\(chainId, id, text\);\n\s*input\.value = "";/);
+    assert.match(viewer, /const why = String\(\/\*\* @type \{any\} \*\/ \(e\)\?\.message \|\| e\);\n\s*if \(held && running\(\)\) \{\n\s*held\.hold\(chainId, id, text\);\n\s*emptyBox\(\);/);
     assert.match(viewer, /if \(sa\.status !== "running"\) void held\?\.settled\(chainId, id\);/);
     assert.match(viewer, /input\.disabled = sending;\n\s*send\.toggleAttribute\("disabled", sending\);/, "the box takes words while it works");
     assert.match(viewer, /const foot = h\("div", \{ class: "sav-foot-box" \}, askEl, heldEl, whyEl, box\);/);

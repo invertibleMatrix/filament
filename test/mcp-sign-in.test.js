@@ -172,6 +172,24 @@ describe("the sign-in, against a fake OAuth server", () => {
     assert.match(String(await s.auth.header(f.url, {})), /^Bearer at-1-\d+$/);
   });
 
+  test("a registration the server forgot is made anew: at once where a renewal said so, else after a page that never came back", async () => {
+    const f = await fake();
+    let later = 0;
+    const { s } = signInsAt({ now: () => Date.now() + later });
+    await signedIn(s, f);
+    f.forgetClients();
+    f.expireAll();
+    await assert.rejects(connectMcp({ name: "linear", url: f.url }, { timeoutMs: 10_000, auth: s.auth }), /signed out by/);
+    await signedIn(s, f);
+    assert.equal(f.seen.registered.length, 2);
+    f.forgetClients();
+    await s.start({ name: "linear", url: f.url });
+    assert.equal(f.seen.registered.length, 2, "the one kept is tried first");
+    later = 6_000;
+    await signedIn(s, f);
+    assert.equal(f.seen.registered.length, 3);
+  });
+
   // (fails before: yes — there was no sign-in to end)
   test("HC-144, HC-145, HC-158: Deny keeps nothing; Cancel and a second Sign in refuse the earlier return; a return is good once", async () => {
     const denied = await fake({ deny: true });

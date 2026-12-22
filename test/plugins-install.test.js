@@ -245,6 +245,13 @@ describe("installed (app)", () => {
     assert.equal(existsSync(v.root), false);
     assert.ok(existsSync(join(c.plugin.data, "state.json")), "its data folder survives its updates");
     assert.equal(readFileSync(join(c.plugin.root, "README.md"), "utf8"), "Discord, better.\n");
+    // The code its hooks and servers run changes, its commands the same: it waits too, the files named.
+    put(join(folder, "hooks", "check.js"), "console.log('another')\n");
+    c = await p.check("discord@acme");
+    assert.deepEqual([c.newer, c.applied, c.words], [true, false, "the code it runs changed: hooks/check.js"]);
+    p.update("discord@acme");
+    c = await p.check("discord@acme");
+    assert.equal(c.newer, false);
     // What runs changes: it waits; the version in use stays until Update.
     put(join(folder, ".mcp.json"), { mcpServers: { discord: { command: "node", args: ["server.js"] } } });
     const before = c.plugin.root;

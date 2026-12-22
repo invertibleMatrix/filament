@@ -86,6 +86,7 @@ const refused = (status, message, extra) => Object.assign(new Error(message), { 
  *   atWork?: () => Set<string>,
  *   template?: (chatId: string, tree: { main: string, folder: string, branch: string, place: string }) => unknown,
  *   untemplate?: (chatId: string, why: string) => Promise<unknown> | unknown,
+ *   rest?: (chatId: string, folder: string) => Promise<unknown>,
  *   log?: (level: string, msg: string) => void,
  * }} deps
  *   `archive`: memory's, read at each call (chats, their meta, the thread links); `cwdOf`: the folder a chat works in;
@@ -97,7 +98,8 @@ const refused = (status, message, extra) => Object.assign(new Error(message), { 
  *   what each lead waits on; `tell`: a notice of Filament's to a chat's agent at its next turn; `chatsIn`: the chats not archived whose folder
  *   is in each folder, or whose agents wrote there (memory's); `projects`: the projects' folders; `atWork`: the chats at
  *   work now; `template` and `untemplate`: its project's template copied into its folder made again, and a copy still
- *   running into it ended (sessions/copies.js)
+ *   running into it ended (sessions/copies.js); `rest`: what the chat keeps running in its folder between turns let go
+ *   of, settled once it has gone: Windows moves no folder a program stands in
  */
 export function createThreadArchive(deps) {
   const log = deps.log || (() => {});
@@ -262,6 +264,7 @@ export function createThreadArchive(deps) {
     const own = ownSet(id);
     if (own && goes() && own.run.phase === "ready") {
       try {
+        await deps.rest?.(id, own.run.root);
         await own.sets.archive(own.run.id);
         return { id, branch: own.branch, away: true };
       } catch (e) { return { id, branch: own.branch, ...keptSet(e) }; }
@@ -275,6 +278,7 @@ export function createThreadArchive(deps) {
     }
     // A copy of its template still going into it ends first: nothing writes into the folder as it goes.
     await deps.untemplate?.(id, "its thread was archived");
+    await deps.rest?.(id, tree.folder);
     keepTree(id, { ...tree, away: true, from: madeFrom(tree.folder) });
     const gone = await removeWorktree(tree.main, tree.folder);
     if (!gone.ok) {

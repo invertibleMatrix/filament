@@ -1027,7 +1027,12 @@ async function connectHttp(spec, { timeoutMs, log, fetchImpl, auth, handlers, ev
       lost = true;
       throw await httpFailure(res, `${what} (the server ended its session)`);
     }
-    if (res.status >= 400) throw await httpFailure(res, what, { method: msg.method });
+    if (res.status >= 400) {
+      const failure = await httpFailure(res, what, { method: msg.method });
+      // A server started again answers its old session with a 400 in words of its own, where the spec's is a 404.
+      if (res.status === 400 && sessionId && msg.method !== "initialize" && /session|not initiali[sz]ed/i.test(String(failure.message).slice(what.length))) lost = true;
+      throw failure;
+    }
     // What its answer's stream carries belongs to its request: a question the server asks in the middle of a call.
     await readMessages(res, (m) => session.receive(m, request), { max: eventMax, onOver: (over, size) => log("warn", `mcp ${spec.name}: ${session.dropped(over, request, size)}`) });
     if (request != null && session.waits(request)) throw new McpError(`${what}: the server answered without a result for request ${request}`);
@@ -1037,13 +1042,25 @@ async function connectHttp(spec, { timeoutMs, log, fetchImpl, auth, handlers, ev
   const listen = async () => {
     let lastId = "";
     let wait = LISTEN_WAIT_MIN_MS;
+    /** A server away for now — starting again, or busy — is asked again, less and less often. */
+    const again = async () => {
+      wait = Math.min(LISTEN_WAIT_MAX_MS, wait * 2);
+      await pause(wait, listening.signal);
+    };
     while (!closed && !lost) {
       /** @type {Response} */
       let res;
       try {
         res = await http.fetch(url, { method: "GET", headers: { accept: "text/event-stream", "mcp-protocol-version": version, ...(lastId ? { "last-event-id": lastId } : {}) }, signal: listening.signal }, `${spec.name}: its stream`, sessionHeader(), { renew: false });
       } catch {
-        return;
+        if (closed || lost) return;
+        await again();
+        continue;
+      }
+      if (res.status >= 500 || res.status === 429) {
+        await res.body?.cancel().catch(() => {});
+        await again();
+        continue;
       }
       if (res.status !== 200 || !/text\/event-stream/i.test(res.headers.get("content-type") || "")) {
         await res.body?.cancel().catch(() => {});

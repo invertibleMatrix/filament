@@ -242,6 +242,10 @@ export async function startOAuthMcp(opts = {}) {
       access.clear();
       refresh.clear();
     },
+    /** Every app registered forgotten: its page and its token requests know none of them. */
+    forgetClients() {
+      clients.clear();
+    },
     /** From now on a request with no token is answered too: a sign-in there is a choice. */
     letAnyoneIn() {
       anyone = true;

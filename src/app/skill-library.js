@@ -10,7 +10,7 @@
 // it: a book is listed only where its names are those the library makes (`notAsMade`, at the read), and a delete, a
 // write or a part's read lands in the skill's own `references` or `sources`, links followed (`under`), or is not done.
 import { removeEmptyDirSync, tryRemoveTree, tryRemoveTreeSync } from "../files/remove-tree.js";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { plainPath } from "../files/plain-path.js";
 import { randomBytes } from "node:crypto";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -20,6 +20,7 @@ import { resolveInside } from "../adapters/tools/fs-fence.js";
 import { ftsExpression } from "../services/memory/archive.js";
 import { toDisk } from "../services/on-disk.js";
 import { cut } from "../core/text.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** The kinds of file a book is. */
 const BOOK_EXT = Object.freeze({ ".pdf": "pdf", ".md": "md", ".markdown": "md", ".txt": "txt" });
@@ -179,7 +180,7 @@ const writeAtomic = (path, text) => {
   mkdirSync(resolve(path, ".."), { recursive: true });
   const tmp = `${path}.${randomBytes(4).toString("hex")}.tmp`;
   writeFileSync(tmp, text, { flush: true });
-  renameSync(tmp, path);
+  replaceFileSync(tmp, path);
 };
 
 // ---- splitting ---------------------------------------------------------------------------------------------------
@@ -467,12 +468,25 @@ function partText(dir, p) {
   }
 }
 
+/** The line that says an INDEX.md is Filament's. */
+const INDEX_WORDS = "Each line is one part of a book: its file, its chapter, its pages, how it starts. The skill tool's find ranks the parts by your words; read a part with read, from the line find names.";
+
+/** Whether Filament writes this INDEX.md: none there yet, or one it wrote. The skill's own is left alone. @param {string} file */
+const ownIndex = (file) => {
+  try {
+    return readFileSync(file, "utf8").includes(INDEX_WORDS.slice(0, 40));
+  } catch (/** @type {any} */ e) {
+    return e?.code === "ENOENT";
+  }
+};
+
 /**
  * `references/INDEX.md`: a section per book, a line per part — its file, its chapter, its pages, its first words.
  * @param {string} name  the skill's @param {string} dir @param {Book[]} books
  */
 function writeIndexMd(name, dir, books) {
   const file = join(dir, "references", "INDEX.md");
+  if (!ownIndex(file)) return;
   if (!books.length) {
     tryRemoveTreeSync(file);
     return;
@@ -480,7 +494,7 @@ function writeIndexMd(name, dir, books) {
   const out = [
     `# ${name}'s library`,
     "",
-    "Each line is one part of a book: its file, its chapter, its pages, how it starts. The skill tool's find ranks the parts by your words; read a part with read, from the line find names.",
+    INDEX_WORDS,
   ];
   for (const b of books) {
     const noText = b.noText?.length ? ` · no text on page${b.noText.length === 1 ? "" : "s"} ${pageRanges(b.noText)} (blank, or scans: not searchable)` : "";
@@ -699,9 +713,10 @@ export function createSkillLibrary({ pdftotext = PDFTOTEXT, now = Date.now, log 
     const kind = given.kind === "folder" ? "folder" : /** @type {Record<string, "pdf" | "md" | "txt">} */ (BOOK_EXT)[ext];
     if (!kind) return { why: "Filament reads PDF, Markdown and text files only" };
     const title = given.kind === "file" ? basename(given.name, ext) : given.name;
-    const taken = new Set(books.map((b) => b.id));
+    // A folder of that name that is no book's is the skill's own, and stays.
+    const taken = (/** @type {string} */ x) => books.some((b) => b.id === x) || existsSync(join(dir, "references", x));
     let id = slugOf(title, 40);
-    for (let n = 2; taken.has(id); n++) id = `${slugOf(title, 36)}-${n}`;
+    for (let n = 2; taken(id); n++) id = `${slugOf(title, 36)}-${n}`;
     // Its parts' folder through the fence (`under`), before anything of it is read or written.
     const folder = under(dir, "references", join("references", id));
     if (!folder || !plainPath(join(dir, "sources"), dir) || !plainPath(libDir(dir), dir)) return { why: linkedOut(name) };

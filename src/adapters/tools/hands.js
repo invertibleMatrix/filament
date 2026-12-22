@@ -20,7 +20,7 @@ import { spawn, execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createHash, randomBytes } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
-import { join, resolve, relative, sep, isAbsolute } from "node:path";
+import { dirname, join, resolve, relative, sep, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
 import { Worker } from "node:worker_threads";
 import { Script, createContext } from "node:vm";
@@ -1329,6 +1329,8 @@ const SPILL_MAX_BYTES = 5 * 1024 * 1024; // bound the disk too: a runaway comman
  * hook that was killed gives its pipes as long (app/agent/hooks.js).
  */
 export const EXIT_DRAIN_MS = 1000;
+/** What an answer says of a command that exited while a process it started still holds its output. */
+export const LINGERS = `\n\n[Filament: the command exited, but a process it started still holds its output open, so Filament stopped reading after ${EXIT_DRAIN_MS / 1000} s. That process was left running — stop it yourself if it should not be, and start long-lived processes (servers, watchers) with bash_background.]`;
 const SPILL_TTL_MS = 30 * 60_000;
 /** The spill files not yet removed, each with its removal timer: the timer is unref'd (it must not hold the process
  *  open), so a file still here when Filament stops is removed by `disposeSpills` — else it outlived every restart. */
@@ -1530,9 +1532,7 @@ const runCommand = (shell, input, root, opts = {}) =>
           ? `\n[Showing ${tail.cutLine ? `the end of the output's last line` : `lines ${tail.lines - tail.kept + 1}-${tail.lines} of ${tail.lines}`}; the rest did not fit this result, and no file could hold it. Redirect the command's output to a file to keep all of it.]`
           : "";
       if (spilled) keepSpill(spilled, opts.spillTtlMs);
-      const lingerNote = lingering
-        ? `\n\n[Filament: the command exited, but a process it started still holds its output open, so Filament stopped reading after ${EXIT_DRAIN_MS / 1000} s. That process was left running — stop it yourself if it should not be, and start long-lived processes (servers, watchers) with bash_background.]`
-        : "";
+      const lingerNote = lingering ? LINGERS : "";
       const text = `${head}${tail.text || "(no output)"}${tailNote}${lingerNote}`;
       if (code === 0 && !timedOut) resolveP(text);
       // A process the turn's stop killed never exited on its own: "exited with code ?" read like a crash (BUG-09).
@@ -1663,7 +1663,8 @@ let shellSeq = 0;
  * `kind`: an exit, the lines a watch caught (`watchShell`), the time an agent set (`comeBackLater`), Filament's check-in
  * on a command that still runs with its agent idle (sessions/idle-wake.js), or the person's Cancel of a come-back
  * (agent/come-back.js `cancelByPerson`), which is told with the next turn and nothing more: it wakes no chat and ends no
- * wait (`wakes`). `capped` false: no newer item puts it past UNTOLD_MAX (`withinMax`).
+ * wait (`wakes`); or a message of the person's that a turn a restart cut off never read (sessions/cut-turns.js
+ * `tellUnreadNotes`), told so too. `capped` false: no newer item puts it past UNTOLD_MAX (`withinMax`).
  * `ceiling`: Filament stopped it at its ceiling, of that span (`runCommand`). `machine` and `why`: it ran on another
  * machine, and how it ended there where it did not exit on its own (`keepRemoteShell`).
  * Each change of a session's is heard (`onUntoldChange`), so the chat keeps what waits for it across a restart
@@ -1685,7 +1686,7 @@ const untold = new (class extends Map {
     return had;
   }
 })();
-/** @typedef {"exit" | "lines" | "wake" | "idle" | "cancel"} UntoldKind */
+/** @typedef {"exit" | "lines" | "wake" | "idle" | "cancel" | "note"} UntoldKind */
 /** @typedef {{ id: string, command: string, code: number | null, agent: string | null, text?: string, kind?: UntoldKind, capped?: boolean, quiet?: boolean, ceiling?: string, machine?: string, why?: string }} UntoldItem */
 /** Who hears that what waits untold for a session changed: the server, which keeps it with the chat. */
 const untoldHearers = new Set();
@@ -2054,13 +2055,14 @@ export const takeShellExits = (owner) => {
  */
 export const newsWords = (news) => {
   const n = (/** @type {string} */ k) => news.filter((x) => (x.kind || "exit") === k).length;
-  const [exits, lines, wakes, idles, cancels] = [n("exit"), n("lines"), n("wake"), n("idle"), n("cancel")];
+  const [exits, lines, wakes, idles, cancels, notes] = [n("exit"), n("lines"), n("wake"), n("idle"), n("cancel"), n("note")];
   return [
     exits ? `${exits} background shell exit${exits === 1 ? "" : "s"}` : "",
     lines ? `the lines ${lines === 1 ? "a watch" : `${lines} watches`} caught` : "",
     wakes ? `the time it set to come back` : "",
     idles ? `Filament's check-in on its running commands` : "",
     cancels ? `the person's Cancel of its come-back` : "",
+    notes ? `${notes === 1 ? "a message" : `${notes} messages`} the turn a restart cut off never read` : "",
   ].filter(Boolean).join(", ");
 };
 /** Stop every background shell, with everything each started (the server's stop; the tests' end). An exit Filament's
@@ -3105,16 +3107,17 @@ const rgWords = (err) => headChars(err.replace(/^rg: /gm, "").replace(/\s+/g, " 
 
 /**
  * Run rg, each line of its output to `onLine`, which answers true once it has enough: rg is stopped then, as it is
- * at the timeout. @param {string[]} args @param {(line: string) => boolean} onLine @param {number} [timeoutMs]
+ * at the timeout. `cwd`: the folder searched, which rg reads a glob with a slash against.
+ * @param {string[]} args @param {string} cwd @param {(line: string) => boolean} onLine @param {number} [timeoutMs]
  * @param {AbortSignal | null} [signal]  the turn's Stop
  * @returns {Promise<{ code: number | string | null, timedOut: boolean, stderr: string, long: number }>}  `long`: its
  *   output's lines past what Filament reads of one, left out
  */
-const runRg = (args, onLine, timeoutMs = GREP_TIMEOUT_MS, signal = null) =>
+const runRg = (args, cwd, onLine, timeoutMs = GREP_TIMEOUT_MS, signal = null) =>
   new Promise((resolveP, rejectP) => {
     let proc;
     try {
-      proc = spawn("rg", args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+      proc = spawn("rg", args, { cwd, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     } catch (e) {
       rejectP(new HandError(`grep failed: ${/** @type {Error} */ (e).message}`));
       return;
@@ -3248,7 +3251,7 @@ const rgFind = async (input, pattern, abs, mode, { before, after, wanted, multil
       return files.length >= wanted;
     };
   }
-  const r = await runRg([...args, "--", pattern, abs], onLine, timeoutMs, signal);
+  const r = await runRg([...args, "--", pattern, abs], statSync(abs, { throwIfNoEntry: false })?.isFile() ? dirname(abs) : abs, onLine, timeoutMs, signal);
   if (!files.length && !r.timedOut && r.code !== 0 && r.code !== 1 && r.code !== "enough")
     throw new HandError(r.stderr.trim() ? `grep failed: ${rgWords(r.stderr)}` : `grep failed (exit ${r.code})`);
   return { files, timedOut: r.timedOut, ...(r.long ? { long: r.long } : {}) };

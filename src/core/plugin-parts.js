@@ -245,9 +245,10 @@ export function hooksOf(doc) {
 /**
  * A value a plugin asks for (`userConfig`): its key, kind, title, words, its default, the choices where it has some,
  * whether it is a secret (`sensitive`: sealed, never shown again) and whether the plugin needs it. `env`: a name its
- * servers read as Claude Code reads its environment (`envAsksOf`), not its manifest's.
+ * servers read as Claude Code reads its environment (`envAsksOf`), not its manifest's; `inEnv`: Filament's own
+ * environment holds it, so it needs no value.
  * @typedef {{ key: string, type: "string" | "number" | "boolean" | "directory" | "file", title: string, description: string,
- *   default: string | number | boolean | null, options: string[], sensitive: boolean, required: boolean, env?: boolean }} UserValue
+ *   default: string | number | boolean | null, options: string[], sensitive: boolean, required: boolean, env?: boolean, inEnv?: true }} UserValue
  */
 
 /** The names `fillPaths` fills itself: a plugin's folders and the project's. */

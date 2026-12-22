@@ -216,6 +216,22 @@ describe("a skill's books", () => {
     await assert.rejects(lib.remove(skill, "unity-books", "atlas-guide"), /unity-books's books hold none called atlas-guide/);
   });
 
+  test("a skill's own references beside its books: a folder of the book's name and its own INDEX.md stay as they are", async () => {
+    const dir = join(root, "holds");
+    mkdirSync(join(dir, "references", "notes"), { recursive: true });
+    writeFileSync(join(dir, "references", "notes", "own.md"), "the skill's own notes");
+    writeFileSync(join(dir, "references", "INDEX.md"), "# The skill's own index\n");
+    const lib = createSkillLibrary();
+    const r = await lib.add(dir, "holds", { paths: [join(root, "notes.txt")] });
+    assert.equal(r.added.length, 1);
+    assert.doesNotMatch(r.added[0].parts[0].file, /^references\/notes\//);
+    const own = () => [readFileSync(join(dir, "references", "notes", "own.md"), "utf8"), readFileSync(join(dir, "references", "INDEX.md"), "utf8")];
+    assert.deepEqual(own(), ["the skill's own notes", "# The skill's own index\n"]);
+    await lib.remove(dir, "holds", r.added[0].id);
+    assert.deepEqual(own(), ["the skill's own notes", "# The skill's own index\n"]);
+    assert.ok(!existsSync(join(dir, ...r.added[0].parts[0].file.split("/"))));
+  });
+
   test("sent from the page: base64, one file a book; over the size or of another kind, refused", async () => {
     const dir = join(root, "sent");
     mkdirSync(dir);

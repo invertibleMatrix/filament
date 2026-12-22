@@ -6,7 +6,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument, stubFocus } from "./helpers/dom-stub.js";
-import { bringsChips, connectorOnly, costWords, goneWords, hookWhen, pluginSheet, PROJECTS_SHOWN, runnableHooks } from "../src/ui/harness/library/plugin-sheet.js";
+import { bringsChips, connectorOnly, costWords, goneWords, hookWhen, pluginSheet, PROJECTS_SHOWN, runnableHooks, valueFields } from "../src/ui/harness/library/plugin-sheet.js";
 import { HOOK_MOMENTS, hookRuns } from "../src/core/plugin-parts.js";
 
 const flush = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
@@ -17,6 +17,18 @@ const allWhere = (el, pick) => [...(pick(el) ? [el] : []), ...[...(el.children |
 const allOf = (el, cls) => allWhere(el, (e) => e.classList?.contains(cls));
 /** Words as a person reads them: the text, its spaces made one. @param {any} el */
 const said = (el) => String(el.textContent).replace(/\s+/g, " ").trim();
+
+test("a value Filament's environment holds is not missing; one it does not is", () => {
+  const { restore } = stubDocument();
+  try {
+    const ask = (/** @type {string} */ key, more = {}) => ({ key, title: key, type: "string", description: "", default: null, options: [], sensitive: true, required: true, env: true, ...more });
+    const fields = valueFields([ask("HERE_TOKEN", { inEnv: true }), ask("OTHER_TOKEN")]);
+    assert.deepEqual(fields.missing(), ["OTHER_TOKEN"]);
+    assert.deepEqual(fields.inputs().map((/** @type {any} */ i) => i.getAttribute("placeholder")), ["Set in Filament’s environment", ""]);
+  } finally {
+    restore();
+  }
+});
 
 /** Projects and Spaces as Filament answers them: Work shows Northwind Shop and Harbor API; Lumen is in no Space. */
 const PLACES = {

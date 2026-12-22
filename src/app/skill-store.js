@@ -7,7 +7,7 @@
 // on: `skills.on` at a place does (app/skill-places.js), and `into` hands a chat's settings the files of those on.
 import { plainPath } from "../files/plain-path.js";
 import { tryRemoveTree, tryRemoveTreeSync } from "../files/remove-tree.js";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -19,6 +19,7 @@ import { DEVICE } from "../adapters/tools/read-only-commands.js";
 import { resolvedPath } from "../adapters/tools/fs-fence.js";
 import { keptReads, statKey, statStands } from "../services/kept-reads.js";
 import { clip } from "../core/text.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /**
  * A skill as Filament keeps it: its name, how it is kept — read where it stands (`linked`), cloned from a git address
@@ -289,7 +290,7 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
     mkdirSync(ownDir, { recursive: true });
     const tmp = `${listFile}.${randomBytes(4).toString("hex")}.tmp`;
     writeFileSync(tmp, JSON.stringify({ version: 1, skills: list }, null, 2), { flush: true });
-    renameSync(tmp, listFile);
+    replaceFileSync(tmp, listFile);
     listsKept.forget(listFile);
     aliases = null;
     try {
@@ -437,12 +438,14 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
     const f = await git(["fetch", "-q", "--depth", "1", "--end-of-options", "origin", r.ref || "HEAD"], { cwd: dir, env: gitEnv, timeoutMs: GIT_MS });
     if (f.code !== 0) throw refused(502, `It could not be fetched: ${gitWords(f)}`);
     if (!plainPath(dir, ownDir)) throw refused(409, "The skill's clone is linked.");
+    // A folder the repository had already and the Library does not was removed or left out there: it stays out.
+    const had = new Set(skillFoldersUnder(dir, GIT_DEPTH).map(pathKey));
     await guardCheckout(dir, "FETCH_HEAD", { clear: true });
     const s = await git(["reset", "-q", "--hard", "--no-recurse-submodules", "FETCH_HEAD"], { cwd: dir, env: gitEnv });
     if (s.code !== 0) throw refused(502, `It could not be updated: ${gitWords(s)}`);
     const commit = (await git(["rev-parse", "HEAD"], { cwd: dir, env: gitEnv })).out.trim();
     writeAll(all().map((x) => (x.kind === "git" && x.repo === r.repo ? { ...x, sha: commit } : x)));
-    const fresh = addFolders(skillFoldersUnder(dir, GIT_DEPTH), () => ({ kind: "git", from: "git", repo: r.repo, url: r.url, ref: r.ref, sha: commit }));
+    const fresh = addFolders(skillFoldersUnder(dir, GIT_DEPTH).filter((d) => !had.has(pathKey(d))), () => ({ kind: "git", from: "git", repo: r.repo, url: r.url, ref: r.ref, sha: commit }));
     return {
       before: (r.sha || "").slice(0, 12),
       now: commit.slice(0, 12),
@@ -610,7 +613,7 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
       // Whole once it has its name (x92): a crash leaves no skill whose file was cut short.
       const tmp = join(dir, "SKILL.md.tmp");
       writeFileSync(tmp, `---\nname: ${n}\ndescription: ${words}\n---\n\n# ${n}\n`, { flush: true });
-      renameSync(tmp, join(dir, "SKILL.md"));
+      replaceFileSync(tmp, join(dir, "SKILL.md"));
       const r = addFolders([dir], () => ({ kind: "made", from: "made" }));
       return r.added[0];
     },
@@ -738,7 +741,7 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
       mkdirSync(resolve(abs, ".."), { recursive: true });
       const tmp = `${abs}.${randomBytes(4).toString("hex")}.tmp`;
       writeFileSync(tmp, String(text ?? ""), { flush: true });
-      renameSync(tmp, abs);
+      replaceFileSync(tmp, abs);
       return { path: rel };
     },
 

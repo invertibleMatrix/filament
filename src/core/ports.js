@@ -55,6 +55,7 @@
  *   get: () => any,
  *   set: (next: any) => any,
  *   reload: () => any,
+ *   listensOn: (port: number) => void,
  *   save: (o?: { forget?: string[] }) => string,
  *   unreadable: () => string[],
  *   version: () => number,

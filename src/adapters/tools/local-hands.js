@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import { parse, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { SHELL, cmdLine, startCommand, terminalSpawn, withEnv } from "./shell.js";
-import { runHand, safeEnv } from "./hands.js";
+import { EXIT_DRAIN_MS, runHand, safeEnv } from "./hands.js";
 import { pastedFor } from "./passed-env.js";
 import { inFileTurn } from "./file-turn.js";
 import { removeInside, writeInside } from "./fs-fence.js";
@@ -184,9 +184,19 @@ export class LocalHands {
         term.exit = { exitCode: 1, signal: null };
         resolve();
       });
-      child.on("close", (code, signal) => {
-        term.exit = { exitCode: code ?? null, signal: signal || null };
+      const ended = (/** @type {number | null} */ code, /** @type {NodeJS.Signals | null} */ signal) => {
+        term.exit ??= { exitCode: code ?? null, signal: signal || null };
         resolve();
+      };
+      child.on("close", ended);
+      // The close waits for every process that holds the output, one the command left running included: its own exit
+      // ends it, once its output had a moment to drain. What the other prints on is still read, up to the limit.
+      child.on("exit", (code, signal) => {
+        setTimeout(() => {
+          if (term.exit != null) return;
+          push(`\n[Filament: the command exited, but a process it started still holds its output open. That process was left running: stop it yourself if it should not be.]\n`);
+          ended(code, signal);
+        }, EXIT_DRAIN_MS).unref?.();
       });
     });
   }

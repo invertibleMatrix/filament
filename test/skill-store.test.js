@@ -170,6 +170,8 @@ describe("the skill store (S1-6)", () => {
     const calls = [];
     let sha = "a".repeat(40);
     let holds = true;
+    /** What an update brings. @type {(dir: string) => void} */
+    let incoming = () => {};
     /** @type {any} */
     const git = async (/** @type {string[]} */ args, /** @type {any} */ o) => {
       calls.push(args);
@@ -187,6 +189,7 @@ describe("the skill store (S1-6)", () => {
         return { code: 0, out: "", err: "", error: null };
       }
       if (args[0] === "rev-parse") return { code: 0, out: sha, err: "", error: null };
+      if (args[0] === "reset") incoming(String(o.cwd));
       return { code: 0, out: "", err: "", error: null };
     };
     const s = w.store({ git });
@@ -198,8 +201,10 @@ describe("the skill store (S1-6)", () => {
     assert.ok(existsSync(clone) && clone.startsWith(join(w.root, "data", "skills", "git")));
     sha = "b".repeat(40);
     // (fails before: yes — Hunter's find: a skill new in the repository stayed on disk, unkept, after Update)
-    mkdirSync(join(clone, "skills", "gamma"), { recursive: true });
-    writeFileSync(join(clone, "skills", "gamma", "SKILL.md"), "---\nname: gamma\n---\nnew upstream");
+    incoming = (dir) => {
+      mkdirSync(join(dir, "skills", "gamma"), { recursive: true });
+      writeFileSync(join(dir, "skills", "gamma", "SKILL.md"), "---\nname: gamma\n---\nnew upstream");
+    };
     const u = await s.update("alpha");
     assert.deepEqual([u.before, u.now, u.changed, u.skills.map((x) => [x.name, x.sha])], ["a".repeat(12), "b".repeat(12), true, [["alpha", "b".repeat(12)], ["beta", "b".repeat(12)], ["gamma", "b".repeat(12)]]]);
     assert.deepEqual(u.added.map((x) => [x.name, x.kind]), [["gamma", "git"]], "the new one, added");
@@ -214,6 +219,7 @@ describe("the skill store (S1-6)", () => {
     assert.equal(fetches(), was + 2, "done, the next runs its own");
     await assert.rejects(s.update("nope"), /no skill named/);
     s.remove("alpha");
+    assert.deepEqual([(await s.update("beta")).added, s.list().some((x) => x.name === "alpha")], [[], false], "one taken out stays out");
     s.remove("gamma");
     assert.ok(existsSync(clone), "the clone stays while beta is left");
     s.remove("beta");

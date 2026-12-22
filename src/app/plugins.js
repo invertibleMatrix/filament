@@ -13,7 +13,7 @@
 import { copyTreeSync } from "../files/copy-tree.js";
 import { plainPath } from "../files/plain-path.js";
 import { tryRemoveTree, tryRemoveTreeSync } from "../files/remove-tree.js";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { SKILL_BODY_CAP, parseSkillFile, pluginLine } from "./agent/skills.js";
@@ -26,6 +26,7 @@ import { git as runGit } from "../adapters/git/snapshot.js";
 import { loadKey, open, seal } from "../services/config/secrets.js";
 import { keptReads } from "../services/kept-reads.js";
 import { SECRET_MARK, mergeServers } from "../services/mcp-servers.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /**
  * A plugin as Filament keeps it installed: its id (`name@marketplace`), name, the marketplace and the source it came
@@ -97,7 +98,7 @@ function writeJson(path, value) {
   mkdirSync(join(path, ".."), { recursive: true });
   const tmp = `${path}.${randomBytes(4).toString("hex")}.tmp`;
   writeFileSync(tmp, JSON.stringify(value, null, 2), { flush: true });
-  renameSync(tmp, path);
+  replaceFileSync(tmp, path);
   listsKept.forget(path);
 }
 
@@ -349,6 +350,47 @@ export function treeKey(root) {
   };
   walk(root);
   return h.digest("hex");
+}
+
+/** What a plugin's folder says rather than runs: its texts, its manifest and the lists of its parts (`runKeyOf` reads those). */
+const NOT_CODE = /(?:^|\/)\.(?:claude|codex)-plugin\/[^/]+\.json$|\.(?:md|mdx|txt|rst)$|(?:^|\/)(?:licen[cs]e|notice|\.gitignore|\.mcp\.json|\.lsp\.json|hooks\.json)$/i;
+
+/**
+ * The files a plugin's hooks and servers may run, each by its content's key, or none where nothing of it runs on this
+ * computer. @param {string} root @param {Pick<import("../core/plugin-parts.js").PluginParts, "servers" | "hooks" | "lsp">} parts
+ * @returns {Map<string, string>}
+ */
+function codeOf(root, parts) {
+  /** @type {Map<string, string>} */
+  const code = new Map();
+  if (!parts.hooks.length && !parts.servers.some((s) => s.spec.command) && !parts.lsp.length) return code;
+  /** @param {string} dir */
+  const walk = (dir) => {
+    for (const e of entriesOf(dir)) {
+      if (e.name === ".git") continue;
+      const p = join(dir, e.name);
+      if (e.isDirectory()) {
+        walk(p);
+        continue;
+      }
+      const rel = relative(root, p).replace(/\\/g, "/");
+      if (!e.isFile() || NOT_CODE.test(rel)) continue;
+      try {
+        code.set(rel, createHash("sha1").update(readFileSync(p)).digest("hex"));
+      } catch {
+        code.set(rel, "");
+      }
+    }
+  };
+  walk(root);
+  return code;
+}
+
+/** The code that moved between two versions, in words; "" where none did. @param {Map<string, string>} was @param {Map<string, string>} now */
+function codeChangeWords(was, now) {
+  const moved = [...new Set([...was.keys(), ...now.keys()])].filter((f) => was.get(f) !== now.get(f)).sort();
+  if (!moved.length) return "";
+  return `the code it runs changed: ${moved.slice(0, 3).join(", ")}${moved.length > 3 ? ` and ${moved.length - 3} more file${moved.length === 4 ? "" : "s"}` : ""}`;
 }
 
 /**
@@ -667,7 +709,7 @@ export function createPlugins({ dataDir, config, sources, git = runGit, now = Da
     if (!(await tryRemoveTree(to, ownDir))) throw refused(409, "The plugin's previous folder could not be removed.");
     if (!plainPath(to, ownDir) || !plainPath(tmp, ownDir) || !plainPath(dataOf(id), ownDir)) throw refused(409, "The plugin folder or its data folder is linked.");
     mkdirSync(dirname(to), { recursive: true });
-    renameSync(tmp, to);
+    replaceFileSync(tmp, to);
   }
 
   /**
@@ -702,7 +744,7 @@ export function createPlugins({ dataDir, config, sources, git = runGit, now = Da
         skills: parts.skills,
         commands: parts.commands,
         agents: parts.agents,
-        asks: parts.asks,
+        asks: shownAsks(parts.asks),
         notHere: parts.notHere,
       },
       pending: p.pending ? { version: p.pending.version, sha: p.pending.sha.slice(0, 12), words: p.pending.words, at: p.pending.at } : null,
@@ -757,6 +799,9 @@ export function createPlugins({ dataDir, config, sources, git = runGit, now = Da
     const missing = unset.filter((a) => !a.env).map((a) => a.title);
     return { vars: { root: rootOf(p), data: dataOf(p.id), project: cwd, values, asks: parts.asks, env }, missing, unset, absent };
   }
+
+  /** The values asked for as a page shows them: a name Filament's environment holds needs none (`inEnv`). @param {import("../core/plugin-parts.js").UserValue[]} asks */
+  const shownAsks = (asks) => asks.map((a) => (a.env && env[a.key] ? { ...a, inEnv: /** @type {const} */ (true) } : a));
 
   /** @param {import("../core/plugin-parts.js").UserValue[]} asks @param {{ spec: Record<string, any> }[]} servers */
   function asksFor(asks, servers) {
@@ -887,7 +932,7 @@ export function createPlugins({ dataDir, config, sources, git = runGit, now = Da
             skills: p.skills,
             commands: p.commands,
             agents: p.agents,
-            asks: p.asks,
+            asks: shownAsks(p.asks),
             notHere: p.notHere,
           },
           weight: weightOf(entry.name, description, p),
@@ -914,7 +959,7 @@ export function createPlugins({ dataDir, config, sources, git = runGit, now = Da
           title: got.manifest.title !== got.manifest.name ? got.manifest.title : entry.title || got.manifest.title,
           description: entry.description || got.manifest.description,
           servers: p.servers,
-          asks: asksFor(p.asks, p.servers.filter((s) => s.spec.enabled !== false)),
+          asks: shownAsks(asksFor(p.asks, p.servers.filter((s) => s.spec.enabled !== false))),
           lsp: p.lsp.length,
           skills: p.skills.length,
           hooks: p.hooks.filter(hookRuns).length,
@@ -1106,9 +1151,9 @@ export function createPlugins({ dataDir, config, sources, git = runGit, now = Da
         const folder = versionFolder(sha ? `${version || "v"}-${sha.slice(0, 12)}` : `${version || "local"}-${treeKey(tmp).slice(0, 12)}`, entry.inline);
         if (folder === p.folder) return { newer: false, applied: false, words: "", plugin: view(p) };
         await installFolder(tmp, id, folder);
-        const runs = runKeyOf(was) !== runKeyOf(got.parts);
-        if (runs) {
-          const words = runChangeWords(was, got.parts) || "what it runs changed";
+        const code = codeChangeWords(codeOf(rootOf(p), was), codeOf(rootOf(p, folder), got.parts));
+        if (code || runKeyOf(was) !== runKeyOf(got.parts)) {
+          const words = [runChangeWords(was, got.parts), code].filter(Boolean).join("; ") || "what it runs changed";
           const pending = { folder, version, sha, words, at, inline: entry.inline || null };
           // An update waiting before this one is let go: the newest waits.
           if (p.pending && p.pending.folder !== folder) await tryRemoveTree(rootOf(p, p.pending.folder), ownDir);
@@ -1180,7 +1225,7 @@ export function createPlugins({ dataDir, config, sources, git = runGit, now = Da
       const asks = partsAt(p).parts.asks;
       const kept = valuesAll()[at]?.[id] || {};
       const secret = new Set(asks.filter((a) => a.sensitive).map((a) => a.key));
-      return { id, place: at, asks, values: Object.fromEntries(Object.entries(kept).map(([k, v]) => [k, secret.has(k) ? SECRET_MARK : v])) };
+      return { id, place: at, asks: shownAsks(asks), values: Object.fromEntries(Object.entries(kept).map(([k, v]) => [k, secret.has(k) ? SECRET_MARK : v])) };
     },
 
     /**

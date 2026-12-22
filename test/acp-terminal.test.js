@@ -6,7 +6,7 @@
 // arguments escaped for it, and one of cmd.exe's own commands on a cmd.exe line with its arguments escaped once.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SHELL, resolveShell, terminalSpawn, terminalLine } from "../src/adapters/tools/shell.js";
@@ -202,4 +202,22 @@ test("a command line's shell is ended with what it started, and the terminal exi
   await ran;
   assert.ok(term.exit, "the terminal exited");
   assert.ok(Date.now() - t0 < 20_000, `ended by the stop, not by its own end (${Date.now() - t0} ms)`);
+});
+
+test("a command that leaves a server holding its output ends at its own exit, and says so", async () => {
+  const dir = folder();
+  writeFileSync(join(dir, "server.js"), "setTimeout(() => {}, 20000);\n");
+  writeFileSync(join(dir, "start.js"), [
+    'const { spawn } = require("node:child_process");',
+    'const p = spawn(process.execPath, ["server.js"], { stdio: ["ignore", "inherit", "inherit"], detached: true, windowsHide: true });',
+    "p.unref();",
+    'require("node:fs").writeFileSync("pid", String(p.pid));',
+    'console.log("started");',
+  ].join("\n"));
+  const began = Date.now();
+  const term = await run({ command: NODE, args: ["start.js"], cwd: dir });
+  process.kill(Number(readFileSync(join(dir, "pid"), "utf8")));
+  assert.ok(Date.now() - began < 15_000, "not held to the server's own end");
+  assert.deepEqual(term.exit, { exitCode: 0, signal: null });
+  assert.match(term.output, /^started\r?\n[^]*That process was left running/);
 });

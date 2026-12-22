@@ -337,7 +337,7 @@ const PS_ARGS = Object.freeze(["-NoLogo", "-NoProfile", "-NonInteractive", "-Exe
  */
 const psCommand = (file) =>
   [
-    "$ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = [Text.Encoding]::UTF8; $FILAMENT_OK = $null",
+    "$ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = New-Object Text.UTF8Encoding $false; $FILAMENT_OK = $null",
     `. '${file.replaceAll("'", "''")}'; $FILAMENT_RAN = $?`,
     "if ($FILAMENT_OK -eq $false) { exit 1 } elseif ($null -ne $FILAMENT_OK) { exit 0 } elseif ($LASTEXITCODE) { exit $LASTEXITCODE } elseif (-not $FILAMENT_RAN) { exit 1 } else { exit 0 }",
   ].join("\n");

@@ -392,6 +392,10 @@ describe("the powershell hand (TL-D4)", { skip: !POWERSHELL && "no PowerShell on
     assert.equal(await ps("using namespace System.Text\n[StringBuilder]::new('sb').ToString()"), "sb\r");
   });
 
+  test("text piped into a program carries no byte-order mark", async () => {
+    assert.equal((await ps(`'one' | node -e "process.stdin.on('data', (d) => console.log(d.toString('hex')))"`)).trim(), Buffer.from("one\r\n").toString("hex"));
+  });
+
   test("-Command's exit codes: exit N, 1 when the last command failed, 0 when a failure was not last", async () => {
     assert.deepEqual((await failure("'x'\nexit 3")).code, 3);
     const last = await failure("'x'\nGet-Item C:\\nope-not-here");

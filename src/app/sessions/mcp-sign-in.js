@@ -50,6 +50,9 @@ const CHAT_SIGN_IN_MS = 10 * 60_000;
  *   drop: (chat: string, why?: string) => Promise<void>, stopCalls?: (chat: string, why: string) => void, close: () => Promise<void> }} ConnectorDoor
  */
 
+/** How long a sign-in's page was open before its silence says anything of its registration. */
+const UNANSWERED_MS = 5_000;
+
 /**
  * @param {{ store: ReturnType<typeof import("../../services/mcp-sign-ins.js").createSignInStore>, selfBase: () => string,
  *   fetchImpl?: typeof fetch, now?: () => number, random?: (n: number) => Buffer, log?: (level: string, msg: string) => void }} deps
@@ -106,6 +109,21 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
     byState.delete(p.state);
   };
 
+  /**
+   * The registration the server no longer knows let go, so the next sign-in makes a new one; a client given stays.
+   * @param {string} clientKey @param {string} clientId
+   */
+  const dropClient = (clientKey, clientId) => {
+    const kept = store.client(clientKey);
+    if (kept && !kept.given && kept.clientId === clientId) store.dropClient(clientKey);
+  };
+  /**
+   * The kept registrations whose page opened and never came back, by their key, and since when: a server that forgot one
+   * says so on its own page alone. The next sign-in registers anew, unless it replaces the page at once
+   * (`UNANSWERED_MS`). @type {Map<string, { clientId: string, at: number }>}
+   */
+  const unanswered = new Map();
+
   /** Library waits until cancelled. An abandoned chat request must release the account. @param {Pending} p */
   const waiting = (p) => {
     if (p.status !== "waiting" || pending.get(p.id) !== p) return false;
@@ -157,9 +175,15 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
       const clientKey = `${found.auth.issuer}|${back}`;
       /** @type {import("../../services/mcp-sign-ins.js").Client | null} */
       let client = clientId ? { clientId, ...(clientSecret ? { clientSecret } : {}), authMethod: clientSecret ? "client_secret_basic" : "none", at: now(), given: true } : store.client(clientKey);
+      const kept = client && !client.given ? client : null;
+      const opened = unanswered.get(clientKey);
+      if (kept && opened?.clientId === kept.clientId && now() - opened.at >= UNANSWERED_MS) client = await register(found.auth, { redirectUri: back, fetchImpl, now }).catch(() => kept);
       if (!client) client = await register(found.auth, { redirectUri: back, fetchImpl, now });
       check();
-      if (clientId || !store.client(clientKey)) store.putClient(clientKey, client);
+      if (client !== kept) {
+        store.putClient(clientKey, client);
+        unanswered.delete(clientKey);
+      } else if (opened?.clientId !== kept.clientId) unanswered.set(clientKey, { clientId: kept.clientId, at: now() });
       // Registered, or a client given: a refusal kept from before no longer stands.
       store.dropRefusal(address);
       for (const p of [...pending.values()]) if (p.key === key) forget(p.id);
@@ -206,6 +230,7 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
     if (expected !== undefined && expected !== id)
       return { ok: false, words: "This address belongs to another sign-in. Paste it in the sheet that opened that page." };
     byState.delete(state);
+    unanswered.delete(p.clientKey);
     const fail = (/** @type {string} */ why) => {
       p.status = "failed";
       p.words = why;
@@ -241,10 +266,7 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
     } catch (e) {
       if (!(e instanceof SignInError)) throw e;
       if (!waiting(p)) return fail(p.words || changed);
-      // A registration the server no longer knows is made again at the next sign-in.
-      const kept = store.client(p.clientKey);
-      if (/invalid_client/.test(e.message) && !p.client.given && kept && !kept.given && kept.clientId === p.client.clientId && kept.at === p.client.at)
-        store.dropClient(p.clientKey);
+      if (/invalid_client/.test(e.message)) dropClient(p.clientKey, p.client.clientId);
       return fail(e.message);
     }
     const as = p.account ? ` as ${p.account}` : "";
@@ -425,6 +447,7 @@ export function createMcpSignIns({ store, selfBase, fetchImpl = fetch, now = Dat
         if (!(e instanceof SignInError)) throw e;
         if (!current()) return changed;
         if (!e.refused) return { ok: false, words: `its sign-in on ${host} could not be renewed just now. Try again later.` };
+        if (/invalid_client/.test(e.message)) dropClient(`${rec.issuer}|${redirectUri()}`, String(rec.clientId));
         store.end(key, e.message, now());
         log("info", `mcp sign-in: ${host} ended its sign-in`);
         return { ok: false, ended: true, words: `signed out by ${host}: sign in again in Library › Plugins & Connectors` };

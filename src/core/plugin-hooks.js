@@ -380,14 +380,15 @@ export function claudeStdin(p, maxResult = 20_000) {
  * - Any other exit but 0 blocks nothing, as in Claude.
  * - `continue: false` stops a call or the chat's start, its `stopReason` the words.
  * - Before a tool, `permissionDecision: "deny"` (or the older `decision: "block"`) blocks, its reason the words;
- *   `updatedInput` rewrites the call, returned as `args` in Claude's fields.
+ *   `updatedInput` rewrites the call, returned as `args` in Claude's fields. `"ask"` wants the person's yes first: its
+ *   reason is `asks`.
  * - At a turn's end, `decision: "block"` sends the turn back with its reason; at a sub-agent's, the sub-agent; on the
  *   person's message, it refuses the message with its reason.
  * - After a tool, a block's reason goes to the model beside the result.
  * - `additionalContext` is the note; at a chat's start and on the person's message, plain output is.
  * @param {HookMoment} on @param {number | null} code
  * @param {Record<string, any> | null} parsed  stdout read as JSON, or null @param {string} stdout @param {string} stderr
- * @returns {{ verdict: "allow" | "block", note: string, args: Record<string, any> | null }}
+ * @returns {{ verdict: "allow" | "block", note: string, args: Record<string, any> | null, asks?: string }}
  */
 export function claudeVerdict(on, code, parsed, stdout, stderr) {
   const allow = (note = "") => ({ verdict: /** @type {const} */ ("allow"), note, args: null });
@@ -408,7 +409,8 @@ export function claudeVerdict(on, code, parsed, stdout, stderr) {
   if (on === "pre-tool") {
     const decision = typeof out.permissionDecision === "string" ? out.permissionDecision : parsed.decision === "block" ? "deny" : "";
     if (decision === "deny") return block((typeof out.permissionDecisionReason === "string" && out.permissionDecisionReason) || reason || "the hook denied it");
-    return { verdict: "allow", note: context, args: isObject(out.updatedInput) ? out.updatedInput : null };
+    const asks = decision === "ask" ? { asks: (typeof out.permissionDecisionReason === "string" && out.permissionDecisionReason) || reason } : {};
+    return { verdict: "allow", note: context, args: isObject(out.updatedInput) ? out.updatedInput : null, ...asks };
   }
   if (ends && parsed.decision === "block") return block(reason || "the hook sent the turn back");
   if (on === "prompt-submit" && parsed.decision === "block") return block(reason || "the hook refused the message");

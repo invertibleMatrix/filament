@@ -40,10 +40,11 @@ import { RISKY_RULES } from "../../core/second-look.js";
 import { isList, listOf } from "../../core/lists.js";
 
 /**
- * @typedef {{ tool: string, pattern: string, verdict: "allow" | "ask" | "deny" | "review", learned?: boolean, shipped?: boolean, lead?: boolean }} Rule
+ * @typedef {{ tool: string, pattern: string, verdict: "allow" | "ask" | "deny" | "review", learned?: boolean, shipped?: boolean, lead?: boolean, hook?: string }} Rule
  *   `shipped`: one of the review rules `loop.secondLook` stands for (core/second-look.js), not written by anyone;
  *   `lead`: one the chat on another machine whose agent started this one as its thread keeps it to
- *   (services/session-settings.js `keptTo`), judged apart from the chat's own (`ruleFor`)
+ *   (services/session-settings.js `keptTo`), judged apart from the chat's own (`ruleFor`);
+ *   `hook`: no rule of the settings: the pre-tool hook that asks for the call, by its label (tools.js `askedByHook`)
  */
 /**
  * What the rules say about one call. `deny`/`ask`/`allow`: the verdict, the rule that gave it (for an allow over a
@@ -605,6 +606,7 @@ export function subjectsOf(name, input) {
 
 /** The one-line form the inspector and the record use: `bash(rm *) deny`, `write(*.md) allow · learned`. @param {Rule} r */
 export function describeRule(r) {
+  if (r.hook) return `of the hook ${r.hook}`;
   return `${r.tool}(${r.pattern}) ${r.verdict}${r.learned ? " · learned" : ""}${r.shipped ? " · Second look before risky commands" : ""}`;
 }
 

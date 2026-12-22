@@ -156,11 +156,12 @@ describe("Claude's dialect (core)", () => {
     assert.deepEqual(v("session-start", 2, null, "", "x"), allow());
     // Another exit: no block, as in Claude.
     assert.deepEqual(v("pre-tool", 1, null, "", "it crashed"), allow());
-    // Before a tool: deny, the older block, a rewrite with its context, an ask the rules judge as ever.
+    // Before a tool: deny, the older block, a rewrite with its context, an ask wants the person's yes, its reason with it.
     assert.deepEqual(v("pre-tool", 0, { hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: "not here" } }), block("not here"));
     assert.deepEqual(v("pre-tool", 0, { decision: "block", reason: "frozen" }), block("frozen"));
     assert.deepEqual(v("pre-tool", 0, { hookSpecificOutput: { permissionDecision: "allow", updatedInput: { file_path: "b" }, additionalContext: "renamed" } }), allow("renamed", /** @type {any} */ ({ file_path: "b" })));
-    assert.deepEqual(v("pre-tool", 0, { hookSpecificOutput: { permissionDecision: "ask" } }), allow());
+    assert.deepEqual(v("pre-tool", 0, { hookSpecificOutput: { permissionDecision: "ask" } }), { ...allow(), asks: "" });
+    assert.equal(v("pre-tool", 0, { hookSpecificOutput: { permissionDecision: "ask", permissionDecisionReason: "Sure?" } }).asks, "Sure?");
     // continue: false stops a call; at a turn's end the turn is ending already.
     assert.deepEqual(v("post-tool", 0, { continue: false, stopReason: "halt" }), block("halt"));
     assert.deepEqual(v("turn-end", 0, { continue: false }), allow());
@@ -330,6 +331,48 @@ describe("through a turn", () => {
     // Its UserPromptSubmit command ran first, on the message (10-27).
     assert.deepEqual((rec.hooks || []).map((/** @type {any} */ h) => [h.on, h.verdict, h.plugin]), [["prompt-submit", "allow", "guard@acme"], ["pre-tool", "allow", "guard@acme"], ["pre-tool", "block", "guard@acme"], ["post-tool", "allow", "guard@acme"], ["turn-end", "block", "guard@acme"]]);
   });
+});
+
+test("a plugin's hook that asks for the person's yes puts the call to them, in Full access too", async (t) => {
+  const home = fresh("home");
+  const market = join(home, ".claude", "plugins", "marketplaces", "acme");
+  put(join(home, ".claude", "plugins", "known_marketplaces.json"), { acme: { source: { source: "github", repo: "acme/plugins" }, installLocation: market } });
+  put(join(market, ".claude-plugin", "marketplace.json"), { name: "acme", plugins: [{ name: "guard", source: "./plugins/guard" }] });
+  guardAt(join(market, "plugins", "guard"));
+  const root = fresh("work");
+  const was = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME };
+  process.env.USERPROFILE = home;
+  process.env.HOME = home;
+  t.after(() => {
+    for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  });
+  let asked = 0;
+  const up = await fakeUpstream(async (/** @type {any} */ call) => {
+    if (!(call.body?.tools || []).length) return anthropicReply("A title", { model: "brain-model" });
+    if (++asked > 1) return anthropicReply("Done.", { model: "brain-model" });
+    return anthropicReply("", { model: "brain-model", stop: "tool_use", blocks: [{ type: "tool_use", id: "w1", name: "write", input: { path: "note.txt", content: "careful\n" } }] });
+  });
+  t.after(() => up.close());
+  const shim = await startApp({
+    memory: true,
+    configure: (cfg) => {
+      cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
+      cfg.routes = [{ match: "brain-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
+      cfg.memory.autopilot = { enabled: false };
+      cfg.memory.capture = { turns: true, learn: false };
+      cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+    },
+  });
+  t.after(() => shim.stop());
+  assert.equal((await shim.api("/api/plugins/install", { method: "POST", body: { from: "claude/acme", name: "guard" } })).status, 200);
+  assert.equal((await shim.api(`/api/plugins/installed/${encodeURIComponent("guard@acme")}/values`, { method: "POST", body: { place: "all", values: { flag: "on" } } })).status, 200);
+  const created = await (await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model", preset: "plain", settings: { plugins: { on: [{ id: "guard@acme", hooks: true }] } } } })).json();
+  const r = await shim.api(`/api/sessions/${encodeURIComponent(created.id)}/turns`, { method: "POST", body: { content: "write the note", stream: false } });
+  assert.equal(r.status, 200, await r.clone().text());
+  const said = JSON.stringify(await r.json());
+  assert.match(said, /The hook of the plugin guard@acme asks for your yes first: It says careful/);
+  assert.equal(existsSync(join(root, "note.txt")), false, "not written before a yes");
 });
 
 // (fails before: yes — a plugin's UserPromptSubmit hook never ran, and what its SessionStart hook said never reached the

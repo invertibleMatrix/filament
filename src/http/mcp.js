@@ -802,7 +802,7 @@ export class McpToolServer {
           return { content: [{ type: "text", text: SETTINGS_UNREAD }], isError: true };
         }
       }
-      return { content: [{ type: "text", text: said(String((await this.call(name, args, at, sink, clean)) ?? "")) }] };
+      return { content: [{ type: "text", text: said(String((await this.call(name, args, at, sink, clean, signal)) ?? "")) }] };
     };
     try { return await run(); }
     catch (/** @type {any} */ e) { if (e.code === -32601) throw e; return { content: [{ type: "text", text: said(`Error: ${e.message}`) }], isError: true }; }
@@ -979,7 +979,7 @@ export class McpToolServer {
     /** @param {AbortSignal} sig */
     const first = async (sig) => {
       try {
-        await permit([{ name: t.name, input: args, reads: t.readOnly === true }], `call ${t.name}`, { signal: sig });
+        await permit([{ name: t.name, input: args, reads: t.readOnly === true }], `call ${t.name}`, { signal: sig, hooked: id });
       } catch (/** @type {any} */ e) {
         throw refusedError(e);
       }
@@ -1135,9 +1135,10 @@ export class McpToolServer {
   }
 
   // One tool call, through the client when possible, otherwise locally. `clean`: the chat's redaction, which what a
-  // read or a command brings back goes through before it is paged (the caller redacts the rest of the answer).
-  /** @param {string} name @param {any} args @param {any} ctx @param {any} [sink] @param {((text: string) => string) | null} [clean] */
-  async call(name, args, ctx, sink = {}, clean = null) {
+  // read or a command brings back goes through before it is paged (the caller redacts the rest of the answer). `signal`:
+  // the turn's end or the agent's hang-up, which stops a command.
+  /** @param {string} name @param {any} args @param {any} ctx @param {any} [sink] @param {((text: string) => string) | null} [clean] @param {AbortSignal | null} [signal] */
+  async call(name, args, ctx, sink = {}, clean = null, signal = null) {
     const turn = ctx.turn && !ctx.turn.done ? ctx.turn : null; const tools = turn?.clientTools; const cwd = ctx.cwd || process.cwd();
     const abs = (p) => (p && !/^([A-Za-z]:[\\/]|\/)/.test(p) ? join(cwd, p) : p);
     // A file read or written outside a helper's sparse copy's cone has its folder brought in (`#widened`), and the call
@@ -1225,12 +1226,14 @@ export class McpToolServer {
         } else {
           sink.via = "filament";
           await this.bridge.permitLocal(turn, ctx.upstream, "execute", command, { chat: ctx.chat === true });
+          if (signal?.aborted) throw new Error("the turn was stopped before the command started");
           const term = { output: "", exit: /** @type {{ exitCode: number | null, signal: string | null } | null} */ (null) }; const p = this.hands.runTerminal({ command, cwd }, term, { env: ctx.turn?.toolsAt?.commandEnv ?? null, pasted: ctx.turn?.toolsAt?.pasted !== false });
           const ms = Math.min(600000, Math.max(1000, Number(args.timeout) || 120000)); let timedOut = false; let timer = /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined);
           // The timer must not outlive the command it guards: left running, every Bash call held a 120 s timer after
           // the command had already finished — one per call in production, and a two-minute wait for the process to
           // exit in any test that ran one.
-          try { await Promise.race([p, new Promise((/** @type {(v: void) => void} */ r) => { timer = setTimeout(() => { timedOut = true; r(); }, ms); })]); } finally { clearTimeout(timer); }
+          const stop = () => void this.hands.kill(term); signal?.addEventListener("abort", stop, { once: true });
+          try { await Promise.race([p, new Promise((/** @type {(v: void) => void} */ r) => { timer = setTimeout(() => { timedOut = true; r(); }, ms); })]); } finally { clearTimeout(timer); signal?.removeEventListener("abort", stop); }
           if (timedOut) this.hands.kill(term);
           raw = term.output.trimEnd() || "(no output)";
           // Built separately and appended AFTER paging: a long output must never be able to push the timeout or the

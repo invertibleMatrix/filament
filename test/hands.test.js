@@ -234,6 +234,11 @@ test("review regressions: mid-line exact edits, CRLF newText, symlink escape, hu
   writeFileSync(join(root, "walker", "readme.md"), "flux notes\n");
   const scoped = await runHand("grep", { pattern: "flux", path: "walker", glob: "src/*.ts" }, { root, noRg: true });
   assert.match(scoped, /a\.ts:1/); assert.ok(!scoped.includes("readme.md"), "path-scoped glob works in the walker");
+  // …and in rg, which reads such a glob against its own working folder.
+  for (const input of [{ path: "walker", glob: "src/*.ts" }, { glob: "walker/**/*.ts" }, { path: "walker/src/a.ts" }]) {
+    const byRg = await runHand("grep", { pattern: "flux", ...input }, { root });
+    assert.match(byRg, /a\.ts:1/, JSON.stringify(input)); assert.ok(!byRg.includes("readme.md"));
+  }
 });
 
 /** Whether this machine makes a link to a file: Windows does with Developer Mode or for an administrator. */
