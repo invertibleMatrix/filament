@@ -3742,6 +3742,8 @@ export function createAgentLoopTurn(deps) {
       return Promise.all(cut.map((t) => t.ended)).then(() => {});
     },
     connectorTested: mcpPool.tested,
+    /** The MCP servers a chat's turns of the loop left running, closed. @param {string} chainId */
+    rest: (chainId) => mcpPool.close(`chain:${chainId}`),
     close: () => Promise.all([mcpPool.closeAll(), lspPool.closeAll()]).then(() => {}),
     /**
      * The project's names an `@#` in the message box asks for (`projectSymbols`), by the language servers of a chat

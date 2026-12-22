@@ -79,6 +79,17 @@ export function createAgentSelf({ config, destination }) {
       return c?.bridge.forgetByRequest ? !!c.bridge.forgetByRequest({ ...c.where, format: "anthropic", body: { messages: [] } }) : false;
     },
     /**
+     * Have every agent that holds a session open for the chat, on any upstream, let go of it, the record kept: nothing
+     * an agent runs stands in the chat's folder, and its next turn there opens the session again.
+     * @param {{ chainId: string, cwd: string }} o
+     */
+    async rest({ chainId, cwd }) {
+      const ask = { cwdHint: cwd, conversationId: `chain:${chainId}`, format: "anthropic", body: { messages: [] } };
+      await Promise.all(
+        (config.get().upstreams || []).map((/** @type {any} */ upstream) => destination(upstream)?.agent?.restByRequest?.({ ...ask, upstream })),
+      );
+    },
+    /**
      * How the session's agent can write the summary now: in a fork of the session it holds open, or in that session
      * itself; null when it holds none open (its process let go of it), the chat's next turn leaves it, or it writes
      * none.

@@ -1006,7 +1006,8 @@ export class AcpBridge extends TurnBridge {
    * @param {any} call  the call as the agent announced it (ACP's `toolCall`) @param {string} decision
    */
   #permissionSaid(upstreamId, how, call, decision) {
-    this.log("info", `[acp] permission (${how}) ${call?.title || call?.kind || ""} -> ${decision}`);
+    // Its kind alone, as in the operations below: a title is a file's path or a whole command, a script's every line.
+    this.log("info", `[acp] permission (${how}) ${call?.kind || "action"} -> ${decision}`);
     this.permissionLog.push({ at: Date.now(), upstream: upstreamId, policy: how, title: call?.title || "", kind: call?.kind || "", decision });
     if (this.permissionLog.length > 200) this.permissionLog.shift();
     this.#op(`agent permission on ${upstreamId}: ${call?.kind || "action"} → ${decision}`, {
@@ -2572,6 +2573,42 @@ export class AcpBridge extends TurnBridge {
       p.shellNamed = shell.named;
     }
     this.latestAcp.set(upstream.id, acp);
+    this.#serve(p, upstream, key, acp);
+    this.procs.set(key, p);
+    if (sid) this.#sentTo.set(sid, p);
+    if (turn) turn.proc = p;
+    if (turn && own) turn.procFor = sid;
+    if (opens && own) this.#opening.set(opens, { p, sid, conv: own });
+    starting(p);
+    this.log("info", `[acp] started ${p.spec.resolved} ${args.join(" ")}`);
+    /** @type {any} */
+    let init;
+    try {
+      init = await this.#initialize(p, upstream, waiting);
+    } catch (e) {
+      this.startHeard(upstream.id, acp.command || "agent", p, e);
+      throw e;
+    }
+    this.startHeard(upstream.id, acp.command || "agent", p);
+    // `authenticate` is opt-in: agents use the login they already have, and some (Gemini) open a browser login
+    // page when asked, which must never happen as a side effect of listing models.
+    const auth = authenticateMethod(init);
+    if (auth && acp.authenticate === true) {
+      try {
+        await p.request("authenticate", { methodId: auth }, turn ? 0 : 15000, signal);
+      } catch (/** @type {any} */ e) {
+        this.log("debug", `[acp] authenticate (${auth}) skipped: ${e.message}`);
+      }
+    }
+    return p;
+  }
+
+  /**
+   * A process's requests served and what it says heard, for as long as it lives. Apart from `getProcess`: what a listener
+   * of the process can reach stays in memory with it, and the turn that started it must not.
+   * @param {any} p @param {any} upstream @param {string} key @param {any} acp
+   */
+  #serve(p, upstream, key, acp) {
     const agentName = (upstream.name || upstream.id).replace(" (agent via ACP)", "");
     // Its asks are said by this name, its pre-tool hook's too (`#preToolAnswer`).
     p.agentName = agentName;
@@ -2903,33 +2940,6 @@ export class AcpBridge extends TurnBridge {
           this.#forgetBetween(c.sessionId, { proc: p, chat: c });
         }
     });
-    this.procs.set(key, p);
-    if (sid) this.#sentTo.set(sid, p);
-    if (turn) turn.proc = p;
-    if (turn && own) turn.procFor = sid;
-    if (opens && own) this.#opening.set(opens, { p, sid, conv: own });
-    starting(p);
-    this.log("info", `[acp] started ${p.spec.resolved} ${args.join(" ")}`);
-    /** @type {any} */
-    let init;
-    try {
-      init = await this.#initialize(p, upstream, waiting);
-    } catch (e) {
-      this.startHeard(upstream.id, acp.command || "agent", p, e);
-      throw e;
-    }
-    this.startHeard(upstream.id, acp.command || "agent", p);
-    // `authenticate` is opt-in: agents use the login they already have, and some (Gemini) open a browser login
-    // page when asked, which must never happen as a side effect of listing models.
-    const auth = authenticateMethod(init);
-    if (auth && acp.authenticate === true) {
-      try {
-        await p.request("authenticate", { methodId: auth }, turn ? 0 : 15000, signal);
-      } catch (/** @type {any} */ e) {
-        this.log("debug", `[acp] authenticate (${auth}) skipped: ${e.message}`);
-      }
-    }
-    return p;
   }
 
   // session/new (or load) with the one retry ACP asks for: on "authentication required" call `authenticate` with the
@@ -5669,7 +5679,8 @@ export class AcpBridge extends TurnBridge {
     if (!tc) return {};
     const calls = loopCalls(tc, String(c.upstreamId), process.platform, this.ownListed.get(String(c.mcpToken || "")), serverNames(c));
     if (!Array.isArray(calls)) return {};
-    const words = await this.#hookJudged(turn, c, tc, calls, o, { asksAfter: true });
+    // What a pre-tool hook wants the person asked is asked to the end here: Claude Code's own ask may never come.
+    const words = await this.#hookJudged(turn, c, tc, calls, o, { asksAfter: !turn.permits.hookAsks?.(String(tc.toolCallId)) });
     return words == null ? {} : preToolDecision("deny", words);
   }
   /**
@@ -5690,7 +5701,7 @@ export class AcpBridge extends TurnBridge {
     // here reaches the agent, so no card goes up for it.
     if (signal?.aborted) return null;
     const root = String(turn.conv?.cwd || "");
-    const now = this.judgeNow(turn, calls);
+    const now = this.judgeNow(turn, calls, String(tc.toolCallId));
     if (now === "run" && turn.permits?.onlyReads?.(calls, root)) return null;
     if (asksAfter && now === "ask" && (!turn.asker || !holding)) return null;
     const id = String(tc.toolCallId);

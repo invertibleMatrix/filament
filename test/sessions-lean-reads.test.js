@@ -11,6 +11,7 @@ import { moveNote } from "../src/core/move-note.js";
 import { MemoryService } from "../src/services/memory/index.js";
 import { sidecar } from "../src/adapters/sidecar/index.js";
 import { createSessions } from "../src/app/sessions/service.js";
+import { cancelComeBack, comeBackLater } from "../src/adapters/tools/hands.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
 const dir = mkdtempSync(join(tmpdir(), "filament-lean-reads-"));
@@ -113,6 +114,22 @@ test("a team chat's facts read its newest turn alone and two keys of its meta; h
   archive.mergeMeta(id, { lastStop: { turn: 12 } });
   assert.equal(sessions.besideFacts(id).last?.stopped, true, "its last stop, read off its meta");
   assert.throws(() => sessions.besideFacts("nope0000"), /no such session/);
+});
+
+test("a chat whose agent set a come-back is not done between its turns, until it came or went; never once stopped or archived", () => {
+  const id = chatWith(2);
+  const waits = () => sessions.besideFacts(id).waits;
+  assert.equal(waits(), false);
+  comeBackLater(id, { seconds: 600, note: "look at the build" });
+  assert.equal(waits(), true);
+  archive.mergeMeta(id, { archived: true });
+  assert.equal(waits(), false, "archived: nothing wakes it");
+  archive.mergeMeta(id, { archived: undefined, lastStop: { turn: 2 } });
+  assert.equal(waits(), false, "the person stopped it");
+  archive.mergeMeta(id, { lastStop: undefined });
+  assert.equal(waits(), true);
+  cancelComeBack(id);
+  assert.equal(waits(), false);
 });
 
 // (fails before: yes — every keep of a list archived each of its texts again: serialized, hashed and looked up)

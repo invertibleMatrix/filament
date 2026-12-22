@@ -43,7 +43,7 @@ test("a sub-agent's session is offered background_command, named as it connects,
   const options = /** @type {any} */ (sub.sessionMeta)._meta?.claudeCode?.options;
   assert.deepEqual(options?.env, { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", CLAUDE_CODE_PROMPT_CACHE_TTL: "5m" });
   // (fails before: yes — the parity plan's k4, TL-15: its AskUserQuestion stood, where the loop's sub-agent has no ask)
-  assert.deepEqual(options?.disallowedTools, ["Agent", "Task", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "AskUserQuestion"], "a sub-agent launches none, as the loop's own never do (the owner's of 11-25); its timers go (x50); nobody answers its question mid-task (k4)");
+  assert.deepEqual(options?.disallowedTools, ["Agent", "Task", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "AskUserQuestion", "Workflow"], "a sub-agent launches none, as the loop's own never do (the owner's of 11-25); its timers go (x50); nobody answers its question mid-task (k4)");
   assert.deepEqual(/** @type {any} */ (plan({ toolsAt: { chain: "c1" } }).sessionMeta)._meta?.claudeCode?.options?.env, { CLAUDE_CODE_PROMPT_CACHE_TTL: "1h" }, "a chat keeps background tasks and asks for an hour");
   const own = /** @type {any} */ (plan({ toolsAt: { chain: "c1" } }, { launchWanted: "agent" }).sessionMeta)._meta?.claudeCode?.options?.disallowedTools;
   assert.ok(own?.includes("Agent") && !own.includes("AskUserQuestion"), `the chat's own agent keeps its question to the person: ${JSON.stringify(own)}`);

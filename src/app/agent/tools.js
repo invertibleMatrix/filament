@@ -23,7 +23,7 @@ import { SUBAGENT_VIEWS } from "../../services/session-settings.js";
 import { SUBAGENT_EFFORTS } from "../../core/schema.js";
 import { OWN_WORKERS, SHIPPED_CARDS } from "../../services/agent-cards.js";
 import { TOOL_TEXT, PERMISSION_MODES } from "./prompt.js";
-import { commandSegments, describeRule, denialText, grammarOf, ruleFor, rulesFrom, searchesOf, uncoverable } from "./rules.js";
+import { asksFirst, commandSegments, describeRule, denialText, grammarOf, ruleFor, rulesFrom, searchesOf, uncoverable } from "./rules.js";
 import { CHECK_MAX } from "./grants.js";
 import { GUIDE_ACTION, asksGuide } from "./tool-guides.js";
 import { capPatch, lineDiff, unifiedPatch } from "../acp-render.js";
@@ -1079,7 +1079,7 @@ export function ruled(g, hit, name, input, root = "", reads = null) {
   if (g.verdict === "refuse") return g;
   if (hit.verdict === "review") {
     if (isCommandHand(name) && !input?.press && reads?.(String(input?.command ?? ""))) return { ...g, note: `the rule ${describeRule(rule)} leaves \`${subject}\` to the gate — it only reads` };
-    const question = g.verdict === "ask" ? g.question : input?.press || FOREGROUND_SHELLS.has(name) || name === "write" || name === "edit" ? permissionQuestion(name, input, null, root) : `May I run ${name} (${argSummary(name, input)})?`;
+    const question = g.verdict === "ask" ? g.question : mayRun(name, input, root);
     return { verdict: "ask", rule, review: true, question: `${question} A rule of this session asks for a second look first.`, ...(g.verdict === "ask" && g.why ? { why: g.why } : {}) };
   }
   // A button that sends asks whatever a rule allows: only the person's tick on that button lets an agent press it unasked.
@@ -1088,8 +1088,31 @@ export function ruled(g, hit, name, input, root = "", reads = null) {
   if (g.verdict !== "run") return g;
   const question = input?.press || FOREGROUND_SHELLS.has(name) || name === "write" || name === "edit"
     ? permissionQuestion(name, input, null, root)
-    : `May I run ${name} (${argSummary(name, input)})? A rule of this session asks first — answer /allow to run it, or say what to do instead.`;
+    : `${mayRun(name, input, root)} A rule of this session asks first — answer /allow to run it, or say what to do instead.`;
   return { verdict: "ask", rule, question };
+}
+
+/** The question a call that would run is asked about with. @param {string} name @param {any} input @param {string} root */
+const mayRun = (name, input, root) =>
+  input?.press || FOREGROUND_SHELLS.has(name) || name === "write" || name === "edit" ? permissionQuestion(name, input, null, root) : `May I run ${name} (${argSummary(name, input)})?`;
+
+/** @typedef {{ by: string, why: string }} HookAsk  a pre-tool hook that wants the person's yes: its label, its reason */
+
+/**
+ * A call's verdict where one of its pre-tool hooks asks for the person's yes: it asks in every mode, as an ask rule
+ * does, the hook's reason in its question; no grant and no always-allow of the chat's lifts it. A refusal stands, and so
+ * does an ask of the rules' own.
+ * @template {ReturnType<typeof ruled>} V
+ * @param {V} v @param {import("./rules.js").RuleHit | null} hit @param {HookAsk | null | undefined} asks
+ * @param {string} name @param {any} input @param {string} [root]
+ * @returns {{ v: V, hit: import("./rules.js").RuleHit | null }}
+ */
+export function askedByHook(v, hit, asks, name, input, root = "") {
+  if (!asks || v.verdict === "refuse" || (v.verdict === "ask" && asksFirst(hit))) return { v, hit };
+  /** @type {import("./rules.js").Rule} */
+  const rule = { tool: name, pattern: "*", verdict: "ask", hook: asks.by };
+  const question = `${v.verdict === "ask" ? v.question : mayRun(name, input, root)} The hook ${asks.by} asks for your yes first${asks.why ? `: ${asks.why}` : "."}`;
+  return { v: /** @type {any} */ ({ ...(v.verdict === "ask" ? v : {}), verdict: "ask", rule, question }), hit: { verdict: "ask", rule, index: -1, subject: "", rules: [] } };
 }
 
 /**

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CLAUDE_OWN_ASK, CLAUDE_OWN_WAKES, planToolset } from "../src/adapters/agents/acp/toolset.js";
+import { CLAUDE_OWN_ASK, CLAUDE_OWN_FLOWS, CLAUDE_OWN_WAKES, planToolset } from "../src/adapters/agents/acp/toolset.js";
 import { cancelComeBack, comeBackOf, peekShellExits, tellLater } from "../src/adapters/tools/hands.js";
 import { COME_BACK, COME_BACK_OFF, COME_BACK_SWITCHED_OFF } from "../src/app/agent/come-back.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
@@ -57,7 +57,7 @@ test("its Claude Code is opened without its own timers wherever Filament's serve
   const off = (/** @type {any} */ p) => p.sessionMeta._meta?.claudeCode?.options?.disallowedTools;
   assert.deepEqual(CLAUDE_OWN_WAKES, ["CronCreate", "CronDelete", "CronList", "ScheduleWakeup"]);
   assert.deepEqual(off(plan({ launchWanted: "agent" })), ["Agent", "Task", ...CLAUDE_OWN_WAKES], "the chat's own agent");
-  assert.deepEqual(off(plan({ turn: { bridge: "prompts", toolsAt: { chain: "c1", by: { id: "sa_00000001", exchange: 1 } } } })), ["Agent", "Task", ...CLAUDE_OWN_WAKES, ...CLAUDE_OWN_ASK], "a sub-agent, without its question to the person too (k4)");
+  assert.deepEqual(off(plan({ turn: { bridge: "prompts", toolsAt: { chain: "c1", by: { id: "sa_00000001", exchange: 1 } } } })), ["Agent", "Task", ...CLAUDE_OWN_WAKES, ...CLAUDE_OWN_ASK, ...CLAUDE_OWN_FLOWS], "a sub-agent, without its question to the person too (k4)");
   assert.equal(off(plan({ launchWanted: "agent" }, false)), undefined, "no server of Filament's, no come_back: its own stay");
   assert.equal(off(plan({ memoryWanted: true })), undefined, "a session no chat's agent or sub-agent holds");
 });
@@ -70,7 +70,7 @@ test("a sub-agent's Claude Code is opened without its own sub-agent tool, as the
     planToolset(/** @type {any} */ ({ relay: false, acp: {}, upstream: { id: "claude" }, proc: { initResult: { agentCapabilities: { mcpCapabilities: { http } } } }, profile: { rawMessages: true }, turn: { bridge: "prompts", toolsAt: { chain: "c1", by: { id: "sa_00000001", exchange: 1 } } }, fullBridge: false, cwd: "/w", mcpBase: "http://127.0.0.1:9", memoryWanted: false, existingToken: null, notes: [] }));
   const off = (/** @type {any} */ p) => p.sessionMeta._meta?.claudeCode?.options?.disallowedTools || [];
   assert.ok(["Agent", "Task"].every((t) => off(sub(true)).includes(t)), "beside Filament's server");
-  assert.deepEqual(off(sub(false)), ["Agent", "Task", ...CLAUDE_OWN_ASK], "with no server of Filament's: still none of its own, and no question to the person (k4)");
+  assert.deepEqual(off(sub(false)), ["Agent", "Task", ...CLAUDE_OWN_ASK, ...CLAUDE_OWN_FLOWS], "with no server of Filament's: still none of its own, and no question to the person (k4)");
 });
 
 // (fails before: yes — a come-back was an hour out at most, and its time said no day)

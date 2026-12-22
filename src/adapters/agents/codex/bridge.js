@@ -13,10 +13,10 @@
 // the task graph's — reach it as an MCP server in the thread's config (HarnessV3-ACP AC4). Only the app-server's stable
 // API is used.
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { pushNote, appendNotes } from "../../../core/notes.js";
 import { SummaryRefusal } from "../../../core/failure.js";
@@ -24,6 +24,8 @@ import { limitsKey, withLifts } from "../../../core/tool-limits.js";
 import { readToml } from "../../../core/toml.js";
 import { estimateTokens } from "../../../core/tokens.js";
 import { flattenMessages, isUserTurn } from "../../../core/wire/flatten.js";
+import { filamentCalls } from "../../../core/plugin-hooks.js";
+import { declinedWords } from "../../../core/refusal-words.js";
 import { ADDS_HEADER, ADDS_NOTHING_LINE, conversationKey } from "../../../core/conversation.js";
 import { agentLaunchEnv, agentTitle, catalogueSignIn, signInAdvice } from "../../../core/catalogues.js";
 import { CODEX_WAKES } from "../../../core/memory-channels-probed.js";
@@ -269,6 +271,26 @@ function pastedOff(upstream) {
       .map(([k]) => [`shell_environment_policy.set.${k}`, without[k] ?? ""]),
   );
 }
+/** What git reads of its environment as settings, in the environment Codex gives its commands. */
+const GIT_SETTING = "shell_environment_policy.set.GIT_CONFIG_";
+/**
+ * Git's word that the chat's folder is the person's own, in the environment Codex gives its commands: on Windows its
+ * sandbox runs them as a user of its own, to whom git refuses the repository ("dubious ownership"). The settings the
+ * environment carries already are said again before it, as git reads them by their count.
+ * @param {any} upstream @param {string} cwd @param {string} [platform] @returns {Record<string, string>}
+ */
+export function folderTrusted(upstream, cwd, platform = process.platform) {
+  if (platform !== "win32" || !cwd) return {};
+  const env = agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env;
+  /** @type {[string, string][]} */
+  const settings = Array.from({ length: Number(env.GIT_CONFIG_COUNT) || 0 }, (_, i) => [String(env[`GIT_CONFIG_KEY_${i}`] ?? ""), String(env[`GIT_CONFIG_VALUE_${i}`] ?? "")]);
+  let top = resolve(cwd);
+  while (!existsSync(join(top, ".git")) && dirname(top) !== top) top = dirname(top);
+  const own = existsSync(join(top, ".git")) ? top : resolve(cwd);
+  for (const at of [own, join(resolve(cwd), "*")]) settings.push(["safe.directory", at.replace(/\\/g, "/")]);
+  const set = [["COUNT", String(settings.length)], ...settings.flatMap(([k, v], i) => [[`KEY_${i}`, k], [`VALUE_${i}`, v]])];
+  return Object.fromEntries(set.map(([k, v]) => [`${GIT_SETTING}${k}`, v]));
+}
 /**
  * What is said to point a provider built into Codex at another address: a variable it starts with, and a key at the
  * top of its config (the review of 11-11 names them; nothing of this repository shows Codex reading either, and no drive
@@ -327,8 +349,8 @@ const askKey = (k) => k.startsWith("model_providers.") && k.endsWith(`.http_head
  * A thread's record as written to disk: of the MCP servers it was opened with, Filament's own alone, by its address
  * without its token, the thread's capability (`addressKept`); the record holds no token either. The chat's own servers
  * (HarnessV4_Overnight_Plan OV-D18) and the upstream's own (`acp.mcpServers`), whose env and headers may carry a
- * secret, are left out. A thread resumed from it after a restart (`#openAgain`) is given its upstream's servers again
- * from the configuration and Filament's own a new token; it has none of the chat's, and the chat's next turn opens it
+ * secret, are left out, and so are git's settings of its environment (`folderTrusted`). A thread resumed from it after a
+ * restart (`#openAgain`) is given its upstream's servers again from the configuration, git's settings, and Filament's own a new token; it has none of the chat's, and the chat's next turn opens it
  * again with them (its `toolsMcp` kept empty).
  * @param {CodexConv} c
  * @returns {CodexConv}
@@ -340,7 +362,7 @@ const keptThread = (c) => {
   if (!c.opened?.config) return { ...rest, before };
   const config = Object.fromEntries(
     Object.entries(c.opened.config)
-      .filter(([k]) => k === OWN_SERVER || !k.startsWith("mcp_servers."))
+      .filter(([k]) => k === OWN_SERVER || !(k.startsWith("mcp_servers.") || k.startsWith(GIT_SETTING)))
       .map(([k, v]) => [k, k === OWN_SERVER && typeof v?.url === "string" ? { ...v, url: addressKept(v.url) } : v]),
   );
   return { ...rest, before, opened: { ...c.opened, config }, ...(names.length ? { toolsMcp: "", chatServers: [] } : {}) };
@@ -1056,7 +1078,7 @@ export class CodexBridge extends TurnBridge {
    * @param {string} upstreamId @param {string} how @param {{ title: string, kind: string }} call @param {string} decision
    */
   #permissionSaid(upstreamId, how, call, decision) {
-    this.log("info", `[codex] approval (${how}) ${call.title} -> ${decision}`);
+    this.log("info", `[codex] approval (${how}) ${call.kind} -> ${decision}`);
     this.permissionLog.push({ at: Date.now(), upstream: upstreamId, policy: how, title: call.title, kind: call.kind, decision });
     if (this.permissionLog.length > 200) this.permissionLog.shift();
     this.#op(`agent permission on ${upstreamId}: ${call.kind} → ${decision}`, {
@@ -1099,6 +1121,45 @@ export class CodexBridge extends TurnBridge {
     this.#permissionSaid(agent, `the session's switch (${j.mode}): refused, at its pre-tool hook`, call, "decline");
     const said = j.text || `Not run: ${j.why || "Filament"} refused it.`;
     this.#cardsRefused(c, payload, { how: "refused", why: String(j.why || ""), said }, sent);
+    return preToolDecision("deny", said);
+  }
+
+  /**
+   * A call one of the person's pre-tool hooks wants their yes for, asked about at Codex's hook before it: Codex's own
+   * approval may ask nothing. A yes lets the hook go; a no, or no answer within the hook's time, refuses the call.
+   * @param {LiveTurn} turn @param {any} c  the thread's conversation @param {any} payload  the hook's
+   * @param {import("../turn-bridge.js").HookHold} hold
+   * @returns {Promise<object | null>}  the hook's refusal, or null for none
+   */
+  async #askedAtHook(turn, c, payload, { signal = null, holding = null, sent = null }) {
+    const id = String(payload?.tool_use_id || "");
+    if (!id || turn.done || !turn.permits?.hookAsks?.(id)) return null;
+    const tool = String(payload?.tool_name || "");
+    const calls = filamentCalls(tool, payload?.tool_input, String(turn.conv?.cwd || "")).map((x) => ({ name: x.tool === "bash" && process.platform === "win32" ? "powershell" : x.tool, input: x.input }));
+    if (!calls.length) return null;
+    const agent = String(c.upstreamId);
+    const command = payload?.tool_input?.command;
+    const call = { kind: tool === "Bash" ? "execute" : "other", title: tool === "Bash" && typeof command === "string" ? command : tool };
+    const late = new AbortController();
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let clock;
+    const j = await this.judged(turn, calls, {
+      agent,
+      what: describeToolCall(call),
+      call: id,
+      signal: AbortSignal.any([late.signal, ...[turn.over?.signal, signal].filter((s) => !!s)]),
+      hears: true,
+      onAsk: () => {
+        const held = holding?.() ?? 0;
+        if (held) clock = setTimeout(() => late.abort(), held - Math.min(1000, held / 10));
+      },
+    });
+    clearTimeout(clock);
+    if (j.outcome === "run") return null;
+    this.#permissionSaid(agent, `the session's switch (${j.mode}): ${j.outcome}, at its pre-tool hook`, call, "decline");
+    const why = j.outcome === "declined" ? "the person declined it" : j.outcome === "refused" ? String(j.why || "Filament refused it") : "nobody answered the question a pre-tool hook asks about it";
+    const said = j.text || (j.outcome === "declined" && j.words ? declinedWords(j.words) : `Not run: ${why}.`);
+    this.#cardsRefused(c, payload, { how: "refused", why, said }, sent);
     return preToolDecision("deny", said);
   }
 
@@ -2027,7 +2088,7 @@ export class CodexBridge extends TurnBridge {
       }
       conv.opened = {
         ...conv.opened,
-        config: { ...Object.fromEntries(Object.entries(upstreamServers).filter(([k]) => !(k in held))), ...held, ...asks, ...(again ? { [OWN_SERVER]: { ...own, url: again.url } } : {}) },
+        config: { ...Object.fromEntries(Object.entries(upstreamServers).filter(([k]) => !(k in held))), ...held, ...folderTrusted(upstream, conv.cwd), ...asks, ...(again ? { [OWN_SERVER]: { ...own, url: again.url } } : {}) },
       };
       const resumed = await proc.request("thread/resume", { threadId: conv.sessionId, cwd: conv.cwd, excludeTurns: true, ...conv.opened }, 0, signal);
       conv.threadSpeed = speedOf(resumed?.serviceTier);
@@ -2516,7 +2577,8 @@ export class CodexBridge extends TurnBridge {
                     // rewrite: this hook is Filament's last word on it before it runs, and Codex's approval may ask nothing.
                     const rewrite = decided === "allow" ? said.hookSpecificOutput.updatedInput : undefined;
                     if (decided && !rewrite) return said;
-                    return (await this.#refusedAtHook(live, c, rewrite ? { ...payload, tool_input: rewrite } : payload, o.sent)) || said;
+                    const runs = rewrite ? { ...payload, tool_input: rewrite } : payload;
+                    return (await this.#refusedAtHook(live, c, runs, o.sent)) || (await this.#askedAtHook(live, c, runs, o)) || said;
                   }
                 : null,
             hookFault: live
@@ -2744,7 +2806,7 @@ export class CodexBridge extends TurnBridge {
     // the door known by Filament's places, a turn given no address of Filament's too, else by the turn's own.
     const doorAsk = addsNothingAt(upstream, filamentsDoor(this.ownPlaces, mcpBase));
     const docsOff = turn.toolsAt?.instructionsOffNext === true;
-    const own = { ...codexServers(chat.servers), ...(fenced ? theirsOff(upstream, !!mcpToken) : {}), ...(turn.toolsAt?.pasted === false ? pastedOff(upstream) : {}), ...(sideLine ? { model_auto_compact_token_limit: sideLine } : {}), ...(context ? CODEX_BESIDE_GOES : {}), ...(docsOff ? CODEX_DOCS_OFF : {}), ...holdConfig, ...doorAsk.asks };
+    const own = { ...codexServers(chat.servers), ...(fenced ? theirsOff(upstream, !!mcpToken) : {}), ...(turn.toolsAt?.pasted === false ? pastedOff(upstream) : {}), ...folderTrusted(upstream, cwd), ...(sideLine ? { model_auto_compact_token_limit: sideLine } : {}), ...(context ? CODEX_BESIDE_GOES : {}), ...(docsOff ? CODEX_DOCS_OFF : {}), ...holdConfig, ...doorAsk.asks };
     const openWith = () => {
       if (!mcpToken) return Object.keys(own).length ? { ...settings, config: own } : settings;
       this.pendingMcp.set(mcpToken, { cwd, upstream: { id: upstream.id, name: upstream.name || upstream.id, acp }, chain: turn.toolsAt?.chain ?? null, results: turn.toolsAt?.door ? String(turn.toolsAt.door) : null, graph: graphWanted, report: reportWanted, launch: !!launchWanted, held: ownHeld, visuals: visualsWanted, artifacts: artifactsWanted, thread: threadWanted, flow: flowWanted, browser: browserWanted, skills: skillsWanted, ...(turn.toolsAt?.leftOut ? { leftOut: true } : {}), confined: turn.toolsAt?.confined === true, ...(turn.toolsAt?.by ? { by: turn.toolsAt.by } : {}), ...(turn.toolsAt?.space === false ? { space: false } : {}), shape, door, at: Date.now() });

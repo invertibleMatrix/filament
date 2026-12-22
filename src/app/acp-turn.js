@@ -88,7 +88,7 @@ import { WATCHER, guideBlock, heardParts } from "../core/watchers.js";
 import { openingPictures, readJudge } from "./agent/attach.js";
 import { createLaunchTurn } from "./agent-launch.js";
 import { BACKGROUND_COMMAND, COMMANDS_HELD_MS, attendCommands, commandsStillRun } from "./agent/commands.js";
-import { createLoopHooks, describeHook, hookContext, hookEvent, hookLabel, hookRefusal, hooksFor, postToolNote, preToolRefusal, preToolRepatch, preToolRewrite, preToolUncarried, preToolUnpatched, recordHookRuns, startSaidOf, startedMeta, turnEndSaid, withheldWords } from "./agent/hooks.js";
+import { createLoopHooks, describeHook, hookContext, hookEvent, hookLabel, hookRefusal, hooksAsk, hooksFor, postToolNote, preToolRefusal, preToolRepatch, preToolRewrite, preToolUncarried, preToolUnpatched, recordHookRuns, startSaidOf, startedMeta, turnEndSaid, withheldWords } from "./agent/hooks.js";
 import { CODEX_PATCH, callRewritten, claudeCall, filamentCalls, filamentResult, hooksSeeCall, patchRewritten } from "../core/plugin-hooks.js";
 import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, agentsMachines, launchKey, plainSleepSeconds, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, cardOffTools } from "./agent/tools.js";
 import { callsCardOff, cardOffWords } from "../core/tools-off.js";
@@ -1360,6 +1360,8 @@ export function createAcpTurn(deps) {
      * own rewrite again would refuse the call for ever. @type {Set<string>}
      */
     const rewritesTold = new Set();
+    /** The calls a pre-tool hook wants the person's yes for, by the agent's id of each, until they answered. @type {Map<string, import("./agent/tools.js").HookAsk>} */
+    const hookAsks = new Map();
     /** The calls the agent's hook before them named, by id: their tool and input as it was handed them. @type {Map<string, { tool: string, input: any }>} */
     const hookedCalls = new Map();
     /** The calls the turn refused before they ran, by id: Claude Code ends them failed, and nothing that runs after a call runs on them. @type {Set<string>} */
@@ -1467,6 +1469,9 @@ export function createAcpTurn(deps) {
           const named = given.what ? `${tool}'s ${given.what}` : tool;
           const blocked = ran.find((x) => x.verdict === "block");
           if (blocked) return refusing({ text: preToolRefusal(blocked, named), why: `the pre-tool hook ${hookLabel(blocked)}`, how: /** @type {const} */ ("refused"), hook: blocked.command });
+          // One that wants the person's yes first: the switch asks for the call, whatever its mode.
+          const asks = hooksAsk(ran);
+          if (asks && call && !hookAsks.has(call)) hookAsks.set(call, asks);
           const rewrote = ran.filter((x) => x.args).at(-1);
           const asTold = rewritesTold.has(`${given.tool}\u0000${canonical(given.input)}`);
           if (!rewrote || asTold || canonical(rewrote.args) === canonical(given.input)) continue;
@@ -4752,6 +4757,7 @@ export function createAcpTurn(deps) {
         // its own seat's — its agent, or a team's lead in charge — never a sub-agent's, whose run rides the chat's chain,
         // nor a chat another machine's agents started, under Full control or not.
         alwaysRun: !host && (chain || chainRef) && agentDevice === null ? () => keptNow(archive, chain || chainRef) : null,
+        hookAsks,
       });
     };
     /** Whether the turn's phase says a step of the agent's. */

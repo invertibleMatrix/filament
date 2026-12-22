@@ -111,6 +111,20 @@ describe("an agent's thread, as the main transcript draws a turn", () => {
     return !w || w.classList.contains("hidden") ? "" : w.textContent;
   };
 
+  test("a follow-up half typed is there again when its thread is shown again, and in no other's", async () => {
+    serve = (url) => (url.includes("/subagents/") ? json({ subagent: running(url.split("/").at(-1)?.split("?")[0] || "") }) : null);
+    const box = (/** @type {string} */ id) => mounted(running(id)).foot.querySelector(".sav-input");
+    const first = box("sa_d1");
+    first.value = "also check the";
+    first.dispatch("input");
+    assert.equal(box("sa_d2").value, "");
+    const again = box("sa_d1");
+    assert.equal(again.value, "also check the");
+    again.value = "";
+    again.dispatch("input");
+    assert.equal(box("sa_d1").value, "");
+  });
+
   // (fails before: yes — the thread drew its calls alone: no plan, a compaction read "rounds undefined–undefined" and
   // none showed while it ran, Filament's note and what its agent told you were dropped, a retry or a wait read "Thinking")
   test("its plan, its compactions, Filament's note on how it ended, what its agent told you, and the waits the chat's live line says", async () => {

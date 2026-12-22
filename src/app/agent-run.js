@@ -888,6 +888,14 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     }
   };
 
+  /** An ended call whose result its model's own message carries lets go of the agent's other copies of it: a turn that
+   *  works for hours held each result three times over. @param {Call | undefined} c */
+  const oneCopy = (c) => {
+    if (!c?.ended || !rawResults.has(c.id)) return;
+    c.output = "";
+    c.result = "";
+  };
+
   /**
    * @param {Call} c
    * @param {{ ok: boolean, stopped?: boolean, notRun?: "declined" | "refused" | "vetoed" | "stopped", why?: string, hook?: string }} how  `notRun`:
@@ -934,6 +942,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       ...(kept?.images.length ? { images: kept.images } : {}),
       ...(kept?.notKept ? { imagesNotKept: kept.notKept } : {}),
     };
+    c.pictures = [];
+    oneCopy(c);
     if (writes) {
       wroteSinceSnapshot = true;
       // Its own files are the ones its call named (HarnessV4_Git_Plan GWC-9); what changed while a command ran is not.
@@ -1493,6 +1503,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       const results = content.filter((/** @type {any} */ b) => b?.type === "tool_result" && b.tool_use_id);
       for (const r of results) rawResults.set(String(r.tool_use_id), { text: textOf(r.content), isError: r.is_error === true });
       for (const r of results) batchMoved(batches.get(String(r.tool_use_id)));
+      for (const r of results) oneCopy(calls.get(String(r.tool_use_id)));
       // The result of a call that launched a sub-agent. One that came back at once says only that it was launched: the
       // sub-agent runs on in the background. Any other is the call's end, which Claude's adapter says no other way.
       for (const r of results) {
@@ -1536,7 +1547,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     if (c ? c.cut || !c.ended : !given) return { type: "tool_result", tool_use_id: id, content: cutWords(), is_error: true };
     if (given) return keptAnswer(given);
     const own = /** @type {Call} */ (c);
-    return { type: "tool_result", tool_use_id: id, content: keptResult(own.output || own.result), ...(own.ok ? {} : { is_error: true }) };
+    return { type: "tool_result", tool_use_id: id, content: keptResult(rawResults.get(own.id)?.text || own.output || own.result), ...(own.ok ? {} : { is_error: true }) };
   };
   /**
    * A tool_result the model read, as the archive keeps it: its words through the chat's redaction (`keptResult`), its

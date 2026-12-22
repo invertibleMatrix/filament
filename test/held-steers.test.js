@@ -146,7 +146,7 @@ describe("the page's wiring", () => {
     const onRun = join.slice(join.indexOf("const onRun = (run) => {"), join.indexOf("/** @param {any} e */"));
     assert.match(onRun, /if \(live\.runId \|\| chat\.live !== live\) return;\s+live\.runId = runId;\s+turn\.runId = runId;\s+runKnown\(chat, live, run\);\s+deliverHeld\(chat, live\);/);
     assert.match(join, /followRun\(runId, \{ since, words: true, onRun, onEvent, onWords,/);
-    assert.match(join, /chat\.live = null;[\s\S]*requeueHeld\(chat, live, live\.held\.release\(\)\);\s+if \(chatOf\(state\.currentId\) === chat\) composer\.setLive\(false,/, "queued before the queue drains");
+    assert.match(join, /chat\.live = null;[\s\S]*requeueHeld\(chat, live, live\.held\.release\(\)\);\s+(?:\/\/[^\n]*\n\s+)*if \(chatOf\(state\.currentId\) === chat\) composer\.setLive\(false\);/, "queued before the queue drains");
     assert.match(join, /if \(liveInfo\.requestId\) followTheRun\(liveInfo\.requestId\);/, "only the live request is followed");
     assert.match(join, /if \(!st\.live\) return settle\(\);\s+if \(!live\.follower && st\.live\.requestId\) followTheRun\(String\(st\.live\.requestId\)\);/, "a turn reloaded while it composed is followed once its request is named");
   });
@@ -179,7 +179,7 @@ describe("the page's wiring", () => {
     const known = app.slice(app.indexOf("function runKnown("), app.indexOf("/**", app.indexOf("function runKnown(")));
     // With what the run says it runs on, the shown chat's composer hearing the window it runs against with its face (the
     // owner's of 12-05; test/switch-readouts.test.js).
-    assert.match(known, /live\.runKind = run\.kind;\s+live\.steer = run\.meta\?\.steer \|\| null;\s+live\.pictures = run\.meta\?\.steerImages === true;\s+live\.interrupts = run\.meta\?\.interrupts === true;\s+live\.vetoes = run\.meta\?\.vetoes === true;\s+live\.weighs = run\.meta\?\.weighs === true;\s+live\.agent = run\.meta\?\.agent \? String\(run\.meta\.agent\) : null;\s+live\.upstream = [^\n]+\s+live\.model = [^\n]+\s+live\.own = run\.meta\?\.own\?\.agent \|\| null;\s+live\.unfollowed = false;\s+if \(chat\.live === live && chatOf\(state\.currentId\) === chat\) \{\s+composer\.setLive\(true, liveRun\(live\)\);\s+composer\.setRunWindow\(live\.window \|\| null\);\s+\}/);
+    assert.match(known, /live\.runKind = run\.kind;\s+live\.steer = run\.meta\?\.steer \|\| null;\s+live\.pictures = run\.meta\?\.steerImages === true;\s+live\.interrupts = run\.meta\?\.interrupts === true;\s+live\.vetoes = run\.meta\?\.vetoes === true;\s+live\.weighs = run\.meta\?\.weighs === true;\s+live\.agent = run\.meta\?\.agent \? String\(run\.meta\.agent\) : null;\s+live\.upstream = [^\n]+\s+live\.model = [^\n]+\s+live\.own = run\.meta\?\.own\?\.agent \|\| null;\s+live\.unfollowed = false;\s+if \(chat\.live === live && chatOf\(state\.currentId\) === chat\) \{\s+composer\.setLive\(true, liveRun\(live\)\);\s+paintStop\(chat\);\s+composer\.setRunWindow\(live\.window \|\| null\);\s+\}/);
     assert.match(send, /if \(e\?\.type === "run-start" && e\.kind\) runKnown\(chat, live, e\);/, "the reply's own events");
     assert.match(send, /runKnown\(chat, live, runInfo\.run\);\s+deliverHeld\(chat, live\);/, "the lookup");
     assert.ok(!/composer\.setLive\(true, (e\.kind|e\b|runInfo|run\b)/.test(app), "no path paints the face around the rule");

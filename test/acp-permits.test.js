@@ -411,6 +411,21 @@ describe("a coding agent's requests answered by the session's switch (HarnessV3-
     assert.deepEqual([permits.judge(make, projDir, { always: true }).verdict, permits.judge(make, projDir, { always: true }).how], ["run", "ran (auto mode), taking the agent's always: it offers no allow for once"]);
   });
 
+  test("a call a pre-tool hook wants the person's yes for asks in every mode, by its id, until they answered", () => {
+    const calls = [{ name: "bash", input: { command: "make" } }];
+    const hookAsks = new Map([["c1", { by: "of the plugin guard@acme", why: "It says careful" }]]);
+    const permits = createAgentPermits({ rules: [], modeNow: () => "auto", learned: null, hookAsks });
+    assert.equal(permits.judge(calls, projDir).verdict, "run", "another call is the mode's");
+    assert.equal(permits.hookAsks?.("c1"), true);
+    const j = permits.judge(calls, projDir, { call: "c1" });
+    assert.deepEqual([j.verdict, j.how], ["ask", "asked: the rule of the hook of the plugin guard@acme asks first"]);
+    assert.match(String(j.question), /The hook of the plugin guard@acme asks for your yes first: It says careful$/);
+    assert.equal(permits.allowed(calls, projDir, { call: "c1" }).verdict, "run");
+    assert.equal(permits.judge(calls, projDir, { call: "c1" }).verdict, "run", "answered, it is asked no more");
+    const denied = createAgentPermits({ rules: [{ tool: "bash", pattern: "make*", verdict: "deny" }], modeNow: () => "auto", learned: null, hookAsks: new Map([["c1", { by: "x", why: "" }]]) });
+    assert.equal(denied.judge(calls, projDir, { call: "c1" }).verdict, "refuse", "a deny rule stands over it");
+  });
+
   // (fails before: yes — Cursor's question before a tool of Filament's own MCP server ran was judged as Cursor's own
   // `other`: put to the person under Edit (AC4's drive), refused under Read-only; another server's tool was asked
   // about by no name of its own)

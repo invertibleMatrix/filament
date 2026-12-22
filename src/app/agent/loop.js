@@ -19,7 +19,7 @@ import { resolve } from "node:path";
 import { redactSecrets } from "../../core/redact.js";
 import { whileDoing } from "../../core/doing.js";
 import { isMemoryTool, MEMORY_TOOLS_OFF } from "../memory-tools.js";
-import { ASK_TOOL, gate, keptPastIn, ruled, isLoopTool, argSummary, shownCommand, shownChange, commandReason, readOnlyRefusal, unattendedAsk, NOBODY_ANSWERS, askOf, askText, plainSleepSeconds, stepsTaskOf, changesOrRuns, changesWhatFailed, ENVELOPE, FOREGROUND_SHELLS, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, WAIT_DEFAULT_SECONDS, WAIT_MAX_SECONDS } from "./tools.js";
+import { ASK_TOOL, askedByHook, gate, keptPastIn, ruled, isLoopTool, argSummary, shownCommand, shownChange, commandReason, readOnlyRefusal, unattendedAsk, NOBODY_ANSWERS, askOf, askText, plainSleepSeconds, stepsTaskOf, changesOrRuns, changesWhatFailed, ENVELOPE, FOREGROUND_SHELLS, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, WAIT_DEFAULT_SECONDS, WAIT_MAX_SECONDS } from "./tools.js";
 import { dismissAnswer, dismisses, envelopeAnswer, openedText, otherThanDismiss, pictureAnswer, sealedListText, sealedReminder, writesLetter } from "./envelopes.js";
 import { compose, READERS, textOf } from "./checkpoint.js";
 import { modeHeardIn, modeToSay, READ_ONLY_LIFTED_TEXT, READ_ONLY_TEXT } from "../../core/mode-words.js";
@@ -65,7 +65,7 @@ import { unansweredText, unansweredWhy, waitedWords } from "../../core/card-wait
 import { grantFor, grantedBy } from "./grants.js";
 import { alwaysWords, keepsFor, keptFor } from "./chat-always.js";
 import { FILAMENT_FOLDER_WORDS, climbsOut, filamentFolderNamed, namesOutside, strayOf, strayWhy, strayWords, twinCallOf, twinWords } from "../agent-permits.js";
-import { describeHook, hookEvent, postToolNote, preToolRefusal, turnEndSaid, withheldWords } from "./hooks.js";
+import { describeHook, hookEvent, hooksAsk, postToolNote, preToolRefusal, turnEndSaid, withheldWords } from "./hooks.js";
 import { createNowIn } from "../now-in.js";
 import { isHandTool, isCommandHand, guardResult, safeEnv, newsWords } from "../../adapters/tools/hands.js";
 import { fileKey, landingOf } from "../../adapters/tools/fs-fence.js";
@@ -1390,9 +1390,9 @@ async function loopTurn(a, ctl) {
       emit({ type: "tool-end", round, name: u.name, ok: false, ms: 0, id: u.id, chars: SLEEP_REFUSAL.length, refused: true, reason: SLEEP_REFUSAL_REASON });
       return { result: errResult(u.id, SLEEP_REFUSAL) };
     }
-    const hit = ruleOn(s, subjectOf(s), here);
+    const ruleHit = ruleOn(s, subjectOf(s), here);
     const mode = modeHere();
-    const verdict = judge(gateOf(mode, s, permissions ? permissions.allowed : null, reads), hit, s.name, s.input, reads);
+    const { v: verdict, hit } = askedByHook(judge(gateOf(mode, s, permissions ? permissions.allowed : null, reads), ruleHit, s.name, s.input, reads), ruleHit, u.hookAsks, s.name, s.input, root);
     // A thread's folder asks in the thread's words, never a write's (`judgedAs`): where that write asks, and for a
     // folder no project holds yet where it would run unasked too, Full access aside (`folderVerdict`).
     const threadAsks = !!s.thread && folderVerdict(s.fresh === true, verdict.verdict, mode) === "ask";
@@ -1706,7 +1706,7 @@ async function loopTurn(a, ctl) {
   /** This chat's ask or review rule that speaks for a command on another machine, as describeRule says it, or null. @param {any} u */
   const thereRule = (u) => {
     const hit = ruleOn(u, subjectOf(u), here);
-    return asksFirst(hit) ? describeRule(/** @type {any} */ (hit).rule) : null;
+    return asksFirst(hit) ? describeRule(/** @type {any} */ (hit).rule) : u.hookAsks ? `of the hook ${u.hookAsks.by}` : null;
   };
   /**
    * A command on another machine whose mode asks there, or a rule of this chat that asks first (`q.rule`) (the
@@ -2695,7 +2695,9 @@ async function loopTurn(a, ctl) {
     let input = u.input || {};
     /** @type {import("./hooks.js").HookOutcome | null} */
     let blocked = null;
-    for (const o of await /** @type {import("./hooks.js").LoopHooks} */ (hooks).pre(u.name, input, round)) {
+    const ran = await /** @type {import("./hooks.js").LoopHooks} */ (hooks).pre(u.name, input, round);
+    const hookAsks = hooksAsk(ran);
+    for (const o of ran) {
       noteHook(o);
       if (o.verdict === "block") {
         blocked = o;
@@ -2726,7 +2728,7 @@ async function loopTurn(a, ctl) {
       return refused(`Not run: a pre-tool hook rewrote the call, and ${fenceRefused.text}`);
     }
     if (stopCut()) return { result: notRun([u])[0], stop: true };
-    return { call: rewrote ? { ...u, input } : u };
+    return { call: rewrote || hookAsks ? { ...u, input, ...(hookAsks ? { hookAsks } : {}) } : u };
   };
   /**
    * The errors the language server that serves a file finds in it once the agent wrote or edited it (the owner's LSP of

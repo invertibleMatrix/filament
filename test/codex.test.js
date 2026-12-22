@@ -704,8 +704,10 @@ describe("Codex's bridge against a fake app-server", () => {
     assert.equal(first.out.reused, false);
     assert.ok(first.out.notes.some((/** @type {string} */ n) => /^codex: new Codex thread [0-9a-f]{8}$/.test(n)), first.out.notes.join("\n"));
     const [start] = sent("cx-basic", "thread/start");
-    const { cwd, ...settings } = start.params;
+    const { cwd, config, ...settings } = start.params;
     assert.equal(cwd, first.out.cwd);
+    // On Windows git's word for its folder alone (`folderTrusted`).
+    assert.deepEqual(Object.keys(config || {}).filter((k) => !k.startsWith("shell_environment_policy.set.GIT_CONFIG_")), []);
     assert.deepEqual(settings, { ephemeral: false, approvalPolicy: "never", sandbox: "danger-full-access", model: "gpt-6-astra" });
     const [turn] = sent("cx-basic", "turn/start");
     assert.deepEqual(turn.params, { threadId: first.out.sessionId, input: [{ type: "text", text: "hello", text_elements: [] }], model: "gpt-6-astra" });

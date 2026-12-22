@@ -36,7 +36,7 @@
 // read at each request, and an ask for a command the project offers no always-allow for carries what a press of
 // "Always allow in this chat" would keep (`keeps`).
 import { isMcpTool } from "../adapters/tools/mcp-client.js";
-import { gate, keptPastIn, ruled, shownCommand, shownChange, commandReason, changesOrRuns, readOnlyRefusal, CHANGE_SHOWN, FOREGROUND_SHELLS, permissionQuestion, argSummary } from "./agent/tools.js";
+import { askedByHook, gate, keptPastIn, ruled, shownCommand, shownChange, commandReason, changesOrRuns, readOnlyRefusal, CHANGE_SHOWN, FOREGROUND_SHELLS, permissionQuestion, argSummary } from "./agent/tools.js";
 import { BROWSER, browserGate } from "./agent/browser-tool.js";
 import { asksFirst, ruleFor, describeRule, denialText } from "./agent/rules.js";
 import { grantFor, grantedBy } from "./agent/grants.js";
@@ -1113,7 +1113,8 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  *   look?: { start: (about: import("../core/second-look.js").LookAbout) => import("../core/second-look.js").LookRef, stop: (look: import("../core/second-look.js").LookRef) => void } | null,
  *   acts?: ReadonlySet<string> | null, agentsDevice?: boolean, grantsHold?: (() => boolean) | null,
  *   alwaysRun?: (() => import("./agent/chat-always.js").Kept[]) | null, readsAs?: (() => import("./agent/prompt.js").PermissionMode) | null,
- *   launchEnv?: Record<string, string | undefined> | null, ownFiled?: ((path: string) => boolean) | null }} o
+ *   launchEnv?: Record<string, string | undefined> | null, ownFiled?: ((path: string) => boolean) | null,
+ *   hookAsks?: Map<string, import("./agent/tools.js").HookAsk> | null }} o
  *   `rules`: the session's (`rulesFrom`); `modeNow`: the mode in force at each request (`sessionMode`); `learned`: the
  *   project's learned permissions, or null; `confine`: the worktree a worker's changes stay in — null for the
  *   session's own agent, and for a worker that shares the folder; `folder`: the developer's folder that worktree
@@ -1136,10 +1137,12 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  *   holds to reading reads under, asked at each request (agent/turn.js `sessionMode`) — the gate's `held`, for a
  *   command that only reads past the working folder; `ownFiled`: whether a path is a part of a server's answer Filament
  *   kept as a file for this chat's conversation (app/result-store.js `filed`, t-results-remote), which another machine's
- *   agents' chat reads with the read hand alone of Filament's data folder, as the words that named it said
+ *   agents' chat reads with the read hand alone of Filament's data folder, as the words that named it said;
+ *   `hookAsks`: the calls a pre-tool hook of the person's plugins wants their yes for, by the agent's id of each: such a
+ *   call asks in every mode until they answered (tools.js `askedByHook`)
  * @returns {Permits}
  */
-export function createAgentPermits({ rules, modeNow, learned, confine = null, folder = null, onStray = null, grants = null, reads = [], browserAllowed = null, look = null, acts = null, agentsDevice = false, grantsHold = null, alwaysRun = null, readsAs = null, launchEnv = null, ownFiled = null }) {
+export function createAgentPermits({ rules, modeNow, learned, confine = null, folder = null, onStray = null, grants = null, reads = [], browserAllowed = null, look = null, acts = null, agentsDevice = false, grantsHold = null, alwaysRun = null, readsAs = null, launchEnv = null, ownFiled = null, hookAsks = null }) {
   /**
    * A read of exactly a part kept as a file for this chat's conversation (`ownFiled`): the one place in Filament's data
    * folder another machine's agents' chat reads — a file named by its bytes' hash, never a folder, a search or a command,
@@ -1313,7 +1316,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
   return {
     mode: modeNow,
     // `peek`: a look that says nothing (turn-bridge.js `judgeNow`) leaves the switch's move for the record's next verdict.
-    judge(calls, root, { always = false, peek = false } = {}) {
+    judge(calls, root, { always = false, peek = false, call = null } = {}) {
       /** @type {string[]} */
       const notes = [];
       const mode = peek ? modeNow() : modeHere(notes);
@@ -1333,10 +1336,12 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       if (confine && calls.some((c) => c.input?.press)) {
         return { verdict: "refuse", mode, notes, how: "refused: a Space's button or an app's tool runs in the project's folder, outside the worktree it works in", why: "Filament, as a Space's button or an app's tool runs in the developer's folder, outside the worktree it works in" };
       }
-      const all = calls.map((c) => {
-        const hit = ruleFor(rules, c.name, c.input, placeOf(c, root), c.called ?? null);
+      const hookAsk = (call && hookAsks?.get(call)) || null;
+      const all = calls.map((c, at) => {
+        const ruleHit = ruleFor(rules, c.name, c.input, placeOf(c, root), c.called ?? null);
         // A review rule leaves a command that only reads to the gate (SG-D13).
-        const v = ruled(gateOf(mode, c, root, reads), hit, c.name, c.input, root, isCommandHand(c.name) ? (cmd) => !!reads(cmd, c.name, c.input, c.shell)?.ok : null);
+        const byRules = ruled(gateOf(mode, c, root, reads), ruleHit, c.name, c.input, root, isCommandHand(c.name) ? (cmd) => !!reads(cmd, c.name, c.input, c.shell)?.ok : null);
+        const { v, hit } = askedByHook(byRules, ruleHit, at ? null : hookAsk, c.name, c.input, root);
         // An ask runs where the worker's brief grants the command — never one an ask or a review rule speaks for, nor a
         // link the guard asks about (agent/link-guard.js) — and, for the chat's own seat, where the chat keeps the
         // command always allowed (d-allow): lifted exactly where a grant lifts.
@@ -1429,7 +1434,10 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       }
       return null;
     },
-    allowed(calls, root, { always } = {}) {
+    hookAsks: (call) => !!hookAsks?.has(call),
+    allowed(calls, root, { always, call } = {}) {
+      // The person's yes answers the call's hook too: a later ask of the agent's own for it is the switch's alone.
+      if (call) hookAsks?.delete(call);
       /** @type {string[]} */
       const notes = [];
       const mode = modeHere(notes);

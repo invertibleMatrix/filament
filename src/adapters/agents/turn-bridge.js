@@ -403,8 +403,11 @@ export const WAKE_IMAGES = Symbol("wakeImages");
  * which counts towards no always-allow of the project's; `judge`'s `peek`: a look that says nothing, which leaves a move
  * of the switch for the next verdict's notes. `onlyReads`: whether each of the calls is one the gate runs
  * in every mode as only reading — a command read so, an MCP tool its agent says reads —, whatever the rules say of it.
- * @typedef {{ judge: (calls: LoopCall[], root: string, o?: { always?: boolean, peek?: boolean }) => Judgement,
- *   allowed: (calls: LoopCall[], root: string, o?: { always?: boolean }) => Judgement, mode: () => string,
+ * `call`: the agent's id of the call, by which a pre-tool hook's ask for the person's yes is kept (`hookAsks`: whether
+ * one is, which `allowed` answers).
+ * @typedef {{ judge: (calls: LoopCall[], root: string, o?: { always?: boolean, peek?: boolean, call?: string | null }) => Judgement,
+ *   allowed: (calls: LoopCall[], root: string, o?: { always?: boolean, call?: string | null }) => Judgement, mode: () => string,
+ *   hookAsks?: (call: string) => boolean,
  *   rulesAsk?: (calls: LoopCall[], root: string) => string | null, onlyReads?: (calls: LoopCall[], root: string) => boolean,
  *   look?: (about: import("../../core/second-look.js").LookAbout) => import("../../core/second-look.js").LookRef,
  *   unlook?: (look: import("../../core/second-look.js").LookRef | null) => void }} Permits
@@ -729,12 +732,9 @@ export class LiveTurn {
     this.permits = null;
     this.sink = null;
     // What its chat's calls between turns read of it stays (the chat, the sub-agent, the folders: acp/bridge.js
-    // `#mcpAt`); which call of its own a call came in is asked of a running turn alone (http/mcp.js), and so is what a
-    // hook of its agent's is answered (http/agent-hooks.js).
-    if (this.toolsAt) {
-      const { callOf, callIsOwn, served, hookAnswer, ...kept } = this.toolsAt;
-      this.toolsAt = kept;
-    }
+    // `#mcpAt`), its redaction with it; every other function of it is asked of a running turn alone (http/mcp.js,
+    // http/agent-hooks.js), and holds all the turn was sent.
+    if (this.toolsAt) this.toolsAt = /** @type {ToolsAt} */ (Object.fromEntries(Object.entries(this.toolsAt).filter(([k, v]) => k === "redact" || typeof v !== "function")));
     // An error holds the functions on the stack it was made on until its stack is read, and the turn keeps both: its
     // signal's reason, made here under the request's own functions, and its failure. Read now, each is words alone.
     const ended = new Error("the agent's turn ended");
@@ -1624,8 +1624,9 @@ export class TurnBridge {
    * that offers only to always allow it (`always`) is asked about it in every mode but Full access, its card saying
    * so: the switch's run grants an always only under Full access, which runs every call.
    * @param {LiveTurn} turn @param {LoopCall[]} calls
-   * @param {{ agent: string, what: string, call: string | null, signal?: AbortSignal | null, always?: boolean, onAsk?: ((form: AskForm) => void) | null, hears?: boolean }} o
+   * @param {{ agent: string, what: string, call: string | null, hooked?: string | null, signal?: AbortSignal | null, always?: boolean, onAsk?: ((form: AskForm) => void) | null, hears?: boolean }} o
    *   `what`: the request in a few words, for the record; `call`: the agent's tool call it is for, where it names one;
+   *   `hooked`: the call its pre-tool hooks ran under, where its card names none;
    *   `onAsk`: told as the card goes up, with it; `hears`: the agent hears the answer's words itself (a pre-tool hook
    *   holds the ask, k2), so nobody need tell it them after (agent-worker.js `workerAsker`) — till the hook hands the
    *   card on (asks.js `cardHandedOver`)
@@ -1636,7 +1637,7 @@ export class TurnBridge {
    *   with their no; `told`: the turn tells its agent why itself, by a note of its own (the switch's `Judgement`, or
    *   its asker's answer)
    */
-  async judged(turn, calls, { agent, what, call, signal = null, always = false, onAsk = null, hears = false }) {
+  async judged(turn, calls, { agent, what, call, hooked = call, signal = null, always = false, onAsk = null, hears = false }) {
     const permits = /** @type {Permits} */ (turn.permits);
     const root = String(turn.conv?.cwd || "");
     // Its verdicts go to the request that read the turn as it was asked, should the turn end while its card waits (`sayer`).
@@ -1646,7 +1647,7 @@ export class TurnBridge {
       for (const n of j.notes) say({ type: "note", text: `permission: ${n}` });
       say({ type: "note", text: `permission: ${lead} — ${j.how}` });
     };
-    const judge = () => permits.judge(calls, root, always ? { always } : undefined);
+    const judge = () => permits.judge(calls, root, { ...(always ? { always } : {}), ...(hooked ? { call: hooked } : {}) });
     /** A refusal of the switch's, with its words where it has them. @param {Judgement} j */
     const refused = (j) => ({ outcome: /** @type {const} */ ("refused"), mode: j.mode, why: j.why, ...(j.text ? { text: j.text } : {}), ...(j.told ? { told: /** @type {const} */ (true) } : {}) });
     const first = judge();
@@ -1693,7 +1694,7 @@ export class TurnBridge {
       say({ type: "note", text: `permission: ${agent}'s request to ${what} — the person declined` });
       return { outcome: "declined", mode: first.mode, ...(words ? { words } : {}), ...told };
     }
-    const yes = permits.allowed(calls, root, first.always ? { always: true } : {});
+    const yes = permits.allowed(calls, root, { ...(first.always ? { always: true } : {}), ...(hooked ? { call: hooked } : {}) });
     record(yes, `${agent}'s request to ${what}`);
     for (const o of yes.offers || []) {
       say({ type: "permission-offer", tool: o.tool, shape: o.shape, count: o.count, itemId: o.itemId });
@@ -1710,14 +1711,15 @@ export class TurnBridge {
    * `signal`: the call's own, which withdraws its card: the agent no longer waits on the call, so no answer of the
    * person's runs it unseen.
    * @param {LiveTurn | null | undefined} turn @param {any} upstream @param {LoopCall[]} calls @param {string} what
-   * @param {{ signal?: AbortSignal | null }} [o]
+   * `hooked`: the agent's id of the call its pre-tool hooks ran under, whose ask for the person's yes is asked here.
+   * @param {{ signal?: AbortSignal | null, hooked?: string | null }} [o]
    * @returns {Promise<{ asked: boolean }>}
    */
-  async permitCalls(turn, upstream, calls, what, { signal = null } = {}) {
+  async permitCalls(turn, upstream, calls, what, { signal = null, hooked = null } = {}) {
     if (!turn || turn.done || !turn.permits)
       throw Object.assign(new Error("no turn of the harness chat runs to judge it, so Filament did not run it"), { code: -32000 });
     const agent = String(upstream?.name || upstream?.id || "the agent").replace(" (agent via ACP)", "");
-    const j = await this.judged(turn, calls, { agent, what, call: null, signal });
+    const j = await this.judged(turn, calls, { agent, what, call: null, hooked, signal });
     if (j.outcome === "run") return { asked: j.asked === true };
     const why = j.outcome === "refused" ? `${j.why} refused it` : j.outcome === "declined" ? "the person declined it" : "the question was not answered";
     // Its message the reason; `words`, what the agent's model reads of it, as the loop's reads it: a refusal in its own
@@ -1728,12 +1730,13 @@ export class TurnBridge {
   /**
    * What the session's switch would answer a request now, asking nobody and saying nothing — a browser batch's later
    * step, judged as its own call would be (AT-D7). "refuse" where no turn runs to judge it. A move of the switch it
-   * sees stays the record's to say, with the next verdict that is (`peek`).
-   * @param {LiveTurn | null | undefined} turn @param {LoopCall[]} calls @returns {"run" | "ask" | "refuse"}
+   * sees stays the record's to say, with the next verdict that is (`peek`). `call`: the agent's id of the call, where
+   * its pre-tool hooks may ask for it.
+   * @param {LiveTurn | null | undefined} turn @param {LoopCall[]} calls @param {string | null} [call] @returns {"run" | "ask" | "refuse"}
    */
-  judgeNow(turn, calls) {
+  judgeNow(turn, calls, call = null) {
     if (!turn || turn.done || !turn.permits) return "refuse";
-    return /** @type {Permits} */ (turn.permits).judge(calls, String(turn.conv?.cwd || ""), { peek: true }).verdict;
+    return /** @type {Permits} */ (turn.permits).judge(calls, String(turn.conv?.cwd || ""), { peek: true, ...(call ? { call } : {}) }).verdict;
   }
   /**
    * The session's permission mode now, as its switch stands — a command on another machine is judged in it there (the

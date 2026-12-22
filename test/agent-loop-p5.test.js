@@ -621,6 +621,8 @@ describe("hooks, pure (HarnessV2 §5.6)", () => {
     assert.equal(block.verdict, "block"); assert.equal(block.note, "not today");
     const failed = await runHook({ on: "turn-end", command: `${HOOK} exit 2 tests failed: 1 of 3` }, { ...base, event: "turn-end" });
     assert.equal(failed.verdict, "block"); assert.equal(failed.exit, 2); assert.equal(failed.note, "tests failed: 1 of 3");
+    const report = await runHook({ on: "turn-end", command: `${HOOK} exit 1 {\\"errors\\":3}` }, { ...base, event: "turn-end" });
+    assert.deepEqual([report.verdict, report.exit, report.note], ["block", 1, '{"errors":3}'], "a failed command's own JSON is no verdict");
     const quiet = await runHook({ on: "turn-end", command: `${HOOK} exit 0 all green` }, { ...base, event: "turn-end" });
     assert.equal(quiet.verdict, "allow"); assert.equal(quiet.note, "all green");
     const slow = await runHook({ on: "pre-tool", command: `${HOOK} sleep 5000`, timeoutMs: 300 }, base);

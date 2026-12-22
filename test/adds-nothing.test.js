@@ -350,6 +350,12 @@ test("Claude Code's process starts with the ask only where its calls go to Filam
   });
 });
 
+/** What a thread's config asks, git's settings of its commands (`folderTrusted`) apart. @param {any} opened */
+const asksOf = (opened) => {
+  const asks = Object.entries(opened?.params?.config || {}).filter(([k]) => !k.startsWith("shell_environment_policy.set.GIT_CONFIG_"));
+  return asks.length ? Object.fromEntries(asks) : undefined;
+};
+
 // (fails before: yes — proxy-twice for Codex: a Codex Filament launched, whose own config sends its model calls through
 // Filament's door as Settings › Connect sets it up, asked the door nothing, and its turn got Filament's additions again)
 test("Codex's thread asks Filament's door to add nothing through the providers of its config that point there, no other; one naming the header keeps its own", async () => {
@@ -396,11 +402,11 @@ test("Codex's thread asks Filament's door to add nothing through the providers o
     const run = (conversationId, mcpBase, toolsAt) => first.run({ upstream, modelId: "gpt-6-astra", format: "anthropic", body: { model: "m", max_tokens: 50, messages: [{ role: "user", content: "hi" }] }, conversationId, onEvent: () => {}, mcpBase, toolsAt });
     const out = await run("adds", "http://127.0.0.1:20399");
     assert.equal(out.stopReason, "end_turn");
-    assert.deepEqual(opens("thread/start").at(-1)?.params?.config, { [ASK]: "none" }, "Filament's door alone, by another name of this machine; the person's own word kept");
+    assert.deepEqual(asksOf(opens("thread/start").at(-1)), { [ASK]: "none" }, "Filament's door alone, by another name of this machine; the person's own word kept");
     assert.ok(out.notes.includes("codex: its model calls to Filament's door (its provider filament) ask Filament to add nothing (x-filament-adds: none): the thread has Filament's additions already"), out.notes.join("\n"));
     // Filament's address not known (a turn outside the server): nothing is asked of anyone.
     await run("unknown", null);
-    assert.equal(opens("thread/start").at(-1)?.params?.config, undefined);
+    assert.equal(asksOf(opens("thread/start").at(-1)), undefined);
     // Threads given Filament's own server, opened again after a restart outside a turn (Codex's own compaction): asked as
     // the person's config holds its providers then — none once the provider points elsewhere.
     await run("kept", "http://127.0.0.1:20399", { graph: true });
@@ -521,7 +527,7 @@ test("a Codex config that is there and cannot be read is said on the turn's reco
     await withVars({ OPENAI_BASE_URL: undefined }, async () => {
       const out = await codexTurn(bridge, broken.upstream, "unread", null);
       assert.equal(out.stopReason, "end_turn");
-      assert.equal(broken.opens("thread/start").at(-1)?.params?.config, undefined, "nothing is asked of anyone");
+      assert.equal(asksOf(broken.opens("thread/start").at(-1)), undefined, "nothing is asked of anyone");
       assert.deepEqual(
         unread(out.notes),
         [`codex: its config (${broken.file}) could not be read (line 3: a table's name is not closed): Filament cannot tell whether a provider of it points at Filament's door, so none carries its ask to add nothing (x-filament-adds: none), and model calls that go there get Filament's additions again`],
@@ -554,10 +560,10 @@ test("a provider built into Codex pointed at Filament's door carries no ask, and
     await withVars({ OPENAI_BASE_URL: undefined }, async () => {
       const a = await codexTurn(bridge, byVariable.upstream, "a", null);
       assert.deepEqual(builtIn(a.notes), [`codex: OPENAI_BASE_URL in its environment ${REST}`], a.notes.join("\n"));
-      assert.equal(byVariable.opens("thread/start").at(-1)?.params?.config, undefined, "no key Filament cannot stand behind is sent");
+      assert.equal(asksOf(byVariable.opens("thread/start").at(-1)), undefined, "no key Filament cannot stand behind is sent");
       const b = await codexTurn(bridge, byKey.upstream, "b", null);
       assert.deepEqual(builtIn(b.notes), [`codex: openai_base_url in its config (${byKey.file}) ${REST}`], b.notes.join("\n"));
-      assert.equal(byKey.opens("thread/start").at(-1)?.params?.config, undefined);
+      assert.equal(asksOf(byKey.opens("thread/start").at(-1)), undefined);
       assert.deepEqual(builtIn((await codexTurn(bridge, elsewhere.upstream, "c", null)).notes), [], "pointed elsewhere: nothing to say");
     });
     // The variable as Filament's own environment has it, which Codex inherits unless its upstream takes it out.

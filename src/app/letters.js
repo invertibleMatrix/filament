@@ -29,7 +29,7 @@
 // machine's words fenced as its own and Filament's line written here, each once; the lead's letters and replies to it
 // wait on the stand-in for its follower to send there (`threadOut`), and so does the person's word in the lead.
 import { randomBytes } from "node:crypto";
-import { CHAT_LINK, codeBlanked } from "../services/agent-cards.js";
+import { CHAT_LINK, chatTagWords, codeBlanked } from "../services/agent-cards.js";
 import { SUBJECT_CHARS, chatNamed } from "./agent/envelopes.js";
 import { fencedThere, wordsThere } from "./agent/remote-agents.js";
 import { leadKeyOf } from "../core/threads.js";
@@ -147,7 +147,7 @@ const NAME_CHARS = 60;
  * @param {{ title?: unknown, preview?: unknown }} c
  */
 const nameOf = (c) => {
-  const words = String(c.title || c.preview || "").replace(CHAT_LINK, (_, title) => String(title).replace(/\\(.)/g, "$1")).replace(/\s+/g, " ").trim();
+  const words = chatTagWords(String(c.title || c.preview || "")).replace(/\s+/g, " ").trim();
   return words.length > NAME_CHARS ? `${words.slice(0, NAME_CHARS - 1)}…` : words;
 };
 

@@ -17,7 +17,7 @@ import { besideAgainIn, besideIn } from "./helpers/fake-calls.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { DOOR_BLOCK, DOOR_GONE, doorBlocks } from "../src/adapters/agents/acp/prompt.js";
-import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
+import { CodexBridge, folderTrusted } from "../src/adapters/agents/codex/bridge.js";
 import { CursorSdkBridge } from "../src/adapters/agents/cursor-sdk.js";
 import { TurnBridge, WAKE_IMAGES } from "../src/adapters/agents/turn-bridge.js";
 import { CONTEXT_HEAD, PROMPT_AGAIN_HEAD, PROMPT_HEAD, UPDATE_HEAD, standingText } from "../src/adapters/agents/context.js";
@@ -1662,13 +1662,25 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
       const opened = async (/** @type {string} */ chat, /** @type {any} */ toolsAt) => {
         await bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body: { model: "m", max_tokens: 100, messages: [{ role: "user", content: "hello" }] }, conversationId: chat, onEvent: () => {}, mcpBase: MCP_BASE, toolsAt: { chain: chat, turn: "t", graph: false, ...toolsAt } });
         const config = heard(up.id, "thread/start").at(-1).params.config || {};
-        return Object.fromEntries(Object.entries(config).filter(([k]) => k.startsWith("shell_environment_policy")));
+        return Object.fromEntries(Object.entries(config).filter(([k]) => k.startsWith("shell_environment_policy") && !k.includes("GIT_CONFIG_")));
       };
       assert.deepEqual(await opened("mine", {}), {});
       assert.deepEqual(await opened("theirs", { pasted: false }), { "shell_environment_policy.set.SHIMTEST_PASTED": "" });
     } finally {
       for (const fn of stop) fn();
     }
+  });
+
+  test("Codex on Windows is given git's word for the chat's folder, after the settings its environment carries; elsewhere nothing", (t) => {
+    const top = mkdtempSync(join(tmpdir(), "filament-trusted-"));
+    t.after(() => removeDirs(top));
+    mkdirSync(join(top, ".git"));
+    mkdirSync(join(top, "deep"));
+    const up = { id: "cx", acp: { env: { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.autocrlf", GIT_CONFIG_VALUE_0: "false" } } };
+    const set = Object.fromEntries(Object.entries(folderTrusted(up, join(top, "deep"), "win32")).map(([k, v]) => [k.replace("shell_environment_policy.set.GIT_CONFIG_", ""), v]));
+    const at = top.replace(/\\/g, "/");
+    assert.deepEqual(set, { COUNT: "3", KEY_0: "core.autocrlf", VALUE_0: "false", KEY_1: "safe.directory", VALUE_1: at, KEY_2: "safe.directory", VALUE_2: `${at}/deep/*` });
+    assert.deepEqual(folderTrusted(up, top, "linux"), {});
   });
 
   test("Codex carries the edited Goal intact across compaction", async () => {

@@ -274,7 +274,7 @@ export const RUN_EVENT_FIELDS = Object.freeze({
   "round-text": "round, text, block: the ordinal of this round's text block in the client's reply — agent",
   "round-thinking": "round, thinking — agent",
   "round-writing": "round, chars — agent: the input of the calls one model call is writing (a file's whole text, an edit's), in characters so far, said as it grows at most every 500 ms; the meter counts it with the words the reply streams (the owner's word of 10-27). Its round-written ends it",
-  speed: "tps — agent: how fast the model call in flight writes, in tokens a second over the time it was writing (services/records.js writingRate: its stream's characters, about four to a token, its pauses left out), as the tray reads it; said at most once a second while the call streams (app/live-speed.js). The composer's speed gauge shows it (the owner's of 12-19)",
+  speed: "tps — agent: how fast the model call in flight writes, in tokens a second over the time it was writing (services/records.js writingRate: its stream's characters, about four to a token, its pauses left out), as the tray reads it; said at most once a second while the call streams (app/live-speed.js), and kept in no log (`PASSING_TYPES`). The composer's speed gauge shows it (the owner's of 12-19)",
   "round-written": "round, output, ms — agent: what one model call wrote, as its provider counted it (its thinking and its calls' input included, which the stream may show little or nothing of), and the time it was writing (services/daily-usage.js writingMs; null where too short to rate). The loop's every round that wrote; a coding agent's own model calls where it counts them one by one (Claude's raw messages, as each call's round closes; Codex's token report, as each call ends), its sub-agents' never, timed from the call's first sign of writing (its words, its thinking or Claude's estimate of it, a call it makes) to its last",
   ask: "round, kind (question|permission; lead in an older Filament's logs), tool?, call?, question, options?, waits?, offer?, ask?, plan? — agent. call: the call a permission the loop's turn pauses on waits on, which a press on its card names (sessions/service.js `card`). waits: a team's worker's call that waits in place for the developer's answer, which its session's route gives (HarnessV3-AtHome P2) — no pause, and no answer in a next request; the route's modeSwitch answer has the call judged again under the mode now in force (AH-F1). lead: a team's worker's question to its lead, with ask_lead (HarnessV3-TaskGraph-v2 TG2-D49), on its own run — a coding agent's too, in the round its call was made in: its lead answers it, in its own call — whether it reads along or not (TG2-D58) — and it waits until that answer, its stop, or its lead's turn's end; options: its choices, its pick first; ask: its number among the worker's questions (TG2-D42); plan: it is the worker's plan, sent while its lead reviews it (TG2-D50) — a go lets its changes and commands run. offer { itemId, tool, shape }: a permission's always-allow waiting for the call's shape — the inferred permission item the page's Always allow confirms (HarnessV3-Views V3). A coding agent's question (HarnessV3-ACP AC2-4) waits in its run: `waits`, its `id`, `call` (the agent's tool call it belongs to, when it names one) and `form` (adapters/agents/asks.js: its questions with their choices, or the plan a `proposal` carries, or the address a `link` (a kind of its own) asks to open, or a permission's choices — one the session's switch asks about, `form.judged` (HarnessV3-ACP AC3-2), is the loop's card, answered allow or deny, and the page's `switched` once the switch moved has it judged again under the mode now in force); POST /api/runs/:id/answer settles it. One that belongs to no call draws on a card of its own, the round's call `ask:<id>` (its tool-start and tool-end, the answer's words as its preview)",
   "ask-end": "round, id, call?, outcome (answered|skipped|accepted|rejected|declined|cancelled), words — a coding agent's question settled (HarnessV3-ACP AC2-4): words, the answers a line each as the person gave them, a secret never said; cancelled: a stop, a hang-up or the run's end — the run's end says one for an ask the chat lists that it left waiting (its turn Force-stopped, which says nothing more); `nobody`: nobody could be asked, and the agent heard at once what `outcome` says; `lapsed`: a permission card nobody answered, and the ms it waited for the person until Filament said no for them (core/card-wait.js)",
@@ -352,6 +352,12 @@ export const RUN_EVENT_TYPE_LIST = Object.freeze(Object.values(RUN_EVENT_TYPES).
  */
 export const STANDING_TYPES = Object.freeze(["round-start", "tool-start", "tool-end", "turn-state", "ask", "ask-end"]);
 const STANDING_SET = new Set(STANDING_TYPES);
+/**
+ * The events that say a figure of the moment, told to whoever follows the run then and kept nowhere: one a second for as
+ * long as a model writes, they were a third of a long run's events. Each bears the number of the event before it.
+ */
+export const PASSING_TYPES = Object.freeze(["speed"]);
+const PASSING_SET = new Set(PASSING_TYPES);
 /**
  * How often a turn's standing is said on the feed at most (`run-moved`): its newest, once the wait is over. Each word
  * has every window in sight read the turn's newest events.
@@ -604,6 +610,7 @@ export function followRunEvents(runs, id, page, o) {
   const backlog = [];
   /** @param {RunEvent} evt */
   const deliver = (evt) => {
+    if (PASSING_SET.has(evt.type)) return replaying || send(evt);
     if (evt.n <= last) return true;
     last = evt.n;
     return send(evt);
@@ -1215,6 +1222,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
   // held as its envelope (`stubs`), the body read back when the event is: a task graph's snapshot runs to half a
   // megabyte, 28 of them in one run's first 200 events.
   const record = (entry, /** @type {any} */ payload, seq) => {
+    if (PASSING_SET.has(payload?.type)) return void tell(entry, { ...payload, n: entry.meta.events, seq, ts: now(), runId: entry.meta.id }, null);
     const { maxPerRun, persist, ringMB } = knobs();
     const n = entry.meta.events + 1;
     entry.meta.events = n;
@@ -1314,6 +1322,10 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         log("warn", `run log: an ask's word on the feed failed (${e.message})`);
       }
     }
+    tell(entry, told, toldJson);
+  };
+  /** An event handed to the run's followers, its JSON with it where it was written already (`eventJson`). */
+  const tell = (/** @type {any} */ entry, /** @type {RunEvent} */ told, /** @type {string | null} */ toldJson) => {
     if (!entry.subscribers.size) return;
     const was = delivering;
     const wasJson = deliveringJson;

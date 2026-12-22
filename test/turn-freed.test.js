@@ -67,12 +67,13 @@ test("a finished turn lets go of what it held of the request that ran it, and ke
     const asked = held();
     const judged = held();
     const looked = held();
+    const refused = held();
     const stopped = held();
     const turn = new LiveTurn({
       onEvent: () => void sink,
       asker: async () => (void asked, null),
       permits: /** @type {any} */ ({ mode: () => (void judged, "auto") }),
-      toolsAt: /** @type {any} */ ({ chain: "c1", by: { id: "sa_1" }, dirs: ["/x"], callOf: async () => (void looked, null), callIsOwn: async () => (void looked, null) }),
+      toolsAt: /** @type {any} */ ({ chain: "c1", by: { id: "sa_1" }, dirs: ["/x"], callOf: async () => (void looked, null), callIsOwn: async () => (void looked, null), cardOff: () => (void refused, null), askAnswer: async () => (void refused, null) }),
     });
     turn.cancel = () => void stopped;
     // The turn ends under a function of the request's own, as the bridge's run ends it.
@@ -288,6 +289,28 @@ describe("a coding agent's turns, end to end", () => {
     // The words themselves are 6 MB. A turn holds the chat so far several times over (the archive's, the history rebuilt
     // for the agent, the request as one string), so turns that stayed would be about 170 MB here.
     assert.ok(grew < 30, `the heap grew ${grew.toFixed(1)} MB over ${TURNS} turns of ${KB} KB`);
+  });
+
+  // (fails before: yes — the listeners of the agent's process shared the scope of the turn that started it, so that turn
+  // stayed whole for as long as the process ran, and `cardOff` kept the request's; the bug hunt of 12-22)
+  test("the turn that started the agent's process is let go of once it ended, the process still running", async () => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "claude/opus", preset: "plain" } });
+    const id = String((await r.json()).id);
+    const acp = /** @type {any} */ (shim.app).acp;
+    const procs = new Set(acp.procs.values());
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "~steps", stream: true, runEvents: true } });
+    const running = () => [...acp.turns.values()].find((/** @type {any} */ t) => !t.done);
+    await until(() => running(), "the turn at work");
+    const turn = new WeakRef(running());
+    const request = new WeakRef(running().toolsAt.callOf);
+    await res.text();
+    const proc = [...acp.procs.values()].find((/** @type {any} */ p) => !procs.has(p));
+    assert.ok(proc && !proc.exited, "the turn started a process of its own, which runs on");
+    assert.ok(await gone(request), "what it held of its request is let go of as it ends");
+    // Its session's undelivered output is waited on for half an hour, then the turn itself goes.
+    acp.sweepTurns(Date.now() + 31 * 60_000);
+    assert.ok(await gone(turn), "the turn is let go of");
+    assert.ok(!proc.exited);
   });
 
   // (fails before: no — it guards the owner's of 11-15: "in filament we have background commands that can wake the

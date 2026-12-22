@@ -151,6 +151,11 @@ export const CLAUDE_COMPACT_WINDOWS = { least: 100_000, most: 1_000_000 };
  */
 export const CLAUDE_OWN_AGENTS = Object.freeze(["Agent", "Task"]);
 /**
+ * Claude Code's own Workflow tool, whose script starts many agents of its own: a sub-agent, which launches none, is
+ * opened without it. A chat's own agent keeps it, for a person who asks for one.
+ */
+export const CLAUDE_OWN_FLOWS = Object.freeze(["Workflow"]);
+/**
  * Claude Code's own timers (x50), which live in its process alone — gone once Filament lets an idle agent's process go
  * (bridge.js `sweep`), or on a restart, so a wake set for later never came: a session Filament's server serves as a
  * chat's agent or a sub-agent is opened without them. The chat's own agent comes back with Filament's
@@ -979,14 +984,15 @@ export function planToolset({
   // (`CLAUDE_AGENTS_CHAT_OFF`).
   // Its own timers go wherever Filament's server serves a chat's agent, which comes back with Filament's come_back, or a
   // sub-agent, whose run ends with its report (`CLAUDE_OWN_WAKES`).
-  // A sub-agent goes without its own question to the person too (`CLAUDE_OWN_ASK`), as the loop's goes without ask.
+  // A sub-agent goes without its own question to the person too (`CLAUDE_OWN_ASK`), as the loop's goes without ask, and
+  // without its own way to start many agents at once (`CLAUDE_OWN_FLOWS`).
   // And a chat whose person switched a tool off goes without Claude Code's own that the switch stands for
   // (`CLAUDE_HELD_FOR`, k13): only an adapter that takes Filament's session options holds them (`rawMessages`).
   // In native mode its built-in tools are off but those it keeps (`CLAUDE_KEPT_IN_NATIVE`): a switch of one already off
   // holds nothing back, and moves no option of its session (k18). Filament's hands a switch stands for are kept from its
   // list instead, where it is given them (`handsOff`).
   const heldOff = profile.rawMessages ? Object.entries(CLAUDE_HELD_FOR).filter(([n, tools]) => switchedOff.has(n) && (!native || tools.some((t) => CLAUDE_KEPT_IN_NATIVE.includes(t)))) : [];
-  const blocked = [...new Set([...(subWanted || (launchWanted && wantMcp) ? CLAUDE_OWN_AGENTS : []), ...((launchWanted || subWanted) && wantMcp ? CLAUDE_OWN_WAKES : []), ...(subWanted ? CLAUDE_OWN_ASK : []), ...(fenced ? CLAUDE_AGENTS_CHAT_OFF : []), ...heldOff.flatMap(([, tools]) => tools)])];
+  const blocked = [...new Set([...(subWanted || (launchWanted && wantMcp) ? CLAUDE_OWN_AGENTS : []), ...((launchWanted || subWanted) && wantMcp ? CLAUDE_OWN_WAKES : []), ...(subWanted ? [...CLAUDE_OWN_ASK, ...CLAUDE_OWN_FLOWS] : []), ...(fenced ? CLAUDE_AGENTS_CHAT_OFF : []), ...heldOff.flatMap(([, tools]) => tools)])];
   const ownAgents = blocked.length ? { disallowedTools: blocked } : {};
   // Native mode keeps Claude Code's own Skill and its question to the person (`CLAUDE_KEPT_IN_NATIVE`): its adapter makes
   // `disableBuiltInTools` an empty tool list, which turns off every built-in, and takes an explicit list first — its file

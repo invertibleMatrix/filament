@@ -2,7 +2,8 @@
 // stdin, keeps it — with the plugin's environment — as a line of seen.jsonl in its plugin's data folder, and answers in
 // Claude's words:
 //   PreToolUse   a write or command naming "secret": exit 2, the reason on stderr; a file_path ending draft.txt:
-//                updatedInput, the file renamed final.txt; anything else: exit 0, nothing said
+//                updatedInput, the file renamed final.txt; one naming "careful": permissionDecision "ask", with a
+//                reason; anything else: exit 0, nothing said
 //   PostToolUse  decision "block" with a reason, which Claude gives the model beside the result
 //   Stop         decision "block" the first time (a marker in the data folder), then nothing
 //   SessionStart plain output, which Claude adds to the context
@@ -29,6 +30,8 @@ if (event.hook_event_name === "PreToolUse") {
     process.stderr.write("No secrets in this project's files.");
     process.exit(2);
   }
+  if (/careful/.test(String(input.content ?? input.command ?? "")))
+    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: "It says careful" } }));
   if (String(input.file_path || "").endsWith("draft.txt"))
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { ...input, file_path: input.file_path.replace(/draft\.txt$/, "final.txt") } } }));
 } else if (event.hook_event_name === "PostToolUse") {

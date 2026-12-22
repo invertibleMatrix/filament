@@ -107,7 +107,7 @@ describe("a change a feature makes to the configuration (app/config-change.js)",
   test("one that would leave the configuration invalid is refused with what was wrong, and nothing is kept", () => {
     /** @type {string[]} */
     const kept = [];
-    const store = { set: () => void kept.push("set"), save: () => void kept.push("saved") };
+    const store = { get: () => null, set: () => void kept.push("set"), save: () => void kept.push("saved") };
     const up = { id: "cc", name: "Claude Code", type: "acp", acp: { command: "claude-agent-acp" } };
     assert.throws(() => changeConfig(store, { upstreams: [up, up], routes: [] }), {
       status: 400,
@@ -116,6 +116,22 @@ describe("a change a feature makes to the configuration (app/config-change.js)",
     assert.deepEqual(kept, []);
     changeConfig(store, { upstreams: [up], routes: [] });
     assert.deepEqual(kept, ["set", "saved"]);
+  });
+
+  test("one the disk refuses leaves the configuration as it was", () => {
+    const before = { upstreams: [], routes: [] };
+    /** @type {any} */
+    let now = before;
+    const store = {
+      get: () => now,
+      set: (/** @type {any} */ c) => void (now = c),
+      save: () => {
+        throw new Error("EPERM");
+      },
+    };
+    const up = { id: "cc", name: "Claude Code", type: "acp", acp: { command: "claude-agent-acp" } };
+    assert.throws(() => changeConfig(store, { upstreams: [up], routes: [] }), /EPERM/);
+    assert.equal(now, before);
   });
 });
 

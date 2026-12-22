@@ -325,5 +325,5 @@ test("the page answers every stopped card's Not now, and a turn keeps what was t
   assert.match(send, /\.\.\.\(overrules\.length \? \{ overrules: \[\.\.\.overrules\] \} : \{\}\),/);
   // (fails before: yes — the review's second read: a rename set the header's words alone, so the name a message given
   // back paints again (`setTitle`, which reads `chat.title`) was the one before the rename)
-  assert.match(app, /onRenamed: \(title\) => \{[\s\S]{0,400}?const c = chatOf\(state\.currentId\);\n\s*if \(c\) c\.title = title;/, "a rename is the chat's own name");
+  assert.match(app, /onRenamed: \(title, c\) => \{[\s\S]{0,400}?\n\s*c\.title = title;/, "a rename is the chat's own name");
 });

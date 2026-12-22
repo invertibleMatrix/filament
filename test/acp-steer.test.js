@@ -1340,7 +1340,7 @@ describe("the page steers a coding agent's turn as its run says (HarnessV3-ACP A
     assert.match(unheard, /ids\.has\(s\.id\) && \(s\.kind === "note" \|\| \(s\.kind === "veto" && live\.runKind === "coding-agent"\)\) && !s\.next && !s\.destination && !s\.delivery/, "a note, or a coding agent's veto (k2), once, outside a switch");
     assert.match(unheard, /for \(const s of list\) s\.next = true;\s+transcript\.markSteers\(live\.turn\);[\s\S]*?return unheardNext\(chat, list\.map/);
     // (fails before: yes — its pictures were left behind, HarnessV4_Tasks C22)
-    assert.match(unheard, /Promise\.all\(list\.map\(steerFiles\)\)\.then\(\(files\) => unheardNext\(chat, list\.map\(\(\/\*\* @type \{any\} \*\/ s, i\) => \(\{ text: s\.text, files: files\[i\], via \}\)\), said\)\)/, "its pictures go with it");
+    assert.match(unheard, /Promise\.all\(list\.map\(steerFiles\)\)\.then\(\(files\) => unheardNext\(chat, list\.map\(\(\/\*\* @type \{any\} \*\/ s, i\) => \(\{ text: s\.text, files: files\[i\], via: via\(s\) \}\)\), said\)\)/, "its pictures go with it");
     // Said once the events that landed are drawn (the bug report's X1): a steer the log carries first is the turn's
     // only then. The send's own turn, and a turn followed after a reload.
     assert.equal((app.match(/transcript\.applyEvents\(turn, live\.events\);\s+for \(const e of landed\) agentUnheard\(chat, live, e\);/g) || []).length, 2);

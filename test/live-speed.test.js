@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageStore } from "../src/services/records.js";
 import { speedOnRuns } from "../src/app/live-speed.js";
+import { eventJson, followRunEvents } from "../src/services/runs.js";
 import { startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
@@ -67,18 +68,25 @@ describe("a model call's speed", () => {
     assert.deepEqual(sent, [["run:t1", { type: "speed", tps: 52.3 }], ["run:t1", { type: "speed", tps: 52.3 }], ["run:t1", { type: "speed", tps: 60 }]], "each figure, on an open run alone");
   });
 
-  // (fails before: yes — nothing said it on the run)
-  test("Filament says it on the running turn's run, as a page following the run hears it", async () => {
+  // (fails before: yes — nothing said it on the run; then the run's log kept each one, a third of a long turn's events)
+  test("Filament says it to a page following the turn's run, and the run's log keeps none: its numbers go on whole", async () => {
     const shim = await startApp({});
     try {
       const app = /** @type {any} */ (shim.app);
       app.runs.startRun({ id: "turn-speed", kind: "agent-turn" });
+      /** @type {any[]} */
+      const heard = [];
+      const follow = followRunEvents(app.runs, "turn-speed", app.runs.events("turn-speed"), { send: (evt) => (heard.push(JSON.parse(eventJson(evt))), true) });
+      await follow.live;
       await streamed(app.usage, { model: "m", source: "agent-tick", agentOf: "turn-speed" });
       const speeds = await until(() => {
-        const s = app.runs.events("turn-speed").events.filter((/** @type {any} */ e) => e.type === "speed");
+        const s = heard.filter((e) => e.type === "speed");
         return s.length ? s : null;
       }, "the run's speed");
-      assert.ok(speeds.at(-1).tps > 0, JSON.stringify(speeds));
+      assert.ok(speeds?.at(-1).tps > 0, JSON.stringify(speeds));
+      app.runs.endRun("turn-speed", { status: "done" });
+      assert.deepEqual(app.runs.events("turn-speed").events.map((/** @type {any} */ e) => [e.n, e.type]), [[1, "run-start"], [2, "run-end"]]);
+      assert.deepEqual(heard.filter((e) => e.type !== "speed").map((e) => [e.n, e.type]), [[1, "run-start"], [2, "run-end"]]);
     } finally {
       await shim.stop();
     }
