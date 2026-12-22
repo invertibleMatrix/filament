@@ -124,7 +124,7 @@ test("Appearance: the code font size under Code preview, the chat's switches und
     const body = document.createElement("div");
     renderAppearance(/** @type {any} */ (body));
     const drawn = body.children.map((/** @type {any} */ n) => (n.classList.contains("set-group-doc") ? `# ${n.textContent}` : n.querySelector(".settings-row-label")?.textContent));
-    assert.deepEqual(drawn, ["App theme", "Animations", "UI font size", "# Code preview", "Code font size", "# Chat", "Show reasoning", "Show todos", "Group exploration tools", "Group terminal commands", "Group file changes", "Chat status", "Performance mode"]);
+    assert.deepEqual(drawn, ["App theme", "Windows open on", "Animations", "UI font size", "# Code preview", "Code font size", "# Chat", "Show reasoning", "Show todos", "Group exploration tools", "Group terminal commands", "Group file changes", "Chat status", "Performance mode"]);
     assert.deepEqual(SEARCH_ROWS.map((r) => r.label), drawn.filter((l) => !l.startsWith("# ")), "the search's list is the rows drawn");
     const perf = body.children.find((/** @type {any} */ n) => n.querySelector?.(".settings-row-label")?.textContent === "Performance mode");
     assert.match(perf.querySelector(".settings-row-desc").textContent, /still being written shows as plain text/);

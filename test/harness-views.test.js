@@ -664,7 +664,7 @@ describe("Views V2: the side pane", () => {
     // In a browser the header tops the frame; in the desktop app (its own title bar) it stands over the frame: either way
     // the panes float in the row under it.
     assert.match(shell, /const mainFrame = h\("section", \{ class: "main-frame" \}, titleBar \? null : header\.el, splitRow\);/, "the panes float in the row under the header");
-    assert.match(shell, /const contentCol = h\("div", \{ class: "content-col" \}, titleBar \? header\.el : dragStrip, mainFrame\);/, "the title bar above the frame");
+    assert.match(shell, /const contentCol = h\("div", \{ class: "content-col" \}, viewBar, titleBar \? header\.el : dragStrip, mainFrame\);/, "the title bar above the frame");
   });
 
   // (fails before: yes — seen on the stage, 11-11: a team's result opened beside its card in the Agents tab, and the

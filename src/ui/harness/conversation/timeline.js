@@ -12,7 +12,7 @@ import { onCodeClick } from "../lib/markdown-actions.js";
 import { tailOpen } from "../lib/stream.js";
 import { paintFences } from "../lib/highlighter.js";
 import { renderDiagrams } from "../lib/diagrams.js";
-import { alignEvents, tookStop, chatTagWords, toldWords, switchedWords, alignLate, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
+import { alignEvents, isReceipt, tookStop, chatTagWords, toldWords, switchedWords, alignLate, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
 import { roundRows, askedRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd } from "./tools/render.js";
 import { forgetWaiting } from "../lib/diff-render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
@@ -84,6 +84,8 @@ function arriveOnce(el) {
 
 /** A turn drawn live: its drawing is its run's (`startLive`), started over at each render. */
 const LIVE = new Set(["streaming", "paused"]);
+/** One of Filament's own lines on a turn (labels.js `isReceipt`), by what it is about. @param {any} b */
+const receiptKey = (b) => `${b.event}:${b.agentId}`;
 
 /**
  * What a turn's row is made from once, as its view is made (`ensureView`), and drawn again from in place only while
@@ -2606,6 +2608,11 @@ export function createTimeline(host, cb) {
     return el;
   }
 
+  /** When a turn's run ended, by its log's clock, else the turn's own end; 0 while it runs. @param {any} turn @param {any} al */
+  function runEndOf(turn, al) {
+    return Number(al.endedAt) || (LIVE.has(turn.status) || turn.status === "open" ? 0 : Number(turn.endedAt) || 0);
+  }
+
   /**
    * The cards of the chat's threads a turn holds that stand in its work (lib/thread-letters.js `cardsInWork`), each at
    * the round its moment falls in: the newest whose calls began by then (`heldRound`), before the first call where none
@@ -2616,8 +2623,33 @@ export function createTimeline(host, cb) {
   function threadCardsOf(turn, al) {
     const rows = (turn.boundariesAfter || []).filter((/** @type {any} */ b) => b?.type === "letter" || b?.type === "threads");
     if (!rows.length || !al.byRound.size) return [];
-    const end = Number(al.endedAt) || (LIVE.has(turn.status) || turn.status === "open" ? 0 : Number(turn.endedAt) || 0);
+    const end = runEndOf(turn, al);
     return cardsInWork(rows, (at) => (end && at > end ? null : (heldRound(al.byRound, at) ?? -1)));
+  }
+
+  /**
+   * The turn's rounds with Filament's own lines that came while it ran (labels.js `isReceipt`) among the marks of the
+   * round each came in (`heldRound`; the first with a call where it came before any), and which those are. One past the
+   * end of the turn's run, or of a run whose calls carry no time, stays after the turn.
+   * @param {any} turn @param {any} al @returns {{ byRound: Map<number, any>, here: Set<string> }}
+   */
+  function receiptsIn(turn, al) {
+    const here = /** @type {Set<string>} */ (new Set());
+    const rows = (turn.boundariesAfter || []).filter((/** @type {any} */ b) => b?.type === "subagent" && isReceipt(b));
+    const timed = rows.length ? [...al.byRound].filter(([, c]) => [...(c.tools?.values() || [])].some((/** @type {any} */ t) => Number(t.at) > 0)).map(([r]) => r) : [];
+    if (!timed.length) return { byRound: al.byRound, here };
+    const first = Math.min(...timed);
+    const end = runEndOf(turn, al);
+    const byRound = new Map(al.byRound);
+    for (const b of rows) {
+      const at = Number(b.at) || 0;
+      if (!at || (end && at > end)) continue;
+      const r = heldRound(al.byRound, at) ?? first;
+      const cell = byRound.get(r);
+      byRound.set(r, { ...cell, marks: [...(cell.marks || []), b] });
+      here.add(receiptKey(b));
+    }
+    return { byRound, here };
   }
 
   /**
@@ -3197,10 +3229,10 @@ export function createTimeline(host, cb) {
       // (placeCards, `hereShown`): its row steps aside, and stands after the turn where there is no line (the run's log
       // swept).
       // An answered card for sub-agents that change files stands where its agent asked while it is drawn there
-      // (placeCards, `heldHere`); so does a card of the chat's threads, where it happened (`threadHere`), the threads
-      // its work does not hold on a card of their own here.
+      // (placeCards, `heldHere`); so does Filament's own line on a check or a worker (`receiptsHere`), and a card of the
+      // chat's threads, where it happened (`threadHere`), the threads its work does not hold on a card of their own here.
       const after = (turn.boundariesAfter || [])
-        .filter((/** @type {any} */ b) => !(v.hereShown && isOwnDuring(b, turn.n)) && !(b.type === "held" && v.heldHere?.has(b.id)))
+        .filter((/** @type {any} */ b) => !(v.hereShown && isOwnDuring(b, turn.n)) && !(b.type === "held" && v.heldHere?.has(b.id)) && !(b.type === "subagent" && v.receiptsHere?.has(receiptKey(b))))
         .flatMap((/** @type {any} */ b) => leftAfter(b, v.threadHere));
       const made = (/** @type {any} */ b) => (b.type === "held" ? heldRowOf(v, b) : b.type === "letter" || b.type === "threads" ? threadRowOf(v, b) : null);
       placeChildren(v.after, keptBoundaries((v.keptAfter ||= new Map()), after, false, made));
@@ -3450,7 +3482,8 @@ export function createTimeline(host, cb) {
       turn.segments = (turn.segments || []).filter((s) => s.kind !== "cards" && s.kind !== "files" && s.kind !== "asked" && s.kind !== "visual" && s.kind !== "artifact" && s.kind !== "compacted" && s.kind !== "hold" && s.kind !== "thread");
       // Undo on the files card: the rewind's confirm at this turn, with the files alone chosen (the Designer's §1).
       const onUndo = () => cb.onRewind?.(chat, turn, { what: "files" });
-      const drawn = [...al.byRound.entries()].sort((x, y) => x[0] - y[0]).filter(([, cell]) => {
+      const { byRound, here: receipts } = receiptsIn(turn, al);
+      const drawn = [...byRound.entries()].sort((x, y) => x[0] - y[0]).filter(([, cell]) => {
         const readSteers = (cell.steers || []).some((/** @type {any} */ s) => s.read);
         return cell.order.length || (cell.plan && cell.plan.length) || cell.snapshots.length || cell.hooks.length || cell.reports.length || cell.marks.length || cell.rewrites?.length || cell.compactions?.length || cell.detaches?.length || cell.looks?.length || cell.envelopes?.length || cell.opens?.length || cell.envelopeNotes?.length || cell.told?.length || cell.switches?.length || cell.vetoed || readSteers || (live && cell.compacting) || roundDrew(cell);
       }).map(([round]) => round);
@@ -3481,7 +3514,7 @@ export function createTimeline(host, cb) {
       const anchorAt = cardAnchors(turn.segments, al.byRound);
       /** The rounds that drew no box here: their asks stand apart. @type {number[]} */
       const apart = [];
-      const inBoxes = cardBoxes(turn.segments, al.byRound, drawn, live, ends);
+      const inBoxes = cardBoxes(turn.segments, byRound, drawn, live, ends);
       // The boxes whose rows a closed fold let go stand empty until it opens (`letFoldedGo`). So do a long turn's earlier
       // ones (lib/work-window.js), as it is first drawn and as it works on while its reader follows it; a turn at work
       // again starts over.
@@ -3495,7 +3528,7 @@ export function createTimeline(host, cb) {
       for (const rounds of inBoxes) {
         const folded = !!v.folded?.has(rounds[0]);
         // One let go is read for its last round's notes alone, as `mergedCell` keeps them.
-        const merged = folded ? al.byRound.get(rounds.at(-1)) : mergedCell(rounds.map((r) => al.byRound.get(r)));
+        const merged = folded ? byRound.get(rounds[rounds.length - 1]) : mergedCell(rounds.map((r) => byRound.get(r)));
         const own = (merged.compactions || []).filter(ownCompacted);
         const cell = own.length ? { ...merged, compactions: merged.compactions.filter((/** @type {any} */ k) => !ownCompacted(k)) } : merged;
         const rows = folded ? [] : cardsEl(cell, { live, lead: turn.engine?.kind === "team", runId: turn.runId, works: live && !waitsForYou(turn), turnAt, onPlan: cb.onOpenPlan, onUndo, onPrompt, drawn: v.drawn });
@@ -3516,7 +3549,7 @@ export function createTimeline(host, cb) {
         if (box) boxes.set(rounds[0], box);
         // A box of rounds that only kept the turn's own record (recordsOnly): the words before it are still the
         // answer's (foldSplit), never folded as work.
-        const records = rounds.every((r) => recordsOnly(al.byRound.get(r)));
+        const records = rounds.every((r) => recordsOnly(byRound.get(r)));
         // Kept while what it says holds, as a card is (render.js `keptRow`): a figure, the summary, the chat's row.
         const round = Number(rounds.at(-1)) || 0;
         const here = own.map((/** @type {any} */ k, /** @type {number} */ i) => {
@@ -3543,6 +3576,10 @@ export function createTimeline(host, cb) {
       const held = placeHeld(turn, v, heldAt);
       if (held.join(" ") !== [...(v.heldHere || [])].join(" ")) {
         v.heldHere = new Set(held);
+        api_.drawBoundaries(turn);
+      }
+      if ([...receipts].join(" ") !== [...(v.receiptsHere || [])].join(" ")) {
+        v.receiptsHere = receipts;
         api_.drawBoundaries(turn);
       }
       // The cards of the chat's threads (the owner's of 12-03: they "stick around at the bottom of transcript and any
@@ -3613,8 +3650,9 @@ export function createTimeline(host, cb) {
       }
     },
 
-    /** A turn's cards of the chat's threads read again (app.js `readThreadCards`): each placed in its work where it
-     *  happened, once its run is aligned and its row drawn (placeCards), the rest after it. @param {any} turn */
+    /** A turn's cards of the chat's threads read again (app.js `readThreadCards`), or Filament's line on a check or a
+     *  worker heard (`markHeard`): each placed in its work where it happened, once its run is aligned and its row drawn
+     *  (placeCards), the rest after it. @param {any} turn */
     threadCardsMoved(turn) {
       if (turn.aligned && view.has(turn)) this.placeCards(turn);
       this.drawBoundaries(turn);

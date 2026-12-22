@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { lift } from "./helpers/app-lift.js";
-import { alignEvents } from "../src/ui/harness/lib/labels.js";
+import { alignEvents, isReceipt } from "../src/ui/harness/lib/labels.js";
 import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { chipActions } from "../src/ui/harness/conversation/tools/layout.js";
 import { placeBoundary } from "../src/ui/harness/conversation/history.js";
@@ -197,11 +197,14 @@ test("an agent's answer heard while its chat is not shown lands on that chat, on
   const chats = new Map([["c1", kept], ["c2", shown]]);
   /** @type {any[]} */
   const drawn = [];
+  /** @type {any[]} */
+  const placed = [];
   const { markHeard } = lift(["markHeard", "chatByChain"], {
     state: { chats, currentId: "c2" },
     chatOf: (/** @type {string} */ id) => chats.get(id) || null,
     placeBoundary,
-    transcript: { drawBoundaries: (/** @type {any} */ t) => drawn.push(t), drawAsked: () => {} },
+    isReceipt,
+    transcript: { drawBoundaries: (/** @type {any} */ t) => drawn.push(t), threadCardsMoved: (/** @type {any} */ t) => placed.push(t), drawAsked: () => {} },
     subagentStore: { touch: () => {} },
   });
   const heard = { type: "subagent-mark", chainId: "s1", mark: { event: "arrival", agentId: "sa_1", exchange: 0, afterTurn: 2, asked: true, status: "done", answer: "Nothing found." } };
@@ -211,4 +214,6 @@ test("an agent's answer heard while its chat is not shown lands on that chat, on
   assert.deepEqual(marks(kept).map((/** @type {any} */ b) => [b.type, b.event, b.agentId]), [["subagent", "arrival", "sa_1"]], "on its own chat, once");
   assert.deepEqual(marks(shown), [], "not on the chat shown");
   assert.deepEqual(drawn, [kept.turns[1]], "handed to the transcript, which draws only the chat it shows");
+  markHeard({ type: "subagent-mark", chainId: "s1", mark: { event: "check", agentId: "check_1", exchange: 0, afterTurn: 2, at: 5, status: "passed" } });
+  assert.deepEqual([placed, drawn.length], [[kept.turns[1]], 1], "a check's line is placed in the turn's work");
 });

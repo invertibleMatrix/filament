@@ -3584,8 +3584,15 @@ export function keepsRecord(t) {
 }
 
 /**
+ * Whether a sub-agent mark is Filament's own word on work it did beside the turn: a task's check ended, a worker started.
+ * It is none of the agent's work: it stands at the round it came in, and moves no words around it.
+ * @param {{ event?: string } | null | undefined} m
+ */
+export const isReceipt = (m) => m?.event === "check" || m?.event === "worker";
+
+/**
  * Whether a round only kept the turn's own record: it made calls, each `keepsRecord`, and drew nothing else — no
- * snapshot (it wrote nothing), no hook of the person's, no sub-agent's mark or report, no envelope, no file it was told
+ * snapshot (it wrote nothing), no hook of the person's, no sub-agent's mark (`isReceipt` aside) or report, no envelope, no file it was told
  * of, no compaction, no message of the person's read. Its box is a `records` box (foldSplit). A switch of the chat's
  * model the turn took after it is the person's, none of the agent's work (the owner's of 12-05): its line folds with
  * the box, and the words before it stay the answer's, a round that made no call and drew that line alone too.
@@ -3593,7 +3600,7 @@ export function keepsRecord(t) {
  */
 export function recordsOnly(c) {
   if (!c || c.vetoed || !(c.order?.length || c.switches?.length)) return false;
-  if ([c.snapshots, c.hooks, c.reports, c.marks, c.detaches, c.looks, c.envelopes, c.opens, c.envelopeNotes, c.told, c.compactions, c.rewrites].some((x) => x?.length)) return false;
+  if ([c.snapshots, c.hooks, c.reports, c.marks?.filter((/** @type {any} */ m) => !isReceipt(m)), c.detaches, c.looks, c.envelopes, c.opens, c.envelopeNotes, c.told, c.compactions, c.rewrites].some((x) => x?.length)) return false;
   if ((c.steers || []).some((/** @type {any} */ s) => s.read)) return false;
   return (c.order || []).every((/** @type {string} */ id) => {
     const t = c.tools?.get(id);

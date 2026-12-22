@@ -103,7 +103,7 @@ import { copyText } from "./lib/clipboard.js";
 import { crashNoticeOf, addressWithoutCrash, CRASH_NOTICE_MS } from "./lib/crash-notice.js";
 import { standInWords, threadHeadOf } from "./lib/thread-head.js";
 import { threadsWaiting } from "./lib/thread-letters.js";
-import { branchWords, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, sentOnce, canResumeLimit, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, turnRecord } from "./lib/labels.js";
+import { branchWords, isReceipt, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, sentOnce, canResumeLimit, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, turnRecord } from "./lib/labels.js";
 import { moveSheet } from "./move-sheet.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
 import { watchLive, LIVE_QUIET_MS } from "./lib/live-watch.js";
@@ -1472,7 +1472,8 @@ function markHeard(msg) {
     transcript.drawAsked(chat);
   } else {
     const home = placeBoundary(chat.turns, mark);
-    if (home) transcript.drawBoundaries(home);
+    if (home && isReceipt(mark)) transcript.threadCardsMoved(home);
+    else if (home) transcript.drawBoundaries(home);
   }
   // A saved agent's card reads its answer from the mark it came back with: the cards drawn look again.
   if (mark.asked) subagentStore.touch();

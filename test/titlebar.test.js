@@ -301,11 +301,11 @@ test("a page built while the controls stood over nothing becomes the title bar w
 test("the page's rows: the header out of the frame as the bar; empty parts drag and every control stays one; the controls' room kept clear; a dialog, a sheet, a picture under the bar; a popped pane's head its bar", () => {
   const shell = read("src/ui/harness/shell.js");
   assert.match(shell, /const mainFrame = h\("section", \{ class: "main-frame" \}, titleBar \? null : header\.el, splitRow\);/);
-  assert.match(shell, /const contentCol = h\("div", \{ class: "content-col" \}, titleBar \? header\.el : dragStrip, mainFrame\);/);
+  assert.match(shell, /const contentCol = h\("div", \{ class: "content-col" \}, viewBar, titleBar \? header\.el : dragStrip, mainFrame\);/);
   assert.match(shell, /root\.classList\.toggle\("screen-up", on\);/);
   const css = read("src/ui/harness.css");
-  assert.match(css, /html\.app-frame :is\(\.c-bar, \.sess-top, \.collapsed-strip\) \{ -webkit-app-region: drag; \}/);
-  assert.match(css, /html\.app-frame :is\(\.c-bar, \.sess-top, \.collapsed-strip\) :is\(button, a, input, select, textarea, label, summary, \[role\], \[tabindex\], \[contenteditable="true"\], \[draggable="true"\]\) \{\n  -webkit-app-region: no-drag;/);
+  assert.match(css, /html\.app-frame :is\(\.c-bar, \.sess-top, \.collapsed-strip, \.view-bar\) \{ -webkit-app-region: drag; \}/);
+  assert.match(css, /html\.app-frame :is\(\.c-bar, \.sess-top, \.collapsed-strip, \.view-bar\) :is\(button, a, input, select, textarea, label, summary, \[role\], \[tabindex\], \[contenteditable="true"\], \[draggable="true"\]\) \{\n  -webkit-app-region: no-drag;/);
   assert.match(css, /html\.app-frame \.c-right \{ padding-right: calc\(var\(--wco-r\) \+ 4px\); \}/);
   assert.match(css, /html\.app-frame :is\(\.zc-menu, \.zc-popover, \.zc-tooltip, \.zc-toast-stack\) \{ -webkit-app-region: no-drag; \}/);
   assert.match(css, /html\.app-frame :is\(\.zc-dialog-overlay, \.zc-sheet-overlay, \.picture-view\) \{ top: var\(--bar-h\); \}/);

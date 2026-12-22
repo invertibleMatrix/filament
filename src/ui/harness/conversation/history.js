@@ -5,6 +5,7 @@
 // marks, its FACTS (Facade D2: the numbers the fold stored on the turn), its card, and the boundaries between turns).
 // A turn's numbers come from the server's facts, whatever happened to the record ring. The turns are read-only in the transcript; nothing here is ever resent — the server
 // composes every request from the archive (D1).
+import { isReceipt } from "../lib/labels.js";
 
 /** The text blocks of a message, joined. @param {any} content */
 export function textOf(content) {
@@ -1105,6 +1106,12 @@ export function placeBoundary(turns, b) {
   if (b.type === "subagent") {
     const same = (/** @type {any} */ x) => x.type === "subagent" && x.agentId === b.agentId && x.exchange === b.exchange && x.event === b.event;
     if (turns.some((t) => t.boundaries?.some(same) || t.boundariesAfter?.some(same))) return null;
+    // Filament's own line on a check or a worker is the turn's it came in, whatever follows (timeline.js `receiptsIn`).
+    const own = isReceipt(b) ? byN(Number(b.afterTurn)) : null;
+    if (own) {
+      (own.boundariesAfter ||= []).push(b);
+      return own;
+    }
   }
   // A coding agent's own compaction in the middle of a turn is that turn's, whatever follows it (the owner's words of
   // 10-18: "it should sit where it happened"): the turn's line where it happened takes the row, which stands after the
