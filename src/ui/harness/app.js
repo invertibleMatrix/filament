@@ -67,8 +67,8 @@ import { chatReleased, chatsToLet, keptOf, noteUnseenTurn, readSince, readsOnSho
 import { pageShown, whenPageShown, stillWhileHidden } from "./lib/page-shown.js";
 import { startMarkClock } from "./lib/mark-clock.js";
 import { withReadRuns } from "./lib/turn-reads.js";
-import { readCalls } from "./lib/run-calls.js";
 import { transcriptWhole, writtenSince } from "./lib/transcript-since.js";
+import { guestOf } from "./lib/guest-thread.js";
 import { openHowSheet, repaintContextHow } from "./how-sheet.js";
 import { chatDeleted, paintBand, renderChanges, refreshChanges, reviewAgent, showChanges } from "./panes/changes.js";
 import { agentsMark } from "./panes/agents-band.js";
@@ -938,9 +938,9 @@ const openBeside = (id) => {
   if (rail.whereIs(threadTabId(id)) === "front") views.show("chat");
 };
 /**
- * An agent's conversation, asked for (AG-104): the one door every card, chip and row opens. A saved agent you asked
- * opens beside the chat where the window has room for the pane; any other, and that one in a narrower window, as its
- * thread in the Sub Agents tab. Nothing opens over the page. `followUp`: its box to ask again takes the keys.
+ * An agent's conversation, asked for outside the chat's own rows (AG-104). A saved agent you asked opens beside the
+ * chat where the window has room for the pane; any other, and that one in a narrower window, as its thread in the
+ * Sub Agents tab. Nothing opens over the page. `followUp`: its box to ask again takes the keys.
  * @param {string} id @param {{ followUp?: boolean }} [o]
  */
 const openSubagent = (id, { followUp = false } = {}) => {
@@ -1224,7 +1224,22 @@ const detachSubagent = (id) => {
     subagentStore.refresh();
   }, (e) => toast(errText(e), "err"));
 };
-chipActions.openSubagent = openSubagent;
+// An agent's row, card or mark in the chat opens its thread on the right, as the left bar's rows do. One the list has no
+// row of was launched a moment ago, or is held no longer: the server says which.
+chipActions.openSubagent = async (id) => {
+  const chainId = subagentStore.chainId();
+  if (!chainId) return;
+  if (!guestOf(id) && !subagentStore.row(id)) {
+    try {
+      await subagentRoutes(chainId).card(id);
+    } catch (e) {
+      const gone = /** @type {any} */ (e)?.status === 404;
+      return void toast(gone ? "This agent has been cleaned up: Filament keeps only a chat's newest agents" : errText(e), gone ? "" : "err");
+    }
+    if (subagentStore.chainId() !== chainId) return;
+  }
+  openBeside(id);
+};
 chipActions.stopSubagent = stopSubagent;
 // A saved agent's card: the two marks the open chat holds of it, its answer whole where the chat holds only the list's
 // clipped one, and Ask again — in its own thread while Filament holds it, else anew by its tag from the box.
@@ -1268,8 +1283,6 @@ chipActions.toBackground = async (runId, callId) => {
     return why;
   }
 };
-// A sub-agent's calls an ended turn's read left apart, read as its card opens (lib/run-calls.js).
-chipActions.readCalls = (runId, of) => readCalls(api, runId, of);
 /**
  * An overrule went out with the developer's words: the cards say so at once, as the session's record will after a
  * reload. @param {any} chat @param {readonly { agentId: string, exchange: number }[]} list @param {string} words

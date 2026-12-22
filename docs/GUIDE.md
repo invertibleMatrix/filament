@@ -6802,8 +6802,8 @@ but its screenshots are files in the temp folder, outside the project, which the
   a chat finishes*, the Start's "Filament's agent loop runs this chat". *Task* means a task of the task graph, the one a
   worker or an agent on the side is given, or a coding agent's background task — never the chat itself.
 - **The panes** keep what you use beside the conversation: Changes, Outputs, Files, Terminal and Run, then Next
-  request. An agent's thread can stand beside the chat too, as a tile of its own (**Open beside** in the Agents
-  tab); its head has the way back to the same thread in the Agents tab. **Run** shows the run in three depths: *Rounds*, a station per round; *Calls*, every model call
+  request. An agent's thread can stand beside the chat too, as a tile of its own (a press on the agent's row in the
+  chat or the left bar, or **Open beside** in the Agents tab); its head has the way back to the same thread in the Agents tab. **Run** shows the run in three depths: *Rounds*, a station per round; *Calls*, every model call
   of the chat under the newest reply's figures; *For developers*, the token table, the network and what Filament did.
   **Next request** shows what the next message sends, part by part (Filament's part, the conversation, your draft as
   you type) and turn by turn. Over them in the header, **Changes** and **Terminal** have buttons of their own
@@ -7947,15 +7947,16 @@ model or an effort yourself runs it as you chose. Typing or sending in the chat,
 question, or the × takes the line away. The command center has **Catch me up…** at any time, opening the same
 question, and in any chat Filament runs it is `/subagent start=catchup`.
 
-An agent's card in the conversation opens to its prompt, its calls and its report, and **Open** shows the whole
-exchange: beside the chat for a saved agent you asked, where the window has room, else as its thread in the
-Agents tab. On the card of a coding agent's own agent, **Open** leads to its thread in the Agents tab as well, whether the list
-still names it or not, for as long as its turn's record is kept; once that record is gone, the thread says so.
-Nothing opens over the page. The card keeps its true state once its turn has paused or ended: the end comes from the
-session's own list. An agent that list holds no longer — a session keeps its newest thirty threads, and a task graph's
-agents only while Filament runs — shows the end its own run's log holds: done, failed, stopped or cut off, with its
-report or its last words, and no conversation to open. It reads **End unknown** only where that log is gone (a run is
-kept for its retention days) or could not be read, and the tooltip says which.
+A sub-agent's row in the conversation is a button: press it, and the agent's thread opens on the right, beside the
+chat, as it does from the left bar — what it was told, its work as it goes and its answer. The row itself says who it
+is, how many calls it made and how it stands. **Open** on a saved agent's card, and on the lines that say an agent
+started or ended, opens the same thread. A coding agent's own agent opens there too, for as long as its turn's record
+is kept; once that record is gone, the thread says so. Nothing opens over the page. A row keeps its true state once its
+turn has paused or ended: the end comes from the session's own list. An agent that list holds no longer — a session
+keeps its newest thirty threads, and a task graph's agents only while Filament runs — shows the end its own run's log
+holds: done, failed, stopped or cut off. Its thread is gone with it, and a press on its row says it has been cleaned
+up. The row reads **End unknown** only where that log is gone too (a run is kept for its retention days) or could not
+be read, and the tooltip says which. **Find in chat** looks through the chat itself, not through its agents' threads.
 
 A saved agent's card stands folded as one line in its agent's colour — Product's pink, the Reviewer's indigo — its
 question in the line's tooltip; while the agent works a band of the colour sweeps across the line. Press the line, or its

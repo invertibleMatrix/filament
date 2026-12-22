@@ -140,8 +140,8 @@ export function askedState(s, { running, listed, row }) {
     const calls = (s.order || []).map((/** @type {string} */ id) => s.tools.get(id)).filter(Boolean);
     const now = [...calls].reverse().find((c) => c.state === "running");
     // A call named once it has run a moment (labels.js CALL_NAMED_AFTER_MS), so a quick one never swaps the words.
-    // Its calls an ended turn's read left apart count as made (labels.js `fillCalls`).
-    const made = s.apart && !s.apart.filled ? Number(s.apart.calls) || 0 : calls.length;
+    // Its calls an ended turn's read left out count as made (labels.js `apart`).
+    const made = s.apart ? Number(s.apart.calls) || 0 : calls.length;
     const own = now && !callNamedIn(now) ? `${now.card?.title || now.name}${now.card?.subject ? ` ${now.card.subject}` : ""}` : made ? "Thinking…" : "Starting…";
     // A worker's question to its lead, or its plan, is an older Filament's record's alone (lib/labels.js).
     return { ...base, live: s.asking ? (s.asking.to === "lead" ? (s.asking.plan ? "Sent its lead its plan" : "Asks its lead") : "Waits for your answer") : row?.progress ? liveLine(row.progress) : own };

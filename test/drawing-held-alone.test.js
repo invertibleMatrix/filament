@@ -1,9 +1,8 @@
 // @ts-check
 // What a drawing leaves on the page holds what it names alone (the lab's of 11-17, a window following a 22-hour turn):
-// a sub-agent's card drawn again is drawn into the card that stands, and the card it built to do that is let go of. The
-// press that opens its conversation was made in `subagentRow`, beside the closure that placed the drawing's list of
-// calls, and held that whole scope — the list, and the card it stood in, prompt, report and all — so every card on the
-// page kept a dead twin of itself; 19,370 of a hidden window's 19,604 detached nodes went that way. A turn's folds heard
+// a sub-agent's row drawn again is drawn into the row that stands, and the row it built to do that is let go of. The
+// press that opens its thread was made in `subagentRow` and held that whole scope, so every row on the page kept a dead
+// twin of itself; 19,370 of a hidden window's 19,604 detached nodes went that way. A turn's folds heard
 // their toggle with a listener closing over the view they were first drawn for, which kept that view and every row it
 // drew (timeline.js `showCopies`).
 // (fails before: yes — the twin's elements stayed reachable through the button's handler)
@@ -42,17 +41,12 @@ const EVENTS = [
   { type: "subagent-tool-end", round: 1, parent: "a1", id: "r1", name: "read", ok: true, ms: 3, chars: 2, preview: "ok" },
 ];
 
-test("a sub-agent's card drawn again keeps nothing of the card it built to draw it: its press holds the agent's id alone", async () => {
+test("a sub-agent's row drawn again keeps nothing of the row it built to draw it: its press holds the agent's id alone", async () => {
   const drawn = new Map();
   /** @param {any[]} evs */
   const draw = (evs) => roundRows(alignEvents(evs).byRound.get(1), { drawn, live: true });
   const [card] = draw(EVENTS);
-  // Opened by the person: its body is drawn as it opens (render.js `placeBody`), and drawn again into the one that stands.
-  const fold = /** @type {any} */ (card.children[0]);
-  fold.querySelector("summary").dispatch("click");
-  fold.open = true;
-  fold.dispatch("toggle");
-  assert.ok(card.querySelector(".subagent-open"), "the card has its Open conversation press");
+  assert.equal(card.querySelector("summary")?.getAttribute("role"), "button", "the row has its press");
   /** @type {WeakRef<object>[]} */
   const made = [];
   const create = doc.document.createElement;
@@ -68,7 +62,7 @@ test("a sub-agent's card drawn again keeps nothing of the card it built to draw 
     doc.document.createElement = create;
   }
   assert.equal(again, card, "drawn into the card that stands");
-  assert.ok(made.length > 10, "the drawing built a card of its own to draw it from");
+  assert.ok(made.length > 5, "the drawing built a row of its own to draw it from");
   /** The elements of that drawing nothing on the page holds: the card's own are its. */
   const loose = () => made.filter((r) => { const el = r.deref(); return el && !card.contains(el); }).length;
   for (let i = 0; i < 6 && loose(); i++) {

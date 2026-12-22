@@ -76,11 +76,6 @@ test("a sub-agent's card is kept while nothing it shows moved, and drawn again w
     /** The card's row: the helper's card stands with the lines of what it drew under it. @param {any[]} rows */
     const cardRow = (rows) => card(rows).children[0];
     const first = rowsOf();
-    // Opened by the person: its body is drawn as it opens, and at each drawing of it after (render.js `placeBody`).
-    const fold = cardRow(first);
-    fold.querySelector("summary").dispatch("click");
-    fold.open = true;
-    fold.dispatch("toggle");
     mark(cardRow(first));
     // Another event of the turn, none of the sub-agent's: its card stays as it was drawn.
     const second = rowsOf([{ type: "tool-end", round: 1, id: "r1", name: "read", ok: true, ms: 1, preview: "y" }]);
@@ -95,13 +90,11 @@ test("a sub-agent's card is kept while nothing it shows moved, and drawn again w
     assert.equal(card(third), card(first), "in the card that stood");
     assert.equal(read(third), read(second));
     assert.equal(drawnSince(read(third)), false);
-    // Its end, as its run says it: drawn again with its report.
-    const before = String(card(third).textContent);
+    // Its end, as its run says it: drawn again with its time.
     mark(cardRow(third));
-    const fourth = rowsOf([{ type: "subagent-end", round: 1, parent: "a1", ok: true, status: "done", report: "REPORT WORDS", ms: 9 }]);
+    const fourth = rowsOf([{ type: "subagent-tool-end", round: 1, parent: "a1", id: "s2", ok: true }, { type: "subagent-end", round: 1, parent: "a1", ok: true, status: "done", report: "REPORT WORDS", ms: 9000 }, { type: "tool-end", round: 1, id: "a1", ok: true }]);
     assert.equal(drawnSince(cardRow(fourth)), true);
-    assert.match(String(card(fourth).textContent), /Report$/, "its report section, its markdown drawn as HTML");
-    assert.doesNotMatch(before, /Report$/);
+    assert.match(String(card(fourth).textContent), /2 tool uses · 9\.0s$/);
   } finally {
     doc.restore();
   }

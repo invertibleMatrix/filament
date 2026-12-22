@@ -162,7 +162,7 @@ describe("a running round's rows", () => {
     /** @type {any} */
     let running = null;
     for (const [i, tools] of steps.entries()) {
-      const rows = /** @type {any[]} */ (roundRows(cellOf(tools), { live: true, drawn, runId: "run1", moveRun: "run1" }));
+      const rows = /** @type {any[]} */ (roundRows(cellOf(tools), { live: true, drawn, runId: "run1" }));
       drawnRows.push(rows);
       if (i !== 2 && i !== 3) continue;
       // The command has run three seconds: folded, the row names it as its own row did.
@@ -217,7 +217,7 @@ describe("a running round's rows", () => {
     try {
       /** @type {import("../src/ui/harness/conversation/tools/render.js").DrawnRows} */
       const drawn = new Map();
-      const o = { live: true, drawn, runId: "run1", moveRun: "run1" };
+      const o = { live: true, drawn, runId: "run1" };
       const edit = own(EDIT, "bg");
       const first = { ...own(RUN, "bg"), at: Date.now() - OFFER_AFTER_MS - 1000, movable: true };
       const [row] = /** @type {any[]} */ (roundRows(cellOf([edit, first]), o));
@@ -330,7 +330,7 @@ describe("a running round's rows", () => {
     chipActions.toBackground = async (_run, id) => (sent.push(id), null);
     try {
       const cmd = { ...own(RUN, "once"), at: Date.now() - OFFER_AFTER_MS - 1000, movable: true };
-      const [row] = /** @type {any[]} */ (roundRows(cellOf([own(EDIT, "once"), cmd]), { live: true, drawn: new Map(), runId: "run1", moveRun: "run1" }));
+      const [row] = /** @type {any[]} */ (roundRows(cellOf([own(EDIT, "once"), cmd]), { live: true, drawn: new Map(), runId: "run1" }));
       const card = row.querySelector(".tool-children .tool-bg");
       const line = row.querySelector(".tool-line.is-call .tool-bg");
       assert.ok(card && line && card !== line, "the card's own and the folded line's");
@@ -351,7 +351,7 @@ describe("a running round's rows", () => {
     let answer = () => {};
     chipActions.toBackground = () => new Promise((r) => (answer = r));
     try {
-      const o = { live: true, drawn: new Map(), runId: "run1", moveRun: "run1" };
+      const o = { live: true, drawn: new Map(), runId: "run1" };
       const read = { ...own(READS[0], "refused"), state: "running" };
       const cmd = { ...own(RUN, "refused"), at: Date.now() - OFFER_AFTER_MS - 1000, movable: true };
       const [row] = /** @type {any[]} */ (roundRows(cellOf([read, cmd]), o));

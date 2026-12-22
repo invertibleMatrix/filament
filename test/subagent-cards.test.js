@@ -11,18 +11,10 @@ import {
 } from "../src/ui/harness/lib/agent-words.js";
 import { alignEvents, turnStateWords } from "../src/ui/harness/lib/labels.js";
 import { endFromList, listEndsKey, mergeProgress, roundWords } from "../src/ui/harness/lib/subagents.js";
-import { revealCalls, roundRows } from "../src/ui/harness/conversation/tools/render.js";
+import { archivedRows, roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { chipActions, statusOf } from "../src/ui/harness/conversation/tools/layout.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { readFileSync } from "node:fs";
-
-/** A sub-agent's card opened as Find opens one, with no press to remember: its body and its calls' rows are drawn only
- *  while it stands open (render.js `placeBody`, `placeCalls`). @param {any} el  the card's row */
-const opened = (el) => {
-  el.open = true;
-  el.dispatch("toggle");
-  return el;
-};
 
 /** A sub-agent row as the list route answers it. @param {Record<string, any>} o */
 const row = (o) => ({ id: "sa_1", status: "running", startedAt: 1000, team: null, progress: null, exchanges: [{ startedAt: 1000, endedAt: null }], ...o });
@@ -234,7 +226,7 @@ describe("HarnessV4_Tasks U1: a sub-agent's card keeps its true state once its t
     assert.match(readFileSync("src/app/agent/subagents.js", "utf8"), /toParent\(sa, \{ type: "subagent-start", agentId: sa\.id,[^\n]*exchange: sa\.exchanges\.length - 1 \}\);/, "the server names the exchange it starts");
   });
 
-  test("the card drawn: running while the list says so, then its end with its report — and the page draws the turn's cards again", () => {
+  test("the row drawn: running while the list says so, then its end — and the page draws the turn's cards again", () => {
     const doc = stubDocument();
     try {
       /** @type {any} */
@@ -245,9 +237,7 @@ describe("HarnessV4_Tasks U1: a sub-agent's card keeps its true state once its t
       const seen = (el) => [el.classList.contains("running"), el.querySelector(".tool-secondary")?.textContent ?? null, el.querySelector(".tool-status")?.textContent ?? null];
       assert.deepEqual(seen(draw()), [true, "Starting · in the background", null]);
       row = rowOf([{ status: "done", report: "Found 3 callers.", tokensIn: 900, tokensOut: 100, ms: 41_500 }]);
-      const ended = draw();
-      assert.deepEqual(seen(ended), [false, "1,000 tokens · 41.5s", null]);
-      assert.match(String(opened(ended).querySelector(".sub-report")?.innerHTML), /Found 3 callers\./);
+      assert.deepEqual(seen(draw()), [false, "1,000 tokens · 41.5s", null]);
       row = rowOf([{ status: "failed", error: "round 2's model call failed: 500" }]);
       assert.deepEqual(seen(draw()), [false, "42.0s", "Failed"]);
       chipActions.subagentRow = null;
@@ -263,35 +253,19 @@ describe("HarnessV4_Tasks U1: a sub-agent's card keeps its true state once its t
     assert.match(timeline, /const key = listEndsKey\(turn\.aligned, \(id\) => byId\.get\(id\) \|\| null, known, cb\.agentLogged \|\| null, cb\.agentCard \|\| null\);\n\s*if \(key === \(v\.agentEnds \|\| ""\)\) continue;\n\s*v\.agentEnds = key;\n\s*this\.placeCards\(turn\);/, "only a turn whose cards would change is drawn again");
   });
 
-  // (fails before: yes — the list's head was the card's report: its words past the head were drawn nowhere)
-  test("the card drawn from a list that carries its answer as a head: the head while its agent's cards' form is read, then the form's words, folded too, as the list's were before its heads", () => {
-    const words = `Found the callers. ${"one more line of the report ".repeat(30)}DEEP-WORD past the head. ${"and more ".repeat(100)}`;
-    const doc = stubDocument();
-    try {
-      const row = rowOf([{ status: "done", report: `${words.slice(0, 599)}…`, reportHead: true, tokensIn: 900, tokensOut: 100, ms: 41_500 }]);
-      chipActions.subagentRow = (id) => (id === "sa_1" ? row : null);
-      /** @type {any} */
-      let form;
-      chipActions.subagentCard = () => form;
-      const draw = () => rowIn(roundRows(alignEvents(LEFT).byRound.get(1))[0]);
-      const reading = draw();
-      assert.equal(reading.classList.contains("running"), false, "ended while it is read: never running");
-      assert.match(String(opened(reading).querySelector(".sub-report")?.innerHTML), /Found the callers\./, "the head");
-      assert.doesNotMatch(String(reading.querySelector(".sub-report")?.innerHTML), /DEEP-WORD/);
-      form = { status: "done", report: words };
-      const read = draw();
-      assert.equal(read.open, false, "folded");
-      assert.equal(revealCalls(read.parentNode, "deep-word"), 1, "Find builds the folded card's body for the form's words");
-      assert.match(String(read.querySelector(".sub-report")?.innerHTML), /DEEP-WORD past the head/, "the form's words, where Find reads them");
-    } finally {
-      chipActions.subagentRow = null;
-      chipActions.subagentCard = null;
-      doc.restore();
-    }
+  test("an answer the list carries as a head is read whole for a saved agent's card alone: a sub-agent's row shows none", () => {
+    const row = rowOf([{ status: "done", report: "Found the callers…", reportHead: true }]);
+    /** @type {any[]} */
+    const asked = [];
+    const form = (/** @type {string} */ id, /** @type {number} */ exchange) => (asked.push([id, exchange]), { status: "done", report: "Found the callers. All of them." });
+    const sub = { state: "running", exchange: 0, agentId: "sa_1" };
+    const plain = endFromList(sub, row, true, null, /** @type {any} */ (form));
+    assert.deepEqual([plain?.state, plain?.report, asked], ["done", "Found the callers…", []]);
+    assert.equal(endFromList({ ...sub, asked: true }, row, true, null, /** @type {any} */ (form))?.report, "Found the callers. All of them.");
+    assert.deepEqual(asked, [["sa_1", 0]]);
     const app = readFileSync("src/ui/harness/app.js", "utf8");
     assert.match(app, /chipActions\.subagentCard = \(id, exchange\) => subagentStore\.card\(id, exchange\);/);
     assert.match(app, /agentCard: \(id, exchange\) => subagentStore\.card\(id, exchange\),/);
-    assert.match(app, /prepare: \(\) => transcript\.readWork\(\)\.then\(\(n\) => subagentStore\.cardsHeard\(\)\.then\(\(heard\) => n \+ \(heard \? 1 : 0\)\)\)/, "Find searches again once the forms on their way are drawn");
     assert.match(readFileSync("src/ui/harness/conversation/tools/render.js", "utf8"), /chipActions\.subagentLogged, chipActions\.subagentCard\);/);
   });
 
@@ -315,13 +289,13 @@ describe("HarnessV4_Tasks U1: a sub-agent's card keeps its true state once its t
     try {
       chipActions.subagentRow = () => null;
       chipActions.openSubagent = () => {};
-      const draw = () => opened(rowIn(roundRows(al.byRound.get(1))[0]));
+      const draw = () => rowIn(roundRows(al.byRound.get(1))[0]);
       /** @param {any} el */
-      const seen = (el) => [el.classList.contains("running"), [...el.querySelectorAll(".tool-status")].map((s) => s.textContent), !!el.querySelector(".subagent-open")];
-      assert.deepEqual(seen(draw()), [true, ["Not followed"], true], "before the list answers, as its run left it");
+      const seen = (el) => [el.classList.contains("running"), [...el.querySelectorAll(".tool-status")].map((s) => s.textContent)];
+      assert.deepEqual(seen(draw()), [true, []], "before the list answers, as its run left it");
       chipActions.subagentsKnown = () => true;
       const gone = draw();
-      assert.deepEqual(seen(gone), [false, ["End unknown", "Not followed"], false], "no conversation to open: Filament holds none");
+      assert.deepEqual(seen(gone), [false, ["End unknown"]]);
       assert.equal(gone.querySelector(".tool-status")?.getAttribute("title"), "This turn never heard how it ended. Filament holds this agent no longer (a session keeps its newest threads and those whose work waits for your Apply, and a task graph's other agents only while Filament runs), and no log of its own run was found to say");
       assert.equal(gone.querySelector(".tool-status")?.classList.contains("soft"), true, "no failure of anything");
     } finally {
@@ -342,7 +316,7 @@ describe("HarnessV4_Tasks U1: a sub-agent's card keeps its true state once its t
 
   // (fails before: yes — V4-D82: a sub-agent the registry holds no longer read "End unknown" though its own run's
   // log says how it ended; the turn's log named no run of it, and nothing asked that log)
-  test("a sub-agent Filament holds no longer takes its end from its own run's log: the run its turn named, asked only once the list is known to hold no row of it; drawn as a held one's, with no conversation to open", () => {
+  test("a sub-agent Filament holds no longer takes its end from its own run's log: the run its turn named, asked only once the list is known to hold no row of it; drawn as a held one's", () => {
     const END = { type: "run-end", status: "aborted" };
     const RUN = { type: "subagent-run", round: 1, parent: "a1", agentId: "sa_1", exchange: 0, run: "req-sub-1" };
     const subOf = (/** @type {any[]} */ evs) => /** @type {any} */ (alignEvents(evs).byRound.get(1)).tools.get("a1").sub;
@@ -377,18 +351,15 @@ describe("HarnessV4_Tasks U1: a sub-agent's card keeps its true state once its t
       chipActions.subagentLogged = () => said;
       const draw = () => rowIn(roundRows(al.byRound.get(1))[0]);
       /** @param {any} el */
-      const seen = (el) => [el.classList.contains("running"), el.querySelector(".tool-status")?.textContent ?? null, !!el.querySelector(".subagent-open")];
+      const seen = (el) => [el.classList.contains("running"), el.querySelector(".tool-status")?.textContent ?? null];
       assert.deepEqual(seen(draw())[0], true, "being read");
       said = { end: CUT };
-      const cut = opened(draw());
-      assert.deepEqual(seen(cut), [false, "Cut off", false], "the word a held one's cut end takes, and no conversation to open");
+      const cut = draw();
+      assert.deepEqual(seen(cut), [false, "Cut off"], "the word a held one's cut end takes");
       assert.equal(cut.querySelector(".tool-status")?.getAttribute("title"), CUT.error, "the cause, from its run's own end");
       assert.equal(cut.querySelector(".tool-secondary")?.textContent, "750 tokens · 8.0s");
-      assert.match(String(cut.querySelector(".sub-report")?.innerHTML), /Reading the parser\./, "its newest words");
       said = { end: { ...CUT, status: "done", error: null, report: "Found 3 callers." } };
-      const done = opened(draw());
-      assert.deepEqual(seen(done), [false, null, false], "one that had finished: no status word, as a held one's");
-      assert.match(String(done.querySelector(".sub-report")?.innerHTML), /Found 3 callers\./);
+      assert.deepEqual(seen(draw()), [false, null], "one that had finished: no status word, as a held one's");
       said = { end: null, unread: "HTTP 500" };
       const unread = /** @type {any} */ (roundRows(alignEvents([...LEFT, RUN, { type: "run-end", status: "done" }]).byRound.get(1))[0]);
       assert.equal(unread.querySelector(".tool-status")?.textContent, "End unknown");
@@ -450,7 +421,7 @@ describe("HarnessV4_Tasks U1: a sub-agent's card keeps its true state once its t
       const cut = rows(ENDED);
       assert.deepEqual(cut.map(seen), [[false, "Read", null], [false, "Run", "Cut off"], [false, "Agent", "Cut off"]], "nothing runs in a turn that ended, and the call it broke at is not folded into a group");
       assert.equal(cut[1].querySelector(".tool-status")?.getAttribute("title"), "Filament stopped while this call ran: its run ended without it, and its result was never recorded");
-      assert.deepEqual(Array.from(opened(cut[2]).querySelectorAll(".tool-status"), (s) => s.getAttribute("title")), ["Filament stopped while this agent worked: its turn's run ended without it, and no report was recorded", "Filament stopped while this call ran: its run ended without it, and its result was never recorded"]);
+      assert.equal(cut[2].querySelector(".tool-status")?.getAttribute("title"), "Filament stopped while this agent worked: its turn's run ended without it, and no report was recorded");
       // The same two finished calls group; with the second cut, each stands alone.
       const two = (/** @type {boolean} */ ended) => [
         { type: "tool-start", round: 1, id: "r1", name: "read_file", card: { kind: "read", title: "Read", subject: "a.js" } }, { type: "tool-end", round: 1, id: "r1", ok: true },
@@ -465,15 +436,95 @@ describe("HarnessV4_Tasks U1: a sub-agent's card keeps its true state once its t
       assert.deepEqual(seen(waited), [false, "Scout", "Cut off"], "its launching call was cut: so was it — no 'End unknown'");
       // (fails before: yes — step 4: the row's kind was "Agent" or "Explore agent", never the card)
       assert.ok(!waited.querySelector(".tool-meta")?.textContent.includes("scout"), "the card's name is the row's kind, said once");
-      // A coding agent's own helper has no card: its row keeps the kind its agent gives it.
+      // A coding agent's own helper has no card.
       const theirs = rows([{ type: "tool-start", round: 1, id: "c9", name: "Task", args: "Look", card: { kind: "subagent", title: "Task", subject: "Look" } }, { type: "subagent-start", round: 1, parent: "c9", description: "Look", agent: "explore", model: "composer-2.5" }])[0];
       assert.equal(theirs.querySelector(".tool-kind")?.textContent, "Agent");
-      assert.match(String(opened(theirs).textContent), /explore · composer-2\.5/);
     } finally {
       chipActions.subagentRow = null;
       chipActions.subagentsKnown = null;
       doc.restore();
     }
+  });
+});
+
+describe("a sub-agent's row is a button that opens its thread on the right", () => {
+  const LAUNCH = [
+    { type: "tool-start", round: 1, id: "a1", name: "agent", args: "Map the parser", card: { kind: "subagent", title: "Agent", subject: "Map the parser" } },
+    { type: "subagent-start", round: 1, parent: "a1", agentId: "sa_1", description: "Map the parser", agent: "scout", card: { tag: "scout", name: "Scout" }, prompt: "Read lex.js whole.", exchange: 0 },
+    { type: "subagent-tool-start", round: 1, parent: "a1", id: "y1", name: "grep", args: "parse", card: { kind: "search", title: "Search", subject: "parse" } },
+    { type: "subagent-tool-end", round: 1, parent: "a1", id: "y1", name: "grep", ok: true, preview: "12 matches" },
+    { type: "subagent-end", round: 1, parent: "a1", agentId: "sa_1", ok: true, status: "done", ms: 9000, report: "It reads ahead." },
+    { type: "tool-end", round: 1, id: "a1", ok: true, preview: "It reads ahead." },
+  ];
+
+  // (fails before: yes — the row was a fold that drew the agent's prompt, calls and report a second time)
+  test("a press, Enter or Space opens it; its prompt, calls and report are drawn nowhere in the chat", () => {
+    const doc = stubDocument();
+    /** @type {string[]} */
+    const opened = [];
+    chipActions.openSubagent = (id) => void opened.push(id);
+    try {
+      const row = /** @type {any} */ (roundRows(alignEvents(LAUNCH).byRound.get(1), { runId: "req_1" })[0]);
+      const press = row.querySelector("summary");
+      assert.deepEqual([row.querySelector("details"), press.getAttribute("role"), press.getAttribute("tabindex"), !!press.querySelector(".tool-opens")], [null, "button", "0", true]);
+      assert.match(row.textContent, /^ScoutMap the parser1 tool use · 9\.0s/);
+      assert.doesNotMatch(row.textContent, /Read lex\.js|reads ahead|12 matches/);
+      let kept = 0;
+      const key = (/** @type {string} */ k, /** @type {any} */ target = press) => press.dispatch("keydown", { key: k, target, currentTarget: press, preventDefault: () => void kept++ });
+      press.dispatch("click");
+      key("Enter");
+      key(" ");
+      key("a");
+      key("Enter", {});
+      assert.deepEqual([opened, kept], [["sa_1", "sa_1", "sa_1"], 2], "a key on a button inside the row is that button's");
+    } finally {
+      chipActions.openSubagent = null;
+      doc.restore();
+    }
+  });
+
+  test("a call whose turn's log is gone is no button: it names no agent", () => {
+    const doc = stubDocument();
+    chipActions.openSubagent = () => {};
+    try {
+      const row = /** @type {any} */ (archivedRows([{ id: "a1", name: "agent", input: { description: "Map the parser" }, card: { kind: "subagent", title: "Agent", subject: "Map the parser" }, result: "It reads ahead." }])[0]);
+      assert.deepEqual([row.querySelector("summary").getAttribute("role"), row.querySelector(".tool-opens")], [null, null]);
+    } finally {
+      chipActions.openSubagent = null;
+      doc.restore();
+    }
+  });
+
+  // The page's own opener, run from its source with stand-ins for what it reaches.
+  test("on the page: beside the chat while Filament holds it; one cleaned up says so and opens nothing", async () => {
+    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    const at = app.indexOf("chipActions.openSubagent = async (id) => {");
+    const src = app.slice(at, app.indexOf("\n};\n", at) + 4);
+    assert.ok(at > 0, "found the opener");
+    /** @type {any[]} */
+    const did = [];
+    let chain = "c1";
+    /** @type {(id: string) => any} */
+    let answer = () => ({});
+    const actions = /** @type {any} */ ({});
+    new Function("chipActions", "subagentStore", "subagentRoutes", "guestOf", "openBeside", "toast", "errText", src)(
+      actions,
+      { chainId: () => chain, row: (/** @type {string} */ id) => (id === "held" ? {} : null) },
+      () => ({ card: async (/** @type {string} */ id) => (did.push(["asked", id]), answer(id)) }),
+      (/** @type {string} */ id) => id.includes("~"),
+      (/** @type {string} */ id) => did.push(["opened", id]),
+      (/** @type {string} */ words, /** @type {string} */ kind) => did.push(["said", words, kind]),
+      (/** @type {any} */ e) => e.message,
+    );
+    const press = async (/** @type {string} */ id) => (await actions.openSubagent(id), did.splice(0));
+    assert.deepEqual([await press("held"), await press("req_1~a1")], [[["opened", "held"]], [["opened", "req_1~a1"]]], "nothing asked");
+    assert.deepEqual(await press("new"), [["asked", "new"], ["opened", "new"]], "launched a moment ago, the list not read since");
+    answer = () => { throw Object.assign(new Error("no such sub-agent in this session"), { status: 404 }); };
+    assert.deepEqual(await press("old"), [["asked", "old"], ["said", "This agent has been cleaned up: Filament keeps only a chat's newest agents", ""]]);
+    answer = () => { throw new Error("Failed to fetch"); };
+    assert.deepEqual(await press("old"), [["asked", "old"], ["said", "Failed to fetch", "err"]]);
+    answer = () => { chain = "c2"; return {}; };
+    assert.deepEqual(await press("new"), [["asked", "new"]], "another chat opened meanwhile");
   });
 });
 

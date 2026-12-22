@@ -49,7 +49,7 @@ const at = 1_800_000_000_000;
 const WHOLE = `The answer in full. ${"x".repeat(4400)}`;
 /** The list's row of sa_1, its exchanges ended (`reportHead` where its answer was cut). @param {Record<string, any>[]} xs */
 const rowOf = (xs) => /** @type {any} */ ({ id: "sa_1", status: "done", exchanges: xs.map((x, i) => ({ status: "done", startedAt: at + i, endedAt: at + i + 42_000, ms: 42_000, rounds: 3, tokensIn: 900, tokensOut: 100, ...x })) });
-const running = { state: "running", exchange: 0, agentId: "sa_1" };
+const running = { state: "running", exchange: 0, agentId: "sa_1", asked: true };
 
 // (fails before: yes — the list's own report was the card's, whatever it carried; no form was read)
 test("an end the list carries as a head takes the agent's cards' form, cut as the list cut it: the head while it is read, and where it could not be; an end the list holds whole, as ever", () => {
@@ -74,7 +74,7 @@ test("an end the list carries as a head takes the agent's cards' form, cut as th
   assert.deepEqual(asked, [], "and nothing asked of any of them");
   const al = alignEvents([
     { type: "tool-start", round: 1, id: "a1", name: "agent", args: "Map the parser" },
-    { type: "subagent-start", round: 1, parent: "a1", agentId: "sa_1", description: "Map the parser", agent: "scout", card: { tag: "scout", name: "Scout" }, model: "m", background: true, exchange: 0 },
+    { type: "subagent-start", round: 1, parent: "a1", agentId: "sa_1", description: "Map the parser", agent: "scout", card: { tag: "scout", name: "Scout" }, asked: true, model: "m", background: true, exchange: 0 },
     { type: "tool-end", round: 1, id: "a1", ok: true },
   ]);
   assert.deepEqual(

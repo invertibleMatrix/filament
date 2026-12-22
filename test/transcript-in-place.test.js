@@ -107,53 +107,28 @@ test("a group that gains a row is the group that stood, its line and its rows th
 
 // (fails before: yes — a helper's card was made anew at each of its calls: its line, its Open conversation and the
 // list of its calls new elements, its calls' rows moved into the new list)
-test("a helper's card drawn again at each of its calls is the card that stood, its Open conversation and its calls' rows with it", async () => {
+test("a helper's row drawn again at each of its calls is the row that stood, its press with it", async () => {
   /** @type {string[]} */
   const opened = [];
   await withActions({ openSubagent: (id) => void opened.push(id) }, () => {
     const drawn = new Map();
-    const call = (/** @type {string} */ id) => [
-      { type: "subagent-tool-start", round: 1, parent: "a1", id, name: "read", args: `${id}.js`, card: { kind: "read", title: "Read", subject: `${id}.js` } },
-      { type: "subagent-tool-end", round: 1, parent: "a1", id, name: "read", ok: true, ms: 3, chars: 9, preview: "x" },
-    ];
     /** @type {any[]} */
     const evs = [
       { type: "round-start", round: 1 },
       { type: "tool-start", round: 1, id: "a1", name: "agent", args: { brief: "look around" } },
       { type: "subagent-start", round: 1, parent: "a1", agentId: "sub-1", exchange: 0, description: "look around", agent: "scout" },
-      ...call("r1"),
+      { type: "subagent-tool-start", round: 1, parent: "a1", id: "r1", name: "read", args: "r1.js", card: { kind: "read", title: "Read", subject: "r1.js" } },
+      { type: "subagent-tool-end", round: 1, parent: "a1", id: "r1", name: "read", ok: true, ms: 3, chars: 9, preview: "x" },
     ];
     const [first] = rows(evs, { drawn, live: true });
-    const row = first.querySelector("details");
-    // Closed, it builds no body, nor rows of its calls (render.js `placeBody`, `placeCalls`); opened by the person, it does.
-    assert.equal(first.querySelector(".tool-children"), null, "closed, no list of its calls");
-    row.querySelector("summary").dispatch("click");
-    row.open = true;
-    row.dispatch("toggle");
-    const open = first.querySelector(".subagent-open");
-    const r1 = first.querySelector(".tool-children")?.children[0];
-    assert.ok(row && open && r1, "the card, its Open conversation, its first call's row");
-    // Its next call, running: in one row with the first, the row it will stand in once it ends (changed with the
-    // owner's of 12-08: it stood as a row of its own, then folded into a group as it ended — test/live-rows-steady.test.js).
+    const press = first.querySelector("summary");
+    assert.match(String(press.textContent), /1 tool use$/);
     evs.push({ type: "subagent-tool-start", round: 1, parent: "a1", id: "c2", name: "bash", args: "npm test", card: { kind: "shell", title: "Run", subject: "npm test" } });
     const [again] = rows(evs, { drawn, live: true });
-    assert.equal(again, first, "the card that stood");
-    assert.equal(again.querySelector("details"), row, "its row");
-    assert.equal(again.querySelector(".subagent-open"), open, "its Open conversation");
-    const list = again.querySelector(".tool-children");
-    const calls = list.children[0]?.querySelector("[data-group]");
-    assert.deepEqual([list.children.length, calls?.children.length, calls?.children[0]], [1, 2, r1], "its first call's row stands, the new one after it, in one group");
-    assert.match(String(row.querySelector("summary").textContent), /Run npm test/, "its line says the call it makes now");
-    open.dispatch("click");
+    assert.deepEqual([again === first, again.querySelector("summary") === press], [true, true]);
+    assert.match(String(press.textContent), /Run npm test$/, "its line says the call it makes now");
+    press.dispatch("click");
     assert.deepEqual(opened, ["sub-1"]);
-    // Opened by the person, it is drawn again open: never folded for a moment on the way.
-    /** @type {boolean[]} */
-    const seen = [];
-    const set = row.removeAttribute.bind(row);
-    row.removeAttribute = (/** @type {string} */ k) => (k === "open" && seen.push(false), set(k));
-    evs.push({ type: "subagent-tool-end", round: 1, parent: "a1", id: "c2", name: "bash", ok: true, ms: 3, chars: 2, preview: "ok" });
-    rows(evs, { drawn, live: true });
-    assert.deepEqual([row.open, seen], [true, []]);
   });
 });
 

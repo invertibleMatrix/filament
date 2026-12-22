@@ -1875,7 +1875,6 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .ix-error-repeat { font-size: var(--text-ui-sm); font-weight: 600; color: var(--color-destructive); }
 .ix-error.is-inset { margin: 0; padding: 6px 10px; border-radius: 8px; font-size: var(--text-ui-sm); }
 .ix-error.is-inset .ix-error-ic svg { width: 14px; height: 14px; }
-.sub-card > .ix-error { margin-top: 10px; }
 /* The limit card (HarnessV3-ACP AC3-6): the banner's frame, the gauge's glyph, the sentence — what ran out and when the
    plan is free again — over its ways on. */
 .ix-limit { align-items: flex-start; }
@@ -2194,6 +2193,10 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .tool-chev svg { width: 16px; height: 16px; }
 .tool-row summary:hover .tool-chev, .tool-row[open] .tool-chev { opacity: 1; }
 .tool-row[open] .tool-chev { transform: rotate(90deg); }
+/* A row that opens beside the chat (a sub-agent's): the pane's mark, always in sight. */
+.tool-opens { display: inline-flex; flex: none; color: var(--color-foreground-subtlest); transition: color 140ms ease-out; }
+.tool-opens svg { width: 14px; height: 14px; }
+.tool-row > summary:hover .tool-opens { color: var(--color-foreground); }
 .file-chip { border: 0; background: none; cursor: pointer; color: var(--color-foreground-subtle); font: inherit; padding: 0; }
 .file-chip:hover { text-decoration: underline; }
 .tool-children { margin: 2px 0 2px 8px; padding-left: 14px; border-left: 1px solid var(--color-border); display: flex; flex-direction: column; gap: 2px; }
@@ -2339,10 +2342,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .term-out.fail { color: var(--color-destructive); }
 .ask-card, .sub-card { margin: 4px 0 4px 8px; padding-left: 14px; border-left: 1px solid var(--color-border); }
 .ask-q, .sub-label { font-weight: 500; }
-/* A sub-agent's card: Prompt, Tool calls, Report — a long prompt or report scrolls inside its own box. */
-.sub-card > .sub-meta { margin-bottom: 8px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
-.sub-card > .sub-label:not(:first-child):not(.sub-meta + .sub-label) { margin-top: 10px; }
-.sub-card > .tool-children { margin-top: 4px; }
+/* A plan's card, or a brief's: a long one scrolls inside its own box. */
 .sub-card > .sub-prompt { max-height: 18rem; overflow: auto; }
 .ask-q { white-space: pre-wrap; }
 /* An answer to several questions keeps a line for each. */
@@ -2491,7 +2491,6 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .look-note .look-ic { display: inline-flex; width: 14px; height: 14px; }
 .look-note .look-ic svg { width: 14px; height: 14px; }
 .look-note .look-worker { font-variant-numeric: tabular-nums; }
-.sub-answers .sub-answer + .sub-answer { margin-top: 4px; }
 .steer.unread .steer-state { color: var(--color-destructive); }
 /* A stop or compact that found the turn already over is no failure (BUG-09): muted, not red. */
 .steer.steer-action .steer-text { font-size: var(--text-ui-sm); }
@@ -4327,7 +4326,6 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
    again; its "in a minute" says how long in its head, nothing under it. */
 .sp-comeback .sp-task-meta, .sp-wakeagain .sp-task-meta { padding: 0 8px 4px; }
 .sp-wakeagain .sp-task-meta:empty { display: none; }
-.sub-card > .sub-meta:has(.subagent-open) { display: flex; align-items: center; gap: 8px; }
 .subagent-open { margin-left: auto; flex: none; border: 0; background: none; padding: 0; font: inherit; color: var(--color-sys-blue-text); cursor: pointer; }
 .subagent-open:hover { text-decoration: underline; }
 

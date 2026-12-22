@@ -464,8 +464,8 @@ describe("a chat on the loop: the agent's own background command (FO-D49, FO-D50
 // The offer stands on the folded row since 10-28 (test/command-card-calm.test.js).
 test("the source: the row offers Run in background on a running command, through the helper's own run for a helper's", () => {
   const render = readFileSync(new URL("../src/ui/harness/conversation/tools/render.js", import.meta.url), "utf8");
-  assert.match(render, /const moveRun = o\.moveRun !== undefined \? o\.moveRun : o\.runId \|\| null;/);
-  assert.match(render, /moveRun: s\.run \? String\(s\.run\) : null/);
+  assert.match(render, /const moveRun = o\.runId \|\| null;/);
+  assert.match(readFileSync(new URL("../src/ui/harness/subagent-viewer.js", import.meta.url), "utf8"), /runId: current\.runId \|\| undefined/, "a helper's thread draws its commands with its own run");
   assert.match(render, /movable \? offerWhenLong\(backgroundButton\(String\(moveRun\), String\(t\.id\)\), t\) : null/);
   const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
   assert.match(app, /\/calls\/\$\{encodeURIComponent\(callId\)\}\/background`/);

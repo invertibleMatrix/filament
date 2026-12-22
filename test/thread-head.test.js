@@ -254,7 +254,7 @@ describe("the page draws a thread's words, and a chat that is no thread's none",
     // A thread on another machine's stand-in: its box says where it runs (paintStandIn), not the thread's words.
     assert.match(app, /headerModule\.setThreadHead\(head\);\n\s+composer\.setThread\(!!head && !chat\?\.remote\);\n\s+paintStandIn\(chat\);/);
     assert.match(app, /meterFollows\(chat\); paintThreadHead\(chat\);/, "the chat's settings moved: its mode");
-    assert.match(app, /composer\.setAccounts\(state\.accounts\);\n\s+accountsHeard\.hand\(undefined\);/, "the accounts or the model moved: nothing of the thread's head is theirs");
+    assert.match(app, /composer\.setAccounts\(state\.accounts\);\n\s+transcript\.namesMoved\(chatOf\(state\.currentId\)\);\n\s+accountsHeard\.hand\(undefined\);/, "the accounts or the model moved: nothing of the thread's head is theirs");
     assert.match(app, /rail\.refreshInPlace\(\);\n\s+paintThreadHead\(chatOf\(state\.currentId\)\);/, "its place read: its branch");
     assert.match(app, /briefFoot: \(\) => headerModule\.briefFoot,/);
   });

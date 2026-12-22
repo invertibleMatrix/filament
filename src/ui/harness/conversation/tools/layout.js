@@ -24,8 +24,16 @@ const pressesPrompt = (show) => (/** @type {Event} */ e) => {
  * (render.js `outcomes`: an agent's thread).
  * @typedef {{ icon: string, kind: string, running?: boolean, primary?: (string|HTMLElement)[], secondary?: string | (string|HTMLElement)[],
  *   after?: (HTMLElement|null)[], status?: { word: string, title?: string, soft?: boolean }, source?: string, prompt?: () => void,
- *   body?: HTMLElement, open?: boolean, tone?: string, fit?: boolean, outcome?: { ok: boolean, word: string, title?: string } | null }} RowParts
+ *   body?: HTMLElement, open?: boolean, tone?: string, fit?: boolean, outcome?: { ok: boolean, word: string, title?: string } | null,
+ *   onOpen?: () => void, title?: string }} RowParts  `onOpen`: the row is a button that opens what it stands for beside the
+ *   chat, `title` saying what; such a row has no body
  */
+/** A pressable row's Enter and Space; a button inside the row keeps its own. @param {() => void} open */
+const pressesRow = (open) => (/** @type {KeyboardEvent} */ e) => {
+  if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault();
+  open();
+};
 /**
  * A tool's row (`RowParts`), or one whose words were drawn already (`line`): they stand for everything before the
  * chevron — a group whose call runs reads as that call's own row (render.js `roundRows`).
@@ -34,7 +42,9 @@ const pressesPrompt = (show) => (/** @type {Event} */ e) => {
  */
 export function toolRow(o) {
   const marked = !("line" in o) && (o.status || o.outcome?.ok === false) && (o.tone === "terminal" || o.tone === "explore");
-  const summary = h("summary", marked ? { class: "tool-result" } : {}, ...("line" in o ? o.line : rowWords(o)), o.body ? h("span", { class: "tool-chev", html: ICONS.chevronRight }) : null);
+  const opens = "onOpen" in o && o.onOpen ? { role: "button", tabindex: "0", title: o.title || "", onclick: o.onOpen, onkeydown: pressesRow(o.onOpen) } : null;
+  const summary = h("summary", { ...(marked ? { class: "tool-result" } : {}), ...opens }, ...("line" in o ? o.line : rowWords(o)),
+    o.body ? h("span", { class: "tool-chev", html: ICONS.chevronRight }) : opens ? h("span", { class: "tool-opens", "aria-hidden": "true", html: ICONS.panelRight }) : null);
 
   const tone = o.tone ? { "data-tone": o.tone } : {};
   if (!o.body) return h("div", { class: `tool-row${o.running ? " running" : ""}`, ...tone }, summary);
@@ -102,7 +112,7 @@ export function rowWords(o) {
  *  desktop app can, else on that machine's whole page, or through the app from another machine's page; null where the
  *  page opens no other machine's). With nothing set
  *  (a test page, a card rendered outside the harness) a file chip copies its path instead, an image card shows no
- *  picture and a sub-agent card offers no link. */
+ *  picture and a sub-agent's row opens nothing. */
 /**
  * @type {{ open: ((path: string, range?: string) => void) | null, readFile: ((path: string) => Promise<any>) | null,
  *   openSubagent: ((id: string) => void) | null,
@@ -131,7 +141,6 @@ export function rowWords(o) {
  *   madeOf: ((id: string, exchange: number) => import("../../lib/subagents.js").Made[]) | null,
  *   openArtifact: ((name: string) => void) | null,
  *   toBackground: ((runId: string, callId: string) => Promise<string | null>) | null,
- *   readCalls: ((runId: string, of: { round: number, parent: any }) => Promise<any[]>) | null,
  *   envelopeState: ((n: number) => { sealed: boolean | null, later: { turn: number, round: number, by: "tool" | "wait" } | null }) | null,
  *   openFlow: ((id: string) => void) | null,
  *   openChat: ((chain: string) => void) | null,
@@ -141,7 +150,7 @@ export function rowWords(o) {
 export const chipActions = {
   open: null, readFile: null, openSubagent: null, subagentDelivery: null, sendSubagent: null, watchSubagents: null, subagentWork: null, reviewSubagent: null,
   subagentRow: null, subagentsKnown: null, subagentLogged: null, subagentCard: null, cardMarks: null, cardAnswer: null, cardOpen: null, cardClosed: null, stopSubagent: null, askAgain: null, outsideClient: null,
-  overrule: null, overruledOf: null, drewOf: null, visualWords: null, madeOf: null, openArtifact: null, toBackground: null, readCalls: null,
+  overrule: null, overruledOf: null, drewOf: null, visualWords: null, madeOf: null, openArtifact: null, toBackground: null,
   envelopeState: null, openFlow: null, openChat: null, chatThere: null, openOnMachine: null,
 };
 

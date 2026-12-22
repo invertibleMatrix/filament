@@ -12,11 +12,10 @@ import { onCodeClick } from "../lib/markdown-actions.js";
 import { tailOpen } from "../lib/stream.js";
 import { paintFences } from "../lib/highlighter.js";
 import { renderDiagrams } from "../lib/diagrams.js";
-import { alignEvents, chatTagWords, toldWords, switchedWords, alignOnto, letGoOfLog, fillCalls, subsApart, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
-import { roundRows, askedRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd, revealCalls, foldCalls, subsShowing } from "./tools/render.js";
+import { alignEvents, chatTagWords, toldWords, switchedWords, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
+import { roundRows, askedRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd } from "./tools/render.js";
 import { forgetWaiting } from "../lib/diff-render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
-import { callsByLaunch, readCalls } from "../lib/run-calls.js";
 import { chipActions } from "./tools/layout.js";
 import { askCard, askFlag, askOf, errorBanner, limitCard, switchCard } from "./interaction.js";
 import { signedOutBanner } from "../../lib/accounts.js";
@@ -2253,16 +2252,14 @@ export function createTimeline(host, cb) {
    *  work, the files it changed — are in its last. `holed`: a page said a gap (events the log let go of, a file that
    *  would not read). An ended run's task graphs come without their graph but its last (`graphs=last`): each is the
    *  whole graph as it stood, up to a quarter of a megabyte, and what reads them of a turn (plan.js `planOf`) reads its
-   *  newest alone. Its sub-agents' calls come apart (`calls=apart`), each card counting them, read as it opens
-   *  (render.js `readApart`): they were 54 of one turn's 64 MB (the owner's of 11-17) — whole while Find is open, which
-   *  searches them (`findOpen`). @param {string} runId @returns {Promise<{ events: any[], holed: boolean }>} */
+   *  newest alone. Its sub-agents' calls are left out (`calls=apart`), each row counting them: they were 54 of one
+   *  turn's 64 MB (the owner's of 11-17). @param {string} runId @returns {Promise<{ events: any[], holed: boolean }>} */
   async function runEventsOf(runId) {
     /** @type {any[]} */
     const all = [];
     let holed = false;
-    const calls = findOpen ? "" : "&calls=apart";
     for (let since = 0; ;) {
-      const page = await api(`/runs/${encodeURIComponent(runId)}/events?since=${since}&limit=${RUN_PAGE}&graphs=last${calls}`);
+      const page = await api(`/runs/${encodeURIComponent(runId)}/events?since=${since}&limit=${RUN_PAGE}&graphs=last&calls=apart`);
       if (page?.gap) holed = true;
       const events = page?.events || [];
       all.push(...events);
@@ -2270,21 +2267,6 @@ export function createTimeline(host, cb) {
       if (events.length < RUN_PAGE || last <= since) return { events: all, holed };
       since = last;
     }
-  }
-
-  /** A turn's sub-agents' calls its read left apart, every card's at once (Find's read): its run's calls read whole,
-   *  and each sub filled with its launching call's (labels.js `fillCalls`) — one a card's own read filled first is
-   *  filled already. → how many it filled. @param {any} turn @returns {Promise<number>} */
-  async function fillApart(turn) {
-    const subs = subsApart(turn.aligned);
-    if (!subs.length) return 0;
-    const byLaunch = callsByLaunch(await readCalls(api, String(turn.runId)));
-    let filled = 0;
-    for (const sub of subs) {
-      const events = byLaunch.get(sub.apart.round)?.get(sub.apart.parent);
-      if (events?.length && fillCalls(sub, events)) filled++;
-    }
-    return filled;
   }
 
   /** An earlier turn's cards come from its persisted run, read once (the run log keeps them for days). What the run
@@ -2916,17 +2898,12 @@ export function createTimeline(host, cb) {
 
     /** A turn the page followed to its end (app.js): its log let go of once its alignment holds every event of it
      *  (labels.js `letGoOfLog`), and that alignment made what a read of its run gives an ended turn — its sub-agents'
-     *  calls apart (`leaveCallsApart`), whole while Find searches its row, as `runEventsOf` reads them — but for a card
-     *  that draws its calls now, open or found (render.js `subsShowing`): the person reads them, as a card whose calls
-     *  were read keeps them filled. The chat's other ended turns with no row let go of what they read (`letReadsGo`): a
-     *  chat at work out of sight draws none. → whether the log was let go of.
+     *  calls let go of (`leaveCallsApart`). The chat's other ended turns with no row let go of what they read
+     *  (`letReadsGo`): a chat at work out of sight draws none. → whether the log was let go of.
      *  @param {any} c @param {any} turn @param {any[]} events */
     letGoOfRun(c, turn, events) {
       if (!turn.alignCache || !letGoOfLog(turn.alignCache, events)) return false;
-      if (!(findOpen && view.has(turn))) {
-        const showing = subsShowing(view.get(turn)?.root || shelved?.view.get(turn)?.root || null);
-        leaveCallsApart(turn.aligned, (s) => showing.has(s));
-      }
+      leaveCallsApart(turn.aligned);
       letReadsGo(c, (c?.turns || []).filter((/** @type {any} */ t) => t !== turn && !view.has(t) && !shelved?.view.has(t)));
       return true;
     },
@@ -2937,12 +2914,9 @@ export function createTimeline(host, cb) {
      *  to draws it: Find marks the words where they stand, and a card's words are its drawing's alone. The work no drawn
      *  turn has read yet is read so too. The file cards that hold their first rows alone read the rest once their first
      *  read is in, and a card made while Find is open reads them all (`findOpen`): Find searches every row of a card that
-     *  holds its first (FILES_FIRST), one a row's read drew too. The sub-agents' calls an ended turn's read left apart
-     *  are read too, each run's at once once its read is in (Find searches a closed card's calls, render.js
-     *  `revealCalls`) — or at once where its turn holds them apart already: an alignment carried from the chat's last
-     *  reading (lib/turn-reads.js) is drawn before its run is asked —, and a run read while Find is open comes whole.
-     *  Resolves, once each has landed, with how many turns and cards were read: a turn whose run's read landed since
-     *  Find opened, or whose changes came, counts. @returns {Promise<number>} */
+     *  holds its first (FILES_FIRST), one a row's read drew too. A sub-agent's own work is its thread's: Find searches
+     *  its row alone. Resolves, once each has landed, with how many turns and cards were read: a turn whose run's read
+     *  landed since Find opened, or whose changes came, counts. @returns {Promise<number>} */
     readWork() {
       const c = chat;
       findOpen = true;
@@ -2956,7 +2930,7 @@ export function createTimeline(host, cb) {
         const tree = turn.tree;
         return Promise.all(loadsTaken(v.root).map((job) => cardQueue.run(job).catch(() => {})))
           .then(() => (turn.runRead && turn.runRead !== landed ? turn.runRead : false))
-          .then(async (read) => (read === true ? 1 : 0) + (turn.tree && turn.tree !== tree ? 1 : 0) + (turn.runId ? await fillApart(turn) : 0))
+          .then((read) => (read === true ? 1 : 0) + (turn.tree && turn.tree !== tree ? 1 : 0))
           .catch(() => 0);
       });
       return Promise.all([
@@ -2966,18 +2940,16 @@ export function createTimeline(host, cb) {
       ]).then(([n, m, k]) => Promise.all(fileCardsIn(inner).map((st) => st.read)).then(() => n + m + k));
     },
 
-    /** Find's words in a closed sub-agent card's body or calls, or a closed file card's rows: what that card draws only
-     *  while open, drawn (render.js `revealCalls`, `revealFiles`). @param {string} needle  lower case */
+    /** Find's words in a closed file card's rows: what that card draws only while open, drawn (`revealFiles`).
+     *  @param {string} needle  lower case */
     revealWork(needle) {
-      revealCalls(inner, needle);
       revealFiles(inner, needle);
     },
 
-    /** Find closed: the closed cards' rows it drew let go (render.js `foldCalls`, `foldFiles`), and a file card made
+    /** Find closed: the closed cards' rows it drew let go (`foldFiles`), and a file card made
      *  from now on reads its first rows alone again. */
     foldWork() {
       findOpen = false;
-      foldCalls(inner);
       foldFiles(inner);
       for (const [turn, v] of view) letFoldedGo(turn, v);
     },

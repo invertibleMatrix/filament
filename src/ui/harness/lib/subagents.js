@@ -398,10 +398,11 @@ export function roundWords(blocks, from) {
  * `gone` — there is no conversation left to open. Where that log says nothing either it is `forgotten`, with what
  * the events had told of it left as it stands.
  *
- * The list carries each answer as a head (its `heads`, `reportHead`): where it cut this one, the agent's cards' form is
+ * The list carries each answer as a head (its `heads`, `reportHead`): where it cut this one, and the call's card shows
+ * the answer (`asked`: a saved agent's; a sub-agent's row shows none), the agent's cards' form is
  * read (`card`, the store's) and its end is the one the list gave before its heads, its answer cut as the list cut it —
  * the head stands while it is read, and where it could not be (`reportHead`, as the list says it).
- * @param {{ state?: string, exchange?: number, left?: boolean, run?: string, agentId?: string } | null | undefined} sub  the call's sub-agent, from its run's events
+ * @param {{ state?: string, exchange?: number, left?: boolean, run?: string, agentId?: string, asked?: boolean } | null | undefined} sub  the call's sub-agent, from its run's events
  * @param {SubagentRow | null | undefined} row  the session's row of it
  * @param {boolean} [known]  the session's list was answered: a sub-agent with no row is one it holds no longer
  * @param {((sub: any) => LoggedEnd | null | undefined) | null} [logged]  what its own run's log says (the store's
@@ -423,7 +424,7 @@ export function endFromList(sub, row, known = false, logged = null, card = null)
   // Its status says it ended, whether or not its time is known: a restart that cut it left none.
   if (!x || x.status === "running") return null;
   if (!x.reportHead) return endOf(x);
-  const whole = card ? card(String(sub.agentId || ""), /** @type {number} */ (sub.exchange)) : null;
+  const whole = card && sub.asked ? card(String(sub.agentId || ""), /** @type {number} */ (sub.exchange)) : null;
   return whole ? { ...endOf(x), report: cardCut(String(whole.report ?? x.report ?? "")) } : { ...endOf(x), reportHead: /** @type {const} */ (true) };
 }
 

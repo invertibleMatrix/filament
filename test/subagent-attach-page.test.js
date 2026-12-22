@@ -1,6 +1,6 @@
 // @ts-check
 // What the page says of what the main agent attached to a sub-agent's message (`attach`, the owner's of 11-17): the
-// launch's card, the card of a saved agent the main agent asked, the held card's line and the viewer's message, each
+// card of a saved agent the main agent asked, the held card's line and the viewer's message, each
 // "with 2 files and a picture" and the names in its tooltip; nothing where nothing was attached.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,6 @@ import { attachedNames, attachedWords } from "../src/ui/harness/lib/agent-cards.
 import { alignEvents } from "../src/ui/harness/lib/labels.js";
 import { askedCardRow } from "../src/ui/harness/conversation/agent-card.js";
 import { heldLaunchSub } from "../src/ui/harness/conversation/held-launch.js";
-import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { chipActions } from "../src/ui/harness/conversation/tools/layout.js";
 
 /** @type {ReturnType<typeof stubDocument>} */
@@ -38,27 +37,10 @@ test("its words: files and pictures counted, the person's words for pictures alo
 });
 
 // (fails before: yes — the start event carried nothing attached, and no card said it)
-test("the start event's attachments reach its sub: the launch's card says them beside its model, the names in the tooltip", () => {
+test("the start event's attachments reach its sub", () => {
   const s = subOf({ ...START, attached: ATTACHED });
   assert.deepEqual(s.attached, { files: ["notes.md", "src/a.js"], pictures: ["picture 1"] });
   assert.equal(subOf(START).attached, undefined);
-  /** A card opened: its body is drawn as it opens (render.js `placeBody`). @param {any} card */
-  const opened = (card) => {
-    const fold = card.classList.contains("sub-drew") ? card.children[0] : card;
-    fold.open = true;
-    fold.dispatch("toggle");
-    return card;
-  };
-  const row = opened(roundRows(alignEvents([{ type: "round-start", round: 0 }, { type: "tool-start", round: 0, id: "a1", name: "agent", args: "Look at both" }, { ...START, attached: ATTACHED }]).byRound.get(0), { runId: "run-1" })[0]);
-  const meta = row.querySelector(".sub-meta");
-  const span = row.querySelector(".sub-attached");
-  assert.ok(span, "its words drawn");
-  assert.equal(span.textContent, " · with 2 files and a picture");
-  assert.equal(span.getAttribute("title"), "notes.md, src/a.js, picture 1");
-  assert.ok(String(meta.textContent).startsWith("reviewer · m-1"), meta.textContent);
-  const bare = opened(roundRows(alignEvents([{ type: "round-start", round: 0 }, { type: "tool-start", round: 0, id: "a1", name: "agent", args: "Look at both" }, START]).byRound.get(0), { runId: "run-1" })[0]);
-  assert.ok(bare.querySelector(".sub-meta"), "its facts drawn");
-  assert.equal(bare.querySelector(".sub-attached"), null, "nothing attached, nothing said");
 });
 
 test("a saved agent the main agent asked: its card says what went with the question, as it says the person's pictures", () => {

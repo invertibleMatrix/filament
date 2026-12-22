@@ -176,7 +176,7 @@ describe("the card on its surfaces", () => {
   });
 
   // (fails before: yes — a sub-agent's failure in its call's card was an "Error" paragraph, its line whole)
-  test("a sub-agent's tool card and its own view draw the card, with the parts its end event or the session's list gave", () => {
+  test("a sub-agent's row says it failed, the cause in its tooltip; its thread draws the card, with the parts its end gave", () => {
     const doc = stubDocument();
     try {
       const events = [
@@ -187,21 +187,8 @@ describe("the card on its surfaces", () => {
       ];
       const al = alignEvents(events);
       assert.deepEqual(al.byRound.get(1)?.tools.get("a1").sub.failure, { head: HEAD, more: MORE });
-      /** A card opened: its body is drawn as it opens (render.js `placeBody`). @param {any} row */
-      const opened = (row) => {
-        const fold = row.classList.contains("sub-drew") ? row.children[0] : row;
-        fold.open = true;
-        fold.dispatch("toggle");
-        return row;
-      };
-      /** @type {any} */
-      const el = opened(roundRows(al.byRound.get(1))[0]);
-      const card = el.querySelector(".sub-card .ix-error");
-      assert.deepEqual([card.className, card.querySelector(".ix-error-msg").textContent, card.querySelector(".ix-error-more").textContent, card.querySelectorAll("button").length], ["ix-error is-inset", HEAD, MORE, 0]);
-      assert.equal(el.querySelectorAll(".sub-label").some((/** @type {any} */ l) => l.textContent === "Error"), false, "the card is its own label");
-      /** @type {any} */
-      const plain = opened(roundRows(alignEvents(events.map((e) => (e.type === "subagent-end" ? { ...e, failure: undefined } : e))).byRound.get(1))[0]);
-      assert.deepEqual([plain.querySelector(".ix-error-msg").textContent, plain.querySelector(".ix-error-more")], [`${HEAD} ${MORE}`, null], "an end with no parts: its line whole, as the cause");
+      const status = roundRows(al.byRound.get(1))[0].querySelector(".tool-status");
+      assert.deepEqual([status?.textContent, status?.getAttribute("title")], ["Failed", `${HEAD} ${MORE}`]);
     } finally {
       doc.restore();
     }

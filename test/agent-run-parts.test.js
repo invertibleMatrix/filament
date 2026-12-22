@@ -13,6 +13,7 @@ import { createUpdateReader } from "../src/adapters/agents/acp/updates.js";
 import { fromCursorPlan, fromCursorQuestion, fromElicitation } from "../src/adapters/agents/asks.js";
 import { cardOf } from "../src/core/tool-vocab.js";
 import { archivedStubs, roundRows } from "../src/ui/harness/conversation/tools/render.js";
+import { guestThread } from "../src/ui/harness/lib/guest-thread.js";
 import { alignEvents } from "../src/ui/harness/lib/labels.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
@@ -523,26 +524,20 @@ describe("a sub-agent's own plan (HarnessV3-ACP AC3-4)", () => {
       doc = stubDocument();
     });
     after(() => doc.restore());
-    /** The sub-agent's card as the page draws the run's events, opened: its body is drawn as it opens. @param {any[]} events */
-    const card = (events) => {
-      const row = /** @type {any} */ (roundRows(alignEvents(events).byRound.get(1))[0]);
-      row.open = true;
-      row.dispatch("toggle");
-      return row;
-    };
+    /** The sub-agent's row as the page draws the run's events. @param {any[]} events */
+    const card = (events) => /** @type {any} */ (roundRows(alignEvents(events).byRound.get(1))[0]);
 
-    test("its card says how far it is while it runs, and opened, its plan under the prompt", () => {
+    test("its row says how far it is while it runs, and its thread draws the plan", () => {
       const t = launched();
       t.run.take({ type: "plan", entries: entries(["Search src", "completed"], ["Report", "in_progress"]), subagent: "S1" });
       const running = card(t.events);
       assert.equal(running.querySelector(".tool-secondary")?.textContent, "Agent Inner · 1 of 2 done", "the call it makes now, then how far");
-      const labels = /** @type {any} */ (running).querySelectorAll(".sub-label").map((/** @type {any} */ l) => l.textContent);
-      assert.deepEqual(labels.slice(0, 2), ["Prompt", "Plan · 1 of 2 done"]);
-      assert.ok(running.querySelector(".plan-item.done") && running.querySelector(".plan-item.doing"), "each step marked");
+      const thread = guestThread("sa:S1");
+      const plans = t.events.flatMap((e) => thread.take(e)).flatMap((x) => ("event" in x && x.event.type === "plan" ? [x.event.items] : []));
+      assert.deepEqual(plans.at(-1)?.map((/** @type {any} */ p) => p.status), ["done", "doing"], "each step marked");
       t.run.take({ type: "subagent", state: "completed", id: "S1" });
       const done = card(t.events);
       assert.doesNotMatch(done.querySelector(".tool-secondary")?.textContent || "", /done/, "ended, its line is its uses and time");
-      assert.match(done.textContent, /Plan · 1 of 2 done/, "the plan as it last stood");
     });
   });
 });

@@ -1666,7 +1666,7 @@ textarea.zc-input { height: auto; padding: 8px 10px; }
 .hdr-editor:hover, .hdr-help:hover, .pbtn-more:hover { background: var(--aq-control-hover); color: var(--aq-label); }
 
 /* ==== sub-agents, questions, steers, the tree card =================================================================
-   A sub-agent's card and a question sit under their tool row as cards with a rail in the agent's purple (a question's
+   A plan's card and a question sit under their tool row as cards with a rail in the agent's purple (a question's
    in blue); a steer is the person's own bubble, its state a quiet caption under it (red when it did not land). The
    working-tree card is one grouped row that opens into the file rows. */
 .sub-card, .ask-card {
@@ -1696,7 +1696,6 @@ textarea.zc-input { height: auto; padding: 8px 10px; }
 /* Reduced stops every loop (the Designer's of 10-28): the band stands still, as under Off. */
 [data-motion="reduced"] .ask-card.is-running > .ask-card-line::after { animation: none; display: none; }
 @media (prefers-reduced-motion: reduce) { .ask-card.is-running > .ask-card-line::after { animation: none; display: none; } }
-.sub-card > .sub-meta { color: var(--aq-label-3); }
 .sub-label, .ask-q { color: var(--aq-label); font-weight: 600; }
 .ask-a { color: var(--aq-label-2); }
 .sub-prompt { border-color: var(--aq-hairline); border-radius: 10px; background: var(--aq-code); color: var(--aq-label); }

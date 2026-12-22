@@ -192,15 +192,14 @@ import { join } from "node:path";
  * @property {(runId: string) => RunEvent[]} waitingAsks  the asks a running turn's chat lists that wait still, each its `ask` event
  * @property {(runId: string) => boolean} hasRun  whether `getRun` would answer: in memory or on disk, read by name alone
  * @property {(opts?: { limit?: number, kind?: string | null }) => RunMeta[]} listRuns
- * @property {(runId: string, opts?: { since?: number, limit?: number, types?: string[] | null, bodies?: boolean, graphs?: "all" | "last", calls?: "all" | "apart" | "only", of?: { round: number, parent: string } | null }) => { run: RunMeta, events: RunEvent[], firstAvailable: number, gap: { requested: number, firstAvailable: number } | null } | null} events
+ * @property {(runId: string, opts?: { since?: number, limit?: number, types?: string[] | null, bodies?: boolean, graphs?: "all" | "last", calls?: "all" | "apart" }) => { run: RunMeta, events: RunEvent[], firstAvailable: number, gap: { requested: number, firstAvailable: number } | null } | null} events
  *   `types`: those events alone (a reader of a whole run's snapshots or questions), `limit` counting only them;
  *   `bodies: false`: an event too large for a line as its envelope, its body not read (a reader of what a turn does now);
  *   `graphs: "last"`: of an ended run's task-graph events, only its last that carries its graph keeps it — each is the
  *   whole graph as it stood, and an ended turn's reader reads its newest alone (the page's, plan.js `planOf`);
  *   `calls: "apart"`: an ended run's sub-agents' calls left out but those that come whole (`ApartFacts`), the first
  *   subagent-start of each launching call they were left out of saying how many its card counts (`callsApart`), `limit`
- *   counting what comes — a sub-agent's card reads its own when it opens (the page's); `calls: "only"`: those calls
- *   alone, of one launching call where `of` names it (its round, its parent as the query says it), `limit` counting them
+ *   counting what comes — a sub-agent's thread reads its work from its own run
  * @property {(runId: string, fn: (evt: RunEvent) => void) => () => void} subscribe
  * @property {(runId: string, msg: { kind?: string, text?: string, from?: string, title?: string, interrupt?: boolean, images?: unknown, overrules?: unknown, weigh?: boolean, straight?: string, via?: unknown }) => { ok: true, message: SteerShown, queued: number } | { ok: false, error: string }} steer
  *   `weigh`: the person asked that a fork weigh the note first (the owner's of 11-05: the ⌄ menu's Weigh aside first,
@@ -2123,14 +2122,14 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         })
         .slice(0, Math.max(1, limit));
     },
-    events(runId, { since = 0, limit = 5000, types = null, bodies = true, graphs = "all", calls = "all", of = null } = {}) {
+    events(runId, { since = 0, limit = 5000, types = null, bodies = true, graphs = "all", calls = "all" } = {}) {
       const live = runs.get(runId);
       const from = Math.max(0, Number(since) || 0);
       const cap = Math.max(1, Math.min(50000, Number(limit) || 5000));
       // A reader of one kind of event in a whole run (its snapshots, its questions) is read those alone: the file's
       // other lines are skipped unparsed, and the page counts only those.
-      const only = calls === "only" ? CALL_SET : Array.isArray(types) && types.length ? new Set(types.map(String)) : null;
-      // An ended run's sub-agents' calls left apart, but those that come whole (`apartOf`); or one launching call's alone.
+      const only = Array.isArray(types) && types.length ? new Set(types.map(String)) : null;
+      // An ended run's sub-agents' calls left apart, but those that come whole (`apartOf`).
       const facts = calls === "apart" ? apartOf(runId, live) : null;
       /** @type {((e: any) => boolean) | null} */
       const fits = facts
@@ -2139,9 +2138,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
             const k = callKey(e);
             return !facts.keys.has(k) || facts.kept.has(callOf(k, e));
           }
-        : calls === "only" && of
-          ? (e) => (Number.isInteger(e.round) ? e.round : 0) === of.round && e.parent != null && String(e.parent) === of.parent
-          : null;
+        : null;
       // What serves the page: the file's events when it does (`page`, read from it), then the ring's (`tail`).
       /** @type {RunEvent[]} */
       let page = [];

@@ -429,15 +429,12 @@ export function runRoutes(a) {
           q.get("stream") === "1" || String(req.headers.accept || "").includes("text/event-stream");
         // The JSON form honours `limit`, `graphs=last` (an ended run's task graphs but its last without their graph:
         // an ended turn's reader reads its newest alone), `calls=apart` (an ended run's sub-agents' calls left out but
-        // those that come whole, each card's count on its first subagent-start: a card reads its own as it opens) and
-        // `calls=only` (those calls alone, of one launching call where `round` and `parent` name it); the stream replays
-        // everything in fixed pages (a `limit` would truncate history).
-        const calls = q.get("calls") === "apart" ? "apart" : q.get("calls") === "only" ? "only" : "all";
-        const of = calls === "only" && q.has("parent") ? { round: Number(q.get("round")) || 0, parent: String(q.get("parent")) } : null;
+        // those that come whole, each card's count on its first subagent-start); the stream replays everything in fixed
+        // pages (a `limit` would truncate history).
         const page = wantStream ? runs.events(id, { since, limit: PAGE }) : runs.events(id, {
           since, limit: Number(q.get("limit")) || undefined,
           ...(q.get("cache") === "1" && { types: ["input-check", "round-cache", "prompt-rewrite", "thinking-refusal"], bodies: false }),
-          graphs: q.get("graphs") === "last" ? "last" : "all", calls, of,
+          graphs: q.get("graphs") === "last" ? "last" : "all", calls: q.get("calls") === "apart" ? "apart" : "all",
         });
         if (!page) return sendJson(res, 404, { error: "no such run" });
         if (!wantStream) return sendJson(res, 200, page);

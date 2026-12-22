@@ -437,8 +437,7 @@ function endTool(tools, order, e) {
 }
 
 /**
- * One of a sub-agent's own calls' events onto its record (`subagent-tool-start`, `-end`, `-errors`): the alignment's
- * fold and a card's read of the calls left apart (`fillCalls`) take each the same way.
+ * One of a sub-agent's own calls' events onto its record (`subagent-tool-start`, `-end`, `-errors`).
  * @param {{ tools: Map<string, any>, order: string[] }} s @param {any} e
  */
 function subCall(s, e) {
@@ -458,80 +457,26 @@ function subCall(s, e) {
 }
 
 /**
- * A sub-agent's calls an ended turn's read left apart (`apart`), read as its card opened or Find did: `events` are its
- * launching call's, in order — every one of them, as its run holds them —, taken as the alignment takes them (`subCall`),
- * under the alignment that made the sub. A call the sub holds already (one that came whole: its pictures, or no end,
- * which its run's end marked) stays the record it is, where its first event puts it, and none it holds is dropped. Its
- * tools and order are filled where they stand, so every copy of the sub sees them; once, then the sub is filled.
- * @param {any} sub  the alignment's own sub (`t.sub`), never a copy @param {any[]} events
- * @returns {boolean} whether it filled it now
- */
-export function fillCalls(sub, events) {
-  const apart = sub?.apart;
-  if (!apart || apart.filled) return false;
-  const was = aligning;
-  aligning = moved.get(sub)?.a ?? was;
-  try {
-    /** @type {{ tools: Map<string, any>, order: string[] }} */
-    const into = { tools: new Map(), order: [] };
-    for (const e of events) {
-      const had = sub.tools.get(e.id);
-      if (!had) subCall(into, e);
-      else if (!into.tools.has(e.id) && e.type !== "subagent-tool-errors") {
-        into.tools.set(e.id, had);
-        into.order.push(e.id);
-      }
-    }
-    for (const id of sub.order)
-      if (!into.tools.has(id)) {
-        into.tools.set(id, sub.tools.get(id));
-        into.order.push(id);
-      }
-    sub.tools.clear();
-    for (const [id, t] of into.tools) sub.tools.set(id, t);
-    sub.order.length = 0;
-    for (const id of into.order) sub.order.push(id);
-  } finally {
-    aligning = was;
-  }
-  apart.filled = true;
-  bump(sub);
-  return true;
-}
-
-/** The subs of an aligned turn whose calls are apart still (`fillCalls`). @param {any} aligned @returns {any[]} */
-export function subsApart(aligned) {
-  /** @type {any[]} */
-  const out = [];
-  for (const cell of aligned?.byRound?.values() || []) for (const t of cell.tools.values()) if (t.sub?.apart && !t.sub.apart.filled) out.push(t.sub);
-  return out;
-}
-
-/**
  * An ended turn's alignment, made from its whole log, given the shape a read of its run gives it (services/runs.js
- * `calls: "apart"`, `ApartFacts`): its sub-agents' calls set apart, each card counting them (`apart.calls`) and reading
- * them as it opens, or as Find does (`fillCalls`). A turn the page followed to its end kept every call of every
- * sub-agent for as long as the page kept its chat, where one read from its run holds none until a card opens — they
- * were 54 of one turn's 64 MB (the owner's of 11-17). Of each launching call, the calls whose end was folded go apart;
- * one with pictures stays (its turn's strip draws them), and so does one with no end, as its run's end marked it. A sub
- * whose launch the log lacks stays whole, as the read gives it; one apart already, filled or not, stays as it is, and so
- * does one `keep` names: a card that draws its calls now.
- * @param {any} aligned @param {(sub: any) => boolean} [keep] @returns {number} how many subs it set apart
+ * `calls: "apart"`, `ApartFacts`): its sub-agents' calls let go of, each row counting them still (`apart.calls`); its
+ * thread reads them from its own run. A turn the page followed to its end kept every call of every sub-agent for as long
+ * as the page kept its chat — they were 54 of one turn's 64 MB (the owner's of 11-17). Of each launching call, the calls
+ * whose end was folded go; one with pictures stays (its turn's strip draws them), and so does one with no end, as its
+ * run's end marked it. A sub whose launch the log lacks stays whole, as the read gives it.
+ * @param {any} aligned @returns {number} how many subs it set apart
  */
-export function leaveCallsApart(aligned, keep = () => false) {
+export function leaveCallsApart(aligned) {
   let set = 0;
-  for (const [round, cell] of aligned?.byRound || [])
-    for (const [parent, t] of cell.tools) {
+  for (const cell of aligned?.byRound?.values() || [])
+    for (const t of cell.tools.values()) {
       const s = t.sub;
-      if (!s || s.apart || !launchHeard.has(s) || keep(s)) continue;
+      if (!s || s.apart || !launchHeard.has(s)) continue;
       const stay = s.order.filter((/** @type {string} */ id) => {
         const c = s.tools.get(id);
         return !endHeard.has(c) || !!c.images || !!c.imagesNotKept;
       });
       if (stay.length === s.order.length) continue;
-      // Held as a read of its run holds it (`subagent-start`'s `callsApart`): on an object of its own, which every copy
-      // of the sub shares.
-      s.apart = { calls: s.order.length, filled: false, read: null, round, parent };
+      s.apart = { calls: s.order.length };
       const stays = new Set(stay);
       for (const id of s.order) if (!stays.has(id)) s.tools.delete(id);
       s.order.length = 0;
@@ -820,10 +765,8 @@ function createAlignment() {
       case "subagent-start": {
         const s = subOf(c, e.parent);
         if (s) Object.assign(s, { agentId: e.agentId, description: e.description, agent: e.agent, model: e.model, prompt: e.prompt, background: !!e.background, followUp: !!e.followUp, ...(Number.isInteger(e.exchange) ? { exchange: e.exchange } : {}), ...(e.role ? { team: e.team, role: e.role, ...(e.seat ? { seat: String(e.seat) } : {}) } : {}), ...(e.card ? { card: { tag: String(e.card.tag || ""), name: String(e.card.name || "") } } : {}), ...(e.asked ? { asked: true } : {}), ...(e.handed ? { handed: String(e.handed) } : {}), ...(e.attached ? { attached: attachedOf(e.attached) } : {}) });
-        // An ended turn's read left some of its calls apart (services/runs.js `calls: "apart"`): how many its card counts,
-        // the rest read as it opens (`fillCalls`) — its launching call's, by its round and parent. Held on an object of its
-        // own, which every copy of the sub shares.
-        if (s && Number.isInteger(e.callsApart) && !s.apart) s.apart = { calls: e.callsApart, filled: false, read: null, round: r0, parent: e.parent };
+        // An ended turn's read left some of its calls out (services/runs.js `calls: "apart"`): how many its row counts.
+        if (s && Number.isInteger(e.callsApart) && !s.apart) s.apart = { calls: e.callsApart };
         if (s) launchHeard.add(s);
         if (e.agentId) launched.set(e.agentId, String(e.description || ""));
         break;
@@ -855,12 +798,9 @@ function createAlignment() {
         if (s) s.asking = { tool: e.tool, args: e.args, ...(e.to === "lead" ? { to: "lead", ...(e.plan ? { plan: true } : {}) } : {}) };
         break;
       }
-      // In an older Filament's records its lead answered it (HarnessV3-TaskGraph-v2 TG2-D41): the card says so, and what it
-      // said — to its question, an answer, never a no (TG2-D49); to its plan, its go or its corrections (TG2-D50).
       case "subagent-ask-end": {
         const s = subOf(c, e.parent);
         if (s) s.asking = null;
-        if (s && e.by === "lead") (s.answers ||= []).push(e.to === "lead" ? { by: "lead", question: true, ...(e.plan ? { plan: true } : {}), words: String(e.words || "") } : { by: "lead", allowed: e.allowed === true, words: String(e.words || "") });
         break;
       }
       // In an older Filament's records, before read-along went with Teams: a look at the lead's workers

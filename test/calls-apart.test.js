@@ -1,9 +1,9 @@
 // @ts-check
-// An ended turn's read leaves its sub-agents' own calls apart (services/runs.js `calls: "apart"`; the owner's of 11-17:
-// one turn's 29,521 calls were 54 of its log's 64 MB, read and aligned for cards nobody opened): each card counts them as
-// its run did, a card reads its launching call's as it opens, and Find reads every card's before it searches
-// (labels.js `fillCalls`, render.js `readApart`, timeline.js `fillApart`). The oracle is today's read: whole, aligned —
-// a call with pictures, or with no end, comes whole all the same, and the run's end marks what it marked.
+// An ended turn's read leaves its sub-agents' own calls out (services/runs.js `calls: "apart"`; the owner's of 11-17:
+// one turn's 29,521 calls were 54 of its log's 64 MB): each row counts them as its run did, and the agent's thread reads
+// them from its own run. The oracle is the whole read, aligned, its calls then let go of (labels.js `leaveCallsApart`),
+// as a turn the page followed to its end lets go of them — a call with pictures, or with no end, stays all the same, and
+// the run's end marks what it marked.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -13,11 +13,9 @@ import { createRunLog, RUN_DISK } from "../src/services/runs.js";
 import { createEventBus } from "../src/services/events.js";
 import { runRoutes } from "../src/http/admin/runs.js";
 import { createRouter } from "../src/http/router.js";
-import { alignEvents, callRev, fillCalls, subsApart } from "../src/ui/harness/lib/labels.js";
-import { roundRows, revealCalls, foldCalls } from "../src/ui/harness/conversation/tools/render.js";
-import { chipActions } from "../src/ui/harness/conversation/tools/layout.js";
+import { alignEvents, leaveCallsApart } from "../src/ui/harness/lib/labels.js";
+import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { askedState } from "../src/ui/harness/conversation/agent-card.js";
-import { readCalls, callsByLaunch } from "../src/ui/harness/lib/run-calls.js";
 import { removeDirs } from "./helpers/wait.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
@@ -58,29 +56,16 @@ const readAll = (runs, id, opts, limit) => {
     since = last;
   }
 };
-const roundOf = (/** @type {any} */ e) => (Number.isInteger(e.round) ? e.round : 0);
-/** The ended run read apart, each sub then filled with its own calls' read, as a card's opening fills it. @param {any} runs @param {string} id @param {number} limit */
-const apartThenFilled = (runs, id, limit) => {
-  const aligned = alignEvents(readAll(runs, id, { calls: "apart" }, limit));
-  for (const sub of subsApart(aligned)) {
-    const { round, parent } = sub.apart;
-    const own = readAll(runs, id, { calls: "only", of: { round, parent: String(parent) } }, limit).filter((e) => roundOf(e) === round && e.parent === parent);
-    const counted = sub.apart.calls;
-    assert.equal(fillCalls(sub, own), true);
-    assert.equal(counted, sub.order.length, "its card counted what it holds once filled");
-  }
+/** What an alignment holds of each round's calls and their sub-agents', each sub's count among it. @param {any} aligned */
+const callsOf = (aligned) => [...aligned.byRound].map(([r, c]) => [r, [...c.tools]]);
+/** The ended run read apart, aligned. @param {any} runs @param {string} id @param {number} limit */
+const readApart = (runs, id, limit) => alignEvents(readAll(runs, id, { calls: "apart" }, limit));
+/** The ended run read whole and aligned, its calls then let go of. @param {any} runs @param {string} id */
+const wholeLetGo = (runs, id) => {
+  const aligned = alignEvents(readAll(runs, id, {}, 5000));
+  leaveCallsApart(aligned);
   return aligned;
 };
-/** What an alignment holds of each round's calls and their sub-agents', `apart` aside. @param {any} aligned */
-const callsOf = (aligned) =>
-  [...aligned.byRound].map(([r, c]) => [
-    r,
-    [...c.tools].map(([id, t]) => {
-      if (!t.sub) return [id, t];
-      const { apart, ...sub } = t.sub;
-      return [id, { ...t, sub }];
-    }),
-  ]);
 
 /** A sub-agent's call's start and end. @param {string} parent @param {string} id @param {any} [end] @param {number} [round] */
 const call = (parent, id, end = {}, round = 1) => [
@@ -125,13 +110,10 @@ const EVENTS = [
 ];
 
 // (fails before: yes — `calls` was not read: every call came, every time)
-test("the apart read, each card then filled with its own calls' read, is today's whole read aligned — every page full but the last", async () => {
+test("the apart read is the whole read with its finished calls let go of, each row's count kept — every page full but the last", async () => {
   const log = logOf();
   await record(log, "run-a", EVENTS);
-  for (const limit of [3, 7, 5000]) {
-    const whole = alignEvents(readAll(log.runs, "run-a", {}, limit));
-    assert.deepEqual(callsOf(apartThenFilled(log.runs, "run-a", limit)), callsOf(whole), `pages of ${limit}`);
-  }
+  for (const limit of [3, 7, 5000]) assert.deepEqual(callsOf(readApart(log.runs, "run-a", limit)), callsOf(wholeLetGo(log.runs, "run-a")), `pages of ${limit}`);
   const apart = readAll(log.runs, "run-a", { calls: "apart" }, 5000);
   const sent = apart.filter((e) => String(e.type).startsWith("subagent-tool")).map((e) => `${e.type.slice(14)} ${e.parent}/${e.id}`);
   assert.deepEqual(sent, ["start a1/c3", "end a1/c3", "start a1/c4", "start a2/d2", "start a1/h1", "end a1/h1", "start x1/y1", "end x1/y1"], "a picture's, no end's, another round's and a startless card's come whole");
@@ -152,8 +134,7 @@ test("a paused end, then a done end, with a call unended at each, and calls afte
   log.bus.publish("run:run-p", call("a1", "late")[0]);
   log.bus.publish("run:run-p", call("a1", "late")[1]);
   await log.runs.settled();
-  const whole = alignEvents(readAll(log.runs, "run-p", {}, 5000));
-  assert.deepEqual(callsOf(apartThenFilled(log.runs, "run-p", 4)), callsOf(whole));
+  assert.deepEqual(callsOf(readApart(log.runs, "run-p", 4)), callsOf(wholeLetGo(log.runs, "run-p")));
   log.runs.close();
 });
 
@@ -173,7 +154,7 @@ test("read whole: a run still running, a run with a line too large among its cal
   await fresh.runs.close();
   const reopened = createRunLog({ events: createEventBus(), dataDir: fresh.data, config: fresh.config });
   assert.ok(readAll(reopened, "run-a", { calls: "apart" }, 5000).some((e) => e.callsApart === 5), "its file alone: apart");
-  assert.deepEqual(callsOf(apartThenFilled(reopened, "run-a", 6)), callsOf(alignEvents(readAll(reopened, "run-a", {}, 5000))));
+  assert.deepEqual(callsOf(readApart(reopened, "run-a", 6)), callsOf(wholeLetGo(reopened, "run-a")));
   reopened.close();
   again.close();
   // A file whose run never ended — its process gone —, read after a restart: whole.
@@ -196,9 +177,6 @@ test("read whole: a run still running, a run with a line too large among its cal
     assert.deepEqual(apart, mem.runs.events(id, { since: 0 }), `${id}: whole`);
   }
   assert.ok(mem.runs.events("run-holed", { since: 0 })?.gap, "its ring let go of its first events");
-  // A card's read of its launching call's calls from a ring, a few at a time: each page full but the last.
-  const a1 = readAll(mem.runs, "run-m", { calls: "only" }, 5000).filter((e) => roundOf(e) === 1 && e.parent === "a1");
-  assert.deepEqual(readAll(mem.runs, "run-m", { calls: "only", of: { round: 1, parent: "a1" } }, 3), a1);
   mem.runs.close();
   // A run with no sub-agent, and one whose every call comes whole (pictures, no end): nothing to leave apart, whole.
   const none = logOf();
@@ -247,11 +225,11 @@ test("a run on file heard after its end: its facts read again as the file grows 
   log.bus.publish("run:run-g", end);
   await log.runs.settled();
   assert.deepEqual([countOf(), sent("late")], [6, []], "ended: apart");
-  assert.deepEqual(callsOf(apartThenFilled(log.runs, "run-g", 5000)), callsOf(alignEvents(readAll(log.runs, "run-g", {}, 5000))));
+  assert.deepEqual(callsOf(readApart(log.runs, "run-g", 5000)), callsOf(wholeLetGo(log.runs, "run-g")));
   log.runs.close();
 });
 
-test("the route: calls=apart and calls=only with a launching call, as events() answers them; the stream whole", async () => {
+test("the route: calls=apart as events() answers it; whole without it", async () => {
   const log = logOf();
   await record(log, "run-r", EVENTS);
   const call_ = createRouter(runRoutes(/** @type {any} */ ({ runs: log.runs, sseClients: new Set() })));
@@ -266,61 +244,14 @@ test("the route: calls=apart and calls=only with a launching call, as events() a
     return JSON.parse(body).events;
   };
   assert.deepEqual(await ask("since=0&calls=apart"), log.runs.events("run-r", { since: 0, calls: "apart" })?.events);
-  const own = await ask("since=0&calls=only&round=1&parent=a1");
-  assert.deepEqual(own.map((/** @type {any} */ e) => e.id), ["c1", "c1", "c2", "c2", "c1", "c3", "c3", "c4", "zz", "e9"], "a1's calls of round 1, its errors with them");
-  assert.deepEqual((await ask("since=0&calls=only")).length, EVENTS.filter((e) => String(e.type).startsWith("subagent-tool")).length, "every call");
   assert.deepEqual((await ask("since=0")).length, log.runs.events("run-r", { since: 0 })?.events.length, "no calls: whole");
-  log.runs.close();
-});
-
-test("a fill under another alignment: its new records are its sub's alignment's, a record it held stays itself, and once filled it fills no more", async () => {
-  const log = logOf();
-  await record(log, "run-f", EVENTS);
-  const aligned = alignEvents(readAll(log.runs, "run-f", { calls: "apart" }, 5000));
-  const sub = aligned.byRound.get(1).tools.get("a1").sub;
-  const held = sub.tools.get("c3");
-  alignEvents([{ type: "round-start", round: 1 }, { type: "tool-start", round: 1, id: "q", name: "read" }]);
-  const own = readAll(log.runs, "run-f", { calls: "only", of: { round: 1, parent: "a1" } }, 5000);
-  assert.equal(fillCalls(sub, own), true);
-  const serial = String(callRev(sub)).split(":")[0];
-  assert.deepEqual([...sub.tools.values()].map((t) => String(callRev(t)).split(":")[0]), [...sub.tools.keys()].map(() => serial), "born under the sub's own alignment");
-  assert.equal(sub.tools.get("c3"), held, "the picture's record, kept");
-  assert.deepEqual(sub.order, ["c1", "c2", "c3", "c4", "e9"]);
-  assert.equal(fillCalls(sub, []), false, "filled: no more");
-  assert.equal(sub.order.length, 5);
-  log.runs.close();
-});
-
-test("a card's read asks its launching call's calls, and takes them alone from a host that answers every event; a page that says the run let go of events fails it", async () => {
-  const log = logOf();
-  await record(log, "run-c", EVENTS);
-  /** @type {string[]} */
-  const asked = [];
-  /** A host of today's, or an older one that reads no `calls`. @param {boolean} older */
-  const apiOf = (older) => async (/** @type {string} */ path) => {
-    const u = new URL(path, "http://x");
-    asked.push(u.search);
-    const q = u.searchParams;
-    const of = q.has("parent") ? { round: Number(q.get("round")), parent: String(q.get("parent")) } : null;
-    return log.runs.events("run-c", { since: Number(q.get("since")), limit: Number(q.get("limit")), ...(older ? {} : { calls: "only", of }) });
-  };
-  const want = readAll(log.runs, "run-c", { calls: "only", of: { round: 1, parent: "a1" } }, 5000).filter((e) => roundOf(e) === 1 && e.parent === "a1");
-  assert.deepEqual(await readCalls(apiOf(false), "run-c", { round: 1, parent: "a1" }), want);
-  assert.deepEqual(asked, ["?since=0&limit=5000&calls=only&round=1&parent=a1"]);
-  assert.deepEqual(await readCalls(apiOf(true), "run-c", { round: 1, parent: "a1" }), want, "an older host's whole answer, its calls alone");
-  const all = await readCalls(apiOf(true), "run-c");
-  assert.deepEqual(all, readAll(log.runs, "run-c", { calls: "only" }, 5000), "every call, Find's read");
-  const by = callsByLaunch(all);
-  assert.deepEqual([...by.keys()], [1, 2, 5, 3]);
-  assert.deepEqual(by.get(1)?.get("a1"), want);
-  await assert.rejects(readCalls(async () => ({ events: [], gap: { requested: 0, firstAvailable: 9 } }), "run-c", { round: 1, parent: "a1" }), /no longer holds/);
   log.runs.close();
 });
 
 test("an agent the main agent asked, left running, its calls apart: its line says it made them", () => {
   const running = (/** @type {any} */ apart) => askedState(/** @type {any} */ ({ order: [], tools: new Map(), apart }), { running: true, listed: false, row: null }).live;
-  assert.equal(running({ calls: 3, filled: false }), "Thinking…");
-  assert.equal(running({ calls: 0, filled: false }), "Starting…");
+  assert.equal(running({ calls: 3 }), "Thinking…");
+  assert.equal(running({ calls: 0 }), "Starting…");
   assert.equal(running(undefined), "Starting…");
 });
 
@@ -341,192 +272,10 @@ before(async () => {
   ({ createTimeline } = await import("../src/ui/harness/conversation/timeline.js"));
 });
 after(() => dom.restore());
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
-};
 const pageLog = logOf();
 await record(pageLog, "run-page", EVENTS);
-/** The run read as the page reads an ended turn's, or whole as it read it before. @param {boolean} apart */
-const alignedOf = (apart) => alignEvents(readAll(pageLog.runs, "run-page", apart ? { calls: "apart" } : {}, 5000));
-/** A launching call's own calls, as a card's read asks them. @param {number} round @param {any} parent */
-const ownCalls = (round, parent) => readAll(pageLog.runs, "run-page", { calls: "only", of: { round, parent: String(parent) } }, 5000).filter((e) => roundOf(e) === round && e.parent === parent);
-const foldOf = (/** @type {any} */ el) => (el.classList.contains("sub-drew") ? el.children[0] : el);
-const callRows = (/** @type {any} */ el) => [...(el.querySelector('.tool-children[data-key="calls"]')?.querySelectorAll(".tool-row") || [])].map((r) => String(r.textContent));
-const listWords = (/** @type {any} */ el) => String(el.querySelector('.tool-children[data-key="calls"]')?.textContent ?? "");
-const lineOf = (/** @type {any} */ card) => String(foldOf(card).querySelector("summary").textContent);
-/** A press on a card's row that opens or closes it, as the person's, which the card keeps. @param {any} card @param {boolean} open */
-const press = (card, open) => {
-  const fold = foldOf(card);
-  fold.querySelector("summary").dispatch("click");
-  fold.open = open;
-  fold.dispatch("toggle");
-};
-/** Round 1's cards, drawn as the timeline draws them and placed on the page. @param {any} aligned @param {Map<string, any>} [drawn] */
-const drawRound = (aligned, drawn = new Map()) => {
-  const rows = roundRows(aligned.byRound.get(1), { drawn, runId: "run-page" });
-  document.body.append(...rows);
-  return rows;
-};
-/** The card of a sub-agent among `rows`. @param {any[]} rows @param {string} agentId */
-const cardOf = (rows, agentId) => rows.find((r) => r.getAttribute?.("data-agent") === `${agentId}:0`);
-/** The rows a card shows opened — closed again after, as the person left it. @param {any} card */
-const openedRows = async (card) => {
-  press(card, true);
-  await settle();
-  const rows = callRows(card);
-  press(card, false);
-  return rows;
-};
-
-// (fails before: yes — the card counted the calls its read held, and opened onto the rows it held)
-test("a card whose calls came apart: its line as today's; opened, a moment's words, then today's rows, from one read however often it opens", async () => {
-  const rows = drawRound(alignedOf(true));
-  const whole = drawRound(alignedOf(false));
-  assert.deepEqual(rows.map(lineOf), whole.map(lineOf), "the closed cards' lines");
-  const want = await openedRows(cardOf(whole, "sa_1"));
-  /** @type {any[]} */
-  const asked = [];
-  /** @type {(v: any) => void} */
-  let answer = () => {};
-  chipActions.readCalls = (runId, of) => {
-    asked.push([runId, of.round, of.parent]);
-    return new Promise((r) => (answer = r));
-  };
-  const card = cardOf(rows, "sa_1");
-  try {
-    press(card, true);
-    assert.equal(listWords(card), "Reading its calls…");
-    press(card, false);
-    press(card, true);
-    await settle();
-    answer(ownCalls(1, "a1"));
-    await settle();
-    assert.deepEqual(asked, [["run-page", 1, "a1"]], "one read");
-    assert.deepEqual(callRows(card), want, "today's rows");
-    press(card, false);
-    press(card, true);
-    assert.deepEqual([asked.length, callRows(card)], [1, want], "opened again: no read");
-    // Closed before its read lands: it holds no rows, and opened draws them with no read.
-    const other = cardOf(drawRound(alignedOf(true)), "sa_1");
-    press(other, true);
-    await settle();
-    press(other, false);
-    answer(ownCalls(1, "a1"));
-    await settle();
-    assert.deepEqual([asked.length, callRows(other)], [2, []], "closed: no rows");
-    press(other, true);
-    assert.deepEqual([asked.length, callRows(other)], [2, want]);
-    press(other, false);
-  } finally {
-    press(card, false);
-    chipActions.readCalls = null;
-  }
-});
-
-test("a read that fails says so, and the card's next opening reads again; a card drawn anew while it reads takes the rows", async () => {
-  const aligned = alignedOf(true);
-  const card = cardOf(drawRound(aligned), "sa_1");
-  const want = await openedRows(cardOf(drawRound(alignedOf(false)), "sa_1"));
-  let fails = true;
-  let reads = 0;
-  /** @type {(v: any) => void} */
-  let answer = () => {};
-  chipActions.readCalls = () => {
-    reads++;
-    return fails ? Promise.reject(new Error("offline")) : new Promise((r) => (answer = r));
-  };
-  /** @type {any} */
-  let again = null;
-  try {
-    press(card, true);
-    await settle();
-    assert.match(listWords(card), /could not be read/);
-    press(card, false);
-    fails = false;
-    press(card, true);
-    assert.equal(listWords(card), "Reading its calls…");
-    // The turn drawn anew while its read is out: the old card off the page, the new one drawn open as it was left.
-    card.remove();
-    again = cardOf(drawRound(aligned), "sa_1");
-    assert.notEqual(again, card);
-    assert.equal(foldOf(again).open, true);
-    assert.equal(listWords(again), "Reading its calls…");
-    await settle();
-    answer(ownCalls(1, "a1"));
-    await settle();
-    assert.equal(reads, 2, "the read on its way, shared");
-    assert.deepEqual(callRows(again), want);
-  } finally {
-    press(again || card, false);
-    chipActions.readCalls = null;
-  }
-});
-
-// (fails before: yes — Fable 5.2's review of 9b: the failure's words stood over rows Find had filled meanwhile)
-test("a card whose read fails after Find filled it meanwhile shows its rows", async () => {
-  const aligned = alignedOf(true);
-  const card = cardOf(drawRound(aligned), "sa_1");
-  const want = await openedRows(cardOf(drawRound(alignedOf(false)), "sa_1"));
-  /** @type {(e: any) => void} */
-  let fail = () => {};
-  chipActions.readCalls = () => new Promise((_, no) => (fail = no));
-  try {
-    press(card, true);
-    await settle();
-    const sub = aligned.byRound.get(1).tools.get("a1").sub;
-    assert.equal(fillCalls(sub, ownCalls(1, "a1")), true);
-    fail(new Error("offline"));
-    await settle();
-    assert.deepEqual(callRows(card), want);
-  } finally {
-    press(card, false);
-    chipActions.readCalls = null;
-  }
-});
-
-// (fails before: yes — Fable 5.2's review of 9b: a card whose end the list gave holds a copy of its sub)
-test("a background agent left running, its end the list's: its card holds a copy, which the fill reaches; opened again, or drawn anew, no second read", async () => {
-  chipActions.subagentRow = (id) => (id === "sa_2" ? /** @type {any} */ ({ id: "sa_2", exchanges: [{ status: "done", report: "built it", startedAt: 1, endedAt: 9, rounds: 2, tokensIn: 3, tokensOut: 4 }] }) : null);
-  let reads = 0;
-  chipActions.readCalls = (runId, of) => {
-    reads++;
-    return Promise.resolve(ownCalls(of.round, of.parent));
-  };
-  try {
-    const aligned = alignedOf(true);
-    const want = cardOf(drawRound(alignedOf(false)), "sa_2");
-    const wantRows = await openedRows(want);
-    const card = cardOf(drawRound(aligned), "sa_2");
-    assert.equal(lineOf(card), lineOf(want));
-    assert.match(lineOf(card), /7 tokens/, "its end, the list's");
-    assert.deepEqual(await openedRows(card), wantRows);
-    assert.deepEqual(await openedRows(card), wantRows);
-    assert.deepEqual(await openedRows(cardOf(drawRound(aligned), "sa_2")), wantRows);
-    assert.equal(reads, 1, "the alignment's own sub filled");
-    assert.deepEqual(subsApart(aligned).map((s) => s.apart.parent), ["a1", "t1"], "the others still apart");
-  } finally {
-    chipActions.subagentRow = null;
-    chipActions.readCalls = null;
-  }
-});
-
-test("Find: a closed card's calls that came apart are found once they are filled, and not before", () => {
-  const aligned = alignedOf(true);
-  const root = /** @type {any} */ (document.createElement("div"));
-  document.body.append(root);
-  root.append(...roundRows(aligned.byRound.get(1), { drawn: new Map(), runId: "run-page" }));
-  assert.equal(revealCalls(root, "words of c1"), 0, "apart: not among what the card holds");
-  for (const sub of subsApart(aligned)) fillCalls(sub, ownCalls(sub.apart.round, sub.apart.parent));
-  assert.equal(revealCalls(root, "words of c1"), 1);
-  assert.ok(callRows(cardOf([...root.children], "sa_1")).some((r) => r.includes("c1.js")));
-  foldCalls(root);
-});
-
-/** The globals a drawn timeline reads that node lacks. */
+/** What a timeline asks of the page beyond the stub's document. */
 const pageGlobals = () => {
-  g.requestAnimationFrame ||= () => 0;
-  g.cancelAnimationFrame ||= () => {};
-  g.IntersectionObserver ||= class { observe() {} unobserve() {} disconnect() {} };
   g.ResizeObserver ||= class { observe() {} unobserve() {} disconnect() {} };
   g.getComputedStyle ||= () => ({});
   g.localStorage ||= { getItem: () => null, setItem() {}, removeItem() {} };
@@ -536,144 +285,55 @@ const pageGlobals = () => {
   d.addEventListener ||= () => {};
   d.removeEventListener ||= () => {};
 };
-
-// (fails before: yes — Fable 5.2's review of 9b: a run read that landed while Find was open left its cards' calls apart)
-test("Find on the timeline: its read waits for a run read on its way and fills every card from one read of the run's calls; a run read while it is open comes whole", async () => {
+/** A timeline of its own. */
+const timelineOf = () => {
   pageGlobals();
-  const realFetch = g.fetch;
-  /** @type {string[]} */
-  const asked = [];
-  g.fetch = async (/** @type {string} */ url) => {
-    const u = new URL(String(url), "http://x");
-    asked.push(u.search);
-    const q = u.searchParams;
-    const calls = q.get("calls") === "only" ? "only" : q.get("calls") === "apart" ? "apart" : "all";
-    const of = calls === "only" && q.has("parent") ? { round: Number(q.get("round")) || 0, parent: String(q.get("parent")) } : null;
-    const page = pageLog.runs.events("run-page", { since: Number(q.get("since")) || 0, limit: Number(q.get("limit")) || 5000, calls, of, graphs: q.get("graphs") === "last" ? "last" : "all" });
-    return new Response(JSON.stringify(page), { status: 200, headers: { "content-type": "application/json" } });
-  };
-  /** A settled turn of the run. @param {number} n */
-  const turnOf = (n) => /** @type {any} */ ({ n, status: "done", past: false, runId: "run-page", blocks: [{ type: "text", text: "Done." }], steers: [], segments: [], boundaries: [], boundariesAfter: [], startedAt: Date.UTC(2026, 10, 17) });
   const root = /** @type {any} */ (document.createElement("div"));
   document.body.append(root);
-  const tl = createTimeline(root, /** @type {any} */ ({}));
-  try {
-    const turn = { ...turnOf(1), aligned: alignedOf(true) };
-    /** @type {(v?: any) => void} */
-    let landed = () => {};
-    turn.runRead = new Promise((r) => (landed = r));
-    // An alignment carried from the chat's last reading (lib/turn-reads.js): drawn before its run is asked.
-    const carried = { ...turnOf(2), aligned: alignedOf(true) };
-    tl.render(/** @type {any} */ ({ chainId: "c9", turns: [turn, carried], live: null }));
-    await settle();
-    assert.equal(carried.runRead, undefined, "drawn, its run not asked");
-    asked.length = 0;
-    chipActions.readCalls = () => Promise.reject(new Error("not asked"));
-    const brought = tl.readWork();
-    await settle();
-    assert.deepEqual(subsApart(carried.aligned), [], "the carried turn's cards, filled at once");
-    assert.equal(subsApart(turn.aligned).length, 3, "the other's wait for the run read on its way");
-    landed();
-    assert.equal(await brought, 6, "each turn's three cards whose calls came apart, filled and counted");
-    assert.deepEqual(subsApart(turn.aligned), [], "none apart");
-    assert.deepEqual(asked.map((a) => new URLSearchParams(a).get("calls")), ["only", "only"], "one read of its run's calls each");
-    asked.length = 0;
-    tl.revealWork("words of c1");
-    assert.equal(asked.length, 0, "a card found reads nothing");
-    assert.match(String(root.textContent), /the words of c1/);
-    // A run read while Find is open comes whole: its cards hold every call.
-    const later = turnOf(3);
-    await tl.loadRun(later);
-    assert.deepEqual(asked.map((a) => new URLSearchParams(a).get("calls")), [null]);
-    assert.deepEqual(subsApart(later.aligned), []);
-    assert.equal(later.aligned.byRound.get(1).tools.get("a1").sub.order.length, 5);
-    tl.foldWork();
-  } finally {
-    g.fetch = realFetch;
-    chipActions.readCalls = null;
-  }
+  return { root, tl: createTimeline(root, /** @type {any} */ ({})) };
+};
+/** A settled turn of the run. */
+const turnOf = () => /** @type {any} */ ({ n: 1, status: "done", past: false, runId: "run-page", blocks: [{ type: "text", text: "Done." }], steers: [], segments: [], boundaries: [], boundariesAfter: [], startedAt: Date.UTC(2026, 11, 2), foldLeftOpen: true });
+
+test("a sub-agent's row counts the calls its turn's read left out, and draws none", () => {
+  const rows = roundRows(readApart(pageLog.runs, "run-page", 5000).byRound.get(1), { runId: "run-page" });
+  const said = rows.map((/** @type {any} */ r) => String(r.querySelector(".tool-secondary")?.textContent));
+  assert.deepEqual([said[0].split(" · ")[0], said[1].split(" · ")[0]], ["5 tool uses", "2 tool uses"]);
+  assert.doesNotMatch(rows.map((r) => r.textContent).join("\n"), /c1\.js|the words of/);
 });
 
-// ── A turn the page followed to its end ──────────────────────────────────────────────────────────────────────────────
-/** The run's whole log, as a follow hears it. */
-const followed = () => readAll(pageLog.runs, "run-page", {}, 5000);
-/** A turn the page followed, drawn in a chat on a timeline of its own, its whole log aligned onto it. */
-const followedTurn = () => {
-  pageGlobals();
-  const root = /** @type {any} */ (document.createElement("div"));
-  document.body.append(root);
-  const tl = createTimeline(root, /** @type {any} */ ({}));
-  // Followed to its end, its work stays open until the chat's next turn (`foldLeftOpen`): its cards in view.
-  const turn = /** @type {any} */ ({ n: 1, status: "done", past: false, runId: "run-page", blocks: [{ type: "text", text: "Done." }], steers: [], segments: [], boundaries: [], boundariesAfter: [], startedAt: Date.UTC(2026, 11, 2), foldLeftOpen: true });
+// (fails before: yes — a followed turn's alignment held every call of every sub-agent for as long as the page kept the chat)
+test("a turn the page followed to its end holds what a read of its run gives", () => {
+  const { tl } = timelineOf();
+  const turn = turnOf();
   const chat = { chainId: "c-followed", turns: [turn], live: null };
   tl.render(/** @type {any} */ (chat));
-  const events = followed();
+  const events = readAll(pageLog.runs, "run-page", {}, 5000);
   tl.applyEvents(turn, events);
-  return { tl, root, turn, chat, events, card: (/** @type {string} */ agentId) => root.querySelector(`[data-agent="${agentId}:0"]`) };
-};
-/** Each card's count, round and launching call, as its sub holds them apart. @param {any} aligned */
-const apartOf = (aligned) => subsApart(aligned).map((s) => s.apart);
-
-// (fails before: yes — a followed turn's end let go of its log alone (app.js called labels.js `letGoOfLog`), its alignment
-// holding every call of every sub-agent for as long as the page kept the chat; `letGoOfRun` did not exist)
-test("a turn the page followed to its end keeps what a read of its run gives: its sub-agents' calls apart, each card counting them; filled, today's whole read", () => {
-  const { tl, turn, chat, events } = followedTurn();
   assert.equal(tl.letGoOfRun(chat, turn, events), true);
   assert.equal(turn.alignCache.list, null, "its log let go of");
-  assert.deepEqual(callsOf(turn.aligned), callsOf(alignedOf(true)), "what the read holds: a picture's call, one with no end, a launch the log lacks");
-  assert.deepEqual(apartOf(turn.aligned), apartOf(alignedOf(true)), "each card's count, round and launching call");
-  for (const sub of subsApart(turn.aligned)) fillCalls(sub, ownCalls(sub.apart.round, sub.apart.parent));
-  assert.deepEqual(callsOf(turn.aligned), callsOf(alignedOf(false)), "filled: today's whole read");
-  tl.letGoOfRun(chat, turn, events);
-  assert.deepEqual(callsOf(turn.aligned), callsOf(alignedOf(false)), "a card filled stays filled");
+  assert.deepEqual(callsOf(turn.aligned), callsOf(readApart(pageLog.runs, "run-page", 5000)));
 });
 
-// (fails before: yes — `letGoOfRun` did not exist; and a card drawn while its calls were whole held no read of its sub
-// (render.js `need` named it only where they were apart as it was drawn): opened after its turn's end, before the turn
-// was drawn again, it drew the one call left with it, and read none)
-test("a card open as its turn ends draws its calls on, with no read; one closed reads its own as it opens, today's rows, drawn again or not", async () => {
-  const whole = drawRound(alignedOf(false));
-  const [mine, want] = [await openedRows(cardOf(whole, "sa_1")), await openedRows(cardOf(whole, "sa_2"))];
-  const { tl, turn, chat, events, card } = followedTurn();
-  /** @type {any[]} */
+test("the page reads an ended turn's calls apart, while Find is open too", async () => {
+  const { tl } = timelineOf();
+  const realFetch = g.fetch;
+  /** @type {(string | null)[]} */
   const asked = [];
-  chipActions.readCalls = (runId, of) => {
-    asked.push([runId, of.round, of.parent]);
-    return Promise.resolve(ownCalls(of.round, of.parent));
+  g.fetch = async (/** @type {string} */ url) => {
+    const q = new URL(String(url), "http://x").searchParams;
+    asked.push(q.get("calls"));
+    return new Response(JSON.stringify(pageLog.runs.events("run-page", { since: Number(q.get("since")) || 0, calls: "apart", graphs: "last" })), { status: 200, headers: { "content-type": "application/json" } });
   };
-  const open = card("sa_1");
   try {
-    press(open, true);
-    const rows = callRows(open);
-    assert.deepEqual(rows, mine);
-    tl.letGoOfRun(chat, turn, events);
-    assert.deepEqual(apartOf(turn.aligned).map((a) => a.parent), ["a2", "t1"], "the open card's calls stay");
-    assert.deepEqual(await openedRows(card("sa_2")), want, "the closed card drawn before the end, read as it opens");
-    assert.deepEqual(asked, [["run-page", 1, "a2"]]);
-    tl.applyEvents(turn, null);
-    await settle();
-    assert.deepEqual([callRows(card("sa_1")), asked.length], [rows, 1], "the open card drawn on, nothing more read");
-  } finally {
-    press(open, false);
-    chipActions.readCalls = null;
-  }
-});
-
-// (fails before: yes — `letGoOfRun` did not exist; and one that set the calls apart whatever Find did left Find's turn
-// a card of counted calls to search, none of them read)
-test("a turn that ends while Find searches its row keeps its calls whole, as a run read then comes whole", () => {
-  const { tl, turn, chat, events } = followedTurn();
-  void tl.readWork();
-  try {
-    tl.letGoOfRun(chat, turn, events);
-    assert.deepEqual(subsApart(turn.aligned), []);
-    assert.deepEqual(callsOf(turn.aligned), callsOf(alignedOf(false)));
+    await tl.loadRun(turnOf());
+    void tl.readWork();
+    const turn = turnOf();
+    await tl.loadRun(turn);
+    assert.deepEqual(asked, ["apart", "apart"]);
+    assert.equal(turn.aligned.byRound.get(1).tools.get("a1").sub.apart.calls, 5);
   } finally {
     tl.foldWork();
+    g.fetch = realFetch;
   }
-});
-
-test("the page reads an ended turn's calls apart, but whole while Find is open", () => {
-  const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
-  assert.match(timeline, /const calls = findOpen \? "" : "&calls=apart";\n\s*for \(let since = 0; ;\) \{\n\s*const page = await api\(`\/runs\/\$\{encodeURIComponent\(runId\)\}\/events\?since=\$\{since\}&limit=\$\{RUN_PAGE\}&graphs=last\$\{calls\}`\);/);
 });

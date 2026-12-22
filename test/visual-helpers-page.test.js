@@ -259,25 +259,18 @@ describe("in the page", () => {
     });
 
     // (fails before: yes — the agent tool's row said nothing of what its agent drew)
-    test("Filament's own agent's row has the line under it, folded or not; its fold is still remembered", () => {
+    test("Filament's own agent's row has the line under it; a coding agent's own has none", () => {
       page.drew = [{ id: "v5", title: "plan_map", bytes: 4, turn: 2 }];
       const stub = { id: "ag_5", name: "agent", state: "done", args: { description: "map the plan", prompt: "Map it." }, card: { kind: "subagent", title: "Agent", subject: "map the plan" }, sub: { agentId: "sa_5", exchange: 0, state: "done", status: "done", order: [], tools: new Map(), description: "map the plan", report: "Mapped." } };
       const cell = { round: 1, order: ["ag_5"], tools: new Map([["ag_5", stub]]), plan: null };
       const [row] = /** @type {any[]} */ (roundRows(/** @type {any} */ (cell)));
       assert.ok(row.classList.contains("sub-drew"), row.className);
-      assert.deepEqual(row.children.map((/** @type {any} */ k) => k.tagName === "DETAILS" ? "details" : k.className.split(" ")[0]), ["details", "ask-card-drew", "ask-card-drawn", "ask-card-made"], "and the line of what it made (AFC-100)");
+      assert.deepEqual(row.children.map((/** @type {any} */ k) => k.className.split(" ")[0]), ["tool-row", "ask-card-drew", "ask-card-drawn", "ask-card-made"], "and the line of what it made (AFC-100)");
       assert.equal(row.querySelector(".ask-card-drew").textContent, "Drewplan_map");
-      const det = row.children[0];
-      // The person presses the row: a toggle the page made is not theirs to remember.
-      det.querySelector("summary").dispatch("click");
-      det.open = true;
-      det.dispatch("toggle");
-      const [redrawn] = /** @type {any[]} */ (roundRows(/** @type {any} */ (cell)));
-      assert.equal(redrawn.children[0].open, true, "drawn anew, it stands open as it was left");
       // A coding agent's own helper is no agent of Filament's: no line.
       const own = { ...stub, id: "ag_6", sub: { ...stub.sub, agentId: undefined } };
       const [plain] = /** @type {any[]} */ (roundRows(/** @type {any} */ ({ round: 1, order: ["ag_6"], tools: new Map([["ag_6", own]]), plan: null })));
-      assert.equal(plain.tagName, "DETAILS");
+      assert.ok(plain.classList.contains("tool-row"), plain.className);
     });
 
     // (fails before: yes — a helper that drew stood inside its settled turn's folded work: you went looking, VS-D53)
