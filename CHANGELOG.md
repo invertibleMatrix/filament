@@ -3,6 +3,80 @@
 Each release, in plain words: what you can do now, what works better, and what was fixed. The newest comes first.
 Every release's notes on GitHub start with its part of this page.
 
+## 0.9.95
+
+### New
+
+- **One Fallback order for every chat.** Put your accounts and models in one list, and when one runs out Filament goes
+  on with the next, in any chat. Open it from the model picker or **Library › Accounts & limits**. It keeps the chat's
+  model where another account has it, never spends money you didn't allow, and can go back once your first choice has
+  room again.
+- **Filament on your phone.** A phone's or tablet's browser gets a layout of its own: your chats, one chat at a time,
+  and a menu for everything beside it.
+- **Link your computers in one place.** **Settings › Machines** shows which computer may use which, both ways, with
+  the switches for each. **Link a machine** turns on what the connection needs as you go, and you can update Filament
+  on another computer from yours.
+- **Make and move threads yourself.** **New child thread…** in a chat's menu starts one, and dragging a chat onto
+  another makes it that chat's thread. There's no limit on how many any more.
+- **Claude Opus 5.6, and new Claude models on the day they launch.** Filament now installs the newest Claude Code
+  itself, instead of waiting for the adapter to include it. A model name you type on a coding agent's card is asked
+  for exactly, and the chat says so if the agent refuses it.
+- **Start a coding agent's session afresh.** `/reset`, or **Reset** in the Context popover, starts a new session from
+  Filament's copy of the chat. After a long break Filament does this by itself where it's cheaper than sending
+  everything again (**Settings › Experimental › Start fresh after a cold cache**).
+- **Give commands the variables they need.** Paste a key on the card an agent shows you, or in **Settings › Agent
+  loop › Variables passed to commands**. It's stored encrypted and hidden wherever it would appear.
+- **Get disk space back.** Chats now take a little under half the room. After updating, older ones are packed in the
+  background; then press **Settings › Memory › The archive › Free disk space**.
+- **Compact idle chats before their cache ends** (Experimental, off by default). A long chat you leave alone is
+  compacted once, just before its prompt cache runs out, so coming back to it costs far less.
+
+### Better
+
+- **Switching model, agent or account takes the cheapest way that keeps the chat:** as it is when it's small, else a
+  summary from the cache that's still warm, else a fold that calls no model. At most one paid summary, never wasted if
+  you change a setting meanwhile.
+- **Steps read in plain words.** A chat says what each command was for, names the files it touched, and says a failure
+  once.
+- **A sub-agent opens beside the chat** when you press its row, instead of unfolding a second copy inside it. Long
+  chats stay light.
+- **Filament is much easier on your disk and memory.** It reads far less of its archive while chats run, and lets go
+  of a long turn as soon as it ends.
+- **Sizes are right before a risky send.** With your own OpenAI or Anthropic key, Filament asks the provider to count a
+  request that may not fit, for free. Everywhere else its own estimate is closer, with fewer needless "make room"
+  cards.
+- **Files the agent was working on come back after a compaction,** as much of them as fits, and it's told which
+  changed since.
+- **Less paid for on every request.** OpenAI's newest models keep Filament's instructions cached, and a check that just
+  passed isn't run again while nothing changed.
+- **Agents can read outside the chat's folder** in every mode. Key files and credentials still ask first, and stay
+  closed in Read-only.
+- **See and stop a check.** When Filament checks a finished plan, the chat says which check runs and for how long, with
+  **Stop** beside it.
+- **Every chat is in the left bar,** fifty of a project at a time, with one menu for a chat in the bar and at its top.
+- **A move waits its turn.** Move a running or linked chat to another project, and Filament moves it as soon as the turn
+  ends.
+- **OpenCode and Gemini models show their real limits.**
+
+### Fixed
+
+- **Gemini 3 and later work past their first tool call** with your own API key.
+- **A chat that looked almost empty but wasn't** is compacted in time. Some providers report only part of a request.
+- **Long tool schemas on OpenAI models:** agents no longer fill in fields they didn't mean to, which had their calls
+  refused.
+- **A message sent while a compaction is written waits for it,** so the summary you paid for is used.
+- **Messages typed just before a crash aren't lost,** and one sent from two windows is taken once.
+- **Undo, Rewind and Apply touch only what they wrote:** a rename by letter case, a failed merge, and files Git ignores
+  among them.
+- **Overnight work goes on when an account runs out,** at its next reset or on the next account with room.
+- **Codex keeps the turns it compacted on its own** when you switch away and back.
+- **A pinned chat's threads stay under it,** and a chat keeps its model when an agent starts listing it under another
+  name.
+- **Settings are no longer lost** when a virus scanner or a backup holds a file as Filament saves it.
+- **Dozens of fixes to workflows, routines, dashboards, plugins, skills, connectors and the browser pane.**
+
+Older versions of Filament can't open the packed chats, so update all your computers that share a data folder.
+
 ## 0.9.94
 
 ### New
