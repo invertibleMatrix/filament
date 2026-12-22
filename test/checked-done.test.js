@@ -522,20 +522,42 @@ test("a check's verdict wakes the chat once its turn has ended — passed, flaky
 });
 
 // (fails before: yes — the owner's of 11-06: the chat read as idle while its check ran)
-test("the runner counts the checks it runs for a session, and says each one's end, so the chat's stretch is weighed again", async () => {
+test("the runner counts the checks it runs for a session, says what each runs now and its end, so the chat's stretch is weighed again", async () => {
   const r = rig();
   /** @type {string[]} */
   const ended = [];
-  const runner = r.make({ onCheckEnd: (/** @type {string} */ c) => ended.push(c) });
+  const runner = r.make({ onCheck: (/** @type {string} */ c) => ended.push(c) });
   ok(runner.apply("c1", OWN));
   runner.attach("c1", TURN);
   assert.equal(runner.checking("c1"), 0);
   ok(runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }));
   assert.equal(runner.checking("c1"), 1, "one check running");
+  assert.equal(runner.checkNow("c1"), null, "its copy is being made: no command yet");
+  r.folderChecks[0].o.onStep({ command: "npm test", k: 1, n: 1 });
+  assert.deepEqual([{ ...runner.checkNow("c1"), since: 0 }, ended], [{ task: "Fix the parser", command: "npm test", k: 1, n: 1, since: 0 }, ["c1"]]);
   runner.detach("c1", TURN.runId);
   r.folderChecks[0].done(RAN([RUN("npm test", 0)]));
   await tick();
-  assert.deepEqual([runner.checking("c1"), ended], [0, ["c1"]]);
+  assert.deepEqual([runner.checking("c1"), runner.checkNow("c1"), ended], [0, null, ["c1", "c1"]]);
+});
+
+// (fails before: yes — nothing but a stop of a running turn cut a check)
+test("the person's stop between two turns cuts the check: done, unchecked, told with the next turn and waking nobody", async () => {
+  const r = rig();
+  const runner = r.make({});
+  ok(runner.apply("c1", OWN));
+  runner.attach("c1", TURN);
+  ok(runner.apply("c1", { action: "done", id: "t1", summary: "Fixed" }));
+  runner.detach("c1", TURN.runId);
+  assert.equal(runner.stopChecks("c1"), 1);
+  assert.equal(r.folderChecks[0].o.signal.aborted, true);
+  await tick();
+  assert.equal(task(r.graph(), "t1").state, "done");
+  const told = r.told.filter((/** @type {any} */ x) => x.about === "check");
+  assert.equal(told.length, 1);
+  assert.match(told[0].text, /the developer's stop cut its check/);
+  assert.equal(told[0].wakes, undefined);
+  assert.equal(runner.stopChecks("c1"), 0);
 });
 
 // (fails before: yes — a restart cut no check)

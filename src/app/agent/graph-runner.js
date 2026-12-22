@@ -65,6 +65,8 @@ import { repoOf } from "../../adapters/git/snapshot.js";
 /**
  * @typedef {import("../../core/task-graph.js").Graph} Graph
  * @typedef {import("../../core/task-graph.js").Task} Task
+ * @typedef {{ task: string | null, command: string, k: number, n: number, since: number }} CheckNow  a check Filament
+ *   runs: the task it proves (null: the graph just closed), its command now, which of how many, and since when
  * @typedef {object} GraphTurn  the session's turn that runs now: the graph's work starts in its
  *   folder, under its mode, on its model — and only while one runs
  * @property {string} runId
@@ -118,6 +120,7 @@ const NO_MEMORY = "memory is off for this session, so no thread of it can go on 
 export const MERGE_RETRY_MS = 2000;
 /** What a close's run of its checks is held under, followed by when the graph closed: two graphs closed in a row each have theirs. */
 const CLOSE_KEY = "close:";
+const CHECK_STOPPED = "the developer's stop cut its check";
 /** How many times a merge pass the session could not keep is tried again before its turn's waits go. */
 const MERGE_TRIES = 5;
 
@@ -183,15 +186,15 @@ export function memoryThreads(memory) {
  *   folders?: Folders | null,
  *   mergeRetryMs?: number,
  *   offerPlan?: ((chainId: string, offer: import("../../core/task-graph.js").PlanOffer) => void) | null,
- *   onCheckEnd?: ((chainId: string) => void) | null,
+ *   onCheck?: ((chainId: string) => void) | null,
  *   onGraphKept?: ((chainId: string, was: Graph | null, next: Graph) => void) | null,
  *   parallel?: (chainId: string) => boolean,
  *   holdsWriters?: ((chainId: string) => boolean) | null,
  *   alsoOpen?: ((chainId: string, skip: ReadonlySet<string>, said: Set<string>) => string) | null,
  *   personAt?: ((chainId: string) => number | null) | null,
  *   chatModel?: ((chainId: string) => string | null) | null,
- * }} deps  `onCheckEnd`: a check of the session's ended — what keeps its chat's work stretch going is weighed again (the
- *   owner's of 11-06: a check running counts). `onGraphKept`: a change kept, with the graph before it — the watchers' tasks
+ * }} deps  `onCheck`: a check of the session's moved to its next command, or ended — what keeps its chat's work stretch
+ *   going is weighed again (the owner's of 11-06: a check running counts). `onGraphKept`: a change kept, with the graph before it — the watchers' tasks
  *   done or blocked, and a turn's tasks marked done (app/watchers/events.js, the plan of 11-11).  `holdsWriters`: whether a new task for a sub-agent that changes files waits on the chat's card for the person's yes (Parallelize tasks off, the owner's of 11-14; the server's alone). `chatModel`: the chat's own model, as its settings name it, which a side-by-side card in a chat with no turn of the graph's (a coding agent's) runs its tasks on — none where Filament reads none.  `parallel`: Parallelize tasks, on in Settings › Experimental or for the chat alone (its card's Always accept in this
  *   chat, the owner's of 11-16) — the person's consent to the agent starting the tasks that can run at once on sub-agents itself (the owner's of 11-09):
  *   read at each call, its tasks answers say to run them now, and the agent's suggestion on a card is refused — it
@@ -210,7 +213,7 @@ export function memoryThreads(memory) {
  *   (`MERGE_RETRY_MS`). `offerPlan`: the session's mark of a plan offered under the person's turn that runs (the owner's
  *   plan mode of 11-06) — it throws its refusal in words; none where no card can be drawn
  */
-export function createGraphRunner({ archive, registry, events, log, now = Date.now, lanes = Math.max(1, Math.floor(availableParallelism() / 2)), threads = null, notes = null, folders = null, mergeRetryMs = MERGE_RETRY_MS, offerPlan = null, onCheckEnd = null, onGraphKept = null, parallel = () => false, holdsWriters = null, alsoOpen = null, personAt = null, chatModel = null }) {
+export function createGraphRunner({ archive, registry, events, log, now = Date.now, lanes = Math.max(1, Math.floor(availableParallelism() / 2)), threads = null, notes = null, folders = null, mergeRetryMs = MERGE_RETRY_MS, offerPlan = null, onCheck = null, onGraphKept = null, parallel = () => false, holdsWriters = null, alsoOpen = null, personAt = null, chatModel = null }) {
   /** The chat's own model, or null; a throw read as none. @param {string} chainId */
   const modelOfChat = (chainId) => {
     try {
@@ -1338,19 +1341,44 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
     merge(chainId).catch((/** @type {any} */ e) => log("warn", `task graph of ${chainId}: a merge failed (${e?.message || e})`));
   };
 
+  /** What each check runs now. @type {WeakMap<AbortController, CheckNow>} */
+  const checkSteps = new WeakMap();
+  /**
+   * The person's stop cuts the checks Filament runs for a session (V2-1): their tasks are done, unchecked, in its words.
+   * → how many it cut. @param {string} chainId
+   */
+  const stopChecks = (chainId) => {
+    const mine = [...(checks.get(chainId)?.values() || [])];
+    for (const abort of mine) abort.abort(CHECK_STOPPED);
+    return mine.length;
+  };
   /**
    * Run one check of a session's in the background (V2-1), held under `key` while it runs — the turn owes it — and hand
    * what it found to `done`: a cut one's (a stop, Filament stopping, the close) as not run, in the abort's words.
-   * @param {string} chainId @param {string} key @param {string[]} commands @param {{ id: string, all: boolean }} o
+   * @param {string} chainId @param {string} key @param {string[]} commands
+   * @param {{ id: string, all: boolean, task?: string | null }} o  `task`: the task's name, null for the graph just closed
    * @param {(outcome: import("../../core/task-graph.js").CheckOutcome, cut: string | null) => void} done
    */
-  const runCheck = (chainId, key, commands, { id, all }, done) => {
+  const runCheck = (chainId, key, commands, { id, all, task = null }, done) => {
     const mine = checks.get(chainId) || new Map();
     if (mine.has(key)) return;
     const abort = new AbortController();
     checks.set(chainId, mine.set(key, abort));
+    const weighed = () => {
+      try {
+        onCheck?.(chainId);
+      } catch (/** @type {any} */ e) {
+        log("warn", `task graph of ${chainId}: a check's move was not weighed for its chat (${e?.message || e})`);
+      }
+    };
     registry
-      .checkFolder(chainId, commands, { signal: abort.signal, id, all, mode: modeIn(chainId) })
+      .checkFolder(chainId, commands, {
+        signal: abort.signal, id, all, mode: modeIn(chainId),
+        onStep: (s) => {
+          checkSteps.set(abort, { task, ...s, since: now() });
+          weighed();
+        },
+      })
       .catch((/** @type {any} */ e) => /** @type {import("../../core/task-graph.js").CheckOutcome} */ ({ ran: false, words: `the check could not run (${e?.message || e})` }))
       .then((outcome) => {
         if (mine.get(key) === abort) mine.delete(key);
@@ -1362,11 +1390,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
           log("warn", `task graph of ${chainId}: a check's verdict was not kept (${e?.message || e})`);
         }
         settle(chainId);
-        try {
-          onCheckEnd?.(chainId);
-        } catch (/** @type {any} */ e) {
-          log("warn", `task graph of ${chainId}: a check's end was not weighed for its chat (${e?.message || e})`);
-        }
+        weighed();
       });
   };
   /**
@@ -1391,9 +1415,10 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
       // It wakes the planner, a chat with no turn running too, as a background command's end does (the owner's of 11-06):
       // a check outlives the turn that marked its task done — a coding agent's turn holds for none of it — and its
       // verdict, told with the next message alone, left the chat idle with its next task ready until the person came back.
-      tell(chainId, get(chainId) || kept, id, false, undefined, { wake: "now", about: "check" });
+      // One the person stopped is told with the next turn, as a command they stopped is.
+      tell(chainId, get(chainId) || kept, id, false, undefined, { wake: cut === CHECK_STOPPED ? null : "now", about: "check" });
     };
-    runCheck(chainId, id, [...(t.check || [])], { id: `check-${id}`, all: false }, end);
+    runCheck(chainId, id, [...(t.check || [])], { id: `check-${id}`, all: false, task: t.name }, end);
   };
   /**
    * A graph just closed (`g`; the session's, by default): each distinct check of its done tasks runs once more on the
@@ -2346,6 +2371,9 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
      */
     /** How many of a session's checks Filament runs now: its chat waits for each verdict (the owner's of 11-06). @param {string} chainId */
     checking: (chainId) => checks.get(chainId)?.size || 0,
+    /** The one that runs a command now, the newest to start one: whose it is, the command and which of how many. @param {string} chainId @returns {CheckNow | null} */
+    checkNow: (chainId) => [...(checks.get(chainId)?.values() || [])].map((abort) => checkSteps.get(abort)).filter((s) => !!s).sort((a, b) => b.since - a.since)[0] || null,
+    stopChecks,
     owes(chainId) {
       if (!owing(chainId)) return null;
       return new Promise((resolve) => {
@@ -2386,8 +2414,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
      * @param {string} chainId
      */
     stop(chainId) {
-      // A check Filament runs is cut too (V2-1): its task is done, unchecked, in the stop's words.
-      for (const abort of checks.get(chainId)?.values() || []) abort.abort("the developer's stop cut its check");
+      stopChecks(chainId);
       // And a command task's runs (V2-3): it waits again, set aside.
       for (const r of running.get(chainId)?.values() || []) r.abort.abort("stop");
       gates.get(chainId)?.abort();

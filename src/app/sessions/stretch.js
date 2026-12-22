@@ -24,8 +24,8 @@
  * main agent, of its coding agent's own background tasks run, of the results handed on to it that reach its agent by
  * themselves (app/result-delivery.js: a flow's end), of its task graph's checks Filament runs, whose verdict wakes its agent (the owner's of 11-06), and of
  * the threads its agent started it waits on, whose letter wakes it (sessions/service.js `threadsWaited`) — and whether
- * a turn that wakes its agent is on its way (`coming`).
- * @typedef {{ commands: number, agents: number, tasks: number, results: number, checks: number, threads: number, coming: boolean }} Waits
+ * a turn that wakes its agent is on its way (`coming`). `check`: what the newest of its checks runs now.
+ * @typedef {{ commands: number, agents: number, tasks: number, results: number, checks: number, threads: number, coming: boolean, check?: import("../agent/graph-runner.js").CheckNow | null }} Waits
  */
 /**
  * A stretch going, as the page is told it: its chat, its start, and, between its turns, what it waits for.
@@ -43,7 +43,7 @@
  */
 export const goesOn = (w) => w.coming || w.commands + w.agents + w.tasks + w.results + (w.checks || 0) + (w.threads || 0) > 0;
 /** @param {Waits} w @returns {StretchWaits} */
-const said = (w) => ({ commands: w.commands, agents: w.agents, tasks: w.tasks, results: w.results, checks: w.checks || 0, threads: w.threads || 0 });
+const said = (w) => ({ commands: w.commands, agents: w.agents, tasks: w.tasks, results: w.results, checks: w.checks || 0, threads: w.threads || 0, ...(w.checks && w.check ? { check: w.check } : {}) });
 
 /**
  * The chats' work stretches. `waits`: what keeps a chat's going now; `moved`: a stretch began, went on with a turn, past

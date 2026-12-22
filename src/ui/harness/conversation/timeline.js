@@ -3712,7 +3712,7 @@ export function createTimeline(host, cb) {
 
     /** What the chat shown waits on while its turn is over and its work goes on (waiting-on.js `waitingOn`): the line
      *  after the last turn, its clock moving; null takes it away.
-     *  @param {import("./waiting-on.js").WaitingOn | null} w @param {{ onStop?: (id: string, command: string) => void }} [o] */
+     *  @param {import("./waiting-on.js").WaitingOn | null} w @param {{ onStop?: (id: string, command: string) => void, onStopCheck?: () => void }} [o] */
     waitingOn(w, o = {}) {
       if (!w) {
         clearInterval(waitingTimer);
@@ -3722,7 +3722,7 @@ export function createTimeline(host, cb) {
         return;
       }
       if (!waitingNow) {
-        const row = (waitingNow = waitingOnRow({ onStop: o.onStop }));
+        const row = (waitingNow = waitingOnRow(o));
         waitSlot.replaceChildren(row.el);
         waitingTimer = setInterval(() => row.tick(), 1000);
         followSoon();

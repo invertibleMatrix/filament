@@ -153,7 +153,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   askedChats?: () => ReadonlyMap<string, { line: string, at: number, working?: boolean }>,
  *   compactingChats?: () => ReadonlyMap<string, { at: number }>,
  *   onHide: () => void, onProjectGone?: (cwd: string) => void, onDeleted?: (id: string) => void, onAtWork?: () => void, onNow?: () => void, onCount?: (needs: number, works: number) => void,
- *   onCommands?: () => void, onComeBacks?: () => void, onSpaces?: () => void, viewOnly?: () => boolean,
+ *   onCommands?: () => void, onComeBacks?: () => void, onStretch?: (chain: string | null) => void, onSpaces?: () => void, viewOnly?: () => boolean,
  *   openActs?: (id: string) => Partial<import("./lib/chat-menu.js").MenuActs> | null,
  *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void,
  *   tour?: { shows: () => boolean, open: () => void, letGo: () => unknown },
@@ -167,7 +167,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   rests), or where it works as git read it (`chatNow` reads both); `onCount`: how many of Now's rows need you and how
  *   many work, as the rail's badge says them; `onCommands`: the five-second read set the running
  *   commands right (E38-D4);
- *   `onComeBacks`: it set the chats' come-backs right (the Designer's of 10-27), or their tries again at a failed woken
+ *   `onStretch`: a chat's work stretch moved, or several did (null). `onComeBacks`: it set the chats' come-backs right (the Designer's of 10-27), or their tries again at a failed woken
  *   turn, read or heard; `onSpaces`: which projects have a Space,
  *   and the Spaces of your own, moved (`spaceFor`); `viewOnly`: the page is a view-only device's, which starts nothing
  *   — no project added, no folder opened, no Space made (p4-view-ui); `openThere`: another machine's chat opened —
@@ -1938,6 +1938,7 @@ export function createSidebar(host, cb, rail = null) {
       else state.stretches.delete(chain);
       if (had) stretchesLeft([chain]);
       now.refresh();
+      cb.onStretch?.(chain);
     }
     // A chat's woken turn that failed, and when Filament tries it again (app/sessions/wake.js), or that wait's end — the
     // try begun, a message of yours, its Stop: its row in Now and under Projects says it.
@@ -2094,7 +2095,10 @@ export function createSidebar(host, cb, rail = null) {
         for (const [chain, s] of state.stretches) if (fresh(chain)) next.set(chain, s);
         state.stretches = next;
         stretchesLeft(had);
-        if (JSON.stringify([...state.stretches].sort()) !== was) now.refresh();
+        if (JSON.stringify([...state.stretches].sort()) !== was) {
+          now.refresh();
+          cb.onStretch?.(null);
+        }
       }
       // And each chat's flows at work (the owner's of 10-28).
       if (Array.isArray(r?.flows)) syncFlows(r.flows);

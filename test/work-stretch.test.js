@@ -323,6 +323,13 @@ describe("Now: the chat's row through its stretch", () => {
     assert.deepEqual(s.going(() => false), [{ chainId: "c1", since: 1_000, waits: { commands: 0, agents: 0, tasks: 0, results: 0, checks: 1, threads: 0 } }]);
     assert.equal(rows({ runs: [ended], stretches: stretch({ checks: 1 }) }).works[0].fact, "waiting for 1 check");
     assert.equal(nowLib.waitWords({ commands: 0, agents: 1, tasks: 0, checks: 2 }, []), "waiting for 1 agent and 2 checks");
+    // Once it runs a command, the row says whose check it is and how far, in the page's words (lib/commands.js `checkFact`).
+    const check = { task: null, command: "npm test", k: 12, n: 51, since: 1_000 };
+    w = W({ checks: 1, check });
+    s.weigh("c1");
+    assert.deepEqual(s.going(() => false)[0].waits?.check, check);
+    assert.equal(nowLib.waitWords({ commands: 0, agents: 0, tasks: 0, checks: 1, check }, []), "checking the finished plan, 12 of 51: npm test");
+    assert.equal(nowLib.waitWords({ commands: 0, agents: 1, tasks: 0, checks: 2, check: { ...check, task: "Fix the parser", k: 1, n: 1 } }, []), "checking “Fix the parser”: npm test · waiting for 1 agent and 1 more check");
     w = W();
     s.settle("c1");
     assert.deepEqual(s.going(() => false), [], "its end, with nothing else, ends the stretch");

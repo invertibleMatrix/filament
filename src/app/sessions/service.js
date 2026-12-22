@@ -679,7 +679,7 @@ export function settingsChangeOfLine(line) {
  *   remoteAtWork?: ((chainId: string) => boolean) | null,
  *   remoteStandIn?: ((chainId: string, read?: { rt?: any, archived?: boolean }) => import("../remote-threads.js").StandIn | null) | null,
  *   wakeEnded?: ((chainId: string, kept: boolean, uncertain?: boolean) => void) | null,
- *   graphChecks?: ((chainId: string) => number) | null,
+ *   graphChecks?: ((chainId: string) => { checks: number, check: import("../agent/graph-runner.js").CheckNow | null }) | null,
  *   goalRound?: ((chainId: string) => void) | null,
  *   roundWaits?: ((chainId: string) => boolean) | null,
  *   roundOver?: ((chainId: string) => void) | null,
@@ -729,7 +729,8 @@ export function settingsChangeOfLine(line) {
  *   `wakeComing`: whether a turn that wakes a chat's agent is on its way — the waker's (wake.js), or its coding agent's
  *   own (AC3-9) —, which keeps its work stretch going (stretch.js); `held: false`, not the waker's while it waits out
  *   the wait a failed turn set, which keeps no stretch. Absent, none is. `graphChecks`: how many of a
- *   chat's task graph's checks Filament runs now, whose verdict wakes its agent — they keep its stretch going too.
+ *   chat's task graph's checks Filament runs now, whose verdict wakes its agent, and what the newest runs — they keep
+ *   its stretch going too.
  *   `remoteAtWork`: whether a thread on another machine is at work there, by its stand-in here, which runs no turn here
  *   (app/remote-threads.js `atWork`): its lead waits on it as on a thread here (`threadsWaited`). Absent, none is.
  *   `remoteStandIn`: such a thread as its pages show it (remote-threads.js `standIn`): `filament threads` lists it with
@@ -1168,7 +1169,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     tasks: (agentTasks?.(chainId) || []).filter((t) => t.background === true).length,
     results: results?.()?.owing?.(chainId) || 0,
     // …its task graph's checks Filament runs, whose verdict wakes its agent (the owner's of 11-06)…
-    checks: graphChecks?.(chainId) || 0,
+    ...(graphChecks?.(chainId) || { checks: 0 }),
     // …the threads it waits on — none once the person stopped it, or archived it —…
     threads: memory.archive ? threadsWaited(chainId, { across: true, above }).length : 0,
     // …or a driving goal's round, owed until its turn takes it, or the turn that goes on where the chat moved (`moveOn`).

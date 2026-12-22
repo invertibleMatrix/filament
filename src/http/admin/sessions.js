@@ -402,8 +402,11 @@ export function sessionRoutes(a) {
     const took = force ? "forced" : "steered";
     const holder = sessionTurns.holder(chain.key);
     // No turn holds it yet: a send whose room Filament makes in a card's place (sessions/service.js `stopSendRoom`)
-    // stops there, its message not sent.
-    if (holder?.window !== "harness") return { holder: null, stopped: sessions?.stopSendRoom?.(chain.id) ? "cancelled" : null, runs: null };
+    // stops there, its message not sent; and so does a check Filament runs for its task graph between two turns.
+    if (holder?.window !== "harness") {
+      const checks = graphs?.stopChecks(chain.id) || 0;
+      return { holder: null, stopped: sessions?.stopSendRoom?.(chain.id) ? "cancelled" : null, runs: null, ...(checks ? { checks } : {}) };
+    }
     // A loop running under the turn's request gets the stop steer: its stop signal cuts what is running (the model
     // call, a command, a foreground sub-agent) and the loop ends the turn `stopped`, in its words, with its work
     // archived. A turn whose request id is not out yet (one not streamed writes its head at its end) is found by its
@@ -863,7 +866,10 @@ export function sessionRoutes(a) {
     ],
     // Who runs a turn in the session now, as its transcript says it (`live`), its turns unread: what a page asks again
     // and again while a chat it shows runs. `?after=<run>`: the turn after that run's too, by its newest request (`next`).
-    ["GET", "/sessions/:id/live-state", guard((r) => send(r.res, 200, native().liveState(r.params.id, { after: r.url.searchParams.get("after") || null })))],
+    ["GET", "/sessions/:id/live-state", guard((r) => {
+      const check = graphs?.checkNow(r.params.id);
+      return send(r.res, 200, { ...native().liveState(r.params.id, { after: r.url.searchParams.get("after") || null }), ...(check ? { check } : {}) });
+    })],
     [
       "GET",
       "/sessions/:id/requests",
@@ -2405,7 +2411,7 @@ export function sessionRoutes(a) {
         // A client's chat is its client's: nothing of the harness's runs or waits there, and its newest turn is its own.
         if (!chain.native) return sendJson(r.res, 200, { ok: true, holder: null, stopped: null });
         const s = stopChat(chain, { force });
-        return sendJson(r.res, 200, { ok: true, holder: s.holder, stopped: s.stopped, ...(s.runs ? { runs: s.runs } : {}) });
+        return sendJson(r.res, 200, { ok: true, holder: s.holder, stopped: s.stopped, ...(s.runs ? { runs: s.runs } : {}), ...(s.checks ? { checks: s.checks } : {}) });
       }),
     ],
     // A change of the chat's model or effort made while its turn runs (the owner's of 12-05: "i should be able to switch

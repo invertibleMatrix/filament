@@ -5263,7 +5263,8 @@ If `agentLoop.roots` excludes the folder, choose a project or add that folder to
 
 **Moving a chat between projects.** While the desktop app runs locally, preview and confirm in the app.
 Run `filament chats show <id>` to see the project and folder. While a turn is running, it also
-shows who is running it, the start time and the model when known.
+shows who is running it, the start time and the model when known. Between turns it shows the check Filament runs for the
+chat's task graph, and `filament chats stop <id>` ends that check.
 
 Right-click the chat or open its **⋯** menu and choose **Move to project…**. You can also drag it
 onto a project heading. Pick a listed project, **No Project**, or **Choose a folder…** to browse in

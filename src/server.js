@@ -2691,7 +2691,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // of 11-11): the waker wakes the chat for it again, a few times.
     wakeEnded: (chainId, kept, uncertain) => wakeEnded(chainId, kept, uncertain),
     // A check Filament runs for a chat's task graph keeps its stretch going: its verdict wakes the agent.
-    graphChecks: (chainId) => graphs.checking(chainId),
+    graphChecks: (chainId) => ({ checks: graphs.checking(chainId), check: graphs.checkNow(chainId) }),
     goalRound: (chainId) => goalRound(chainId),
     roundWaits: (chainId) => roundWaits(chainId),
     roundOver: (chainId) => roundOver(chainId),
@@ -2862,8 +2862,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const id = sessions.offerPlanInTurn(chainId, offer);
       events.publish("turns", { type: "plan-offer", chainId: id, depth: offer.depth, side: offer.side });
     },
-    // A check's end: the chat's work stretch weighs again what keeps it (a check running counts, the owner's of 11-06).
-    onCheckEnd: (chainId) => sessions.stretchCheck(chainId),
+    // A check moved to its next command or ended: the chat's work stretch says what keeps it now (the owner's of 11-06).
+    onCheck: (chainId) => sessions.stretchWeigh(chainId),
     // The watchers hear each task done or blocked, and a turn's tasks marked done (the plan of 11-11).
     onGraphKept: (chainId, was, next) => watchEvents?.graphKept(chainId, was, next),
     // Parallelize tasks for the chat, read at each call (the owner's of 11-09; `parallelFor`): on, the person's consent —

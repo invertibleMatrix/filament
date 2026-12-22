@@ -5175,10 +5175,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * of its own: `signal` cuts it. Not run, and why — the session read-only, a rule of the session's that came since the
    * call gave the check, a folder outside git for a graph completion check. Reviewers can inspect a source copy.
    * @param {string} chainId @param {readonly string[]} commands
-   * @param {{ signal?: AbortSignal, id: string, all?: boolean, reviewer?: boolean, mode?: import("./prompt.js").PermissionMode | null }} o  `mode`: the running turn's, where its request fixed one
+   * @param {{ signal?: AbortSignal, id: string, all?: boolean, reviewer?: boolean, mode?: import("./prompt.js").PermissionMode | null, onStep?: (s: { command: string, k: number, n: number }) => void }} o
+   *   `mode`: the running turn's, where its request fixed one; `onStep`: each command as it starts, of how many
    * @returns {Promise<import("./check.js").CheckOutcome>}
    */
-  const checkFolder = async (chainId, commands, { signal = new AbortController().signal, id, all = false, reviewer = false, mode = null }) => {
+  const checkFolder = async (chainId, commands, { signal = new AbortController().signal, id, all = false, reviewer = false, mode = null, onStep = () => {} }) => {
     const { doc } = settingsOf(chainId);
     if ((mode || permissionMode(doc?.loop?.permissions)) === "read-only") return { ran: false, words: TASK_NOT_CHECKED.readOnly };
     if (ctx?.agentsAsk?.(chainId)) return { ran: false, words: TASK_NOT_CHECKED.agents };
@@ -5209,8 +5210,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const runs = [];
     try {
       let counts = true;
-      for (const command of copy ? (taken?.run ?? list) : []) {
+      const toRun = copy ? (taken?.run ?? list) : [];
+      for (const [i, command] of toRun.entries()) {
         if (signal.aborted) break;
+        onStep({ command, k: i + 1, n: toRun.length });
         const { root } = /** @type {NonNullable<typeof copy>} */ (copy);
         const one = () => runOne(command, root, signal, chainId);
         const r = await runAgain(await one(), one);

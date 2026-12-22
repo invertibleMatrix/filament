@@ -66,6 +66,24 @@ test("the row: its words, its clock moving, and Stop where one command of the ch
   assert.equal(buttonsOf(waitingOnRow({ h: fakeH }).el)[0].classList.contains("hidden"), true, "no stop given: none shown");
 });
 
+// (fails before: yes — the row said "waiting for 1 check" and the page nothing)
+test("a check Filament runs after the turn is said with its command and how far, and Stop ends it", () => {
+  let stopped = 0;
+  const check = { task: null, command: "npm test", k: 12, n: 51, since: NOW - 61_000 };
+  const row = waitingOnRow({ h: fakeH, onStop: () => assert.fail("no command runs"), onStopCheck: () => stopped++ });
+  row.set(/** @type {any} */ (waitingOn(at({ commands: [], check }))), NOW);
+  assert.equal(textOf(row.el), "Not done yet| · checking the finished plan, 12 of 51: npm test · 1m.| |The chat goes on here by itself if a check fails.|Stop");
+  const [stop] = buttonsOf(row.el);
+  assert.equal(stop.classList.contains("hidden"), false);
+  stop.dispatch("click");
+  assert.equal(stopped, 1);
+  const task = waitingOnWords(/** @type {any} */ (waitingOn(at({ commands: [], check: { ...check, task: "Fix the parser", k: 1, n: 1 } }))), NOW);
+  assert.deepEqual([task.what, task.then], ["checking “Fix the parser”: npm test · 1m", "The chat goes on here by itself when it ends."]);
+  row.set(/** @type {any} */ (waitingOn(at({ check }))), NOW);
+  assert.match(textOf(row.el), /checking the finished plan, 12 of 51: npm test · 1m · waiting on npm test · 2m\./);
+  assert.equal(stop.classList.contains("hidden"), true, "a command runs too: the status stops it");
+});
+
 test("the page says it after the last turn, from the status's facts, and takes it away", () => {
   const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
   const paint = app.slice(app.indexOf("function paintStatus("), app.indexOf("function refreshStatus("));

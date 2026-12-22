@@ -22,7 +22,7 @@
 // group, the threads it waits on after its count ("4 threads · waits on 2", `withThreads`).
 import { THREAD_STEPS, callWords, sessionAge, threadOfWords, turnStateWords, workingWords } from "./labels.js";
 import { isGuest, needsYou, rowIcon, sideRow } from "./side.js";
-import { commandsCount, commandsFact, commandsWaited } from "./commands.js";
+import { checkFact, commandsCount, commandsFact, commandsWaited } from "./commands.js";
 import { comeBackFact, idleWakeFact, wakeAgainFact } from "./come-back.js";
 import { onKey, runOn, subagentOn } from "./makers.js";
 
@@ -91,7 +91,7 @@ import { onKey, runOn, subagentOn } from "./makers.js";
  * what keeps it — how many of its commands run, of its agents work for its main agent, of its coding agent's own
  * background tasks run, and of the threads its agent started it waits on (sessions/service.js `threadsWaited`, which
  * the line after its last turn says too).
- * @typedef {{ since: number, waits?: { commands: number, agents: number, tasks: number, checks?: number, threads?: number } | null }} Stretch
+ * @typedef {{ since: number, waits?: { commands: number, agents: number, tasks: number, checks?: number, threads?: number, check?: import("./commands.js").CheckNow | null } | null }} Stretch
  */
 /**
  * A flow at work, as the holders read says it (flow-runner.js `live()`): its chat, running, holding or cut by a restart
@@ -544,13 +544,14 @@ const counted = (n, one, many) => (n > 0 ? `${n} ${n === 1 ? one : many}` : "");
  * it (`Stretch`'s `waits`) — its agents, the threads its agent started, its
  * coding agent's own tasks, its task graph's checks Filament runs (the owner's of 11-06) — and the commands the page
  * holds, the same ones the server counts: "waiting for 2 agents, 2 threads and 1 command: npm test". `none` where none is
- * said — "working": the turn its agent is woken with on its way.
+ * said — "working": the turn its agent is woken with on its way. The check that runs now leads, in its own words.
  * @param {Stretch["waits"]} w @param {readonly import("./commands.js").CommandRow[]} list @param {string} [none]
  */
 export function waitWords(w, list, none = "working") {
-  const what = [counted(Number(w?.agents) || 0, "agent", "agents"), counted(Number(w?.threads) || 0, "thread", "threads"), counted(Number(w?.tasks) || 0, "task", "tasks"), counted(Number(w?.checks) || 0, "check", "checks"), commandsWaited(list)].filter(Boolean);
-  if (!what.length) return none;
-  return `waiting for ${what.length > 1 ? `${what.slice(0, -1).join(", ")} and ${what.at(-1)}` : what[0]}`;
+  const check = w?.check ? checkFact(w.check) : "";
+  const what = [counted(Number(w?.agents) || 0, "agent", "agents"), counted(Number(w?.threads) || 0, "thread", "threads"), counted(Number(w?.tasks) || 0, "task", "tasks"), counted((Number(w?.checks) || 0) - (check ? 1 : 0), check ? "more check" : "check", check ? "more checks" : "checks"), commandsWaited(list)].filter(Boolean);
+  if (!what.length) return check || none;
+  return `${check ? `${check} · ` : ""}waiting for ${what.length > 1 ? `${what.slice(0, -1).join(", ")} and ${what.at(-1)}` : what[0]}`;
 }
 
 /**

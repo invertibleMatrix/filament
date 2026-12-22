@@ -28,6 +28,15 @@ export const commandShort = (c) => {
 /** A running command's name in a line: what its agent said it is for, else the command cut. @param {{ command: string, said?: string }} c */
 export const commandName = (c) => c.said || commandShort(c.command);
 
+/**
+ * A check Filament runs for the chat's task graph between its turns, as the server says it (app/agent/graph-runner.js
+ * `checkNow`): the task it proves, null for the graph just closed; its command now, which of how many, and since when.
+ * @typedef {{ task: string | null, command: string, k: number, n: number, since: number }} CheckNow
+ */
+
+/** The row's words for it and the page's: "checking the finished plan, 12 of 51: npm test". @param {CheckNow} c */
+export const checkFact = (c) => `checking ${c.task ? `“${c.task}”` : "the finished plan"}${c.n > 1 ? `, ${c.k} of ${c.n}` : ""}: ${commandShort(c.command)}`;
+
 /** How long it has run, short: "12s", "4m", "1h 05m". @param {number} ms */
 export const ranWords = (ms) => {
   const s = Math.max(0, Math.round(ms / 1000));

@@ -1052,6 +1052,17 @@ async function readCommands(chat, { tick = false } = {}) {
     setCommands(chainId, r?.commands, { tick });
   } catch {} // the next tick reads again; the feed says each start and end
 }
+/** The person's Stop on a check Filament runs after the turn (conversation/waiting-on.js): the chat's Stop, as nothing else of it runs. */
+async function stopCheck() {
+  const chat = chatOf(state.currentId);
+  if (!chat?.chainId) return;
+  try {
+    const done = await api(`/sessions/${encodeURIComponent(chat.chainId)}/stop`, { method: "POST" });
+    toast(done?.checks ? "Check stopped. Its agent hears it with its next turn." : "The check had ended already.");
+  } catch (e) {
+    toast(errText(e), "err");
+  }
+}
 /**
  * The person's Stop on a running command (E38-D3): asked first, as Pause all is; its agent is told with its next turn.
  * Its row goes as the feed says it ended. @param {string} id @param {string} command
@@ -5274,6 +5285,7 @@ const sidebar = createSidebar(shell.sidebarHost, {
   // The Plan's Still open card reads the chat's commands as they stand (views/plan.js `askedFor`).
   onCommands: () => { const c = chatOf(state.currentId); if (c) paintStatus(c); views.pulse(); },
   onComeBacks: () => { const c = chatOf(state.currentId); if (c) paintStatus(c); },
+  onStretch: (chain) => { const c = chatOf(state.currentId); if (c && (chain == null || String(c.chainId) === chain)) paintStatus(c); },
   // Which projects have a Space moved: the Start's line on its folder's, said again.
   onSpaces: () => transcript.refreshSpace(),
   onToast: (msg, kind) => toast(msg, kind),
@@ -10220,8 +10232,9 @@ function paintStatus(chat) {
     commands: model.commands || [],
     agents: (model.subagents || []).filter((r) => r.status === "running").length,
     comeBack: model.comeBack || null,
+    check: state.stretches.get(String(chat.chainId))?.waits?.check || null,
     stopped: newest?.status === "stopped" || !!newest?.stopped,
-  }) : null, { onStop: (id, command) => void stopCommand(id, command) });
+  }) : null, { onStop: (id, command) => void stopCommand(id, command), onStopCheck: () => void stopCheck() });
   // …and the threads its agent started that it waits on while it rests (the owner's design of 11-30, screen 6): a letter
   // of theirs wakes it.
   transcript.threadsWaiting(chat?.chainId ? threadsWaiting({
