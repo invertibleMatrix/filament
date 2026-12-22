@@ -2491,9 +2491,10 @@ app's own **Notifications** switch, the same choice as **Notifications** in the 
 **Updates.** The installed app looks for a newer Filament a minute after it starts and every six hours after, in the
 public repository its releases are published to (`invertibleMatrix/filament`, electron-builder.yml's `publish`; an
 app up to 0.9.83 looks in the archived `invertibleMatrix/filament-releases`, whose last release, 0.9.91, moves it here). A newer one shows at the sidebar's foot — **Filament *x* is out**, **Update**, **Later** — and in the tray's
-menu; nothing is downloaded until you press **Update**. It downloads while you work, the notice showing how far, and
-is kept only if it matches the SHA-512 its release gives (the release's `latest.yml`, `latest-mac.yml` or
-`latest-linux.yml`): a release without one offers no update. Then the notice says Filament *x* is ready, with
+menu; nothing is downloaded until you press **Update**, which takes the newest release of that moment, however old the
+notice is and however many releases you skipped. It downloads while you work, the notice showing how far, and is kept
+only if it matches the SHA-512 its release gives (the release's `latest.yml`, `latest-mac.yml` or `latest-linux.yml`):
+a release without one offers no update. Then the notice says Filament *x* is ready, with
 **Restart to update**: Filament stops as Quit stops it — asking first while a turn runs — and the update installs and
 starts. On Windows the installer runs silently; on a Mac, Electron's updater checks the new app is signed as this one
 is and swaps it in (an app run from its disk image or Downloads is asked to move to Applications first, as macOS
@@ -9323,11 +9324,11 @@ The composer holds small **instruments**, each a live figure that opens a popove
   each other account of that agent, so your work and your personal sign-ins are both current. An account's **Check
   now** (its ↻ under Settings → Coding agents too) also asks the agent for its models again: a model released since
   shows in the picker, and the open chat's Context popover reads its window again, at once.
-- **Speed** — how fast the model writes, in tokens a second: the same figure the tray shows, the model call in
-  flight's speed over the time it was writing (what it streams, about four characters to a token). Filament measures
-  it as the call streams and the pill hears it about once a second, gliding to each new figure rather than jumping. A
-  tool running, a wait, or a gap longer than 4 s is not writing time. The pill is muted while the model isn't writing
-  and keeps the figure the last reply left until the next one streams.
+- **Speed** — how fast the model writes, in tokens a second, averaged over its last minute of writing: the same
+  figure the tray shows. It is what the provider counted, with the thinking and file contents you don't see, so it
+  moves as each model call ends, gliding to the new figure rather than jumping. A tool running or a wait is not
+  writing time. An agent that gives no counts is measured on the words it streams, about four characters to a token.
+  The pill is muted while the model isn't writing and keeps the figure the last reply left until the next one's.
 - **Cache** (is the prompt cache warm, what it saved, what the next turn will read) and **Spend** (the session's
   dollars, turn by turn). Spend's **Prices** button opens the selected model's Pricing section over the chat. Where
   what the chat sends ahead of its history changed since its last turn — Filament updated, an MCP server connected, a

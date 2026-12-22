@@ -601,6 +601,29 @@ test("Try again reads the release as it stands, and a release pulled while it is
   }
 });
 
+test("Update fetches the newest release, not the one offered hours before; GitHub not reached, the one offered; pulled, none", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-updater-"));
+  const repo = { owner: "o", repo: "r" };
+  const [offered, newer] = [github(), github({ tag: "v0.9.1", assets: ["Filament-0.9.1-setup-x64.exe", "latest.yml"], yml: yml("Filament-0.9.1-setup-x64.exe", sha(EXE)) })];
+  try {
+    for (const [now, ends, version] of /** @type {[typeof fetch, string, string][]} */ ([
+      [newer.fetchImpl, "ready", "0.9.1"],
+      [(url, init) => (String(url).includes("/releases/latest") ? Promise.reject(new Error("offline")) : offered.fetchImpl(url, init)), "ready", "0.9.0"],
+      [github({ tag: "v0.8.1" }).fetchImpl, "none", ""],
+    ])) {
+      let from = offered.fetchImpl;
+      const up = createUpdater({ current: "0.8.1", repo, dir, fetchImpl: (url, init) => from(url, init) });
+      await up.look();
+      assert.equal(up.state.version, "0.9.0");
+      from = now;
+      await up.fetch();
+      assert.deepEqual([up.state.phase, up.state.version, up.ready?.version || ""], [ends, version, version]);
+    }
+  } finally {
+    removeTreeSync(dir);
+  }
+});
+
 // (fails before: yes — the owner's of 11-08, Settings › About's Check now: a look said nothing of what it found, and none
 // ran while the looking was off)
 test("a look says what it found, and one the person asks for looks while the looking is off", async () => {

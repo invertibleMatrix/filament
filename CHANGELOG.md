@@ -38,6 +38,9 @@ Every release's notes on GitHub start with its part of this page.
   you change a setting meanwhile.
 - **Pick a model on the account you want.** The model picker has a tab for each account, and a model picked there runs
   on that account, also in a chat that uses the Fallback order.
+- **The speed gauge tells the truth.** Tokens a second now come from what the provider counted, with the thinking and
+  file contents you don't see, averaged over the last minute of writing. Before, it guessed from the visible words and
+  could show several times the real speed.
 - **Steps read in plain words.** A chat says what each command was for, names the files it touched, and says a failure
   once.
 - **A sub-agent opens beside the chat** when you press its row, instead of unfolding a second copy inside it. Long
@@ -55,6 +58,8 @@ Every release's notes on GitHub start with its part of this page.
   closed in Read-only.
 - **See and stop a check.** When Filament checks a finished plan, the chat says which check runs and for how long, with
   **Stop** beside it.
+- **Update always takes you to the newest Filament.** Pressing **Update** looks again first, so a notice that has been
+  there for hours no longer brings an older version and then asks you to update once more.
 - **Every chat is in the left bar,** fifty of a project at a time, with one menu for a chat in the bar and at its top.
 - **A move waits its turn.** Move a running or linked chat to another project, and Filament moves it as soon as the turn
   ends.

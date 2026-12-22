@@ -243,6 +243,11 @@ export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = f
     state = last?.code === null ? { ...now, desk: { by: last.by } } : now;
     onChange(state);
   };
+  /** The offer goes: its release was pulled, and this build is as new as the newest. */
+  const withdraw = () => {
+    available = null;
+    move({ phase: "none", version: "", page: "", received: 0, size: 0, why: "" });
+  };
   let last = keptJob(jobFile, current);
   const requested = () => last?.code === null ? last.version : undefined;
   /** @param {DeskJob} job */
@@ -273,10 +278,7 @@ export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = f
           // As new as the newest: the download of the update it came by, and one a crash cut, go — and an offer not yet
           // taken, of a release pulled since, is offered no more.
           clearUpdates(dir);
-          if (available) {
-            available = null;
-            move({ phase: "none", version: "", page: "", received: 0, size: 0, why: "" });
-          }
+          if (available) withdraw();
         }
         log(`updates: none to take — ${why}`);
         return newest ? { result: "newest", version: current } : { result: failed ? "failed" : "none", why };
@@ -313,19 +315,26 @@ export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = f
   };
   /** Looks now, joining a look under way; `asked`, the person's, while the looking is off too. @param {boolean} [asked] */
   const look = (asked = false) => (looking ||= once(asked, requested()).finally(() => (looking = null)));
-  /** Fetches the update found — a store's or a page's has nothing to fetch — joining a fetch under way. */
+  /**
+   * Fetches the newest release as it stands now, which the offer, found up to `everyMs` ago, may be behind; the offer
+   * itself where GitHub isn't reached. A store's or a page's has nothing to fetch. Joins a fetch under way.
+   */
   const fetchIt = () =>
     (fetching ||= (async () => {
       let u = available;
       if (!u || !ASSETS[u.kind] || ready?.version === u.version) return;
-      const again = state.phase === "failed";
+      const named = requested();
       let shown = -1;
       move({ phase: "downloading", received: 0, size: u.size, why: "" });
-      // Try again reads the release as it stands: a download that failed its SHA-512 may have met files uploaded again.
-      if (again && repo)
+      if (repo)
         try {
-          const { update } = await lookForUpdate({ current, ...repo, kind, version: requested(), fetchImpl, signal: AbortSignal.timeout(lookMs) });
-          if (update?.version === u.version) u = available = update;
+          const { update, newest } = await lookForUpdate({ current, ...repo, kind, version: named, fetchImpl, signal: AbortSignal.timeout(lookMs) });
+          if (newest) return withdraw();
+          if (update && (!named || update.version === named)) {
+            if (update.version !== u.version) log(`updates: Filament ${update.version} is out since ${u.version} was offered: it is fetched instead`);
+            u = available = update;
+            move({ version: u.version, page: u.page, size: u.size });
+          }
         } catch {}
       log(`updates: fetching Filament ${u.version} (${u.name})`);
       agentsAhead(u);
