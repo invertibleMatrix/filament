@@ -493,11 +493,11 @@ describe("the page's wiring", () => {
     // Send when it's done and Stop and send (the owner's of 11-09): the row each went by goes with it.
     assert.match(composer, /const toQueue = \(by = "click"\) => \{\s+const it = boxMessage\(\{ row: "when-done", by \}\);\s+if \(!it\) return;\s+queue\.push\(it\);\s+ta\.value = "";\s+atts\.clear\(\);/);
     assert.match(composer, /const sendNow = \(\) => \{\s+const it = boxMessage\(\{ row: "stop-and-send", by: "click" \}\);\s+if \(!it\) return;\s+queue\.sendNow\(it\);/);
-    assert.match(composer, /onEdit: \(it\) => \{\s+ta\.value = queuedText\(it\);\s+atts\.restore\(queuedFiles\(it\)\);/, "the box becomes the message");
+    assert.match(composer, /onEdit: \(it\) => \{\s+backInBox\(queuedText\(it\), queuedFiles\(it\), queuedOverrules\(it\)\);/, "the message goes back in the box, whole");
     const drain = composer.slice(composer.indexOf("const drain = (fallback = null) => {"), composer.indexOf("const doneChars = "));
-    assert.match(drain, /const why = \{ said: "", again: true, question: null \};\s+Promise\.resolve\(cb\.onSend\(queuedText\(next\), queuedFiles\(next\), "normal", \{ queued: true, overrules: queuedOverrules\(next\), \.\.\.queuedAnswer\(next\), \.\.\.queuedVia\(next\), \.\.\.\(fallback \? \{ fallback \} : \{\}\), why \}\)\)\.then\(\s*\(ok\) => \{\s+(\/\/[^\n]*\n\s*)*if \(ok === "queue"\) queue\.putBack\(next\);\s+else if \(ok === false\) queue\.refused\(next, why\.said, why\.again, why\.question\);\s+else return;\s+paintQueue\(\);/);
+    assert.match(drain, /const why = \{ said: "", again: true, question: null \};\s+Promise\.resolve\(cb\.onSend\(queuedText\(next\), queuedFiles\(next\), "normal", \{ queued: true, overrules: queuedOverrules\(next\), \.\.\.queuedAnswer\(next\), \.\.\.queuedVia\(next\), \.\.\.\(fallback \? \{ fallback \} : \{\}\), why \}\)\)\.then\(\s*\(ok\) => \{\s+(\/\/[^\n]*\n\s*)*if \(ok === "queue"\) queue\.putBack\(next, from\);\s+else if \(ok === false\) queue\.refused\(next, why\.said, why\.again, why\.question, from\);\s+else return;\s+paintQueue\(\);/);
     // (fails before: yes — the review of s2c, plausible: a send that threw lost the message it had taken off the queue)
-    assert.match(drain, /\(e\) => \{\s+queue\.refused\(next, `It may not have gone [^`]*`, true\);\s+paintQueue\(\);/, "a send that threw: the message waits, paused");
+    assert.match(drain, /\(e\) => \{\s+queue\.refused\(next, `It may not have gone [^`]*`, true, null, from\);\s+paintQueue\(\);/, "a send that threw: the message waits, paused");
   });
 
   // (fails before: yes — a picture attached while a turn ran always waited in the queue for the turn's end: a steer
@@ -594,7 +594,7 @@ describe("the page's wiring", () => {
     // waits or room is made, and where a turn began as the chat was made ready; one is Run on's, the remote desk's s2c: a
     // first message on another machine goes as plain words; one is the chat's own turn, found running, which the
     // transcript's words say. A rejected Goal edit goes back to its draft or waits in the queue until edited.
-    assert.deepEqual([(send.match(/return refuse\(/g) || []).length, (ready.match(/return no\(/g) || []).length], [16, 5]);
+    assert.deepEqual([(send.match(/return refuse\(/g) || []).length, (ready.match(/return no\(/g) || []).length], [16, 6]);
     assert.match(send, /if \(accountUnavailable\) \{\s+const said = "No eligible account\.[^"]+";[\s\S]*?return refuse\(said, false\);/);
     assert.match(send, /if \(goalAsk && marks\.goalRefused\) goalRefused = true;/);
     assert.match(send, /if \(goalRefused\) return refuse\("[^"]+", false, false\);/);
@@ -610,7 +610,7 @@ describe("the page's wiring", () => {
     assert.equal(ready.split("pickProjectFolder()").length, 2, "the modal once: for a folder that is not on this machine");
     assert.match(app, /onSend: \(text, attachments, modifier, o\) => sendMessage\([^\n]*, why: o\?\.why \}\),/);
     assert.ok(!/whyRefused/.test(app + composer), "the composer reads its own send's, never the page's last");
-    assert.match(composer, /onSteer: \(it\) => \{\s+(\/\/[^\n]*\n\s*)*Promise\.resolve\(cb\.onSend\(queuedText\(it\), \[\], "normal", \{ queued: true, overrules: queuedOverrules\(it\), \.\.\.queuedAnswer\(it\), \.\.\.\(live \? \{ via: \{ row: "queue-next-step", by: \/\*\* @type \{const\} \*\/ \("click"\) \} \} : \{\}\) \}\)\)\.then\(\(ok\) => \{\s+if \(ok !== false && ok !== "queue"\) return;\s+queue\.putBack\(it\);\s+paintQueue\(\);/);
+    assert.match(composer, /onSteer: \(it\) => \{\s+(\/\/[^\n]*\n\s*)*const from = queue\.shown\(\);\s+Promise\.resolve\(cb\.onSend\(queuedText\(it\), \[\], "normal", \{ queued: true, overrules: queuedOverrules\(it\), \.\.\.queuedAnswer\(it\), \.\.\.\(live \? \{ via: \{ row: "queue-next-step", by: \/\*\* @type \{const\} \*\/ \("click"\) \} \} : \{\}\) \}\)\)\.then\(\(ok\) => \{\s+if \(ok !== false && ok !== "queue"\) return;\s+queue\.putBack\(it, from\);\s+paintQueue\(\);/);
   });
 
   // (fails before: yes — U4's closing, V4-D192: a queued message the chat's own running turn refused went back into the
@@ -726,8 +726,8 @@ describe("the page's wiring", () => {
     assert.deepEqual([asked.queue.paused, asked.queue.items], [false, ["next"]], "a question keeps it: opening the chat says you were away");
     const live = app.slice(app.indexOf("function followLiveTurn("), app.indexOf("function followLiveTurn(") + 6000);
     assert.match(live, /^function followLiveTurn\(chat, liveInfo, mine = false\) \{/);
-    assert.match(live, /const unshown = chatOf\(state\.currentId\) !== chat;\s+(?:\/\/[^\n]*\n\s+)*requeueHeld\(chat, live, live\.held\.release\(\)\);\s+if \(chatOf\(state\.currentId\) === chat\) composer\.setLive\(false, null, "done"\);\s+try \{ await hydrate\(chat\); \} catch \{\}/);
-    assert.match(live, /if \(mine && unshown\) endedElsewhere\(chat, chat\.paused \? "paused" : endedAs === "error" \|\| endedAs === "stopped" \? endedAs : "done"\);/);
+    assert.match(live, /const unshown = chatOf\(state\.currentId\) !== chat;\s+(?:\/\/[^\n]*\n\s+)*requeueHeld\(chat, live, live\.held\.release\(\)\);\s+if \(chatOf\(state\.currentId\) === chat\) composer\.setLive\(false\);\s+let read = true;\s+try \{ await hydrate\(chat\); \} catch \{ read = false; \}/);
+    assert.match(live, /const endedBy = chat\.paused \? "paused" : endedAs === "error" \|\| endedAs === "stopped" \? endedAs : "done";\s+if \(chatOf\(state\.currentId\) === chat && !chat\.live\) composer\.setLive\(false, null, endedBy\);\s+else if \(mine \|\| !unshown\) endedElsewhere\(chat, endedBy\);/);
     assert.match(app, /toast\("The connection dropped — the turn runs on, and this page follows it again"\);\s+followLiveTurn\(chat, runsOn, true\);/, "this page's own send, followed again");
     assert.match(app, /if \(following && \(!tr\.live\.window \|\| tr\.live\.window === "harness"\)\) followLiveTurn\(chat, tr\.live\);/, "a turn found as a chat is read is no send of this page's: its end pauses as before");
   });

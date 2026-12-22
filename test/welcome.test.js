@@ -2102,7 +2102,7 @@ describe("the welcome tour", () => {
     assert.match(app, /onStep: \(_i, id\) => prefs\.set\("welcomeStep", id\),/);
     // (a start that names its model is a chat of its own: a parked new chat on another model is not taken up — dc29afeb8)
     // (changed with the review of 12-10: the act is done inside `leaving`, which asks a page that holds unsaved work first)
-    assert.match(app, /onExample: \(text, folder\) => void leaving\(\(\) => \{\n\s*if \(!chatOf\(state\.currentId\)\?\.chainId\) \{ pushNextAddress = true; newChat\(\{ cwd: folder, model: newChatModel\(\) \}\); leaveScreen\(\); \}\n\s*composer\.fill\(text\);/, "a chat not sent yet takes the model the tour set");
+    assert.match(app, /onExample: \(text, folder\) => void leaving\(\(\) => \{\n\s*if \(!chatOf\(state\.currentId\)\?\.chainId\) \{ pushNextAddress = true; newChat\(\{ cwd: folder, model: newChatModel\(\) \}\); leaveScreen\(\); \}\n\s*composer\.add\(text\);/, "a chat not sent yet takes the model the tour set");
     assert.match(app, /onStart: \(folder\) => void leaving\(\(\) => \{ pushNextAddress = true; newChat\(\{ cwd: folder, model: newChatModel\(\) \}\); leaveScreen\(\); composer\.focus\?\.\(\); \}\),/);
     // (fails before: yes — a folder picked left the screen under the tour, and the new address closed the tour with it)
     assert.match(app, /pickFolder: \(path\) => \(path \? Promise\.resolve\(path\) : pickProjectFolder\(\)\)\.then\(\(p\) => \{ if \(p\) \{ pushNextAddress = true; newChat\(\{ cwd: p \}\); \} return p \|\| null; \}\),\n\s*folders: \(\) => recentFolders\(\),\n\s*onSettings: \(section\) => \{ location\.hash = routeFor\("settings", \{ section \}\); \},/, "a folder picked leaves no screen while the tour is open");

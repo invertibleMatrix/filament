@@ -261,20 +261,23 @@ export function renderProviders(body, cb = {}, io = {}) {
   function keyRow(u) {
     const part = pages.get(u.id);
     if (part.replacing) {
-      const f = /** @type {any} */ (m("input", { class: "zc-input prov-in prov-key-in", type: "password", placeholder: "Paste the new key", autocomplete: "off", "aria-label": `${nameOf(u)}'s new key` }));
+      // One field for as long as a key is being given: a repaint meanwhile keeps what is typed in it.
+      const fresh = !part.keyField;
+      const f = (part.keyField ??= /** @type {any} */ (m("input", { class: "zc-input prov-in prov-key-in", type: "password", placeholder: "Paste the new key", autocomplete: "off", "aria-label": `${nameOf(u)}'s new key` })));
+      const done = () => Object.assign(part, { replacing: false, keyField: null });
       const save = async () => {
         const v = String(f.value || "").trim();
-        part.replacing = false;
+        done();
         if (!v) return void paint(); // HC-34: an empty field keeps the key it has
         await keep(u, { apiKey: v }, `${nameOf(u)}'s key replaced: Test checks it`);
         paint();
       };
       f.onkeydown = (/** @type {KeyboardEvent} */ e) => {
         if (e.key === "Enter") { e.preventDefault(); void save(); }
-        else if (e.key === "Escape") { e.preventDefault(); part.replacing = false; paint(); }
+        else if (e.key === "Escape") { e.preventDefault(); done(); paint(); }
       };
-      queueMicrotask(() => f.focus?.());
-      return cardRow("Key", "Sealed on this computer. An empty field keeps the key it has.", f, btn(m, "Save", "default", () => void save()), btn(m, "Cancel", "ghost", () => { part.replacing = false; paint(); }));
+      if (fresh) queueMicrotask(() => f.focus?.());
+      return cardRow("Key", "Sealed on this computer. An empty field keeps the key it has.", f, btn(m, "Save", "default", () => void save()), btn(m, "Cancel", "ghost", () => { done(); paint(); }));
     }
     const keyUrl = u.provider?.keyUrl;
     // A key sealed with a secret.key this computer does not have is kept as it is, said so, never as no key.
@@ -616,13 +619,17 @@ export function renderProviders(body, cb = {}, io = {}) {
       m("div", { class: "prov-add-foot" }, footSays, btn(m, "Cancel", "outline", () => d.close()), addBtn));
     const dirty = () => !!F.p && !!(F.key || F.url || Object.values(F.fields).some(Boolean));
     let confirming = false;
+    let closed = false;
     const d = openDialog({
       title: "Add a provider",
       description: AGENTS_LINE,
       glyph: m("span", { class: "prov-tile is-glyph", style: "--tile: var(--color-sys-orange)", "aria-hidden": "true", html: ICONS.cable }),
       body: box,
       wide: true,
-      onClose: () => clearTimeout(timer),
+      onClose: () => {
+        closed = true;
+        clearTimeout(timer);
+      },
       guard: () => {
         if (!dirty()) return true;
         if (!confirming) {
@@ -763,7 +770,10 @@ export function renderProviders(body, cb = {}, io = {}) {
       nameWhy.replaceChildren(F.nameTyped && F.name.trim() ? nameProblem(cfg(), F.name) : "");
     }
 
-    async function probe() {
+    /** The ask on its way, for Add to wait on. @type {Promise<void> | null} */
+    let asked = null;
+    const probe = () => (asked = askModels());
+    async function askModels() {
       clearTimeout(timer);
       if (!F.p || F.p.qoder || !ready()) return;
       const seq = ++F.seq;
@@ -873,10 +883,18 @@ export function renderProviders(body, cb = {}, io = {}) {
         F.error = F.p.custom ? "Type its address: http:// or https://" : "Fill in what its address needs";
         return drawFoot();
       }
-      clearTimeout(timer);
       F.error = "";
       F.adding = true;
       drawFoot();
+      // Its models are listed first: the answer says which stay out of the picker (HC-29).
+      const p = F.p;
+      if (!F.probe && ready()) await (F.asking && asked ? asked : probe());
+      clearTimeout(timer);
+      if (closed || F.p !== p) return;
+      if (!F.probe && ready()) {
+        F.adding = false;
+        return drawFoot();
+      }
       try {
         const up = await state.add({ provider: F.p.custom ? "" : F.p.id, type: typeNow(), plan: F.plan, fields: F.fields, baseUrl: F.p.custom ? urlNow() : "", apiKey: F.key, prefix: F.prefix, name: nameNow(), hiddenModels: hiddenList() });
         d.close(true);

@@ -11,7 +11,7 @@ import { h } from "../lib/dom.js";
 import { fmt } from "../lib/format.js";
 import { FORK_TRANSCRIPT_WORDS } from "../lib/context-words.js";
 import { switchWay } from "../lib/card-picks.js";
-import { api, apiShared, postTurn, newSendId, followRun, setRemotePage, setViewOnlyApi, VIEW_ONLY_REFUSED, whenReadOnly } from "./lib/api.js";
+import { api, apiShared, postTurn, newSendId, noteSendId, followRun, setRemotePage, setViewOnlyApi, VIEW_ONLY_REFUSED, whenReadOnly } from "./lib/api.js";
 import { viewOnlyNow } from "../lib/api.js";
 import { sourceNames } from "../lib/providers.js";
 import { browseFolder, pathExample } from "./lib/folder-browse.js";
@@ -91,6 +91,7 @@ import { renderControlRoom } from "./control-room.js";
 import { renderArtifactView } from "./artifact-view.js";
 import { renderArtifactsPage } from "./artifacts-page.js";
 import { artifactFrame, artifactsPlaced, artifactsPlacedAgain, passArtifactLinks } from "./artifact-frame.js";
+import { artifactsAgain } from "./artifacts-live.js";
 import { openOut } from "./artifact-acts.js";
 import { sessionStartBody, chipStanding, repositoryRefusal } from "./session-start.js";
 import { watchCheckout } from "./lib/worktree-sets.js";
@@ -198,6 +199,8 @@ const letGo = new Map();
  * @type {WeakSet<any>}
  */
 const opening = new WeakSet();
+/** A chat being opened → its transcript's read: true once it landed, false where it did not. @type {WeakMap<any, Promise<boolean>>} */
+const landings = new WeakMap();
 
 /**
  * The moves to another folder this page asked for (the sheet's Move, a row's Move back), by their chat: each its own mark
@@ -330,12 +333,11 @@ const shell = createShell(must("app"), {
     onShowClosedCards: () => {
       if (closedCards.reopen(chatOf(state.currentId)?.chainId)) subagentStore.touch();
     },
-    onRenamed: (title) => {
+    onRenamed: (title, c) => {
       // The chat's own name, which the header and the tab are painted from again (`setTitle`): a send, or a message given
       // back, never brings the old one back.
-      const c = chatOf(state.currentId);
-      if (c) c.title = title;
-      titleEl.textContent = title;
+      c.title = title;
+      if (chatOf(state.currentId) === c) titleEl.textContent = title;
       toast("Chat renamed");
       sidebar.load();
     },
@@ -1239,6 +1241,7 @@ chipActions.cardAnswer = async (id, exchange) => {
 };
 chipActions.askAgain = (id, tag, question) => {
   if (subagentStore.row(id)) return openSubagent(id, { followUp: true });
+  if (composer.draft().trim() || composer.files().length) return void toast("Your message box holds a draft: send or clear it, then ask again");
   composer.fill(`@${tag} ${question}`);
 };
 // Who writes this session's turns, when it is not Filament's own page: a report can be queued only for turns Filament's
@@ -2400,7 +2403,7 @@ function openTour() {
     // A chat not sent yet takes the model the tour set: a new one starts on it, never one set up before the tour.
     onExample: (text, folder) => void leaving(() => {
       if (!chatOf(state.currentId)?.chainId) { pushNextAddress = true; newChat({ cwd: folder, model: newChatModel() }); leaveScreen(); }
-      composer.fill(text);
+      composer.add(text);
       composer.focus?.();
     }),
     onStart: (folder) => void leaving(() => { pushNextAddress = true; newChat({ cwd: folder, model: newChatModel() }); leaveScreen(); composer.focus?.(); }),
@@ -3153,7 +3156,10 @@ const transcript = createTimeline(shell.convFrame, {
   },
   onJustDo: () => void sendOrQueue(JUST_DO_TEXT),
   onApprovePlan: () => void sendOrQueue(PLAN_GO_TEXT),
-  onAmendPlan: () => composer.fill("/plan "),
+  onAmendPlan: () => {
+    const draft = composer.draft().trimStart();
+    composer.fill(/^\/plan\b/.test(draft) ? draft : `/plan ${draft}`);
+  },
   // A chat the memory note names, as the sessions list holds it: its summary is the list's, never the record's.
   sessionRow: (id) => (state.sessions || []).find((/** @type {any} */ s) => s.id === id) || null,
   onAddLine: (line) => addLine(line),
@@ -3178,7 +3184,7 @@ const transcript = createTimeline(shell.convFrame, {
     chat.heldPerm = typeof perm === "string" && perm ? perm : null;
     showStanding(chat);
   },
-  onQuote: (text, kind) => composer.fill(`> ${kind}: ${text}\n\n`),
+  onQuote: (text, kind) => composer.add(`> ${kind}: ${text}\n\n`, { select: false }),
   // A visual's button, and its failure's Tell the agent (HarnessV4_Visuals_Plan VS-D7, VS-D8): the words go into the
   // message box, under what is there; only the person sends.
   onVisualAsk: (text) => composer.add(text),
@@ -6843,8 +6849,17 @@ function runKnown(chat, live, run) {
   live.unfollowed = false;
   if (chat.live === live && chatOf(state.currentId) === chat) {
     composer.setLive(true, liveRun(live));
+    paintStop(chat);
     composer.setRunWindow(live.window || null);
   }
+}
+
+/** The Stop button of a turn already asked to stop, and Force stop once it is offered: the box forgets both when it shows a chat anew. @param {any} chat */
+function paintStop(chat) {
+  const live = chat.live;
+  if (!live?.stopSent) return;
+  composer.setStopping(true, !!chat.compactAfter);
+  if (live.forceOffered && !live.forceSent) composer.offerForce(true);
 }
 
 /**
@@ -6883,10 +6898,10 @@ function agentUnheard(chat, live, e) {
   const said = list.length === 1 ? "The turn ended before the agent took your message — it goes out as the next one" : `The turn ended before the agent took ${list.length} messages — they go out next, in order`;
   // The turn each starts says it is a note sent again, which nobody pressed for (`via`, the owner's of 11-09): its first
   // send's row is on the run's `steer` event already.
-  const via = { row: "unread-note", by: /** @type {const} */ ("auto") };
+  const via = (/** @type {any} */ s) => ({ row: "unread-note", by: /** @type {const} */ ("auto"), ...(live.runId ? { send: noteSendId(live.runId, s.id) } : {}) });
   // Its pictures go with it (HarnessV4_Tasks C22).
-  if (!list.some((/** @type {any} */ s) => s.files?.length)) return unheardNext(chat, list.map((/** @type {any} */ s) => ({ text: s.text, files: [], via })), said);
-  void Promise.all(list.map(steerFiles)).then((files) => unheardNext(chat, list.map((/** @type {any} */ s, i) => ({ text: s.text, files: files[i], via })), said));
+  if (!list.some((/** @type {any} */ s) => s.files?.length)) return unheardNext(chat, list.map((/** @type {any} */ s) => ({ text: s.text, files: [], via: via(s) })), said);
+  void Promise.all(list.map(steerFiles)).then((files) => unheardNext(chat, list.map((/** @type {any} */ s, i) => ({ text: s.text, files: files[i], via: via(s) })), said));
 }
 
 /**
@@ -7078,14 +7093,18 @@ function followLiveTurn(chat, liveInfo, mine = false) {
     // The read a turn's end owes (`hydrateAfterSend`: its reply drawn from the transcript's copy, the feed came back
     // meanwhile) is the one below, asked once the turn is over.
     chat.hydrateAfterSend = false;
-    // Where it ends: shown, the composer hears it; else its own queue does, once the transcript says how it ended.
+    // Where it ends: shown, the composer hears it; else its own queue does. Once the transcript says how it ended: a
+    // stopped turn's queue waits for Continue.
     const unshown = chatOf(state.currentId) !== chat;
     // A message still held never met a run that could read it: it goes out as the next one (decision 2).
     requeueHeld(chat, live, live.held.release());
-    if (chatOf(state.currentId) === chat) composer.setLive(false, null, "done");
-    try { await hydrate(chat); } catch {}
-    const endedAs = turnNumbered(chat.turns, turn.n)?.status;
-    if (mine && unshown) endedElsewhere(chat, chat.paused ? "paused" : endedAs === "error" || endedAs === "stopped" ? endedAs : "done");
+    if (chatOf(state.currentId) === chat) composer.setLive(false);
+    let read = true;
+    try { await hydrate(chat); } catch { read = false; }
+    const endedAs = read ? turnNumbered(chat.turns, turn.n)?.status : live.stopSent ? "stopped" : "done";
+    const endedBy = chat.paused ? "paused" : endedAs === "error" || endedAs === "stopped" ? endedAs : "done";
+    if (chatOf(state.currentId) === chat && !chat.live) composer.setLive(false, null, endedBy);
+    else if (mine || !unshown) endedElsewhere(chat, endedBy);
     // The transcript says what the turn was: Filament's own answer to a command keeps the speed of the reply before it.
     settleSpeed(chat, live, !newestOnRecord(chat.turns)?.command);
     // A turn its agent began by itself (HarnessV3-ACP AC3-9) is no tab's send: the tab that writes the session says
@@ -7122,6 +7141,7 @@ function followLiveTurn(chat, liveInfo, mine = false) {
     /** @param {any} e */
     const onEvent = (e) => {
       live.watch?.heard();
+      if (e?.type === "speed") return meterHears(chat, live, e); // of the moment alone: the turn keeps none
       const newest = live.events[live.events.length - 1];
       if (e?.n != null && newest?.n != null && e.n <= newest.n) return; // a follow again overlaps the last one's tail
       live.events.push(e);
@@ -7886,6 +7906,7 @@ function selectChat(id, opts = {}) {
   if (!again && !chat.live && !(chat.roomWait && compactingBetween(chat)) && !(chat.moveWait && movingBetween(chat))) openedIdle(queueOf(chat));
   composer.setQueue(queueOf(chat));
   composer.setLive(!!chat.live, liveRun(chat.live));
+  paintStop(chat);
   // The meter and the speed gauge are the shown chat's: a turn running here shows its own figures as they stand now,
   // never the chat shown before (AC3-5).
   paintMeter(chat);
@@ -8129,8 +8150,10 @@ async function openSession(s, opts = {}) {
   });
   opening.add(chat);
   selectChat(chat.id);
+  const read = hydrate(chat);
+  landings.set(chat, read.then(() => true, () => false));
   try {
-    await hydrate(chat);
+    await read;
   } catch (e) {
     // A session that does not exist is said, not swallowed. Its chat goes; an empty one takes its place only while it is
     // the chat on screen — a person who went on to another while it was read stays where they went.
@@ -8141,6 +8164,7 @@ async function openSession(s, opts = {}) {
       if (shown) newChat();
     } else toast(`The chat's transcript could not be loaded (${errText(e)}): use Reload session before sending`, "err");
   }
+  landings.delete(chat);
   opening.delete(chat);
   // What waited for the transcript goes now, for the chat still shown; one switched away from reads it when shown again.
   if (chatOf(state.currentId) === chat) {
@@ -8440,6 +8464,16 @@ const refuserOf = (why) => /** @param {string} words @param {boolean} [shown] @p
 };
 
 /**
+ * Waits for a chat being opened to have its transcript, and with it its own model: until then the box shows that of the
+ * chat before. "unread" where the read failed, "away" where another chat is shown by then.
+ * Null at once for a chat that is read already.
+ * @param {any} chat @returns {Promise<"unread" | "away" | null> | null}
+ */
+function whenLanded(chat) {
+  return landings.get(chat)?.then((read) => (!read ? "unread" : chatOf(state.currentId) === chat ? null : "away")) ?? null;
+}
+
+/**
  * A chat made ready for a message: a model that can answer, the project's folder, and the session itself — made here
  * when the message is the chat's first. Answers the chat that takes the message and its model; null once it has said
  * why not (`refuse`). A chat with no session — none being made for it either — and no turn of its own takes the folder
@@ -8458,6 +8492,10 @@ async function readySession(chat, { title = "", opens = false, why = noRefusal()
     refuse(words, shown);
     return null;
   };
+  const landing = whenLanded(chat);
+  const landed = landing && (await landing);
+  if (landed === "unread") return no("The chat could not be read: use Reload session, then send again");
+  if (landed === "away") return readyAway(chat, why);
   // The model before the folder (HarnessV3-Launch LD-D4): a send no model can take is said at once, not after the
   // folder's modal. The folder never changes the model: a new task the header's folder starts keeps the same one.
   const model = composer.modelName() || chat.model || lastModel();
@@ -8797,7 +8835,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
     ...(brief ? { by: "thread", brief: brief.view || { from: null, title: "", text: "" }, briefBlock: brief.block } : {}),
     // The send's own name, which the turn it begins or goes on in keeps: a read knows the turn by it where the reply's
     // head never came (`servedAs`).
-    sendId: newSendId(),
+    sendId: via?.send || newSendId(),
     attachments: attachments.map((a) => ({ name: a.name, size: a.size, kind: a.kind })),
     // What went with the words, whole: a way on sends it again with them (`againOf`).
     sent: [...attachments],
@@ -8889,6 +8927,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   /** One of the turn's run events — carried by the reply itself (R3), or from a follow of the run. @param {any} e */
   const onRunEvent = (e) => {
     live.watch?.heard();
+    if (e?.type === "speed") return meterHears(chat, live, e); // of the moment alone: the turn keeps none
     const newest = live.events[live.events.length - 1];
     if (e?.n != null && newest?.n != null && e.n <= newest.n) return; // a follow that overlaps what the reply carried
     live.events.push(e);
@@ -9006,6 +9045,8 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   let ownTurn = null;
   /** An outside client's chat refused this send: its 409's words, and the fork that goes on from it. @type {any} */
   let clientsOwn = null;
+  /** Another window of the chat sent this unread message on already. */
+  let sentBefore = false;
   let accountUnavailable = false;
   let fallbackQuestion;
   let goalRefused = false;
@@ -9098,6 +9139,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
           if (marks.shellWake) turn.shellWake = marks.shellWake;
           if (marks.shellIdle) turn.shellIdle = marks.shellIdle;
           if (marks.shellCancel) turn.shellCancel = marks.shellCancel;
+          if (marks.shellNote) turn.shellNote = marks.shellNote;
           transcript.drawDelivered(turn);
         }
         if (marks.settingsHash) applySessionView(chat, { settings: { hash: marks.settingsHash } });
@@ -9133,6 +9175,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
       fallbackQuestion = r.reply.errorBody.fallbackQuestion;
       accountUnavailable = true;
     }
+    else if (r.reply?.httpStatus === 409 && r.reply.errorBody?.sent === true) sentBefore = true;
     else if (r.reply?.httpStatus === 409 && r.reply.errorBody?.client === true) clientsOwn = r.reply.errorBody;
     // The harness's own turn holds it: this page had lost its own running turn (a reload before the turn's message
     // landed — its agent compacting first, minutes at a time). Not a queue's row, whose guess of the next turn's number
@@ -9245,6 +9288,16 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
     if (opening.has(chat)) noteUnseenTurn(chat, null, Date.now());
     else followElsewhere(chat);
     return refuse("A turn was already running in this chat", false);
+  }
+  // Its message is on record from another window: the row this one drew goes, and the page reads the turn that has it.
+  if (sentBefore) {
+    letLiveGo("Another window of this chat sent it already");
+    chat.turns = [...chat.turns.filter((t) => t !== turn), ...(gaveWay ? [gaveWay] : [])];
+    if (chatOf(state.currentId) === chat) drawChat(chat);
+    if (chatOf(state.currentId) === chat) composer.setLive(false, null, "done");
+    else endedElsewhere(chat, "done");
+    void followElsewhere(chat);
+    return true;
   }
   // An outside client's chat refused the send: the row the send drew goes — nothing of it is on record — and the message
   // goes back where it came from. Where the chat has a finished turn, the fork the server names is offered at it, the
@@ -9643,6 +9696,7 @@ function offerForceLater(chat, live) {
   clearTimeout(live.forceTimer);
   live.forceTimer = setTimeout(() => {
     if (chat.live !== live || live.forceSent) return;
+    live.forceOffered = true;
     if (chatOf(state.currentId) === chat) composer.offerForce(true);
   }, FORCE_OFFER_MS);
 }
@@ -10801,7 +10855,7 @@ async function boot() {
   onBus((msg) => {
     if (msg?.type === "config-changed") void artifactsPlacedAgain();
     else if (msg?.type === "hello") {
-      if (artifactsHello) void artifactsPlacedAgain();
+      if (artifactsHello) void artifactsPlacedAgain().then(artifactsAgain);
       artifactsHello = true;
     }
   });

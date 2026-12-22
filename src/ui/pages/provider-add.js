@@ -48,7 +48,7 @@ export function providerAdd(o = {}) {
       search, grid);
   };
   const start = (/** @type {any} */ p) => {
-    Object.assign(F, { step: "connect", entry: p.id, plan: p.plans[0].id, key: "", fields: {}, adv: {}, headers: [], prefix: freePrefix(state.config, p.prefix), prefixTyped: false, probe: null, seq: (F.seq || 0) + 1, off: new Set(), otherOn: new Set(), famQ: "" });
+    Object.assign(F, { step: "connect", entry: p.id, plan: p.plans[0].id, key: "", fields: {}, adv: {}, headers: [], prefix: freePrefix(state.config, p.prefix), prefixTyped: false, probe: null, asked: null, seq: (F.seq || 0) + 1, off: new Set(), otherOn: new Set(), famQ: "" });
     draw();
   };
 
@@ -97,18 +97,27 @@ export function providerAdd(o = {}) {
       if (!p.keyless && !p.custom && !F.key) { F.probe = null; setStatus("wait", "Paste the key to connect."); drawModels(); return drawAdd(); }
       const seq = ++F.seq;
       F.probe = null;
+      const asked = F.prefix || p.prefix || "provider";
       setStatus("busy", `Asking ${p.custom ? url : p.name} for its models…`);
       drawModels(); drawAdd();
       /** @type {any} */
       let r;
       try {
-        r = await api("/providers/probe", { method: "POST", body: { upstream: draft(), prefix: F.prefix || p.prefix || "provider", provider: p.custom ? "" : p.id } });
+        r = await api("/providers/probe", { method: "POST", body: { upstream: draft(), prefix: asked, provider: p.custom ? "" : p.id } });
       } catch (/** @type {any} */ e) {
         r = { ok: false, status: 0, error: e.message, sample: "" };
       }
       if (seq !== F.seq) return; // a newer ask began: this answer is old
       F.probe = r;
-      if (r.ok) { F.off = new Set(p.pickNone ? (r.families || []).map((/** @type {any} */ f) => f.id) : []); F.otherOn = new Set(); }
+      if (r.ok) {
+        // The same address asked again, under another prefix or key, keeps the ticks made: a model's name says which it is.
+        const bare = (/** @type {string} */ id) => (id.startsWith(`${asked}/`) ? id.slice(asked.length + 1) : id);
+        const ids = (r.families || []).map((/** @type {any} */ f) => f.id);
+        const had = F.asked?.url === url ? F.asked : null;
+        F.off = new Set(ids.filter((/** @type {string} */ id) => (had?.names.has(bare(id)) ? had.off().has(bare(id)) : p.pickNone)));
+        F.otherOn = new Set((r.other || []).filter((/** @type {string} */ n) => had && F.otherOn.has(n)));
+        F.asked = { url, names: new Set(ids.map(bare)), off: () => new Set([...F.off].map(bare)) };
+      }
       const n = (r.models || []).length;
       if (r.ok) setStatus("ok", h("b", {}, `${n} model${n === 1 ? "" : "s"}`), (r.other || []).length ? ` (${r.other.length} not for chat)` : "", h("span", { class: "muted" }, ` · ${fmt.ms(r.ms)}`));
       else {

@@ -11,7 +11,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CALL_CUT, exchangeOfRun, workOfRun } from "../src/core/run-work.js";
-import { LEFT_OPEN, keepCutTurns } from "../src/app/sessions/cut-turns.js";
+import { LEFT_OPEN, keepCutTurns, tellUnreadNotes } from "../src/app/sessions/cut-turns.js";
+import { peekShellExits, wakeDue } from "../src/adapters/tools/hands.js";
+import { alignEvents, steerWords } from "../src/ui/harness/lib/labels.js";
 import { CUT_OFF_LINE, modelTurnsOf, renderTurn, trajectoryProblem } from "../src/app/sessions/shapes.js";
 import { agentHeld } from "../src/app/sessions/agent-line.js";
 import { compactionBases } from "../src/app/sessions/compaction.js";
@@ -92,7 +94,7 @@ describe("a turn's work as its run log holds it (core/run-work.js)", () => {
   test("the work alternates and every call is answered, whatever the log holds: rounds of words alone join, an empty log gives none", () => {
     const words = workOfRun([ev("round-start", { round: 1 }, 5), ev("round-text", { round: 1, text: "Thinking it over." }, 6), ev("round-start", { round: 2 }, 7), ev("round-text", { round: 2, text: "Still thinking." }, 8)]);
     assert.deepEqual(words.work, [{ role: "assistant", content: [{ type: "text", text: "Thinking it over." }, { type: "text", text: "Still thinking." }] }]);
-    assert.deepEqual(workOfRun([]), { work: [], rounds: 0, tools: 0, held: null });
+    assert.deepEqual(workOfRun([]), { work: [], rounds: 0, tools: 0, held: null, unread: [] });
     // A note read before the first round is the person's words in front of it: round 0 is no round of the model's.
     const early = workOfRun([ev("steer", { id: "s1", kind: "note", text: "start with the tests" }), ev("steer-read", { ids: ["s1"] }), ev("round-start", { round: 1 }), ev("round-text", { round: 1, text: "On it." })]);
     assert.deepEqual([early.work.map((m) => m.role), early.rounds], [["user", "assistant"], 1]);
@@ -242,6 +244,41 @@ describe("at start: the turns the last process left running (app/sessions/cut-tu
     });
     assert.deepEqual(await keepCutTurns({ runs: none.runs, archive: null }), { kept: 0, closed: 1 }, "no archive: nothing to keep, the run still ends");
     await none.runs.close();
+  });
+
+  // (fails before: yes — a message typed into a turn Filament died in reached no agent, and its bubble said only that the
+  // run ended before reading it)
+  test("what the person typed into it and it never read is told with the chat's next turn, waking nothing; what another sent, was read, taken back or held for a switch is not", async () => {
+    const note = (/** @type {string} */ id, /** @type {string} */ text, o = {}) => ev("steer", { id, kind: "note", text, from: "harness", ...o });
+    const { a, chain, runs } = await crashed((arch, c, log, bus) => {
+      running(arch, c, "r-notes", "turn 2: refactor the parser");
+      log.startRun({ id: "r-notes", kind: "coding-agent", meta: { engine: "acp", upstream: "ag", model: "fake", chain: c } });
+      publish(bus, "r-notes", [
+        ev("round-start", { round: 1 }),
+        note("read", "it read this"), ev("steer-read", { ids: ["read"], kinds: ["note"] }),
+        note("back", "taken back"), ev("steer-drop", { ids: ["back"] }),
+        note("other", "a watcher's word", { from: "watcher" }),
+        note("held", "for the other model"), ev("steer-target", { ids: ["held"], destination: { id: "x", name: "X" } }),
+        note("edited", "first words"), ev("steer-edit", { id: "edited", text: "skip the lexer" }),
+        note("handed", "use tabs", { images: [{ name: "tabs.png", mediaType: "image/png", bytes: 9 }] }), ev("steer-sent", { ids: ["handed"] }),
+      ]);
+    });
+    /** @type {any[]} */
+    const kept = [];
+    assert.deepEqual(await keepCutTurns({ runs, archive: a, onKept: (k) => kept.push(k) }), { kept: 1, closed: 1 });
+    assert.equal(tellUnreadNotes(kept), 2);
+    const owner = { session: chain, agent: null };
+    const told = peekShellExits(owner);
+    assert.deepEqual(told.map((x) => [x.id, x.kind]), [["r-notes:edited", "note"], ["r-notes:handed", "note"]]);
+    assert.match(told[0].text, /^\[Filament: the person sent this message while your last turn ran, .* you did not get it\. Their words:\]\nskip the lexer$/);
+    assert.match(told[1].text, /you may have it already\. Its pictures \(tabs\.png\) are not here.*\]\nuse tabs$/);
+    assert.equal(wakeDue(chain), false, "it starts no turn by itself");
+    const steers = alignEvents(runs.events("r-notes")?.events || []).steers;
+    const said = Object.fromEntries([...steers.values()].map((/** @type {any} */ s) => [s.id, steerWords(s, { settled: true }).state]));
+    assert.equal(said.edited, "Filament stopped before the agent read this — it goes with this chat's next turn");
+    assert.equal(said.handed, said.edited);
+    assert.notEqual(said.held, said.edited);
+    await runs.close();
   });
 
   test("a turn whose work could not be written keeps its run open, said in the log: the next start tries again", async () => {

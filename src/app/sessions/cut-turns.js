@@ -7,6 +7,8 @@
 // mark, then has its end written, so a later start finds nothing to do. Where its coding agent compacted its own
 // context in it, the copy follows that as at any end of the turn (sessions/agent-copy.js `followOwnCompaction`).
 import { newestCompaction, workOfRun } from "../../core/run-work.js";
+import { typedByDeveloper } from "../../services/runs.js";
+import { tellLater } from "../../adapters/tools/hands.js";
 import { followOwnCompaction } from "./agent-copy.js";
 
 /** How a run the last process left open ends: a turn's here, a sub-agent's in server.js. */
@@ -66,25 +68,28 @@ export async function keepCutTurns({ runs, archive, log = () => {}, onKept = nul
   for (const kind of TURN_RUNS)
     for (const o of await runs.openOnDisk(kind)) {
       if (stop()) return { kept, closed };
+      /** @type {string[] | undefined} */
+      let rides;
       try {
         const k = archive ? keep(runs, archive, o) : null;
         if (k) {
           kept++;
+          rides = k.unread?.map((n) => n.id);
           onKept?.(k);
         }
       } catch (e) {
         log("warn", `sessions: the work of the turn a restart cut off (run ${o.id}) could not be kept: ${/** @type {any} */ (e)?.message || e}`);
         continue;
       }
-      if (await runs.closeOnDisk(o.id, { status: "aborted", summary: { error: LEFT_OPEN } })) closed++;
+      if (await runs.closeOnDisk(o.id, { status: "aborted", summary: { error: LEFT_OPEN, ...(rides?.length ? { notesRide: rides } : {}) } })) closed++;
     }
   return { kept, closed };
 }
 
 /**
  * A turn given its work: its chat, its row, and the calls its run's log shows (a resumed turn cut again before it ran
- * one does not go on a second time, resume-cut.js).
- * @typedef {{ chainId: string, turnId: number, run: string, tools: number }} KeptTurn
+ * one does not go on a second time, resume-cut.js). `unread`: what the person typed into it that it never read.
+ * @typedef {{ chainId: string, turnId: number, run: string, tools: number, unread?: import("../../core/run-work.js").LoggedNote[] }} KeptTurn
  */
 
 /**
@@ -118,5 +123,26 @@ function keep(runs, archive, o) {
     followOwnCompaction({ archive, chainId: String(o.meta?.chain ?? ""), turnId, by, upstream: o.meta?.upstream ? String(o.meta.upstream) : null, ...(whole ? {} : { pointer: true }), session: own.session ?? null, compacted: { summary: whole ? own.summary : "", cutAfter: own.cutAfter ?? null, ...(own.compactionId ? { compactionId: own.compactionId } : {}) } });
     if (!whole) archive.mergeTurnMeta(turnId, { ownCompaction: { by, left: "unsaid", cutAfter: own.cutAfter ?? null } });
   }
-  return { chainId: String(o.meta?.chain ?? ""), turnId, run: o.id, tools: w.tools };
+  // One held for another model, or returned, is the person's to send again (the page says so on it).
+  const unread = w.unread.filter((n) => typedByDeveloper(n) && !n.held);
+  return { chainId: String(o.meta?.chain ?? ""), turnId, run: o.id, tools: w.tools, ...(unread.length ? { unread } : {}) };
+}
+
+/**
+ * Tell each cut turn's chat, with its next turn and never woken for it, what the person typed into the turn that its
+ * agent never read. Called once the chats have what they were owed (sessions/owed-wakes.js), which keeps it for a
+ * later start too. → how many messages
+ * @param {readonly KeptTurn[]} kept
+ */
+export function tellUnreadNotes(kept) {
+  let n = 0;
+  for (const k of kept)
+    for (const note of k.unread || []) {
+      const had = note.handed ? "you may have it already" : "you did not get it";
+      const pictures = note.pictures?.length ? ` Its pictures (${note.pictures.join(", ")}) are not here: ask for them if you need them.` : "";
+      const text = `[Filament: the person sent this message while your last turn ran, and Filament stopped before you answered it — ${had}.${pictures} Their words:]\n${note.text}`;
+      tellLater({ session: k.chainId, agent: null }, { id: `${k.run}:${note.id}`, command: "", code: null, kind: "note", text }, { wake: false, capped: false });
+      n++;
+    }
+  return n;
 }

@@ -94,9 +94,9 @@ test("a place's reads are served from its whole where no link outside a span cha
   const c7 = snap(dir, { "a.txt": lines(7), "keep.txt": "k3\n" });
   const ran = [
     row(dir, { round: 1, before: c0, after: c1, own: ["a.txt"] }),
-    row(dir, { round: 5, before: c4, after: c5, command: true }),
+    row(dir, { round: 5, before: c4, after: c5, own: ["a.txt"], command: true }),
     row(dir, { round: 6, before: c5, after: c6, command: true }),
-    row(dir, { round: 7, before: c6, after: c7, command: true }),
+    row(dir, { round: 7, before: c6, after: c7, own: ["a.txt"], command: true }),
   ];
   const { today, walk } = await both(ran, { alone: null });
   assert.equal(walk?.skipped, 1, "round 5 changed a.txt alone, its agent's own");

@@ -832,6 +832,7 @@ export function transcriptTurns(transcript, was = null) {
       ...(Number(t.shellWake) > 0 ? { shellWake: Number(t.shellWake) } : {}),
       ...(Number(t.shellIdle) > 0 ? { shellIdle: Number(t.shellIdle) } : {}),
       ...(Number(t.shellCancel) > 0 ? { shellCancel: Number(t.shellCancel) } : {}),
+      ...(Number(t.shellNote) > 0 ? { shellNote: Number(t.shellNote) } : {}),
       // A rewind's line rode with it (the Designer's rewind in place): said as word of your rewind.
       ...(t.rewindNote === true ? { rewindNote: true } : {}),
       // …and the line on why the goal's drive halted (core/goal-drive.js `haltLine`): said as word of why it halted.

@@ -456,8 +456,10 @@ export function upstreamRoutes(a) {
         next.sessions.fallbackOrder = order;
         const errors = fallbackOrderErrors(next);
         if (errors.length) return sendJson(r.res, 400, { error: errors.join(" "), errors });
+        // A row that cannot run now and stood in the order before stays the person's to move or take out.
+        const stood = new Set((cfg.sessions.fallbackOrder?.rows || []).map((/** @type {any} */ x) => `${x.upstream}\n${x.model ?? ""}`));
         for (const row of order.rows) {
-          const reason = rowProblem(cfg, row);
+          const reason = stood.has(`${row.upstream}\n${row.model ?? ""}`) ? null : rowProblem(cfg, row);
           if (reason) return sendJson(r.res, 400, { error: `${row.upstream} · ${reason}` });
         }
         try {
@@ -719,7 +721,11 @@ export function upstreamRoutes(a) {
         try {
           const rr = await qoder.pollDeviceLogin(pend);
           if (rr.status !== "ok") return sendJson(res, 200, { status: "pending" });
-          const info = await qoder.fetchUserInfo(rr.accessToken, pend.region);
+          // The sign-in is done by here, and its token given once: the name beside it can miss.
+          const info = await qoder.fetchUserInfo(rr.accessToken, pend.region).catch((/** @type {any} */ e) => {
+            if (!rr.userId) throw e;
+            return /** @type {any} */ ({});
+          });
           const u = (config.get().upstreams || []).find((x) => x.id === pend.upstreamId);
           if (!u) return sendJson(res, 404, { error: "upstream disappeared" });
           u.qoder = {

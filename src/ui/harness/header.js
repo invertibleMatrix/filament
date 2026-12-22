@@ -32,7 +32,7 @@ import { chatMenuItems, worktreeItem } from "./lib/chat-menu.js";
 const DOUBLE_PRESS_MS = 240;
 
 /**
- * @param {{ onFork: () => void, onReload: () => void, onRenamed: (title: string) => void, onArchived: () => void,
+ * @param {{ onFork: () => void, onReload: () => void, onRenamed: (title: string, chat: any) => void, onArchived: () => void,
  *   onToast: (msg: string, kind?: string) => void, getChat: () => any, onOpenChanges?: () => void, onPlace?: () => void,
  *   onMove?: () => void, closedCards?: () => number, onShowClosedCards?: () => void, platform?: () => string,
  *   onOpenFolder?: (path: string) => void, onWelcome?: () => void, viewOnly?: () => boolean,
@@ -110,12 +110,14 @@ export function createHeader(cb) {
     e.preventDefault();
     chatMenu();
   });
-  let editing = false;
+  /** Ends the rename under way, saving it to the chat it was begun on. @type {(() => void) | null} */
+  let editing = null;
   function rename() {
     // A double press on the title renames — never on a view-only device's page.
     if (editing || !chat?.chainId || cb.viewOnly?.()) return;
-    editing = true;
-    const input = h("input", { class: "c-title-edit zc-input", type: "text", value: chatTitleText(), placeholder: "the chat's name" });
+    const mine = chat;
+    const before = chatTitleText();
+    const input = h("input", { class: "c-title-edit zc-input", type: "text", value: before, placeholder: "the chat's name" });
     titleBtn.replaceWith(input);
     input.focus();
     input.select();
@@ -125,16 +127,17 @@ export function createHeader(cb) {
       if (finished) return;
       finished = true;
       const title = input.value.trim();
-      editing = false;
+      editing = null;
       input.replaceWith(titleBtn);
-      if (!commit || !title || title === chatTitleText()) return;
+      if (!commit || !title || title === before) return;
       try {
-        await api(`/sessions/${encodeURIComponent(chat.chainId)}/settings`, { method: "PATCH", body: { patch: { display: { title } } } });
-        cb.onRenamed(title);
+        await api(`/sessions/${encodeURIComponent(mine.chainId)}/settings`, { method: "PATCH", body: { patch: { display: { title } } } });
+        cb.onRenamed(title, mine);
       } catch (e) {
         cb.onToast(String(/** @type {any} */ (e)?.message || e), "err");
       }
     };
+    editing = () => void done(true);
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); done(true); }
       else if (e.key === "Escape") { e.preventDefault(); done(false); }
@@ -605,6 +608,7 @@ export function createHeader(cb) {
   let shownCwd = "";
   /** The chat moved: title, stats, the chips. @param {any} c */
   function setChat(c) {
+    if (c !== chat) editing?.();
     const was = chat;
     const wasCwd = shownCwd;
     chat = c;

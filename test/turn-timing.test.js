@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { noteSendId } from "../src/ui/harness/lib/api.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { turnClock } from "../src/app/sessions/service.js";
@@ -102,6 +103,17 @@ describe("a turn's record carries its timing", () => {
     assert.equal(await via({}), null, "a message typed between turns: none");
     for (const head of ["row=Next-Step; by=key", "row=next-step; by=mouse", "row=next-step;by=key", "by=key; row=next-step", `row=${"a".repeat(41)}; by=key`, "row=next-step; by=key; x=1", "row=next_step; by=key"])
       assert.equal(await via({ "x-filament-via": head }), null, `not of its form: ${head}`);
+  });
+  // (fails before: yes — two windows that followed one run each sent its unread message on, and the chat had it twice)
+  test("a message its run never read, sent on by two windows under its one name, is taken once; the other is told so", async () => {
+    const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "brain-model", preset: "plain" } })).json()).id);
+    const send = (/** @type {string} */ sendId) => shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "look at f", stream: false, sendId } });
+    const name = noteSendId("0b7a3c1e-9d42-4c55-8a51-2f6d0e9b7c10", "s41-k3x9ab");
+    assert.equal((await send(name)).status, 200);
+    const again = await send(name);
+    assert.deepEqual([again.status, (await again.json()).sent], [409, true]);
+    assert.equal((await send(noteSendId("0b7a3c1e-9d42-4c55-8a51-2f6d0e9b7c10", "s42-p0q8cd"))).status, 200, "another message of the same run");
+    assert.equal(/** @type {any} */ (shim.app.memory).archive.turnBodies(id).length, 2);
   });
 });
 

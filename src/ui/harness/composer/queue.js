@@ -11,6 +11,7 @@
 import { h } from "../../lib/dom.js";
 import { goOnWords, nextWords } from "../lib/account-order.js";
 import { ICONS } from "../lib/icons.js";
+import { messageChips } from "../lib/message-chips.js";
 import { button } from "../lib/ui.js";
 import { overruleMark } from "./overrule-line.js";
 
@@ -32,7 +33,8 @@ import { overruleMark } from "./overrule-line.js";
  * pressed a key (the send key, the veto key), clicked (the button, the row), or pressed nothing for this send (`auto`:
  * the unread note, whose first send said its own). The steer says it to the run, which keeps it on its `steer` event;
  * the turn a queued or stopped-and-sent message starts says it in its request's head (api.js `postTurn`).
- * @typedef {{ row: string, by: "key" | "click" | "auto" }} SendVia
+ * `send`: the name an unread note's send goes by, the same in every window (api.js `noteSendId`).
+ * @typedef {{ row: string, by: "key" | "click" | "auto", send?: string }} SendVia
  */
 
 /**
@@ -223,7 +225,7 @@ export const queuedAnswer = (it) =>
  * @returns {{ via?: SendVia }}
  */
 export const queuedVia = (it) =>
-  typeof it !== "string" && typeof it?.via?.row === "string" && (it.via.by === "key" || it.via.by === "click" || it.via.by === "auto") ? { via: { row: it.via.row, by: it.via.by } } : {};
+  typeof it !== "string" && typeof it?.via?.row === "string" && (it.via.by === "key" || it.via.by === "click" || it.via.by === "auto") ? { via: { row: it.via.row, by: it.via.by, ...(typeof it.via.send === "string" && it.via.send ? { send: it.via.send } : {}) } } : {};
 
 /**
  * The panel: it draws the queue it is shown (`bind`), and every change below is that queue's.
@@ -257,7 +259,7 @@ export function createQueue(cb) {
         const over = queuedOverrules(it);
         const row = h("div", { class: "queue-row", draggable: "true" },
           h("span", { class: "queue-grip", html: ICONS.gripVertical, title: "Drag to reorder" }),
-          h("span", { class: "queue-text" }, text || "(attachments)"),
+          h("span", { class: "queue-text" }, ...(text ? messageChips(text) : ["(attachments)"])),
           files ? h("span", { class: "queue-files muted small" }, `${files} file${files === 1 ? "" : "s"}`) : null,
           over.length ? h("span", { class: "queue-overrules small" }, overruleMark(over)) : null,
           // A steer carries words only: a message with files waits for the turn's end. While a turn runs the row's send
@@ -299,13 +301,16 @@ export function createQueue(cb) {
     unheard(list, ended) { const go = queueUnheard(st, list, ended); draw(); return go; },
     /** Take the oldest message, leaving the rest for the next run's end. @returns {string | QueuedMessage} */
     shift() { const first = st.items.shift(); draw(); return first || ""; },
-    /** A message taken out that a running turn could not take goes back first, for that turn's end.
-     *  @param {string | QueuedMessage} it */
-    putBack(it) { st.items.unshift(it); draw(); },
+    /** The queue shown now, for a send that may answer once another chat's is. @returns {QueueState} */
+    shown: () => st,
+    /** A message taken out that a running turn could not take goes back first, for that turn's end, into the queue it
+     *  came `from`. @param {string | QueuedMessage} it @param {QueueState} [from] */
+    putBack(it, from = st) { awayBack(from, it); draw(); },
     /** A message the drain took that the send refused (HarnessV4_Tasks U4): back first, and the queue waits, paused,
      *  saying why — no turn runs whose end would send it. `again`: whether Continue can send it as it is; `question`:
-     *  the switch it waits on. @param {string | QueuedMessage} it @param {string} said @param {boolean} [again] @param {any} [question] */
-    refused(it, said, again = true, question = null) { awayBack(st, it, String(said || ""), again, question); draw(); },
+     *  the switch it waits on; `from`: the queue it came from. @param {string | QueuedMessage} it @param {string} said
+     *  @param {boolean} [again] @param {any} [question] @param {QueueState} [from] */
+    refused(it, said, again = true, question = null, from = st) { awayBack(from, it, String(said || ""), again, question); draw(); },
     /** The person's word on the switch the queue waits on: true where it still waits on that one, and goes now.
      *  @param {any} question */
     answers(question) { if (!st.paused || st.why !== "refused" || st.question !== question) return false; goes(); return true; },

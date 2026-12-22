@@ -383,8 +383,8 @@ test("what was read of an ended turn comes with it into the next reading", async
   assert.equal(meterRecords.get(now), rec, "the meter's record, not read again");
 });
 
-/** followLiveTurn, lifted, with its follow, its frames and its poll in the test's hands. */
-function liveFollow() {
+/** followLiveTurn, lifted, with its follow, its frames and its poll in the test's hands. @param {Record<string, any>} [more] */
+function liveFollow(more = {}) {
   const state = pageState();
   /** @type {string[]} */
   const calls = [];
@@ -413,9 +413,10 @@ function liveFollow() {
     // The transcript aligns the turn's log as the timeline's `applyEvents` does, and lets go of it as its `letGoOfRun`
     // does; the rest of it stands in.
     transcript: new Proxy({ applyEvents: (/** @type {any} */ t, /** @type {any[]} */ events) => void (t.aligned = alignOnto((t.alignCache ||= {}), events)), letGoOfRun }, { get: (o, k) => (k in o ? /** @type {any} */ (o)[k] : NOOP) }),
+    ...more,
   });
-  const turn = { n: 3, turnId: "t3", past: true, history: true, status: "open", runId: "r1", steers: [] };
-  const chat = { id: "c1", chainId: "s1", turns: [turn], live: /** @type {any} */ (null) };
+  const turn = /** @type {any} */ ({ n: 3, turnId: "t3", past: true, history: true, status: "open", runId: "r1", steers: [] });
+  const chat = { id: "c1", chainId: "s1", turns: [turn], live: /** @type {any} */ (null), paused: null };
   state.chats.set("c1", chat);
   return { fns, state, chat, turn, calls, follows, draws, timers, hydrated, pulses: () => pulses, viewPulses: () => viewPulses, setLive: (/** @type {any} */ v) => (liveState = v) };
 }
@@ -457,6 +458,19 @@ test("a running turn the live state names no run for yet is the timeline's to re
   f.setLive({ live: { requestId: "r1" } });
   await f.timers[1]();
   assert.deepEqual(f.follows.map((x) => [x.id, x.since]), [["r1", 0]], "named: followed from its first event");
+});
+
+test("a followed turn's end reaches the box as it was: stopped, its queue waits; done, the next message goes", async () => {
+  for (const [status, want] of [["stopped", "stopped"], ["error", "error"], ["done", "done"]]) {
+    /** @type {any[]} */
+    const ends = [];
+    const f = liveFollow({ composer: new Proxy({ setLive: (/** @type {boolean} */ on, /** @type {any} */ _run, /** @type {string} */ by) => void (on || ends.push(by)) }, { get: (o, k) => (k in o ? /** @type {any} */ (o)[k] : NOOP) }), hydrate: async () => void (f.turn.status = status), turnNumbered: () => f.turn });
+    f.state.currentId = "c1";
+    f.fns.followLiveTurn(f.chat, { requestId: "r1", startedAt: 1 });
+    f.follows[0].onRunEnd("done");
+    await tick();
+    assert.deepEqual(ends, [undefined, want]);
+  }
 });
 
 test("a turn settled by the poll, its follow not at its end, keeps no alignment whole to carry", async () => {

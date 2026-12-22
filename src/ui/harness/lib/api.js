@@ -170,6 +170,12 @@ async function readReply(res, onEvent, onRunEvent = null) {
  * knows its turn. `getRandomValues`, unlike `randomUUID`, is there on a page served to another machine by its address.
  */
 export const newSendId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+/**
+ * The name of a send that carries on a message its run never read: the same in every window that follows the run, so
+ * the server takes it once (sessions/service.js `NOTE_SEND`).
+ * @param {string} runId @param {string} noteId
+ */
+export const noteSendId = (runId, noteId) => `note-${noteId}-${runId}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 64);
 
 /**
  * The head that says how a turn's message went while the turn before it ran (the owner's of 11-09), for the server to
@@ -226,7 +232,7 @@ export const viaHeader = (via) =>
  * takes the session over. A queued send of a chat not shown takes nothing.
  * `card`: with a press (`allow`), the call the card pressed on waits on: the press answers that card or nothing.
  * @param {{ chainId: string, content: any, sendId?: string | null, permissions?: string | null, allow?: boolean | null, card?: string | null, modeSwitch?: boolean, settingsPatch?: any, load?: string | null, sendAsIs?: boolean, overrules?: any[], carry?: string | null, fallback?: any, orderAgent?: string | null, use?: string[], flow?: boolean, plan?: boolean, thread?: boolean, continues?: number | null, via?: { row: string, by: string } | null, take?: boolean, signal: AbortSignal,
- *   onHeaders?: (requestId: string | null, marks: { settingsHash: string | null, boundary: string | null, status: number, cardKind: string | null, runEvents: boolean, run: boolean, deliveries: number, asking: number, shellExits: number, shellWatch: number, shellWake: number, shellIdle: number, shellCancel: number, use: number, flow: boolean, plan: boolean, planCard: boolean, side: boolean, flowStarts: number, flowNews: number, letters: number, rewindNote: boolean, goalHalt: boolean, goalRefused: boolean, turn: number | null, goesOn: number | null }) => void,
+ *   onHeaders?: (requestId: string | null, marks: { settingsHash: string | null, boundary: string | null, status: number, cardKind: string | null, runEvents: boolean, run: boolean, deliveries: number, asking: number, shellExits: number, shellWatch: number, shellWake: number, shellIdle: number, shellCancel: number, shellNote: number, use: number, flow: boolean, plan: boolean, planCard: boolean, side: boolean, flowStarts: number, flowNews: number, letters: number, rewindNote: boolean, goalHalt: boolean, goalRefused: boolean, turn: number | null, goesOn: number | null }) => void,
  *   onEvent: (j: any, reply: any) => void, onRunEvent?: (e: any) => void }} o
  */
 export async function postTurn({ chainId, content, sendId = null, permissions = null, allow = null, card = null, modeSwitch = false, settingsPatch = null, load = null, sendAsIs = false, overrules = [], carry = null, fallback = null, orderAgent = null, use = [], flow = false, plan = false, thread = false, continues = null, via = null, take = !!chainId && takeNow() === chainId, signal, onHeaders, onEvent, onRunEvent }) {
@@ -276,6 +282,7 @@ export async function postTurn({ chainId, content, sendId = null, permissions = 
     shellWake: Number(res.headers.get("x-filament-shell-wake")) || 0,
     shellIdle: Number(res.headers.get("x-filament-shell-idle")) || 0,
     shellCancel: Number(res.headers.get("x-filament-shell-cancel")) || 0,
+    shellNote: Number(res.headers.get("x-filament-shell-note")) || 0,
     use: Number(res.headers.get("x-filament-use")) || 0,
     flow: res.headers.get("x-filament-flow") === "1",
     plan: !!res.headers.get("x-filament-plan"),

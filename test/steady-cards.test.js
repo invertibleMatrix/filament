@@ -203,7 +203,7 @@ test("a picture the page holds already shows whole at once, with no placeholder'
 
 test("the timeline keeps the turn's rows and boxes as it places its cards, and its outputs' places", () => {
   const src = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
-  const place = src.slice(src.indexOf("    placeCards(turn, aligned = null, { lay = true } = {}) {"), src.indexOf("    /** The session's sub-agents moved: the order rows"));
+  const place = src.slice(src.indexOf("    placeCards(turn, aligned = null, { lay = true, whole = false } = {}) {"), src.indexOf("    /** The session's sub-agents moved: the order rows"));
   assert.match(place, /drawn: v\.drawn \}\);/, "the cards are drawn with the turn's kept rows");
   assert.match(place, /keptBox\(v\.boxes, rounds\[0\], rows\)/, "each box is the one its rounds had");
   assert.match(place, /if \(!lay\) return outputs;\n {6}layout\(turn, v\);\n {6}keepOutputs\(outputs, v\.root\);\n {6}letFoldedGo\(turn, v\);/, "the outputs once the cards are placed, and the rows a closed fold hides let go");

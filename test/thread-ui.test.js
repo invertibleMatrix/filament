@@ -86,9 +86,9 @@ describe("the sidebar's threads, as labels.js places them", () => {
   // (fails before: yes — sidebar.js drew every chat by its time, its threads among them)
   test("the bar nests a list's threads in each of its lists, and the row knows how deep it stands", () => {
     const bar = readFileSync(new URL("../src/ui/harness/sidebar.js", import.meta.url), "utf8");
-    assert.match(bar, /nestThreads\(home\)\.flatMap\(\(s\) => rowsOf\(s\)\)/, "a project's chats at home");
+    assert.match(bar, /const top = own \? \[\] : nestThreads\(home\);/, "a project's chats at home");
     assert.match(bar, /nestThreads\(pinned\)/, "Pinned");
-    assert.match(bar, /for \(const s of nestThreads\(rest\)\) \{/, "the list by time");
+    assert.match(bar, /const top = nestThreads\(rest\);/, "the list by time");
     assert.match(bar, /const threads = threadsUnder\.get\(id\) \|\| \[\];/, "a chat's rows end with its threads'");
     assert.match(bar, /const at = threadAt\.get\(String\(s\.id\)\) \|\| null;/, "a row's patch keeps its step");
     // (fails before: yes — the review of th4: a nested row had no name of what it is, and a deep thread's row ran off the
@@ -177,7 +177,7 @@ describe("a thread's brief in its chat", () => {
     assert.match(tl, /turn\.brief \? briefRow\(turn, /);
     assert.match(tl, /querySelector\?\.\("\.u-bubble, \.brief-text"\)/);
     // (fails before: yes — the review of th4: the rail's preview of the turn opened with Filament's block)
-    assert.match(tl, /query: \(t\.brief \? String\(t\.brief\.text \|\| ""\) : t\.userText \|\| ""\)\.slice\(0, 160\)/);
+    assert.match(tl, /query: chatTagWords\(t\.brief \? String\(t\.brief\.text \|\| ""\) : t\.userText \|\| ""\)\.slice\(0, 160\)/);
   });
 
   // (fails before: yes — Retry sent the brief's words as the person's message: `wordsAgain` gave them, and the send

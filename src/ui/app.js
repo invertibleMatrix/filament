@@ -156,6 +156,12 @@ function cmpTable(cols, rows, { prose = false } = {}) { return h("div", { class:
 function section(id, title, ...content) { return h("section", { class: "panel concept", id: `concepts-${id}` }, h("h2", {}, title), ...content); }
 // "cursor · ACP agent", "anthropic · Anthropic API": upstream ids alone are ambiguous once qoder and qoder-cloud exist.
 function upLabel(u) { if (!u) return "?"; const t = state.schema?.upstreamTypes?.[u.type]; const kind = u.type === "acp" ? "ACP agent" : u.type === "qoder" ? "Qoder cloud" : (t?.label || u.type || "").replace(/ \(.*\)$/, ""); return `${u.id} · ${kind}${u.enabled === false ? " (disabled)" : ""}`; }
+// The chats' Fallback order follows an upstream renamed, or let go of (`to` null): a row naming none is refused by Save.
+function inFallbackOrder(c, from, to) {
+  const fo = c.sessions?.fallbackOrder; if (!fo) return;
+  if (to == null) fo.rows = (fo.rows || []).filter((r) => r.upstream !== from); else for (const r of fo.rows || []) if (r.upstream === from) r.upstream = to;
+  if (fo.paid && from in fo.paid) { if (to != null) fo.paid[to] = fo.paid[from]; delete fo.paid[from]; }
+}
 // Removing an upstream takes the routes that point only at it along, hands routes that have a backup to that backup,
 // and drops it from every failover order, so Save changes never fails on a route pointing at a provider that is gone.
 function removeUpstream(c, u, i) {
@@ -174,7 +180,7 @@ function removeUpstream(c, u, i) {
   if (!confirm(lines.join("\n"))) return;
   for (const r of promote) { const fbs = (r.fallbacks || []).filter((f) => f.upstream && f.upstream !== u.id); const first = fbs.shift(); r.upstream = first.upstream; if (first.upstreamModel != null && String(first.upstreamModel).trim() !== "") r.upstreamModel = first.upstreamModel; r.fallbacks = fbs; }
   c.routes = routes.filter((r) => !drop.includes(r)); for (const r of c.routes) if (r.fallbacks?.length) r.fallbacks = r.fallbacks.filter((f) => f.upstream !== u.id);
-  c.upstreams.splice(i, 1); markDirty();
+  c.upstreams.splice(i, 1); inFallbackOrder(c, u.id, null); markDirty();
   toast(`${u.name || u.id} removed${drop.length ? ` with ${drop.length} route${drop.length === 1 ? "" : "s"}` : ""}${promote.length ? `; ${promote.length} route${promote.length === 1 ? "" : "s"} moved to the next provider` : ""}. Press Save changes.`);
   render();
 }
@@ -662,7 +668,7 @@ function input(obj, key, placeholder) { const i = h("input", { type: "text", val
 // An upstream's id is referenced by routes and fallbacks: renaming it here remaps every reference (and keeps the card selected), like removal does.
 // An upstream renamed keeps the id it was read under (`renamedFrom`): Save finds the secrets kept under that id there
 // and carries them to the new one (mergeSecrets).
-function idInput(u) { const i = h("input", { type: "text", value: u.id ?? "", placeholder: "short-id", class: "mono" }); i.onchange = () => { const from = u.id, to = i.value.trim(); if (!to || to === from) { i.value = from; return; } const c = state.config; for (const r of c.routes || []) { if (r.upstream === from) r.upstream = to; for (const f of r.fallbacks || []) if (f.upstream === from) f.upstream = to; } if (state.selUp === from) state.selUp = to; u.renamedFrom ??= from; u.id = to; markDirty(); }; return i; }
+function idInput(u) { const i = h("input", { type: "text", value: u.id ?? "", placeholder: "short-id", class: "mono" }); i.onchange = () => { const from = u.id, to = i.value.trim(); if (!to || to === from) { i.value = from; return; } const c = state.config; for (const r of c.routes || []) { if (r.upstream === from) r.upstream = to; for (const f of r.fallbacks || []) if (f.upstream === from) f.upstream = to; } inFallbackOrder(c, from, to); if (state.selUp === from) state.selUp = to; u.renamedFrom ??= from; u.id = to; markDirty(); }; return i; }
 function mergedRules(...layers) { return mergeRuleLayers(state.schema.rules, ...layers); }
 // The result of pinging a model name: a pill with timing, tokens and cost, or the failure.
 const pingResult = (r) => r.ok ? h("span", { class: `pill ${r.otherModel ? "warn" : "ok"}`, title: `${r.upstream || ""} / ${r.upstreamModel || ""}${r.agentModel ? ` · answered by ${r.agentModel}` : ""}${r.text ? ` · said “${r.text}”` : ""}${r.changes?.length ? ` · ${r.changes.length} rule change(s)` : ""}` }, `${r.otherModel ? `answered by ${r.otherModel.answered}, not ${r.otherModel.chosen} · ` : ""}${fmt.ms(r.ms)}${r.tokens ? ` · ${fmt.n((r.tokens.input || 0) + (r.tokens.cacheRead || 0))} in / ${fmt.n(r.tokens.output)} out` : ""}${r.cost ? ` · ${fmt.usd(r.cost)}` : ""}`) : h("span", { class: "pill err", title: r.error || "" }, `failed${r.status ? ` (${r.status})` : ""}: ${fmt.errorGist(r.error).slice(0, 120)}`);

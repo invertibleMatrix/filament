@@ -209,6 +209,19 @@ describe("a provider's page", () => {
     assert.match(textOf(crow(root(), "Key")), /sk-n…89/);
   });
 
+  test("a key half typed stays while the page draws again; Cancel leaves none of it", async () => {
+    const { root, page } = await open(fakeServer());
+    button(crow(root(), "Key"), "Replace").dispatch("click");
+    const field = named(root(), "Z.ai's new key");
+    field.value = "sk-half";
+    page.paint();
+    assert.equal(named(root(), "Z.ai's new key"), field);
+    assert.equal(field.value, "sk-half");
+    button(crow(root(), "Key"), "Cancel").dispatch("click");
+    button(crow(root(), "Key"), "Replace").dispatch("click");
+    assert.notEqual(named(root(), "Z.ai's new key").value, "sk-half");
+  });
+
   test("how it bills: picking the catalogue's own way sends none of its own; its plan moves its address", async () => {
     const srv = fakeServer();
     const { root } = await open(srv);
@@ -383,6 +396,24 @@ describe("Add a provider", () => {
     assert.equal(toasts.at(-1)?.[0], "Z.ai (GLM) added: your chats ask for its models as zai/…, and the picker has them");
     assert.equal(srv.made("GET", "/upstreams/zai/test").length, 1, "tested at once, so the list's dot says how it answers");
     assert.equal(textOf(every(root(), "prov-name")[0]), "Z.ai (GLM)", "its page is open");
+  });
+
+  test("Add pressed before the models are listed waits for them, so what stays out of the picker is known", async () => {
+    let answer = (/** @type {any} */ _v) => {};
+    const srv = fakeServer({ upstreams: [KIMI], probe: () => new Promise((r) => (answer = r)) });
+    const { d } = await sheet(srv);
+    all(d.body, "zai").dispatch("click");
+    const key = named(d.body, "The key");
+    key.value = "sk-zai-0123456789";
+    key.oninput();
+    button(d.body, "Add Z.ai").dispatch("click");
+    await flush();
+    assert.equal(srv.made("POST", "/providers/probe").length, 1, "asked at once, without the quiet time");
+    assert.equal(srv.made("POST", "/upstreams").length, 0);
+    answer(PROBE);
+    await flush();
+    assert.equal(srv.made("POST", "/upstreams").length, 1);
+    assert.equal(srv.made("POST", "/providers/probe").length, 1);
   });
 
   // HC-30 (fails before: yes)

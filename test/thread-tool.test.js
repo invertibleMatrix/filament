@@ -614,6 +614,9 @@ describe("the thread tool", () => {
     facts.set("t1", { busy: false, asking: true, last: { n: 1, text: "May I run this command? `npm test`", why: "", failed: false, stopped: false, endedAt: null } });
     r.threads.released("t1");
     assert.deepEqual(r.sent, [], "a question for the person is no reply");
+    facts.set("t1", { busy: false, asking: false, waits: true, last: { n: 1, text: "The tests run in the background.", why: "", failed: false, stopped: false, endedAt: 6 } });
+    r.threads.released("t1");
+    assert.deepEqual(r.sent, [], "nor are its words while work of its own wakes it");
     facts.set("t1", { busy: false, asking: false, last: { n: 1, text: "", why: "", failed: false, stopped: false, endedAt: null, cut: true } });
     r.threads.released("t1");
     assert.deepEqual(r.sent, [], "cut off before any reply: its next turn's end says");

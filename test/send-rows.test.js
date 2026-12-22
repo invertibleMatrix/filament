@@ -18,7 +18,7 @@ import { createComposer } from "../src/ui/harness/composer/composer.js";
 import { prefs } from "../src/ui/harness/prefs.js";
 import { contextWidget } from "../src/ui/harness/widgets/context.js";
 import { steerWords } from "../src/ui/harness/lib/labels.js";
-import { postTurn, viaHeader } from "../src/ui/harness/lib/api.js";
+import { noteSendId, postTurn, viaHeader } from "../src/ui/harness/lib/api.js";
 import { queuedVia } from "../src/ui/harness/composer/queue.js";
 import * as queueRules from "../src/ui/harness/composer/queue.js";
 import { keptQueues } from "../src/ui/harness/composer/kept-queue.js";
@@ -422,6 +422,7 @@ describe("a note the loop never read goes as the next message", () => {
     /** @type {string[]} */
     const said = [];
     const { agentUnheard } = lift(["agentUnheard", "queueNext", "unheardNext?", "steerFiles"], {
+      noteSendId,
       writing,
       chatOf: () => chat,
       state: { currentId: "c1" },
@@ -465,6 +466,21 @@ describe("a note the loop never read goes as the next message", () => {
     assert.deepEqual(p.queued, [{ text: "not that", files: [], via: { row: "unread-note", by: "auto" } }], "a compact still goes nowhere");
     assert.deepEqual(live.turn.steers.map((/** @type {any} */ s) => !!s.next), [false, true, false, false]);
     assert.equal(steerWords({ ...live.turn.steers[1], unread: true }).state, "veto — The turn ended before the agent took this — queued as your next message");
+  });
+
+  // (fails before: yes — each window's send had a name of its own, so the server could not tell it was one message)
+  test("two windows that followed the run send its message on by one name, which their queues and a reload keep", async () => {
+    const heard = async () => {
+      const p = page({ chainId: "c1", you: true });
+      p.agentUnheard(p.chat, { runKind: "agent-turn", runId: "run-1234", turn: { steers: steers() } }, { type: "steer-unread", ids: ["s1"] });
+      await settle();
+      return p.queued[0];
+    };
+    const [a, b] = [await heard(), await heard()];
+    assert.deepEqual(a.via, { row: "unread-note", by: "auto", send: "note-s1-run-1234" });
+    assert.deepEqual(b.via, a.via);
+    assert.deepEqual(queueRules.queuedVia(JSON.parse(JSON.stringify(a))), { via: a.via });
+    assert.match(APP_SRC, /sendId: via\?\.send \|\| newSendId\(\)/);
   });
 
   test("the tab that writes the session sends them; one that follows it leaves them to that tab", async () => {

@@ -23,6 +23,8 @@
 //   node scripts/perf-drive.mjs --profile               where each measure's script time went, by file and function
 //   node scripts/perf-drive.mjs --only day --rounds 8   a day's use in rounds (not among the default measures): what
 //                                                       the page keeps after each, and what grew from the first to the last
+//   node scripts/perf-drive.mjs --only long --steps 800 one turn that works for hours, read as it grows (not among the
+//                                                       default measures): what the page holds and spends at each length
 //   node scripts/perf-drive.mjs --only day --heap <dir> the first and last rounds' heap snapshots kept there too
 import { copyTreeSync } from "../src/files/copy-tree.js";
 import { removeTree } from "../src/files/remove-tree.js";
@@ -57,6 +59,7 @@ const OUT = opt("--out") ? resolve(opt("--out")) : "";
 const ONLY = new Set((opt("--only") || "boot,open,switch,elsewhere,type,graph,idle,busy,working,plan,agents,soak").split(",").map((s) => s.trim()).filter(Boolean));
 const PROFILE = process.argv.includes("--profile");
 const ROUNDS = Number(opt("--rounds")) || 8;
+const STEPS = Number(opt("--steps")) || 800;
 const HEAP = opt("--heap") ? resolve(opt("--heap")) : "";
 if (process.platform !== "win32") {
   console.log("the perf drive reads Windows' process list; on this platform it does not run yet");
@@ -571,6 +574,8 @@ const AGENTS = 4;
 const CHECK_ROUNDS = 240;
 /** How many rounds a `WIDE` turn works, and the lines its commands and a `BUILD`'s print (about 9 KB). */
 const WIDE_ROUNDS = 8;
+/** `LONG`: the rounds answered so far, and how many it may answer at once: the measure lets it on a length at a time. */
+const long = { done: 0, upTo: 0, ended: false };
 const LONG_LINES = 2000;
 /** How many sub-agents a `CREW` turn launches, and how many rounds each `BUILD` works before its report. */
 const CREW = 3;
@@ -602,7 +607,7 @@ function brain(c) {
   let hit = null;
   for (let i = msgs.length - 1; i >= 0 && at < 0; i--) {
     if (msgs[i]?.role !== "user" || hasResults(msgs[i])) continue;
-    hit = /\b(SEED|SMALL|HOLD|SOAK|WORK|PLAN|BUSY|TICK|AGENTS|CHECKS|WIDE|CREW|BUILD|STREAM) (\d+)\b/.exec(textOf(msgs[i]));
+    hit = /\b(SEED|SMALL|HOLD|SOAK|WORK|PLAN|BUSY|TICK|AGENTS|CHECKS|WIDE|CREW|BUILD|STREAM|LONG) (\d+)\b/.exec(textOf(msgs[i]));
     if (hit) at = i;
   }
   if (!hit) return undefined;
@@ -651,6 +656,16 @@ function brain(c) {
     return round < WIDE_ROUNDS
       ? say([tool("read", { path: `src/m${round % 8}.js` }), tool("bash", { command: `seq 1 ${LONG_LINES}` }), tool("write", { path: `notes/w${k}-${round}.md`, content: answerOf(k * 10 + round).repeat(3) })], "tool_use")
       : text(Array.from({ length: 4 }, (_, i) => answerOf(k * 10 + i)).join("\n\n"));
+  // `LONG`: a turn that works for hours — words, then a read, a search or a command, and a file written now and then. At
+  // a length the measure asked for it goes on a round a second.
+  if (kind === "LONG") {
+    if (long.ended) return text(answerOf(k));
+    const n = long.done++;
+    const calls = [n % 5 === 1 ? tool("bash", { command: `head -n 12 log.txt; echo step ${n}` }) : n % 5 === 3 ? tool("grep", { pattern: `export const v${n % 40}\\b`, path: "src" }) : tool("read", { path: `src/m${n % 8}.js`, limit: 12 })];
+    if (n % 9 === 4) calls.push(tool("write", { path: `notes/l${n}.md`, content: `- step ${n}: the finding, said in a line\n`.repeat(8) }));
+    const words = `Step ${n}: the \`m${n % 8}\` pass reads its tokens once, so I look at **where they end** next.`;
+    return sleep(n < long.upTo ? 0 : 1000).then(() => say([{ type: "text", text: words }, ...calls.map((c, i) => ({ ...c, id: `tu_LONG${n}_${i}` }))], "tool_use"));
+  }
   // `CREW`: sub-agents launched to build in the background, each at `BUILD` of its own, and waited for as a lead waits
   // for its builders (the loop's `wait`, tools.js WAIT_TOOL): again after each report, until the loop says none runs —
   // the turn ends holding every builder's calls. `BUILD`'s rounds print long output and end in a long report, as a
@@ -1194,6 +1209,27 @@ async function measure(data, seeded) {
     const moving = await animations();
     await going;
     return { nodes, graph, plan, animations: moving };
+  });
+  await step("long", async () => {
+    // One turn that works for hours, open on screen: read at each quarter of its length while it goes on a round a second.
+    const id = String((await call(data, port, "/api/sessions", { cwd: seeded.widgets, model: MODEL, title: "The long turn" })).id);
+    const going = call(data, port, `/api/sessions/${encodeURIComponent(id)}/turns`, { content: "LONG 1: work through the night.", stream: true }).catch(() => null);
+    await sleep(1500);
+    await open(id, { quiet: 50, empty: true });
+    const at = [];
+    for (const part of [0.125, 0.25, 0.5, 1]) {
+      long.upTo = Math.round(STEPS * part);
+      const t0 = Date.now();
+      await until(() => long.done >= long.upTo, 600_000, `${long.upTo} rounds of the long turn`);
+      const grewS = Math.round((Date.now() - t0) / 1000);
+      await sleep(2500);
+      at.push({ rounds: long.done, grewS, ...(await rest(8000)), kept: await keptOf(t) });
+    }
+    const costs = await blame();
+    long.ended = true;
+    await going;
+    await sleep(2500);
+    return { at, blame: costs, ended: await keptOf(t) };
   });
   await step("plan", async () => {
     // A plan grown as a long session's grows (`PLAN`), in a chat of its own: dragged and zoomed at rest, then while an

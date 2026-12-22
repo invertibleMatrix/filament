@@ -1,4 +1,5 @@
 // @ts-check
+import { isDeepStrictEqual } from "node:util";
 import { fallbackRows } from "../../core/fallback-order.js";
 import { placeOfName, readModelName } from "../../core/model-caps.js";
 import { isAgentUpstream } from "../../core/schema.js";
@@ -21,14 +22,28 @@ export function createFallbackPins({ config, payments, marker }) {
     const up = placeOfName(cfg, base(cfg, row.model))?.up;
     if (isAgentUpstream(up) && up.id === row.upstream) return null;
     const { upstream } = row;
-    const listed = fallbackRows(cfg).some((r) => r.upstream === upstream && r.model === row.model);
-    const ready = listed && !rowProblem(cfg, row);
+    /** What the pin holds to: the row still in the order, and its model still leading to the same connection. */
+    const wayIn = (c) => {
+      if (!fallbackRows(c).some((r) => r.upstream === upstream && r.model === row.model) || rowProblem(c, row)) return null;
+      const place = placeOfName(c, base(c, row.model));
+      return { up: place?.up, route: place?.route, sent: place?.sent };
+    };
+    const way = wayIn(cfg);
+    const ready = !!way;
+    let checked = cfg;
+    const unchanged = () => {
+      const cur = config();
+      if (cur === checked) return true;
+      if (!isDeepStrictEqual(wayIn(cur), way)) return false;
+      checked = cur;
+      return true;
+    };
     const paid = !localEndpoint(up);
     const slot = ready && paid ? payments.reserve(upstream, "metered") : null;
     let released = false;
     const pin = {
       upstream,
-      current: () => !released && ready && config() === cfg && (!paid || !!slot?.current()),
+      current: () => !released && ready && unchanged() && (!paid || !!slot?.current()),
       release() {
         released = true;
         slot?.release();

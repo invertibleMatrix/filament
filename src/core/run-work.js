@@ -75,13 +75,15 @@ export function exchangeOfRun(events, { chars = 4000 } = {}) {
  * @property {number} tools  the turn's own calls (a sub-agent's are its own run's)
  * @property {{ tokens: number, window: number | null, exact: boolean } | null} held  a coding agent's newest count of
  *   what its context holds; null where the log says none
+ * @property {LoggedNote[]} unread  the notes it was sent and never read
  */
 
 /**
  * @typedef {{ text: string, at: number }} LoggedWords  something a round thought or said, and the event that logged it
- * @typedef {{ text: string, from: string, at: number, sentAt: number }} LoggedNote  a message a run was sent: whose
+ * @typedef {{ id: string, text: string, from: string, at: number, sentAt: number, handed?: boolean, held?: boolean, pictures?: string[] }} LoggedNote  a message a run was sent: whose
  *   (`from`: `lead`, else the developer's), `at`: the event it was read at (the event that queued it, while it waits),
- *   `sentAt`: when it was sent, by the log's clock
+ *   `sentAt`: when it was sent, by the log's clock; `handed`: its coding agent was given it, and has not said it read it;
+ *   `held`: it waits for another model, or was returned to the person; `pictures`: the names of those it carries
  * @typedef {{ texts: string[], calls: string[], notes: string[], moved: number, thinking: LoggedWords[], said: LoggedWords[], read: LoggedNote[] }} LoggedRound
  *   a round as its log holds it: its words, its calls by id, the notes it read, and `moved`: the newest event that
  *   changed any of them (a call's end counts for the round that made the call). For a trail (`trailOf`), each part
@@ -208,7 +210,18 @@ export function createRunReader() {
           break;
         }
         case "steer":
-          if (e.kind === "note" && e.id != null && String(e.text || "").trim()) queued.set(String(e.id), { text: String(e.text), from: String(e.from || ""), at, sentAt: Number(e.at) || Number(e.ts) || 0 });
+          if (e.kind === "note" && e.id != null && String(e.text || "").trim()) {
+            const pictures = (Array.isArray(e.images) ? e.images : []).map((/** @type {any} */ p) => String(p?.name || "picture"));
+            queued.set(String(e.id), { id: String(e.id), text: String(e.text), from: String(e.from || ""), at, sentAt: Number(e.at) || Number(e.ts) || 0, ...(e.destination ? { held: true } : {}), ...(pictures.length ? { pictures } : {}) });
+          }
+          break;
+        case "steer-sent":
+        case "steer-target":
+        case "steer-return":
+          for (const id of Array.isArray(e.ids) ? e.ids : []) {
+            const note = queued.get(String(id));
+            if (note) e.type === "steer-sent" ? (note.handed = true) : (note.held = e.type === "steer-return" || !!e.destination || !!e.blocked);
+          }
           break;
         // The developer changed a note that still waited, or took it back (HarnessV4_Tasks C34).
         case "steer-edit": {
@@ -287,7 +300,7 @@ function roundsWork(ns, { rounds, calls }, open) {
 export function workOfRun(events) {
   const log = readRun(events);
   const ns = [...log.rounds.keys()].sort((a, b) => a - b);
-  return { work: roundsWork(ns, log, null), rounds: ns.filter((n) => n > 0).length, tools: log.calls.size, held: log.held };
+  return { work: roundsWork(ns, log, null), rounds: ns.filter((n) => n > 0).length, tools: log.calls.size, held: log.held, unread: log.unread };
 }
 
 /**

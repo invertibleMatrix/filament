@@ -445,9 +445,10 @@ describe("through the app: a restart while a turn ran", () => {
    * A chat whose second turn a restart cut off: a real first turn, then what a crash leaves of the second — its
    * archive row still running and its run's log two calls in. → the app started again over the same data.
    * `before(shim, id)`: what the chat is left with as the first app stops.
-   * @param {any} up @param {string} folder @param {boolean} on @param {(shim: any, id: string) => Promise<void>} [before]
+   * `more`: events the cut run's log holds after its calls.
+   * @param {any} up @param {string} folder @param {boolean} on @param {(shim: any, id: string) => Promise<void>} [before] @param {any[]} [more]
    */
-  async function restarted(up, folder, on, before) {
+  async function restarted(up, folder, on, before, more = []) {
     let shim = await startApp({ memory: true, keep: true, configure: configOf(folder, up, on) });
     const dataDir = shim.dataDir;
     const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1", preset: "plain" } })).json()).id);
@@ -461,7 +462,7 @@ describe("through the app: a restart while a turn ran", () => {
     archive.beginTurn(id, { requestId: "cut-run", model: "m-1", upstream: "m", client: "harness", window: "harness", running: true, userMessage: user("turn 2: build the sheet") });
     await before?.(shim, id);
     await shim.stop();
-    const logged = [{ ...start, runId: "cut-run" }, ...LOGGED.slice(1).map((e, i) => ({ ...e, n: i + 2, seq: 0, ts: start.ts + i + 1, runId: "cut-run" }))];
+    const logged = [{ ...start, runId: "cut-run" }, ...[...LOGGED.slice(1), ...more].map((e, i) => ({ ...e, n: i + 2, seq: 0, ts: start.ts + i + 1, runId: "cut-run" }))];
     writeFileSync(join(dataDir, "runs", "cut-run.jsonl"), logged.map((e) => JSON.stringify(e)).join("\n") + "\n");
     up.reset();
     shim = await startApp({ memory: true, keep: true, dataDir, configure: configOf(folder, up, on) });
@@ -502,6 +503,39 @@ describe("through the app: a restart while a turn ran", () => {
       await removeDirs(dataDir, folder);
     }
   });
+
+  // (fails before: yes — the message stood on the cut turn as never read, and no model call held it)
+  for (const on of [true, false])
+    test(`a message typed into the cut turn and never read goes with the ${on ? "turn Filament sends" : "person's next message"}, once`, async () => {
+      const up = await fakeUpstream(() => anthropicReply("DONE", { model: "m-1" }));
+      const folder = mkdtempSync(join(tmpdir(), "filament-resume-cwd-"));
+      const { shim, id, dataDir } = await restarted(up, folder, on, undefined, [ev("steer", { id: "s9", kind: "note", text: "leave the footer alone", from: "harness" })]);
+      const say = async (/** @type {string} */ content) => {
+        const r = await shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content, stream: false } });
+        assert.equal(r.status, 200, await r.clone().text());
+      };
+      try {
+        const out = await shim.app.resumedAtStart;
+        assert.equal(out.length, on ? 1 : 0);
+        if (on)
+          await until(async () => {
+            const tr = await (await shim.api(`/api/sessions/${id}/transcript`)).json();
+            return tr.turns.length === 3 && !tr.turns[2].open;
+          }, "the turn Filament sent ended");
+        else await say("go on");
+        const newest = textOfMessage(up.received.filter((c) => c.kind === "anthropic")[0].body.messages.at(-1));
+        assert.match(newest, on ? /leave the footer alone[\s\S]*Filament restarted while your last turn was running/ : /leave the footer alone[\s\S]*go on/);
+        const tr = await (await shim.api(`/api/sessions/${id}/transcript`)).json();
+        assert.deepEqual([tr.turns[2].shellExits, tr.turns[2].shellNote], [1, 1]);
+        await say("and then?");
+        const last = up.received.filter((c) => c.kind === "anthropic").at(-1)?.body.messages;
+        assert.doesNotMatch(textOfMessage(last.at(-1)), /leave the footer alone/, "told once");
+      } finally {
+        await shim.stop();
+        await up.close();
+        await removeDirs(dataDir, folder);
+      }
+    });
 
   test("with sessions.resumeAfterRestart off the cut turn waits for a message, as before", async () => {
     const up = await fakeUpstream(() => anthropicReply("DONE", { model: "m-1" }));

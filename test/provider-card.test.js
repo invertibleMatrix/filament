@@ -179,8 +179,10 @@ test("an upstream renamed on its card keeps the id it was read under, and Save t
   const stored = { upstreams: [{ id: "gw", type: "openai-compatible", baseUrl: "http://127.0.0.1:9000/v1", apiKey: "sk-gw-0123456789", headers: { Authorization: "Bearer gw-h" } }], routes: [{ match: "gw/*", upstream: "gw" }] };
   state.config = redactConfig(stored);
   // The console's shell boots the page as it loads: its id field is read from its text, and run on the fake DOM.
-  const line = readFileSync("src/ui/app.js", "utf8").split("\n").find((l) => l.startsWith("function idInput("));
-  const idInput = new Function("h", "state", "markDirty", `${line}\nreturn idInput;`)(fakeH, state, () => {});
+  const app = readFileSync("src/ui/app.js", "utf8");
+  const line = app.split("\n").find((l) => l.startsWith("function idInput("));
+  const order = app.match(/^function inFallbackOrder\([^]*?^\}/m)?.[0];
+  const idInput = new Function("h", "state", "markDirty", `${order}\n${line}\nreturn idInput;`)(fakeH, state, () => {});
   const u = state.config.upstreams[0];
   const box = idInput(u);
   for (const id of ["gateway", "gw2"]) {

@@ -11,7 +11,7 @@ import { cacheSaid } from "../../lib/cache-facts.js";
 import { mdChat } from "../lib/md-stream.js";
 import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
-import { sentOnce, foldWords, messageTimeLabel, referenceChips, stopReasonText, factsLine, footerFacts, FACT_LABELS, turnPhaseWords, skipWaitWords, liveWords, placeName, RESUMED_WORDS, GONE_ON_WORDS, GONE_ON_TIP, UNANSWERED_WORDS, movedOnWords, goalRoundWords, wokeWords, IDLE_TOLD, SYNCED_WORDS, TEAM_RESULT_WORDS, WATCHED_WORDS, GUIDED_WORDS, GUIDE_SUB_WORDS, reviewedWords, steerFromWords, BRIEF_WORDS, BRIEF_TIP, FLOW_END_WORDS, FLOW_DRIVE_WORDS, FLOW_ON_WORDS, FLOW_BACK_WORDS, outsideGitWords } from "../lib/labels.js";
+import { sentOnce, foldWords, messageTimeLabel, stopReasonText, factsLine, footerFacts, FACT_LABELS, turnPhaseWords, skipWaitWords, liveWords, placeName, RESUMED_WORDS, GONE_ON_WORDS, GONE_ON_TIP, UNANSWERED_WORDS, movedOnWords, goalRoundWords, wokeWords, IDLE_TOLD, SYNCED_WORDS, TEAM_RESULT_WORDS, WATCHED_WORDS, GUIDED_WORDS, GUIDE_SUB_WORDS, reviewedWords, steerFromWords, BRIEF_WORDS, BRIEF_TIP, FLOW_END_WORDS, FLOW_DRIVE_WORDS, FLOW_ON_WORDS, FLOW_BACK_WORDS, outsideGitWords } from "../lib/labels.js";
 import { PLAN_DEPTH_CHOICES, planReadyWords } from "../lib/plan-ask.js";
 import { cardEl } from "./cards.js";
 import { engineTag } from "./past-teams.js";
@@ -19,6 +19,7 @@ import { pictureThumb, SENT_TYPES } from "../lib/picture-view.js";
 import { comeBackNote } from "../lib/come-back.js";
 import { forkable, unsent } from "./history.js";
 import { chatLinkEl, chatThereEl, openTaggedChat } from "../lib/chat-open.js";
+import { messageChips, namedChip } from "../lib/message-chips.js";
 import { followWhileDrawn } from "../lib/follow-drawn.js";
 import { whenShown } from "../lib/when-shown.js";
 import { chipActions } from "./tools/layout.js";
@@ -62,46 +63,11 @@ export function ticking(el, t0, say) {
 export const agoEl = (at, cls) => ticking(h("span", { class: cls, title: exactWords(at) }), at, (ms) => agoWords(at, at + ms));
 
 /**
- * A tagged chat's chip in the bubble (the Designer's of 10-26): its title under the chats' mark, the chat's link — a
- * press opens it, or, where it is no longer kept, says so and greys (lib/chat-open.js). Copy and Edit keep the
- * message's own text.
- * @param {{ title: string, id: string }} c
- */
-const chatChip = (c) => chatLinkEl(c.title, c.id, { "data-ref": `chat:${c.id}` });
-
-/** A user bubble's body: plain text, with `@file` / `/command` / `#session` / `$skill` and a tagged chat as chips. @param {string} text */
-function bubbleBody(text, named = new Map()) {
-  const REF_ICONS = { "@": ICONS.file, "/": ICONS.terminal, "$": ICONS.wandSparkles, "#": ICONS.messageCircle };
-  return referenceChips(text).map((part) => {
-    if (part.kind === "text") return part.text;
-    if (part.kind === "chat") return chatChip(part);
-    const who = part.mark === "@" ? named.get(String(part.name).toLowerCase()) : undefined;
-    if (who) return namedChip(part.name, who);
-    const ic = h("span", { class: "ref-ic", html: part.file?.endsWith("/") ? ICONS.folder : REF_ICONS[part.mark] || ICONS.file });
-    // A project file the message tagged (the owner's of 11-04): a press opens it beside the chat, at its lines where the
-    // tag names them. A folder's opens none.
-    const file = part.file && !part.file.endsWith("/") && chipActions.open ? part.file : "";
-    if (file)
-      return h("button", {
-        class: "ref-chip is-file", type: "button", "data-ref": `@${part.name}`, title: `${part.name} — open it beside the chat`,
-        onclick: (/** @type {Event} */ e) => { e.stopPropagation(); chipActions.open?.(file, part.range || ""); },
-      }, ic, part.name);
-    return h("span", { class: "ref-chip", "data-ref": `${part.mark}${part.name}`, title: `${part.mark}${part.name}` }, ic, part.name);
-  });
-}
-
-/**
  * The agents and teams a turn's message named with an `@` for the main agent to use (HarnessV4_OneAgent_Plan OA2), by
  * the word typed, lowered. @param {any} turn @returns {Map<string, { name: string, team: boolean }>}
  */
 const namedOf = (turn) =>
   new Map((Array.isArray(turn?.use) ? turn.use : []).map((/** @type {any} */ n) => [String(n?.tag || n?.key || "").toLowerCase(), { name: String(n?.name || ""), team: !n?.tag }]));
-
-/** The bubble's chip for an `@word` that named an agent or a team for the main agent to use: theirs, not a file's. @param {string} word @param {{ name: string, team: boolean }} who */
-const namedChip = (word, who) =>
-  h("span", { class: "ref-chip is-named", "data-ref": `@${word}`, title: `${who.team ? `the ${who.name} team` : who.name}, named with @ for your agent to use` },
-    h("span", { class: "ref-ic", html: who.team ? ICONS.users : ICONS.atSign }),
-    word);
 
 /**
  * A live turn's head named whom its message named for the main agent to use (the timeline's `drawDelivered`): the
@@ -133,11 +99,11 @@ export function markNamed(root, turn) {
  * goal's drive halted (`goalHalt`, core/goal-drive.js `haltLine`), as word of why your goal halted. Of the shells' items,
  * a watch's lines (`shellWatch`), the agent's come-back note (`shellWake`), Filament's check-in on a command that runs
  * on with its agent idle (`shellIdle`, sessions/idle-wake.js) and word of your Cancel of a come-back (`shellCancel`,
- * the Designer's of 10-27) are no command's end, and said so. `deliveredCounts` counts each; this says them.
+ * the Designer's of 10-27) are no command's end, nor is a message a restart kept from it (`shellNote`), and said so. `deliveredCounts` counts each; this says them.
  * @param {DeliveredTurn} turn
  */
 export function deliveredWords(turn) {
-  const { rewind, goal, starts, news, letters, messages, ends, watched, wake, idle, cancelled } = deliveredCounts(turn);
+  const { rewind, goal, starts, news, letters, messages, ends, watched, wake, idle, cancelled, notes } = deliveredCounts(turn);
   const said = [
     rewind ? "word of your rewind" : "",
     goal ? "word of why your goal halted" : "",
@@ -150,12 +116,13 @@ export function deliveredWords(turn) {
     wake ? "the agent's come-back note" : "",
     idle ? "Filament's check-in on a running command" : "",
     cancelled ? "word of the come-back you cancelled" : "",
+    notes ? (notes === 1 ? "the message it had not read" : `the ${notes} messages it had not read`) : "",
   ].filter(Boolean);
   return said.length ? `with ${said.join(" and ")}` : "";
 }
 
 /**
- * @typedef {{ deliveries?: number, shellExits?: number, shellWatch?: number, shellWake?: number, shellIdle?: number, shellCancel?: number, overrules?: readonly any[], asking?: number, use?: readonly any[], flow?: boolean, parallel?: boolean, plan?: boolean, side?: boolean, flowStarts?: number, flowNews?: number, letters?: number, rewindNote?: boolean, goalHalt?: boolean }} DeliveredTurn
+ * @typedef {{ deliveries?: number, shellExits?: number, shellWatch?: number, shellWake?: number, shellIdle?: number, shellCancel?: number, shellNote?: number, overrules?: readonly any[], asking?: number, use?: readonly any[], flow?: boolean, parallel?: boolean, plan?: boolean, side?: boolean, flowStarts?: number, flowNews?: number, letters?: number, rewindNote?: boolean, goalHalt?: boolean }} DeliveredTurn
  */
 
 /**
@@ -169,7 +136,8 @@ export function deliveredCounts(turn) {
   const wake = Math.min(Number(turn.shellWake) || 0, exits - watched);
   const idle = Math.min(Number(turn.shellIdle) || 0, exits - watched - wake);
   const cancelled = Math.min(Number(turn.shellCancel) || 0, exits - watched - wake - idle);
-  const ends = exits - watched - wake - idle - cancelled;
+  const notes = Math.min(Number(turn.shellNote) || 0, exits - watched - wake - idle - cancelled);
+  const ends = exits - watched - wake - idle - cancelled - notes;
   const over = listOf(turn.overrules).length;
   const use = listOf(turn.use).length ? 1 : 0;
   const flow = turn.flow === true ? 1 : 0;
@@ -182,7 +150,7 @@ export function deliveredCounts(turn) {
   const starts = Math.min(Number(turn.flowStarts) || 0, rest);
   const news = Math.min(Number(turn.flowNews) || 0, rest - starts);
   const letters = Math.min(Number(turn.letters) || 0, rest - starts - news);
-  return { rewind, goal, starts, news, letters, messages: rest - starts - news - letters, ends, watched, wake, idle, cancelled };
+  return { rewind, goal, starts, news, letters, messages: rest - starts - news - letters, ends, watched, wake, idle, cancelled, notes };
 }
 
 /**
@@ -408,7 +376,7 @@ export function userRow(turn, cb) {
     ...(turn.attachments || []).filter((/** @type {any} */ a) => a?.kind !== "image" && (a?.kind !== "pdf" || !pdfs.length)).map((/** @type {any} */ a) => String(a.name)),
     ...pdfs,
   ];
-  const bubble = h("div", { class: "u-bubble" }, ...bubbleBody(text, namedOf(turn)));
+  const bubble = h("div", { class: "u-bubble" }, ...messageChips(text, namedOf(turn)));
   // Long bodies clamp at 12 lines; the chevron expands them. Measured, not guessed — wrapping decides.
   const clamp = h("button", {
     class: "u-clamp hidden", type: "button", title: "show the whole message", "aria-label": "expand message",

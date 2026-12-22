@@ -342,6 +342,26 @@ test("a prefix taken since the page drew it: the server's refusal, and a free pr
   assert.match(textOf(box), /zeta is already the id of Zeta/);
 });
 
+test("the models left out stay left out when the prefix or the key is typed again", async (t) => {
+  const box = await connectTo("custom-openai");
+  const { url, key, prefix } = inputs(box);
+  type(url, "http://127.0.0.1:51704/v1");
+  type(prefix, "zeta");
+  type(key, "good-key");
+  t.mock.timers.tick(600);
+  await settle();
+  const cb = one(all(box, cls("fam-row"))[1], (n) => n.tag === "input" && n.attrs?.type === "checkbox");
+  cb.checked = false;
+  cb.dispatch("change");
+  assert.match(textOf(box), /1 of 2 offered in pickers/);
+  probeAnswer = JSON.parse(JSON.stringify(PROBE).replaceAll('"zeta/', '"eta/'));
+  type(inputs(box).prefix, "eta");
+  t.mock.timers.tick(600);
+  await settle();
+  assert.deepEqual(all(box, cls("fam-row")).map((r) => r.attrs["data-family"]), ["eta/zeta-5", "eta/zeta-5-mini"]);
+  assert.match(textOf(box), /1 of 2 offered in pickers/);
+});
+
 test("OpenRouter's hundreds start unticked; the search narrows the tiles", async (t) => {
   const box = providerAdd({ special: [{ title: "Qoder cloud", when: "Your Qoder account", action: () => {} }] });
   await settle();

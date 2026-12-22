@@ -28,6 +28,7 @@ import { copyText } from "../lib/clipboard.js";
 import { NEEDS_PAGE, cliWords, installWords, makerWords, markTile, matches, modelCount, retiredWords, updatesWords } from "../lib/coding-agents.js";
 import { toggle } from "../lib/fields.js";
 import { ICONS } from "../lib/icons.js";
+import { keepingFocus } from "../lib/keep-focus.js";
 import { createModelRows } from "../lib/model-rows.js";
 import { providersState } from "../lib/providers-state.js";
 import { routeFor } from "../lib/router.js";
@@ -629,6 +630,10 @@ export function renderAgents(body, cb, io = {}) {
     const key = JSON.stringify([list, rows, [...busy], [...working], [...shown], query, Math.floor(now() / 60_000)]);
     if (key === painted) return;
     painted = key;
+    keepingFocus(root, () => draw(list, rows));
+  }
+  /** @param {ReturnType<typeof agents.now>} list @param {ReturnType<typeof keeper.rows>} rows */
+  function draw(list, rows) {
     if (!list) {
       yoursCount.replaceChildren();
       yoursList.replaceChildren(spinning("Reading your agents…"));

@@ -205,6 +205,9 @@ const NEXT_LOOKED = 20;
 const PAGE_KINDS = Object.freeze(["note", "error", "status"]);
 /** A send's own name, as the page makes it (`sendId`): letters, digits, `-` and `_`. */
 const SEND_ID = /^[A-Za-z0-9_-]{8,64}$/;
+/** The name of a send that carries on a message its run never read: every window that followed the run sends it by the
+ *  same one (ui/harness/lib/api.js `noteSendId`), and a chat takes it once. */
+const NOTE_SEND = /^note-/;
 /** The row of the send menu a turn's message went by, as the page's `x-filament-via` head says it (api.js `viaHeader`). */
 const VIA = /^row=([a-z][a-z-]{0,39}); by=(key|click|auto)$/;
 /**
@@ -685,7 +688,7 @@ export function settingsChangeOfLine(line) {
  *   recoveryTurn?: ((id: string, source: number) => Promise<{ status: number, body: any }>) | null,
  *   switchTurn?: ((chainId: string) => Promise<{ status: number, body: any }>) | null,
  *   roomHoldMs?: number,
- *   idleWake?: Pick<import("./idle-wake.js").IdleWaker, "ended" | "began" | "stopped" | "cancel" | "next" | "list"> | null,
+ *   idleWake?: Pick<import("./idle-wake.js").IdleWaker, "ended" | "began" | "stopped" | "cancel" | "next" | "list" | "unasked"> | null,
  *   letters?: { heard: (chainId: string, typed: unknown) => void } | null,
  *   turnEnded?: ((chainId: string, t: { turn: number | null, failed: boolean, stopped: boolean, since: number | null }) => void) | null,
  *   threadReady?: ((chainId: string) => Promise<{ ok: true } | { ok: false, error: string }>) | null,
@@ -3565,7 +3568,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       delete up.pricing[at].contextTokens;
       if (!Object.keys(up.pricing[at]).length) delete up.pricing[at];
     } else up.pricing[at] = { ...(up.pricing[at] || {}), contextTokens: n };
-    changeConfig({ set: (c) => set.call(config, c), save: () => save.call(config) }, next);
+    changeConfig({ get: () => config.get(), set: (c) => set.call(config, c), save: () => save.call(config) }, next);
     ops.record?.("config", n == null ? `the window you said for ${place.sent} at ${place.up.id} was taken back` : `${place.sent} at ${place.up.id} has the window you said: ${n.toLocaleString()} tokens`, { sub: "model-window", detail: { upstream: place.up.id, model: place.sent, tokens: n } });
     return { ok: true, changed: true, ...writeAnswer(settingsOf(chain.id)) };
   }
@@ -4077,7 +4080,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (r.changes.length) {
       const { set, save } = config;
       if (!set || !save) throw refusal(501, "this configuration is read-only here: your defaults cannot be written");
-      changeConfig({ set: (c) => set.call(config, c), save: () => save.call(config) }, { ...structuredClone(cfg), sessions: { ...(cfg.sessions || {}), defaults: r.layer } });
+      changeConfig({ get: () => config.get(), set: (c) => set.call(config, c), save: () => save.call(config) }, { ...structuredClone(cfg), sessions: { ...(cfg.sessions || {}), defaults: r.layer } });
       ops.record?.("config", `your session defaults changed (${r.changes.length} setting${r.changes.length === 1 ? "" : "s"})`, { sub: "session-defaults", detail: { changes: r.changes.map((/** @type {any} */ c) => c.path) } });
       // Each chat's permission card waiting waits by the wait it takes from your defaults now (`watchCardWait`).
       if (cardWaitSet(r.changes)) rewatchCards(archive().pausedCards?.() || []);
@@ -4553,6 +4556,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const moveFirst = by !== "switch" ? movesOwed.get(chain.id) : null;
     if (moveFirst) await moveFirst.claimed;
     send.id = chain.id;
+    if (typeof input?.sendId === "string" && NOTE_SEND.test(input.sendId)) {
+      const has = archive().getTurns(chain.id, { last: NEXT_LOOKED }).find((t) => t.meta?.sends?.includes(input.sendId));
+      if (has) throw refusal(409, "another window of this chat sent this message already", { sent: true });
+    }
     const held = sessionTurns?.holder(chain.key) || null;
     const own = liveTurns.get(chain.id);
     // Filament's turn as a background command ended (E21, FO-D16, FO-D49): only where nothing else will tell the agent
@@ -6073,6 +6080,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (exits.some((x) => x.kind === "wake")) res.setHeader("x-filament-shell-wake", String(exits.filter((x) => x.kind === "wake").length));
       if (exits.some((x) => x.kind === "idle")) res.setHeader("x-filament-shell-idle", String(exits.filter((x) => x.kind === "idle").length));
       if (exits.some((x) => x.kind === "cancel")) res.setHeader("x-filament-shell-cancel", String(exits.filter((x) => x.kind === "cancel").length));
+      if (exits.some((x) => x.kind === "note")) res.setHeader("x-filament-shell-note", String(exits.filter((x) => x.kind === "note").length));
       // A rewind's line rode with it: the page says word of your rewind at once. So does a goal's halt's.
       if (rewindNotes.length) res.setHeader("x-filament-rewind-note", "1");
       if (goalNotes.length) res.setHeader("x-filament-goal-halt", "1");
@@ -6592,6 +6600,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         ...(exits.some((x) => x.kind === "wake") ? { shellWake: exits.filter((x) => x.kind === "wake").length } : {}),
         ...(exits.some((x) => x.kind === "idle") ? { shellIdle: exits.filter((x) => x.kind === "idle").length } : {}),
         ...(exits.some((x) => x.kind === "cancel") ? { shellCancel: exits.filter((x) => x.kind === "cancel").length } : {}),
+        ...(exits.some((x) => x.kind === "note") ? { shellNote: exits.filter((x) => x.kind === "note").length } : {}),
         ...(agentDelivery.failed ? { deliveryFailed: agentDelivery.failed } : carried.length ? { carried } : {}),
         ...(agentDelivery.follow ? { followDeliveryFailed: agentDelivery.follow } : {}),
         // Whose answers the message overrules, by name: the message's row says so.
@@ -9106,10 +9115,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * `across`: a turn of its own running is let be — its work stretch counts them across its turns, as it counts its
    * commands (`waitsOf`); between its turns the two are the same. `above`: the chats whose threads are weighed on the
    * way down to this one — threads go a tree deep (core/threads.js THREAD_LIMITS), and one found among them again is
-   * not weighed again.
-   * @param {string} chainId @param {{ across?: boolean, above?: readonly string[] }} [o] @returns {string[]}
+   * not weighed again. `goes`: whether a thread at rest goes on (`notDone` asks it another way).
+   * @param {string} chainId @param {{ across?: boolean, above?: readonly string[], goes?: (id: string, above: readonly string[]) => boolean }} [o]
+   * @returns {string[]}
    */
-  function threadsWaited(chainId, { across = false, above = [] } = {}) {
+  function threadsWaited(chainId, { across = false, above = [], goes = (id, down) => goesOn(waitsOf(id, down)) } = {}) {
     const a = archive();
     const started = a.threadsOf?.(String(chainId))?.started || [];
     if (!started.length) return [];
@@ -9124,8 +9134,21 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (!t) return false;
       const thread = { ...t, meta: a.metaOf(t.id, ["paused", "flowBox"]) || {} };
       if (thread.meta.flowBox) return false;
-      return !!liveOf(thread) || !!waitingNow(thread) || goesOn(waitsOf(String(id), down)) || !!remoteAtWork?.(String(id));
+      return !!liveOf(thread) || !!waitingNow(thread) || goes(String(id), down) || !!remoteAtWork?.(String(id));
     });
+  }
+
+  /**
+   * Whether a chat between turns is not done yet: work of its own wakes its agent — a come-back, a sub-agent, a thread,
+   * its goal's next round, a command in the background. A command counts until Filament's first check-in on it
+   * (idle-wake.js `unasked`), so a server left running holds nobody up.
+   * @param {string} chainId @param {readonly string[]} [above]  `threadsWaited`'s @returns {boolean}
+   */
+  function notDone(chainId, above = []) {
+    const w = waitsOf(chainId, above);
+    const shells = (agentTasks?.(chainId) || []).filter((t) => t.background === true && t.kind === "local_bash").length;
+    const threads = w.threads ? threadsWaited(chainId, { across: true, above, goes: notDone }).length : 0;
+    return !!comeBackOf(chainId) || !!idleWake?.unasked(chainId) || goesOn({ ...w, commands: 0, tasks: w.tasks - shells, threads });
   }
 
   /**
@@ -9400,6 +9423,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         ...(Number(t.meta?.shellWake) > 0 ? { shellWake: Number(t.meta.shellWake) } : {}),
         ...(Number(t.meta?.shellIdle) > 0 ? { shellIdle: Number(t.meta.shellIdle) } : {}),
         ...(Number(t.meta?.shellCancel) > 0 ? { shellCancel: Number(t.meta.shellCancel) } : {}),
+        ...(Number(t.meta?.shellNote) > 0 ? { shellNote: Number(t.meta.shellNote) } : {}),
         // A rewind's line rode with it (rewind.js): one of the deliveries, after a /flow's; then the goal's halt's
         // (core/goal-drive.js `haltLine`).
         ...(t.meta?.rewindNote === true ? { rewindNote: true } : {}),
@@ -11334,13 +11358,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * reply: the failure it kept with its work, or — one that failed before it did any — its newest request's, which its
    * facts keep as the page reads it. It is read again as the flow moves: the chat's head and the two keys of its meta
    * read here (its parked question, its last stop), and its newest turn alone. `turns`, how many it has, is counted
-   * where it is read.
+   * where it is read. `waits`: no turn runs, and work of its own wakes its agent (`notDone`) — its newest reply is not
+   * the one it ends on; never where the person stopped it or archived it.
    * @param {string} id
    */
   function besideFacts(id) {
     const a = archive();
     const head = headOf(id);
-    const chain = { ...head, meta: a.metaOf(head.id, ["paused", "lastStop"]) };
+    const chain = { ...head, meta: a.metaOf(head.id, ["paused", "lastStop", "archived"]) };
     const busy = !!sessionTurns?.holder(chain.key) || liveTurns.has(chain.id);
     const last = a.turnBodies(chain.id, { last: 1 })[0] || null;
     const final = last?.final ? textOfMessage(last.final).trim() : "";
@@ -11367,6 +11392,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           }
         : null,
     };
+    lazy(facts, "waits", () => !busy && !facts.last?.stopped && !stoppedSince(chain) && !notByItself(chain) && notDone(chain.id));
     return lazy(facts, "turns", () => a.turnOutline(chain.id).length);
   }
 

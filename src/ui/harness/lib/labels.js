@@ -732,6 +732,7 @@ function createAlignment() {
       // it was making is not followed here. A coding agent's sub-agent has no life past its run.
       case "run-end":
         endedAt = Number(e.ts) > 0 ? Number(e.ts) : null;
+        for (const id of e.summary?.notesRide || []) if (steers.has(id)) Object.assign(steers.get(id), { unread: true, rides: true });
         for (const cl of byRound.values()) cl.writing.clear();
         for (const cl of byRound.values())
           for (const t of cl.tools.values()) {
@@ -1302,7 +1303,7 @@ const ACTION_WORDS = Object.freeze({
  * planned as tasks (`work`, `tasks`) is done with, and says what came of it — and that the agent was written to
  * (`letter`); one that went in unweighed (`straight`) reads as any note, and says why where its run said (`why`):
  * the fork failed, gave no verdict, or none could start as its turn in line came.
- * @param {{ kind?: string, text?: string, read?: boolean, unread?: boolean, undelivered?: boolean, held?: boolean, next?: boolean, taken?: boolean, queuedAt?: string | null, tailAt?: string | null, interrupt?: boolean, after?: boolean, waits?: "command" | "commands" | null, word?: string, agent?: string, files?: string[], refused?: string, holds?: boolean, sent?: boolean, aside?: string, why?: string, tasks?: string, letter?: boolean, from?: string, destination?: { name?: string, blocked?: boolean }, delivery?: string }} s
+ * @param {{ kind?: string, text?: string, read?: boolean, unread?: boolean, undelivered?: boolean, held?: boolean, next?: boolean, rides?: boolean, taken?: boolean, queuedAt?: string | null, tailAt?: string | null, interrupt?: boolean, after?: boolean, waits?: "command" | "commands" | null, word?: string, agent?: string, files?: string[], refused?: string, holds?: boolean, sent?: boolean, aside?: string, why?: string, tasks?: string, letter?: boolean, from?: string, destination?: { name?: string, blocked?: boolean }, delivery?: string }} s
  * @param {{ settled?: boolean, stopped?: boolean }} [o]
  * @returns {{ tone: "pending" | "read" | "unread" | "undelivered", action: boolean, text: string, state: string }}
  */
@@ -1328,6 +1329,7 @@ export function steerWords(s, { settled = false, stopped = false } = {}) {
   const own = s.waits === "command" ? `${s.word || "This"} is ${s.agent || "the agent"}'s own command` : "";
   // A watcher's guidance the turn ended before is no message of the person's to send again: Filament sends it on.
   const unread = s.from === "watcher" ? "The turn ended before the agent read this — Filament sends it on as a turn of its own"
+    : s.rides ? "Filament stopped before the agent read this — it goes with this chat's next turn"
     : s.next ? (own ? `${own} — queued as your next message` : "The turn ended before the agent took this — queued as your next message") : stopped ? "The turn stopped before reading this" : "The run ended before reading this";
   const who = s.queuedAt || "";
   const tail = s.tailAt || "";
@@ -1882,6 +1884,9 @@ export function chatTag(title, id) {
   const cut = words.length > 60 ? `${words.slice(0, 59).trimEnd()}…` : words;
   return `[${cut.replace(/[\\[\]]/g, (c) => `\\${c}`)}](chat:${id})`;
 }
+
+/** A text with each chat tagged in it by its title alone, for a place that shows words and no links. @param {string} text */
+export const chatTagWords = (text) => String(text || "").replace(CHAT_LINK, (_, title) => title.replace(/\\(.)/g, "$1"));
 
 /** The skills' names the page has read (the `$` list's reads, `noteSkillNames`): what a sent `$<name>` chips by. */
 const skillNames = new Set();

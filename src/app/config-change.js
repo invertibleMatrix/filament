@@ -11,7 +11,7 @@ import { redactSecrets } from "../services/records.js";
 export const failure = (status, message, extra) => Object.assign(new Error(message), { status, ...(extra ? { extra } : {}) });
 
 /**
- * @param {{ set: (cfg: any) => void, save: (o?: { forget?: string[] }) => void }} config  the ConfigStore
+ * @param {{ get: () => any, set: (cfg: any) => void, save: (o?: { forget?: string[] }) => void }} config  the ConfigStore
  * @param {any} next  the whole configuration as it should be
  * @param {{ forget?: string[] }} [o]  places of secrets the change takes away on purpose: one this secret.key cannot
  *   open goes too, never kept by the save (the store's `save({ forget })`)
@@ -20,8 +20,15 @@ export function changeConfig(config, next, { forget = [] } = {}) {
   const merged = normalizeConfig(next);
   const v = validateConfig(merged);
   if (!v.ok) throw failure(400, `the change would leave an invalid configuration: ${v.errors.slice(0, 3).join("; ")}`);
+  const was = config.get();
   config.set(merged);
-  config.save({ forget });
+  try {
+    config.save({ forget });
+  } catch (e) {
+    // Refused by the disk: what the caller is told did not happen does not stand till the next start either.
+    config.set(was);
+    throw e;
+  }
 }
 
 /**

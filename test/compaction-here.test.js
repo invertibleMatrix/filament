@@ -97,12 +97,12 @@ describe("the fold under the line", () => {
 });
 
 test("the timeline: the line out of its round's box, the folds around it, the row aside while it stands", () => {
-  const cards = timeline.slice(timeline.indexOf("    placeCards(turn, aligned = null, { lay = true } = {}) {"), timeline.indexOf("    /** The session's sub-agents moved: the order rows on screen"));
-  assert.match(cards, /const own = \(whole\.compactions \|\| \[\]\)\.filter\(ownCompacted\);/);
-  assert.match(cards, /const cell = own\.length \? \{ \.\.\.whole, compactions: whole\.compactions\.filter\(\(\/\*\* @type \{any\} \*\/ k\) => !ownCompacted\(k\)\) \} : whole;/, "not a note inside the box");
+  const cards = timeline.slice(timeline.indexOf("    placeCards(turn, aligned = null, { lay = true, whole = false } = {}) {"), timeline.indexOf("    /** The session's sub-agents moved: the order rows on screen"));
+  assert.match(cards, /const own = \(merged\.compactions \|\| \[\]\)\.filter\(ownCompacted\);/);
+  assert.match(cards, /const cell = own\.length \? \{ \.\.\.merged, compactions: merged\.compactions\.filter\(\(\/\*\* @type \{any\} \*\/ k\) => !ownCompacted\(k\)\) \} : merged;/, "not a note inside the box");
   assert.match(cards, /const b = k === newestOwn \? ownRow : null;/, "the newest takes the chat's row: its words and summary");
   assert.match(cards, /return \{ kind: "compacted", round, at: Number\(k\.ts\) \|\| 0, began: Number\(k\.began\) \|\| 0, ms: Number\(k\.ms\) \|\| 0, el: keptRow\(v\.drawn, `compacted:\$\{round\}:\$\{i\}`, sig, \(\) => ownCompactionRow\(k, b\)\) \};/, "kept while it holds, as a card is; when it ran, for the folds' times");
-  assert.match(cards, /turn\.segments\.splice\(idx, 0, \.\.\.\(box \? \[\{ kind: "cards", round: rounds\[0\], last: rounds\.at\(-1\), el: box, \.\.\.\(records \? \{ records \} : \{\}\) \}\] : \[\]\), \.\.\.pics, \.\.\.here\);/, "right after its round's box");
+  assert.match(cards, /turn\.segments\.splice\(idx, 0, \.\.\.\(box \? \[\{ kind: "cards", round: rounds\[0\], last: rounds\.at\(-1\), rounds: rounds\.length, calls: rounds\.reduce\([^\n]*?, 0\), el: box, \.\.\.\(records \? \{ records \} : \{\}\) \}\] : \[\]\), \.\.\.pics, \.\.\.here\);/, "right after its round's box");
   assert.match(cards, /if \(\(lines > 0\) !== !!v\.hereShown\) \{\n\s+v\.hereShown = lines > 0;\n\s+api_\.drawBoundaries\(turn\);/);
   assert.match(timeline, /const parts = live \|\| !v\.fold \? \{ before: \[\], head: fold, after: \[\] \} : foldParts\(fold, replies, /, "settled only: while it runs, the line stands in the work");
   // (a part of pictures alone has no fold: they stand after its line, test/picture-in-place.test.js)

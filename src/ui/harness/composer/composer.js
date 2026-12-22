@@ -590,19 +590,17 @@ export function createComposer(host, cb) {
       // A row's Steer the send does not take (the session is another tab's, the turn takes no words after all) goes
       // back first: a row that left the queue is never lost (HarnessV4_Tasks U4). While a turn runs it is the queue
       // panel's own row, by a click (`via`, the owner's of 11-09); between turns it is no mid-turn send.
+      const from = queue.shown();
       Promise.resolve(cb.onSend(queuedText(it), [], "normal", { queued: true, overrules: queuedOverrules(it), ...queuedAnswer(it), ...(live ? { via: { row: "queue-next-step", by: /** @type {const} */ ("click") } } : {}) })).then((ok) => {
         if (ok !== false && ok !== "queue") return;
-        queue.putBack(it);
+        queue.putBack(it, from);
         paintQueue();
       });
     },
-    // The box becomes the message: its words, its files and what it overrules.
+    // The message goes back in the box, before what it holds: its words, its files and what it overrules.
     onEdit: (it) => {
-      ta.value = queuedText(it);
-      atts.restore(queuedFiles(it));
-      if (queuedOverrules(it).length) setOverruling(queuedOverrules(it));
+      backInBox(queuedText(it), queuedFiles(it), queuedOverrules(it));
       ta.focus();
-      refresh();
     },
     onContinue: () => drain(),
     nameOf: accountName,
@@ -623,6 +621,8 @@ export function createComposer(host, cb) {
   /** @param {any} [fallback]  the exact switch the person confirmed on the paused queue */
   const drain = (fallback = null) => {
     if (live || queue.paused()) return;
+    // The chat it was queued in takes it back, whichever chat is shown by then.
+    const from = queue.shown();
     const next = queue.shift();
     if (!next) return;
     // Why the send refused, where it did: kept by this send alone, whatever others go meanwhile.
@@ -630,15 +630,15 @@ export function createComposer(host, cb) {
     Promise.resolve(cb.onSend(queuedText(next), queuedFiles(next), "normal", { queued: true, overrules: queuedOverrules(next), ...queuedAnswer(next), ...queuedVia(next), ...(fallback ? { fallback } : {}), why })).then(
       (ok) => {
         // "queue": a turn runs after all, and takes no words — the message waits for its end, as the send said.
-        if (ok === "queue") queue.putBack(next);
-        else if (ok === false) queue.refused(next, why.said, why.again, why.question);
+        if (ok === "queue") queue.putBack(next, from);
+        else if (ok === false) queue.refused(next, why.said, why.again, why.question, from);
         else return;
         paintQueue();
       },
       // A send that threw: nothing says whether it went. The message waits in the queue, paused, with why: Continue
       // sends it again, once the person has looked.
       (e) => {
-        queue.refused(next, `It may not have gone (${String(e?.message || e).slice(0, 200)}): look in the chat before you send it again`, true);
+        queue.refused(next, `It may not have gone (${String(e?.message || e).slice(0, 200)}): look in the chat before you send it again`, true, null, from);
         paintQueue();
       },
     );
@@ -766,6 +766,12 @@ export function createComposer(host, cb) {
    */
   const send = (modifier, asWritten = false, own = false, by = "click", fallback = null) => {
     if (shut()) return;
+    // A file still being read goes with the message it was added to.
+    const reading = atts.reading();
+    if (reading) {
+      const at = cb.getChat();
+      return void reading.then(() => { if (cb.getChat() === at) send(modifier, asWritten, own, by, fallback); });
+    }
     const text = ta.value.trim();
     const files = atts.list();
     if ((!text && !files.length) || !cb.getChat()) return;
@@ -1788,9 +1794,10 @@ export function createComposer(host, cb) {
     attachFiles: (files) => atts.add(files),
     /**
      * Words a visual asked for, or its failure for the agent (HarnessV4_Visuals_Plan VS-D7, VS-D8): below what the box
-     * holds, selected, so the person reads exactly what would be sent. Nothing is sent. @param {string} text
+     * holds, selected, so the person reads exactly what would be sent. Nothing is sent. `select` false: the caret goes
+     * after them instead, for words the person writes on from. @param {string} text @param {{ select?: boolean }} [o]
      */
-    add(text) {
+    add(text, { select = true } = {}) {
       cb.toBox?.();
       const had = ta.value.replace(/\s+$/, "");
       const from = had ? had.length + 2 : 0;
@@ -1798,7 +1805,7 @@ export function createComposer(host, cb) {
       slash.close();
       refresh();
       ta.focus();
-      ta.setSelectionRange(from, ta.value.length);
+      ta.setSelectionRange(select ? from : ta.value.length, ta.value.length);
     },
     draft() { return ta.value; },
     /** The files in the box, as `draft()` is its words. */

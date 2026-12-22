@@ -141,7 +141,7 @@ test("each send carries its own name to the turn's post, one the server keeps", 
   assert.notEqual(newSendId(), a);
   const app = readFileSync("src/ui/harness/app.js", "utf8");
   const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
-  assert.match(send, /const turn = \{[^]*?\n\s+sendId: newSendId\(\),/, "each send's turn is named");
+  assert.match(send, /const turn = \{[^]*?\n\s+sendId: via\?\.send \|\| newSendId\(\),/, "each send's turn is named");
   assert.match(send, /const r = await postTurn\(\{\s+chainId: String\(chat\.chainId\),\s+content,\s+sendId: turn\.sendId,/, "and the post carries it");
   const api = readFileSync("src/ui/harness/lib/api.js", "utf8");
   assert.match(api, /runEvents: true,\s+previewOptions: true,\s+\.\.\.\(sendId \? \{ sendId \} : \{\}\),/, "in the body");

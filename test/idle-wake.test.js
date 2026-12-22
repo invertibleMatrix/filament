@@ -275,6 +275,20 @@ describe("the idle waker", () => {
     assert.deepEqual(r.told.map((t) => t.chat).sort(), ["c1", "c2"]);
   });
 
+  test("a command no check-in asked about yet is waited for; one left running past the first is not, until another turn", () => {
+    const r = rig();
+    assert.equal(r.w.unasked("c1"), false, "nothing runs");
+    r.runs.c1 = [cmd("bg_1", "npm run dev", 0)];
+    const a = /** @type {any} */ (r.w.ended("c1"));
+    assert.equal(r.w.unasked("c1"), true);
+    mock.timers.tick(a.minutes * MIN);
+    r.w.began("c1", { idle: true });
+    r.w.ended("c1");
+    assert.equal(r.w.unasked("c1"), false, "its agent was asked, and left it running");
+    r.w.began("c1");
+    assert.equal(r.w.unasked("c1"), true);
+  });
+
   test("idle wakes in a row back off — 5, 10, 20, 40, 60, 60 min —; anything else that starts a turn starts again from 5", () => {
     const r = rig();
     r.runs.c1 = [cmd("bg_1", "sleep 99999", 0)];

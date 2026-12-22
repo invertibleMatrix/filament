@@ -170,7 +170,7 @@ import { createSignInStore } from "./services/mcp-sign-ins.js";
 import { createMcpListings } from "./services/mcp-listings.js";
 import { STORE_FILES } from "./services/store-files.js";
 import { createProviders } from "./app/providers.js";
-import { LEFT_OPEN, TURN_RUNS, keepCutTurns } from "./app/sessions/cut-turns.js";
+import { LEFT_OPEN, TURN_RUNS, keepCutTurns, tellUnreadNotes } from "./app/sessions/cut-turns.js";
 import { heldAtRestart, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop } from "./app/sessions/resume-cut.js";
 import { afterStop } from "./app/sessions/turn-stop.js";
 import { createModelCache } from "./app/models.js";
@@ -2558,6 +2558,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     payments,
   };
   const accountRoute = createAccountRoutes(accountReads);
+  const agentSelf = createAgentSelf({ config, destination: destinationFor });
   const sessions = createSessions({
     fallbackPins,
     fallback: createFallback({
@@ -2631,7 +2632,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // The machines paired for Filament's agents now, which a draft's weight names as its first turn's prompt does.
     agentsPaired: () => agentsMachines(machines),
     // A coding agent's session makes room with the agent writing Filament's summary of it (HarnessV3-ACP AC5-4).
-    agentSelf: createAgentSelf({ config, destination: destinationFor }),
+    agentSelf,
     agentTasks: (chainId) => agentTasks.get(chainId) || [],
     agentTaskStop: (chainId, taskId) => bridge.stopTask(chainId, taskId),
     // The board and the fit weigh the space tool where the turn offers it: a project whose Space the person made.
@@ -2766,6 +2767,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       log("warn", `threads: what chat ${chainId} waits on was not said again (${e?.message || e})`);
     }
   };
+  /** What a chat waited on ended with no turn of it: who waits for the chat's last reply looks again. @param {string} chainId */
+  const rests = (chainId) => {
+    const key = memory.archive?.chainHead(chainId)?.key;
+    if (key && sessionTurns.holder(key)) return;
+    for (const w of [routines, spaceAsks, threads]) w?.released(chainId);
+  };
   // A thread is at work for its lead while its own work stretch goes on between its turns — its command running, its
   // sub-agent at work, its own threads (sessions/service.js `threadsWaited`) —: as that stretch begins, ends or moves
   // with no turn of the thread's — the person's Stop of its last command, a wake of it come to nothing —, what its lead
@@ -2773,6 +2780,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const stopThreadStretches = events.subscribe("compactions", (/** @type {any} */ e) => {
     if (e?.type !== "stretch" || !e.chainId) return;
     letters.stir(String(e.chainId));
+    if (!e.since) rests(String(e.chainId));
     try {
       const lead = memory.archive?.threadsOf?.(String(e.chainId))?.from;
       if (lead) waitsMoved(lead);
@@ -3413,7 +3421,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   });
   // A chat's come-back (agent/come-back.js) as it stands after each set, replace, Cancel, Stop and its time coming —
   // null once none waits (the Designer's of 10-27): on the same topic, for the chat's status capsule and Now.
-  const stopTellingComeBacks = onComeBackChange((chainId) => events.publish("turns", { type: "come-back", chainId, comeBack: comeBackOf(chainId) }));
+  const stopTellingComeBacks = onComeBackChange((chainId) => {
+    events.publish("turns", { type: "come-back", chainId, comeBack: comeBackOf(chainId) });
+    if (!comeBackOf(chainId)) rests(chainId);
+  });
   // What waits untold for a chat's agents and its come-back, kept with it as each changes (`keepOwed`, the nudge map of
   // 11-10). Filament's own stop below ends this first, as it ends the record of the commands.
   const stopKeepingUntold = onUntoldChange(keepOwed);
@@ -3716,6 +3727,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     atWork: chatsAtWork,
     template: (chatId, made) => copies.start(chatId, { from: made.place, to: made.folder, paths: sessions.worktreeTemplate(made.place).copy }),
     untemplate: (chatId, why) => copies.stop(chatId, why),
+    rest: (chatId, folder) => Promise.all([
+      agentSelf.rest({ chainId: chatId, cwd: folder }),
+      connectors.drop(`chain:${chatId}`, "its thread was archived"),
+      agentLoop.rest(chatId),
+      deps.lspPool?.close(folder),
+    ]),
     log,
   });
   // A result handed on to a main chat's agent by what worked beside it — a flow's end message: into its running turn, or
@@ -4016,6 +4033,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     postTurn: postOwnTurn,
     // Its chat marked as an ask's run (`meta.ask`), which its first turn's gate reads (sessions/service.js).
     mark: (chainId, meta) => memory.archive?.mergeMeta(chainId, meta),
+    asked: (chainId) => memory.archive?.metaOf(chainId, ["ask"])?.ask ?? null,
     folderOf: (project) => {
       try {
         return memory.archive?.getProject(project)?.cwd || null;
@@ -4269,6 +4287,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         for (const chainId of owed) wakeSoon(chainId);
       } catch (/** @type {any} */ e) {
         log("warn", `sessions: what the chats were owed a wake for as Filament last stopped could not be read (${e?.message || e}); their next turns carry what came`);
+      }
+    if (memory.archive)
+      try {
+        const unread = tellUnreadNotes(keptAtStart);
+        if (unread) log("info", `sessions: ${unread} message${unread === 1 ? "" : "s"} the cut turns never read, told to their chats with their next turn`);
+      } catch (/** @type {any} */ e) {
+        log("warn", `sessions: the messages the cut turns never read could not be kept for their chats (${e?.message || e})`);
       }
     if (memory.archive)
       try {
@@ -4837,6 +4862,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         for (let i = keptAtStart.length - 1; i >= 0; i--) if (out(keptAtStart[i].chainId)) keptAtStart.splice(i, 1);
       };
       const going = new Set(plan.map((p) => p.chainId));
+      for (const k of keptAtStart) if (!going.has(k.chainId)) spaceAsks?.released(k.chainId);
       letGo((chainId) => !going.has(chainId));
       /** @param {string} chainId */
       const post = async (chainId) => {
@@ -4990,7 +5016,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           const listenedAt = performance.now();
           boundAt = /** @type {import("node:net").AddressInfo} */ (server.address());
           const port = boundAt.port;
-          config.get().server.port = port;
+          config.listensOn(port);
           listening = { host: config.get().server.host, port };
           // Its port at the other loopback address too, before the start is done: a browser here is paired after it, the
           // desktop app's Open in browser too, which may ask as soon as /api/state answers (x51).

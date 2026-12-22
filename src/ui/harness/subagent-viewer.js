@@ -997,6 +997,9 @@ function foldHead(head, key) {
   set(headsOpen.has(key));
 }
 
+/** What is typed in an agent's box and not sent, by its chat and its id: a view drawn anew finds it. @type {Map<string, string>} */
+const drafts = new Map();
+
 /**
  * One sub-agent's conversation as the parts a host mounts: its head (who, its state, its buttons), its body (every
  * exchange) and its foot (the follow-up). `mount` says where the body scrolls and which element's place in the
@@ -1083,6 +1086,14 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
   /** @type {string | null} */
   let markSaid = null;
   const input = /** @type {HTMLTextAreaElement} */ (h("textarea", { class: "sav-input", rows: "1", "aria-label": "Follow-up" }));
+  const draftKey = `${chainId}\u0000${id}`;
+  input.value = drafts.get(draftKey) || "";
+  const keepDraft = () => void (input.value.trim() ? drafts.set(draftKey, input.value) : drafts.delete(draftKey));
+  const emptyBox = () => {
+    input.value = "";
+    input.style.height = "";
+    keepDraft();
+  };
   const send = button({ icon: "arrowUp", size: "icon-sm", title: "Send (Enter)", class: "sav-send", onClick: () => sendFollowUp() });
   /** What was typed while it works, waiting for its answer. */
   const heldEl = h("div", { class: "sav-held hidden", role: "status" });
@@ -1112,6 +1123,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     const back = h("button", { class: "sav-held-btn", type: "button", title: "Back into the box, to change or drop", onclick: () => {
       const text = held?.take(chainId, id) || "";
       input.value = [text, input.value.trim()].filter(Boolean).join("\n\n");
+      keepDraft();
       input.focus();
     } }, "Take back");
     heldEl.replaceChildren(
@@ -1746,8 +1758,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     paintHead();
     try {
       await routes.followUp(id, text);
-      input.value = "";
-      input.style.height = "";
+      emptyBox();
       tail.following = true;
       await load();
     } catch (e) {
@@ -1769,8 +1780,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     paintHead();
     try {
       const out = await routes.message(id, text);
-      input.value = "";
-      input.style.height = "";
+      emptyBox();
       tail.following = true;
       toast(toldWords(sa, out));
       await load();
@@ -1778,8 +1788,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
       const why = String(/** @type {any} */ (e)?.message || e);
       if (held && running()) {
         held.hold(chainId, id, text);
-        input.value = "";
-        input.style.height = "";
+        emptyBox();
         toast(`${why} — your words go when it answers`);
       } else toast(why, "err");
     } finally {
@@ -1796,6 +1805,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     }
   });
   input.addEventListener("input", () => {
+    keepDraft();
     input.style.height = "auto";
     input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
   });

@@ -268,6 +268,11 @@ export function createIdleWaker({ minutes, running, blocked = () => false, tell,
       }
       return false;
     },
+    /**
+     * Whether a command of the chat's agent runs that no check-in has asked it about yet: one it leaves running past
+     * that is a server or the like, whose end it does not wait for. @param {string} chat
+     */
+    unasked: (chat) => idleWakeMinutes(minutes()) > 0 && !streak.get(chat) && running(chat).length > 0,
     /** When the chat is told, and of what; null where nothing is armed. @param {string} chat @returns {IdleWake | null} */
     next(chat) {
       const a = armed.get(chat);

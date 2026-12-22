@@ -440,7 +440,7 @@ describe("the card's guards, pinned in its source (VS-D3, VC-25, VC-44, VC-45)",
 
   test("an ask is written into the message box, never sent; Tell the agent the same", () => {
     assert.match(read("src/ui/harness/app.js"), /onVisualAsk: \(text\) => composer\.add\(text\),\s+onVisualTell: \(text\) => composer\.add\(text\),/);
-    assert.match(read("src/ui/harness/composer/composer.js"), /add\(text\) \{/);
+    assert.match(read("src/ui/harness/composer/composer.js"), /add\(text, \{ select = true \} = \{\}\) \{/);
   });
 });
 

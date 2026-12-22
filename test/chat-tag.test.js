@@ -7,11 +7,15 @@
 // (fails before: yes — picking a chat put `@mem load <id>` at the top of the message, wherever the caret was)
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { CHAT_LINK, chatTag, referenceChips } from "../src/ui/harness/lib/labels.js";
 import { CHAT_LINK as SERVER_CHAT_LINK, cardsNamedIn } from "../src/services/agent-cards.js";
 import { MEMORY_TOOL_SCHEMAS } from "../src/app/memory-tools.js";
+import { removeTreeSync } from "../src/files/remove-tree.js";
+import { Archive } from "../src/services/memory/archive.js";
 
 const settle = () => new Promise((r) => setTimeout(r, 10));
 
@@ -26,6 +30,8 @@ g.fetch = async (/** @type {string} */ url) => ({
 });
 const { addressed, usesIn } = await import("../src/ui/harness/lib/agent-cards.js");
 const slash = await import("../src/ui/harness/composer/slash.js");
+const { steerEl } = await import("../src/ui/harness/conversation/timeline.js");
+const { createQueue, queueAdd, queueState } = await import("../src/ui/harness/composer/queue.js");
 after(() => { g.fetch = realFetch; });
 
 describe("a chat's tag", () => {
@@ -102,5 +108,51 @@ describe("the panels' chats", () => {
   test("the composer asks the chat's settings whether its model has memory's tools", () => {
     const composer = readFileSync("src/ui/harness/composer/composer.js", "utf8");
     assert.match(composer, /memoryTools: \(\) => \{\n\s+const m = cb\.getChat\(\)\?\.view\?\.settings\?\.effective\?\.memory;\n\s+return !m \|\| \(m\.enabled !== false && m\.tools !== false\);\n\s+\},/);
+  });
+});
+
+describe("a tag wherever your words are drawn", () => {
+  /** @type {ReturnType<typeof stubDocument>} */
+  let doc;
+  before(() => { doc = stubDocument(); });
+  after(() => { doc.restore(); });
+  const WORDS = "look inside [ShaderBall](chat:1vuqil7d) and @src/app.js";
+  /** @param {any} el @param {string} where */
+  const drawn = (el, where) => {
+    const link = el.querySelector("a.ref-chip.is-chat");
+    assert.equal(link?.getAttribute("data-chat"), "1vuqil7d", `${where}: the chat's link`);
+    assert.equal(el.querySelectorAll(".ref-chip").length, 2, `${where}: the file's chip too`);
+    assert.match(String(el.textContent), /^look inside .*ShaderBall and .*src\/app\.js$/, `${where}: its words, no brackets`);
+  };
+
+  // (fails before: yes — a message sent while the agent worked read `[ShaderBall](chat:1vuqil7d)`)
+  test("a message sent while the agent works, waiting and read", () => {
+    for (const read of [false, true]) drawn(/** @type {any} */ (steerEl({ id: "s1", kind: "note", text: WORDS, read })).querySelector(".steer-text"), `read ${read}`);
+    assert.equal(/** @type {any} */ (steerEl({ id: "s2", kind: "stop" })).querySelector(".steer-text .ref-chip"), null, "an action is its own chip");
+  });
+
+  test("a message that waits in the queue", () => {
+    const panel = createQueue({ onSteer() {}, onEdit() {}, onContinue() {} });
+    const st = queueState();
+    queueAdd(st, [WORDS]);
+    panel.bind(st);
+    drawn(/** @type {any} */ (panel.el).querySelector(".queue-text"), "the queue");
+  });
+
+  test("a chat its first message names, and its label until then, hold the tagged chat's title alone", () => {
+    const dir = mkdtempSync(join(tmpdir(), "chat-tag-"));
+    const a = new Archive({ file: join(dir, "a.db") });
+    try {
+      const c = a.chainForKey("n:t1", { client: "harness" });
+      a.mergeMeta(c.id, { autoTitle: true });
+      a.beginTurn(c.id, { requestId: "r1", userMessage: { role: "user", content: WORDS } });
+      assert.equal(a.getChain(c.id)?.title, "look inside ShaderBall and @src/app.js");
+      const plain = a.chainForKey("n:t2", { client: "harness" });
+      a.beginTurn(plain.id, { requestId: "r2", userMessage: { role: "user", content: WORDS } });
+      assert.equal(a.getChain(plain.id)?.preview, "look inside ShaderBall and @src/app.js");
+    } finally {
+      a.close();
+      removeTreeSync(dir);
+    }
   });
 });

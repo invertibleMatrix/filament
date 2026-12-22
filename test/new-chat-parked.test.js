@@ -76,7 +76,8 @@ test("a No Project send owns its draft, attachments and settings while its folde
   const folderIn = { value: "", dispatchEvent() {} };
   const homes = Promise.withResolvers();
   const posted = /** @type {any[]} */ ([]);
-  const { readySession, setChooserFolder } = lift(["readySession", "ensureSession", "makeSession", "setChooserFolder"], {
+  const { readySession, setChooserFolder } = lift(["readySession", "whenLanded", "ensureSession", "makeSession", "setChooserFolder"], {
+    landings: new WeakMap(),
     ...drafts, folderIn, sessionStartBody,
     startChoiceOf: (/** @type {any} */ c) => c,
     composer: { modelName: () => "m-1", effortValue: () => "", heldSettings: () => ({ "model.fast": state.currentId === first.id }) },

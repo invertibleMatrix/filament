@@ -82,9 +82,10 @@ export const pdfRefused = (name) => `${name} is a PDF: it goes with a message to
 const namedPdf = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
 /** A file's bytes as base64. @param {Blob} f @returns {Promise<string>} */
 const base64Of = (f) =>
-  new Promise((res) => {
+  new Promise((res, rej) => {
     const rd = new FileReader();
     rd.onload = () => res(String(rd.result).split(",")[1] || "");
+    rd.onerror = () => rej(rd.error);
     rd.readAsDataURL(f);
   });
 
@@ -124,7 +125,7 @@ const doorWords = (most) => `the ${sizeWords(most)} Filament takes in one reques
  *   `pdfs`: the box takes PDFs (the chat's own box); off, it refuses them in words. `most`: what Filament takes in one
  *   request (`server.maxBodyBytes`, as the page has it; 0 while it does not). `shrink`: draws a picture smaller
  *   (`drawnSmaller`, on the page's canvas)
- * @returns {{ el: HTMLElement, overlay: HTMLElement, input: HTMLInputElement, list: () => any[], add: (files: FileList | File[]) => Promise<void>, clear: () => void, restore: (files: any[]) => void, handOver: (files: any[]) => void, over: () => string | null }}
+ * @returns {{ el: HTMLElement, overlay: HTMLElement, input: HTMLInputElement, list: () => any[], reading: () => Promise<any> | null, add: (files: FileList | File[]) => Promise<void>, clear: () => void, restore: (files: any[]) => void, handOver: (files: any[]) => void, over: () => string | null }}
  */
 export function createAttachments(cb = {}, { pdfs = true, most = () => 0, shrink = drawnSmaller } = {}) {
   /** @type {any[]} */
@@ -166,45 +167,64 @@ export function createAttachments(cb = {}, { pdfs = true, most = () => 0, shrink
   /**
    * Files added to the box: each read, then kept — unless the box went to another chat while it was read (`held`),
    * whose list it never joins, or it would take the message past what Filament takes in one request (`tooMuch`). A
-   * picture past PICTURE_MAX_BYTES is drawn smaller first (`shrink`), and one that cannot be is refused in words.
+   * picture past PICTURE_MAX_BYTES is drawn smaller first (`shrink`); one that cannot be, and a folder or a file that
+   * cannot be read, is refused in words.
    * @param {FileList | File[]} files
    */
-  async function add(files) {
+  async function take(files) {
     const mine = held;
     for (const f of Array.from(files)) {
       if (items.length >= MAX_FILES) { cb.onReject?.("You can attach up to 10 attachments"); break; }
       if (f.size > MAX_BYTES) { cb.onReject?.(`${f.name} is over 20 MB`); continue; }
-      if (f.type.startsWith("image/")) {
-        const fit = f.size > PICTURE_MAX_BYTES ? await shrink(f, PICTURE_MAX_BYTES) : null;
-        if (mine !== held) return;
-        if (f.size > PICTURE_MAX_BYTES && !fit) {
-          cb.onReject?.(`${f.name} is a picture of ${sizeWords(f.size)}, past the ${PICTURE_MAX_BYTES / 1048576} MB a picture may be, and this browser could not draw it smaller`);
-          continue;
-        }
-        const data = await base64Of(fit ? fit.blob : f);
-        if (mine !== held) return;
-        const type = f.type || "image/png";
-        const item = { kind: "image", name: f.name, size: fit ? fit.blob.size : f.size, type: fit ? fit.type : type, data, ...(fit ? { smaller: { from: f.size, type } } : {}) };
-        if (!tooMuch(item)) items.push(item);
-      } else {
-        const named = namedPdf(f);
-        const text = named ? "" : await f.text();
-        if (mine !== held) return;
-        // One whose type and name do not say so is a PDF by its first bytes, as `read` tells one.
-        if (named || text.startsWith("%PDF-")) {
-          if (!pdfs) { cb.onReject?.(pdfRefused(f.name)); continue; }
-          const data = await base64Of(f);
-          if (mine !== held) return;
-          const item = { kind: "pdf", name: f.name, size: f.size, type: "application/pdf", data };
-          if (!tooMuch(item)) items.push(item);
-          continue;
-        }
-        const item = { kind: "text", name: f.name, size: f.size, text: text.slice(0, 200_000) };
-        if (!tooMuch(item)) items.push(item);
+      /** @type {any} */
+      let item;
+      try {
+        item = await itemOf(f);
+      } catch {
+        if (mine === held) cb.onReject?.(`${f.name} could not be read: attach files, not a folder`);
       }
+      if (mine !== held) return;
+      if (item && !tooMuch(item)) items.push(item);
     }
     draw();
     cb.onChange?.();
+  }
+
+  /** A file as the box keeps it; null where it was refused in words. @param {File} f */
+  async function itemOf(f) {
+    if (f.type.startsWith("image/")) {
+      const fit = f.size > PICTURE_MAX_BYTES ? await shrink(f, PICTURE_MAX_BYTES) : null;
+      if (f.size > PICTURE_MAX_BYTES && !fit) {
+        cb.onReject?.(`${f.name} is a picture of ${sizeWords(f.size)}, past the ${PICTURE_MAX_BYTES / 1048576} MB a picture may be, and this browser could not draw it smaller`);
+        return null;
+      }
+      const type = f.type || "image/png";
+      return { kind: "image", name: f.name, size: fit ? fit.blob.size : f.size, type: fit ? fit.type : type, data: await base64Of(fit ? fit.blob : f), ...(fit ? { smaller: { from: f.size, type } } : {}) };
+    }
+    const named = namedPdf(f);
+    const text = named ? "" : await f.text();
+    // One whose type and name do not say so is a PDF by its first bytes, as `read` tells one.
+    if (named || text.startsWith("%PDF-")) {
+      if (pdfs) return { kind: "pdf", name: f.name, size: f.size, type: "application/pdf", data: await base64Of(f) };
+      cb.onReject?.(pdfRefused(f.name));
+      return null;
+    }
+    return { kind: "text", name: f.name, size: f.size, text: text.slice(0, 200_000) };
+  }
+
+  /** What is being read for the box now. @type {Promise<any> | null} */
+  let reading = null;
+  let reads = 0;
+  /** @param {FileList | File[]} files */
+  async function add(files) {
+    reads++;
+    const work = take(files);
+    reading = Promise.all([reading, work]);
+    try {
+      await work;
+    } finally {
+      if (!--reads) reading = null;
+    }
   }
 
   input.onchange = async () => { await add(input.files || []); input.value = ""; };
@@ -212,6 +232,8 @@ export function createAttachments(cb = {}, { pdfs = true, most = () => 0, shrink
   return {
     el, overlay, input,
     list: () => items.slice(),
+    /** The read of files added and not in the list yet; null where none is on its way. */
+    reading: () => reading,
     add,
     clear: () => { items = []; draw(); },
     /** Put a rejected send's files back. @param {any[]} files */
