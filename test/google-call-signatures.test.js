@@ -32,7 +32,7 @@ test("a call keeps its signature through every reader and goes back with it", ()
   assert.deepEqual(body.messages[0].tool_calls, [call("c1", signed("S1")), call("c2")]);
 });
 
-test("Google gets a signature on each step's first call, its placeholder where none was given; nobody else gets any", () => {
+test("Google gets a signature on each step's first call, its placeholder where none was given; no other model gets any", () => {
   const step = (/** @type {any[]} */ ...tool_calls) => ({ role: "assistant", content: null, tool_calls });
   /** @param {string} url @param {string} model */
   const sent = (url, model) => {
@@ -47,7 +47,10 @@ test("Google gets a signature on each step's first call, its placeholder where n
   assert.equal(sent(GOOGLE, "gemini-4-pro").changes.length, 1);
   assert.deepEqual(sent("https://us-central1-aiplatform.googleapis.com/v1/projects/p/locations/l/endpoints/openapi", "google/gemini-3-pro").calls, filled);
   for (const model of ["gemini-2.5-pro", "gemini-2.5-flash-lite", "gemma-4"]) assert.equal(sent(GOOGLE, model).same, true, model);
-  for (const url of ["https://api.openai.com/v1", "https://generativelanguage.googleapis.com.evil.example/v1"]) assert.deepEqual(sent(url, "gemini-3-pro").calls, [undefined, undefined, undefined, undefined]);
+  assert.deepEqual(sent("https://aiplatform.us.rep.googleapis.com/v1/projects/p/locations/us/endpoints/openapi", "google/gemini-3-pro").calls, filled);
+  for (const url of ["https://api.openai.com/v1", "https://generativelanguage.googleapis.com.evil.example/v1"]) assert.deepEqual(sent(url, "gpt-5.7").calls, [undefined, undefined, undefined, undefined]);
+  // A gateway that passes a Gemini model's calls on needs them as Google gave them.
+  assert.equal(sent("https://gateway.example/v1/compat", "google-ai-studio/gemini-3-pro").same, true);
   const block = { type: "tool_use", id: "c1", name: "read", input: {} };
   const claude = { messages: [{ role: "assistant", content: [{ ...block, ...signed("S1") }] }] };
   applyCallSignatures(claude, "anthropic", "https://api.anthropic.com", "claude-opus-5-6", []);

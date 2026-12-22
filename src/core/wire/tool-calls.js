@@ -136,19 +136,21 @@ export function callSignature(call) {
   return typeof thought_signature === "string" && thought_signature ? { extra_content: { google: { thought_signature } } } : null;
 }
 
-const GOOGLE_HOSTS = /^https?:\/\/(generativelanguage|([a-z0-9-]+-)?aiplatform)\.googleapis\.com(?=[/:]|$)/i;
+const GOOGLE_HOSTS = /^https?:\/\/(generativelanguage|([a-z0-9-]+-)?aiplatform(\.[a-z0-9-]+\.rep)?)\.googleapis\.com(?=[/:]|$)/i;
 /** What Google's documentation has sent for a call that never had a signature: another model's, or a rewritten one. */
 const NO_SIGNATURE = { extra_content: { google: { thought_signature: "skip_thought_signature_validator" } } };
 
 /**
- * Fits a shaped body's calls to what their provider takes: the signatures go back to Google alone, whose Gemini models
- * from 3 on refuse a step's calls when the first comes back without one. @param {any} body
+ * Fits a shaped body's calls to what their provider takes: the signatures go back to Google, whose Gemini models from 3
+ * on refuse a step's calls when the first comes back without one, and to a server that passes a Gemini model's calls on
+ * in Google's own shape. @param {any} body
  * @param {string} format @param {string} baseUrl @param {string} model @param {string[]} changes
  */
 export function applyCallSignatures(body, format, baseUrl, model, changes) {
   if (!Array.isArray(body?.messages)) return;
   const google = format === "openai" && GOOGLE_HOSTS.test(String(baseUrl || ""));
-  const required = google && /gemini/i.test(model) && !/gemini-[12](?!\d)/i.test(model);
+  const gemini = format === "openai" && /gemini/i.test(model);
+  const required = google && gemini && !/gemini-[12](?!\d)/i.test(model);
   /** @param {any} call */
   const without = (call) => {
     if (!call?.extra_content) return call;
@@ -160,6 +162,7 @@ export function applyCallSignatures(body, format, baseUrl, model, changes) {
     if (m?.role !== "assistant") return m;
     if (Array.isArray(m.tool_calls) && m.tool_calls.length) {
       if (!google) {
+        if (gemini) return m;
         const tool_calls = each(m.tool_calls, without);
         return tool_calls === m.tool_calls ? m : { ...m, tool_calls };
       }
