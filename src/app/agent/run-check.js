@@ -7,7 +7,7 @@
 // snapshot updated, a build's output) writes in the copy. Offered only to one that holds a check; the task's check, the
 // session's mode and its rules are read at each call, so a check changed since, a switch to read-only or a rule that
 // speaks for one of its commands reaches its next run.
-import { durationWords } from "../../core/text.js";
+import { countedWords, durationWords } from "../../core/text.js";
 
 export const RUN_CHECK = "run_check";
 /** The lines of each command's output the answer quotes. */
@@ -26,8 +26,8 @@ export const RUN_CHECK_OFF = "Not run: only a sub-agent that reads and looks at 
 /** The end of an output: its last `n` lines, blank ones at its end aside. @param {string} text @param {number} n */
 const lastLines = (text, n) => String(text || "").replace(/\s+$/, "").split(/\r?\n/).slice(-n).join("\n");
 
-/** How one run ended. @param {{ exit: number | null, ms: number, stopped?: boolean }} r */
-const ended = (r) => (r.stopped ? `did not finish (after ${durationWords(r.ms)})` : r.exit === 0 ? `passed (exit 0, ${durationWords(r.ms)})` : `failed (${r.exit === null ? "no exit code" : `exit ${r.exit}`}, ${durationWords(r.ms)})`);
+/** How one run ended. @param {{ exit: number | null, ms: number, stopped?: boolean, ago?: number }} r */
+const ended = (r) => (r.ago !== undefined ? countedWords(r.ago) : r.stopped ? `did not finish (after ${durationWords(r.ms)})` : r.exit === 0 ? `passed (exit 0, ${durationWords(r.ms)})` : `failed (${r.exit === null ? "no exit code" : `exit ${r.exit}`}, ${durationWords(r.ms)})`);
 
 /**
  * What the agent reads of the check's run: each command with how it ended and the end of its output — a red one's first

@@ -8809,6 +8809,12 @@ for byte; your agent calling it is answered in words. That costs about 500 token
 **Checks.** When Filament checks a task or a worker’s changes, the chat shows the result. Open **Output** to
 read the end of the check log. A pass after a retry says so.
 
+A command that just passed counts again without a second run while nothing it ran on changed: the folder's files, the
+packages installed in `node_modules` or a virtualenv, and the variables your commands get. The result then says how long
+ago it passed. It holds for 30 minutes, for every chat in that folder, and never for a failure, a pass on a second run
+or a check a stop cut. Commands before one that must run are run too, as it may need what they build. A folder outside
+git, a worktree set, and a project whose packages are linked from a folder of your own always run their checks.
+
 A task whose change is kept may carry a **check**: one to five commands that prove it done (`npm test`,
 `node --test test/money.test.js`), each one command with its parts joined by `&&` alone. Filament runs them itself, and
 done means they passed. A worker's task: its brief lets it run them without asking, in its worktree, and once it

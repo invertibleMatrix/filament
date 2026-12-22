@@ -1525,7 +1525,7 @@ function verdictEl(mk, v) {
   if (v.kind === "not") return `unchecked — ${v.words}`;
   const exit = (/** @type {number | null} */ x) => (x === null ? "no exit code" : `exit ${x}`);
   const runs = [
-    ...(v.runs || []).map((/** @type {any} */ r) => `${r.command}: ${r.first ? `${exit(r.first.exit)}, then ${exit(r.exit)} on a second run` : exit(r.exit)}`),
+    ...(v.runs || []).map((/** @type {any} */ r) => `${r.command}: ${r.ago !== undefined ? countedWords(r.ago) : r.first ? `${exit(r.first.exit)}, then ${exit(r.exit)} on a second run` : exit(r.exit)}`),
     ...(v.unrun || []).map((/** @type {string} */ c) => `${c}: not run`),
   ].join("; ");
   const back = v.back === 1 ? " after going back to its worker once" : v.back > 1 ? " after going back to its worker twice" : "";
@@ -1534,6 +1534,8 @@ function verdictEl(mk, v) {
   return (v.kind === "failed" || v.kind === "flaky") && v.output ? mk("div", {}, `${word} — ${runs}`, mk("pre", { class: "tg-out" }, v.output)) : `${word} — ${runs}`;
 }
 
+/** A check that counted without running, as core/text.js says it. @param {number} ago */
+const countedWords = (ago) => `passed ${timeWords(ago)} earlier on the same files, so it was not run again`;
 /** How many times the folder's check sends a change back before whoever plans decides (V2-2): the core's. */
 const GATE_RETURNS = 2;
 /** A command's time in words: "6 s", "3 min". @param {number} ms */
@@ -1548,7 +1550,7 @@ function gateEl(mk, g, asker) {
   if (g.kind === "not") return `not checked — ${g.words}`;
   const exit = (/** @type {number | null} */ x) => (x === null ? "no exit code" : `exit ${x}`);
   /** @param {any} r */
-  const ran = (r) => `\`${r.command}\` (${exit(r.exit)}, ${timeWords(r.ms)})`;
+  const ran = (r) => `\`${r.command}\` (${r.ago === undefined ? `${exit(r.exit)}, ${timeWords(r.ms)}` : countedWords(r.ago)})`;
   const reds = (g.runs || []).filter((/** @type {any} */ r) => r.exit !== 0).map(ran).join(", ");
   const b = g.broke;
   const broke = b ? (b.own ? `its own check \`${b.command}\` failed in the folder${b.before !== null && b.before !== 0 ? ", and without its change too" : ""}` : `\`${b.command}\` failed with its change and passed without`) : "";

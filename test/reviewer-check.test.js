@@ -276,7 +276,10 @@ describe("the registry", () => {
     const a = registry.launch(HUNT);
     const b = registry.launch({ ...HUNT, description: "Bug hunt: t1 again" });
     await Promise.all([/** @type {any} */ (a).done, /** @type {any} */ (b).done]);
-    const both = await Promise.all([registry.runCheck(/** @type {any} */ (a).id), registry.runCheck(/** @type {any} */ (b).id)]);
+    // Two commands: the same one twice on the same files counts the second time (passed-checks.js).
+    const one = registry.runCheck(/** @type {any} */ (a).id);
+    s.check = ["node slow.cjs again"];
+    const both = await Promise.all([one, registry.runCheck(/** @type {any} */ (b).id)]);
     assert.deepEqual(both.map((x) => x.ok), [true, true]);
     assert.equal(readFileSync(marks, "utf8"), "start\nend\nstart\nend\n", "never two at once");
     // A run stopped while it waits leaves the line.

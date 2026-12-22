@@ -10,7 +10,7 @@ import { toolGuide } from "../src/app/agent/tool-guides.js";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as tg from "../src/core/task-graph.js";
@@ -672,6 +672,54 @@ test("a red command that passes on its second run is flaky: both runs are kept",
   assert.equal(r.marks[1].status, "stopped");
   assert.ok(r.marks[1].words.length <= 4100);
   assert.match(r.marks[1].words, /end of output$/);
+});
+
+test("a check that just passed counts while the folder is the same: no copy is made and nothing runs, a commit alone changes nothing, a changed file or package does", async () => {
+  const dir = repo();
+  writeFileSync(join(dir, ".gitignore"), "node_modules/\n");
+  mkdirSync(join(dir, "node_modules", "dep"), { recursive: true });
+  const r = registryOver(dir, { own: false });
+  const check = async (/** @type {string[]} */ ...commands) => {
+    const n = r.ran.length;
+    const c = /** @type {any} */ (await r.registry.checkFolder("c1", commands, { id: "check-t1", all: true }));
+    return [r.ran.slice(n).map((x) => x.command), c.runs.map((/** @type {any} */ x) => [x.command, x.exit, x.ago !== undefined])];
+  };
+  assert.deepEqual(await check("npm test"), [["npm test"], [["npm test", 0, false]]]);
+  assert.deepEqual(await check("npm test"), [[], [["npm test", 0, true]]]);
+  assert.equal(r.marks[1].status, "passed");
+  assert.equal(r.marks[1].ms, 0);
+  assert.match(r.marks[1].words, /^npm test\nIt passed 1 s earlier on the same files, so it was not run again\.\nok$/);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "the same files");
+  assert.deepEqual(await check("npm run lint", "npm test"), [["npm run lint"], [["npm run lint", 0, false], ["npm test", 0, true]]]);
+  writeFileSync(join(dir, "parse.js"), FIXED);
+  assert.deepEqual((await check("npm test"))[0], ["npm test"], "a file changed");
+  mkdirSync(join(dir, "node_modules", "other"));
+  assert.deepEqual((await check("npm test"))[0], ["npm test"], "a package came");
+  r.doc.loop.rules = [{ tool: "bash", pattern: "npm test", verdict: "deny" }];
+  assert.equal(/** @type {any} */ (await r.registry.checkFolder("c1", ["npm test"], { id: "check-t1" })).ran, false, "a rule that came since still speaks");
+});
+
+test("two checks of the same folder at once run a command once", async () => {
+  const r = registryOver(repo(), { own: false });
+  /** @type {(r: any) => void} */
+  let end = () => {};
+  r.checks.push(() => new Promise((done) => (end = done)));
+  const both = ["check-t1", "check-t2"].map((id) => r.registry.checkFolder("c1", ["npm test"], { id }));
+  await until(() => r.ran.length === 1, "the first run");
+  end({ exit: 0, output: "ok", stopped: false });
+  const runs = (await Promise.all(both)).map((c) => /** @type {any} */ (c).runs[0]);
+  assert.deepEqual([r.ran.length, runs.map((x) => x.exit), runs.filter((x) => x.ago === undefined).length], [1, [0, 0], 1]);
+});
+
+test("a check that counted without running says so in its task's end, its show and the close", () => {
+  const counted = (/** @type {string} */ c) => ({ ...RUN(c, 0), first: null, ago: 4 * 60_000 });
+  const g = ok(tg.applyTasks(null, OWN, { at: T1 })).graph;
+  const going = ok(tg.applyTasks(ok(tg.applyTasks(g, { action: "start", ids: ["t1"] }, { at: T1 })).graph, { action: "done", id: "t1", summary: "Fixed" }, { at: T1 })).graph;
+  const done = /** @type {any} */ (tg.checked(going, "t1", RAN([counted("npm test")]), T1)).graph;
+  assert.match(ok(tg.applyTasks(done, { action: "show", id: "t1" }, { at: T1 })).text, /`npm test` passed 4 min earlier on the same files, so it was not run again/);
+  const closed = tg.closeChecked(ok(tg.applyTasks(done, { action: "close", reason: "Shipped" }, { at: T1 })).graph, RAN([counted("npm test")]), T1);
+  assert.match(tg.closeChecksText(closed), /`npm test` \(t1\) passed 4 min earlier on the same files, so it was not run again/);
 });
 
 // (fails before: yes — case 10: nothing said why no check ran)

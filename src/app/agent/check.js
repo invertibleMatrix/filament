@@ -21,6 +21,7 @@ const RED_LINES = 40;
  * @property {{ exit: number | null, ms: number, output?: string } | null} [first]  a graph task's command that failed ran
  *   once more (V2-1): its first run, this being its second — the end of what it printed too, which says what failed
  *   where the second passed (flaky); null for a graph task's that passed at once, or a stop ended
+ * @property {number} [ago]  it did not run: it passed this long before on the same files (passed-checks.js)
  */
 /**
  * @typedef {{ ran: true, commands: string[], runs: CheckRun[], bounces: number, stopped: boolean, warning?: string, verification?: boolean } | { ran: false, words: string }} CheckOutcome

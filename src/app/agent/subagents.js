@@ -38,13 +38,15 @@
 // to the runner with what Filament saw — its worktree's change and the commands it ran with their exits — never to the
 // main agent as a report: the runner moves the task on and tells the agent in the graph's words.
 import { createHash, randomBytes } from "node:crypto";
+import { createPassedChecks } from "./passed-checks.js";
+import { dependencyStamp } from "../../adapters/git/dependency-stamp.js";
 import { readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createInternalCall, summaryAttempt } from "../internal-call.js";
 import { CHAIN_HEADER } from "../../core/conversation.js";
 import { redactSecrets } from "../../core/redact.js";
 import { keptLeft } from "../../core/transfer-set.js";
-import { clip, cut, durationWords, keptWords, listed } from "../../core/text.js";
+import { clip, countedWords, cut, durationWords, keptWords, listed } from "../../core/text.js";
 import { findingsOf, mergeFindings, mergedWords } from "../../core/findings.js";
 import { callLog } from "../../core/messages.js";
 import { callLines, isCommandNote, kindOfName, pathsWritten, toolsOfTurn } from "../../core/tool-vocab.js";
@@ -97,7 +99,8 @@ import { CHECK_NOT_RUN, CHECK_RETURNS, MERGE_NOT_CHECKED, TASK_NOT_CHECKED, TASK
 import { RUN_CHECK_OFF, runCheckAnswer } from "./run-check.js";
 import { rulesFrom } from "./rules.js";
 import { namesOutside } from "../agent-permits.js";
-import { onEndShown, runOwnCommand, runningShells, stopShell, tellLater } from "../../adapters/tools/hands.js";
+import { onEndShown, runOwnCommand, runningShells, safeEnv, stopShell, tellLater } from "../../adapters/tools/hands.js";
+import { pastedFor } from "../../adapters/tools/passed-env.js";
 import { SUBJECT_CHARS, envelopeLine, isLetter, openedText, subjectOf } from "./envelopes.js";
 import { ANSWERED_THERE, SEND_COPY, UNREACHABLE_AFTER_MS, UNREACHABLE_AGAIN_MS, createRemoteAgents, fencedThere, sendsKept, unreachableWords, wordsThere } from "./remote-agents.js";
 import { addressWords, pathWords, unnoticed } from "../../core/notices.js";
@@ -4444,14 +4447,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (!runs.length) return;
     const failed = runs.filter(r => r.exit !== 0);
     const status = runs.some(r => r.stopped) ? "stopped" : failed.length ? "failed" : runs.some(r => r.first) ? "passed after retry" : "passed";
-    const detail = runs.map(r => [
+    const detail = runs.map(r => r.ago !== undefined ? [r.command, `It ${countedWords(r.ago)}.`, r.output].filter(Boolean).join("\n") : [
       r.command, r.first && `First attempt (exit ${r.first.exit}): ${r.first.output || ""}`,
       `Exit ${r.exit ?? "unknown"} · ${r.ms} ms`, r.output,
     ].filter(Boolean).join("\n")).join("\n\n");
     const words = redactSecrets(detail);
     const description = redactSecrets((failed[0] || runs[0]).command) + (runs.length > 1 ? ` · ${runs.length - failed.length} of ${runs.length} passed` : "");
     receipt(chainId, { event: "check", agentId: "check_" + randomBytes(8).toString("hex"), at: now(), exchange: 0,
-      description, status, ms: runs.reduce((n, r) => n + r.ms + (r.first?.ms || 0), 0),
+      description, status, ms: runs.reduce((n, r) => n + (r.ago === undefined ? r.ms : 0) + (r.first?.ms || 0), 0),
       words: words.length > 4096 ? "…\n" + words.slice(-4096) : words });
   }
 
@@ -5101,21 +5104,33 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const runAgain = async (r, again) => (r.stopped || r.exit === 0 ? { ...r, first: null } : { ...(await again()), first: { exit: r.exit, ms: r.ms, output: r.output } });
   /** The place a check of the folder runs in, named for its session: two sessions on one repository each have their own. @param {string} chainId @param {string} id */
   const checkTreeId = (chainId, id) => `${id}-${String(chainId).replace(/[^\w-]/g, "").slice(0, 24)}`;
+  const passedChecks = createPassedChecks({ now });
+  /**
+   * What a check of a snapshot of `cwd` runs on, as one key: the files, the packages its copy links and the
+   * environment its commands get. Null where any of them cannot be told.
+   * @param {string} chainId @param {string} cwd @param {{ repo: string, tree: string | null }} snap
+   */
+  const checkedOn = async (chainId, cwd, { repo, tree }) => {
+    const packages = tree && (await dependencyStamp(repo, cwd));
+    if (!packages) return null;
+    const env = Object.entries(safeEnv(pastedFor(!ctx?.agentsChat?.(chainId)))).sort(([a], [b]) => (a < b ? -1 : 1));
+    return createHash("sha256").update(JSON.stringify([resolve(cwd), tree, packages, env])).digest("hex");
+  };
   /** One snapshot per task, one private copy per lane. Never try the enclosing repository if
    * a set is unavailable. @param {string} chainId @param {string} id @param {"cmd" | "check"} kind @param {AbortSignal} signal
-   * @returns {Promise<() => Promise<{root: string, reset: () => Promise<void>, close: () => Promise<void>}>>} */
+   * @returns {Promise<{ open: () => Promise<{root: string, reset: () => Promise<void>, close: () => Promise<void>}>, on: () => Promise<string | null> }>}  `on`: `checkedOn`'s key */
   const checkCopies = async (chainId, id, kind, signal) => {
     const session = ctx?.session(chainId);
     const cwd = String(session?.cwd || "").trim();
     if (!cwd) throw new Error("the session names no folder");
     if (session?.worktreeSet) {
       if (!ctx?.worktreeSets) throw new Error("The chat's worktree set is unavailable.");
-      return ctx.worktreeSets().checks(session.worktreeSet, cwd, signal);
+      return { open: await ctx.worktreeSets().checks(session.worktreeSet, cwd, signal), on: async () => null };
     }
     const snap = await folderSnapshot(cwd, { name: kind + "-" + id });
     if (!snap.ok) throw new Error(snap.error);
     let number = 0;
-    return async () => {
+    const open = async () => {
       const key = checkTreeId(chainId, kind === "cmd" ? id + "-" + number++ : id);
       treeIds.add(key);
       try {
@@ -5137,10 +5152,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         throw e;
       }
     };
+    return { open, on: () => checkedOn(chainId, cwd, snap) };
   };
   /**
    * Filament's check of a session's folder as it stands (HarnessV3-TaskGraph-v2 V2-1, TG2-D1): of a task of the agent's
-   * own it marked done, or of a closed graph's tasks (`all`). The folder is captured as a commit under no ref — its
+   * own it marked done, or of a closed graph's tasks (`all`). A command that just passed on the same files counts
+   * without running (passed-checks.js). The folder is captured as a commit under no ref — its
    * uncommitted work in it, nothing of the folder, its index or its refs changed — and checked out in a worktree of
    * Filament's, where each command runs in order: what a command writes stays in that copy, given back after. A red one
    * runs once more there (`runAgain`); the check stops at the first that stays red unless `all` runs every one. No clock
@@ -5157,6 +5174,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const ruled = taskRuled(commands, rulesFrom(doc));
     if (ruled) return { ran: false, words: ruled };
     let copy;
+    /** @type {import("./passed-checks.js").Taken | null} */
+    let taken = null;
     try {
       const session = reviewer && ctx?.session(chainId);
       if (session && session.cwd && !session.worktreeSet) {
@@ -5164,10 +5183,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         copy = await verificationCopy(session.cwd, found, allowedFolder, signal);
       }
       if (!copy) {
-        const open = await checkCopies(chainId, id, "check", signal);
-        copy = await open();
+        const { open, on } = await checkCopies(chainId, id, "check", signal);
+        taken = await passedChecks.take(await on(), commands, signal);
+        signal.throwIfAborted();
+        if (taken.run.length) copy = await open();
       }
     } catch (/** @type {any} */ e) {
+      taken?.end();
       if (signal.aborted) return { ran: false, words: "the check was stopped while preparing its copy" };
       return { ran: false, words: /not a git repository/.test(e.message) ? TASK_NOT_CHECKED.git : TASK_NOT_CHECKED.failed(e.message) };
     }
@@ -5175,21 +5197,27 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     /** @type {import("./check.js").CheckRun[]} */
     const runs = [];
     try {
-      for (const command of list) {
+      let counts = true;
+      for (const command of copy ? (taken?.run ?? list) : []) {
         if (signal.aborted) break;
-        const one = () => runOne(command, copy.root, signal, chainId);
+        const { root } = /** @type {NonNullable<typeof copy>} */ (copy);
+        const one = () => runOne(command, root, signal, chainId);
         const r = await runAgain(await one(), one);
         runs.push(r);
-        if (r.stopped || (r.exit !== 0 && !all)) break;
+        taken?.ran(r);
+        counts = !r.stopped && (r.exit === 0 || all);
+        if (!counts) break;
       }
+      if (counts && !signal.aborted) runs.push(...(taken?.counted ?? []));
     } finally {
-      await copy.close().catch((/** @type {any} */ e) => log("warn", `session ${chainId}: the check's copy stays at ${copy.root} (${e?.message || e})`));
+      taken?.end();
+      await copy?.close().catch((/** @type {any} */ e) => log("warn", `session ${chainId}: the check's copy stays at ${copy?.root} (${e?.message || e})`));
     }
     // A stop between two commands leaves the rest unrun.
     checkReceipt(chainId, runs);
     const cut = signal.aborted || runs.some((r) => r.stopped);
-    const warning = "warning" in copy ? copy.warning : "";
-    return { ran: true, commands: list, runs, bounces: 0, stopped: cut, ...("verification" in copy ? { verification: true } : {}), ...(warning ? { warning } : {}) };
+    const warning = copy && "warning" in copy ? copy.warning : "";
+    return { ran: true, commands: list, runs, bounces: 0, stopped: cut, ...(copy && "verification" in copy ? { verification: true } : {}), ...(warning ? { warning } : {}) };
   };
   /**
    * One run of a command task (HarnessV3-TaskGraph-v2 V2-3) in `root`: its commands in order, up to the first that does
@@ -5228,7 +5256,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const ruled = taskRuled([...new Set(runs.flatMap((r) => r.steps.map((st) => st.command)))], rulesFrom(doc));
     if (ruled) return { ran: false, words: ruled };
     let open;
-    try { open = await checkCopies(chainId, id, "cmd", signal); }
+    try { ({ open } = await checkCopies(chainId, id, "cmd", signal)); }
     catch (/** @type {any} */ e) {
       return { ran: false, words: /not a git repository/.test(e.message) ? TASK_NOT_RUN.git : TASK_NOT_RUN.failed(e.message) };
     }
@@ -9045,7 +9073,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (!before.ok || !after.ok || !wrote.ok) return unchecked(not.failed(unread && !unread.ok ? unread.error : ""));
       state.began = now();
       state.command = plan.run[0];
-      ran = await folderRuns(key, chain, cwd, { before: before.commit, after: after.commit }, plan, state, signal);
+      ran = await folderRuns(key, chain, cwd, { before: before.commit, after: after.commit, files: after }, plan, state, signal);
     }
     if ("cut" in ran) return unchecked(not.cut);
     if ("error" in ran) return unchecked(not.failed(ran.error));
@@ -9092,14 +9120,15 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     return { ok: false, error: "the folder's check failed with it, and the merge was undone", check: { kind: "undone", runs, ruled: plan.ruled, broke, back } };
   };
   /**
-   * The folder's check of a merge: each command in a worktree of the folder after it, in order. A red one runs in a
+   * The folder's check of a merge: each command in a worktree of the folder after it, in order, one that just passed on
+   * the same files counting without a run (passed-checks.js). A red one runs in a
    * worktree of the folder before the merge too — opened at the first that needs it — save where its reason lets the
    * reds stand. One the apply broke stops the check: one that guarded the folder and passes before the apply,
    * or the change's own, which passed in its worktree, unless it fails the same way before the apply (`failedAlike`:
    * the folder's or its environment's failure, the owner's of 11-10). One red already does not. Both copies are given
    * back before the verdict.
    * @param {string} key @param {string} chain @param {string} cwd  the session's folder, whose counterpart the commands run in
-   * @param {{ before: string, after: string } | import("../worktree-apply.js").Open} at
+   * @param {{ before: string, after: string, files: { repo: string, tree: string | null } } | import("../worktree-apply.js").Open} at
    * @param {{ run: string[], own: Set<string>, guards: Set<string>, over: boolean }} plan
    * @param {Cycle["state"]} state @param {AbortSignal} signal
    * @returns {Promise<{ runs: import("./check.js").FolderRun[], broke: import("./check.js").FolderRun | null } | { cut: true } | { error: string }>}
@@ -9132,17 +9161,24 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const stopped = !!r.stopped || signal.aborted;
       return { command, exit: stopped ? null : r.exit, ms: now() - began, output: String(r.output ?? ""), stopped };
     };
+    /** @type {import("./passed-checks.js").Taken | null} */
+    let taken = null;
     try {
       if (signal.aborted) return { cut: true };
-      const after = await tree("after");
+      taken = await passedChecks.take(typeof at === "function" ? null : await checkedOn(chain, cwd, at.files), plan.run, signal);
       /** @type {import("./check.js").FolderRun[]} */
       const runs = [];
-      for (const command of plan.run) {
+      /** @type {Awaited<ReturnType<typeof tree>> | null} */
+      let opened = null;
+      const ownOf = (/** @type {string} */ command) => plan.own.has(command) && !plan.guards.has(command);
+      for (const command of taken.run) {
         if (signal.aborted) return { cut: true };
+        const after = (opened ??= await tree("after"));
         state.command = command;
         const a = await one(command, after.workdir);
         if (a.stopped) return { cut: true };
-        const own = plan.own.has(command) && !plan.guards.has(command);
+        taken.ran(a);
+        const own = ownOf(command);
         if (a.exit === 0 || plan.over) {
           runs.push({ command, after: a, before: null, own });
           continue;
@@ -9157,10 +9193,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         runs.push(run);
         if ((own && !alike) || b.exit === 0) return { runs, broke: run };
       }
+      if (signal.aborted) return { cut: true };
+      runs.push(...taken.counted.map((r) => ({ command: r.command, after: r, before: null, own: ownOf(r.command) })));
       return { runs, broke: null };
     } catch (/** @type {any} */ e) {
       return { error: String(e?.message || e) };
     } finally {
+      taken?.end();
       for (const [id, wt] of open) {
         await releaseTaskWorktree(wt, "free").catch((/** @type {any} */ e) => log("info", `sub-agent ${key}: the folder's check copy could not be given back (${e?.message || e})`));
         treeIds.delete(id);

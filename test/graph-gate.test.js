@@ -575,6 +575,19 @@ test("a graph's merge: Filament checks the folder after it, says each command, a
   assert.deepEqual([mc.ok, "check" in mc, mc.files.map((/** @type {any} */ f) => [f.path, f.added, f.removed])], [true, false, [["c.txt", 1, 0]]]);
 });
 
+test("what passed on the folder after a merge counts for a check of the same folder, and the next merge runs it again", async () => {
+  const dir = repo();
+  const r = registryOver(dir);
+  await r.registry.mergeTask(await worker(r, dir, "t1", ["check a"], writes({ "a.txt": "A\n" })), "c1");
+  const n = r.ran.length;
+  const close = /** @type {any} */ (await r.registry.checkFolder("c1", ["check a"], { id: "check-close", all: true }));
+  assert.deepEqual([r.ran.length - n, close.runs.map((/** @type {any} */ x) => [x.command, x.exit, x.ago >= 0])], [0, [["check a", 0, true]]]);
+  const b = await worker(r, dir, "t2", [], writes({ "b.txt": "B\n" }));
+  const n2 = r.ran.length;
+  await r.registry.mergeTask(b, "c1");
+  assert.deepEqual(folderRuns(r, n2), [["check a", "after"]]);
+});
+
 // (fails before: yes — `stands` was read nowhere: the merge's check undid a change its planner asked in as it stood, unless
 // the default words came along as a reason)
 test("a merge its planner asked in as it stood stands though it breaks the folder's check: red, said, never undone", async () => {

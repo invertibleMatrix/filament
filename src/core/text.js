@@ -101,6 +101,9 @@ export function tailChars(s, n) {
  */
 export const durationWords = (ms) => (ms < 120_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
 
+/** How a check that counts without running is said: what passed `ago` ms earlier on the same files. @param {number} ago */
+export const countedWords = (ago) => `passed ${durationWords(ago)} earlier on the same files, so it was not run again`;
+
 /** How long something is kept, in the words Filament says it in: days from two days up, else hours — "7 days", "6 hours". @param {number} ms */
 export const keptWords = (ms) => (ms >= 48 * 3600_000 ? `${Math.round(ms / (24 * 3600_000))} days` : ms >= 2 * 3600_000 ? `${Math.round(ms / 3600_000)} hours` : durationWords(ms));
 

@@ -65,7 +65,7 @@
 // Its words fold: the step a line with how many are done, its open sub-tasks under it, its done ones counted. `find`
 // looks through the tasks' own words, and what is kept behind them, for the lines that hold every word given.
 import { globToRegExp } from "./path-glob.js";
-import { aOrAn, cut, durationWords, listed, squash } from "./text.js";
+import { aOrAn, countedWords, cut, durationWords, listed, squash } from "./text.js";
 import { SUBAGENT_EFFORTS } from "./schema.js";
 import { unnoticed } from "./notices.js";
 
@@ -151,6 +151,7 @@ const KEEP_CALLS = 30;
  * @property {string} output
  * @property {boolean} stopped
  * @property {{ exit: number | null, ms: number, output?: string } | null} [first]
+ * @property {number} [ago]  it did not run: it passed this long before on the same files, and counts
  */
 /**
  * @typedef {{ ran: true, commands: string[], runs: CheckRun[], bounces: number, stopped: boolean } | { ran: false, words: string }} CheckOutcome
@@ -163,7 +164,7 @@ const KEEP_CALLS = 30;
  *   its second run), failed, or not run (`words` says why); each command it ran, with its first run where it ran twice;
  *   the commands not run after a red one; the end of a red one's output; how often it went back to its worker
  * @property {"passed" | "flaky" | "failed" | "not"} kind
- * @property {{ command: string, exit: number | null, ms: number, first: { exit: number | null, ms: number } | null }[]} runs
+ * @property {{ command: string, exit: number | null, ms: number, first: { exit: number | null, ms: number } | null, ago?: number }[]} runs
  * @property {string[]} unrun
  * @property {string} output  the end of what the command that failed printed; for a flaky verdict, of its first run
  * @property {string} words
@@ -179,8 +180,8 @@ const KEEP_CALLS = 30;
  *   red one's output, and the commands a rule of the session's kept from running, in sentences
  * @property {"passed" | "red" | "undone" | "stuck" | "reason" | "not"} kind
  * @property {true} [withheld]
- * @property {{ command: string, exit: number | null, ms: number, before: number | null, own?: boolean }[]} runs  `own`
- *   on a red one that is the change's own check alone
+ * @property {{ command: string, exit: number | null, ms: number, before: number | null, own?: boolean, ago?: number }[]} runs
+ *   `own` on a red one that is the change's own check alone
  * @property {{ command: string, exit: number | null, ms: number, own: boolean, before: number | null } | null} broke
  *   `own`: the change's own check alone, which passed in its worktree
  * @property {string} output
@@ -192,7 +193,7 @@ const KEEP_CALLS = 30;
  * @property {number} at
  */
 /**
- * @typedef {{ command: string, after: { exit: number | null, ms: number, output: string }, before: { exit: number | null, ms: number, output: string } | null, own: boolean }} FolderRunOf
+ * @typedef {{ command: string, after: { exit: number | null, ms: number, output: string, ago?: number }, before: { exit: number | null, ms: number, output: string } | null, own: boolean }} FolderRunOf
  *   one command of the folder's check as the registry ran it: with the change, and on the folder before it where it
  *   failed with it
  */
@@ -835,12 +836,15 @@ const inOrder = (check) => check.map(q).join(", then ");
 const exitWords = (exit) => (exit === null ? "no exit code" : `exit ${exit}`);
 /** How a command's run ended, as its kind says it. @param {number | null} exit @param {number} ms */
 const endedWords = (exit, ms) => (exit === 0 ? `passed (exit 0, ${durationWords(ms)})` : `failed (${exitWords(exit)}, ${durationWords(ms)})`);
+/** What a kept run says of one that counted without running. @param {{ ago?: number }} r */
+const agoOf = (r) => (r.ago === undefined ? {} : { ago: r.ago });
 /**
  * One command of a check in words: how it ran — once, or a red one and its second run: "and again on a second run", or
  * "then passed … on a second run" (flaky).
  * @param {Verdict["runs"][number]} r
  */
 const runWords = (r) => {
+  if (r.ago !== undefined) return `${q(r.command)} ${countedWords(r.ago)}`;
   if (!r.first) return `${q(r.command)} ${endedWords(r.exit, r.ms)}`;
   const first = `${q(r.command)} ${endedWords(r.first.exit, r.first.ms)}`;
   return r.exit === 0 ? `${first}, then ${endedWords(0, r.ms)} on a second run` : `${first}, and again on a second run (${exitWords(r.exit)}, ${durationWords(r.ms)})`;
@@ -860,7 +864,7 @@ export function verdictOf(o, at, cutWords = "a stop cut its check") {
   const none = { runs: [], unrun: [], output: "", back: 0, at };
   if (!o.ran) return { kind: "not", ...none, words: String(o.words || "") };
   if (o.stopped) return { kind: "not", ...none, words: cutWords, back: o.bounces || 0 };
-  const runs = o.runs.map((r) => ({ command: r.command, exit: r.exit, ms: r.ms, first: r.first ? { exit: r.first.exit, ms: r.first.ms } : null }));
+  const runs = o.runs.map((r) => ({ command: r.command, exit: r.exit, ms: r.ms, first: r.first ? { exit: r.first.exit, ms: r.first.ms } : null, ...agoOf(r) }));
   const red = o.runs.find((r) => r.exit !== 0);
   const unrun = o.commands.slice(o.runs.length);
   const flake = o.runs.find((r) => r.first && r.first.exit !== 0);
@@ -885,7 +889,7 @@ export function gateOf(o, at) {
   return {
     kind: o.kind,
     ...(o.withheld ? { withheld: /** @type {const} */ (true) } : {}),
-    runs: runs.map((r) => ({ command: r.command, exit: r.after.exit, ms: r.after.ms, before: r.before ? r.before.exit : null, ...(r.own && r.after.exit !== 0 ? { own: true } : {}) })),
+    runs: runs.map((r) => ({ command: r.command, exit: r.after.exit, ms: r.after.ms, before: r.before ? r.before.exit : null, ...(r.own && r.after.exit !== 0 ? { own: true } : {}), ...agoOf(r.after) })),
     broke: b ? { command: b.command, exit: b.after.exit, ms: b.after.ms, own: !!b.own, before: b.before ? b.before.exit : null } : null,
     output: red && red.after.exit !== 0 ? lastLines(red.after.output, RED_LINES) : "",
     words: o.kind === "not" ? String(o.words || "") : "",
@@ -899,7 +903,7 @@ export function gateOf(o, at) {
 /** Commands as a gate's words list them, each with how it ended in parentheses: "a, and b", "a, b, and c". @param {readonly string[]} items */
 const runList = (items) => (items.length > 1 ? `${items.slice(0, -1).join(", ")}, and ${items.at(-1)}` : items.join(""));
 /** One command of the folder's check in words: "`npm test` passed (exit 0, 6 s)". @param {Gate["runs"][number]} r */
-const gateRun = (r) => `${q(r.command)} ${endedWords(r.exit, r.ms)}`;
+const gateRun = (r) => `${q(r.command)} ${r.ago === undefined ? endedWords(r.exit, r.ms) : countedWords(r.ago)}`;
 /** The commands that failed with a task's change, in words. @param {Gate} g */
 const gateReds = (g) => runList(g.runs.filter((r) => r.exit !== 0).map(gateRun));
 /** Whether a command the merge broke failed on the folder before it too. @param {NonNullable<Gate["broke"]>} b */
@@ -4235,7 +4239,7 @@ export function closeChecked(graph, o, at) {
     return next;
   }
   const tasksOf = new Map(runs.map((r) => [r.command, r.tasks]));
-  const kept = o.runs.map((r) => ({ command: r.command, exit: r.exit, ms: r.ms, first: r.first ? { exit: r.first.exit, ms: r.first.ms } : null, tasks: tasksOf.get(r.command) || [], output: r.exit !== 0 ? lastLines(r.output, CLOSE_RED_LINES) : r.first && r.first.exit !== 0 ? lastLines(r.first.output || "", CLOSE_RED_LINES) : "" }));
+  const kept = o.runs.map((r) => ({ command: r.command, exit: r.exit, ms: r.ms, first: r.first ? { exit: r.first.exit, ms: r.first.ms } : null, ...agoOf(r), tasks: tasksOf.get(r.command) || [], output: r.exit !== 0 ? lastLines(r.output, CLOSE_RED_LINES) : r.first && r.first.exit !== 0 ? lastLines(r.first.output || "", CLOSE_RED_LINES) : "" }));
   next.closed.checks = { at, ran: true, runs: kept };
   for (const t of next.tasks) {
     if (t.state !== "done" || t.verdict || !checkOf(t).length) continue;
@@ -4243,7 +4247,7 @@ export function closeChecked(graph, o, at) {
     if (own.length !== checkOf(t).length) continue;
     const red = own.find((r) => r.exit !== 0);
     const flake = own.find((r) => r.first && r.first.exit !== 0);
-    t.verdict = { kind: red ? "failed" : flake ? "flaky" : "passed", runs: own.map(({ command, exit, ms, first }) => ({ command, exit, ms, first })), unrun: [], output: red ? red.output : flake ? flake.output : "", words: "", back: 0, at };
+    t.verdict = { kind: red ? "failed" : flake ? "flaky" : "passed", runs: own.map((r) => ({ command: r.command, exit: r.exit, ms: r.ms, first: r.first, ...agoOf(r) })), unrun: [], output: red ? red.output : flake ? flake.output : "", words: "", back: 0, at };
   }
   return next;
 }

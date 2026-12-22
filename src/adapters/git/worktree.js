@@ -500,45 +500,50 @@ export async function lastCheckout(repo) {
 export async function linkDependencies(repo, folder, dest, verification = false) {
   /** @type {string[]} */
   const linked = [];
-  /** The main checkout, read at the first place the repository has no folder of its own. @type {string | null | undefined} */
-  let main;
-  for (const b of [...new Set([resolve(repo), resolve(folder)])]) {
-    const rel = relative(repo, b);
-    if (rel.startsWith("..") || isAbsolute(rel)) continue;
-    for (const name of DEPENDENCY_DIRS) {
-      const at = [rel, name].filter(Boolean).join("/").replace(/\\/g, "/");
-      let src = join(b, name);
-      let top = repo;
-      if (verification) {
-        if (!(await lstat(src).catch(() => null))?.isDirectory()) continue;
-        const target = await realpath(src).catch(() => null);
-        if (!target || relative(src, target)) continue;
-      } else if (!isDir(src)) {
-        if (main === undefined) main = await mainCheckoutOf(repo);
-        if (!main || !isDir(join(main, rel, name))) continue;
-        src = join(main, rel, name);
-        top = main;
-      }
-      const link = join(dest, rel, name);
-      if (isLink(link)) {
-        linked.push(link);
-        continue;
-      }
-      if (existsSync(link)) continue;
-      if (!verification) {
-        const ignored = await git(["check-ignore", "-q", "--", at], { cwd: top });
-        if (ignored.code !== 0) continue;
-      }
-      try {
-        mkdirSync(dirname(link), { recursive: true });
-        symlinkSync(src, link, process.platform === "win32" ? "junction" : "dir");
-        linked.push(link);
-      } catch {
-        // A folder that cannot be linked (a filesystem without links): the checks that need it say so themselves.
-      }
+  for (const { at, src, top } of await dependencySources(repo, folder, verification)) {
+    const link = join(dest, at);
+    if (isLink(link)) {
+      linked.push(link);
+      continue;
+    }
+    if (existsSync(link)) continue;
+    if (!verification) {
+      const ignored = await git(["check-ignore", "-q", "--", at], { cwd: top });
+      if (ignored.code !== 0) continue;
+    }
+    try {
+      mkdirSync(dirname(link), { recursive: true });
+      symlinkSync(src, link, process.platform === "win32" ? "junction" : "dir");
+      linked.push(link);
+    } catch {
+      // A folder that cannot be linked (a filesystem without links): the checks that need it say so themselves.
     }
   }
   return linked;
+}
+/**
+ * The dependency folders that stand at the places a copy links them (`linkDependencies`): `at`, the place from the
+ * copy's top; `src`, the folder, in the checkout at `top`.
+ * @param {string} repo @param {string} folder @param {boolean} [verification]
+ * @returns {Promise<{ at: string, src: string, top: string }[]>}
+ */
+export async function dependencySources(repo, folder, verification = false) {
+  const out = [];
+  /** The main checkout, read at the first place the repository has no folder of its own. @type {string | null | undefined} */
+  let main;
+  for (const at of dependencyPaths(repo, folder)) {
+    const src = join(repo, at);
+    if (verification) {
+      if (!(await lstat(src).catch(() => null))?.isDirectory()) continue;
+      const target = await realpath(src).catch(() => null);
+      if (target && !relative(src, target)) out.push({ at, src, top: repo });
+    } else if (isDir(src)) out.push({ at, src, top: repo });
+    else {
+      if (main === undefined) main = await mainCheckoutOf(repo);
+      if (main && isDir(join(main, at))) out.push({ at, src: join(main, at), top: main });
+    }
+  }
+  return out;
 }
 /**
  * The main checkout of a repository that is a linked worktree of it: the first of git's list of its worktrees, unless
@@ -1644,7 +1649,7 @@ export async function fetchLfsAt(cwd, path, abs, top, blobOf) {
  * working tree captured as a commit under no ref — HEAD itself where nothing differs from it — so nothing in the folder,
  * its index or its refs changes. Git prunes it with nothing else unless work is kept on it (`keepTaskWork`).
  * @param {string} folder @param {{ name: string }} o
- * @returns {Promise<{ ok: true, commit: string } | { ok: false, error: string }>}
+ * @returns {Promise<{ ok: true, commit: string, tree: string | null, repo: string } | { ok: false, error: string }>}
  */
 export async function folderSnapshot(folder, { name }) {
   const found = await repoOf(folder);
@@ -1652,7 +1657,7 @@ export async function folderSnapshot(folder, { name }) {
   const snap = await snapshotTree(found.repo, { name, keep: false, message: `Filament: the folder ${name}` });
   if (!snap.ok) return { ok: false, error: snap.error || "the folder could not be captured" };
   const commit = snap.commit || found.head;
-  return commit ? { ok: true, commit } : { ok: false, error: "the repository has no commit yet" };
+  return commit ? { ok: true, commit, tree: snap.tree, repo: found.repo } : { ok: false, error: "the repository has no commit yet" };
 }
 
 /**
