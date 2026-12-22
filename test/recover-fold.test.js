@@ -1,7 +1,7 @@
 // @ts-check
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { recoverFold } from "../src/app/sessions/recover-fold.js";
+import { pointedFold, recoverFold } from "../src/app/sessions/recover-fold.js";
 import { estimateTokens } from "../src/core/tokens.js";
 
 const head = { method: "own", from_turn: 1, to_turn: 3, detail: { pointer: true, session: "old", upstream: "cx" } };
@@ -17,6 +17,23 @@ test("archive recovery requires the original thread and a matching pointer, neve
   assert.equal(recoverFold({ ...options, head: { ...head, method: "summary" } }), null);
   assert.equal(recoverFold({ ...options, instant: 0 }), null);
   assert.equal(recoverFold({ ...options, instant: 80_000, used: 20_000 }), null);
+});
+
+// (fails before: yes — a session that starts from the copy got the pointer's line alone)
+test("a session that never held the pointer's turns: the fold covers all of them, an earlier session's among them", () => {
+  const { upstream: _u, session: _s, ...copy } = options;
+  assert.match(pointedFold(copy)?.text || "", /request-1[\s\S]*response-3/);
+  const later = { ...head, from_turn: 3, detail: { ...head.detail, pointed: { by: "Codex", from: 1, to: 2 } } };
+  assert.equal(pointedFold({ ...copy, head: later })?.from, 1);
+  assert.equal(recoverFold({ ...options, head: later })?.from, 3);
+  assert.equal(pointedFold({ ...copy, head: { method: "summary", from_turn: 1, to_turn: 3, detail: {} } }), null);
+});
+
+// (fails before: yes — the fold stopped at the number a rewound turn left out)
+test("a number no listed turn has is no gap: the fold goes on past it, and leaves nothing out", () => {
+  const fold = recoverFold({ ...options, head: { ...head, to_turn: 4 }, turns: turns.filter((t) => t.n !== 2 && t.n !== 4) });
+  assert.match(fold?.text || "", /request-1[\s\S]*request-3/);
+  assert.deepEqual([fold?.from, fold?.to, fold?.partial], [1, 4, false]);
 });
 
 test("the local fold preserves complete turns within the remaining allowance and reports omissions", () => {

@@ -877,10 +877,11 @@ describe("through the app, on Codex", () => {
     // (changed in the open: the lead's X12 D4 — the card says the range the copy holds, and that the turns before it are
     // in the archive, where it said "every turn since"; then the lead's reply to lt_bdb559f7 — Codex's thread still holds
     // them, so the card offers its summary first, and says once, in the range's place, what stays sealed without it)
-    assert.match(card.error, /Filament hands it the conversation from its own copy: every turn since its agent compacted its own context, which handed no summary over, in the form you choose below\. The agent's thinking stays behind, and nothing of the chat is cached on Claude Code yet\. Codex can write a summary of it first, the turns only its session holds among them, for Claude Code to start from\. Without it, Claude Code reads only the turns since: turns 1–7 and the work of turn 8 up to then stay sealed in Codex's session and can only be recalled\.$/);
+    assert.match(card.error, /Filament hands it the conversation from its own copy: every turn since its agent compacted its own context, which handed no summary over, in the form you choose below\. The agent's thinking stays behind, and nothing of the chat is cached on Claude Code yet\. Codex can write a summary of it first, the turns only its session holds among them, for Claude Code to start from\. Without it, Claude Code reads only the turns since: turns 1–7 and the work of turn 8 up to then stay sealed in Codex's session: a short fold of the newest goes along where it fits, the rest can be recalled\.$/);
     assert.deepEqual([card.switchQuestion?.handoff?.way, card.switchQuestion?.handoff?.holds], ["self", true]);
     assert.deepEqual(Object.keys(card.forms || {}).sort(), ["fold", "fold+2", "plain", "words"]);
-    for (const [form, f] of Object.entries(card.forms)) assert.ok(f.tokens < 1500, `${form} of the switch question weighs the copy from the cut: ${f.tokens}`);
+    // (changed in the open: with the short fold a fresh session takes along, 20,000 tokens at most)
+    for (const [form, f] of Object.entries(card.forms)) assert.ok(f.tokens < 21_500, `${form} of the switch question weighs the copy from the cut and the fold: ${f.tokens}`);
     // The archive keeps every turn whole: turn 3's words, for recall, search and the page.
     const tr = await json(`${at(id)}/transcript`);
     const three = tr.turns.find((/** @type {any} */ t) => t.n === 3);
@@ -1075,7 +1076,11 @@ describe("through the app, on Codex", () => {
     assert.equal(rows(claude).length, 1);
     assert.deepEqual((await opened(claude, () => readers(claude, "m-1"))).filter((n) => n < 2), [], "Claude Code's");
 
+    // (changed in the open: a fresh session of a coding agent takes a short fold of what the pointer leaves out, which
+    // opens the turns it folds; with none set, nothing before the copy's start is opened)
     const { id: pointed } = await twelve();
+    const unfolded = await shim.api(`${at(pointed)}/settings`, { method: "PATCH", body: { patch: { context: { compaction: { instantTokens: 0 } } } } });
+    assert.equal(unfolded.status, 200, await unfolded.clone().text());
     assert.deepEqual((await opened(pointed, () => readers(pointed, "cc/haiku"))).filter((n) => n < 8), [], "Codex's pointer");
 
     const handed = await open("cx/gpt-6-astra");
@@ -1300,7 +1305,7 @@ describe("through the app, on Codex", () => {
     const first = shown((await preview(id, "three")).current.prompt.messages[0]);
     assert.ok(first.startsWith(`${leadOver(1, 2)}\n`), first);
     // (The fake thread holds turns 1–2 only inside its own compaction.)
-    assert.match(first, /The thread heard: \[compacted: one and the words around them/);
+    assert.match(String(first), /The thread heard: \[compacted: one and the words around them/);
     assert.doesNotMatch(first, /not in this copy/, "no lead says the turns are gone");
     const asked1 = up.received.length;
     const sent = await send(id, "three", { sendAsIs: true });
@@ -1367,6 +1372,26 @@ describe("through the app, on Codex", () => {
     assert.deepEqual(rows(id).map((/** @type {any} */ c) => c.id), [pointer.id], "nothing written over the pointer");
     const five = await say(id, "five");
     assert.ok(!five.notes.some((n) => n.includes("stay sealed")), "said once");
+  });
+
+  // (fails before: yes — the fresh session started from the pointer's line alone)
+  test("into another coding agent with nothing written: its fresh session starts with a local fold of the turns the pointer leaves out", async () => {
+    const claudePrompts = () => readFileSync(join(root, "claude.jsonl"), "utf8").trim().split("\n").map((l) => String(JSON.parse(l).text || ""));
+    const id = await open("cx/gpt-6-astra");
+    for (const w of ["one", "two"]) await say(id, `${w} ${PAD}`);
+    const pointer = await ownCompact(id);
+    await say(id, "three");
+    await pick(id, "cc/opus");
+    const q = (await send(id, "four")).body?.switchQuestion;
+    assert.equal(q?.sealed, "turns 1–2 stay sealed in Codex's session: a short fold of the newest goes along where it fits, the rest can be recalled");
+    const sent = await send(id, "four", { sendAsIs: true });
+    assert.equal(sent.status, 200, sent.text);
+    const first = claudePrompts().at(-1);
+    assert.match(String(first), /turns 1–2 are not in this copy[\s\S]*\[Filament archive · folded[\s\S]*Turn 1\n[\s\S]*one and the words[\s\S]*Turn 2\n[\s\S]*two and the words[\s\S]*three/);
+    const { notes } = await say(id, "five");
+    assert.doesNotMatch(String(claudePrompts().at(-1)), /Filament archive · folded/, "once, as the session starts");
+    assert.ok(!notes.some((n) => /a local fold of turns/.test(n)), notes.join("\n"));
+    assert.deepEqual(rows(id).map((/** @type {any} */ c) => c.id), [pointer.id], "no summary was written");
   });
 
   // (fails before: yes — the same: Cursor's summary failed, and nothing said what the move left behind)

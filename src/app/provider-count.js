@@ -16,7 +16,8 @@ export function sizeRisk({ whole, added, usable, window, maxInput, uncertain }) 
   const near = limit - whole < Math.max(2048, limit * 0.1, added);
   const reason = whole > limit ? "over" : near ? "near" : uncertain ? "changed" : added >= Math.min(4096, limit / 10) ? "large" : null;
   // The projection already includes the new block. Allow for density error on just that block.
-  return { reason, limit, hard, unsafe: whole + Math.ceil(added / 4) > hard };
+  const heavy = whole + Math.ceil(added / 4);
+  return { reason, limit, hard, heavy, unsafe: heavy > hard, past: whole > hard };
 }
 
 /** Claude documents small differences between counted and actual input.
@@ -42,7 +43,7 @@ export async function guardInput(scope, p, projection, signal, record) {
   if (!reading) return null;
   record(reading, risk.reason);
   const held = guardedTokens(reading);
-  if (held == null) return risk.unsafe ? "Input count unavailable. Too little room to send safely." : null;
+  if (held == null) return risk.past ? "Input count unavailable. Too little room to send safely." : null;
   // The loop can hold at the compaction line after it has made all the room it can.
   if (held > risk.hard) return `Too many input tokens (${held} with the reply reserved separately, limit ${risk.hard}).`;
   const field = reading.claude ? "max_tokens" : "max_output_tokens";

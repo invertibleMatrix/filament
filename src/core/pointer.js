@@ -104,9 +104,11 @@ export const pointedLine = (p) => {
  * session of the agent that compacted them, which alone holds them, and the side moved to can only recall them from the
  * archive — as a switch's card and its turn's notes say it. Null where the pointer left nothing out.
  * @param {{ by?: string | null, from: number, to: number, during?: number | null, takenIn?: boolean }} p  what it left out (`pointedOf`)
+ * @param {boolean | "fits"} [folded]  a local fold of them goes with the move, `"fits"` where it has room
+ *   (recover-fold.js `pointedFold`)
  */
-export const sealedWords = (p) => {
+export const sealedWords = (p, folded = false) => {
   if (p.takenIn) return `Earlier context stays in the resumed ${p.by || "agent"} session`;
   const g = goneOf(Number(p.from) || 1, Number(p.to) || 0, p.during ?? null);
-  return g ? `${g.what} stay${g.many ? "" : "s"} sealed in ${p.by || "the agent"}'s session and can only be recalled` : null;
+  return g ? `${g.what} stay${g.many ? "" : "s"} sealed in ${p.by || "the agent"}'s session${folded ? `: a short fold of the newest goes along${folded === "fits" ? " where it fits" : ""}, the rest can be recalled` : " and can only be recalled"}` : null;
 };

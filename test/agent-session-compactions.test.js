@@ -218,7 +218,7 @@ describe("when an agent's session makes room (AC5-3)", () => {
     // The compaction aims under it, and the turn's note says what the agent said.
     const service = readFileSync(new URL("../src/app/sessions/service.js", import.meta.url), "utf8");
     assert.match(service, /const room = seedRoom\(\{ sent: refused, max: told\.max, counted: told\.counted \}\);/);
-    assert.match(service, /sessionModel: inner, window: room, measure: composeWith\.measure, trigger: "line"/);
+    assert.match(service, /roomAtBridge\([^\n]*"line", \{ window: room, trigger: "line"/);
   });
 
   // (fails before: yes — HarnessV4_Tasks U3-6, decision 15: the suggestion never took the agent's own compaction; it

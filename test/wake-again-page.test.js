@@ -30,7 +30,7 @@ test("its words: in a minute for the short wait, else at its time as a come-back
   morning.setHours(5, 1, 0, 0);
   assert.equal(wakeAgainFact({ at: morning.getTime() }, NOW), `tries again at ${messageTimeLabel(morning.getTime(), new Date(NOW))} tomorrow`, "a weekly limit's reset, the next day");
   assert.equal(wakeAgainFact({ at: NOW }, NOW), "tries again now");
-  assert.equal(wakeAgainTitle({ at: RESET }, NOW), `Filament tries again at ${CLOCK}, with what the failed turn carried. A message of yours carries it now.`);
+  assert.equal(wakeAgainTitle({ at: RESET }, NOW), `Filament tries again at ${CLOCK}, with what waits for the agent. A message of yours carries it now.`);
 });
 
 // (fails before: yes — Now's row for the failure said only the failure, though Filament would try the chat again)
@@ -130,7 +130,7 @@ test("the left bar: a chat's row under Projects says when Filament tries its fai
     row.dispatch("pointerover", { target: row.children[1], buttons: 0 });
     const card = await until(() => document.querySelector(".chat-card"), "its card shown once the pointer rested");
     assert.deepEqual(all(card, "chc-state").map((el) => [el.className, String(el.textContent)]), [
-      ["chc-state is-err", "The last run failed. Filament tries again in a minute, with what the failed turn carried. A message of yours carries it now."],
+      ["chc-state is-err", "The last run failed. Filament tries again in a minute, with what waits for the agent. A message of yours carries it now."],
     ]);
     row.dispatch("pointerleave");
 

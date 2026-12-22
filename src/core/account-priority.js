@@ -24,7 +24,7 @@ import { isLogin, loginOrder, orderRules, paidUseBlock } from "./fallback-order.
  *   payments?: { problem: (id: string, billing: string) => string | null },
  *   held?: (id: string, sent: string) => string | null }} AccountBook
  * @typedef {{ upstream: string, model: string | null, reason: string | null, refresh: boolean,
- *   billing?: "metered" | "extra" | "plan" | null, stop?: boolean }} AccountRow
+ *   billing?: "metered" | "extra" | "plan" | null, stop?: boolean, until?: number | null }} AccountRow
  * @typedef {{ rows: AccountRow[], chosen: AccountRow | null, error: string | null }} AccountSelection
  */
 
@@ -133,7 +133,9 @@ function statusProblem(request, book, sent, row, policy) {
       (!login || !loginOf(t.identity) || loginOf(t.identity) === login))))
     return "Cannot confirm a different plan from one already tried.";
   const windows = account.windows.filter((w) => bounds(w, sent));
-  if (planStop(account, sent)) {
+  const spent = planStop(account, sent);
+  if (spent) {
+    row.until = spent.freeAt;
     // A fresh sign-in says nothing about the time or scope of a prior refusal.
     row.refresh = windows.some((w) => w.state === "spent" &&
       (!currentReading(w.at, book.now) || (w.id === "seven_day_overage_included" && !w.models?.length)));

@@ -6731,7 +6731,7 @@ export class AcpBridge extends TurnBridge {
         this.convs.save();
         // The tools planned for the session let go: the fresh one is planned anew, at an address of its own.
         this.pendingMcp.delete(plan.mcpToken);
-        const letGo = `acp: ${title} keeps the tool definitions session ${prior.sessionId.slice(0, 8)} first read, and ${what} since: the session was let go, and this turn starts a fresh one from Filament's copy of the conversation${"body" in answer ? ", composed again from the summary that session wrote of what only it held" : ""}`;
+        const letGo = `acp: ${title} keeps the tool definitions session ${prior.sessionId.slice(0, 8)} first read, and ${what} since: the session was let go, and this turn starts a fresh one from Filament's copy of the conversation${"wrote" in answer ? ", composed again from the summary that session wrote of what only it held" : ""}`;
         onEvent({ type: "text", own: true, text: `_filament: ⌁ Fresh ${title} session: it keeps the tool definitions it first read, and ${what} since._\n\n` });
         const again = { ...opts, onEvent, toolsStale: null, notesBefore: [...notesBefore, ...notes.slice(sayOnce), letGo] };
         if ("body" in answer) return this.#runTurn({ ...again, body: answer.body, headers: answer.headers }, { flat: flattenMessages(format, answer.body), convKey, cwd, turn });

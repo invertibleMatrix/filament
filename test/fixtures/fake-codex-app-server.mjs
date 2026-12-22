@@ -120,6 +120,7 @@
 // FAKE_CODEX_FAIL_QUIET=marked refuses only a message containing ~quota-here.
 // FAKE_CODEX_FAIL_QUIET=1: every turn fails on the plan's usage limit after a model call that said nothing, its usage alone.
 // FAKE_CODEX_INIT_GATE: a file; initialize is answered once it is there.
+// FAKE_CODEX_LIMITS_HOLD: a file; while it is there, account/rateLimits/read is not answered.
 // FAKE_CODEX_THREAD_MODEL: the model a thread says it is on as it starts or resumes, whatever it was asked for.
 // FAKE_CODEX_REPLY: a fixed model response instead of the default echo (for structured output).
 // FAKE_CODEX_SERVED=1: a thread's start lists every MCP server its config gives it and logs them whole (`servedOf`).
@@ -1424,6 +1425,7 @@ async function handle(msg) {
       return reply(signedOut() ? { account: null, requiresOpenaiAuth: env.FAKE_CODEX_SIGNED_OUT !== "provider" } : { account, requiresOpenaiAuth: true });
     case "account/rateLimits/read": {
       if (signedOut()) return refuse(-32600, "codex account authentication required to read rate limits");
+      while (env.FAKE_CODEX_LIMITS_HOLD && existsSync(env.FAKE_CODEX_LIMITS_HOLD)) await new Promise((r) => setTimeout(r, 20));
       if (env.FAKE_CODEX_LIMITS_FAIL === "1") return refuse(-32603, "failed to fetch codex rate limits");
       // The second account's plan has no weekly window.
       const weekly = account.email === "dev@example.com" ? { usedPercent: 40, windowDurationMins: 10080, resetsAt: 1791900000 } : null;
@@ -1572,6 +1574,7 @@ async function handle(msg) {
         const text = texts([during]);
         seen("beside", p.threadId, { text, running: true });
         notices.set(p.threadId, text.slice(steerHead.length));
+        await boundary("note");
         return reply({});
       }
       if (beside.length) {
@@ -1591,6 +1594,7 @@ async function handle(msg) {
       // after it, an archive's copy, a catch-up's turns.
       seen("history", p.threadId, { text: texts((p.items || []).filter((/** @type {any} */ i) => i?.role !== "assistant" && !beside.includes(i))) });
       await boundary("history");
+      if (env.FAKE_CODEX_TICK_DIR && existsSync(join(env.FAKE_CODEX_TICK_DIR, "refuse-history"))) return refuse(-32602, "invalid items");
       return reply({});
     }
     case "thread/loaded/list":

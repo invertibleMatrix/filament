@@ -3332,15 +3332,15 @@ export class MemoryBrain {
         const b = built && "value" in built ? built.value : null;
         if (b?.repo) tellRepo(b.repo);
         if (b?.reused) tr?.step("briefing reused", { note: "the standing items and dossier version are unchanged" });
-        else tr?.step(b?.text ? "briefing renewed" : "briefing not renewed", b?.text ? { items: b.count, tokens: b.tokens, sources: b.sources || "none", note: "built anew on the compaction this tick goes out after, on the person's words its turn works on" } : { why: !words ? "the history holds none of the person's words" : built && "letGo" in built ? "let go" : "nothing found", note: managedBriefing(sit) ? "the previous briefing is omitted" : "the one the chat had stands until the next compaction" });
+        else tr?.step(b?.text ? "briefing renewed" : "briefing not renewed", b?.text ? { items: b.count, tokens: b.tokens, sources: b.sources || "none", note: "built anew on the compaction this tick goes out after, on the person's words its turn works on" } : { why: !words ? "the history holds none of the person's words" : built && "letGo" in built ? "let go" : "nothing found", note: b && managedBriefing(sit) ? "the previous briefing is omitted" : "the one the chat had stands until the next compaction" });
         if (b?.text) {
           this.#keepBriefing(sit, chain, meta, b, { requestId, turnId: out.loopTurn ?? out.turn ?? null });
           if (tick && requestId) this.#renewedIn(String(sit.headers["x-filament-agent-of"]), requestId, /** @type {[string, string][]} */ (b.pairs || []));
           renewed = b.text;
           notes.push(`memory: briefing renewed after the chat's compaction, ${seatWords(sit)} (${b.count} item${b.count === 1 ? "" : "s"}, ~${b.tokens} tokens, ${b.sources})`);
-        } else if (managedBriefing(sit)) {
+        } else if (b && managedBriefing(sit)) {
           renewed = "";
-          if (b) this.#keepBriefing(sit, chain, meta, b, { requestId, turnId: out.loopTurn ?? out.turn ?? null });
+          this.#keepBriefing(sit, chain, meta, b, { requestId, turnId: out.loopTurn ?? out.turn ?? null });
         }
       }
       const standing = renewed ?? this.#briefingOf(sit, chain, meta);
@@ -3573,10 +3573,11 @@ export class MemoryBrain {
     };
     if (candidate?.repo) tellRepo(candidate.repo);
     if (built && "letGo" in built) {
-      tr?.step("briefing let go", { note: renews && managedBriefing(sit) ? "renewal interrupted, the previous briefing is omitted" : renews ? `${built.letGo === "clock" ? "the turn's clock" : "the person"} let its renewal go; the one the chat had stands until the next compaction` : `${built.letGo === "clock" ? "the turn's clock" : "the person"} let it go; no try is counted, and the next turn builds it` });
+      tr?.step("briefing let go", { note: renews ? `${built.letGo === "clock" ? "the turn's clock" : "the person"} let its renewal go; the one the chat had stands until the next compaction` : `${built.letGo === "clock" ? "the turn's clock" : "the person"} let it go; no try is counted, and the next turn builds it` });
       notes.push(`memory: the briefing${renews ? "'s renewal" : ""} was let go — ${letGoWords(built.letGo, waitMs)}`);
     }
-    if (renews && !briefedNow && !managedBriefing(sit)) briefing = had;
+    // A renewal let go found nothing out: the briefing the chat had, the person's rules in it, stands.
+    if (renews && !briefedNow && (!managedBriefing(sit) || (built && "letGo" in built))) briefing = had;
     if (candidate?.reused) tr?.step("briefing reused", { note: "the standing items and dossier version are unchanged" });
     else if (candidate) {
       const b = candidate;

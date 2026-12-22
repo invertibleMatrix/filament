@@ -692,13 +692,13 @@ export class RpcProcess extends EventEmitter {
    * the wait — an answer that comes after is dropped, or goes to `late` where the caller has something to undo with
    * it: the agent made what was asked after the stop (a session, HarnessV4_Tasks B9). `answered` reads the answer as
    * it is read, before anything the agent said after it — the lines that came with it go to their handlers before the
-   * promise's own takers run.
+   * promise's own takers run. `lateRefusal` takes the error where a stop no longer waited for it.
    * @param {string} method @param {unknown} [params] @param {number} [timeoutMs]  a probe's limit; 0, the default: none
    * @param {AbortSignal | null} [signal] @param {((result: any) => void) | null} [late]  takes the answer a stop no longer waited for
-   * @param {((result: any, id: number) => void) | null} [answered]
+   * @param {((result: any, id: number) => void) | null} [answered] @param {((error: any) => void) | null} [lateRefusal]
    * @returns {Promise<any>}
    */
-  request(method, params, timeoutMs = 0, signal = null, late = null, answered = null) {
+  request(method, params, timeoutMs = 0, signal = null, late = null, answered = null, lateRefusal = null) {
     if (this.exited) return Promise.reject(this.lastError || new Error("agent process is not running"));
     if (signal?.aborted) return Promise.reject(stoppedWhile(this.name, method));
     const id = this.nextId++;
@@ -714,7 +714,7 @@ export class RpcProcess extends EventEmitter {
       const onStop = () => {
         if (!this.pending.has(id)) return;
         fail(stoppedWhile(this.name, method));
-        if (late) this.pending.set(id, { resolve: late, reject: () => {}, timer: undefined, method });
+        if (late) this.pending.set(id, { resolve: late, reject: lateRefusal || (() => {}), timer: undefined, method });
       };
       const timer = timeoutMs > 0 ? setTimeout(() => fail(new Error(`${this.name} ${method} timed out after ${timeoutMs} ms`)), timeoutMs) : undefined;
       signal?.addEventListener("abort", onStop, { once: true });

@@ -73,7 +73,7 @@ import { projectFolderOf, repositoryFolderOf } from "../../services/project-fold
 import { adoptOpenings, openingsOf, standingOf } from "../agent/openings.js";
 import { compose, DEFAULT_WINDOW } from "./compose.js";
 import { largeCopy, previewWeights } from "./preview-weights.js";
-import { recoverFold } from "./recover-fold.js";
+import { pointedFold, recoverFold } from "./recover-fold.js";
 import { LINE_MAX, LINE_MIN, SUMMARY_ESTIMATE_CEILING, afterOwnCompaction, compactionBases, compactionHead, compactionsInForce, copyTurns, copyWindow, earlierOf, heldIn, isPointer, linePercentOf, madeDuring, messagesTranscript, ofCopyAlone, ownStill, ownWriter, pendingRow, pointedOf, pointedUnder, sessionsWentOn, summaryGone, summaryStart, summaryTranscript, usableWindow, windowFrom } from "./compaction.js";
 import { adoptOwnMark, markUnkept, ownCompactionRow, readThread } from "./agent-copy.js";
 import { ASSUMED_WINDOW, FORK_MIN_TOKENS, createCompactor, measureOf, summaryEstimate, learningWords, learningDetail, compactionSettingsOf, foldedTurnsWeight, sameRouteModel } from "./compactor.js";
@@ -106,7 +106,7 @@ import { parseAgentCommand, slashWordOf } from "../commands/acp.js";
 import { renewOnWrite } from "../../services/session-turns.js";
 import { cancelComeBack, comeBackOf, dropIdleNotes, peekShellExits, runningShellsOf, tellShellExits, untellShellExits, wakeDue, wakeKindOf } from "../../adapters/tools/hands.js";
 import { commandsOf } from "../agent/commands.js";
-import { IDLE_BESIDE_WAKE_LINE, WAKE_HELD, WAKE_ROOM, WORD_ABOUTS, isWakeMessage, letterWakeLine, wakeLineFor } from "./wake.js";
+import { IDLE_BESIDE_WAKE_LINE, WAKE_HELD, WAKE_ROOM, WAKE_WALL_MS, WORD_ABOUTS, isWakeMessage, letterWakeLine, wakeLineFor } from "./wake.js";
 import { DRIVE_MS, afterTurn, driveOf, goalRoundLine, goalRoundOf, haltLine, wordsOf } from "../../core/goal-drive.js";
 import { TURN_BY, byOfTurn, turnBy } from "../../core/turn-by.js";
 import { cardWaitMs, unansweredLine, unansweredWhy } from "../../core/card-wait.js";
@@ -678,6 +678,8 @@ export function settingsChangeOfLine(line) {
  *   wakeEnded?: ((chainId: string, kept: boolean, uncertain?: boolean) => void) | null,
  *   graphChecks?: ((chainId: string) => number) | null,
  *   goalRound?: ((chainId: string) => void) | null,
+ *   roundWaits?: ((chainId: string) => boolean) | null,
+ *   roundOver?: ((chainId: string) => void) | null,
  *   roomMade?: ((chainId: string) => void) | null,
  *   cardUnanswered?: ((chainId: string) => Promise<{ status: number, body: any }>) | null,
  *   recoveryTurn?: ((id: string, source: number) => Promise<{ status: number, body: any }>) | null,
@@ -713,7 +715,8 @@ export function settingsChangeOfLine(line) {
  *   `turnEnded` hears each turn of a chat that ended, on every engine (the watchers, app/watchers/events.js, the plan of
  *   11-11): its number, whether it failed or the person stopped it, and its start. Absent, nothing hears it.
  *   `goalRound` sends a chat its driving goal's next round, once the turn whose end owed it lets go (core/goal-drive.js; the
- *   server's waker). Absent, no goal is driven past its turn.
+ *   server's waker). Absent, no goal is driven past its turn. `roundWaits`: whether that round waits for a connection to
+ *   be free again. `roundOver` lets it go once it is owed no more.
  *   `cardUnanswered` sends a chat Filament's no for the person to the permission card its loop's turn paused on, once
  *   nobody answered it in its wait (core/card-wait.js, `by: "unanswered"`; the server's own turn). Absent, the card
  *   waits until the person answers it.
@@ -775,7 +778,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, previewTools, providerCounts, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, agentsPaired = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, switchTurn = null, recoveryTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, worktreeSets = null, agentHold = null, accountRoute = null, fallback = null, fallbackPins = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, previewTools, providerCounts, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, agentsPaired = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roundWaits = null, roundOver = null, roomMade = null, cardUnanswered = null, switchTurn = null, recoveryTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, worktreeSets = null, agentHold = null, accountRoute = null, fallback = null, fallbackPins = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -1140,6 +1143,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return had;
     }
   })();
+  /** A goal's round owed no more, and no longer waited with. @param {string} chainId */
+  const noRound = (chainId) => {
+    if (goalOwed.delete(chainId)) roundOver?.(chainId);
+  };
   /**
    * What keeps a chat's work stretch going (stretch.js): what ends and wakes its agent where no turn of it runs — its
    * agents' commands running, its sub-agents whose end comes to its main agent (`wakingWork`, a graph's tasks among
@@ -1148,7 +1155,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * its way (`wakeComing`: the waker's, or its coding agent's own). An end that wakes nobody
    * — the person's Stop of a command, a restart's word, a wake refused — keeps nothing; nor does a wake that waits out
    * the wait its failed turn set (wake.js `ended`: a minute, or a plan's reset hours away), through which nothing of the
-   * chat's is at work — the turn its wait ends with begins a stretch of its own.
+   * chat's is at work — the turn its wait ends with begins a stretch of its own. A goal's round that waits is the same.
    * `above`: the chats whose threads are weighed on the way down to this one (`threadsWaited`), none of them weighed again.
    * @param {string} chainId @param {readonly string[]} [above] @returns {import("./stretch.js").Waits}
    */
@@ -1162,7 +1169,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // …the threads it waits on — none once the person stopped it, or archived it —…
     threads: memory.archive ? threadsWaited(chainId, { across: true, above }).length : 0,
     // …or a driving goal's round, owed until its turn takes it, or the turn that goes on where the chat moved (`moveOn`).
-    coming: !!wakeComing?.(chainId, { held: false }) || goalOwed.has(String(chainId)) || movesOwed.has(String(chainId)),
+    coming: !!wakeComing?.(chainId, { held: false }) || (goalOwed.has(String(chainId)) && !roundWaits?.(String(chainId))) || movesOwed.has(String(chainId)),
   });
   /**
    * The moves owed (the owner's of 12-05: "i should be able to switch models and efforts in a running turn"), by chat: a
@@ -1538,9 +1545,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * `answers`: the message answers the loop's pause the newest turn ended on (compose.js `answers`).
    * `reweigh`: a move preview's message as its send carries what waits in the room a composition leaves (`moveProbe`),
    * null where it is the same: each composition is made again with it.
-   * @param {{ newUser: any, continued?: any, model: string, calib: string, window: number | null, maxTokens?: number, stream?: boolean, fixed?: number, agentHolds?: boolean, asks?: boolean, seed?: Formed | null, answers?: boolean, handover?: ReturnType<typeof transferBlock> | null, reweigh?: ((report: any) => Promise<any>) | null }} o
+   * `folds`: a coding agent's session starts from this copy, so a local fold of what its pointer leaves out goes with it
+   * (`pointedFold`), in half the room the copy leaves under the line.
+   * @param {{ newUser: any, continued?: any, model: string, calib: string, window: number | null, maxTokens?: number, stream?: boolean, fixed?: number, agentHolds?: boolean, asks?: boolean, seed?: Formed | null, answers?: boolean, handover?: ReturnType<typeof transferBlock> | null, reweigh?: ((report: any) => Promise<any>) | null, folds?: boolean }} o
    */
-  const measuredCompose = (chain, eff, { newUser, continued, model, calib, window, maxTokens = 0, stream = true, fixed = 0, agentHolds = false, asks = false, seed = null, answers = false, handover = null, reweigh = null }) => {
+  const measuredCompose = (chain, eff, { newUser, continued, model, calib, window, maxTokens = 0, stream = true, fixed = 0, agentHolds = false, asks = false, seed = null, answers = false, handover = null, reweigh = null, folds = false }) => {
     const cfg = config.get();
     const media = mediaWeights(cfg, calib);
     const inner = parseAgentModel(model)?.model || model;
@@ -1561,7 +1570,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const cache = handover ? read ?? new Map() : null;
       const pack = (/** @type {number | null} */ room) => handover?.((carry ?? seed)?.form ?? null, compactions, cache, room) ?? null;
       let block = pack(null);
-      const composeBlock = () => composeKept({ ...args, measured, newUser: user, ...carry, turns, compactions, standing, native: block || answers ? null : native, fixed: fixed + (block?.tokens || 0) });
+      /** @type {import("./recover-fold.js").Folded | null} */
+      let sealed = null;
+      const composeBlock = () => composeKept({ ...args, measured, newUser: user, ...carry, sealed, turns, compactions, standing, native: block || answers ? null : native, fixed: fixed + (block?.tokens || 0) });
       let c = await composeBlock();
       if (block?.files.some(f => f.shown)) {
         const limit = Math.min(c.report.usable - 1, c.report.window - THINKING_MIN);
@@ -1575,6 +1586,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           }
         }
       }
+      const head = folds ? compactionHead(compactions) : null;
+      if (isPointer(head)) {
+        const r = c.report;
+        const room = r.window ? Math.min(r.usable - 1, r.window - THINKING_MIN) - r.fixedTokens - r.sentTokens : Infinity;
+        sealed = pointedFold({ head, turns, instant: Math.min(compactionSettingsOf(eff).instantTokens, Math.floor(room / 2)), used: 0, recall: args.recall !== false });
+        if (sealed) c = await composeBlock();
+      }
       return { ...c, handover: block };
     };
     /** @param {any[]} turns @param {any[]} compactions @param {Formed | null} [carry] @param {import("./reattach.js").BroughtBack | null} [read] @param {number | null} [measured] */
@@ -1587,7 +1605,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       compose: run,
       /** @param {any[]} turns @param {any[]} compactions @param {any} settings */
       prepare: (turns, compactions, settings) => {
-        if (standing || handover || reweigh || answers) return null;
+        if (standing || handover || reweigh || answers || folds) return null;
         const previous = turns.at(-1)?.meta?.facts?.context?.receipt;
         if (native && previous && lane(previous.model) !== previous.model) return null;
         const view = { model: { thinking: eff.model?.thinking }, context: { results: eff.context?.results, view: eff.context?.view, compaction: eff.context?.compaction } };
@@ -1662,6 +1680,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           ...(agentTakesMcp && agentTakesMcp(agentUp) === false ? { recall: false } : {}),
         }
       : null;
+  /** Whether a fresh session of this agent carries a local fold of what the copy's pointer leaves out. @param {any} cfg @param {any} eff @param {string} up */
+  const foldsFor = (cfg, eff, up) => compactionSettingsOf(eff).instantTokens > 0 && findUpstream(cfg, up)?.acp?.seedFromArchive !== false;
   /** @param {any[]} turns @param {string} up @param {string} cwd @param {ReturnType<typeof switchSides>} sides */
   const destinationOwn = (turns, up, cwd, sides) =>
     ownShareOf(turns, up, cwd, sides.windowName) ?? (sides.sameModel ? ownShareOf(turns, String(sides.lastUp), cwd, sides.windowName) : null);
@@ -1990,7 +2010,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    */
   const agentFormOf = async ({ chain, eff, settings, turns, compactions, model, agentUp, window, fixed = null }, form) => {
     const inner = parseAgentModel(model)?.model || model;
-    const { report } = await measuredCompose(chain, eff, { seed: seedOf(eff, settings, agentUp, form), newUser: { role: "user", content: [{ type: "text", text: "" }] }, model, calib: inner, window, fixed: fixed ?? await fixedOf(chain, eff) })
+    const { report } = await measuredCompose(chain, eff, { seed: seedOf(eff, settings, agentUp, form), newUser: { role: "user", content: [{ type: "text", text: "" }] }, model, calib: inner, window, fixed: fixed ?? await fixedOf(chain, eff), folds: foldsFor(config.get(), eff, agentUp) })
       .compose(adaptForCompose(turns, eff, chain, compactions, { loop: false }), compactions);
     return report;
   };
@@ -2158,12 +2178,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * what was sealed before it in another (`pointedUnder`).
    * @param {any[]} compactions @param {import("../agent-self.js").AgentSessionRef | null} [goesOn]  the coding agent's
    *   session the move goes on in, where it resumes one
+   * @param {boolean | "fits"} [folded]  a local fold of it goes with the move, `"fits"` where it has room (`foldsFor`)
    * @returns {{ sealed?: string }}
    */
-  const sealedOf = (compactions, goesOn = null) => {
+  const sealedOf = (compactions, goesOn = null, folded = false) => {
     const head = compactionHead(compactions);
     const gone = !isPointer(head) ? null : goesOn && sealedIn(head, goesOn) ? pointedUnder(head) : pointedOf(head);
-    const sealed = gone ? sealedWords(gone) : null;
+    const sealed = gone ? sealedWords(gone, folded) : null;
     return sealed ? { sealed } : {};
   };
   /**
@@ -2219,7 +2240,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       compacted: !!compactionHead(compactions),
       ...(isPointer(compactionHead(compactions)) ? { pointer: true } : {}),
       ...copyRangeOf(turns, compactions),
-      ...sealedOf(compactions, resumes ? { upstream: agentUp, chainId: chain.id, cwd, base: basesOf(compactions, turns).of(agentUp) } : null),
+      ...sealedOf(compactions, resumes ? { upstream: agentUp, chainId: chain.id, cwd, base: basesOf(compactions, turns).of(agentUp) } : null, !resumes && foldsFor(cfg, eff, agentUp) && "fits"),
       // Back on a session that is up, the turns it missed within the instant line (`backWithinOf`) go whole.
       suggested: switchStartOf(eff, settings, !!first?.fits || (resumes && back === "within")),
       session,
@@ -2585,14 +2606,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     return null;
   };
   // A send can be waiting for a turn to settle or a folder to open before it takes the turn lock.
-  /** @type {Map<string, number>} */
+  /** @type {Map<string, Set<Send>>} */
   const pendingSends = new Map();
 
   /** @param {any} chain */
   function recoveryHold(chain) {
     const id = chain.id;
     if (stoppedSince(chain) || notByItself(chain)) return "The chat was stopped or archived.";
-    if ((pendingSends.get(id) || 0) > 1 || roomNow(id) || sending.has(id) || copies?.running(id))
+    if ((pendingSends.get(id)?.size || 0) > 1 || roomNow(id) || sending.has(id) || copies?.running(id))
       return "Another send or context change is pending.";
     if (subagents?.reportsDue?.(id)) return "A worker report is waiting.";
     return helpersBusy(chain) || unfinishedWork(chain);
@@ -2869,9 +2890,33 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     return { resolved: applyMetaBacking(/** @type {import("../../services/session-settings.js").Resolved} */ (resolveChainSettings(archive(), config.get(), chain.id)), chain.id) };
   }
 
-  const walking = new Set();
+  /** The chats whose account order is being read before a send, whose send, and how the person's message sets a turn of Filament's own aside. @type {Map<string, { send: Send | null, aside: ((by: Send | null) => void) | null }>} */
+  const walking = new Map();
+  /** The soonest any of these connections is said to take a turn again, or null. @param {readonly { until?: number | null }[]} rows */
+  const soonest = (rows) => rows.map((r) => Number(r.until) || 0).filter((at) => at > now()).sort((a, b) => a - b)[0] ?? null;
+  /** Whether any of these connections could not be checked, which is no word that it is spent. @param {readonly any[]} rows */
+  const unchecked = (rows) => rows.some((r) => r.unknown || r.refresh);
+  /**
+   * What a turn of Filament's own is refused with where nothing it may run on can take it now: the waker waits (wake.js),
+   * no longer than its usual wait where a connection could not be checked. @param {readonly any[]} rows
+   */
+  const walledTurn = (rows) => {
+    const until = soonest(rows);
+    return { wake: "wall", until: until && unchecked(rows) ? Math.min(until, now() + WAKE_WALL_MS) : until };
+  };
+  /** `work`, or what ends the wait for it first. @template T @param {Promise<T>} work @param {(end: (why: any) => void) => void} ends @returns {Promise<T>} */
+  const unless = (work, ends) => Promise.race([work, new Promise((_, no) => ends(no))]);
   const orderChanged = () => refusal(409, "The account order changed. Choose again.", { accountUnavailable: true });
-  const fallbackChanged = () => refusal(409, "The chat or the Fallback order changed. Check the next model again.");
+  /**
+   * Whether the order a message was written under is gone while its chat is still set to use it: it must not go on the
+   * model's ordinary route in its place. A pick the person made in the chat since is theirs, and the message goes on it.
+   * @param {any} cfg @param {any} session  the chat's own layer @param {string} name @param {any} shown
+   */
+  const orderGone = (cfg, session, name, shown) => !!shown && session.model?.fallbackOrder === true &&
+    agentKey(placeOfName(cfg, name)?.up) === shown && orderFor(cfg, session, name)?.agent !== shown;
+  const fallbackChanged = (unattended = false) => refusal(409, "The chat or the Fallback order changed. Check the next model again.", unattended ? { wake: "held" } : {});
+  /** A row as a choice compares it: when its account was last read moves nothing. @param {any} row */
+  const chosenOf = (row) => row && { ...row, at: undefined, until: undefined };
   const onOrder = (cfg, chain) => fallback && !chain.meta?.agentDevice && !chain.meta?.agentWorker &&
     (chain.meta?.fallback || fallbackRows(cfg).some((r) => r.model));
 
@@ -2880,7 +2925,54 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     return (await fallbackStep(chain, null, [], false, true))?.preview || null;
   }
 
-  async function fallbackStep(chain, input, content, unattended, preview = false) {
+  /**
+   * What holds a chat on the Fallback order back now, for the waker (server.js `wakeHold`): nothing of the order can take
+   * its turn, until the soonest can. `unknown`: a connection has to be checked again first, as a turn's start does.
+   * Null where one can, undefined where the chat is not on the order.
+   * @param {string} id
+   */
+  function orderHold(id) {
+    const chain = chainOf(id), cfg = config.get();
+    const { effective: eff, layers: { session } } = settingsBase(chain).resolved;
+    if (!fallback || !onOrder(cfg, chain) || !session.model?.fallbackOrder || !eff.model?.name) return undefined;
+    const { kind, current, rows } = fallback.inspect({ model: eff.model, marker: chain.meta?.fallback, unattended: true });
+    if (kind !== "hold") return null;
+    const all = [current, ...rows], unknown = unchecked(all);
+    return { until: unknown ? null : soonest(all), unknown, why: current.reason || "no connection of the Fallback order can take a turn" };
+  }
+
+  /** The refusal of a send whose chat a turn took while its order was being read, or null. @param {any} chain */
+  const tookFirst = (chain) => {
+    const held = sessionTurns?.holder(chain.key) || null, own = liveTurns.get(chain.id);
+    if (!held && !own) return null;
+    const e = held && (held.window !== "harness" || held.own) ? otherTurnRefusal(held) : ownTurnRefusal(held?.requestId ?? own?.requestId ?? null, held?.since ?? own?.startedAt);
+    return Object.assign(e, { extra: { ...e.extra, wake: "held" } });
+  };
+
+  /**
+   * What the order chooses for a send. A turn of Filament's own waits while another send goes ahead of it, then meets
+   * that send's turn, or chooses anew where it began none.
+   * @param {any} chain @param {any} input @param {any} content @param {boolean} unattended @param {Send} send
+   */
+  async function orderStep(chain, input, content, unattended, send) {
+    for (;;) {
+      try {
+        return await fallbackStep(chainOf(chain.id), input, content, unattended, false, send);
+      } catch (/** @type {any} */ e) {
+        if (!e?.ahead) throw e;
+        try {
+          await unless(e.ahead, (end) => (send.stop = () => end(stoppedSend())));
+        } finally {
+          delete send.stop;
+        }
+        const taken = tookFirst(chain);
+        if (taken) throw taken;
+      }
+    }
+  }
+
+  /** @param {any} chain @param {any} input @param {any} content @param {boolean} unattended @param {boolean} [preview] @param {Send | null} [send] */
+  async function fallbackStep(chain, input, content, unattended, preview = false, send = null) {
     const cfg = config.get();
     if (!fallback || !onOrder(cfg, chain)) return null;
     const a = archive();
@@ -2893,16 +2985,25 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if ((!place && !chain.meta?.fallback) || isMachineUpstream(place?.up)) return null;
     const typed = userTextAt({ messages: [{ role: "user", content }] }, 0).trim();
     if (!preview && answeredHere(typed, chatCommandOf(typed, { memory, situated: memory.isOpen() }), agentSessionOf(cfg, inner))) return null;
-    if (input?.orderAgent && input.orderAgent !== orderFor(cfg, session, inner)?.agent) throw orderChanged();
+    if (orderGone(cfg, session, inner, input?.orderAgent)) throw orderChanged();
     const marker = chain.meta?.fallback;
     const before = a.newestTurnN(chain.id);
     const receipt = marker ? null : a.lastReplyReceipts(chain.id);
     const previous = receipt?.accountChoice || receipt?.facts;
     const request = { model, marker, unattended, previous: sameRouteModel(cfg, previous?.model, inner) ? previous.upstream : null };
-    if (!preview && walking.has(chain.id)) throw fallbackChanged();
-    if (!preview) walking.add(chain.id);
+    if (!preview) {
+      const other = walking.get(chain.id);
+      // The person's message goes ahead of a turn of Filament's own, which waits for it (`orderStep`).
+      if (!unattended && other?.aside) other.aside(send);
+      else if (other) throw Object.assign(fallbackChanged(unattended), unattended && { ahead: other.send?.ahead });
+    }
+    const walk = { send, aside: /** @type {((by: Send | null) => void) | null} */ (null), ahead: /** @type {Promise<void> | undefined} */ (undefined) };
+    if (!preview) walking.set(chain.id, walk);
     try {
-      const view = await fallback.choose(request);
+      const view = await unless(fallback.choose(request), (end) => {
+        if (unattended) walk.aside = (by) => end(Object.assign(fallbackChanged(true), { ahead: (walk.ahead = by?.ahead) }));
+        if (send) send.stop = () => end(stoppedSend());
+      });
       const { current, rows, kind, row } = view;
       const next = kind === "back" ? marker.from : row?.model
         ? { name: row.model, effort: row.effort ?? null, fallbackOrder: true,
@@ -2923,18 +3024,21 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           if (asked) carry = nextMoveOf(asked.question, asked.forms ?? null, ahead.fromAgent);
         }
       }
+      if (send?.stopped) throw stoppedSend();
       const check = { hash: settings.hash, upstream: row?.upstream, model: row?.model ?? null, effort: row?.effort ?? null };
       const result = { preview: { current, rows, row, kind, carry, confirm: check }, login, changed: change, row };
       if (preview) return result;
       const fresh = chainOf(chain.id);
+      const taken = tookFirst(fresh);
+      if (taken) throw taken;
+      if (walk.ahead) throw Object.assign(fallbackChanged(true), { ahead: walk.ahead });
       const rechecked = fallback.inspect(request);
       if (config.get() !== cfg || settingsBase(fresh).resolved.hash !== settings.hash || a.newestTurnN(chain.id) !== before ||
-          !isDeepStrictEqual(marker, fresh.meta?.fallback) || sessionTurns?.holder(chain.key) || liveTurns.has(chain.id) ||
-          rechecked.kind !== kind || !isDeepStrictEqual(row, rechecked.row)) throw fallbackChanged();
+          !isDeepStrictEqual(marker, fresh.meta?.fallback) || (!preview && walking.get(chain.id) !== walk) || rechecked.kind !== kind || !isDeepStrictEqual(chosenOf(row), chosenOf(rechecked.row))) throw fallbackChanged(unattended);
       const why = current.reason || "The next model needs approval.";
       if (!row || kind === "hold" || (unattended && kind === "ask"))
-        throw refusal(409, why, unattended ? { wake: "held" } : { accountUnavailable: true, fallback: result.preview });
-      if (input?.fallback && !isDeepStrictEqual(input.fallback, check)) throw fallbackChanged();
+        throw refusal(409, why, unattended ? walledTurn([current, ...rows]) : { accountUnavailable: true, fallback: result.preview });
+      if (input?.fallback && !isDeepStrictEqual(input.fallback, check)) throw fallbackChanged(unattended);
       if (row.paid && !row.allowed || ((kind === "ask" || carry) && !input?.fallback))
         throw refusal(409, why, { fallbackQuestion: { ranOut: current, until: current.until ?? null, next: row, carry, confirm: check } });
       if (!change) return result;
@@ -2956,7 +3060,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       });
       return result;
     } finally {
-      if (!preview) walking.delete(chain.id);
+      if (walking.get(chain.id) === walk) walking.delete(chain.id);
+      if (send) delete send.stop;
     }
   }
 
@@ -4106,11 +4211,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const sent = { asked: /** @type {Set<string>} */ (new Set()), stopped: false, struck: /** @type {Struck[]} */ ([]) };
     /** @type {Send} */
     const send = { id: "" };
+    send.ahead = new Promise((r) => (send.arrived = () => r()));
     let message = input;
     /** The message is Filament's answer to a question the send asked. */
     let answered = false;
     if (moveProject.pending(id)) await moveProject.beforeTurn(id);
-    pendingSends.set(id, (pendingSends.get(id) || 0) + 1);
+    const pending = pendingSends.get(id) || new Set();
+    pendingSends.set(id, pending.add(send));
     try {
       for (;;) {
         try {
@@ -4166,9 +4273,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       }
     } finally {
       if (sending.get(send.id) === send) sending.delete(send.id);
-      const left = (pendingSends.get(id) || 1) - 1;
-      if (left) pendingSends.set(id, left);
-      else {
+      pending.delete(send);
+      send.arrived?.();
+      if (!pending.size) {
         pendingSends.delete(id);
         if (moveProject.pending(id)) await moveProject.finish(id);
       }
@@ -4360,14 +4467,23 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /** The chats whose send waits on room Filament makes for it (`roomFirst`), which the chat's Stop stops (`stopSendRoom`). */
   const roomForSend = new Set();
 
+  const stoppedSend = () => refusal(409, "the turn was stopped from the harness before it was sent to the model", { wake: "stopped" });
+
   /**
-   * The chat's Stop where no turn holds it yet, its send waiting on room Filament makes for it in a card's place
-   * (`answerAsked`): that compaction stopped, nothing written, and the message not sent. False where none is made —
-   * known by the chain's id alone, so a Stop with nothing to stop reads nothing of the chat.
+   * The chat's Stop where no turn holds it yet: each send on its way to the lock ends unsent. One waiting on room
+   * Filament makes for it in a card's place (`answerAsked`) has that compaction stopped, nothing written. False where
+   * none is on its way — known by the chain's id alone, so a Stop with nothing to stop reads nothing of the chat.
    * @param {string} chainId
    */
   function stopSendRoom(chainId) {
-    if (!roomForSend.has(String(chainId))) return false;
+    if (!roomForSend.has(String(chainId))) {
+      const sends = pendingSends.get(String(chainId));
+      for (const send of sends || []) {
+        send.stopped = true;
+        send.stop?.();
+      }
+      return !!sends?.size;
+    }
     try {
       stopCompaction(String(chainId));
       return true;
@@ -4384,7 +4500,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * `answered`: the message is Filament's answer to a question the send asked, in the card's place (`answerAsked`);
    * `send.roomMade`: room was made for it there, which it takes; `send.round`: the goal's round it took, which it keeps;
    * `send.carried`: what it carries into a switch nobody attends (`carryUnattended`), kept where it starts over.
-   * @typedef {{ id: string, account?: string, transfer?: Transfer, carriedBy?: CarriedBy, roomMade?: boolean, round?: boolean, carried?: { input: any, made: boolean, attempted: boolean } }} Send
+   * `send.stopped`: the person's Stop came before it held the chat, `send.stop` ends the wait it is in.
+   * `send.ahead`: done once it holds the chat or is over (`send.arrived`), for what waits behind it.
+   * @typedef {{ id: string, stopped?: boolean, stop?: () => void, ahead?: Promise<void>, arrived?: () => void, account?: string, transfer?: Transfer, carriedBy?: CarriedBy, roomMade?: boolean, round?: boolean, carried?: { input: any, made: boolean, attempted: boolean } }} Send
    * @param {{ commands?: boolean, unpressed?: string | null, chose?: string[], send?: Send, answered?: boolean }} [o]
    */
   async function turnOnce(id, input, req, res, arrival = null, { commands = true, unpressed = null, chose = [], send = { id: "" }, answered = false } = {}) {
@@ -4627,6 +4745,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (held?.window === "harness" || own) throw ownTurnRefusal(held?.requestId ?? own?.requestId ?? null, held?.since ?? own?.startedAt);
     if (held) throw otherTurnRefusal(held);
     const checkSend = () => {
+      if (send.stopped) throw stoppedSend();
       if (sending.has(chain.id) && sending.get(chain.id) !== send) throw refusal(409, "another message is already making room in this chat");
       if (send.transfer && !send.transfer.current()) throw refusal(409, "the transfer changed before the message was sent");
     };
@@ -4659,7 +4778,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       patchSettings(chain.id, { patch: input.settingsPatch }, { via: "turn" });
     const step = commands && !modelsLentTo(req) && !owedMove && !recovering && !lapsing && !resuming && !input?.unattended &&
       !input?.continues && !input?.modeSwitch && typeof input?.allow !== "boolean" && !pausedNow(chain) && onOrder(config.get(), chain)
-      ? await fallbackStep(chainOf(chain.id), input, content, !who.person) : null;
+      ? await orderStep(chain, input, content, !who.person, send) : null;
     const cfg = config.get();
     // The chat's layers resolved — its document, where each knob comes from, its hash —, what the turn reads: never the
     // Settings page's whole answer (`settingsOf`), its usage, price and rules in force.
@@ -4751,6 +4870,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // The lock is taken LAST, right before the try that releases it — the refusals above must never hold it
     // (only its release frees it: a refused turn leaking it would hold the session until Filament restarts). Lost the
     // race? The answer is the same 409 family as above, not a free run.
+    checkSend();
     const lock = takeLock(chain.key);
     clock.mark("lock");
     if (sessionTurns && !lock) {
@@ -4776,6 +4896,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // while it waits for the model's first byte, when no request id exists yet to cancel by.
     const { live, gaveBack } = liveTurnFor(res);
     liveTurns.set(chain.id, live);
+    send.arrived?.();
     // The move's turn holds the chat: what waited for it goes on, and meets this turn.
     if (owedMove && movesOwed.get(chain.id) === owedMove) {
       forgetMove(chain.id, owedMove);
@@ -4806,7 +4927,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (fallbackPins && settings.layers.session.model?.fallbackOrder) {
         const row = archive().metaOf(chain.id, ["fallback"])?.fallback?.row;
         if (row && sameRouteModel(cfg, inner, row.model)) {
-          if (cfg !== config.get()) throw fallbackChanged();
+          if (cfg !== config.get()) throw fallbackChanged(!who.person);
           fallbackPin = fallbackPins.start(chain.id, row);
           if (fallbackPin && !fallbackPin.current())
             throw refusal(409, "The fallback connection or payment approval changed. Choose again.", who.person ? {} : { wake: "held" });
@@ -4914,7 +5035,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // history or asking about migration. Only this chat can opt itself in.
       const active = orderFor(cfg, settings.layers.session, inner);
       // A page still showing Automatic must not silently send on the ordinary route after the order is removed.
-      if (!step && needsAccount && input?.orderAgent && input.orderAgent !== active?.agent) throw orderChanged();
+      if (!step && needsAccount && orderGone(cfg, settings.layers.session, inner, input?.orderAgent)) throw orderChanged();
       // A named backup alone still puts the primary login under the order's spending rules.
       const login = step?.login || (typedCommand && needsAccount && !active && agentUp && isLogin(cfg, agentUp) &&
         settings.layers.session.model?.fallbackOrder && onOrder(cfg, chain) ? agentUp : null);
@@ -4951,7 +5072,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         selected = choice.route;
         if (!selected) {
           const unavailable = !recovering && !live.cancel.signal.aborted;
-          throw refusal(409, choice.error || "No eligible account.", unavailable ? { accountUnavailable: true } : {});
+          if (unavailable && send.round) goalOwed.add(chain.id);
+          throw refusal(409, choice.error || "No eligible account.", unavailable ? { accountUnavailable: true, ...(who.person ? {} : choice.selection ? walledTurn(choice.selection.rows) : { wake: "held" }) } : {});
         }
         if (send.account && send.account !== selected.upstream) throw refusal(409, "The account changed while preparing this message. Choose again.");
         live.accountRoute = selected;
@@ -5486,13 +5608,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (!agentUp) adoptOpenings(archive(), chain, all, viewed);
       /** The composer of this turn's request, its message as it stands (`newUser`). */
       const counts = chain.meta?.native && !agentUp && !typedCommand ? providerCounts?.() ?? null : null;
-      const composerOf = () => measuredCompose(chain, eff, {
+      const composerOf = (fresh = !!agentUp && !!seeds) => measuredCompose(chain, eff, {
         seed: seedOf(eff, settings, agentUp, form),
         continued: goingOn ? newest.meta?.opening : null,
         newUser,
         model,
         calib: model,
-        window: seeds && agentUp ? lineWindow : window,
+        window: fresh ? lineWindow ?? DEFAULT_WINDOW : window,
         // The session's own cap, else the model's stated maximum output (read off the name the turn sends, its engine
         // prefix aside, which no route takes), else the 128,000 floor.
         maxTokens: Number(eff.model?.maxTokens) > 0 ? Number(eff.model?.maxTokens) : outputCeiling(config.get(), parseAgentModel(model)?.model || model),
@@ -5501,7 +5623,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         handover: transfer,
         // A coding agent's session that goes on: the agent holds the conversation, and the composition is Filament's
         // copy of it (compose.js `agentHolds`). One this turn starts fresh reads the composition itself.
-        agentHolds: !!agentUp && !seeds,
+        agentHolds: !!agentUp && !fresh,
+        folds: fresh && foldsFor(cfg, eff, String(agentUp)),
         asks,
         answers: answersLoop,
       });
@@ -5511,8 +5634,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       /** @type {typeof c | null} */
       let checked = null;
       let measuredSend = false;
-      /** Check only a committed native send. The saved opening and prefix are read into a private copy. */
-      const checkSend = async () => {
+      /** `c` was composed at the estimate's heaviest, for want of a count. */
+      let stoodIn = false;
+      /**
+       * Check only a committed native send. The saved opening and prefix are read into a private copy. `last`: the line has
+       * made what room it could, so with no count only the estimate itself can hold the message back.
+       */
+      const checkSend = async (last = false) => {
+        if (last && !asks && c === checked && stoodIn) c = await composeWith.compose(adapted, compactions);
+        stoodIn = false;
         if (!counts || !print?.held || goingOn || answersLoop || c.handover || fromAgent || fromModel || !counts.selected(inner, fallbackPin?.upstream) || c === checked) return;
         checked = c;
         measuredSend = false;
@@ -5532,7 +5662,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         const { ttl } = cacheLifetime(cfg, inner, {
           choice: eff.model?.cacheTtl, defaultTtl: eff.model?.defaultCacheTtl, warmMs: cache?.state === "warm" ? cache.ttlMs : 0,
         });
-        if (fallbackPin && !fallbackPin.current()) throw fallbackChanged();
+        if (fallbackPin && !fallbackPin.current()) throw fallbackChanged(!who.person);
         const reading = await counts.composed(body, live.cancel.signal, {
           "x-filament-cache-ttl": ttl, "x-filament-cache-turn": String(body.messages.length - 1),
         }, fallbackPin?.upstream);
@@ -5545,8 +5675,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           measuredSend = !reading.claude;
           c.report.notes.push(countWords(reading, risk.reason, projected));
         } else {
-          r.notes.push(countWords(reading, risk.reason, projected));
-          if (risk.unsafe) throw refusal(409, "The provider could not count this request. The local estimate leaves too little room to send safely. Shorten the message or compact first.", { needsCompaction: true, estimated: true, sentTokens: projected, usable: r.usable, window: r.window });
+          // With no count, the estimate at its heaviest stands in for it, so the line makes room or asks for it.
+          stoodIn = risk.unsafe && (!last || asks || risk.past);
+          if (stoodIn) checked = c = await composeWith.compose(adapted, compactions, null, null, risk.heavy);
+          c.report.notes.push(countWords(reading, risk.reason, projected));
         }
       };
       /**
@@ -5754,7 +5886,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       await carryInRoom(compacted?.ok
         ? agentUp && !seeds && !leftPast && compacted.method === "own" ? Number(compacted.after) || null : null
         : agentUp && !seeds && !leftPast ? at?.held ?? null : null, false);
-      await checkSend();
+      await checkSend(true);
       // This message again, after the turn it began failed or was cut off: the history holds that try, then the
       // message, and the chat one turn — the try's, in whose row the new one goes on (the archive's `beginTurn`, by
       // the message's key). A coding agent's session, which counts the chat's turns it has seen, is told
@@ -5951,6 +6083,41 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const permissions = planAsks.length || planAnswered || planHeld || watchHeld ? "read-only" : String(input?.permissions || "").trim();
       const load = String(input?.load || "").trim();
       /**
+       * Room made on Filament's copy while the turn waits at its bridge, said on the turn's lock.
+       * @param {any} phase @param {Parameters<typeof compactionJob>[1]} job
+       * @param {Partial<Parameters<typeof compactor.run>[0]> & Pick<Parameters<typeof compactor.run>[0], "window" | "trigger">} o
+       */
+      const roomAtBridge = async (phase, job, o) => {
+        live.skip = new AbortController();
+        const skip = live.skip.signal;
+        if (sessionTurns && lock) sessionTurns.setPhase(chain.key, lock, { kind: "compacting", since: now(), ...phase });
+        const progress = compactionJob(chain.id, job);
+        try {
+          const made = await compactor.run({
+            chain, doc: eff, turns: adapted, compactions, sessionModel: inner, measure: composeWith.measure, signal: live.cancel.signal, root: loopRootOf(chain),
+            skip, job: progress.job, onStep: progress.onStep, ...o,
+          });
+          progress.landed(made);
+          return made;
+        } finally {
+          progress.end();
+          live.skip = null;
+          if (sessionTurns && lock) sessionTurns.setPhase(chain.key, lock, null);
+        }
+      };
+      /** The turn composed again from the room made: what a fresh agent session starts from, its place in the older copy gone. */
+      const composedAgain = async () => {
+        compactions = compactionsOf(chain.id);
+        adapted = adaptForCompose(modelTurns(chain.id, owedMove?.question?.turn), eff, chain, compactions, { loop: !agentUp });
+        c = await composeWith.compose(adapted, compactions);
+      };
+      /** @param {string[]} said */
+      const freshStart = (said) => {
+        c.report.notes.push(...said);
+        const headers = Object.fromEntries(Object.entries(pre.headers || {}).filter(([k]) => k !== SEEN_HEADER && k !== STANDS_ON_HEADER));
+        return { body: c.body, headers: { ...headers, ...basesOf(compactions, viewed).headers }, composition: { ...c.report, notes: said, settingsHash: settings.hash, compactions: [...stamps], timing: pre.composition.timing } };
+      };
+      /**
        * The coding agent refused this turn's seed for its size (HarnessV3-FailurePoints D9): Filament compacts its copy of
        * the chat by the session's method, to fit under what the agent refused — the composition's whole weight, more
        * than the agent takes whatever window Filament knows for it — or under what the agent said it takes, where its
@@ -5970,38 +6137,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         const pass = operation ? transferWrite(chain, operation, "The agent refused the earlier conversation") : null;
         const heard = told.max ? `; ${agentUp} says it takes ${told.max.toLocaleString()}${told.counted ? ` and counted ${told.counted.toLocaleString()}` : ""}` : "";
         const method = compactionSettingsOf(eff).method;
-        live.skip = new AbortController();
-        const skip = live.skip.signal;
-        if (sessionTurns && lock) sessionTurns.setPhase(chain.key, lock, { kind: "compacting", method, since: now(), ...(method !== "fold" ? { skippable: true } : {}) });
-        const progress = compactionJob(chain.id, "line");
-        /** @type {Awaited<ReturnType<typeof compactor.run>>} */
-        let made;
-        try {
-          made = await compactor.run({
-            chain, doc: eff, turns: adapted, compactions, sessionModel: inner, window: room, measure: composeWith.measure, trigger: "line", signal: live.cancel.signal, root: loopRootOf(chain),
-            ...pass,
-            skip, fallback: true, orFold: true, job: progress.job, onStep: progress.onStep,
-          });
-          progress.landed(made);
-        } finally {
-          progress.end();
-          live.skip = null;
-          if (sessionTurns && lock) sessionTurns.setPhase(chain.key, lock, null);
-        }
+        const made = await roomAtBridge({ method, ...(method !== "fold" ? { skippable: true } : {}) }, "line", { window: room, trigger: "line", ...pass, fallback: true, orFold: true });
         if (!made.ok) return { error: made.error, stop: !!pass?.guard() || !!alreadyTried || made.status === 502 };
-        compactions = compactionsOf(chain.id);
-        adapted = adaptForCompose(modelTurns(chain.id, owedMove?.question?.turn), eff, chain, compactions, { loop: !agentUp });
-        c = await composeWith.compose(adapted, compactions);
+        await composedAgain();
         if (operation && !operation.current()) return { error: "the transfer changed before the retry", stop: true };
         if (operation && (c.report.needsCompaction || (told.max && c.report.sentTokens + c.report.fixedTokens > room - THINKING_MIN)))
           return { error: "the conversation still does not fit the destination", stop: true };
         stamps.push(madeStamp(made));
         // The record says what this composition adds: the compaction, and why it was made.
         const said = [made.note, `agent: ${agentUp} refused the seed for its size (≈${refused.toLocaleString()} tokens${heard}), so Filament made room on its copy, and a fresh agent session starts from the compaction`];
-        c.report.notes.push(...said);
-        // The fresh session is seeded with this composition: what the first one said of a session's place is gone.
-        const headers = Object.fromEntries(Object.entries(pre.headers || {}).filter(([k]) => k !== SEEN_HEADER && k !== STANDS_ON_HEADER));
-        return { body: c.body, headers: { ...headers, ...basesOf(compactions, viewed).headers }, composition: { ...c.report, notes: said, settingsHash: settings.hash, compactions: [...stamps], timing: pre.composition.timing } };
+        return freshStart(said);
       };
       /**
        * A coding agent's session that keeps the tool definitions it first read, some gone or defined anew since (its
@@ -6026,8 +6171,33 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         const head = compactionHead(compactions);
         const sealed = ref ? sealedIn(head, ref) : null;
         if (!ref || !sealed) {
+          // The copy stood for a session that held the conversation: it is weighed here for one that starts from it.
+          const fresh = composerOf(true);
+          const copy = await fresh.compose(adapted, compactions);
+          // Where a card asks before room is made, the person's next message has it.
+          const over = copy.report.overLine && !(asks && cfg.experimental?.askCompaction === true);
+          if (!over && !copy.report.head?.folded) {
+            keepPrint(print?.newest ?? 0);
+            return { fresh: true };
+          }
+          composeWith = fresh;
+          c = copy;
+          /** @type {string[]} */
+          const said = [];
+          if (over) {
+            const method = compactionSettingsOf(eff).method;
+            const made = await roomAtBridge({ method, ...(method !== "fold" ? { skippable: true } : {}) }, "line", { window: lineWindow ?? DEFAULT_WINDOW, trigger: "line", fallback: true, orFold: true });
+            if (made.ok) {
+              await composedAgain();
+              stamps.push(madeStamp(made));
+              said.push(made.note);
+              keepPrint(Number(made.id));
+              return freshStart(said);
+            }
+            said.push(`agent: no room was made for the fresh session (${made.error}): it starts from the copy as it stands`);
+          }
           keepPrint(print?.newest ?? 0);
-          return { fresh: true };
+          return freshStart(said);
         }
         const range = sealed.to >= sealed.from ? `turns ${sealed.from}–${sealed.to}` : `turn ${sealed.during}`;
         const holds = `its session alone holds ${range}, which ${sealed.by || agentName}'s own compaction left out of Filament's copy`;
@@ -6035,33 +6205,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         if (!writer) return { goOn: `${holds}, and it cannot write their summary now` };
         const budget = await sealedRoomFor(chain, cfg, settings, all, viewed, compactions, modelName, newUser);
         if (budget == null) return { goOn: `${holds}, and a fresh session has no room under its line for their summary` };
-        live.skip = new AbortController();
-        const skip = live.skip.signal;
-        if (sessionTurns && lock) sessionTurns.setPhase(chain.key, lock, { kind: "compacting", method: "summary", since: now(), skippable: true });
-        const progress = compactionJob(chain.id, "fresh");
-        /** @type {Awaited<ReturnType<typeof compactor.run>>} */
-        let made;
-        try {
-          made = await compactor.run({
-            chain, doc: eff, turns: adapted, compactions, sessionModel: inner, window: lineWindow ?? window, measure: composeWith.measure, trigger: "fresh", signal: live.cancel.signal, root: loopRootOf(chain),
-            self: { ...writer, write, budget }, selfOnly: true, skip, job: progress.job, onStep: progress.onStep,
-          });
-          progress.landed(made);
-        } finally {
-          progress.end();
-          live.skip = null;
-          if (sessionTurns && lock) sessionTurns.setPhase(chain.key, lock, null);
-        }
+        const made = await roomAtBridge({ method: "summary", skippable: true }, "fresh", { window: lineWindow ?? window, trigger: "fresh", self: { ...writer, write, budget }, selfOnly: true });
         if (!made.ok) return { goOn: `${holds}, and its summary of them was not written (${made.error})`, tried: true };
-        compactions = compactionsOf(chain.id);
-        adapted = adaptForCompose(modelTurns(chain.id, owedMove?.question?.turn), eff, chain, compactions, { loop: !agentUp });
-        c = await composeWith.compose(adapted, compactions);
+        await composedAgain();
         stamps.push(madeStamp(made));
         keepPrint(Number(made.id));
         const said = [made.note, `agent: ${agentName} keeps the tool definitions it first read, and some moved since, so a fresh session reads them as they stand: ${holds}, so it wrote their summary first, which the fresh session starts from`];
-        c.report.notes.push(...said);
-        const headers = Object.fromEntries(Object.entries(pre.headers || {}).filter(([k]) => k !== SEEN_HEADER && k !== STANDS_ON_HEADER));
-        return { body: c.body, headers: { ...headers, ...basesOf(compactions, viewed).headers }, composition: { ...c.report, notes: said, settingsHash: settings.hash, compactions: [...stamps], timing: pre.composition.timing } };
+        return { ...freshStart(said), wrote: /** @type {const} */ (true) };
       };
       /**
        * What stands ahead of the reply that asked, for a turn that answers the loop's pause, as composition `k` sends it:
@@ -6160,7 +6310,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (handover?.text) c.report.notes.push(`agent: the chat moved from ${movedFrom}: its first ${agentUp ? "prompt" : "request"} is handed what stands (~${handover.tokens.toLocaleString()} tokens: ${handedNote(handover)})`);
       // A move that carried the copy's pointer (the lead's reply to lt_bdb559f7, rule 5): what it left out stays in the
       // session of the agent that compacted, said once, on the turn that moves.
-      const leftSealed = movedFrom ? sealedOf(compactions, resumes && !opens ? ref : null).sealed : null;
+      const leftSealed = movedFrom ? sealedOf(compactions, resumes && !opens ? ref : null, !!c.report.head?.folded).sealed : null;
       if (leftSealed) c.report.notes.push(`agent: the chat moved from ${movedFrom}, and no summary was written of what an agent's own compaction left out of Filament's copy: ${leftSealed}`);
       // What Filament chose in a card's place on the way to this send (`answerAsked`).
       c.report.notes.push(...chose);
@@ -6351,6 +6501,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
             maxTokens: Number(eff.model?.maxTokens) > 0 ? Number(eff.model.maxTokens) : outputCeiling(cfg, inner),
             stream: input?.stream !== false, fixed: destinationOwn(viewed, upstream, cwd, dest) ?? fixed,
             handover: firstMessage ? null : transferBlock(chain, eff, { source: () => turnsNow, from: agentName, window: size, recall: reach, after: through, others: !held }),
+            folds: !held && foldsFor(cfg, eff, upstream),
           }).compose(adapted, compactions);
           const r = copy.report;
           if (r.needsCompaction || !transferFits(r.sentTokens + r.fixedTokens, { usable: r.usable, ...replyLimit(r.window, r.usable) }) ||
@@ -6505,6 +6656,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // it moved is the round's, and its end weighs the goal; where none goes on, it is weighed then (`fellThrough`).
       if (drives && !movedFor) goalTurnEnded(chain, live, mine, { command: typedCommand, planning: !!live.planning });
       if (drives && movedFor) fellThrough = () => goalTurnEnded(chain, live, mine, { command: typedCommand, planning: !!live.planning });
+      // …but one that held or ended the goal takes back the round it owed.
+      if (!drives && goalOwed.has(chain.id)) {
+        const drive = driveOf(memory.goalFor?.(chain.id));
+        if (!drive || drive.halted) noRound(chain.id);
+      }
       // A background command of its agent's still running: Filament checks in if nothing else comes (idle-wake.js).
       idleTurnEnded(chain.id, live, mine);
       // The watchers hear it ended (the plan of 11-11).
@@ -7190,7 +7346,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     try {
       const goal = memory.goalFor?.(chain.id);
       const drive = driveOf(goal);
-      if (!drive) return void goalOwed.delete(chain.id);
+      if (!drive) return void noRound(chain.id);
       const last = mine.at(-1);
       const stopped = live.cancel.signal.aborted || !!last?.meta?.stopped;
       const reply = !endedWithReply(live, mine) ? null : command ? "" : wordsOf(archive().getMessage(last.final_hash)?.message);
@@ -7230,7 +7386,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const driven = had && next.drive.halted ? { ...next.drive, halted: { ...next.drive.halted, comeBack: true } } : next.drive;
     if (driven !== drive) memory.setGoal(chainId, { ...goal, drive: driven });
     if (driven.halted && !drive.halted) publish?.(chainId, { type: "goal", drive: driven });
-    if (!next.post || !goalRound || planning) return void goalOwed.delete(chainId);
+    if (!next.post || !goalRound || planning) return void noRound(chainId);
     goalOwed.add(chainId);
     goalRound(chainId);
   }
@@ -7315,7 +7471,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * @param {string} chainId @param {{ kind: import("../../core/goal-drive.js").Halt["kind"], why?: string }} h
    */
   function haltGoal(chainId, { kind, why }) {
-    goalOwed.delete(chainId);
+    noRound(chainId);
     keepGoalHeld(chainId, false);
     const goal = memory.goalFor?.(chainId);
     const drive = driveOf(goal);
@@ -7985,7 +8141,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const lineWindow = namedWindow(turns, agentUp, ranOn(cfg, agentUp, name)) || configured || (resumes ? null : DEFAULT_WINDOW);
       const question = await agentQuestion({ chain, cfg, eff, settings, all, turns, compactions, cwd, model: name, agentUp, agentName, sides, resumes, back: resumes ? back : null, window: lineWindow, pending: probe });
       const handover = transferBlock(chain, eff, { source: () => turns, from: question.from.name, window: lineWindow || DEFAULT_WINDOW, recall: agentTakesMcp?.(agentUp) !== false, after: 0 });
-      const measured = measuredCompose(chain, eff, { newUser: probe, reweigh, model: named, calib: named, window: lineWindow, fixed: question.own ?? fixed, handover });
+      const measured = measuredCompose(chain, eff, { newUser: probe, reweigh, model: named, calib: named, window: lineWindow, fixed: question.own ?? fixed, handover, folds: !resumes && foldsFor(cfg, eff, agentUp) });
       const forms = resumes ? null : (await measured.forms(adapted, compactions, settings, agentUp)).forms;
       return { window: lineWindow, usable: question.usable, question, forms };
     }
@@ -11564,6 +11720,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     skillsLoaded,
     stopCompaction,
     stopSendRoom,
+    orderHold,
     compactionsNow,
     resetSummaryWriter(/** @type {string} */ id) {
       const chain = chainOf(id);

@@ -8402,8 +8402,9 @@ function armWaiting(chat, turn, payload) {
  * What a send said where it refused (HarnessV4_Tasks U4): the queue's pause repeats it under its head, since a toast
  * passes. Each send keeps its own, on the one its caller hands it (`sendMessage`'s `why`), so two sends on their way at
  * once never answer with each other's. `said` is empty where the send was taken, or refused without a word of its own;
- * `again`: whether Continue can send the refused message as it is — false where the send refused the message itself.
- * @typedef {{ said: string, again: boolean }} Refusal
+ * `again`: whether Continue can send the refused message as it is — false where the send refused the message itself;
+ * `question`: the switch the Fallback order asks about first.
+ * @typedef {{ said: string, again: boolean, question?: any }} Refusal
  */
 /** @returns {Refusal} */
 const noRefusal = () => ({ said: "", again: true });
@@ -9176,7 +9177,8 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
     const said = "No eligible account. Review accounts or choose another model before sending again.";
     letLiveGo(said);
     chat.turns = chat.turns.filter((t) => t !== turn);
-    if (!queued) chat.accountStop = fallbackQuestion ? { ...fallbackQuestion, text: typed, files: attachments } : true;
+    if (queued) why.question = fallbackQuestion || null;
+    else chat.accountStop = fallbackQuestion ? { ...fallbackQuestion, text: typed, files: attachments } : true;
     sidebar.drawOpen();
     if (chat.hydrateAfterSend) {
       chat.hydrateAfterSend = false;
@@ -9485,7 +9487,7 @@ async function drainElsewhere(chat) {
   const why = noRefusal();
   const ok = await sendMessage(queuedText(next), queuedFiles(next), "normal", { queued: true, overrules: queuedOverrules(next), ...queuedAnswer(next), ...queuedVia(next), chat, why });
   if (ok === "queue") awayBack(st, next);
-  else if (ok === false) awayBack(st, next, why.said, why.again);
+  else if (ok === false) awayBack(st, next, why.said, why.again, why.question);
 }
 
 /**

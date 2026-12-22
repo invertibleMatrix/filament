@@ -9,6 +9,7 @@
 // waited there for Continue); a turn that went on elsewhere — another tab's, a wake — leaves its queue paused for
 // Continue, and opening a chat never sends.
 import { h } from "../../lib/dom.js";
+import { goOnWords, nextWords } from "../lib/account-order.js";
 import { ICONS } from "../lib/icons.js";
 import { button } from "../lib/ui.js";
 import { overruleMark } from "./overrule-line.js";
@@ -39,8 +40,9 @@ import { overruleMark } from "./overrule-line.js";
  * reads as stuck (the UI/UX review, 2026-09-30); what the send said where it refused the next message (`said`:
  * HarnessV4_Tasks U4) and whether Continue can send that message as it is (`again`: false where the send refused the
  * message itself — what it says, what it answers — which only an edit or a removal lifts); a Stop and send whose stop is on
- * its way; and how the chat's last turn ended as the send saw it, which its record may correct (`turnSettled`).
- * @typedef {{ items: (string | QueuedMessage)[], paused: boolean, why: "stopped" | "error" | "away" | "refused" | "reloaded" | null, said: string, again: boolean, now: boolean, ended: string }} QueueState
+ * its way; how the chat's last turn ended as the send saw it, which its record may correct (`turnSettled`); and the
+ * switch the Fallback order asks about before that message goes (`question`: the send's `fallbackQuestion`).
+ * @typedef {{ items: (string | QueuedMessage)[], paused: boolean, why: "stopped" | "error" | "away" | "refused" | "reloaded" | null, said: string, again: boolean, now: boolean, ended: string, question?: any }} QueueState
  */
 
 /** @returns {QueueState} */
@@ -58,9 +60,11 @@ const WHY = {
  * A paused queue's line. A send that refused is said in its own words where it gave any: its toast has passed by the
  * time the queue is read. Continue is offered as a try again only where it could send the message as it is: a refusal
  * of the message itself says in its own words what to do instead. @param {QueueState} st
+ * @param {(row: { upstream: string }) => string} name
  */
-const whyWords = (st) => {
+const whyWords = (st, name) => {
   if (st.why !== "refused") return WHY[st.why || "stopped"];
+  if (st.question) return `Paused — ${nextWords(st.question, name)}`;
   const said = String(st.said || "").trim().replace(/\.$/, "");
   return `Paused — the next message was not sent${said ? `: ${said}` : ""}.${st.again === false ? "" : " Continue tries again."}`;
 };
@@ -180,16 +184,17 @@ export function awayNext(st) {
 /**
  * A message `awayNext` took that its send did not: back first — for the end of a turn that runs after all, or, with
  * `said`, paused in the send's own words, as the panel's `refused` does (`again`: whether Continue can send it as it
- * is). Pure.
- * @param {QueueState} st @param {string | QueuedMessage} it @param {string | null} [said] @param {boolean} [again]
+ * is; `question`: the switch it waits on). Pure.
+ * @param {QueueState} st @param {string | QueuedMessage} it @param {string | null} [said] @param {boolean} [again] @param {any} [question]
  */
-export function awayBack(st, it, said = null, again = true) {
+export function awayBack(st, it, said = null, again = true, question = null) {
   st.items.unshift(it);
   if (said == null) return;
   st.paused = true;
   st.why = "refused";
   st.said = String(said);
   st.again = again;
+  st.question = question;
 }
 
 /** A queued message's words. @param {string | QueuedMessage} it */
@@ -222,7 +227,7 @@ export const queuedVia = (it) =>
 
 /**
  * The panel: it draws the queue it is shown (`bind`), and every change below is that queue's.
- * @param {{ onSteer: (it: string | QueuedMessage) => void, onEdit: (it: string | QueuedMessage) => void, onContinue: () => void }} cb
+ * @param {{ onSteer: (it: string | QueuedMessage) => void, onEdit: (it: string | QueuedMessage) => void, onContinue: () => void, nameOf?: (row: { upstream: string }) => string, onGoOn?: (question: any) => void }} cb
  */
 export function createQueue(cb) {
   let st = queueState();
@@ -234,14 +239,18 @@ export function createQueue(cb) {
   let running = false;
   const el = h("div", { class: "queue hidden" });
 
+  const name = cb.nameOf || ((/** @type {{ upstream: string }} */ row) => row.upstream);
+  const goes = () => { st.paused = false; st.why = null; st.said = ""; draw(); };
   const draw = () => {
     const items = st.items;
+    const asked = st.paused && st.why === "refused" ? st.question : null;
     el.classList.toggle("hidden", !items.length);
     el.replaceChildren(
       h("div", { class: "queue-head" },
         h("span", {}, `Queued messages (${items.length})`),
-        st.paused ? button({ variant: "secondary", size: "xs", label: "Continue", title: "Resume sending the queue", onClick: () => { st.paused = false; st.why = null; st.said = ""; draw(); cb.onContinue(); } }) : null),
-      ...(st.paused ? [h("div", { class: "queue-why muted small" }, whyWords(st))] : []),
+        asked ? button({ variant: "secondary", size: "xs", label: goOnWords(asked, name), title: "Send the next message there", onClick: () => cb.onGoOn?.(asked) }) : null,
+        st.paused ? button({ variant: asked ? "ghost" : "secondary", size: "xs", label: "Continue", title: asked ? "Check again and send" : "Resume sending the queue", onClick: () => { goes(); cb.onContinue(); } }) : null),
+      ...(st.paused ? [h("div", { class: "queue-why muted small" }, whyWords(st, name))] : []),
       ...items.map((it, i) => {
         const text = queuedText(it);
         const files = queuedFiles(it).length;
@@ -294,9 +303,12 @@ export function createQueue(cb) {
      *  @param {string | QueuedMessage} it */
     putBack(it) { st.items.unshift(it); draw(); },
     /** A message the drain took that the send refused (HarnessV4_Tasks U4): back first, and the queue waits, paused,
-     *  saying why — no turn runs whose end would send it. `again`: whether Continue can send it as it is.
-     *  @param {string | QueuedMessage} it @param {string} said @param {boolean} [again] */
-    refused(it, said, again = true) { awayBack(st, it, String(said || ""), again); draw(); },
+     *  saying why — no turn runs whose end would send it. `again`: whether Continue can send it as it is; `question`:
+     *  the switch it waits on. @param {string | QueuedMessage} it @param {string} said @param {boolean} [again] @param {any} [question] */
+    refused(it, said, again = true, question = null) { awayBack(st, it, String(said || ""), again, question); draw(); },
+    /** The person's word on the switch the queue waits on: true where it still waits on that one, and goes now.
+     *  @param {any} question */
+    answers(question) { if (!st.paused || st.why !== "refused" || st.question !== question) return false; goes(); return true; },
     size: () => st.items.length,
     paused: () => st.paused,
     /** @param {"done" | "stopped" | "error" | "paused" | "waiting"} endedBy */

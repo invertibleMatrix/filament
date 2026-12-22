@@ -114,6 +114,40 @@ test("an Anthropic chat and its fork ask for an hour, an independent worker for 
   assert.deepEqual(await turn(warm), [true, true]);
 });
 
+test("an effort changed mid-turn keeps the warm cache's lifetime, as another model does not", async t => {
+  let during = async () => {};
+  const { app, up, open, choose } = await lifetimeApp(t, async call => {
+    const { messages, model } = call.body;
+    const done = JSON.stringify(messages.at(-1)).includes("tool_result");
+    if (!done) await during();
+    return anthropicReply("", { model, stop: done ? "end_turn" : "tool_use",
+      blocks: done ? [{ type: "text", text: "Done." }] : [{ type: "tool_use", id: "toolu_read" + messages.length, name: "read", input: { path: "sample.txt" } }],
+      usage: { input_tokens: Math.max(0, estimateBodyTokens(call.body, "request") - 100), cache_read_input_tokens: 100, output_tokens: 3 } });
+  });
+  const path = await open();
+  const turn = async () => {
+    const mark = up.received.length;
+    const r = await app.post(path + "/turns", { content: "Read it.", stream: false });
+    assert.equal(r.status, 200, await r.clone().text());
+    return up.received.slice(mark).map(hour);
+  };
+  await choose(path, { defaultCacheTtl: "5m" });
+  assert.deepEqual(await turn(), [false, false]);
+  await choose(path, { defaultCacheTtl: "1h" });
+  const takes = (/** @type {any} */ model) => async () => {
+    await choose(path, model);
+    const { pending } = (await (await app.api(path + "/switch")).json()).switch;
+    const taken = await app.api(path + "/switch", { method: "POST", body: { when: "step", id: pending.id } });
+    assert.equal(taken.status, 200, await taken.clone().text());
+  };
+  during = takes({ effort: "low" });
+  assert.deepEqual(await turn(), [false, false]);
+  assert.equal(up.received.at(-1)?.body.output_config?.effort, "low");
+  during = takes({ name: "m-2" });
+  assert.deepEqual(await turn(), [false, true]);
+  assert.equal(up.received.at(-1)?.body.model, "m-2");
+});
+
 for (const earlier of [false, true]) test(`a warm lifetime follows the history when folding ${earlier ? "earlier turns" : "only this turn's rounds"}`, async t => {
   let round = 0;
   const hold = gate();

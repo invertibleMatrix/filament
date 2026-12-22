@@ -80,6 +80,20 @@ export function carryWords(move) {
   return "Hands over the active conversation";
 }
 
+/**
+ * What stopped a send for the person's word on the next row of the order (`fallbackQuestion`): who ran out, who is
+ * next, and what goes there with the message.
+ * @param {any} q @param {(row: { upstream: string }) => string} name
+ */
+export const nextWords = (q, name) => [
+  q.ranOut?.reason ? `${name(q.ranOut)} is out of room${q.until ? " until " + whenWords(q.until, Date.now()) : ""}.` : "",
+  `Next in your order · ${[name(q.next), q.next.model].filter(Boolean).join(" · ")}.`,
+  carryWords(q.carry),
+].filter(Boolean).join(" ");
+
+/** The button that answers it. @param {any} q @param {(row: { upstream: string }) => string} name */
+export const goOnWords = (q, name) => (q.next.paid && !q.next.allowed ? `Review paid use on ${name(q.next)}…` : `Go on with ${name(q.next)}`);
+
 /** @param {AgentRow[]} group @param {AccountChoice} choice @param {typeof api} [call] */
 export async function nextAccount(group, choice, call = api) {
   const account = group.find(r => r.agent === choice.automatic && r.priority?.policy);

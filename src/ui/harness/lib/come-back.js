@@ -127,7 +127,7 @@ export const wakeAgainLeft = (w, now = Date.now()) => (wakeAgainSoon(w, now) ? "
  * @param {WakeAgain} w @param {number} [now]
  */
 export const wakeAgainTitle = (w, now = Date.now()) =>
-  `Filament ${wakeAgainFact(w, now)}, with what the failed turn carried. A message of yours carries it now.`;
+  `Filament ${wakeAgainFact(w, now)}, with what waits for the agent. A message of yours carries it now.`;
 
 /**
  * Don't try again's title: one press, no question — so it says what the press does, and that it is the chat's Stop,
@@ -135,10 +135,10 @@ export const wakeAgainTitle = (w, now = Date.now()) =>
  * `stoppedSince`).
  */
 export const DROP_AGAIN_TITLE =
-  "Don't try again: this is the chat's Stop — Filament won't send the failed turn again, nor start a turn here by itself, until your next message, which carries what the failed turn carried.";
+  "Don't try again: this is the chat's Stop — Filament won't send its turn again, nor start a turn here by itself, until your next message, which carries what the failed turn carried.";
 
 /** The toast once it is dropped. */
-export const DROPPED_AGAIN_WORDS = "Not tried again — your next message carries what the failed turn carried";
+export const DROPPED_AGAIN_WORDS = "Not tried again — your next message carries what waited";
 
 /**
  * The popover's row: what happens then — in a row's room —, how long until it and on what, and why on hover.

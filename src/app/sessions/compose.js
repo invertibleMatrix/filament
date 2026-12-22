@@ -50,7 +50,7 @@ function renderAttempts(t, kind, view) {
  *   sentTokens: number, fixedTokens: number, goalTokens?: number, briefingTokens?: number, earlierTokens: number, totalTurns: number, underSummary: number, foldedTurns: number, rawTurns: number,
  *   authoredMessages?: number, stubs: number, deduped: number, pointers: number, thinkingStripped: number, adapterVersion: number,
  *   factor: number | null, contextRatio?: number, receipt?: import("../../core/tokens.js").ContextReceipt,
- *   head: { fromTurn: number, toTurn: number, kind: string, during?: number | null, pointer?: boolean, by?: string, pointed?: import("./compaction.js").Pointed | null } | null,
+ *   head: { fromTurn: number, toTurn: number, kind: string, during?: number | null, pointer?: boolean, by?: string, pointed?: import("./compaction.js").Pointed | null, folded?: { from: number, to: number } } | null,
  *   overLine: boolean, needsCompaction: boolean, thinking: number | null,
  *   window: number, usable: number, notes: string[] }} ComposeReport
  * @typedef {{ at: number, turnId: number, n: number, opening?: any, said?: any, joined?: boolean, retyped?: boolean }} Opening
@@ -119,7 +119,7 @@ const lettersSaid = (msgs, recall) =>
  *   factor?: number | null, native?: { model: string, upstream: string, thinking?: "all" | "signed" | "none", lane?: (name: string) => string } | null,
  *   media?: ((messages: any[]) => (block: any) => string | null) | null,
  *   fixed?: number, standing?: (body: any, compactions: any[], openings: Opening[]) => { goalTokens: number, briefingTokens: number },
- *   agentHolds?: boolean,
+ *   agentHolds?: boolean, sealed?: import("./recover-fold.js").Folded | null,
  *   asks?: boolean, measured?: number | null,
  *   weights?: import("../../core/tokens.js").BlockWeights | null,
  *   answers?: boolean,
@@ -292,6 +292,8 @@ export async function compose(args) {
   const to = (head?.id && inWindow[0]?.meta?.afterSummary === head.id) || cutKnown(head) ? fromN : fromN - 1;
   const stands = head && to >= from ? { from, to } : null;
   const headMsgs = lead ? summaryHead(lead, withRecall(head?.attached, args.recall === false ? null : stands) || null, pointer ? POINTER_ACK : SUMMARY_ACK) : [];
+  // A local fold of what the pointer leaves out, for a coding agent's session that starts from this copy.
+  if (lead && args.sealed) headMsgs[0].content.push({ type: "text", text: args.sealed.text });
   for (const m of headMsgs) if (m.role === "user") Object.assign(m, { [AUTHORS]: authoredParts(m.content, true) });
   /** @param {any[]} msgs */
   const bodyOf = (msgs) => {
@@ -458,6 +460,7 @@ export async function compose(args) {
   }
   if (thinkingStripped) notes.push(`${thinkingStripped} thinking block${thinkingStripped === 1 ? "" : "s"} of earlier turns left out (model.thinking.keepInHistory is off)`);
 
+  if (args.sealed) notes.push(`carry: a local fold of turns ${args.sealed.from}–${args.sealed.to}, which the copy has only a pointer to, goes with it (~${args.sealed.tokens.toLocaleString()} tokens, no summary call)`);
   const count = (k) => perTurn.filter((p) => p.shape === k).length;
   const gone = !head ? null : pointer ? pointedOf(head) : pointedUnder(head);
   const authoredMessages = body.messages.filter(m => m[AUTHORS]).length;
@@ -484,7 +487,7 @@ export async function compose(args) {
     factor: factor ?? null,
     // What the head left out of the copy, where an agent's own compaction handed no summary over (`pointed`): the
     // pointer's own, or what one under a summary written over it left out.
-    head: head ? { fromTurn: Number(head.from_turn) || 1, toTurn: Number(head.to_turn), kind: String(head.kind), ...(madeDuring(head) == null ? {} : { during: madeDuring(head) }), ...(pointer ? { pointer: true, by: String(head.detail?.by || "") } : {}), ...(gone ? { pointed: gone } : {}) } : null,
+    head: head ? { fromTurn: Number(head.from_turn) || 1, toTurn: Number(head.to_turn), kind: String(head.kind), ...(madeDuring(head) == null ? {} : { during: madeDuring(head) }), ...(pointer ? { pointer: true, by: String(head.detail?.by || "") } : {}), ...(gone ? { pointed: gone } : {}), ...(args.sealed ? { folded: { from: args.sealed.from, to: args.sealed.to } } : {}) } : null,
     overLine, needsCompaction, thinking,
     window, usable, notes,
   };

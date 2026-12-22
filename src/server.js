@@ -2311,7 +2311,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     const id = memory.archive?.metaOf?.(chat, ["copy"])?.copy;
     return typeof id === "string" ? remoteCopies.ownFolder(id, chat) : "";
   };
-  const payments = createAccountPayments({ config, accounts });
+  const payments = createAccountPayments({ config, accounts, approved: () => wakesEased() });
   const fallbackPins = createFallbackPins({ config: config.get, payments,
     marker: (id) => memory.archive?.metaOf(id, ["fallback"])?.fallback });
   /** @type {import("./app/deps.js").AppDeps} */
@@ -2431,6 +2431,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   let wakeEnded = (/** @type {string} */ _chainId, /** @type {boolean} */ _kept, _uncertain = false) => {};
   /** A driving goal's next round sent to a chat: set once the waker stands, below; none is before. */
   let goalRound = (/** @type {string} */ _chainId) => {};
+  /** Whether that round waits for a connection to be free again, and the round let go of: set with it. */
+  let roundWaits = (/** @type {string} */ _chainId) => false;
+  let roundOver = (/** @type {string} */ _chainId) => {};
   /** A chat's wakes and goal round asked again once the room made for it is no message's: set once the wakers stand. */
   let roomMade = (/** @type {string} */ _chainId) => {};
   /**
@@ -2678,6 +2681,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // A check Filament runs for a chat's task graph keeps its stretch going: its verdict wakes the agent.
     graphChecks: (chainId) => graphs.checking(chainId),
     goalRound: (chainId) => goalRound(chainId),
+    roundWaits: (chainId) => roundWaits(chainId),
+    roundOver: (chainId) => roundOver(chainId),
     // No wake or goal round runs while room is made for a chat (the owner's of 11-09): asked again after — and a
     // watcher's turn held back for it goes then (app/routines.js `freed`).
     roomMade: (chainId) => {
@@ -3216,14 +3221,26 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // A wake's turn that failed before its model did any work is tried again after 1, 5 and 15 minutes (wake.js
   // WAKE_AGAIN_MS); a test's own waits (test/wake-carried-back.test.js): the real ones everywhere else.
   const wakeAgainMs = Array.isArray(overrides.wakeAgainMs) ? overrides.wakeAgainMs.map(Number) : WAKE_AGAIN_MS;
-  // Each chat whose woken turn failed is said while Filament waits to try it again, and when it no longer does, on the
-  // `turns` topic (`wake-again`), as an idle check-in is: the page says when the chat is tried again.
+  // Each chat whose own turn waits — a woken one that failed, or a wake or a goal's round nothing can take yet — is said
+  // while it does, and when it no longer does, on the `turns` topic (`wake-again`), as an idle check-in is: the page says
+  // when the chat is tried again.
+  const wakesWaiting = () => {
+    /** @type {Map<string, number>} */
+    const at = new Map();
+    for (const w of [...waker.waiting(), ...goalWaker.waiting()]) at.set(w.session, Math.min(w.until, at.get(w.session) ?? Infinity));
+    return at;
+  };
+  const sayWaiting = (/** @type {string} */ chainId) => {
+    const until = wakesWaiting().get(chainId);
+    events.publish("turns", { type: "wake-again", chainId, wakeAgain: until ? { at: until } : null });
+    sessions.stretchCheck(chainId);
+  };
   const waker = createWaker({
     post: postWake,
     due: wakeOwed,
     attended: (session) => shellsAttended(session) || subagents.turnRuns(session),
     idle: (session) => sessions.stretchCheck(session),
-    moved: (chainId, until) => events.publish("turns", { type: "wake-again", chainId, wakeAgain: until ? { at: until } : null }),
+    moved: sayWaiting,
     log,
     againMs: wakeAgainMs,
   });
@@ -3231,7 +3248,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    * What follows every deliberate stop of a chat's turn, at each of its doors (sessions/turn-stop.js), `from` whose it was.
    * @param {string} chainId @param {string} [from]
    */
-  const afterChatStop = (chainId, from = "harness") => afterStop(chainId, from, { memory, sessions, comeBack: cancelComeBack, wakes: { stop: (id) => waker.letGo(id) }, waitsMoved });
+  const afterChatStop = (chainId, from = "harness") => afterStop(chainId, from, { memory, sessions, comeBack: cancelComeBack, wakes: { stop: (id) => (waker.letGo(id), goalWaker.letGo(id)) }, waitsMoved });
   /**
    * How a coding agent's plan stops a chat's model now (core/agent-limits.js `planStop`), with the agent and the words
    * of what is spent: the model its agent is sent, by the one rule of the plan's windows — its own group's time where
@@ -3246,28 +3263,40 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    * What holds a chat's model back now, for the waker's next try at a turn of Filament's that failed before any work
    * (wake.js `ended`): every upstream its route tries held as a wall, until the first lifts by itself — an out's reset or
    * its hold's end, none for an account refused (`walledUntil`) —, or a coding agent's plan spent for it, until the model
-   * is free again as its windows say (`planStopOf`). Null where it can run. @param {string} chainId
+   * is free again as its windows say (`planStopOf`); on the Fallback order, all of it (`orderHold`), `unknown` where a
+   * connection has to be checked again first. Null where it can run.
+   * @param {string} chainId @returns {{ until: number | null, why: string, unknown?: boolean } | null}
    */
   const wakeHold = (chainId) => {
     const cfg = config.get();
     const name = String(sessions.effectiveOf(chainId)?.model?.name || memory.archive?.chainHead(String(chainId))?.model || "").trim();
     const inner = parseAgentModel(name)?.model || name;
     if (!inner) return null;
+    const order = sessions.orderHold(chainId);
+    if (order !== undefined) return order;
     const wall = walledUntil(cfg, inner, wallFor);
     if (wall) return wall;
     const stop = planStopOf(cfg, inner);
     // A plan spent with no time to be free again said waits as any failure's tries do.
     return stop && typeof stop.freeAt === "number" ? { until: stop.freeAt, why: stop.words } : null;
   };
-  wakeEnded = (chainId, kept, uncertain) => waker.ended(chainId, kept, uncertain ? { until: null, why: "Codex did not confirm delivery" } : kept ? null : wakeHold(chainId));
+  /** …as far as it is known: a try waits only its own wait for what its start will check. @param {string} chainId */
+  const knownHold = (chainId) => {
+    const hold = wakeHold(chainId);
+    return hold?.unknown ? null : hold;
+  };
+  wakeEnded = (chainId, kept, uncertain) => waker.ended(chainId, kept, uncertain ? { until: null, why: "Codex did not confirm delivery" } : kept ? null : knownHold(chainId));
   // What held a chat's model back may lift before its time — a provider's wall goes (a success there, a fix in Settings,
-  // Reset on the Providers page), a coding agent's plan has room again —: each chat whose wake waits out a hold is
-  // weighed again, and goes at the later of its own wait and what holds its model now (wake.js `eased`).
+  // Reset on the Providers page), a coding agent's plan has room again, the person picks another model, edits the order or
+  // approves a payment —: each chat whose wake waits out a hold is weighed again, and goes at the later of its own wait
+  // and what holds its model now (wake.js `eased`).
   const wakesEased = () => {
-    for (const w of waker.waiting()) waker.eased(w.session, wakeHold(w.session));
+    for (const by of [waker, goalWaker]) for (const w of by.waiting()) by.eased(w.session, wakeHold(w.session));
   };
   const stopEasingOnWalls = health.onWallLifted(wakesEased);
   const stopEasingOnPlans = accounts.onChange(wakesEased);
+  config.onChange(wakesEased);
+  events.subscribe("settings", wakesEased);
   /**
    * A wake asked for while Filament starts — from memory's open, where what the last stop left is settled, to the sweep
    * once the cut turns went on (`afterListening`) — waits for that sweep (sessions/owed-wakes.js, the nudge map of 11-10):
@@ -3313,10 +3342,18 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     due: (chainId) => sessions.goalOwed(chainId),
     attended: () => false,
     idle: (chainId, gaveUp) => sessions.goalLetGo(chainId, gaveUp),
+    moved: sayWaiting,
     log,
+    againMs: wakeAgainMs,
     words: { came: (chainId) => `a goal's next round is owed to ${chainId}`, waits: "the round is owed no more: the end of the chat's next turn decides again" },
   });
-  goalRound = (chainId) => goalWaker.wake(chainId);
+  goalRound = (chainId) => {
+    // A round owed anew goes by what holds the chat's model now, not by what held an earlier one.
+    goalWaker.eased(chainId, knownHold(chainId));
+    goalWaker.wake(chainId);
+  };
+  roundWaits = (chainId) => goalWaker.waiting().some((w) => w.session === chainId);
+  roundOver = (chainId) => void (roundWaits(chainId) && goalWaker.letGo(chainId));
   /**
    * What a wake or a goal round waited with, sent where it is still owed. → whether one was sent for. The start's hold
    * is the sweep's own to weigh (`sweepOwed`): the room made for a chat asks for it as it would any chat's.
@@ -4453,9 +4490,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     sessionTurns,
     // Every session's coding-agent tasks now (`bridge.onTasks` above): an idle-only stop waits for the agents among them.
     agentTasksNow: () => [...agentTasks.values()].flat(),
-    // Each chat whose woken turn failed while Filament waits to try it again, and until when (wake.js `waiting`): the
+    // Each chat a turn of Filament's own waits to be tried again in, and until when (wake.js `waiting`): the
     // holders read's, for the page; a stop of the chat's turn lets go of it (`afterStop`).
-    wakesAgain: { now: () => waker.waiting().map((w) => ({ chainId: w.session, wakeAgain: { at: w.until } })) },
+    wakesAgain: { now: () => [...wakesWaiting()].map(([chainId, at]) => ({ chainId, wakeAgain: { at } })) },
     // The sessions whose coding agent's own agents work now: a worktree they work in is not removed (GW-D39).
     agentWork: () => [...agentTasks].filter(([, tasks]) => tasks.some((t) => AGENT_WORK.has(t.kind))).map(([chain]) => chain),
     footprint,

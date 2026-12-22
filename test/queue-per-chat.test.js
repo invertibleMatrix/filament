@@ -364,6 +364,31 @@ describe("the panel", () => {
     assert.deepEqual([st.items, st.paused], [["first", "second"], false]);
   });
 
+  test("a message the Fallback order asks about says who is next, and one press sends it there", () => {
+    /** @type {any} */ (globalThis).document = { createElement: (/** @type {string} */ t) => new El(t), createTextNode: (/** @type {string} */ s) => Object.assign(new El("#text"), { data: s }) };
+    const names = { work: "Work", metered: "Metered" };
+    /** @type {any[]} */
+    const pressed = [];
+    const panel = createQueue({ onSteer() {}, onEdit() {}, onContinue() {}, nameOf: (r) => names[r.upstream] || r.upstream, onGoOn: (q) => pressed.push(q) });
+    const el = /** @type {El} */ (/** @type {unknown} */ (panel.el));
+    const st = queueState();
+    panel.bind(st);
+    panel.push("first");
+    const question = { ranOut: { upstream: "personal", reason: "spent" }, next: { upstream: "work", model: "gpt-6-astra" }, carry: { way: "fold" }, confirm: { hash: "h" } };
+    panel.refused(panel.shift(), "No eligible account", true, question);
+    assert.match(el.words, /Paused — personal is out of room\. Next in your order · Work · gpt-6-astra\. Hands over a folded copy/);
+    assert.doesNotMatch(el.words, /No eligible account/);
+    find(el, (x) => x.words.trim() === "Go on with Work" && !!x.on.click)?.click();
+    assert.deepEqual([pressed, st.paused], [[question], true], "the queue goes once the answer is taken");
+    assert.equal(panel.answers({ ...question }), false, "a question since replaced is no answer");
+    assert.equal(panel.answers(question), true);
+    assert.deepEqual([st.items, st.paused, st.why], [["first"], false, null]);
+    panel.refused(panel.shift(), "", true, { ...question, next: { upstream: "metered", paid: true, allowed: false } });
+    assert.ok(find(el, (x) => x.words.trim() === "Review paid use on Metered…"));
+    panel.refused(panel.shift(), "Choose a model first");
+    assert.ok(!find(el, (x) => /Review paid|Go on/.test(x.words) && !!x.on.click), "the next refusal is its own");
+  });
+
   // (fails before: yes — the page round of 11-02: a refusal of the message itself, a /flow with no words among them,
   // paused the queue on "… Continue tries again.", and Continue could only meet the same refusal)
   test("a refusal of the message itself pauses the queue in its own words, with no Continue offered as a try again; the next refusal is its own", () => {
@@ -469,8 +494,8 @@ describe("the page's wiring", () => {
     assert.match(composer, /const toQueue = \(by = "click"\) => \{\s+const it = boxMessage\(\{ row: "when-done", by \}\);\s+if \(!it\) return;\s+queue\.push\(it\);\s+ta\.value = "";\s+atts\.clear\(\);/);
     assert.match(composer, /const sendNow = \(\) => \{\s+const it = boxMessage\(\{ row: "stop-and-send", by: "click" \}\);\s+if \(!it\) return;\s+queue\.sendNow\(it\);/);
     assert.match(composer, /onEdit: \(it\) => \{\s+ta\.value = queuedText\(it\);\s+atts\.restore\(queuedFiles\(it\)\);/, "the box becomes the message");
-    const drain = composer.slice(composer.indexOf("const drain = () => {"), composer.indexOf("const doneChars = "));
-    assert.match(drain, /const why = \{ said: "", again: true \};\s+Promise\.resolve\(cb\.onSend\(queuedText\(next\), queuedFiles\(next\), "normal", \{ queued: true, overrules: queuedOverrules\(next\), \.\.\.queuedAnswer\(next\), \.\.\.queuedVia\(next\), why \}\)\)\.then\(\s*\(ok\) => \{\s+(\/\/[^\n]*\n\s*)*if \(ok === "queue"\) queue\.putBack\(next\);\s+else if \(ok === false\) queue\.refused\(next, why\.said, why\.again\);\s+else return;\s+paintQueue\(\);/);
+    const drain = composer.slice(composer.indexOf("const drain = (fallback = null) => {"), composer.indexOf("const doneChars = "));
+    assert.match(drain, /const why = \{ said: "", again: true, question: null \};\s+Promise\.resolve\(cb\.onSend\(queuedText\(next\), queuedFiles\(next\), "normal", \{ queued: true, overrules: queuedOverrules\(next\), \.\.\.queuedAnswer\(next\), \.\.\.queuedVia\(next\), \.\.\.\(fallback \? \{ fallback \} : \{\}\), why \}\)\)\.then\(\s*\(ok\) => \{\s+(\/\/[^\n]*\n\s*)*if \(ok === "queue"\) queue\.putBack\(next\);\s+else if \(ok === false\) queue\.refused\(next, why\.said, why\.again, why\.question\);\s+else return;\s+paintQueue\(\);/);
     // (fails before: yes — the review of s2c, plausible: a send that threw lost the message it had taken off the queue)
     assert.match(drain, /\(e\) => \{\s+queue\.refused\(next, `It may not have gone [^`]*`, true\);\s+paintQueue\(\);/, "a send that threw: the message waits, paused");
   });
@@ -591,8 +616,8 @@ describe("the page's wiring", () => {
   // (fails before: yes — U4's closing, V4-D192: a queued message the chat's own running turn refused went back into the
   // queue, and its toast said it was back in the box)
   test("a message the queue sent, refused because the chat's own turn runs, is said to be back in the queue, not the box", () => {
-    const drain = composer.slice(composer.indexOf("const drain = () => {"), composer.indexOf("const doneChars = "));
-    assert.match(drain, /cb\.onSend\(queuedText\(next\), queuedFiles\(next\), "normal", \{ queued: true, overrules: queuedOverrules\(next\), \.\.\.queuedAnswer\(next\), \.\.\.queuedVia\(next\), why \}\)/, "the drain says the message is the queue's");
+    const drain = composer.slice(composer.indexOf("const drain = (fallback = null) => {"), composer.indexOf("const doneChars = "));
+    assert.match(drain, /cb\.onSend\(queuedText\(next\), queuedFiles\(next\), "normal", \{ queued: true, overrules: queuedOverrules\(next\), \.\.\.queuedAnswer\(next\), \.\.\.queuedVia\(next\), \.\.\.\(fallback \? \{ fallback \} : \{\}\), why \}\)/, "the drain says the message is the queue's");
     assert.match(composer, /onSteer: \(it\) => \{[\s\S]*?cb\.onSend\(queuedText\(it\), \[\], "normal", \{ queued: true, overrules: queuedOverrules\(it\), \.\.\.queuedAnswer\(it\), /, "so does a row's Steer");
     assert.match(app, /onSend: \(text, attachments, modifier, o\) => sendMessage\(text, attachments, modifier, \{ modeSwitch: o\?\.modeSwitch === true, queued: o\?\.queued === true, overrules: o\?\.overrules \|\| \[\], sendAsIs: o\?\.sendAsIs === true, carry: o\?\.carry \|\| null, fallback: o\?\.fallback \|\| null, orderAgent: o\?\.orderAgent, boxed: o\?\.queued !== true, fresh: o\?\.queued !== true, via: o\?\.via \|\| null, why: o\?\.why \}\),/);
     const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));

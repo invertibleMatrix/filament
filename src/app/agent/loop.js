@@ -4081,7 +4081,9 @@ async function loopTurn(a, ctl) {
     // Measured with no window known too: the meter shows what the round sends, with no line.
     let convoTokens = comp ? measureConvo(comp) : 0;
     let projection;
-    let countFailed = false;
+    // With no count, the estimate at its heaviest decides whether room is made. The turn stops only where the
+    // estimate itself does not fit.
+    let heaviest = 0;
     if (comp && a.checkInput) {
       projection = projectInput(comp, convoTokens, !!(took || learned || (a.resume || a.goesOn) && round === startRound));
       const risk = sizeRisk(projection);
@@ -4094,12 +4096,12 @@ async function loopTurn(a, ctl) {
           if (measured != null) {
             counted = { ...countedPrefix(convo.slice()), input: measured, output: 0, reply: [] };
             convoTokens = measured;
-          } else countFailed = true;
+          } else if (risk.unsafe) heaviest = risk.heavy;
         }
       }
     }
     const over = (/** @type {number} */ n) => !!comp && ((comp.usable > 0 && n >= comp.usable) || (comp.window > 0 && n > comp.window));
-    const compactRan = over(convoTokens);
+    const compactRan = over(Math.max(convoTokens, heaviest));
     if (!compactRan) lineHeld = false;
     if (comp && compactRan && !lowLineSaid && convoTokens < Number(a.compact?.usable)) {
       lowLineSaid = true;
@@ -4169,7 +4171,7 @@ async function loopTurn(a, ctl) {
     // plus every block streamed since.
     const heldNow = comp ? (compactRan ? measureConvo(comp) : convoTokens) : 0;
     if (projection && compactRan) projection = projectInput(comp, heldNow, true);
-    if (countFailed && projection && sizeRisk(projection).unsafe)
+    if (heaviest && projection && sizeRisk(projection).past)
       return endWith("stopped", { kind: "window", text: "The provider could not count the request and the local estimate leaves too little room to continue safely. Compact or shorten it before continuing." });
     if (comp?.maxInput && heldNow > comp.maxInput)
       return endWith("stopped", { kind: "window", text: `The request has ≈${heldNow.toLocaleString()} input tokens after compaction. The model accepts ${comp.maxInput.toLocaleString()}. Shorten the message or switch models.` });

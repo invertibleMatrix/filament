@@ -1318,3 +1318,49 @@ test("a dry run writes nothing: the service's, and a brain built without the cre
     removeTreeSync(dir);
   }
 });
+
+test("briefing: a renewal let go after a compaction leaves the chat the briefing it had, on the person's message and on the loop's tick; one that finds nothing takes it out", async () => {
+  await world({}, async (w) => {
+    const svc = w.svc;
+    /** @type {"text" | "slow" | "empty"} */
+    let next = "text";
+    let built = 0;
+    svc.brain.buildBriefing = () => {
+      if (next === "slow") return new Promise(() => {});
+      return Promise.resolve({ text: next === "empty" ? "" : `The person's rules, ${++built}`, count: 1, tokens: 3, sources: "test", pairs: [], ids: [], listed: [] });
+    };
+    let k = 0;
+    /** @type {Record<string, string>} */
+    const seen = {};
+    const ask = async (/** @type {any[]} */ messages, /** @type {Record<string, string>} */ headers = {}) => {
+      const body = { model: "claude-x", max_tokens: 100, system: "You are Filament.\nWorking directory: C:\\evals", messages: structuredClone(messages) };
+      const sit = svc.situate({ format: "anthropic", body, headers: { "x-session-id": "let-go", "x-filament-cwd": "C:\\evals", "x-filament-client": "harness", ...seen, ...headers }, model: "claude-x" });
+      sit.composed = true;
+      const requestId = `lg-${++k}`;
+      const waiting = () => {
+        const ctl = new AbortController();
+        if (next === "slow") setImmediate(() => ctl.abort());
+        return { signal: ctl.signal, end: () => {} };
+      };
+      const prep = await svc.prepare(sit, { requestId, upstream: "anthropic", waiting });
+      seen["x-filament-chain"] = prep.chain;
+      svc.afterReply({ chainId: prep.chain, turnId: prep.turn, requestId, finalMessage: { role: "assistant", content: [{ type: "text", text: "Done." }] }, replyText: "Done.", injectedIds: prep.ids, outputChars: 5 });
+      svc.turnStopped({ id: requestId, memory: { turnId: prep.turn } });
+      return { said: JSON.stringify(body), prep, requestId };
+    };
+    const compacted = (/** @type {number} */ toTurn) => svc.archive.addCompaction(seen["x-filament-chain"], { fromTurn: 1, toTurn, summaryText: "the work so far", kind: "plain", method: "summary", window: "harness" });
+    const u = (/** @type {string} */ t) => ({ role: "user", content: t });
+    assert.match((await ask([u("look at the parser")])).said, /The person's rules, 1/);
+    compacted(1);
+    next = "slow";
+    const letGo = await ask([u("the work so far, then the lexer")]);
+    assert.match(letGo.said, /The person's rules, 1/, letGo.prep.notes.join("\n"));
+    compacted(2);
+    const leg = [u("the work so far, then the lexer"), { role: "assistant", content: [{ type: "tool_use", id: "r1", name: "Read", input: { file_path: "src/lex.js" } }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "r1", content: "ok" }] }];
+    const tick = await ask(leg, { "x-filament-memory": "tools", "x-filament-agent-of": letGo.requestId });
+    assert.match(tick.said, /The person's rules, 1/, tick.prep.notes.join("\n"));
+    compacted(2);
+    next = "empty";
+    assert.doesNotMatch((await ask([u("the work so far, then the tests")])).said, /The person's rules/);
+  });
+});

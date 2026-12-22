@@ -294,9 +294,9 @@ describe("the transcript read past a version", () => {
     assert.equal(next.tr.rewind, undefined, "a turn after it ends it");
   });
 
-  // (fails before: yes — the rewind's time was taken once its files were put back: a turn that began while they were
-  // worked out started before it, so the rewind stood after that turn and its Undo was offered)
-  test("a turn that starts while a rewind works on its files is after it: no Undo, and the turn is on the rewound line", async () => {
+  // (changed in the open: such a turn went on the rewound line with the rest, unseen; the rewind is refused instead, and
+  // the person confirms the list the turn is on)
+  test("a turn that starts while a rewind works on its files stops it: nothing is rewound until the new list is confirmed", async () => {
     const real = createSessions({ memory, config, pipeline: { handle: async () => {} }, ops, log: () => {}, forkSession: async () => ({}), now: Date.now });
     const { id } = real.create({ cwd: folder, model: "agent/m", preset: "plain" });
     for (let i = 1; i <= 3; i++) turnOf(id, i);
@@ -310,15 +310,15 @@ describe("the transcript read past a version", () => {
       return rounds.apply(memory, args);
     };
     try {
-      await real.rewindTo(id, { turn: 2, what: "conversation" });
+      await assert.rejects(real.rewindTo(id, { turn: 2, what: "conversation" }), /The rewind changed/);
     } finally {
       memory.roundsOf = rounds;
     }
     assert.ok(begun, "the turn began while the rewind ran");
-    const tr = real.transcript(id, { work: "held" });
-    assert.equal(tr.rewind, undefined, "the rewind no longer stands: no Undo is offered");
-    await assert.rejects(real.undoRewind(id), /no rewind to undo here: Undo lasts until the next message/);
-    assert.deepEqual(tr.turns.filter((/** @type {any} */ t) => t.rewound).map((/** @type {any} */ t) => t.n), [2, 3, 4], "the turn that began during it is on its line");
+    const rewound = () => real.transcript(id, { work: "held" }).turns.filter((/** @type {any} */ t) => t.rewound).map((/** @type {any} */ t) => t.n);
+    assert.deepEqual(rewound(), []);
+    await real.rewindTo(id, { turn: 2, what: "conversation" });
+    assert.deepEqual(rewound(), [2, 3, 4], "the turn that began during it goes once confirmed");
   });
 
   // (fails before: yes — the turns the read did not send kept the run the read before had found, after the sweep took it)

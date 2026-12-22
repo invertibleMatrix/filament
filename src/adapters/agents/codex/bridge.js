@@ -546,6 +546,9 @@ export function codexError(err) {
   return Object.assign(new Error(details ? `${words}: ${details}` : words), { code: "CODEX_TURN", data: { errorKind: kind } });
 }
 
+/** How long after a stop Codex may still answer for a notice given to the running turn. */
+const STOP_ANSWER_MS = 1_000;
+
 /** Only a protocol rejection or an explicit application refusal establishes that Codex declined the request.
  * A broken pipe, an internal error or a lost answer can also follow a successful write. @param {any} e */
 const definiteRefusal = e => [-32600, -32601, -32602].includes(e?.code) || !!e?.data?.errorKind;
@@ -558,6 +561,20 @@ function deliveryFailure(conv, stage, cause, unknown = false) {
     ? `Codex did not confirm ${stage} on thread ${conv.sessionId}${why}. Delivery is paused to avoid repeating work. Check what ran in Codex first. Use /reset or start a new chat to continue on a fresh thread.`
     : `Codex refused ${stage}${why}. ${cause?.code === -32601 ? "This app-server lacks the required method. Update Codex before retrying." : "The request remains pending. Retry after resolving the refusal."}`;
   return Object.assign(new Error(message, { cause }), { code: unknown ? "CODEX_DELIVERY_UNKNOWN" : "CODEX_DELIVERY_REFUSED" });
+}
+
+/** What a thread is told of a job it was given and never started, once the chat goes on with something else. */
+export const WITHDRAWN = "Filament took back its message just before this one, before you started on it. Do nothing for that message.";
+
+/** The app-server ended before a request was written: none of it is in doubt, and the thread is not paused.
+ * @param {CodexProcess} proc @param {CodexConv} conv @param {string} stage @param {() => void} save */
+function throwIfGone(proc, conv, stage, save) {
+  if (!proc.exited) return;
+  delete conv.unconfirmed;
+  save();
+  const cause = proc.lastError;
+  const why = cause?.message ? ` (${String(cause.message).slice(0, 160)})` : "";
+  throw Object.assign(new Error(`Codex's app-server stopped before it was given ${stage}${why}. Nothing was delivered. Send the message again.`, { cause }), { code: "CODEX_DELIVERY_REFUSED" });
 }
 
 /**
@@ -3095,16 +3112,20 @@ export class CodexBridge extends TurnBridge {
     // A queued report may return in a different position after a failed follow-up. Only an identified item
     // can match across positions. Older saved receipts identify a whole authored block at its original turn.
     const placed = prior && (prior.at === userTurns || prior.items?.some(id => items.includes(id))) ? prior : null;
-    const remaining = words.filter((_, i) => !(wakeHeld && i < waiting.length) && !(placed?.items?.includes(items[i]) || (placed && !placed.items && placed.hash === hash)));
+    // A job that waits in the thread for a start and that this message does not carry: said to be withdrawn, and
+    // whatever this message carries goes whole.
+    const replaced = !!placed?.hash && placed.hash !== hash && !placed.items?.every(id => items.includes(id));
+    const standsIn = replaced ? null : placed;
+    const remaining = words.filter((_, i) => !(wakeHeld && i < waiting.length) && !(standsIn?.items?.includes(items[i]) || (standsIn && !standsIn.items && standsIn.hash === hash)));
     const blockKey = (/** @type {import("../context.js").ContextBlock} */ b) => b.id + ":" + contextFingerprint(b).hash;
-    const pendingBlocks = kept.blocks.flatMap(b => b.id === "filament"
+    const pendingBlocks = [...(replaced ? [{ id: "withdrawn", text: WITHDRAWN }] : []), ...kept.blocks.flatMap(b => b.id === "filament"
       ? remaining.length ? [{ ...b, text: filamentMessage(remaining) }] : []
-      : placed?.blocks?.includes(blockKey(b)) ? [] : [b]);
+      : standsIn?.blocks?.includes(blockKey(b)) ? [] : [b])];
     const beside = besidePrompt(update, pendingBlocks, !promptText);
     if (parts?.wakeOnly && !wakeHeld && !waiting.length)
       throw deliveryFailure(conv, "a wake without a confirmed notice", null);
-    if (placed?.hash && placed.hash !== hash && !placed.items?.every(id => items.includes(id)))
-      throw deliveryFailure(conv, "a different request while a previously delivered job awaits its start", null);
+    if (parts?.wakeOnly && replaced)
+      throw deliveryFailure(conv, "a wake while a previously delivered job awaits its start", null);
 
     // Aborting an RPC stops the wait, but Codex can still accept it. Pause on the same thread until a late
     // acknowledgment arrives. A disconnect gives no safe basis for retrying the write.
@@ -3133,11 +3154,17 @@ export class CodexBridge extends TurnBridge {
         accepted();
         this.#save();
       };
+      const lateRefusal = (/** @type {any} */ e) => {
+        if (session.unconfirmed !== stage || !definiteRefusal(e)) return;
+        delete session.unconfirmed;
+        this.#save();
+      };
       session.unconfirmed = stage;
       if (persistent && (!optional || requiredNotice)) await checkpoint();
       else this.#save();
+      throwIfGone(proc, session, stage, () => this.#save());
       try {
-        await proc.request("thread/inject_items", { threadId, items: payload }, 0, signal, late);
+        await proc.request("thread/inject_items", { threadId, items: payload }, 0, signal, late, null, lateRefusal);
       } catch (/** @type {any} */ e) {
         const refused = definiteRefusal(e);
         if (refused) delete session.unconfirmed;
@@ -3185,7 +3212,7 @@ export class CodexBridge extends TurnBridge {
     let besideSaid = words.length > remaining.length || kept.blocks.length > pendingBlocks.length;
     if (beside) {
       const independent = !!(promptText.trim() || att.inlineText || att.blocks.length || parts?.wakeOnly);
-      const optional = (!requiredNotice || !remaining.length) && (independent || besideSaid);
+      const optional = !replaced && (!requiredNotice || !remaining.length) && (independent || besideSaid);
       const accepted = () => {
         session.placed = { at: userTurns, hash, items, blocks: kept.blocks.filter(b => b.id !== "filament").map(blockKey) };
         if (mcpNote && pendingBlocks.some(b => b.id === MCP_CHANGE_BLOCK)) {
@@ -3284,9 +3311,10 @@ export class CodexBridge extends TurnBridge {
     /** @type {Promise<string>} */
     const startedAs = new Promise((resolve) => (resolveStart = resolve));
     // An accepted developer item belongs to the thread even if the turn ends before its blank steer.
-    /** @type {Set<Promise<void>>} */
+    /** @type {Set<Promise<any>>} */
     const pending = new Set();
-    const track = (/** @type {Promise<void>} */ p) => {
+    /** @template T @param {Promise<T>} p */
+    const track = (p) => {
       pending.add(p);
       const done = () => pending.delete(p);
       p.then(done, done);
@@ -3296,6 +3324,11 @@ export class CodexBridge extends TurnBridge {
     // can be in flight together. Never clear an unanswered write on another one's success.
     const liveStage = "Filament's message during the running turn";
     let awaitingLive = 0;
+    // A stop leaves Codex a moment to answer for a notice it was just given: whether the thread holds it.
+    const answerBy = new AbortController();
+    signal?.addEventListener("abort", () => void setTimeout(() => answerBy.abort(), STOP_ANSWER_MS).unref?.(), { once: true });
+    // → whether Codex took it: false where it never went or was refused, so it can go with the next prompt. Throws
+    // where that is in doubt.
     const deliverLive = async (/** @type {ReturnType<typeof developerItem>} */ item) => {
       if (++awaitingLive === 1) {
         session.unconfirmed = liveStage;
@@ -3307,21 +3340,19 @@ export class CodexBridge extends TurnBridge {
           this.#save();
         }
       };
-      if (persistent) {
-        await this.#saves.flush();
-        // New arrivals stop at the steer entry. The bridge still owns this thread until the
-        // already admitted notices settle, even when turn/completed raced the disk write.
-        if (delivery.error || turn.done || signal?.aborted) {
-          settled();
-          throw new Error("The turn ended before the notice was sent.");
-        }
+      if (persistent) await this.#saves.flush();
+      // New arrivals stop at the steer entry. The bridge still owns this thread until the
+      // already admitted notices settle, even when turn/completed raced the disk write.
+      if (delivery.error || turn.done || signal?.aborted || proc.exited) {
+        settled();
+        return false;
       }
       try {
-        await proc.request("thread/inject_items", { threadId, items: [item] }, 15_000, signal);
+        await proc.request("thread/inject_items", { threadId, items: [item] }, 15_000, answerBy.signal);
       } catch (/** @type {any} */ e) {
         if (definiteRefusal(e)) {
           settled();
-          throw e; // A refused steer can still go with the next prompt.
+          return false;
         }
         const failure = Object.assign(deliveryFailure(session, liveStage, e, true), { liveDelivery: true });
         accepting = false;
@@ -3331,6 +3362,7 @@ export class CodexBridge extends TurnBridge {
         throw failure;
       }
       settled();
+      return true;
     };
     /** @param {typeof notices} accepted @param {import("../turn-bridge.js").SteerImage[]} [images] */
     const wakeNow = async (accepted, images = []) => {
@@ -3491,12 +3523,13 @@ export class CodexBridge extends TurnBridge {
           if (notices.length) {
             const item = developerItem([STEER_HEAD, ...notices].join("\n\n"));
             const placed = deliverLive(item);
-            if (by === "filament") {
-              await track(placed.then(() => wakeNow([{ text, key: randomBytes(12).toString("hex") }], images)));
-              return true;
-            }
-            await track(placed.then(() => { framesSent?.(); }));
-            if (!accepting || turn.done || signal?.aborted) return false;
+            if (by === "filament")
+              return track(placed.then(async (taken) => {
+                if (taken) await wakeNow([{ text, key: randomBytes(12).toString("hex") }], images);
+                return taken;
+              }));
+            const taken = await track(placed.then((ok) => { if (ok) framesSent?.(); return ok; }));
+            if (!taken || !accepting || turn.done || signal?.aborted) return false;
           }
           const person = words || (images.length || wake?.blankSteer ? "" : "Continue.");
           const input = [
@@ -3544,6 +3577,7 @@ export class CodexBridge extends TurnBridge {
         session.unconfirmed = "the turn start";
         if (persistent && (requiredNotice || parts?.wakeOnly)) await checkpoint();
         else this.#save();
+        throwIfGone(proc, session, "the turn start", () => this.#save());
         const reply = proc.request("turn/start", { threadId, input: items, ...(sel.model ? { model: sel.model } : {}), ...(sel.effort ? { effort: sel.effort } : {}), ...speed, ...override }, 0, null, null, startAccepted);
         // The message has gone out. A stop during the checkpoint must not look like a sent request.
         if (!sentStep) onEvent({ type: "step", step: "sent" });

@@ -17,8 +17,8 @@ export function localEndpoint(up) {
 }
 
 /** @param {{ config: { get: () => any, onChange: (fn: (cfg: any) => void) => unknown },
- *   accounts: import("./agent-accounts.js").AgentAccounts, now?: () => number }} options */
-export function createAccountPayments({ config, accounts, now = Date.now }) {
+ *   accounts: import("./agent-accounts.js").AgentAccounts, approved?: () => void, now?: () => number }} options */
+export function createAccountPayments({ config, accounts, approved = () => {}, now = Date.now }) {
   const grants = new Map();
   const reviews = new Map();
   const active = new Map();
@@ -69,6 +69,7 @@ export function createAccountPayments({ config, accounts, now = Date.now }) {
           !Number.isSafeInteger(consent.until) || consent.until <= t || consent.until - t > 3_600_000) return false;
       reviews.delete(id);
       grants.set(id, { at: t, until: consent.until, up, identity: account?.identity, billing });
+      approved();
       return true;
     },
     revoke(id) {

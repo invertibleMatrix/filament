@@ -14,7 +14,7 @@ import { FIXTURES } from "./helpers/app.js";
 import { until, removeDirs } from "./helpers/wait.js";
 import { createCodexReader, readsOnly, changeLines, changeDiff } from "../src/adapters/agents/codex/items.js";
 import { commandCall, fileCall, hookCalls, patchChanges } from "../src/core/codex-items.js";
-import { READS_ON_WINDOWS, CodexBridge, codexPolicy, expandCodexModels, selectCodexModel, codexError } from "../src/adapters/agents/codex/bridge.js";
+import { READS_ON_WINDOWS, WITHDRAWN, CodexBridge, codexPolicy, expandCodexModels, selectCodexModel, codexError } from "../src/adapters/agents/codex/bridge.js";
 import { codexProfile } from "../src/adapters/agents/codex/app-server.js";
 import { CODEX_SCHEMA } from "../src/adapters/agents/codex/schema-pin.js";
 import { toolLimitsAt } from "../src/core/tool-limits.js";
@@ -945,6 +945,112 @@ describe("Codex's bridge against a fake app-server", () => {
     assert.equal(out.sessionId, thread.sessionId);
     assert.equal(sent(up.id, "thread/inject_items").length, 1);
     assert.equal(sent(up.id, "turn/start").length, 1);
+  });
+
+  test("history Codex refuses after Stop releases the pause, and goes again with the next message", async () => {
+    const gate = mkdtempSync(join(dir, "history-no-"));
+    const up = fake("cx-late-refusal", {}, { FAKE_CODEX_TICK_DIR: gate });
+    const stop = new AbortController();
+    const opts = { conversationId: up.id, history: echoed("prior") };
+    writeFileSync(join(gate, "hold-history"), "");
+    writeFileSync(join(gate, "refuse-history"), "");
+    const pending = send(up, "now", { ...opts, signal: stop.signal });
+    await until(() => existsSync(join(gate, "at-history")), "Codex to receive the seed");
+    stop.abort();
+    assert.equal((await pending).out.stopReason, "cancelled");
+    const thread = bridge.peekByRequest({ upstream: up, conversationId: up.id, format: "anthropic", body: body("now", opts.history) });
+    assert.ok(thread?.unconfirmed);
+    renameSync(join(gate, "hold-history"), join(gate, "released"));
+    await until(() => !thread.unconfirmed, "the late refusal");
+    renameSync(join(gate, "refuse-history"), join(gate, "taken"));
+    await send(up, "now", opts);
+    assert.equal(sent(up.id, "thread/inject_items").length, 2);
+    assert.equal(sent(up.id, "turn/start").length, 1);
+  });
+
+  /** A turn whose first words send Filament's note into it. @param {any} up @param {CodexBridge} b @param {AbortSignal} signal @param {(sent: Promise<any>) => void} onSent */
+  const noted = (up, b, signal, onSent) => {
+    let steer, sending;
+    return b.run({
+      upstream: up, modelId: "gpt-6-astra", format: "anthropic", body: body("~steer"), conversationId: up.id, signal,
+      onEvent: (/** @type {any} */ e) => {
+        if (e.type === "session") steer = e.steer;
+        if (e.type === "text" && !sending) onSent(sending = steer.send("The build passed", "The build passed", [], "filament"));
+      },
+    });
+  };
+
+  test("a note Codex takes as Stop is pressed is the thread's: the chat isn't paused, and the note isn't given twice", { timeout: 20_000 }, async () => {
+    const gate = mkdtempSync(join(dir, "note-"));
+    const up = fake("cx-stop-note", {}, { FAKE_CODEX_TICK_DIR: gate });
+    writeFileSync(join(gate, "hold-note"), "");
+    const stop = new AbortController();
+    /** @type {Promise<any> | undefined} */
+    let taken;
+    const run = noted(up, bridge, stop.signal, (p) => { taken = p; p.catch(() => {}); });
+    await until(() => existsSync(join(gate, "at-note")), "Codex to receive the note");
+    stop.abort();
+    renameSync(join(gate, "hold-note"), join(gate, "released"));
+    assert.equal((await run).stopReason, "cancelled");
+    assert.equal(await taken, true);
+    assert.equal(bridge.peekByRequest({ upstream: up, conversationId: up.id, format: "anthropic", body: body("~steer") })?.unconfirmed, undefined);
+    await send(up, "next", { conversationId: up.id, history: echoed("~steer") });
+    assert.equal(sent(up.id, "thread/inject_items").filter((m) => JSON.stringify(m).includes("The build passed")).length, 1);
+  });
+
+  test("a note stopped before it was written, or refused, is handed back as not taken", { timeout: 20_000 }, async () => {
+    for (const refused of [true, false]) {
+      const up = fake("cx-unsent-note-" + refused, {}, refused ? { FAKE_CODEX_INJECT_FAIL: "running" } : {});
+      const b = new CodexBridge({ log: quiet, stateFile: join(dir, up.id + ".map.json") });
+      const stop = new AbortController();
+      /** @type {Promise<any> | undefined} */
+      let taken;
+      try {
+        await noted(up, b, stop.signal, (p) => {
+          taken = p;
+          p.catch(() => {});
+          // The map is still being written: the note has not gone to Codex.
+          if (refused) p.finally(() => stop.abort()).catch(() => {});
+          else Promise.resolve().then(() => {}).then(() => {}).then(() => stop.abort());
+        });
+        assert.equal(await taken, false);
+        assert.equal(sent(up.id, "thread/inject_items").length, refused ? 1 : 0);
+        assert.equal([...b.convs.values()][0].unconfirmed, undefined);
+      } finally {
+        await b.shutdown();
+      }
+    }
+  });
+
+  test("an app-server that ends before a message is written leaves nothing in doubt: the message goes again", async () => {
+    const up = fake("cx-gone-early");
+    await send(up, "one", { conversationId: up.id });
+    const proc = await bridge.getProcess(up);
+    await assert.rejects(send(up, "two", { conversationId: up.id, history: echoed("one"), onEvent: async (/** @type {any} */ e) => {
+      if (e.type !== "session") return;
+      proc.child?.kill();
+      await until(() => proc.exited, "the app-server to end");
+    } }), { code: "CODEX_DELIVERY_REFUSED", message: /stopped before it was given the turn start.*Nothing was delivered/ });
+    const { out } = await send(up, "two", { conversationId: up.id, history: echoed("one") });
+    assert.equal(out.text, "Echo: two");
+    assert.deepEqual(sent(up.id, "turn/start").map((m) => m.params.input[0].text), ["one", "two"]);
+  });
+
+  test("a job whose start was refused is taken back when the chat goes on with another message", async () => {
+    const up = fake("cx-replaced", {}, { FAKE_CODEX_VERSION: "0.177.1", FAKE_CODEX_TIERS: "refuse" });
+    const opts = (/** @type {string[]} */ filament, /** @type {string} */ person) => ({
+      conversationId: up.id, context: { standing: [], prompt: [], authored: { person, filament, ids: filament } },
+    });
+    await assert.rejects(send(up, "Go ahead.", { ...opts(["run A"], "Go ahead."), codexSpeed: "fast" }), /Fast unavailable/);
+    const { out } = await send(up, "Something else.", opts(["run B"], "Something else."));
+    assert.equal(out.text, "Echo: Something else.");
+    const given = sent(up.id, "thread/inject_items").map((m) => m.params.items.map((/** @type {any} */ i) => i.content[0].text).join("\n"));
+    assert.equal(given.length, 2);
+    assert.match(given[0], /run A/);
+    assert.ok(given[1].includes(WITHDRAWN) && given[1].indexOf(WITHDRAWN) < given[1].indexOf("run B"));
+    assert.doesNotMatch(given[1], /run A/);
+    assert.equal((await send(up, "third", { conversationId: up.id, history: echoed("Something else.") })).out.text, "Echo: third");
+    assert.equal(sent(up.id, "thread/inject_items").length, 2, "said once");
   });
 
   test("the thread map already protects a pending job while Codex is still answering history and turn/start", async () => {

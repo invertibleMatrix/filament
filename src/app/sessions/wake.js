@@ -110,6 +110,12 @@ export const WAKE_HELD = "a turn holds the chat: it hears the command's end at i
  */
 export const WAKE_ROOM = "room is being made for the chat, or was made for the person's message, which goes first: it carries what came";
 
+/**
+ * How long a wake waits where no account or provider of the chat can take a turn now (`wake: "wall"`) and nothing says
+ * when one can. Waiting it out uses up no try: what came stays owed until it is sent or something else takes it.
+ */
+export const WAKE_WALL_MS = 15 * 60_000;
+
 /** How long the waker waits before it asks: the turn whose end woke it lets go of the chat first. */
 export const WAKE_SETTLE_MS = 300;
 /** How often it asks again while a turn that is ending still holds the chat, and how many times at most. */
@@ -143,10 +149,12 @@ const TIMER_MOST_MS = 2 ** 31 - 1;
  * what a turn that failed before any work gave back. Each chat whose wake waits out such a wait is said as it begins,
  * moves and ends (`moved`: its time, null once it is over — the try begins, a turn the history keeps ends it, the
  * person's Stop lets it go, its hold eases), and listed (`waiting`): the page says when the chat is tried again.
+ * A post refused as walled (`wake: "wall"`, `until` where that is known: nothing the chat may run on can take a turn
+ * now) waits the same way and uses up no try: what is owed is a turn no model saw yet.
  * `words`: the log's words, where it sends a turn of another kind (a goal's round).
- * @param {{ post: (session: string) => Promise<{ status: number, body: any }>, due: (session: string) => boolean, attended: (session: string) => boolean, idle?: (session: string, gaveUp: boolean) => void, moved?: (session: string, until: number | null) => void, log?: (level: string, msg: string) => void, settleMs?: number, retryMs?: number, tries?: number, againMs?: readonly number[], words?: { came: (session: string) => string, waits: string } }} o
+ * @param {{ post: (session: string) => Promise<{ status: number, body: any }>, due: (session: string) => boolean, attended: (session: string) => boolean, idle?: (session: string, gaveUp: boolean) => void, moved?: (session: string, until: number | null) => void, log?: (level: string, msg: string) => void, settleMs?: number, retryMs?: number, tries?: number, againMs?: readonly number[], wallMs?: number, words?: { came: (session: string) => string, waits: string } }} o
  */
-export function createWaker({ post, due, attended, idle = () => {}, moved = () => {}, log = () => {}, settleMs = WAKE_SETTLE_MS, retryMs = WAKE_RETRY_MS, tries = WAKE_TRIES, againMs = WAKE_AGAIN_MS, words = WAKE_WORDS }) {
+export function createWaker({ post, due, attended, idle = () => {}, moved = () => {}, log = () => {}, settleMs = WAKE_SETTLE_MS, retryMs = WAKE_RETRY_MS, tries = WAKE_TRIES, againMs = WAKE_AGAIN_MS, wallMs = WAKE_WALL_MS, words = WAKE_WORDS }) {
   /** The chats a wake is on its way to. @type {Set<string>} */
   const waking = new Set();
   /**
@@ -233,6 +241,15 @@ export function createWaker({ post, due, attended, idle = () => {}, moved = () =
       if (r.body?.wake === "room") {
         log("info", `sessions: ${said}; the chat did not go on (${String(r.body?.error || `HTTP ${r.status}`)})`);
         return "none";
+      }
+      if (r.body?.wake === "wall") {
+        // A hold said to have lifted (`eased`) that the next post finds standing asks again no sooner than this.
+        const own = Date.now() + Math.min(wallMs, againMs[0]);
+        const until = Number(r.body.until) > 0 ? Math.max(own, Number(r.body.until)) : Date.now() + wallMs;
+        failing.set(session, { n: failing.get(session)?.n || 0, until, own });
+        log("info", `sessions: ${said}; nothing the chat may run on can take a turn now (${String(r.body?.error || `HTTP ${r.status}`)}), and Filament tries again in ${waitWords(until - Date.now())}`);
+        i = -1;
+        continue;
       }
       if (r.body?.wake !== "held") {
         log("info", `sessions: ${said}; the chat did not go on (${String(r.body?.error || `HTTP ${r.status}`)}), and ${words.waits}`);

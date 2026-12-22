@@ -126,7 +126,8 @@ A coding agent's account is under Settings › Coding agents instead, and every 
   With permission use `filament set model.fallbackOrder true --chat <id>` or
   `filament set model.fallbackOrder false --chat <id>` for one account alone. Preview again to verify.
   If no account qualifies, leave the unsent draft for the person to review. **Wait** keeps it without
-  scheduling a send. Files in the draft need reattaching after a reload.
+  scheduling a send. Files in the draft need reattaching after a reload. A paused queue names the next
+  account: **Go on with** sends there. A wake or goal round waits for the soonest reset.
 - A move can share chat history with the destination. **Ask before a handoff** requires confirmation.
   If a background turn would switch accounts, it stops. Confirm the change in the chat to proceed.
   If Filament cannot identify the previous account after a restart, choose one manually. Automatic

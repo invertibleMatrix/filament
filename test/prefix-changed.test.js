@@ -156,6 +156,8 @@ const programNamed = (root, name) => {
 };
 
 describe("a coding agent's session", () => {
+  /** @type {Awaited<ReturnType<typeof fakeUpstream>>} */
+  let up;
   /** @type {Awaited<ReturnType<typeof startApp>>} */
   let shim;
   let root = "";
@@ -168,6 +170,7 @@ describe("a coding agent's session", () => {
     const agy = programNamed(root, "agy");
     // A variable of Filament's own that one agent's processes are started without: said once of each.
     process.env.FILAMENT_TEST_WITHHELD = "1";
+    up = await fakeUpstream(() => anthropicReply("The summary: three long messages.", { model: "writer-1" }));
     shim = await startApp({
       configure: (cfg) => {
         const env = { FAKE_ACP_CALLS: join(root, "calls.jsonl"), FAKE_ACP_LOG: join(root, "prompts.jsonl"), FAKE_ACP_SESSION_CAPS: "resume,close" };
@@ -181,14 +184,17 @@ describe("a coding agent's session", () => {
           // One the catalogue reads as Antigravity, which reads its tools anew as its session opens again.
           { id: "agy", name: "agy", type: "acp", acp: { command: agy, args: [], env: { ...env, FAKE_ACP_AGY: "1" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "held", name: "held", type: "acp", acp: { command: scriptNode(), args: [FAKE_ACP_AGENT], env, envRemove: ["FILAMENT_TEST_WITHHELD"], cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
         ];
         cfg.routes = ["ag", "bare", "barefail", "agy", "held"].map((u) => ({ match: `${u}/*`, upstream: u, upstreamModel: "{1}", enabled: true }));
+        cfg.routes.push({ match: "writer-1", upstream: "m", upstreamModel: "{model}", enabled: true });
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
       },
     });
   });
   after(async () => {
     await shim?.stop();
+    await up?.close();
     delete process.env.FILAMENT_TEST_WITHHELD;
     await removeDirs(root);
   });
@@ -550,6 +556,21 @@ describe("a coding agent's session", () => {
     assert.ok(head?.detail?.pointer && head.detail.session, JSON.stringify(head?.detail));
     return head;
   };
+
+  // (fails before: yes — the copy was weighed for the session that held the conversation, and went out past the line)
+  test("a tool gone since, in a chat whose copy is past the line: room is made before the fresh session starts from it", async () => {
+    const id = await open();
+    await patch(id, { context: { compaction: { mode: "auto", thresholdPercent: 20, model: "writer-1", changeQuestion: false } } });
+    for (const w of ["one", "two", "three"]) assert.equal((await send(id, `${w} ~holds 5000 ${"word ".repeat(20000)}`)).status, 200);
+    readAs(id, retired);
+    const went = await send(id, "four");
+    assert.equal(went.status, 200, JSON.stringify(went.body));
+    assert.match(went.notes, LET_GO("ag", "Filament's retired_tool is gone"));
+    assert.deepEqual(archive().getCompactions(id).map((/** @type {any} */ c) => [c.method, c.from_turn, c.to_turn]), [["summary", 1, 3]]);
+    const prompt = String(JSON.parse(readFileSync(join(root, "prompts.jsonl"), "utf8").trim().split("\n").at(-1) || "{}").text);
+    assert.match(prompt, /The summary: three long messages\./);
+    assert.ok(prompt.length < 60000, `${prompt.length} characters`);
+  });
 
   // (fails before: yes — the lead's reply to lt_d54ddc90: a fresh session would read the pointer alone, the turns only
   // the session it lets go holds lost to it)

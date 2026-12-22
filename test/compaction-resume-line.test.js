@@ -77,7 +77,7 @@ for (const fits of [true, false]) test("a failed input count after a large read 
       usable: 11_000, window: 14_000, target: 8_000, method: "fold", source: "operator", fixed: 0, factor: null,
       earlier: async () => {
         folds++;
-        return { history: [{ role: "user", content: wordsOf("FOLDED", fits ? 50 : 6_200) }, { role: "assistant", content: "Understood." }], fromTurn: 1, toTurn: 2, method: "fold" };
+        return { history: [{ role: "user", content: wordsOf("FOLDED", fits ? 50 : 7_500) }, { role: "assistant", content: "Understood." }], fromTurn: 1, toTurn: 2, method: "fold" };
       },
     },
   })));

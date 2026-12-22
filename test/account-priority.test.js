@@ -14,12 +14,14 @@ import { chooseModel, effortOf } from "../src/core/model-choice.js";
 import { buildFamilies } from "../src/core/model-families.js";
 import { defaultsOf, RULES } from "../src/core/schema.js";
 import { createAgentAccounts } from "../src/services/agent-accounts.js";
+import { WAKE_SETTLE_MS, WAKE_WALL_MS } from "../src/app/sessions/wake.js";
 import { goalBlockText, newGoal } from "../src/services/memory/goal.js";
 import { Sink } from "../src/memory-import.js";
 import { createAnthropicAccumulator } from "../src/ui/harness/lib/stream.js";
 import { againOf } from "../src/ui/harness/lib/labels.js";
 import { alternativesOf } from "../src/ui/lib/accounts.js";
 import { FIXTURES, fakeUpstream, parseSse, startApp } from "./helpers/app.js";
+import { mockTimers } from "./helpers/clock.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { NODE } from "./helpers/runtime.js";
 
@@ -137,6 +139,8 @@ async function chat(t, scenario) {
           ...(scenario.holdBackup && i === 1 ? { FAKE_CODEX_START_GATE: gate, FAKE_CODEX_CALLS: calls } : {}),
           ...(scenario.holdHistory && i === 1 ? { FAKE_CODEX_TICK_DIR: root, FAKE_CODEX_CALLS: calls } : {}),
           FAKE_CODEX_FAIL_QUIET: i === 0 ? scenario.failure || (scenario.text === "before" ? "1" : "0") : "0",
+          ...(scenario.holdLimits ? { FAKE_CODEX_LIMITS_HOLD: join(root, "hold-limits") } : {}),
+          ...(scenario.unread === id ? { FAKE_CODEX_LIMITS_FAIL: "1" } : {}),
           ...(scenario.order ? { FAKE_CODEX_SPENT: scenario.spent?.includes(id) ? "1" : "0" } : {}),
         };
         return {
@@ -647,6 +651,86 @@ test("an Orchestrator keeps the approved Goal and runs the Workflow review on th
   assert.match(JSON.stringify(turns[1].input), /Check indigo without editing/);
 });
 
+// (fails before: yes — Stop found no turn and did nothing: the message went once the accounts were read; and a message
+// typed while a wake read them was refused)
+test("while the accounts are read before a send: Stop keeps the message from going, and the person's message goes ahead of a wake", async (t) => {
+  const { app, id, logs, root } = await chat(t, { order: priority, backup: true, failover: true, holdLimits: true, apiBackup: "http://127.0.0.1:9" });
+  const at = "/api/sessions/" + id;
+  await (await app.api("/api/models?all=1&refresh=1")).text();
+  const { sessions, subagents } = app.app;
+  const send = (content) => app.api(at + "/turns", { method: "POST", body: { content, stream: false, settingsPatch: { model: { fallbackOrder: true } } } });
+  const first = await send("begin");
+  assert.equal(first.status, 200, await first.text());
+  const started = promptCounts(logs)[0];
+  const hold = join(root, "hold-limits");
+  // A reading is trusted for a minute: these are older, so the next send asks again.
+  const aged = Date.now() + 5 * 60_000;
+  mockTimers(t.mock.timers, { apis: ["Date"], now: aged });
+  writeFileSync(hold, "");
+  t.after(() => removeDirs(hold));
+  const stopped = send("never sent");
+  await until(async () => (await (await app.api(at + "/stop", { method: "POST", body: {} })).json()).stopped === "cancelled" || null, "Stop to reach the send");
+  const said = await stopped;
+  assert.equal(said.status, 409);
+  assert.match(await said.text(), /stopped from the harness before it was sent/);
+  subagents.tell(id, { text: "[Filament: t1 is done, A-REPORT]", from: "", description: "the task graph", spends: [], wrote: false, wakes: true });
+  await new Promise((r) => setTimeout(r, 2 * WAKE_SETTLE_MS));
+  const sending = send("sent now");
+  await new Promise((r) => setTimeout(r, 100));
+  await removeDirs(hold);
+  const next = await sending;
+  assert.equal(next.status, 200, await next.text());
+  await until(() => !sessions.running().includes(id) || null, "the turn to finish");
+  assert.equal(promptCounts(logs)[0], started + 1);
+  const heard = readFileSync(logs[0], "utf8");
+  assert.doesNotMatch(heard, /never sent/);
+  assert.match(heard, /A-REPORT/);
+});
+
+// (fails before: yes — each was refused with no holder, which its sender takes for a refusal for good)
+test("while the accounts are read before turns of Filament's own, the person's message goes first and each is told whose turn it waits for", async (t) => {
+  const { app, id, logs, root } = await chat(t, { order: priority, backup: true, failover: true, holdLimits: true, apiBackup: "http://127.0.0.1:9" });
+  const at = "/api/sessions/" + id;
+  await (await app.api("/api/models?all=1&refresh=1")).text();
+  const { sessions } = app.app;
+  const post = (body) => app.api(at + "/turns", { method: "POST", body: { stream: false, ...body } });
+  const first = await post({ content: "begin", settingsPatch: { model: { fallbackOrder: true } } });
+  assert.equal(first.status, 200, await first.text());
+  assert.equal(sessions.orderHold(id), null);
+  mockTimers(t.mock.timers, { apis: ["Date"], now: Date.now() + 5 * 60_000 });
+  const aged = sessions.orderHold(id);
+  assert.deepEqual([aged?.until, aged?.unknown], [null, true], "an account read too long ago is not a spent one");
+  const hold = join(root, "hold-limits");
+  writeFileSync(hold, "");
+  t.after(() => removeDirs(hold));
+  const own = [post({ by: "flow", content: "line one" }), post({ by: "flow", content: "line two" })];
+  await new Promise((r) => setTimeout(r, 200));
+  const sending = post({ content: "sent now" });
+  await new Promise((r) => setTimeout(r, 200));
+  await removeDirs(hold);
+  const sent = await sending;
+  assert.equal(sent.status, 200, await sent.text());
+  for (const res of await Promise.all(own)) {
+    const body = await res.json();
+    assert.deepEqual([res.status, body.holder?.window, body.wake], [409, "harness", "held"], JSON.stringify(body));
+  }
+  const heard = readFileSync(logs[0], "utf8");
+  assert.match(heard, /sent now/);
+  assert.doesNotMatch(heard, /line one|line two/);
+});
+
+// (fails before: yes — it waited for the other account's reset, days away)
+test("an account that could not be checked beside a spent one: a turn of Filament's own is asked for again within its usual wait", async (t) => {
+  const { app, id } = await chat(t, { order: priority, unread: "codex-personal", spent: ["codex-work"] });
+  await (await app.api("/api/models?all=1&refresh=1")).text();
+  const url = "/api/sessions/" + id;
+  await (await app.api(url + "/settings", { method: "PATCH", body: { patch: { model: { fallbackOrder: true } } } })).text();
+  const res = await app.api(url + "/turns", { method: "POST", body: { by: "flow", content: "go on", stream: false } });
+  const body = await res.json();
+  assert.deepEqual([res.status, body.wake], [409, "wall"], JSON.stringify(body));
+  assert.ok(body.until > Date.now() && body.until <= Date.now() + WAKE_WALL_MS, String(new Date(body.until)));
+});
+
 test("Stop while the backup is opening prevents its first prompt", async (t) => {
   const { app, id, logs, gate, calls } = await chat(t, { order: priority, backup: true, failover: true, failure: "1", holdBackup: true });
   const at = "/api/sessions/" + id;
@@ -714,6 +798,30 @@ test("an account change in an existing chat asks before migrating and keeps the 
   const follow = await send({ by: "flow", content: "same account" });
   assert.equal(follow.status, 200, await follow.text());
   assert.deepEqual(promptCounts(logs), [1, 3]);
+});
+
+// (fails before: yes — the backup started from the line that says which turns are missing)
+test("an automatic account change after Codex compacted its own context hands the backup a local fold of the turns before", async (t) => {
+  const { app, id, logs } = await chat(t, { order: priority, failure: "marked", backup: true, failover: true, confirm: false });
+  await (await app.api("/api/models?all=1&refresh=1")).text();
+  const at = "/api/sessions/" + id;
+  const send = async (content) => {
+    const res = await app.api(at + "/turns", { method: "POST", body: { content, stream: true, runEvents: true, settingsPatch: { model: { fallbackOrder: true } } } });
+    assert.equal(res.status, 200, await res.clone().text());
+    await res.text();
+    await until(() => !app.app.sessions.running().includes(id), "the turn to finish");
+  };
+  await send("remember amber");
+  await send("remember violet");
+  const compacted = await app.api(at + "/compact", { method: "POST", body: { way: "own" } });
+  assert.equal(compacted.status, 200, await compacted.text());
+  await send("remember teal");
+  await send("~quota-here go on");
+  assert.deepEqual(promptCounts(logs), [4, 1]);
+  const heard = readFileSync(logs[1], "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  const history = heard.find((row) => row.what === "history")?.text || "";
+  assert.match(history, /turns 1–2 are not in this copy[\s\S]*remember amber[\s\S]*remember violet[\s\S]*remember teal/);
+  assert.equal(app.app.memory.archive?.getCompactions(id).length, 1, "no summary was written");
 });
 
 for (const evidence of ["earlier turn", "account receipt", "held session", "unknown"]) {
@@ -1641,6 +1749,19 @@ for (const order of [priority, []]) test("Automatic never forwards /resume to an
   assert.equal((await (await app.api(url + "/settings")).json()).effective.model.name, "codex-personal/gpt-6-astra");
   assert.equal(response.status, 409, message);
   assert.equal(JSON.parse(message).accountUnavailable, true);
+});
+
+test("a message queued while the order chose goes on the person's newer pick", async (t) => {
+  const { app, id, logs } = await chat(t, { order: priority });
+  const url = "/api/sessions/" + id;
+  await (await app.api("/api/models?all=1&refresh=1")).text();
+  const on = await app.api(url + "/settings", { method: "PATCH", body: { patch: { model: { fallbackOrder: true } } } });
+  assert.equal((await on.json()).orderAgent, "codex");
+  const picked = await app.api(url + "/settings", { method: "PATCH", body: { patch: { model: { name: "codex-work/gpt-6-astra", fallbackOrder: false } } } });
+  assert.equal(picked.status, 200, await picked.text());
+  const res = await app.api(url + "/turns", { method: "POST", body: { content: "queued before the pick", orderAgent: "codex", stream: false } });
+  assert.equal(res.status, 200, await res.text());
+  assert.deepEqual(promptCounts(logs), [0, 1]);
 });
 
 test("Automatic keeps pending reports for the message after /resume", async (t) => {

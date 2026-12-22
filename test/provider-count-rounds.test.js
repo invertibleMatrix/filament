@@ -8,13 +8,14 @@ import { startApp, anthropicReply } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 import { guardInput, providerCounts } from "../src/app/provider-count.js";
 import { createInputCounter } from "../src/adapters/providers/input-count.js";
+import { THINKING_MIN, estimateBodyTokens } from "../src/core/tokens.js";
 
 const model = "claude-sonnet-4-6";
 const origin = "https://api.anthropic.com";
 const words = "sample ".repeat(6000);
 
-/** @param {import("node:test").TestContext} t @param {{ fallback?: boolean, worker?: boolean, failed?: boolean, tokens?: number }} options */
-async function session(t, { fallback = false, worker = false, failed = false, tokens = 18000 }) {
+/** @param {import("node:test").TestContext} t @param {{ fallback?: boolean, worker?: boolean, failed?: boolean, tokens?: number, weighed?: boolean }} options */
+async function session(t, { fallback = false, worker = false, failed = false, tokens = 18000, weighed = false }) {
   const root = mkdtempSync(join(tmpdir(), "filament-claude-count-"));
   const original = globalThis.fetch;
   /** @type {any[]} */
@@ -35,7 +36,7 @@ async function session(t, { fallback = false, worker = false, failed = false, to
     const blocks = worker && round === 1 ? [{ type: "tool_use", name: "agent", id: "fork1", input: {
       description: "Read the sample", prompt: "WORKER SAMPLE " + words, context: "fork", run_in_background: false,
     } }] : null;
-    return Response.json(anthropicReply("OK", { model, stop: blocks ? "tool_use" : "end_turn", blocks, usage: { input_tokens: 15000, output_tokens: 20 } }).json);
+    return Response.json(anthropicReply("OK", { model, stop: blocks ? "tool_use" : "end_turn", blocks, usage: { input_tokens: weighed ? Math.ceil(JSON.stringify(body).length / 4) : 15000, output_tokens: 20 } }).json);
   });
   const app = await startApp({
     memory: true,
@@ -139,4 +140,43 @@ test("a changed retry, a narrower limit and cancellation use the selected wire",
   assert.equal(n, 2);
   assert.ok(await guard(38000, AbortSignal.abort()));
   assert.equal(n, 2);
+});
+
+test("a missing count near the window makes room by itself instead of refusing the message", async t => {
+  const { app, at, counts, sends, send } = await session(t, { failed: true, weighed: true });
+  const set = await app.api(at + "/settings", { method: "PATCH", body: { patch: { context: { compaction: { mode: "auto", method: "summary", instantTokens: 0 } } } } });
+  assert.equal(set.status, 200, await set.text());
+  const weight = async () => (await (await app.api(at + "/compose?dry=1&text=on")).json()).current.whole;
+  assert.equal((await send("one " + words)).status, 200);
+  const one = await weight();
+  assert.equal((await send("two " + words)).status, 200);
+  const two = await weight();
+  const smaller = await app.api(at + "/window", { method: "PUT", body: { tokens: two + 2 * (two - one) } });
+  assert.equal(smaller.status, 200, await smaller.text());
+  assert.equal((await send("three " + words)).status, 200);
+  const before = sends.length;
+  const res = await send("four " + words);
+  assert.equal(res.status, 200, (await res.text()).slice(0, 700));
+  assert.ok(counts.length, "the provider was asked, and refused");
+  assert.equal(sends.length, before + 1);
+  assert.ok(JSON.stringify(sends.at(-1).messages).length < JSON.stringify(sends.at(-2).messages).length, "room was made first");
+});
+
+// (fails before: yes — a 409 asked for room no compaction could make)
+test("a missing count with nothing left to compact: a message that fits by the estimate goes out", async t => {
+  const { app, at, counts, sends, send } = await session(t, { failed: true, weighed: true });
+  const set = await app.api(at + "/settings", { method: "PATCH", body: { patch: { context: { compaction: { mode: "auto", method: "fold", instantTokens: 0 } } } } });
+  assert.equal(set.status, 200, await set.text());
+  assert.equal((await send(words)).status, 200);
+  const made = await app.api(at + "/compact", { method: "POST", body: { method: "summary" } });
+  assert.equal(made.status, 200, await made.text());
+  assert.equal((await send("hi")).status, 200);
+  const { whole } = (await (await app.api(at + "/compose?dry=1&text=on")).json()).current;
+  const large = words.repeat(3), added = estimateBodyTokens({ messages: [{ role: "user", content: [{ type: "text", text: large }] }] });
+  const smaller = await app.api(at + "/window", { method: "PUT", body: { tokens: whole + Math.ceil(added * 1.125) + THINKING_MIN } });
+  assert.equal(smaller.status, 200, await smaller.text());
+  const res = await send(large);
+  assert.equal(res.status, 200, (await res.text()).slice(0, 700));
+  assert.ok(counts.length, "the provider was asked, and refused");
+  assert.ok(JSON.stringify(sends.at(-1).messages.at(-1)).includes(large.trim()), "the message went whole");
 });

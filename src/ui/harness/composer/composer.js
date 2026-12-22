@@ -36,9 +36,9 @@ import { addressed, askDraft, leadingTags, unknownTagsPast } from "../lib/agent-
 import { BTW_USAGE, btwOf } from "../lib/side.js";
 import { CRAFT_USAGE, craftOf } from "../lib/craft.js";
 import { sourceWords, sourceOfKnob, agentTakesWords, compactionCardOf, steerForkOf } from "../lib/labels.js";
-import { approveFallback, carryWords } from "../lib/account-order.js";
+import { approveFallback, goOnWords, nextWords } from "../lib/account-order.js";
 import { changePaidUse } from "../lib/paid-use.js";
-import { awayKeys, putAway, whenWords, paymentExpiry } from "../../lib/accounts.js";
+import { awayKeys, putAway, paymentExpiry } from "../../lib/accounts.js";
 import { prefs } from "../prefs.js";
 import { comboOf, composerKeys } from "../shortcuts.js";
 import { WORDS } from "../lib/words.js";
@@ -157,6 +157,7 @@ export function createComposer(host, cb) {
   });
   /** The coding agents' accounts (`setAccounts`): the picker's tabs, and whose maker an agent's own model's tile wears. @type {import("../../lib/accounts.js").AgentRow[]} */
   let accounts = [];
+  const accountName = (/** @type {{ upstream: string }} */ r) => accounts.find((a) => a.upstream === r.upstream)?.label || r.upstream;
   const effort = createEffortControl({
     onTune: (want, changed) => { const f = effort.family(); if (f) writeTuning(f, want, changed); },
     onReset: () => resetTuning(),
@@ -604,22 +605,33 @@ export function createComposer(host, cb) {
       refresh();
     },
     onContinue: () => drain(),
+    nameOf: accountName,
+    onGoOn: async (q) => {
+      const chat = currentChat();
+      try {
+        if (q.next.paid && !q.next.allowed && !await approveFallback(q.next)) return;
+        if (chat === currentChat() && queue.answers(q)) drain(q.confirm);
+      } catch (e) {
+        cb.onToast?.(e instanceof Error ? e.message : String(e));
+      }
+    },
   });
   // One queued message per run end; the run it starts drains the next when it ends. A stop or an error pauses
   // the drain until Continue. A message the page refuses (another tab writes the session, no model to answer, the
   // chat's own turn still running) goes back first: the drain never loses one. And the queue then waits, paused, with
   // the send's own reason (HarnessV4_Tasks U4): no turn runs whose end would send it, and the send's toast has passed.
-  const drain = () => {
+  /** @param {any} [fallback]  the exact switch the person confirmed on the paused queue */
+  const drain = (fallback = null) => {
     if (live || queue.paused()) return;
     const next = queue.shift();
     if (!next) return;
     // Why the send refused, where it did: kept by this send alone, whatever others go meanwhile.
-    const why = { said: "", again: true };
-    Promise.resolve(cb.onSend(queuedText(next), queuedFiles(next), "normal", { queued: true, overrules: queuedOverrules(next), ...queuedAnswer(next), ...queuedVia(next), why })).then(
+    const why = { said: "", again: true, question: null };
+    Promise.resolve(cb.onSend(queuedText(next), queuedFiles(next), "normal", { queued: true, overrules: queuedOverrules(next), ...queuedAnswer(next), ...queuedVia(next), ...(fallback ? { fallback } : {}), why })).then(
       (ok) => {
         // "queue": a turn runs after all, and takes no words — the message waits for its end, as the send said.
         if (ok === "queue") queue.putBack(next);
-        else if (ok === false) queue.refused(next, why.said, why.again);
+        else if (ok === false) queue.refused(next, why.said, why.again, why.question);
         else return;
         paintQueue();
       },
@@ -1421,13 +1433,10 @@ export function createComposer(host, cb) {
     accountBar.classList.toggle("hidden", !stopped);
     if (!stopped) return;
     const q = currentChat().accountStop;
-    const name = r => accounts.find(a => a.upstream === r.upstream)?.label || r.upstream;
-    const next = q.next && [name(q.next), q.next.model].filter(Boolean).join(" · ");
-    goOn.hidden = !next || q.text !== ta.value.trim() || q.files.length !== atts.list().length ||
+    goOn.hidden = !q.next || q.text !== ta.value.trim() || q.files.length !== atts.list().length ||
       atts.list().some((file, i) => file !== q.files[i]);
-    if (next) goOn.textContent = q.next.paid && !q.next.allowed ? `Review paid use on ${name(q.next)}…` : `Go on with ${name(q.next)}`;
-    const words = (next ? [q.ranOut?.reason ? `${name(q.ranOut)} is out of room${q.until ? " until " + whenWords(q.until, Date.now()) : ""}.` : "",
-      `Next in your order · ${next}.`, carryWords(q.carry), goOn.hidden ? "Send the changed draft to check again." : ""].filter(Boolean).join(" ") :
+    if (q.next) goOn.textContent = goOnWords(q, accountName);
+    const words = (q.next ? nextWords(q, accountName) + (goOn.hidden ? " Send the changed draft to check again." : "") :
       "No eligible account. Your draft is here until you send it.") + (atts.list().length ? " Files stay in this tab until reload." : "");
     if (accountWords.textContent !== words) accountWords.textContent = words;
   };

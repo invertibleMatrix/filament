@@ -3928,6 +3928,9 @@ Explicit worker choices and paired machines keep their own account and history s
 If no account is eligible before a message goes out, the draft returns to the message box.
 **Review accounts** shows why each account was skipped. **Pick model** opens the model picker.
 **Wait** dismisses the notice. Send the draft yourself when ready. Reattach files if you reload the tab.
+A queued message stays in the queue, which pauses and names the next account. **Go on with** sends it there and
+**Continue** checks again. A queued message goes on the model you picked last, even if you queued it earlier.
+**Stop** also works while Filament is still checking the accounts.
 
 If the plan runs out before work begins, Filament can try another eligible account. A busy server or a
 generic rate limit alone won’t trigger that switch. **Switch to** resends the original message when
@@ -5625,13 +5628,15 @@ reads: *failed · tries again at 15:40*, or *in a minute* for the first wait —
 project's list after. The open chat's status says it where it says a come-back's time: the capsule under the message
 box reads *Tries again | 15:40*, grey, the failure and what carries the try on hover, and its popover — or the
 floating panel's card — has a **Tries again** part with **Don't try again** beside its words. That press is the chat's
-Stop: Filament won't send the failed turn again, nor start a turn there by itself, until your next message, which
-carries what the failed turn carried. A view-only device's page says the words without the press, as it says a
+Stop: Filament won't send its turn again, nor start a turn there by itself, until your next message, which
+carries what waited. A wake or a goal's round waits the same way while every account of the chat's Fallback order is
+held, until the soonest one has room, or for 15 minutes at most where an account could not be checked. A view-only device's page says the words without the press, as it says a
 come-back's time without its **Cancel**. The words go as
 the try begins; as a message of yours carries what waited, and no try follows once its turn is answered; and when the
 chat is stopped — **Don't try again**, or
 `filament chats stop` —, from its status and its rows at once. A limit that lifts early — **Reset** on the Providers
-page, a call there that succeeds, the coding agent's plan with room again — brings the try to its own wait's end.
+page, a call there that succeeds, the coding agent's plan with room again, another model picked for the chat, a change of
+the Fallback order — brings the try to its own wait's end. A goal you hold or end meanwhile takes its round with it.
 
 **What is still open, after a compaction.** A summary can drop the turn that started a dev server, or the report of
 a sub-agent whose change still waits. So the chat's agent is told again what is still open: its commands running,
@@ -6460,16 +6465,16 @@ but its screenshots are files in the temp folder, outside the project, which the
   orchestrator that edits —, and Overview's *What it may do* says *only reads while Bug Hunter is its orchestrator*
   under its title. A chat started read-only in a folder it shares (a read-only orchestrator's thread or workflow box) reads
   so whatever its orchestrator or mode. In every
-  mode a command that only reads runs without asking, such as `ls`, `grep` or `wc` on the project's files, after a `cd` into
+  mode a command that only reads runs without asking, such as `ls`, `grep`, `wc` or `diff` on the project's files, after a `cd` into
   one of its folders too, piped through `cut`, `sort`, `uniq` or `tr` as well (never `sort -o`, nor `uniq` with a second
   file or an option after its file, either of which it writes), and with a glob in an option's value
-  (`grep -rn --include=*.js`) — a `$` variable still asks,
+  (`grep -rn --include=*.js`) — a `$` variable still asks (not the `$` that ends a pattern, `grep "end$"`),
   as one you pass to commands may hold a secret — and so do a toolchain asked its version (`node -v`, `python --version`, `gcc --version`),
   the programs that say what the machine is with their flags that print (`uname -sm`, `sw_vers -productVersion`, `arch`,
   `hostname -s`, `date +%F`, `date -d @1700000000` where date is GNU's (not macOS's, whose -d sets the clock's summer
   time), `nproc`, `whoami`, `id -un`; never `hostname <name>` or `date <time>`, which set them, nor
   `arch -arm64 <program>`, which runs one), and
-  git's reading forms (`git status`, `log`, `diff`, `show`, `rev-parse`, `branch --list`) with the options that only
+  git's reading forms (`git status`, `log`, `diff`, `show`, `grep`, `ls-files`, `blame`, `branch --list` and their like) with the options that only
   read, run in the project's folder itself when it holds its own `.git`. On Windows the same Git commands work
   from PowerShell when Filament can verify `git.exe` on PATH and every argument is literal. Try `git diff --stat`
   or `git log -5 --oneline`. PowerShell can also read files and shape a pipeline with `Get-Content`, `Get-ChildItem`,
@@ -9306,7 +9311,8 @@ Filament reuses an identical count only within that operation.
 Typing, previews, ordinary small additions well within the window, coding-agent subscriptions, custom servers
 and the local token-count API stay local for counting. Filament reserves at least 1,024 tokens for a reply and
 allows an extra 1% (at least 64 tokens) for Claude's count variance. A failed check falls back to the local
-projection for a clear fit. When the request could overflow, shorten it or compact before continuing.
+projection. When that leaves the request too close to the window, Filament makes room first, or asks you if you
+chose that. It stops only when the request still doesn't fit.
 `filament chats cache <id>` shows the local projection and provider input check separately from returned usage.
 Only generation contributes to cost and calibration.
 
@@ -9664,8 +9670,10 @@ Then and Back after a break; under How it makes room, its way; and under Advance
   has for it: it alone still holds those turns. The switch's card recommends it, and with **Ask before a handoff** off
   it is taken by itself. Where it cannot be (a fresh session of the agent since, or the writing failed), the move
   carries the turns since, and the card and the turn's notes say once that the turns before stay sealed in the
-  agent's session and can only be recalled. A fresh session started from the copy after such a compaction holds only
-  its line: when it compacts in turn, it, and the summary it writes, stand for the turns since it started, and still
+  agent's session. A coding agent's fresh session, another account's after a spent plan too, then starts with a short
+  fold of the newest of them, made without a model call, of `context.compaction.instantTokens` (20,000) at most and
+  half the room under its line; the rest, and all of them on Filament's own loop, can only be recalled. When such a
+  session compacts in turn, it, and the summary it writes, stand for the turns since it started, and still
   say the earlier ones are not in the copy. An agent session that was never given
   part of the chat (`acp.catchUp` or `acp.seedHistory` off, or a chat too long for it to take in) leaves the copy
   as it was when it compacts. The saved history keeps every turn for recall, search and the page. Neither event

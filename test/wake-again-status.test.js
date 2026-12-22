@@ -28,7 +28,7 @@ const FAILED = { phase: "failed", startedAt: null, round: 0, error: "usage limit
 test("the capsule's words: Tries again | 15:40, grey, in the rows' words; the failure and what carries the try on hover; beside work still running, its title says when", () => {
   assert.deepEqual(capsuleWords({ ...S, turn: FAILED, wakeAgain: { at: RESET } }), {
     state: "later", lead: "Tries again", more: CLOCK,
-    title: `The turn failed: usage limit reached. Filament tries again at ${CLOCK}, with what the failed turn carried. A message of yours carries it now.`,
+    title: `The turn failed: usage limit reached. Filament tries again at ${CLOCK}, with what waits for the agent. A message of yours carries it now.`,
   });
   assert.deepEqual(capsuleWords({ ...S, turn: FAILED, wakeAgain: { at: NOW + 60_000 } }).more, "in a minute", "the first wait, as Now says it");
   assert.equal(capsuleWords({ ...S, wakeAgain: { at: RESET } }).title, wakeAgainTitle({ at: RESET }, NOW), "the turn read as ended: no failure said");
@@ -72,14 +72,14 @@ describe("drawn", () => {
     const failed = { turn: FAILED, wakeAgain: w };
     c.set(failed);
     assert.deepEqual([el.classList.contains("hidden"), el.classList.contains("is-later"), el.classList.contains("is-stopped"), el.getAttribute("aria-label")], [false, true, false, `Tries again, ${clock}`]);
-    assert.equal(el.getAttribute("title"), `The turn failed: usage limit reached. Filament tries again at ${clock}, with what the failed turn carried. A message of yours carries it now.`);
+    assert.equal(el.getAttribute("title"), `The turn failed: usage limit reached. Filament tries again at ${clock}, with what waits for the agent. A message of yours carries it now.`);
     el.dispatch("click");
     try {
       const sec = await until(() => doc.document.body.querySelector(".sp-wakeagain"), "its Tries again part");
       assert.equal(sec.querySelector(".sp-section-head").textContent.startsWith("Tries again"), true);
       assert.equal(sec.querySelector(".sp-count").textContent, `at ${clock}`);
       const words = sec.querySelector(".sp-wakeagain-words");
-      assert.deepEqual([words.textContent, words.getAttribute("title")], ["Filament sends the failed turn again", wakeAgainTitle(w)]);
+      assert.deepEqual([words.textContent, words.getAttribute("title")], ["Filament sends its turn again", wakeAgainTitle(w)]);
       assert.equal(sec.querySelector(".sp-wakeagain-in").textContent, "in 1 h 40 min");
       const drop = sec.querySelector("button");
       assert.deepEqual([drop.textContent, drop.getAttribute("title"), drop.getAttribute("data-writes")], ["Don't try again", DROP_AGAIN_TITLE, ""], "a write: no view-only page offers it");

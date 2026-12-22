@@ -45,7 +45,7 @@ import { staleNote } from "./stale.js";
 import { putSaidBack } from "./turn-said.js";
 import { additionsTo, readSaid } from "./openings.js";
 import { runWebHand, isWebTool } from "../../adapters/tools/web-hands.js";
-import { callRoom, contextWindowForModel, findUpstream, maxInputForModel, maxOutputForModel, outputCeiling } from "../../core/routing.js";
+import { callRoom, contextWindowForModel, findUpstream, maxInputForModel, maxOutputForModel, outputCeiling, withoutEffort } from "../../core/routing.js";
 import { sessionWindowFor } from "../../core/model-families.js";
 import { levelOfName, modelCapsFor, placeOfName, readModelName, routeForName, routeWires } from "../../core/model-caps.js";
 import { carriesReply, countedHistory, estimateTokens, estimateBodyTokens, fittedMaxTokens, lowerOutputTo, messageDigest, THINKING_MIN } from "../../core/tokens.js";
@@ -1931,11 +1931,13 @@ export function createAgentLoopTurn(deps) {
     /** @type {Record<string, string>} */
     const theirsSaid = agentsChat ? { [AGENTS_CHAT_HEADER]: "1" } : {};
     const lineage = { "x-filament-agent-of": rec.id, "x-filament-cwd": sessionCwd, ...asBackground, ...theirsSaid };
-    let warmedFor = model;
+    // The cache is the model's at any effort (sessions/service.js reads a turn's receipt the same way).
+    const lane = (/** @type {string} */ name) => withoutEffort(name, config());
+    let warmedFor = lane(model);
     const lifetime = (/** @type {any} */ settings, /** @type {string} */ name, /** @type {any} */ connection) => cacheLifetime(connection, name, {
       choice: settings?.model?.cacheTtl, defaultTtl: settings?.model?.defaultCacheTtl,
       worker: !!host, forkMs: forked?.ttlMs,
-      warmMs: warmCache && name === warmedFor && Date.now() < warmCache.until ? warmCache.ttlMs : 0,
+      warmMs: warmCache && lane(name) === warmedFor && Date.now() < warmCache.until ? warmCache.ttlMs : 0,
     }).ttl;
     const ttlHeaders = (/** @type {import("./profile.js").TurnProfile} */ sent) => ({ "x-filament-cache-ttl": sent.cacheTtlMs === 3_600_000 ? "1h" : "5m" });
     // A tick answers memory's calls in the loop's own next round, from what Filament tells it they returned (`onMemory`):
@@ -2119,10 +2121,10 @@ export function createAgentLoopTurn(deps) {
         // A Responses provider can report a different lifetime. Keep that clock separate from
         // the profile's Anthropic marker settings, which a prefix fork must reproduce exactly.
         const tokens = r.id ? usage.byId.get(r.id)?.tokens : null;
-        const prior = warmedFor === sentOn.model && warmCache && sentAt < warmCache.until ? warmCache.ttlMs : 0;
+        const prior = warmedFor === lane(sentOn.model) && warmCache && sentAt < warmCache.until ? warmCache.ttlMs : 0;
         const ttlMs = reportedCacheTtlMs(tokens) ||
           (tokens?.cacheRead && !tokens.cacheWrite && (prior === 1_800_000 || prior === 43_200_000) ? prior : cacheTtlMs);
-        warmedFor = sentOn.model;
+        warmedFor = lane(sentOn.model);
         warmCache = { ttlMs, until: sentAt + ttlMs };
         lastCall = { body: { ...b, messages: b.messages.slice() }, reply: r.json.content, sentAt, ttlMs, id: r.id, prompt: heldOf(r.json.usage), output: Number(r.json.usage?.output_tokens) || 0, profile: sentOn, names: declaredNames, parent };
       }

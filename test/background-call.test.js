@@ -187,6 +187,28 @@ describe("the waker", () => {
     assert.deepEqual(posted, ["A", "A", "D"], "the compaction card's refusal is final");
   });
 
+  // (fails before: yes — every account spent read as a turn holding the chat: 40 tries, 20 seconds, then dropped)
+  test("nothing the chat may run on can take a turn: the wake waits until one can, uses up no try, and goes at once where the hold lifts sooner", async () => {
+    const until1 = Date.now() + 60_000;
+    /** @type {{ status: number, body: any }[]} */
+    const answers = [...Array(4).fill({ status: 409, body: { wake: "wall" } }), { status: 409, body: { wake: "wall", until: until1 } }, { status: 200, body: null }];
+    /** @type {string[]} */
+    const posted = [], idle = [];
+    /** @type {(number | null)[]} */
+    const said = [];
+    const waker = createWaker({ post: async (s) => (posted.push(s), /** @type {any} */ (answers.shift())), due: () => true, attended: () => false, idle: (s) => void idle.push(s), moved: (_, at) => void said.push(at), settleMs: 1, retryMs: 1, tries: 2, wallMs: 5 });
+    waker.wake("A");
+    await until(() => posted.length === 5 || null, "four waits of no known length, more than its tries");
+    await until(() => said.at(-1) === until1 || null, "the page to be told when");
+    assert.equal(waker.coming("A", { held: false }), false);
+    waker.eased("A", { until: until1, why: "spent still" });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(posted.length, 5, "held as long still");
+    waker.eased("A", null);
+    await until(() => waker.pending() === 0 || null, "the wake to go");
+    assert.deepEqual([posted.length, idle, said.at(-1)], [6, [], null]);
+  });
+
   // (fails before: yes — flakes3: a wake on its way outlived app.stop() and went on posting
   // to the stopped Filament's old port, which another test file's upstream may hold by then)
   test("stopped: a wake on its way posts no more, and none starts", async () => {

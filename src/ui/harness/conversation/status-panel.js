@@ -353,7 +353,7 @@ function wakeAgainSection(cb, w) {
     h("div", { class: "sp-section-head" }, "Tries again", h("span", { class: "sp-count" }, wakeAgainWhen(w, now))),
     h("div", { class: "sp-task" },
       h("div", { class: "sp-agent" },
-        h("span", { class: "sp-agent-name sp-wakeagain-words", title: wakeAgainTitle(w, now) }, "Filament sends the failed turn again"),
+        h("span", { class: "sp-agent-name sp-wakeagain-words", title: wakeAgainTitle(w, now) }, "Filament sends its turn again"),
         cb.onDropWakeAgain ? h("button", { class: "ghost sm", type: "button", "data-key": "drop", "data-writes": "", title: DROP_AGAIN_TITLE, onclick: () => cb.onDropWakeAgain?.() }, "Don't try again") : null),
       h("div", { class: "sp-task-meta sp-wakeagain-in" }, wakeAgainLeft(w, now))));
 }

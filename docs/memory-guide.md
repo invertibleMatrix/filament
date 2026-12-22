@@ -820,7 +820,8 @@ and Antigravity also open their sessions without a briefing in standing instruct
 briefing alongside the first prompt and refreshes it after a confirmed compaction. For Codex it is a temporary
 developer item. Task recall is selected again even with unchanged standing rules. Filament checks the estimated
 size of the tagged text and repository snapshot together. It omits an empty or oversized replacement instead of
-bringing back the previous briefing. A thread with a briefing in its standing instructions may retain it until compaction.
+bringing back the previous briefing. A replacement let go (memory was slow, or you sent without it) keeps the previous
+one. A thread with a briefing in its standing instructions may retain it until compaction.
 
 ### 5.8 The turn block (trace: `turn budget`, `related memory looked up`, `turn block attached` / `nothing attached`)
 
