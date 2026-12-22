@@ -97,7 +97,8 @@ tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestra
    and diffs from the project root, including from Windows PowerShell. Reviewer can use `run_check` for its assigned task in a
    copy if the chat permits. For other tests and builds choose **Runs in its own copy, nothing kept**
    (`filament library agents edit reviewer --may copy`). Git must be installed. Without a commit the temporary
-   copy skips ignored files, links and known secrets. Check the reported omissions. Writes to shared node_modules
+   copy skips ignored files, links and known secrets. Check the reported omissions. A Reviewer whose folder
+   cannot be copied (over 2 GiB or 100,000 files) reads it in place and runs no command. Writes to shared node_modules
    and virtual environments persist in your project. **Edits in its own copy, you apply** can return changes.
    **Runs without asking** grants one command per line (`npm test`) only in a copy. Never grant an install,
    irreversible step or bare program name.
@@ -232,7 +233,7 @@ the person's **Start** runs it. Drafting, boxes and gates, Start beside or In pl
   the nearest ready task. `pause` saves a `checkpoint` for `start`. Use `keep`, `read` and `find` for notes
   and files across compactions. `offer` asks whether to plan first (Light, Standard, Deep, Just do it).
   `parallel` suggests independent ready tasks for sub-agents.
-- The graph is always on, up to 400 tasks; the **Plan** tab draws it live, and `/graph` shows it as text, as its
+- The graph is always on, up to 400 tasks (in a full one the oldest finished tasks leave as new ones come); the **Plan** tab draws it live, and `/graph` shows it as text, as its
   planner reads it. `/plan` runs a read-only
   turn that ends with **View the plan**, **Approve**, **Amend**. **Hunt for bugs** on a done task sends a reviewer.
 

@@ -65,7 +65,7 @@ export const cardCut = (s) => (s.length > CARD_CHARS ? `${s.slice(0, CARD_CHARS 
  * the turn running then, the question that turn waited on the person with, a change as a patch, memory's brief, a
  * fork's copy of the main agent's conversation, a reviewer's change. `chars`: its size where its words are kept no
  * more — a thread its session gave back says what it was shown by kind and size.
- * @typedef {{ kind: "view" | "running" | "waiting" | "changes" | "brief" | "fork" | "review", count: number, text: string, chars?: number }} Opening
+ * @typedef {{ kind: "view" | "running" | "waiting" | "changes" | "brief" | "fork" | "review" | "folder", count: number, text: string, chars?: number }} Opening
  */
 /**
  * A block of that context named in a line, for its fold in the agent's conversation.
@@ -80,6 +80,7 @@ export function openingWords(b) {
     case "changes": return `What changed · ${n("file")}`;
     case "fork": return `The main agent's conversation · ${n("message")}, as sent`;
     case "review": return `The change it reviews · ${n("file")}`;
+    case "folder": return "Why it reads the folder itself";
     default: return `Memory brief · ${n("line")}`;
   }
 }

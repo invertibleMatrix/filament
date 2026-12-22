@@ -69,7 +69,7 @@ import { aOrAn, countedWords, cut, durationWords, listed, squash } from "./text.
 import { SUBAGENT_EFFORTS } from "./schema.js";
 import { unnoticed } from "./notices.js";
 
-/** A graph's backstop: the most tasks it holds, done and dropped ones included. */
+/** A graph's backstop: the most tasks it holds. A full one lets finished work go first (`makeRoom`). */
 export const MAX_TASKS = 400;
 /**
  * What the agent's tasks tool does (TG-D8); `pause` leaves a task of its own with its checkpoint (E36, E41 P1); `find`
@@ -600,6 +600,8 @@ const KEEP_CALLS = 30;
  * @property {boolean} [stepsListed]  whether the checklist as last sent is its holder's steps: false once a later list
  *   was the checklist of the graph's tasks, its holder keeping its steps for a list of them sent again. The Plan page
  *   shows the graph by it (`graphView`). Missing with no holder, and on a graph kept before 11-11
+ * @property {number} [lastItem]  the highest pN of the checklist's tasks that left a full graph (`makeRoom`), so no later
+ *   item takes the id of one the agent heard of
  * @property {SideOffer} [offer]  the side-by-side card that stands in the chat's transcript, until the developer accepts
  *   or ignores it, or a newer one takes its place
  * @property {true} [shared]  the session's writing sub-agents share its folder, as Filament last kept the graph (the
@@ -2574,6 +2576,43 @@ function runningChanged(t, was, byId) {
 }
 
 /**
+ * Room for `more` tasks where the graph would hold too many: the planner's own finished tasks leave it, the oldest
+ * first, its checklist's items and dropped ones ahead of the rest. One stays while a task left needs it or is under it,
+ * while something else reads it (its check at the close, the checklist's steps, a note kept behind it), or where the
+ * call names it (`names`).
+ * @param {Graph} graph @param {number} more @param {{ kept?: Kept | null, names?: ReadonlySet<string> }} [o]
+ * @returns {string}  what the answer says of it, "" where nothing left
+ */
+function makeRoom(graph, more, { kept = null, names = new Set() } = {}) {
+  let over = graph.tasks.length + more - MAX_TASKS;
+  if (over <= 0) return "";
+  const finished = graph.tasks.filter((t) => (t.state === "done" || t.state === "dropped") && t.by === "you" && !t.check.length && graph.stepsOf !== t.id && !kept?.[t.id] && !names.has(t.id));
+  const light = (/** @type {Task} */ t) => listMade(t) || t.state === "dropped";
+  /** @type {Map<string, number>} */
+  const uses = new Map();
+  const refs = (/** @type {Task} */ t) => (t.under ? [...t.needs, t.under] : t.needs);
+  for (const t of graph.tasks) for (const id of refs(t)) uses.set(id, (uses.get(id) ?? 0) + 1);
+  /** @type {Set<string>} */
+  const gone = new Set();
+  for (const pass of [finished.filter(light), finished.filter((t) => !light(t))])
+    for (let moved = true; moved && over > 0; ) {
+      moved = false;
+      for (const t of pass) {
+        if (over <= 0) break;
+        if (gone.has(t.id) || uses.get(t.id)) continue;
+        gone.add(t.id);
+        for (const id of refs(t)) uses.set(id, (uses.get(id) ?? 1) - 1);
+        over--;
+        moved = true;
+      }
+    }
+  if (!gone.size) return "";
+  graph.lastItem = highestItem({ ...graph, tasks: graph.tasks.filter((t) => gone.has(t.id)) });
+  graph.tasks = graph.tasks.filter((t) => !gone.has(t.id));
+  return ` ${gone.size === 1 ? "One finished task" : `${gone.size} finished tasks`} left the full graph to make room.`;
+}
+
+/**
  * Add tasks: each waits until its needs are done. An add with no open graph starts one, and needs its goal; a goal
  * given later restates it. A task that takes up a hunt's finding needs the task the hunt was fired from (`foundOf`).
  * A new task's needed_by makes the tasks it names need it (g1) — those of the graph, refused as a change of their
@@ -2645,6 +2684,7 @@ function add(graph, i, at, fields, vet, threadOf, foundOf, { shared, neededBy = 
       added.push({ id, ...fieldsOf, needs: fn.needs, ...(un.under ? { under: un.under } : {}), ...(fn.found ? { foundBy: fn.found } : {}), ...(th.thread ? { thread: th.thread } : {}), verdict: null, state: "waiting", summary: "", why: "", addedAt: at, startedAt: null, endedAt: null, agent: null, tries: 0, resume: null, failures: null, unreviewed: "", note: "", report: null, earlier: null, merged: null, stopped: false, spentUsd: 0, ranAs: null, reviews: [], reviewer: null, step: null, overruled: "", gate: null, ...(fieldsOf.by === COMMAND ? { result: null, progress: null } : {}), ...(turn != null ? { addedTurn: turn, changedTurn: turn } : {}) });
     }
   }
+  const room = makeRoom(next, i.tasks.length, { kept, names: new Set([...added.flatMap((t) => [...t.needs, t.under ?? ""]), ...[...wants.values()].flat()]) });
   const total = next.tasks.length + i.tasks.length;
   if (total > MAX_TASKS) problems.push(`a graph holds at most ${MAX_TASKS} tasks, and this would make ${total} — make them fewer and larger, or close this graph and start another`);
   const fresh = added.filter((t) => !next.tasks.some((x) => x.id === t.id));
@@ -2699,7 +2739,7 @@ function add(graph, i, at, fields, vet, threadOf, foundOf, { shared, neededBy = 
   // compaction takes it — said once a graph, where notes can be kept.
   const design = kept && !kept[""] && added.length >= 3 && !next.told?.includes("design");
   if (design) next.told = [...(next.told || []), "design"];
-  return { ok: true, graph: next, text: `Added ${added.map((t) => t.id).join(", ")}.${neededSaid.join("")}${under}${namesItsCheck(added)}${runsWords(added)}${threadWords(added)}${foundWords(added)}${unprovenWords(added)} ${afterText(next, personAt)}${after}${meetsOnce(next, { shared })}${design ? DESIGN_WORDS : ""}`, changed: true };
+  return { ok: true, graph: next, text: `Added ${added.map((t) => t.id).join(", ")}.${room}${neededSaid.join("")}${under}${namesItsCheck(added)}${runsWords(added)}${threadWords(added)}${foundWords(added)}${unprovenWords(added)} ${afterText(next, personAt)}${after}${meetsOnce(next, { shared })}${design ? DESIGN_WORDS : ""}`, changed: true };
 }
 
 /** What an add of a plan with nothing kept behind it says once a graph (11-09). */
@@ -4624,7 +4664,7 @@ const itemName = (s) => cut(text(s), LIMIT.name);
 /** What an item is matched by: its name, case aside. @param {string} name */
 const itemKey = (name) => name.toLowerCase();
 /** The highest pN a graph's ids hold, 0 for none: a checklist's new task is numbered on from it. @param {Graph | null} graph */
-const highestItem = (graph) => Math.max(0, ...(graph?.tasks || []).map((t) => Number(/^p(\d+)$/.exec(t.id)?.[1] ?? 0)));
+const highestItem = (graph) => Math.max(graph?.lastItem ?? 0, ...(graph?.tasks || []).map((t) => Number(/^p(\d+)$/.exec(t.id)?.[1] ?? 0)));
 /** Ids in a line: p1 to p5 where three or more run on, else one by one. @param {string[]} ids */
 function idsWords(ids) {
   const n = ids.map((id) => Number(/^p(\d+)$/.exec(id)?.[1]));
@@ -4814,7 +4854,7 @@ function tickWords(next, list, said, gone, { fresh, turn, byId }) {
  * In a planning turn (`planning`, 11-06) an item ticked as doing starts nothing, and a graph it changed waits for the
  * person's Approve, as a tasks call's does. `turn`: the chat's turn the call came in (11-09), kept on each task it adds, as
  * an add's is (the review of g3). `solo`: a coding agent's list, whose tasks tool gives no task to a sub-agent.
- * @param {Graph | null} graph @param {readonly { text: string, status: string }[]} items @param {{ at: number, solo?: boolean, planning?: boolean, turn?: number | null, helping?: HelperAtWork, personAt?: number | null, task?: unknown }} o
+ * @param {Graph | null} graph @param {readonly { text: string, status: string }[]} items @param {{ at: number, solo?: boolean, planning?: boolean, turn?: number | null, helping?: HelperAtWork, personAt?: number | null, task?: unknown, kept?: Kept | null }} o
  * `personAt`: when the person last wrote, which a tick that makes every task done weighs (`withEnd`).
  * Its items' statuses are remembered on their tasks (`item`), and a status moves its task only as it changes: a list
  * sent again whose item still says done ticks nothing a red check opened again (11-10). `remembered`: those alone
@@ -4822,7 +4862,7 @@ function tickWords(next, list, said, gone, { fresh, turn, byId }) {
  * now (`TickParts`) —, `text` the same in that order.
  * @returns {{ ok: true, graph: Graph | null, text: string, parts?: TickParts, changed: boolean, closed: Graph | null, remembered?: true }}
  */
-export function applyPlan(graph, items, { at, solo = false, planning = false, turn = null, helping = helpersWork, personAt = null, task = null }) {
+export function applyPlan(graph, items, { at, solo = false, planning = false, turn = null, helping = helpersWork, personAt = null, task = null, kept = null }) {
   /** The items, each text once — the first of one given twice — and none with no text. */
   const list = [];
   /** Each item's words whole, by what it is matched by: two that differ only past a name's length are one item, said. @type {Map<string, string>} */
@@ -5040,6 +5080,7 @@ export function applyPlan(graph, items, { at, solo = false, planning = false, tu
   for (const id of going) Object.assign(/** @type {Task} */ (byId.get(id)), { state: "dropped", why: "it left your checklist", endedAt: at });
   // A ticked sub-task may end its step (11-06).
   const ended = settleSteps(next, at);
+  const room = makeRoom(next, 0, { kept, names: listed });
   if (next.tasks.length > MAX_TASKS) return { ...none, text: `Your task graph took none of it: a graph holds at most ${MAX_TASKS} tasks, and this checklist would make it ${next.tasks.length}.` };
   // The checklist as sent is the graph's tasks now: the task that holds steps keeps them, and holds them still for a list
   // of them sent again (`holdsStill`) — the page shows the checklist meanwhile.
@@ -5079,6 +5120,7 @@ export function applyPlan(graph, items, { at, solo = false, planning = false, tu
       : `On your task graph${said.ids.length ? ` as ${idsWords(said.ids)}` : ""}${moves.length ? ` — ${moves.join("; ")}` : ""}.`;
   const answer = [
     head,
+    ...(room ? [room.trim()] : []),
     ...said.checking.map((id) => checkingWords(id, checkOf(/** @type {Task} */ (byId.get(id))))),
     ...notes,
     ...[...needed].map(([id, n]) => `${id} left your checklist, but ${n.by} ${n.under ? "is a sub-task of it" : "needs it"}: it stays.`),

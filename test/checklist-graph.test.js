@@ -264,9 +264,36 @@ test("a checklist past the graph's size: the graph takes none of it, and the ans
   assert.deepEqual([r.graph, r.changed], [null, false]);
   assert.equal(r.text, `Your task graph took none of it: a graph holds at most ${tg.MAX_TASKS} tasks, and this checklist would make it ${tg.MAX_TASKS + 1}.`);
   const full = plan(null, many.slice(0, tg.MAX_TASKS)).graph;
-  const more = plan(full, [...many.slice(0, tg.MAX_TASKS - 1).map((x) => ({ ...x, status: "done" })), I("One more")]);
+  const more = plan(full, [...many.slice(0, tg.MAX_TASKS).map((x) => ({ ...x, status: "done" })), I("One more")]);
   assert.equal(more.graph, full, "nothing of it is taken: no item is moved either");
   assert.equal(more.changed, false);
+});
+
+// (fails before: yes)
+test("a full graph lets its finished items go for new ones: the oldest first, never one still used, and no id twice", () => {
+  const many = Array.from({ length: tg.MAX_TASKS }, (_, n) => I(`Item ${n + 1}`, "done"));
+  const g = plan(null, [...many.slice(0, -1), I("Still open")]).graph;
+  task(g, "p1").by = "someone";
+  task(g, "p2").check = ["npm test"];
+  task(g, "p400").needs = ["p3"];
+  const kept = { p4: { notes: 1, files: 0 } };
+  const r = /** @type {any} */ (tg.applyPlan(g, [I("Still open"), I("New one"), I("New two")], { at: T1, kept }));
+  assert.ok(r.changed, r.text);
+  assert.equal(r.graph.tasks.length, tg.MAX_TASKS);
+  assert.deepEqual(r.graph.tasks.slice(0, 5).map((/** @type {any} */ t) => t.id), ["p1", "p2", "p3", "p4", "p7"]);
+  assert.deepEqual(r.graph.tasks.slice(-3).map((/** @type {any} */ t) => t.id), ["p400", "p401", "p402"]);
+  assert.match(r.text, /2 finished tasks left the full graph to make room\./);
+  assert.equal(g.tasks.length, tg.MAX_TASKS, "the graph given is untouched");
+});
+
+// (fails before: yes)
+test("the highest item's number outlives the item", () => {
+  const g = plan(null, Array.from({ length: tg.MAX_TASKS }, (_, n) => I(`Item ${n + 1}`, "done"))).graph;
+  g.tasks.reverse();
+  g.tasks.push({ ...structuredClone(task(g, "p1")), id: "own", name: "Its own", item: null, state: "waiting", endedAt: null });
+  const r = plan(g, [I("New one")]);
+  assert.equal(r.graph.tasks.some((/** @type {any} */ t) => t.id === "p400"), false);
+  assert.equal(r.graph.tasks.at(-1).id, "p401");
 });
 
 // ---- case 10: a long item --------------------------------------------------------------------------------------------

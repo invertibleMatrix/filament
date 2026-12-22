@@ -333,7 +333,7 @@ const repo = () => {
  */
 const working = (dir, during = null) => {
   const cards = stocked();
-  /** @type {{ cwd: string, texts: string[] }[]} */
+  /** @type {{ cwd: string, mode: string | undefined, texts: string[] }[]} */
   const posts = [];
   let n = 0;
   /** @type {ReturnType<typeof createSubagentRegistry>} */
@@ -355,7 +355,7 @@ const working = (dir, during = null) => {
     call: async ({ body, headers = {} }) => {
       const id = headers["x-filament-subagent"];
       const cwd = registry.hostOf(id)?.workdir || String(headers["x-filament-cwd"]);
-      posts.push({ cwd, texts: body.messages.at(-1).content.map((/** @type {any} */ b) => b.text) });
+      posts.push({ cwd, mode: headers["x-filament-permissions"], texts: body.messages.at(-1).content.map((/** @type {any} */ b) => b.text) });
       const runId = `run-${++n}`;
       registry.attach(id, runId);
       writeFileSync(join(cwd, `ran${n}.txt`), "by the runner\n");
@@ -815,6 +815,32 @@ describe("a card that runs in its own copy and keeps nothing", () => {
     const stillCopy = registry.list("c1")[0];
     assert.equal(stillCopy.may, "copy", "from an agent, worktree off does not raise it");
     await until(() => registry.list("c1")[0].status !== "running");
+  });
+
+  // (fails before: yes)
+  test("a Reviewer whose folder cannot be copied reads it in place: read only, told why, and its follow-up the same", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-nocopy-"));
+    made.push(dir);
+    /** @type {any[]} */
+    const hosts = [];
+    const { registry, posts, cards } = working(dir, (id) => hosts.push(registry.hostOf(id)));
+    cards.update("reviewer", { may: "copy" });
+    const door = registry.openTurn({ chainId: "c1", runId: "turn-1", cwd: dir, mode: "edit", model: "m", thinking: null, fork: null });
+    try {
+      const run = await door.subagents.run({ id: "toolu_1", input: { run_in_background: false, description: "review", prompt: "read it", subagent_type: "reviewer" }, emit: () => {}, signal: null });
+      assert.match(run.text, /^RAN 1/);
+      assert.doesNotMatch(run.text, /own copy/);
+      const sa = registry.list("c1")[0];
+      assert.deepEqual([sa.status, sa.may, sa.shares, posts[0].cwd], ["done", "read", null, dir]);
+      assert.deepEqual([posts[0].mode, hosts[0].may], ["read-only", "read"]);
+      assert.match(hosts[0].card.thinks, /change nothing/);
+      assert.match(posts[0].texts[0], /^\[Filament: this folder could not be copied for you \(This folder has no project files available to verify\), so you read it where it is and can run no command\./);
+      const again = await door.subagents.run({ id: "toolu_2", input: { run_in_background: false, description: "again", agent_id: sa.id, prompt: "once more" }, emit: () => {}, signal: null });
+      assert.match(again.text, /^RAN 2/);
+      assert.deepEqual([posts[1].cwd, posts[1].mode], [dir, "read-only"]);
+    } finally {
+      door.close();
+    }
   });
 });
 

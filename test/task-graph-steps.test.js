@@ -222,6 +222,26 @@ describe("a graph of hundreds of tasks", () => {
   });
 });
 
+describe("a full graph", () => {
+  // (fails before: yes)
+  test("an add takes the room of finished tasks: dropped ones first, a step after its sub-tasks, and none the call names", () => {
+    const tasks = [{ id: "s1", name: "Step 1" }, ...Array.from({ length: 3 }, (_, k) => ({ id: `k${k}`, name: `Part ${k}`, under: "s1" })), ...Array.from({ length: tg.MAX_TASKS - 4 }, (_, k) => ({ id: `t${k}`, name: `Task ${k}` }))];
+    let g = ok(call(null, { action: "add", goal: "A big plan", tasks }, 0)).graph;
+    g = ok(call(g, { action: "start", ids: ["k0", "k1", "k2", "t0"] })).graph;
+    for (const id of ["k0", "k1", "k2", "t0"]) g = ok(call(g, { action: "done", id, summary: "done" })).graph;
+    g = ok(call(g, { action: "drop", ids: ["t9"], reason: "not needed" })).graph;
+    assert.equal(task(g, "s1").state, "done");
+
+    const one = ok(call(g, { action: "add", tasks: [{ id: "n1", name: "New", needs: ["k0"] }] }));
+    assert.match(one.text, /^Added n1\. One finished task left the full graph to make room\./);
+    assert.deepEqual([task(one.graph, "t9"), one.graph.tasks.length], [undefined, tg.MAX_TASKS]);
+
+    const more = ok(call(one.graph, { action: "add", tasks: ["n2", "n3", "n4"].map((id) => ({ id, name: `New ${id}` })) }));
+    assert.deepEqual(["s1", "k0", "k1", "k2", "t0"].map((id) => !!task(more.graph, id)), [true, true, false, false, false], "k0 is needed by n1, and its step holds it");
+    assert.match(no(call(more.graph, { action: "add", tasks: [{ id: "n5", name: "One more" }] })), /^a graph holds at most 400 tasks, and this would make 401/);
+  });
+});
+
 describe("find", () => {
   test("the lines of the tasks' own words that hold every word, case aside, in one task or all; none said; the call read as meant", () => {
     const g = planned();

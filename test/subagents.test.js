@@ -3592,8 +3592,8 @@ test("a thread begun as a copy of the main agent goes on fresh on the same model
 // as a patch, both stood under "Memory brief · N lines" and the brain in its conversation)
 test("the context an agent was handed is named for what it is: the conversation, the running turn, the question that waited, a patch", () => {
   assert.deepEqual(
-    [["view", 2], ["view", 1], ["running", 3], ["running", 1], ["waiting", 1], ["changes", 2], ["changes", 1], ["fork", 12], ["review", 1]].map(([kind, count]) => openingWords({ kind: String(kind), count: Number(count) })),
-    ["Conversation · 2 turns", "Conversation · 1 turn", "The running turn · 3 rounds", "The running turn · 1 round", "The question waiting for your answer", "What changed · 2 files", "What changed · 1 file", "The main agent's conversation · 12 messages, as sent", "The change it reviews · 1 file"],
+    [["view", 2], ["view", 1], ["running", 3], ["running", 1], ["waiting", 1], ["changes", 2], ["changes", 1], ["fork", 12], ["review", 1], ["folder", 1]].map(([kind, count]) => openingWords({ kind: String(kind), count: Number(count) })),
+    ["Conversation · 2 turns", "Conversation · 1 turn", "The running turn · 3 rounds", "The running turn · 1 round", "The question waiting for your answer", "What changed · 2 files", "What changed · 1 file", "The main agent's conversation · 12 messages, as sent", "The change it reviews · 1 file", "Why it reads the folder itself"],
   );
 });
 

@@ -7580,6 +7580,8 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   and how many paths were skipped. Review the omissions before relying on a test failure.
   The temporary copy can hold up to 100,000 files and 2 GiB. Use `.gitignore` to exclude generated files.
   Filament tells the reviewer if files were locked or disappeared while it prepared the copy.
+  A Reviewer whose folder is larger, or cannot be copied, reads it in place, runs no command and is told why. Other
+  agents that run in a copy stop there with the reason.
   The chat's permissions still apply. The copy goes away when the check or the agent finishes. Follow-ups
   use a fresh copy of your current files in the same location. Automatic task completion still needs a Git snapshot.
   With *Edits in its own copy, you apply*,
@@ -8663,7 +8665,8 @@ A step left with no sub-task is the planner's own task again, and the answer say
 and has no check of its own: each sub-task says who does it and what proves it, and a coding agent's helper takes a
 sub-task, never the step. The graph's
 words fold a step's done sub-tasks into one line, so a plan of hundreds of tasks still reads in a page. A graph holds up
-to 400 tasks. **find** looks through a plan for words: in the tasks' own words, and in the notes and text files kept
+to 400 tasks. In a full one, your agent's oldest finished tasks leave as new ones come, checklist items first; a task
+stays while another needs it, while it has a check or while notes are kept behind it. **find** looks through a plan for words: in the tasks' own words, and in the notes and text files kept
 behind them. It gives every line that holds all the words, 40 at most, each with where it is, and a read goes on from
 there.
 

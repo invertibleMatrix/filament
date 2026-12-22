@@ -1530,10 +1530,11 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  */
 /**
  * @typedef {object} Opening  one block of context a sub-agent's first message opens with, ahead of its task
- * @property {"view" | "running" | "waiting" | "changes" | "brief" | "fork" | "review"} kind  the session's conversation
+ * @property {"view" | "running" | "waiting" | "changes" | "brief" | "fork" | "review" | "folder"} kind  the session's conversation
  *   under the chosen view, the turn running at the launch, the question its turn waited on the developer with then, a
- *   change as a patch, memory's brief for the task, a reviewer's change to read, or — a fork — the main agent's whole
- *   conversation, said in a line (the fork read it as it was sent)
+ *   change as a patch, memory's brief for the task, a reviewer's change to read, why it reads the folder itself (no
+ *   copy could be made), or — a fork — the main agent's whole conversation, said in a line (the fork read it as it was
+ *   sent)
  * @property {string} text  what the sub-agent read
  * @property {number} count  the completed turns the view renders, the running turn's rounds, 1 for a question that
  *   waited, the patch's files, the brief's memory lines, the change's files, or the messages a fork copied
@@ -3683,6 +3684,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const noCopy = (sa, developer) => {
     const why = String(sa.shares || sa.noCopy || "The copy is unavailable").trim().replace(/\.$/, "");
     return `${sa.card.name} could not make a disposable copy of ${sa.cwd}. ${why}. ${developer ? "Choose Read only for inspection." : "Inspect the files with your own read tools."}`;
+  };
+  /**
+   * A reviewer whose folder cannot be copied — too large, or nothing in it to copy — reads it where it is, as one
+   * launched to read alone: no command, no write. → what it is told. @param {Subagent} sa @param {any} card
+   */
+  const readsInPlace = (sa, card) => {
+    const why = String(sa.shares || sa.noCopy || "the copy is unavailable").trim().replace(/\.$/, "");
+    log("info", `sub-agent ${sa.id}: no copy of ${sa.cwd} (${why}): it reads there and runs no command`);
+    Object.assign(sa, { may: "read", shares: null, noCopy: null, workspace: null, card: { ...sa.card, thinks: card.thinks } });
+    return `[Filament: this folder could not be copied for you (${why}), so you read it where it is and can run no command. Say in your report what only a run would have shown.]`;
   };
   /**
    * One that edits whose copy failed in a repository (HarnessV4_Worktrees_Plan W1, WT-D3): it never falls to the
@@ -7307,9 +7318,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const missed = ownTree ? await openWork(sa, sa.run?.abort.signal || null, joined?.batch ?? null) : null;
       const copyRoot = workingFolder(sa);
       treeKnown(!!copyRoot);
-      if (level === "copy" && !sa.work) throw new Error(noCopy(sa, developer));
-      if (missed === "failed") throw new Error(copyFailedWords(sa, developer));
+      const inPlace = level === "copy" && !sa.work && card.tag === "reviewer" && !sa.run?.abort.signal.aborted ? readsInPlace(sa, card) : "";
+      if (level === "copy" && !sa.work && !inPlace) throw new Error(noCopy(sa, developer));
+      if (missed === "failed" && !inPlace) throw new Error(copyFailedWords(sa, developer));
       sa.opening = await openingOf(sa, prompt);
+      if (inPlace) sa.opening.push({ kind: "folder", count: 1, text: inPlace });
       if (spec.review) sa.opening.push(reviewOpening(spec.review));
       if (forkBody) {
         // The main agent's conversation byte for byte, then one user text: the note, the worktree's, the brief, the task.
