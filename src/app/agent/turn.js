@@ -1969,7 +1969,7 @@ export function createAgentLoopTurn(deps) {
      * sent one, so the array's copy stays byte-true), its reply, and when it was sent — what the provider holds in its
      * cache for this conversation, which Enhance forks. `prompt`: its own request's prompt as the provider counted it
      * (the reply's usage, its first round's: `heldOf`) — never its record's tokens, which add up every round of memory's
-     * tools answered inside the call. `profile`: the one it was sent with (agent/profile.js), whose cache a fork reads.
+     * tools answered inside the call —, null where the provider counted none or only a part of it. `profile`: the one it was sent with (agent/profile.js), whose cache a fork reads.
      * @type {{ body: any, reply: any[], sentAt: number, ttlMs: number, id: string | null, prompt: number | null, output: number, profile: import("./profile.js").TurnProfile, names: import("./subagents.js").SentNames, parent?: import("./subagents.js").CacheSnapshot["parent"] } | null}
      */
     let lastCall = null;
@@ -2024,7 +2024,7 @@ export function createAgentLoopTurn(deps) {
      */
     const onAsked = host ? (/** @type {import("../../services/call-waits.js").AskedOf} */ of) => registry?.callsGo(host.id, of) : null;
     /** @type {import("./loop.js").LoopArgs["call"]} */
-    const call = async ({ body: b, projection, turnUser: at = -1, round = 1, reservedUpstream, weights: sending = null, onDelta = null, onCall = null, signal = null, onQueue = null, onMemory = null }) => {
+    const call = async ({ body: b, projection, ofWhole = () => true, turnUser: at = -1, round = 1, reservedUpstream, weights: sending = null, onDelta = null, onCall = null, signal = null, onQueue = null, onMemory = null }) => {
       const sentAt = Date.now();
       // The round's own: the turn's profile moves only at a round's start, before the loop reads it (`takeSwitch`), so
       // the one standing now is the one this body was built on.
@@ -2126,7 +2126,8 @@ export function createAgentLoopTurn(deps) {
           (tokens?.cacheRead && !tokens.cacheWrite && (prior === 1_800_000 || prior === 43_200_000) ? prior : cacheTtlMs);
         warmedFor = lane(sentOn.model);
         warmCache = { ttlMs, until: sentAt + ttlMs };
-        lastCall = { body: { ...b, messages: b.messages.slice() }, reply: r.json.content, sentAt, ttlMs, id: r.id, prompt: heldOf(r.json.usage), output: Number(r.json.usage?.output_tokens) || 0, profile: sentOn, names: declaredNames, parent };
+        const prompt = heldOf(r.json.usage);
+        lastCall = { body: { ...b, messages: b.messages.slice() }, reply: r.json.content, sentAt, ttlMs, id: r.id, prompt: prompt && ofWhole(prompt) ? prompt : null, output: Number(r.json.usage?.output_tokens) || 0, profile: sentOn, names: declaredNames, parent };
       }
       if (r.ok && !saidKept) keepSaid();
       // …and the agent has the changed files its first request named as they stand: their sightings move (`startTook`).
@@ -3025,8 +3026,7 @@ export function createAgentLoopTurn(deps) {
         sentAt: lastCall.sentAt,
         ttlMs: lastCall.ttlMs,
         cached: t ? read + write > 0 : null,
-        // Its own request's prompt where its reply said it: the record's tokens add up memory's rounds inside the call.
-        tokens: lastCall.prompt ?? (t ? (Number(t.input) || 0) + read + write : 0),
+        tokens: lastCall.prompt ?? 0,
         reply: t ? Number(t.output) || 0 : 0,
         names: lastCall.names,
       };

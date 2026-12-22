@@ -504,6 +504,17 @@ const thinkingLeftOut = (b, thinking) => thinking !== "all" && (b?.type === "thi
 /** OpenAI output can include reasoning even on a text-only reply. @param {any[]} reply @param {string} [thinking] */
 export const carriesReply = (reply, thinking = "all") => thinking !== "none" && !reply.some(b => thinkingLeftOut(b, thinking));
 
+/** The band a provider's count over the plain estimate is a density in; outside it the two counted different things. */
+export const DENSITY_BAND = [0.34, 3];
+
+/**
+ * Whether a provider's count can be of the whole request Filament weighs at `estimate` (made at the learned `factor`).
+ * One far under it counted something else, as a provider does that states only the input its cache did not hold: the
+ * estimate stands in its place. A count far over it is believed, the safer of the two.
+ * @param {number} count @param {number} estimate @param {number | null} [factor]
+ */
+export const countsWhole = (count, estimate, factor = null) => !(estimate > 0) || (count / estimate) * (Number(factor) > 0 ? Number(factor) : 1) >= DENSITY_BAND[0];
+
 /**
  * A provider's count over the estimate at the learned factor it was made at (`factor`), read where it is a density and
  * not a count in other units: judged on the estimate before that factor, the band a calibration sample is held to
@@ -512,7 +523,7 @@ export const carriesReply = (reply, thinking = "all") => thinking !== "none" && 
  */
 export const contextRatio = (value, factor = null) => {
   const plain = value != null ? value * (Number(factor) > 0 ? Number(factor) : 1) : NaN;
-  return value != null && plain >= 0.34 && plain <= 3 ? value : 1;
+  return value != null && plain >= DENSITY_BAND[0] && plain <= DENSITY_BAND[1] ? value : 1;
 };
 
 /** A learned factor as a ratio is kept with it: null for the plain estimate, none learned or ×1. @param {number | null | undefined} f */

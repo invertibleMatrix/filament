@@ -46,7 +46,7 @@ import { MCP_RESOURCES } from "./mcp-resources.js";
 import { BROWSER, actingSite, browserGate } from "./browser-tool.js";
 import { asksGuide, toolGuide } from "./tool-guides.js";
 import { ERRORS_WAIT_MS, LSP, errorsCarded, errorsLedger, errorsOfDiagnostics } from "./lsp-tool.js";
-import { addedTokens, carriesReply, contextRatio, createBlockWeights, estimateBodyTokens, estimateTokens, everyNamed, factorKept, namedCopies, replyHeadroom, tailWithinTokens, THINKING_MIN } from "../../core/tokens.js";
+import { addedTokens, carriesReply, contextRatio, countsWhole, createBlockWeights, estimateBodyTokens, estimateTokens, everyNamed, factorKept, namedCopies, replyHeadroom, tailWithinTokens, THINKING_MIN } from "../../core/tokens.js";
 import { countWords, guardedTokens, sizeRisk } from "../provider-count.js";
 import { MediaResult, mediaIn, picturesIn } from "../../core/media.js";
 import { detectOverflow } from "../../core/autofit.js";
@@ -278,7 +278,7 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   — and `method` the chat's compaction method as it stands each round (null for a side agent): "fold" folds the
  *   turn's rounds with no model call, one line per call at `stubChars`, the originals behind one pointer (`keepRounds`,
  *   read back by `readRounds`)
- * @property {(args: { body: any, projection?: import("../provider-count.js").Projection, turnUser?: number, round?: number, reservedUpstream?: string | null, weights?: import("../../core/tokens.js").BlockWeights | null, onDelta?: ((d: { kind: "text" | "thinking" | "signature", text: string }) => void) | null, onCall?: ((c: { id: string, name: string, text: string }) => void) | null, signal?: AbortSignal | null, onQueue?: ((q: import("../../services/call-waits.js").QueueNews | null) => void) | null, onMemory?: ((c: import("../../services/call-waits.js").MemoryCall) => void) | null }) => Promise<{ ok: boolean, status: number, json: any, id: string | null, upstream?: string | null, sent?: string, retryAfter?: number | null, shouldRetry?: boolean | null, failedBefore?: import("../../core/failure.js").FailedOn[] }>} call
+ * @property {(args: { body: any, projection?: import("../provider-count.js").Projection, ofWhole?: (count: number) => boolean, turnUser?: number, round?: number, reservedUpstream?: string | null, weights?: import("../../core/tokens.js").BlockWeights | null, onDelta?: ((d: { kind: "text" | "thinking" | "signature", text: string }) => void) | null, onCall?: ((c: { id: string, name: string, text: string }) => void) | null, signal?: AbortSignal | null, onQueue?: ((q: import("../../services/call-waits.js").QueueNews | null) => void) | null, onMemory?: ((c: import("../../services/call-waits.js").MemoryCall) => void) | null }) => Promise<{ ok: boolean, status: number, json: any, id: string | null, upstream?: string | null, sent?: string, retryAfter?: number | null, shouldRetry?: boolean | null, failedBefore?: import("../../core/failure.js").FailedOn[] }>} call
  *   one model call through Filament's own front door; a failure names its provider and what that provider asks of
  *   another try (internal-call.js), which the round's retries read (retry.js); `onQueue` hears the call wait for a
  *   slot at its provider, and get it (HarnessV3-AtHome AH-F5); `onCall` hears each tool call as the model writes it,
@@ -2411,6 +2411,8 @@ async function loopTurn(a, ctl) {
   const countedPrefix = prefix => ({ prefix, length: prefix.at(-1)?.content?.length });
   /** @type {{ prefix: any[], length: number | undefined, input: number, output: number, reply: any[] } | null} */
   let counted = null;
+  /** Whether a provider's count can be of all the request holds now, on the scale of the line `c`. @param {number} n @param {any} c */
+  const ofWhole = (n, c, messages = convo) => !c || countsWhole(n, estimateConvo(c, messages), c.factor);
   if (!a.resume && !a.goesOn && a.compact?.prior != null)
     counted = { ...countedPrefix(convo.slice(0, -1)), input: a.compact.prior, output: 0, reply: [] };
   let ratio = contextRatio(a.compact?.ratio, a.compact?.factor);
@@ -4335,6 +4337,7 @@ async function loopTurn(a, ctl) {
         // A model that takes no tools gets no tools field at all (HarnessV4_Tasks E4): some refuse even an empty one.
         body: { model, max_tokens: cap, ...(think ? { thinking: think } : {}), system, messages: convo, ...(tools.length ? { tools } : {}) },
         weights: sending,
+        ofWhole: (n) => ofWhole(n, comp),
         round, turnUser: workFrom - 1,
         reservedUpstream: reserved?.upstream ?? (switchingNotes.length ? took?.to.upstream : null),
         signal: cut,
@@ -4641,7 +4644,8 @@ async function loopTurn(a, ctl) {
     const wroteTok = Number(u.cache_creation_input_tokens) || 0;
     const input = inTok + readTok + wroteTok;
     const output = Number(u.output_tokens) || 0;
-    counted = Number.isFinite(input) && input > 0
+    const stated = Number.isFinite(input) && input > 0 && ofWhole(input, comp);
+    counted = stated
       ? { input, ...countedPrefix(convo.slice()), output: Number.isFinite(output) && output > 0 ? output : 0, reply: j.content }
       : null;
     if (counted && comp) {
@@ -4693,7 +4697,7 @@ async function loopTurn(a, ctl) {
     const filled = j.stop_reason === "model_context_window_exceeded";
     if (j.stop_reason === "max_tokens" || filled) {
       const at = filled ? Math.min(output || capAsked, maxTokens - 1) : capAsked;
-      if (filled && comp && input + output < comp.window * 0.95) windowSaid = input + output;
+      if (filled && comp && stated && input + output < comp.window * 0.95) windowSaid = input + output;
       const c = cutReply(j.content);
       const ran = c.kept.filter((b) => b?.type === "tool_use").length;
       if (!ran && idleCut?.round === round - 1) return budgetStop("output", at, maxTokens, twiceCutLine(idleCut.cut, c, at, maxTokens, replied));

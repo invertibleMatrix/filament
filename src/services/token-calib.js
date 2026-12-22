@@ -36,11 +36,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { mainCounted } from "../core/answering-model.js";
 import { keptStateNamed } from "../core/provider-state.js";
+import { DENSITY_BAND } from "../core/tokens.js";
 import { replaceFileSync } from "../files/replace-file.js";
 
 const MIN_SAMPLES = 3; // two replies' worth of noise never steers the estimator
 const ALPHA = 0.25; // EWMA weight of a new observation
-const PLAUSIBLE = [0.34, 3]; // raw ratios outside this are mismatches, not density — discarded whole
 const CLAMP_FACTOR = [0.5, 3]; // a served factor never leaves this band
 const MIN_TOKENS = 40; // bodies smaller than this carry more noise than signal
 const MAX_KEYS = 96; // the file stays bounded; the stalest entry drops when over
@@ -251,7 +251,7 @@ export function observeRatio(upstreamId, model, estimate, actualTokens) {
   const est = Number(estimate());
   if (!(est >= MIN_TOKENS)) return;
   const r = act / est;
-  if (r < PLAUSIBLE[0] || r > PLAUSIBLE[1]) return;
+  if (r < DENSITY_BAND[0] || r > DENSITY_BAND[1]) return;
   load();
   const k = calibKey(upstreamId, model);
   const e = data[k];

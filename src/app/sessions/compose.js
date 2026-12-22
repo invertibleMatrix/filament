@@ -8,7 +8,7 @@
 //
 // Determinism: the same turns, compactions and settings hash give identical bytes, so the provider's cached prefix
 // holds from one turn to the next (D8).
-import { addedTokens, countedHistory, contextRatio, createBlockWeights, DEFAULT_OUTPUT_TOKENS, estimateBodyTokens, factorKept, replyHeadroom, sameFactor, THINKING_MIN } from "../../core/tokens.js";
+import { addedTokens, countedHistory, countsWhole, contextRatio, createBlockWeights, DEFAULT_OUTPUT_TOKENS, estimateBodyTokens, factorKept, replyHeadroom, sameFactor, THINKING_MIN } from "../../core/tokens.js";
 import { personBlocksOf, renderTurn, callsOf, shapePlan, statusResults, pointerResults, lineResults, dedupeResults, rawMessages, compactedShapeOf, answeredPause, withoutNote, VIEW_VERSION } from "./shapes.js";
 import { TURN_BY, byOfTurn } from "../../core/turn-by.js";
 import { AUTHORS, authoredParts, throughWords, withShared } from "../../core/wire/flatten.js";
@@ -364,10 +364,11 @@ export async function compose(args) {
   // window saved into the prompt, a tool added — the count moves by what they moved, never turned away for it.
   const moved = lane?.fixedTokens != null ? estimatedFixed - lane.fixedTokens : 0;
   const receipt = lane && moved ? { ...lane, input: lane.input + Math.round(ratio * moved), fixedTokens: estimatedFixed } : lane;
-  const counted = countedHistory(body.messages.slice(0, -1), receipt, args.native?.thinking);
-  const fixed = args.measured != null ? Math.min(estimatedFixed, args.measured) : counted == null ? estimatedFixed : Math.min(estimatedFixed, counted);
   // Count only what the wire carries, at the ratio's factor. The original estimate still shapes the outgoing body.
   const wire = (/** @type {any} */ b) => estimateBodyTokens(b, "conversation", ratioAt, { weights, thinking: args.native?.thinking, media: media ? media(b.messages) : null });
+  const held = countedHistory(body.messages.slice(0, -1), receipt, args.native?.thinking);
+  const counted = held != null && countsWhole(held, estimatedFixed + wire({ messages: body.messages.slice(0, -1) }), ratioAt) ? held : null;
+  const fixed = args.measured != null ? Math.min(estimatedFixed, args.measured) : counted == null ? estimatedFixed : Math.min(estimatedFixed, counted);
   const added = { messages: [newUser] };
   const sent = args.measured != null ? args.measured - fixed : counted == null ? Math.max(0, Math.round((fixed + wire(body)) * ratio) - fixed) : counted - fixed + addedTokens(
     Math.round(ratio * wire(added)), estimateBodyTokens(added, "conversation", null, { weights, media: media ? media(added.messages) : null }));

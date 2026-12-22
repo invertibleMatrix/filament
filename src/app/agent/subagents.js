@@ -1045,7 +1045,7 @@ const actedBy = (sa, e) => {
  * @property {number} sentAt  when the request went out (a cache hit renews the provider's timer from then)
  * @property {number} ttlMs  the cache lifetime the request's markers asked for
  * @property {boolean | null} cached  its reply read or wrote the provider's cache (null: its usage is not known)
- * @property {number} tokens  the prompt it carried
+ * @property {number} tokens  the prompt it carried, as its provider counted it (0: no count of it all)
  * @property {number} [reply]  the tokens its reply wrote, its thinking among them: a fork copies the reply after the prompt
  * @property {SentNames} [names]  the MCP tools it declares, each by the name it declares it under
  */
