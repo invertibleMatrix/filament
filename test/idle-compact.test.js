@@ -61,18 +61,13 @@ describe("the timer", () => {
     assert.deepEqual(r.made, ["c"]);
     await r.clock.move(120 * MIN);
     assert.deepEqual([r.made, r.idle.pending()], [["c"], 0], "one for each idle spell");
-    r.idle.began("c");
     rest();
     await r.clock.move(55 * MIN);
     assert.deepEqual(r.made, ["c", "c"]);
   });
 
-  test("a turn that begins drops it; a cache read since is waited for; one gone or not worth it is left", async () => {
+  test("a cache read since is waited for; one gone or not worth it is left", async () => {
     const r = rig(() => ({ leftMs: 40 * MIN }));
-    r.idle.ended("c");
-    r.idle.began("c");
-    await r.clock.move(60 * MIN);
-    assert.equal(r.idle.pending(), 0);
     r.idle.ended("c");
     await r.clock.move(55 * MIN);
     assert.deepEqual([r.made, r.idle.pending()], [[], 1], "set again for the cache as it stands");
@@ -110,6 +105,9 @@ describe("through the app", () => {
   /** @type {Awaited<ReturnType<typeof fakeUpstream>>} */
   let up;
   let root = "";
+  /** What the provider says it cached, and how it answers a summary. */
+  let cached = /** @type {any} */ ({ ephemeral_1h_input_tokens: 120_000 });
+  let summary = "THE CHAT, IN SHORT. ".repeat(20);
   const clock = heldClock();
   const calls = () => (existsSync(join(root, "calls.jsonl")) ? readFileSync(join(root, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
   before(async () => {
@@ -118,8 +116,8 @@ describe("through the app", () => {
     mkdirSync(cwd);
     up = await fakeUpstream((call) => {
       const asked = JSON.stringify(call.body?.messages?.at(-1) ?? "");
-      const text = /summar/i.test(asked) ? "THE CHAT, IN SHORT. ".repeat(20) : "done";
-      return anthropicReply(text, { model: call.body?.model, usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 120_000, cache_creation: { ephemeral_1h_input_tokens: 120_000 } } });
+      const text = /summar/i.test(asked) ? summary : "done";
+      return anthropicReply(text, { model: call.body?.model, usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 120_000, cache_creation: cached } });
     });
     shim = await startApp({
       overrides: { wakeClock: clock },
@@ -189,10 +187,16 @@ describe("through the app", () => {
     assert.equal(calls().length, before, "no agent was asked anything");
   });
 
-  test("Filament's own agent writes the summary from its warm cache", async () => {
+  /** A chat of Filament's own agent, two turns long. */
+  const ownChat = async () => {
     const id = await open("claude-sonnet-5-6", { model: { cacheTtl: "1h" } });
     await send(id, `one ${"words ".repeat(400)}`);
     await send(id, `two ${"words ".repeat(400)}`);
+    return id;
+  };
+
+  test("Filament's own agent writes the summary from its warm cache", async () => {
+    const id = await ownChat();
     const sent = up.received.length;
     await clock.move(55 * MIN);
     await until(() => made(id).length === 1, "the idle compaction");
@@ -201,5 +205,43 @@ describe("through the app", () => {
     assert.equal(up.received.length, sent + 1, "one call");
     assert.match(JSON.stringify(ask.body.messages), /one words/, "a fork of the chat's own request");
     assert.ok(ask.body.messages.length >= 4, "its turns as they were sent");
+  });
+
+  // (fails before: yes — the whole chat was sent again, uncached, for a summary nobody asked for)
+  test("a summary its warm cache did not give is asked no other way", async () => {
+    const id = await ownChat();
+    const sent = up.received.length;
+    summary = "";
+    try {
+      await clock.move(55 * MIN);
+      await until(() => up.received.length > sent, "the fork");
+      await new Promise((r) => setTimeout(r, 300));
+    } finally {
+      summary = "THE CHAT, IN SHORT. ".repeat(20);
+    }
+    assert.equal(up.received.length, sent + 1, "one call");
+    assert.deepEqual(made(id), []);
+  });
+
+  // (fails before: yes — a 30-minute cache was compacted after 25 minutes, another machine's sub-agent as a chat)
+  test("left as it is: a cache of half an hour, and a sub-agent another machine sent", async () => {
+    cached = { ttl_30m_tokens: 120_000 };
+    const short = await ownChat().finally(() => (cached = { ephemeral_1h_input_tokens: 120_000 }));
+    const worker = await ownChat();
+    archive().mergeMeta(worker, { agentWorker: true });
+    const sent = up.received.length;
+    for (let i = 0; i < 6; i++) await clock.move(10 * MIN);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual([made(short), made(worker), up.received.length], [[], [], sent]);
+  });
+
+  // (fails before: yes — the command's end set the timer again, past the cache's end)
+  test("a command Filament answers itself, sent while the chat rests, moves nothing", async () => {
+    const id = await agentChat(IDLE_COMPACT_MIN_TOKENS + 50_000);
+    await clock.move(30 * MIN);
+    await send(id, "/help");
+    await clock.move(25 * MIN);
+    await until(() => made(id).length === 1, "the idle compaction");
+    assert.equal(made(id)[0][1], "idle");
   });
 });

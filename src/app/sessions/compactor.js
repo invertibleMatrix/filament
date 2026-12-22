@@ -861,10 +861,11 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
    * (compaction.js `readTurn`) from the start. `job` names the compaction each call is part of, and `onStep` hears where it is (§5.1
    * item 3). `pointer`: the lead is a pointer's line (compaction.js `isPointer`), which no summary follows.
    * @param {{ chain: any, list: any[], lead: string | null, whole: boolean, writer: Writer, window?: number | null, signal?: AbortSignal | null,
-   *   folded?: boolean, job?: string | null, onStep?: StepSink | null, transfer?: boolean, live?: LiveSummary | null, inTurn?: boolean, pointer?: boolean }} o
+   *   folded?: boolean, job?: string | null, onStep?: StepSink | null, transfer?: boolean, forkOnly?: boolean, live?: LiveSummary | null, inTurn?: boolean, pointer?: boolean }} o
+   *   `forkOnly`: written from the warm cache in one call, or not at all
    * @returns {Promise<{ text: string, how: "fork" | "call" | "slices", model: string, calls?: number, folded?: true, slicedBecause?: string }>}
    */
-  async function callWriter({ chain, list, lead, whole, writer, window = null, signal = null, folded = false, job = null, onStep = null, transfer = false, live = null, inTurn = !!live, pointer = false }) {
+  async function callWriter({ chain, list, lead, whole, writer, window = null, signal = null, folded = false, job = null, onStep = null, transfer = false, forkOnly = false, live = null, inTurn = !!live, pointer = false }) {
     const cfg = config.get();
     if (writer.fork && whole && live) {
       onStep?.({ message: `a fork of the running turn writes the earlier turns' summary (${writer.model})` });
@@ -883,16 +884,17 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
       onStep?.({ message: `a fork of the session's own request writes the summary (${writer.model})` });
       const f = await subagents.forkCall(chain.id, FORK_SUMMARY_INSTRUCTION, {
         model: writer.model, signal, endsWith: last?.final ? textOfMessage(last.final) : null,
-        window: Number(window) || 0, minTokens: FORK_MIN_TOKENS, stream: true, textOnly: true, forkFor: "compaction", retry: !transfer, job, ...(inTurn ? { idleMs: summaryIdleMs(speedOf?.(writer.model)) } : {}),
+        window: Number(window) || 0, minTokens: FORK_MIN_TOKENS, stream: true, textOnly: true, forkFor: "compaction", retry: !transfer && !forkOnly, job, ...(inTurn ? { idleMs: summaryIdleMs(speedOf?.(writer.model)) } : {}),
       });
       const text = f?.ok ? summaryOfReply(f.text) : "";
       if (text) return { text, how: "fork", model: writer.model };
       // A stop, or Send without it, ended the fork: nothing more is called, and no failure is logged of it.
       if (signal?.aborted) throw new Error("the summary's call was stopped");
       // Null means no fork was possible. Any result means the call already went out.
-      if (transfer && f) throw new Error(f.ok ? "the fork returned no summary" : f.error);
+      if ((transfer || forkOnly) && f) throw new Error(f.ok ? "the fork returned no summary" : f.error);
       if (f && !f.ok) log("warn", `sessions: ${chain.id} compaction fork failed (${f.error}); summarizing the transcript instead`);
     }
+    if (forkOnly) throw new Error("its cache was no longer there to write from");
     const r = readingFor(cfg, writer.model, summaryReadings(lead, list, folded));
     const folds = !folded && r.reads !== "whole";
     const as = folds ? { folded: /** @type {const} */ (true) } : {};
@@ -960,6 +962,9 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
     // What the folder holds, read while the summary is written: the block after it says it.
     const reading = stillOpen?.refresh?.(chain.id) ?? null;
     const { plan: p, work } = await weigh({ chain, doc, turns, compactions, sessionModel, window, measure, root, held, live, sealed: !!self?.sealed });
+    // Nobody asked for an idle chat's compaction: Filament's own agent writes it from its warm cache, or it isn't made.
+    const forkOnly = trigger === "idle" && !self;
+    if (forkOnly && !work.writer?.fork) return { ok: false, method: "summary", status: 409, error: "no warm cache to write the summary from" };
     const asked = self ? "summary" : method || p.method;
     if (!COMPACTION_METHODS.includes(asked)) return { ok: false, method: null, status: 400, error: `"${asked}" is not a compaction method` };
     let m = /** @type {Method} */ (asked);
@@ -1048,14 +1053,14 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
       onStep = (s) => report?.({ ...s, message: `${start.message} ${s.message}` });
     }
     const began = now();
-    const readWith = (/** @type {Writer} */ by) => callWriter({ chain, list, lead: work.lead, whole: true, writer: by, window: p.window, signal: writing, folded: work.folded, job, onStep, transfer: !!transfer, live, inTurn, pointer: isPointer(work.head) });
+    const readWith = (/** @type {Writer} */ by) => callWriter({ chain, list, lead: work.lead, whole: true, writer: by, window: p.window, signal: writing, folded: work.folded, job, onStep, transfer: !!transfer, forkOnly, live, inTurn, pointer: isPointer(work.head) });
     try {
       if (self) onStep?.({ message: `${self.model} writes the summary of its own session` });
       const first = self ? selfSummary(self, writing) : readWith(/** @type {Writer} */ (writer));
       // With no turn since the pointer the holding session has, no other writer has anything to stand for.
       w = await first.catch(e => afterSummaryRefusal(e, {
         cfg: config.get(), doc, memory, model: self?.model || /** @type {Writer} */ (writer).model,
-        signal: writing, pinned: selfOnly || !!transfer || (work.holds && !list.length), costOfRequest, declinedWriters: decisions(chain.id).all(),
+        signal: writing, pinned: selfOnly || forkOnly || !!transfer || (work.holds && !list.length), costOfRequest, declinedWriters: decisions(chain.id).all(),
       }, model => readWith({ model, fork: false, why: "after refusal", cost: null, listCost: null })));
       if (w.refusal) {
         failedCall.refusal = w.refusal;
@@ -1071,7 +1076,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
       }
       const failed = `${who} failed: ${String(e.message || e).slice(0, 200)}`;
       log("warn", `sessions: ${chain.id} compaction of turns ${work.start.fromTurn}–${work.toTurn} failed: ${e.message}`);
-      const fold = fallback || (failedCall.refusal && !selfOnly && !transfer);
+      const fold = fallback || (failedCall.refusal && !selfOnly && !forkOnly && !transfer);
       return (fold && (await foldInstead(` (${failed}, so folding made the room; it calls no model)`))) || { ok: false, method: m, status: 502, error: failed, ...failedCall };
     }
     // Over a pointer, the summary stands for the turns from its cut on, and keeps what the pointer stood for (A11) — but

@@ -1226,8 +1226,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    */
   const idleTurnEnded = (chainId, live, mine) =>
     idleStep(chainId, () => {
+      // A command Filament answered itself read no cache: the chat rests since the turn before it.
       const kept = subagents?.cacheOf?.(chainId);
-      idleRoom.ended(chainId, kept?.state === "warm" ? kept.leftMs : 0);
+      if (!mine.at(-1)?.meta?.command) idleRoom.ended(chainId, kept?.state === "warm" ? kept.leftMs : 0);
       if (!idleWake) return;
       const chain = endReadOf(chainId);
       if (!chain || live.cancel.signal.aborted || mine.at(-1)?.meta?.stopped || pausedNow(chain) || stoppedSince(chain)) return void idleWake.cancel(chainId);
@@ -5034,7 +5035,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       }
       stretchStep(chain.id, "begun", () => stretches.began(chain.id, { woken: who.woken }));
       // Any turn drops the idle wake (idle-wake.js); its back-off goes on only where Filament's check-in alone woke it.
-      idleRoom.began(chain.id);
       idleStep(chain.id, () => idleWake?.began(chain.id, { idle: shellsCame === "idle" }));
       // Room being made for the chat outside a turn — a summary or a fold on request (Compact, /autofit, a switch's
       // handoff), or the agent compacting its own session (HarnessV3-ACP AC5-5), whose session this turn goes to —: the
@@ -8413,7 +8413,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       memory.assertPrivacy(chain.id);
       // Its agent's own task woke it: the chat's work stretch goes on with it where one is kept.
       stretchStep(chain.id, "begun", () => stretches.began(chain.id, { woken: true }));
-      idleRoom.began(chain.id);
       idleStep(chain.id, () => idleWake?.began(chain.id));
       const body = { model, stream: true, messages: [{ role: "user", content: [{ type: "text", text: ownTurnText(agent, tasks) }] }] };
       const place = await ownPlace(chain, body.messages[0], model);
@@ -9819,13 +9818,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * A resting chat as its cache nears its end (idle-compact.js): what is left of that cache, and the coding agent's own
    * way to make room from it. Null where there is nothing to save, or something else has the chat: Settings ›
    * Experimental › Compact idle chats off, a turn, a question or a come-back due while the cache is warm, another model
-   * picked since, little held, or only Filament's copy to compact, which reads no cache.
+   * picked since, little held, a cache shorter than an hour, only Filament's copy to compact, which reads no cache, or
+   * another machine's sub-agent.
    * @param {string} chainId @returns {{ leftMs: number, way: "own" | "self" | null } | null}
    */
   function idleRoomOf(chainId) {
     const cfg = config.get();
     const chain = cfg.experimental?.idleCompaction === true ? archive().getChain(chainId) : null;
-    if (!chain?.meta?.native || chain.kind === "team" || notByItself(chain) || heldByOther(chain) || compacting.has(chain.id) || askingNow(chain.id)) return null;
+    if (!chain?.meta?.native || chain.meta.agentWorker || chain.kind === "team" || notByItself(chain) || heldByOther(chain) || compacting.has(chain.id) || askingNow(chain.id)) return null;
     const settings = settingsOf(chain.id);
     const eff = settings.effective;
     const name = String(eff.model?.name || chain.model || "").trim();
@@ -9840,7 +9840,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const up = agentSessionOf(cfg, inner);
     if (!up) {
       const kept = subagents?.cacheOf?.(chain.id);
-      return kept?.state === "warm" && sameRouteModel(cfg, kept.model, inner) && worth(kept.leftMs, kept.tokens) ? { leftMs: kept.leftMs, way: null } : null;
+      return kept?.state === "warm" && kept.forkable && kept.ttlMs >= AGENT_CACHE_MS && sameRouteModel(cfg, kept.model, inner) && worth(kept.leftMs, kept.tokens) ? { leftMs: kept.leftMs, way: null } : null;
     }
     const facts = last.meta?.facts;
     if (facts?.upstream !== up || !ranOn(cfg, up, name)(String(facts.model || ""))) return null;

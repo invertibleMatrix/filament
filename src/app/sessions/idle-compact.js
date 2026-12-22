@@ -1,9 +1,9 @@
 // @ts-check
 // Idle compaction (Settings › Experimental, the owner's of 12-19): a chat left idle is compacted once, five minutes
 // before its hour-long cache ends, so the summary reads that cache at its low price and the next message writes a short
-// conversation in place of all the chat held. One timer per resting chat, set as its turn ends and dropped as any turn
-// begins, so an idle spell has one compaction at most. Whether there is anything to save is judged as the time comes
-// (`weigh`, sessions/service.js). No timer outlives Filament: a restart lets go of the request a summary would fork.
+// conversation in place of all the chat held. One timer per chat, set anew as each turn ends, so an idle spell has one
+// compaction at most. Whether there is anything to save, a turn running among it, is judged as the time comes (`weigh`,
+// sessions/service.js). No timer outlives Filament: a restart lets go of the request a summary would fork.
 import { SYSTEM_WAKE_CLOCK } from "../../adapters/tools/wake-clock.js";
 import { AGENT_CACHE_MS } from "./cache-clock.js";
 
@@ -51,8 +51,6 @@ export function createIdleCompactor({ weigh, compact, clock = SYSTEM_WAKE_CLOCK,
   return {
     /** A turn of the chat's ended. @param {string} chat @param {number} [leftMs]  what is left of a cache it is known to have */
     ended: (chat, leftMs = 0) => arm(chat, leftMs > IDLE_COMPACT_LEAD_MS ? leftMs : AGENT_CACHE_MS),
-    /** @param {string} chat */
-    began: drop,
     pending: () => timers.size,
     dispose() {
       for (const chat of [...timers.keys()]) drop(chat);
