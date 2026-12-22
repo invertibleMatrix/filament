@@ -2622,6 +2622,7 @@ export function createSidebar(host, cb, rail = null) {
       ...(s.threadOf ? { detach: () => void detachThread(s) } : {}),
       child: { why: childProblem(state.sessions || [], s), run: () => newChildThread(s, (id) => childMade(s, id)) },
       moves: moves.items(s),
+      moveTo: moves.toFolder(s),
       remove: () => void deleteChat(s),
     };
   }

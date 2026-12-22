@@ -5025,7 +5025,9 @@ turn ends, and the work fold says the same ("in filament-wt"). A command with no
 which keeps its folder from call to call, leaves the chip as it was. A press on the chip opens its card: where the
 chat works (its path, whose worktree it is, its branch, how far from its base, what is uncommitted, or why git could
 not read it), where the agent works now, and where else its agents wrote, with **Open Changes** and **Move to a
-worktree…**; it opens above the chip. A long branch name is cut short, and the chip's tooltip says it whole; where the
+worktree…**; it opens above the chip. When one of those places is another project, **Move this chat here…** beside it
+opens Move to project's preview on that folder: helpers' worktrees, checks, Changes and memory follow the chat's folder,
+so a chat whose real work is elsewhere is better moved there. A long branch name is cut short, and the chip's tooltip says it whole; where the
 box is narrow, the chip lets `↑2 ↓1` go. In
 the sidebar, a chat that works anywhere but a repository's main folder carries one quiet line under its title,
 `⑂ filament-agent`. Where that folder holds work not on main yet — commits its branch has that main lacks, files
@@ -5931,7 +5933,10 @@ overloads as the compiler does, and tells a name from the same word in a comment
 so it runs in every mode, read only too, and every agent of the loop has it — a lead's and a sub-agent's as well. A
 coding agent in a chat of Filament's (Claude Code, Codex, Cursor, any agent over ACP) has it too, among Filament's tools,
 asked of in the folder it works in and judged by the same rules; switched off, a call says so. Its card's title is the
-ask — *Definition*, *References*, *Problems* — with the name and its place.
+ask — *Definition*, *References*, *Problems* — with the name and its place. For a file of another project, your chat's
+agents ask a server of that project's repository, and places come back with their whole path. A language server runs a
+project's own code, so it starts there in Full access, or in a folder you added under **Folders it may also read**. A
+sub-agent in its own worktree keeps to that worktree.
 
 **Which server.** Filament bundles none: it uses the ones installed on this computer — `typescript-language-server`
 for TypeScript and JavaScript, `pyright-langserver` or `pylsp` for Python, `gopls`, `rust-analyzer`, `clangd` — and a

@@ -7,10 +7,12 @@
 // runs in every mode, and it is always offered, a server or none: for a file no server serves it says why, and to use
 // grep and read. A file is asked of as it is on disk, inside the working folder; places are said as read numbers them,
 // 1-based, by their path relative to the folder with their line's text — one outside it by its whole path alone. The
+// person's own agents ask of a file in another project too, by the server of its repository (`homeOf`). The
 // same servers list the project's names for the message box's `@#` (`projectSymbols`).
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
-import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { placeOf as repositoryOf } from "../../adapters/git/snapshot.js";
 import { LSP_FILE_BYTES, languageOf, pathOfUri } from "../../adapters/lsp/client.js";
 import { serverFor } from "../../adapters/lsp/servers.js";
 import { HandError, resolveInside } from "../../adapters/tools/fs-fence.js";
@@ -262,40 +264,75 @@ const untilStopped = (asking, signal) => {
   });
 };
 
+/** Whether `p` is `base` or in it. @param {string} base @param {string} p */
+const isIn = (base, p) => {
+  const r = relative(base, p);
+  return r !== ".." && !r.startsWith(`..${sep}`) && !isAbsolute(r);
+};
+/**
+ * The file asked of, and the folder its language server works in: the working folder, or for a file outside it its
+ * repository (its own folder where none holds it). A language server runs the project's own code, so outside the working
+ * folder one starts in the folders added to the chat alone, or anywhere in Full access.
+ * @param {string} root @param {string} path
+ * @param {{ theirs: boolean, beside: { folders: readonly string[], anywhere: boolean } | null }} o
+ * @returns {Promise<{ abs: string, home: string }>}
+ */
+async function homeOf(root, path, { theirs, beside }) {
+  try {
+    return { abs: resolveInside(root, path, { theirs }), home: root };
+  } catch (/** @type {any} */ e) {
+    if (!beside || !existsSync(root)) throw e;
+  }
+  let abs = resolveInside(root, path, { fenced: false });
+  try {
+    abs = realpathSync.native(abs);
+  } catch {
+    throw new HandError(`${path} is no file`);
+  }
+  const added = beside.folders.find((f) => isIn(f, abs));
+  if (!added && !beside.anywhere)
+    throw new HandError(`${path} is outside the working folder, and a language server runs the project's own code: it starts there in Full access, or once the folder is added in Settings › Permissions. Use grep and read for this file.`);
+  const top = (await repositoryOf(abs)).place;
+  const repo = top ? resolve(top) : null;
+  return { abs, home: added ? (repo && isIn(added, repo) ? repo : added) : (repo ?? dirname(abs)) };
+}
+
 /**
  * Ask the language server that serves a file, as the agent's `lsp` call says: the answer in words, or why there is
- * none — no server for such files, or the server's problem. Every path is held inside `root`.
+ * none — no server for such files, or the server's problem. Every path is held inside `root`, but where `beside` says.
  * @param {any} input
  * @param {{ root: string, servers: readonly import("../../adapters/lsp/servers.js").LspEntry[],
  *   pool: { server: (spec: import("../../adapters/lsp/client.js").LspSpec, root: string) => Promise<import("../../adapters/lsp/pool.js").LspAsk> },
- *   signal?: AbortSignal | null, waitMs?: number, found?: (spec: import("../../adapters/lsp/client.js").LspSpec) => boolean, theirs?: boolean }} o
+ *   signal?: AbortSignal | null, waitMs?: number, found?: (spec: import("../../adapters/lsp/client.js").LspSpec) => boolean, theirs?: boolean,
+ *   beside?: { folders: readonly string[], anywhere: boolean } | null }} o
  *   `servers`: the chat's (`languageServers`); `waitMs`: how long diagnostics waits for the server's word; `found`:
  *   whether a server's program is installed (servers.js `installed` where unsaid); `theirs`: the call is for another
  *   machine's agents where their read keeps out of a repository's own .git and a credentials folder (fs-fence.js
- *   `keptFromAgents`): a file there is refused as their read refuses it, and a place there is left out of an answer
+ *   `keptFromAgents`): a file there is refused as their read refuses it, and a place there is left out of an answer;
+ *   `beside`: where a file outside `root` may be asked of (`homeOf`), null for a worker in its own copy and for `theirs`
  * @returns {Promise<string>}
  */
-export async function runLsp(input, { root, servers, pool, signal = null, waitMs = LSP_DIAGNOSTICS_WAIT_MS, found, theirs = false }) {
+export async function runLsp(input, { root, servers, pool, signal = null, waitMs = LSP_DIAGNOSTICS_WAIT_MS, found, theirs = false, beside = null }) {
   const action = String(input?.action ?? "").trim().toLowerCase();
   if (!LSP_ACTIONS.includes(action)) throw new HandError(`action must be one of: ${LSP_ACTIONS.join(", ")}`);
   const path = typeof input?.path === "string" ? input.path.trim() : "";
   if (!path) throw new HandError(action === "workspace_symbols" ? "workspace_symbols needs path: any file of the language the names are in, which picks its language server" : `${action} needs path: the file`);
   const query = typeof input?.query === "string" ? input.query.trim() : "";
   if (action === "workspace_symbols" && !query) throw new HandError("workspace_symbols needs query: the name, or a part of it");
-  const abs = resolveInside(root, path, { theirs });
+  const { abs, home } = await homeOf(root, path, { theirs, beside: theirs ? null : beside });
   let size = 0;
   try {
     const st = statSync(abs);
     if (!st.isFile()) throw new Error("no file");
     size = st.size;
   } catch {
-    throw new HandError(`${path} is no file in the working folder`);
+    throw new HandError(`${path} is no file${home === root ? " in the working folder" : ""}`);
   }
   if (size > LSP_FILE_BYTES) throw new HandError(`${path} is ${Math.round(size / 1024)} KB, past the ${LSP_FILE_BYTES / 1024 / 1024} MB a language server is given`);
   const place = AT_A_PLACE.has(action) ? placeOf(input, action, readFileSync(abs, "utf8"), path) : null;
-  const pick = serverFor(abs, servers, { root, ...(found ? { found } : {}) });
+  const pick = serverFor(abs, servers, { root: home, ...(found ? { found } : {}) });
   if (!pick.server) return `(no matches) ${pick.said} Use grep and read for this file.`;
-  const held = await untilStopped(pool.server(pick.server.spec, root), signal);
+  const held = await untilStopped(pool.server(pick.server.spec, home), signal);
   if (!held) throw new Error(`stopped while language server ${pick.server.spec.name} started`);
   if (!held.server) throw new Error(`${held.problem}. Use grep and read meanwhile.`);
   const s = held.server;
@@ -304,9 +341,10 @@ export async function runLsp(input, { root, servers, pool, signal = null, waitMs
     if (ask.capability && !s.capabilities?.[ask.capability]) return `(no matches) Language server ${s.name} does not answer ${action}. Use grep and read for it.`;
     // The server works in the folder as its first ask named it, another spelling of this one where a link led there:
     // the file is named to it in its own.
-    const file = join(s.root, relative(resolve(root), abs));
-    /** A place as the agent reads it: its path relative to the folder — in any case on Windows, as servers spell drives as they like — else whole. @param {string} p */
+    const file = join(s.root, relative(resolve(home), abs));
+    /** A place as the agent reads it: its path relative to the working folder — in any case on Windows, as servers spell drives as they like — else whole. @param {string} p */
     const shown = (p) => {
+      if (home !== root) return p;
       const r = relative(s.root, p);
       return r && !r.startsWith("..") && !isAbsolute(r) ? r.split(sep).join("/") : p;
     };

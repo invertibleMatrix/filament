@@ -116,7 +116,8 @@ none.
 
 `lsp` uses the servers installed here (typescript-language-server, pyright or pylsp, gopls, rust-analyzer, clangd), a
 plugin's, or the person's own (`lsp.servers`); Settings › Language servers lists them with switches. After a write or
-an edit, up to 20 errors join the result.
+an edit, up to 20 errors join the result. For a file of another project a server starts in that project's repository, in
+Full access or for a folder added under *Folders it may also read*; a sub-agent in its own worktree asks only there.
 
 ## Connectors
 

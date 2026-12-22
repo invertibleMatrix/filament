@@ -74,6 +74,40 @@ test("the header asks again for the chat's place, and for the place the agent wo
   }
 });
 
+// (fails before: yes — a chat whose agent worked in another project had no way there but the chat menu's list)
+test("the place card offers to move the chat to another project its agents work in, never to its own worktree or a folder inside its own", async () => {
+  const doc = stubDocument();
+  try {
+    const place = (/** @type {string} */ at, more = {}) => ({ ok: true, cwd: at, place: at, main: at, branch: "main", worktree: false, ...more });
+    serve = (u) => (!u.startsWith("/api/git/place?") ? null : u.includes("other")
+      ? place("D:/other")
+      : { ...place("C:/work"), also: [place("D:/far"), place("D:/work-fix", { main: "C:/work", worktree: true }), place("C:/work/client"), { ok: false, cwd: "D:/gone", error: "the folder is gone" }] });
+    const noop = () => {};
+    const moved = /** @type {string[]} */ ([]);
+    /** @type {any} */
+    let acts = { moveTo: (/** @type {string} */ at) => void moved.push(at) };
+    const hd = /** @type {any} */ (createHeader(/** @type {any} */ ({ onFork: noop, onReload: noop, onRenamed: noop, onArchived: noop, onToast: noop, getChat: () => null, listActs: () => acts })));
+    hd.folderIn.dispatchEvent = () => true;
+    hd.setChat({ id: "c1", chainId: "s1", cwd: "C:/work", turns: [] });
+    await hd.refreshGit();
+    hd.setNow({ place: "D:/other", home: false });
+    const offered = async () => {
+      hd.place.querySelector(".place-chip").click();
+      await tick();
+      await tick();
+      return [...doc.document.body.querySelectorAll(".place-move")].map((/** @type {any} */ b) => b.querySelector("button"));
+    };
+    const buttons = await offered();
+    assert.deepEqual(buttons.map((b) => b.textContent), ["Move this chat here…", "Move this chat here…"]);
+    buttons.forEach((b) => b.click());
+    assert.deepEqual(moved, ["D:/other", "D:/far"]);
+    acts = { moveTo: null };
+    assert.deepEqual((await offered()).length, 0, "none for a chat no move takes");
+  } finally {
+    doc.restore();
+  }
+});
+
 // (fails before: yes — the review of 11-02: the header's ask again took the read on its way, begun before the move, and
 // drew its answer — the move's was never asked for)
 test("a move heard while the header's read is on its way: read again, and the newer answer stands", async () => {

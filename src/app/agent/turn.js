@@ -2267,7 +2267,7 @@ export function createAgentLoopTurn(deps) {
       if (name === LSP) {
         const clean = redact || ((/** @type {string} */ t) => t);
         try {
-          return capResult(name, clean(await runLsp(input, { root: r, servers: lspServers, pool: lspPool, signal: signal || null, theirs: fenced && modeNow() !== "auto" })));
+          return capResult(name, clean(await runLsp(input, { root: r, servers: lspServers, pool: lspPool, signal: signal || null, theirs: fenced && modeNow() !== "auto", beside: fenced || host?.workdir ? null : { folders: added.folders, anywhere: readsNow() === "auto" } })));
         } catch (/** @type {any} */ e) {
           if (redact && e instanceof Error) e.message = redact(e.message);
           throw e;

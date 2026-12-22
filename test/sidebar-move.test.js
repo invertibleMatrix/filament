@@ -194,6 +194,17 @@ for (const path of ["C:\\Users\\owner\\Fresh", "/Users/owner/Fresh"]) {
   });
 }
 
+// (fails before: yes)
+test("the place card's move opens the preview on the folder its agents work in", async t => {
+  const { sb, item, calls } = await bar(t);
+  const moveTo = sb.listActs("c1")?.moveTo;
+  assert.ok(moveTo);
+  moveTo("D:/elsewhere");
+  await until(() => calls.length === 1, "the folder's preview");
+  assert.deepEqual(calls[0], { folder: "D:/elsewhere", preview: true });
+  item("Cancel").click();
+});
+
 test("a chat with no other listed projects can choose a new folder and confirm the same preview", async t => {
   const { row, item, calls, projects, sb, moved } = await bar(t);
   projects.splice(1);

@@ -593,8 +593,8 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .place-card .place-sec + .place-sec { border-top: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent); padding-top: 10px; }
 .place-sec-label { font-size: var(--text-ui-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-foreground-subtlest); }
 .place-acts { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent); padding-top: 10px; }
-.place-acts button { display: inline-flex; align-items: center; gap: 6px; }
-.place-acts svg { width: 14px; height: 14px; }
+.place-acts button, .place-move button { display: inline-flex; align-items: center; gap: 6px; }
+.place-acts svg, .place-move svg { width: 14px; height: 14px; }
 /* The last turn's `+N −N`: a press opens Changes on it. */
 .c-diff { flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 6px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--text-ui-sm); font-weight: 600; cursor: pointer; }
 .c-diff:hover { background: var(--color-hover); }

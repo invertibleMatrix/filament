@@ -150,21 +150,20 @@ run inside the draft.
 - From a terminal: `filament chats archive <id>` is Only this chat and says how many threads stay, `--threads` Archive
   all; `filament chats unarchive <id>` names the threads back and each folder git did not make again
   (`foldersNotMade` in `--json`), `filament chats detach <id>` detaches a thread.
-  `filament threads <chat>` lists a chat's threads and its lead; threads whole: skill **filament-threads**.
+  `filament threads <chat>` lists a chat's threads and its lead (skill **filament-threads**).
 
 ## The composer and its commands
 
-- Tags in the box: `@file` (fuzzy), `@file#L10-40`, `@#symbol` (through a language server), a past chat by `@`/`#`
+- In the box: `@file` (fuzzy), `@file#L10-40`, `@#symbol` (through a language server), a past chat by `@`/`#`
   (`[title](chat:<id>)`), `$skill`.
-- `/status` (where the model goes, spend, health, agent, mode, effort, context and Codex speed requests where known),
+- `/status` (the model's route, spend, health, agent, mode, effort, context, Codex speed),
   `/cost`, `/help`.
 - `/goal <text>` proposes a slice. Check **Full goal instructions** (`/goal status`). `/goal accept` authorizes
   only that slice under the original restrictions. `/goal slice <text>` drops the old first step.
   Rounds pause on `[goal: done]`, `[goal: blocked: …]`, Stop, your message, `/goal hold`, 20 rounds or 2 hours.
   `/goal go` resumes. `/goal done` or `/goal abandon` closes.
 - `/subagent <task>` (`model=`, `may=`, `start=ask|job|review|catchup`, `as=<tag>`…), `/subagent list|stop|apply <id>`;
-  `/btw <question>` asks a read-only fork of this chat on the same model and effort. Quote its answer from the card or open Agents.
-  If the fork is unavailable the draft comes back. CLI: `filament chat --chat <id> "/btw <question>"`.
+  `/btw <question>` asks a read-only fork of this chat, same model and effort. Its answer: the card, and Agents. CLI: `filament chat --chat <id> "/btw <question>"`.
 - `filament chats changes <id> [turn] --json` lists paths. Commands are inferred. Undo skips uncertain
   (`during`) and newer edits. `filament chats tools <id> [turn] --json` lists outcomes without inputs or output.
   Both default to the latest turn. Check `busy`.
@@ -189,7 +188,8 @@ run inside the draft.
   Past turns teach the old project. **Undo move…** before sending. See **filament-setup** for `chats move`.
   Exit 4 with `review`? Send that link unchanged for desktop approval. Verify with `chats show <id>`.
 - Hover *folder* for its path. **Open in** offers editors, file manager and Copy path.
-- The branch chip offers **Open Changes** and **Move to a worktree…**.
+- The branch chip offers **Open Changes**, **Move to a worktree…** and, where agents work in another project,
+  **Move this chat here…**: checks, worktrees and memory follow the chat's folder.
 - **Changes** groups edits by repo and writer, including other chats' worktrees and builders' copies.
   **Outputs** lists files agents wrote outside Git.
 - With coordinated repositories, **Apply** covers the builder's changes across them. **Files** › **Show changed

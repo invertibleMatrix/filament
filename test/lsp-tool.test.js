@@ -9,7 +9,7 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -176,6 +176,50 @@ describe("as the files and the call stand", () => {
     writeFileSync(join(dir, "far.js"), "faraway();\n");
     const got = await runLsp({ action: "definition", path: "far.js", line: 1, symbol: "faraway" }, { root: dir, servers: [fakeEntry({ FAKE_LSP_ELSEWHERE: lib })], pool });
     assert.equal(got, `${lib}:1:10:`);
+  });
+
+  // (fails before: yes — every file outside the working folder was refused, though read, grep and glob reach it)
+  test("a file of another project is asked of its own repository's server, its places whole: in Full access, or in a folder added to the chat, and nowhere else", async () => {
+    const dir = folder();
+    const other = folder();
+    execFileSync("git", ["init", "-q"], { cwd: other });
+    const top = realpathSync.native(other);
+    const path = join(other, "src", "util.js");
+    const at = { action: "symbols", path };
+    const asked = (/** @type {any} */ beside, /** @type {any} */ input = at) => runLsp(input, { root: dir, servers: [fakeEntry()], pool: mine, beside });
+    const mine = createLspPool();
+    try {
+      assert.equal(await asked({ folders: [], anywhere: true }), "function helper (line 1)\nfunction other (line 2)");
+      assert.deepEqual(mine.running().map((r) => realpathSync.native(r.root)), [top], "its repository, not the file's folder nor the chat's");
+      assert.equal(await asked({ folders: [], anywhere: true }, { action: "definition", path: join(other, "app.js"), line: 1, symbol: "helper" }), `${join(top, "src", "util.js")}:1:10: function helper() {}`);
+      assert.match(await asked({ folders: [top], anywhere: false }), /^function helper/);
+      assert.equal(await asked({ folders: [top], anywhere: false }, { action: "definition", path: "app.js", line: 1, symbol: "helper" }), "src/util.js:1:10: function helper() {}", "the working folder's as before");
+      await assert.rejects(asked({ folders: [], anywhere: false }), /is outside the working folder, and a language server runs the project's own code: it starts there in Full access, or once the folder is added in Settings › Permissions\./);
+      await assert.rejects(asked(null), /resolves outside the allowed task folder/);
+      await assert.rejects(asked({ folders: [], anywhere: true }, { action: "symbols", path: join(other, "gone.js") }), /gone\.js is no file$/);
+    } finally {
+      await mine.closeAll();
+    }
+  });
+
+  // (fails before: yes — as above)
+  test("outside a repository a server works in the added folder, or in the file's own; an added folder inside a repository stays the limit", async () => {
+    const dir = folder();
+    const plain = realpathSync.native(folder());
+    const path = join(plain, "src", "util.js");
+    const homes = async (/** @type {any} */ beside) => {
+      const mine = createLspPool();
+      try {
+        await runLsp({ action: "symbols", path }, { root: dir, servers: [fakeEntry()], pool: mine, beside });
+        return mine.running().map((r) => realpathSync.native(r.root));
+      } finally {
+        await mine.closeAll();
+      }
+    };
+    assert.deepEqual(await homes({ folders: [plain], anywhere: false }), [plain]);
+    assert.deepEqual(await homes({ folders: [], anywhere: true }), [join(plain, "src")]);
+    execFileSync("git", ["init", "-q"], { cwd: plain });
+    assert.deepEqual(await homes({ folders: [join(plain, "src")], anywhere: false }), [join(plain, "src")]);
   });
 
   // (fails before: a stop waited out the server's start, up to its whole startup time)

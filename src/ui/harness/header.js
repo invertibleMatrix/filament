@@ -298,6 +298,18 @@ export function createHeader(cb) {
     drawStats(p);
   }
 
+  /**
+   * Moving the chat to another project its agents work in, so that its checks, worktrees, Changes and memory are that
+   * one's: none for a worktree of its own repository, nor a folder inside its own.
+   * @param {any} x  the place @param {any} p  the chat's own @param {string} cwd @param {() => void} close
+   */
+  const moveHere = (x, p, cwd, close) => {
+    const moveTo = cb.listActs?.()?.moveTo;
+    const at = String((x?.ok && x.place) || "");
+    if (!moveTo || !at || (p?.ok && x.main && placeKey(x.main) === placeKey(p.main)) || `${placeKey(at)}/`.startsWith(`${placeKey(cwd)}/`)) return null;
+    return h("button", { class: "sm ghost", type: "button", "data-writes": "", title: "The conversation and its tasks move to this project. Files stay where they are.", onclick: () => { close(); moveTo(at); } }, h("span", { html: icon("folder") }), "Move this chat here…");
+  };
+
   /** The card: the chat's folder and branch, where the agent works now, the other places, and what to do from here. */
   async function openPlaceCard() {
     hideCard();
@@ -316,8 +328,8 @@ export function createHeader(cb) {
     if (m.disabled) move.setAttribute("disabled", "");
     /** @type {HTMLElement[]} */
     const parts = [section("Works in", h("div", { class: "ws-path" }, cwd || "no folder yet"), p ? placeRows(p, cwd, false) : null)];
-    if (a) parts.push(section("Now in", q ? placeRows(q, cwd, true) : h("div", { class: "ws-path" }, h("b", {}, placeName(a)), h("span", { class: "ws-sub" }, pathLike(a, cwd)))));
-    if (also.length) parts.push(section("Also wrote in", ...also.map((/** @type {any} */ x) => placeRows(x, cwd, true))));
+    if (a) parts.push(section("Now in", q ? placeRows(q, cwd, true, moveHere(q, p, cwd, () => card.close())) : h("div", { class: "ws-path" }, h("b", {}, placeName(a)), h("span", { class: "ws-sub" }, pathLike(a, cwd)))));
+    if (also.length) parts.push(section("Also wrote in", ...also.map((/** @type {any} */ x) => placeRows(x, cwd, true, moveHere(x, p, cwd, () => card.close())))));
     parts.push(h("div", { class: "place-acts" },
       h("button", { class: "sm ghost", type: "button", onclick: () => { card.close(); cb.onOpenChanges?.(); } }, h("span", { html: icon("fileDiff") }), "Open Changes"),
       move));
@@ -529,10 +541,11 @@ export function createHeader(cb) {
 
   /**
    * One place's rows in a card: its folder (`named`, for another place), whose worktree it is, its branch and how far
-   * from its base, what is uncommitted; or why it could not be read (GWC-55 to GWC-57).
+   * from its base, what is uncommitted; or why it could not be read (GWC-55 to GWC-57); then `act`.
    * @param {any} p  a `/git/place` answer @param {string} like  the chat's folder, for the slashes @param {boolean} named
+   * @param {HTMLElement | null} [act]
    */
-  const placeRows = (p, like, named) => {
+  const placeRows = (p, like, named, act = null) => {
     const where = p.place || p.cwd;
     const row = (/** @type {any[]} */ ...kids) => h("div", { class: "ws-row" }, ...kids);
     return h("div", { class: "ws-place" },
@@ -543,7 +556,8 @@ export function createHeader(cb) {
         h("span", { class: "ws-branch-ic", html: icon("gitBranch") }), branchWords(p),
         aheadWords(p) ? h("span", { class: "ws-ahead" }, aheadWords(p)) : null) : null,
       p.ok ? row(baseWords(p)) : null,
-      p.ok && p.uncommitted ? row(uncommittedWords(p.uncommitted)) : null);
+      p.ok && p.uncommitted ? row(uncommittedWords(p.uncommitted)) : null,
+      act ? h("div", { class: "place-move" }, act) : null);
   };
 
   let gitSeq = 0;

@@ -119,7 +119,7 @@ export function createProjectMoves(o) {
       const back = await post(id, { undo, preview: true });
       const submitted = current();
       if (back.undo !== undo) throw new Error(changed);
-      if (!exactReturn(plan, back)) return open(submitted, undefined, undo, back);
+      if (!exactReturn(plan, back)) return open(submitted, { undo, review: back });
       const result = await post(id, { undo });
       finish(result, submitted, back);
     } catch (/** @type {any} */ e) {
@@ -130,10 +130,11 @@ export function createProjectMoves(o) {
   }
 
   /**
-   * @param {any} s @param {string | undefined} [target] @param {string} [undo] @param {any} [review]
-   * @param {any} [lead]  the chat it becomes a thread of, in `target`, its project
+   * @param {any} s
+   * @param {{ target?: string, undo?: string, review?: any, lead?: any, at?: string }} [o]
+   *   `lead`: the chat it becomes a thread of, in `target`, its project; `at`: the folder it starts with
    */
-  function open(s, target, undo, review, lead) {
+  function open(s, { target, undo, review: planned, lead, at = "" } = {}) {
     const id = String(s.id);
     const here = () => {
       const live = o.session(id);
@@ -142,7 +143,7 @@ export function createProjectMoves(o) {
     if (!here()) return toast(changed, "err");
     const choices = moveChoices(s, o.spaces());
     if (!undo && target !== undefined && !choices.some((p) => p.id === target)) return toast(changed, "err");
-    let folder = "", closed = false;
+    let folder = at, closed = false;
     const dirs = h("div", { class: "browse-dirs hidden" });
     const select = h("select", { class: "set-select", "aria-label": "Destination project", onchange: () => {
       folder = "";
@@ -233,7 +234,7 @@ export function createProjectMoves(o) {
       sheet.close(true);
       finish(result, submitted, ready.plan);
     }
-    void preview(review);
+    void preview(planned);
   }
 
   /** A queued move taken back, or the word that one was called off let go. @param {any} s */
@@ -255,11 +256,11 @@ export function createProjectMoves(o) {
       ...(queued ? [{ label: `Cancel move${where(queued)}`, icon: "undo", desc: queued.why ? `Waiting: ${queued.why}` : "It moves when this turn finishes.", onClick: () => void cancel(s) }] : []),
       { label: "Move to project…", icon: "folder", ...(off ? { desc: `The move${where(off)} was called off. ${off.why || ""}`.trim() } : {}), onClick: () => open(s) },
     ]);
-    if (s.projectMove) list.push({ label: "Undo move…", icon: "undo", onClick: () => open(s, undefined, s.projectMove) });
+    if (s.projectMove) list.push({ label: "Undo move…", icon: "undo", onClick: () => open(s, { undo: s.projectMove }) });
     else if (s.previousProject) {
       list.push({ label: "Undo move", icon: "undo", disabled: true, desc: s.undoChanged ? "The chat, settings or memories changed." : "This chat has a new turn." });
       const back = moveChoices(s, o.spaces()).find((p) => p.id === s.previousProject);
-      if (back) list.push({ label: "Move back to " + back.name + "…", icon: "folder", onClick: () => open(s, back.id) });
+      if (back) list.push({ label: "Move back to " + back.name + "…", icon: "folder", onClick: () => open(s, { target: back.id }) });
     }
     return list;
   }
@@ -310,7 +311,7 @@ export function createProjectMoves(o) {
       if (e.type === "drop") {
         const source = drag.source;
         end();
-        open(source, to === "*" ? undefined : to);
+        open(source, to === "*" ? {} : { target: to });
       }
       return;
     }
@@ -374,17 +375,19 @@ export function createProjectMoves(o) {
     if (!eligible(s) || s.project !== from) return toast(changed, "err");
     if (action.startsWith("undo-")) {
       if (!s.projectMove || s.projectMove !== action.slice(5)) return toast(changed, "err");
-      return open(s, undefined, s.projectMove);
+      return open(s, { undo: s.projectMove });
     }
     const target = moveChoices(s, o.spaces()).find((p) => p.outside ? action === "outside" : action === "to-" + p.id);
     if (!target) return toast(changed, "err");
-    open(s, target.id);
+    open(s, { target: target.id });
   }
 
   /**
    * A chat dropped on a chat of another project: this preview, the lead named, moves it there and makes it the thread.
    * @param {any} s @param {any} lead
    */
-  const moveUnder = (s, lead) => open(s, String(lead.project), undefined, undefined, lead);
-  return { row, items, eligible, draggable, review, strip, over, moveUnder, leave: () => highlight(null) };
+  const moveUnder = (s, lead) => open(s, { target: String(lead.project), lead });
+  /** The preview for one folder, where the chat's agents work: null for a chat no move takes. @param {any} s */
+  const toFolder = (s) => (eligible(s) ? (/** @type {string} */ at) => open(s, { at }) : null);
+  return { row, items, eligible, draggable, review, strip, over, moveUnder, toFolder, leave: () => highlight(null) };
 }

@@ -28,6 +28,7 @@ import { WORDS } from "./words.js";
  * @property {{ why: string | null, run: () => void }} [child]  New child thread…: why it makes none here, or null
  * @property {() => void} [loadInto]
  * @property {any[]} [moves]  Move to project… and its Undo (move-project.js `items`)
+ * @property {((folder: string) => void) | null} [moveTo]  its preview for one folder, the place card's; null where no move takes the chat
  * @property {() => void} [worktree]
  * @property {{ can: true | "project" | "make" | "deleted", run: () => void }} [watch]
  * @property {{ n: number, show: () => void }} [hidden]  the agents' cards hidden in the chat (E37)

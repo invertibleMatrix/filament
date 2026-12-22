@@ -2333,6 +2333,8 @@ export function createAcpTurn(deps) {
      * `handsOn`) lets go here of what it heard of the run's stop and Force stop, which are that agent's now.
      */
     const runHeld = new AbortController();
+    /** The chat's mode as it stands now. */
+    const modeOfChat = () => sessionMode({ config, archive: /** @type {any} */ (memory).archive || null, chain: memChain || chainRef || null, sit: mem?.sit, header: modeAsked, devices: deps.devices ?? null, device: agentDevice }).modeNow();
     /**
      * The person's own session hooks (hooks.js, HarnessV2 §5.6) for a harness chat's agent and the sub-agents it sends, as
      * the loop runs them for its own (k8): in the folder the agent works in, each moment's hooks in order, what one says
@@ -2348,7 +2350,7 @@ export function createAcpTurn(deps) {
             turn: mem?.prep?.turnN ?? null,
             signal: AbortSignal.any([stopCtl.signal, clientAbort.signal]),
             redact: redactorOf(mem?.sit?.settings?.privacy?.redact),
-            modeNow: () => sessionMode({ config, archive: /** @type {any} */ (memory).archive || null, chain: memChain || chainRef || null, sit: mem?.sit, header: modeAsked, devices: deps.devices ?? null, device: agentDevice }).modeNow(),
+            modeNow: modeOfChat,
           })
         : null;
     /**
@@ -2567,8 +2569,8 @@ export function createAcpTurn(deps) {
     /**
      * The errors the language server that serves a file finds in it once the agent wrote or edited it with its own tools
      * (k8, MT-05; `AGENT_WRITES`), as the loop asks after its own writes (loop.js `errorsAfter`): the file's diagnostics,
-     * their errors alone, made through the chat's redaction — a file of the folder it works in, where no rule of the
-     * session's refuses the lsp tool's diagnostics or asks first. `wait`: the hook after the call waits ERRORS_WAIT_MS for them at most;
+     * their errors alone, made through the chat's redaction — a file of the folder it works in, or of another project where
+     * its lsp tool may ask of it, where no rule of the session's refuses the lsp tool's diagnostics or asks first. `wait`: the hook after the call waits ERRORS_WAIT_MS for them at most;
      * what the server says after that, or of a call whose end came with no hook after it, goes with the agent's next hook
      * (`errorsLater`). A write of Filament's own tools is no call of the agent's own: its server is asked as it runs.
      * → the words for the hook's answer, `heard` once they reached the agent, `missed` where they did not; null for none.
@@ -2582,7 +2584,9 @@ export function createAcpTurn(deps) {
       if (!errorsOn() || !id || errorsAsked.has(id) || !path || !how || runStatus || errorsOver.signal.aborted) return null;
       const key = resolve(workCwd, path);
       const inside = relative(workCwd, key);
-      if (!inside || inside.startsWith("..") || isAbsolute(inside)) return null;
+      const away = !inside || inside.startsWith("..") || isAbsolute(inside);
+      if (away && (fenced || host?.workdir)) return null;
+      const beside = away ? { folders: added.folders, anywhere: modeOfChat() === "auto" } : null;
       const hit = ruleFor(rulesFrom(mem?.sit?.settings || null), LSP, { action: "diagnostics", path });
       if (hit?.verdict === "deny" || asksFirst(hit) || !serverFor(key, lspServers, { root: workCwd }).server) return null;
       errorsAsked.add(id);
@@ -2592,7 +2596,7 @@ export function createAcpTurn(deps) {
       const round = run.agent?.round() ?? 0;
       const redact = redactorOf(mem?.sit?.settings?.privacy?.redact);
       // Its errors; null where it said nothing of the file's problems — no word in time, no server — which tells no error gone.
-      const asked = runLsp({ action: "diagnostics", path: key }, { root: workCwd, servers: lspServers, pool: /** @type {any} */ (deps.lspPool), signal: errorsOver.signal }).then(
+      const asked = runLsp({ action: "diagnostics", path: key }, { root: workCwd, servers: lspServers, pool: /** @type {any} */ (deps.lspPool), signal: errorsOver.signal, beside }).then(
         (said) => errorsOfDiagnostics(redact ? redact(String(said)) : String(said)),
         () => null,
       );

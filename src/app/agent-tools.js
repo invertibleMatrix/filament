@@ -606,7 +606,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         return got.ok ? { text: got.text } : { text: got.text, isError: true };
       }
       // What the language server that serves a file knows of it (agent/lsp-tool.js), as the loop's lsp asks it: inside the
-      // folder the agent works in, judged by the session's switch as a read is — read rules that refuse its file refuse it,
+      // folder the agent works in, or in another project for an agent with no worktree of its own (`env`), judged by the session's switch as a read is — read rules that refuse its file refuse it,
       // and one that asks asks on the card —, its words, an error's too, redacted as every answer is (`redactOf` below).
       // In another machine's agents' chat without Full control, but under Auto, its answer leaves out places in a
       // repository's own .git or a credentials folder, as their search does (`fenced`, t-lsp-fence); the judge refuses a
@@ -626,7 +626,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
           return { text: typeof e?.words === "string" ? e.words : `Not run: ${String(e?.message || e)}.`, isError: true };
         }
         try {
-          return { text: await runLsp(input, { root: ctx.cwd, servers: chat.servers, pool, signal: ctx.signal || null, theirs: ctx.fenced === true && ctx.modeNow?.() !== "auto" }) };
+          return { text: await runLsp(input, { root: ctx.cwd, servers: chat.servers, pool, signal: ctx.signal || null, theirs: ctx.fenced === true && ctx.modeNow?.() !== "auto", beside: ctx.fenced === true || ctx.env ? null : { folders: ctx.dirs || [], anywhere: ctx.modeNow?.() === "auto" } }) };
         } catch (/** @type {any} */ e) {
           return { text: String(e?.message || e), isError: true };
         }

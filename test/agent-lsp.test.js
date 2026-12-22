@@ -6,7 +6,7 @@
 // again for it. Claude-shaped fake: fixtures/fake-acp-agent.mjs `~mcpcall`; the chat's server, fixtures/fake-lsp.mjs.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -79,6 +79,22 @@ describe("Filament's lsp tool for any coding agent", () => {
     const theirs = await refs({ fenced: true, modeNow: () => "edit" });
     assert.ok(/util\.js:1:10/.test(theirs) && !/ssh|tok-91/.test(theirs), theirs);
     for (const more of [{ fenced: true, modeNow: () => "auto" }, {}]) assert.match(await refs(more), /\.ssh\/keys\.js:1:10/, JSON.stringify(Object.keys(more)));
+  });
+
+  // (fails before: yes — a file of the project the chat works on, outside its folder, was refused in every mode)
+  test("a file of another project: asked in Full access and in an added folder, never for a worker in its own worktree nor another machine's agents", async () => {
+    const other = mkdtempSync(join(tmpdir(), "filament-agent-lsp-other-"));
+    writeFileSync(join(other, "bad.js"), BAD);
+    chat = { on: true, servers: languageServers(LSP), redact: null };
+    const asked = (/** @type {any} */ more) => tools.call("lsp", { action: "diagnostics", path: join(other, "bad.js") }, ctxOf(more));
+    try {
+      for (const more of [{ modeNow: () => "auto" }, { modeNow: () => "read-only", dirs: [realpathSync.native(other)] }]) assert.match((await asked(more)).text, /bad\.js:1:\d+: error: bad is not defined/);
+      assert.match((await asked({ modeNow: () => "edit" })).text, /outside the working folder/);
+      for (const more of [{ env: { FILAMENT_WORKTREE: folder } }, { fenced: true }]) assert.equal((await asked({ modeNow: () => "auto", ...more })).isError, true, JSON.stringify(more));
+    } finally {
+      await pool.closeAll();
+      await removeDirs(other);
+    }
   });
 });
 
