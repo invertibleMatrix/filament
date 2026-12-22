@@ -6,10 +6,13 @@ import { prefs } from "../prefs.js";
 import { themePref, setThemePref, uiFontSize, setUiFontSize, codeFontSize, setCodeFontSize, motionPref, setMotionPref } from "../theme.js";
 import { row, switchControl, selectControl, numberControl, segmented, groupDoc } from "./rows.js";
 import { STATUS_PLACES } from "../conversation/status-panel.js";
+import { api } from "../lib/api.js";
+import { state } from "../state.js";
 
 /** Settings search's words for this page (search.js, HS-D68): each row it draws, checked against its code by a test. */
 export const SEARCH_ROWS = Object.freeze([
   { label: "App theme", words: "light dark system" },
+  { label: "Windows open on", words: "chat view full view" },
   { label: "Animations", words: "motion reduced" },
   { label: "UI font size", words: "text size" },
   { label: "Code font size" },
@@ -22,8 +25,27 @@ export const SEARCH_ROWS = Object.freeze([
   { label: "Performance mode", words: "plain text streaming" },
 ]);
 
-/** @param {HTMLElement} body */
-export function renderAppearance(body) {
+/**
+ * @param {HTMLElement} body
+ * @param {{ onToast?: (msg: string, kind?: string) => void }} [cb]
+ * @param {{ api?: typeof api }} [io]
+ */
+export function renderAppearance(body, cb = {}, io = {}) {
+  const view = segmented({
+    value: state.config?.ui?.view === "chat" ? "chat" : "full",
+    options: [{ value: "full", label: "Full view" }, { value: "chat", label: "Chat view" }],
+    onChange: async (v) => {
+      const was = state.config?.ui?.view === "chat" ? "chat" : "full";
+      try {
+        await (io.api || api)("/config/fields", { method: "PATCH", body: { set: { "ui.view": v } } });
+        state.config = { ...(state.config || {}), ui: { ...(state.config?.ui || {}), view: v } };
+      } catch (/** @type {any} */ e) {
+        view.set(was);
+        cb.onToast?.(`Not kept: ${e?.message || e}`, "err");
+      }
+    },
+  });
+  view.el.setAttribute("aria-label", "Windows open on");
   const theme = segmented({
     value: themePref(),
     options: [
@@ -56,6 +78,7 @@ export function renderAppearance(body) {
 
   body.replaceChildren(
     row("App theme", "Choose light, dark, or follow the system theme.", theme.el),
+    row("Windows open on", "Full view is all of Filament. Chat view is the messages and the message box alone. Type /chat or /full to switch the window you are in.", view.el),
     row("Animations", "Panel slides, arriving blocks and streaming motion — transforms and opacity only, on the GPU. A system reduced-motion preference starts this at Reduced.", motion.el),
     row("UI font size", "Adjust interface text without changing icons or layout dimensions.",
       numberControl({ value: uiFontSize(), min: 12, max: 20, step: 1, label: "UI font size", onCommit: setUiFontSize })),

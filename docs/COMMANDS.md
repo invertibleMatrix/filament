@@ -138,6 +138,15 @@ In the harness, the welcome tour: connect a coding agent or a key, choose the mo
 |---|---|---|---|
 | `/welcome` | `/welcome` | api | Resume the welcome tour. After Welcome, use an existing subscription on the Coding agents page. The API keys (optional) page comes next, followed by Default model, How it asks, Memory, Your chats, Your work, Agents, Everything else and Ready. The command center's Welcome tour and the help menu's open it too. Outside the harness the word goes to the model or agent as typed. |
 
+## Chat view and full view (/chat, /full)
+
+In the harness, how much of Filament the window shows: the messages and the message box alone, or all of it. The switch is at once, with no reload: your draft, the scroll and a running turn stay. It is this window's; what windows open on is Settings › Appearance › Windows open on (`ui.view`).
+
+| command | forms | where | what happens |
+|---|---|---|---|
+| `/chat` | `/chat` | api, agent | Show the chat alone: no left bar, header or panes. What you open from the chat — a sub-agent, a file, the plan — lies over it, with ← to go back. Questions, approvals and Stop stay in the chat. The command center (Ctrl+K) switches too. Outside the harness the word goes to the model or agent as typed. |
+| `/full` | `/full` | api, agent | Show all of Filament again, the left bar and the panes as they stood. Outside the harness the word goes to the model or agent as typed. |
+
 ## Memory (@mem)
 
 Long-term memory across every model and client. Answered by Filament, the upstream not called, in every chat — an outside client's included, memory on or off — but those memory leaves out: Filament's own calls, and an outside client's chat the clients, models and folders excluded in Memory settings leave out. In a chat of Filament's they leave out it is answered in their words, and does nothing.

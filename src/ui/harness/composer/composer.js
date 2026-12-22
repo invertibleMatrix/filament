@@ -35,6 +35,7 @@ import { createOverruleLine, withOverruled } from "./overrule-line.js";
 import { addressed, askDraft, leadingTags, unknownTagsPast } from "../lib/agent-cards.js";
 import { BTW_USAGE, btwOf } from "../lib/side.js";
 import { CRAFT_USAGE, craftOf } from "../lib/craft.js";
+import { viewCommandOf } from "../lib/page-view.js";
 import { sourceWords, sourceOfKnob, agentTakesWords, compactionCardOf, steerForkOf } from "../lib/labels.js";
 import { approveFallback } from "../lib/account-order.js";
 import { goOnWords, noneWords, rowNames, stopWords } from "../lib/fallback-words.js";
@@ -76,7 +77,8 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
  *   onSide?: (ask: { question: string, files: any[] }) => (boolean | void | Promise<boolean | void>),
  *   onCompactionCard?: (card: { message: string, files: any[] }) => (boolean | void | Promise<boolean | void>),
  *   onCraft?: (craft: { words: string }) => (boolean | void | Promise<boolean | void>),
- *   foldQuestion?: () => boolean, onRewind?: () => void, onWelcome?: () => void, toBox?: () => void }} cb
+ *   foldQuestion?: () => boolean, onRewind?: () => void, onWelcome?: () => void,
+ *   onView?: (v: import("../lib/page-view.js").View) => void, toBox?: () => void }} cb
  *   A draft that starts with saved agents' tags is theirs (HarnessV4_Tasks E15 step 2): `agentCards` are your agents,
  *   `askFacts` what the line over the box says of the session, `onAsk` the send — false puts the draft back, a text
  *   is what is left to ask — `isFile` whether a first `@word` that names no agent names a file of the project, and
@@ -844,6 +846,16 @@ export function createComposer(host, cb) {
       const c = cb.getChat();
       if (c) saveDraft(c, "");
       cb.onWelcome();
+      return;
+    }
+    // `/full` and `/chat`: how much of Filament the window shows (lib/page-view.js); nothing is sent.
+    const view = asWritten || !cb.onView ? null : viewCommandOf(text);
+    if (view) {
+      ta.value = "";
+      refresh();
+      const c = cb.getChat();
+      if (c) saveDraft(c, "");
+      cb.onView?.(view);
       return;
     }
     // `/craft <words>` (the owner's word of 10-27): a crafter chat of its own opens, and this one carries on.

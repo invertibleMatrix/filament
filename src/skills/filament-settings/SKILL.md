@@ -38,7 +38,7 @@ description: Load it when the person asks where a setting is, what a row in Sett
 | General › **Send with** | Enter, or Ctrl+Enter (⌘+Enter) |
 | General › **A message while the agent works** | Steer it now (into the running turn) or wait for the turn's end (the queue) |
 | General › **Auto-archive old chats** | Off, or after 3, 7, 14 or 30 days without an update |
-| Appearance | **App theme**, **Animations**, **UI font size**, **Code font size**, **Show reasoning**, **Show todos**, **Group exploration tools**, **Group terminal commands**, **Group file changes**, **Chat status**, **Performance mode** |
+| Appearance | **App theme**, **Windows open on** (`ui.view`: `full`, or `chat`, the messages and box alone; `/chat` and `/full` switch one window), **Animations**, **UI font size**, **Code font size**, **Show reasoning**, **Show todos**, **Group exploration tools**, **Group terminal commands**, **Group file changes**, **Chat status**, **Performance mode** |
 | Keyboard shortcuts | Every shortcut, rebindable |
 | Archived chats | Chats and projects archived, each with **Unarchive** |
 

@@ -29,17 +29,20 @@ const WIDE_WINDOW = 2200;
 
 /**
  * @param {HTMLElement} root  the element the shell replaces the children of (#app)
- * @param {{ onSidebarReveal?: () => void, onHeader?: any, chatOnly?: boolean, onFullPage?: () => void, narrow?: boolean }} [cb]
+ * @param {{ onSidebarReveal?: () => void, onHeader?: any, chatOnly?: boolean, onFullPage?: () => void, narrow?: boolean, view?: import("./lib/page-view.js").View }} [cb]
  *   `chatOnly`: the chat alone, as another machine's desk shows it (lib/chat-only.js) — no sidebar nor its rail, the
  *   crumb in the header, and no sidebar choice of this page's kept: this machine's own pages keep theirs;
  *   `onFullPage`: there, Open full page beside the header's layout menu — this machine's whole page at this chat;
- *   `narrow`: a host asks for the narrow layouts (lib/layout.js `widthClassOf`)
+ *   `narrow`: a host asks for the narrow layouts (lib/layout.js `widthClassOf`);
+ *   `view`: how much of Filament the page opens on (lib/page-view.js; `setView` after)
  */
 export function createShell(root, cb = {}) {
   root.classList.add("app-shell");
   const chatOnly = cb.chatOnly === true;
   if (chatOnly) root.classList.add("chat-only");
   const narrow = cb.narrow === true && !chatOnly;
+  /** The chat view: the messages and the message box alone. */
+  let bare = cb.view === "chat" && !chatOnly;
 
   // --- the frames ---
   const sidebarHost = h("aside", { class: "side-frame", id: "sessions" });
@@ -78,7 +81,12 @@ export function createShell(root, cb = {}) {
   // room, the artifacts) lies over all of it.
   const mainFrame = h("section", { class: "main-frame" }, titleBar ? null : header.el, splitRow);
   const dock = h("div", { class: "dock" });
-  const contentCol = h("div", { class: "content-col" }, titleBar ? header.el : dragStrip, mainFrame);
+  // The chat view's own bar, in the header's place: ← while a pane or a view covers the chat, and in the desktop app the
+  // window's title bar.
+  const viewBack = h("button", { class: "ghost icon", type: "button", "aria-label": "Back to the chat", html: icon("arrowLeft"), onclick: () => cb.onHeader?.onBack?.() });
+  tooltip(viewBack, { title: "Back to the chat" });
+  const viewBar = h("div", { class: "view-bar" }, viewBack);
+  const contentCol = h("div", { class: "content-col" }, viewBar, titleBar ? header.el : dragStrip, mainFrame);
 
   root.replaceChildren(sidebarHost, sideGutter, collapsedRail, contentCol);
 
@@ -94,6 +102,8 @@ export function createShell(root, cb = {}) {
   let crumbSlot = null;
   /** The width class (lib/layout.js `widthClassOf`), as the last window size gave it. */
   let widthClass = widthClassOf(window.innerWidth, narrow);
+  /** The class the page is laid out by: the chat view has one page at a time at every width, as a medium page's. */
+  const laidOut = () => (bare && widthClass === "expanded" ? "medium" : widthClass);
   /** Compact, the page shown is the chats (true) or the chat: the chats first, as a phone's app opens on its list; a
    *  window narrowed into compact, its chat (`applyAutoPolicy`). */
   let listUp = true;
@@ -106,10 +116,11 @@ export function createShell(root, cb = {}) {
   const paintLayout = () => {
     const compact = widthClass === "compact";
     // Compact, the sidebar is the chats' page: the whole width while it is up, none while the chat is.
-    const sideHidden = chatOnly || (compact ? !listUp : !userOpen || autoCollapsed);
+    const sideHidden = chatOnly || bare || (compact ? !listUp : !userOpen || autoCollapsed);
+    root.classList.toggle("chat-view", bare);
     root.classList.toggle("w-compact", compact);
-    root.classList.toggle("w-medium", widthClass === "medium");
-    root.classList.toggle("list-up", compact && listUp);
+    root.classList.toggle("w-medium", laidOut() === "medium");
+    root.classList.toggle("list-up", compact && listUp && !bare);
     root.classList.toggle("sidebar-off", compact ? !listUp : !userOpen);
     root.classList.toggle("auto-side-off", !compact && autoCollapsed && userOpen);
     root.classList.toggle("pane-off", !panes.shown);
@@ -124,7 +135,7 @@ export function createShell(root, cb = {}) {
     // letter of each name (the owner's of 11-08), and a window stands under the menu bar, its notch above it.
     header.crumbIn(sideHidden || compact || lightsAtLeft() ? null : crumbSlot);
     sideGutter.style.display = sideHidden || compact ? "none" : "";
-    collapsedRail.style.width = sideHidden && !chatOnly && !compact ? `${COLLAPSED_W}px` : "0px";
+    collapsedRail.style.width = sideHidden && !chatOnly && !bare && !compact ? `${COLLAPSED_W}px` : "0px";
     paneHost.style.width = panes.shown || panes.float ? `${panes.width}px` : "0px";
     // The panes' width: docked, the header's buttons over them take it; floating, the chat's parts step aside by it (the
     // transcript, the dock, the views), so nothing of theirs sits under the pane.
@@ -159,7 +170,7 @@ export function createShell(root, cb = {}) {
 
   /** Compact, the chats' page (true) or the chat's; elsewhere nothing. @param {boolean} on */
   const showList = (on) => {
-    if (widthClass !== "compact" || listUp === on) return;
+    if (bare || widthClass !== "compact" || listUp === on) return;
     listUp = on;
     paintLayout();
     for (const f of pageHearers) f();
@@ -167,8 +178,8 @@ export function createShell(root, cb = {}) {
 
   /** @param {boolean} on */
   const setSidebar = (on) => {
-    // The chat alone has no sidebar to show, and keeps no choice of it.
-    if (chatOnly) return;
+    // The chat alone and the chat view have no sidebar to show, and keep no choice of it.
+    if (chatOnly || bare) return;
     // Compact, the sidebar is the chats' page: shown or left for the chat, the wider window's choice kept as it was.
     if (widthClass === "compact") return showList(on);
     if (on) sidebarW = Math.min(preferredSidebarW, maxSidebar());
@@ -197,7 +208,7 @@ export function createShell(root, cb = {}) {
     for (const f of roomers) f();
     if (moved) for (const f of pageHearers) f();
     const was = autoCollapsed;
-    if (cls === "compact") autoCollapsed = false;
+    if (cls === "compact" || bare) autoCollapsed = false;
     else {
       const row = splitRow.clientWidth;
       const conv = panes.shown && !panes.float ? row - panes.width : row;
@@ -248,6 +259,22 @@ export function createShell(root, cb = {}) {
     dock,
     paneHost,
     setSidebar,
+    /**
+     * How much of Filament shows, switched in place: the chat, its draft and its scroll stay as they are, and the bars
+     * and panes come back as they stood. @param {import("./lib/page-view.js").View} v
+     */
+    setView(v) {
+      const on = v === "chat" && !chatOnly;
+      if (on === bare) return;
+      bare = on;
+      listUp = false;
+      paintLayout();
+      for (const f of roomers) f();
+      for (const f of pageHearers) f();
+      applyAutoPolicy();
+    },
+    /** The view shown. @returns {import("./lib/page-view.js").View} */
+    view: () => (bare ? "chat" : "full"),
     /** The panes painted as the tile host has them. @param {import("./panes/pane-host.js").Look} look */
     paintPanes(look) {
       panes = look;
@@ -288,18 +315,18 @@ export function createShell(root, cb = {}) {
      * The room the panes are fitted to: the split row's width, the window's, and the row's height; `full` where the
      * width class is narrow, the panes then a page over the whole chat.
      */
-    room: () => ({ row: splitRow.clientWidth, win: window.innerWidth, height: splitRow.clientHeight, full: widthClass !== "expanded" }),
+    room: () => ({ row: splitRow.clientWidth, win: window.innerWidth, height: splitRow.clientHeight, full: laidOut() !== "expanded" }),
     /** Asked on every window resize, before the sidebar's rule. @param {() => void} f */
     onRoom: (f) => { roomers.push(f); },
     dragging,
-    get sidebarOpen() { return widthClass === "compact" ? listUp : userOpen && !chatOnly; },
-    /** The width class now (lib/layout.js `widthClassOf`). */
-    widthClass: () => widthClass,
+    get sidebarOpen() { return !bare && (widthClass === "compact" ? listUp : userOpen && !chatOnly); },
+    /** The width class the page is laid out by now (lib/layout.js `widthClassOf`; the chat view's own). */
+    widthClass: laidOut,
     /** Heard once the page shown moves: the width class (after the panes are fitted to it), or compact's chats and chat. @param {() => void} f */
     onPage: (f) => { pageHearers.push(f); },
     /** Compact: the chats' page (true) or the chat's. */
     showList,
     /** Compact, whether the chats' page is up. */
-    listUp: () => widthClass === "compact" && listUp,
+    listUp: () => widthClass === "compact" && listUp && !bare,
   };
 }

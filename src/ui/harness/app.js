@@ -23,6 +23,7 @@ import { state, chatOf, putChat, parkedNewChat, newChatId, recentFolders, rememb
 import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, setThemePref, hintTheme, themeHinted } from "./theme.js";
 import { DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
+import { chooseView, openingView, settledView } from "./lib/page-view.js";
 import { createDeskGuest } from "./lib/desk-guest.js";
 import { createShell } from "./shell.js";
 import { createTimeline, LIVE_LOST_WORDS } from "./conversation/timeline.js";
@@ -288,7 +289,7 @@ if (HOST.host) {
  * chats before and after, what needs you next, the sidebar itself) or leaves the chat for a new one (New chat, Open
  * Workspace, the tour that starts one) — the desk showing it picks its chat — and the tips.
  */
-const CHAT_ONLY_OFF = new Set(["new", "new-task", "next-needs", "task-prev", "task-next", "sidebar", "open-workspace", "welcome", "tips"]);
+const CHAT_ONLY_OFF = new Set(["view-of-chat", "view-of-all", "new", "new-task", "next-needs", "task-prev", "task-next", "sidebar", "open-workspace", "welcome", "tips"]);
 /** Where the desk shows the chat alone, its way to hand the desk a key of its list's (chat-only.js `DESK_KEYS`). */
 const toDesk = CHAT_ONLY ? deskKeyOf() : null;
 /** What `/welcome` says on the chat alone: the tour starts chats, which the desk's list picks, so it runs on the whole page. */
@@ -316,6 +317,7 @@ const shell = createShell(must("app"), {
   // tablet: the desktop app and a computer's browser lay out as they always have, at every width.
   narrow: HOST.host !== "" || touchPage(),
   ...(fullPage ? { onFullPage: () => fullPage(location.hash || backTo()) } : {}),
+  view: POPPED ? "full" : openingView(),
   onSidebarReveal: () => shell.setSidebar(true),
   onHeader: {
     onBack: () => narrowNav?.back(),
@@ -385,6 +387,24 @@ const shell = createShell(must("app"), {
     },
   },
 });
+/** What `/chat` and `/full` say on the chat alone, which stays as the window showing it asked for it. */
+const VIEW_CHAT_ONLY_WORDS = "This page shows one chat alone: open Filament's full page for that";
+/** How much of Filament this window shows, switched by the person: kept for this window. @param {import("./lib/page-view.js").View} v */
+function switchView(v) {
+  if (CHAT_ONLY) {
+    if (v === "full" && fullPage) fullPage(location.hash || backTo());
+    else toast(VIEW_CHAT_ONLY_WORDS);
+    return;
+  }
+  chooseView(v);
+  showView(v);
+}
+/** @param {import("./lib/page-view.js").View} v */
+function showView(v) {
+  if (v === shell.view()) return;
+  if (v === "chat") views.show("chat");
+  shell.setView(v);
+}
 /** Whether a chat may be watched, as its menu's Watch this chat… says it (header.js). @param {any} chat */
 function watchableOf(chat) {
   const p = projectOfChat(chat);
@@ -3499,6 +3519,7 @@ const composer = createComposer(shell.dock, {
   onRewind: () => void rewindList(),
   // `/welcome` on the chat alone sends nothing either: it says where the tour runs.
   onWelcome: () => (CHAT_ONLY ? toast(TOUR_CHAT_ONLY_WORDS) : openTour()),
+  onView: (v) => switchView(v),
   isFile: (word) => projectFileNamed(word),
   onAskDraft: (on) => { if (on) readAskSizes(); },
   onToast: (msg) => toast(msg),
@@ -4824,7 +4845,9 @@ const commandCenter = createCommandCenter({
     // The open chat's project's Space (proposal_ux §4.14, §4.17).
     { id: "space", label: "Go to the Space", icon: "squareKanban", tone: "var(--color-sys-purple)", when: () => !!projectOfChat(chatOf(state.currentId)), run: () => { const id = projectOfChat(chatOf(state.currentId)); if (id) location.hash = routeFor("space", { id }); } },
     { id: "settings", label: "Settings", icon: "settings", tone: "var(--color-sys-gray)", shortcut: "settings", run: () => { location.hash = routeFor("settings"); } },
-    { id: "sidebar", label: "Toggle sidebar", icon: "panelLeftOpen", tone: "var(--color-sys-indigo)", shortcut: "sidebar", run: () => shell.setSidebar(!shell.sidebarOpen) },
+    { id: "view-of-chat", label: "Chat view: the messages and the box alone", icon: "minimize2", tone: "var(--color-sys-indigo)", when: () => shell.view() === "full", run: () => switchView("chat") },
+    { id: "view-of-all", label: "Full view: all of Filament", icon: "maximize2", tone: "var(--color-sys-indigo)", when: () => shell.view() === "chat", run: () => switchView("full") },
+    { id: "sidebar", label: "Toggle sidebar", icon: "panelLeftOpen", tone: "var(--color-sys-indigo)", shortcut: "sidebar", when: () => shell.view() === "full", run: () => shell.setSidebar(!shell.sidebarOpen) },
     { id: "pane", label: "Show or hide panes", icon: "panelRight", tone: "var(--color-sys-indigo)", shortcut: "pane", run: () => togglePane() },
     ...paneActions(),
     ...chatActions({
@@ -10507,7 +10530,7 @@ function applyRoute(route) {
   // says where one is, and the chat stays as it was. The Context page is the chat's own Overview there, as ever.
   if (CHAT_ONLY && isScreen(route.kind)) {
     if (fullPage) fullPage(routeFor(route));
-    else toast("This page shows one chat alone: open Filament's full page for that");
+    else toast(VIEW_CHAT_ONLY_WORDS);
     location.replace(backTo());
     return;
   }
@@ -10817,6 +10840,7 @@ async function boot() {
     // where the data folder names one.
     pickStart();
     letGoOwnNewChatModel();
+    if (!POPPED && !CHAT_ONLY) showView(settledView(state.config?.ui?.view));
     return st;
   };
   /**

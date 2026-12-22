@@ -383,6 +383,29 @@ export function commandCatalog(cfg = {}) {
   });
 
   groups.push({
+    id: "window",
+    title: "Chat view and full view (/chat, /full)",
+    where: ["api", "agent"],
+    intro:
+      "In the harness, how much of Filament the window shows: the messages and the message box alone, or all of it. The switch is at once, with no reload: your draft, the scroll and a running turn stay. It is this window's; what windows open on is Settings › Appearance › Windows open on (`ui.view`).",
+    commands: [
+      {
+        command: "/chat",
+        forms: ["/chat"],
+        where: ["api", "agent"],
+        summary:
+          "Show the chat alone: no left bar, header or panes. What you open from the chat — a sub-agent, a file, the plan — lies over it, with ← to go back. Questions, approvals and Stop stay in the chat. The command center (Ctrl+K) switches too. Outside the harness the word goes to the model or agent as typed.",
+      },
+      {
+        command: "/full",
+        forms: ["/full"],
+        where: ["api", "agent"],
+        summary: "Show all of Filament again, the left bar and the panes as they stood. Outside the harness the word goes to the model or agent as typed.",
+      },
+    ],
+  });
+
+  groups.push({
     id: "memory",
     title: `Memory (${w.mem})`,
     where: ["api", "agent"],

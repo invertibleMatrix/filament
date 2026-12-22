@@ -232,7 +232,7 @@ export function renderSettings(host, section, cb) {
  * @param {HTMLElement} body @param {string} section @param {SectionCallbacks} cb
  */
 function drawSection(body, section, cb) {
-  if (section === "appearance") return renderAppearance(body);
+  if (section === "appearance") return renderAppearance(body, cb);
   if (section === "shortcuts") return renderShortcuts(body);
   if (section === "archived") return renderArchived(body, cb);
   if (section === "memory") return renderMemory(body, cb);

@@ -2011,6 +2011,13 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
       "The model new chats start on (Settings › General › New chats start on).",
       "Empty: each browser's message box starts on the model it used last. A model named: every new chat starts on it while the picker offers it, on every device and from `filament chat` alike; a chat's own picker still changes it for that chat.",
     ),
+    view: p(
+      "enum",
+      "full",
+      "What a window of the harness opens on (Settings › Appearance › Windows open on).",
+      "`full`: all of Filament. `chat`: the messages and the message box alone, no left bar, header or panes. `/full` and `/chat` in the message box, or the command center, switch the open window alone, which keeps its choice over a reload; `?view=full` or `?view=chat` in the page's address says what that window opens on.",
+      { options: ["full", "chat"] },
+    ),
     welcome: group("The welcome tour has eleven steps. The Coding agents page comes before API keys (optional).", {
       codexWorkersSeen: p("boolean", false, "The Codex worker sign-in notice has been shown.", "Only existing installations upgrading to 0.9.94 or later need this notice. Private worker setup stays available in Coding agents."),
       seen: p(

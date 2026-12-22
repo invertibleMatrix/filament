@@ -206,7 +206,8 @@ test("app.js: the chat alone is read once, wears the desk's look, and the shell 
 test("app.js: a screen asked for on the chat alone opens the whole page at it, else says where; the chat stays", () => {
   const route = APP.indexOf("if (CHAT_ONLY && isScreen(route.kind)) {");
   assert.ok(route > 0, "applyRoute refuses screens on the chat alone, the Context page not among them");
-  assert.match(APP.slice(route, route + 300), /\{\n    if \(fullPage\) fullPage\(routeFor\(route\)\);\n    else toast\("[^"]+"\);\n    location\.replace\(backTo\(\)\);\n    return;\n  \}/);
+  assert.match(APP.slice(route, route + 300), /\{\n    if \(fullPage\) fullPage\(routeFor\(route\)\);\n    else toast\(VIEW_CHAT_ONLY_WORDS\);\n    location\.replace\(backTo\(\)\);\n    return;\n  \}/);
+  assert.match(APP, /const VIEW_CHAT_ONLY_WORDS = "This page shows one chat alone: open Filament's full page for that";/);
   assert.ok(route > APP.indexOf("if (POPPED && (isScreen(route.kind) || route.kind === \"context\")) {"), "after a popped pane's own refusal");
 });
 
@@ -230,7 +231,7 @@ test("app.js: no sweep, tour or tips on the chat alone; what goes through the hi
   assert.match(APP, /if \(!POPPED && !CHAT_ONLY && !viewOnlyPage\(\)\) void coach\.reload\(\)/);
   const off = /const CHAT_ONLY_OFF = new Set\(\[([^\]]*)\]\);/.exec(APP);
   assert.ok(off);
-  assert.deepEqual(JSON.parse(`[${off[1]}]`).sort(), ["new", "new-task", "next-needs", "open-workspace", "sidebar", "task-next", "task-prev", "tips", "welcome"]);
+  assert.deepEqual(JSON.parse(`[${off[1]}]`).sort(), ["new", "new-task", "next-needs", "open-workspace", "sidebar", "task-next", "task-prev", "tips", "view-of-all", "view-of-chat", "welcome"]);
   assert.match(APP, / {2}\]\.filter\(\(a\) => !CHAT_ONLY \|\| !CHAT_ONLY_OFF\.has\(a\.id\)\)\n(?: {4}[^\n]*\n)*?(?: {2}\/\/[^\n]*\n)* {2}onOpenTask:/, "Ctrl+K's actions");
   assert.match(APP, / {2}if \(!run\) return;\n {2}e\?\.preventDefault\(\);\n(?:[^\n]*\n){4} {2}if \(viewOnlyPage\(\) && VIEW_ONLY_KEYS_OFF\.has\(id\)\) return;\n {2}if \(CHAT_ONLY && CHAT_ONLY_OFF\.has\(id\)\) return;/, "the keys — the desk's handed to it first, where the desk shows the chat (desk-in-place.test.js)");
   assert.match(APP, /if \(rail\.closeFocused\(\)\) return;\n {6}if \(viewOnlyPage\(\) \|\| CHAT_ONLY\) return;\n {6}pushNextAddress = true;\n {6}newChat\(\);/, "Alt+W closes a pane, never the chat");

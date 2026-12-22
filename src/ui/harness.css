@@ -731,6 +731,17 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
    gutter nor its rail — the desk's bar is the one. */
 .app-shell.chat-only > :is(.side-frame, .side-gutter, .collapsed-rail) { display: none; }
 .sess-top { height: var(--bar-h); flex: none; display: flex; align-items: center; gap: 4px; padding: 0 10px; }
+/* The chat view (lib/page-view.js): the messages and the message box alone. What is opened from the chat lies over it as
+   on a narrow page, and its bar stands in the header's place while there is a way back — and always where the window
+   draws its controls over the page, which it keeps clear and is dragged by. */
+.app-shell.chat-view > :is(.side-frame, .side-gutter, .collapsed-rail), .app-shell.chat-view :is(.c-bar, .drag-strip) { display: none; }
+.app-shell.chat-view .content-col { padding: 0; }
+.app-shell.chat-view .main-frame { border-width: 0; border-radius: 0; }
+.view-bar { display: none; flex: none; align-items: center; height: var(--bar-h); padding: 0 10px; }
+.view-bar > button { visibility: hidden; }
+.app-shell.chat-view.can-back .view-bar, html.app-frame .app-shell.chat-view .view-bar { display: flex; }
+.app-shell.chat-view.can-back .view-bar > button { visibility: visible; }
+html.app-frame-left .view-bar { padding-left: calc(var(--wco-l) + 10px); }
 /* The chat's crumb in the sidebar's top row while the sidebar shows (the owner's of 11-01): the room between Hide and
    Settings, cut as it needs; the header's tabs then stand at its left, clear of a MacBook's notch at the screen's top
    centre. Under a full-frame screen it is unseen, as the header is. */
@@ -1134,8 +1145,8 @@ html.app-frame .c-bar { background: transparent; border-bottom: 0; }
 html.app-frame .c-right { padding-right: calc(var(--wco-r) + 4px); }
 html.app-frame .app-shell.panes-docked .c-right { border-left-color: transparent; }
 html.app-frame .app-shell.screen-up .c-bar > * { visibility: hidden; }
-html.app-frame :is(.c-bar, .sess-top, .collapsed-strip) { -webkit-app-region: drag; }
-html.app-frame :is(.c-bar, .sess-top, .collapsed-strip) :is(button, a, input, select, textarea, label, summary, [role], [tabindex], [contenteditable="true"], [draggable="true"]) {
+html.app-frame :is(.c-bar, .sess-top, .collapsed-strip, .view-bar) { -webkit-app-region: drag; }
+html.app-frame :is(.c-bar, .sess-top, .collapsed-strip, .view-bar) :is(button, a, input, select, textarea, label, summary, [role], [tabindex], [contenteditable="true"], [draggable="true"]) {
   -webkit-app-region: no-drag;
 }
 /* What floats over the bar takes its own presses: a region marked drag would take them from it. */

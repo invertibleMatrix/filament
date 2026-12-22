@@ -601,6 +601,14 @@ chat, Open Workspace, the welcome tour, which neither its Help menu nor `/welcom
 app, their keys and Ctrl+K go to the window's own left bar, except while a dialog of the chat's own is open, which keeps
 them until it closes —; nor the tips, the Auto-archive sweep, or the theme's switch while it wears the look it was given.
 
+**Chat view and full view.** Type `/chat` in the message box and the window shows the messages and the message box
+alone: no left bar, header or panes. `/full` brings all of Filament back as it stood. The switch is at once, with no
+reload: your draft, the scroll and a running turn stay. What you open from the chat — a sub-agent, a file, the plan —
+lies over it, with ← to go back; questions, approvals and Stop stay in the chat. The command center (Ctrl+K) switches
+too, and still opens every screen and chat. Each window keeps its own choice over a reload. What windows open on is
+Settings › Appearance › **Windows open on** (`filament settings set ui.view chat`), and `?view=chat` or `?view=full` in
+a page's address says it for that window. It hides, and decides nothing about who may do what.
+
 **Another machine's agents.** A Filament can let another Filament's agents work on it: start chats in its projects,
 send them turns and follow them. They come in by a device of their own, apart from yours, named for the machine whose
 agents they are, as its Settings › Remote access › This machine names it (else for your device that made it):
