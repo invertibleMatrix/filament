@@ -1870,7 +1870,7 @@ export function createAgentLoopTurn(deps) {
         if (!r) continue;
         const source = blocked?.get(server) || here.find((m) => m.name === server);
         onEvent({ round: 0, ...unreachedNotice(r, OWN_AGENT, source || null) });
-        reachNoted?.said(String(sessionChain), server, OWN_AGENT);
+        reachNoted?.said(String(sessionChain), server, OWN_AGENT, rec.id);
       }
     };
     unreached.say();

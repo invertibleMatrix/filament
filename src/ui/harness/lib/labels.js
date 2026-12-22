@@ -564,6 +564,17 @@ export function letGoOfLog(cache, events) {
   return cache.whole === true;
 }
 
+/**
+ * An event a finished run took after its end, folded onto what was aligned of its log (`alignOnto`), which may be let go
+ * of by then. → false where nothing was aligned yet: the log's own reading brings it.
+ * @param {{ a?: ReturnType<typeof createAlignment> } | null | undefined} cache @param {any} event
+ */
+export function alignLate(cache, event) {
+  if (!cache?.a) return false;
+  cache.a.add(event);
+  return true;
+}
+
 /** A woke turn-state's words before it said `woke`: a coding agent's next prompt, the loop's round for what woke it. */
 const WOKE_STATES = new Set(["Filament's words to the agent", "sub-agent reports", "the developer's message", "errors the language server found late", "sealed envelopes", "the task's report", "turn-end hook"]);
 
@@ -634,7 +645,7 @@ function createAlignment() {
   /** The cell whose compaction is under way (`compacting`): its live row stands until the mark, or the next round. */
   let compactingIn = null;
   /** What the agent told the person beside its answer (HarnessV4_Tasks C21), in the order said: each its own line.
-   *  @type {{ severity: string, title: string, description?: string, subagent?: boolean }[]} */
+   *  @type {{ severity: string, title: string, description?: string, subagent?: boolean, over?: boolean, connector?: { server: string, plugin?: string } }[]} */
   const notices = [];
   /** A coding agent's questions by their id, as asked; the ids of those settled. @type {Map<string, any>} */
   const asked = new Map();
@@ -989,6 +1000,10 @@ function createAlignment() {
         break;
       case "agent-notice":
         if (e.title) notices.push({ severity: String(e.severity || "info"), title: String(e.title), ...(e.description ? { description: String(e.description) } : {}), ...(e.connector?.server ? { connector: e.connector } : {}), ...(e.subagent ? { subagent: true } : {}) });
+        break;
+      // A connector a line said was down answers again, said after the turn's end mostly (app/connector-lines.js).
+      case "agent-notice-over":
+        for (const [i, n] of notices.entries()) if (n.connector?.server === e.server) notices[i] = { severity: "info", title: String(e.title), over: true };
         break;
       // The run's agent failed before its answer began, and the route's next agent takes the turn on: the next run-start
       // names it.

@@ -4344,7 +4344,7 @@ export function createAcpTurn(deps) {
           const n = unreachedNotice(r, agentName, source || null);
           run.agent.take(n);
           onEvent(n);
-          reachNoted.said(String(memChain), server, agentName);
+          reachNoted.said(String(memChain), server, agentName, rec.id);
         }
       };
       unreached.say();

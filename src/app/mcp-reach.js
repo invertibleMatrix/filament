@@ -48,8 +48,9 @@ export function noteBlocked(plugins, servers, note) {
   return blocked;
 }
 
-/** @param {{ now?: () => number }} [o] */
-export function createMcpReach({ now = Date.now } = {}) {
+/** `lines`: where the chat's pages said a server down, told as it answers again (app/connector-lines.js).
+ * @param {{ now?: () => number, lines?: ReturnType<typeof import("./connector-lines.js").createConnectorLines> | null }} [o] */
+export function createMcpReach({ now = Date.now, lines = null } = {}) {
   /**
    * Each chat's servers, and by server the agent its page said it down for since it last answered (`said`), oldest heard
    * of first. @type {Map<string, { servers: Map<string, Reached>, said: Map<string, string>, identities: Map<string, { key: string, challenge?: string, restored?: string }> }>}
@@ -90,7 +91,10 @@ export function createMcpReach({ now = Date.now } = {}) {
         stale: !!problem && !!r.stale,
         at: now(),
       });
-      if (!problem) c.said.delete(r.server);
+      if (!problem) {
+        c.said.delete(r.server);
+        lines?.answered(chat, r.server);
+      }
       return { down: !!problem && c.said.get(r.server) !== agent };
     },
     /**
@@ -105,11 +109,14 @@ export function createMcpReach({ now = Date.now } = {}) {
     },
     /**
      * The chat's page said the server down to this agent, where it showed the line (`unreachedNotice`): not again until
-     * it answers. One that answered since is not marked. @param {string} chat @param {string} server @param {string} agent
+     * it answers. One that answered since is not marked. `run`, whose page shows it.
+     * @param {string} chat @param {string} server @param {string} agent @param {string} [run]
      */
-    said(chat, server, agent) {
+    said(chat, server, agent, run) {
       const c = chats.get(chat);
-      if (c?.servers.get(server)?.problem) c.said.set(server, agent);
+      if (!c?.servers.get(server)?.problem) return;
+      c.said.set(server, agent);
+      if (run) lines?.said(chat, server, run);
     },
     /** A successful Test ends this outage without claiming that the agent received a new tool list.
      * @param {string} chat @param {string} name @param {string} key @param {string} [plugin] */
@@ -122,6 +129,19 @@ export function createMcpReach({ now = Date.now } = {}) {
       if (r?.problem) c.servers.set(name, { ...r, problem: null, stale: false, at: now() });
       c.said.delete(name);
       c.identities.set(name, { key });
+    },
+    /** The chat's connector of this name, as it stands there now, passed its Test: its lines are over.
+     * @param {string} chat @param {string} name */
+    answered(chat, name) {
+      lines?.answered(chat, name);
+    },
+    /** A Test outside any chat ends the same connection's outage in every chat that met it. @param {string} name @param {string} key */
+    testedForAll(name, key) {
+      for (const [chat, c] of [...chats]) {
+        if (c.identities.get(name)?.key !== key || !c.servers.get(name)?.problem) continue;
+        this.tested(chat, name, key);
+        lines?.answered(chat, name);
+      }
     },
     /** Bind the chat's follow-up Test to the new grant. A later reach report supersedes it.
      * @param {string} chat @param {string} name @param {string} challenge @param {string} key */

@@ -1803,6 +1803,11 @@ onBus((msg) => {
   if (!chat?.chainId || chat.chainId !== msg.chainId) return;
   for (const t of carryMarks(chat.turns, msg)) transcript.drawBoundaries(t);
 });
+// A connector that chat's lines said was down answers again: each turn that said so has it on its line.
+onBus((msg) => {
+  if (msg?.type !== "connector-answered") return;
+  for (const t of chatByChain(String(msg.chainId))?.turns || []) if (t.runId && msg.runs.includes(t.runId)) void transcript.heardLate(t, msg.event);
+});
 // Where memory's engine stands (HarnessV3-AtHome AH-D2): the Memory widget's pill shows an install's percent.
 followEngine(onBus, { read: () => api("/memory/engine"), onSaid: (now) => { state.memoryEngine = now; widgets.paint(); } });
 /** Whether the accounts were read once: a fresh start's model waits for them (`pickFirstModel`). */

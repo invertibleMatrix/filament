@@ -12,7 +12,7 @@ import { onCodeClick } from "../lib/markdown-actions.js";
 import { tailOpen } from "../lib/stream.js";
 import { paintFences } from "../lib/highlighter.js";
 import { renderDiagrams } from "../lib/diagrams.js";
-import { alignEvents, tookStop, chatTagWords, toldWords, switchedWords, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
+import { alignEvents, tookStop, chatTagWords, toldWords, switchedWords, alignLate, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
 import { roundRows, askedRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd } from "./tools/render.js";
 import { forgetWaiting } from "../lib/diff-render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
@@ -423,7 +423,7 @@ export function keepOutputs(before, root) {
  * What the agent told the person beside its answer (HarnessV4_Tasks C21; ACP's session notices): each on a line of its
  * own under the turn's words, live and settled, never folded with the work — a model fallback, a hook that blocked the
  * turn, Fast mode turned off — in its severity's tone. None of the reply's words.
- * @param {{ severity: string, title: string, description?: string, subagent?: boolean, connector?: {server: string, plugin?: string} }[]} notices
+ * @param {{ severity: string, title: string, description?: string, subagent?: boolean, over?: boolean, connector?: {server: string, plugin?: string} }[]} notices
  * @param {(target: {server: string, plugin?: string}) => void} [onConnector]
  */
 export function noticesEl(notices, onConnector) {
@@ -432,7 +432,7 @@ export function noticesEl(notices, onConnector) {
     const target = n.connector;
     const link = target?.server && !n.subagent && onConnector
       ? h("button", { class: "mcps-link", type: "button", "data-writes": "", onclick: () => onConnector(target) }, "Open connector") : null;
-    return h("div", { class: `agent-notice is-${tone}`, role: "note" }, h("span", { class: "agent-notice-ic", html: ICONS.info }), h("span", { class: "agent-notice-words" }, words, link ? " " : null, link));
+    return h("div", { class: `agent-notice is-${tone}`, role: "note" }, h("span", { class: "agent-notice-ic", html: n.over ? ICONS.check : ICONS.info }), h("span", { class: "agent-notice-words" }, words, link ? " " : null, link));
   }));
 }
 
@@ -3913,6 +3913,13 @@ export function createTimeline(host, cb) {
       turn.paused = paused;
       if (!owned(turn)) return;
       api_.pause(turn);
+    },
+
+    /** An event the turn's run took after its end (a connector that answers again), where its log was read by then.
+     * @param {any} turn @param {any} event */
+    async heardLate(turn, event) {
+      await turn.runRead;
+      if (alignLate(turn.alignCache, event)) api_.applyEvents(turn, null, view.has(turn));
     },
 
     /** The whole event log so far, aligned onto the turn (replay or live tick), drawn when `mine`: by default when the

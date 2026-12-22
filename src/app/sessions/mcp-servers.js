@@ -1060,7 +1060,13 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     }
     if (entry.recovery !== undefined && result.ok) recovered();
     if (result.ok) {
-      if (p.chainId) reach?.tested(p.chainId, spec.name, reachKey(/** @type {any} */ (spec), signIns?.auth), plugin);
+      const key = reachKey(/** @type {any} */ (spec), signIns?.auth);
+      if (p.chainId) {
+        reach?.tested(p.chainId, spec.name, key, plugin);
+        // An entry tested before it is saved is not the chat's connector yet.
+        const here = mergeServers(contactLayers(p)).find((s) => s.name === spec.name && s.on && !s.orphan);
+        if (here?.spec && reachKey(/** @type {any} */ (here.spec), signIns?.auth) === key) reach?.answered(p.chainId, spec.name);
+      } else reach?.testedForAll(spec.name, key);
       tested?.(p.chainId, /** @type {any} */ (spec));
     }
     tests.set(specKey(/** @type {any} */ (spec)), result);

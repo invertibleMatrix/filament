@@ -112,6 +112,7 @@ import { createGuests } from "./app/agent-guests.js";
 import { createAcpTurn } from "./app/acp-turn.js";
 import { agentModeOf, agentSessionOf, agentTurnModel, upstreamOfModel, upstreamsOffProblem, walledProblem, walledUntil } from "./app/engine.js";
 import { createModelBook } from "./app/model-book.js";
+import { createConnectorLines } from "./app/connector-lines.js";
 import { createMcpReach } from "./app/mcp-reach.js";
 import { createSecretAsks } from "./app/secret-asks.js";
 import { spaceProjectOf } from "./app/agent/space.js";
@@ -2196,7 +2197,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const mcpListings = createMcpListings(dataDir ? join(dataDir, String(STORE_FILES.mcpListings.file)) : null, { log });
   const connectors = createConnectorDoor({ auth: mcpSignIns.auth, log, results, kept: mcpListings, ...(callClockOf ? { clockOf: callClockOf } : {}) });
   // How each chat's agent was last given its MCP servers, as its turns met them: its MCP servers panel says it (s6 g-ui).
-  const mcpReach = createMcpReach();
+  const mcpReach = createMcpReach({ lines: createConnectorLines({ archive: () => memory.archive, events, hasRun: runs.hasRun, log }) });
   // Settings › Providers (HS-2): one provider added, changed or removed against the configuration as it stands.
   const providers = createProviders({ config, usage, machines });
   // Where a secret a chat's own agent asks the person for goes, and what keeps it there (t-secret-card): a provider's

@@ -330,6 +330,7 @@ export const RUN_EVENT_FIELDS = Object.freeze({
   vetoed: "round, tasks, text — agent: the round's tool calls (tasks = their count) were refused on the developer's veto before any ran",
   stopped: "round, text, finished — agent: the developer stopped the turn (finished = tool calls completed)",
   "agent-notice": "round, severity (info|warning|error, or the agent's own), title, description?, connector? { server, plugin? }, subagent? — agent: a coding agent told the person something beside its answer (HarnessV4_Tasks C21; ACP's session notices, which Filament declares): Claude's adapter says a model fallback, a hook that blocked its turn, Fast mode turned off. Plain text; the page draws it on a line of its own and it is none of the reply's words — a client that draws no card gets it as a line of the reply. round: the round it came in, 0 before the agent's first model call; subagent: one of its sub-agents said it",
+  "agent-notice-over": "server, title — agent: a connector an agent-notice of this run said was down (its connector.server) answers its chat again, mostly after the run's end; the page says so on that line",
   notice: "kind (ask|permission|stop|output|compaction|window), text, quoted? — agent: Filament's note the reply is about to end on, for clients that draw no card — text is the note's words exactly, which the reply's last text ends with; quoted: a stop that came with the developer's words, which the note quotes (HarnessV3-Launch LD-D7: the harness leaves the copy out where its card says it)",
   "force-stop": "from — published by the run log: the developer's Force stop; an agent turn ends at once, whatever its loop was waiting on (the stop it had not read)",
   "replay-turn":
@@ -338,7 +339,7 @@ export const RUN_EVENT_FIELDS = Object.freeze({
 export const RUN_EVENT_TYPES = Object.freeze({
   lifecycle: Object.freeze(["run-start", "run-end", "handed-on", "turn-state", "budget", "switched", "output-cut", "notice"]),
   context: Object.freeze(["compacting", "compaction", "window", "held", "input-check", "round-cache", "thinking-refusal", "prompt-rewrite"]),
-  rounds: Object.freeze(["round-start", "round-text", "round-thinking", "round-writing", "round-written", "speed", "agent-notice", "ask", "ask-handed", "ask-end"]),
+  rounds: Object.freeze(["round-start", "round-text", "round-thinking", "round-writing", "round-written", "speed", "agent-notice", "agent-notice-over", "ask", "ask-handed", "ask-end"]),
   hands: Object.freeze(["tool-start", "tool-output", "tool-end", "tool-errors", "shell-exit", "instructions-told", "plan", "graph", "visual", "visual-writing", "artifact", "routine", "permission-offer", "snapshot", "place", "hook"]),
   subagent: Object.freeze(["subagent-start", "subagent-run", "subagent-tool-start", "subagent-tool-end", "subagent-tool-errors", "subagent-held", "subagent-plan", "subagent-words", "subagent-end", "subagent-report", "subagent-dispatch", "subagent-arrival", "subagent-detached", "subagent-ask", "subagent-ask-end", "waiting", "look", "envelope-sealed", "envelope-opened", "envelope-reminder", "envelope-list"]),
   steering: Object.freeze(["steer", "steer-target", "steer-return", "steer-read", "steer-pictures", "steer-unread", "steer-weighed", "steer-aside", "steer-sent", "steer-edit", "steer-drop", "vetoed", "stopped", "force-stop"]),
