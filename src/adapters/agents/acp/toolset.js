@@ -251,6 +251,12 @@ export const CLAUDE_FILAMENT_ATTRIBUTION = Object.freeze({ commit: FILAMENT_TRAI
  */
 export const CLAUDE_IDLE_OFF = Object.freeze({ idleCompaction: false });
 /**
+ * Claude Code's own skills a session lists by name alone (`skillOverrides`), so they load when the work or the person
+ * asks. The description of claude-api asks to be read first wherever Claude is named; once loaded, its text comes back
+ * after every compaction, which no setting of Claude Code's stops.
+ */
+export const CLAUDE_BY_NAME = Object.freeze({ "claude-api": "name-only" });
+/**
  * The built-ins a native session of Claude Code keeps: its Skill, which loads the skills of its own folders and plugins
  * and those built into it (HarnessV4_Skills_Plan S1-4, k4), and its AskUserQuestion, its question to the person, which
  * Filament puts on the page as its ask (k4: no hand of Filament's asks) — each less where the session holds it back.
@@ -436,9 +442,9 @@ export const claudeSettingsHeaders = (o = {}) => claudeSettingsVar(CLAUDE_HEADER
  * organization's managed file (`claudeManagedSettings`). Claude Code lays them over a session's own, so where one is
  * set, its value stands, not Filament's lift (`planToolset`'s `ownLifts`). A value of any kind counts: what Claude Code
  * makes of one that is no string is not Filament's to guess. Read, never written; a file that cannot be read or parsed
- * sets nothing.
+ * sets nothing. `skillOverrides`: `CLAUDE_BY_NAME`, less each skill those files name themselves.
  * @param {{ cwd?: string | null, env?: Record<string, string | undefined>, read?: (file: string) => string, platform?: string, user?: boolean }} [o]
- * @returns {{ ownLifts: Record<string, string>, ownTtl: boolean }}
+ * @returns {{ ownLifts: Record<string, string>, ownTtl: boolean, skillOverrides: Record<string, string> }}
  */
 export function claudeSessionDefaults({ cwd = null, env = process.env, read, platform = process.platform, user = true } = {}) {
   const home = env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
@@ -447,11 +453,14 @@ export function claudeSessionDefaults({ cwd = null, env = process.env, read, pla
   const set = {};
   const named = (/** @type {any} */ vars) => ["CLAUDE_CODE_PROMPT_CACHE_TTL", "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "FORCE_PROMPT_CACHING_5M", "ENABLE_PROMPT_CACHING_1H"].some(key => vars?.[key] != null);
   let ownTtl = named(env);
+  /** @type {Record<string, string>} */
+  const skillOverrides = { ...CLAUDE_BY_NAME };
   for (const file of files) {
     let vars;
     try {
       const settings = readClaudeJson(file, read);
       vars = settings?.env;
+      for (const name of Object.keys(CLAUDE_BY_NAME)) if (settings?.skillOverrides?.[name] != null) delete skillOverrides[name];
       if (settings?.promptCacheTtl != null || settings?.subagentPromptCacheTtl != null || named(vars)) ownTtl = true;
     } catch {
       continue;
@@ -459,7 +468,7 @@ export function claudeSessionDefaults({ cwd = null, env = process.env, read, pla
     if (!vars || typeof vars !== "object") continue;
     for (const [name] of Object.values(CLAUDE_LIFT)) if (!Object.hasOwn(set, name) && vars[name] != null) set[name] = String(vars[name]);
   }
-  return { ownLifts: set, ownTtl };
+  return { ownLifts: set, ownTtl, skillOverrides };
 }
 
 /** The opening options persist across restarts. Even an absent override is part of a warm session's settings.
@@ -792,6 +801,7 @@ export const openedNative = (opened) => opened?.sessionMeta?._meta?.disableBuilt
  * → `hooksOut`: what `hooksRefused` said of the hooks this session is given, null where it said nothing or none are.
  * `ownLifts`: the variables of `CLAUDE_LIFT` the person's own settings set (`claudeSessionDefaults`), whose cut is then theirs.
  * `accountToolsOff`: the settings that leave the claude.ai account's skills and connectors out (`claudeAccountToolsOff`), if any.
+ * `skillOverrides`: how Claude Code lists skills of its own here (`claudeSessionDefaults`).
  */
 export function planToolset({
   acp,
@@ -828,6 +838,7 @@ export function planToolset({
   ownLifts = /** @type {Record<string, string>} */ ({}),
   ownTtl = false,
   accountToolsOff = /** @type {Record<string, any>} */ ({}),
+  skillOverrides = /** @type {Record<string, string>} */ ({}),
   prior = /** @type {any} */ (null),
 }) {
   let pending = null;
@@ -1093,7 +1104,9 @@ export function planToolset({
   // person's plan unasked, an hour into a pause, and change the chat behind Filament, which compacts it as the chat's
   // compaction line says. It follows the adapter's version, so a session takes it as its process starts, never mid-way.
   const idle = profile.idleOff ? CLAUDE_IDLE_OFF : {};
-  const settings = profile.compactWindow && !replaces ? { attribution, ...(given ? { autoCompactWindow: given.window } : {}), ...idle, ...accountToolsOff, ...hooks, ...headers } : null;
+  const listed = { ...skillOverrides, ...accountToolsOff.skillOverrides };
+  const skills = Object.keys(listed).length ? { skillOverrides: listed } : {};
+  const settings = profile.compactWindow && !replaces ? { attribution, ...(given ? { autoCompactWindow: given.window } : {}), ...idle, ...accountToolsOff, ...skills, ...hooks, ...headers } : null;
   // Where the person's own settings may keep them from Claude Code: what their hook before a call would carry — the
   // person's objection — is not offered (bridge.js, the steer's `vetoes`).
   const hooksOut = hookAt && settings ? (hooksRefused?.(hookAddress(hookAt, CLAUDE_HOOK_EVENTS[0])) ?? null) : null;

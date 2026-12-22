@@ -6324,7 +6324,10 @@ reaches the next call; a session first given the tool opens again to take it. Wi
 the agent's own, not a leak. Claude Code keeps its own **Skill** beside Filament's `skill` in every chat but another
 machine's agents': besides its folders, it loads the skills built into Claude Code and those of your claude.ai account,
 which Filament cannot read, so holding it back would lose them. Each skill still has one way in, and both tools say
-which skills are theirs.
+which skills are theirs. Claude Code puts the text of a skill it loaded back after every compaction, and no setting of
+its own stops that. Its `claude-api` skill asks to be read wherever Claude is named, so Filament has it listed by name
+alone: it loads when the work is about the Claude API, or when you type `/claude-api`. Your own word on it stands:
+`"skillOverrides": { "claude-api": "on" }` in Claude Code's settings.
 
 **Plugins.** A plugin bundles what Claude Code and Codex plugins hold — MCP servers, skills, commands, agents, hooks —
 and Filament runs the parts it can for its own agent. **Library › Plugins & Connectors** holds them on two tabs beside

@@ -378,7 +378,9 @@ test("Filament's reviewer opens its Claude session without the claude.ai account
     return [row.settings.disableClaudeAiConnectors, row.settings.skillOverrides];
   };
   const launch = (/** @type {string} */ worker) => given(() => shim.api(`/api/sessions/${id}/subagents`, { method: "POST", body: { prompt: "look aside", description: "Aside", worker, model: "coder-1", deliver: false } }));
-  assert.deepEqual(await given(() => shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "hello", stream: false } })), [undefined, undefined], "the chat");
-  assert.deepEqual(await launch("reviewer"), [true, { "anthropic-skills:pdf": "off" }], "the reviewer: the account's skill by its name, not the person's own");
-  assert.deepEqual(await launch("builder"), [undefined, undefined], "a builder");
+  // Every session's: a skill of Claude Code's own listed by its name (toolset.js `CLAUDE_BY_NAME`).
+  const own = { "claude-api": "name-only" };
+  assert.deepEqual(await given(() => shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "hello", stream: false } })), [undefined, own], "the chat");
+  assert.deepEqual(await launch("reviewer"), [true, { ...own, "anthropic-skills:pdf": "off" }], "the reviewer: the account's skill by its name, not the person's own");
+  assert.deepEqual(await launch("builder"), [undefined, own], "a builder");
 });

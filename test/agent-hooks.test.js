@@ -255,13 +255,13 @@ describe("the token's live turn", () => {
 describe("the session's options", () => {
   /**
    * One turn's plan for a Claude session at `version`. @param {string} version
-   * @param {{ memoryWanted?: boolean, token?: string | null, mcpBase?: string | null, hooksRefused?: (url: string) => string | null, ownLifts?: Record<string, string>, ownTtl?: boolean, prior?: any, purpose?: string, toolsAt?: Record<string, any>, accountToolsOff?: Record<string, any> }} [o]
+   * @param {{ memoryWanted?: boolean, token?: string | null, mcpBase?: string | null, hooksRefused?: (url: string) => string | null, ownLifts?: Record<string, string>, ownTtl?: boolean, prior?: any, purpose?: string, toolsAt?: Record<string, any>, accountToolsOff?: Record<string, any>, skillOverrides?: Record<string, string> }} [o]
    */
-  const plan = (version, { memoryWanted = true, token = "tok", mcpBase = "http://127.0.0.1:20399", hooksRefused, ownLifts, ownTtl, prior, purpose, toolsAt = {}, accountToolsOff } = {}) => {
+  const plan = (version, { memoryWanted = true, token = "tok", mcpBase = "http://127.0.0.1:20399", hooksRefused, ownLifts, ownTtl, prior, purpose, toolsAt = {}, accountToolsOff, skillOverrides } = {}) => {
     const init = claudeInit(version);
     /** @type {string[]} */
     const notes = [];
-    const p = planToolset({ acp: CLAUDE.acp, upstream: CLAUDE, proc: { initResult: init }, profile: readProfile(init, confirmedOf(CLAUDE)), turn: { bridge: "prompts", toolsAt, sessionPurpose: purpose }, prior, ownTtl, fullBridge: false, cwd: "/w", mcpBase, memoryWanted, existingToken: token, notes, ...(hooksRefused ? { hooksRefused } : {}), ...(ownLifts ? { ownLifts } : {}), ...(accountToolsOff ? { accountToolsOff } : {}) });
+    const p = planToolset({ acp: CLAUDE.acp, upstream: CLAUDE, proc: { initResult: init }, profile: readProfile(init, confirmedOf(CLAUDE)), turn: { bridge: "prompts", toolsAt, sessionPurpose: purpose }, prior, ownTtl, fullBridge: false, cwd: "/w", mcpBase, memoryWanted, existingToken: token, notes, ...(hooksRefused ? { hooksRefused } : {}), ...(ownLifts ? { ownLifts } : {}), ...(accountToolsOff ? { accountToolsOff } : {}), ...(skillOverrides ? { skillOverrides } : {}) });
     return { p, notes, settings: /** @type {any} */ (p.sessionMeta)._meta?.claudeCode?.options?.settings };
   };
 
@@ -295,6 +295,24 @@ describe("the session's options", () => {
     assert.equal(ttl({ prior: restored }), "5m", "a resumed warm conversation retains its lifetime");
     assert.equal(ttl({ prior: { lastUsed: Date.now(), opened: { sessionMeta: {} } } }), undefined);
     assert.equal(ttl({ prior: { ...prior, lastUsed: Date.now() - 301000 } }), "1h");
+  });
+
+  // (fails before: yes — its description had it read wherever Claude was named, and its text came back after every compaction)
+  test("Claude Code's claude-api skill is listed by its name alone, but where the person's own settings name it", () => {
+    /** @param {Record<string, any>} files @param {boolean} [user] */
+    const listed = (files, user = true) => claudeSessionDefaults({ cwd: "/p", env: { CLAUDE_CONFIG_DIR: "/home/me/.claude" }, platform: "linux", user, read: (f) => {
+      const k = f.replace(/\\/g, "/");
+      if (!(k in files)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+      return JSON.stringify(files[k]);
+    } }).skillOverrides;
+    assert.deepEqual(listed({}), { "claude-api": "name-only" });
+    assert.deepEqual(listed({ "/home/me/.claude/settings.json": { skillOverrides: { dataviz: "off" } } }), { "claude-api": "name-only" }, "another skill's word leaves it");
+    for (const file of ["/p/.claude/settings.local.json", "/p/.claude/settings.json", "/home/me/.claude/settings.json", "/etc/claude-code/managed-settings.json"])
+      assert.deepEqual(listed({ [file]: { skillOverrides: { "claude-api": "on" } } }), {}, `${file}: theirs stands`);
+    const skillOverrides = listed({});
+    assert.deepEqual(plan("0.117.1", { skillOverrides }).settings.skillOverrides, { "claude-api": "name-only" });
+    assert.deepEqual(plan("0.117.1", { skillOverrides, accountToolsOff: { disableClaudeAiConnectors: true, skillOverrides: { "anthropic-skills:pdf": "off" } } }).settings.skillOverrides, { "claude-api": "name-only", "anthropic-skills:pdf": "off" }, "beside a reviewer's");
+    assert.equal("skillOverrides" in plan("0.117.1").settings, false);
   });
 
   test("the claude.ai account's skills, by name, and its connectors are off in the session's settings; a session that goes on keeps what it opened with", () => {
