@@ -1949,10 +1949,11 @@ test("a harness turn's sub-agent is a request and a run of its own, offered no a
   const page = await (await shim.api(`/api/runs/${encodeURIComponent(rid)}/events?since=0`)).json();
   const end = page.events.find((/** @type {any} */ e) => e.type === "subagent-end");
   assert.deepEqual([end.parent, end.ok, end.report], ["toolu_a1", true, "CHILD REPORT"]);
-  // The main loop's end state, for the meter: its newest round as the provider counted it, and the sub-agent's
+  // The main loop's end state, for the meter: its newest round, estimated where the provider's count (5) is only a
+  // part of it, and the sub-agent's
   // launching call and report inside it — what the sub-agent occupies of the main agent's window.
   const turnRec = await shim.record(rid);
-  assert.equal(turnRec.context?.last?.held, 5, "the newest round's prompt, as the provider counted it");
+  assert.ok(turnRec.context?.last?.held > 1000 && turnRec.context.last.estimated, "a count of 5 is not believed");
   assert.equal(turnRec.context.last.composition.subagentCalls, 1);
   const launch = JSON.stringify({ description: "Map the folder", prompt: "List what is here and report." }).length;
   assert.ok(turnRec.context.last.composition.subagents > launch + "CHILD REPORT".length, "its call and its whole result, Filament's words around the report included");

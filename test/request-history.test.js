@@ -96,6 +96,13 @@ test("the saved operator digest follows the selected model and keeps the inputs 
   assert.notEqual(fingerprint(p => { p.upstream.type = "anthropic-provider"; }), original);
   assert.notEqual(fingerprint(p => { p.caps.fast.params.speed = "fast"; }), original);
   assert.notEqual(fingerprint(p => { p.rules.params.strip = []; }), original);
+  assert.equal(fingerprint(p => {
+    p.upstream.apiKey = "private";
+    p.upstream.headers = { authorization: "Bearer private" };
+    p.upstream.qoder = { accessToken: "private", expiresAt: 2 };
+    p.rules.headers = { set: { "x-api-key": "private" } };
+  }), original, "a new sign-in shapes no message");
+  assert.notEqual(fingerprint(p => { p.upstream.baseUrl = "https://other.test"; }), original);
 });
 
 test("an appended note changes an earlier message even when all its original blocks match", () => {

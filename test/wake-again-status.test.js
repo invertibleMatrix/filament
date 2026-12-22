@@ -177,7 +177,7 @@ describe("drawn", () => {
       return app.slice(start, app.indexOf("\n}\n", start) + 2);
     };
     const chat = { id: "c1", chainId: "s1", turns: [] };
-    const state = { currentId: chat.id, terminals: [], compacting: new Map(), commands: new Map(), comeBacks: new Map(), idleWakes: new Map(), wakesAgain: new Map(), threadWaits: new Map() };
+    const state = { currentId: chat.id, terminals: [], compacting: new Map(), commands: new Map(), comeBacks: new Map(), idleWakes: new Map(), wakesAgain: new Map(), threadWaits: new Map(), stretches: new Map() };
     /** What the page is: a view-only device's (`viewOnlyPage`), one that follows the open chat another writes (`readOnlyNow`). */
     const page = { viewOnly: false, follows: true };
     const c = createStatusCapsule({ onOpenPlan: () => {}, onGoal: () => {}, onCancelComeBack: () => {}, onDropWakeAgain: () => {} });

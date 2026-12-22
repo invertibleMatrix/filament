@@ -230,10 +230,10 @@ function splitAnswer(was, now) {
   if (index > 0) return { event: "rewind", at: was.cuts[index][2] };
 }
 
-// Only the digest survives the request. Price rows for other models cannot shape it.
+// Only the digest survives the request. Price rows for other models, headers and sign-ins cannot shape a body.
 function rulePrint(plan, model) {
-  const { rules, caps, upstream } = plan;
-  const { pricing, ...destination } = upstream || {};
+  const { rules: { headers, ...rules }, caps, upstream } = plan;
+  const { pricing, rules: merged, headers: sent, apiKey, qoder, acp, ...destination } = upstream || {};
   return digest(JSON.stringify([rules, caps, destination, matchingPricingRows(model, pricing)]));
 }
 

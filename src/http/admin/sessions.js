@@ -392,8 +392,9 @@ export function sessionRoutes(a) {
   /**
    * A chat's Stop, as POST /sessions/:id/stop takes it and a revoked agents' device's chats are stopped: forced where
    * `force`. → the turn's holder and how the stop landed (null: nothing of the harness's ran), and the runs it reached
-   * where the holder named none.
+   * where the holder named none, or how many checks between turns it cut.
    * @param {{ id: string, key: string }} chain @param {{ force?: boolean, from?: string }} [o]
+   * @returns {{ holder: any, stopped: string | null, runs: string[] | null, checks?: number }}
    */
   const stopChat = (chain, { force = false, from = "harness" } = {}) => {
     // Whichever way the stop lands below, what follows every stop of a chat's turn follows it, whether or not a turn
