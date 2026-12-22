@@ -41,8 +41,9 @@ describe("model traits: what a family takes", () => {
     assert.deepEqual(builtinEffortsOf("gpt-5.6-sol"), ["low", "medium", "high", "xhigh", "max"]);
     assert.deepEqual(builtinEffortsOf("opus[1m]"), ["low", "medium", "high", "xhigh", "max"], "Claude Code's alias");
     assert.equal(builtinEffortsOf("glm-5.3"), null, "an unknown family is unknown, not everything");
-    assert.equal(traitsOf("claude-fable-5")?.windows, undefined, "Fable 5 has one window; 5.1 has two");
-    assert.deepEqual(traitsOf("claude-fable-5-1")?.windows, [200_000, 1_000_000]);
+    assert.equal(traitsOf("claude-haiku-4-5")?.windows, undefined, "Haiku 4.5 has one window");
+    // Anthropic's models table (read 12-22): 1M on Fable 5 and Haiku 5.5 too.
+    for (const model of ["claude-fable-5", "claude-fable-5-1", "claude-haiku-5-5"]) assert.deepEqual(traitsOf(model)?.windows, [200_000, 1_000_000], model);
   });
 
   test("the wire narrows by the traits unless the operator's caps name the family", () => {

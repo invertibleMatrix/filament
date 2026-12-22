@@ -6,6 +6,7 @@
 import { createAnthropicFold } from "./anthropic-fold.js";
 import { INCOMPLETE_STREAM } from "./errors.js";
 import { LINE_MAX, createLineReader } from "../lines.js";
+import { createCallNumbers } from "./tool-calls.js";
 
 /** @typedef {import("../types.js").WireFormat} WireFormat */
 /** @typedef {import("../lines.js").Over} Over */
@@ -129,6 +130,8 @@ function openaiFold() {
   let out = null;
   /** @type {Record<number, any>} */
   const choices = {};
+  /** @type {Record<number, ReturnType<typeof createCallNumbers>>} */
+  const numbers = {};
   /** @type {any} */
   let usage = null;
   let ended = false;
@@ -164,7 +167,8 @@ function openaiFold() {
         if (d.tool_calls)
           for (const tc of d.tool_calls) {
             const list = (acc.message.tool_calls ||= []);
-            const t = (list[tc.index] ||= {
+            const n = (numbers[c.index] ||= createCallNumbers()).of(tc);
+            const t = (list[n] ||= {
               id: tc.id,
               type: "function",
               function: { name: "", arguments: "" },

@@ -144,7 +144,7 @@ test("the page draws each notice once, on a line of its own under the answer and
   }
   const src = (/** @type {string} */ f) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", f), "utf8");
   const tl = src("src/ui/harness/conversation/timeline.js");
-  assert.match(tl, /lastText \? lastText\.el : null, \.\.\.after\.map\(\(s\) => s\.el\), v\.notices, v\.orders,/, "under the answer's words, outside the fold: live and settled alike");
+  assert.match(tl, /lastText \? lastText\.el : null, \.\.\.workLaid\(turn, v, v\.laid\.at\(-1\)\), v\.notices, v\.orders,/, "under the answer's words, outside the fold: live and settled alike");
   assert.match(tl, /if \(noticesKey !== v\.noticesKey\) \{/, "rebuilt only when what they say changes");
   const css = src("src/ui/harness.css");
   assert.match(css, /\.agent-notice\.is-warn \{[^}]*var\(--color-warning\)/);

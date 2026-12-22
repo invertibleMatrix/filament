@@ -551,7 +551,7 @@ export function shapeAnthropic({ body: input, rules, requested, upstreamModel, t
       const kept = m.content.filter((b) => !(b && b.type === "thinking" && !b.signature));
       if (kept.length !== m.content.length) {
         dropped += m.content.length - kept.length;
-        body.messages[i] = { ...m, content: kept.length ? kept : [{ type: "text", text: "" }] };
+        body.messages[i] = { ...m, content: kept.length ? kept : [{ type: "text", text: "[no reply]" }] };
       }
     });
     if (dropped) changes.push(`${dropped} unsigned thinking block(s) removed from history`);

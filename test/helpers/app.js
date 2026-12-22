@@ -617,3 +617,6 @@ export function parseSse(text) {
   }
   return out;
 }
+
+/** The id a fake model gave a call: one it gives twice goes back with a suffix the second time (core/wire/tool-calls.js). @param {any} id */
+export const firstId = (id) => String(id).replace(/_[0-9a-f]{12}$/, "");

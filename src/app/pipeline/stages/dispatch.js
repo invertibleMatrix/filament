@@ -231,6 +231,7 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
       }
     }
     if (destination(candUp)?.agent) {
+      res.rawMode?.(false); // an agent answers in Chat Completions, whatever a provider tried before it was sent
       rec.attempt = i + 1;
       trail.servedBy(candUp.id, i); // an agent taking over after a failed provider is a failover too
       const transfer = automatic?.transfer;

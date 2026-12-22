@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import { sseReader } from "./translate.js";
 import { cacheWriteDetails, usageFromOpenAI, usageFromResponses } from "./usage.js";
 import { INCOMPLETE_STREAM } from "./errors.js";
+import { createCallNumbers } from "./tool-calls.js";
 
 const rid = (prefix) => `${prefix}_${randomBytes(12).toString("hex")}`;
 export const newResponseId = (now = Date.now) =>
@@ -29,8 +30,9 @@ const invalid = (message, param = null) =>
  */
 
 // `prior` = the items of the conversation this request continues (resolved from previous_response_id by the caller).
-// Returns the chat body, the normalised input items (kept for the next turn), notes for the request record, what a
-// passthrough to a Responses upstream sends as its input, and where each person's or tool's message came from in it.
+// Returns the chat body, the normalised input items, the same ones as they came (kept for the next turn), notes for the
+// request record, what a passthrough to a Responses upstream sends as its input, and where each person's or tool's
+// message came from in it.
 /**
  * @param {any} src
  * @param {object} [opts]
@@ -45,17 +47,21 @@ export function responsesToChat(src, { prior = [] } = {}) {
     );
   /** @type {number[]} */
   const at = [];
-  const items = normalizeInput(src.input, notes, at);
+  /** @type {any[]} */
+  const before = normalizeInput(prior, notes, at);
+  /** @type {number[]} */
+  const ownAt = [];
+  const items = normalizeInput(src.input, notes, ownAt);
+  at.push(...ownAt.map((i) => prior.length + i));
+  const raw = Array.isArray(src.input) ? src.input : items;
   const messages = [];
   if (typeof src.instructions === "string" && src.instructions.trim())
     messages.push({ role: "system", content: src.instructions });
   let reasoningSeen = false;
-  const all = [...prior, ...items];
+  const all = [...before, ...items];
   // What a passthrough sends as the input: the client's own when nothing came before it, else the prior items and
-  // these. A message's source is its item's place in it.
-  const input = prior.length ? all : src.input;
-  /** @param {number} k */
-  const placeOf = (k) => (prior.length ? k : at[k]);
+  // these, each as it came: an item no chat message carries (a hosted tool's call) is the provider's to read.
+  const input = prior.length ? [...prior, ...raw] : src.input;
   /** @type {Source[]} */
   const sources = [];
   /** @param {any} m @param {number} place */
@@ -82,8 +88,8 @@ export function responsesToChat(src, { prior = [] } = {}) {
     if (it.type !== "function_call_output") flush();
     const from = messages.length;
     appendItem(messages, it, notes, carried, callNames);
-    for (const m of messages.slice(from)) if (m.role === "user" || m.role === "tool") keep(m, placeOf(k));
-    if (it.type === "function_call_output") lastOutput = placeOf(k);
+    for (const m of messages.slice(from)) if (m.role === "user" || m.role === "tool") keep(m, at[k]);
+    if (it.type === "function_call_output") lastOutput = at[k];
   }
   flush();
   if (reasoningSeen)
@@ -136,7 +142,7 @@ export function responsesToChat(src, { prior = [] } = {}) {
       notes.push(`responses: tool_choice allowed_tools narrowed to "${chat.tool_choice}"`);
     } else chat.tool_choice = "auto";
   }
-  return { chat, items, notes, input, sources };
+  return { chat, items, raw, notes, input, sources };
 }
 
 /**
@@ -429,11 +435,13 @@ export function chatToResponse(completion, src, { id, created }) {
 export function createChatToResponsesStream(src, { id, created, model, onOver = () => {} } = {}) {
   const resp = responseSkeleton(src, { id, created, model: model || src.model });
   const state = { status: "in_progress", error: /** @type {string | null} */ (null), usage: null, finish: null, events: 0 };
+  const calls = createCallNumbers();
   let out = "",
     seq = 0,
     started = false,
     done = false,
     doneSaid = false,
+    /** @type {any} */
     open = null;
   const ev = (type, data) => {
     out += `event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: seq++, ...data })}\n\n`;
@@ -472,7 +480,7 @@ export function createChatToResponsesStream(src, { id, created, model, onOver = 
     }
     ev("response.output_item.done", { output_index: o.index, item: o.item });
   };
-  const openItem = (kind, item, toolIndex = null) => {
+  const openItem = (kind, item, toolIndex = /** @type {number | null} */ (null)) => {
     closeOpen();
     const index = resp.output.length;
     resp.output.push(item);
@@ -567,7 +575,7 @@ export function createChatToResponsesStream(src, { id, created, model, onOver = 
       });
     }
     for (const tc of Array.isArray(d.tool_calls) ? d.tool_calls : []) {
-      const idx = tc.index ?? 0;
+      const idx = calls.of(tc);
       if (!open || open.kind !== "function_call" || open.toolIndex !== idx)
         openItem(
           "function_call",

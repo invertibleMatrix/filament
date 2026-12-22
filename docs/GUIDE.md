@@ -9772,7 +9772,7 @@ it:
 
 - **Filament's own loop** takes a level, fast mode, the tier, another model, the same model through another provider
   and another window, at the start of its next round, before any call goes out. A level keeps the system prompt and
-  the tools byte for byte. On Claude Opus 5.5, Sonnet 5.5 and Fable 5.2 (`rules.effort.inPlaceModels`) it keeps the
+  the tools byte for byte. On Claude Opus and Sonnet 5.5 and later and Fable 5.2 (`rules.effort.inPlaceModels`) it keeps the
   whole cache too: the change goes into the conversation where it came, after the newest results (Anthropic's
   per-message effort, with its beta header), and every request after goes at the level the cache was written at,
   the newest change holding from where it stands; the card says *its cache kept*. On any other model, and at any

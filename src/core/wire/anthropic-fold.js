@@ -30,7 +30,7 @@ export function createAnthropicFold() {
         if (!b) return;
         const d = e.delta || {};
         if (d.type === "text_delta") b.text = (b.text || "") + d.text;
-        else if (d.type === "thinking_delta") b.thinking = (b.thinking || "") + d.thinking;
+        else if (d.type === "thinking_delta") b.thinking = (b.thinking || "") + (d.thinking || "");
         else if (d.type === "signature_delta") b.signature = (b.signature || "") + d.signature;
         else if (d.type === "input_json_delta") b._json += d.partial_json || "";
       } else if (e.type === "message_delta") {

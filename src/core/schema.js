@@ -30,20 +30,25 @@ export const SIDE_LINE_MOST = 400_000;
  */
 export const SIDE_LINE_LEAST = 20_000;
 
-// Regexes that describe model families. Kept as plain strings so they are editable in the UI.
+/** A version at `from` or later after its major one ("5-6", "5.10"), never the start of a snapshot's date. @param {number} from */
+const since = (from) => `[-.]([${from}-9]|[1-9]\\d)(?!\\d)`;
+
+// Regexes that describe model families. Kept as plain strings so they are editable in the UI. A rule that began with a
+// version names every later one too: a model newer than this table is read as the newest it knows.
 export const FAMILIES = {
   adaptiveOnly: "claude-(fable|mythos|opus-5|opus-4[-.]?[78]|sonnet-5|haiku-5)",
-  rejectsDisabled: "claude-(fable|mythos|opus-5[-.]5)",
-  betweenTools: "claude-sonnet-5[-.]5",
+  rejectsDisabled: `claude-(fable|mythos|opus-5${since(5)}|sonnet-5${since(6)})`,
+  betweenTools: "claude-sonnet-5[-.]5(?!\\d)",
   noAdaptive: "claude-(haiku-[34]|sonnet-4[-.]?5|opus-4[-.]?[0-5]$|3[-.])",
   displayCapable: "claude-(fable|mythos|opus-5|opus-4[-.]?[678]|sonnet-5|sonnet-4[-.]?6|haiku-5)",
   noSampling: "claude-(fable|mythos|opus-5|opus-4[-.]?[78]|sonnet-5|haiku-5)",
   noXhigh: "claude-(opus|sonnet)-4[-.]?6",
   noEffort: "claude-(haiku-[34]|sonnet-4[-.]?5|opus-4[-.]?[0-5]$|3[-.])",
   fastMode: "claude-(opus-5([-.]5)?|fable-5[-.]2|mythos-5[-.]2)$",
-  longWindow: "claude-(opus-4[-.]?[78]|opus-5|sonnet-5|fable-5[-.]1)",
-  effortInPlace: "claude-(opus-5[-.]5|sonnet-5[-.]5|fable-5[-.]2)",
-  noForcedTool: "claude-((fable|mythos)-5[-.][12]|(opus|sonnet)-5[-.]5)",
+  longWindow: "claude-(opus-4[-.]?[78]|opus-5|sonnet-5|fable-5|mythos-5)",
+  effortInPlace: `claude-((opus|sonnet)-5${since(5)}|fable-5${since(2)})`,
+  mediumDefault: `claude-(opus-5${since(5)}|sonnet-5${since(6)})`,
+  noForcedTool: `claude-((fable|mythos)-5${since(1)}|(opus|sonnet)-5${since(5)})`,
 };
 
 // ---------------------------------------------------------------------------------------------------
@@ -77,7 +82,7 @@ export const RULES = group(
         "regex",
         FAMILIES.rejectsDisabled,
         'Models that reject `thinking.type:"disabled"` (thinking is always on).',
-        "For these the shim removes a `disabled` value instead of forwarding it, avoiding a 400. Fable, Mythos and Opus 5.5 lower their thinking by effort alone.",
+        "For these the shim removes a `disabled` value instead of forwarding it, avoiding a 400. Fable, Mythos, Opus 5.5 and later and Sonnet 5.6 and later lower their thinking by effort alone.",
       ),
       betweenToolsModels: p(
         "regex",
@@ -187,7 +192,7 @@ export const RULES = group(
         "regex",
         FAMILIES.effortInPlace,
         "Models that take a new effort level in the middle of a conversation (on an Anthropic-format upstream).",
-        "When a chat's level changes, during a turn or between turns, Filament's agent loop marks the message where it changed. For these models the mark is sent there as the level's own entry, and the request's `output_config.effort` stays at the level the conversation's cache was written with, so the whole cache is read and nothing is written again. Any other model is sent the new level on the request itself, which writes the conversation's cache again from its first reply that thought. Not while thinking is turned off by name, and only on Anthropic's own API (an `anthropic`-type upstream): a gateway that speaks its format may refuse the entry, or drop it and the level with it, and another machine's Filament sends the model on to a provider of its own, so there the level goes on the request. Anthropic tested 12-05: Opus 5.5, Sonnet 5.5 and Fable 5.2 follow the entry from the next reply; Haiku 5.5 ignores it. Empty: no model, every change goes on the request itself.",
+        "When a chat's level changes, during a turn or between turns, Filament's agent loop marks the message where it changed. For these models the mark is sent there as the level's own entry, and the request's `output_config.effort` stays at the level the conversation's cache was written with, so the whole cache is read and nothing is written again. Any other model is sent the new level on the request itself, which writes the conversation's cache again from its first reply that thought. Not while thinking is turned off by name, and only on Anthropic's own API (an `anthropic`-type upstream): a gateway that speaks its format may refuse the entry, or drop it and the level with it, and another machine's Filament sends the model on to a provider of its own, so there the level goes on the request. Anthropic tested 12-05: Opus 5.5, Sonnet 5.5 and Fable 5.2 follow the entry from the next reply; Haiku 5.5 ignores it. Anthropic's docs list Opus 5.6 and Sonnet 5.6 too. Empty: no model, every change goes on the request itself.",
       ),
       inPlaceBeta: p(
         "string",
@@ -409,7 +414,7 @@ export const RULES = group(
         "enum",
         "auto",
         "What to do with a forced `tool_choice` (`any` or a specific tool) on models that reject it.",
-        'Claude Fable and Mythos 5.1 and 5.2, Opus 5.5 and Sonnet 5.5 return 400 for forced tool choice. `auto` rewrites it to `{type:"auto"}` (the model still almost always calls the tool; add an instruction in the prompt if it must). `pass` forwards it unchanged.',
+        'Claude Fable and Mythos 5.1 and later, and Opus and Sonnet 5.5 and later, return 400 for forced tool choice. `auto` rewrites it to `{type:"auto"}` (the model still almost always calls the tool; add an instruction in the prompt if it must). `pass` forwards it unchanged.',
         { options: ["auto", "pass"] },
       ),
       forcedToolChoiceModels: p(
@@ -1497,12 +1502,14 @@ export const PRICING_DEFAULTS = {
   "claude-mythos-5-2": { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, contextTokens: 200_000, keepsThinking: true, fastMultiplier: 2 },
   "claude-mythos-5-1": { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5, contextTokens: 200_000, keepsThinking: true },
   "claude-mythos-5": { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5, contextTokens: 200_000, keepsThinking: true },
+  "claude-opus-5-6": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, contextTokens: 200_000, keepsThinking: true },
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, contextTokens: 200_000, keepsThinking: true, fastMultiplier: 2 },
   "claude-opus-5": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25, contextTokens: 200_000, keepsThinking: true, fastMultiplier: 2 },
   "claude-opus-4-8": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25, contextTokens: 200_000, keepsThinking: true, fastMultiplier: 2 },
   "claude-opus-4-7": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25, contextTokens: 200_000, keepsThinking: true },
   "claude-opus-4-6": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25, contextTokens: 200_000, keepsThinking: true },
   "claude-opus-4-5": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25, contextTokens: 200_000, keepsThinking: true },
+  "claude-sonnet-5-6": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, contextTokens: 200_000, keepsThinking: true },
   "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, contextTokens: 200_000, keepsThinking: true },
   "claude-sonnet-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, contextTokens: 200_000, keepsThinking: true },
   "claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75, contextTokens: 200_000, keepsThinking: true },

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
+import { anthropicReply, fakeUpstream, firstId, startApp } from "./helpers/app.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { world } from "./fixtures/memory-world.mjs";
@@ -21,7 +21,7 @@ const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content 
 /** Messages without their cache breakpoints, which each request places on its own newest messages. @param {any[]} messages */
 const unmarked = (messages) => JSON.parse(JSON.stringify(messages, (k, v) => (k === "cache_control" ? undefined : v)));
 /** @param {any} m */
-const resultsOf = (m) => (Array.isArray(m?.content) ? m.content.filter((/** @type {any} */ b) => b?.type === "tool_result").map((/** @type {any} */ b) => String(b.tool_use_id)) : []);
+const resultsOf = (m) => (Array.isArray(m?.content) ? m.content.filter((/** @type {any} */ b) => b?.type === "tool_result").map((/** @type {any} */ b) => firstId(b.tool_use_id)) : []);
 
 // (fails before: yes — the page's Retry posted the words alone, naming no turn)
 test("the page's Retry and Continue on name the failed turn whose message they send again", () => {

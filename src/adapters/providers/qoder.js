@@ -425,6 +425,7 @@ export function startDeviceLogin(region = "") {
   };
 }
 export async function pollDeviceLogin({ nonce, verifier, region }, fetchImpl = fetch) {
+  // A poll the network or their server dropped says nothing of the sign-in: the next one asks again.
   const r = await fetchImpl(
     `${qoderEndpoints(region).devicePoll}?nonce=${encodeURIComponent(nonce)}&verifier=${encodeURIComponent(verifier)}&challenge_method=S256`,
     {
@@ -432,8 +433,8 @@ export async function pollDeviceLogin({ nonce, verifier, region }, fetchImpl = f
       headers: { Accept: "application/json", "User-Agent": "Go-http-client/2.0" },
       signal: AbortSignal.timeout(15000),
     },
-  );
-  if (r.status === 202 || r.status === 404) return { status: "pending" };
+  ).catch(() => null);
+  if (!r || r.status === 202 || r.status === 404 || r.status === 429 || r.status >= 500) return { status: "pending" };
   const text = await r.text();
   if (!r.ok) {
     let msg = `HTTP ${r.status}`;

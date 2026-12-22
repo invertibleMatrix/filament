@@ -197,6 +197,7 @@ describe("waiting for background sub-agents, end to end", () => {
         await held; // runs until the test lets it go
         return text("SUB REPORT: late.");
       }
+      if (/SUB REPORT/.test(lastText(call.body))) return text("all in");
       const got = resultsOf(call.body);
       if (got.has("w3")) return text("heard you");
       if (got.has("a3")) return reply([toolUse("w3", "wait", { seconds: 300 })], "tool_use");
@@ -550,6 +551,7 @@ describe("waiting for background sub-agents, end to end", () => {
         await held;
         return text("SUB REPORT: late.");
       }
+      if (/SUB REPORT/.test(lastText(call.body))) return text("all in");
       const got = resultsOf(call.body);
       if (got.has("watch-w1")) return text("the server is up");
       if (got.has("watch-a1")) return reply([toolUse("watch-w1", "wait", { seconds: 300 })], "tool_use");

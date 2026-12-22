@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { applyTasks, ownWorkText } from "../src/core/task-graph.js";
 import { createLaunchTurn } from "../src/app/agent-launch.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
-import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
+import { startApp, fakeUpstream, firstId, anthropicReply } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const AT = 1_000;
@@ -147,7 +147,7 @@ describe("a wait with none of its sub-agents running names the agent's own work,
   /** @param {any[]} blocks @param {string} [stop] */
   const reply = (blocks, stop = "tool_use") => anthropicReply("", { model: "brain-model", stop, blocks, usage: { input_tokens: 30, output_tokens: 7 } });
   /** The tool results in a request's newest message, by id. @param {any} body */
-  const results = (body) => new Map((((body?.messages || []).at(-1)?.content) || []).filter((/** @type {any} */ b) => b?.type === "tool_result").map((/** @type {any} */ b) => [String(b.tool_use_id), JSON.stringify(b.content)]));
+  const results = (body) => new Map((((body?.messages || []).at(-1)?.content) || []).filter((/** @type {any} */ b) => b?.type === "tool_result").map((/** @type {any} */ b) => [firstId(b.tool_use_id), JSON.stringify(b.content)]));
 
   test("its own running tasks, by id and name, after Nothing to wait for", async () => {
     const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model", preset: "plain", settings: {} } });

@@ -269,11 +269,16 @@ test("switched on again, the agents' row takes the machine's address and certifi
 
 // (fails before: yes — a lent model's reply that fell silent mid-stream held its turn among the calls there until the
 // chat was stopped, or ten minutes)
-test("a lent model's reply that sends nothing for the silence limit ends in words that name the machine, and its turn is handed on", async (t) => {
+test("a lent model's reply that sends nothing while its machine is gone ends in words that name the machine, and its turn is handed on; one whose machine answers goes on", async (t) => {
   /** @type {AbortSignal[]} */
   const signals = [];
+  let there = true;
   const stalled = /** @type {typeof fetch} */ (
-    async (_u, init = {}) => {
+    async (u, init = {}) => {
+      if (String(u).endsWith("/.well-known/filament")) {
+        if (there) return new Response("{}");
+        throw new Error("no answer");
+      }
       const signal = /** @type {AbortSignal} */ (init.signal);
       signals.push(signal);
       const body = new ReadableStream({
@@ -292,8 +297,11 @@ test("a lent model's reply that sends nothing for the silence limit ends in word
   const reader = first.res.body.getReader();
   t.after(() => (reader.cancel().catch(() => {}), first.cleanup()));
   assert.ok(!(await reader.read()).done, "its first event comes");
+  const silent = reader.read();
+  assert.equal(await within(silent, 900), "still waiting", "its provider thinks on: the machine answers");
+  there = false;
   const t0 = Date.now();
-  const end = await within(reader.read(), 3000);
+  const end = await within(silent, 3000);
   assert.ok(end !== "still waiting", "the silent reply ended");
   assert.match(String(/** @type {any} */ (end).e?.message), /^Box: it sent nothing for 0\.3 s mid-reply, and the call ended$/);
   assert.ok(Date.now() - t0 < 2500);
@@ -353,12 +361,17 @@ test("a lent model's reply past the reply limit ends in words that name the mach
 });
 
 // (fails before: yes — a lent call the machine took and sent no head for held its turn there until the chat was stopped)
-test("a lent call whose answer never begins ends in words that name the machine, its turn handed on: streamed by the silence limit, asked whole by the head limit", async () => {
+test("a lent call whose answer never begins ends in words that name the machine, its turn handed on: by the silence limit where the machine is gone, by the head limit where it answers", async () => {
   /** @type {AbortSignal[]} */
   const signals = [];
   let heads = false;
+  let there = false;
   const mute = /** @type {typeof fetch} */ (
-    async (_u, init = {}) => {
+    async (u, init = {}) => {
+      if (String(u).endsWith("/.well-known/filament")) {
+        if (there) return new Response("{}");
+        throw new Error("no answer");
+      }
       const signal = /** @type {AbortSignal} */ (init.signal);
       signals.push(signal);
       if (heads) return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
@@ -377,12 +390,13 @@ test("a lent call whose answer never begins ends in words that name the machine,
   assert.equal(streamed.e.offline, true, "the dispatch's failover goes on to the next candidate");
   assert.ok(Date.now() - t0 < 2500);
   assert.equal(signals[0].aborted, true, "its request ended, its connection with it");
-  // Its one turn there (inFlight 1) handed on: the next, asked whole, has it, and waits the head limit.
+  // Its one turn there (inFlight 1) handed on: the next has it, and waits the head limit, its machine answering.
+  there = true;
   const t1 = Date.now();
   const whole = /** @type {any} */ (await within(open(false), 3000));
   assert.ok(whole !== "still waiting" && whole.e, "the call asked whole ended");
   assert.match(String(whole.e.message), /^Box: it sent no answer in 0\.6 s, and the call ended$/);
-  assert.ok(Date.now() - t1 >= 550, "asked whole, it waits the head limit, not the silence's");
+  assert.ok(Date.now() - t1 >= 550, "its machine answering, it waits the head limit");
   assert.equal(signals[1].aborted, true);
   // And the next one goes.
   heads = true;

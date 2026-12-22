@@ -29,10 +29,10 @@ export const CONNECT_MS = 5000;
 /** How long a machine found offline is said to be, unless a call or a listing finds it answering sooner. */
 export const OFFLINE_KEPT_MS = 5 * 60_000;
 /**
- * How long a reply's body may send nothing while it is read before the call ends, its turn among the calls there handed
- * on: a machine that went to sleep mid-reply, its link half open, sends nothing and says nothing, and four such calls
- * would hold every turn there (front-door.js LENT_IN_FLIGHT). A reply still working there sends its thinking and its
- * words as they come; any provider's reply has SILENT_REPLY_MS (http.js).
+ * How long a reply may send nothing before the machine is asked whether it is still there. One that went to sleep
+ * mid-reply, its link half open, does not answer, and the call ends: four such calls would hold every turn there
+ * (front-door.js LENT_IN_FLIGHT). One that answers has a provider that is still thinking or reading the prompt, and the
+ * call waits on, HEAD_MS in all.
  */
 export const SILENT_MS = 2 * 60_000;
 /**
@@ -40,7 +40,7 @@ export const SILENT_MS = 2 * 60_000;
  * calls there handed on: a machine that took the call and sends nothing back, its Filament stuck or one that means harm,
  * answers the system's keepalive all the same, and four such calls would hold every turn there. An answer asked whole
  * begins once it is whole there, as long as a provider's reply may send nothing (http.js SILENT_REPLY_MS); a streamed
- * one begins once the provider there begins, and has SILENT_MS.
+ * one is asked after at SILENT_MS too.
  */
 export const HEAD_MS = SILENT_REPLY_MS;
 /**
@@ -142,12 +142,36 @@ function turnAt(machine, most, signal) {
 const marked = (r) => r.headers.get(FILAMENT_MARK) === "1";
 
 /**
- * A reply whose body fails once the machine has sent nothing for `ms` while it was waited on — the time a slow reader
- * takes is never counted —, or more than `most` bytes: `ended` says the failure, and ends the call.
- * @param {Response} res @param {number} ms @param {number} most @param {(why: "silent" | "large") => Error} ended
+ * Watches one silence: at every `ms` of it the machine is asked whether it is there (`alive`); `ended` is called with
+ * how long it lasted once it is not, or at `most` whatever it says. → its end, once the machine sent something.
+ * @param {number} ms @param {number} most @param {() => Promise<boolean>} alive @param {(silentFor: number) => void} ended
+ */
+function watchSilence(ms, most, alive, ended) {
+  const from = Date.now();
+  let over = false;
+  /** @type {NodeJS.Timeout} */
+  let timer;
+  const next = () => (timer = setTimeout(look, Math.max(0, Math.min(ms, most - (Date.now() - from)))));
+  const look = async () => {
+    const spent = Date.now() - from >= most;
+    if (!spent && (await alive())) return over ? undefined : next();
+    if (!over) ended(spent ? most : ms);
+  };
+  next();
+  return () => {
+    over = true;
+    clearTimeout(timer);
+  };
+}
+
+/**
+ * A reply whose body fails once the machine is gone while it was waited on (`watchSilence`) — the time a slow reader
+ * takes is never counted —, or once it sent more than `most` bytes: `ended` says the failure, and ends the call.
+ * @param {Response} res @param {(ended: (silentFor: number) => void) => () => void} watch @param {number} most
+ * @param {(why: "silent" | "large", silentFor?: number) => Error} ended
  * @returns {Response}
  */
-function silenceEnds(res, ms, most, ended) {
+function silenceEnds(res, watch, most, ended) {
   if (!res.body) return res;
   const reader = res.body.getReader();
   /** The silence's failure, once it came: the read it outran fails or ends after it, and nothing is said of that. @type {Error | null} */
@@ -155,11 +179,11 @@ function silenceEnds(res, ms, most, ended) {
   let sent = 0;
   const body = new ReadableStream({
     async pull(c) {
-      const timer = setTimeout(() => {
-        failed = ended("silent");
+      const heard = watch((silentFor) => {
+        failed = ended("silent", silentFor);
         c.error(failed);
         reader.cancel(failed).catch(() => {});
-      }, ms);
+      });
       try {
         const { value, done } = await reader.read();
         if (failed) return;
@@ -172,7 +196,7 @@ function silenceEnds(res, ms, most, ended) {
       } catch (e) {
         if (!failed) c.error(e);
       } finally {
-        clearTimeout(timer);
+        heard();
       }
     },
     cancel: (reason) => reader.cancel(reason),
@@ -224,8 +248,8 @@ async function refusalOf(r, ms) {
 /**
  * The upstream as a destination (core/ports.js `Destination`). `machines`: this Filament's store of its machines
  * (services/machines), where the way there is read at each call; `inFlight`: how many calls the machine's door lets
- * one device have at once (front-door.js LENT_IN_FLIGHT); `silentMs`: how long a reply's body, a streamed one's head
- * and a refusal's words may send nothing (SILENT_MS); `headMs`: how long the head of one asked whole may (HEAD_MS);
+ * one device have at once (front-door.js LENT_IN_FLIGHT); `silentMs`: how long a refusal's words may send nothing, and
+ * a reply before the machine is asked after (SILENT_MS); `headMs`: how long a reply may in all (HEAD_MS);
  * `replyMax`: how much a reply may carry (REPLY_MAX); `listingMs` and `listingWaitMs`: how long its model list may take
  * once sent, and wait for its turn first (LISTING_MS, LISTING_WAIT_MS).
  * @param {any} upstream
@@ -345,10 +369,22 @@ export function filamentDestination(upstream, { machines, inFlight, silentMs = S
           const sent = {};
           for (const [k, v] of Object.entries(headers)) if (SENT_HEADERS.has(k.toLowerCase())) sent[k.toLowerCase()] = v;
           Object.assign(sent, way.headers);
-          // Its head within `silentMs` streamed, `headMs` asked whole: past it its request ends, and its turn here with it.
-          const headWait = body?.stream === true ? silentMs : headMs;
+          const alive = async () => {
+            try {
+              const r = await way.fetch(`${way.url}/.well-known/filament`, { headers: { "user-agent": ownUserAgent() }, signal: AbortSignal.timeout(CONNECT_MS) });
+              void r.body?.cancel().catch(() => {});
+              return r.ok;
+            } catch {
+              return false;
+            }
+          };
+          const watch = (/** @type {(silentFor: number) => void} */ ended) => watchSilence(silentMs, headMs, alive, ended);
           const late = new AbortController();
-          const head = setTimeout(() => late.abort(), headWait);
+          let headWait = 0;
+          const headCame = watch((silentFor) => {
+            headWait = silentFor;
+            late.abort();
+          });
           /** @type {Awaited<ReturnType<typeof forwardRequest>>} */
           let fw;
           try {
@@ -359,7 +395,7 @@ export function filamentDestination(upstream, { machines, inFlight, silentMs = S
             if (late.signal.aborted) throw gone(`${named}: it sent no answer in ${whileWords(headWait)}, and the call ended`, e);
             throw unanswered(e);
           } finally {
-            clearTimeout(head);
+            headCame();
           }
           const no = await notAnswer(fw.res);
           if (no) {
@@ -368,12 +404,12 @@ export function filamentDestination(upstream, { machines, inFlight, silentMs = S
           }
           answered();
           return {
-            // Silent past `silentMs` mid-reply, or past `replyMax` bytes: its request ends, its connection with it, and
-            // its turn there goes to the next call then, before its reader has let the reply go.
-            res: silenceEnds(fw.res, silentMs, replyMax, (why) => {
+            // Gone mid-reply, or past `replyMax` bytes: its request ends, its connection with it, and its turn there goes
+            // to the next call then, before its reader has let the reply go.
+            res: silenceEnds(fw.res, watch, replyMax, (why, silentFor = silentMs) => {
               fw.abort();
               done();
-              return gone(`${named}: ${why === "silent" ? silentWords(silentMs) : `it sent more than ${replyMax >= 1024 * 1024 ? `${Math.round(replyMax / 1024 / 1024)} MB` : `${Math.round(replyMax / 1024)} KB`} in one reply`}, and the call ended`);
+              return gone(`${named}: ${why === "silent" ? silentWords(silentFor) : `it sent more than ${replyMax >= 1024 * 1024 ? `${Math.round(replyMax / 1024 / 1024)} MB` : `${Math.round(replyMax / 1024)} KB`} in one reply`}, and the call ended`);
             }),
             cleanup: () => {
               fw.cleanup();

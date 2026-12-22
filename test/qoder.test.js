@@ -75,6 +75,12 @@ test("region china switches every endpoint to the qoder.cn deployment", async ()
   assert.ok(polled[0].startsWith("https://openapi.qoder.com.cn/api/v1/deviceToken/poll"), polled[0]);
 });
 
+test("a sign-in goes on over a poll the network drops or the server fails", async () => {
+  const s = startDeviceLogin();
+  const answers = [() => Promise.reject(new TypeError("fetch failed")), async () => ({ status: 503, ok: false }), async () => ({ status: 429, ok: false })];
+  for (const answer of answers) assert.deepEqual(await pollDeviceLogin(s, answer), { status: "pending" });
+});
+
 test("a 403 Signature invalid is explained in words, not a bare status", async () => {
   assert.ok(isSignatureRejection(403, '{"code":"101","message":"Signature invalid"}'));
   assert.ok(!isSignatureRejection(403, '{"code":"112","message":"credits exhausted"}'));

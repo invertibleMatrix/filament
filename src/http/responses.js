@@ -81,8 +81,10 @@ export function createResponsesFrontDoor({ config, pipeline }) {
     // Stored under the id the client saw: Filament's own, or the server's when the reply passed straight through.
     const remember = (resp) => {
       if (body.store === false || lent) return;
+      const output = resp.output || [];
       responseStore.put(resp?.id || id, {
-        items: [...prior, ...conv.items, ...(resp.output || [])],
+        // Each as the client and the provider wrote it. Reasoning Filament wrote itself has an id no provider knows.
+        items: [...prior, ...conv.raw, ...(resp.id === id ? output.filter((/** @type {any} */ it) => it.type !== "reasoning") : output)],
         model: resp.model,
       });
     };

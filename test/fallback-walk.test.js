@@ -42,6 +42,25 @@ test("a paid turn holds one slot across rounds and summaries, and a late request
   assert.equal(payments.view("api").busy, false);
 });
 
+test("a setting saved in the middle of a turn leaves its connection; the connection changed or left out ends it", () => {
+  const row = { upstream: "api", model: "third" };
+  const start = () => ({ upstreams: [{ id: "api", type: "anthropic", baseUrl: "http://127.0.0.1:9" }],
+    routes: [{ match: "third", upstream: "api" }], sessions: { fallbackOrder: { rows: [row] } }, coach: {} });
+  /** @type {any} */
+  let cfg = start();
+  const payments = createAccountPayments({ config: { get: () => cfg, onChange() {} },
+    accounts: /** @type {any} */ ({ view: () => null, onChange() {} }), now: () => 20 });
+  const pins = createFallbackPins({ config: () => cfg, payments, marker: () => ({ row }) });
+  const pin = pins.start("chat", row);
+  cfg = { ...start(), coach: { seen: ["tip"] } };
+  assert.equal(pin?.current(), true);
+  assert.equal(pins.call({ "x-filament-chain": "chat" }, "third")?.current(), true);
+  cfg = { ...start(), upstreams: [{ ...cfg.upstreams[0], baseUrl: "http://127.0.0.1:10" }] };
+  assert.equal(pin?.current(), false);
+  cfg = { ...start(), sessions: { fallbackOrder: { rows: [] } } };
+  assert.equal(pin?.current(), false);
+});
+
 test("the order moves on evidence and only to a row it may use", () => {
   /** @type {[string, object, string, any][]} */
   const cases = [

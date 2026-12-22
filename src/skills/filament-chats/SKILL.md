@@ -117,7 +117,7 @@ Open the desktop app or use `filament open`. Requests use the archive and chat s
 - **Model or effort** changes default to **At its next step**. With **Ask before a handoff**, an unanswered
   card means **From its next turn**. The loop, Codex, Claude Code and Grok Build / Cursor can continue in place.
   Changing engine or account starts a new turn with the selected history. On Anthropic's API, loop effort
-  changes keep the cache on Opus 5.5, Sonnet 5.5 and Fable 5.2 (`rules.effort.inPlaceModels`).
+  changes keep the cache on Opus/Sonnet 5.5+ and Fable 5.2 (`rules.effort.inPlaceModels`).
   Use `filament set model.name <model> --chat <id> --now`. See **filament-coding-agents**.
 - **Use the default**, `/unset model.name` or `filament set model.name --unset --chat <id>` takes the model new chats
   start on if available, else keeps the chat's model. A card with backing models goes back to its list.

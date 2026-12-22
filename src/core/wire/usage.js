@@ -54,6 +54,22 @@ export function cacheWriteDetails(tokens) {
   };
 }
 
+/**
+ * Reasoning tokens a Chat Completions usage counts beside `completion_tokens`, not in it: xAI names them in the details,
+ * Gemini only in the total. 0 where the total is prompt and completion, or the rest of it is something else.
+ * @param {any} u
+ */
+function reasoningApart(u) {
+  if (count(u.prompt_tokens) == null || count(u.completion_tokens) == null) return 0;
+  const rest = (count(u.total_tokens) ?? 0) - u.prompt_tokens - u.completion_tokens;
+  if (rest <= 0) return 0;
+  const reasoning = count(u.completion_tokens_details?.reasoning_tokens);
+  if (reasoning != null) return rest === reasoning ? reasoning : 0;
+  const cached = u.prompt_tokens_details?.cached_tokens ?? u.prompt_cache_hit_tokens ?? 0;
+  const wrote = u.prompt_tokens_details?.cache_write_tokens ?? 0;
+  return rest === cached || rest === wrote || rest === cached + wrote ? 0 : rest;
+}
+
 export function usageFromOpenAI(u, into = {}) {
   if (!u || typeof u !== "object") return into;
   if (u.prompt_tokens != null) into.input = u.prompt_tokens;
@@ -71,6 +87,11 @@ export function usageFromOpenAI(u, into = {}) {
   takeWrites(into, u.prompt_tokens_details);
   if (u.completion_tokens_details?.reasoning_tokens != null)
     into.thinking = u.completion_tokens_details.reasoning_tokens;
+  const apart = reasoningApart(u);
+  if (apart) {
+    into.output += apart;
+    into.thinking = apart;
+  }
   if (typeof u.cost_in_usd_ticks === "number") into.providerCost = u.cost_in_usd_ticks / 1e10; // xAI states what it charged (1 tick = 1e-10 USD)
   return into;
 }

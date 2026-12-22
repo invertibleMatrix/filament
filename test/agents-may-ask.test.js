@@ -625,8 +625,8 @@ describe("through the app", () => {
       if (results.toolu_cmd) return blocks([{ type: "text", text: "CMD ANSWERED" }]);
       if (/run the command/.test(last)) return blocks([{ type: "tool_use", id: "toolu_cmd", name: "bash", input: { command: "echo one > one.txt" } }], "tool_use");
       if (/decide the fifth launch/.test(last)) return blocks([{ type: "text", text: "A decision the developer sees: asking PM." }, { type: "tool_use", id: "toolu_ask", name: "agent", input: { run_in_background: false, description: "Queue or refuse", prompt: QUESTION, subagent_type: "pm" } }], "tool_use");
-      if (results.toolu_saved) return blocks([{ type: "text", text: "SAVED ANSWERED" }]);
-      if (/Skeptic's view|the same one again/.test(last)) return blocks([{ type: "tool_use", id: "toolu_saved", name: "agent", input: { run_in_background: false, description: "Its view", prompt: QUESTION, saved_agent: "Skeptic" } }], "tool_use");
+      if (results.toolu_saved || results.toolu_again) return blocks([{ type: "text", text: "SAVED ANSWERED" }]);
+      if (/Skeptic's view|the same one again/.test(last)) return blocks([{ type: "tool_use", id: last.includes("the same one again") ? "toolu_again" : "toolu_saved", name: "agent", input: { run_in_background: false, description: "Its view", prompt: QUESTION, saved_agent: "Skeptic" } }], "tool_use");
       if (/work then hold/.test(last)) return blocks([{ type: "tool_use", id: "toolu_hold", name: "read", input: { path: "notes.txt" } }], "tool_use");
       return blocks([{ type: "text", text: "MAIN HEARD" }]);
     });
@@ -806,7 +806,7 @@ describe("through the app", () => {
     const mark2 = up.received.length;
     await send(id, { content: "And the same one again" });
     assert.deepEqual(up.received.slice(mark2).filter(asWhom), [], "nobody is asked");
-    assert.match(mainSince(mark2).map(resultsIn).find((r) => r.toolu_saved)?.toolu_saved || "", /the developer's newest message does not name Skeptic/);
+    assert.match(mainSince(mark2).map(resultsIn).find((r) => r.toolu_again)?.toolu_again || "", /the developer's newest message does not name Skeptic/);
   });
 
   // (fails before: yes — a turn's body took no `overrules`: the words went as a bare message)

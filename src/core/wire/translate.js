@@ -6,6 +6,7 @@ import { parseKnown, createSseEventReader } from "./sse.js";
 import { INCOMPLETE_STREAM } from "./errors.js";
 import { DEFAULT_OUTPUT_TOKENS } from "../tokens.js";
 import { isEffortMark } from "../effort-marks.js";
+import { createCallNumbers } from "./tool-calls.js";
 
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 const EFFORT_OAI_TO_ANT = {
@@ -24,6 +25,8 @@ const STOP_ANT_TO_OAI = {
   tool_use: "tool_calls",
   refusal: "content_filter",
   pause_turn: "stop",
+  // Its output is missing or unfinished: an OpenAI client reads no JSON from a reply that stopped at "length".
+  schema_enforcement_failed: "length",
 };
 const STOP_OAI_TO_ANT = {
   stop: "end_turn",
@@ -159,19 +162,15 @@ export function openaiToAnthropicRequest(src, { defaultMaxTokens = DEFAULT_OUTPU
           name: tc.function?.name || tc.name || "tool",
           input: parseJson(tc.function?.arguments ?? tc.arguments, {}),
         });
-      if (!blocks.length) blocks.push({ type: "text", text: "" });
       pushMsg("assistant", blocks);
       continue;
     }
     // user
-    const blocks = [];
-    if (typeof m.content === "string") blocks.push({ type: "text", text: m.content });
-    else
-      for (const p of m.content || []) {
-        const b = anthropicPart(p, notes);
-        if (b) blocks.push(b);
-      }
-    pushMsg("user", blocks.length ? blocks : [{ type: "text", text: "" }]);
+    // Anthropic refuses an empty text block.
+    const blocks = (typeof m.content === "string" ? [m.content] : m.content || [])
+      .map((/** @type {any} */ p) => anthropicPart(p, notes))
+      .filter((/** @type {any} */ b) => b && !(b.type === "text" && !b.text));
+    pushMsg("user", blocks.length ? blocks : [{ type: "text", text: "[empty message]" }]);
   }
   // Anthropic requires the first message to be from the user: fold a leading assistant message into the system prompt.
   if (out.messages.length && out.messages[0].role !== "user") {
@@ -739,7 +738,8 @@ export function createOpenaiToAnthropicStream({ model, reasoning = true, now = D
     msgId = `msg_${now()}`;
   let index = -1,
     openType = null; // current open content block
-  const toolBlocks = new Map(); // openai tool index -> anthropic block index
+  const toolBlocks = new Map(); // tool call number -> anthropic block index
+  const calls = createCallNumbers();
   let refusal = "";
   const ev = (type, data) => {
     out += `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
@@ -815,7 +815,7 @@ export function createOpenaiToAnthropicStream({ model, reasoning = true, now = D
       ev("content_block_delta", { index, delta: { type: "text_delta", text: d.content } });
     }
     for (const tc of d.tool_calls || []) {
-      const ti = tc.index ?? 0;
+      const ti = calls.of(tc);
       if (!toolBlocks.has(ti)) {
         open("tool_use", {
           type: "tool_use",
