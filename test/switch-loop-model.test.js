@@ -180,7 +180,7 @@ describe("the loop takes another model at a round's start", () => {
 
   // (fails before: yes — the recovery from a size refusal was once a turn: the old model had spent it, so the new
   // model's refusal ended the turn)
-  test("a size refusal the old model spent its recovery on is recovered again on the new model, once; on a level of the same model, not", async () => {
+  test("a size refusal after an accepted round is recovered again, on a new model as on a level of the same one; two with none accepted between end the turn", async () => {
     const compact = { usable: 0, window: 0, target: 0, source: null, fixed: 0, summarize: async () => ({ text: "", by: "" }) };
     /** Refused for size at the first try of each of the two rounds. @param {number} n */
     const answer = (n) => (n === 1 || n === 3 ? tooLong() : n === 2 ? reply([toolUse("r1", "read", { path: "a.txt" })]) : reply([{ type: "text", text: "Done." }]));
@@ -189,8 +189,11 @@ describe("the loop takes another model at a round's start", () => {
     assert.deepEqual(moved.bodies.map((b) => b.model), ["brain-model", "brain-model", "other-model", "other-model"]);
     assert.equal(moved.out.notes.filter((n) => /^agent: round \d+ was refused for size/.test(n)).length, 2, moved.out.notes.join("\n"));
     const level = await turnSwitched("effort", "brain-model-low", answer, compact);
-    assert.notEqual(level.out.status, "done", "the same model's turn spent its one recovery");
-    assert.equal(level.bodies.length, 3);
+    assert.equal(level.out.status, "done");
+    assert.equal(level.out.notes.filter((n) => /^agent: round \d+ was refused for size/.test(n)).length, 2, level.out.notes.join("\n"));
+    const twice = await turnSwitched("effort", "brain-model-low", (n) => (n === 2 ? answer(n) : tooLong()), compact);
+    assert.notEqual(twice.out.status, "done", "the retry was refused too");
+    assert.equal(twice.bodies.length, 4);
   });
 });
 

@@ -895,19 +895,27 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
     const folds = !folded && r.reads !== "whole";
     const as = folds ? { folded: /** @type {const} */ (true) } : {};
     const call = r.call?.();
+    let short = "";
     if (call) {
       onStep?.({ message: `${writer.model} writes the summary in one call${folds ? ", from the turns with their tool calls folded" : ""}` });
       const text = await summarize(memory, { ...call, model: writer.model, chainId: chain.id, signal, jobId: job, inTurn });
       const floor = summaryFloor(r.tokens, r.sliceTokens, r.minSummaryPercent);
       if (text && estimateTokens(text) >= floor) return { text, how: "call", model: writer.model, ...as };
       if (signal?.aborted) throw new Error("the summary's call was stopped");
-      if (!memory?.sliceSummarize) return { text: "", how: "call", model: writer.model, ...as };
+      if (!memory?.sliceSummarize) return { text, how: "call", model: writer.model, ...as };
+      short = text;
       onStep?.({ message: `${writer.model} returned ${text ? "too short a summary" : "an empty summary"}. Reading the turns in slices.` });
     }
     if (!memory?.sliceSummarize) throw new Error("the turns exceed one call and the slice pass is unavailable");
     const messages = [...(lead ? summaryHead(lead, null, pointer ? POINTER_ACK : SUMMARY_ACK) : []), ...list.flatMap((t) => readMessages(t, folded || folds))];
     const planned = Math.ceil(r.tokens / r.sliceBudget);
-    const pass = await memory.sliceSummarize({ chainId: chain.id, messages, model: writer.model, windowTokens: r.window, signal, jobId: job, ...(inTurn ? { inTurn } : {}), onProgress: (p) => onStep?.({ message: p.message, percent: p.percent, planned }) });
+    // A short summary paid for is better than none: it stands where the second reading fails.
+    const pass = await memory.sliceSummarize({ chainId: chain.id, messages, model: writer.model, windowTokens: r.window, signal, jobId: job, ...(inTurn ? { inTurn } : {}), onProgress: (p) => onStep?.({ message: p.message, percent: p.percent, planned }) }).catch((/** @type {any} */ e) => {
+      if (!short || signal?.aborted || e instanceof SummaryRefusal) throw e;
+      log("warn", `sessions: ${chain.id} reading the turns in slices failed (${e?.message || e}); the short summary stands`);
+      return null;
+    });
+    if (short && !String(pass?.text || "").trim()) return { text: short, how: "call", model: writer.model, ...as };
     const slicedBecause = call ? "short" : r.call ? "size" : null;
     return { text: String(pass.text || "").trim(), how: "slices", model: writer.model, calls: pass.calls, ...(slicedBecause ? { slicedBecause } : {}), ...as };
   }

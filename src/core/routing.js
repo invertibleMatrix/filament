@@ -6,7 +6,7 @@ import { contextWindowFor, contextWindowWithSource, maxOutputFor, maxInputWithSo
 import { mergeRules, parseModelSuffix } from "./shaping.js";
 import { DEFAULT_OUTPUT_TOKENS, fittedMaxTokens } from "./tokens.js";
 import { thinksUnasked } from "./model-traits.js";
-import { autoHourCacheAt, autoMaxTokensFieldAt, autoWireApiAt, instructionsInInputAt } from "./providers.js";
+import { autoHourCacheAt, autoMaxTokensFieldAt, autoWireApiAt, instructionsInInputAt, replaysReasoningAt } from "./providers.js";
 import { orderWithout } from "./fallback-order.js";
 import { ownModelOf } from "./own-model.js";
 
@@ -63,6 +63,9 @@ export const autoMaxTokensField = (upstream) => autoMaxTokensFieldAt(String(upst
  * @param {any} upstream
  */
 export const instructionsInInput = (upstream) => instructionsInInputAt(String(upstream?.type || ""), upstream ? upstreamBaseUrl(upstream) : "");
+
+/** Whether an upstream's Chat Completions is sent back the reasoning of its earlier replies (providers.js `replaysReasoningAt`). @param {any} upstream */
+export const replaysReasoning = (upstream) => replaysReasoningAt(String(upstream?.type || ""), upstream ? upstreamBaseUrl(upstream) : "");
 
 /** @param {any} upstream */
 export const autoHourCache = (upstream) => autoHourCacheAt(String(upstream?.type || ""), upstream ? upstreamBaseUrl(upstream) : "");
@@ -518,17 +521,18 @@ export function billingForModel(cfg, model) {
 
 // Whether the model keeps its thinking blocks in the conversation (Opus 4.5+, Sonnet 4.6+ and newer) — the
 // route's upstream card first, then the operator's table, then the built-ins. The keepInHistory derivation
-// (Step 6 §1.4) reads this: with thinking on, such a model's blocks are kept so the prefix stays byte-stable.
+// (Step 6 §1.4) reads this: with thinking on, such a model's blocks are kept so the prefix stays byte-stable. A provider
+// that wants its reasoning back with each reply (`replaysReasoning`) is one that keeps it.
 export function modelKeepsThinking(cfg, model) {
   const s = sentModelOf(cfg, model);
-  return !!s && keepsThinkingInPricing(s.sent, s.up?.pricing ?? null);
+  return !!s && (keepsThinkingInPricing(s.sent, s.up?.pricing ?? null) || replaysReasoning(s.up));
 }
 
 // Whether the model thinks when the request names no thinking (model-traits.js `thinksUnasked`): with it, a chat
 // with no thinking budget of its own still thinks, and the keepInHistory derivation counts it as thinking on.
 export function modelThinksUnasked(cfg, model) {
   const s = sentModelOf(cfg, model);
-  return !!s && thinksUnasked(s.sent);
+  return !!s && (thinksUnasked(s.sent) || replaysReasoning(s.up));
 }
 
 /**
@@ -548,12 +552,13 @@ function sentModelOf(cfg, model) {
 /**
  * Which of a conversation's thinking blocks reach the upstream a model's route sends Anthropic-shaped requests to —
  * the agent loop's (HarnessV3-TaskGraph-v2 TG2-D81), so its window measure counts what is sent. OpenAI's format:
- * "none", its translation drops every one (wire/translate.js). Anthropic's: "signed", its shaping drops the unsigned
+ * "none", its translation drops every one (wire/translate.js), or "unsigned" at a provider that wants its own back
+ * (`replaysReasoning`). Anthropic's: "signed", its shaping drops the unsigned
  * (shaping.js `thinking.stripUnsignedHistory`), or "all" where the merged rules turn that off. The format is the
  * route's own, else Anthropic's where the upstream speaks it, as plan.js picks. No route or upstream: "all", the
  * count that never says less than may be sent.
  * @param {any} cfg @param {string} model
- * @returns {"all" | "signed" | "none"}
+ * @returns {"all" | "signed" | "unsigned" | "none"}
  */
 export function thinkingOnWire(cfg, model) {
   if (!model || !cfg) return "all";
@@ -562,7 +567,7 @@ export function thinkingOnWire(cfg, model) {
   const up = r && findUpstream(cfg, r.upstream);
   if (!up) return "all";
   const format = r.format && r.format !== "auto" ? r.format : upstreamSupports(up, "anthropic") ? "anthropic" : "openai";
-  if (format !== "anthropic") return "none";
+  if (format !== "anthropic") return replaysReasoning(up) ? "unsigned" : "none";
   return mergeRules(cfg.rules, up.rules, r.rules)?.thinking?.stripUnsignedHistory === false ? "all" : "signed";
 }
 

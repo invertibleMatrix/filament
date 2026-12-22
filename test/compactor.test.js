@@ -130,7 +130,7 @@ test("before the turn's first round both the saved fork and the transcript fallb
   assert.equal(r.calls[0].inTurn, true);
 });
 
-async function readWithWindow({ turns, window = 500_000, policy = {}, factor = 1, answer = "word ".repeat(1600), ceiling = DEFAULT_OUTPUT_TOKENS }) {
+async function readWithWindow({ turns, window = 500_000, policy = {}, factor = 1, answer = "word ".repeat(1600), ceiling = DEFAULT_OUTPUT_TOKENS, slicesFail = false }) {
   const doc = settingsFor({ context: { compaction: { writer: "model", instantTokens: 0 } } });
   const sliced = [], steps = [];
   const r = rig({
@@ -144,6 +144,7 @@ async function readWithWindow({ turns, window = 500_000, policy = {}, factor = 1
     sliceSummarize: async (o) => {
       sliced.push(o);
       o.onProgress({ message: "first slice", percent: 0 });
+      if (slicesFail) throw new Error("the provider is down");
       return { text: "Slices landed", calls: 2 };
     },
   });
@@ -151,7 +152,7 @@ async function readWithWindow({ turns, window = 500_000, policy = {}, factor = 1
   const plan = (await r.compactor.plan(on)).methods.summary;
   const out = await r.compactor.run({ ...on, trigger: "manual", method: "summary", onStep: (s) => steps.push(s) });
   assert.ok(out.ok, out.error);
-  assert.equal(sliced.length, Number(out.how === "slices"));
+  assert.equal(sliced.length, Number(slicesFail || out.how === "slices"));
   if (plan.reads === "slices") {
     assert.equal(sliced[0].windowTokens, window);
     assert.equal(steps.find(s => s.message === "first slice").planned, plan.slices);
@@ -212,6 +213,13 @@ test("an empty or hollow single reply falls back to slices without saving the sh
   }
   const off = await readWithWindow({ turns: turnsOf(4, { finalBig: 260_000 }), answer: "concise", policy: { minSummaryPercent: 0 } });
   assert.equal(off.out.how, "call");
+});
+
+// (fails before: yes — the short summary was dropped before the slices were read, and their failure left none)
+test("a short single reply stands where the reading in slices fails", async () => {
+  const answer = "x ".repeat(51).trim();
+  const { rows, out } = await readWithWindow({ turns: turnsOf(4, { finalBig: 260_000 }), answer, policy: { maxSliceTokens: 0 }, slicesFail: true });
+  assert.deepEqual([out.how, rows[0].summaryText], ["call", answer]);
 });
 
 test("a writer's output ceiling can limit a single reading even inside a large window", async () => {

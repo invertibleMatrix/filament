@@ -3,7 +3,8 @@
 // a slice pass can end between; tool traffic to its cap, the cut said.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { foldedTranscript, readTurn, readMessages, summaryTranscript, turnTranscript } from "../src/app/sessions/compaction.js";
+import { foldedTranscript, readTurn, readMessages, roundsHead, roundsLead, summaryTranscript, turnTranscript } from "../src/app/sessions/compaction.js";
+import { STEERING_HEAD, relayedWords } from "../src/core/relay-words.js";
 import { rawMessages } from "../src/app/sessions/shapes.js";
 import { wordsInPieces, renderMessages } from "../src/core/trim.js";
 import { estimateTokens } from "../src/core/tokens.js";
@@ -48,6 +49,31 @@ test("turnTranscript: the turn read whole — the person's and the model's words
   assert.equal(lines[4], `Result: ${"r".repeat(2000)}RESULT-END`, "what it returned, to its end");
   assert.deepEqual(lines.slice(5, 7), ['Tool call Read: {"file_path":"src/b.js"}', "Result: short result"]);
   assert.equal(lines.length, 8);
+});
+
+// (fails before: yes — a text beside a turn's results was never read: what the person typed while the turn ran, a
+// sub-agent's report and the summary of the rounds a compaction had folded were missing from the next summary)
+test("turnTranscript: what was said while the turn ran, and the summary of its folded rounds, are read whole", () => {
+  const steer = relayedWords(STEERING_HEAD, [`Use tabs, never spaces. ${"why ".repeat(400)}END-OF-ORDER`]);
+  const report = `[Filament: the sub-agent sa_12345678 finished.]\n\nIts report:\nThe parser drops the last row.`;
+  const [line, head] = roundsHead(roundsLead(1, 4, "SUMMARY of rounds"), null);
+  const t = {
+    turnId: 1, n: 3,
+    user: { role: "user", content: [{ type: "text", text: "go" }] },
+    work: [
+      line, head,
+      { role: "assistant", content: [{ type: "tool_use", id: "a", name: "read", input: { path: "a.js" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "a", content: "one" }, { type: "text", text: steer }, { type: "text", text: report }, { type: "text", text: `[Filament: a note of its own] ${"x".repeat(900)}` }] },
+    ],
+    final: { role: "assistant", content: [{ type: "text", text: "Done." }] },
+    meta: {},
+  };
+  const read = turnTranscript(t);
+  assert.ok(read.includes("Summary of earlier rounds:\nSUMMARY of rounds"), read.slice(0, 400));
+  assert.ok(read.includes(`Note: ${steer}`));
+  assert.ok(read.includes(`Note: ${report}`));
+  assert.ok(!read.includes("x".repeat(500)), "Filament's own line, by its start");
+  assert.ok(read.indexOf("Result: one") < read.indexOf(steer) && read.endsWith("Assistant: Done."));
 });
 
 // (fails before: yes — the one reading there was read each call's result, 800 characters of it, and cut the model's own words at 2,000)

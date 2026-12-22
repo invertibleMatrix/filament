@@ -8,6 +8,7 @@
 // `agentCause`'s, read with the account's windows.
 import { providerCause, saysBalanceGone, typeCause } from "../../../core/provider-cause.js";
 import { planStop } from "../../../core/agent-limits.js";
+import { OVERFLOW_RE as OVERFLOW } from "../../../core/autofit.js";
 
 /** @typedef {"auth" | "limit" | "refusal" | "overflow" | "timeout" | "transport"} FailureKind */
 /** @typedef {{ kind: FailureKind, retryable: boolean, cools: boolean }} Failure */
@@ -22,11 +23,6 @@ import { planStop } from "../../../core/agent-limits.js";
 export const deliveryFailure = (e, carrying = false) =>
   e?.code === "CODEX_DELIVERY_REFUSED" || (carrying && e?.code === "CODEX_SPEED_UNAVAILABLE") ? "refused" : e?.code === "CODEX_DELIVERY_UNKNOWN" ? "unknown" : null;
 
-/**
- * A prompt the agent's context cannot hold: Claude's adapter says so in words, sometimes as an invalid request; Gemini's
- * API as "The input token count (N) exceeds the maximum number of tokens allowed (M)".
- */
-const OVERFLOW = /prompt is too long|context (length|window)|maximum context|too many tokens|exceeds? the (model's )?context|input token count .{0,40}exceeds the maximum number of tokens/i;
 /** @type {Record<string, FailureKind>} */
 const BY_ERROR_KIND = {
   authentication_failed: "auth",

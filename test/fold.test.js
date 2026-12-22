@@ -2,7 +2,7 @@
 // text — with the turn segmentation it folds over (src/core/turns.js) and the composition a request record keeps.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { foldGroup, composition, stubLine, argSummary, resultSummary } from "../src/core/fold.js";
+import { foldGroup, foldLines, composition, stubLine, argSummary, resultSummary } from "../src/core/fold.js";
 import { segmentTurns } from "../src/core/turns.js";
 
 /** The fold's numbers as a fold compaction passes them. */
@@ -146,4 +146,26 @@ test("composition: sub-agents' share — launching calls, their results, Filamen
     { role: "tool", tool_call_id: "c1", content: "TASK REPORT" },
   ], "openai");
   assert.deepEqual([openai.subagents, openai.subagentCalls, openai.toolResult, openai.toolUse], ["{\"prompt\":\"p\"}".length + "TASK REPORT".length, 1, 0, 0]);
+});
+
+// (fails before: yes — an answer past 120 characters folded to its size, "3 lines · 1.2 KB", and a tally left it out)
+test("a question put to the person keeps its words and the whole answer in every fold", () => {
+  const answer = `No. ${"Keep the old format, the exporter reads it. ".repeat(12)}LAST-WORDS`;
+  for (const [name, input] of /** @type {[string, any][]} */ ([
+    ["ask", { question: "May I change the save format to the new one? I recommend it, since the loader reads both.", options: [{ label: "Yes" }, { label: "No" }] }],
+    ["AskUserQuestion", { questions: [{ question: "May I change the save format to the new one? I recommend it, since the loader reads both." }] }],
+  ])) for (const calls of /** @type {const} */ (["each", "tally"])) {
+    const turn = [
+      { role: "assistant", content: [{ type: "tool_use", id: "q", name, input }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "q", content: answer }] },
+    ];
+    const { lines, told } = foldLines(turn, 0, turn.length, "anthropic", { stubChars: 160, calls });
+    assert.deepEqual(lines, [`⚙ ${name} May I change the save format to the new one? I recommend it, since the loader reads both. → ${answer}`]);
+    assert.deepEqual([...told], [0]);
+  }
+  const refused = [
+    { role: "assistant", content: [{ type: "tool_use", id: "q", name: "ask", input: { question: "Which?" } }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "q", content: "nobody could be asked", is_error: true }] },
+  ];
+  assert.deepEqual(foldLines(refused, 0, 2, "anthropic", { stubChars: 160 }).lines, ["⚙ ask question=Which? → error: nobody could be asked"]);
 });

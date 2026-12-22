@@ -15,7 +15,7 @@
  *   plans: ProviderPlan[], prefix: string, blurb: string, keyless?: boolean, keyUrl?: string, docsUrl?: string,
  *   fields?: ProviderField[], hints?: Record<string, Record<string, any>>, otherKinds?: string, pickNone?: boolean,
  *   route?: { discoverPrefixes?: string[] }, keyVars?: string[], wireApi?: "responses",
- *   maxTokensField?: "max_completion_tokens", hourCache?: boolean, messagesBases?: string[], instructionsInInput?: boolean
+ *   maxTokensField?: "max_completion_tokens", hourCache?: boolean, messagesBases?: string[], instructionsInInput?: boolean, replaysReasoning?: boolean
  * }} Provider
  *   `keyVars`: the variables the provider's own tools and SDKs read its key from, which a coding agent's key way may name
  *   (GLM Agent's `Z_AI_API_KEY`): the agent's sign-in offers the key Filament keeps for the provider in a pasted one's
@@ -25,6 +25,8 @@
  *   with under `openaiMaxTokensField = auto` (`autoMaxTokensFieldAt`); none says `max_tokens`.
  *   `instructionsInInput`: a request translated to its Responses carries the chat's system text as developer messages
  *   where they stand in `input`, never as top-level `instructions` (`instructionsInInputAt`); none keeps `instructions`.
+ *   `replaysReasoning`: its Chat Completions refuses a tool call sent back without the `reasoning_content` it came with
+ *   (`replaysReasoningAt`); none is sent no reasoning back.
  */
 
 /** Model ids that are not chat models: embeddings, rerankers, speech, images, moderation. A catalogue entry may say
@@ -48,7 +50,7 @@ export const PROVIDERS = deepFreeze([
     ],
   },
   {
-    id: "kimi", name: "Kimi (Moonshot)", type: "openai-compatible", prefix: "kimi",
+    id: "kimi", name: "Kimi (Moonshot)", type: "openai-compatible", prefix: "kimi", replaysReasoning: true,
     keyVars: ["MOONSHOT_API_KEY", "KIMI_API_KEY"],
     blurb: "Kimi models. Kimi Code is a subscription; the Moonshot platform bills per token.",
     keyUrl: "https://www.kimi.com/code", docsUrl: "https://platform.kimi.ai",
@@ -82,7 +84,7 @@ export const PROVIDERS = deepFreeze([
     plans: [{ id: "api", label: "API", baseUrl: "https://api.neuralwatt.com/v1", billing: "metered" }],
   },
   {
-    id: "deepseek", name: "DeepSeek", type: "openai-compatible", prefix: "deepseek",
+    id: "deepseek", name: "DeepSeek", type: "openai-compatible", prefix: "deepseek", replaysReasoning: true,
     keyVars: ["DEEPSEEK_API_KEY"],
     blurb: "DeepSeek's own models, billed per token.",
     keyUrl: "https://platform.deepseek.com/api_keys", docsUrl: "https://api-docs.deepseek.com",
@@ -346,6 +348,14 @@ function ownEntryAt(type, baseUrl) {
  */
 export function instructionsInInputAt(type, baseUrl) {
   return !!ownEntryAt(type, baseUrl)?.instructionsInInput;
+}
+
+/**
+ * Whether a request translated to an upstream's Chat Completions carries the reasoning its earlier replies came with:
+ * its provider's own say (`replaysReasoning`), else not. @param {string} type @param {string} baseUrl  as `ownEntryAt`'s
+ */
+export function replaysReasoningAt(type, baseUrl) {
+  return !!ownEntryAt(type, baseUrl)?.replaysReasoning;
 }
 
 /** @param {string} type @param {string} baseUrl */

@@ -76,10 +76,20 @@ const STOPPED_AT_WINDOW = /cannot make the request fit/;
 // ---- the pure pieces: the refusal reader the agent loop's own recovery uses, the session policy's clearing ----
 test("detectOverflow: provider error shapes, limits parsed, non-overflow rejected", () => {
   const a = detectOverflow(`{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 123456 tokens > 200000 maximum"}}`);
-  assert.deepEqual(a, { limit: 200000 });
+  assert.deepEqual(a, { limit: 200000, used: 123456 });
   const o = detectOverflow(`{"error":{"message":"This model's maximum context length is 8192 tokens. However, you requested 12345 tokens."}}`);
-  assert.deepEqual(o, { limit: 8192 });
-  assert.deepEqual(detectOverflow(`{"error":{"message":"prompt is too long: 9000 tokens, 8000 maximum"}}`), { limit: 8000 });
+  assert.deepEqual(o, { limit: 8192, used: null });
+  assert.deepEqual(detectOverflow(`{"error":{"message":"prompt is too long: 9000 tokens, 8000 maximum"}}`), { limit: 8000, used: 9000 });
+  // (fails before: yes — Kimi's, GLM's, xAI's, Gemini's and Anthropic's own words with max_tokens read as any other failure: the turn ended)
+  for (const [words, limit, used] of /** @type {const} */ ([
+    ["Invalid request: Your request exceeded model token limit: 262144 (requested: 270001)", 262144, null],
+    ["Prompt too long", null, null],
+    ["Prompt exceeds max length", null, null],
+    ["This model's maximum prompt length is 131072 but the request contains 537812 tokens.", 131072, null],
+    ["The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).", 1048576, 1200000],
+    ["input length and `max_tokens` exceed context limit: 188240 + 21333 > 200000, decrease input length or `max_tokens` and try again", 200000, null],
+    ["This model's maximum context length is 131072 tokens. However, you requested 140000 tokens (132000 in the messages, 8000 in the completion).", 131072, 132000],
+  ])) assert.deepEqual(detectOverflow(words), { limit, used }, words);
   assert.equal(detectOverflow(`{"error":{"message":"Invalid model name"}}`), null);
   assert.equal(detectOverflow(`{"error":{"message":"max_tokens is too large: 100000"}}`), null);
 });

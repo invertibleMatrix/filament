@@ -241,19 +241,19 @@ const isMedia = (b) => b?.type === "image" || b?.type === "image_url" || b?.type
 /**
  * What each block of one conversation weighs, kept by its keeper (`createBlockWeights`); `named`, what the blocks it
  * has a name for weigh, by that name and choice of thinking, the one read longest ago first. @typedef {{
- *   blocks: Record<"all" | "signed" | "none", WeakMap<object, { text: number, fixed: number }>>,
+ *   blocks: Record<"all" | "signed" | "unsigned" | "none", WeakMap<object, { text: number, fixed: number }>>,
  *   texts: WeakMap<object, { s: string, w: { text: number, fixed: number } }>,
- *   named: { of: (block: object) => string | undefined, kept: Map<string, Partial<Record<"all" | "signed" | "none", { text: number, fixed: number }>>> } | null }} BlockWeights
+ *   named: { of: (block: object) => string | undefined, kept: Map<string, Partial<Record<"all" | "signed" | "unsigned" | "none", { text: number, fixed: number }>>> } | null }} BlockWeights
  */
 
 /**
  * Which thinking blocks a count takes (HarnessV3-TaskGraph-v2 TG2-D81): "all", the default; "signed", a block with a
- * signature and every redacted one, as an Anthropic upstream is sent them; "none", as an OpenAI-format upstream is
- * (routing.js `thinkingOnWire` says which for a model). `weights`: the conversation's keeper's (`createBlockWeights`).
+ * signature and every redacted one, as an Anthropic upstream is sent them; "unsigned", the others, as an OpenAI-format
+ * provider that wants its own reasoning back is; "none", as every other OpenAI-format upstream is (routing.js `thinkingOnWire` says which for a model). `weights`: the conversation's keeper's (`createBlockWeights`).
  * `media`: the words a picture, PDF or file goes as, where its caller knows them — a PDF to a model that reads none goes
  * as its text, and one the request leaves out past its room as the words in its place (pdfs.js `mediaWeights`) —,
  * weighed as those words; null, or none, weighs it at its kind's own rate (a picture ~1,500, a document by its size).
- * @typedef {{ thinking?: "all" | "signed" | "none", weights?: BlockWeights | null, media?: ((block: any) => string | null) | null }} CountOptions
+ * @typedef {{ thinking?: "all" | "signed" | "unsigned" | "none", weights?: BlockWeights | null, media?: ((block: any) => string | null) | null }} CountOptions
  */
 
 /**
@@ -273,7 +273,7 @@ const isMedia = (b) => b?.type === "image" || b?.type === "image_url" || b?.type
  * @returns {BlockWeights}
  */
 export const createBlockWeights = (nameOf = null, kept = null) => ({
-  blocks: { all: new WeakMap(), signed: new WeakMap(), none: new WeakMap() },
+  blocks: { all: new WeakMap(), signed: new WeakMap(), unsigned: new WeakMap(), none: new WeakMap() },
   texts: new WeakMap(),
   named: nameOf ? { of: nameOf, kept: kept || new Map() } : null,
 });
@@ -499,7 +499,7 @@ export function estimateBodyTokens(body, scope = "conversation", factor = null, 
 }
 
 /** @param {any} b @param {string} thinking */
-const thinkingLeftOut = (b, thinking) => thinking !== "all" && (b?.type === "thinking" || b?.type === "redacted_thinking") && (thinking === "none" || (b.type === "thinking" && !b.signature));
+const thinkingLeftOut = (b, thinking) => thinking !== "all" && (b?.type === "thinking" || b?.type === "redacted_thinking") && (thinking === "none" || (b.type === "thinking" && !b.signature) !== (thinking === "unsigned"));
 
 /** OpenAI output can include reasoning even on a text-only reply. @param {any[]} reply @param {string} [thinking] */
 export const carriesReply = (reply, thinking = "all") => thinking !== "none" && !reply.some(b => thinkingLeftOut(b, thinking));
@@ -538,7 +538,7 @@ export const addedTokens = (projected, plain) => plain >= 1024 ? Math.max(plain,
 /** Compare the messages, ignoring archive metadata. @param {any[]} messages */
 export const messageDigest = messages => sha256(JSON.stringify(messages.map(m => [m.role, m.content])));
 
-/** @param {any[]} history @param {ContextReceipt | undefined} receipt @param {"all" | "signed" | "none"} [thinking] */
+/** @param {any[]} history @param {ContextReceipt | undefined} receipt @param {"all" | "signed" | "unsigned" | "none"} [thinking] */
 export function countedHistory(history, receipt, thinking) {
   if (!receipt || !Number.isFinite(receipt.input) || receipt.input <= 0 || history.at(-1)?.role !== "assistant") return null;
   if (messageDigest(history.slice(0, -1)) !== receipt.prefix) return null;

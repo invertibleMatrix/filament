@@ -20,6 +20,7 @@ const STOP_ANT_TO_OAI = {
   end_turn: "stop",
   stop_sequence: "stop",
   max_tokens: "length",
+  model_context_window_exceeded: "length",
   tool_use: "tool_calls",
   refusal: "content_filter",
   pause_turn: "stop",
@@ -341,7 +342,13 @@ function openaiPart(b, notes, origin) {
   return null;
 }
 
-export function anthropicToOpenaiRequest(src, { maxTokensField = "max_tokens", includeUsage = true, positions = /** @type {number[] | undefined} */ (undefined) } = {}) {
+/**
+ * `reasoning`: the provider wants each earlier reply's reasoning back with it (core/providers.js `replaysReasoning`): an
+ * unsigned thinking block, which came from such a reply, goes as `reasoning_content`, and a tool call whose reasoning is
+ * gone (another model's, or folded away) with a blank, since the provider refuses the call without the field.
+ * @param {any} src
+ */
+export function anthropicToOpenaiRequest(src, { maxTokensField = "max_tokens", includeUsage = true, reasoning = false, positions = /** @type {number[] | undefined} */ (undefined) } = {}) {
   const notes = [];
   const out = { model: src.model, messages: /** @type {any[]} */ ([]) };
   /** Each call's tool by its id: a result's images are named by the call that showed them. */
@@ -369,9 +376,10 @@ export function anthropicToOpenaiRequest(src, { maxTokensField = "max_tokens", i
           ? m.content
           : [];
     if (m.role === "assistant") {
-      const msg = { role: "assistant", content: /** @type {string | null} */ (null) };
+      const msg = /** @type {any} */ ({ role: "assistant", content: null });
       const parts = [];
       const calls = [];
+      const thoughts = [];
       for (const b of blocks) {
         if (b.type === "text") parts.push(b.text || "");
         else if (b.type === "tool_use")
@@ -380,15 +388,14 @@ export function anthropicToOpenaiRequest(src, { maxTokensField = "max_tokens", i
             type: "function",
             function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) },
           });
-        else if (b.type === "thinking" || b.type === "redacted_thinking") {
-          /* not replayable across formats */
-        }
+        else if (reasoning && b.type === "thinking" && !b.signature && b.thinking) thoughts.push(b.thinking);
       }
-      if (blocks.some((b) => b.type === "thinking" || b.type === "redacted_thinking"))
+      if (blocks.filter((b) => b.type === "thinking" || b.type === "redacted_thinking").length > thoughts.length)
         notes.push("thinking blocks dropped from history (OpenAI format cannot carry them)");
       msg.content = parts.join("") || null;
       if (calls.length) msg.tool_calls = calls;
       if (msg.content == null && !calls.length) msg.content = "";
+      if (thoughts.length || (reasoning && calls.length)) msg.reasoning_content = thoughts.join("\n") || " ";
       out.messages.push(msg);
       continue;
     }

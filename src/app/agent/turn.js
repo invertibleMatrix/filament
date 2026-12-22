@@ -48,7 +48,7 @@ import { runWebHand, isWebTool } from "../../adapters/tools/web-hands.js";
 import { callRoom, contextWindowForModel, findUpstream, maxInputForModel, maxOutputForModel, outputCeiling, withoutEffort } from "../../core/routing.js";
 import { sessionWindowFor } from "../../core/model-families.js";
 import { levelOfName, modelCapsFor, placeOfName, readModelName, routeForName, routeWires } from "../../core/model-caps.js";
-import { carriesReply, countedHistory, estimateTokens, estimateBodyTokens, fittedMaxTokens, lowerOutputTo, messageDigest, THINKING_MIN } from "../../core/tokens.js";
+import { carriesReply, countedHistory, estimateTokens, estimateBodyTokens, fittedMaxTokens, lowerOutputTo, messageDigest, sameFactor, THINKING_MIN } from "../../core/tokens.js";
 import { MediaResult } from "../../core/media.js";
 import { readerNames } from "../../core/space.js";
 import { BROWSER, browserOffered } from "./browser-tool.js";
@@ -2321,7 +2321,7 @@ export function createAgentLoopTurn(deps) {
       }
       if (isWebTool(name))
         return capResult(name, String(await runWebHand(name, input, { searchEndpoint: webCfg.searchEndpoint, searchProvider: webCfg.searchProvider, searchApiKey: webCfg.searchApiKey, allowPrivate: webCfg.allowPrivate === true, signal: signal || null, ...take })));
-      return settled(name, await hand(name, input, r, { signal: signal || null, onOutput, movable, onMoved, owner: shellOwner, seen, ...take, reads, readRules: readFence ? { root: r, rules: readFence } : null, remote, fetchLfs: host?.fetchLfs ?? null, env: worktreeEnv(host) }));
+      return settled(name, await hand(name, input, r, { signal: signal || null, onOutput, movable, onMoved, owner: shellOwner, seen, ...take, reads, readRules: readFence ? { root: r, rules: readFence } : null, remote, fetchLfs: host?.fetchLfs ?? null, env: worktreeEnv(host), pasted: !agentsChat }));
     };
     /**
      * Whether a browser call opens a page of the working folder's own (a `file:` address inside it): a patch's folder
@@ -2760,7 +2760,7 @@ export function createAgentLoopTurn(deps) {
           if (host) {
             if ((o?.door === "line" || o?.door === "manual") && Array.isArray(o.convo)) {
               const forkedOn = sentProfile().model;
-              const f = await forkRounds(o.convo, roundsForkInstruction(0, o.door), { signal: o.signal, onWait: o.onWait, onQueue: o.onQueue, onWrote: o.onWrote, weights: o.weights, sending: o.sending });
+              const f = await forkRounds(o.convo, roundsForkInstruction(0, o.door), { signal: o.signal, onWait: o.onWait, onQueue: o.onQueue, onWrote: o.onWrote, weights: o.weights, sending: o.sending, ratio: o.ratio });
               if (f && "text" in f && f.text) return { text: f.text, by: `${forkedOn}, itself`, fork: true };
               if (o.signal?.aborted) return { text: "", by: "" };
               if (f && "error" in f) fallback = f.error;
@@ -2799,7 +2799,7 @@ export function createAgentLoopTurn(deps) {
             return { text: "", by: "", error: w.error || "no summary writer is available" };
           }
           if (w.chosen.fork && forks) {
-            const f = await forkRounds(o.convo, roundsForkInstruction(o.keep, door), { signal: o.signal, onWait: o.onWait, onQueue: o.onQueue, onWrote: o.onWrote, weights: o.weights, sending: o.sending });
+            const f = await forkRounds(o.convo, roundsForkInstruction(o.keep, door), { signal: o.signal, onWait: o.onWait, onQueue: o.onQueue, onWrote: o.onWrote, weights: o.weights, sending: o.sending, ratio: o.ratio });
             if (f && "text" in f && f.text) return { text: f.text, by: `${sentOn}, from its warm cache`, fork: true };
             // A stop or the hang-up ended the fork, or its wait to try again: nothing more is called.
             if (o.signal?.aborted) return { text: "", by: "" };
@@ -2874,7 +2874,7 @@ export function createAgentLoopTurn(deps) {
           write: signal => forkRounds(prefix, instruction, {
             history: true,
             signal: signal && o.signal ? AbortSignal.any([signal, o.signal]) : signal || o.signal,
-            onWait: o.onWait, onQueue: o.onQueue, weights: o.weights, sending: o.sending,
+            onWait: o.onWait, onQueue: o.onQueue, weights: o.weights, sending: o.sending, ratio: o.ratio,
           }),
         }, o.rounds);
       },
@@ -2955,18 +2955,19 @@ export function createAgentLoopTurn(deps) {
      *   (`FORK_SUMMARY_INSTRUCTION`)
      * @param {{ signal?: AbortSignal | null, onWait?: (w: import("../../core/retry.js").Wait | null) => void, onQueue?: (q: import("../../services/call-waits.js").QueueNews | null) => void,
      *   onWrote?: ((chars: number) => void) | null, history?: boolean,
-     *   weights?: import("../../core/tokens.js").BlockWeights | null, sending?: import("../../core/tokens.js").BlockWeights | null }} [o]
+     *   weights?: import("../../core/tokens.js").BlockWeights | null, sending?: import("../../core/tokens.js").BlockWeights | null, ratio?: number }} [o]
      *   `onWrote`: what the fork has written so far, its thinking with its words, in characters, as it streams (a try
      *   again starts the count anew); `weights`: the keeper of what the loop's conversation weighs, whose blocks the fork
      *   carries; `sending`: the one that names each block the loop's rounds send (`everyNamed`), whose names the fork
      *   sends them by, so the front door weighs only what the fork adds
      * @returns {Promise<{ text: string } | { error: string } | null>}
      */
-    const forkRounds = async (convo, instruction, { history = false, signal = null, onWait = undefined, onQueue = undefined, onWrote = null, weights: kept = null, sending = null } = {}) => {
+    const forkRounds = async (convo, instruction, { history = false, signal = null, onWait = undefined, onQueue = undefined, onWrote = null, weights: kept = null, sending = null, ratio = 1 } = {}) => {
       // A separate message leaves the turn marker on the last block of the cached prefix.
       const messages = history ? [...convo, { role: "user", content: [{ type: "text", text: instruction }] }] : forkMessages(convo, instruction);
       const sent = sentProfile();
-      const request = sent.fixed + estimateBodyTokens({ messages }, "conversation", sent.factor, { thinking: sent.wireThinking, weights: kept });
+      // On the loop's own measure where it was taken by the same factor: what the provider counted over the estimate.
+      const request = Math.round((sent.fixed + estimateBodyTokens({ messages }, "conversation", sent.factor, { thinking: sent.wireThinking, weights: kept })) * (sameFactor(sent.factor, compact.factor) ? ratio : 1));
       // Filament's own call: the summary asks for the most the model can write, fitted to what the window leaves — never
       // the client's own max_tokens, which bounds the client's reply (HarnessV3-FailurePoints §13).
       const maxOut = fittedMaxTokens({ window: sent.window, request, cap: outputCeiling(config(), sent.model), floor: FORK_MIN_TOKENS, thinking: Number(sent.thinking?.budget_tokens) || 0 });
@@ -3768,9 +3769,10 @@ export function createAgentLoopTurn(deps) {
  * on reading, which keep grep and glob out of the files they refuse. `remote`: bash_background's start on another
  * machine (the remote-agents plan's c-tools). `fetchLfs`: a builder's copy that holds Git LFS's files as their pointers
  * fetches one read opens. `theirs`: the chat is another machine's agents' without Full control (hands.js `runHand`).
- * `env`: what a worker in its own worktree's commands are given over the hands' environment (`worktreeEnv`).
+ * `env`: what a worker in its own worktree's commands are given over the hands' environment (`worktreeEnv`). `pasted`:
+ * `runHand`'s.
  * @param {string} name @param {any} input @param {string} root
- * @param {{ signal?: AbortSignal | null, onOutput?: ((text: string) => void) | null, movable?: ((move: () => { id: string } | null) => () => void) | null, onMoved?: ((m: { id: string, timedOut: boolean }) => void) | null, maxBytes?: number, redact?: ((text: string) => string) | null, fenced?: boolean, theirs?: boolean, owner?: { session: string, agent: string | null }, seen?: import("../../adapters/tools/hands.js").Sightings, reads?: readonly string[], readRules?: { root: string, rules: import("../../core/read-rules.js").ReadRules } | null, remote?: ((input: any) => Promise<{ id: string, s: any }>) | null, fetchLfs?: import("../../adapters/tools/hands.js").FetchLfs | null, env?: Record<string, string> | null }} [o]
+ * @param {{ signal?: AbortSignal | null, onOutput?: ((text: string) => void) | null, movable?: ((move: () => { id: string } | null) => () => void) | null, onMoved?: ((m: { id: string, timedOut: boolean }) => void) | null, maxBytes?: number, redact?: ((text: string) => string) | null, fenced?: boolean, theirs?: boolean, owner?: { session: string, agent: string | null }, seen?: import("../../adapters/tools/hands.js").Sightings, reads?: readonly string[], readRules?: { root: string, rules: import("../../core/read-rules.js").ReadRules } | null, remote?: ((input: any) => Promise<{ id: string, s: any }>) | null, fetchLfs?: import("../../adapters/tools/hands.js").FetchLfs | null, env?: Record<string, string> | null, pasted?: boolean }} [o]
  * @returns {Promise<string>}
  */
 const hand = (name, input, root, o = {}) => /** @type {any} */ (runHand)(name, input, { root, ...o });

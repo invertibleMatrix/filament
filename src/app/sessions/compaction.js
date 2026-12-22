@@ -12,6 +12,9 @@ import { pointedLine, pointerLeadOf, pointerLine } from "../../core/pointer.js";
 import { rawMessages, renderTurn } from "./shapes.js";
 import { SUMMARY_SHAPE, summaryOfReply } from "../../core/summary.js";
 import { activeCompactions, compactionHead, madeDuring } from "../../core/compaction-rows.js";
+import { AGENT_HEAD, LEAD_HEAD, STEERING_HEAD } from "../../core/relay-words.js";
+import { isGuideBlock } from "../../core/watchers.js";
+import { blockFiles } from "./reattach.js";
 
 export { activeCompactions, compactionHead, madeDuring };
 
@@ -158,8 +161,30 @@ export async function summarize(memory, { transcript, model = null, chainId = nu
 }
 
 /**
- * A turn as a summarizer reads it whole — what was asked and what was answered, every word, and each tool call and
- * what it returned. The one transcript builder for the turn-start compaction, Compact now, a fork's brief. Turns too
+ * Whether a note in a turn's work is someone's words — a message relayed, a sub-agent's report — rather than Filament's
+ * own line. @param {string} s
+ */
+export const saysWords = (s) => s.startsWith(STEERING_HEAD) || s.startsWith(LEAD_HEAD) || s.startsWith(AGENT_HEAD) || isGuideBlock(s) || s.includes("\n\nIts report:\n");
+
+/** The start of a line of Filament's own that a summary's writer reads. */
+const OWN_LINE_CHARS = 500;
+
+/**
+ * A text block of a turn's work as a summary's writer reads it: an earlier fold's head whole, it already is the
+ * compressed form of its rounds; someone's words, to `most` characters; the start of Filament's own line. Null for what
+ * came back after an earlier summary, which comes back again after this one.
+ * @param {string} s @param {number} [most]
+ */
+export function workNote(s, most = Infinity) {
+  if (blockFiles(s) !== null) return null;
+  if (foldLeadOf(s)) return s;
+  const earlier = roundsSummaryOf(s);
+  return earlier !== null ? earlierRounds(earlier) : `Note: ${s.slice(0, saysWords(s) ? most : OWN_LINE_CHARS)}`;
+}
+
+/**
+ * A turn as a summarizer reads it whole — what was asked and what was answered, every word, each tool call and what it
+ * returned, and what was said to the agent while it worked (`workNote`). The one transcript builder for the turn-start compaction, Compact now, a fork's brief. Turns too
  * big whole for one call of their writer are read with their tool calls folded (`foldedTranscript`), and only where
  * even that is too big, across slices (compactor.js `writeSummary`): never cut to fit.
  * @param {{ n: number, user: any, work?: any[], final: any }} t
@@ -173,7 +198,11 @@ export function turnTranscript(t) {
         if (b?.type === "tool_use") lines.push(`Tool call ${b.name}: ${JSON.stringify(inBrief(b.name, b.input) ?? {})}`);
       }
     if (m?.role === "user" && Array.isArray(m.content))
-      for (const b of m.content) if (b?.type === "tool_result") lines.push(`Result: ${withoutArtifactFiles(textOfMessage({ role: "user", content: b.content }))}`);
+      for (const b of withoutAskLine(m).content) {
+        if (b?.type === "tool_result") lines.push(`Result: ${withoutArtifactFiles(textOfMessage({ role: "user", content: b.content }))}`);
+        const note = b?.type === "text" && String(b.text).trim() ? workNote(String(b.text)) : null;
+        if (note) lines.push(note);
+      }
   }
   if (t.final) lines.push(`Assistant: ${textOfMessage(t.final)}`);
   return lines.join("\n");

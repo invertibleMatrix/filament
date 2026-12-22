@@ -59,7 +59,7 @@ export function levelOnOf(cfg, name) {
  * by the model's name as the route renders it; `wireThinking`: which of the conversation's thinking blocks go on its
  * wire; `media`: what its pictures, PDFs and files weigh there; `cacheTtlMs`: how long its provider keeps a prefix after
  * a hit, as the cache markers ask (the chat's choice, else the route's rules).
- * @typedef {RoundProfile & { window: number, windowSource: any, fixed: number, factor: number | null, wireThinking: "all" | "signed" | "none",
+ * @typedef {RoundProfile & { window: number, windowSource: any, fixed: number, factor: number | null, wireThinking: "all" | "signed" | "unsigned" | "none",
  *   media: ((messages: any[]) => (block: any) => string | null) | null, cacheTtlMs: number }} TurnProfile
  */
 

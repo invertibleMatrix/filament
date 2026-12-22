@@ -3,8 +3,13 @@
 // with, and the reading of a provider's "did not fit" refusal. Nothing here reshapes a request: the pipeline only
 // stamps the fit, and the harness's agent loop (the client of its own rounds) is the one reader of `detectOverflow`.
 
-const OVERFLOW_RE =
-  /prompt is too long|context[_ ]length|context window|too many (input )?tokens|maximum context|exceeds the context|reduce (the length|your prompt)/i;
+/**
+ * A provider's or a coding agent's words for a request its model cannot hold: Anthropic's and OpenAI's, Kimi's "exceeded
+ * model token limit", GLM's "Prompt too long" and "Prompt exceeds max length", xAI's "maximum prompt length", Gemini's
+ * "input token count (N) exceeds the maximum number of tokens allowed (M)".
+ */
+export const OVERFLOW_RE =
+  /prompt (is )?too long|prompt exceeds max|maximum prompt length|context[_ ]length|context[_ ]window|too many (input )?tokens|maximum context|exceeds? the (model's )?context|exceeds? context limit|exceeded model token limit|input token count .{0,40}exceeds the maximum number of tokens|reduce (the length|your prompt)/i;
 
 /**
  * What the context stamp reserves for the reply before judging a request's fit: its own `max_tokens`, capped. A
@@ -34,20 +39,27 @@ export function fitVerdict({ window = null, usable = null, estimate = null } = {
   return "fits";
 }
 
-// Does this provider error say the request did not fit? → { limit } (limit null when the text names none).
+/**
+ * Whether a provider's error says the request did not fit: the most it takes (`limit`) and what it counted of the
+ * request's input (`used`), each null where the words name none.
+ * @param {unknown} text @returns {{ limit: number | null, used: number | null } | null}
+ */
 export function detectOverflow(text) {
   const t = String(text || "");
   if (!OVERFLOW_RE.test(t)) return null;
-  let limit = null;
   const m =
     />\s*([\d,]{4,})/.exec(t) ||
-    /maximum(?: context length)? is ([\d,]+)/i.exec(t) ||
+    /maximum(?: (?:context|prompt) length)? is ([\d,]+)/i.exec(t) ||
+    /tokens allowed \(?([\d,]+)/i.exec(t) ||
     /([\d,]+)\s*maximum/i.exec(t) ||
     /context (?:window|length) of ([\d,]+)/i.exec(t) ||
-    /limit (?:is|of) ([\d,]+)/i.exec(t);
-  if (m) {
-    const n = Number(m[1].replace(/,/g, ""));
-    if (Number.isFinite(n) && n >= 1000) limit = n;
-  }
-  return { limit };
+    /limit(?: (?:is|of)|:) ([\d,]+)/i.exec(t);
+  const u = /too long: ([\d,]+) tokens/i.exec(t) || /input token count \(?([\d,]+)/i.exec(t) || /\(([\d,]+) in the messages/i.exec(t);
+  return { limit: figure(m), used: figure(u) };
+}
+
+/** @param {RegExpExecArray | null} m */
+function figure(m) {
+  const n = m ? Number(m[1].replace(/,/g, "")) : 0;
+  return Number.isFinite(n) && n >= 1000 ? n : null;
 }

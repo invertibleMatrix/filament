@@ -116,7 +116,7 @@ const lettersSaid = (msgs, recall) =>
  *   newUser: any,
  *   model: string, maxTokens?: number, stream?: boolean, system?: any, tools?: any[],
  *   window?: number | null, maxInput?: number | null,
- *   factor?: number | null, native?: { model: string, upstream: string, thinking?: "all" | "signed" | "none", lane?: (name: string) => string } | null,
+ *   factor?: number | null, native?: { model: string, upstream: string, thinking?: "all" | "signed" | "unsigned" | "none", lane?: (name: string) => string } | null,
  *   media?: ((messages: any[]) => (block: any) => string | null) | null,
  *   fixed?: number, standing?: (body: any, compactions: any[], openings: Opening[]) => { goalTokens: number, briefingTokens: number },
  *   agentHolds?: boolean, sealed?: import("./recover-fold.js").Folded | null,

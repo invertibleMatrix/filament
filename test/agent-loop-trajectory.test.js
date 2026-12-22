@@ -13,7 +13,7 @@ import { CLEARED_TEXT, trajectoryProblem } from "../src/app/sessions/shapes.js";
 import { SummaryRefusal } from "../src/core/failure.js";
 import { REPORT_CHARS } from "../src/core/fold.js";
 import { roundsLead, ROUNDS_LINE } from "../src/app/sessions/compaction.js";
-import { estimateBodyTokens, estimateTokens } from "../src/core/tokens.js";
+import { estimateBodyTokens, estimateTokens, replyHeadroom } from "../src/core/tokens.js";
 
 const toolUse = (id, name, input) => ({ type: "tool_use", id, name, input });
 const reply = (content) => ({ ok: true, status: 200, json: { content, usage: { input_tokens: 0, output_tokens: 5 } }, id: null });
@@ -135,7 +135,7 @@ test("a receipt includes cache reads, writes and the reply, with only new result
   assert.equal(starts.length, 2);
   const extra = estimateBodyTokens({ messages: calls[1].messages.slice(-1) });
   assert.equal(starts[1].context, 26150 + extra);
-  assert.equal(calls[1].max_tokens, 32000 - starts[1].context);
+  assert.equal(calls[1].max_tokens, 32000 - starts[1].context - replyHeadroom(32000));
   assert.equal(out.totals.contextTokens, 27100);
 });
 
@@ -970,6 +970,104 @@ for (const blocked of [true, false]) test(`size refusal folds before the one ret
   assert.equal(saved[0].split("original result ").length - 1, n - 1);
   assert.ok(!saved[0].includes(CLEARED_TEXT));
   assert.equal(archived(out), null);
+});
+
+/** A provider whose window is `most` characters of conversation, whatever the model's listing says. */
+const smallWindow = (/** @type {number} */ most, /** @type {any[]} */ bodies, /** @type {number} */ to, words = (/** @type {number} */ n) => `prompt is too long: ${n} tokens > ${most / 4} maximum`) => {
+  let k = 0;
+  return async (/** @type {any} */ { body }) => {
+    bodies.push(structuredClone(body));
+    const size = JSON.stringify(body.messages).length;
+    if (size > most) return { ok: false, status: 400, json: { type: "error", error: { type: "invalid_request_error", message: words(Math.round(size / 4)) } }, id: null };
+    return ++k <= to ? reply([toolUse(`r${k}`, "read", { path: `f${k}.txt` })]) : reply([{ type: "text", text: "Done." }]);
+  };
+};
+
+// (fails before: yes — one recovery a turn: the second refusal ended it; and with three rounds kept whole the request
+// sent again was refused again)
+test("a provider that takes less than the listed window: each refusal is recovered, and the turn goes by the window it stated", async () => {
+  /** @type {any[]} */ const bodies = [];
+  /** @type {any[]} */ const events = [];
+  const out = await runAgentTurn(args({
+    call: smallWindow(40_000, bodies, 14),
+    runHand: async () => sizedText(3000),
+    compact: { ...writer([]), usable: 170_000, target: 85_000, window: 200_000 },
+    onEvent: (e) => events.push(e),
+  }));
+  assert.equal(out.status, "done", out.notes.join("\n"));
+  const refused = events.filter((e) => e.why === "overflow-refusal").length;
+  assert.equal(refused, 1, "the line follows the stated window, so no later round is refused");
+  assert.ok(out.notes.some((n) => /takes 10,000 tokens here, not the 200,000 listed/.test(n)), out.notes.join("\n"));
+  assert.equal(archived(out), null);
+
+  /** @type {any[]} */ const silent = [];
+  /** @type {any[]} */ const again = [];
+  const unsaid = await runAgentTurn(args({
+    call: smallWindow(40_000, silent, 14, () => "Prompt too long"),
+    runHand: async () => sizedText(3000),
+    compact: { ...writer([]), usable: 170_000, target: 85_000, window: 200_000 },
+    onEvent: (e) => again.push(e),
+  }));
+  assert.equal(unsaid.status, "done", unsaid.notes.join("\n"));
+  assert.ok(again.filter((e) => e.why === "overflow-refusal").length > 1, "no window stated: a refusal in a later round is recovered too");
+});
+
+test("a rate limit that counts tokens compacts nothing", async () => {
+  /** @type {any[]} */ const events = [];
+  const out = await runAgentTurn(args({
+    call: async () => ({ ok: false, status: 429, json: { type: "error", error: { type: "rate_limit_error", message: "Too many tokens, please wait before trying again." } }, id: null }),
+    compact: writer([]),
+    onEvent: (e) => events.push(e),
+  }));
+  assert.notEqual(out.status, "done");
+  assert.deepEqual(events.filter((e) => e.type === "compaction"), []);
+});
+
+// (fails before: yes — the stop reason was read as an end: half a reply passed as the turn's answer)
+test("a reply cut where the context window filled goes on, as one cut at its ceiling does", async () => {
+  /** @type {any[]} */ const bodies = [];
+  /** @type {any[]} */ const events = [];
+  const out = await runAgentTurn(args({
+    maxTokens: 8000,
+    call: async ({ body }) => {
+      const n = bodies.push(structuredClone(body));
+      if (n < 5) return reply([toolUse(`r${n}`, "read", { path: `f${n}.txt` })]);
+      return n === 5
+        ? { ...reply([]), json: { content: [{ type: "text", text: "The first half" }], stop_reason: "model_context_window_exceeded", usage: { input_tokens: 199_000, output_tokens: 1000 } } }
+        : reply([{ type: "text", text: "and the rest." }]);
+    },
+    compact: { ...writer([]), usable: 170_000, target: 85_000, window: 200_000 },
+    onEvent: (e) => events.push(e),
+  }));
+  assert.equal(out.status, "done");
+  assert.equal(bodies.length, 6);
+  const cut = events.find((e) => e.type === "output-cut");
+  assert.deepEqual([cut.at, cut.by, cut.part], [1000, "window", "text"]);
+  assert.match(JSON.stringify(bodies[5].messages.at(-1)), /the room the context window had left/);
+  assert.equal(foldedRounds(events).length, 1, "room is made before the next step");
+});
+
+// (fails before: yes — the oldest lines were left out whoever's they were, and the earlier fold went with them)
+test("a fold no model writes keeps what the person said and the earlier fold, however much work came after", async () => {
+  /** @type {any[]} */ const bodies = [];
+  let k = 0, steered = false;
+  const out = await runAgentTurn(args({
+    call: async ({ body }) => {
+      bodies.push(structuredClone(body));
+      if (++k === 60) return TOO_LONG;
+      if (k > 90) return reply([{ type: "text", text: "Done." }]);
+      if (k === 90) return TOO_LONG;
+      return reply([{ type: "text", text: `step ${k} ${"said ".repeat(60)}` }, toolUse(`r${k}`, "read", { path: `f${k}.txt` })]);
+    },
+    mailbox: { read: () => (k === 2 && !steered ? (steered = true, [{ id: "s1", kind: "note", text: "NEVER touch the save files" }]) : []) },
+    compact: { ...writer([]), window: 30_000, blockedWriter: () => true, keepRounds: async () => "87654321" },
+  }));
+  assert.equal(out.status, "done", out.notes.join("\n"));
+  const heads = bodies.map((b) => String(b.messages[2]?.content?.[0]?.text || "")).filter((s) => s.includes("No model wrote this fold"));
+  assert.ok(heads.length > 1);
+  assert.ok(heads[0].includes("NEVER touch the save files"));
+  assert.equal(String(heads.at(-1)).split("NEVER touch the save files").length, 2, "through a second fold too, once");
+  assert.ok(estimateTokens(heads.at(-1)) < 5000, "within a fold's room");
 });
 
 test("a fold at the overflow door names the rounds it took, not the one refused", async () => {

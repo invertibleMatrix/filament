@@ -12,6 +12,7 @@ import {
   autoWireApi,
   autoMaxTokensField,
   instructionsInInput,
+  replaysReasoning,
   authHeaders,
   renderUpstreamModel,
   callRoom,
@@ -123,6 +124,7 @@ export function plan(
         : anthropicToOpenaiRequest(body, {
             positions, maxTokensField: maxTokensFieldOf(rules, upstream),
             includeUsage: rules.params?.openaiIncludeUsage !== false,
+            reasoning: replaysReasoning(upstream),
           });
     working = translated.body;
   }

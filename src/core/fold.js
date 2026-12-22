@@ -19,7 +19,8 @@ import { canonicalOf } from "./tool-vocab.js";
 // turn's recall too, where the turn's number is known.
 // 4 (12-18): a tool's name is said whole, never cut at 60 (the cut-fields rule); only a turn that called a tool named
 // past 60 characters changes.
-export const VIEW_VERSION = 4;
+// 5 (12-22): a question put to the person keeps its words and its answer whole; only a turn that asked one changes.
+export const VIEW_VERSION = 5;
 
 // ---- the stub ---------------------------------------------------------------------------------------------------
 // One line for one tool call. The argument that identifies the call (a path, a command, a pattern) and what came back
@@ -190,6 +191,22 @@ function reportOf(name, input, r) {
   return `⚙ ${addressWords(n)}${who ? ` (${who})` : ""} ${launch ? "reported" : "brought back"}:\n${kept}`;
 }
 
+/** A question put to the person, in any client's name for it (core/tool-vocab.js `ask`). @param {string} name */
+const asksPerson = (name) => /^(?:mcp__.+__)?(?:ask|AskUserQuestion|ask_user_question|ask_user|askUser|askQuestion)$/.test(name);
+/**
+ * A question and what the person answered, which no later reader can find again; null for any other call, and for a
+ * question nobody answered.
+ * @param {any} name @param {any} input @param {{ text: string, isError: boolean } | undefined} r
+ */
+function answerOf(name, input, r) {
+  const n = String(name || "");
+  const text = String(r?.text ?? "").trim();
+  if (!asksPerson(n) || !text || r?.isError) return null;
+  const args = inputOf(input) || {};
+  const asked = [args.question, ...(Array.isArray(args.questions) ? args.questions.map((/** @type {any} */ q) => q?.question) : [])].filter(Boolean).join(" / ");
+  return `⚙ ${addressWords(n)}${asked ? ` ${capped(squash(asked))}` : ""} → ${capped(text)}`;
+}
+
 // ---- per-format readers -----------------------------------------------------------------------------------------
 const blockText = (c) =>
   typeof c === "string"
@@ -252,6 +269,8 @@ function callsOf(m, format) {
 export function foldLines(messages, from, to, format, P) {
   const results = collectResults(messages, from, to, format);
   const lines = [];
+  /** The lines that are words said to the agent, or the person's answers. @type {Set<number>} */
+  const told = new Set();
   const prose = (/** @type {string} */ text) => {
     const t = text.trim();
     if (!t) return;
@@ -271,11 +290,14 @@ export function foldLines(messages, from, to, format, P) {
       else if (typeof m.content === "string") prose(m.content);
       for (const c of callsOf(m, format)) {
         const r = results.get(c.id);
+        const answer = answerOf(c.name, c.input, r);
+        if (answer) told.add(lines.length);
         if (tally) {
           tally.add(c.name, c.input, r?.isError);
-          const report = reportOf(c.name, c.input, r);
+          const report = answer || reportOf(c.name, c.input, r);
           if (report) lines.push(report);
-        } else if (r?.text && P.canStub && !P.canStub(c.name)) {
+        } else if (answer) lines.push(answer);
+        else if (r?.text && P.canStub && !P.canStub(c.name)) {
           const report = reportOf(c.name, c.input, r);
           lines.push(report || `${callLabel(c.name, c.input)}${r.isError ? " (error)" : ""}:\n${capped(r.text)}`);
         } else lines.push((P.reports && reportOf(c.name, c.input, r)) || stubLine(c.name, c.input, r?.text, r?.isError, P.stubChars));
@@ -283,10 +305,13 @@ export function foldLines(messages, from, to, format, P) {
       }
     } else if (m?.role === "user" && format === "anthropic" && Array.isArray(m.content)) {
       // A tool-result leg may also carry text the client added (a system reminder, a note): that is conversation.
-      for (const b of m.content) if (b?.type === "text" && String(b.text ?? "").trim()) lines.push(String(b.text).trim());
+      for (const b of m.content) if (b?.type === "text" && String(b.text ?? "").trim()) {
+        told.add(lines.length);
+        lines.push(String(b.text).trim());
+      }
     }
   }
-  return { lines, stubs, tally };
+  return { lines, stubs, tally, told };
 }
 
 // A completed turn → two messages: the user's message (text only) and one assistant message carrying the model's text
