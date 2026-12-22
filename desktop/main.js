@@ -30,7 +30,7 @@ import { watchRenderer, RELOAD_AFTER_MS, stoppedWords } from "./lib/renderer-wat
 import { SAMPLE_EVERY_MS, createMemorySampler } from "./lib/metrics.js";
 import { nameRenderer, rendererName } from "./lib/renderer-names.js";
 import { CARD_SIZE, cardHears, cardPlace, downPage, downWords, harnessRoute, trayClick } from "./lib/card.js";
-import { alertNote, backNote, balloonOf, ideAskNote, noteLine, restartingNote, tickNote, updateNote, updateOutNote } from "./lib/notes.js";
+import { alertNote, backNote, balloonOf, ideAskNote, noteLine, restartingNote, tickNote, updateAskedNote, updateNote, updateOutNote } from "./lib/notes.js";
 import { createUpdater, installArgs, kindOf, releasesRepoOf, repoOf, STORE_PAGES, updaterFetch } from "./lib/updates.js";
 import { installDeb, readySquirrel, relaunchOf, replaceAppImage, restartSquirrel } from "./lib/install-update.js";
 import { WATCH_MS, chatRoute, createFleet, createWatch, shownAt, storeSignIn } from "./lib/watch.js";
@@ -1196,14 +1196,14 @@ async function run() {
           sampler.heard(m?.census);
         } catch {}
         if (m?.deskUpdate) {
-          const { id, version } = m.deskUpdate;
+          const { id, version, cancel, by = "" } = m.deskUpdate;
           const why = !updater || !owned ? "Only an installed Filament app running its own server can update from another machine."
             : updateKind === "mac" && !app.isInApplicationsFolder() ? "Move Filament to Applications on the Mac and open it there before updating." : null;
           const answer = why || !updater
-            ? version === undefined
+            ? version === undefined && !cancel
               ? { status: 200, body: { can: false, why, version: app.getVersion(), running: false, last: null } }
               : { status: 409, body: { error: why } }
-            : updater.desk(version);
+            : cancel ? updater.cancelDesk(by) : updater.desk(version, by);
           c.postMessage({ deskReply: { id, ...answer } });
         }
       });
@@ -1355,6 +1355,7 @@ async function run() {
         // where a build wrote none.
         repo: releasesRepoOf(resource("app-update.yml")) ?? repoOf(ownPackage()),
         dir: join(own, "updates"),
+        jobFile: join(own, "update-asked.json"),
         kind: updateKind,
         // Electron's own fetch: the system's proxy and certificate store, where Node's reaches neither; each redirect
         // handed back, so every hop is checked to be https.
@@ -1375,6 +1376,10 @@ async function run() {
           paintTray();
           tellUpdate();
           if (!updatesHere()) return;
+          if (s.desk) {
+            if (!updateSaid.has(`d${s.version}`)) (updateSaid.add(`d${s.version}`), say(updateAskedNote(s.version, s.desk.by)));
+            return;
+          }
           if (s.phase === "available" && s.received === 0 && !updateSaid.has(`a${s.version}`)) (updateSaid.add(`a${s.version}`), say(updateOutNote(s.version, s.kind)));
           if (s.phase === "ready" && !updateSaid.has(`r${s.version}`)) (updateSaid.add(`r${s.version}`), say(updateNote(s.version, s.kind)));
         },
@@ -2186,6 +2191,7 @@ async function run() {
     // Quit stops it — asked first while it works —, and the rest installs as the app goes.
     if (id === "update-get") return getUpdate();
     if (id === "update") return restartToUpdate();
+    if (id === "update-cancel") return void updater?.cancelDesk();
     if (id === "logon") {
       setLogon(!logonOn());
       log.line(`start at logon ${logonOn() ? "on" : "off"}`);
@@ -2290,7 +2296,8 @@ async function run() {
   ipcMain.handle("filament:update", (e) => (paneOf(e) ? updateView() : null));
   ipcMain.handle("filament:update-act", (e, what) => {
     if (!paneOf(e)) return false;
-    void (what === "restart" ? restartToUpdate() : getUpdate());
+    if (what === "cancel") updater?.cancelDesk();
+    else void (what === "restart" ? restartToUpdate() : getUpdate());
     return true;
   });
   // Settings › About's Check now (the owner's of 11-08): a look at once, rather than at the next one by itself — while

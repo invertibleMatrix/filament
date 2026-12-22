@@ -32,6 +32,7 @@ DELETE /api/space/*/tasks/*
 DELETE /api/space/*/tasks/*/files/*
 DELETE /api/thread-views/*
 DELETE /api/token-calib
+DELETE /api/update
 DELETE /api/upstreams/*
 GET /api/acp/*/offer
 GET /api/acp/*/sessions

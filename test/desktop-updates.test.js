@@ -64,7 +64,7 @@ test("a paired desk updates the Mac app through its own updater and waits for id
   });
   const port = Object.assign(new EventEmitter(), {
     postMessage({ deskUpdate }) {
-      const answer = updater.desk(deskUpdate.version);
+      const answer = deskUpdate.cancel ? updater.cancelDesk(deskUpdate.by) : updater.desk(deskUpdate.version, deskUpdate.by);
       port.emit("message", { data: { deskReply: { id: "a different request", status: 500 } } });
       port.emit("message", { data: { deskReply: { id: deskUpdate.id, ...answer } } });
     },
@@ -73,18 +73,18 @@ test("a paired desk updates the Mac app through its own updater and waits for id
     updatePort: port,
     selfUpdate: { start: () => { throw Object.assign(new Error("The Filament app updates itself"), { status: 409 }); } },
   });
-  const call = async (version = /** @type {string | undefined} */ (undefined)) => {
-    const row = rows.find(x => x[0] === (version ? "POST" : "GET"));
+  const call = async (version = /** @type {string | undefined} */ (undefined), method = version ? "POST" : "GET") => {
+    const row = rows.find(x => x[0] === method);
     const result = { status: 0, body: /** @type {any} */ (null) };
     const res = { writeHead: s => { result.status = s; }, end: b => { result.body = JSON.parse(b); } };
-    await /** @type {any} */ (row)[2]({ res, json: async () => ({ version }) });
+    await /** @type {any} */ (row)[2]({ res, json: async () => ({ version }), who: { kind: "device", device: { name: "Studio" } } });
     return result;
   };
   try {
     assert.equal((await call("../0.9.0")).status, 400);
     assert.equal((await call("0.8.0")).status, 409);
     assert.deepEqual(g.asked, []);
-    assert.deepEqual(await call("0.9.0"), { status: 202, body: { ok: true, version: "0.9.0" } });
+    assert.deepEqual(await call("0.9.0"), { status: 202, body: { ok: true, version: "0.9.0", cancels: true } });
     assert.equal((await call("0.9.0")).status, 409);
     await until(() => checks > 0, "Mac download verified, waiting for idle");
     assert.equal(prepared.length, 1);
@@ -93,6 +93,20 @@ test("a paired desk updates the Mac app through its own updater and waits for id
     const status = (await call()).body;
     assert.equal(status.running, true);
     assert.equal(status.last.waiting, true);
+    assert.deepEqual([status.cancels, status.last.by, updater.state.desk], [true, "Studio", { by: "Studio" }]);
+    // Called off as it waits: it restarts nothing, its download stays, and it can be asked again.
+    assert.deepEqual(await call(undefined, "DELETE"), { status: 200, body: { ok: true, version: "0.9.0" } });
+    const off = (await call()).body;
+    assert.deepEqual([off.running, off.cancels, off.last.code, off.last.words, off.last.cancelled], [false, false, 1, "cancelled from Studio", true]);
+    assert.deepEqual([updater.state.phase, updater.state.desk], ["ready", undefined]);
+    assert.equal((await call(undefined, "DELETE")).status, 409);
+    const tried = checks;
+    busy = false;
+    await new Promise(r => setTimeout(r, 40));
+    assert.equal(checks, tried, "no restart once cancelled");
+    busy = true;
+    assert.equal((await call("0.9.0")).status, 202);
+    await until(() => updater.desk().body.last.waiting, "asked again");
     busy = false;
     await until(() => !updater.desk().body.running, "idle restart");
     assert.equal((await call()).body.last.code, 0);
@@ -103,6 +117,54 @@ test("a paired desk updates the Mac app through its own updater and waits for id
     assert.equal(port.listenerCount("message"), 0);
   } finally {
     updater.stop();
+    removeTreeSync(dir);
+  }
+});
+
+// (fails before: yes — a restart of that computer before the update installed forgot it, and nothing said how it ended)
+test("an update asked for from another computer goes on after a restart, and its end is kept: installed, tried in vain or cancelled", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-desk-kept-"));
+  const jobFile = join(dir, "update-asked.json");
+  const kept = () => JSON.parse(readFileSync(jobFile, "utf8"));
+  let restarts = 0;
+  /** @type {string[]} */
+  const said = [];
+  const app = (current = "0.8.1", busy = false) => createUpdater({
+    current, repo: { owner: "o", repo: "r" }, dir: join(dir, "updates"), fetchImpl: github().fetchImpl, jobFile, firstMs: 1, retryMs: 1,
+    restartWhenIdle: async () => (busy ? false : (restarts++, true)), onChange: (s) => void said.push(`${s.phase}${s.desk ? ` for ${s.desk.by}` : ""}`),
+  });
+  try {
+    const first = app("0.8.1", true);
+    first.desk("0.9.0", "Studio");
+    assert.deepEqual([kept().version, kept().code, kept().by], ["0.9.0", null, "Studio"]);
+    await until(() => first.desk().body.last.waiting, "it waits");
+    assert.equal(first.cancelDesk("").status, 200);
+    assert.deepEqual([kept().code, kept().words, kept().cancelled], [1, "cancelled there", true]);
+    assert.equal(app().desk().body.last.cancelled, true, "said after a restart too");
+    first.desk("0.9.0", "Studio");
+    await until(() => first.desk().body.last.waiting, "asked again");
+    // The computer restarted as it waited: the app that starts next goes on with it.
+    const second = app();
+    assert.deepEqual([second.desk().body.running, second.desk("0.9.0").status], [true, 409]);
+    said.length = 0;
+    second.start();
+    await until(() => second.desk().body.last.code === 0, "installed");
+    second.stop();
+    assert.equal(restarts, 1);
+    assert.ok(said.includes("ready for Studio"), said.join());
+    assert.equal(kept().tried, true);
+    // The version it asked for runs: done.
+    const third = app("0.9.0");
+    assert.deepEqual([third.desk().body.running, third.desk().body.last.code], [false, 0]);
+    // The old one still runs after the restart that was to install it: failed, never tried in a loop.
+    const again = app();
+    const { running, last } = again.desk().body;
+    assert.deepEqual([running, last.code, last.words], [false, 1, "The restart did not install it: Filament 0.8.1 still runs."]);
+    again.start();
+    await until(() => kept().code === 1, "its end kept");
+    again.stop();
+    assert.equal(restarts, 1);
+  } finally {
     removeTreeSync(dir);
   }
 });
@@ -629,6 +691,11 @@ test("the tray: Check for updates where the installed app offers it, and the upd
   assert.deepEqual([row(u({ phase: "downloading", received: 42 })).label, row(u({ phase: "downloading", received: 42 })).enabled], ["Downloading Filament 0.9.0… 42%", false]);
   assert.equal(row(u({ phase: "failed" })).label, "Update to Filament 0.9.0 (try again)");
   assert.deepEqual([row(u({ phase: "ready" })).id, row(u({ phase: "ready" })).label], ["update", "Restart to update to Filament 0.9.0"]);
+  // (fails before: yes — an update another computer asked for could not be called off here)
+  assert.deepEqual(
+    trayRows({ owned: true, state: "up", port: 1, updates: true, update: u({ phase: "ready", desk: { by: "Studio" } }) }).filter((r) => "id" in r && /^update(-|$)/.test(r.id)).map((r) => /** @type {any} */ (r).label),
+    ["Restart to update to Filament 0.9.0", "Cancel the update Studio asked for"],
+  );
   assert.equal(row(u({ kind: "mac-store" })).label, "Update to Filament 0.9.0 in the App Store");
   assert.equal(row(u({ kind: "page" })).label, "See Filament 0.9.0's release");
   assert.equal(row(null), undefined);

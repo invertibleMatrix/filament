@@ -95,8 +95,9 @@ const STORES = { "mac-store": "the App Store", "windows-store": "the Microsoft S
 export function updateRows(u) {
   if (!u || u.phase === "none") return [];
   const v = u.version;
-  if (u.phase === "ready") return [{ id: "update", label: `Restart to update to Filament ${v}` }];
-  if (u.phase === "downloading") return [{ id: "update-get", label: `Downloading Filament ${v}…${u.size ? ` ${Math.floor((u.received / u.size) * 100)}%` : ""}`, enabled: false }];
+  const cancel = u.desk ? [{ id: "update-cancel", label: `Cancel the update ${u.desk.by || "another computer"} asked for` }] : [];
+  if (u.phase === "ready") return [{ id: "update", label: `Restart to update to Filament ${v}` }, ...cancel];
+  if (u.phase === "downloading") return [{ id: "update-get", label: `Downloading Filament ${v}…${u.size ? ` ${Math.floor((u.received / u.size) * 100)}%` : ""}`, enabled: false }, ...cancel];
   if (STORES[u.kind]) return [{ id: "update-get", label: `Update to Filament ${v} in ${STORES[u.kind]}` }];
   if (u.kind === "page") return [{ id: "update-get", label: `See Filament ${v}'s release` }];
   return [{ id: "update-get", label: `Update to Filament ${v}${u.phase === "failed" ? " (try again)" : ""}` }];

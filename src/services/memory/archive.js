@@ -4578,8 +4578,8 @@ export class Archive {
   }
 
   /**
-   * The other chats' writes in `place` whose windows met one from `since` to `at`, those of chats deleted since among
-   * them (`writes_gone`). A window ends as its writes are recorded, after its snapshot holds them: one that ended the
+   * The other chats' writes in `place` whose windows met one from `since` to `at`, those of chats deleted since and of
+   * no chat here among them (`writes_gone`). A window ends as its writes are recorded, after its snapshot holds them: one that ended the
    * moment another began, in one process's clock, did not meet it.
    * @param {string} chain @param {string} place @param {number} since @param {number} at
    * @returns {import("../../core/types.js").RoundMet[]}
@@ -4633,6 +4633,10 @@ export class Archive {
       SELECT c.place, coalesce(w.since, t.started_at, c.at), c.at, c.own_json, c.command, c.before_commit, c.after_commit, c.chain_id
       FROM round_changes c LEFT JOIN turns t ON t.id = c.turn_id LEFT JOIN round_windows w ON w.turn_id = c.turn_id AND w.seq = c.seq
       WHERE ${where} AND c.place <> ''`).run(...args);
+  }
+  /** A write no chat here made, kept beside the deleted chats'. @param {{ place: string, own: string[], since: number }} c */
+  addNoChatsWrite({ place, own, since }) {
+    this.#q("INSERT INTO writes_gone (place, since, at, own_json, command, chain_id) VALUES (?,?,?,?,0,'')").run(place, since, this.roundsNow(), JSON.stringify(own));
   }
   /**
    * Once the deleted chats' rows are gone: a gone write no live round meets, and no round still to be recorded could. A

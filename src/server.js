@@ -403,6 +403,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       return v.ok ? "" : v.why === "outside" ? outsideRootsWords(repo) : `${repo} is no folder a chat may work in here`;
     },
     inRepo: (repo, fn) => subagents.inRepoAhead(repo, fn),
+    clock: () => memory?.archive?.roundsNow() ?? Date.now(),
+    wrote: (o) =>
+      placeOf(o.repo).then((at) => {
+        if (at.place) memory?.recordNoChats({ place: at.place, own: o.paths, since: o.since });
+      }, () => {}),
     log,
   });
   // Every call to a provider goes without Node's two hidden 300 s limits (adapters/providers/fetch.js); a Node that

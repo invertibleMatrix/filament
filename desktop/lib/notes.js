@@ -225,6 +225,9 @@ export const noteLine = (note, shown) => `${shown ? "told" : "not shown (notific
  */
 export const updateNote = (version, kind = "") => ({ title: `Filament ${version} is ready`, text: kind === "deb" ? "Restart to update, from Filament's notice or the tray." : "Restart to update, from Filament's notice or the tray — or it installs as you quit.", tone: "info" });
 
+/** An update another computer asked for (`by`, its name, where it is known). @param {string} version @param {string} by @returns {Note} */
+export const updateAskedNote = (version, by) => ({ title: `Filament ${version} was asked for from ${by || "another computer"}`, text: "It downloads now, and installs when your chats finish. Cancel it from Filament's notice or the tray.", tone: "info" });
+
 /**
  * A newer Filament out (the owner's of 11-07: nothing is fetched until the person asks): its notice in the harness, and
  * the tray, fetch it — or a store's build opens its store. @param {string} version @param {string} kind @returns {Note}

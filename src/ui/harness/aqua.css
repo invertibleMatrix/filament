@@ -481,6 +481,8 @@
   .mp-foot { flex-wrap: wrap; }
   .mp-foot .mp-edit-order { margin-left: auto; }
   .mp-foot-note { order: -1; flex: 1 0 100%; }
+  .mp-row-facts { flex-wrap: wrap; column-gap: 8px; }
+  .mp-fact + .mp-fact::before { content: none; }
 }
 .mp-account { display: inline-flex; flex: none; align-items: center; gap: 5px; max-width: 45%; padding: 4px 9px; border: 0; border-radius: 999px; background: color-mix(in oklab, var(--color-sys-blue) 18%, transparent); color: var(--aq-blue-text); font: inherit; font-size: var(--text-ui-sm); line-height: 1.45; cursor: pointer; }
 .mp-account:hover { background: color-mix(in oklab, var(--color-sys-blue) 26%, transparent); }
@@ -1054,14 +1056,12 @@ a.visual-act { text-decoration: none; }
 .boundary-row { gap: 12px; padding: 8px 0; color: var(--aq-label-3); }
 .boundary-row::before, .boundary-row::after { border-top: 1px solid var(--aq-hairline); }
 button.boundary-row { width: 100%; border: 0; background: none; font: inherit; font-size: var(--text-ui-sm); cursor: pointer; text-align: center; }
-.boundary-row .boundary-label { height: 24px; padding: 0 11px; border-radius: 12px; background: var(--aq-control); color: var(--aq-label-2); }
+/* Its words wrap inside the pill in a narrow window, its buttons whole. */
+.boundary-row .boundary-label { min-width: 0; min-height: 24px; padding: 2px 11px; border-radius: 12px; white-space: normal; text-wrap: balance; background: var(--aq-control); color: var(--aq-label-2); }
 button.boundary-row:hover .boundary-label { background: var(--aq-control-hover); color: var(--aq-label); }
 button.boundary-row:focus-visible { outline: none; }
 button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix(in oklab, var(--aq-accent) 70%, transparent); outline-offset: 1px; }
 .boundary-row.is-compaction .boundary-label { color: var(--color-sys-teal-text); background: color-mix(in oklab, var(--color-sys-teal) 14%, transparent); }
-/* A compaction's row says a lot (its figures, who wrote it, what it cost, what came back): narrow, its words wrap inside
-   the pill and its buttons stay whole, instead of the row running past the transcript's column (HarnessV4_Tasks U3-11). */
-.boundary-row.is-compaction .boundary-label { white-space: normal; height: auto; min-height: 24px; min-width: 0; padding-top: 2px; padding-bottom: 2px; text-wrap: balance; }
 .boundary-row.is-compaction .boundary-toggle { flex: none; white-space: nowrap; }
 /* A move to another place (HarnessV4_Git_Plan GW-D77): in purple, apart from a compaction's teal; Move back beside it
    while it can. */
@@ -1069,7 +1069,7 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 .boundary-row.is-moved .boundary-toggle.is-undo { flex: none; white-space: nowrap; color: var(--color-sys-purple-text); }
 /* A worktree template's copy (HarnessV4_Four_Plan FO-D37): the move's purple, as its other half; its words wrap in the
    pill as a compaction's do; running dims it, a cut copy is orange; what it did not copy opens under it. */
-.boundary-row.is-copied .boundary-label { color: var(--color-sys-purple-text); background: color-mix(in oklab, var(--color-sys-purple) 10%, transparent); white-space: normal; height: auto; min-height: 24px; min-width: 0; padding-top: 2px; padding-bottom: 2px; text-wrap: balance; }
+.boundary-row.is-copied .boundary-label { color: var(--color-sys-purple-text); background: color-mix(in oklab, var(--color-sys-purple) 10%, transparent); }
 .boundary-row.is-copied.is-running .boundary-label { color: var(--aq-label-2); }
 .boundary-row.is-copied.is-cut .boundary-label { color: var(--color-sys-orange-text); background: color-mix(in oklab, var(--color-sys-orange) 12%, transparent); }
 .boundary-row.is-copied .boundary-toggle { flex: none; white-space: nowrap; }
@@ -1154,7 +1154,7 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 /* A watcher in the transcript (the plan of 11-11, its w8), in one teal wherever it shows: the capsule of the turn it
    woke and of the turn its guidance began, their words wrapping inside the pill as a compaction's do — a wake names a
    chat, whose name is a link in the sentence, not a chip in it. */
-.own-turn.is-watched .boundary-label, .own-turn.is-guided .boundary-label { color: var(--color-sys-teal-text); background: color-mix(in oklab, var(--color-sys-teal) 12%, transparent); white-space: normal; height: auto; min-height: 24px; min-width: 0; padding-top: 2px; padding-bottom: 2px; text-wrap: balance; }
+.own-turn.is-watched .boundary-label, .own-turn.is-guided .boundary-label { color: var(--color-sys-teal-text); background: color-mix(in oklab, var(--color-sys-teal) 12%, transparent); }
 .own-turn.is-watched .boundary-words .ref-chip { display: inline; padding: 0; background: none; font-size: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .own-turn.is-watched .boundary-words .ref-ic { display: none; }
 /* Its guidance, where it lands: the reviewer's words across the column behind a teal rule, nothing filled — whose they
@@ -1433,6 +1433,12 @@ html.app-frame-left .collapsed-rail::after { background: var(--aq-hairline); }
 .sess-group summary .proj-ic { color: var(--color-sys-blue-text); }
 .sess-group summary .proj-count { margin-left: auto; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--aq-label-3); }
 .sess-row .chat-more, .now-row .chat-more { display: none; }
+@media (pointer: coarse) {
+  /* No keyboard to hint at. */
+  :is(.sess-new-hint, .zc-menu-kbd, .zc-btn-kbd, .sd-new-kbd, .cc-keys, .cc-foot) { display: none !important; }
+  /* An iPhone zooms the page into a field whose words are smaller than this. */
+  :is(input, textarea, select, .composer-input) { font-size: 16px !important; }
+}
 @media (any-pointer: coarse) {
   .sess-row .chat-more, .now-row .chat-more { display: inline-flex; width: 32px; height: 32px; flex: none; align-self: center; }
 }

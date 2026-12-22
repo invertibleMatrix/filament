@@ -302,6 +302,7 @@ test("a pairing here: Full or View-only, its code and links with Copy, counted d
   assert.match(textOf(rowOf(p.body, "Code")), /For a view-only device: it reads\. Type it on the other machine's pairing page, or open a link below there\./);
   assert.equal(all(p.body, "rset-left")[0].kids.join(""), "5:00");
   assert.ok(textOf(p.body).includes(`Or in its terminal: filament connect ${LINK}`));
+  assert.ok(!textOf(p.body).includes("Through an SSH tunnel"), "said only where nothing reaches this machine");
   const [toLink, toCode] = [button(rowOf(p.body, "Links"), "Copy the link"), button(rowOf(p.body, "Code"), "Copy the code")];
   pressCopy(toLink);
   pressCopy(toCode);
@@ -322,9 +323,9 @@ test("a code nobody claims runs out at 0:00; Cancel ends it; with no address ano
   const p = await open({ links: [] });
   button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
   await settle();
-  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Code", "Good for"]);
+  assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "Code", "Good for", "Not reachable yet"]);
   assert.doesNotMatch(textOf(rowOf(p.body, "Code")), /open a link/, "no link to open");
-  assert.match(textOf(p.body), /No other machine reaches Filament on the network yet: turn on Reach this machine on my network or Share on my tailnet above/);
+  assert.match(textOf(rowOf(p.body, "Not reachable yet")), /Turn it on for your network/);
   await p.pass(300_000);
   assert.ok(p.toasts.some(([m]) => /^The code ran out/.test(m)));
   assert.deepEqual(labels(p.body), ["This machine", "Map and list", "Thread views", "New code"]);
@@ -575,7 +576,7 @@ test("the network turned on while a code shows brings the code's links, as the s
   button(rowOf(p.body, "New code"), "Make a code").attrs.onclick();
   await settle();
   assert.ok(!labels(p.body).includes("Links"));
-  assert.match(textOf(p.body), /No other machine reaches Filament on the network yet/);
+  assert.ok(labels(p.body).includes("Not reachable yet"));
   button(p.body, "Reach this machine on my network").attrs.onclick();
   await settle();
   assert.ok(labels(p.body).includes("Links"), labels(p.body).join(", "));
@@ -584,7 +585,7 @@ test("the network turned on while a code shows brings the code's links, as the s
   button(p.body, "Reach this machine on my network").attrs.onclick();
   await settle();
   assert.ok(!labels(p.body).includes("Links"), "off: none");
-  assert.match(textOf(p.body), /No other machine reaches Filament on the network yet/);
+  assert.ok(labels(p.body).includes("Not reachable yet"));
 });
 
 // (fails before: yes — nothing turned a listener on for the network, said its certificate, or read Windows Firewall)
@@ -750,6 +751,33 @@ test("Machines joins the two directions by ID, changes grants only here and open
   assert.equal(p.calls.filter(([m]) => m === "DELETE").length, 2);
 });
 
+// (fails before: yes — the sheet gave a code no machine could reach, and Share it… left it for another page)
+test("Add a machine on one nothing reaches yet: the network turned on and Windows Firewall opened from the sheet, its code and its link in sight", async () => {
+  let fw = { open: false, fix: true, words: "Windows Firewall lets no other machine reach port 20343 yet." };
+  const print = `${"AB:".repeat(31)}CD`;
+  const lan = {
+    state: async (/** @type {{ enabled: boolean, port: number }} */ cfg) =>
+      cfg.enabled
+        ? { on: true, port: cfg.port, listening: { port: cfg.port }, error: null, fingerprint: print, addresses: [`https://192.168.1.20:${cfg.port}`], platform: "win32", firewall: fw }
+        : { on: false, port: cfg.port, listening: null, error: null, fingerprint: null, addresses: [], platform: "win32", firewall: null },
+    allow: () => ((fw = { open: true, fix: false, words: "Windows Firewall lets the machines on this network reach port 20343." }), { ok: true, firewall: fw }),
+  };
+  const p = await open({ machines: true, lan, links: [], devices: [], app: { addMachine: () => {}, machineMap: async () => ({ checkedAt: Date.now(), nodes: [], edges: [] }) } });
+  button(p.body, "Add a machine…").attrs.onclick();
+  await settle();
+  const sheet = () => all(p.body, "mnet-link")[0];
+  assert.match(textOf(sheet()), /Other machines can't reach this one yet/);
+  button(sheet(), "Turn on").attrs.onclick();
+  await settle();
+  assert.deepEqual(p.calls.find(([m, path]) => m === "PATCH" && path === "/config/fields")?.[2].set, { "server.lan.enabled": true });
+  assert.equal(textOf(all(sheet(), "mnet-code")[0]), "ABCD-EFGH", "the same code");
+  assert.match(textOf(sheet()), /https:\/\/192\.168\.1\.20:20343\/ui\/pair\.html#code=ABCD-EFGH/);
+  assert.match(textOf(sheet()), /lets no other machine reach port 20343 yet/);
+  button(sheet(), "Allow").attrs.onclick();
+  await settle();
+  assert.doesNotMatch(textOf(sheet()), /Firewall|can't reach/);
+});
+
 test("the Machines inspector identifies the remote viewer and the machine giving it access", async () => {
   const device = { id: "d", name: "Laptop", scope: "full", machine: "laptop", kind: "browser" };
   const p = await open({ machines: true, state: { viewer: "remote", device }, devices: [device] });
@@ -833,7 +861,7 @@ test("On my tailnet: off, Show reveals the address to be; on, its address with C
   button(p.body, "Share on my tailnet").attrs.onclick();
   await settle();
   assert.ok(!labels(p.body).includes("Links"), labels(p.body).join(", "));
-  assert.match(textOf(p.body), /turn on Reach this machine on my network or Share on my tailnet above/);
+  assert.ok(labels(p.body).includes("Not reachable yet"));
   await p.pass(1000);
 });
 

@@ -13,15 +13,15 @@ import { kbd, pill, segments, switchRow, words } from "../lib/parts.js";
 
 /**
  * The map and the list share one selection. A link only starts pairing. The switches belong to the Filament that issued
- * the device, never to a map snapshot.
+ * the device, never to a map snapshot. `enter` opens where another machine's code is typed.
  * @param {typeof h} m
  * @param {{ here: string, elsewhere?: boolean, cards: Card[], snapshot: any, selected: string, list: boolean, busy: boolean, now?: () => number,
  *   layout: (list: boolean) => void, select: (key: string) => void, refresh: () => void, notes?: any[], remote?: string,
  *   tailnet?: { shown: boolean, name: string, toggle: () => void } | null,
- *   link?: (target: string) => void, change?: (id: string) => void, incoming: (card: Card) => Incoming | null }} io
+ *   link?: (target: string) => void, enter?: () => void, change?: (id: string) => void, incoming: (card: Card) => Incoming | null }} io
  */
 export function machinePanel(m, io) {
-  const { here, snapshot, selected, list, link, change } = io;
+  const { here, snapshot, selected, list, link, change, enter } = io;
   const cards = io.cards.slice();
   for (const node of snapshot?.nodes || []) {
     if (node.outgoing && !cards.some((c) => (c.row?.id || c.key) === node.id))
@@ -172,10 +172,12 @@ export function machinePanel(m, io) {
     m("div", { class: "pt-grp" },
       !x ? m("div", { class: "pt-r" }, m("span", { class: "pt-faint", "aria-hidden": "true" }, "—"), words(m, m("span", { class: "mnet-none" }, `Nothing: ${there} has no link to it`)))
         : o?.access === "view" ? m("div", { class: "pt-r" }, m("span", { class: "mnet-yes", "aria-hidden": "true" }, "✓"), words(m, "View it, read-only"))
+          : o?.state === "refused" ? m("div", { class: "pt-r" }, words(m, m("span", { class: "mnet-none" }, `${c.name} signed ${there} out. Make a code there, then enter it here.`)),
+            enter ? pill(m, "Pair again…", enter, { label: `Pair again with ${c.name}` }) : null)
           : !known ? m("div", { class: "pt-r" }, words(m, m("span", { class: "mnet-none" }, `Not known until ${c.name} answers`)))
             : [may ? m("div", { class: "pt-r" }, m("span", { class: "mnet-yes", "aria-label": "Allowed:" }, "✓"), words(m, sentence(may))) : null,
               mayNot ? m("div", { class: "pt-r" }, m("span", { class: "pt-faint", "aria-label": "Not allowed:" }, "—"), words(m, m("span", { class: "mnet-none" }, sentence(mayNot)))) : null],
-      change && x && o?.access !== "view" ? m("div", { class: "pt-r" }, m("span", { class: "pt-grow pt-d" }, `Set on ${c.name}`),
+      change && x && o?.access !== "view" && o?.state !== "refused" ? m("div", { class: "pt-r" }, m("span", { class: "pt-grow pt-d" }, `Set on ${c.name}`),
         pill(m, `Change on ${c.name} ↗`, () => change(x.id), { class: "is-ghost", label: `Change on ${c.name}`, disabled: !!o && o.state !== "online" })) : null),
     own?.unlink ? m("div", { class: "mnet-unlink" }, own.unlink) : null);
   }

@@ -211,7 +211,7 @@ describe("the finished compaction's row", () => {
   // past the transcript's column, their own words broken over two lines)
   test("narrow, the row's words wrap inside its pill and its buttons stay whole", () => {
     const css = readFileSync(new URL("../src/ui/harness/aqua.css", import.meta.url), "utf8");
-    assert.match(css, /\.boundary-row\.is-compaction \.boundary-label \{[^}]*white-space: normal;[^}]*height: auto;[^}]*min-height: 24px;[^}]*min-width: 0;/);
+    assert.match(css, /\.boundary-row \.boundary-label \{[^}]*min-width: 0;[^}]*min-height: 24px;[^}]*white-space: normal;/);
     assert.match(css, /\.boundary-row\.is-compaction \.boundary-toggle \{[^}]*flex: none;[^}]*white-space: nowrap;/);
   });
 

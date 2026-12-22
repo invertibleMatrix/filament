@@ -86,6 +86,14 @@ test("what cannot be known or changed now says so", () => {
   const off = panel({ cards, snapshot, selected: "Studio" });
   assert.match(textOf(every(off.el, "mnet-inspector")[0]), /Not known until Studio answers/);
   assert.ok("disabled" in off.button("Change on Studio").attrs);
+  // (fails before: yes — a machine that signed this one out said "Sign in again" and gave no way to)
+  /** @type {string[]} */
+  const entered = [];
+  const out = panel({ cards, snapshot: { nodes: [node("Studio", { state: "refused" })] }, selected: "Studio", enter: () => entered.push("code") });
+  assert.match(textOf(every(out.el, "mnet-inspector")[0]), /Studio signed this machine out\. Make a code there, then enter it here\./);
+  out.button("Pair again with Studio").dispatch("click");
+  assert.deepEqual(entered, ["code"]);
+  assert.ok(!textOf(out.el).includes("Change on Studio"));
   const incoming = panel({ cards, snapshot, selected: "Laptop" });
   assert.match(textOf(every(incoming.el, "mnet-inspector")[0]), /Nothing: this machine has no link to it/);
   assert.ok(!textOf(incoming.el).includes("Change on Laptop"));

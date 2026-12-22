@@ -10,7 +10,7 @@
 // on a GPU transform, the chat's parts stepping aside by their width. The frame carries the 12px radius + border; 4px
 // gaps carry the resize handles. The bottom dock (composer, later the interaction blocks and the queue panel) is a CSS
 // grid inside the chat's column whose children stack, so a block appearing does not jump the composer.
-// Where a host asks for the narrow layouts (`narrow`: the JetBrains panel, lib/host-profile.js), the window's width picks
+// Where the page asks for the narrow layouts (`narrow`: the JetBrains panel, a phone, a tablet), the window's width picks
 // its class (lib/layout.js `widthClassOf`), painted on the root: compact shows one page at a time — the chats (the
 // sidebar, the whole width) or the chat — and the sidebar's Hide, its rail and Ctrl+B move between the two, kept
 // nowhere; compact and medium both have the panes cover the chat as a page (`room().full`). Expanded is the layout above.

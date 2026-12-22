@@ -202,12 +202,16 @@ See **filament-threads** for the CLI commands and history controls.
 A machine on an older Filament is offered **Update Filament on <name> to <version>…**, and the menu **Update all
 machines…**. The Windows installer build and the Mac app in Applications download the requested release and
 restart when idle. **Waiting for work to finish** includes background commands such as a development server.
+**Cancel the update to <version>** in the machine's **⋯**, or **Cancel update** in the notice there, calls it off; the
+download stays. An update that waits goes on after that computer restarts.
 If the remote app says it updates itself, update it once there in **Settings › About › Check now**.
 Store builds update through their store. A server on 0.9.85 or older updates over SSH or with `filament update`
 there (skill **filament-servers**). An older machine opens its whole page instead of a chat alone.
 
 ## Common problems
 
+- **Sign in again** on a machine: it signed this one out. Make a code there, then **Pair again…** in its inspector
+  here; it keeps its place and settings.
 - **A machine does not answer, a certificate warning, signed out, locked out of pairing**: the ways in, the certificate
   and devices are in the skill **filament-remote-access**.
 - **"lets no chat of yours run there"**: Run on (or Agents) is off on that machine's card for this computer.

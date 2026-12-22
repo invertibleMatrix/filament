@@ -1,6 +1,6 @@
 // @ts-check
-// A narrow page's navigation (shell.js width class, only where a host asks for it: the JetBrains panel, lib/host-profile.js;
-// the owner's of 12-10): one page at a time — compact, the chats or a chat; on either narrow class, a pane over the
+// A narrow page's navigation (shell.js width class, where a host asks for it, the JetBrains panel, lib/host-profile.js, or on a
+// phone or a tablet; the owner's of 12-10): one page at a time — compact, the chats or a chat; on either narrow class, a pane over the
 // chat, a view in its place — and the header's ← goes back a step, nearest first. Its ⋮ holds what the wide header
 // shows as tabs and buttons: the chat's views and every pane. Menus, pickers and asks stay over the page as everywhere.
 import { menu as openMenu } from "./ui.js";

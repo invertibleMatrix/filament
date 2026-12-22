@@ -155,6 +155,8 @@ describe("the owner key, read by the guards", () => {
     assert.match(ownerlessWords({ count: 0, programs: [] }), /^No program on this computer reached Filament's admin API, run socket, terminal or browser's host without its owner key/);
     assert.match(ownerlessWords({ count: 3, programs: [{ agent: "curl/8.4.0", count: 2 }, { agent: "python-requests/2.32", count: 1 }] }), /^3 calls since Filament started came from a program here without its owner key, answered all the same: curl\/8\.4\.0 \(2\), python-requests\/2\.32 \(1\)\./);
     assert.match(ownerlessWords({ count: 1 }), /^1 call since/);
+    const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+    assert.match(ownerlessWords({ count: 6, programs: [{ agent: chrome, count: 3 }, { agent: chrome.replace("143", "142"), count: 2 }, { agent: "node", count: 1 }] }), /: Chrome on Windows \(5\), node \(1\)\./, "a browser by its name");
   });
 });
 

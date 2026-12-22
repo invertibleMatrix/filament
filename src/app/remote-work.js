@@ -13,7 +13,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { git, repoOf } from "../adapters/git/snapshot.js";
-import { applyTaskWork, notApplied, previewApply } from "../adapters/git/worktree.js";
+import { applyTaskWork, notApplied, previewApply, writtenIn } from "../adapters/git/worktree.js";
 import { BIND_MS } from "../services/transfers.js";
 import { replaceFileSync } from "../files/replace-file.js";
 
@@ -68,12 +68,14 @@ const refused = (status, words, more = {}) => Object.assign(new Error(words), { 
  * @param {{ dataDir: string | null, remote: Pick<ReturnType<typeof import("./agent/remote-agents.js").createRemoteAgents>, "placeForPerson" | "takeBack" | "placesFor"> & Partial<Pick<import("./agent/remote-agents.js").RemoteAgents, "takeSet">>,
  *   sets?: () => ReturnType<typeof import("./worktree-sets.js").createWorktreeSets> | null,
  *   may?: (repo: string) => string, inRepo?: (<T>(repo: string, fn: () => Promise<T>) => Promise<T>) | null,
+ *   clock?: () => number, wrote?: (w: { repo: string, paths: string[], since: number }) => Promise<void> | void,
  *   now?: () => number, log?: (level: string, line: string) => void }} o
  *   `may`: why a repository may not be sent nor written by a bring back here, "" where it may (a chat's folder, as its
  *   start judges one: the whole repository goes and comes back); `inRepo`: a write into a repository in its turn, beside
- *   no other — a sub-agent's Apply's (subagents.js `inRepoAhead`) —, else one at a time here
+ *   no other — a sub-agent's Apply's (subagents.js `inRepoAhead`) —, else one at a time here; `wrote`: what a bring
+ *   back wrote in a repository, and the moment before it began by the rounds' `clock`
  */
-export function createRemoteWork({ dataDir, remote, sets, may = () => "", inRepo = null, now = Date.now, log = () => {} }) {
+export function createRemoteWork({ dataDir, remote, sets, may = () => "", inRepo = null, now = Date.now, clock = now, wrote = () => {}, log = () => {} }) {
   const file = dataDir ? join(dataDir, "remote-work.json") : null;
   // The yeses apart, written only when one changes: a yes names every file in no commit that went on it, thousands in
   // a game's repository, and the records are written at every send and bring back.
@@ -381,9 +383,14 @@ export function createRemoteWork({ dataDir, remote, sets, may = () => "", inRepo
           const now = await preview(w, from, got.commit).catch(() => null);
           return { ok: /** @type {const} */ (false), work: said(w), conflicts: now?.conflicts ?? [], yours: now?.yours ?? {}, moved: true, at: got.commit, left: got.left, ...(got.leftMore ? { leftMore: got.leftMore } : {}), error: `it changed again on ${w.machine.name} since those choices: choose again for what stops it now` };
         }
-        const applied = await writeIn(w.repo, () => w.result && w.source
-          ? workspace().applyWorker(w.result, w.id, w.source.id, w.repo, { choices, overlap, yours, signal: signal ?? undefined })
-          : applyTaskWork(w.repo, { base: from, head: got.commit }, { choices, overlap, yours }));
+        const applied = await writeIn(w.repo, async () => {
+          const since = clock();
+          const out = w.result && w.source
+            ? await workspace().applyWorker(w.result, w.id, w.source.id, w.repo, { choices, overlap, yours, signal: signal ?? undefined })
+            : await applyTaskWork(w.repo, { base: from, head: got.commit }, { choices, overlap, yours });
+          if (out.ok) for (const b of writtenIn(w.repo, out.files, out.came, w.source && w.result?.members)) await wrote({ ...b, since });
+          return out;
+        });
         if (!applied.ok) {
           // A file whose change overlaps the person's edits asks a choice for it, as it stands now. A write the folder
           // would not take (a file an editor holds, a version git cannot read, one changed as it came in) is said as

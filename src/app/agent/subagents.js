@@ -77,7 +77,7 @@ import { sideLineMostNow, sideLineMostOf, sideLineOf } from "../sessions/compact
 import { ASSUMED_WINDOW } from "../sessions/compactor.js";
 import { sessionWindowFor } from "../../core/model-families.js";
 import { workerCompare, workerDiff, workerFiles, workerMarks } from "../worktree-apply.js";
-import { CHOICES, DEPENDENCY_DIRS, MARK_KEPT_MS, appliedCommit, applyTaskWork, compareApply, copyFacts, copyHeldBy, copyHoldsPath, fetchLfsFile, foundWhole, previewApply, captureTaskWork, changedFiles, diffTaskWork, dropMarkHold, dropTaskRefs, endBatch, folderSnapshot, holdMarkedWork, holdCopyCommit, dropCopyCommit, joinBatch, keepTaskWork, letGoHelpers, markApplied, markHolds, markUnsaved, notApplied, openBatch, openCheckTree, openTaskWorktree, patchRecorded, pruneTaskWorktrees, rebaseMarks, rebaseTaskWork, releaseTaskWorktree, reposOf, resetLane, reviveTaskWorktree, taskRefs, taskWorktreePath, unholdMarkedWork, untilCopyFree, widenFor } from "../../adapters/git/worktree.js";
+import { CHOICES, DEPENDENCY_DIRS, MARK_KEPT_MS, appliedCommit, applyTaskWork, compareApply, copyFacts, copyHeldBy, copyHoldsPath, fetchLfsFile, foundWhole, previewApply, writtenIn, captureTaskWork, changedFiles, diffTaskWork, dropMarkHold, dropTaskRefs, endBatch, folderSnapshot, holdMarkedWork, holdCopyCommit, dropCopyCommit, joinBatch, keepTaskWork, letGoHelpers, markApplied, markHolds, markUnsaved, notApplied, openBatch, openCheckTree, openTaskWorktree, patchRecorded, pruneTaskWorktrees, rebaseMarks, rebaseTaskWork, releaseTaskWorktree, reposOf, resetLane, reviveTaskWorktree, taskRefs, taskWorktreePath, unholdMarkedWork, untilCopyFree, widenFor } from "../../adapters/git/worktree.js";
 import { sparseWords, widenedWords } from "../../adapters/git/sparse.js";
 import { patchHolds } from "../../adapters/tools/patch-hands.js";
 import { cliCommand } from "./environment.js";
@@ -8060,22 +8060,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * @param {number} since  the moment before its first write (`writing`)
    */
   const wroteBy = async (chain, key, repo, files, came, since) => {
-    const set = subs.get(key)?.work?.set;
-    if (set && repo === subs.get(key)?.cwd) {
-      for (const member of set.members) {
-        const prefix = member.prefix + "/";
-        const local = files.filter((f) => f.path.startsWith(prefix)).map((f) => ({ ...f, path: f.path.slice(prefix.length) }));
-        const how = came?.filter((c) => c.path.startsWith(prefix)).map((c) => ({ ...c, path: c.path.slice(prefix.length) }));
-        await wroteBy(chain, key, member.repo, local, how, since);
-      }
-      return;
+    const sa = subs.get(key);
+    for (const w of writtenIn(repo, files, came, sa?.work?.set && repo === sa.cwd ? sa.work.set.members : null)) {
+      try {
+        await ctx?.appliedWrote?.({ chainId: chain, agentId: key, ...w, since });
+      } catch {}
     }
-    const not = new Set((came || []).filter((c) => c.how === "kept" || c.how === "same").map((c) => c.path));
-    const paths = files.map((f) => f.path).filter((p) => !not.has(p));
-    if (!paths.length) return;
-    try {
-      await ctx?.appliedWrote?.({ chainId: chain, agentId: key, repo, paths, since });
-    } catch {}
   };
   /**
    * An apply's write, and the moment before it began by the clock the chat's rounds are kept by (`since`): read first,

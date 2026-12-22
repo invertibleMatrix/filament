@@ -1,13 +1,14 @@
 // @ts-check
 // The narrow layouts of 12-10 (src/ui/harness/lib/layout.js `widthClassOf`, lib/narrow-nav.js, shell.js, harness.css):
-// only where a host asks for them — the JetBrains panel — a page under 600 px shows one page at a time (the chats, a
-// chat, a pane over it) and one under 1000 px shows a pane as a page over the chat; the header's ← goes back a step and
-// its ⋮ holds the views and panes. The desktop app and a browser lay out as they always have, at every width.
+// where a host asks for them — the JetBrains panel —, and on a phone or a tablet, a page under 600 px shows one page at
+// a time (the chats, a chat, a pane over it) and one under 1000 px shows a pane as a page over the chat; the header's ←
+// goes back a step and its ⋮ holds the views and panes. The desktop app and a computer's browser lay out as they always
+// have, at every width.
 // (fails before: yes — the width classes and the narrow navigation are new)
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { widthClassOf, COMPACT_MAX, MEDIUM_MAX } from "../src/ui/harness/lib/layout.js";
+import { widthClassOf, touchPage, COMPACT_MAX, MEDIUM_MAX } from "../src/ui/harness/lib/layout.js";
 import { createNarrowNav, showsChat } from "../src/ui/harness/lib/narrow-nav.js";
 
 const src = (/** @type {string} */ p) => readFileSync(new URL(`../src/ui/${p}`, import.meta.url), "utf8");
@@ -18,8 +19,17 @@ test("the width class: narrow only where a host asks for it", () => {
   assert.equal(widthClassOf(COMPACT_MAX, true), "medium");
   assert.equal(widthClassOf(MEDIUM_MAX - 1, true), "medium");
   assert.equal(widthClassOf(MEDIUM_MAX, true), "expanded");
-  assert.match(src("harness/app.js"), /narrow: HOST\.host !== "",/, "the page asks for them only with a host's profile");
+  assert.match(src("harness/app.js"), /narrow: HOST\.host !== "" \|\| touchPage\(\),/, "the page asks for them with a host's profile, or on a phone or a tablet");
   assert.match(src("harness/shell.js"), /const narrow = cb\.narrow === true && !chatOnly;/);
+});
+
+// (fails before: yes — a phone's browser showed the desktop's layout, its chat a column beside the rail)
+test("a phone or a tablet asks for them by its first pointer; a computer with a touch screen and the desktop app do not", () => {
+  const page = (/** @type {string} */ first, more = {}) => ({ matchMedia: (/** @type {string} */ q) => ({ matches: q === `(pointer: ${first})` }), ...more });
+  assert.equal(touchPage(page("coarse")), true);
+  assert.equal(touchPage(page("fine")), false);
+  assert.equal(touchPage(page("coarse", { filamentApp: {} })), false);
+  assert.equal(touchPage({}), false);
 });
 
 /**

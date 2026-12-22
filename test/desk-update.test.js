@@ -444,6 +444,11 @@ describe("another machine's Filament updated from the desk", () => {
     const newer = desk({ picked: { route: WAY, version: "1.1.0", tried: [] } });
     assert.deepEqual(await newer.u.start(box(), "1.0.0"), { ok: false, words: "Workstation runs Filament 1.1.0, newer than 1.0.0: nothing to update." });
     assert.deepEqual([...same.calls, ...newer.calls], []);
+    // One it can call off says so, and is: refused in its words where it cannot.
+    assert.deepEqual(await desk({ answer: { status: 202, body: { ok: true, version: "1.0.0", cancels: true } } }).u.start(box(), "1.0.0"), { ok: true, version: "1.0.0", cancels: true });
+    const off = desk({ answer: { status: 200, body: { ok: true, version: "1.0.0" } } });
+    assert.deepEqual([await off.u.cancel(box()), off.calls[0].method, off.calls[0].url], [{ ok: true }, "DELETE", "https://box.tail1234.ts.net/api/update"]);
+    assert.deepEqual(await desk({ answer: { status: 409, body: { error: "No update is under way." } } }).u.cancel(box()), { ok: false, words: "No update is under way." });
     const cut = desk({ answer: new Error("socket hang up") });
     assert.deepEqual(await cut.u.start(box(), "1.0.0"), { ok: false, words: "Workstation did not answer (socket hang up)" });
     assert.deepEqual(await cut.u.look(box()), { words: "Workstation did not answer (socket hang up)" });

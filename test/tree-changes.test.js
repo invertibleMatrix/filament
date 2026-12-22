@@ -840,6 +840,20 @@ describe("the archive keeps each round's record", () => {
     a.deleteChain(first.id);
   });
 
+  // (fails before: yes — files brought back from another machine left no record, and were read as the command's that ran then)
+  test("a round is read with what a bring back wrote while it ran, and with none that came before it", () => {
+    const place = "C:/brought";
+    const mine = a.chainForKey("brought", { cwd: place, client: "c", model: "m" });
+    const round = turn(mine.id);
+    a.addNoChatsWrite({ place, own: ["early.txt"], since: a.roundsNow() });
+    const since = a.roundsNow();
+    a.addNoChatsWrite({ place, own: ["came.txt"], since: a.roundsNow() });
+    a.addRoundChange(round, { place, round: 1, agent: "", before: sha("a"), after: sha("b"), base: "round", own: [], command: true, since });
+    assert.deepEqual(a.roundChanges(mine.id)[0].met, [{ own: ["came.txt"], command: false, before: null, after: null }]);
+    assert.equal(a.anotherWriter(mine.id, place, since), true, "a rewind there asks first");
+    a.deleteChain(mine.id);
+  });
+
   // (fails before: yes — two chats' records in one moment met: a write recorded as this chat's snapshot was asked had
   // landed before its snapshot was taken, which holds it)
   test("a write recorded the moment a round's window began, or that began the moment it was recorded, never met it", () => {

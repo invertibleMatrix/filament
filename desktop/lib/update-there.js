@@ -41,9 +41,9 @@ export const updatePs = (version) =>
 /**
  * @typedef {import("./machines.js").Machine} Machine
  * @typedef {import("./machines.js").Route} Route
- * @typedef {{ can: boolean, why: string | null, version: string | null, running: boolean, last: any }} UpdateLook
+ * @typedef {{ can: boolean, why: string | null, version: string | null, running: boolean, cancels?: boolean, last: any }} UpdateLook
  *   as `/api/update` says it
- * @typedef {{ ok: true, version: string | null, ssh?: boolean } | { ok: false, words: string, installed?: boolean }} UpdateStart
+ * @typedef {{ ok: true, version: string | null, ssh?: boolean, cancels?: boolean } | { ok: false, words: string, installed?: boolean }} UpdateStart
  *   `installed`: not done, the version there all the same — its words say what stands
  */
 
@@ -63,7 +63,7 @@ export function createUpdateThere({ pick = pickRoute, cookieOf, fetchOf = routeF
   };
   /**
    * Its update route called at `route`, the sign-in its partition holds sent along, nothing followed elsewhere. → its
-   * status and answer; 0 where nothing answered. @param {Machine} m @param {Route} route @param {"GET" | "POST"} method @param {any} [body]
+   * status and answer; 0 where nothing answered. @param {Machine} m @param {Route} route @param {"GET" | "POST" | "DELETE"} method @param {any} [body]
    */
   const call = async (m, route, method, body) => {
     const origin = new URL(String(route.url)).origin;
@@ -89,7 +89,7 @@ export function createUpdateThere({ pick = pickRoute, cookieOf, fetchOf = routeF
   /** What a refusal says: its words, else its status. @param {{ status: number, body: any }} a @param {Machine} m */
   const refused = (a, m) =>
     a.status === 401 || a.status === 403
-      ? `${m.name} did not let this window in (HTTP ${a.status}): pair it again (its ⋯ in the machines menu, Remove, then Add a machine).`
+      ? `${m.name} did not let this window in (HTTP ${a.status}): pair it again (Add a machine, with a code made there).`
       : String(a.body?.error || `${m.name} answered HTTP ${a.status}`);
   /**
    * `filament update --version <v> --json` over SSH, as install.sh installed it there — by sh, else, a Windows host's
@@ -123,6 +123,14 @@ export function createUpdateThere({ pick = pickRoute, cookieOf, fetchOf = routeF
     return { ok: false, words: run.why || said || `filament update on ${m.name} ended with code ${run.code}.` };
   };
   return {
+    /** The update asked of its Filament called off, where it said one can be (`cancels`). @param {Machine} m @returns {Promise<{ ok: true } | { ok: false, words: string }>} */
+    async cancel(m) {
+      const way = await wayTo(m);
+      if ("words" in way) return { ok: false, words: way.words };
+      const a = await call(m, way.route, "DELETE");
+      if (a.status === 200) return { ok: true };
+      return { ok: false, words: a.status ? refused(a, m) : `${m.name} did not answer (${a.body?.error})` };
+    },
     /**
      * Whether its Filament updates itself on request, whether an update runs there and how the last went (`/api/update`);
      * `old`: its Filament is from before that route. @param {Machine} m
@@ -150,7 +158,7 @@ export function createUpdateThere({ pick = pickRoute, cookieOf, fetchOf = routeF
       const a = await call(m, way.route, "POST", { version });
       if (a.status === 202) {
         log(`update: ${m.id} updates to ${version}`);
-        return { ok: true, version };
+        return { ok: true, version, ...(a.body?.cancels === true ? { cancels: true } : {}) };
       }
       if (a.status === 404) {
         const alias = sshOf(m);

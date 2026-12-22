@@ -173,7 +173,7 @@ test("main.js: the kind from how the app was installed, the releases' repository
   assert.match(main, /prepare: updateKind === "mac" \? \(u\) => readySquirrel\(\{ autoUpdater, zip: u\.file/);
   const desk = main.slice(main.indexOf("if (m?.deskUpdate)"), main.indexOf('c.on("exit"', main.indexOf("if (m?.deskUpdate)")));
   assert.match(desk, /updateKind === "mac" && !app\.isInApplicationsFolder\(\)/);
-  assert.match(desk, /updater\.desk\(version\)[^]*c\.postMessage\(\{ deskReply: \{ id, \.\.\.answer \}/);
+  assert.match(desk, /cancel \? updater\.cancelDesk\(by\) : updater\.desk\(version, by\)[^]*c\.postMessage\(\{ deskReply: \{ id, \.\.\.answer \}/);
   const idle = main.slice(main.indexOf("restartWhenIdle: async"), main.indexOf("prepare: updateKind"));
   assert.match(idle, /await quit\(\{ update: "restart", idleOnly: true \}\);\s+return quitting;/);
   assert.match(main, /function quit\(\{ update = null, idleOnly = false \} = \{\}\)[^]*?leaving = leave\(idleOnly\)/);

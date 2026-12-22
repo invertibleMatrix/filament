@@ -21,13 +21,21 @@ const whyLine = (s) => {
 
 /**
  * What the notice says for where the update stands (desktop/lib/updates.js UpdateState): its line, the line under it,
- * its button and what that asks the app, its icon, and the download's share; null for nothing to say.
+ * its button and what that asks the app, its icon, and the download's share; null for nothing to say. One another
+ * computer asked for says so, and can be cancelled (`cancel`).
  * @param {any} s
- * @returns {{ phase: string, title: string, sub: string, button: { label: string, act: "get" | "restart" } | null, icon: "download" | "sparkles" | "refreshCw", progress: number | null } | null}
+ * @returns {{ phase: string, title: string, sub: string, button: { label: string, act: "get" | "restart" } | null, icon: "download" | "sparkles" | "refreshCw", progress: number | null, cancel?: true } | null}
  */
 export function noticeOf(s) {
   if (!s || typeof s.version !== "string" || !s.version || !s.phase || s.phase === "none") return null;
   const v = s.version;
+  if (s.desk && s.phase !== "failed") {
+    const by = `Asked for from ${s.desk.by || "another computer"}.`;
+    if (s.phase === "ready")
+      return { phase: "ready", title: `Filament ${v} installs when your chats finish`, sub: `${by} Filament restarts by itself then.`, button: { label: "Restart now", act: "restart" }, icon: "sparkles", progress: null, cancel: true };
+    const n = /** @type {NonNullable<ReturnType<typeof noticeOf>>} */ (noticeOf({ ...s, desk: null, phase: "downloading" }));
+    return { ...n, sub: `${n.sub}. ${by}`, cancel: true };
+  }
   if (s.phase === "ready")
     return { phase: "ready", title: `Filament ${v} is ready`, sub: "Filament restarts to install it. If a chat is working, you're asked first.", button: { label: "Restart to update", act: "restart" }, icon: "sparkles", progress: null };
   if (s.phase === "downloading") {
@@ -59,7 +67,7 @@ export function updateNotice({ app = /** @type {any} */ (globalThis).filamentApp
   /** @param {any} s */
   const paint = (s) => {
     const n = noticeOf(s);
-    const key = n ? `${s.version}:${n.phase}` : "";
+    const key = n ? `${s.version}:${n.phase}${n.cancel ? ":asked" : ""}` : "";
     el.hidden = !n || later.get() === key;
     if (!n || el.hidden) return void (shown = "");
     el.className = `upd-notice is-${n.phase}`;
@@ -75,26 +83,26 @@ export function updateNotice({ app = /** @type {any} */ (globalThis).filamentApp
     const icon = h("span", { class: "upd-ic", "aria-hidden": "true" });
     setHtml(icon, ICONS[n.icon]);
     const acts = h("div", { class: "upd-acts" });
+    /** @param {"get" | "restart" | "cancel"} act */
+    const ask = async (act) => {
+      if (busy) return;
+      busy = true;
+      try {
+        await app.updateAct(act);
+      } catch {
+      } finally {
+        busy = false;
+      }
+    };
     if (n.button) {
       const b = n.button;
-      acts.append(
-        h("button", {
-          class: "primary sm upd-go",
-          type: "button",
-          onclick: async () => {
-            if (busy) return;
-            busy = true;
-            try {
-              await app.updateAct(b.act);
-            } catch {
-            } finally {
-              busy = false;
-            }
-          },
-        }, b.label),
-      );
+      acts.append(h("button", { class: "primary sm upd-go", type: "button", onclick: () => ask(b.act) }, b.label));
     }
-    acts.append(h("button", { class: "ghost sm upd-later", type: "button", title: "Hide this until it moves on", onclick: () => (later.set(key), paint(s)) }, "Later"));
+    acts.append(
+      n.cancel
+        ? h("button", { class: "ghost sm upd-cancel", type: "button", onclick: () => ask("cancel") }, "Cancel update")
+        : h("button", { class: "ghost sm upd-later", type: "button", title: "Hide this until it moves on", onclick: () => (later.set(key), paint(s)) }, "Later"),
+    );
     el.replaceChildren(
       icon,
       h("div", { class: "upd-body" },

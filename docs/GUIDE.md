@@ -273,6 +273,11 @@ a peer. The sheet makes a one-time code as it opens. On the other computer choos
 checkbox on to allow agents on the connecting computer to run chats and commands in projects there and use coding
 agent sign-ins. Clear it to pair just the app. Model and key access, browser access and acting without asking stay
 off for that agent link. A view-only code always stays view-only. Closing the sheet closes a code nobody used.
+If no other machine can reach this one yet, the sheet says so and turns it on in place: **Turn on** for your network,
+**Share on my tailnet** where Tailscale runs, and **Allow** for Windows Firewall. The link then shows beside the code.
+
+A machine that signed this one out shows **Sign in again**. Make a code on it, then press **Pair again…** in its
+inspector here and enter that code. It keeps its place, name and settings.
 
 **Show** reveals your tailnet name and pairing link on this page or under **Remote access**. **Hide** conceals
 them again, including the QR code.
@@ -282,6 +287,9 @@ them again, including the QR code.
 Filament runs on one computer — the one with your projects, your keys and your agents' sign-ins — and another
 machine's browser or command line can drive it from there: a laptop in another room, a machine at work. Nothing moves:
 the chats, the agents and the terminal run where Filament runs, and the other machine shows and drives them.
+
+A phone or tablet's browser gets a layout of its own: the chats list, then one chat, with **←** back and **⋮** for the
+panes and views. A tablet shows the list beside the chat where both fit.
 
 **Reaching it.** Filament listens on this computer alone (`127.0.0.1`) until you share it:
 
@@ -479,7 +487,13 @@ minute). `filament disconnect` still signs out there, so its sign-in stops.
 Filament on** *it* **to** *this app's version*… in its **⋯**, and the machines menu shows **Update all machines…** above
 Add a machine, with how many run an older Filament. After you confirm, each machine downloads and verifies this
 app's release and waits until idle to restart. The menu shows progress. A desktop app waits for background
-commands too. A long-running server can keep it waiting until you stop that command. If an update fails, a
+commands too. A long-running server can keep it waiting until you stop that command.
+
+While a desktop app there downloads or waits, its **⋯** here has **Cancel the update to** *version*. The other machine
+says who asked in its own update notice and tray, with **Restart now** and **Cancel update**. A cancelled update
+restarts nothing: its download stays, to install there by hand. If that computer restarts first, the update goes on
+a minute after Filament starts. If the restart did not install it, the row says so and nothing is tried again until
+you ask. If an update fails, a
 warning names the machine and explains why. Retry from that machine's **⋯**. A machine too old for this app to open offers
 the same button on its page.
 
@@ -2672,7 +2686,7 @@ with `lapsed: true` and `days`. Mutating calls from a browser page must come fro
 | `GET /api/remote-work`, `GET /api/remote-work/places?folder=`, `POST /api/remote-work`, `POST /api/remote-work/<id>/chat`, `POST /api/remote-work/<id>/check`, `POST /api/remote-work/<id>/back`, `DELETE /api/remote-work/<id>` | Run on, from this machine: `places` says where a chat in the folder may run — the folder in git (`here`), each machine kept for this Filament's agents (whether it answers and takes a chat of yours in a copy, its CPUs and load, memory, models and clones of the repository, what its grants let this Filament read), and the one it went to last (`last`). `{ machine, folder }` sends the folder's repository — uncommitted work and files in no commit with it, what stays here as a sub-agent's copy leaves it — to a machine kept for this Filament's agents, whose **Run on** or **Agents** is on there, and has it placed there for a chat of yours (`work.cwd`, where your device there starts it). The first send of a repository to a machine answers 409 with `ask` (the files, those in no commit, what stays here, and how many files Git LFS keeps, whose content stays here); the same body with `allow: { ask }`, that ask's `id`, sends it — its size is measured before any bundle is built, and it names the first 200 files in no commit and counts them all —, and a later send asks again only for a new file in no commit, or for LFS. `…/chat` `{ chat }` names the chat started there; `…/check` `{ seen? }` looks at what it changed there that the folder has not taken — the files, how each would come in, those that would stop it and the capture (`at`), nothing written; kept on the record as `waiting`, with `seen`, the chat's newest moment there the desk saw —; `…/back` brings what it changed into the folder as uncommitted edits, from where the last bring back left it — a file both sides changed stops it, nothing written (409 `conflicts` and `at`, the capture they came with), until `choices` by path (`yours`, `its`, `both`) or `overlap` (`markers`, `mine`) names a way with that `at` — changed there since, it says `moved` with what stops it now, nothing written; a file the folder will not take says so in `error`, nothing written and no choice to make (`partial` and `stuck`, the files to check by hand, where it could not all be put back); put back there as it went, the folder goes back too; 410 once its copy there went, or the folder here; 409 with `kind: "runs"` while a turn of its chat still runs there. A send or a bring back runs while its call stays open: one closed stops it. `DELETE` forgets it here, and its copy there stays that machine's to clear. Sends and bring backs are presses. |
 | `POST /api/remote/agent-device` | A full device makes its own machine's agents a device here: `{ device, machine, token }`, the token this once, its grant off. A second one replaces the first. |
 | `/api/transfers/*` | Another machine's agents' device alone: its folders sent here as bundles and placed as copies (`POST /api/transfers/place`, `for: "person"` a copy for a chat of yours its app starts, Run on), and what a chat changed in a copy captured to go back. |
-| `GET /api/update`, `POST /api/update` | This Filament's version and whether this machine updates itself (Windows installer, Mac desktop app in Applications or a server running as a service); `{ version }` installs that release and restarts once no turn runs, as another machine's desk asks (202; 409 where this machine does not update itself, an update runs already, an installed one waits for its restart, or the version runs here already or is older than the one that runs; 400 for a version that is none; 502 where systemd, or a Windows host, does not start it). The person's alone, and a press. |
+| `GET /api/update`, `POST /api/update`, `DELETE /api/update` | This Filament's version and whether this machine updates itself (Windows installer, Mac desktop app in Applications or a server running as a service); `{ version }` installs that release and restarts once no turn runs, as another machine's desk asks (202; 409 where this machine does not update itself, an update runs already, an installed one waits for its restart, or the version runs here already or is older than the one that runs; 400 for a version that is none; 502 where systemd, or a Windows host, does not start it). `GET` says how the last one went (`last`) and whether the one under way can be called off (`cancels`, the desktop app's alone); `DELETE` does it (409 where none is under way). The person's alone; an update started is a press. |
 | `POST /api/exec`, `GET /api/exec/<id>`, `POST /api/exec/<id>/stop`, `POST /api/exec/<id>/answer` | A command run here and followed: a press, or another machine's agents' as their grant and fence let them; 413 above 32 KB of words, 429 past 8 at once from one caller or 32 in all. |
 | `POST /api/artifacts/<name>/pass` | An artifact's address for Open in browser, Copy link or a link in a chat, under a pass of its own (`{ still: true }`: its still preview's, which writes nothing) where this computer's programs need the owner key; as it is otherwise. |
 | `GET /.well-known/filament` | This machine's id and name, its version, and the wire it speaks with the oldest it still speaks (`protocol`, `protocolLowest`), to anyone: what the pairing page, `filament connect` and another machine's app ask before a code or a token is sent. |

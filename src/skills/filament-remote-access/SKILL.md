@@ -65,12 +65,15 @@ stay there whatever is switched on.
 
 ## Machine map
 
-**Settings › Machines** shows incoming and outgoing links. **Add a machine** makes a code here or takes one
-from the other computer. The tailnet name, address and QR code stay hidden until **Show** on either settings page.
+**Settings › Machines** (Remote access's **Map and list**) shows incoming and outgoing links. **Add a machine** makes
+a code here or takes one from the other computer. The tailnet name, address and QR code stay hidden until **Show** on either settings page.
+Where nothing reaches this computer yet, the code's sheet says so and turns the network, the tailnet or Windows
+Firewall on in place.
 
-On the local desktop, open **Settings** › **Remote access** › **Machine map**. **Refresh** checks paired machines on demand.
-Select one or more full pairings and choose **Review links**. Only **Allow agents** changes access, separately on each
-machine. **Add a machine** opens the usual pairing flow. Older devices without a machine ID stay in the list.
+A phone or tablet's browser shows the chats list, then one chat (**←** back, **⋮** for the panes).
+
+**Refresh** there checks the paired machines now. Select one to switch what it may do here, to open its settings for
+the other direction, or to unlink it.
 Run `filament desk map --json` locally for saved desktop links and incoming permissions without contacting peers.
 
 ## Thread views

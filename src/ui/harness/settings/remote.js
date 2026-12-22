@@ -29,6 +29,7 @@ import { agoWords, machinePanel } from "./machine-map.js";
 import { routeFor } from "../lib/router.js";
 import { maskEmail } from "../../lib/accounts.js";
 import { PAIR_PAGE } from "../../lib/standing.js";
+import { deviceName } from "../../pair.js";
 import { openSshSetup } from "../ssh-setup.js";
 import { deskHidden, onConfigMoved, setDeskHidden } from "../state.js";
 
@@ -51,7 +52,7 @@ export const SEARCH_ROWS = Object.freeze([
   { label: "Add a machine", words: "other machines drive another computer workstation laptop machines menu desktop app window pair connect" },
   { label: "Set up a machine over SSH", words: "ssh server cloud vm linux install service systemd setup headless remote machine user@host" },
   { label: "Browsers and command lines", words: "paired devices phone laptop tablet browser command line terminal filament connect revoke forget view-only" },
-  { label: "New code", words: "pair a device remote phone laptop tablet another machine connect code link view-only", also: ["Code", "Good for", "Links", "Codes open"] },
+  { label: "New code", words: "pair a device remote phone laptop tablet another machine connect code link view-only", also: ["Code", "Good for", "Links", "Not reachable yet", "Codes open"] },
 ]);
 
 /** A size said in GB, or MB below one, as the copies' line says it. @param {unknown} n  bytes */
@@ -73,7 +74,13 @@ export const NEW_KEY_WORDS =
 export const ownerlessWords = (o) => {
   const n = Number(o?.count) || 0;
   if (!n) return "No program on this computer reached Filament's admin API, run socket, terminal or browser's host without its owner key or a pairing since it started: the Filament app, the filament command line and a browser paired by filament open send one.";
-  const named = (o?.programs || []).slice(0, 3).map((p) => `${p.agent} (${p.count})`).join(", ");
+  /** Each program once, a browser by its name. @type {Map<string, number>} */
+  const calls = new Map();
+  for (const p of o?.programs || []) {
+    const name = /^Mozilla\//.test(p.agent) ? deviceName(p.agent) : String(p.agent);
+    calls.set(name, (calls.get(name) || 0) + p.count);
+  }
+  const named = [...calls].slice(0, 3).map(([name, count]) => `${name} (${count})`).join(", ");
   return `${n} call${n === 1 ? "" : "s"} since Filament started came from a program here without its owner key, ${o?.refused ? "refused" : "answered all the same"}${named ? `: ${named}` : ""}. The Filament app and the filament command line send it; a browser pairs with filament open; a script sends owner.key from Filament's data folder as the x-filament-owner header.`;
 };
 
@@ -508,6 +515,8 @@ export function renderRemote(body, cb = {}, io = {}) {
     if (openCodes) openCodes = openCodes.filter((c) => c.id !== gone?.id);
   };
   void readDevices().then(redraw);
+  /** This machine is being shared from where a link is made (`reachSteps`). */
+  let sharing = false;
   /** Reads asked for, so an answer to an older one never stands for a newer; and the answers taken, counted. */
   let lanReads = 0;
   let lanTaken = 0;
@@ -1063,6 +1072,50 @@ export function renderRemote(body, cb = {}, io = {}) {
     }, 1000);
   };
 
+  /** Where the network's listener stands, read again as its setting moves; null while it is read. @param {import("../lib/config-rows.js").ConfigKit} kit */
+  function lanOf(kit) {
+    const asked = JSON.stringify(kit.cfg.server?.lan ?? null);
+    if (asked !== lanFor) {
+      // What was read is of the setting before: the page says it reads, until the new one is read.
+      lanFor = asked;
+      lanNow = null;
+      void readLan().then(redraw);
+    }
+    return lanNow;
+  }
+
+  /**
+   * What keeps other machines from reaching this one, each with the press that clears it, for where a link is made:
+   * nothing shared yet, a listener that did not start, no network, Windows Firewall.
+   * @param {import("../lib/config-rows.js").ConfigKit} kit @param {boolean} reached  a link of the code's shows, or waits on Show
+   * @returns {{ words: string, act?: { label: string, press: () => void, busy: boolean } }[]}
+   */
+  function reachSteps(kit, reached) {
+    /** @param {string} path */
+    const turnOn = (path) => async () => {
+      if (sharing) return;
+      sharing = true;
+      redraw();
+      await kit.setField(path, true);
+      sharing = false;
+      redraw();
+    };
+    const step = (/** @type {string} */ words, /** @type {string} */ label, /** @type {() => void} */ press, busy = false) => ({ words, act: { label, press, busy } });
+    if (kit.cfg.server?.lan?.enabled !== true)
+      return reached ? [] : [
+        step("Other machines can't reach this one yet. Turn it on for your network: they open Filament there over https, and still need a code.", sharing ? "Turning on…" : "Turn on", turnOn("server.lan.enabled"), sharing),
+        ...(tsNow?.installed && tsNow.running && kit.cfg.server?.tailscale?.serve !== true ? [step("Or share it with your own machines on Tailscale.", "Share on my tailnet", turnOn("server.tailscale.serve"), sharing)] : []),
+      ];
+    const n = lanOf(kit);
+    if (!n) return reached ? [] : [{ words: "Reading where it listens…" }];
+    if (n.unread || n.error) return reached ? [] : [step(`It does not listen on your network: ${n.unread || n.error}.`, "Network settings", () => {
+      if (linking) void cancel();
+      location.hash = routeFor("settings", { section: "remote" });
+    })];
+    if (n.listening && !n.addresses?.length && !reached) return [{ words: "This machine is on no network yet: connect it to one, and its link shows here." }];
+    return n.firewall?.fix ? [step(n.firewall.words, allowing ? "Allowing…" : "Allow", () => void allow(), allowing)] : [];
+  }
+
   /**
    * Reach this machine on my network (Part 2): the switch and the port, kept at once like any setting; once it listens,
    * its addresses, its certificate's fingerprint, and what the firewall lets through — Allow on Windows, where the
@@ -1071,14 +1124,7 @@ export function renderRemote(body, cb = {}, io = {}) {
    */
   function network(kit, here, elsewhere) {
     if (!kit.leaf("server.lan.enabled")) return [];
-    const asked = JSON.stringify(kit.cfg.server?.lan ?? null);
-    if (asked !== lanFor) {
-      // What was read is of the setting before: the page says it reads, until the new one is read.
-      lanFor = asked;
-      lanNow = null;
-      void readLan().then(redraw);
-    }
-    const n = lanNow;
+    const n = lanOf(kit);
     /** @type {any[]} */
     const out = [
       kit.head("On my network"),
@@ -1227,6 +1273,7 @@ export function renderRemote(body, cb = {}, io = {}) {
         void start();
       } : undefined,
       change: local && app?.openOn ? changeThere : undefined,
+      enter: local && app?.addMachine ? () => app.addMachine() : undefined,
       incoming: (c) => s.device?.scope === "view" ? null : letsIn(c, s, here, elsewhere, local),
     });
     const sheet = linking && local ? linkSheet(kit) : null;
@@ -1317,8 +1364,7 @@ export function renderRemote(body, cb = {}, io = {}) {
           pill(m, "Show", toggleTailnet, { class: "is-ghost", label: "Show tailnet", attrs: { "aria-expanded": "false" } }))
           : showTailnet && links.some(onTailnet) ? m("div", { class: "pt-r" }, m("span", { class: "pt-grow pt-d" }, "The link names your tailnet"),
             pill(m, "Hide", toggleTailnet, { class: "is-ghost", label: "Hide tailnet", attrs: { "aria-expanded": "true" } })) : null,
-        !first && !hidden ? m("div", { class: "pt-r" }, m("span", { class: "pt-grow pt-d mnet-warn" }, "No other machine reaches this one yet: share it on your network or tailnet first."),
-          m("a", { class: "pt-btn", href: routeFor("settings", { section: "remote" }), onclick: () => { linking = false; void cancel(); } }, "Share it…")) : null,
+        ...reachSteps(kit, !!first || hidden).map(({ words, act }) => m("div", { class: "pt-r" }, m("span", { class: "pt-grow pt-d mnet-warn" }, words), act ? pill(m, act.label, act.press, { disabled: act.busy }) : null)),
         others.length ? m("div", { class: "pt-r" }, m("span", { class: "pt-grow pt-d" }, others.length === 1 ? "A code made earlier is still open" : `${others.length} codes made earlier are still open`),
           pill(m, others.length === 1 ? "Close it" : "Close them", () => void closeCodes(others.map((c) => String(c.id))), { class: "is-ghost" })) : null,
         m("div", { class: "pt-r" }, m("span", { class: "pt-d" }, "A new link starts with chats and coding agents allowed; models, keys, browser and acting without asking stay off until you turn them on."))) : null),
@@ -1407,8 +1453,11 @@ export function renderRemote(body, cb = {}, io = {}) {
           m("div", { class: "rset-links" }, ...links.map((l) => linkBlock(l, onTailnet(l)))), { wide: true }));
         out.push(kit.note(`Or in its terminal: filament connect ${links[0]}`));
       } else if (hidden) out.push(kit.note("Show tailnet to see its link and QR code."));
-      else
-        out.push(kit.note("No other machine reaches Filament on the network yet: turn on Reach this machine on my network or Share on my tailnet above, and a link for each address appears here. Through an SSH tunnel, the code works on that address.", "warn"));
+      else {
+        for (const { words, act } of reachSteps(kit, false))
+          out.push(act ? kit.row("Not reachable yet", words, m("button", { class: "primary sm", type: "button", disabled: act.busy ? "" : null, onclick: act.press }, act.label)) : kit.note(words, "warn"));
+        out.push(kit.note("Through an SSH tunnel, the code works on that address."));
+      }
     }
     // A code this page does not show is still a way in: said, and closed here (the review of 35049d31f).
     const others = elsewhere ? [] : otherCodes();

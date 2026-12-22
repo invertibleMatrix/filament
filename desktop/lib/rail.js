@@ -561,10 +561,12 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
    * Each machine's Filament this app updates (`startUpdate`): to `to`, from `from` (the version it ran), asked at `at`;
    * its row's line (`note`); `failed` once it did not start or its update there said it failed — kept until it runs
    * another version; `lookedAt` when its update route was last asked how it goes, `looking` while it is or while the
-   * update starts.
-   * @type {Map<string, { to: string, from: string, at: number, note: string, failed: boolean, lookedAt: number, looking: boolean }>}
+   * update starts; `cancels`: it can be called off there.
+   * @type {Map<string, { to: string, from: string, at: number, note: string, failed: boolean, lookedAt: number, looking: boolean, cancels?: boolean }>}
    */
   const updates = new Map();
+  /** The machines asked once whether an update already runs there (`joinUpdate`). @type {Set<string>} */
+  const joined = new Set();
   /**
    * Another machine's chat shown in place (the remote desk of 11-22): its view over This computer's column beside its
    * list, at `rect` in the window's units — null while something of This computer's page lies over that column, its
@@ -823,7 +825,8 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
    */
   const followUpdate = (m) => {
     const u = updates.get(m.id);
-    if (!u || gone) return;
+    if (gone) return;
+    if (!u) return joinUpdate(m);
     const ran = versions.get(m.id);
     if (ran && !isNewer(u.to, ran)) return updated(m, ran, { asking: true });
     if (u.failed) {
@@ -846,6 +849,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
         if (s.version && (s.version === u.to || isNewer(s.version, u.to))) return updated(m, s.version);
         const last = s.last?.version === u.to ? s.last : null;
         if (s.running) {
+          u.cancels = s.cancels === true;
           const waiting = `updating to ${u.to} — waiting for work to finish`;
           if (last?.waiting && u.note !== waiting) {
             u.note = waiting;
@@ -855,9 +859,35 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
         }
         if (last?.code === 0) return updated(m, u.to);
         const said = String(last?.words || "").trim().split("\n").filter(Boolean).at(-1);
+        if (last?.cancelled) return failed(m, `update to ${u.to} was ${said}`);
         failed(m, last && last.code !== null ? `update to ${u.to} failed — ${said || `filament update ended with code ${last.code}`}` : `update to ${u.to} ended with no word of how it went — filament update there says where it stands`);
         updateFailed(`${m.name} — ${u.note}`);
       });
+  };
+  /**
+   * An update that already runs there as this app first hears from a machine older than it — asked for before this app
+   * restarted, or from another computer —: its row follows it as one asked here. @param {Machine} m
+   */
+  const joinUpdate = (m) => {
+    if (!updateThere || joined.has(m.id) || !older(m)) return;
+    joined.add(m.id);
+    void updateThere.look(m).then((s) => {
+      if (gone || updates.has(m.id) || !machineOf(m.id) || "words" in s || !s.running || !s.last?.version) return;
+      const to = String(s.last.version);
+      updates.set(m.id, { to, from: String(versions.get(m.id) || ""), at: now(), note: `updating to ${to}…`, failed: false, lookedAt: 0, looking: false, cancels: s.cancels === true });
+      redraw(m);
+    }, () => {});
+  };
+  /** The update under way there called off: its row let go. @param {Machine} m */
+  const cancelUpdate = async (m) => {
+    const u = updates.get(m.id);
+    if (!updateThere || !u || u.failed) return;
+    const r = await updateThere.cancel(m).catch((/** @type {any} */ e) => ({ ok: /** @type {const} */ (false), words: String(e?.message || e) }));
+    if (gone || updates.get(m.id) !== u) return;
+    if (!r.ok) return updateFailed(`${m.name} — update not cancelled — ${r.words}`);
+    updates.delete(m.id);
+    log(`update: ${m.id}'s update to ${u.to} cancelled`);
+    redraw(m);
   };
   /**
    * A machine's Filament updated to this app's version (lib/update-there.js `start`): its row says so meanwhile, and why
@@ -880,6 +910,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       if (!r.installed) return `${m.name} — ${u.note}`;
       return;
     }
+    u.cancels = r.cancels === true;
     if (r.ssh) updated(m, appVersion);
   };
   /**
@@ -1832,7 +1863,9 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     const id = m.id;
     // Its Filament older than this app, as it last answered: updated from here, asked first (`updateSome`).
     /** @type {MenuRow[]} */
-    const update = updateThere && older(m) && !updatingNow(id) ? [{ label: `Update Filament on ${m.name} to ${appVersion}…`, click: () => void updateSome([m]) }, { type: "separator" }] : [];
+    const update = updatingNow(id)
+      ? updates.get(id)?.cancels ? [{ label: `Cancel the update to ${updates.get(id)?.to}`, click: () => void cancelUpdate(m) }, { type: "separator" }] : []
+      : updateThere && older(m) ? [{ label: `Update Filament on ${m.name} to ${appVersion}…`, click: () => void updateSome([m]) }, { type: "separator" }] : [];
     menu([
       ...looks,
       ...bar,

@@ -13,13 +13,17 @@
 // agents' programs the release was tested with go to the app's own Filament, which installs them beside it. Plain Node
 // (NA-D13): main.js runs it.
 import { tryRemoveTreeSync } from "../../src/files/remove-tree.js";
-import { lstatSync, readdirSync } from "node:fs";
+import { replaceFileSync } from "../../src/files/replace-file.js";
+import { lstatSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { fetchInstaller, fetchTested, isNewer, lookForUpdate as lookFor, shaIn } from "../../src/services/updates.js";
 
 export { fetchInstaller, isNewer, shaIn };
+
+/** A release's version, as another computer names one. */
+const VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 
 /** How soon after the app starts it first looks, and how often after. */
 export const FIRST_LOOK_MS = 60_000;
@@ -146,6 +150,34 @@ export function updaterFetch(net) {
   );
 }
 
+/**
+ * An update another computer asked for: `code` null while it runs, 0 once its version runs, 1 where it ended without
+ * (`words` say why, `cancelled` that it was called off); `by` names the computer; `waiting`, for the chats here to
+ * finish; `tried`, that the app restarted to install it.
+ * @typedef {{ version: string, at: number, code: number | null, words: string, by: string, waiting?: boolean, tried?: boolean, cancelled?: boolean }} DeskJob
+ */
+
+/**
+ * The job kept in `file` as the app starts on `current`: done where that is its version or newer, failed where the
+ * restart that was to install it did not, else still to do. @param {string | null} file @param {string} current @returns {DeskJob | null}
+ */
+function keptJob(file, current) {
+  /** @type {any} */
+  let j;
+  try {
+    j = file ? JSON.parse(readFileSync(file, "utf8")) : null;
+  } catch {
+    return null;
+  }
+  if (!j || !VERSION.test(String(j.version))) return null;
+  /** @type {DeskJob} */
+  const job = { version: j.version, at: Number(j.at) || 0, code: Number.isInteger(j.code) ? j.code : null, words: String(j.words || ""), by: String(j.by || ""), ...(j.cancelled === true ? { cancelled: true } : {}) };
+  if (job.code !== null) return job;
+  if (!isNewer(job.version, current)) return { ...job, code: 0 };
+  if (j.tried === true) return { ...job, code: 1, words: `The restart did not install it: Filament ${current} still runs.` };
+  return job;
+}
+
 /** Every file in the updates folder gone: the build that runs is the newest, and a download kept there is spent. @param {string} dir */
 export function clearUpdates(dir) {
   try {
@@ -164,7 +196,8 @@ export const installArgs = (restart) => ["/S", "--updated", ...(restart ? ["--fo
  * Where the updater stands, as the app's notice and its tray show it: `none` nothing newer; `available` a newer one,
  * not fetched (a store's or a page's stays here: its action opens the store, or the page); `downloading` with the
  * bytes so far; `ready` fetched and checked; `failed` a download that failed, and why — asked again, it tries again.
- * @typedef {{ phase: "none" | "available" | "downloading" | "ready" | "failed", version: string, kind: Kind, page: string, received: number, size: number, why: string }} UpdateState
+ * `desk`: another computer asked for it (`by`, its name), and it installs by itself once no chat works.
+ * @typedef {{ phase: "none" | "available" | "downloading" | "ready" | "failed", version: string, kind: Kind, page: string, received: number, size: number, why: string, desk?: { by: string } }} UpdateState
  */
 
 /**
@@ -185,13 +218,13 @@ export const installArgs = (restart) => ["/S", "--updated", ...(restart ? ["--fo
  * begins, beside it — never waited on, its failure only said in the log (the new Filament installs them itself);
  * → whether they are readied. `start()` looks FIRST_LOOK_MS in and every LOOK_EVERY_MS after; `enabled()` false skips
  * a look by itself. A paired desk can ask for a release where `restartWhenIdle` can install it. A busy server
- * returns false and is asked again after `retryMs`.
+ * returns false and is asked again after `retryMs`; what it asked is kept in `jobFile`, and goes on after a restart.
  * @param {{ current: string, repo: { owner: string, repo: string } | null, dir: string, kind?: Kind, fetchImpl?: typeof fetch, log?: (line: string) => void,
  *   onChange?: (s: UpdateState) => void, prepare?: (u: Update & { file: string }) => Promise<void>, readyAgents?: (version: string, set: unknown) => Promise<boolean>,
  *   enabled?: () => boolean, firstMs?: number, everyMs?: number, lookMs?: number,
- *   restartWhenIdle?: () => Promise<boolean>, retryMs?: number }} o
+ *   restartWhenIdle?: () => Promise<boolean>, retryMs?: number, jobFile?: string | null }} o
  */
-export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = fetch, log = () => {}, onChange = () => {}, prepare, readyAgents, enabled = () => true, firstMs = FIRST_LOOK_MS, everyMs = LOOK_EVERY_MS, lookMs = LOOK_TIMEOUT_MS, restartWhenIdle, retryMs = 5000 }) {
+export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = fetch, log = () => {}, onChange = () => {}, prepare, readyAgents, enabled = () => true, firstMs = FIRST_LOOK_MS, everyMs = LOOK_EVERY_MS, lookMs = LOOK_TIMEOUT_MS, restartWhenIdle, retryMs = 5000, jobFile = null }) {
   /** @type {Update | null} */
   let available = null;
   /** @type {(Update & { file: string }) | null} */
@@ -206,12 +239,28 @@ export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = f
   let timer = null;
   /** @param {Partial<UpdateState>} s */
   const move = (s) => {
-    state = { ...state, ...s };
+    const { desk: _, ...now } = { ...state, ...s };
+    state = last?.code === null ? { ...now, desk: { by: last.by } } : now;
     onChange(state);
   };
-  /** @type {{ version: string, at: number, code: number | null, words: string, waiting?: boolean } | null} */
-  let last = null;
+  let last = keptJob(jobFile, current);
   const requested = () => last?.code === null ? last.version : undefined;
+  /** @param {DeskJob} job */
+  const keep = ({ waiting: _, ...job }) => {
+    if (!jobFile) return;
+    try {
+      writeFileSync(`${jobFile}.tmp`, JSON.stringify(job), { flush: true });
+      replaceFileSync(`${jobFile}.tmp`, jobFile);
+    } catch (/** @type {any} */ e) {
+      log(`updates: the update asked for from another computer was not kept (${e?.message || e}): a restart forgets it`);
+    }
+  };
+  /** @param {DeskJob} job @param {string} words @param {{ cancelled?: true }} [how] */
+  const endedJob = (job, words, how = {}) => {
+    Object.assign(job, { code: 1, words, waiting: undefined }, how);
+    keep(job);
+    move({});
+  };
   /** @param {boolean} asked @param {string} [version] @returns {Promise<Looked>} */
   const once = async (asked, version) => {
     if (!repo) return { result: "none", why: "this build names no repository to look in" };
@@ -300,49 +349,64 @@ export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = f
       }
     })().finally(() => (fetching = null)));
   // A paired desk's confirmation names one release: a download of an older one gives way to it, any other stays.
-  /** @param {string | null} [version] @returns {{ status: number, body: any }} */
-  function desk(version) {
+  /** @param {string | null} [version] @param {string} [by]  the computer that asks @returns {{ status: number, body: any }} */
+  function desk(version, by = "") {
     const why = !restartWhenIdle || !repo || (kind !== "mac" && kind !== "nsis") ? "Update this installation on the machine itself." : null;
-    if (version === undefined) return { status: 200, body: { can: !why, why, version: current, running: !!requested(), last } };
+    if (version === undefined) return { status: 200, body: { can: !why, why, version: current, running: !!requested(), cancels: !!requested(), last } };
     if (why || !restartWhenIdle) return { status: 409, body: { error: why } };
-    if (!version || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) return { status: 400, body: { error: "Name a release version to update the app." } };
+    if (!version || !VERSION.test(version)) return { status: 400, body: { error: "Name a release version to update the app." } };
     if (!isNewer(version, current)) return { status: 409, body: { error: `Filament ${current} is already installed.` } };
     if (requested()) return { status: 409, body: { error: `The update to Filament ${requested()} asked for before is not done: it installs once no chat works there.` } };
     if (available && available.version !== version && (fetching || (ready && !isNewer(version, ready.version))))
       return { status: 409, body: { error: fetching ? `Filament ${available.version} is downloading there: ask again once it ends.` : `Filament ${available.version} is downloaded there already: update to that one.` } };
-    last = { version, at: Date.now(), code: null, words: "" };
+    last = { version, at: Date.now(), code: null, words: "", by };
+    keep(last);
     void installFromDesk(last, restartWhenIdle);
-    return { status: 202, body: { ok: true, version } };
+    return { status: 202, body: { ok: true, version, cancels: true } };
   }
-  /** @param {NonNullable<typeof last>} job @param {() => Promise<boolean>} restart */
+  /** The update another computer asked for, called off from there (`by`) or here: what it downloaded stays, to install by hand. */
+  function cancelDesk(by = "") {
+    if (!last || last.code !== null) return { status: 409, body: { error: "No update asked for from another computer is under way." } };
+    log(`updates: the update to ${last.version} asked for from another computer was cancelled ${by ? `from ${by}` : "here"}`);
+    endedJob(last, by ? `cancelled from ${by}` : "cancelled there", { cancelled: true });
+    return { status: 200, body: { ok: true, version: last.version } };
+  }
+  /** Each wait of its may end on a job cancelled meanwhile. @param {DeskJob} job @param {() => Promise<boolean>} restart */
   async function installFromDesk(job, restart) {
+    const over = () => job.code !== null;
     try {
       if (looking) await looking;
+      if (over()) return;
       if (!fetching && ready?.version !== job.version) {
         const result = await look(true);
+        if (over()) return;
         if (result.result !== "out") throw new Error(result.why || "Could not check the requested release.");
       }
       if (available?.version !== job.version) throw new Error("A different update is in progress.");
       await fetchIt();
+      if (over()) return;
       if (ready?.version !== job.version) throw new Error(state.why || "The requested download is not ready.");
       // Give the server time to answer the desk before its first idle shutdown.
       for (;;) {
-        await delay(retryMs);
+        await delay(retryMs, undefined, { ref: false });
+        if (over()) return;
         if (!ready || ready.version !== job.version || !lstatSync(ready.file).isFile()) throw new Error("The verified download is missing.");
         if (await restart()) break;
+        if (over()) return;
         job.waiting = true;
       }
+      keep({ ...job, tried: true });
       job.code = 0;
-    } catch (/** @type {any} */ e) {
-      job.code = 1;
-      job.words = String(e?.message || e);
-      log(`updates: desk update to ${job.version} failed (${job.words})`);
-    } finally {
       delete job.waiting;
+    } catch (/** @type {any} */ e) {
+      if (over()) return;
+      endedJob(job, String(e?.message || e));
+      log(`updates: desk update to ${job.version} failed (${job.words})`);
     }
   }
   return {
     desk,
+    cancelDesk,
     look,
     fetch: fetchIt,
     get state() {
@@ -359,7 +423,10 @@ export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = f
         timer = setTimeout(() => void look().finally(tick), everyMs);
         timer.unref?.();
       };
-      timer = setTimeout(() => void look().finally(tick), firstMs);
+      if (last) keep(last);
+      const unfinished = last?.code === null ? last : null;
+      const first = () => (unfinished && restartWhenIdle ? installFromDesk(unfinished, restartWhenIdle) : look()).finally(tick);
+      timer = setTimeout(() => void first(), firstMs);
       timer.unref?.();
     },
     stop() {

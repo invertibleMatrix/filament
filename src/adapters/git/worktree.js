@@ -3417,6 +3417,22 @@ export async function appliedCommit(repo, { before, files, came, message }) {
 const PATHS_PER_LIST = 100;
 
 /**
+ * What an apply wrote, by repository: its files but those kept as the person's or that came in the same. `members`:
+ * the repositories of a workspace, whose files are named from its root.
+ * @param {string} repo @param {readonly ChangedFile[]} files @param {readonly Came[]} [came]
+ * @param {readonly { repo: string, prefix: string }[] | null} [members]
+ * @returns {{ repo: string, paths: string[] }[]}
+ */
+export function writtenIn(repo, files, came = [], members = null) {
+  const not = new Set(came.filter((c) => c.how === "kept" || c.how === "same").map((c) => c.path));
+  const paths = files.map((f) => f.path).filter((p) => !not.has(p));
+  const by = members
+    ? members.map((m) => ({ repo: m.repo, paths: paths.filter((p) => p.startsWith(`${m.prefix}/`)).map((p) => p.slice(m.prefix.length + 1)) }))
+    : [{ repo, paths }];
+  return by.filter((w) => w.paths.length);
+}
+
+/**
  * Bring base→head into the developer's folder, file by file. A file they left as it was takes the sub-agent's
  * version; one they changed too is merged three ways; one that cannot come through cleanly — overlapping changes, a
  * delete against a change, a binary both changed, a link — stops the whole apply before anything is written. Every

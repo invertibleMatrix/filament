@@ -2805,6 +2805,16 @@ export class MemoryService {
       return null;
     }
   }
+  // Files written in a place by no chat here, a bring back from another machine: each round it met reads them as
+  // another's. Never throws.
+  /** @param {{ place: string, own: string[], since: number }} c */
+  recordNoChats(c) {
+    try {
+      this.archive?.addNoChatsWrite(c);
+    } catch (/** @type {any} */ e) {
+      this.log("warn", `memory: a bring back's files not recorded (${String(e?.message || e).slice(0, 120)})`);
+    }
+  }
   // The rounds a chat's move recorded, taken back with the move (HarnessV4_Git_Plan GW-D79). Never throws: what stays
   // is said in the log.
   /** @param {number} turnId @param {number[]} seqs */

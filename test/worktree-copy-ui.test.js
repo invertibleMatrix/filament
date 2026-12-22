@@ -113,7 +113,7 @@ describe("the row on the turns", () => {
     assert.match(app, /msg\?\.type !== "worktree-copy"[\s\S]{0,200}chatByChain\(String\(msg\.chainId\)\)[\s\S]{0,80}placeCopy\(chat, msg\.boundary\)/);
     assert.match(app, /for \(const b of turn\.copies \|\| \[\]\) placeCopy\(chat, b\);/);
     const css = readFileSync(new URL("../src/ui/harness/aqua.css", import.meta.url), "utf8");
-    assert.match(css, /\.boundary-row\.is-copied \.boundary-label \{[^}]*white-space: normal;/);
+    assert.match(css, /\.boundary-row \.boundary-label \{[^}]*white-space: normal;/);
     assert.match(css, /\.boundary-row\.is-copied\.is-cut \.boundary-label \{[^}]*--color-sys-orange/);
   });
 });

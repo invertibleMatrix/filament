@@ -83,6 +83,7 @@ import { renderNextRequest, refreshNextRequest, draftMoved } from "./panes/next-
 import { refreshFiles, renderFiles } from "./panes/files.js";
 import { fileTabId, fileWhere, parseThreadTabId, threadTabId, wholePathOf } from "./panes/pane-data.js";
 import { HOST, attentionInHost, composedIn, hostCall, hostFolder, openInHost } from "./lib/host-profile.js";
+import { touchPage } from "./lib/layout.js";
 import { watchHostLook } from "./lib/host-look.js";
 import { createHostSync } from "./lib/host-sync.js";
 import { showLines } from "./panes/code-viewer.js";
@@ -311,9 +312,9 @@ const VIEW_ONLY_KEYS_OFF = new Set(["model", "mode", "effort", "fork", "subagent
 let narrowNav = null;
 const shell = createShell(must("app"), {
   chatOnly: CHAT_ONLY,
-  // The narrow layouts, where a host asks for them (lib/host-profile.js; the owner's of 12-10): the desktop app and a
-  // browser lay out as they always have, at every width.
-  narrow: HOST.host !== "",
+  // The narrow layouts, where a host asks for them (lib/host-profile.js; the owner's of 12-10) and on a phone or a
+  // tablet: the desktop app and a computer's browser lay out as they always have, at every width.
+  narrow: HOST.host !== "" || touchPage(),
   ...(fullPage ? { onFullPage: () => fullPage(location.hash || backTo()) } : {}),
   onSidebarReveal: () => shell.setSidebar(true),
   onHeader: {

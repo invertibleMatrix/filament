@@ -820,6 +820,7 @@ describe("the rail, run", () => {
     t.r.machineMenu("m-box");
     assert.ok(!labels().some((l) => l.startsWith("Update")), "one updating: not asked again");
     // Followed as it is looked at: how it goes asked of it now and then, not at each look.
+    looked.length = 0;
     await t.tick();
     assert.deepEqual(looked, []);
     looks["m-box"] = { can: true, why: null, version: "0.9.0", running: true, last: { version: "1.0.0", at: 1, code: null, report: null, words: "" } };
@@ -896,7 +897,7 @@ describe("the rail, run", () => {
     const words = "The Filament app updates itself: Settings › About's Check now, or its tray's Check for updates.";
     const t = rig({
       answers: { "m-mac": { route: MAC.routes[0], version: "0.9.93", tried: [] }, "m-box": { route: BOX.routes[1], version: "0.9.93", tried: [] } },
-      appVersion: "0.9.94", confirm: async () => true, updateThere: { start: async () => ({ ok: false, words }) },
+      appVersion: "0.9.94", confirm: async () => true, updateThere: { look: async () => ({ words: "no answer" }), start: async () => ({ ok: false, words }) },
       updateFailed: detail => failures.push(detail),
     });
     await t.settle();
@@ -932,6 +933,49 @@ describe("the rail, run", () => {
     await t.tick();
     assert.deepEqual(failures, []);
     assert.doesNotMatch(list(), /waiting for work|updating|failed|no word|data-update-all/);
+  });
+
+  // (fails before: yes — an update that waited on a long chat there could not be called off, and one asked for before this
+  // app restarted, or from another computer, was not said)
+  test("an update that waits there is cancelled from its ⋯; one already under way as this app starts is followed; one cancelled there says so", async () => {
+    /** @type {any[]} */
+    let rows = [];
+    /** @type {string[]} */
+    const cancelled = [];
+    /** @type {string[]} */
+    const failures = [];
+    /** @type {any} */
+    let look = { can: true, why: null, version: "0.9.0", running: true, cancels: true, last: { version: "1.0.0", at: 1, code: null, words: "", waiting: true } };
+    let answer = /** @type {any} */ ({ ok: false, words: "it restarts already" });
+    const t = rig({
+      kept: [BOX], answers: { "m-box": { route: BOX.routes[1], name: null, version: "0.9.0", tried: [] } }, appVersion: "1.0.0", menu: (r) => void (rows = r), confirm: async () => true, updateFailed: (d) => failures.push(d),
+      updateThere: { look: async () => look, start: async () => ({ ok: true, version: "1.0.0", cancels: true }), cancel: async (/** @type {any} */ m) => (cancelled.push(m.id), answer) },
+    });
+    await t.settle();
+    t.r.openPop(LOCAL_ID, { x: 800, y: 10, width: 100, height: 28 });
+    const list = () => t.railView().webContents.sent.filter((/** @type {any[]} */ x) => x[0] === "filament:rail-state").at(-1)[1].list;
+    const press = async (/** @type {string} */ label) => {
+      t.r.machineMenu("m-box");
+      const row = rows.find((x) => x.label === label);
+      assert.ok(row, `${label} in ${rows.map((x) => x.label).join()}`);
+      row.click();
+      await t.settle();
+    };
+    assert.match(list(), /updating to 1\.0\.0…/, "under way as this app started");
+    await press("Cancel the update to 1.0.0");
+    assert.deepEqual(failures, ["Workstation — update not cancelled — it restarts already"]);
+    assert.match(list(), /updating to 1\.0\.0…/, "still under way");
+    answer = { ok: true };
+    look = { ...look, running: false, last: null };
+    await press("Cancel the update to 1.0.0");
+    assert.deepEqual(cancelled, ["m-box", "m-box"]);
+    assert.doesNotMatch(list(), /updating|failed/);
+    await press("Update Filament on Workstation to 1.0.0…");
+    look = { ...look, last: { version: "1.0.0", at: 2, code: 1, words: "cancelled there", cancelled: true } };
+    t.later(UPDATE_LOOK_MS);
+    await t.tick();
+    assert.match(list(), /update to 1\.0\.0 was cancelled there/);
+    assert.equal(failures.length, 1, "no warning over a cancel");
   });
 
   // (fails before: yes — s3d) An update page's Update Filament on it: asked first, updated from here, its note on the page.

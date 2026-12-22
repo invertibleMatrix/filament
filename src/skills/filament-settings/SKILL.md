@@ -100,6 +100,7 @@ told words, the web and context are each chat's.
 | **Summaries written by** | `context.compaction.writer` | The same model, or a side model (`context.compaction.model`) |
 | **While your agent works** | `subagents.envelopes` | Other agents' results sealed or whole |
 | **Advanced** | `context.carry`, `context.compaction.instantTokens`, `fork.transcript` | A fresh start's carry, the instant fold, what forks carry |
+| Memory › **The archive** | | Its size on disk; **Free disk space** gives its empty room back as Filament next starts |
 | Memory › **What memory holds**, **A project's memory** | | Lead to Library › Memory, and to a project's page |
 | **Other agents** | | Memory's door for other agents, on Connect other apps |
 | **Leave this project out of memory** | (memory's left-out folders) | Under a project: no capture, no recall there |
@@ -133,7 +134,8 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Reach this machine on my network**, **Port** | `server.lan.enabled`, `server.lan.port`; **Certificate**, **Certificate key**, **Windows Firewall** |
 | **Share on my tailnet**, **Trust my own tailnet login** | `server.tailscale.serve`, `server.tailscale.trustOwnLogin` |
 | **Machines** | A card for each machine with what each lets the other do: skill **filament-machines** |
-| **Machine map** | On the local desktop, review connection directions and approve agent access per machine. See **filament-machines**. |
+| Machines › **Machine map** | A map or a list of every machine; select one to change what it may do here or unlink it. See **filament-machines**. |
+| **Map and list** | Opens **Settings › Machines**: every machine, and what each may do |
 | **Thread views** | Approve, deny or end a device’s read-only view of a remote thread running here. See **filament-remote-access**. |
 | **Add a machine**, **Browsers and command lines**, **New code** | Pairing and devices: skill **filament-remote-access** |
 | **Set up a machine over SSH** | Skill **filament-servers** |

@@ -97,6 +97,13 @@ test("Run on brings a workspace back only after resolving conflicts across every
       assert.equal(textOf(join(chat.cwd, name, "src/b.js")), "there " + name + "\n");
       assert.equal(textOf(join(home, name, "src/b.js")), "b, changed here\n");
     }
+    // (fails before: yes — a chat's command that ran as the files came in was credited with them)
+    const { archive } = /** @type {any} */ (here.app).memory;
+    assert.deepEqual(
+      archive.db.prepare("SELECT place, own_json, chain_id FROM writes_gone ORDER BY place").all().map((/** @type {any} */ r) => [r.place.split("/").at(-1), JSON.parse(r.own_json).includes("src/b.js"), r.chain_id]),
+      [["game", true, ""], ["tools", true, ""]],
+      "each repository's files are kept as no chat's here",
+    );
     assert.equal((await (await action("check")).json()).unchanged, true);
     for (const next of ["second\n", "b\n"]) {
       writeFileSync(join(work.cwd, "game/src/b.js"), next);

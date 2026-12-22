@@ -147,8 +147,11 @@ contextBridge.exposeInMainWorld("filamentApp", {
    * none to offer. @returns {Promise<any>}
    */
   update: () => ipcRenderer.invoke("filament:update"),
-  /** The notice's buttons: "get" — Update: the download, or a store's page — and "restart", Restart to update. @param {"get" | "restart"} what */
-  updateAct: (what) => ipcRenderer.invoke("filament:update-act", what === "restart" ? "restart" : "get"),
+  /**
+   * The notice's buttons: "get" — Update: the download, or a store's page —, "restart", Restart to update, and "cancel",
+   * the update another computer asked for. @param {"get" | "restart" | "cancel"} what
+   */
+  updateAct: (what) => ipcRenderer.invoke("filament:update-act", what === "restart" || what === "cancel" ? what : "get"),
   /**
    * Settings › About's Check now: a look for a newer Filament at once, → what it found (desktop/lib/updates.js `Looked`),
    * `checkout` where the app runs from its code folder, `attached` where it shows a Filament it did not start.

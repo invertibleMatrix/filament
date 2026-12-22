@@ -35,6 +35,30 @@ test("what the notice says: out with Update, its download's share, ready with Re
   assert.deepEqual(noticeOf(at({ kind: "page" }))?.button, { label: "See the release", act: "get" });
 });
 
+// (fails before: yes — a computer another one asked to update said nothing until it restarted, and could not refuse)
+test("an update another computer asked for: who asked, that it installs by itself, and Cancel update in Later's place", async () => {
+  const desk = { by: "Studio" };
+  const ready = noticeOf(at({ phase: "ready", desk }));
+  assert.deepEqual([ready?.title, ready?.sub, ready?.button, ready?.cancel], ["Filament 0.9.1 installs when your chats finish", "Asked for from Studio. Filament restarts by itself then.", { label: "Restart now", act: "restart" }, true]);
+  const down = noticeOf(at({ phase: "downloading", received: 127_000_000, desk: { by: "" } }));
+  assert.deepEqual([down?.sub, down?.button, down?.cancel], ["50% of 254 MB. Asked for from another computer.", null, true]);
+  assert.equal(noticeOf(at({ phase: "available", desk }))?.phase, "downloading", "found, and fetched at once");
+  assert.deepEqual(noticeOf(at({ phase: "failed", why: "x", desk }))?.button, { label: "Try again", act: "get" });
+  /** @type {string[]} */
+  const asked = [];
+  const app = { update: async () => at({ phase: "ready", desk }), updateAct: async (/** @type {string} */ a) => (asked.push(a), true), onUpdate: () => {} };
+  const n = updateNotice({ app, later: { get: () => "0.9.1:ready", set: () => {} } });
+  const el = /** @type {any} */ (n.el);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(el.hidden, false, "one hidden as the person's own shows as another's");
+  assert.equal(el.querySelector(".upd-later"), null);
+  el.querySelector(".upd-cancel").dispatch("click");
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(asked, ["cancel"]);
+  n.paint(at({ phase: "ready" }));
+  assert.equal(el.hidden, true, "cancelled: the download stays, offered as the person left it");
+});
+
 test("the notice: hidden until the app offers one, its buttons ask the app, its bar moves in place, Later hides it until it moves on; a browser shows none", async () => {
   /** @type {((s: any) => void)[]} */
   const heard = [];
@@ -85,10 +109,10 @@ test("the notice stands under an IDE's ask and above the Library's other cards, 
   assert.match(side, /scrollRegion,\n(?:\s+\/\/[^\n]*\n)+\s+ideNotice\(\{ api, hear: onBus \}\)\.el,\n\s+\/\/ The desktop app's update[^\n]*\n\s+updateNotice\(\)\.el,\n\s+\/\/[^\n]*\n\s+\.\.\.movedCards\.map\(\(card\) => card\.el\),\n\s+\/\/[^\n]*\n\s+\.\.\.\(tourCard \? \[tourCard\.el\] : \[\]\),\n\s+\/\/[^\n]*\n\s+communityNotice\([^\n]*\)\.el,\n\s+\/\/[^\n]*\n\s+starNotice\([^\n]*\)\.el,\n\s+library,/);
   const preload = readFileSync(new URL("../desktop/harness-preload.cjs", import.meta.url), "utf8");
   assert.match(preload, /update: \(\) => ipcRenderer\.invoke\("filament:update"\),/);
-  assert.match(preload, /updateAct: \(what\) => ipcRenderer\.invoke\("filament:update-act", what === "restart" \? "restart" : "get"\),/);
+  assert.match(preload, /updateAct: \(what\) => ipcRenderer\.invoke\("filament:update-act", what === "restart" \|\| what === "cancel" \? what : "get"\),/);
   const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
   assert.match(main, /ipcMain\.handle\("filament:update", \(e\) => \(paneOf\(e\) \? updateView\(\) : null\)\);/);
-  assert.match(main, /ipcMain\.handle\("filament:update-act", \(e, what\) => \{\n\s+if \(!paneOf\(e\)\) return false;\n\s+void \(what === "restart" \? restartToUpdate\(\) : getUpdate\(\)\);/);
+  assert.match(main, /ipcMain\.handle\("filament:update-act", \(e, what\) => \{\n\s+if \(!paneOf\(e\)\) return false;\n\s+if \(what === "cancel"\) updater\?\.cancelDesk\(\);\n\s+else void \(what === "restart" \? restartToUpdate\(\) : getUpdate\(\)\);/);
   // Where the app runs its own Filament, or is attached to the JetBrains plugin's, which it takes over (lib/takeover.js).
   assert.match(main, /const updatesHere = \(\) => owned \|\| attachedBy === "plugin";/);
   assert.match(main, /const updateView = \(\) => \(updater && updatesHere\(\) && updater\.state\.phase !== "none" \? updater\.state : null\);/, "none where the app runs another's Filament");
