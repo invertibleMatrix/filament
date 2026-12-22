@@ -7,7 +7,7 @@ import { PARALLEL_CONSENT } from "../../core/task-graph.js";
 import { promptChoice, promptEdit } from "../../services/memory/prompt-settings.js";
 export { promptChoice };
 import { buildPrint } from "./prefix.js";
-import { PROMPT } from "./prompt.js";
+import { wordsFor } from "./prompt.js";
 import { SYSTEM_LAYOUT, laidOut } from "./system.js";
 
 const digest = value => sha256(JSON.stringify(value));
@@ -52,7 +52,8 @@ export function relaidOf(archive, chain, pin) {
 const toolNames = list => new Map(list.map(t => [t.name, JSON.stringify(t)]));
 const say = names => names.slice(0, 12).join(", ") + (names.length > 12 ? " and " + (names.length - 12) + " more" : "");
 
-function difference(held, current, { overlay, launches }, bindings) {
+function difference(held, current, { overlay, launches, persona }, bindings) {
+  const P = wordsFor(persona);
   const before = toolNames([...held.tools, ...held.memory]);
   const now = toolNames([...current.tools, ...current.memory]);
   const available = new Set(bindings.back.map(([name]) => name));
@@ -74,9 +75,9 @@ function difference(held, current, { overlay, launches }, bindings) {
   if (current.rules.overlay !== held.rules.overlay)
     parts.push(overlay ? "Current operator instructions:\n" + overlay : "The operator removed the previous additional instructions.");
   if (current.rules.trailer !== held.rules.trailer)
-    parts.push(current.rules.trailer ? PROMPT.careTrailer : "The developer switched off the Filament co-author trailer. Omit it on commits.");
+    parts.push(current.rules.trailer ? P.careTrailer : `The ${persona ? "person" : "developer"} switched off the Filament co-author trailer. Omit it on commits.`);
   if (current.rules.parallel !== held.rules.parallel)
-    parts.push(current.rules.parallel ? PARALLEL_CONSENT : PROMPT.parallelOff);
+    parts.push(current.rules.parallel ? PARALLEL_CONSENT : P.parallelOff);
   if ((current.system !== held.system || current.request !== held.request) && !parts.length) parts.push("The session's instructions or available connections changed.");
   if (!parts.length) parts.push("The order of tools changed");
   return "Filament: the current tools and permissions apply. The descriptions above stay as sent until the next rewrite.\n" + parts.join("\n");

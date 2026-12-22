@@ -6,7 +6,7 @@
 // board weighs it before the session exists — one function, so the figure the board shows is the one the loop's first
 // request carries.
 import { parallelSetting } from "../../services/memory/prompt-settings.js";
-import { PROMPT, systemPromptFor } from "./prompt.js";
+import { PROMPT, systemPromptFor, wordsFor } from "./prompt.js";
 import { instructionsBlock } from "./instructions.js";
 import { environmentText } from "./environment.js";
 import { SKILL_TOOL_NAME, loadSkills, skillsSections } from "./skills.js";
@@ -75,7 +75,7 @@ ${hooksSaid}`] : [];
   const withoutMcp = mcp.length ? systemText(systemSent(request, standingOf(promptOf([])))) : text;
   // What the held prefix's note says of it: the list, and where the session names saved agents, the prompt's two lines on
   // asking one (`askFirst`, `agentAsk`), which stand only then — as a coding agent's block says them (`launchesWords`).
-  const launchesNote = launchesSaid && asks ? `${launchesSaid}\n${PROMPT.askFirst}\n${PROMPT.agentAsk}` : launchesSaid;
+  const launchesNote = launchesSaid && asks ? [launchesSaid, !lead && PROMPT.askFirst, wordsFor(lead).agentAsk].filter(Boolean).join("\n") : launchesSaid;
   return { skillSet, instr, overlay, persona: lead, parallel, window, trailer, launches: launchesNote, prompt, environment: env, request, standing, text, withoutMcp };
 }
 

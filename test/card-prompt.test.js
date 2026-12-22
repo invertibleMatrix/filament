@@ -7,8 +7,10 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { META_MOVED_TEXT, metaContextText, metaHeardIn, metaToSay, personaOf } from "../src/core/meta-words.js";
 import { PROMPT, systemPromptFor } from "../src/app/agent/prompt.js";
+import { loopSystem } from "../src/app/agent/system.js";
+import { PARALLEL_CONSENT } from "../src/core/task-graph.js";
 import { cutWords } from "../src/app/agent/tool-tail.js";
-import { wireChat } from "./helpers/loop-wire.js";
+import { signed, text, use, wireChat } from "./helpers/loop-wire.js";
 
 const ON = { experimental: { cardPrompt: true } };
 const WORDS = "You are Roo, who makes games with people who have never written code.\n\nSpeak plainly.";
@@ -47,10 +49,20 @@ describe("the words", () => {
       assert.ok(!own.includes(/** @type {any} */ (PROMPT)[gone]), gone);
     for (const kept of ["Working folder: /games", "# Your tools", "permission mode", "Who it launches", "# Your task graph", "# Care with actions", "Markdown renders", "compacts the older part", "# Environment\nWindows"])
       assert.ok(own.includes(kept), kept);
+    assert.match(own, /never invent a file's content or a command's output/);
     assert.doesNotMatch(own, /the developer/i);
     assert.equal(systemPromptFor({ ...base, persona: "" }), systemPromptFor(base));
     assert.ok(systemPromptFor({ ...base, persona: WORDS, overlay: "Say only what is true." }).includes(`\n\nSay only what is true.\n\n`), "the operator's own words still hold");
     assert.equal(systemPromptFor({ ...base, subagent: true, persona: WORDS }), systemPromptFor({ ...base, subagent: true }), "a sub-agent keeps its own");
+  });
+
+  // (fails before: yes — the note a warm chat hears of its saved agents brought back when to ask one)
+  test("what a warm chat hears of its saved agents leaves when to ask one to its own words", () => {
+    const base = { cfg: {}, doc: null, root: "/games", asks: true, launches: "Who it launches" };
+    assert.equal(loopSystem(base).launches, `Who it launches\n${PROMPT.askFirst}\n${PROMPT.agentAsk}`);
+    const led = loopSystem({ ...base, persona: WORDS }).launches;
+    assert.match(led, /^Who it launches\nA saved agent you ask sees/);
+    assert.ok(!led.includes(PROMPT.askFirst) && !/the developer/i.test(led), led);
   });
 
   test("the longest words an agent takes reach a coding agent whole, over as many of its hooks as they need", () => {
@@ -101,6 +113,49 @@ describe("a chat on Filament's loop", () => {
     assert.deepEqual(blocks(plain), [], "nothing was said in the conversation, so nothing ends there");
     assert.deepEqual([...new Set(rewrites(chat))], ["agent"]);
   }));
+
+  // (fails before: yes — the prompt written anew kept the line on parallel work of the agent before: "enabled" and "off" at once)
+  test("another agent's words bring their own line on parallel work, and the message says before it goes that the prompt moved", () => wireChat({
+    strict: true, configure: (cfg) => { cfg.experimental = { ...cfg.experimental, ...ON.experimental }; },
+  }, async (chat) => {
+    await say(chat, { tag: "roo", name: "Roo", goodFor: "Makes games", thinks: WORDS, meta: true, may: "edit", workers: { parallelize: true } });
+    await say(chat, { tag: "solo", name: "Solo", goodFor: "Makes games alone", thinks: "You are Solo.", meta: true, may: "edit" });
+    const lines = (/** @type {any} */ body) => ["Parallel workers are enabled", PARALLEL_CONSENT.slice(0, 60), "Parallelize tasks is off"].map((w) => systemOf(body).includes(w));
+    const [LEADS, ALONE] = [[true, true, false], [false, false, true]];
+    assert.deepEqual(lines(await chat.send("start")), ALONE);
+    await settle(chat, { patch: { model: { meta: "roo" } } });
+    assert.deepEqual((await chat.app.app.sessions.preview(chat.id, {})).current.printChanged, ["the agent whose words lead its prompt"]);
+    assert.deepEqual(lines(await chat.send("with roo", { sendAsIs: true })), LEADS);
+    assert.deepEqual((await chat.app.app.sessions.preview(chat.id, {})).current.printChanged, []);
+    await settle(chat, { patch: { model: { meta: "solo" } } });
+    const solo = await chat.send("with solo", { sendAsIs: true });
+    assert.ok(systemOf(solo).startsWith("You are Solo.") && !systemOf(solo).includes(WORDS));
+    assert.deepEqual(lines(solo), ALONE);
+    assert.deepEqual((await chat.send("again")).system, solo.system);
+    assert.deepEqual(rewrites(chat), ["agent", "agent"]);
+  }));
+
+  // (fails before: yes — an answer given after the switch moved ran on without the agent's words, or with them twice)
+  test("switched while its agent waits for an answer, the turn goes on as it began; the next message follows the switch", async () => {
+    for (const began of [true, false]) {
+      let on = began;
+      await wireChat({
+        strict: true, configure: (cfg) => { cfg.experimental = { ...cfg.experimental, cardPrompt: on }; },
+        answer: (body, n) => signed(body, n === 1 ? use("ask", "ask", { question: "Proceed?" }) : text()),
+      }, async (chat) => {
+        await say(chat, { tag: "roo", name: "Roo", goodFor: "Makes games", thinks: WORDS, meta: true, may: "edit" });
+        await settle(chat, { patch: { model: { meta: "roo" } } });
+        const first = await chat.send("start");
+        on = !began;
+        await say(chat, { set: { "experimental.cardPrompt": on } }, "PATCH", "/api/config/fields");
+        const resumed = await chat.send("yes", { sendAsIs: true });
+        assert.deepEqual([resumed.system, blocks(resumed)], [first.system, blocks(first)]);
+        const next = await chat.send("go on", { sendAsIs: true });
+        assert.equal(systemOf(next).startsWith(WORDS), !began);
+        assert.deepEqual(blocks(next).slice(blocks(first).length), began ? [metaContextText(roo).replace(/Disabled.*\n|Parallel.*\n|Saved worker.*\n/g, "")] : [META_MOVED_TEXT]);
+      });
+    }
+  });
 
   test("switched on in a chat that heard the words, the earlier block is ended once; switched off, they are said again", () => {
     let on = false;

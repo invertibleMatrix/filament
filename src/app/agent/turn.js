@@ -24,7 +24,7 @@ import { COME_BACK } from "./come-back.js";
 import { RUN_CHECK } from "./run-check.js";
 import { PROMPT_VERSION } from "./prompt.js";
 import { SYSTEM_LAYOUT, laidOut, loopSystem, systemText, withHead } from "./system.js";
-import { warmPrefix } from "./warm-prefix.js";
+import { personaPrint, warmPrefix } from "./warm-prefix.js";
 import { cacheLifetime, ttlMsOf } from "../sessions/cache-clock.js";
 import { applyPrefix, fixedOf, forkBaseOf, profileFor } from "./profile.js";
 import { countWords, guardInput } from "../provider-count.js";
@@ -87,7 +87,7 @@ import { PATCH_HANDS, instructionsOver, patchHand } from "../../adapters/tools/p
 import { serverFor } from "../../adapters/lsp/servers.js";
 import { fileURLToPath } from "node:url";
 import { LOOP_TOOL_NAMES, mcpServerProblem, requestDocument, resolveChainSettings, resultCapOf, sessionMetaOf } from "../../services/session-settings.js";
-import { metaContextText, parallelWriters, personaOf } from "../../core/meta-words.js";
+import { metaContextText, metaHeardIn, parallelWriters, personaOf } from "../../core/meta-words.js";
 import { cardSkillsText, libraryFinder, readCardSkills } from "./card-skills.js";
 import { createMcpPool, isMcpTool, reachKey, specKey, spaceNames, McpError, MCP_FAILED_WAIT_MS, MCP_TOOL_PREFIX } from "../../adapters/tools/mcp-client.js";
 import { fitAnswer } from "../../core/result-fit.js";
@@ -1585,17 +1585,23 @@ export function createAgentLoopTurn(deps) {
     const envSaid = fenced && environment?.harness ? { ...environment, harness: { command: environment.harness.command, listen: null } } : environment;    // A patch's folders hold none of the project's files until read: its instruction files are the session folder's.
     const patchNow = patchHold?.now() || null;
     const instructionsKept = chatKept || (patchNow && instrDoc && !forked ? instructionsOver(instructionsBlock(instrDoc, root).read, patchNow) : null);
-    // Freeze whether the active orchestrator turned parallel workers on for this compaction span so Turn 1 of an
-    // orchestrator chat gets `parallelOn` in its system prompt while mid-chat orchestrator switches never mutate the
-    // system prompt bytes (keeping the prompt cache warm).
-    const keptMetaParallel = instrChain && Number(chainMeta.metaParallel?.head) === compactionHead && typeof chainMeta.metaParallel?.on === "boolean" ? chainMeta.metaParallel.on : null;
-    const metaParallel = host || forked ? false : keptMetaParallel !== null ? keptMetaParallel : parallelWriters(activeMeta);
-    if (instrChain && keptMetaParallel === null) archiveOf.mergeMeta(instrChain, { metaParallel: { head: compactionHead, on: metaParallel } });
     // The skills its card carries, read from the Library at the turn's start (agent/card-skills.js): an On demand one named
     // to load where the turn offers the skill tool. Another machine's agents' chat is given none of the person's Library,
     // as it is given no skill.
     const metaSkills = activeMeta && !fenced ? cardSkillsText(readCardSkills(activeMeta.skills, libraryFinder(deps.skills)), { name: activeMeta.name, tool: skillOn }) : "";
-    const persona = personaOf(cfg, activeMeta, metaSkills);
+    // A turn that goes on (an answer, a Retry) keeps its agent's words where its first request had them, in the prompt or
+    // in the conversation: a flip of `experimental.cardPrompt` since is the next message's.
+    const heardHere = resume || goingOn ? metaHeardIn(messages) : null;
+    const wordsLead = heardHere && heardHere !== "gone" ? false : cfg.experimental?.cardPrompt === true || (!!(resume || goingOn) && !!chainMeta.loopPrefix?.persona);
+    const persona = personaOf({ experimental: { cardPrompt: wordsLead } }, activeMeta, metaSkills);
+    const personaKept = personaPrint(persona);
+    // Freeze whether the active orchestrator turned parallel workers on for this compaction span so Turn 1 of an
+    // orchestrator chat gets `parallelOn` in its system prompt while mid-chat orchestrator switches never mutate the
+    // system prompt bytes (keeping the prompt cache warm). Where the agent's words lead the prompt, a switch writes it
+    // anew, and this with it.
+    const keptMetaParallel = instrChain && Number(chainMeta.metaParallel?.head) === compactionHead && chainMeta.metaParallel?.persona === personaKept.persona && typeof chainMeta.metaParallel?.on === "boolean" ? chainMeta.metaParallel.on : null;
+    const metaParallel = host || forked ? false : keptMetaParallel !== null ? keptMetaParallel : parallelWriters(activeMeta);
+    if (instrChain && keptMetaParallel === null) archiveOf.mergeMeta(instrChain, { metaParallel: { head: compactionHead, on: metaParallel, ...personaKept } });
     // What the prompt is written from, kept: a switch to another model the turn takes writes it again for that model.
     const sysInput = { cfg, doc: forked ? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, requestSystem: sysText, environment: envSaid, model: promptModel, window: loopWindow, graph: graphOn, asks: asks.length > 0, launches, noTools: wordsOnly, added: wordsOnly ? [] : added.folders, browser: browserOn, skillSet: forked ? null : skillsBase, hooksSaid: startSaid, instructionsKept, metaParallel, persona };
     const sys = loopSystem(sysInput);
@@ -2559,7 +2565,7 @@ export function createAgentLoopTurn(deps) {
       const parallel = parallelWriters(activeMeta);
       const current = loopSystem({ ...sysInput, model: base, window: profile.window, instructionsKept: null, metaParallel: parallel });
       read = current.instr?.read ?? null;
-      archiveOf.mergeMeta(instrChain, { metaParallel: { head, on: parallel }, ...(read && { instructionsRead: { head, root, remoteAccess, texts: read }, instructionsTold: null }) });
+      archiveOf.mergeMeta(instrChain, { metaParallel: { head, on: parallel, ...personaKept }, ...(read && { instructionsRead: { head, root, remoteAccess, texts: read }, instructionsTold: null }) });
       prefix = selectPrefix({ ...current, request }, profile.model, config(), false, archiveOf.metaOf(instrChain, ["loopPrefix"]).loopPrefix, head);
       if (prefix?.event) history.prefixChanged(prefix.event, head);
       if (prefix?.headMoved) history.edited(0, prefix.event);

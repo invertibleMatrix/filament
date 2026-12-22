@@ -964,9 +964,12 @@ export const forPersona = (s) => s.replaceAll("on the developer's machine", "on 
  */
 const FOR_PERSONA = Object.freeze({
   .../** @type {{ [K in keyof typeof PROMPT]: string }} */ (Object.fromEntries(Object.entries(PROMPT).map(([k, v]) => [k, forPersona(v)]))),
+  hands: `${forPersona(PROMPT.hands)}\nEvery tool result is real: never invent a file's content or a command's output, and say a failure as it is, with its real output.`,
   headTalk: "# Messages while you work",
   talk: "The person reads your words on a chat page where Markdown renders.",
 });
+/** The prompt's lines as this chat's says them: beside an agent's own words where they lead it. @param {string} [persona] */
+export const wordsFor = (persona) => (persona ? FOR_PERSONA : PROMPT);
 
 /**
  * The loop's working rules for a coding agent's standing context (the parity plan's k6), from the lines the loop's own
@@ -1102,7 +1105,7 @@ export function systemPromptFor({ root, delegateRead, toolsOff = [], web = null,
   // One asked by its tag answers as its card; one in Builder's or Reviewer's place adds its card's words to a sub-agent's.
   const asked = card?.asked ? card : null;
   const lead = subagent ? "" : String(persona || "").trim();
-  const P = lead ? FOR_PERSONA : PROMPT;
+  const P = wordsFor(lead);
   /** One block: its lines that apply, one per line; a block with none is left out. @param {(string | null | false)[]} lines */
   const block = (...lines) => lines.filter(Boolean).join("\n");
   // The MCP servers whose tools ride in full (core), each with how many the request declares, and those named here,

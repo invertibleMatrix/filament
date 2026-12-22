@@ -8149,8 +8149,9 @@ helper, is that agent from its first word. What its tools cannot work without st
 questions, sub-agents, compaction, care with actions, the environment, your instruction files and its skills. Claude
 Code and Codex keep their maker's prompt with the agent's words added to it, as now, and Filament leaves its own working
 manners out of what it adds. Picking another agent, or editing this one's words, writes the prompt again with your next
-message, which reads the chat once without the provider's cache. An agent with no words of its own, a chat with no agent,
-and every sub-agent keep their prompts.
+message, which reads the chat once without the provider's cache: in a long chat that message asks first, as it does for a
+changed tool list. The switch itself moved while a turn waits for your answer counts from your next message. An agent
+with no words of its own, a chat with no agent, and every sub-agent keep their prompts.
 
 It runs on the card's **Model** list where it names models, the first that can run now (a model you pick after it is
 the chat's own); else the chat's model. Your permission mode alone decides what it may change: a card's **May do**

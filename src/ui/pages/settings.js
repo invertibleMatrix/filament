@@ -398,6 +398,13 @@ export function prompts() {
       return c.leads ? ": its words take the place of ②'s own (Settings › Experimental)" : "";
     }
 
+    /** What picking such an agent does to a chat's prompt, as Settings › Experimental stands. @param {{ leads?: boolean }[] | undefined} cards @param {string} riding  how its words go otherwise */
+    function pickedWords(cards, riding) {
+      return cards?.some((c) => c.leads)
+        ? ". Its words lead its chat (Settings › Experimental): on Filament's own loop they are the system prompt itself, so picking one, leaving one or changing its words writes the chat's history to the cache once more at the next message. A coding agent keeps its maker's prompt and is given them in its session's standing context, without ②'s manners. "
+        : riding;
+    }
+
     /**
      * The orchestrators (the plan's p4): none has a prompt of its own, so the block shows the instructions each rides
      * Filament's context with, as a chat on it is given them, and what a chat that leaves one hears. `leads`: the words
@@ -410,7 +417,7 @@ export function prompts() {
       return sub("an orchestrator: its instructions, as a chat on it is given them",
         h("div", { class: "prompt-body" },
           h("p", { class: "small" },
-            "An orchestrator (the model picker's Orchestrators tab) runs on the model or coding agent behind it, on that one's own system prompt: none of ①, ② or ③ changes. Its instructions ride Filament's context as a block of their own, at the turn's start on Filament's own loop and in the standing context of a coding agent's session, so picking one, leaving one or switching the model behind it never rewrites the cached prompt; a change is heard from the next turn. Its workers are sub-agents, with the sub-agents' prompts above, each on the model its launch names, else this chat's rows for that agent, else this chat's list, else the orchestrator's row for that agent, else the orchestrator's list, else the agent's own models, else the model behind the orchestrator. Orchestrators are made and changed in the harness: ",
+            "An orchestrator (the model picker's Orchestrators tab) runs on the model or coding agent behind it" + pickedWords(o.cards, ", on that one's own system prompt: none of ①, ② or ③ changes. Its instructions ride Filament's context as a block of their own, at the turn's start on Filament's own loop and in the standing context of a coding agent's session, so picking one, leaving one or switching the model behind it never rewrites the cached prompt; a change is heard from the next turn. ") + "Its workers are sub-agents, with the sub-agents' prompts above, each on the model its launch names, else this chat's rows for that agent, else this chat's list, else the orchestrator's row for that agent, else the orchestrator's list, else the agent's own models, else the model behind the orchestrator. Orchestrators are made and changed in the harness: ",
             h("a", { href: "/ui/harness.html#/library/agents" }, "Library › Agents"), "."),
           ...(o.cards || []).map((c) => sub(`${c.name} (@${c.tag}), ${c.may === "read" ? "read-only" : "it may edit"}${ledBy(c)}`, pre(c.text))),
           sub("what a chat that leaves its orchestrator hears", pre(o.gone))));
@@ -427,7 +434,7 @@ export function prompts() {
       return sub("a Custom agent: its instructions, as a chat on it is given them",
         h("div", { class: "prompt-body" },
           h("p", { class: "small" },
-            "A Custom agent (the model picker's Custom tab) is one of your agents run as the chat's own: it runs on the model or coding agent behind it, on that one's own system prompt, and its instructions and skills ride Filament's context as an orchestrator's do, so picking one, leaving one or switching the model behind it never rewrites the cached prompt. What it may change is the chat's permission mode's to say, not its card's level. Agents are made and changed in the harness: ",
+            "A Custom agent (the model picker's Custom tab) is one of your agents run as the chat's own: it runs on the model or coding agent behind it" + pickedWords(o.cards, ", on that one's own system prompt, and its instructions and skills ride Filament's context as an orchestrator's do, so picking one, leaving one or switching the model behind it never rewrites the cached prompt. ") + "What it may change is the chat's permission mode's to say, not its card's level. Agents are made and changed in the harness: ",
             h("a", { href: "/ui/harness.html#/library/agents" }, "Library › Agents"), "."),
           ...(o.cards || []).map((c) => sub(`${c.name} (@${c.tag})${ledBy(c)}`, pre(c.text))),
           sub("what a chat that leaves its Custom agent hears", pre(o.gone))));

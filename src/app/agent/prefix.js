@@ -179,8 +179,9 @@ const listed = (names) => (names.length > 3 ? `${names.slice(0, 3).join(", ")} a
 
 /**
  * What changed between the print a chat last sent and the one it would send now, in words — none where they agree.
- * `updated`: the build moved what the chat sends though its print did not (warm-prefix.js `relaidOf`).
- * @param {LoopPrint | null | undefined} was @param {LoopPrint} now @param {{ updated?: boolean }} [o] @returns {string[]}
+ * `updated`: the build moved what the chat sends though its print did not (warm-prefix.js `relaidOf`). `agent`: another
+ * agent's words lead its prompt now, or none's (`experimental.cardPrompt`).
+ * @param {LoopPrint | null | undefined} was @param {LoopPrint} now @param {{ updated?: boolean, agent?: boolean }} [o] @returns {string[]}
  */
 export function printChanges(was, now, o = {}) {
   return printMoves(was, now, o).map((m) => m.said);
@@ -199,10 +200,10 @@ export function printWithdraws(was, now) {
 /**
  * Each change between two prints (`printChanges`), and whether it takes away, or defines anew, what the earlier one
  * offered (`printWithdraws`).
- * @param {LoopPrint | null | undefined} was @param {LoopPrint} now @param {{ updated?: boolean }} [o]
+ * @param {LoopPrint | null | undefined} was @param {LoopPrint} now @param {{ updated?: boolean, agent?: boolean }} [o]
  * @returns {{ said: string, withdraws: boolean }[]}
  */
-function printMoves(was, now, { updated = false } = {}) {
+function printMoves(was, now, { updated = false, agent = false } = {}) {
   if (!was || was.v !== 1) return [];
   /** @type {{ said: string, withdraws: boolean }[]} */
   const out = [];
@@ -210,6 +211,7 @@ function printMoves(was, now, { updated = false } = {}) {
   const push = (said, withdraws) => out.push({ said, withdraws });
   if (was.build !== now.build || updated)
     push("Filament was updated: what it tells the agent, or its tools, changed", !(typeof was.tools === "string" && was.tools === now.tools));
+  if (agent) push("the agent whose words lead its prompt", false);
   const added = Object.keys(now.mcp).filter((n) => !(n in was.mcp));
   const gone = Object.keys(was.mcp).filter((n) => !(n in now.mcp));
   const moved = Object.keys(now.mcp).filter((n) => n in was.mcp && was.mcp[n] !== now.mcp[n]);

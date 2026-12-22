@@ -3527,7 +3527,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const persona = personaPrint(personaOf(cfg, card, card && remoteAccess !== "fenced" ? cardSkills?.(card, !!now.skillTool) : ""));
     const held = pin && pin.persona === persona.persona && pin.remoteAccess === remoteAccess && pin.head === newest && pin.build === now.build && was?.build === now.build && !relaid &&
       !promptEdit(pin, promptChoice(settings.layers.session), lists);
-    const changes = !held && (agent || Number(was?.head ?? 0) === newest) ? printChanges(was, now, { updated: relaid }) : [];
+    const changes = !held && (agent || Number(was?.head ?? 0) === newest) ? printChanges(was, now, { updated: relaid, agent: !!pin && pin.head === newest && pin.persona !== persona.persona }) : [];
     return { key, now, was, newest, changes, held };
   }
 
