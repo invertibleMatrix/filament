@@ -32,7 +32,7 @@ const open = (/** @type {string | undefined} */ dataDir = undefined) => startApp
   keep: true, dataDir,
   memory: true,
   configure: (cfg) => {
-    cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
+    cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "brain-model": { input: 1, output: 1, contextTokens: 1000000 } } }];
     cfg.routes = [{ match: "brain-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
     cfg.memory.autopilot = { enabled: false };
     cfg.memory.capture = { turns: true, learn: false };

@@ -3518,11 +3518,13 @@ export function createAgentLoopTurn(deps) {
         const base = composed && !resume && !goingOn && !forked
           ? out.history ? [...out.history, composed.messages.at(-1)] : composed.messages
           : null;
+        const { system, tools } = newest.profile;
         rec.context = {
           ...(rec.context || {}),
           last: {
-            held: newest.prompt || t.contextTokens,
-            ...(!newest.prompt && t.contextTokens ? { estimated: true } : {}),
+            // With no count of the whole and no window to weigh against, the request's own estimate.
+            held: newest.prompt || t.contextTokens || estimateBodyTokens({ system, tools, messages: newest.body.messages }, "request"),
+            ...(newest.prompt ? {} : { estimated: true }),
             ...(base && newest.prompt && newest.parent && out.status === "done" ? { receipt: {
               model: newest.profile.model, upstream: newest.parent.upstream, input: newest.prompt,
               fixedTokens: (composed?.fixedTokens || 0) + (memState?.prep?.composition?.briefing || 0) + mcpMoved,
@@ -3531,7 +3533,7 @@ export function createAgentLoopTurn(deps) {
               prefix: messageDigest([...base, ...newest.body.messages.slice(base.length)]), reply: messageDigest([{ role: "assistant", content: newest.reply }]),
             } } : {}),
             rounds: t.rounds,
-            composition: composition(newest.body.messages, "anthropic", { system: newest.profile.system, tools: newest.profile.tools }),
+            composition: composition(newest.body.messages, "anthropic", { system, tools }),
           },
         };
       } catch { /* a composition hiccup must never fail the turn */ }

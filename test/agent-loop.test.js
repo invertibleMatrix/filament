@@ -811,7 +811,7 @@ describe("the agent loop", () => {
         if (rounds === 1) return reply([toolUse("bg1", "bash_background", { command: long })], "tool_use");
         if (rounds === 2) bgId = (/bg_[0-9a-z]+/.exec(String(lastResults(call.body.messages).at(-1)?.content || "")) || [""])[0];
         if (rounds <= 5) return reply([toolUse(`o${rounds}`, "read", { path: `open${rounds - 1}.txt` })], "tool_use");
-        if (rounds === 6) return { status: 400, json: { type: "error", error: { type: "invalid_request_error", message: "prompt is too long: 99999 tokens > 5000 maximum" } } };
+        if (rounds === 6) return { status: 400, json: { type: "error", error: { type: "invalid_request_error", message: "prompt is too long: 99999 tokens > 20000 maximum" } } };
         if (rounds === 7) {
           retried = call.body;
           return reply([toolUse("k1", "bash_kill", { id: bgId })], "tool_use");
