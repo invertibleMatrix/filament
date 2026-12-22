@@ -11,7 +11,7 @@ import { causeWords, holdWords, isFinal, saysBalanceGone } from "./provider-caus
 
 /**
  * @typedef {object} Failure
- * @property {string} what  what failed: "round 2's model call", "Filament's agent loop"
+ * @property {string} what  what failed: "The model call", "Filament's agent loop"
  * @property {string | null} where  the model it was asked of (with its provider when the answer named one), or the
  *   agent and account; null when nothing outside Filament was asked
  * @property {string} said  what it said, in words: the provider's own, or a network error's in plain words
@@ -98,7 +98,7 @@ const SAY_TIME_FROM_MS = 10_000;
 const saysAlone = (said, mark) => new RegExp(`(?<![A-Za-z0-9_])${mark.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`).test(said);
 
 /**
- * The failure's words in two parts. `head`, the cause in one line: "round 2's model call to glm-5.3-flash at zai failed
+ * The failure's words in two parts. `head`, the cause in one line: "The model call to glm-5.3-flash at zai failed
  * after 10 min: the connection was reset (ECONNRESET)." `more`, what it had done and what comes of it: "It had streamed
  * about 11,000 tokens of thinking. 1 finished round is kept." — "" where there is none of it.
  * @param {Failure} f @returns {{ head: string, more: string }}

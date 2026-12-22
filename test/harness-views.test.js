@@ -656,8 +656,9 @@ describe("Views V2: the side pane", () => {
   // the panes under it)
   test("the floating pane: the chat's parts make room for it — the dock, the conversation, the Plan, Team and Side views; the header is above it", () => {
     const sheets = ["harness.css", "harness/aqua.css", "harness/views/views.css", "harness/views/side.css"].map((p) => readFileSync(new URL(`../src/ui/${p}`, import.meta.url), "utf8")).join("\n");
-    const yielding = [...sheets.matchAll(/([^{}]+)\{[^{}]*padding-right: calc\(var\(--pane-w, 0px\) \+ 16px\)[^{}]*\}/g)].map((m) => m[1]).join(",");
+    const yielding = [...sheets.matchAll(/([^{}]+)\{[^{}]*padding-right: var\(--pane-step\)[^{}]*\}/g)].map((m) => m[1]).join(",");
     for (const part of ["dock", "transcript", "empty-chat", "vw-plan", "vw-team", "vw-side", "vw-pane"]) assert.match(yielding, new RegExp(`\\.app-shell\\.pane-float-open \\.${part}\\b`), part);
+    assert.match(sheets, /--pane-step: min\(calc\(var\(--pane-w, 0px\) \+ 16px\), max\(0px, 100% - 320px\)\);/, "the pane's width, short of what leaves the chat 320 px");
     const shell = readFileSync(new URL("../src/ui/harness/shell.js", import.meta.url), "utf8");
     assert.match(shell, /const splitRow = h\("div", \{ class: "split-row" \}, convFrame, paneHost\);/);
     // In a browser the header tops the frame; in the desktop app (its own title bar) it stands over the frame: either way

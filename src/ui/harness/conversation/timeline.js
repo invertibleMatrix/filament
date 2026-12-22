@@ -12,7 +12,7 @@ import { onCodeClick } from "../lib/markdown-actions.js";
 import { tailOpen } from "../lib/stream.js";
 import { paintFences } from "../lib/highlighter.js";
 import { renderDiagrams } from "../lib/diagrams.js";
-import { alignEvents, chatTagWords, toldWords, switchedWords, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
+import { alignEvents, tookStop, chatTagWords, toldWords, switchedWords, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
 import { roundRows, askedRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd } from "./tools/render.js";
 import { forgetWaiting } from "../lib/diff-render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
@@ -328,7 +328,7 @@ export function cardsEl(cell, { onPlan, onUndo, onPrompt, runId, turnAt = null, 
   // words — not in the box at the bottom; settled too (the owner's of 10-29: at the turn's end they jumped below the
   // words that came after them), the box's copy then showing only while the work is folded away (`paintSteers`).
   // Its pictures are your own, drawn again on every run event: kept while it holds (a picture's bytes by their size).
-  if (steers) for (const s of cell.steers || []) if (s.read) rows.push(keptRow(drawn, `steer:${s.id}`, JSON.stringify(s, (k, x) => (k === "src" && typeof x === "string" && x.length > 200 ? `${x.length}:${x.slice(-64)}` : x)), () => steerEl(s)));
+  if (steers) for (const s of cell.steers || []) if (s.read && (live || !tookStop(s))) rows.push(keptRow(drawn, `steer:${s.id}`, JSON.stringify(s, (k, x) => (k === "src" && typeof x === "string" && x.length > 200 ? `${x.length}:${x.slice(-64)}` : x)), () => steerEl(s)));
   if (cell.vetoed) rows.push(h("div", { class: "tool-note veto" }, `✎ the developer vetoed ${cell.vetoed} call${cell.vetoed === 1 ? "" : "s"} this round before any ran`));
   return rows;
 }
@@ -562,11 +562,14 @@ function reportNote(r, lead) {
   // reported.
   const known = chipActions.subagentRow?.(r.agentId) || null;
   const name = known?.card?.name || "";
-  const words = known?.asked
+  const failed = known?.status === "failed";
+  const words = failed
+    ? `${name || "Agent"} ${who} failed — its error joined the conversation here`
+    : known?.asked
     ? r.sent ? `${name}'s answer, which you sent on, joined the conversation here` : `${name} answered — its answer joined the conversation here`
     : r.sent ? `The report of ${name || "agent"} ${who} you sent on joined the conversation here` : `${name || "Agent"} ${who} reported — its report joined the conversation here`;
-  return h("div", { class: "tool-note sub-report sub-mark tone-ok" },
-    h("span", { class: "sub-mark-ic" }, "✓"),
+  return h("div", { class: `tool-note sub-report sub-mark tone-${failed ? "error" : "ok"}` },
+    h("span", { class: "sub-mark-ic" }, failed ? "✗" : "✓"),
     h("span", { class: "sub-mark-text" }, words),
     open);
 }
@@ -3559,24 +3562,19 @@ export function createTimeline(host, cb) {
         api_.drawBoundaries(turn);
       }
       if (asked.length) turn.segments.push({ kind: "asked", round: Infinity, el: h("div", { class: "cards asked-cards" }, ...asked) });
-      // One snapshot line and one files-changed card per TURN, not per round (each writing round snapshots, so a
-      // per-round card repeated under every edit's pencil chip). The card spans every round: fillCounts with no
-      // round sums the run's totals, and the single ⚑ line names the newest snapshot (hover for the ref).
+      // One files-changed card per TURN, not per round (each writing round snapshots, so a per-round card repeated
+      // under every edit's pencil chip). The card spans every round: fillCounts with no round sums the run's totals.
       // BUG-16: only once the turn has settled, at its end, outside the fold (kind "files", foldSplit keeps it under
       // the answer). While the turn runs, each edit's own card carries its +/− — a summary that followed "the newest
       // round's cards" popped up mid-stream and moved after every round.
-      const snaps = [...al.byRound.values()].flatMap((cell) => cell.snapshots || []);
+      const snapped = [...al.byRound.values()].some((cell) => cell.snapshots?.length);
       const allTools = [...al.byRound.values()].flatMap((cell) => [...(cell.tools?.values() || [])]);
       const files = fileChangePaths(allTools);
-      if (!live && (snaps.length || files.length)) {
-        const last = snaps.findLast((s) => s.ref);
-        // A round records one event per agent and place it wrote in: the line counts rounds.
-        const rounds = new Set(snaps.map((s) => s.round)).size;
+      if (!live && (files.length || (snapped && turn.runId))) {
         // A row opens Changes on this turn with its file open (GWC-37), whichever turn is the last.
         const onChanges = cb.onChanges && turn.runId ? (/** @type {{ path: string, place: string | null, agent: string }} */ f) => cb.onChanges?.(turn, f) : undefined;
         const box = h("div", { class: "cards" },
-          snaps.length ? h("div", { class: "tool-note", title: last?.ref || "" }, `⚑ working tree snapshotted (${rounds} round${rounds === 1 ? "" : "s"})`) : null,
-          files.length || (snaps.length && turn.runId) ? fileChangeCard(files, { onUndo, onChanges, runId: turn.runId, onOutputs: cb.onOutputs, onOutsideSeen: cb.onOutsideSeen, whole: findOpen }) : null);
+          fileChangeCard(files, { onUndo, onChanges, runId: turn.runId, onOutputs: cb.onOutputs, onOutsideSeen: cb.onOutsideSeen, whole: findOpen }));
         turn.segments.push({ kind: "files", round: Infinity, el: box });
       }
       paintOrders(turn, v);

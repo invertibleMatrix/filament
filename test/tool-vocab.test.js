@@ -158,6 +158,20 @@ test("kindOfName: the table's names, any case; memory by prefix; mcp and unknown
   assert.equal(canonicalOf("frobnicate", {}), null, "unrecognized folds");
 });
 
+// (fails before: yes — a coding agent's sentence for its command went unread, and each of these cards said its tool's name)
+test("a command's card keeps what its agent said it is for; Filament's and the agents' other tools say what they do", () => {
+  assert.deepEqual(cardOf("Bash", { command: "cd /w && npm test", description: "Run the\ntests" }), { kind: "shell", title: "Run", subject: "npm test", said: "Run the tests" });
+  assert.equal("said" in cardOf("Bash", { command: "npm test", description: "  " }), false);
+  assert.deepEqual(cardOf("mcp__filament__background_command", { command: "npm test", description: "Test it" }), { kind: "background", title: "Run in background", subject: "npm test", said: "Test it" });
+  const words = (/** @type {string} */ name, /** @type {any} */ input) => { const c = cardOf(name, input); return [c.kind, c.title, c.subject]; };
+  assert.deepEqual(words("mcp__filament__background_command", { id: "bg_1", stop: true }), ["other", "Stop a background command", "bg_1"]);
+  assert.deepEqual(words("mcp__filament__browser", { action: "navigate", url: "http://localhost:3000/" }), ["other", "Open a page", "http://localhost:3000/"]);
+  assert.deepEqual(words("mcp__filament__browser", { action: "batch", steps: [{}, {}] }), ["other", "Work in the page", "2 steps"]);
+  assert.deepEqual(words("TaskStop", { task_id: "b1" }), ["other", "Stop a background task", "b1"]);
+  assert.deepEqual(words("ListAgents", null), ["other", "List agents", ""]);
+  assert.deepEqual(words("ReportFindings", {}), ["other", "ReportFindings", "ReportFindings"], "a tool it does not know keeps its name");
+});
+
 test("a malformed stored edit refuses the build instead of guessing", () => {
   // Claude Code's Edit missing its old_string: no candidate fits, the turn folds.
   const canon = canonicalOf("Edit", { file_path: "f.js", new_string: "b" });

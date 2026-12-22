@@ -32,6 +32,8 @@ test("the line stands while the turn is over and what its agent waits on still r
 test("its words: what runs and how long, and that the chat goes on by itself — or, after a Stop, that the next message tells", () => {
   const one = waitingOnWords(/** @type {any} */ (waitingOn(at())), NOW);
   assert.deepEqual([one.lead, one.what, one.then, one.title], ["Not done yet", "waiting on npm test · 2m", "The chat goes on here by itself when it ends.", "npm test"]);
+  const named = { ...cmd("bg_1", "for i in 1 2 3; do npm test; done", 130_000), said: "Run the suite three times" };
+  assert.match(waitingOnWords(/** @type {any} */ (waitingOn(at({ commands: [named] }))), NOW).what, /Run the suite three times · 2m$/, "a command by what its agent said it is for");
   const many = waitingOnWords(/** @type {any} */ (waitingOn(at({ commands: [cmd("bg_1", "npm test", 130_000), cmd("bg_2", "npm run build", 400_000)], agents: 1 }))), NOW);
   assert.deepEqual([many.what, many.then], ["waiting on 2 commands · the oldest 7m · 1 agent at work", "The chat goes on here by itself as each ends."]);
   const agents = waitingOnWords(/** @type {any} */ (waitingOn(at({ commands: [], agents: 2 }))), NOW);

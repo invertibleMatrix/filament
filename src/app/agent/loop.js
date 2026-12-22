@@ -4452,7 +4452,7 @@ async function loopTurn(a, ctl) {
      */
     const failedRound = ({ said, code = null, status = null, tries = null, upstream = null, sent = null, cause = null, before = [] }) => {
       cutHere();
-      const failure = worded({ what: `round ${round}'s model call`, where: upstream && !model.startsWith(`${upstream}/`) ? `${model} at ${upstream}` : model, said, code, status, tries, began: callBegan, at: Date.now(), streamed: { thinking: thinking.length, text: text.length }, kept: keptRounds(round), next: null, ...(cause ? { cause: { kind: cause.kind, provider: upstream, resets: cause.resets, ...(sent ? { sent } : {}) } } : {}), ...(before.length ? { before: before.map((w) => ({ ...w })) } : {}) });
+      const failure = worded({ what: "The model call", where: upstream && !model.startsWith(`${upstream}/`) ? `${model} at ${upstream}` : model, said, code, status, tries, began: callBegan, at: Date.now(), streamed: { thinking: thinking.length, text: text.length }, kept: keptRounds(round), next: null, ...(cause ? { cause: { kind: cause.kind, provider: upstream, resets: cause.resets, ...(sent ? { sent } : {}) } } : {}), ...(before.length ? { before: before.map((w) => ({ ...w })) } : {}) });
       const wall = isFinal(cause) ? `${upstream || "its provider"}: ${cause?.kind}, not tried again — ` : "";
       notes.push(`agent: round ${round} failed${tries && tries > 1 ? ` after ${tries} tries` : ""} (${wall}${String(said).slice(0, 120)})`);
       return endWith("failed", null, failureLine(failure), failure);

@@ -48,7 +48,7 @@ describe("a plain agent's calls (AC2-3)", () => {
     read.asked({ toolCallId: "b2", status: "pending", title: "rm -rf build", kind: "execute" });
     assert.deepEqual(t.of("tool-start").map((e) => [e.id, e.name, e.card]), [
       ["e1", "edit", { kind: "edit", title: "Edit", subject: "src/a.js" }],
-      ["b1", "Bash", { kind: "shell", title: "Run", subject: "npm test" }],
+      ["b1", "Bash", { kind: "shell", title: "Run", subject: "npm test", said: "Run the tests" }],
       ["b2", "bash", { kind: "shell", title: "Run", subject: "rm -rf build" }],
     ], "drawn while the question stands");
     read.notRun("e1", "declined", "");

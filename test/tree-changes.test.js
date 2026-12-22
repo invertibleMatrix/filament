@@ -1228,7 +1228,7 @@ test("the turn's card: its agents' own files by place, a mark where someone else
     assert.equal(treeCard({ tree: { folder, totals: { files: 0, added: 0, removed: 0 }, files: [], outside: [] } }), null);
     const uncertain = /** @type {any} */ (treeCard({ tree: { folder, files: [], totals: { files: 0 }, during: [{ place: folder, path: "other.txt" }] } }));
     assert.ok(uncertain);
-    assert.match(uncertain.querySelector(".tree-sum").textContent, /1 file.*unclear/i);
+    assert.match(uncertain.querySelector(".tree-sum").textContent, /1 file changed while a command ran/);
     assert.match(uncertain.textContent, /other\.txt/);
     assert.match(uncertain.textContent, /another chat/);
     assert.equal(uncertain.querySelectorAll(".tree-file").length, 0);

@@ -61,7 +61,7 @@ import { askOpenAgain, keepSealed, planOf } from "./views/plan.js";
 import { createDecisions, dockKeys } from "./conversation/decisions.js";
 import { asksYou, carryOnWords, ownLast, sentBackWords, yourAsk } from "./lib/agent-words.js";
 import { familyName, locate, offeredId, prettyModel, priceLine } from "./lib/families.js";
-import { BTW_STOPPED, NO_SESSION_YET, SIDE_EFFORTS, isGuest, ownGearPaths, rowIcon } from "./lib/side.js";
+import { BTW_STOPPED, NO_SESSION_YET, SIDE_EFFORTS, isGuest, ownGearPaths, rowIcon, taskOf } from "./lib/side.js";
 import { craftOpenedWords, craftLineOf } from "./lib/craft.js";
 import { chatReleased, chatsToLet, keptOf, noteUnseenTurn, readSince, readsOnShow, releasesWithChat } from "./lib/release.js";
 import { pageShown, whenPageShown, stillWhileHidden } from "./lib/page-shown.js";
@@ -622,7 +622,10 @@ const rail = createPaneHost(shell.paneHost, {
     },
     label: (id) => {
       const r = subagentStore.row(id) || subagentStore.own().find((g) => g.id === id) || null;
-      return r ? { label: isGuest(r) ? r.agent || "Agent" : r.card?.name || r.description || "Agent", icon: rowIcon(r) } : null;
+      if (!r) return null;
+      const name = (isGuest(r) ? r.agent : r.card?.name) || "Agent";
+      const task = isGuest(r) ? r.description : taskOf(r);
+      return { label: task || name, title: task ? `${name}: ${task}` : `${name}'s thread`, icon: rowIcon(r) };
     },
   },
   onClosed: (id) => { if (id === "outputs") store.set(OUTPUTS_CLOSED, "1"); },

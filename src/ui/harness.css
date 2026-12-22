@@ -1212,8 +1212,10 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .dock { flex: none; margin-bottom: 24px; display: grid; }
 .dock > * { grid-area: 1 / 1; min-width: 0; }
 /* The floating pane overlays the row; the composer politely steps left so the send button is never buried — an
-   inset, never a squish of the renderer. The header is above the row, clear of it. */
-.app-shell.pane-float-open .dock { padding-right: calc(var(--pane-w, 0px) + 16px); transition: padding-right 280ms var(--ease-out); }
+   inset, never a squish of the renderer, and never past a phone's width of chat, which the pane then covers. The header
+   is above the row, clear of it. */
+.app-shell.pane-float-open { --pane-step: min(calc(var(--pane-w, 0px) + 16px), max(0px, 100% - 320px)); }
+.app-shell.pane-float-open .dock { padding-right: var(--pane-step); transition: padding-right 280ms var(--ease-out); }
 [data-motion="off"] .app-shell.pane-float-open .dock { transition: none; }
 
 /* A narrow page (shell.js width class: only where a host asks for it, the JetBrains panel). Compact shows one page at a
@@ -1443,7 +1445,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
   background: var(--color-card); color: inherit; font-size: var(--text-ui-sm); cursor: pointer;
 }
 
-.turn { display: flex; flex-direction: column; gap: 20px; contain: layout style; }
+.turn { display: flex; flex-direction: column; gap: 12px; contain: layout style; }
 /* A turn off the screen is neither laid out nor painted (HarnessV4_Worktrees_Plan S2): a chat's sixty turns cost only
    the few in view, when it opens and on each frame a running turn changes. One never drawn holds a turn's usual
    height, one drawn before its own; what pokes past its edge (a focus ring) is painted a little way out. */
@@ -1513,7 +1515,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
    card's ways on are each a write too; the card's details and Dismiss stay. */
 .view-only [data-writes] { display: none !important; }
 .view-only .ix-limit-ways > :not(.ix-keep, .grow, .ix-limit-taken) { display: none; }
-.assistant-turn { display: flex; flex-direction: column; gap: 20px; width: 100%; }
+.assistant-turn { display: flex; flex-direction: column; gap: 14px; width: 100%; }
 .u-atts { display: flex; gap: 6px; flex-wrap: wrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); justify-content: flex-end; }
 /* The pictures you sent (V4-D301), above your words on the bubble's side: drawn as a call's are, opened whole alike. */
 .u-shots { display: flex; justify-content: flex-end; margin-bottom: 6px; }
@@ -1713,7 +1715,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .a-think .think-ic svg { width: 16px; height: 16px; }
 .a-think .think-word { flex: none; white-space: nowrap; font-weight: 500; }
 .a-think .think-k { font-weight: 500; }
-.a-think .think-dot { font-weight: 400; margin: 0 2px; }
+.a-think .think-dot { font-weight: 400; margin: 0 4px; }
 /* A finished thought led by its first line (reasoning.js `lead`, an agent's thread; the owner's of 12-04, design artifact
    agents-tab-redrawn-bryh): quiet and slanted, cut short where the row ends. */
 .a-think .think-word:has(> .think-line) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; font-style: italic; color: var(--inst-label-3); }
@@ -2173,7 +2175,8 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
   -webkit-background-clip: text; background-clip: text; color: transparent;
   animation: gradient-flow 4s steps(60) infinite;
 }
-.tool-secondary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-foreground-subtlest); }
+/* A row's facts give way before what it names. */
+.tool-secondary { flex-shrink: 100000; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-foreground-subtlest); }
 .tool-status { color: var(--color-destructive); font-weight: 400; flex: none; }
 .tool-status.soft { color: var(--color-foreground-subtle); }
 /* How a call ended, where its host asks for it (an agent's thread, render.js `outcomes`; the owner's of 12-04, design
@@ -2505,6 +2508,9 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
    a row: the actions with the time and the short facts, shown under the pointer, and at its far end what a watcher
    left on the turn (aqua.css `.a-reviewed`), which stays. */
 .a-foot { display: flex; flex-direction: column; gap: 4px; }
+/* The failure's card says it; once that is dismissed, the flag does. */
+.a-final:has(> .ix-error) > .a-foot > .a-status > .a-flag.err, .a-final:has(> .ix-error) > .a-foot > .a-status:has(> .a-flag.err:only-child) { display: none; }
+.cards:has(> .file-card:is(.hidden, [hidden]):only-child) { display: none; }
 .a-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .a-row > .a-actions { flex: 1 1 auto; min-width: 0; }
 .a-status { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }

@@ -1982,11 +1982,11 @@ describe("the agent loop", () => {
     const [t] = shim.app.memory.archive.turnBodies(rec.memory.chain);
     assert.ok(!t.final, "no reply was written");
     assert.deepEqual(t.work.map((/** @type {any} */ m) => m.role), ["assistant", "user"], "round 1's read and its result are kept");
-    assert.equal(t.meta.failed.cause, "round 2's model call to brain-model at m failed: messages: a bad block (HTTP 400). 1 finished round is kept.");
-    assert.deepEqual([t.meta.failed.failure.what, t.meta.failed.failure.status], ["round 2's model call", 400]);
-    assert.equal(rec.agent.failure.what, "round 2's model call", "the record carries the failure's fields");
+    assert.equal(t.meta.failed.cause, "The model call to brain-model at m failed: messages: a bad block (HTTP 400). 1 finished round is kept.");
+    assert.deepEqual([t.meta.failed.failure.what, t.meta.failed.failure.status], ["The model call", 400]);
+    assert.equal(rec.agent.failure.what, "The model call", "the record carries the failure's fields");
     const run = (await (await shim.api(`/api/runs/${encodeURIComponent(rec.id)}`)).json()).run;
-    assert.equal(run.summary?.failure?.what, "round 2's model call", "and so does the run's end");
+    assert.equal(run.summary?.failure?.what, "The model call", "and so does the run's end");
   });
 
   // (fails before: yes — what the failed round had said was lost with it: HarnessV3-FailurePoints §6 item 1)
@@ -2014,7 +2014,7 @@ describe("the agent loop", () => {
     const rec = await shim.record(String(r.headers.get("x-filament-request-id")));
     const [t] = shim.app.memory.archive.turnBodies(rec.memory.chain);
     assert.equal(t.meta.failed.text, "Half a thought", "what the broken call had said rides with why it failed");
-    assert.match(t.meta.failed.cause, /^round 2's model call to brain-model at m failed: .*It had streamed about 4 tokens of text\. 1 finished round is kept\.$/);
+    assert.match(t.meta.failed.cause, /^The model call to brain-model at m failed: .*It had streamed about 4 tokens of text\. 1 finished round is kept\.$/);
     // Failed in its first call, a turn did nothing: none of it is kept, and Retry sends it again.
     brain = () => ({ status: 400, json: { type: "error", error: { type: "invalid_request_error", message: "messages: a bad block" } } });
     up.reset();

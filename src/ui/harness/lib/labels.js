@@ -1549,6 +1549,9 @@ export function formatWorkedFor(ms) {
   return parts.slice(0, 2).join(" ");
 }
 
+/** How long a call took, on its row: "2.1s", from a minute "10m 1s"; "" for one under a second. @param {any} ms */
+export const callTook = (ms) => (!(ms >= 1000) ? "" : ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : formatWorkedFor(ms));
+
 /**
  * The work fold's header once the turn has ended (while it runs, the fold draws its timer). A stopped turn reads the
  * same live and after a reload — "Stopped after 9s" — and its title says who stopped it. It used to read "Stopped"
@@ -3284,20 +3287,32 @@ export function waitingWords(e) {
   return DEVELOPERS_WAIT.test(why) ? "waiting for your agent" : why;
 }
 
+/**
+ * A tool's own name in words, and its MCP server's: `mcp__github__issue_read` is "Issue read" of "github", and
+ * `ReportFindings` is "Report findings" of none.
+ * @param {string} name @returns {{ tool: string, server: string }}
+ */
+export function toolWords(name) {
+  const m = /^mcp__(.+?)__(.+)$/.exec(name);
+  const words = (m ? m[2] : name).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().replace(/\b[A-Z](?=[a-z])/g, (c) => c.toLowerCase());
+  return { tool: words.charAt(0).toUpperCase() + words.slice(1), server: m ? m[1].replace(/^claude_ai_/, "").replace(/_/g, " ") : "" };
+}
+
 /** Filament's own tools in words, as the live fold names them. */
 const OWN_CALL_WORDS = { wait: "waiting for agents", tasks: "updating the tasks", report: "reporting back" };
 
 /**
  * A running call in a few words, as the live fold names it (HarnessV3-ACP AC1-6): "running npm test", "reading
  * README.md", "editing src/app.js". The card decides — any vocabulary speaks it; a call that carries none is named by
- * its tool.
+ * its tool. A command whose agent said what it is for reads as those words.
  * @param {any} t  a stub: its card and its name
  * @returns {string}
  */
 export function callWords(t) {
   const c = t?.card || null;
-  const raw = String(c?.subject ?? "");
-  const subject = raw.length > 60 ? `${raw.slice(0, 59)}…` : raw;
+  const short = (/** @type {string} */ s) => (s.length > 60 ? `${s.slice(0, 59)}…` : s);
+  if (c?.said) return short(String(c.said));
+  const subject = short(String(c?.subject ?? ""));
   const name = String(t?.name || "");
   const on = (/** @type {string} */ verb) => (subject ? `${verb} ${subject}` : verb);
   switch (c?.kind) {
@@ -3308,6 +3323,7 @@ export function callWords(t) {
     case "edit": return on("editing");
     case "shell":
       return on(c.title === "Run in background" ? "starting" : c.title === "Read output" ? "reading the output of" : c.title === "Stop" ? "stopping" : "running");
+    case "background": return on("starting");
     case "web": return on(c.title === "Search the web" ? "searching the web for" : "fetching");
     case "ask": return "waiting for your answer";
     case "proposal": return "proposing a plan";
@@ -3324,7 +3340,9 @@ export function callWords(t) {
       const m = /^mcp__(.+?)__(.+)$/.exec(name);
       // Filament's mcp tool looking for a server's tools, or loading them (E49): its call of one cards as that tool.
       if (!m && name === "mcp" && c.title) return on(c.title === "Load tools" ? "loading" : c.title === "Look for tools" ? "looking for tools:" : "calling");
-      return m ? `using ${m[1]}: ${m[2]}` : `running ${name}`;
+      if (!m) return `running ${name}`;
+      const { tool, server } = toolWords(name);
+      return `using ${server}: ${tool.toLowerCase()}`;
     }
   }
   const own = /** @type {Record<string, string>} */ (OWN_CALL_WORDS)[name.toLowerCase()];
@@ -3672,6 +3690,9 @@ export function wokeReplies(segments, byRound) {
   return out;
 }
 
+/** Whether a bubble is the stop its turn took: once the turn is over its fold's header says so ("Stopped after 5s"). @param {{ kind?: string, read?: boolean }} s */
+export const tookStop = (s) => s.kind === "stop" && !!s.read;
+
 /**
  * The rounds of a settled turn that read a message the person sent into its work — typed, or their answer Filament
  * relayed; never Filament's own note, a lead's or an agent's, which stand in the work alone — each with when the agent
@@ -3683,7 +3704,7 @@ export function heardRounds(byRound) {
   /** @type {Map<number, number>} */
   const out = new Map();
   for (const [r, c] of byRound || [])
-    for (const s of c?.steers || []) if (s.read && (!s.from || s.from === "developer")) out.set(r, Math.max(out.get(r) || 0, Number(s.readAt) || 0));
+    for (const s of c?.steers || []) if (s.read && !tookStop(s) && (!s.from || s.from === "developer")) out.set(r, Math.max(out.get(r) || 0, Number(s.readAt) || 0));
   return out;
 }
 
@@ -3757,15 +3778,15 @@ function wordsStand(lastText, fold, after) {
 
 /**
  * The steers the box under a turn shows (BUG-13): while the turn runs, only the messages still waiting for the loop —
- * one it has read is drawn in the flow, at the round that carried it; once the turn has settled, every message, kept
- * in view between the folded work and the reply.
- * @template {{ id?: string, read?: boolean }} S
+ * one it has read is drawn in the flow, at the round that carried it; once the turn has settled, every message but
+ * the stop it took (`tookStop`), kept in view between the folded work and the reply.
+ * @template {{ id?: string, kind?: string, read?: boolean }} S
  * @param {readonly S[]} steers @param {boolean} live
  * @param {{ ids: string[], status: string }} [move]  a receiving turn reports separately from the source run's log
  * @returns {S[]}
  */
 export function boxSteers(steers, live, move) {
-  const list = live ? (steers || []).filter((s) => !s.read) : [...(steers || [])];
+  const list = live ? (steers || []).filter((s) => !s.read) : (steers || []).filter((s) => !tookStop(s));
   if (!move?.ids?.length) return list;
   const moved = new Set(move.ids);
   return list.map((s) => s.id && moved.has(s.id) ? { ...s, sent: true, delivery: move.status } : s);

@@ -76,12 +76,12 @@ test("an out and an account are tried once: the turn fails at the first refusal,
   let n = 0;
   const out = await runAgentTurn(args({ call: async () => (++n, refused(429, "api_error", ZAI_OUT)), onEvent: (e) => events.push(e) }));
   assert.deepEqual([n, out.status, waitsIn(events).length], [1, "failed", 0]);
-  assert.equal(out.error, "round 1's model call to m at zai failed: Insufficient balance or no resource package. Please recharge (HTTP 429). Not tried again: zai says this account or its key has no balance or plan left to serve it.");
+  assert.equal(out.error, "The model call to m at zai failed: Insufficient balance or no resource package. Please recharge (HTTP 429). Not tried again: zai says this account or its key has no balance or plan left to serve it.");
   assert.deepEqual(out.failure?.cause, { kind: "out", provider: "zai", resets: null });
   assert.ok(out.notes.includes(`agent: round 1 failed (zai: out, not tried again — ${ZAI_OUT})`), out.notes.join("\n"));
   let m = 0;
   const key = await runAgentTurn(args({ call: async () => (++m, refused(401, "authentication_error", "invalid x-api-key")) }));
-  assert.deepEqual([m, key.error], [1, "round 1's model call to m at zai failed: invalid x-api-key (HTTP 401). Not tried again: zai refuses this account or its key."]);
+  assert.deepEqual([m, key.error], [1, "The model call to m at zai failed: invalid x-api-key (HTTP 401). Not tried again: zai refuses this account or its key."]);
   // A 429 that asks to be called again in an hour serves this account again only then: an out, with its reset.
   let h = 0;
   const hour = await runAgentTurn(args({ call: async () => (++h, refused(429, "rate_limit_error", "Rate limit reached", { retryAfter: 3600 })) }));
@@ -97,23 +97,23 @@ test("zai's 1302 is a rate: tried again after its wait; ten of them fail the tur
   assert.deepEqual([n, done.status], [2, "done"]);
   let m = 0;
   const failed = await runAgentTurn(args({ call: async () => (++m, refused(429, "api_error", "Rate limit reached for requests", { retryAfter: 0 })) }));
-  assert.deepEqual([m, failed.error, failed.failure?.cause], [10, "round 1's model call to m at zai failed after 10 tries: Rate limit reached for requests (HTTP 429).", { kind: "rate", provider: "zai", resets: null }]);
+  assert.deepEqual([m, failed.error, failed.failure?.cause], [10, "The model call to m at zai failed after 10 tries: Rate limit reached for requests (HTTP 429).", { kind: "rate", provider: "zai", resets: null }]);
   assert.ok(failed.notes.includes("agent: round 1 failed after 10 tries (Rate limit reached for requests)"), failed.notes.join("\n"));
 });
 
 // (fails before: yes — a failure said its provider's words and nothing of what they meant)
 test("a failure on a wall says it was not tried again, and until when, where the provider said; any other says nothing more", () => {
   /** @param {any} cause */
-  const f = (cause) => worded({ what: "round 3's model call", where: "glm-5.3-flash at zai", said: ZAI_OUT, code: null, status: 429, tries: null, began: null, at: 1_000_000, streamed: null, kept: "2 finished rounds are kept", next: null, cause });
+  const f = (cause) => worded({ what: "The model call", where: "glm-5.3-flash at zai", said: ZAI_OUT, code: null, status: 429, tries: null, began: null, at: 1_000_000, streamed: null, kept: "2 finished rounds are kept", next: null, cause });
   assert.deepEqual(failureParts(f({ kind: "out", provider: "zai", resets: 1_000_000 + 290 * 60_000 })), {
-    head: "round 3's model call to glm-5.3-flash at zai failed: Insufficient balance or no resource package. Please recharge (HTTP 429).",
+    head: "The model call to glm-5.3-flash at zai failed: Insufficient balance or no resource package. Please recharge (HTTP 429).",
     more: "Not tried again: zai says this account or its key has no balance or plan left to serve it, until it resets in 4 h 50 min. 2 finished rounds are kept.",
   });
   assert.equal(f({ kind: "account", provider: "zai", resets: null }).more, "Not tried again: zai refuses this account or its key. 2 finished rounds are kept.");
   assert.equal(f({ kind: "out", provider: "zai", resets: 999 }).more, "Not tried again: zai says this account or its key has no balance or plan left to serve it. 2 finished rounds are kept.", "a reset already past is not said");
   assert.equal(f({ kind: "busy", provider: "zai", resets: null }).more, "2 finished rounds are kept.");
   assert.equal(f(null).more, "2 finished rounds are kept.");
-  assert.equal(failureLine(f({ kind: "out", provider: null, resets: null })), "round 3's model call to glm-5.3-flash at zai failed: Insufficient balance or no resource package. Please recharge (HTTP 429). Not tried again: the provider says this account or its key has no balance or plan left to serve it. 2 finished rounds are kept.");
+  assert.equal(failureLine(f({ kind: "out", provider: null, resets: null })), "The model call to glm-5.3-flash at zai failed: Insufficient balance or no resource package. Please recharge (HTTP 429). Not tried again: the provider says this account or its key has no balance or plan left to serve it. 2 finished rounds are kept.");
 });
 
 // ---------------------------------------------------------------------------------------------------
@@ -342,7 +342,7 @@ describe("the agent's sub-agents", () => {
    * @param {{ said?: string, status?: number, tries?: number, began?: number, at?: number, resets?: number | null }} [o]
    */
   const onProvider = (kind, o = {}) =>
-    worded({ what: "round 3's model call", where: "glm-5.3-flash at zai", said: o.said ?? ZAI_OUT, code: null, status: o.status ?? 429, tries: o.tries ?? 1, began: o.began ?? 0, at: o.at ?? 2_000, streamed: { thinking: 0, text: 0 }, kept: "2 finished rounds are kept", next: null, cause: { kind, provider: "zai", resets: o.resets ?? null } });
+    worded({ what: "The model call", where: "glm-5.3-flash at zai", said: o.said ?? ZAI_OUT, code: null, status: o.status ?? 429, tries: o.tries ?? 1, began: o.began ?? 0, at: o.at ?? 2_000, streamed: { thinking: 0, text: 0 }, kept: "2 finished rounds are kept", next: null, cause: { kind, provider: "zai", resets: o.resets ?? null } });
 
   /** A worker's edit, which its message sent anew would make twice: so it goes on down no row (`movesOn`). @param {ReturnType<typeof watched>} w @param {string} id */
   const edits = (w, id) => w.registry.relay(id, { type: "tool-end", id: "toolu_e", name: "edit", ok: true });
@@ -353,7 +353,7 @@ describe("the agent's sub-agents", () => {
     const { w, held, t } = agentOn();
     const { id, r } = await launched(w, t);
     held.set("zai", HELD);
-    r.finish({ status: "failed", report: "", error: "round 3's model call failed", failure: onProvider("out") });
+    r.finish({ status: "failed", report: "", error: "The model call failed", failure: onProvider("out") });
     const next = await w.run(2);
     next.attach();
     await until(() => w.registry.get(id)?.runId === next.runId, "its run on the next row");
@@ -365,7 +365,7 @@ describe("the agent's sub-agents", () => {
     t.door.close();
   });
 
-  // (fails before: yes — a team's lead read "failed (round 3's model call … failed: …)", its brief again and "(no report)",
+  // (fails before: yes — a team's lead read "failed (The model call … failed: …)", its brief again and "(no report)",
   // with no reading of the provider's words and no choices; a follow-up took a seat on zai, and so did the next launch.
   // The agent reads the same line since Teams went, the plan's p8)
   test("a sub-agent whose provider is out of its allowance, once it changed something: one line — the provider's words, not tried again, the pool's next model; its follow-up is refused, and the next launch takes zai-b", async () => {
@@ -374,7 +374,7 @@ describe("the agent's sub-agents", () => {
     assert.equal(w.registry.get(id)?.model, "zai/glm-5.3-flash", "the pool's first row");
     held.set("zai", HELD);
     edits(w, id);
-    r.finish({ status: "failed", report: "", error: "round 3's model call failed", failure: onProvider("out") });
+    r.finish({ status: "failed", report: "", error: "The model call failed", failure: onProvider("out") });
     await w.registry.settled(id);
     const [d] = t.door.inbox.take();
     assert.equal(
@@ -396,7 +396,7 @@ describe("the agent's sub-agents", () => {
     const { id, r } = await launched(w, t);
     assert.equal(w.registry.get(id)?.model, "zai/glm-5.3-flash", "this chat's model for it");
     held.set("zai", HELD);
-    r.finish({ status: "failed", report: "", error: "round 3's model call failed", failure: onProvider("out") });
+    r.finish({ status: "failed", report: "", error: "The model call failed", failure: onProvider("out") });
     await w.registry.settled(id);
     const [d] = t.door.inbox.take();
     assert.match(d.text, /You can launch its task again once this chat's models for it \(zai\/glm-5\.3-flash\) can run/);
@@ -412,7 +412,7 @@ describe("the agent's sub-agents", () => {
       const { id, r } = await launched(w, t);
       if (kind === "account") held.set("zai", "zai refuses this account or its key");
       edits(w, id);
-      r.finish({ status: "failed", report: "", error: "round 3's model call failed", failure: onProvider(kind, o) });
+      r.finish({ status: "failed", report: "", error: "The model call failed", failure: onProvider(kind, o) });
       await w.registry.settled(id);
       const [d] = t.door.inbox.take();
       t.door.close();
@@ -438,14 +438,14 @@ describe("the agent's sub-agents", () => {
     const { id, r } = await launched(w, t);
     held.set("zai", HELD);
     held.set("zai-b", HELD.replace("zai ", "zai-b "));
-    r.finish({ status: "failed", report: "", error: "round 3's model call failed", failure: onProvider("out") });
+    r.finish({ status: "failed", report: "", error: "The model call failed", failure: onProvider("out") });
     await w.registry.settled(id);
     const [d] = t.door.inbox.take();
     assert.ok(d.text.endsWith("for 15 min. You can launch its task again once a model of the pool can run (none can now); follow it up with agent once zai serves again, keeping its conversation; or leave it, and tell the developer.]"), d.text);
     await assert.rejects(t.call({ agent_id: id, prompt: "go on" }), { message: `sub-agent ${id} runs on zai/glm-5.3-flash, and ${HELD}. Launch its task again once a model of the pool can run (none can now), or follow it up once it can run.` });
     held.clear();
     const other = await launched(w, t, 2);
-    other.r.finish({ status: "failed", report: "", error: "Filament's time limit on the call cut it", failure: worded({ what: "round 2's model call", where: "glm-5.3-flash at zai", said: "Filament's time limit on the call cut it", code: null, status: null, tries: null, began: null, at: 2_000, streamed: null, kept: null, next: null }) });
+    other.r.finish({ status: "failed", report: "", error: "Filament's time limit on the call cut it", failure: worded({ what: "The model call", where: "glm-5.3-flash at zai", said: "Filament's time limit on the call cut it", code: null, status: null, tries: null, began: null, at: 2_000, streamed: null, kept: null, next: null }) });
     await w.registry.settled(other.id);
     const [o] = t.door.inbox.take();
     assert.ok(o.text.startsWith(`[Filament: your background sub-agent ${other.id} ("Fix the parser") failed`) && o.text.includes("You asked it:"), o.text);
@@ -482,7 +482,7 @@ describe("the agent's sub-agents", () => {
         const host = registry.hostOf(id);
         writeFileSync(join(String(host?.workdir), "b.txt"), "two\nthree\n");
         registry.attach(id, "run-1");
-        registry.finish(id, { status: "failed", error: "round 3's model call failed", report: "", convo: body.messages, rounds: 3, toolCalls: 2, tokensIn: 1, tokensOut: 1, spentUsd: 0, roundIds: ["run-1"], failure: onProvider("out") });
+        registry.finish(id, { status: "failed", error: "The model call failed", report: "", convo: body.messages, rounds: 3, toolCalls: 2, tokensIn: 1, tokensOut: 1, spentUsd: 0, roundIds: ["run-1"], failure: onProvider("out") });
         return { ok: true, status: 200, json: { content: [{ type: "text", text: "" }] }, id: "run-1", upstream: "zai", retryAfter: null, shouldRetry: null };
       },
     });
@@ -509,7 +509,7 @@ describe("the agent's sub-agents", () => {
     await until(() => w.registry.get(id)?.runId === r.runId, "its run to attach");
     held.set("zai", "zai refuses this account or its key");
     edits(w, id);
-    r.finish({ status: "failed", report: "", error: "round 3's model call failed", failure: onProvider("account", { said: "invalid x-api-key", status: 401 }) });
+    r.finish({ status: "failed", report: "", error: "The model call failed", failure: onProvider("account", { said: "invalid x-api-key", status: 401 }) });
     await w.registry.settled(id);
     const [d] = door.inbox.take();
     assert.equal(

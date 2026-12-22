@@ -37,7 +37,7 @@ describe("grouped command outcomes in narrow chats", { skip: chromeSkip }, () =>
       const labels = [...document.querySelectorAll(".tool-status,.tool-outcome")];
       return labels.map(e => [e.innerText, Math.round(e.getBoundingClientRect().right - bounds.right)]);
     })()`);
-    assert.deepEqual(result.map(([label]) => label), ["1 failed", "Results limited", worker ? "exit 1" : "Failed", "1 failed", "No matches", "Failed"]);
+    assert.deepEqual(result.map(([label]) => label), ["1 failed", "Results limited", worker ? "exit 1" : "Exit 1", "1 failed", "No matches", "Exit 2"]);
     assert.ok(result.every(([, over]) => over <= 0), JSON.stringify(result));
     const layout = await page(`(() => {
       const badge = [...document.querySelectorAll(".tool-status")].find(e => e.textContent === "Results limited");
@@ -48,16 +48,5 @@ describe("grouped command outcomes in narrow chats", { skip: chromeSkip }, () =>
     })()`);
     assert.ok(layout.beside, "the disclosure arrow stays beside Results limited");
     assert.ok(layout.below, "command details stay below the label");
-    const exits = await page(`[...document.querySelectorAll(".tool-secondary")].flatMap(e => {
-      const node = [...e.childNodes].find(n => n.textContent.includes("exit "));
-      if (!node) return [];
-      const text = node.firstChild || node;
-      const start = text.textContent.indexOf("exit ");
-      const range = document.createRange();
-      range.setStart(text, start);
-      range.setEnd(text, start + 6);
-      return range.getBoundingClientRect().right <= e.getBoundingClientRect().right + 1;
-    })`);
-    assert.deepEqual(exits, Array(worker ? 3 : 4).fill(true));
   });
 });

@@ -300,7 +300,7 @@ test("a picture Cursor saved beside a message rides with its words; only a pictu
 // card "No output.")
 test("a call whose result was never kept states no size on its card, and is marked so its card can say the output was not kept", () => {
   const [kept, none] = archivedStubs([{ name: "Read", input: { path: "a.js" }, result: "", resultChars: 0, isError: false }, { name: "Read", input: { path: "a.js" }, result: null, resultChars: 0, isError: false }]);
-  assert.deepEqual([factsOf(kept), factsOf(none), none.state, none.preview], ["0 chars", "", "done", ""], "an empty result is 0 chars; no result is no size, and the call still reads done");
+  assert.deepEqual([factsOf(kept, { all: true }), factsOf(none, { all: true }), none.state, none.preview], ["0 chars", "", "done", ""], "an empty result is 0 chars; no result is no size, and the call still reads done");
   assert.deepEqual([kept.noResult, none.noResult], [undefined, true]);
   const [answered, unkept, silent] = archivedStubs([{ name: "AskQuestion", input: {}, result: "Whole units", isError: false }, { name: "AskQuestion", input: {}, result: null, isError: false }, { name: "AskQuestion", input: {}, result: "", isError: false }]);
   assert.deepEqual([askAnswerWords(answered, false), askAnswerWords(unkept, false), askAnswerWords(silent, false)], ["Whole units", "The answer was not kept.", "No answer provided"], "an answer the archive holds is shown; one never kept is not called missing");

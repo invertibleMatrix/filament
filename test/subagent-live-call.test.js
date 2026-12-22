@@ -114,7 +114,7 @@ describe("a sub-agent's running model call, in its progress", () => {
     }, "the child to end");
     const [ex] = sa.exchanges;
     assert.equal(sa.status, "failed");
-    assert.deepEqual([ex.failure?.what, ex.failure?.status], ["round 1's model call", 400]);
-    assert.equal(ex.error, "round 1's model call to m-1 at m failed: messages: a bad block (HTTP 400).");
+    assert.deepEqual([ex.failure?.what, ex.failure?.status], ["The model call", 400]);
+    assert.equal(ex.error, "The model call to m-1 at m failed: messages: a bad block (HTTP 400).");
   });
 });

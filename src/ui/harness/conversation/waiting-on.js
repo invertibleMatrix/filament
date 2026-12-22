@@ -8,12 +8,12 @@
 // the line says their next message tells the agent.
 import { h as pageH } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
-import { commandShort, ranWords } from "../lib/commands.js";
+import { commandName, ranWords } from "../lib/commands.js";
 import { comeBackClock } from "../lib/come-back.js";
 
 /**
  * What the chat waits on now.
- * @typedef {{ commands: { id: string, command: string, startedAt: number }[], agents: number,
+ * @typedef {{ commands: { id: string, command: string, startedAt: number, said?: string }[], agents: number,
  *   comeBack: import("../lib/come-back.js").ComeBack | null, stopped: boolean }} WaitingOn
  */
 
@@ -24,7 +24,7 @@ const counted = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
  * Whether the line stands, and what it waits on: the chat's newest turn has ended (none runs, none asks, no compaction)
  * and its own agent's commands run in the background, its agents are at work, or its come-back is set. A command a
  * sub-agent started is that agent's work, counted with it; the coding agent's own tasks wake nothing of Filament's.
- * @param {{ phase: string, compacting: boolean, commands: readonly { id: string, command: string, startedAt: number, agent: string | null }[],
+ * @param {{ phase: string, compacting: boolean, commands: readonly { id: string, command: string, startedAt: number, agent: string | null, said?: string }[],
  *   agents: number, comeBack: import("../lib/come-back.js").ComeBack | null, stopped: boolean }} s
  *   `phase`: the turn's (lib/overview.js `turnNow`); `stopped`: the person stopped the newest turn
  * @returns {WaitingOn | null}
@@ -32,7 +32,7 @@ const counted = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export function waitingOn(s) {
   if (s.phase !== "ended" && s.phase !== "failed") return null;
   if (s.compacting) return null;
-  const commands = s.commands.filter((c) => !c.agent).map((c) => ({ id: c.id, command: c.command, startedAt: c.startedAt }));
+  const commands = s.commands.filter((c) => !c.agent).map((c) => ({ id: c.id, command: c.command, startedAt: c.startedAt, ...(c.said ? { said: c.said } : {}) }));
   if (!commands.length && !s.agents && !s.comeBack) return null;
   return { commands, agents: s.agents, comeBack: s.comeBack, stopped: s.stopped };
 }
@@ -48,7 +48,7 @@ export function waitingOnWords(w, now) {
   const oldest = c.length ? Math.min(...c.map((x) => x.startedAt)) : now;
   const ran = ranWords(now - oldest);
   const runs = [
-    c.length === 1 ? `${commandShort(c[0].command)} · ${ran}` : c.length ? `${counted(c.length, "command")} · the oldest ${ran}` : "",
+    c.length === 1 ? `${commandName(c[0])} · ${ran}` : c.length ? `${counted(c.length, "command")} · the oldest ${ran}` : "",
     w.agents ? `${counted(w.agents, "agent")} at work` : "",
   ].filter(Boolean);
   const many = c.length + w.agents > 1;

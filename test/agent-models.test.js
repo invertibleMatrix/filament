@@ -101,7 +101,7 @@ function scripted({ privateReports, rules = null, models, pool = [{ model: "m-su
         registry.relay(id, { type: "tool-end", id: `toolu_${i}`, ok: true, ...c });
       }
       if (how === "out" || how === "busy" || how === "gave") {
-        const failure = { what: "round 1's model call", where: model, said: how !== "busy" && how !== "gave" ? "Insufficient balance" : "The engine is overloaded", code: null, status: how !== "busy" && how !== "gave" ? 402 : 529, tries: how === "busy" ? 3 : null, began: null, at: Date.now(), streamed: null, kept: null, next: null, cause: { kind: how === "gave" || how === "busy" ? "busy" : "out", provider: "zai", resets: null } };
+        const failure = { what: "The model call", where: model, said: how !== "busy" && how !== "gave" ? "Insufficient balance" : "The engine is overloaded", code: null, status: how !== "busy" && how !== "gave" ? 402 : 529, tries: how === "busy" ? 3 : null, began: null, at: Date.now(), streamed: null, kept: null, next: null, cause: { kind: how === "gave" || how === "busy" ? "busy" : "out", provider: "zai", resets: null } };
         const start = how === "gave" ? [{ role: "user", content: [{ type: "text", text: `SEED from ${model}` }] }] : null;
         registry.finish(id, { status: "failed", error: failure.said, report: "", convo: start || body.messages, rounds: 1, toolCalls: 0, tokensIn: 0, tokensOut: 0, spentUsd: 0, roundIds: [runId], failure, ...(start ? { start } : {}) });
         return { ok: true, status: 200, json: { content: [] }, id: runId, upstream: model, retryAfter: null, shouldRetry: null };

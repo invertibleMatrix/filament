@@ -201,7 +201,7 @@ describe("read shows an image", () => {
     assert.equal(readFacts({ preview: `${shown}\n[the image was not sent: the provider refused the request with it: "no"]`, chars: 99 }), "PNG image, 2 KB");
     writeFileSync(join(root, "card.txt"), "a\nb\n");
     const text = String(await runHand("read", { path: "card.txt" }, { root }));
-    assert.equal(readFacts({ preview: text, chars: text.length }), `2 lines · ${text.length} chars`);
+    assert.equal(readFacts({ preview: text, chars: text.length }), "2 lines");
     assert.equal(readFacts({ preview: "     1\t[x: a PNG image, 2 KB.]" }), "1 line", "a text file that says so is still text");
     assert.equal(readFacts({}), "");
   });

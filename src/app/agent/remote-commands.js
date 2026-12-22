@@ -246,10 +246,10 @@ export function createRemoteCommands({ machines, wait = (ms) => new Promise((r) 
      * machine takes it (its /state's `takes` names `exec-mode`); a Filament there from before is sent none.
      * @param {{ machine: string, cwd?: string | null, command: string }} input
      * @param {{ folder: string, owner: import("../../adapters/tools/hands.js").ShellOwner, ask: AskHere, rule?: string | null, signal?: AbortSignal | null,
-     *   onEnd?: ((end: import("../../adapters/tools/hands.js").ShellNow) => void) | null, log?: boolean, early?: boolean, mode?: string | null }} o
+     *   onEnd?: ((end: import("../../adapters/tools/hands.js").ShellNow) => void) | null, log?: boolean, early?: boolean, mode?: string | null, purpose?: string }} o
      * @returns {Promise<{ id: string, s: any, waits: () => boolean }>}
      */
-    async start(input, { folder, owner, ask, rule = null, signal = null, onEnd = null, log = false, early = false, mode: chatMode = null }) {
+    async start(input, { folder, owner, ask, rule = null, signal = null, onEnd = null, log = false, early = false, mode: chatMode = null, purpose = "" }) {
       if (!machines) throw new Error("this Filament keeps no machines");
       const command = String(input.command ?? "");
       if (command.trim().length > JUDGED_COMMAND_CHARS) throw new Error(tooLong(command.trim().length));
@@ -307,7 +307,7 @@ export function createRemoteCommands({ machines, wait = (ms) => new Promise((r) 
       const keep = () => {
         if (settled && !shell) return;
         if (!shell) {
-          shell = keepRemoteShell({ command, cwd, owner, machine: name, stop, onEnd, log });
+          shell = keepRemoteShell({ command, cwd, owner, machine: name, stop, onEnd, log, purpose });
           for (const x of held.take()) shell.said(x.stream, x.text);
         }
         if (!settled) {

@@ -804,6 +804,47 @@ function memoryCard(n, input) {
   };
 }
 
+/** A call's own sentence of what it is for (Claude Code's Bash, Filament's background_command), as its card's `said`. @param {any} input */
+const purposeOf = (input) => {
+  const said = typeof input?.description === "string" ? one(redactSecrets(input.description.replace(/\s+/g, " "))) : "";
+  return said ? { said } : {};
+};
+
+/** What a browser call did, as its card's title. */
+const BROWSER_TITLES = new Map([["navigate", "Open a page"], ["back", "Go back"], ["forward", "Go forward"], ["reload", "Reload the page"], ["snapshot", "Look at the page"], ["screenshot", "Take a picture of the page"], ["text", "Read the page"], ["console", "Read the page's console"], ["network", "Read the page's network calls"], ["click", "Click"], ["hover", "Point at"], ["type", "Type"], ["press", "Press"], ["select", "Choose"], ["scroll", "Scroll the page"], ["evaluate", "Run a script in the page"], ["wait", "Wait for the page"], ["tabs", "Browser tabs"], ["resize", "Resize the page"], ["guide", "Read the browser guide"]]);
+/** @param {any} i */
+const browserPlain = (i) => {
+  const action = String(i.action ?? "");
+  if (action === "batch") return ["Work in the page", `${Array.isArray(i.steps) ? i.steps.length : 0} steps`];
+  return [BROWSER_TITLES.get(action) || "Use the browser", i.url ?? i.text ?? i.key ?? i.value ?? (action === "evaluate" ? i.expression : action === "tabs" ? i.op : action === "resize" ? i.size : "")];
+};
+/**
+ * The tools of Filament's and of the coding agents' that no kind covers, each call in plain words: what it does, and what
+ * it does it to. A tool not here keeps its own name.
+ * @type {Record<string, (i: any) => any[]>}
+ */
+const PLAIN = {
+  background_command: (i) => (i.stop === true ? ["Stop a background command", i.id] : i.id ? ["Check a background command", i.id] : ["List background commands"]),
+  wait: () => ["Wait for reports"],
+  browser: browserPlain,
+  filament_recall: (i) => ["Look back in this chat", i.turn != null ? `turn ${i.turn}` : i.result],
+  Monitor: (i) => ["Watch", i.description ?? i.command],
+  TaskOutput: (i) => ["Read a background task's output", i.task_id ?? i.bash_id],
+  BashOutput: (i) => ["Read a background task's output", i.bash_id],
+  TaskStop: (i) => ["Stop a background task", i.task_id ?? i.shell_id],
+  KillShell: (i) => ["Stop a background task", i.shell_id],
+  NotebookEdit: (i) => ["Edit a notebook", i.notebook_path],
+  SendMessage: (i) => ["Send a message", i.to ? `to ${i.to}` : ""],
+  ListAgents: () => ["List agents"],
+  EnterPlanMode: () => ["Start planning"],
+  EnterWorktree: (i) => ["Work in a worktree", i.name ?? i.path],
+  ExitWorktree: () => ["Leave the worktree"],
+  Workflow: (i) => ["Run a workflow", i.name],
+  ListMcpResourcesTool: (i) => ["List a server's resources", i.server],
+  ReadMcpResourceTool: (i) => ["Read a server's resource", i.uri],
+  PushNotification: (i) => ["Send a notification", i.message],
+};
+
 /** How long, in a card's words: "1 min", "15 min", "1 h", "1 h 5 min" — as the come-back's answer says it. @param {number} s */
 const spanWords = (s) => {
   const m = Math.max(1, Math.round(s / 60));
@@ -841,9 +882,10 @@ const lspCard = (input) => {
  * One tool call's card (D8), in any vocabulary: `{ kind, title, subject }`. The title is the running verb the row
  * shows, the subject the target it names. A call the table does not know (MCP, an unknown tool) is `mcp`/`other`
  * with the tool's own name as its subject — named, never guessed. A memory tool's card also keeps its words whole
- * (`whole`) and the rest of its input (`given`), which its pill shows opened (`memoryCard`).
+ * (`whole`) and the rest of its input (`given`), which its pill shows opened (`memoryCard`); a command's keeps what its
+ * agent said it is for (`said`).
  * @param {string} name @param {any} input
- * @returns {{ kind: string, title: string, subject: string, whole?: string, given?: string }}
+ * @returns {{ kind: string, title: string, subject: string, said?: string, whole?: string, given?: string }}
  */
 export function cardOf(name, input) {
   // A coding agent calls Filament's own tools by their MCP names: each cards as Filament's tool, as a running turn's call
@@ -873,6 +915,13 @@ export function cardOf(name, input) {
     const picked = /^select:/i.test(query) ? query.slice("select:".length).split(",").map((t) => t.trim().replace(/^mcp__filament__/, "")).filter(Boolean) : null;
     return picked ? { kind: "other", title: "Load tools", subject: picked.join(", ") } : { kind: "other", title: "Look for tools", subject: query };
   }
+  const given = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+  if (n === "background_command" && typeof given.command === "string")
+    return { kind: "background", title: "Run in background", subject: one(commandLabel(given.command)), ...purposeOf(given) };
+  if (Object.hasOwn(PLAIN, n)) {
+    const [title, subject = ""] = PLAIN[n](given);
+    return { kind: "other", title, subject: one(redactSecrets(String(subject ?? ""))) };
+  }
   const kind = kindOfName(n) || (PLAN_STEP_NAMES.has(n) ? "todo" : null) || desktopVisualKind(n, input);
   if (kind === "memory") return memoryCard(n, input);
   if (!kind) return { kind: /^mcp__/.test(n) ? "mcp" : "other", title: n || "tool", subject: n || "" };
@@ -894,6 +943,7 @@ export function cardOf(name, input) {
         kind: "shell",
         title: { bash_background: "Run in background", bash_output: "Read output", bash_kill: "Stop" }[n] || (kind === "shell-background" ? "Run in background" : "Run"),
         subject: one(f.command != null ? commandLabel(f.command) : f.id),
+        ...purposeOf(input),
       };
     case "search":
       return { kind: "search", title: "Search", subject: one(f.pattern) };

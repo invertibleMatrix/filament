@@ -215,7 +215,7 @@ describe("filament chats, against a running Filament", () => {
     assert.equal(plain.code, EXIT.ok, plain.text);
     assert.match(plain.text, /Turn 1.*1 file/);
     assert.match(plain.text, /mine\.txt/);
-    assert.match(plain.text, /unclear.*shared\.txt/i);
+    assert.match(plain.text, /Changed while a command ran.*shared\.txt/);
     const json = await run([...command, "1", "--json"]);
     assert.equal(json.code, EXIT.ok, json.text);
     const got = JSON.parse(json.out.join("\n"));

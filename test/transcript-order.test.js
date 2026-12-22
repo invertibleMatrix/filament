@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { alignEvents, foldSplit, boxSteers, steerWords } from "../src/ui/harness/lib/labels.js";
+import { alignEvents, foldSplit, boxSteers, heardRounds, steerWords } from "../src/ui/harness/lib/labels.js";
 
 test("a steer the loop read is anchored at the round whose results carried it", () => {
   const al = alignEvents([
@@ -138,6 +138,10 @@ test("the steer box: while the turn runs only what still waits; once settled, ev
   const steers = [{ id: "a", read: true }, { id: "b", read: false }];
   assert.deepEqual(boxSteers(steers, true).map((s) => s.id), ["b"], "read ones are in the flow, not at the bottom");
   assert.deepEqual(boxSteers(steers, false).map((s) => s.id), ["a", "b"], "a settled turn keeps them in view between the work and the reply");
+  // (fails before: yes — a stopped turn said it three times: its fold's header, a Stop bubble, and Stopped under it)
+  const stopped = [...steers, { id: "c", kind: "stop", read: true }, { id: "d", kind: "stop", read: false }];
+  assert.deepEqual(boxSteers(stopped, false).map((s) => s.id), ["a", "b", "d"], "the stop it took is the fold's header's to say; one that came too late says so");
+  assert.deepEqual([...heardRounds(new Map([[1, { steers: [{ id: "c", kind: "stop", read: true, readAt: 5 }] }]]))], [], "and splits no work");
 });
 
 test("the files-changed summary stays outside the fold once the turn settles, after the reply", () => {
@@ -155,7 +159,7 @@ test("the files-changed summary stays outside the fold once the turn settles, af
 test("the timeline adds the summary only when the turn has settled, anchors read steers while live, and re-places the cards at the end", () => {
   const src = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
   assert.match(src, /kind: "files"/, "the summary is its own segment kind");
-  assert.match(src, /if \(!live && \(snaps\.length \|\| files\.length\)\)/, "no summary while the turn streams");
+  assert.match(src, /if \(!live && \(files\.length \|\| \(snapped && turn\.runId\)\)\)/, "no summary while the turn streams");
   assert.match(src, /boxSteers\(\/\*\* @type \{any\[\]\} \*\/ \(turn\.steers\), live, turn\.steerMove\)/, "the bottom box holds pending messages while live and shows the transfer receipt");
   const from = src.indexOf("async finish(live, status)");
   const fin = src.slice(from, src.indexOf("enrich(); // the reply's last fence", from));

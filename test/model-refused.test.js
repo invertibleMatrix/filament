@@ -83,7 +83,7 @@ test("the loop's round asks once: its failure says the provider's words and that
   let n = 0;
   const out = await runAgentTurn(args({ call: async () => (++n, tried), onEvent: (e) => events.push(e) }));
   assert.deepEqual([n, out.status, events.filter((e) => e.type === "turn-state" && e.to === "waiting").length], [1, "failed", 0]);
-  assert.equal(out.error, `round 1's model call to glm-5.3-flashx at zai failed: ${ZAI_MODEL} (HTTP 429). Not tried again: zai says this account may not use this model.`);
+  assert.equal(out.error, `The model call to glm-5.3-flashx at zai failed: ${ZAI_MODEL} (HTTP 429). Not tried again: zai says this account may not use this model.`);
   assert.deepEqual(out.failure?.cause, { kind: "model", provider: "zai", resets: null });
   assert.ok(out.notes.includes(`agent: round 1 failed (zai: model, not tried again — ${ZAI_MODEL})`), out.notes.join("\n"));
 });
@@ -162,8 +162,8 @@ test("a sub-agent that stops on a model its provider refuses: the agent reads th
   const w = watched({ sub: { pool: [{ model: "zai/glm-5.3-flashx", seats: 2 }] } });
   const t = turnOf(w);
   const { id, r } = await launched(w, t);
-  const failure = worded({ what: "round 3's model call", where: "glm-5.3-flashx at zai", said: ZAI_MODEL, code: null, status: 429, tries: 1, began: 0, at: 2_000, streamed: { thinking: 0, text: 0 }, kept: "2 finished rounds are kept", next: null, cause: { kind: "model", provider: "zai", resets: null } });
-  r.finish({ status: "failed", report: "", error: "round 3's model call failed", failure });
+  const failure = worded({ what: "The model call", where: "glm-5.3-flashx at zai", said: ZAI_MODEL, code: null, status: 429, tries: 1, began: 0, at: 2_000, streamed: { thinking: 0, text: 0 }, kept: "2 finished rounds are kept", next: null, cause: { kind: "model", provider: "zai", resets: null } });
+  r.finish({ status: "failed", report: "", error: "The model call failed", failure });
   await w.registry.settled(id);
   const [d] = t.door.inbox.take();
   assert.equal(

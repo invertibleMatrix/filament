@@ -1545,7 +1545,7 @@ guess:
 
 A Codex search may exit with code 1 when it found nothing (**No matches**) or when PowerShell
 stopped after the requested number of results (**Results limited**). Check the exit code and output
-on the card. A broken search or an unclear result still shows **Failed**. For a single file,
+on the card. A broken search or an unclear result shows its exit code in red (**Exit 2**). For a single file,
 `rg -m 4 pattern file` limits matches directly.
 
 Use `filament chats tools <id> [turn] --json` to inspect a saved turn without sending another message.
@@ -3674,7 +3674,7 @@ opens its chat with its thread in a tile beside it (over the chat where the wind
 failure brings it back. When your agent runs a helper, it receives any failure and can follow up. The failure stays
 on the helper’s card in the conversation and scrolls with it. Any agent's line under a chat in Now opens the same way: its chat, the thread beside it. One stopped by you, by your agent or at a budget needs nothing of you,
 nor does one that started by itself; a graph task is its graph's. **Working**: each chat whose agent runs, with its round and
-what it does now ("round 75 · running npm test"), and what works for a chat shows under it, a line each under its row in the order they started: the agents your
+what it does now ("running npm test · step 75"), and what works for a chat shows under it, a line each under its row in the order they started: the agents your
 agent started (*Explorer · Find every caller of login()*), and those you started yourself — marked **yours**. A chat whose turn is over
 while they work on stays here, *finished · 2 agents at work* — or, where its agent waits for its own agents or
 commands to wake it, *waiting for 2 agents*, its age counted from the turn that began its work (see *A chat's time in
@@ -5539,7 +5539,7 @@ it appears, in every chat.
 
 **Seeing what runs.** While an agent's background command runs — `bash_background`, `background_command`, a
 sub-agent's — the chat's status capsule says so ("Working · 1 command"), even after the turn ended, and its popover's
-**Commands** lists each: the command, how long it has run, who started it and where where that is not the chat's own
+**Commands** lists each: what its agent said it does (else the command; the whole command on hover), how long it has run, who started it and where where that is not the chat's own
 agent and folder, its newest line of output (read again every 2 seconds while the popover is open), and, where all of
 its output goes to a file, **Copy its output's path**. **Stop** asks first, then stops it with everything it started;
 the agent is told you stopped it with its next turn, and is not woken for it. In the left bar's Now, a chat whose turn
@@ -6670,8 +6670,9 @@ but its screenshots are files in the temp folder, outside the project, which the
   safely undo that file change. In a set of worktrees, a conflict stops the whole file restore. While a helper of the
   chat still works in its folder, the files and their Undo wait for it; the conversation alone can go back.
   Calls of one kind in a row fold
-  into one row (Explore, Changes, Terminal), and so do calls of mixed kinds, in words: "Read 3 files and ran 2
-  commands". A call joins its row as it starts, and the rows you watch only grow: a call that joins never reshuffles
+  into one row (Explore, Changes, Terminal) that names its files, and so do calls of mixed kinds, in words: "Read 3
+  files and ran 2 commands". A command goes by the sentence its agent gave with it (*Run the parser's tests*), the
+  command itself in grey after it, and one that failed says its exit code in red (*Exit 1*). A call joins its row as it starts, and the rows you watch only grow: a call that joins never reshuffles
   the rows above it, and the turn's end lays none of them out anew. Once the call has run a moment, the folded row
   reads as that call's own (its seconds, Run in background) with how many more calls it holds, "+2"; a quick call
   never swaps the row's words, and opened, the row keeps saying what they all did over each call. Once it ends the row
@@ -6778,7 +6779,7 @@ but its screenshots are files in the temp folder, outside the project, which the
   open** — a row each that opens its thread —, the changes and the terminals,
   with **Open Agents** at its foot. **Appearance › Chat
   status** can float the status over the chat instead; the capsule then stays away.
-- **The live line** stands under the running turn and says what it does now: *Working · acting · step 75 · 17m 23s*,
+- **The live line** stands under the running turn and says what it does now: *Working · running 2 tool calls · 17m 23s*,
   the one place the turn's clock ticks,
   and for a coding agent *· the turn reached Claude Code 17m ago* once its run says your message got there; before
   that, the step it is on ("starting Claude Code"). It turns orange, *Waiting · for your answer*, while the turn asks
@@ -7824,7 +7825,7 @@ task graph's, and a coding agent's own. Each agent is a **thread**.
   (*Mapping the parser*), its words whole a press away; it says no time, which its run's log never kept (the chat's own
   thoughts say how long they took). Each command it ran ends in how it went:
   a green ✓ with what it returned (*✓ 134 chars*), a red ✗ with its exit code (*✗ exit 1*), as its runner reported them;
-  a call Filament refused wears a red *Refused*, as a failure does (the chat keeps the exit code in its quiet words, and
+  a call Filament refused wears a red *Refused*, as a failure does (the chat says *Exit 1* in red at the row's end, and
   Refused in gray). A note Filament sent into its run (why it refused a call, a command that failed 3 times) is a card
   of one line beside a shield: the note's first sentence, cut where the card ends, with **What it was told** opening its
   words whole (a note of one sentence reads whole and opens nothing). Under it and under each message into its run,
@@ -7959,7 +7960,8 @@ question, or the × takes the line away. The command center has **Catch me up…
 question, and in any chat Filament runs it is `/subagent start=catchup`.
 
 A sub-agent's row in the conversation is a button: press it, and the agent's thread opens on the right, beside the
-chat, as it does from the left bar — what it was told, its work as it goes and its answer. The row itself says who it
+chat, as it does from the left bar — what it was told, its work as it goes and its answer. Its tab there goes by its
+task (*Map the parser*), so several reviewers side by side can be told apart. The row itself says who it
 is, how many calls it made and how it stands. **Open** on a saved agent's card, and on the lines that say an agent
 started or ended, opens the same thread. A coding agent's own agent opens there too, for as long as its turn's record
 is kept; once that record is gone, the thread says so. Nothing opens over the page. A row keeps its true state once its

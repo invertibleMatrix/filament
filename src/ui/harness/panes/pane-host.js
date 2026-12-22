@@ -77,7 +77,7 @@ const FRAME_PAD = 8;
  * @param {{ panes: Pane[], room: () => { row: number, win: number, height: number, full?: boolean }, paint: (look: Look) => void,
  *   dragging?: (on: boolean) => void, onChange?: () => void,
  *   artifact?: { onTell: (text: string) => void, onAsk: (text: string) => void, onFull: (name: string) => void },
- *   thread?: { render: (body: HTMLElement, id: string, head: HTMLElement) => () => void, label: (id: string) => { label: string, icon: string } | null },
+ *   thread?: { render: (body: HTMLElement, id: string, head: HTMLElement) => () => void, label: (id: string) => { label: string, title: string, icon: string } | null },
  *   onClosed?: (id: string) => void, only?: string, pop?: PopOut | null, elsewhere?: (id: string) => void,
  *   top?: { show: (id: string) => void, moved: () => void }, onInsert?: (text: string) => void,
  *   openFile?: ((f: { path: string, cwd: string }) => Promise<boolean>) | null }} cb
@@ -245,7 +245,7 @@ export function createPaneHost(host, cb) {
     const thread = parseThreadTabId(id);
     if (thread) {
       const known = cb.thread?.label(thread) || null;
-      return { id, label: known?.label || "Agent", title: `${known?.label || "Agent"}'s thread`, icon: known?.icon || "bot", tone: "var(--color-sys-indigo)", file: null, artifact: null, thread, pane: null };
+      return { id, label: known?.label || "Agent", title: known?.title || "An agent's thread", icon: known?.icon || "bot", tone: "var(--color-sys-indigo)", file: null, artifact: null, thread, pane: null };
     }
     const pane = paneOf(id);
     return pane ? { id, label: pane.label, title: pane.label, icon: pane.icon, tone: pane.tone || "var(--color-sys-gray)", file: null, artifact: null, thread: null, pane } : null;

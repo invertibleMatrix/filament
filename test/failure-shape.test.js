@@ -23,26 +23,26 @@ test("saidOf: a network code anywhere in an error's causes, in plain words; Fila
 
 test("failureLine: what failed and where, its tries and time, its words with their code and status, what had streamed and what is kept", () => {
   /** @type {import("../src/core/failure.js").Failure} */
-  const cut = { what: "round 2's model call", where: "glm-5.3-flash at zai", said: "the connection was reset", code: "ECONNRESET", status: null, tries: null, began: 0, at: 600_000, streamed: { thinking: 44_000, text: 0 }, kept: keptRounds(2), next: null };
-  assert.equal(failureLine(cut), "round 2's model call to glm-5.3-flash at zai failed after 10 min: the connection was reset (ECONNRESET). It had streamed about 11,000 tokens of thinking. 1 finished round is kept.");
+  const cut = { what: "The model call", where: "glm-5.3-flash at zai", said: "the connection was reset", code: "ECONNRESET", status: null, tries: null, began: 0, at: 600_000, streamed: { thinking: 44_000, text: 0 }, kept: keptRounds(2), next: null };
+  assert.equal(failureLine(cut), "The model call to glm-5.3-flash at zai failed after 10 min: the connection was reset (ECONNRESET). It had streamed about 11,000 tokens of thinking. 1 finished round is kept.");
   // A quick failure says no time, a first round keeps nothing, and nothing streamed is not said.
-  assert.equal(failureLine({ ...cut, what: "round 1's model call", said: "Overloaded", code: null, status: 529, tries: 10, at: 3_000, streamed: { thinking: 0, text: 0 }, kept: keptRounds(1) }), "round 1's model call to glm-5.3-flash at zai failed after 10 tries: Overloaded (HTTP 529).");
+  assert.equal(failureLine({ ...cut, what: "The model call", said: "Overloaded", code: null, status: 529, tries: 10, at: 3_000, streamed: { thinking: 0, text: 0 }, kept: keptRounds(1) }), "The model call to glm-5.3-flash at zai failed after 10 tries: Overloaded (HTTP 529).");
   // A status the words already say is not said twice; what happens next closes the line.
-  assert.equal(failureLine({ ...cut, said: "HTTP 502", code: null, status: 502, began: null, streamed: null, kept: null, next: "retrying in 20 s" }), "round 2's model call to glm-5.3-flash at zai failed: HTTP 502. Retrying in 20 s.");
+  assert.equal(failureLine({ ...cut, said: "HTTP 502", code: null, status: 502, began: null, streamed: null, kept: null, next: "retrying in 20 s" }), "The model call to glm-5.3-flash at zai failed: HTTP 502. Retrying in 20 s.");
   assert.equal(keptRounds(4), "3 finished rounds are kept");
   // A code the words already say is not said twice.
-  assert.equal(failureLine({ ...cut, said: "spawn EACCES", code: "EACCES", began: null, streamed: null, kept: null }), "round 2's model call to glm-5.3-flash at zai failed: spawn EACCES.");
+  assert.equal(failureLine({ ...cut, said: "spawn EACCES", code: "EACCES", began: null, streamed: null, kept: null }), "The model call to glm-5.3-flash at zai failed: spawn EACCES.");
 });
 
 // (fails before: yes — a status or code counted as said wherever its characters stood in the words, so a limit whose
 // reset time's digits held "429" ("usage limit reached|1796263429") lost its "(HTTP 429)", one run in about a thousand)
 test("failureLine: a status or code is said in the words only where it stands alone, never inside a longer number or name", () => {
   /** @type {import("../src/core/failure.js").Failure} */
-  const f = { what: "round 3's model call", where: "m/m-1", said: "Claude AI usage limit reached|1796263429", code: null, status: 429, tries: null, began: null, at: 0, streamed: null, kept: null, next: null };
-  assert.equal(failureLine(f), "round 3's model call to m/m-1 failed: Claude AI usage limit reached|1796263429 (HTTP 429).");
-  assert.equal(failureLine({ ...f, said: "rate limited: 429 Too Many Requests" }), "round 3's model call to m/m-1 failed: rate limited: 429 Too Many Requests.");
-  assert.equal(failureLine({ ...f, said: "upstream said ECONNRESETTING", code: "ECONNRESET", status: null }), "round 3's model call to m/m-1 failed: upstream said ECONNRESETTING (ECONNRESET).");
-  assert.equal(failureLine({ ...f, said: "read ECONNRESET", code: "ECONNRESET", status: null }), "round 3's model call to m/m-1 failed: read ECONNRESET.");
+  const f = { what: "The model call", where: "m/m-1", said: "Claude AI usage limit reached|1796263429", code: null, status: 429, tries: null, began: null, at: 0, streamed: null, kept: null, next: null };
+  assert.equal(failureLine(f), "The model call to m/m-1 failed: Claude AI usage limit reached|1796263429 (HTTP 429).");
+  assert.equal(failureLine({ ...f, said: "rate limited: 429 Too Many Requests" }), "The model call to m/m-1 failed: rate limited: 429 Too Many Requests.");
+  assert.equal(failureLine({ ...f, said: "upstream said ECONNRESETTING", code: "ECONNRESET", status: null }), "The model call to m/m-1 failed: upstream said ECONNRESETTING (ECONNRESET).");
+  assert.equal(failureLine({ ...f, said: "read ECONNRESET", code: "ECONNRESET", status: null }), "The model call to m/m-1 failed: read ECONNRESET.");
 });
 
 const reply = (/** @type {any[]} */ content) => ({ ok: true, status: 200, json: { content, stop_reason: content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn", usage: { input_tokens: 10, output_tokens: 5 } }, id: null, upstream: "zai", retryAfter: null });
@@ -85,10 +85,10 @@ test("a round's call that throws fails the turn in one shape, keeping the rounds
     },
   }));
   assert.equal(out.status, "failed");
-  assert.equal(out.error, "round 2's model call to m failed: the connection was reset (ECONNRESET). It had streamed about 100 tokens of thinking. 1 finished round is kept.");
+  assert.equal(out.error, "The model call to m failed: the connection was reset (ECONNRESET). It had streamed about 100 tokens of thinking. 1 finished round is kept.");
   assert.deepEqual(out.work.map((m) => m.role), ["assistant", "user"], "round 1's call and its result are the turn's work");
   assert.equal(out.work[1].content[0].tool_use_id, "t1");
-  assert.deepEqual([out.failure?.what, out.failure?.code, out.failure?.streamed, out.totals.rounds], ["round 2's model call", "ECONNRESET", { thinking: 400, text: 0 }, 2]);
+  assert.deepEqual([out.failure?.what, out.failure?.code, out.failure?.streamed, out.totals.rounds], ["The model call", "ECONNRESET", { thinking: 400, text: 0 }, 2]);
 });
 
 // (fails before: yes — any throw in the loop's own code lost the turn's work the same way)
@@ -131,7 +131,7 @@ test("a provider's error answer names the model and where it was served, once", 
     model: "zai/glm-5.3",
     call: async () => ({ ok: false, status: 400, json: { type: "error", error: { type: "invalid_request_error", message: "bad block" } }, id: null, upstream: "zai", retryAfter: null }),
   }));
-  assert.match(String(out.error), /^round 1's model call to zai\/glm-5\.3 failed: /);
+  assert.match(String(out.error), /^The model call to zai\/glm-5\.3 failed: /);
 });
 
 // (fails before: yes — a call cut mid-stream was recorded with no counts at all, so a stuck call and a working one
@@ -160,13 +160,13 @@ const work = [{ role: "assistant", content: [readA] }, { role: "user", content: 
 
 // (fails before: yes — a turn that failed in this Filament was left out of the history whatever it had done)
 test("the history: a turn that failed after doing work rides with its work, what it said and why it failed as its reply; one that did nothing drops out", () => {
-  const failed = { at: 40_000, cause: "round 2's model call to m failed: the connection was reset (ECONNRESET). 1 finished round is kept.", text: "Reading a.txt first." };
+  const failed = { at: 40_000, cause: "The model call to m failed: the connection was reset (ECONNRESET). 1 finished round is kept.", text: "Reading a.txt first." };
   const { text, ...unsaid } = failed;
   const got = modelTurnsOf([turn(1), turn(2, { final: null, work, meta: { failed } }), turn(3, { final: null, meta: { failed: unsaid } }), turn(4), turn(5, { final: null, meta: { failed } })], 20_000);
   assert.deepEqual(got.map((t) => t.n), [1, 2, 4, 5], "the failed turn with work rides; the one with neither work nor words drops out");
   assert.deepEqual(got[3].final, { role: "assistant", content: failedLine({ ...unsaid, text }) }, "one that only spoke keeps its words");
   assert.deepEqual(got[1].final, { role: "assistant", content: failedLine(failed) });
-  assert.equal(failedLine(failed), "Reading a.txt first.\n\n[this turn failed: round 2's model call to m failed: the connection was reset (ECONNRESET). 1 finished round is kept.]");
+  assert.equal(failedLine(failed), "Reading a.txt first.\n\n[this turn failed: The model call to m failed: the connection was reset (ECONNRESET). 1 finished round is kept.]");
   assert.deepEqual(got[1].work, work, "its work as it ran");
   // Begun before this Filament started, it failed rather than being cut off: its own words, not the cut-off line.
   const [before] = modelTurnsOf([turn(5, { startedAt: 1_000, final: null, work, meta: { failed } })], 20_000);

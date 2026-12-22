@@ -683,7 +683,9 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     // An MCP call's name says its tool and its server, Filament's own too; an agent's title for one only restates them
     // (Claude's is the name, Gemini CLI's and Qoder's "<tool> (<server> MCP Server)"), so its card is the loop's.
     const viaMcp = ownName(c).startsWith("mcp__");
-    if (!viaMcp && (!card.subject || card.subject === name)) {
+    // One whose card says it all in its title (List agents) has no subject for the agent's title to fill.
+    const titled = !word && card.kind === "other" && card.title !== name;
+    if (!viaMcp && !titled && (!card.subject || card.subject === name)) {
       const said = title.toLowerCase().startsWith(`${card.title.toLowerCase()} `) ? title.slice(card.title.length + 1) : title;
       const address = card.kind === "web" ? /https?:\/\/\S+/.exec(said)?.[0] || "" : "";
       card = { ...card, subject: where ? String(where) : path ? squash(said || card.subject) : oneLine(address || said || card.subject) };

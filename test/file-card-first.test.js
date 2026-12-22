@@ -189,7 +189,7 @@ test("a command alone cannot offer Undo for files that may be another chat's", a
   host.answers.set("unclaimed", answer);
   const card = await opened("unclaimed");
   assert.equal(card.hidden, false);
-  assert.match(seen(card).label, /2 files.*unclear/i);
+  assert.match(seen(card).label, /2 files changed while commands ran/);
   assert.equal(seen(card).rows, 0);
   assert.equal(card.querySelector(".file-undo").hidden, true);
   assert.match(card.textContent, /another chat/);

@@ -174,7 +174,7 @@ describe("the live fold names the call running now (AC1-6)", () => {
     assert.equal(callWords(call("edit", { path: "src/app.js", edits: [] }, "running")), "editing src/app.js");
     assert.equal(callWords(call("web_search", { query: "acp spec" }, "running")), "searching the web for acp spec");
     assert.equal(callWords(call("agent", { description: "explore the repo", prompt: "go" }, "running")), "an agent works on “explore the repo”");
-    assert.equal(callWords(call("mcp__github__search_issues", { q: "x" }, "running")), "using github: search_issues");
+    assert.equal(callWords(call("mcp__github__search_issues", { q: "x" }, "running")), "using github: search issues");
     assert.equal(callWords(call("wait", { seconds: 5 }, "running")), "waiting for agents");
     assert.equal(callWords({ name: "filament_memory_search", state: "running" }), "recalling");
     assert.equal(callWords({ name: "frobnicate", state: "running" }), "running frobnicate");
@@ -258,7 +258,25 @@ describe("the rows themselves (AC1's drive)", () => {
     const row = (t) => parts(roundRows(cellOf([{ state: "done", ...t }]))[0]);
     assert.deepEqual(row({ id: "n1", name: "notify", args: "deploy finished", card: { kind: "other", title: "Notify", subject: "deploy finished" } }), ["Notify", "deploy finished", null]);
     assert.deepEqual(row({ id: "n2", name: "Fetch issue 42", args: "Fetch issue 42", card: { kind: "other", title: "Fetch issue 42" } }), ["Fetch issue 42", "", null]);
-    assert.deepEqual(row({ id: "n3", name: "notify", args: { channel: "ops" }, card: { kind: "other", title: "Notify", subject: "deploy finished" } }), ["Notify", "deploy finished", '{"channel":"ops"}']);
+    assert.deepEqual(row({ id: "n3", name: "notify", args: { channel: "ops" }, card: { kind: "other", title: "Notify", subject: "deploy finished" } }), ["Notify", "deploy finished", null], "opened, it shows what it was given");
+    // What it was given, as words: the whole input, one the run clipped, a list counted.
+    assert.deepEqual(row({ id: "n4", name: "tool", args: { channel: "ops", tags: ["a", "b"] }, card: { kind: "other", title: "Post a message" } }), ["Post a message", "", "channel: ops · tags: a, b"]);
+    const github = { name: "mcp__github__issue_read", card: cardOf("mcp__github__issue_read", {}) };
+    assert.deepEqual(row({ id: "n5", ...github, args: '{"owner":"a","issue_number":3,"labels":["x","y"],"body":"a long te…' }), ["Issue read", "", "github · owner: a · issue_number: 3 · body: a long te…"]);
+    assert.deepEqual(row({ id: "n6", ...github, args: { edits: [{ a: 1 }, { a: 2 }] } }), ["Issue read", "", "github · edits: 2 items"]);
+    assert.deepEqual(row({ id: "n7", name: "ReportFindings", args: "", card: cardOf("ReportFindings", {}) }), ["Report findings", "", null]);
+  });
+
+  // (fails before: yes — a group said how many alone, and a command its whole line with "Run" before it)
+  test("a group's row names what its calls were of, each once; a command reads as what its agent said it is for", () => {
+    const named = (/** @type {any[]} */ calls) => { const r = roundRows(cellOf(calls))[0]; return [r.querySelector(".tool-kind")?.textContent, r.querySelector(".tool-primary")?.textContent, r.querySelector(".tool-secondary")?.textContent]; };
+    const read = (/** @type {string} */ path, /** @type {number} */ at) => ({ ...call("Read", { file_path: path }), id: `r${at}` });
+    assert.deepEqual(named([read("src/a.js", 1), read("src/a.js", 2), read("src/lib/b.js", 3), call("Grep", { pattern: "Cache" })]), ["Explore", "2 files · 1 search", "a.js, b.js, “Cache”"]);
+    assert.deepEqual(named([call("Bash", { command: "npm test", description: "Run the tests" }), call("Bash", { command: "git status" })]), ["Terminal", "2 commands", "Run the tests, git status"]);
+    assert.deepEqual(named([call("mcp__github__issue_read", {}), call("WebFetch", { url: "https://a.dev/x" })]), ["Used github and fetched 1 page", "", "Issue read, https://a.dev/x"]);
+    assert.deepEqual(named([call("Bash", { command: "npm test", description: "Run the tests" })]), ["Run the tests", "", "npm test"]);
+    assert.deepEqual(named([call("mcp__filament__background_command", { command: "npm test", description: "Run the tests" })]), ["Run the tests", "", "in the background · npm test"]);
+    assert.equal(callWords({ ...call("Bash", { command: "npm test", description: "Run the tests" }, "running") }), "Run the tests");
   });
 
   // (fails before: no — a guard the mutation pass asked for: only the loop's own plan call stood beside a plan's card

@@ -164,9 +164,9 @@ test("the run draw holds what lands until it is released, and now draws it whate
 
 test("the live line says the turn loads what it did so far, never the replay's stale step", () => {
   const turn = { startedAt: 5, loading: true, aligned: { turnState: { to: "acting" }, maxRound: 354, sentAt: 9 } };
-  assert.deepEqual(liveLineOf(turn), { asks: false, state: "loading what it did so far", round: 0, startedAt: 5, sentAt: null });
+  assert.deepEqual(liveLineOf(turn), { asks: false, state: "loading what it did so far", startedAt: 5, sentAt: null });
   assert.equal(liveLineOf({ ...turn, paused: true }).state, "for your answer", "a question waiting still comes first");
-  assert.equal(liveLineOf({ ...turn, loading: false }).round, 354);
+  assert.equal(liveLineOf({ ...turn, loading: false }).state, "running tools");
 });
 
 // (fails before: yes — the follow drew each frame of the replay, its words first)

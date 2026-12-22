@@ -8,9 +8,9 @@
 
 /**
  * A running command as the server says it (app/agent/commands.js `CommandRow`): `machine`, the machine it runs on where
- * that is another (the remote-agents plan's c-tools).
+ * that is another (the remote-agents plan's c-tools); `said`, what its agent said it is for.
  * @typedef {{ id: string, command: string, cwd: string, startedAt: number, agent: string | null, line: string,
- *   logPath: string | null, machine?: string }} CommandRow
+ *   logPath: string | null, machine?: string, said?: string }} CommandRow
  */
 
 /** How long a command is shown in a row: its one line, cut here; its whole on hover. */
@@ -24,6 +24,9 @@ export const commandShort = (c) => {
   const one = String(c || "").replace(/\s+/g, " ").trim();
   return one.length > COMMAND_CHARS ? `${one.slice(0, COMMAND_CHARS - 1)}…` : one;
 };
+
+/** A running command's name in a line: what its agent said it is for, else the command cut. @param {{ command: string, said?: string }} c */
+export const commandName = (c) => c.said || commandShort(c.command);
 
 /** How long it has run, short: "12s", "4m", "1h 05m". @param {number} ms */
 export const ranWords = (ms) => {
@@ -44,7 +47,7 @@ const folderName = (p) => String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).
 const sameFolder = (a, b) => !!a && !!b && a.replace(/[\\/]+$/, "").replace(/\\/g, "/").toLowerCase() === b.replace(/[\\/]+$/, "").replace(/\\/g, "/").toLowerCase();
 
 /**
- * The rows the status lists, the oldest first (E38-D2): the command cut to its room, the whole on hover; who started it
+ * The rows the status lists, the oldest first (E38-D2): the command by its name (`commandName`), the whole on hover; who started it
  * where that is not the chat's own agent (`nameOf` names a sub-agent, else "a sub-agent"); its folder where it is not
  * the chat's; how long it has run, and on which machine where that is another; its newest line, "no output yet" for
  * none; the file with all of its output.
@@ -60,7 +63,7 @@ export function commandRows(list, o) {
       const on = c.machine ? `on ${c.machine}` : "";
       return {
         id: c.id,
-        command: commandShort(c.command),
+        command: commandName(c),
         title: [c.command, c.machine ? `on ${c.machine}, in ${c.cwd}` : c.cwd].filter(Boolean).join("\n"),
         facts: [`running ${ranWords(o.now - c.startedAt)}`, on, who, where].filter(Boolean).join(" · "),
         line: c.line || "no output yet",
@@ -77,7 +80,7 @@ export function commandRows(list, o) {
  */
 export function commandsFact(list) {
   if (!list?.length) return "";
-  return list.length === 1 ? `1 command running: ${commandShort(list[0].command)}` : `${counted(list.length)} running`;
+  return list.length === 1 ? `1 command running: ${commandName(list[0])}` : `${counted(list.length)} running`;
 }
 
 /** A running turn's row in Now adds them as it counts its agents: "1 command". @param {readonly CommandRow[] | null | undefined} list */
@@ -87,4 +90,4 @@ export const commandsCount = (list) => (list?.length ? counted(list.length) : ""
  * What a chat's agent waits for of them between the turns of its work stretch, as Now's row says it after "waiting
  * for": "1 command: npm test"; "3 commands". "" for none. @param {readonly CommandRow[] | null | undefined} list
  */
-export const commandsWaited = (list) => (!list?.length ? "" : list.length === 1 ? `1 command: ${commandShort(list[0].command)}` : counted(list.length));
+export const commandsWaited = (list) => (!list?.length ? "" : list.length === 1 ? `1 command: ${commandName(list[0])}` : counted(list.length));

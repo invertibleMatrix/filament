@@ -950,7 +950,7 @@ export function workFold(turn, { onSkip = null } = {}) {
     turn.foldHeld = true;
     turn.foldOpen = !det.open;
   });
-  const det = h("details", { class: "work-fold" }, summary, body);
+  const det = h("details", { class: `work-fold${live ? " is-live" : ""}` }, summary, body);
   // Drawn again, a turn that just ended keeps its fold open until the chat's next turn starts (foldLeftOpen).
   if (turn.foldOpen ?? (live || turn.foldHeld || turn.foldLeftOpen)) det.open = true;
   /**
@@ -1008,7 +1008,7 @@ export function afterFold(turn, open) {
 /** The files a tree card lists; it counts the rest. */
 export const TREE_ROWS = 200;
 
-export const uncertainWords = (n) => `${fmt.n(n)} file${n === 1 ? "" : "s"} · author unclear`;
+export const uncertainWords = (n) => (n === 1 ? "1 file changed while a command ran" : `${fmt.n(n)} files changed while commands ran`);
 
 /** @param {number} count @param {{ place: string, path: string }[]} files @param {string | null} folder */
 export function uncertainFiles(count, files, folder, cls = "tree-note muted") {
@@ -1203,8 +1203,8 @@ export function footerEl(turn, cb, asked = false) {
   // A stop is said once, in the fold's header ("Stopped after 9s", live and after a reload, who in its title —
   // HarnessV3-FixRound item 11): the footer adds no "Stopped by you" or "Stopped from the harness".
   const stop = turn.status === "stopped" || turn.stopped ? "" : stopReasonText(turn.reply?.stopReason);
-  // A failure is said once: its words in the banner above, and here a flag that says "failed" (its words on hover) —
-  // the facts' "an error occurred" would say it again. A turn stopped to ask failed at nothing: its flag says, in the
+  // A failure is said once: its words in the banner above, and here, once that is dismissed, a flag that says "failed" (its
+  // words on hover) — the facts' "an error occurred" would say it again. A turn stopped to ask failed at nothing: its flag says, in the
   // card's teal, what the message waits for (HarnessV4_Tasks U11; a yellow "not sent" read as a failure).
   const failed = turn.status === "error";
   const choice = turn.accountChoice;

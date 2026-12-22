@@ -351,11 +351,13 @@ describe("tool cards (AC1-3)", () => {
       { type: "tool_use", id: "b1", name: "Bash", input: { command: "npm test", description: "run the tests" } },
       { type: "tool_use", id: "r1", name: "Read", input: { file_path: OUTSIDE } },
       { type: "tool_use", id: "m1c", name: "mcp__filament__Grep", input: { pattern: "TODO" } },
+      { type: "tool_use", id: "l1", name: "ListAgents", input: {} },
     ]));
-    for (const [id, name] of [["b1", "Bash"], ["r1", "Read"], ["m1c", "mcp__filament__Grep"]])
+    for (const [id, name] of [["b1", "Bash"], ["r1", "Read"], ["m1c", "mcp__filament__Grep"], ["l1", "ListAgents"]])
       t.run.take({ type: "tool", id, toolName: name, title: name, kind: "other", status: "pending" });
     const cards = Object.fromEntries(t.of("tool-start").map((e) => [e.id, [e.name, e.card]]));
-    assert.deepEqual(cards.b1, ["Bash", cardOf("Bash", { command: "npm test" })]);
+    assert.deepEqual(cards.b1, ["Bash", { ...cardOf("Bash", { command: "npm test" }), said: "run the tests" }]);
+    assert.deepEqual(cards.l1, ["ListAgents", { kind: "other", title: "List agents", subject: "" }], "a title that says it all takes no subject from the agent's");
     assert.deepEqual(cards.r1, ["Read", { kind: "read", title: "Read", subject: OUTSIDE }]);
     assert.deepEqual(cards.m1c, ["Grep", cardOf("Grep", { pattern: "TODO" })], "Filament's toolset reads as the tool itself");
   });

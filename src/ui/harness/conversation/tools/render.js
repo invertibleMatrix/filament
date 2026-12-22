@@ -12,7 +12,7 @@ import { guestId } from "../../lib/guest-thread.js";
 import { readChange, changeKnown, readWhenShown } from "../../lib/diff-render.js";
 import { fmt } from "../../../lib/format.js";
 import { mdChat } from "../../lib/md-stream.js";
-import { callNamedIn, callRev, planBody } from "../../lib/labels.js";
+import { callNamedIn, callRev, callTook, planBody, toolWords } from "../../lib/labels.js";
 import { inlineMarks } from "../../widgets/kit.js";
 import { pictureUrl, pictureThumb, pictureLost } from "../../lib/picture-view.js";
 import { askedCardRow, askedCardAgain, drewPart, madePart } from "../agent-card.js";
@@ -111,13 +111,34 @@ function memoryBody(t, { asked, given }) {
 
 /**
  * The rest of a memory call's input, past the words its row names, in one line ("kind: procedure · reason: …"): an
- * archived call's, whose input the transcript kept. @param {Record<string, any>} a @param {string | undefined} key
+ * archived call's, whose input the transcript kept. @param {Record<string, any>} a @param {string} [key]
  */
-const givenWords = (a, key) =>
+const givenWords = (a, key = "") =>
   Object.entries(a)
     .filter(([k, v]) => k !== key && v != null && v !== "")
-    .map(([k, v]) => `${k}: ${line(typeof v === "string" ? v : JSON.stringify(v))}`)
+    .map(([k, v]) => `${k}: ${line(valueWords(v))}`)
     .join(" · ");
+
+/** A value of a call's input in a few words: a list of plain values joined, one of objects counted. @param {any} v */
+const valueWords = (v) =>
+  typeof v === "string" ? v
+  : Array.isArray(v) ? (v.some((x) => x && typeof x === "object") ? `${v.length} item${v.length === 1 ? "" : "s"}` : v.join(", "))
+  : JSON.stringify(v);
+
+/** Each `"key": value` of a clipped JSON text whose value is plain. */
+const JSON_PAIRS = /"([^"\\]+)":\s*("(?:[^"\\]|\\.)*"?|[^\s,{}[\]"]+)/g;
+/** A call's input as words for its row, never as JSON: "owner: a · repo: b". Its line may be a clipped one. @param {any} t */
+function inputWords(t) {
+  let given = t.args;
+  if (typeof given === "string" && given.startsWith("{")) {
+    try {
+      given = JSON.parse(given);
+    } catch {
+      return line([...given.matchAll(JSON_PAIRS)].map(([, k, v]) => `${k}: ${v.replace(/^"|"$/g, "")}`).join(" · "));
+    }
+  }
+  return given && typeof given === "object" ? line(givenWords(given)) : line(given);
+}
 
 /** The first line of an arg, clipped. @param {any} v */
 const line = (v) => {
@@ -550,10 +571,10 @@ function subagentRow(t, base, o) {
   const namedIn = now && !s?.asking ? callNamedIn(now) : 0;
   /** Its line while it runs, the call named or not: a question to its lead, or its plan, an older Filament's record's alone (lib/labels.js). @param {boolean} named */
   const runningWords = (named) =>
-    [s?.asking ? (s.asking.to === "lead" ? (s.asking.plan ? "Sent its lead its plan" : "Asks its lead") : "Asks you") : now && named ? line(`${now.card?.title || now.name} ${now.card?.subject ?? ""}`) : uses || "Starting", steps, s?.background ? "in the background" : ""].filter(Boolean).join(" · ");
+    [s?.asking ? (s.asking.to === "lead" ? (s.asking.plan ? "Sent its lead its plan" : "Asks its lead") : "Asks you") : now && named ? line(now.card?.said || `${now.card?.title || now.name} ${now.card?.subject ?? ""}`) : uses || "Starting", steps, s?.background ? "in the background" : ""].filter(Boolean).join(" · ");
   const secondary = running
     ? runningWords(!namedIn)
-    : [uses, s?.tokens ? `${fmt.n(s.tokens)} tokens` : "", ms != null && ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : ""].filter(Boolean).join(" · ");
+    : [uses, s?.tokens ? `${fmt.n(s.tokens)} tokens` : "", callTook(ms)].filter(Boolean).join(" · ");
   const ended = s && s.state === "failed" ? SUBAGENT_ENDED[s.status] || "Failed" : null;
   // Filament's own agent opens the conversation Filament holds; a coding agent's own has none there, and opens its
   // thread as this turn's run tells it (HarnessV4_Tasks E15 step 5, AG-153).
@@ -844,10 +865,13 @@ const runningFor = (ms) => {
 /** The asks a call's card keeps with their answers: an MCP server's questions and sampling, the agent's secret. */
 const ASKED_ON_CALL = new Set(["elicitation", "mcp-sampling", "filament-secret"]);
 
-/** @param {string} subject @param {number | null} exit @param {string} facts */
-function withExit(subject, exit, facts) {
-  const details = [exit == null ? "" : `exit ${exit}`, facts].filter(Boolean).join(" · ");
-  if (!exit) return [subject, details].filter(Boolean).join(" · ");
+/**
+ * A command's words and its facts, with its exit code where it exited other than 0 and no mark of its row says so.
+ * @param {string} subject @param {number | null | undefined} exit @param {string} facts @param {unknown} told  the mark
+ */
+function withExit(subject, exit, facts, told) {
+  const details = [exit && !told ? `exit ${exit}` : "", facts].filter(Boolean).join(" · ");
+  if (!details || !exit || told) return [subject, details].filter(Boolean).join(" · ");
   const code = h("span", { class: "tool-exit" }, (subject ? " · " : "") + details);
   return subject ? [h("span", { class: "tool-subject", title: subject }, subject), code] : [code];
 }
@@ -884,7 +908,7 @@ function stubOf(t, o = {}) {
   const subj = t.card?.subject != null ? String(t.card.subject) : null;
   const k = kindOfStub(t);
   const running = t.state === "running";
-  const facts = factsOf(t);
+  const facts = factsOf(t, { all: !!o.outcomes });
   const prompt = t.requestId && o.onPrompt ? showsPrompt(o.onPrompt, t) : undefined;
   const tone = name.startsWith("filament_memory") ? "memory" : name === "agent" || name === "task" || t.sub ? "agent" : familyOf(t) || "other";
   const ended = statusOf(t);
@@ -918,7 +942,7 @@ function stubOf(t, o = {}) {
     return toolRow({
       ...base, icon: ICONS.search, kind: t.card?.title || (running ? "Reading" : "Read"),
       primary: [fileChip(subj ?? a.path ?? "", o.turnAt?.there)],
-      secondary: t.exitCode ? withExit("", t.exitCode, facts) : readFacts(t),
+      secondary: t.exitCode ? withExit("", t.exitCode, facts, status) : readFacts(t),
       body: shots ? h("div", { class: "term-card picture-card" }, shots) : t.preview ? previewBody(t) : undefined,
       open: pictured(t),
     });
@@ -927,12 +951,15 @@ function stubOf(t, o = {}) {
     const listing = t.card ? k === "list" : name === "glob";
     const pattern = line(subj ?? a.pattern ?? "");
     const hits = state === "done" || state === "limited" ? searchHits(t.preview, listing) : [];
-    const subject = [a.path || a.dir ? line(a.path || a.dir) : "", hits.length ? `${hits.length} hit${hits.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+    const where = line(a.path || a.dir || "");
+    const subject = [where && where !== pattern ? `in ${where}` : "", hits.length ? `${hits.length} hit${hits.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+    // The words searched for stand in quotes; a list's pattern and what the language server is asked of stand plain.
+    const quoted = !listing && (!t.card || t.card.title === "Search");
     return toolRow({
       ...base, icon: ICONS.search,
       kind: t.card?.title || (running ? (listing ? "Listing" : "Searching") : (listing ? "Listed" : "Searched")),
-      primary: pattern ? [`${listing ? "List" : "Find"} ${pattern}`] : [],
-      secondary: withExit(subject, t.exitCode || null, facts),
+      primary: pattern ? [quoted ? `“${pattern}”` : pattern] : [],
+      secondary: withExit(subject, t.exitCode, facts, status),
       body: hits.length || (state !== "done" && t.preview) ? previewBody(t) : undefined,
     });
   }
@@ -1014,14 +1041,29 @@ function stubOf(t, o = {}) {
           ? [t.live ? termOut("term-out live", t.live) : null,
              h("p", { class: "pane-note" }, "Still running — the result replaces this when the command exits.")]
           : state === "done" || state === "failed" || state === "no-match" ? h("div", { class: "term-none" }, t.noResult ? "The output was not kept." : "No output.") : null);
-    const kind = t.card?.title || (running ? "Running" : state === "declined" ? "Declined" : state === "vetoed" ? "Vetoed" : state === "refused" ? "Refused" : state === "stopped" ? "Command" : "Ran");
+    // A command whose agent said what it is for is named by those words, the command muted after them.
+    const said = t.card?.said ? String(t.card.said) : "";
+    const kind = said || t.card?.title || (running ? "Running" : state === "declined" ? "Declined" : state === "vetoed" ? "Vetoed" : state === "refused" ? "Refused" : state === "stopped" ? "Command" : "Ran");
     const why = refusedWhy(t);
-    const secondary = withExit(command, outcome ? null : t.exitCode, [outcome ? "" : facts, why].filter(Boolean).join(" · "));
+    const shown = said && t.card.title === "Run in background" ? `in the background · ${command}` : command;
+    const secondary = withExit(shown, t.exitCode, [outcome ? "" : facts, why].filter(Boolean).join(" · "), outcome || status);
     // While it runs, its seconds after its words, never cut with a long command's, and past OFFER_AFTER_MS its Run in
     // background where it may move (the Designer's of 10-28). Its card stands folded however long it runs; one the
     // person opened stays open at its end while its turn runs (`heldOpen`).
     const after = running ? [ticking(h("span", { class: "tool-clock" }), Number(t.at) || Date.now(), runningFor), movable ? offerWhenLong(backgroundButton(String(moveRun), String(t.id)), t) : null] : undefined;
-    return toolRow({ ...base, ...(outcome && !outcome.ok ? { status: undefined } : {}), outcome, icon: ICONS.terminal, kind, primary: [], secondary, after, body, open: held });
+    return toolRow({ ...base, ...(outcome && !outcome.ok ? { status: undefined } : {}), outcome, icon: ICONS.terminal, kind, fit: !!said, primary: [], secondary, after, body, open: held });
+  }
+  // A command started through Filament's background_command: it runs on past the call, which answers at once.
+  if (k === "background") {
+    const said = t.card?.said ? String(t.card.said) : "";
+    const body = h("div", { class: "term-card" },
+      h("pre", { class: "term-cmd" }, "$ ", subj || "(no command)"),
+      ...(t.preview ? [h("div", { class: "sub-label" }, "Filament's answer"), ...previewParts(t)] : []));
+    return toolRow({
+      ...base, tone: "terminal", icon: ICONS.terminal,
+      kind: said || (running ? "Starting in the background" : status ? "Run in background" : "Started in the background"), fit: !!said,
+      primary: [], secondary: [said ? "in the background" : "", subj || ""].filter(Boolean).join(" · "), body,
+    });
   }
   if (k === "ask") {
     const q = line(subj ?? a.question);
@@ -1096,10 +1138,9 @@ function stubOf(t, o = {}) {
   }
   // The loop's own pause for its background sub-agents (HarnessV3-Responsiveness R5): it ends when a report lands,
   // a message arrives or the time is up, so while it runs the most it will wait is what it says.
-  if (name === "wait") {
+  if (bare === "wait") {
     const limit = Number(a.seconds) > 0 ? `up to ${Math.round(Number(a.seconds))} s` : "";
-    const took = t.ms != null && t.ms >= 1000 ? `${(t.ms / 1000).toFixed(1)}s` : "";
-    return toolRow({ ...base, icon: ICONS.timer, kind: running ? "Waiting for agents" : "Waited for agents", primary: [], secondary: running ? limit : took });
+    return toolRow({ ...base, icon: ICONS.timer, kind: running ? "Waiting for agents" : "Waited for agents", primary: [], secondary: running ? limit : callTook(t.ms) });
   }
   // The agent opens its sealed envelopes (HarnessV4_Envelopes_Plan EN5) — Filament's own tool, or a coding agent's call of
   // it over Filament's MCP server: how many it asked for, and what it read, whole, behind the row.
@@ -1149,6 +1190,10 @@ function stubOf(t, o = {}) {
   // whose title is all it says (an agent's own title for a call it names no tool for) is cut short like a sentence.
   const title = t.card?.title || t.name || "tool";
   const said = subj && subj !== title ? line(subj) : "";
+  // One named by its tool alone reads as words, with its server and what it was given.
+  const plain = namedByTool(t) ? toolWords(title) : null;
+  // A call its agent named no tool for (agent-run.js `nameOf`) says what it was given beside the agent's title too.
+  const more = [plain?.server, !said && (plain || name === "tool" || name === "other") ? inputWords(t) : ""].filter(Boolean).join(" · ");
   // Each question its MCP server asked in the middle of the call (s6 g-asks) and its request that the chat's model write
   // for it (g-sampling), or the secret the agent asked for (t-secret-card), in the order asked, and the person's answer
   // to each — never a secret they typed: answered in the dock while it waits, kept on the call's card above what arrived.
@@ -1160,7 +1205,7 @@ function stubOf(t, o = {}) {
           h("div", { class: "ask-a" }, x.answer || (running ? "Waiting for your answer" : "No answer recorded")))))
     : null;
   const arrived = arrivedBody(t, shown);
-  return toolRow({ ...base, icon: ICONS.wrench, kind: title, fit: !said, primary: said ? [said] : [], secondary: shown !== said && shown !== title ? shown : "", body: asked ? h("div", {}, asked, arrived) : arrived, open: pictured(t) });
+  return toolRow({ ...base, icon: ICONS.wrench, kind: plain ? plain.tool : title, fit: !said, primary: said ? [said] : [], secondary: more, body: asked ? h("div", {}, asked, arrived) : arrived, open: pictured(t) });
 }
 
 /**
@@ -1475,9 +1520,9 @@ async function readResult(at) {
 }
 function groupSummary(tools, family) {
   if (family === "explore") {
-    const kindOf = (t) => t.card?.kind || NAME_KIND[String(t.name || "").toLowerCase()];
-    const files = tools.filter((t) => kindOf(t) === "read").length;
-    const searches = tools.length - files;
+    const reads = tools.filter((t) => kindOfStub(t) === "read");
+    const files = new Set(reads.map((t) => t.card?.subject ?? argsOf(t).path)).size;
+    const searches = tools.length - reads.length;
     return [files ? `${files} file${files === 1 ? "" : "s"}` : "", searches ? `${searches} search${searches === 1 ? "" : "es"}` : ""].filter(Boolean).join(" · ");
   }
   if (family === "changes") {
@@ -1490,6 +1535,25 @@ function groupSummary(tools, family) {
   }
   return `${tools.length} command${tools.length === 1 ? "" : "s"}`;
 }
+
+/** The most names a group's line gives; the row cuts them where it ends. */
+const NAMES_SHOWN = 8;
+const leafOf = (/** @type {string} */ path) => path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+/** Whether a call's card says only its tool's own name (core/tool-vocab.js `cardOf`, a tool it does not know). @param {any} t */
+const namedByTool = (t) => !t.card?.title || t.card.subject === t.card.title;
+/** One call as its group's line names it: its file, the words it searched for, what its command is for, or its tool. @param {any} t */
+function nameOfCall(t) {
+  const key = workCategory(t);
+  const a = argsOf(t);
+  const subject = String(t.card?.subject ?? a.path ?? a.pattern ?? a.command ?? "").trim();
+  if (key === "read" || key === "change") return leafOf(subject);
+  if (key === "search") return subject && (!t.card || t.card.title === "Search") ? `“${subject}”` : subject;
+  if (key === "command") return String(t.card?.said || subject);
+  if (key === "mcp" || key === "other") return namedByTool(t) ? toolWords(String(t.name)).tool : t.card.title;
+  return subject;
+}
+/** What a group's calls were of, each once, in their order. @param {any[]} tools */
+const groupNames = (tools) => [...new Set(tools.map((t) => line(nameOfCall(t))).filter(Boolean))].slice(0, NAMES_SHOWN).join(", ");
 
 /**
  * A call its run's end left running — cut off, or a background sub-agent's that its turn follows no longer
@@ -1518,8 +1582,8 @@ function joinsWork(t, on, alone = () => false) {
   if (family) return on(family);
   const kind = kindOfStub(t);
   const name = String(t.name || "").toLowerCase();
-  if (kind === "web" || kind === "mcp") return true;
-  return (kind === "other" || kind === null) && !OWN_TOOLS.has(name) && !name.startsWith("filament_");
+  if (kind === "web" || kind === "mcp" || kind === "background") return true;
+  return (kind === "other" || kind === null) && !OWN_TOOLS.has(name.replace(/^mcp__filament__/, "")) && !name.startsWith("filament_");
 }
 
 /**
@@ -1571,7 +1635,7 @@ function workCategory(t) {
   if (kind === "read") return "read";
   if (kind === "search" || kind === "list") return "search";
   if (kind === "write" || kind === "edit") return "change";
-  if (kind === "shell") return "command";
+  if (kind === "shell" || kind === "background") return "command";
   if (kind === "web") return t.card?.title === "Search the web" || String(t.name).toLowerCase() === "web_search" ? "web" : "fetch";
   // Filament's mcp tool looking for a server's tools or loading them (E49), and Claude Code's ToolSearch doing the same;
   // the mcp tool's call of one is that tool's own.
@@ -1602,7 +1666,7 @@ function workWords(key, calls) {
     return loads.length ? `loaded ${counted(n, "tool")}` : `looked for tools ${times(calls.length)}`;
   }
   if (key === "mcp") {
-    const servers = [...new Set(calls.map((t) => /^mcp__(.+?)__/.exec(String(t.name))?.[1] || "an MCP server"))];
+    const servers = [...new Set(calls.map((t) => toolWords(String(t.name)).server || "an MCP server"))];
     return `used ${servers.length > 2 ? `${servers.slice(0, 2).join(", ")} and ${counted(servers.length - 2, "more server")}` : servers.join(" and ")}`;
   }
   return `used ${counted(calls.length, "tool")}`;
@@ -1695,6 +1759,7 @@ export function roundRows(cell, o = {}) {
           fit: work,
           tone: family || "explore",
           primary: work ? [] : [groupSummary(run, /** @type {any} */ (family))],
+          secondary: groupNames(run),
           status: failed ? { word: `${failed} failed`, title: "a call inside the group failed" } : undefined,
           body: (box = h("div", { class: "tool-children", "data-placed": "", "data-group": "" })),
           open: openState.get(gk) || false,

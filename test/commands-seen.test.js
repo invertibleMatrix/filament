@@ -32,12 +32,14 @@ describe("the server: a chat's running commands, said at each start and end", ()
     const off = onShellsChange((s) => heard.push(s));
     try {
       const commands = createBackgroundCommands({ registry: () => ({ commandEnd: () => ({ ok: true }) }), graceMs: 50 });
-      const r = await commands.call({ command: node("console.log('\\x1b[32mstep 1\\x1b[0m');setTimeout(()=>console.log('step 2'),300);setTimeout(()=>process.exit(0),1200)") }, { chain: "e1", cwd: root, permit: allow });
+      const r = await commands.call({ command: node("console.log('\\x1b[32mstep 1\\x1b[0m');setTimeout(()=>console.log('step 2'),300);setTimeout(()=>process.exit(0),1200)"), description: "Count\n the steps" }, { chain: "e1", cwd: root, permit: allow });
       const id = idOf(r.text);
       assert.ok(heard.includes("e1"), "its start was said");
       const row = /** @type {import("../src/app/agent/commands.js").CommandRow} */ (await until(() => commandsOf("e1").find((c) => c.line === "step 2") || null, "its newest line", { timeoutMs: 15_000 }));
       assert.deepEqual([row.id, row.agent, row.cwd.length > 0, typeof row.startedAt], [id, null, true, "number"]);
       assert.match(row.command, /^node -e /);
+      assert.equal(row.said, "Count the steps", "what its agent said it is for, on one line");
+      assert.deepEqual([commandsFact([row]), commandRows([row], { now: row.startedAt }).map((r) => [r.command, r.title.split("\n")[0]])], ["1 command running: Count the steps", [["Count the steps", row.command]]], "named by it, the command on hover");
       assert.match(String(row.logPath), /filament-bash-.+\.log$/, "a coding agent's command keeps its whole output in a file");
       assert.deepEqual(allCommands().filter((x) => x.chainId === "e1").map((x) => x.commands.map((c) => c.id)), [[id]]);
       const before = heard.length;

@@ -74,7 +74,7 @@ describe("a call that never ran (backlog A3: a refused sleep read \"304 chars\")
     try {
       for (const outcomes of [false, true]) {
         const [row] = roundRows(aligned.byRound.get(1), { outcomes });
-        assert.equal(row.querySelector(".tool-secondary")?.textContent, "sleep 30 · " + refusedWhy(sleep));
+        assert.equal(row.querySelector(".tool-children .tool-secondary")?.textContent, "sleep 30 · " + refusedWhy(sleep));
       }
     } finally {
       doc.restore();
@@ -82,8 +82,9 @@ describe("a call that never ran (backlog A3: a refused sleep read \"304 chars\")
     assert.equal(statusOf(tools?.get("p1"))?.title, "refused by the permission mode");
     assert.equal(factsOf({ state: "declined", chars: 0, ms: 45000 }), "", "the wait for an answer is not the call's time");
     assert.equal(factsOf({ state: "vetoed", chars: 12 }), "");
-    assert.equal(factsOf({ state: "done", chars: 304, ms: 1500 }), "304 chars · 1.5s", "a call that ran keeps its facts");
-    assert.equal(factsOf({ state: "stopped", chars: 80 }), "80 chars", "a stopped call ran: its output so far counts");
+    assert.equal(factsOf({ state: "done", chars: 5304, ms: 1500 }), "5.3k chars · 1.5s", "a call that ran keeps its facts");
+    assert.deepEqual([factsOf({ state: "done", chars: 304, ms: 1500 }), factsOf({ state: "done", chars: 304, ms: 1500 }, { all: true })], ["1.5s", "304 chars · 1.5s"], "a small size only where its host asks for every one");
+    assert.equal(factsOf({ state: "stopped", chars: 8000 }), "8k chars", "a stopped call ran: its output so far counts");
   });
 });
 

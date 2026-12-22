@@ -236,8 +236,8 @@ describe("its row on the page", () => {
   // file no server serves counted as a hit)
   test("says its ask once; the places it found as hits, an answer that found none as none", () => {
     const [kind, primary, rest] = row({ action: "definition", path: "app.py", line: 9, symbol: "greet" }, "app.py:5:5: def greet(name):");
-    assert.deepEqual([kind, primary], ["Definition", "Find greet in app.py:9"]);
-    assert.match(String(rest), /^1 hit · /);
+    assert.deepEqual([kind, primary], ["Definition", "greet in app.py:9"]);
+    assert.equal(rest, "1 hit");
     assert.deepEqual(row({ action: "hover", path: "app.py", line: 9, symbol: "helper" }, "```python\nhelper(x)\n```"), ["Hover", "helper in app.py:9", null]);
     assert.doesNotMatch(String(row({ action: "symbols", path: "notes.md" }, "(no matches) No language server here serves .md files. Use grep and read for this file.")[2]), /hit/);
   });

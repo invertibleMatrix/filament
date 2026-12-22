@@ -283,7 +283,7 @@ describe("the tile host", () => {
     t.document.body.append(frame);
     /** @param {string} id @param {string} label */
     const quiet = (id, label) => ({ id, label, icon: "squareTerminal", render: () => {} });
-    const thread = { render: () => () => {}, label: () => ({ label: "Scout", icon: "bot" }) };
+    const thread = { render: () => () => {}, label: () => ({ label: "Scout", title: "Scout's thread", icon: "bot" }) };
     return createPaneHost(frame, { panes: [quiet("terminal", "Terminal"), quiet("files", "Files")], room: () => ({ row: 1600, win: 1920, height: 900 }), paint: () => {}, thread });
   };
   const CHATS = "filament.harness.panes.chats";

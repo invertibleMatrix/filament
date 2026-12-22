@@ -21,8 +21,8 @@ import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
 /** @type {import("../src/core/failure.js").Failure} */
-const CUT = { what: "round 2's model call", where: "glm-5.3-flash at zai", said: "the connection was reset", code: "ECONNRESET", status: null, tries: null, began: 0, at: 600_000, streamed: { thinking: 44_000, text: 0 }, kept: keptRounds(2), next: null };
-const HEAD = "round 2's model call to glm-5.3-flash at zai failed after 10 min: the connection was reset (ECONNRESET).";
+const CUT = { what: "The model call", where: "glm-5.3-flash at zai", said: "the connection was reset", code: "ECONNRESET", status: null, tries: null, began: 0, at: 600_000, streamed: { thinking: 44_000, text: 0 }, kept: keptRounds(2), next: null };
+const HEAD = "The model call to glm-5.3-flash at zai failed after 10 min: the connection was reset (ECONNRESET).";
 const MORE = "It had streamed about 11,000 tokens of thinking. 1 finished round is kept.";
 /** The first element carrying a class, or undefined. @param {any} el @param {string} cls */
 const one = (el, cls) => el.querySelector(`.${cls}`) || undefined;
@@ -34,8 +34,8 @@ describe("the server says a failure's words in two parts", () => {
     assert.deepEqual(failureParts(CUT), { head: HEAD, more: MORE });
     assert.equal(failureLine(CUT), `${HEAD} ${MORE}`);
     const quick = { ...CUT, said: "HTTP 502", code: null, status: 502, began: null, streamed: null, kept: null };
-    assert.deepEqual(failureParts(quick), { head: "round 2's model call to glm-5.3-flash at zai failed: HTTP 502.", more: "" });
-    assert.equal(failureLine(quick), "round 2's model call to glm-5.3-flash at zai failed: HTTP 502.", "nothing more: no trailing space");
+    assert.deepEqual(failureParts(quick), { head: "The model call to glm-5.3-flash at zai failed: HTTP 502.", more: "" });
+    assert.equal(failureLine(quick), "The model call to glm-5.3-flash at zai failed: HTTP 502.", "nothing more: no trailing space");
     assert.deepEqual(failureParts({ ...quick, next: "retrying in 20 s" }).more, "Retrying in 20 s.");
     assert.deepEqual(worded(CUT), { ...CUT, head: HEAD, more: MORE });
     const loop = readFileSync("src/app/agent/loop.js", "utf8");

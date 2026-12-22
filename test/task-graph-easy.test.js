@@ -244,7 +244,7 @@ describe("a tasks call in the chat (TG3)", () => {
       const mcp = (/** @type {string} */ name) => ({ name, state: "done", card: { kind: "mcp", title: name, subject: name } });
       const tasks = { name: "mcp__filament__tasks", state: "done", card: cardOf("tasks", ADD) };
       assert.deepEqual(groupRuns([mcp("mcp__github__a"), mcp("mcp__github__b"), tasks, mcp("mcp__github__c")]), [{ start: 0, length: 2, family: "work" }]);
-      assert.deepEqual(groupRuns([mcp("mcp__github__a"), { ...tasks, card: { kind: "other", title: "tasks", subject: "" } }]), [{ start: 0, length: 2, family: "work" }], "the old card: folded");
+      assert.deepEqual(groupRuns([mcp("mcp__github__a"), { ...tasks, card: { kind: "other", title: "tasks", subject: "" } }]), [], "one an older card names too");
     });
 
     // (fails before: yes — a turn redrawn from its messages carried the name as the coding agent called it, and its

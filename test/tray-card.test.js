@@ -84,7 +84,7 @@ describe("the tray's card", () => {
     assert.deepEqual([now.needs, now.works, now.done.length], [1, 1, 1]);
     const el = cardView(mk, view({ part: "now", now }), acts);
     const t = textOf(el);
-    for (const want of ["Needs you", "Parser refactor", "shop-api", "waits for your yes: Bash npm test", "Working", "Release notes", "site", "round 4", "Done", "Fix the CSV export", "finished"]) assert.ok(t.includes(want), want);
+    for (const want of ["Needs you", "Parser refactor", "shop-api", "waits for your yes: Bash npm test", "Working", "Release notes", "site", "step 4", "Done", "Fix the CSV export", "finished"]) assert.ok(t.includes(want), want);
     assert.ok(t.indexOf("Needs you") < t.indexOf("Working") && t.indexOf("Working") < t.indexOf("Done"));
     assert.equal(headFacts(view({ part: "now", now })).pill, "1 needs you");
     el.querySelector("now-row").dispatch("click");

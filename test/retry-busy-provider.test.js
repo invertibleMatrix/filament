@@ -87,7 +87,7 @@ test("the provider's Retry-After is the wait, 0 tries again at once, and after t
   const events = [];
   let n = 0;
   const out = await runAgentTurn(args({ call: async () => (++n, busy(529, "overloaded_error", "Overloaded", { retryAfter: 0 })), onEvent: (e) => events.push(e) }));
-  assert.deepEqual([n, out.status, out.error], [10, "failed", "round 1's model call to m at kimi-cn failed after 10 tries: Overloaded (HTTP 529)."]);
+  assert.deepEqual([n, out.status, out.error], [10, "failed", "The model call to m at kimi-cn failed after 10 tries: Overloaded (HTTP 529)."]);
   const waits = waitsIn(events);
   assert.equal(waits.length, 9);
   assert.deepEqual([waits[0].why, waits[8].why], ["kimi-cn is overloaded — trying again now (try 2 of 10)", "kimi-cn is overloaded — trying again now (try 10 of 10)"]);
@@ -193,7 +193,7 @@ test("a round whose stream ended in a 4xx is not asked again", async () => {
     },
   }));
   assert.deepEqual([n, out.status], [1, "failed"]);
-  assert.match(String(out.error), /^round 1's model call to m at kimi-cn failed: .*It had streamed about 2 tokens of text\.$/);
+  assert.match(String(out.error), /^The model call to m at kimi-cn failed: .*It had streamed about 2 tokens of text\.$/);
 });
 
 // (fails before: no — guards what is not tried again: Filament's own refusal names no provider, a 400 is the request's
@@ -206,7 +206,7 @@ test("Filament's own refusal, a provider's permanent error and a failure marked 
   ]) {
     let n = 0;
     const out = await runAgentTurn(args({ call: async () => (++n, r) }));
-    assert.deepEqual([n, out.status, out.error], [1, "failed", `round 1's model call to m${r.upstream ? ` at ${r.upstream}` : ""} failed: ${r.json.error.message} (HTTP ${r.status}).`]);
+    assert.deepEqual([n, out.status, out.error], [1, "failed", `The model call to m${r.upstream ? ` at ${r.upstream}` : ""} failed: ${r.json.error.message} (HTTP ${r.status}).`]);
   }
 });
 
@@ -218,11 +218,11 @@ test("a Retry-After over ten minutes is not waited out: the turn ends saying whe
   let n = 0;
   const out = await runAgentTurn(args({ call: async () => (++n, busy(429, "rate_limit_error", "Rate limit reached", { retryAfter: 3600 })) }));
   assert.deepEqual([n, out.status], [1, "failed"]);
-  assert.equal(out.error, "round 1's model call to m at kimi-cn failed: Rate limit reached (HTTP 429). Not tried again: kimi-cn says this account's allowance is used up, until it resets in 60 min.");
+  assert.equal(out.error, "The model call to m at kimi-cn failed: Rate limit reached (HTTP 429). Not tried again: kimi-cn says this account's allowance is used up, until it resets in 60 min.");
   let m = 0;
   const busier = await runAgentTurn(args({ call: async () => (++m, busy(529, "overloaded_error", "Overloaded", { retryAfter: 3600 })) }));
   assert.deepEqual([m, busier.status], [1, "failed"]);
-  assert.equal(busier.error, "round 1's model call to m at kimi-cn failed: kimi-cn is overloaded and asks to be called again in 60 min — Overloaded (HTTP 529).");
+  assert.equal(busier.error, "The model call to m at kimi-cn failed: kimi-cn is overloaded and asks to be called again in 60 min — Overloaded (HTTP 529).");
 });
 
 // (fails before: yes — a waiting state read as "waiting for its sub-agents")

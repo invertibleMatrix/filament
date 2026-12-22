@@ -180,7 +180,7 @@ export function askLine(a) {
 const TURN_ENDS = new Map([["done", "finished"], ["failed", "failed"], ["stopped", "stopped"], ["aborted", "stopped"], ["budget-stopped", "stopped"]]);
 
 /**
- * What a turn does now, as its row says it: "round 75 · running node render.mjs". The call running now by its card;
+ * What a turn does now, as its row says it: "running node render.mjs · step 75". The call running now by its card;
  * several at once, counted; none, the loop's own state — its end where it ended (`TURN_ENDS`); nothing read yet,
  * "working".
  * @param {RunFold | null | undefined} f
@@ -189,7 +189,7 @@ export function foldLine(f) {
   if (!f) return "working";
   const calls = [...f.calls.values()];
   const doing = calls.length === 1 ? callWords(calls[0]) : calls.length > 1 ? `running ${calls.length} tool calls` : turnStateWords(f.state) || TURN_ENDS.get(String(f.state?.to || "")) || "working";
-  return [f.round ? `round ${f.round}` : "", doing].filter(Boolean).join(" · ");
+  return [doing, f.round ? `step ${f.round}` : ""].filter(Boolean).join(" · ");
 }
 
 /** A chat's own turns, not a sub-agent's run nor a replay. @param {RunRow} r */

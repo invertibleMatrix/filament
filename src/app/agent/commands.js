@@ -531,6 +531,7 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
       let s;
       /** Whether one there still waits on the person's press. */
       let waits = () => false;
+      const purpose = shown(String(args?.description ?? ""), clean);
       try {
         // Its ask there is the person's to answer by a press on this chat's card; this chat's switch moving to read-only
         // denies it, and moving elsewhere waits on.
@@ -544,10 +545,10 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
         // There, its start answers as soon as an ask waits (`early`): this call ends then, and the ask waits on (the owner's
         // of 11-10: an agent's call that waited on the card timed out on its side, and its ask there was cut with it).
         if (machine && remote) {
-          const r = await remote.start({ machine, cwd: args?.cwd ?? null, command }, { folder: ctx.cwd, owner, ask, rule: ctx.rulesAsk?.(calls) ?? null, signal: ctx.signal ?? null, onEnd, log: true, early: true, mode: ctx.modeNow?.() ?? null });
+          const r = await remote.start({ machine, cwd: args?.cwd ?? null, command }, { folder: ctx.cwd, owner, ask, rule: ctx.rulesAsk?.(calls) ?? null, signal: ctx.signal ?? null, onEnd, log: true, early: true, purpose, mode: ctx.modeNow?.() ?? null });
           waits = r.waits;
           s = shellNow(r.id, owner);
-        } else s = startCommandShell(command, ctx.cwd, owner, { onEnd, env: ctx.env ?? null, pasted: !agentsChat(chain) });
+        } else s = startCommandShell(command, ctx.cwd, owner, { onEnd, env: ctx.env ?? null, pasted: !agentsChat(chain), purpose });
       } catch (/** @type {any} */ e) {
         const said = String(e?.message || e);
         return { text: machine ? (/^Not run\b/.test(said) ? said : `Not run: ${said}`) : `Not run: the command could not start (${said}).`, isError: true };
@@ -593,15 +594,15 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
  * A running command as the page shows it (HarnessV4_Background_Plan E38-D2): its command in one line, its folder, when
  * it started, the agent that started it (null for the chat's own), its newest line of output — colours and a progress
  * bar's redraws out, "" for none yet — and the file with all of its output, where one is kept; `machine`, the machine it
- * runs on, where that is another (the remote-agents plan's c-tools).
- * @typedef {{ id: string, command: string, cwd: string, startedAt: number, agent: string | null, line: string, logPath: string | null, machine?: string }} CommandRow
+ * runs on, where that is another (the remote-agents plan's c-tools), and what its agent said it is for (`said`).
+ * @typedef {{ id: string, command: string, cwd: string, startedAt: number, agent: string | null, line: string, logPath: string | null, machine?: string, said?: string }} CommandRow
  */
 /** The newest line a row shows: at most this many characters, its end kept. */
 const LINE_CHARS = 160;
 /** @param {import("../../adapters/tools/hands.js").RunningShell} s @returns {CommandRow} */
 export const commandRow = (s) => {
   const last = tailOf(s.out, s.produced).text.split("\n").at(-1)?.trim() || "";
-  return { id: s.id, command: shown(s.command), cwd: s.cwd, startedAt: s.startedAt, agent: s.agent, line: last.length > LINE_CHARS ? `…${last.slice(-(LINE_CHARS - 1))}` : last, logPath: s.logPath, ...(s.machine ? { machine: s.machine } : {}) };
+  return { id: s.id, command: shown(s.command), cwd: s.cwd, startedAt: s.startedAt, agent: s.agent, line: last.length > LINE_CHARS ? `…${last.slice(-(LINE_CHARS - 1))}` : last, logPath: s.logPath, ...(s.machine ? { machine: s.machine } : {}), ...(s.purpose ? { said: s.purpose } : {}) };
 };
 /** A chat's running commands, the oldest first. @param {string} chain @returns {CommandRow[]} */
 export const commandsOf = (chain) => runningShellsOf(chain).map(commandRow).sort((a, b) => a.startedAt - b.startedAt);

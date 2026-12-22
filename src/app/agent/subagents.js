@@ -183,7 +183,7 @@ const reportIn = (sa, o, none) => (sa.remote && o.report ? `${otherModelLine(o)}
  * A tool call's card as another machine's run sends it, as this machine's card draws it: its kind, title and subject, in
  * words that open no notice of Filament's (core/notices.js; the xf-words hunt's). @param {any} c
  */
-const cardThere = (c) => ({ kind: thereWord(c?.kind, NAME_THERE), title: thereWord(c?.title), subject: thereWord(c?.subject) });
+const cardThere = (c) => ({ kind: thereWord(c?.kind, NAME_THERE), title: thereWord(c?.title), subject: thereWord(c?.subject), ...(c?.said ? { said: thereWord(c.said) } : {}) });
 /** How long a call's name, id or card kind from another machine is drawn here. */
 const NAME_THERE = 100;
 /**

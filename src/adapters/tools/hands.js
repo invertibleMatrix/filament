@@ -1650,7 +1650,7 @@ const BG_HOLD = 4096;
  */
 /** @type {ShellOwner} */
 const NO_OWNER = Object.freeze({ session: "", agent: null });
-/** @typedef {{ proc: any, stop: () => Promise<unknown>, out: string, read: number, produced: number, exited: number | null, command: string, cwd: string, startedAt: number, endedAt: number | null, onOutput: ((text: string) => void) | null, watchers: Set<(text: string) => void>, owner: ShellOwner, told: boolean, shownTo?: Set<string>, logPath: string | null, endWatch?: (() => void) | null, unwatch?: ((item: string) => void) | null, retell?: (() => void) | null, ceilinged?: string, machine?: string | null, why?: string, stopped?: boolean }} BackgroundShell  `ceilinged`: stopped at its ceiling, of that span (`runCommand`); `machine`: the machine it runs on, where that is another (`keepRemoteShell`), and `why`: how it ended there, where it did not exit on its own; `stopped`: a stop ended it — its agent's, the person's, its chat's going, Filament's own —, so its exit is no failure of its own; `unwatch`: its watch's item was shown whole, so it is not told (`watchShown`); `retell`: its watch's item, untold, is told again to whoever hears it now (`attendShells`) */
+/** @typedef {{ proc: any, stop: () => Promise<unknown>, out: string, read: number, produced: number, exited: number | null, command: string, cwd: string, startedAt: number, endedAt: number | null, onOutput: ((text: string) => void) | null, watchers: Set<(text: string) => void>, owner: ShellOwner, told: boolean, shownTo?: Set<string>, logPath: string | null, endWatch?: (() => void) | null, unwatch?: ((item: string) => void) | null, retell?: (() => void) | null, ceilinged?: string, machine?: string | null, purpose?: string, why?: string, stopped?: boolean }} BackgroundShell  `ceilinged`: stopped at its ceiling, of that span (`runCommand`); `machine`: the machine it runs on, where that is another (`keepRemoteShell`), and `why`: how it ended there, where it did not exit on its own; `stopped`: a stop ended it — its agent's, the person's, its chat's going, Filament's own —, so its exit is no failure of its own; `unwatch`: its watch's item was shown whole, so it is not told (`watchShown`); `retell`: its watch's item, untold, is told again to whoever hears it now (`attendShells`) */
 /** @type {Map<string, BackgroundShell>} */
 const shells = new Map();
 let shellSeq = 0;
@@ -2165,13 +2165,13 @@ const startShell = (command, root, owner, shell, env = null, pasted = true) => {
  * up to BG_LOG_MAX_BYTES (BG-D8).
  * @param {any} proc @param {() => Promise<unknown>} stop
  * `ceiling`: stopped once it runs `inMs` more, its end told as that (`runCommand`, a command its timeout sent here).
- * `machine`: the machine it runs on, where that is another (`keepRemoteShell`).
- * @param {{ command: string, cwd: string, owner: ShellOwner, dec: StringDecoder, startedAt?: number, out?: string, produced?: number, onEnd?: ((end: ShellNow) => void) | null, logPath?: string | null, ceiling?: { inMs: number, words: string } | null, machine?: string | null }} o
+ * `machine`: the machine it runs on, where that is another (`keepRemoteShell`). `purpose`: what its agent said it is for.
+ * @param {{ command: string, cwd: string, owner: ShellOwner, dec: StringDecoder, purpose?: string, startedAt?: number, out?: string, produced?: number, onEnd?: ((end: ShellNow) => void) | null, logPath?: string | null, ceiling?: { inMs: number, words: string } | null, machine?: string | null }} o
  */
-const keepShell = (proc, stop, { command, cwd, owner, dec, startedAt = Date.now(), out = "", produced = 0, onEnd = null, logPath = null, ceiling = null, machine = null }) => {
+const keepShell = (proc, stop, { command, cwd, owner, dec, startedAt = Date.now(), out = "", produced = 0, onEnd = null, logPath = null, ceiling = null, machine = null, purpose = "" }) => {
   const id = `bg_${(++shellSeq).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   /** @type {BackgroundShell} */
-  const s = { proc, stop, out: out.slice(-BG_TAIL), read: 0, produced, exited: null, command, cwd, startedAt, endedAt: null, onOutput: null, watchers: new Set(), owner, told: false, logPath, ...(machine ? { machine } : {}) };
+  const s = { proc, stop, out: out.slice(-BG_TAIL), read: 0, produced, exited: null, command, cwd, startedAt, endedAt: null, onOutput: null, watchers: new Set(), owner, told: false, logPath, ...(machine ? { machine } : {}), ...(purpose ? { purpose } : {}) };
   const windowChanged = () => {
     if (!machine && owner.session) for (const fn of shellWindows) fn(id, s);
   };
@@ -2324,16 +2324,16 @@ const nowOf = (id, s) => ({ id, running: isRunning(s), code: s.proc.exitCode ?? 
  * A background command a coding agent started with Filament's background_command (HarnessV4_Background_Plan BG1): a
  * background shell in the bash hand's shell, in `root`, whose end `onEnd` delivers — never told as a shell's exit by
  * itself — and whose whole output goes to a file of its own as well, kept BG_LOG_TTL_MS (BG-D8). Answers how it
- * stands as it starts. `env`: laid over the hands' environment (`safeEnv`); `pasted`: `runCommand`'s.
+ * stands as it starts. `env`: laid over the hands' environment (`safeEnv`); `pasted`: `runCommand`'s; `purpose`: `keepShell`'s.
  * @param {string} command @param {string} root @param {ShellOwner} owner
- * @param {{ onEnd: (end: ShellNow) => void, shell?: import("./shell.js").Shell, env?: Record<string, string> | null, pasted?: boolean }} o
+ * @param {{ onEnd: (end: ShellNow) => void, shell?: import("./shell.js").Shell, env?: Record<string, string> | null, pasted?: boolean, purpose?: string }} o
  * @returns {ShellNow}
  */
-export const startCommandShell = (command, root, owner, { onEnd, shell = SHELL, env = null, pasted = true }) => {
+export const startCommandShell = (command, root, owner, { onEnd, shell = SHELL, env = null, pasted = true, purpose = "" }) => {
   const logPath = spillPath();
   keepSpill(logPath, BG_LOG_TTL_MS);
   const { proc, stop } = startCommand(shell, String(command ?? ""), { cwd: resolve(root), env: withEnv(safeEnv(pastedFor(pasted)), env) });
-  const { id, s } = keepShell(proc, stop, { command: String(command ?? ""), cwd: resolve(root), owner, dec: new StringDecoder("utf8"), onEnd, logPath });
+  const { id, s } = keepShell(proc, stop, { command: String(command ?? ""), cwd: resolve(root), owner, dec: new StringDecoder("utf8"), onEnd, logPath, purpose });
   return nowOf(id, s);
 };
 /**
@@ -2343,13 +2343,13 @@ export const startCommandShell = (command, root, owner, { onEnd, shell = SHELL, 
  * the stream says: `said` each piece of its output, `ended` its end once — its code, and how it ended there where it did
  * not exit on its own (`why`). `onEnd`, and `log` — all of its output in a file of its own too —, as a coding agent's
  * background_command has them (`startCommandShell`).
- * @param {{ command: string, cwd: string, owner: ShellOwner, machine: string, stop: () => Promise<void>, onEnd?: ((end: ShellNow) => void) | null, log?: boolean }} o
+ * @param {{ command: string, cwd: string, owner: ShellOwner, machine: string, stop: () => Promise<void>, onEnd?: ((end: ShellNow) => void) | null, log?: boolean, purpose?: string }} o
  */
-export const keepRemoteShell = ({ command, cwd, owner, machine, stop, onEnd = null, log = false }) => {
+export const keepRemoteShell = ({ command, cwd, owner, machine, stop, onEnd = null, log = false, purpose = "" }) => {
   const proc = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), exitCode: /** @type {number | null} */ (null) });
   const logPath = log ? spillPath() : null;
   if (logPath) keepSpill(logPath, BG_LOG_TTL_MS);
-  const { id, s } = keepShell(proc, stop, { command, cwd, owner, dec: new StringDecoder("utf8"), onEnd, logPath, machine });
+  const { id, s } = keepShell(proc, stop, { command, cwd, owner, dec: new StringDecoder("utf8"), onEnd, logPath, machine, purpose });
   let over = false;
   return {
     id,
@@ -2591,12 +2591,12 @@ export const wakeKindOf = (session) => {
 /**
  * A running background shell as the page and a move name it: its command, the folder it started in, when, the agent
  * that started it (null for the session's main agent), the newest of its output as kept (`out`, of `produced` in all)
- * and the file with all of it where it keeps one — and the machine it runs on, where that is another (`cwd` is a folder
- * there).
- * @typedef {{ id: string, command: string, cwd: string, startedAt: number, agent: string | null, out: string, produced: number, logPath: string | null, machine?: string }} RunningShell
+ * and the file with all of it where it keeps one — the machine it runs on, where that is another (`cwd` is a folder
+ * there), and what its agent said it is for (`purpose`).
+ * @typedef {{ id: string, command: string, cwd: string, startedAt: number, agent: string | null, out: string, produced: number, logPath: string | null, machine?: string, purpose?: string }} RunningShell
  */
 /** @param {string} id @param {BackgroundShell} s @returns {RunningShell} */
-const runningOf = (id, s) => ({ id, command: s.command, cwd: s.cwd, startedAt: s.startedAt, agent: s.owner.agent, out: s.out, produced: s.produced, logPath: s.logPath, ...(s.machine ? { machine: s.machine } : {}) });
+const runningOf = (id, s) => ({ id, command: s.command, cwd: s.cwd, startedAt: s.startedAt, agent: s.owner.agent, out: s.out, produced: s.produced, logPath: s.logPath, ...(s.machine ? { machine: s.machine } : {}), ...(s.purpose ? { purpose: s.purpose } : {}) });
 /**
  * The background shells a session's agents started that still run: what a move of the chat names and leaves running
  * (HarnessV4_Git_Plan GW-D85), and what the chat's status and Now show (HarnessV4_Background_Plan E38).

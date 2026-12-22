@@ -67,7 +67,7 @@
 .conv-frame.view-pane > .dock :is(.composer-shell, .composer-strip) { display: none; }
 /* The floating side pane overlays the frame: a view yields to it as the conversation does, so nothing reads under it,
    and the graph's detail goes beside the canvas only when the room beside the pane has the width. */
-.app-shell.pane-float-open .vw-plan, .app-shell.pane-float-open .vw-team, .app-shell.pane-float-open .vw-pane { padding-right: calc(var(--pane-w, 0px) + 16px); transition: padding-right 280ms var(--ease-out); }
+.app-shell.pane-float-open .vw-plan, .app-shell.pane-float-open .vw-team, .app-shell.pane-float-open .vw-pane { padding-right: var(--pane-step); transition: padding-right 280ms var(--ease-out); }
 [data-motion="off"] .app-shell.pane-float-open .vw-plan, [data-motion="off"] .app-shell.pane-float-open .vw-team, [data-motion="off"] .app-shell.pane-float-open .vw-pane { transition: none; }
 
 /* ---- the Plan view: one page (E41 P4) — the graph, or the checklist, under no bar ---- */

@@ -117,15 +117,15 @@ describe("a PDF read through the real pdftotext", { skip: !PDFTOTEXT && "needs p
   test("the read card names the pages a PDF read showed, as far as its preview proves them", async () => {
     pdf("card.pdf", numbered(25));
     const first = await runHand("read", { path: "card.pdf" }, { root });
-    assert.equal(readFacts({ preview: first, chars: first.length }), `PDF, pages 1–20 of 25 · ${first.length.toLocaleString()} chars`);
+    assert.equal(readFacts({ preview: first, chars: first.length }), `PDF, pages 1–20 of 25`);
     const rest = await runHand("read", { path: "card.pdf", pages: "21-30" }, { root });
-    assert.equal(readFacts({ preview: rest, chars: rest.length }), `PDF, pages 21–25 · ${rest.length} chars`, "the whole result, its last page the PDF's");
+    assert.equal(readFacts({ preview: rest, chars: rest.length }), `PDF, pages 21–25`, "the whole result, its last page the PDF's");
     const one = await runHand("read", { path: "card.pdf", pages: "25" }, { root });
-    assert.equal(readFacts({ preview: one, chars: one.length }), `PDF, page 25 · ${one.length} chars`);
-    assert.equal(readFacts({ preview: first.slice(0, 60), chars: first.length }), `PDF, from page 1 · ${first.length.toLocaleString()} chars`, "a cut preview proves only the start");
+    assert.equal(readFacts({ preview: one, chars: one.length }), `PDF, page 25`);
+    assert.equal(readFacts({ preview: first.slice(0, 60), chars: first.length }), `PDF, from page 1`, "a cut preview proves only the start");
     pdf("scan.pdf", ["", "x"]);
     const scan = await runHand("read", { path: "scan.pdf" }, { root });
-    assert.match(readFacts({ preview: scan, chars: scan.length }), /^PDF, pages 1–2 · /);
+    assert.equal(readFacts({ preview: scan, chars: scan.length }), "PDF, pages 1–2");
     assert.equal(readFacts({ preview: "     1\t--- page 1 ---" }), "1 line", "a text file that looks like one is still text");
   });
 

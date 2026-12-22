@@ -22,7 +22,7 @@ import { NODE } from "./helpers/runtime.js";
 
 const NOW = 1_800_000_000_000;
 const OUT = "m says this account's allowance is used up";
-const SAID = "round 2's model call to m-1 at m failed: usage limit reached (HTTP 429).";
+const SAID = "The model call to m-1 at m failed: usage limit reached (HTTP 429).";
 /** A failed turn on m, out of its allowance, with these at work then. @param {string[]} agents @returns {import("../src/app/agent/still-open.js").FailedTurn} */
 const onM = (agents) => ({ at: NOW, said: SAID, where: [{ kind: "out", provider: "m", model: "m-1" }], agents });
 
@@ -98,7 +98,7 @@ describe("what the chat keeps of a failed turn", () => {
     };
     return { meta, subs, open: createStillOpen({ registry, archive: () => archive, now: () => NOW }) };
   };
-  const FAILED = `your last turn failed — round 2's model call to m-1 at m failed: usage limit reached (HTTP 429) — while 3 sub-agents of yours were at work`;
+  const FAILED = `your last turn failed — The model call to m-1 at m failed: usage limit reached (HTTP 429) — while 3 sub-agents of yours were at work`;
   const GRAPH = `sub-agent sa_3 ("Fix the parser"), on task t3 of your task graph: still working on m, where your last turn failed — ${OUT} — and may stop on the same; the graph says its end`;
   const SA_1 = `sub-agent sa_1 ("Audit the cache"): still working; it works on m, where your last turn failed — ${OUT} — and may stop on the same; its report comes to you`;
   const SA_2 = `sub-agent sa_2 ("Read the docs"): still working; its report comes to you`;
@@ -115,7 +115,7 @@ describe("what the chat keeps of a failed turn", () => {
     assert.ok(String(due?.text).endsWith(`\n<open>\n- ${FAILED} [failed:${NOW}]\n- ${GRAPH} [failed:${NOW}:sa_3]\n- ${SA_1} [agent:sa_1:working]\n- ${SA_2} [agent:sa_2:working]\n</open>`), due?.text);
     // The Plan's card says it in the person's words.
     const items = open.shown("c1").items;
-    assert.deepEqual(items.find((i) => i.key === `failed:${NOW}`)?.view, { group: "waiting", tone: "fail", title: "The agent's last turn failed", detail: "3 sub-agents were at work as it failed: round 2's model call to m-1 at m failed: usage limit reached (HTTP 429)." });
+    assert.deepEqual(items.find((i) => i.key === `failed:${NOW}`)?.view, { group: "waiting", tone: "fail", title: "The agent's last turn failed", detail: "3 sub-agents were at work as it failed: The model call to m-1 at m failed: usage limit reached (HTTP 429)." });
     assert.equal(items.find((i) => i.key === "agent:sa_1:working")?.view.detail, "Sub-agent at work: its report comes to the agent · on m, where the agent's last turn failed");
     // Heard: the list's lines say it no more, and no start says it again.
     open.ended("c1", true);
@@ -483,7 +483,7 @@ describe("through the app", () => {
     const asked = up.received.slice(mark).find((/** @type {any} */ c) => !JSON.stringify(c.body?.system ?? "").includes(CHILD));
     const said = textOf(asked?.body?.messages?.at(-1));
     assert.match(said, /^the limit reset: go on\n\[Filament: Your last turn failed while sub-agents of yours were at work: where each stands now is in this list/);
-    assert.match(said, /\n<open>\n- your last turn failed — round 2's model call to m-1 at m failed: Claude AI usage limit reached\|\d+ \(HTTP 429\) — while a sub-agent of yours was at work \[failed:\d+\]\n/);
+    assert.match(said, /\n<open>\n- your last turn failed — The model call to m-1 at m failed: Claude AI usage limit reached\|\d+ \(HTTP 429\) — while a sub-agent of yours was at work \[failed:\d+\]\n/);
     assert.ok(said.includes(`\n- sub-agent ${sa} ("Audit the cache"): still working; it works on m, where your last turn failed — ${OUT} — and may stop on the same; its report comes to you [agent:${sa}:working]\n`), said);
   });
 

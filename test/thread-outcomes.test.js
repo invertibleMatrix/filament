@@ -88,8 +88,7 @@ test("Codex command notes in a reloaded transcript show the result and preserve 
   assert.match(row({ commandNote: "no-match" }).textContent, /No matches/);
   assert.match(row({ commandNote: "limited", result: "a:1:elm" }).textContent, /Results limited/);
   const error = row({ exitCode: 2, result: "rg: missing" });
-  assert.match(error.textContent, /exit 2/);
-  assert.match(error.textContent, /Failed/);
+  assert.equal(error.querySelector(".tool-status")?.textContent, "Exit 2");
   assert.doesNotMatch(error.textContent, /1 hit/);
   assert.match(row({ commandNote: "stopped" }).textContent, /Stopped/);
   assert.match(row({ commandNote: "declined" }).textContent, /Denied/);
@@ -104,7 +103,7 @@ test("Codex command notes survive live and saved worker rows without a success m
     for (const [events, word] of /** @type {[any[], string][]} */ ([[limit, "Results limited"], [empty, "No matches"]])) {
       const row = shown(events);
       assert.equal(row.querySelector(".tool-status.soft")?.textContent, word);
-      assert.match(row.textContent, /exit 1/);
+      assert.match(row.querySelector(".tool-status").getAttribute("title"), /exit 1/, "its exit code on hover");
       assert.equal(row.querySelector(".tool-outcome"), null);
       assert.equal(row.querySelector(".term-out.fail"), null);
     }
@@ -114,14 +113,17 @@ test("Codex command notes survive live and saved worker rows without a success m
     assert.equal(group.textContent.match(/1 failed/g)?.length, 1, group.textContent);
     assert.match(shown([start("n"), end("n", { ok: false, commandNote: "declined" })]).textContent, /Denied/);
     assert.match(shown([start("s"), end("s", { ok: false, commandNote: "stopped" })]).textContent, /Stopped/);
-    assert.match(shown([start("m"), end("m", { ok: false, exitCode: 2, commandNote: "no-match" })]).textContent, /exit 2/);
+    assert.match(shown([start("m"), end("m", { ok: false, exitCode: 2, commandNote: "no-match" })]).textContent, /exit 2/i);
   }
 });
 
-// (fails before: no — the chat's own rows are pinned as they stand: none of this reaches them)
-test("the chat's own rows draw as they did: the exit code in their words, statuses in words", () => {
+// (fails before: yes — each row said "exit 0 · 2 chars", and a failure "exit 1" beside its Failed)
+test("the chat's own rows say an exit code once, where it is not 0, and a size where it is large", () => {
   const chat = (/** @type {any[]} */ events) => said(rows(events, {})[0]);
-  assert.deepEqual(chat([start("a"), end("a", { exitCode: 0 })]), ["npm test · exit 0 · 2 chars", null, null]);
-  assert.deepEqual(chat([start("b"), end("b", { ok: false, exitCode: 1 })]), ["npm test · exit 1 · 2 chars", null, "tool-status Failed"]);
+  assert.deepEqual(chat([start("a"), end("a", { exitCode: 0 })]), ["npm test", null, null]);
+  assert.deepEqual(chat([start("a2"), end("a2", { exitCode: 0, chars: 41_200, ms: 2100 })]), ["npm test · 41.2k chars · 2.1s", null, null]);
+  assert.deepEqual(chat([start("a3"), end("a3", { exitCode: 0, ms: 600_400 })]), ["npm test · 10m", null, null], "minutes, from one on");
+  assert.deepEqual(chat([start("c"), end("c", { exitCode: 2 })]), ["npm test · exit 2", null, null], "a code its runner called no failure");
+  assert.deepEqual(chat([start("b"), end("b", { ok: false, exitCode: 1 })]), ["npm test", null, "tool-status Exit 1"]);
   assert.deepEqual(chat([start("r"), end("r", { ok: false, refused: true, rule: "Bash(rm:*)" })]), ["npm test · rule Bash(rm:*)", null, "tool-status soft Refused"]);
 });

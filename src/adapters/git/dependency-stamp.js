@@ -1,5 +1,5 @@
 // @ts-check
-// Whether the installed packages a check's copy links are the same as before: their names and times as one hash.
+// The installed packages a check's copy links, their names and times as one hash: the same hash, the same packages.
 import { createHash } from "node:crypto";
 import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";

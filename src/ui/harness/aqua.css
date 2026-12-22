@@ -718,6 +718,9 @@
 .work-fold.bare > summary { cursor: default; }
 .work-fold.bare > summary:hover { background: transparent; color: var(--aq-label-2); }
 .work-fold.bare > summary .work-chev { visibility: hidden; }
+/* While the turn runs with no work folded yet, the live line under it says what it does; the header stands for its
+   "Send without it" alone. Open, the work itself says what runs. */
+.work-fold.bare.is-live:not(:has(.work-skip:not(.hidden))), .work-fold.is-live[open] > summary .work-state { display: none; }
 .work-fold > .work-body { margin-left: 3px; padding: 2px 0 4px 16px; border-left: 2px solid var(--aq-hairline); }
 /* The fold's own rule reached every summary inside it (a hairline under each tool row and the reasoning): only its own. */
 .work-body summary { margin-bottom: 0; padding-bottom: 3px; border-bottom: 0; }
@@ -754,19 +757,20 @@
 .tool-row .tool-ic { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; color: var(--tool-tone-text); background: color-mix(in oklab, var(--tool-tone) 16%, transparent); }
 .tool-row .tool-ic svg { width: 12px; height: 12px; stroke-width: 2.3; }
 .tool-row .tool-kind { color: var(--aq-label); font-weight: 600; }
+.tool-primary:empty { display: none; }
 .tool-secondary:has(> .tool-exit) { display: inline-flex; }
 .tool-secondary > .tool-exit { flex: none; white-space: pre; }
 .tool-secondary > .tool-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cards, .sav-tools { container: tools / inline-size; }
 @container tools (max-width: 390px) {
   .tool-row > summary.tool-result { display: flex; flex-wrap: wrap; gap: 1px 4px; padding-right: 4px; }
-  .tool-result > .tool-primary { flex: 1; }
+  .tool-result > .tool-primary { display: block; flex: 1; }
   .tool-row > .tool-result > .tool-secondary { order: 1; flex: 1 1 max(8em, 100% - 7em); margin-left: 24px; color: var(--aq-label-2); }
   .tool-result > :is(.tool-source, .tool-prompt) { order: 1; }
 }
 .tool-row .tool-primary { color: var(--aq-label); }
 .tool-row .tool-primary .file-chip { color: var(--aq-label); }
-.tool-row .tool-secondary { color: var(--aq-label-3); }
+.tool-row .tool-secondary { color: var(--aq-label-2); }
 /* A page a call named on another site (claude.ai): a link, in the accent. */
 .tool-row .tool-link { color: var(--aq-accent); text-decoration: none; }
 .tool-row .tool-link:not(:first-child) { margin-left: 7px; }
@@ -1784,7 +1788,7 @@ textarea.zc-input { height: auto; padding: 8px 10px; }
 /* ==== the review round (Phases 2-3) ==============================================================================
    The floating pane: the conversation and the new-chat page yield to it the way the composer does, so nothing reads
    under it. The conversation fades out above the composer instead of being cut at its edge. */
-.app-shell.pane-float-open .transcript, .app-shell.pane-float-open .empty-chat { padding-right: calc(var(--pane-w, 0px) + 16px); transition: padding-right 280ms var(--aq-ease); }
+.app-shell.pane-float-open .transcript, .app-shell.pane-float-open .empty-chat { padding-right: var(--pane-step); transition: padding-right 280ms var(--aq-ease); }
 [data-motion="off"] .app-shell.pane-float-open .transcript, [data-motion="off"] .app-shell.pane-float-open .empty-chat { transition: none; }
 .transcript { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
 

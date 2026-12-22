@@ -1084,7 +1084,7 @@ export const COMMANDS = [
           return (f.oldPath ? JSON.stringify(prefix + f.oldPath) + " → " : "") + JSON.stringify(prefix + f.path);
         };
         for (const f of files) r.out(`${f.status}  ${pathOf(f)}${f.via === "command" ? " · inferred from a command" : ""}${f.also ? " · shared edit · kept by Undo" : ""}`);
-        for (const path of new Set(during.map(pathOf))) r.out("Author unclear · kept by Undo  " + path);
+        for (const path of new Set(during.map(pathOf))) r.out("Changed while a command ran · kept by Undo  " + path);
         for (const f of outside) r.out("Outside Git  " + pathOf(f));
         for (const e of errors) r.out("Could not read " + JSON.stringify(e.place) + " · " + JSON.stringify(e.error));
         if (note) r.out(note);

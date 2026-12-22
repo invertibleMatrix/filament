@@ -137,9 +137,11 @@ describe("the capsule and the live line on the page", () => {
 
   // (fails before: yes — proposal_ux §4.3: nothing under the running turn said what it did now, or when it reached its
   // coding agent)
-  test("the live line's facts: waiting for you, the step before the request, the loop's state, its round, when it reached its agent", () => {
-    assert.deepEqual(liveLineOf({ startedAt: 500, aligned: { turnState: { to: "acting" }, maxRound: 4, sentAt: 1000 } }), { asks: false, state: "acting", round: 4, startedAt: 500, sentAt: 1000 });
-    assert.deepEqual(liveLineOf({ startedAt: 500, paused: true, aligned: { turnState: { to: "acting" } } }), { asks: true, state: "for your answer", round: 0, startedAt: 500, sentAt: null });
+  test("the live line's facts: waiting for you, the step before the request, what it does, its folder where it is not the chat's, when it reached its agent", () => {
+    assert.deepEqual(liveLineOf({ startedAt: 500, aligned: { turnState: { to: "acting" }, maxRound: 4, sentAt: 1000 } }), { asks: false, state: "running tools", startedAt: 500, sentAt: 1000 });
+    assert.equal(liveLineOf({ startedAt: 1, aligned: { turnState: { to: "acting", why: "2 tool calls" }, place: { place: "/w/fix-wt" } } }).state, "in fix-wt · running 2 tool calls");
+    assert.equal(liveLineOf({ startedAt: 1, aligned: { turnState: { to: "sent", why: "sent — Claude is working" } } }).state, "", "the line's end says the turn reached its agent");
+    assert.deepEqual(liveLineOf({ startedAt: 500, paused: true, aligned: { turnState: { to: "acting" } } }), { asks: true, state: "for your answer", startedAt: 500, sentAt: null });
     assert.equal(liveLineOf({ startedAt: 1, aligned: { waiting: [{ id: "p1" }] } }).asks, true, "a permission waits");
     assert.equal(liveLineOf({ startedAt: 1, phase: { kind: "agent", step: "starting", agent: "Claude Code" }, aligned: { turnState: { to: "waiting" } } }).state, "starting Claude Code", "the step before the request comes first");
     assert.deepEqual([liveLineOf({ startedAt: 1, aligned: { turnState: { to: "observing" } } }).state, liveLineOf({ startedAt: 1, aligned: { turnState: { to: "planning" } } }).state, liveLineOf({ startedAt: 1 }).state], ["reading results", "thinking", ""]);
@@ -170,8 +172,8 @@ describe("the capsule and the live line on the page", () => {
     const started = Date.now() - 65_000;
     const sent = Date.now() - 17 * 60_000;
     line.paint({ startedAt: started, aligned: { turnState: { to: "acting" }, maxRound: 4, sentAt: sent } }, "Claude Code");
-    assert.deepEqual([hidden(el), text("turn-live-lead"), text("turn-live-state"), text("turn-live-round"), text("turn-live-took"), text("turn-live-reached")],
-      [false, "Working", " · acting", " · step 4", " · 1m 5s", " · the turn reached Claude Code 17m ago"]);
+    assert.deepEqual([hidden(el), text("turn-live-lead"), text("turn-live-state"), text("turn-live-took"), text("turn-live-reached")],
+      [false, "Working", " · running tools", " · 1m 5s", " · the turn reached Claude Code 17m ago"]);
     const took = el.querySelector(".turn-live-took");
     took.textContent = "ticked";
     line.paint({ startedAt: started, paused: true, aligned: { maxRound: 5, sentAt: sent } }, "Claude Code");

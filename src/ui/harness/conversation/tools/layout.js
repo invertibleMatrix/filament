@@ -6,6 +6,7 @@
 import { h } from "../../../lib/dom.js";
 import { ICONS } from "../../lib/icons.js";
 import { copyText } from "../../lib/clipboard.js";
+import { callTook } from "../../lib/labels.js";
 
 /** The ⌘ press, holding what it shows alone: one made in `toolRow` held the row's options, its body with them, and the
  *  row a drawing patched onto the one on the page kept that drawing whole (Fable 5.2's review of 11-17).
@@ -61,7 +62,7 @@ export function toolRow(o) {
 /** A row's words, before its chevron: its icon, kind, texts, what stands after them, how it ended, its status, its
  *  source and its ⌘. @param {RowParts} o */
 export function rowWords(o) {
-  const kind = h("span", { class: `tool-kind${o.fit ? " fit" : ""}${o.running ? " gradient" : ""}` }, o.kind);
+  const kind = h("span", { class: `tool-kind${o.fit ? " fit" : ""}${o.running ? " gradient" : ""}`, ...(o.fit ? { title: o.kind } : {}) }, o.kind);
   const primary = h("span", { class: "tool-primary" }, ...(o.primary || []));
   const secondary = o.secondary ? h("span", { class: "tool-secondary" }, o.secondary) : null;
   const after = o.after?.some(Boolean) ? h("span", { class: "tool-after" }, ...o.after.filter(Boolean)) : null;
@@ -192,14 +193,15 @@ export function fileChip(path, there = null) {
 
 /** The honest facts a finished call may carry: chars and ms, never invented output. A call that never ran (refused,
  *  declined, vetoed, or one a stop came before) has neither: its chars would count the refusal's own words, its time
- *  the wait for an answer.
- *  @param {any} t */
-export function factsOf(t) {
+ *  the wait for an answer. A small result's size says nothing a reader needs: only one over 4,000 characters is
+ *  said, or every one where the host asks for them (`all`: an agent's thread, how each command ended).
+ *  @param {any} t @param {{ all?: boolean }} [o] */
+export function factsOf(t, { all = false } = {}) {
   if (t?.state === "refused" || t?.state === "declined" || t?.state === "vetoed" || t?.notRun) return "";
   const parts = [];
-  if (t?.chars != null) parts.push(t.chars > 4000 ? `${Math.round(t.chars / 100) / 10}k chars` : `${t.chars} chars`);
-  if (t?.ms != null && t.ms >= 1000) parts.push(`${(t.ms / 1000).toFixed(1)}s`);
-  return parts.join(" · ");
+  if (t?.chars != null && (all || t.chars > 4000)) parts.push(t.chars > 4000 ? `${Math.round(t.chars / 100) / 10}k chars` : `${t.chars} chars`);
+  parts.push(callTook(t?.ms));
+  return parts.filter(Boolean).join(" · ");
 }
 
 /** Why a refused call did not run, for a card's facts line: the session rule, the pre-tool hook, or the loop's own
@@ -222,7 +224,7 @@ export function statusOf(t) {
   const state = displayState(t);
   if (state === "no-match") return { word: "No matches", title: "The search returned no matches (exit 1).", soft: true };
   if (state === "limited") return { word: "Results limited", title: "The requested number of results was shown. PowerShell reported exit 1.", soft: true };
-  if (state === "failed") return { word: "Failed", title: t.error || "the call failed" };
+  if (state === "failed") return t.exitCode ? { word: `Exit ${t.exitCode}`, title: `It failed: it exited with ${t.exitCode}` } : { word: "Failed", title: t.error || "the call failed" };
   if (state === "refused") return { word: "Refused", title: t.rule ? `refused by the session rule ${t.rule}` : t.hook ? `blocked by the pre-tool hook ${t.hook}` : t.reason ? `not run: ${t.reason}` : "refused by the permission mode", soft: true };
   if (state === "declined") return { word: "Denied", title: t.commandNote === "declined" ? "The call was denied before it ran." : "the developer declined", soft: true };
   if (state === "vetoed") return { word: "Stopped", title: "vetoed by the developer", soft: true };

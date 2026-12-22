@@ -157,7 +157,7 @@ export function settingsChangesOf(turns) {
 export const TURN_STATES = Object.freeze([
   { id: "waiting", words: "waiting" },
   { id: "planning", words: "thinking" },
-  { id: "acting", words: "acting" },
+  { id: "acting", words: "running tools" },
   { id: "observing", words: "reading results" },
 ]);
 

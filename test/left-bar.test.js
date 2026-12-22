@@ -71,19 +71,19 @@ describe("Now: a turn's events, folded in pieces", () => {
   test("its line: the call by its card, several counted, else the loop's state; nothing read yet is working", () => {
     assert.equal(foldLine(null), "working");
     const f = foldEvents(blankFold(), [{ type: "round-start", round: 75 }, { type: "tool-start", round: 75, id: "t", name: "read", card: { kind: "read", subject: "side.js" } }]);
-    assert.equal(foldLine(f), "round 75 · reading side.js");
+    assert.equal(foldLine(f), "reading side.js · step 75");
     foldEvents(f, [{ type: "tool-start", round: 75, id: "u", name: "bash" }]);
-    assert.equal(foldLine(f), "round 75 · running 2 tool calls");
+    assert.equal(foldLine(f), "running 2 tool calls · step 75");
     foldEvents(f, [{ type: "round-start", round: 76 }, { type: "turn-state", to: "planning" }]);
-    assert.equal(foldLine(f), "round 76 · thinking");
+    assert.equal(foldLine(f), "thinking · step 76");
   });
 
   // (fails before: yes — issue #13: a turn whose last state was its failure read "working" while the runs list still
   // had its run going)
   test("its line where the turn's last state is its end: that end, never working", () => {
     const line = (/** @type {string} */ to) => foldLine(foldEvents(blankFold(), [{ type: "round-start", round: 3 }, { type: "turn-state", to: "acting", why: "1 tool call" }, { type: "turn-state", to }]));
-    assert.deepEqual(["failed", "done", "stopped", "aborted", "budget-stopped"].map(line), ["round 3 · failed", "round 3 · finished", "round 3 · stopped", "round 3 · stopped", "round 3 · stopped"]);
-    assert.equal(line("idle"), "round 3 · working", "a state that says nothing of its own: working");
+    assert.deepEqual(["failed", "done", "stopped", "aborted", "budget-stopped"].map(line), ["failed · step 3", "finished · step 3", "stopped · step 3", "stopped · step 3", "stopped · step 3"]);
+    assert.equal(line("idle"), "working · step 3", "a state that says nothing of its own: working");
   });
 
   test("a question in a row's words", () => {
@@ -165,7 +165,7 @@ describe("Now: its three groups", () => {
     const threads = new Map([["a", [agentRow("h1", { origin: "agent", status: "running" }), agentRow("h2", { origin: "agent", status: "running" })]]]);
     const g = groups({ runs: [turn("r1", "a")], folds, threads });
     assert.equal(g.works.length, 1);
-    assert.deepEqual([g.works[0].fact, g.works[0].tile, g.works[0].model], ["round 3 · reading results · 2 agents", "model", "claude-opus-5-5"]);
+    assert.deepEqual([g.works[0].fact, g.works[0].tile, g.works[0].model], ["reading results · step 3 · 2 agents", "model", "claude-opus-5-5"]);
     // (fails before: yes — U5 phase 8's pictures: a coding agent's lane said "Opus Xhigh", its model read without its
     // agent, which the catalogue cannot name)
     const coder = turn("r2", "b", { kind: "coding-agent", meta: { chain: "b", engine: "acp", upstream: "claude-code-northwind", model: "opus-xhigh" } });

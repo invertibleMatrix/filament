@@ -117,7 +117,7 @@ test("Now reads a moved turn's fold alone, from the event it read last, a read a
   assert.deepEqual(reads.map((r) => r.url), ["/runs/r1/events?since=4&limit=240"], "the two moves meanwhile: one read");
   reads.shift()?.answer([{ n: 5, type: "tool-output", round: 1, id: "c", text: "ok" }, { n: 6, type: "turn-state", from: "acting", to: "acting" }]);
   await Promise.all([moved, ...again]);
-  assert.match(textOf(now.el), /round 1/, "its row says where it stands");
+  assert.match(textOf(now.el), /step 1/, "its row says where it stands");
   // A count already read, and a sub-agent's run, read nothing.
   await now.runMoved("r1", 6);
   await now.runMoved("s1", 12);

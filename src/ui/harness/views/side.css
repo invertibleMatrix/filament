@@ -399,7 +399,7 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
 .sav-why-btn { font-family: var(--mono); }
 
 /* The floating side pane overlays the frame: the tab yields to it, as the other views do. */
-.app-shell.pane-float-open .vw-side { padding-right: calc(var(--pane-w, 0px) + 16px); transition: padding-right 280ms var(--ease-out); }
+.app-shell.pane-float-open .vw-side { padding-right: var(--pane-step); transition: padding-right 280ms var(--ease-out); }
 [data-motion="off"] .app-shell.pane-float-open .vw-side { transition: none; }
 /* A view drawn inside the tab (a pane, its plan) yields nothing of its own: the tab's room is the pane's whole
    width, and the same room made twice leaves a card some 30 px wide beside a result opened there. */
