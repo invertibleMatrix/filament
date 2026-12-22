@@ -32,7 +32,7 @@ import { upstreamSessionOf } from "../core/conversation.js";
 import { capsAt, readModelName } from "../core/model-caps.js";
 import { openaiToAnthropicRequest, anthropicToOpenaiRequest } from "../core/wire/translate.js";
 import { chatToResponsesRequest } from "../core/wire/responses.js";
-import { applyCallIds } from "../core/wire/tool-calls.js";
+import { applyCallIds, applyCallSignatures } from "../core/wire/tool-calls.js";
 import { redactHeaders } from "../core/redact.js";
 
 /**
@@ -154,6 +154,9 @@ export function plan(
         : shapeOpenAI({ body: working, rules, requested, upstreamModel, caps });
     if (translated) shaped.changes = [...translated.notes, ...shaped.changes];
     applyCallIds(shaped.body, upstreamFormat, upstreamBaseUrl(upstream), shaped.changes);
+    // Another machine's Filament sends them on to its own Google.
+    if (upstream.type !== "filament" || !/gemini/i.test(shaped.body.model))
+      applyCallSignatures(shaped.body, upstreamFormat, upstreamBaseUrl(upstream), shaped.body.model, shaped.changes);
     // A call's input as the model writes it, where the server must be asked for it (Z.ai's `tool_stream`).
     if (openaiStyle && wireApi !== "responses") applyToolStream(shaped.body, upstreamBaseUrl(upstream), shaped.changes);
     if (wireApi === "responses") {

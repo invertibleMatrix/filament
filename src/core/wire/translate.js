@@ -6,7 +6,7 @@ import { parseKnown, createSseEventReader } from "./sse.js";
 import { INCOMPLETE_STREAM } from "./errors.js";
 import { DEFAULT_OUTPUT_TOKENS } from "../tokens.js";
 import { isEffortMark } from "../effort-marks.js";
-import { createCallNumbers } from "./tool-calls.js";
+import { callSignature, createCallNumbers } from "./tool-calls.js";
 
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 const EFFORT_OAI_TO_ANT = {
@@ -386,6 +386,7 @@ export function anthropicToOpenaiRequest(src, { maxTokensField = "max_tokens", i
             id: b.id,
             type: "function",
             function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) },
+            ...callSignature(b),
           });
         else if (reasoning && b.type === "thinking" && !b.signature && b.thinking) thoughts.push(b.thinking);
       }
@@ -548,6 +549,7 @@ export function openaiToAnthropicResponse(res, { model, reasoning = true, now = 
       id: tc.id || stableId("call", `${tc.function?.name || "tool"}:${tc.function?.arguments ?? ""}`),
       name: tc.function?.name || "tool",
       input: parseJson(tc.function?.arguments, {}),
+      ...callSignature(tc),
     });
   if (!content.length) content.push({ type: "text", text: "" });
   const u = res.usage || {};
@@ -822,6 +824,7 @@ export function createOpenaiToAnthropicStream({ model, reasoning = true, now = D
           id: tc.id || `call_${ti}_${now()}`,
           name: tc.function?.name || "tool",
           input: {},
+          ...callSignature(tc),
         });
         toolBlocks.set(ti, index);
       }

@@ -6,7 +6,7 @@
 import { createAnthropicFold } from "./anthropic-fold.js";
 import { INCOMPLETE_STREAM } from "./errors.js";
 import { LINE_MAX, createLineReader } from "../lines.js";
-import { createCallNumbers } from "./tool-calls.js";
+import { callSignature, createCallNumbers } from "./tool-calls.js";
 
 /** @typedef {import("../types.js").WireFormat} WireFormat */
 /** @typedef {import("../lines.js").Over} Over */
@@ -176,6 +176,7 @@ function openaiFold() {
             if (tc.id) t.id = tc.id;
             if (tc.function?.name) t.function.name += tc.function.name;
             if (tc.function?.arguments) t.function.arguments += tc.function.arguments;
+            Object.assign(t, callSignature(tc));
           }
         if (c.finish_reason) {
           acc.finish_reason = c.finish_reason;
@@ -421,7 +422,7 @@ export function jsonToSse(format, json) {
         s += ev("content_block_start", {
           type: "content_block_start",
           index: i,
-          content_block: { type: "tool_use", id: b.id, name: b.name, input: {} },
+          content_block: { type: "tool_use", id: b.id, name: b.name, input: {}, ...callSignature(b) },
         });
         s += ev("content_block_delta", {
           type: "content_block_delta",

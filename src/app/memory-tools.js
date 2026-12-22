@@ -20,7 +20,7 @@ const PREFIX = "filament_memory_";
 import { cacheWriteDetails, usageFromAnthropic, usageFromOpenAI, usageFromResponses } from "../core/wire/usage.js";
 import { saysCache } from "../core/cache-facts.js";
 import { createSseEventReader } from "../core/wire/sse.js";
-import { createCallNumbers } from "../core/wire/tool-calls.js";
+import { callSignature, createCallNumbers } from "../core/wire/tool-calls.js";
 import { clip, cut, durationWords, fitWhole, headChars, tailChars } from "../core/text.js";
 import { withTrace } from "../services/memory/trace.js";
 import { MEMORY_CHARS, MEMORY_WAIT_MS, REMEMBERED_KINDS, loadedMessagesText, projectOf } from "../services/memory/brain.js";
@@ -623,7 +623,7 @@ export function parseReply(fmt, json) {
   if (fmt === "anthropic") {
     for (const b of json.content || []) {
       if (b.type === "tool_use")
-        g.blocks.push({ type: "tool_use", id: b.id, name: b.name, input: b.input ?? {} });
+        g.blocks.push({ type: "tool_use", id: b.id, name: b.name, input: b.input ?? {}, ...callSignature(b) });
       else if (b.type === "text") g.blocks.push({ type: "text", text: b.text || "" });
       else if (b.type === "thinking")
         g.blocks.push({ type: "thinking", thinking: b.thinking || "", signature: b.signature });
@@ -656,6 +656,7 @@ export function parseReply(fmt, json) {
         id: c.id,
         name: c.function?.name,
         input: parseArgs(c.function?.arguments),
+        ...callSignature(c),
       });
     g.stopReason = json.choices?.[0]?.finish_reason || null;
   }
@@ -847,7 +848,7 @@ export function appendFollowUp({
         content.push({ type: "redacted_thinking", data: b.data });
       else if (b.type === "text" && b.text) content.push({ type: "text", text: b.text });
       else if (b.type === "tool_use" && isMemoryTool(b.name))
-        content.push({ type: "tool_use", id: b.id, name: b.name, input: b.input || {} });
+        content.push({ type: "tool_use", id: b.id, name: b.name, input: b.input || {}, ...callSignature(b) });
     }
     if (!content.length) content.push({ type: "text", text: "(memory lookup)" });
     body.messages.push({ role: "assistant", content });
@@ -905,6 +906,7 @@ export function appendFollowUp({
         id: c.id,
         type: "function",
         function: { name: c.name, arguments: JSON.stringify(c.input || {}) },
+        ...callSignature(c),
       })),
     };
     if (generic.reasoning && sameFormat) msg.reasoning_content = generic.reasoning;
@@ -1031,7 +1033,7 @@ export function createMemoryToolStream(fmt, { onOver = () => {} } = {}) {
       const b = j.content_block || {};
       const blk =
         b.type === "tool_use"
-          ? { type: "tool_use", id: b.id, name: b.name, inputJson: "", input: {} }
+          ? { type: "tool_use", id: b.id, name: b.name, inputJson: "", input: {}, ...callSignature(b) }
           : b.type === "text"
             ? { type: "text", text: b.text || "" }
             : b.type === "thinking"
@@ -1138,7 +1140,7 @@ export function createMemoryToolStream(fmt, { onOver = () => {} } = {}) {
         const idx = g.calls.of(tc);
         let blk = g.toolIdx.get(idx);
         if (!blk) {
-          blk = { type: "tool_use", id: tc.id, name: tc.function?.name || "", inputJson: "", input: {} };
+          blk = { type: "tool_use", id: tc.id, name: tc.function?.name || "", inputJson: "", input: {}, ...callSignature(tc) };
           g.toolIdx.set(idx, blk);
           g.blocks.push(blk);
           if (isMemoryTool(blk.name)) {
@@ -1464,6 +1466,7 @@ export const genericFromStream = (g) => ({
           callId: b.callId,
           name: b.name,
           input: b.input && Object.keys(b.input).length ? b.input : parseArgs(b.inputJson),
+          ...callSignature(b),
         }
       : b.type === "text"
         ? { type: "text", text: b.text || "" }

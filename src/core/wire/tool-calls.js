@@ -1,5 +1,6 @@
 // @ts-check
-// Tool calls across providers: which call a streamed piece belongs to, and call ids each provider accepts.
+// Tool calls across providers: which call a streamed piece belongs to, call ids each provider accepts, and the
+// signatures Google's calls carry.
 import { createHash } from "node:crypto";
 
 /** @param {string} text */
@@ -47,6 +48,12 @@ export function createCallNumbers() {
 const digest = (id, use) => createHash("sha256").update(use > 1 ? `${id}\n${use}` : id).digest();
 const ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
+/** The list itself where `fn` changed none of it. @param {any[]} list @param {(o: any) => any} fn */
+const each = (list, fn) => {
+  const next = list.map(fn);
+  return next.some((o, i) => o !== list[i]) ? next : list;
+};
+
 /** What each provider accepts as a call id, and how one it refuses is written for it. */
 const ID_RULES = {
   // Anthropic refuses an id used twice, too.
@@ -92,11 +99,6 @@ export function fitCallIds(messages, provider) {
     const id = to(o[key]);
     return id === o[key] ? o : { ...o, [key]: id };
   };
-  /** @param {any[]} list @param {(o: any) => any} fn */
-  const each = (list, fn) => {
-    const next = list.map(fn);
-    return next.some((o, i) => o !== list[i]) ? next : list;
-  };
   return each(messages, (m) => {
     if (!m) return m;
     if (Array.isArray(m.tool_calls)) {
@@ -123,4 +125,52 @@ export function applyCallIds(body, format, baseUrl, changes) {
   if (messages === body.messages) return;
   body.messages = messages;
   changes.push("tool call ids rewritten to the form this provider accepts");
+}
+
+/**
+ * The signature of the model's thinking that Google puts on a tool call, in its own field: kept on the call whichever
+ * wire it is written for, to be sent back with it. Nothing where the call has none. @param {any} call
+ */
+export function callSignature(call) {
+  const thought_signature = call?.extra_content?.google?.thought_signature;
+  return typeof thought_signature === "string" && thought_signature ? { extra_content: { google: { thought_signature } } } : null;
+}
+
+const GOOGLE_HOSTS = /^https?:\/\/(generativelanguage|([a-z0-9-]+-)?aiplatform)\.googleapis\.com(?=[/:]|$)/i;
+/** What Google's documentation has sent for a call that never had a signature: another model's, or a rewritten one. */
+const NO_SIGNATURE = { extra_content: { google: { thought_signature: "skip_thought_signature_validator" } } };
+
+/**
+ * Fits a shaped body's calls to what their provider takes: the signatures go back to Google alone, whose Gemini models
+ * from 3 on refuse a step's calls when the first comes back without one. @param {any} body
+ * @param {string} format @param {string} baseUrl @param {string} model @param {string[]} changes
+ */
+export function applyCallSignatures(body, format, baseUrl, model, changes) {
+  if (!Array.isArray(body?.messages)) return;
+  const google = format === "openai" && GOOGLE_HOSTS.test(String(baseUrl || ""));
+  const required = google && /gemini/i.test(model) && !/gemini-[12](?!\d)/i.test(model);
+  /** @param {any} call */
+  const without = (call) => {
+    if (!call?.extra_content) return call;
+    const { extra_content, ...rest } = call;
+    return rest;
+  };
+  let filled = 0;
+  body.messages = each(body.messages, (m) => {
+    if (m?.role !== "assistant") return m;
+    if (Array.isArray(m.tool_calls) && m.tool_calls.length) {
+      if (!google) {
+        const tool_calls = each(m.tool_calls, without);
+        return tool_calls === m.tool_calls ? m : { ...m, tool_calls };
+      }
+      const [first, ...rest] = m.tool_calls;
+      if (!required || callSignature(first)) return m;
+      filled++;
+      return { ...m, tool_calls: [{ ...first, ...NO_SIGNATURE }, ...rest] };
+    }
+    if (!Array.isArray(m.content)) return m;
+    const content = each(m.content, (b) => (b?.type === "tool_use" ? without(b) : b));
+    return content === m.content ? m : { ...m, content };
+  });
+  if (filled) changes.push(`${filled} earlier tool step(s) without Google's thought signature sent with its placeholder`);
 }
