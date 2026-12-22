@@ -226,6 +226,16 @@ const quoteSays = (quote, text) => {
   return keys.length > 0 && keys.filter((k) => q.includes(k)).length * 2 >= keys.length;
 };
 /**
+ * Whether a chat's opening words carry this summary: most of its longer lines are in them, as a client writes a summary
+ * again (Claude Code leaves its `<analysis>` out). @param {string} summary @param {string} words
+ */
+const carriesSummary = (summary, words) => {
+  const flat = (/** @type {string} */ s) => s.replace(/\s+/g, " ").trim();
+  const said = flat(words);
+  const lines = (/<summary>([\s\S]*?)(?:<\/summary>|$)/.exec(summary)?.[1] ?? summary).split("\n").map(flat).filter((l) => l.length >= 24);
+  return lines.length > 0 && lines.filter((l) => said.includes(l)).length * 2 >= lines.length;
+};
+/**
  * What the person typed in a message, for a quote (d1): its text blocks that are no notice of Filament's — a notice
  * that carries a command's output, a team's result or a flow's news after its bracket is not theirs (`personPart`) — a
  * client's reminders and memory's blocks stripped, then their own words of it (`ownWords`). @param {any} msg
@@ -631,6 +641,17 @@ const STANDING_BLOCKS = new Set(["briefing", "repo", "repo-leg", "changes", GOAL
 // Where a chain's briefing seat and goal pin are kept: for each window of the chain (a client's conversation, the
 // harness's), as each sends a history of its own and has compactions of its own (`newestCompactionId`).
 const windowOf = (/** @type {any} */ sit) => String(sit.window || "-");
+/**
+ * The most windows a chat keeps a briefing's seat for, the newest seated: a seat may hold its briefing's text whole, and
+ * a chat has a window for each conversation that ever ran under it. One seated again is the newest.
+ */
+export const SEATS_KEPT = 32;
+/** The seats with `w`'s written, the oldest past `SEATS_KEPT` let go. @param {Record<string, any> | null | undefined} seats @param {string} w @param {any} seat */
+export const seatedAt = (seats, w, seat) => {
+  const others = Object.entries(seats || {}).filter(([k]) => k !== w);
+  const own = others.filter(([k]) => k === "harness");
+  return Object.fromEntries([...own, ...others.filter(([k]) => k !== "harness").slice(-(SEATS_KEPT - 1 - own.length)), [w, seat]]);
+};
 /**
  * Where a request's standing briefing goes out, in words: a chat Filament composes carries it at the head of its
  * conversation, which the loop lays out from what memory puts in the system (agent/system.js `laidOut`); a client's own
@@ -3479,8 +3500,8 @@ export class MemoryBrain {
       }
     }
 
-    // Continuation: a client's compaction opened this chat with its summary — link to the most recent other chain of
-    // this project. Nothing the person typed links it (the memory plan's c3: "continue …" is their word to the agent);
+    // Continuation: a client's compaction opened this chat with its summary — link to the chain of this client that wrote
+    // the summary (`afterReply` kept it there), else to the client's most recent other one of this project. Nothing the person typed links it (the memory plan's c3: "continue …" is their word to the agent);
     // a chat whose agent loads a session of its project in its first turn is linked to it then (`linkLoaded`). A
     // request in no folder has no project to continue in: the conversations there are every app's and every chat's
     // (HarnessV3-AtHome AH-D1). A chat Memory settings leave out is no chat another continues (`keptToItself`). A
@@ -3492,27 +3513,18 @@ export class MemoryBrain {
       turn?.isNew &&
       (turn.n || 1) <= 1
     ) {
-      const prev = this.archive.chainsForProject(sit.project.id, { limit: 3, kinds: LISTED_KINDS }).find((c) => c.id !== chain.id && !this.keptToItself(c.id));
+      const others = this.archive.chainsForProject(sit.project.id, { limit: 20, kinds: LISTED_KINDS })
+        .filter((c) => c.id !== chain.id && (c.client ?? null) === (sit.client ?? null) && !this.keptToItself(c.id));
+      const wrote = signals.afterCompaction && sit.newest ? others.find((c) => this.#wroteSummary(c.id, sit.newest)) : null;
+      const prev = wrote ?? others[0];
       if (prev) {
         tr?.step("linked to the previous session", {
           previous: prev.id,
           afterCompaction: signals.afterCompaction || undefined,
-          compactionArchived: signals.afterCompaction && sit.newest ? true : undefined,
+          itsSummary: wrote ? true : undefined,
         });
         this.archive.link(chain.id, prev.id, "continues", 1);
         if (!chain.parent_id) this.archive.setParent?.(chain.id, prev.id);
-        if (signals.afterCompaction && sit.newest) {
-          try {
-            this.archive.addCompaction(prev.id, {
-              fromTurn: 1,
-              toTurn: prev.turns || 0,
-              summaryText: sit.newest,
-              kind: "client",
-              method: "summary",
-              ...(tick ? {} : sit.window ? { window: sit.window } : {}),
-            });
-          } catch {}
-        }
         notes.push(
           `memory: this session continues ${this.titleFor(prev) ? `"${clip(String(this.titleFor(prev)), 50)}"` : "an earlier session"} in the same project${signals.afterCompaction ? " (after a compaction)" : ""}`,
         );
@@ -5926,7 +5938,7 @@ export class MemoryBrain {
       const system = inSystem(chain, now?.[w], head, text, carried);
       // The chat's briefing as this request read it, which another window renewed since: the seat keeps what went out.
       const renewed = text === (chain.briefing || "") && text !== (this.archive.briefingNow(chain.id) ?? "");
-      return { ...(now || {}), [w]: { head, system, ...(renewed ? { text, identity: meta.briefingIdentity, cursor: meta.briefingCursor, ids: [...(meta.briefingIds || []), ...(meta.briefingListed || [])] } : {}) } };
+      return seatedAt(now, w, { head, system, ...(renewed ? { text, identity: meta.briefingIdentity, cursor: meta.briefingCursor, ids: [...(meta.briefingIds || []), ...(meta.briefingListed || [])] } : {}) });
     });
     return !!seats[w].system;
   }
@@ -5943,6 +5955,13 @@ export class MemoryBrain {
     const got = this.archive.updateMeta(chainId, (/** @type {Record<string, any>} */ m) => void (m[key] = change(m[key])), [key]);
     meta[key] = got ? got[key] : change(meta[key]);
     return meta[key];
+  }
+
+  /** Whether a chat's client wrote this summary there last (`carriesSummary`). @param {string} chainId @param {string} words */
+  #wroteSummary(chainId, words) {
+    const c = this.archive.getCompactions(chainId).findLast((/** @type {any} */ x) => x.kind === "client" && x.summary_hash);
+    const m = c && this.archive.getMessage(c.summary_hash);
+    return !!m && carriesSummary(textOfContent(m.message?.content), words);
   }
 
   /** The newest compaction of the request's window (`newestCompactionId`): the head its seat and its goal's pin stand on. @param {any} sit @param {any} chain */

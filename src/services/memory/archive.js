@@ -22,6 +22,7 @@ import { tokensForChars } from "../../core/tokens.js";
 import { headChars, tailChars } from "../../core/text.js";
 import { unnoticed } from "../../core/notices.js";
 import { normalizeCwd, projectIdOf, projectNameOf } from "../../core/project-id.js";
+import { chatTagWords } from "../agent-cards.js";
 import { cryptLayer } from "../mcp-servers.js";
 import { KNOBS, MIRRORS, flagsOf, flatten, forkLayer, unflatten } from "../session-settings.js";
 import { hasUnspaced, shortUnspaced, trigramsOf } from "./words.js";
@@ -189,6 +190,15 @@ CREATE TABLE IF NOT EXISTS message_totals (id INTEGER PRIMARY KEY CHECK (id = 1)
 CREATE TRIGGER IF NOT EXISTS message_kept AFTER INSERT ON messages BEGIN UPDATE message_totals SET rows = rows + 1, bytes = bytes + COALESCE(NEW.bytes, 0) WHERE id = 1; END;
 CREATE TRIGGER IF NOT EXISTS message_dropped AFTER DELETE ON messages BEGIN UPDATE message_totals SET rows = rows - 1, bytes = bytes - COALESCE(OLD.bytes, 0) WHERE id = 1; END;
 INSERT OR IGNORE INTO message_totals (id, counted) SELECT 1, NOT EXISTS (SELECT 1 FROM messages);
+`;
+// What of a chat's meta grows with it to megabytes, kept beside its row, a value a key: SQLite reads a row's meta whole for
+// any key of it, and writes it whole for any change, so a chat's flag cost what its graph and its helpers' threads weigh.
+// A table with its rows' own ids: an index that held the values would read them whole to find one.
+const BULK_META = Object.freeze(["briefingSeat", "graph", "subagentMarks", "subagentThreads"]);
+const isBulk = (/** @type {string} */ key) => BULK_META.includes(key);
+const CHAIN_BULK = `
+CREATE TABLE IF NOT EXISTS chain_bulk (id INTEGER PRIMARY KEY, chain_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, UNIQUE (chain_id, key));
+CREATE TRIGGER IF NOT EXISTS chain_bulk_gone AFTER DELETE ON chains BEGIN DELETE FROM chain_bulk WHERE chain_id = OLD.id; END;
 `;
 /** How long the claims feed keeps a change (HarnessV3-Memory M7-D32): a subscriber away longer reads everything again. */
 export const FEED_DAYS = 30;
@@ -672,6 +682,8 @@ export class Archive {
       );
     }
     this.db.exec(MESSAGE_TOTALS);
+    this.db.exec(CHAIN_BULK);
+    this.#moveBulkMeta();
     // Rounds' windows are compared by time, strictly: their clock goes on from the newest write held, a deleted chat's
     // kept one among them, each time it hands out after the last, whatever the system's clock does.
     let newest = Number(this.#q("SELECT MAX(m) AS m FROM (SELECT MAX(at) AS m FROM round_changes UNION ALL SELECT MAX(at) FROM writes_gone UNION ALL SELECT MAX(coalesce(at,since)) FROM shell_windows)").get()?.m) || 0;
@@ -1769,7 +1781,7 @@ export class Archive {
    * @param {string} where  over `chains c` @param {string} arg
    */
   #noteGone(where, arg, rollback = false) {
-    const threads = "json_each(CASE WHEN json_valid(c.meta_json) THEN c.meta_json ELSE '{}' END, '$.subagentThreads')";
+    const threads = "json_each((SELECT value FROM chain_bulk WHERE chain_id = c.id AND key = 'subagentThreads'))";
     this.#q(
       `INSERT OR REPLACE INTO gone_chains (id, helpers_json, at) SELECT c.id, (SELECT json_group_array(json_extract(t.value, '$.id')) FROM ${threads} t WHERE json_extract(t.value, '$.id') IS NOT NULL), ? FROM chains c WHERE ${where}`,
     ).run(this.now(), arg);
@@ -2195,13 +2207,28 @@ export class Archive {
           const k = x.user_hash ? keyOf(x.user_hash) : null;
           if (k) said.set(k, Math.max(said.get(k) ?? 0, Number(x.ended_at) || 0));
         }
-      const legs = new Set();
-      if (blocks.some((b) => !said.has(base(b)))) for (const x of turns) for (const h of x.work || []) legs.add(keyOf(h));
+      /** The keys of each copied turn's legs, opened as a block needs them. @type {Map<number, Set<string | null>>} */
+      const legsAt = new Map();
+      /** @param {number} i @param {string} key */
+      const legOf = (i, key) => {
+        let keys = legsAt.get(i);
+        if (!keys) legsAt.set(i, (keys = new Set((turns[i]?.work || []).map(keyOf))));
+        return keys.has(key);
+      };
+      /**
+       * Whether a block is on a copied turn's leg: looked for in the turn it was written in and the one before, then in
+       * the others where it was written before the fork's end. @param {any} b
+       */
+      const onLeg = (b) => {
+        const key = base(b);
+        const at = turns.findLastIndex((x) => Number(x.started_at) <= Number(b.created_at));
+        return legOf(at, key) || legOf(at - 1, key) || (Number(b.created_at) < movedOn && turns.some((_, i) => legOf(i, key)));
+      };
       /** Whether a block on a copied person message is the copied turn's own. @param {any} b */
       const saidThen = (b) => said.has(base(b)) && (Number(b.created_at) < movedOn || Number(b.created_at) <= said.get(base(b)));
       let copiedBlocks = 0;
       for (const b of blocks) {
-        if (!legs.has(base(b)) && !saidThen(b)) continue;
+        if (!saidThen(b) && !onLeg(b)) continue;
         this.#q(
           "INSERT OR IGNORE INTO blocks (chain_id, hash, block, nth, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)",
         ).run(id, b.hash, b.block, b.nth || 1, b.kind || "turn", b.created_at ?? t);
@@ -2220,17 +2247,18 @@ export class Archive {
       // stays behind, as always: its text stands for turns the fork does not have.) So does the summary a coding
       // agent wrote in the middle of a turn past the cut (`detail.during`): it stands for the start of that turn too.
       const compactions = this.#q(
-        "SELECT id, from_turn, to_turn, summary_hash, kind, window, method, detail_json FROM compactions WHERE chain_id = ? AND ((to_turn IS NOT NULL AND to_turn <= ?) OR (to_turn IS NULL AND ?) OR (summary_hash IS NULL AND method = 'fold' AND from_turn <= ? AND to_turn > ?)) ORDER BY id",
+        "SELECT id, from_turn, to_turn, summary_hash, kind, window, created_at, method, detail_json FROM compactions WHERE chain_id = ? AND ((to_turn IS NOT NULL AND to_turn <= ?) OR (to_turn IS NULL AND ?) OR (summary_hash IS NULL AND method = 'fold' AND from_turn <= ? AND to_turn > ?)) ORDER BY id",
       )
         .all(src.id, at, wholeChain ? 1 : 0, at, at)
         .filter((c) => !(Number(parseJson(c.detail_json, null)?.during) > at));
       /** The source's row ids → the fork's, for the marks its turns carry. @type {Map<number, number>} */
       const rowIds = new Map();
+      // Each keeps its own time: a rewind made since cancels it in the fork too (`activeCompactions`).
       for (const c of compactions) {
         const copy = this.#nextCompactionId();
         this.#q(
           "INSERT INTO compactions (id, chain_id, from_turn, to_turn, summary_hash, kind, window, created_at, method, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        ).run(copy, id, c.from_turn, c.to_turn != null && c.to_turn > at ? at : c.to_turn, c.summary_hash, c.kind, c.window ?? null, t, c.method, c.detail_json ?? null);
+        ).run(copy, id, c.from_turn, c.to_turn != null && c.to_turn > at ? at : c.to_turn, c.summary_hash, c.kind, c.window ?? null, c.created_at ?? t, c.method, c.detail_json ?? null);
         rowIds.set(Number(c.id), copy);
       }
       // A compaction mark names its row: in the fork it names the fork's copy of it, and so does the mark under it
@@ -2333,12 +2361,72 @@ export class Archive {
     return this.#openBytes(blob, `message ${hash}`).toString("utf8");
   }
   #fts(chainId, turnId, role, text) {
-    if (!(this.index && text && !this.#indexOff(chainId))) return;
+    if (!(this.index && text && !this.#indexOff(chainId))) return null;
     const kept = text.slice(0, this.caps.inputChars);
-    this.#q("INSERT INTO fts_text (chain_id, turn_id, role, text) VALUES (?, ?, ?, ?)").run(chainId, turnId, role, kept);
+    const row = Number(this.#q("INSERT INTO fts_text (chain_id, turn_id, role, text) VALUES (?, ?, ?, ?)").run(chainId, turnId, role, kept).lastInsertRowid);
     // A text in a script written without spaces goes into the trigram index too (the memory plan's c1): fts_text's
     // tokenizer reads a run of it as one word, so nothing but the whole run would find it.
-    if (hasUnspaced(kept)) this.#q("INSERT INTO fts_tri (chain_id, turn_id, role, text) VALUES (?, ?, ?, ?)").run(chainId, turnId, role, kept);
+    const tri = hasUnspaced(kept) ? Number(this.#q("INSERT INTO fts_tri (chain_id, turn_id, role, text) VALUES (?, ?, ?, ?)").run(chainId, turnId, role, kept).lastInsertRowid) : null;
+    return { row, tri };
+  }
+  /** Where the index holds the newest turns' answers, by turn (`finishTurn`); null for one with no words. @type {Map<number, { row: number, tri: number | null } | null>} */
+  #answerRows = new Map();
+  /**
+   * A turn's answer taken out of the index, before the one that replaces it. The index looks no row up by its turn but by
+   * reading every turn's words, which a client's every tool round did: one answered here lately is taken out by its rows,
+   * where they still hold it. @param {number} turnId
+   */
+  #dropAnswer(turnId) {
+    const at = this.#answerRows.get(turnId);
+    if (at === null) return;
+    const drop = (/** @type {string} */ table, /** @type {number | null | undefined} */ row) =>
+      row != null && Number(this.#q(`DELETE FROM ${table} WHERE rowid = ? AND turn_id = ? AND role = 'assistant'`).run(row, turnId).changes) > 0;
+    if (!drop("fts_text", at?.row)) this.#q("DELETE FROM fts_text WHERE turn_id = ? AND role = 'assistant'").run(turnId);
+    if (at?.tri !== null && !drop("fts_tri", at?.tri)) this.#q("DELETE FROM fts_tri WHERE turn_id = ? AND role = 'assistant'").run(turnId);
+  }
+  /**
+   * What a build before `chain_bulk` wrote in the rows' meta, moved beside them. Looked for at each open, not once: such a
+   * build may write the file again, and what it wrote last stands.
+   */
+  #moveBulkMeta() {
+    const has = (/** @type {string} */ key) => `CASE WHEN json_valid(meta_json) AND json_type(meta_json) = 'object' THEN json_type(meta_json, '$.${key}') END IS NOT NULL`;
+    this.#tx(() => {
+      let moved = 0;
+      for (const key of BULK_META)
+        moved += Number(this.db.prepare(`INSERT OR REPLACE INTO chain_bulk (chain_id, key, value) SELECT id, '${key}', meta_json -> '$.${key}' FROM chains WHERE ${has(key)}`).run().changes);
+      if (moved) this.db.prepare(`UPDATE chains SET meta_json = json_remove(meta_json, ${BULK_META.map((k) => `'$.${k}'`).join(", ")}) WHERE ${BULK_META.map(has).join(" OR ")}`).run();
+    });
+  }
+  /** The bulky keys of a chain's meta as stored (`BULK_META`), by key; those it has none of are absent. @param {string} id @param {readonly string[]} keys @returns {Map<string, string>} */
+  #bulkTexts(id, keys) {
+    return keys.length ? new Map(this.#q(`SELECT key, value FROM chain_bulk WHERE chain_id = ? AND key ${IN_LIST}`).all(id, listParam(keys)).map((r) => [String(r.key), String(r.value)])) : new Map();
+  }
+  /**
+   * A chain's meta, its bulky keys among it, each read the first time it is asked for (core/lazy.js). @param {string} id @param {any} text  its row's
+   */
+  #metaOfRow(id, text) {
+    const meta = parseJson(text, null);
+    const bulk = this.#q("SELECT key FROM chain_bulk WHERE chain_id = ?").all(id).map((r) => String(r.key));
+    if (!bulk.length) return meta;
+    const out = meta && typeof meta === "object" && !Array.isArray(meta) ? meta : {};
+    for (const key of bulk) lazy(out, key, () => parseJson(this.#bulkTexts(id, [key]).get(key), undefined));
+    return out;
+  }
+  /** A chain's meta written whole, its bulky keys beside its row. @param {string} id @param {Record<string, any> | null} meta */
+  #writeMeta(id, meta) {
+    const whole = meta && typeof meta === "object" && !Array.isArray(meta) ? meta : null;
+    /** @type {Record<string, any>} */
+    const own = {};
+    for (const [k, v] of Object.entries(whole || {})) if (!isBulk(k)) own[k] = v;
+    this.#q("UPDATE chains SET meta_json = ? WHERE id = ?").run(whole ? JSON.stringify(own) : meta ? JSON.stringify(meta) : null, id);
+    const had = this.#bulkTexts(id, BULK_META);
+    for (const k of BULK_META) this.#writeBulk(id, k, whole ? JSON.stringify(whole[k]) : undefined, had.get(k) ?? null);
+  }
+  /** One bulky key written, or taken out where `text` is undefined; nothing where it stands so. @param {string} id @param {string} key @param {string | undefined} text @param {string | null} was */
+  #writeBulk(id, key, text, was) {
+    if (text === undefined) {
+      if (was !== null) this.#q("DELETE FROM chain_bulk WHERE chain_id = ? AND key = ?").run(id, key);
+    } else if (text !== was) this.#q("INSERT INTO chain_bulk (chain_id, key, value) VALUES (?, ?, ?) ON CONFLICT (chain_id, key) DO UPDATE SET value = excluded.value").run(id, key, text);
   }
   /**
    * Fills the trigram index from the search index once, for a file written before it (the memory plan's c1): the rows
@@ -2399,6 +2487,7 @@ export class Archive {
       if (!this.#q("SELECT 1 FROM chains WHERE id = ?").get(id)) return null;
       this.#q("DELETE FROM fts_text WHERE chain_id = ?").run(id);
       this.#q("DELETE FROM fts_tri WHERE chain_id = ?").run(id);
+      this.#answerRows.clear();
       this.mergeMeta(id, { noIndex: on ? undefined : true });
       if (on && this.index)
         for (const t of this.#q("SELECT id, user_hash, final_hash FROM turns WHERE chain_id = ? ORDER BY n").all(id)) {
@@ -2659,7 +2748,8 @@ export class Archive {
       const id = this.#newChainId(t);
       this.#q(
         "INSERT INTO chains (id, key, project_id, client, model, title, started_at, last_at, turns, parent_id, state_json, briefing, meta_json, kind) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 0, ?, NULL, NULL, ?, ?)",
-      ).run(id, key, projectId, client, model, t, t, parentId, meta ? JSON.stringify(meta) : null, kind || "interactive");
+      ).run(id, key, projectId, client, model, t, t, parentId, null, kind || "interactive");
+      if (meta) this.#writeMeta(id, meta);
       return this.#keyedChain(id, true);
     });
   }
@@ -2675,7 +2765,7 @@ export class Archive {
     if (!c) return { isNew };
     const row = { ...c, kind: c.kind || "interactive" };
     lazy(row, "state", () => parseJson(c.state_json, null));
-    lazy(row, "meta", () => parseJson(c.meta_json, null));
+    lazy(row, "meta", () => this.#metaOfRow(chainId, c.meta_json));
     lazy(row, "settings", () => cryptLayer(parseJson(c.settings_json, null), this.secretKey, "open"));
     return Object.assign(row, { isNew });
   }
@@ -2878,7 +2968,7 @@ export class Archive {
         ...c,
         kind: c.kind || "interactive",
         state: parseJson(c.state_json, null),
-        meta: parseJson(c.meta_json, null),
+        meta: this.#metaOfRow(String(c.id), c.meta_json),
         settings: cryptLayer(parseJson(c.settings_json, null), this.secretKey, "open"),
       }
     );
@@ -3066,10 +3156,9 @@ export class Archive {
   threadsNamed(agentIds) {
     const ids = [...new Set(agentIds.map(String))];
     if (!ids.length) return [];
-    const each = "json_each(CASE WHEN json_valid(c.meta_json) THEN c.meta_json ELSE '{}' END, '$.subagentThreads')";
     /** @type {{ chainId: string, thread: any }[]} */
     const out = [];
-    for (const r of this.#q(`SELECT c.id AS chain, t.value AS thread FROM chains c, ${each} t WHERE instr(c.meta_json, 'subagentThreads') > 0 AND json_extract(t.value, '$.id') ${IN_LIST}`).all(listParam(ids))) {
+    for (const r of this.#q(`SELECT b.chain_id AS chain, t.value AS thread FROM chain_bulk b, json_each(b.value) t WHERE b.key = 'subagentThreads' AND json_extract(t.value, '$.id') ${IN_LIST}`).all(listParam(ids))) {
       const thread = parseJson(r.thread, null);
       if (thread && typeof thread === "object") out.push({ chainId: String(r.chain), thread });
     }
@@ -3081,9 +3170,8 @@ export class Archive {
    * @returns {string[]}
    */
   chainsCutThere() {
-    const each = "json_each(CASE WHEN json_valid(c.meta_json) THEN c.meta_json ELSE '{}' END, '$.subagentThreads')";
     const open = "SELECT 1 FROM json_each(t.value, '$.exchanges') x WHERE json_type(x.value, '$.outcome') IS NULL OR json_type(x.value, '$.outcome') = 'null'";
-    return this.#q(`SELECT DISTINCT c.id AS chain FROM chains c, ${each} t WHERE instr(c.meta_json, 'subagentThreads') > 0 AND json_type(t.value, '$.remote') = 'object' AND EXISTS (${open})`)
+    return this.#q(`SELECT DISTINCT b.chain_id AS chain FROM chain_bulk b, json_each(b.value) t WHERE b.key = 'subagentThreads' AND json_type(t.value, '$.remote') = 'object' AND EXISTS (${open})`)
       .all()
       .map((r) => String(r.chain));
   }
@@ -3651,7 +3739,7 @@ export class Archive {
     this.#q("UPDATE chains SET key = ? WHERE id = ?").run(newKey, chainId);
   }
   setMeta(chainId, meta) {
-    this.#q("UPDATE chains SET meta_json = ? WHERE id = ?").run(meta ? JSON.stringify(meta) : null, chainId);
+    this.#tx(() => this.#writeMeta(String(chainId), meta));
     this.#native.delete(String(chainId));
     this.#chainFacts.delete(String(chainId));
   }
@@ -3682,14 +3770,14 @@ export class Archive {
       }
       const row = this.#q("SELECT meta_json FROM chains WHERE id = ?").get(id);
       if (!row) return null;
-      const was = parseJson(row.meta_json, null);
+      const was = this.#metaOfRow(id, row.meta_json);
       /** @type {Record<string, any>} */
       const meta = was && typeof was === "object" && !Array.isArray(was) ? was : {};
       const native = meta.native === true;
       change(meta);
       if ((meta.native === true) !== native) this.#native.delete(id);
       this.#chainFacts.delete(id);
-      this.#q("UPDATE chains SET meta_json = ? WHERE id = ?").run(JSON.stringify(meta), id);
+      this.#writeMeta(id, meta);
       return meta;
     });
   }
@@ -3734,10 +3822,12 @@ export class Archive {
    * @param {string} id @param {readonly string[]} keys @returns {{ texts: Map<string, string | null>, unread: boolean } | null}
    */
   #metaTexts(id, keys) {
-    const cols = keys.map((_, i) => `, CASE WHEN json_valid(meta_json) AND json_type(meta_json) = 'object' THEN meta_json -> ? END AS k${i}`).join("");
-    const row = this.#q(`SELECT meta_json IS NOT NULL AND NOT json_valid(meta_json) AS unread${cols} FROM chains WHERE id = ?`).get(...keys.map(metaPath), id);
+    const own = keys.filter((k) => !isBulk(k));
+    const cols = own.map((_, i) => `, CASE WHEN json_valid(meta_json) AND json_type(meta_json) = 'object' THEN meta_json -> ? END AS k${i}`).join("");
+    const row = this.#q(`SELECT meta_json IS NOT NULL AND NOT json_valid(meta_json) AS unread${cols} FROM chains WHERE id = ?`).get(...own.map(metaPath), id);
     if (!row) return null;
-    return { texts: new Map(keys.map((k, i) => [k, row[`k${i}`] == null ? null : String(row[`k${i}`])])), unread: Number(row.unread) === 1 };
+    const bulk = this.#bulkTexts(id, keys.filter(isBulk));
+    return { texts: new Map(keys.map((k) => [k, isBulk(k) ? bulk.get(k) ?? null : ((i) => (row[`k${i}`] == null ? null : String(row[`k${i}`])))(own.indexOf(k))])), unread: Number(row.unread) === 1 };
   }
   /**
    * The keys of `next` written in place where their JSON text differs from what is stored (`had`), and those it no
@@ -3755,7 +3845,8 @@ export class Archive {
     for (const k of keys) {
       const text = Object.hasOwn(next, k) ? JSON.stringify(next[k]) : undefined;
       const was = had.get(k) ?? null;
-      if (text === undefined) {
+      if (isBulk(k)) this.#writeBulk(id, k, text, was);
+      else if (text === undefined) {
         if (was !== null) gone.push(k);
       } else if (text !== was) set.push([k, text]);
     }
@@ -3781,7 +3872,7 @@ export class Archive {
   // cut in each.
   /** @returns {{ id: string, graph: any }[]} */
   openGraphs() {
-    return this.#q("SELECT id, json_extract(meta_json, '$.graph') AS graph FROM chains WHERE json_extract(meta_json, '$.graph') IS NOT NULL AND json_extract(meta_json, '$.graph.closed') IS NULL")
+    return this.#q("SELECT chain_id AS id, value AS graph FROM chain_bulk WHERE key = 'graph' AND json_type(value) = 'object' AND json_extract(value, '$.closed') IS NULL")
       .all()
       .map((r) => ({ id: String(r.id), graph: JSON.parse(String(r.graph)) }));
   }
@@ -4106,7 +4197,7 @@ export class Archive {
       this.#fts(chainId, turnId, "user", textOfMessage(withoutAskLine(userMessage)));
       // The row's label until a title exists — written once, from the first message that reached the model (a
       // command Filament answered labels nothing: backlog 18), and only where the plaintext index is on (same line).
-      const ownText = own ? "" : ownTextOf(userMessage);
+      const ownText = own ? "" : chatTagWords(ownTextOf(userMessage));
       let named = false;
       if (!command && this.index && ownText.trim())
         named =
@@ -4341,14 +4432,11 @@ export class Archive {
       this.#q(
         "UPDATE turns SET final_hash = ?, ended_at = ?, output_chars = ?, request_ids_json = ? WHERE id = ?",
       ).run(fin.hash, t, outputChars ?? text.length, JSON.stringify(ids), turnId);
-      // The answer it had leaves the index first. Only a turn answered already has one there (a turn's answer is written
-      // here alone), and the index cannot look a row up by `turn_id`: the delete reads all of it, every turn's words. So
-      // it runs for a turn answered again, not at every turn's end.
-      if (row.final_hash != null) {
-        this.#q("DELETE FROM fts_text WHERE turn_id = ? AND role = 'assistant'").run(turnId);
-        this.#q("DELETE FROM fts_tri WHERE turn_id = ? AND role = 'assistant'").run(turnId);
-      }
-      this.#fts(row.chain_id, turnId, "assistant", text);
+      // The answer it had leaves the index first. Only a turn answered already has one there: a turn's answer is written
+      // here alone.
+      if (row.final_hash != null) this.#dropAnswer(turnId);
+      this.#answerRows.delete(turnId);
+      const at = this.#fts(row.chain_id, turnId, "assistant", text);
       // Counter, not a COUNT subquery: finishing the same turn twice must not double-count (W3.9).
       if (row.ended_at == null)
         this.#q("UPDATE chains SET turns = COALESCE(turns, 0) + 1, last_at = ? WHERE id = ?").run(
@@ -4356,6 +4444,8 @@ export class Archive {
           row.chain_id,
         );
       else this.#q("UPDATE chains SET last_at = ? WHERE id = ?").run(t, row.chain_id);
+      this.#answerRows.set(turnId, at);
+      if (this.#answerRows.size > 500) this.#answerRows.delete(/** @type {number} */ (this.#answerRows.keys().next().value));
       return { turnId, n: row.n, hash: fin.hash };
     });
   }
@@ -5654,15 +5744,15 @@ export class Archive {
       `fts_text.chain_id AS chainId, fts_text.turn_id AS turnId, fts_text.role AS role, t.n AS n, t.started_at AS at, c.project_id AS projectId, ${title} AS title, CASE fts_text.role WHEN 'user' THEN t.user_hash ELSE t.final_hash END AS hash, t.meta_json`;
     const joins =
       "FROM fts_text JOIN turns t ON t.id = fts_text.turn_id JOIN chains c ON c.id = fts_text.chain_id";
-    const narrow = `${notChainId ? " AND fts_text.chain_id != ?" : ""}${kinds ? ` AND COALESCE(c.kind, 'interactive') IN (${kinds.map(() => "?").join(",")})` : ""}${apartToo ? "" : ` AND ${jsonAt("t.meta_json", "apart")} IS NULL`}`;
-    const tail = [...(notChainId ? [notChainId] : []), ...(kinds || [])];
+    const narrow = `${notChainId ? " AND fts_text.chain_id != ?" : ""}${kinds ? ` AND COALESCE(c.kind, 'interactive') IN (${kinds.map(() => "?").join(",")})` : ""}${apartToo ? "" : ` AND ${jsonAt("t.meta_json", "apart")} IS NULL`}${project == null ? "" : " AND fts_text.chain_id IN (SELECT id FROM chains WHERE project_id = ?)"}`;
+    const tail = [...(notChainId ? [notChainId] : []), ...(kinds || []), ...(project == null ? [] : [project])];
     const expr = ftsExpression(q);
     let rows = null;
     if (expr)
       try {
         rows = this.#q(
-          `SELECT ${cols}, snippet(fts_text, 3, '[', ']', '…', 12) AS snippet, -bm25(fts_text) AS score${texts ? ", fts_text.text AS text" : ""} ${joins} WHERE fts_text MATCH ?${narrow} AND (? IS NULL OR c.project_id = ?) ORDER BY bm25(fts_text) LIMIT ?`,
-        ).all(expr, ...tail, project, project, limit);
+          `SELECT ${cols}, snippet(fts_text, 3, '[', ']', '…', 12) AS snippet, -bm25(fts_text) AS score${texts ? ", fts_text.text AS text" : ""} ${joins} WHERE fts_text MATCH ?${narrow} ORDER BY bm25(fts_text) LIMIT ?`,
+        ).all(expr, ...tail, limit);
       } catch {
         rows = null;
       }
@@ -5680,9 +5770,9 @@ export class Archive {
     };
     if (!rows)
       rows = this.#q(
-        `SELECT ${cols}, fts_text.text AS text ${joins} WHERE instr(lower(fts_text.text), lower(?)) > 0${narrow} AND (? IS NULL OR c.project_id = ?) ORDER BY t.started_at DESC LIMIT ?`,
+        `SELECT ${cols}, fts_text.text AS text ${joins} WHERE instr(lower(fts_text.text), lower(?)) > 0${narrow} ORDER BY t.started_at DESC LIMIT ?`,
       )
-        .all(q, ...tail, project, project, limit)
+        .all(q, ...tail, limit)
         .map((r) => around(r, q));
     // A script written without spaces (the memory plan's c1): fts_text reads a run of it as one word, so its runs are
     // searched in the trigram index by their trigrams — a run of two, which no trigram holds, by its letters — and the
@@ -5696,12 +5786,12 @@ export class Archive {
       try {
         more = grams.length
           ? this.#q(
-              `SELECT ${tri(cols)}, snippet(fts_tri, 3, '[', ']', '…', 12) AS snippet, -bm25(fts_tri) AS score${texts ? ", fts_tri.text AS text" : ""} ${tri(joins)} WHERE fts_tri MATCH ?${tri(narrow)} AND (? IS NULL OR c.project_id = ?) ORDER BY bm25(fts_tri) LIMIT ?`,
-            ).all(grams.map((g) => `"${g.replace(/"/g, '""')}"`).join(" OR "), ...tail, project, project, limit)
+              `SELECT ${tri(cols)}, snippet(fts_tri, 3, '[', ']', '…', 12) AS snippet, -bm25(fts_tri) AS score${texts ? ", fts_tri.text AS text" : ""} ${tri(joins)} WHERE fts_tri MATCH ?${tri(narrow)} ORDER BY bm25(fts_tri) LIMIT ?`,
+            ).all(grams.map((g) => `"${g.replace(/"/g, '""')}"`).join(" OR "), ...tail, limit)
           : this.#q(
-              `SELECT ${tri(cols)}, fts_tri.text AS text ${tri(joins)} WHERE (${short.map(() => "instr(lower(fts_tri.text), ?) > 0").join(" OR ")})${tri(narrow)} AND (? IS NULL OR c.project_id = ?) ORDER BY t.started_at DESC LIMIT ?`,
+              `SELECT ${tri(cols)}, fts_tri.text AS text ${tri(joins)} WHERE (${short.map(() => "instr(lower(fts_tri.text), ?) > 0").join(" OR ")})${tri(narrow)} ORDER BY t.started_at DESC LIMIT ?`,
             )
-              .all(...short, ...tail, project, project, limit)
+              .all(...short, ...tail, limit)
               .map((r) => around(r, short.find((w) => String(r.text).toLowerCase().includes(w)) || short[0]));
       } catch {
         more = [];
@@ -5908,19 +5998,21 @@ export class Archive {
    * as theirs (the remote-agents plan's fc-word).
    * @param {string} chainId
    * @param {{ fromTurn?: number, calls?: number, words?: ((message: any) => { said: string, rode: string }) | null, include?: (n: number) => boolean }} [o]
-   * @returns {{ turns: { n: number, id: number, startedAt: number | null, text: string }[], through: number } | null}
+   * @returns {Promise<{ turns: { n: number, id: number, startedAt: number | null, text: string }[], through: number } | null>}
    */
-  turnsToRead(chainId, { fromTurn = 1, calls = 0, words = null, include } = {}) {
+  async turnsToRead(chainId, { fromTurn = 1, calls = 0, words = null, include } = {}) {
     if (!this.hasChain(chainId)) return null;
+    const breathe = breather();
     const all = this.getTurns(chainId, { from: fromTurn });
     const through = all.reduce((n, t) => (t.final_hash ? Math.max(n, t.n) : n), fromTurn - 1);
     const agents = this.agentsChat(chainId);
-    return {
-      turns: all
-        .filter((t) => t.n <= through && viewed(t) && !apartTurn(t) && (!include || include(t.n)))
-        .map((t) => ({ n: t.n, id: t.id, startedAt: t.started_at ?? null, text: this.#turnText(t, false, calls, words && !t.meta?.own ? words(this.getMessage(t.user_hash)?.message) : null, agents) })),
-      through,
-    };
+    const turns = [];
+    for (const t of all) {
+      if (t.n > through || !viewed(t) || apartTurn(t) || (include && !include(t.n))) continue;
+      turns.push({ n: t.n, id: t.id, startedAt: t.started_at ?? null, text: this.#turnText(t, false, calls, words && !t.meta?.own ? words(this.getMessage(t.user_hash)?.message) : null, agents) });
+      await breathe();
+    }
+    return { turns, through };
   }
   /**
    * What the page told the person about a session (the filament-agent plan's Phase 4b), as the session keeps it
@@ -5970,9 +6062,8 @@ export class Archive {
       const none = fin ? "" : failed ? [gistOf(String(failed.text || "")), `[this turn failed: ${failed.cause}]`].filter(Boolean).join(" ") : t.meta?.cut ? "(cut off before its reply)" : "(no final answer recorded)";
       a = [t.summary ? (a ? `${t.summary} Its answer ends: ${endOf(a)}` : t.summary) : gistOf(a), none, work].filter(Boolean).join(" ");
     }
-    const log = calls ? callLog(t.work.map((/** @type {string} */ h) => this.getMessage(h)?.message)) : [];
-    const read = callsRead(log, calls);
-    const did = log.length ? `Calls, oldest first (${read.count}):\n${read.lines.join("\n")}\n` : "";
+    const read = this.#newestCalls(t.work, calls);
+    const did = read.lines.length ? `Calls, oldest first (${read.count}):\n${read.lines.join("\n")}\n` : "";
     // A turn the agent began by itself (HarnessV3-ACP AC3-9): what opened it is no word of the user's. Nor is what opened
     // a turn of another machine's agents' chat: their agents' words (fc-word).
     const opener = t.meta?.own ? `No user message — the assistant went on by itself: ${summary ? firstLine(user) : user}` : agents ? `${AGENTS_SAID} ${user}` : `User: ${user}`;
@@ -6039,6 +6130,26 @@ export class Archive {
       if (fromTurn != null && to < fromTurn) break;
     }
     return { session: chainId, title, text: words, searched, matches, more, tokens: estTokens(JSON.stringify(matches).length) };
+  }
+  /**
+   * The newest `most` calls of a turn's work, as `callsRead` says them, read from its end back: a turn that worked for
+   * hours holds thousands of messages, and each was read for the last few calls. @param {string[]} work @param {number} most
+   * @returns {{ count: string, lines: string[] }}
+   */
+  #newestCalls(work, most) {
+    if (!most) return { count: "0", lines: [] };
+    /** @type {any[]} */
+    let tail = [];
+    let from = work.length;
+    let log = callLog(tail);
+    while (from > 0 && log.length < most) {
+      const to = from;
+      from = Math.max(0, from - Math.max(100, tail.length));
+      tail = [...work.slice(from, to).map((h) => this.getMessage(h)?.message), ...tail];
+      log = callLog(tail);
+    }
+    const read = callsRead(log, most);
+    return from ? { ...read, count: `the newest ${read.lines.length} of about ${this.#toolCalls(work).toLocaleString("en-US")}` } : read;
   }
   // Tool-call messages among the work hashes, from the kind column (no decryption needed).
   #toolCalls(hashes) {

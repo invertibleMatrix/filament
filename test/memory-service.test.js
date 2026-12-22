@@ -650,6 +650,23 @@ test("a client's compaction links the person's previous session, and the briefin
   assert.deepEqual(links.map((/** @type {any} */ l) => l.dst), [p1.chain], JSON.stringify(links));
 });
 
+test("a client's compaction is linked to the chat that wrote its summary, not a newer one of the same client, nor a Filament chat; no chat is given another's summary", async () => {
+  const cwd = "C:\\handoffs";
+  const open = async (/** @type {string} */ id, /** @type {string} */ words, /** @type {Record<string, string>} */ more = {}) =>
+    svc.prepare(svc.situate(req([words], { cwd, headers: { ...CC_UA, "x-session-id": id, ...more } })), { requestId: id });
+  const asked = await open("ho-1", "write the importer for the ledger files");
+  const summary = "<analysis>\nThe person asked for an importer, then for its tests to be written too.\nThen the header line was found missing in the sample file.\n</analysis>\n<summary>\n1. Primary request: an importer for the ledger files.\n2. Pending: the test of a file with no header line.\n</summary>";
+  svc.afterReply({ chainId: asked.chain, turnId: null, requestId: "ho-1b", replyText: summary, compaction: { chainId: asked.chain, fromTurn: 1, toTurn: 1 } });
+  const other = await open("ho-2", "rename the settings page");
+  const own = await open("ho-3", "draw the new icon", { "x-filament-client": "harness" });
+  const later = svc.archive.getChain(asked.chain).last_at;
+  for (const [n, id] of [other.chain, own.chain].entries()) svc.archive.db.prepare("UPDATE chains SET last_at = ? WHERE id = ?").run(later + (n + 1) * 60_000, id);
+  const goes = await open("ho-4", "This session is being continued from a previous conversation that ran out of context.\n\nSummary:\n1. Primary request: an importer for the ledger files.\n2. Pending: the test of a file with no header line.");
+  const links = svc.archive.linksFor(goes.chain).filter((/** @type {any} */ l) => l.type === "continues");
+  assert.deepEqual(links.map((/** @type {any} */ l) => l.dst), [asked.chain]);
+  assert.deepEqual([asked, other, own].map((c) => svc.archive.getCompactions(c.chain).length), [1, 0, 0]);
+});
+
 // (fails before: yes — "continue where we left off" linked the chat to the project's newest one, its parent set, by the
 // person's words; and an agent that loaded an earlier session to go on with it left no link: the memory plan's c3)
 test("the person's words link no session; the agent's load of a session of its project in the chat's first turn links that one, once", async () => {

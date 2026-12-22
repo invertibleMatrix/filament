@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Archive } from "../src/services/memory/archive.js";
 import { chainKeyForConversationId, messageHash, reattachBlocks } from "../src/services/memory/brain.js";
+import { activeCompactions } from "../src/core/compaction-rows.js";
 import { startApp, fakeUpstream } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 
@@ -218,6 +219,17 @@ describe("archive fork", () => {
 
   // (fails before: yes — the review of 1cb2824c9: the live line's block on a repeat of the rewound line's message went
   // with the line's fork, onto the copy that line sent clean: bytes it never sent, another line's memory)
+  test("a summary a rewind cancelled stays cancelled in a fork", () => {
+    const a = open();
+    const { chain } = source(a);
+    const rewind = (/** @type {any} */ t) => a.mergeTurnMeta(t.id, { rewound: { line: "l1", at: now() } });
+    a.getTurns(chain.id).filter((t) => t.n === 2).forEach(rewind);
+    const inForce = (/** @type {string} */ id) => activeCompactions(a.getCompactions(id), a.rewoundOf(id)).map((c) => c.to_turn);
+    const f = a.forkChain(chain.id, { atTurn: 4, key: "h:cancelled" });
+    assert.deepEqual(inForce(f.id), inForce(chain.id));
+    assert.ok(!inForce(f.id).includes(2));
+  });
+
   test("a rewound line's fork carries no block the live line wrote after it", () => {
     const a = open();
     const c = a.chainForKey("h:lines", { cwd: "C:\\src\\proj", client: "test", model: "m" });

@@ -299,7 +299,7 @@ export class Sink {
   }
   /**
    * Whether the person went on with a chat here (IM-60): it has a turn after the newest one the agent's copy holds
-   * (`importedThrough`, which every writer's end keeps). A chat with no such number was never written so.
+   * (`importedThrough`, kept with each turn written). A chat with no such number was never written so.
    * @param {any} chain
    */
   #held(chain) {
@@ -492,7 +492,11 @@ export class Sink {
       if (!have) {
         const r = this.#at(t.at, () => this.a.transaction(() => {
           const row = this.a.beginTurn(into.id, { model: t.model ?? null, userMessage: user, client: into.client ?? null, format: m.format ?? null, command: !!m.command, own: m.own ?? null });
-          if (row.isNew) this.a.extendImportedLearning(into.id, row.n, source);
+          if (row.isNew) {
+            this.a.extendImportedLearning(into.id, row.n, source);
+            // Kept with the turn: a Sync cut short leaves none that reads as the person's own.
+            if (row.n > through) this.a.mergeMeta(into.id, { importedThrough: (through = row.n) });
+          }
           return row;
         }));
         turnId = r.turnId;

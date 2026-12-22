@@ -70,13 +70,13 @@ const chats = async (body) => {
 test("the learner reads an agents' chat's turns with no User: line — fenced and Full control, their fork, a chat made from one, a team's beside one; the person's chat keeps its own", () =>
   chats(async ({ a, brain, mine, fenced, full, fork, child, team, said }) => {
     const words = (/** @type {any} */ m) => ({ said: typeof m?.content === "string" ? m.content : "", rode: "" });
-    const reading = (/** @type {string} */ id) => (a.turnsToRead(id, { words })?.turns ?? []).map((t) => t.text).join("\n\n");
-    assert.deepEqual(userLines(reading(mine)), [`User: ${WORDS}`], "the person's words are theirs");
+    const reading = async (/** @type {string} */ id) => ((await a.turnsToRead(id, { words }))?.turns ?? []).map((t) => t.text).join("\n\n");
+    assert.deepEqual(userLines(await reading(mine)), [`User: ${WORDS}`], "the person's words are theirs");
     for (const [name, id] of Object.entries({ fenced, full, fork, child, team })) {
-      const read = reading(id);
+      const read = await reading(id);
       assert.ok(read.includes(WORDS), `${name}: its words are read: ${read}`);
       assert.deepEqual(userLines(read), [], `${name}: no line of it is the user's: ${read}`);
-      assert.deepEqual(userLines((a.turnsToRead(id)?.turns ?? []).map((t) => t.text).join("\n")), [], `${name}: nor with no words told apart`);
+      assert.deepEqual(userLines(((await a.turnsToRead(id))?.turns ?? []).map((t) => t.text).join("\n")), [], `${name}: nor with no words told apart`);
     }
 
     // A learning run of the Full control chat and of the person's, each with a second turn that pushes back on the reply

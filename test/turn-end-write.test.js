@@ -68,7 +68,8 @@ test("a turn's first answer looks for no earlier one in the search index; one an
     a.finishTurn(turnId, { finalMessage: said("Port 20300, the first answer.") });
     assert.equal(ran.filter((s) => /DELETE FROM fts_(text|tri) WHERE turn_id/.test(s)).length, 0, "a first answer: no delete");
     a.finishTurn(turnId, { finalMessage: said("Port 20301, answered again.") });
-    assert.equal(ran.filter((s) => /DELETE FROM fts_text WHERE turn_id/.test(s)).length, 1, "answered again: the earlier row goes");
+    assert.equal(ran.filter((s) => /DELETE FROM fts_text WHERE rowid/.test(s)).length, 1, "answered again: the earlier row goes, by its id");
+    assert.equal(ran.filter((s) => /DELETE FROM fts_(text|tri) WHERE turn_id/.test(s)).length, 0, "no row is looked for by its turn");
     const rows = a.db.prepare("SELECT text FROM fts_text WHERE turn_id = ? AND role = 'assistant'").all(turnId).map((/** @type {any} */ r) => r.text);
     assert.deepEqual(rows, ["Port 20301, answered again."]);
   });

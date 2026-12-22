@@ -199,12 +199,18 @@ export function unreadWhy(r) {
   return UNREAD_WORDS[/** @type {keyof typeof UNREAD_WORDS} */ (r.skipped)] || String(r.skipped);
 }
 
+const DAY_MS = 24 * 60 * 60_000;
+/** How long after each failure an idle chat's reading waits for its next try. */
+const RETRY_WAITS_MS = [10 * 60_000, 60 * 60_000, 6 * 60 * 60_000];
+
 /** @typedef {ReturnType<import("./archive.js").Archive["learningSpans"]>[number]} LearningSpan */
 class LearningPaused extends Error {}
 
 export class MemoryLearner {
   /** The findings line (M7-D17): each sub-agent's report is read after the one before it. @type {Promise<any>} */
   #findingsLine = Promise.resolve();
+  /** The idle chats whose reading failed or met the cap: when each is read again, and how often it failed. @type {Map<string, { at: number, tries: number }>} */
+  #retries = new Map();
   /** The learning runs going now, for `settled`. @type {Set<Promise<any>>} */
   #going = new Set();
   /** A compaction's run that came while a run was going on its session, to run once that one ends (M7-D30). @type {Map<string, { reason: string, door: string | null, skipWriter?: (model: string) => boolean }>} */
@@ -359,6 +365,7 @@ export class MemoryLearner {
   }
   note(chainId) {
     this.#waitingForModel.delete(chainId);
+    if (chainId) this.#retries.delete(chainId);
     if (!chainId || this.pending.has(chainId)) return;
     if (this.cfg().learn) this.archive.queueLearning(chainId, true);
     this.pending.add(chainId);
@@ -379,12 +386,34 @@ export class MemoryLearner {
       if (lastAt <= cutoff && !this.running.has(id)) {
         const waiting = this.#waitingForModel.get(id);
         if (waiting && !waiting.some((span) => this.model?.(id, span))) continue;
+        if ((this.#retries.get(id)?.at ?? 0) > this.now()) continue;
         this.#waitingForModel.delete(id);
         this.pending.delete(id);
-        await this.learnChain(id, { reason: "idle" });
-        if (!this.#closed && !this.pending.has(id)) this.archive.queueLearning(id, false);
+        const r = await this.learnChain(id, { reason: "idle" });
+        if (this.#closed || this.pending.has(id)) continue;
+        if (this.#againLater(id, r)) this.pending.add(id);
+        else {
+          this.#retries.delete(id);
+          this.archive.queueLearning(id, false);
+        }
       }
     }
+  }
+
+  /**
+   * Whether an idle chat whose reading failed, or met the day's cap, is read again, and when: a failure after each of
+   * `RETRY_WAITS_MS`, then no more until its next turn; the cap as the next day begins.
+   * @param {string} chainId @param {any} r  what `learnChain` resolved with
+   */
+  #againLater(chainId, r) {
+    const tries = this.#retries.get(chainId)?.tries ?? 0;
+    if (r?.capped) {
+      this.#retries.set(chainId, { tries, at: Date.parse(dayKey(this.now())) + DAY_MS });
+      return true;
+    }
+    if (!(r?.error || r?.skipped === "bad json") || tries >= RETRY_WAITS_MS.length) return false;
+    this.#retries.set(chainId, { tries: tries + 1, at: this.now() + RETRY_WAITS_MS[tries] });
+    return true;
   }
 
   /** @param {string} chainId @param {LearningSpan} source */
@@ -587,7 +616,7 @@ export class MemoryLearner {
         this.#waitingForModel.set(chainId, waiting);
       }
       const group = (/** @type {number} */ n) => spans.find((s) => n <= s.through);
-      const reading = this.archive.turnsToRead(chainId, {
+      const reading = await this.archive.turnsToRead(chainId, {
         fromTurn, calls: TURN_CALLS, words: wordsOfMessage,
         include: (n) => {
           const s = group(n);

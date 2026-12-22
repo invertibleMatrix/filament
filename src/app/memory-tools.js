@@ -20,6 +20,7 @@ const PREFIX = "filament_memory_";
 import { cacheWriteDetails, usageFromAnthropic, usageFromOpenAI, usageFromResponses } from "../core/wire/usage.js";
 import { saysCache } from "../core/cache-facts.js";
 import { createSseEventReader } from "../core/wire/sse.js";
+import { createCallNumbers } from "../core/wire/tool-calls.js";
 import { clip, cut, durationWords, fitWhole, headChars, tailChars } from "../core/text.js";
 import { withTrace } from "../services/memory/trace.js";
 import { MEMORY_CHARS, MEMORY_WAIT_MS, REMEMBERED_KINDS, loadedMessagesText, projectOf } from "../services/memory/brain.js";
@@ -921,7 +922,7 @@ export function appendFollowUp({
 // reads them: one with a line past what Filament reads of one is dropped from what it forwards, `onOver` told.
 /**
  * A reply as the stream reads it: its generic turn, with its blocks by index, and whether it said words, its end, an error.
- * @typedef {GenericReply & { byIndex: Map<any, any>, toolIdx: Map<any, any>, saidText: boolean, ended: boolean, failed: boolean }} StreamReply
+ * @typedef {GenericReply & { byIndex: Map<any, any>, toolIdx: Map<any, any>, calls: ReturnType<typeof createCallNumbers>, saidText: boolean, ended: boolean, failed: boolean }} StreamReply
  */
 /** @param {string} fmt @param {{ onOver?: (over: import("../core/lines.js").Over) => void }} [o] */
 export function createMemoryToolStream(fmt, { onOver = () => {} } = {}) {
@@ -963,6 +964,7 @@ export function createMemoryToolStream(fmt, { onOver = () => {} } = {}) {
     reasoning: "",
     byIndex: new Map(),
     toolIdx: new Map(),
+    calls: createCallNumbers(),
     saidText: false,
     // The reply said its end (its stop reason, finish_reason, [DONE] or final response): a reply cut before it never
     // runs its memory calls, whose input may have been cut too.
@@ -1005,7 +1007,7 @@ export function createMemoryToolStream(fmt, { onOver = () => {} } = {}) {
       // providers often send `{id}` on one delta and `function.name` on the next, and
       // forwarding the nameless start would leak `filament_memory_*` on the name chunk.
       if (tc.function?.name) return false;
-      const blk = st.generic.toolIdx.get(tc.index ?? 0);
+      const blk = st.generic.toolIdx.get(st.generic.calls.going(tc));
       return !blk?.name;
     });
   };
@@ -1099,7 +1101,8 @@ export function createMemoryToolStream(fmt, { onOver = () => {} } = {}) {
     const g = st.generic;
     const c = j.choices?.[0];
     if (j.error || c?.finish_reason === "error") g.failed = true;
-    if (j.usage) g.usage = sumUsage([g.usage, j.usage].filter(Boolean));
+    // Some servers state the running total on every chunk: the last one is the reply's.
+    if (j.usage) g.usage = { ...g.usage, ...j.usage };
     g.id = j.id || g.id;
     g.model = j.model || g.model;
     const pendingLoop = () => st.sawOurs && !st.sawOthers && (g.stopReason === "tool_calls" || !g.stopReason);
@@ -1132,7 +1135,7 @@ export function createMemoryToolStream(fmt, { onOver = () => {} } = {}) {
     if (Array.isArray(d.tool_calls)) {
       const keep = [];
       for (const tc of d.tool_calls) {
-        const idx = tc.index ?? 0;
+        const idx = g.calls.of(tc);
         let blk = g.toolIdx.get(idx);
         if (!blk) {
           blk = { type: "tool_use", id: tc.id, name: tc.function?.name || "", inputJson: "", input: {} };

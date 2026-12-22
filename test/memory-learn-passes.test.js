@@ -225,6 +225,41 @@ test("a restart resumes pending learning after the last completed project", asyn
   assert.equal(archive.items.list({ projectId: ch.project_id }).length, 1);
 });
 
+test("an idle chat whose reading failed is read again later, longer each time, then waits for its next turn; one the day's cap cut, the next day", async (t) => {
+  let fails = true;
+  const r = rig(() => {
+    if (fails) throw new Error("529 overloaded");
+    return { items: [{ kind: "fact", text: "The editor uses an amber menu." }] };
+  });
+  t.after(r.close);
+  const { a, learner } = r;
+  const { ch } = session(a, 1);
+  let at = Date.now() + 3_600_000;
+  learner.now = () => at;
+  learner.note(ch.id);
+  const runs = () => learner.recent.length;
+  await learner.tick();
+  await learner.tick();
+  assert.deepEqual([runs(), a.pendingLearning()], [1, [ch.id]], "not again at the next tick");
+  for (const wait of [10, 60, 360]) {
+    at += wait * 60_000;
+    await learner.tick();
+  }
+  assert.equal(runs(), 4);
+  assert.deepEqual(a.pendingLearning(), [], "no more until its next turn");
+  fails = false;
+  learner.note(ch.id);
+  at += 3_600_000;
+  learner.daily = { day: new Date(at).toISOString().slice(0, 10), count: 1e9 };
+  await learner.tick();
+  assert.equal(a.getChain(ch.id).meta.learnedThrough, undefined);
+  assert.deepEqual(a.pendingLearning(), [ch.id]);
+  at += 24 * 3_600_000;
+  await learner.tick();
+  assert.equal(a.getChain(ch.id).meta.learnedThrough, 1);
+  assert.deepEqual(a.pendingLearning(), []);
+});
+
 test("a missing source model leaves its turns pending without blocking other projects", async (t) => {
   const r = rig(() => ({ items: [] }));
   t.after(r.close);
@@ -548,6 +583,30 @@ test("a turn with more calls than a reading holds shows its newest 40, oldest fi
     assert.ok(r.prompts[0].includes('User: read every file\nCalls, oldest first (the newest 40 of 45):\n- read {"path":"f6.js"}\n'), r.prompts[0]);
     assert.ok(r.prompts[0].includes('- read {"path":"f45.js"}\nAssistant: Read them all.'), "the newest last, then the answer");
     assert.ok(!r.prompts[0].includes('"f5.js"'), "the oldest five are left out");
+  } finally {
+    r.close();
+  }
+});
+
+// (fails before: yes — every message of a turn's work was opened for its newest 40 calls)
+test("a turn that worked for hours is read from its end: its newest calls, and only about their messages", async () => {
+  const r = rig(() => ({ items: [] }));
+  try {
+    const ch = r.a.chainForKey("k-long", { cwd: "C:\\filament", client: "claude-code", model: "m" });
+    const t = r.a.beginTurn(ch.id, { requestId: "long-1", userMessage: { role: "user", content: "work all night" } });
+    const call = (/** @type {number} */ i) => [
+      { role: "assistant", content: [{ type: "tool_use", id: `u${i}`, name: "read", input: { path: `f${i}.js` } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: `u${i}`, content: `ok ${i}` }] },
+    ];
+    r.a.addWork(t.turnId, Array.from({ length: 900 }, (_, i) => call(i + 1)).flat());
+    r.a.finishTurn(t.turnId, { finalMessage: { role: "assistant", content: "Done." }, requestId: "long-1" });
+    let opened = 0;
+    const get = r.a.getMessage.bind(r.a);
+    r.a.getMessage = (hash) => (opened++, get(hash));
+    const reading = await r.a.turnsToRead(ch.id, { calls: 40 });
+    assert.match(String(reading?.turns[0].text), /Calls, oldest first \(the newest 40 of about 900\):\n- read \{"path":"f861\.js"\}\n/);
+    assert.match(String(reading?.turns[0].text), /- read \{"path":"f900\.js"\}\nAssistant: Done\.$/);
+    assert.ok(opened < 150, `${opened} messages opened`);
   } finally {
     r.close();
   }

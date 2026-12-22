@@ -23,6 +23,7 @@ import { pipeline } from "node:stream/promises";
 import { createGzip, createGunzip } from "node:zlib";
 import * as sqlite from "node:sqlite";
 import { toDisk } from "../on-disk.js";
+import { replaceFileSync } from "../../files/replace-file.js";
 
 /** A backup's folder name, before its time. */
 const BACKUP_PREFIX = "filament-memory-";
@@ -143,7 +144,7 @@ export class BackupManager {
       keep: c.keep,
       destinationExists: !!c.folder && existsSync(c.folder),
       count: list.length,
-      last: list[0] || null,
+      last: list.find((b) => b.at) || list[0] || null,
       running: !!this.running,
     };
   }
@@ -255,7 +256,7 @@ export class BackupManager {
         };
         // The backup is whole once its manifest is: put in its place on the disk, never torn (x92).
         writeFileSync(join(dir, "manifest.json.tmp"), JSON.stringify(manifest, null, 2), { flush: true });
-        renameSync(join(dir, "manifest.json.tmp"), join(dir, "manifest.json"));
+        replaceFileSync(join(dir, "manifest.json.tmp"), join(dir, "manifest.json"));
       } catch (e) {
         if (fresh) await tryRemoveTree(dir);
         throw e;
@@ -274,8 +275,12 @@ export class BackupManager {
   async rotate(folder = this.cfg().folder) {
     const keep = this.cfg().keep;
     const list = this.list(folder);
-    for (const b of list.slice(keep)) await tryRemoveTree(b.dir);
-    return Math.max(0, list.length - keep);
+    const whole = list.filter((b) => b.at);
+    // One with no manifest a run never finished: no backup, so it takes no backup's place, and goes once it is a day old.
+    const unfinished = list.filter((b) => !b.at && !existsSync(join(b.dir, "manifest.json")) && this.now() - (statSync(b.dir, { throwIfNoEntry: false })?.mtimeMs ?? 0) > DAY_MS);
+    const gone = [...whole.slice(keep), ...unfinished];
+    for (const b of gone) await tryRemoveTree(b.dir);
+    return gone.length;
   }
 
   // Verify a backup's checksums. Every file a manifest lists is one of the backup's own folder, as a backup writes them:
@@ -369,7 +374,7 @@ export class BackupManager {
           ),
           { flush: true },
         );
-        renameSync(join(memoryFolder, "memory.json.tmp"), join(memoryFolder, "memory.json"));
+        replaceFileSync(join(memoryFolder, "memory.json.tmp"), join(memoryFolder, "memory.json"));
       } catch {}
     }
     return { restored, from: dir };

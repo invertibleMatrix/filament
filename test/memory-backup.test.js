@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, existsSync, readdirSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, existsSync, readdirSync, mkdirSync, writeFileSync, readFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -78,6 +78,15 @@ test("backup: consistent copies of archive and mnemosyne databases, gzipped with
   now += 24 * 3600_000; await bk.tick(); assert.equal(bk.list().length, 2, "next day at 03: a new backup");
   now += 24 * 3600_000; await bk.tick(); assert.equal(bk.list().length, 2, "keep 2: the oldest rotated away");
   const st = bk.status(); assert.equal(st.count, 2); assert.equal(st.destinationExists, true); assert.ok(st.last.at > m1.at);
+  // Folders runs never finished take no backup's place, and go once they are a day old.
+  const names = bk.list().map((b) => b.name);
+  const cut = `${names[0].slice(0, -1)}x`;
+  mkdirSync(join(dest, cut)); mkdirSync(join(dest, `${cut}y`));
+  assert.equal(bk.status().last.name, names[0], "the last backup is a whole one");
+  utimesSync(join(dest, cut), new Date(now), new Date(now)); utimesSync(join(dest, `${cut}y`), new Date(now - 48 * 3600_000), new Date(now - 48 * 3600_000));
+  assert.equal(await bk.rotate(), 1);
+  assert.deepEqual(bk.list().map((b) => b.name).sort(), [...names, cut].sort());
+  removeTreeSync(join(dest, cut));
   // restore into a fresh folder and read back
   const target = join(root, "restored"); mkdirSync(target, { recursive: true });
   archive.close(); mn.close();

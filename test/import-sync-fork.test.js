@@ -100,6 +100,16 @@ test("Sync on a chat nobody went on with here: the agent's new turns join it, as
   assert.deepEqual(family(a), [KEY], "no fork");
 });
 
+test("a Sync cut short after some new turns: the next one goes on in the same chat, no fork", () => {
+  const a = openArchive();
+  const { chain } = read(a, agentCopy(2));
+  const sink = new Sink(a, { agent: "Cursor" });
+  const w = sink.writer(sink.chain(KEY, { cwd: CWD, title: "Fix the parser", meta: { import: "cursor", sessionId: KEY.slice(3) }, startedAt: T0 }));
+  for (const t of agentCopy(4)) w.put(t);
+  const again = read(a, agentCopy(6));
+  assert.deepEqual([again.stats.newTurns, a.getTurns(chain.id).length, a.known?.(`${KEY}~2`) ?? a.chainIdForKey(`${KEY}~2`) ?? null], [2, 6, null]);
+});
+
 test("a chat the person went on with, read again with nothing new: nothing written, no fork (cases 123, 127)", () => {
   const a = openArchive();
   read(a, agentCopy(2));

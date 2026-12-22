@@ -189,7 +189,7 @@ test("the learner reads the person's own words as theirs and Filament's notices 
     ]);
 
     // The chat view, and a reading that asks for no telling apart, show the message as it was archived.
-    assert.ok(a.turnsToRead(ch.id, { fromTurn: 2 })?.turns[0].text.includes(`User: ${REPORT}`));
+    assert.ok((await a.turnsToRead(ch.id, { fromTurn: 2 }))?.turns[0].text.includes(`User: ${REPORT}`));
   } finally {
     brain.stop(); a.close(); removeTreeSync(dir);
   }
