@@ -1,0 +1,135 @@
+// @ts-check
+// An agent's words as the system prompt (Settings › Experimental, `experimental.cardPrompt`): on Filament's own loop they
+// take the place of the default role, manners and report; what the tools need stays, and a change of agent or of its words
+// writes the prompt again at the next message. Off, no request moves a byte (the golden and orchestrator tests hold that).
+// (fails before: yes — the words rode the conversation alone, beside a prompt that called every agent a coding agent)
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { META_MOVED_TEXT, metaContextText, metaHeardIn, metaToSay, personaOf } from "../src/core/meta-words.js";
+import { PROMPT, systemPromptFor } from "../src/app/agent/prompt.js";
+import { cutWords } from "../src/app/agent/tool-tail.js";
+import { wireChat } from "./helpers/loop-wire.js";
+
+const ON = { experimental: { cardPrompt: true } };
+const WORDS = "You are Roo, who makes games with people who have never written code.\n\nSpeak plainly.";
+const roo = { tag: "roo", meta: true, name: "Roo", goodFor: "Makes games", may: "edit", thinks: WORDS, toolsOff: ["shell"], workers: { parallelize: true, ask: ["artist"] } };
+const systemOf = (/** @type {any} */ body) => (typeof body.system === "string" ? body.system : body.system.map((/** @type {any} */ b) => b.text).join("\n\n"));
+const wordsOf = (/** @type {any} */ m) => (typeof m.content === "string" ? [m.content] : m.content.filter((/** @type {any} */ b) => b.type === "text").map((/** @type {any} */ b) => b.text));
+
+describe("the words", () => {
+  test("its own first, then what Filament holds it to and its skills; none with the switch off, no card or no words", () => {
+    const text = personaOf(ON, roo, "# Skills\npaint");
+    assert.ok(text.startsWith(`${WORDS}\n\nFilament runs this chat as the Roo orchestrator.\n`), text);
+    assert.match(text, /Disabled tool groups for this orchestrator: shell\./);
+    assert.match(text, /may ask on its own via saved_agent on the agent tool: artist\./);
+    assert.ok(text.endsWith("\n\n# Skills\npaint"));
+    assert.doesNotMatch(text, /filament-context|not background/);
+    const reviewer = personaOf(ON, { ...roo, meta: false, name: "Reviewer", toolsOff: [], workers: null });
+    assert.match(reviewer, /as the Reviewer agent\.\nThis chat's permission mode alone decides what you may change\. Where the words above speak of your brief/);
+    assert.deepEqual([personaOf({}, roo), personaOf(ON, null), personaOf(ON, { ...roo, thinks: "  " })], ["", "", ""]);
+  });
+
+  test("a block said earlier is ended once, and is said again once the words leave the prompt", () => {
+    const block = metaContextText(roo);
+    const heard = [{ role: "user", content: [{ type: "text", text: "hi" }, { type: "text", text: block }] }];
+    assert.equal(metaToSay("", metaHeardIn(heard), true), META_MOVED_TEXT);
+    const ended = [...heard, { role: "user", content: [{ type: "text", text: "more" }, { type: "text", text: META_MOVED_TEXT }] }];
+    assert.equal(metaToSay("", metaHeardIn(ended), true), "");
+    assert.equal(metaToSay("", metaHeardIn([]), true), "");
+    assert.equal(metaToSay(block, metaHeardIn(ended)), block);
+  });
+
+  test("the prompt keeps what the tools need, in words for whoever talks with it, and none of a coding agent's manners", () => {
+    const base = { root: "/games", delegateRead: false, web: { fetch: true, search: true }, graph: true, asks: true, launches: "Who it launches", browser: true, environment: "# Environment\nWindows" };
+    const own = systemPromptFor({ ...base, persona: personaOf(ON, roo) });
+    assert.ok(own.startsWith(WORDS));
+    for (const gone of ["role", "headWork", "work", "ambiguity", "askFirst", "agentRecipes", "threadOrAgent", "talk", "report"])
+      assert.ok(!own.includes(/** @type {any} */ (PROMPT)[gone]), gone);
+    for (const kept of ["Working folder: /games", "# Your tools", "permission mode", "Who it launches", "# Your task graph", "# Care with actions", "Markdown renders", "compacts the older part", "# Environment\nWindows"])
+      assert.ok(own.includes(kept), kept);
+    assert.doesNotMatch(own, /the developer/i);
+    assert.equal(systemPromptFor({ ...base, persona: "" }), systemPromptFor(base));
+    assert.ok(systemPromptFor({ ...base, persona: WORDS, overlay: "Say only what is true." }).includes(`\n\nSay only what is true.\n\n`), "the operator's own words still hold");
+    assert.equal(systemPromptFor({ ...base, subagent: true, persona: WORDS }), systemPromptFor({ ...base, subagent: true }), "a sub-agent keeps its own");
+  });
+
+  test("the longest words an agent takes reach a coding agent whole, over as many of its hooks as they need", () => {
+    const block = metaContextText({ ...roo, thinks: Array.from({ length: 640 }, (_, i) => `Rule ${i}: ${"é".repeat(38)}`).join("\n").slice(0, 32_000) });
+    /** @type {any} */
+    let left = block;
+    let got = "";
+    let hooks = 0;
+    for (; left?.text ?? left; hooks++) {
+      const { now, rest } = cutWords(left, 9000);
+      assert.ok(Buffer.byteLength(now.text, "utf8") <= 9000);
+      got += now.text.replace(/^\[Filament: the rest of the words from your last step\.\]\n\n/, "").replace(/\n\n\[Filament: the rest of these words comes with your next step\.\]$/, "\n");
+      left = rest.text ? rest : null;
+    }
+    assert.ok(hooks > 3 && hooks < 12, String(hooks));
+    assert.equal(got.replace(/\n+/g, "\n").trim(), block.replace(/\n+/g, "\n"));
+  });
+});
+
+describe("a chat on Filament's loop", () => {
+  const say = (/** @type {any} */ chat, /** @type {any} */ body, method = "POST", path = "/api/agents") => chat.app.api(path, { method, body }).then(async (/** @type {any} */ r) => assert.equal(r.status, 200, await r.text()));
+  const settle = (/** @type {any} */ chat, /** @type {any} */ body) => say(chat, body, "PATCH", `${chat.api}/settings`);
+  const rewrites = (/** @type {any} */ chat) => chat.app.app.usage.records.flatMap((/** @type {any} */ r) => (r.promptRewrites || []).map((/** @type {any} */ w) => w.event));
+  const blocks = (/** @type {any} */ body) => body.messages.flatMap(wordsOf).filter((/** @type {string} */ t) => /kind="(orchestrator|custom-agent)"/.test(t));
+
+  test("its words lead the prompt from the first message and stand; a change of them, or of the agent, writes it again at the next", () => wireChat({
+    strict: true, configure: (cfg) => { cfg.experimental = { ...cfg.experimental, ...ON.experimental }; },
+  }, async (chat) => {
+    await say(chat, { tag: "roo", name: "Roo", goodFor: "Makes games", thinks: WORDS, meta: true, may: "edit" });
+    await settle(chat, { patch: { model: { meta: "roo" } } });
+    const first = await chat.send("start");
+    assert.ok(systemOf(first).startsWith(WORDS), systemOf(first).slice(0, 200));
+    assert.ok(!systemOf(first).includes(PROMPT.role));
+    const second = await chat.send("go on");
+    assert.deepEqual([second.system, rewrites(chat), blocks(second)], [first.system, [], []]);
+    await chat.restart();
+    assert.deepEqual((await chat.send("after a restart")).system, first.system);
+    assert.deepEqual((await chat.app.app.sessions.preview(chat.id, {})).current.printChanged, []);
+
+    await say(chat, { thinks: `${WORDS}\n\nAsk one thing at a time.` }, "PUT", "/api/agents/roo");
+    const edited = await chat.send("with new words");
+    assert.match(systemOf(edited), /Ask one thing at a time\./);
+    assert.deepEqual([...new Set(rewrites(chat))], ["agent"]);
+
+    await settle(chat, { unset: ["model.meta"] });
+    const plain = await chat.send("on my own");
+    assert.ok(systemOf(plain).startsWith(PROMPT.role));
+    assert.deepEqual(blocks(plain), [], "nothing was said in the conversation, so nothing ends there");
+    assert.deepEqual([...new Set(rewrites(chat))], ["agent"]);
+  }));
+
+  test("switched on in a chat that heard the words, the earlier block is ended once; switched off, they are said again", () => {
+    let on = false;
+    return wireChat({ strict: true, configure: (cfg) => { cfg.experimental = { ...cfg.experimental, cardPrompt: on }; } }, async (chat) => {
+      await say(chat, { tag: "roo", name: "Roo", goodFor: "Makes games", thinks: WORDS, meta: true, may: "edit" });
+      await settle(chat, { patch: { model: { meta: "roo" } } });
+      const before = await chat.send("start");
+      assert.ok(systemOf(before).startsWith(PROMPT.role));
+      assert.equal(blocks(before).length, 1);
+      const set = (/** @type {boolean} */ to) => { on = to; return say(chat, { set: { "experimental.cardPrompt": to } }, "PATCH", "/api/config/fields"); };
+      await set(true);
+      const led = await chat.send("now by your own words");
+      assert.ok(systemOf(led).startsWith(WORDS));
+      assert.deepEqual(blocks(led).slice(1), [META_MOVED_TEXT]);
+      assert.equal(blocks(await chat.send("again")).length, 2);
+      await set(false);
+      const back = await chat.send("and back");
+      assert.ok(systemOf(back).startsWith(PROMPT.role));
+      assert.deepEqual([blocks(back).length, blocks(back)[2]], [3, blocks(before)[0]]);
+    });
+  });
+
+  test("an agent with no words of its own keeps Filament's prompt and is said in the conversation, as ever", () => wireChat({
+    strict: true, configure: (cfg) => { cfg.experimental = { ...cfg.experimental, ...ON.experimental }; },
+  }, async (chat) => {
+    await say(chat, { tag: "bare", name: "Bare", goodFor: "Nothing yet", thinks: "", meta: true, may: "edit" });
+    await settle(chat, { patch: { model: { meta: "bare" } } });
+    const body = await chat.send("start");
+    assert.ok(systemOf(body).startsWith(PROMPT.role));
+    assert.equal(blocks(body).length, 1);
+  }));
+});

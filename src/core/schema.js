@@ -2101,6 +2101,12 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
       "Parallelize tasks.",
       "On, in every chat, it is your consent: where tasks of your agent's task graph can run at once — truly independent: none needs another's work — your agent starts them on sub-agents itself (a coding agent with Filament's agent tool), and no card asks you first. Each works in its own worktree, so they may share a file, the second to land merging at its apply — unless sub-agents work in the chat's folder (Agent loop › Where they edit: Session folder), where tasks that share a file run one after another; tasks that need each other stay in order. Your agent's prompt says so — a coding agent's context —, so when you switch it each chat's prompt is written anew once, at its next message. A plan asked for, or offered and taken, puts the tasks that wait on no other on sub-agents, and they start once you approve it. Under an orchestrator, its own Run parallel file-editing workers says it instead, a chat's own switch over it. Off, it asks you on a card first: where tasks can run at once your agent suggests them on one, and a sub-agent that changes files it launches is held on one; they start on your Accept, or after 60 seconds if you say nothing; Ignore, or One at a time, keeps the work with your agent. A reviewer, which only reads, is never held. The Plan shows the card's Run them in parallel while it stands.",
     ),
+    cardPrompt: p(
+      "boolean",
+      false,
+      "An agent's words as the system prompt.",
+      "On: in a chat that runs as an orchestrator or as an agent (the model picker), its How it thinks is the system prompt itself. It takes the place of Filament's own role, working manners and report, so the agent is what its words make it, not a coding agent with a note. What its tools cannot work without stays: the folder, permissions, the tools, questions, sub-agents, compaction, care with actions, the environment, your instruction files and skills. Claude Code and Codex keep their own system prompt: there the words stay added to it, as now, and Filament leaves out its own working manners beside them. Picking another agent, or changing the words, writes the prompt again with your next message, so that message reads the chat's history without the provider's cache. An agent with no words of its own, a chat with no agent and every sub-agent keep their prompts. Off: the words are said in the conversation, beside Filament's own prompt."
+    ),
     askHandoff: p(
       "boolean",
       false,

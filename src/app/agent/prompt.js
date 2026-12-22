@@ -1029,6 +1029,18 @@ export const PERMISSION_MODES = Object.freeze(/** @type {PermissionMode[]} */ ([
 /** The hands the prompt names and the toolsOff line filters — every mode offers the same set; the gate refuses, the list never shrinks. */
 const HANDS = ["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", "powershell", "grep", "glob"];
 
+/** @param {string} s */
+const forPersona = (s) => s.replaceAll("on the developer's machine", "on this machine").replace(/\b([Tt])he developer\b/g, "$1he person");
+/**
+ * The prompt's lines beside an agent's own words (`persona`): whoever talks with it may be no developer, and the talk's
+ * manners give way to the one fact of the page it is read on.
+ */
+const FOR_PERSONA = Object.freeze({
+  .../** @type {{ [K in keyof typeof PROMPT]: string }} */ (Object.fromEntries(Object.entries(PROMPT).map(([k, v]) => [k, forPersona(v)]))),
+  headTalk: "# Messages while you work",
+  talk: "The person reads your words on a chat page where Markdown renders.",
+});
+
 /**
  * The system prompt for one session — the same bytes in every permission mode: the mode is enforced at the tool
  * gate (`tools.js`), so flipping it mid-task changes nothing the provider has cached. `toolsOff` names tools the
@@ -1069,12 +1081,16 @@ const HANDS = ["read", "write", "edit", "bash", "bash_background", "bash_output"
  * main agent's graph section says it starts the tasks that can run at once on sub-agents itself (`PARALLEL_CONSENT`);
  * never a sub-agent's. Off, the main agent's tools section says, after the three ways its sub-agents pay,
  * that Filament holds its launch of one that changes files on the person's card (`parallelOff`, version 125).
+ * `persona`: the words of the agent the chat runs as, as its system prompt (core/meta-words.js `personaText`,
+ * `experimental.cardPrompt`): they take the place of the role, the working manners, the recipes for sub-agents, the talk and
+ * the report, and what the tools need stays, in words for whoever talks with it (`FOR_PERSONA`). The operator's overlay
+ * follows them. Never a sub-agent's; with none, not a byte moves.
  * `trailer`: Settings › Agent loop's `sessions.commitTrailer` is on (version 108), and the care section's git line has a
  * commit end with Filament's co-author line — every prompt's, a sub-agent's too. Off, the
  * sentence is version 107's.
- * @param {{ noTools?: boolean, browser?: boolean, root: string, delegateRead: boolean, toolsOff?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, mcp?: readonly { name: string, tools?: number, door?: boolean, note?: string }[], overlay?: string, subagent?: boolean, attended?: boolean, readOnly?: boolean, card?: { name: string, thinks: string, asked?: boolean } | null, cardSkills?: string, environment?: string, graph?: boolean, task?: "work" | "review" | null, asks?: boolean, launches?: string, added?: readonly string[], parallel?: boolean, trailer?: boolean }} args
+ * @param {{ noTools?: boolean, browser?: boolean, root: string, delegateRead: boolean, toolsOff?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, mcp?: readonly { name: string, tools?: number, door?: boolean, note?: string }[], overlay?: string, subagent?: boolean, attended?: boolean, readOnly?: boolean, card?: { name: string, thinks: string, asked?: boolean } | null, cardSkills?: string, environment?: string, graph?: boolean, task?: "work" | "review" | null, asks?: boolean, launches?: string, added?: readonly string[], parallel?: boolean, persona?: string, trailer?: boolean }} args
  */
-export function systemPromptFor({ root, delegateRead, toolsOff = [], web = null, mcp = [], overlay = "", subagent = false, attended = false, readOnly = false, card = null, cardSkills = "", environment = "", graph = false, task = null, asks = false, launches = "", noTools = false, added = [], browser = false, parallel = false, trailer = false }) {
+export function systemPromptFor({ root, delegateRead, toolsOff = [], web = null, mcp = [], overlay = "", subagent = false, attended = false, readOnly = false, card = null, cardSkills = "", environment = "", graph = false, task = null, asks = false, launches = "", noTools = false, added = [], browser = false, parallel = false, persona = "", trailer = false }) {
   const off = new Set(toolsOff);
   const handsOff = HANDS.filter((n) => off.has(n));
   const fetchOn = !!web?.fetch && !off.has("web_fetch");
@@ -1084,6 +1100,8 @@ export function systemPromptFor({ root, delegateRead, toolsOff = [], web = null,
   const asksOn = !off.has("agent") && asks && !subagent;
   // One asked by its tag answers as its card; one in Builder's or Reviewer's place adds its card's words to a sub-agent's.
   const asked = card?.asked ? card : null;
+  const lead = subagent ? "" : String(persona || "").trim();
+  const P = lead ? FOR_PERSONA : PROMPT;
   /** One block: its lines that apply, one per line; a block with none is left out. @param {(string | null | false)[]} lines */
   const block = (...lines) => lines.filter(Boolean).join("\n");
   // The MCP servers whose tools ride in full (core), each with how many the request declares, and those named here,
@@ -1095,46 +1113,48 @@ export function systemPromptFor({ root, delegateRead, toolsOff = [], web = null,
   /** @param {{ note?: string }} m */
   const inProject = (m) => (m.note ? ` — in this project: ${m.note}` : "");
   return [
+    lead,
     block(
-      subagent ? PROMPT.subagentRole : overlayText || PROMPT.role,
+      !lead && (subagent ? P.subagentRole : overlayText || P.role),
       !!card && !asked && card.thinks,
-      subagent && readOnly && PROMPT.subagentReadOnly,
-      !!asked && `You answer as ${asked.name}. ${PROMPT.cardAsked}`,
+      subagent && readOnly && P.subagentReadOnly,
+      !!asked && `You answer as ${asked.name}. ${P.cardAsked}`,
       !!asked && asked.thinks,
       `Working folder: ${root}`,
-      added.length > 0 && `${PROMPT.added} ${added.join(", ")}`,
+      added.length > 0 && `${P.added} ${added.join(", ")}`,
     ),
+    !!lead && overlayText,
     // The skills its card carries (agent/card-skills.js), after the card's words: the agent's own, as they are.
     String(cardSkills || "").trim(),
-    block(PROMPT.headWork, PROMPT.work, subagent ? PROMPT.subagentAmbiguity : PROMPT.ambiguity, asksOn && `- ${PROMPT.askFirst}`),
-    noTools ? block(PROMPT.headTools, PROMPT.noTools) : block(
-      PROMPT.headTools,
-      PROMPT.hands,
-      subagent ? (attended ? PROMPT.attendedPermission : PROMPT.subagentPermission) : PROMPT.permission,
-      handsOff.length > 0 && `${PROMPT.toolsOff} ${handsOff.join(", ")}.`,
-      !off.has("plan") && (!graph ? PROMPT.plan : PROMPT.planOnGraph),
-      !off.has("ask") && PROMPT.ask,
-      !off.has("agent") && PROMPT.agent,
-      !off.has("agent") && PROMPT.agentRecipes,
-      !off.has("agent") && !subagent && !parallel && PROMPT.parallelOff,
+    !lead && block(P.headWork, P.work, subagent ? P.subagentAmbiguity : P.ambiguity, asksOn && `- ${P.askFirst}`),
+    noTools ? block(P.headTools, P.noTools) : block(
+      P.headTools,
+      P.hands,
+      subagent ? (attended ? P.attendedPermission : P.subagentPermission) : P.permission,
+      handsOff.length > 0 && `${P.toolsOff} ${handsOff.join(", ")}.`,
+      !off.has("plan") && (!graph ? P.plan : P.planOnGraph),
+      !off.has("ask") && P.ask,
+      !off.has("agent") && P.agent,
+      !off.has("agent") && !lead && P.agentRecipes,
+      !off.has("agent") && !subagent && !parallel && P.parallelOff,
       !off.has("agent") && !subagent && String(launches || "").trim(),
-      asksOn && PROMPT.agentAsk,
-      !off.has("thread") && !off.has("agent") && !subagent && PROMPT.threadOrAgent,
-      delegateRead && !off.has("delegate_read") && PROMPT.delegateRead,
-      fetchOn && PROMPT.webFetch,
-      searchOn && (fetchOn ? PROMPT.webSearch : PROMPT.webSearchAlone),
-      browser && !off.has("browser") && PROMPT.browser,
-      mcpCore.length > 0 && `${PROMPT.mcp} ${mcpCore.map((m) => `${m.name} (${m.tools} tool${m.tools === 1 ? "" : "s"}${m.door ? "" : inProject(m)})`).join(", ")}.`,
-      mcpNamed.length > 0 && `${PROMPT.mcpByName}\n${doorLines(mcpNamed)}`,
-      mcpNoted && PROMPT.mcpNoted,
-      PROMPT.craft,
+      asksOn && P.agentAsk,
+      !off.has("thread") && !off.has("agent") && !subagent && !lead && P.threadOrAgent,
+      delegateRead && !off.has("delegate_read") && P.delegateRead,
+      fetchOn && P.webFetch,
+      searchOn && (fetchOn ? P.webSearch : P.webSearchAlone),
+      browser && !off.has("browser") && P.browser,
+      mcpCore.length > 0 && `${P.mcp} ${mcpCore.map((m) => `${m.name} (${m.tools} tool${m.tools === 1 ? "" : "s"}${m.door ? "" : inProject(m)})`).join(", ")}.`,
+      mcpNamed.length > 0 && `${P.mcpByName}\n${doorLines(mcpNamed)}`,
+      mcpNoted && P.mcpNoted,
+      P.craft,
     ),
-    graph && !noTools && block(PROMPT.headGraph, PROMPT.graph, PROMPT.graphSubagents, parallel && !subagent && PARALLEL_CONSENT),
-    block(PROMPT.headCare, PROMPT.careLook, subagent ? PROMPT.subagentCareAsk : PROMPT.careAsk, trailer ? PROMPT.careTrailer : PROMPT.care),
-    !subagent && block(PROMPT.headTalk, PROMPT.talk, PROMPT.steering),
-    block(PROMPT.headContext, PROMPT.context),
+    graph && !noTools && block(P.headGraph, P.graph, P.graphSubagents, parallel && !subagent && PARALLEL_CONSENT),
+    block(P.headCare, P.careLook, subagent ? P.subagentCareAsk : P.careAsk, trailer ? P.careTrailer : P.care),
+    !subagent && block(P.headTalk, P.talk, P.steering),
+    block(P.headContext, P.context),
     block(
-      task === "review" ? PROMPT.reviewReport : subagent ? (task ? PROMPT.taskReport : asked ? PROMPT.cardAnswer : PROMPT.subagentReport) : !overlayText && PROMPT.report,
+      task === "review" ? P.reviewReport : subagent ? (task ? P.taskReport : asked ? P.cardAnswer : P.subagentReport) : !overlayText && !lead && P.report,
     ),
     String(environment || "").trim(),
   ]

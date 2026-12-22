@@ -8082,7 +8082,7 @@ a change whose check failed goes in only with a reason.
 **Make one, step by step.** Library › **Agents** › **New orchestrator…** (beside **New agent…**; saving starts
 nothing):
 1. **Tag**: what chats, threads and workflows name it (24 characters; it stays once saved). **Name** and **Good for**.
-2. **How it thinks**: how it leads, up to 4,000 characters.
+2. **How it thinks**: how it leads, up to 32,000 characters.
 3. **Skills**: the Library's skills it leads with, each **In full** or **On demand**, as a worker card's (**Its
    skills**, above). Its workers carry their own cards' skills, not its.
 4. **Permissions**: it may change files, or it reads only.

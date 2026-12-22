@@ -24,6 +24,9 @@ const sentBytes = (p, layout = SYSTEM_LAYOUT) => {
  * is migrated once. Chats without those bytes need no rewrite.
  * @param {any} pin @param {any} held
  */
+/** What a chat's prefix is kept by of its agent's words in the prompt; absent where the default prompt leads it. @param {string} [persona] */
+export const personaPrint = (persona) => (persona ? { persona: digest(persona) } : {});
+
 const relaidBy = (pin, held) => !!pin && !!held?.request && ((pin.layout ?? 1) < 2
   ? !!String(held.request).trim()
   : pin.layout < SYSTEM_LAYOUT && !!laidOut(held.request, held.system).head);
@@ -91,7 +94,8 @@ export function warmPrefix({ archive, chain, choice: snapshot = promptChoice(arc
   const values = effective && { ...effective, "model.window": digest(system.window || null) };
   const build = buildPrint();
   const context = digest([root, model, destination]);
-  const rules = { overlay: digest(system.overlay), parallel: system.parallel, trailer: system.trailer, launches: digest(system.launches || "") };
+  const persona = personaPrint(system.persona);
+  const rules = { overlay: digest(system.overlay), parallel: system.parallel, trailer: system.trailer, launches: digest(system.launches || ""), ...persona };
   const current = { request: system.request, system: system.standing, tools, memory, names, rules };
   const hash = digest(current);
   // The layout the chat's prefix went out in, which a request goes on in until an event lays it out anew; layout 1's
@@ -112,6 +116,7 @@ export function warmPrefix({ archive, chain, choice: snapshot = promptChoice(arc
     : prior.build !== build || relaidBy(prior, prior.hash === hash ? current : heldBody()) ? "update"
     : prior.remoteAccess !== remoteAccess ? "remote access"
     : prior.context !== context ? "destination"
+    : prior.persona !== persona.persona ? "agent"
     : prior.sent !== sent ? promptEdit(prior, choice) : "";
   const told = notice && notice.pin === prior?.hash && notice.hash !== notice.pin ? notice.hash : null;
   let selected = current;
@@ -150,7 +155,7 @@ export function warmPrefix({ archive, chain, choice: snapshot = promptChoice(arc
       const actual = request === current.request ? current : { ...current, request };
       let saved = selected !== current
         ? { ...prior, choice, layout }
-        : { choice, values, build, context, head, remoteAccess, hash: actual === current ? hash : digest(actual), sent: sentBytes(actual, layout), layout };
+        : { choice, values, build, context, head, remoteAccess, ...persona, hash: actual === current ? hash : digest(actual), sent: sentBytes(actual, layout), layout };
       const changed = selected === current && (saved.hash !== prior?.hash || prior?.unavailable);
       try {
         return archive.transaction(() => {

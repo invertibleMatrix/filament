@@ -27,9 +27,10 @@ import { isEffortMark } from "../../core/effort-marks.js";
  *     task?: { id: string, review: boolean } | null, card?: { name: string, thinks: string, asked?: boolean } | null, skills?: import("./card-skills.js").CardSkills | null } | null,
  *   requestSystem?: string,
  *   environment?: import("./environment.js").EnvironmentFacts | null, model?: string, window?: number, graph?: boolean,
- *   asks?: boolean, launches?: string, noTools?: boolean, added?: readonly string[], browser?: boolean, skillSet?: { skills: import("./skills.js").Skill[], problems: string[], plugins?: import("./skills.js").PluginSet[], library?: import("./skills.js").LibrarySkill[] } | null, hooksSaid?: string, instructionsKept?: import("./instructions.js").InstructionsBlock["read"] | null, metaParallel?: boolean }} a  `asks`: the session names
+ *   asks?: boolean, launches?: string, noTools?: boolean, added?: readonly string[], browser?: boolean, persona?: string, skillSet?: { skills: import("./skills.js").Skill[], problems: string[], plugins?: import("./skills.js").PluginSet[], library?: import("./skills.js").LibrarySkill[] } | null, hooksSaid?: string, instructionsKept?: import("./instructions.js").InstructionsBlock["read"] | null, metaParallel?: boolean }} a  `asks`: the session names
  *   saved agents its agent may ask (HarnessV4_Tasks E15 step 3); `launches`: who its agent tool launches now (tools.js
  *   `launchesNow`), a section of the main agent's prompt, kept as `launches` for the held prefix's note (warm-prefix.js);
+ *   `persona`: the words of the card the chat runs as, where they are its system prompt (`experimental.cardPrompt`);
  *   `noTools`: the model takes no tools (HarnessV4_Tasks E4), and the
  *   prompt says so where it would name them; `added`: the folders added to the working folder for reading, as they
  *   passed (`addedFoldersOf`, HarnessV4_Overnight_Plan OV-D22); `browser`: the session offers the browser tool
@@ -37,7 +38,7 @@ import { isEffortMark } from "../../core/effort-marks.js";
  *   `hookContext`); `instructionsKept`: the instruction files as the chat's prompt was written with them, told as they
  *   were until its next compaction (instructions.js `read`)
  */
-export function loopSystem({ cfg, doc, root, readerModel = "", off = [], web = null, mcp = [], host = null, requestSystem = "", environment = null, model = "", window = 0, graph = false, asks = false, launches = "", noTools = false, added = [], browser = false, skillSet: given = null, hooksSaid = "", instructionsKept = null, metaParallel = false }) {
+export function loopSystem({ cfg, doc, root, readerModel = "", off = [], web = null, mcp = [], host = null, requestSystem = "", environment = null, model = "", window = 0, graph = false, asks = false, launches = "", noTools = false, added = [], browser = false, skillSet: given = null, hooksSaid = "", instructionsKept = null, metaParallel = false, persona = "" }) {
   // Who the agent tool launches, where the main agent has the tool: the prompt's section and the held prefix's field alike.
   const launchesSaid = !host && !noTools && !off.includes("agent") ? String(launches || "").trim() : "";
   // The skills the turn read once for its skill tool (HarnessV4_SpacesPlugins_Plan B4), else read here.
@@ -46,6 +47,7 @@ export function loopSystem({ cfg, doc, root, readerModel = "", off = [], web = n
   const startSaid = hooksSaid ? [`# Said by the plugins' hooks at this chat's start
 ${hooksSaid}`] : [];
   const instr = doc ? instructionsBlock(doc, root, { extra: [...skillsSections(skillSet.skills, { tool: !noTools, plugins: skillSet.plugins }), ...startSaid], kept: instructionsKept }) : null;
+  const lead = host ? "" : String(persona || "").trim();
   // The operator's overlay (agentLoop.systemPrompt) replaces the loop's role and report text.
   const overlay = host ? "" : String(cfg?.agentLoop?.systemPrompt || "").trim();
   // Parallelize tasks, Settings › Experimental's for every chat (the owner's of 11-09), or the chat's own where it has
@@ -62,7 +64,7 @@ ${hooksSaid}`] : [];
   const skillTool = !noTools && !off.includes(SKILL_TOOL_NAME) && skillSet.skills.length + (skillSet.library?.length || 0) > 0;
   const cardSkills = host?.card ? cardSkillsText(host.skills, { name: host.card.name, tool: skillTool }) : "";
   /** @param {readonly { name: string, tools?: number, door?: boolean, note?: string }[]} servers */
-  const promptOf = (servers) => systemPromptFor({ root, delegateRead: !!readerModel, toolsOff: off, web, mcp: servers, overlay, subagent: !!host, attended: !!host?.asks, readOnly: !!host?.readOnly, card: host?.card || null, cardSkills, task: host?.task ? (host.task.review ? "review" : "work") : null, environment: env, graph, asks, launches: launchesSaid, noTools, added, browser, parallel, trailer });
+  const promptOf = (servers) => systemPromptFor({ root, delegateRead: !!readerModel, toolsOff: off, web, mcp: servers, overlay, subagent: !!host, attended: !!host?.asks, readOnly: !!host?.readOnly, card: host?.card || null, cardSkills, task: host?.task ? (host.task.review ? "review" : "work") : null, environment: env, graph, asks, launches: launchesSaid, noTools, added, browser, parallel, persona: lead, trailer });
   /** @param {string} p */
   const standingOf = (p) => [p, instr?.text || ""].filter((x) => x && String(x).trim()).join("\n\n");
   const prompt = promptOf(mcp);
@@ -74,7 +76,7 @@ ${hooksSaid}`] : [];
   // What the held prefix's note says of it: the list, and where the session names saved agents, the prompt's two lines on
   // asking one (`askFirst`, `agentAsk`), which stand only then — as a coding agent's block says them (`launchesWords`).
   const launchesNote = launchesSaid && asks ? `${launchesSaid}\n${PROMPT.askFirst}\n${PROMPT.agentAsk}` : launchesSaid;
-  return { skillSet, instr, overlay, parallel, window, trailer, launches: launchesNote, prompt, environment: env, request, standing, text, withoutMcp };
+  return { skillSet, instr, overlay, persona: lead, parallel, window, trailer, launches: launchesNote, prompt, environment: env, request, standing, text, withoutMcp };
 }
 
 /**

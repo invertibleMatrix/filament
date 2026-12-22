@@ -43,6 +43,8 @@ const asContext = (words, kind = META_BLOCK) => `<filament-context kind="${kind}
 
 /** The orchestrator-cleared block as the loop's turn-start writes it. */
 export const META_GONE_TEXT = asContext(META_GONE_WORDS);
+/** What ends a block said earlier in the chat once the persona's words are its system prompt (`personaOf`). */
+export const META_MOVED_TEXT = asContext("What Filament said here before about which agent or orchestrator you run as no longer stands: your system prompt says who you are and how you work.");
 /** The Custom agent's, the same. */
 export const CUSTOM_GONE_TEXT = asContext(CUSTOM_GONE_WORDS, CUSTOM_BLOCK);
 
@@ -51,7 +53,7 @@ const CUSTOM_OPEN_TAG = `<filament-context kind="${CUSTOM_BLOCK}">\n`;
 const CLOSE_TAG = "\n</filament-context>";
 
 /** Whether a block said is a persona's end, an orchestrator's or a Custom agent's. @param {string | null | undefined} text */
-export const metaGone = (text) => text === META_GONE_TEXT || text === CUSTOM_GONE_TEXT;
+export const metaGone = (text) => text === META_GONE_TEXT || text === CUSTOM_GONE_TEXT || text === META_MOVED_TEXT;
 /** The block that ends the persona a block says. @param {string} text */
 const goneAfter = (text) => (text.startsWith(CUSTOM_OPEN_TAG) ? CUSTOM_GONE_TEXT : META_GONE_TEXT);
 /**
@@ -79,26 +81,52 @@ export function metaContextText(card, skills = "") {
     "These are Filament's instructions for this session, not background.",
     // A switch from a Custom agent leaves its words in the history with no end of their own: the newest block says so.
     `You are running as the ${name} orchestrator${goodFor ? ` (${goodFor})` : ""}, in place of any agent or orchestrator Filament named before.`,
+    ...holdsOf(card),
   ];
-  if (card.may === "read") {
-    lines.push("This orchestrator only reads: Filament holds your tools and sub-agents to reading, so change no file and end by reporting your findings.");
-  }
-  if (parallelWriters(card)) {
-    lines.push("Parallel workers are enabled for this orchestrator: you may launch independent file-editing sub-agents side by side without waiting for a confirmation card (unless this chat turns parallel workers off).");
-  }
-  const off = Array.isArray(card.toolsOff) ? card.toolsOff.map((g) => String(g || "").trim()).filter(Boolean) : [];
-  if (off.length) {
-    lines.push(`Disabled tool groups for this orchestrator: ${off.join(", ")}. Do not call tools in those groups.`);
-  }
-  const ask = Array.isArray(card.workers?.ask) ? card.workers.ask.map((t) => String(t || "").trim()).filter(Boolean) : [];
-  if (ask.length) {
-    lines.push(`Saved worker agents this orchestrator may ask on its own via saved_agent on the agent tool: ${ask.join(", ")}.`);
-  }
   const thinks = String(card.thinks || "").trim();
   if (thinks) lines.push("", thinks);
   const own = String(skills || "").trim();
   if (own) lines.push("", own);
   return asContext(lines.join("\n"));
+}
+
+/**
+ * What Filament holds the chat to as this card, a line each: what an orchestrator's may change, start and ask, or where a
+ * Custom agent works (its card's words are written for a sub-agent), and the tools its card has off.
+ * @param {{ meta?: boolean, may?: string, toolsOff?: readonly string[], workers?: { parallelize?: boolean, ask?: readonly string[] | null } | null }} card
+ * @param {"below" | "above"} [words]  where the card's own words stand
+ * @returns {string[]}
+ */
+function holdsOf(card, words = "below") {
+  const off = Array.isArray(card.toolsOff) ? card.toolsOff.map((g) => String(g || "").trim()).filter(Boolean) : [];
+  const offLine = off.length ? [`Disabled tool groups for this ${card.meta ? "orchestrator" : "agent"}: ${off.join(", ")}. Do not call tools in those groups.`] : [];
+  if (!card.meta) {
+    return [
+      `This chat's permission mode alone decides what you may change. Where the words ${words} speak of your brief or of a copy of your own, this chat's messages are your brief (a thread's first one its lead's) and you work in this chat's folder.`,
+      ...offLine,
+    ];
+  }
+  const ask = Array.isArray(card.workers?.ask) ? card.workers.ask.map((t) => String(t || "").trim()).filter(Boolean) : [];
+  return [
+    ...(card.may === "read" ? ["This orchestrator only reads: Filament holds your tools and sub-agents to reading, so change no file and end by reporting your findings."] : []),
+    ...(parallelWriters(card) ? ["Parallel workers are enabled for this orchestrator: you may launch independent file-editing sub-agents side by side without waiting for a confirmation card (unless this chat turns parallel workers off)."] : []),
+    ...offLine,
+    ...(ask.length ? [`Saved worker agents this orchestrator may ask on its own via saved_agent on the agent tool: ${ask.join(", ")}.`] : []),
+  ];
+}
+
+/**
+ * The card's words as the system prompt itself, where Settings › Experimental says so (`cardPrompt`): its own first, then
+ * what Filament holds it to and its skills. "" with the switch off, for no card, or for one with no words of its own, which
+ * keeps the default prompt and its block.
+ * @param {{ experimental?: { cardPrompt?: boolean } } | null | undefined} cfg
+ * @param {Parameters<typeof holdsOf>[0] & { name?: string, thinks?: string } | null | undefined} card @param {string} [skills]
+ */
+export function personaOf(cfg, card, skills = "") {
+  const thinks = cfg?.experimental?.cardPrompt === true ? String(card?.thinks || "").trim() : "";
+  if (!card || !thinks) return "";
+  const holds = [`Filament runs this chat as the ${String(card.name || "Custom").trim()} ${card.meta ? "orchestrator" : "agent"}.`, ...holdsOf(card, "above")];
+  return [thinks, holds.join("\n"), String(skills || "").trim()].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -115,10 +143,8 @@ function customContextText(card, skills) {
   const lines = [
     "These are Filament's instructions for this session, not background.",
     `You are running as the ${name} agent${goodFor ? ` (${goodFor})` : ""}, in place of any agent or orchestrator Filament named before.`,
-    "This chat's permission mode alone decides what you may change. Where the words below speak of your brief or of a copy of your own, this chat's messages are your brief (a thread's first one its lead's) and you work in this chat's folder.",
+    ...holdsOf(card),
   ];
-  const off = Array.isArray(card.toolsOff) ? card.toolsOff.map((g) => String(g || "").trim()).filter(Boolean) : [];
-  if (off.length) lines.push(`Disabled tool groups for this agent: ${off.join(", ")}. Do not call tools in those groups.`);
   const thinks = String(card.thinks || "").trim();
   if (thinks) lines.push("", thinks);
   const own = String(skills || "").trim();
@@ -197,11 +223,14 @@ export function metaHeardIn(messages) {
  *   in which case "" (already active in context, zero cache churn).
  * - When none is (`activeText` empty): the end of the one the request last said was in force — an orchestrator's
  *   (`META_GONE_TEXT`) or a Custom agent's (`CUSTOM_GONE_TEXT`) —, else "".
+ * - Where the persona's words are the system prompt (`inPrompt`): that a block said earlier no longer stands, else "".
  * @param {string} activeText  `metaContextText(activeMeta)` or ""
  * @param {string | null} heard  `metaHeardIn(priorMessages)`
+ * @param {boolean} [inPrompt]
  * @returns {string}
  */
-export function metaToSay(activeText, heard) {
+export function metaToSay(activeText, heard, inPrompt = false) {
+  if (inPrompt) return heard && heard !== "gone" ? META_MOVED_TEXT : "";
   if (activeText) return heard === activeText ? "" : activeText;
   return heard && heard !== "gone" ? goneAfter(heard) : "";
 }

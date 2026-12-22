@@ -219,7 +219,7 @@ import { createEverything } from "./app/everything.js";
 import { createPluginSources } from "./app/plugin-sources.js";
 import { createPlugins } from "./app/plugins.js";
 import { createSkillStore } from "./app/skill-store.js";
-import { libraryFinder, readCardSkills } from "./app/agent/card-skills.js";
+import { cardSkillsText, libraryFinder, readCardSkills } from "./app/agent/card-skills.js";
 import { createSkillLibrary } from "./app/skill-library.js";
 import { createCrafterChats } from "./app/crafter-chats.js";
 import { createPluginPlaces } from "./app/plugin-places.js";
@@ -2681,6 +2681,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const id = agentDeviceOf(chainId);
       return id !== null && !fullControl(devices, id);
     },
+    cardSkills: (card, tool) => cardSkillsText(readCardSkills(card.skills, libraryFinder(skillStore)), { name: card.name, tool }),
     // What the plugins and skills on at a chat's place bring (HarnessV4_SpacesPlugins_Plan B3, HarnessV4_Skills_Plan
     // S1-6): the board, the instructions row and the fit read the document a turn would.
     withPlugins: (doc, where) => skillStore.into(plugins.into(doc, where)),

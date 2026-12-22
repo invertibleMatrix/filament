@@ -249,6 +249,8 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   the mode the request fixed, else the session's as it stands — a switch reaches the next call, a resume's included
  * @property {string} [metaContext]  the active orchestrator preset's standing block (core/meta-words.js `metaContextText`),
  *   or "" for a plain chat — told at turn-start whenever the conversation last said otherwise, never in the system prompt
+ * @property {boolean} [metaInPrompt]  the persona's words are the system prompt (`experimental.cardPrompt`), so no block says
+ *   them, and one said earlier is ended
  * @property {number} [quietSteps]  steps in a row with no words to the person before the agent is asked to say where
  *   things stand (core/quiet.js, agentLoop.quietSteps); 0 or none: never, as for a sub-agent
  * @property {string} [startedOn]  the day the system prompt's Environment section states (YYYY-MM-DD), where it states
@@ -3956,7 +3958,7 @@ async function loopTurn(a, ctl) {
   const modeFact = opening && a.saidAt ? modeToSay(modeAtStart, modeHeardIn(convo.slice(0, -1))) : "";
   // Active orchestrator persona (core/meta-words.js): told at turn-start only when it changed since what the prior
   // messages last carried (entry, switch, exit, or post-compaction), never in the system prompt, keeping prompt cache warm.
-  const metaFact = opening && a.saidAt ? metaToSay(a.metaContext || "", metaHeardIn(convo.slice(0, -1))) : "";
+  const metaFact = opening && a.saidAt ? metaToSay(a.metaContext || "", metaHeardIn(convo.slice(0, -1)), !!a.metaInPrompt) : "";
   // Today, where the day moved since the request last told one (n3): kept as the mode is, or, where the turn cannot keep
   // it, on its first step's results (`sayAtStepEnd`).
   const dateFact = opening && a.saidAt ? dateDue(convo.slice(0, -1)) : "";
@@ -3977,7 +3979,7 @@ async function loopTurn(a, ctl) {
       const ended = exits.filter((x) => (x.kind || "exit") === "exit");
       if (ended.length) emit({ type: "shell-exit", round: round + 1, shells: ended.map(({ id, command, code }) => ({ id, command, code })) });
     } else if (b.id === "mode") notes.push(`agent: the chat's mode — ${modeAtStart === "read-only" ? "Read-only" : "Read-only no longer"} — told with the turn's first request, where its request last said otherwise`);
-    else if (b.id === "meta") notes.push(`agent: the words of the orchestrator or Custom agent the chat runs as (${a.metaContext ? "in force" : "cleared"}) told with the turn's first request, where its request last said otherwise`);
+    else if (b.id === "meta") notes.push(`agent: the words of the orchestrator or Custom agent the chat runs as (${a.metaContext ? "in force" : a.metaInPrompt ? "the system prompt says them now" : "cleared"}) told with the turn's first request, where its request last said otherwise`);
     else if (b.id === "date") notes.push("agent: the date changed since the agent was last told it — told with the turn's first request");
     else if (b.id === "file-news") notes.push("agent: files it read changed since — told with the turn's first request");
     else if (b.id === "still-open" || b.id === "handover") notes.push(a.openNote || "agent: what is still open changed since the agent was told — said with the turn's first request");

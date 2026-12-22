@@ -54,7 +54,7 @@ import { goalBlockText, goalDeliveryProblem, goalFitProblem } from "../../servic
 import { loopToolArgs, askOf, shownCommand, shownChange, madeChange } from "../agent/tools.js";
 import { browserOffered } from "../agent/browser-tool.js";
 import { agentPrint, loopPrint, printChanges, printWithdraws } from "../agent/prefix.js";
-import { keptPrefix, relaidOf } from "../agent/warm-prefix.js";
+import { keptPrefix, personaPrint, relaidOf } from "../agent/warm-prefix.js";
 import { applyPrefix } from "../agent/profile.js";
 import { laidOut } from "../agent/system.js";
 import { countWords, guardedTokens, sizeRisk } from "../provider-count.js";
@@ -98,7 +98,7 @@ const onNames = (eff) => (Array.isArray(eff?.skills?.on) ? eff.skills.on : []).m
 import { draftEngine, startAnatomy } from "./draft-start.js";
 import { storedEnvironment } from "../agent/environment.js";
 import { KNOBS, withoutRetired, BUILT_PHASE, RESULTS_BY_FORM, CARRY_FORMS, COMPACTION_METHODS, COMPACTION_WRITERS, RULE_VERDICTS, resolveChainSettings, withMetaBacking, redactorForChain, resolveSettings, spaceLayerOf, globalLayer, harnessGlobalLayer, ownDefaults, applyPatch, flatten, scopeOf, sessionMetaOf, unmarkedRules, chainBeneath } from "../../services/session-settings.js";
-import { metaPatchProblem, parallelWriters } from "../../core/meta-words.js";
+import { metaPatchProblem, parallelWriters, personaOf } from "../../core/meta-words.js";
 import { chatCommandOf } from "../commands/recognize.js";
 import { setAsksLess } from "../commands/settings.js";
 import { memAsksLess } from "../commands/mem.js";
@@ -667,7 +667,7 @@ export function settingsChangeOfLine(line) {
  *   agentTakesMcp?: ((upstreamId: string) => boolean) | null,
  *   agentReopensOn?: ((upstreamId: string) => readonly string[]) | null,
  *   agentProfile?: ((upstreamId: string) => any) | null,
- *   agentsFenced?: ((chainId: string) => boolean) | null,
+ *   agentsFenced?: ((chainId: string) => boolean) | null, cardSkills?: ((card: any, tool: boolean) => string) | null,
  *   graphKept?: ((chainId: string) => import("../../core/task-graph.js").Kept | null) | null,
  *   graphWhere?: ((chainId: string, o?: { starting?: boolean }) => string | null) | null,
  *   stillOpen?: Pick<import("../agent/still-open.js").StillOpen, "lines" | "told" | "untold" | "undone"> & Partial<Pick<import("../agent/still-open.js").StillOpen, "refresh" | "folded">> | null,
@@ -784,7 +784,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, previewTools, providerCounts, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, agentsPaired = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roundWaits = null, roundOver = null, roomMade = null, cardUnanswered = null, switchTurn = null, recoveryTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, wakeClock = undefined, letters = null, turnEnded = null, threadReady = null, worktreeSets = null, agentHold = null, accountRoute = null, fallback = null, fallbackPins = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, previewTools, providerCounts, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, agentsPaired = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, cardSkills = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roundWaits = null, roundOver = null, roomMade = null, cardUnanswered = null, switchTurn = null, recoveryTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, wakeClock = undefined, letters = null, turnEnded = null, threadReady = null, worktreeSets = null, agentHold = null, accountRoute = null, fallback = null, fallbackPins = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -3522,7 +3522,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     };
     // A held prefix whose memory part the loop's system layout moves (system.js `SYSTEM_LAYOUT`): written again once, as an update.
     const relaid = !!pin && pin.head === newest && relaidOf(archive(), chain.id, pin);
-    const held = pin && pin.remoteAccess === remoteAccess && pin.head === newest && pin.build === now.build && was?.build === now.build && !relaid &&
+    // The agent the chat runs as leads its prompt in its own words, or no more, or in others: written again.
+    const card = pin && cfg.experimental?.cardPrompt === true ? agentCards?.find(sessionMetaOf(eff) || "") : null;
+    const persona = personaPrint(personaOf(cfg, card, card && remoteAccess !== "fenced" ? cardSkills?.(card, !!now.skillTool) : ""));
+    const held = pin && pin.persona === persona.persona && pin.remoteAccess === remoteAccess && pin.head === newest && pin.build === now.build && was?.build === now.build && !relaid &&
       !promptEdit(pin, promptChoice(settings.layers.session), lists);
     const changes = !held && (agent || Number(was?.head ?? 0) === newest) ? printChanges(was, now, { updated: relaid }) : [];
     return { key, now, was, newest, changes, held };

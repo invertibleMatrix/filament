@@ -78,7 +78,7 @@ describe("a plugin's agent as a card", () => {
 
   test("the store: after yours, found by its tag; Edit and Delete refused in words; a copy is yours, kept, its words what a card holds", () => {
     const dataDir = fresh("store");
-    const card = { ...pluginAgentCard({ id: "guard@acme", name: "guard" }, "agents/code-reviewer.md", REVIEWER), thinks: "t".repeat(6000) };
+    const card = { ...pluginAgentCard({ id: "guard@acme", name: "guard" }, "agents/code-reviewer.md", REVIEWER), thinks: "t".repeat(40_000) };
     let on = [card];
     const open = () => createAgentCardStore({ dataDir, plugins: () => on });
     const store = open();
@@ -90,7 +90,7 @@ describe("a plugin's agent as a card", () => {
     assert.throws(() => store.remove("guard:code-reviewer"), { status: 403 });
     assert.throws(() => store.create({ tag: "guard:x", name: "X", goodFor: "x" }), { status: 400 }, "a card you save never takes a plugin's tag");
     const copy = store.create({ from: "guard:code-reviewer", tag: "my-reviewer" });
-    assert.deepEqual([copy.from, copy.may, copy.thinks.length, copy.plugin], ["guard:code-reviewer", "read", 4000, undefined]);
+    assert.deepEqual([copy.from, copy.may, copy.thinks.length, copy.plugin], ["guard:code-reviewer", "read", 32_000, undefined]);
     // Its plugin gone: its agent goes; the copy stays, read back from the file.
     on = [];
     const again = open();

@@ -87,7 +87,7 @@ tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestra
 1. **Tag**: what the person types after `@` (`@qa`, 24 characters at most). It stays once saved.
 2. **Name** (40 characters), and **Good for**: one line on what to use it for (160). No other agent may have the
    name.
-3. **How it thinks**: the paragraph it works by, up to 4,000 characters (what it looks for, what it reports, what it
+3. **How it thinks**: the words it works by, up to 32,000 characters (what it looks for, what it reports, what it
    never does).
 4. Under **Skills**, choose **Add a skill** as often as you like. Whoever starts the agent, **In full** (the default)
    puts the whole skill in the loop's system prompt or the coding agent's instructions. **On demand** gives its

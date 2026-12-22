@@ -87,7 +87,7 @@ import { PATCH_HANDS, instructionsOver, patchHand } from "../../adapters/tools/p
 import { serverFor } from "../../adapters/lsp/servers.js";
 import { fileURLToPath } from "node:url";
 import { LOOP_TOOL_NAMES, mcpServerProblem, requestDocument, resolveChainSettings, resultCapOf, sessionMetaOf } from "../../services/session-settings.js";
-import { metaContextText, parallelWriters } from "../../core/meta-words.js";
+import { metaContextText, parallelWriters, personaOf } from "../../core/meta-words.js";
 import { cardSkillsText, libraryFinder, readCardSkills } from "./card-skills.js";
 import { createMcpPool, isMcpTool, reachKey, specKey, spaceNames, McpError, MCP_FAILED_WAIT_MS, MCP_TOOL_PREFIX } from "../../adapters/tools/mcp-client.js";
 import { fitAnswer } from "../../core/result-fit.js";
@@ -1591,8 +1591,13 @@ export function createAgentLoopTurn(deps) {
     const keptMetaParallel = instrChain && Number(chainMeta.metaParallel?.head) === compactionHead && typeof chainMeta.metaParallel?.on === "boolean" ? chainMeta.metaParallel.on : null;
     const metaParallel = host || forked ? false : keptMetaParallel !== null ? keptMetaParallel : parallelWriters(activeMeta);
     if (instrChain && keptMetaParallel === null) archiveOf.mergeMeta(instrChain, { metaParallel: { head: compactionHead, on: metaParallel } });
+    // The skills its card carries, read from the Library at the turn's start (agent/card-skills.js): an On demand one named
+    // to load where the turn offers the skill tool. Another machine's agents' chat is given none of the person's Library,
+    // as it is given no skill.
+    const metaSkills = activeMeta && !fenced ? cardSkillsText(readCardSkills(activeMeta.skills, libraryFinder(deps.skills)), { name: activeMeta.name, tool: skillOn }) : "";
+    const persona = personaOf(cfg, activeMeta, metaSkills);
     // What the prompt is written from, kept: a switch to another model the turn takes writes it again for that model.
-    const sysInput = { cfg, doc: forked ? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, requestSystem: sysText, environment: envSaid, model: promptModel, window: loopWindow, graph: graphOn, asks: asks.length > 0, launches, noTools: wordsOnly, added: wordsOnly ? [] : added.folders, browser: browserOn, skillSet: forked ? null : skillsBase, hooksSaid: startSaid, instructionsKept, metaParallel };
+    const sysInput = { cfg, doc: forked ? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, requestSystem: sysText, environment: envSaid, model: promptModel, window: loopWindow, graph: graphOn, asks: asks.length > 0, launches, noTools: wordsOnly, added: wordsOnly ? [] : added.folders, browser: browserOn, skillSet: forked ? null : skillsBase, hooksSaid: startSaid, instructionsKept, metaParallel, persona };
     const sys = loopSystem(sysInput);
     const { skillSet, instr } = sys;
     // A $<name> in the message names a skill its agent loads with the skill tool, as it needs it (the owner's of 11-07).
@@ -3172,10 +3177,8 @@ export function createAgentLoopTurn(deps) {
         weights,
         compact,
         modeNow,
-        // With the skills its card carries, read from the Library at the turn's start (agent/card-skills.js): an On demand
-        // one named to load where the turn offers the skill tool. Another machine's agents' chat is given none of the
-        // person's Library, as it is given no skill.
-        metaContext: activeMeta ? metaContextText(activeMeta, fenced ? "" : cardSkillsText(readCardSkills(activeMeta.skills, libraryFinder(deps.skills)), { name: activeMeta.name, tool: skillOn })) : "",
+        metaContext: activeMeta && !persona ? metaContextText(activeMeta, metaSkills) : "",
+        metaInPrompt: !!persona,
         // A stretch of the main agent's steps with no words to the person is said to it (core/quiet.js, n2); a sub-agent
         // reports when it ends.
         quietSteps: host ? 0 : Math.floor(Number(al.quietSteps ?? QUIET_STEPS)) || 0,

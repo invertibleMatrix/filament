@@ -160,7 +160,7 @@ export function chatMove(stored, { kind = null, teamsOn, tagOf }) {
  */
 
 /** What a card holds at most: its name, its "good for", how it thinks, its models (services/agent-cards.js `CARD_LIMITS`). */
-const LIMITS = Object.freeze({ name: 40, goodFor: 160, thinks: 4000, models: 6 });
+const LIMITS = Object.freeze({ name: 40, goodFor: 160, thinks: 32_000, models: 6 });
 /** What heads a custom lead's own words under the orchestrator's: they were how that team's lead ran it. */
 const LEAD_HEAD = "How this team's lead ran it, in its own words:";
 

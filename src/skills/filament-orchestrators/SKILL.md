@@ -86,7 +86,7 @@ running takes them at its next launch.
 
 Library › **Agents** › **New orchestrator…** (beside **New agent…**; saving starts nothing):
 1. **Tag**: what chats, threads and workflows name it (24 characters, it stays once saved); **Name**, **Good for**.
-2. **How it thinks**: how it leads, up to 4,000 characters.
+2. **How it thinks**: how it leads, up to 32,000 characters.
 3. **Skills**: the Library's skills it leads with, as many as the person wants, each **In full** or **On demand**
    (as a worker card's: skill **filament-agents**).
 4. **Permissions**: it may change files, or reads only.
