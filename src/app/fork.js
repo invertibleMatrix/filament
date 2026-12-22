@@ -31,7 +31,8 @@ export async function forkSession({ memory }, chainId, { atTurn, worktree = fals
       tree: { ...tree, worktree: null, note: `turn ${atTurn} has no working-tree snapshot (the loop wrote nothing under it, or the folder has no git); the conversation is forked, the files are not` },
     };
   const project = memory.archive?.getProject?.((memory.archive.chainHead ? memory.archive.chainHead(fork.chainId) : memory.archive.getChain(fork.chainId))?.project_id);
-  const folder = project?.cwd;
+  // The snapshot is in the repository its turn worked in, which a chat moved to another project since has left.
+  const folder = memory.archive?.learningSpans?.(fork.chainId).find((/** @type {{ through: number, cwd: string }} */ s) => s.cwd && s.through >= tree.turn)?.cwd || project?.cwd;
   if (!folder)
     return { ...fork, tree: { ...tree, worktree: null, note: "the session's project has no folder on record, so there is nowhere to check the snapshot out from" } };
   // From here on the fork exists: whatever fails is a note on the result, never a throw that would leave the caller a

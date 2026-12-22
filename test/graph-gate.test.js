@@ -9,7 +9,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as tg from "../src/core/task-graph.js";
@@ -624,6 +624,32 @@ test("a merge that breaks a command of the folder's is undone: the folder as bef
   const m3 = /** @type {any} */ (await r.registry.mergeTask(b, "c1"));
   assert.deepEqual([m3.check.kind, m3.check.back], ["undone", { twice: true }]);
   assert.equal(read(dir, "shared.txt"), SHARED);
+});
+
+// (fails before: yes — the undo took back whatever two reads of the whole folder differed in: a .gitignore of the change
+// that named a file of the developer's no more had that file deleted, and an edit saved during the check went with it)
+test("undoing a merge touches only the files it wrote, and only they wait to go in again", async () => {
+  const dir = repo();
+  writeFileSync(join(dir, ".gitignore"), ".env\nbuild/\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "ignore");
+  writeFileSync(join(dir, ".env"), "KEY=mine\n");
+  mkdirSync(join(dir, "build"));
+  writeFileSync(join(dir, "build", "out.txt"), "built\n");
+  const r = registryOver(dir);
+  const a = await worker(r, dir, "t1", ["check a"], writes({ "a.txt": "A\n" }));
+  await r.registry.mergeTask(a, "c1");
+  const b = await worker(r, dir, "t2", [], writes({ ".gitignore": "logs/\n", "shared.txt": BROKEN_SHARED }));
+  r.gates.set("check a", async (root) => {
+    writeFileSync(join(dir, "api.txt"), "v2, typed while the check ran\n");
+    return JUDGES["check a"](root);
+  });
+  const m = /** @type {any} */ (await r.registry.mergeTask(b, "c1"));
+  assert.equal(m.check.kind, "undone", JSON.stringify(m));
+  assert.deepEqual([read(dir, ".env"), read(dir, "build/out.txt"), read(dir, "api.txt")], ["KEY=mine\n", "built\n", "v2, typed while the check ran\n"]);
+  assert.deepEqual([read(dir, "shared.txt"), read(dir, ".gitignore")], [SHARED, ".env\nbuild/\n"]);
+  const waits = /** @type {any} */ (await r.registry.changes(b, "c1"));
+  assert.deepEqual(waits.files.map((/** @type {any} */ f) => f.path).sort(), [".gitignore", "shared.txt"]);
 });
 
 // (fails before: yes — cases 4 and 6: the same)

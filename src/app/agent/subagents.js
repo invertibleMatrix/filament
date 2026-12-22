@@ -75,7 +75,7 @@ import { sideLineMostNow, sideLineMostOf, sideLineOf } from "../sessions/compact
 import { ASSUMED_WINDOW } from "../sessions/compactor.js";
 import { sessionWindowFor } from "../../core/model-families.js";
 import { workerCompare, workerDiff, workerFiles, workerMarks } from "../worktree-apply.js";
-import { CHOICES, DEPENDENCY_DIRS, MARK_KEPT_MS, applyTaskWork, compareApply, copyFacts, copyHeldBy, copyHoldsPath, fetchLfsFile, foundWhole, previewApply, captureTaskWork, changedFiles, diffTaskWork, dropMarkHold, dropTaskRefs, endBatch, folderSnapshot, holdMarkedWork, holdCopyCommit, dropCopyCommit, joinBatch, keepTaskWork, letGoHelpers, markApplied, markHolds, markUnsaved, notApplied, openBatch, openCheckTree, openTaskWorktree, patchRecorded, pruneTaskWorktrees, rebaseMarks, rebaseTaskWork, releaseTaskWorktree, reposOf, resetLane, reviveTaskWorktree, taskRefs, taskWorktreePath, unholdMarkedWork, untilCopyFree, widenFor } from "../../adapters/git/worktree.js";
+import { CHOICES, DEPENDENCY_DIRS, MARK_KEPT_MS, appliedCommit, applyTaskWork, compareApply, copyFacts, copyHeldBy, copyHoldsPath, fetchLfsFile, foundWhole, previewApply, captureTaskWork, changedFiles, diffTaskWork, dropMarkHold, dropTaskRefs, endBatch, folderSnapshot, holdMarkedWork, holdCopyCommit, dropCopyCommit, joinBatch, keepTaskWork, letGoHelpers, markApplied, markHolds, markUnsaved, notApplied, openBatch, openCheckTree, openTaskWorktree, patchRecorded, pruneTaskWorktrees, rebaseMarks, rebaseTaskWork, releaseTaskWorktree, reposOf, resetLane, reviveTaskWorktree, taskRefs, taskWorktreePath, unholdMarkedWork, untilCopyFree, widenFor } from "../../adapters/git/worktree.js";
 import { sparseWords, widenedWords } from "../../adapters/git/sparse.js";
 import { patchHolds } from "../../adapters/tools/patch-hands.js";
 import { cliCommand } from "./environment.js";
@@ -2548,7 +2548,7 @@ const attachedTo = (compose, attached) => (!attached ? compose : /** @type {C} *
  *   liveWords?: import("../../services/live-words.js").LiveWords | null,
  *   context?: SubagentContext | null, call?: ReturnType<typeof createInternalCall> | null, now?: () => number,
  *   later?: (fn: () => void, ms: number) => void,
- *   runCheck?: (command: string, o: { root: string, signal: AbortSignal }) => Promise<{ exit: number | null, output: string, stopped: boolean }>,
+ *   runCheck?: (command: string, o: { root: string, signal: AbortSignal, pasted?: boolean }) => Promise<{ exit: number | null, output: string, stopped: boolean }>,
  *   selfBase?: () => string, machines?: import("../../services/machines/index.js").Machines | null, cli?: string, sendsFile?: string | null,
  *   remoteWait?: (ms: number, signal: AbortSignal) => Promise<void>, keptChars?: number, dataDir?: string | null }} deps
  *   `call` replaces the front door (tests); `context` is late-bound (`setContext`) because the sessions it reads are
@@ -2564,7 +2564,7 @@ const attachedTo = (compose, attached) => (!attached ? compose : /** @type {C} *
  *   folder, which a call's `attach` never reads from (attach.js). `liveWords`: where a running turn's words are held
  *   (services/live-words.js), a turn on another machine's among them (`mirrorRun`).
  */
-export function createSubagentRegistry({ config, log, events, runs, liveWords = null, context = null, call = null, now = Date.now, later = (fn, ms) => void setTimeout(fn, ms).unref?.(), runCheck = (command, { root, signal }) => runOwnCommand(command, { root, signal, redact: redactSecrets }), selfBase = undefined, machines = null, cli = cliCommand(), sendsFile = null, remoteWait = undefined, keptChars = KEPT_CHARS, dataDir = null }) {
+export function createSubagentRegistry({ config, log, events, runs, liveWords = null, context = null, call = null, now = Date.now, later = (fn, ms) => void setTimeout(fn, ms).unref?.(), runCheck = (command, { root, signal, pasted }) => runOwnCommand(command, { root, pasted, signal, redact: redactSecrets }), selfBase = undefined, machines = null, cli = cliCommand(), sendsFile = null, remoteWait = undefined, keptChars = KEPT_CHARS, dataDir = null }) {
   const post = call || createInternalCall({ config, log, ...(selfBase ? { selfBase } : {}) });
   // The other machines' side of a sub-agent launched there (the remote-agents plan's s-launch).
   const remote = createRemoteAgents({ machines, ...(remoteWait ? { wait: remoteWait } : {}),
@@ -5063,7 +5063,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // Its run is over: what runs now is the check, and no model call.
       Object.assign(run.progress, { call: null, wait: null, check: { command, began: now() } });
       progressed(sa);
-      const one = () => runOne(command, workdir, signal);
+      const one = () => runOne(command, workdir, signal, sa.chainId);
       // A graph task's red command runs once more (V2-1): red then green is flaky, and its task goes on.
       const r = sa.task ? await runAgain(await one(), one) : await one();
       done.push(r);
@@ -5078,12 +5078,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * One command of a check, as Filament ran it in `root`: its exit — none where a stop ended it, which `signal` gives — how
    * long it took, and the end of what it printed.
-   * @param {string} command @param {string} root @param {AbortSignal} signal
+   * @param {string} command @param {string} root @param {AbortSignal} signal @param {string} chainId
    * @returns {Promise<import("./check.js").CheckRun>}
    */
-  const runOne = async (command, root, signal) => {
+  const runOne = async (command, root, signal, chainId) => {
     const began = now();
-    const r = await runCheck(command, { root, signal }).catch((/** @type {any} */ e) => ({ exit: null, output: String(e?.message || e), stopped: false }));
+    const r = await runCheck(command, { root, signal, pasted: !ctx?.agentsChat?.(chainId) }).catch((/** @type {any} */ e) => ({ exit: null, output: String(e?.message || e), stopped: false }));
     const stopped = !!r.stopped;
     return { command, exit: stopped ? null : r.exit, ms: now() - began, output: String(r.output ?? ""), stopped };
   };
@@ -5174,7 +5174,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     try {
       for (const command of list) {
         if (signal.aborted) break;
-        const one = () => runOne(command, copy.root, signal);
+        const one = () => runOne(command, copy.root, signal, chainId);
         const r = await runAgain(await one(), one);
         runs.push(r);
         if (r.stopped || (r.exit !== 0 && !all)) break;
@@ -5192,15 +5192,15 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * One run of a command task (HarnessV3-TaskGraph-v2 V2-3) in `root`: its commands in order, up to the first that does
    * not pass — by its exit, or by its failure where it is inverted (TG2-D67) — or a stop ended. Said by the command that
    * ended it, with the run's whole time.
-   * @param {{ item: string | null, steps: import("../../core/task-graph.js").CommandStep[] }} run @param {string} root @param {AbortSignal} signal
+   * @param {{ item: string | null, steps: import("../../core/task-graph.js").CommandStep[] }} run @param {string} root @param {AbortSignal} signal @param {string} chainId
    * @returns {Promise<import("../../core/task-graph.js").CommandRun>}
    */
-  const runItem = async (run, root, signal) => {
+  const runItem = async (run, root, signal, chainId) => {
     const began = now();
     /** @type {import("../../core/task-graph.js").CommandRun} */
     let last = { item: run.item, command: "", invert: false, exit: 0, ms: 0, passed: true, output: "", stopped: false };
     for (const step of run.steps) {
-      const r = await runOne(step.command, root, signal);
+      const r = await runOne(step.command, root, signal, chainId);
       last = { item: run.item, command: step.command, invert: step.invert, exit: r.exit, ms: 0, passed: commandPassed(r.exit, step.invert), output: r.output, stopped: r.stopped };
       if (!last.passed || r.stopped) break;
     }
@@ -5255,7 +5255,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           }
           if (signal.aborted || next >= runs.length) break;
           const k = next++;
-          const run = await runItem(runs[k], copy.root, signal);
+          const run = await runItem(runs[k], copy.root, signal, chainId);
           ended[k] = run;
           if (!run.stopped) progress(run);
         }
@@ -8938,7 +8938,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * just before the apply and just after it, as commits under no ref, and the commands run on the one after
    * (`folderRuns`). Then: it passed, or the folder was red on it already, or it stands red for its reason — what passed
    * joins the list, what failed leaves it; or the merge broke one and is undone, the change waiting again rebased onto
-   * the folder — from the folder before the merge to the folder after it — and going back by its runner (`taskBack`);
+   * the folder — from the folder before the merge to the files it wrote (`appliedCommit`) — and going back by its runner (`taskBack`);
    * or the undo would not come through cleanly, and it stands red. One its planner asked in as it stood (`stands`) stands red as a reason over the folder's red does, its reds said.
    * @param {string} key @param {string} chain @param {Cycle["state"]} state @param {AbortSignal} signal
    * `overlap`: the merge takes its planner's markers or mine (11-09) — git's markers in the files that overlap
@@ -8980,7 +8980,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             if (review.came.some((x) => x.how === "markers")) return true;
             state.began = now();
             const checks = review.came.some((x) => x.how === "kept") ? { ...plan, own: new Set() } : plan;
-            const ran = await folderRuns(key, sa.cwd, open, checks, state, signal);
+            const ran = await folderRuns(key, chain, sa.cwd, open, checks, state, signal);
             verdict.ran = ran;
             return "runs" in ran && !ran.broke;
           },
@@ -9002,7 +9002,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         await wroteBy(chain, key, repo, out.files, out.came, since);
         const entry = appliedTo(sa, head, out.files.length, "graph", { reason, came: out.came });
         state.command = null;
-        return { r: null, files: out.files, came: out.came, aside, sa, entry, plan, before: null, after: null, cwd: sa.cwd, ran };
+        return { r: null, files: out.files, came: out.came, aside, sa, entry, plan, before: null, after: null, wrote: null, cwd: sa.cwd, ran };
       }
       const before = ruled.run.length ? await folderSnapshot(repo, { name: `check-${key}-before` }) : null;
       const { since, out } = await writing(() => applyTaskWork(repo, { base, head }, { overlap: way }));
@@ -9015,12 +9015,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       await wroteBy(chain, key, repo, out.files, out.came, since);
       const entry = appliedTo(sa, head, out.files.length, "graph", { reason, came: out.came });
       const after = before?.ok ? await folderSnapshot(repo, { name: `check-${key}-after` }) : before;
+      const wrote = before?.ok ? await appliedCommit(repo, { before: before.commit, files: out.files, came: out.came, message: `Filament: what sub-agent ${key}'s merge wrote` }) : before;
       // Where the folder's version of some files was kept, its own check passed on a change that is not all in: it counts
       // as broken only where it passed before the apply, as a guard does.
-      return { r: null, files: out.files, came: out.came, aside, sa, entry, plan: aside ? { ...plan, own: new Set() } : plan, before, after, cwd: sa?.cwd || ctx?.session(chain)?.cwd || repo };
+      return { r: null, files: out.files, came: out.came, aside, sa, entry, plan: aside ? { ...plan, own: new Set() } : plan, before, after, wrote, cwd: sa?.cwd || ctx?.session(chain)?.cwd || repo };
     });
     if (step.r) return step.r;
-    const { files, came, aside, sa, entry, plan, before, after, cwd } = step;
+    const { files, came, aside, sa, entry, plan, before, after, wrote, cwd } = step;
     state.files = files;
     // How each file came, where its planner's way took some (11-09): its answer names them, and the graph its task.
     if (way) Object.assign(state, { came, aside });
@@ -9036,11 +9037,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     /** @type {Awaited<ReturnType<typeof folderRuns>> | undefined} */
     let ran = step.ran;
     if (!ran) {
-      if (!before || !after) return plan.none ? unchecked(plan.none) : { ok: true, ...into };
-      if (!before.ok || !after.ok) return unchecked(not.failed(!before.ok ? before.error : !after.ok ? after.error : ""));
+      if (!before || !after || !wrote) return plan.none ? unchecked(plan.none) : { ok: true, ...into };
+      const unread = [before, after, wrote].find((s) => !s.ok);
+      if (!before.ok || !after.ok || !wrote.ok) return unchecked(not.failed(unread && !unread.ok ? unread.error : ""));
       state.began = now();
       state.command = plan.run[0];
-      ran = await folderRuns(key, cwd, { before: before.commit, after: after.commit }, plan, state, signal);
+      ran = await folderRuns(key, chain, cwd, { before: before.commit, after: after.commit }, plan, state, signal);
     }
     if ("cut" in ran) return unchecked(not.cut);
     if ("error" in ran) return unchecked(not.failed(ran.error));
@@ -9061,17 +9063,18 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       stands();
       return { ok: true, ...into, check: { kind: !reds.size ? "passed" : plan.over ? "reason" : "red", runs, ruled: plan.ruled } };
     }
-    if (!before?.ok || !after?.ok) throw new Error("Cannot undo a merge without its snapshots.");
-    const undo = await inRepoAhead(repo, () => applyTaskWork(repo, { base: after.commit, head: before.commit }));
+    if (!before?.ok || !wrote?.ok) throw new Error("Cannot undo a merge without its snapshots.");
+    // Only the files the merge wrote: the folder may differ from before it by more, and that is not the merge's.
+    const undo = await inRepoAhead(repo, () => applyTaskWork(repo, { base: wrote.commit, head: before.commit }));
     if (!undo.ok) {
       stands();
       return { ok: true, ...into, check: { kind: "stuck", runs, ruled: plan.ruled, broke, conflicts: undo.conflicts, ...(undo.stuck ? { stuck: undo.stuck } : {}) } };
     }
-    if (!(await keepTaskWork(repo, key, { base: before.commit, head: after.commit }))) log("warn", `sub-agent ${key}: its undone change waits, and git would not keep it for a restart`);
+    if (!(await keepTaskWork(repo, key, { base: before.commit, head: wrote.commit }))) log("warn", `sub-agent ${key}: its undone change waits, and git would not keep it for a restart`);
     if (sa?.work) {
       sa.work.base = before.commit;
-      sa.work.head = after.commit;
-      sa.work.files = await changedFiles(repo, before.commit, after.commit).catch(() => files);
+      sa.work.head = wrote.commit;
+      sa.work.files = await changedFiles(repo, before.commit, wrote.commit).catch(() => files);
       sa.work.applied = sa.work.applied.filter((x) => x !== entry);
     }
     // What its own check saw was the work before the undo: the change that waits is checked by none until its worker
@@ -9080,7 +9083,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const back = taskBack(sa, broke);
     if (sa) {
       sa.folderUndone = { command: broke.command, exit: broke.after.exit };
-      if (!("n" in back)) sa.folderRed = { command: broke.command, exit: broke.after.exit, head: after.commit };
+      if (!("n" in back)) sa.folderRed = { command: broke.command, exit: broke.after.exit, head: wrote.commit };
       changed(sa);
     }
     return { ok: false, error: "the folder's check failed with it, and the merge was undone", check: { kind: "undone", runs, ruled: plan.ruled, broke, back } };
@@ -9092,13 +9095,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * or the change's own, which passed in its worktree, unless it fails the same way before the apply (`failedAlike`:
    * the folder's or its environment's failure, the owner's of 11-10). One red already does not. Both copies are given
    * back before the verdict.
-   * @param {string} key @param {string} cwd  the session's folder, whose counterpart the commands run in
+   * @param {string} key @param {string} chain @param {string} cwd  the session's folder, whose counterpart the commands run in
    * @param {{ before: string, after: string } | import("../worktree-apply.js").Open} at
    * @param {{ run: string[], own: Set<string>, guards: Set<string>, over: boolean }} plan
    * @param {Cycle["state"]} state @param {AbortSignal} signal
    * @returns {Promise<{ runs: import("./check.js").FolderRun[], broke: import("./check.js").FolderRun | null } | { cut: true } | { error: string }>}
    */
-  const folderRuns = async (key, cwd, at, plan, state, signal) => {
+  const folderRuns = async (key, chain, cwd, at, plan, state, signal) => {
     /** @type {Map<string, import("../../adapters/git/worktree.js").TaskWorktree>} */
     const open = new Map();
     /** @param {"before" | "after"} which */
@@ -9122,7 +9125,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     /** @param {string} command @param {string} root @returns {Promise<import("./check.js").CheckRun>} */
     const one = async (command, root) => {
       const began = now();
-      const r = await runCheck(command, { root, signal }).catch((/** @type {any} */ e) => ({ exit: null, output: String(e?.message || e), stopped: false }));
+      const r = await runCheck(command, { root, signal, pasted: !ctx?.agentsChat?.(chain) }).catch((/** @type {any} */ e) => ({ exit: null, output: String(e?.message || e), stopped: false }));
       const stopped = !!r.stopped || signal.aborted;
       return { command, exit: stopped ? null : r.exit, ms: now() - began, output: String(r.output ?? ""), stopped };
     };

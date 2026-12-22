@@ -21,6 +21,7 @@ import { removeTreeSync } from "../src/files/remove-tree.js";
 import { createTurnTree } from "../src/app/turn-tree.js";
 import { wireChat, signed, use, text } from "./helpers/loop-wire.js";
 import { NODE } from "./helpers/runtime.js";
+import { fakeLfs, useFakeLfs } from "./helpers/fake-lfs.js";
 
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 /** @param {string} cwd @param {string[]} args */
@@ -180,6 +181,18 @@ describe("protect work in a shared repository", () => {
     assert.deepEqual([plan.files, plan.left.map((f) => f.path)], [[], ["first.txt"]]);
   }));
 
+  // (fails before: yes — what an Apply brought in was neither put back nor named)
+  test("what an Apply brought in stays, said so, save where a round's snapshots hold it", () => replay(async ({ rounds, root }) => {
+    const apply = { ...rounds[0], round: null, agent: "sa_1", before: null, after: null, base: "apply", own: ["brought.txt"] };
+    writeFileSync(join(root, "brought.txt"), "from a helper\n");
+    const kept = await planFiles([...rounds, apply]);
+    assert.deepEqual([kept.files.map((f) => f.path), kept.left.map((f) => [f.path, f.why])], [["first.txt"], [["brought.txt", "Brought in from a helper’s copy. Kept."]]]);
+    const later = await snapshotTree(root, { name: "after-apply" });
+    assert.ok(later.ok);
+    const held = await planFiles([...rounds, apply, { ...rounds[0], round: 2, before: rounds[0].after, after: later.at, base: "round", own: ["brought.txt"] }]);
+    assert.deepEqual([held.files.map((f) => f.path).sort(), held.left], [["brought.txt", "first.txt"], []]);
+  }));
+
   test("a path another chat named in a single step's window is kept and an unrelated nested repository does not block Undo", () => replay(async ({ rounds, root, file }) => {
     const shared = await planFiles([{ ...rounds[0], met: [{ own: ["first.txt"], command: false, before: null, after: null }] }]);
     assert.deepEqual([shared.files, shared.left.map((f) => f.path)], [[], ["first.txt"]]);
@@ -204,6 +217,73 @@ describe("protect work in a shared repository", () => {
     assert.deepEqual(back, { ok: false, error: "The snapshot left out files in " + rounds[0].place });
     assert.equal(readFileSync(join(nested, "x.txt"), "utf8"), "the nested repository's\n");
   }));
+
+  // (fails before: yes — the snapshot of the turn's start leaves an ignored file out, so once the turn stopped ignoring
+  // it the file read as new since, and the rewind deleted it)
+  test("a file that was ignored as the turn began is no new file: it stays, and the rewind says why", () => replay(async ({ root }) => {
+    writeFileSync(join(root, ".gitignore"), "*.local\nbuild/\n");
+    run(root, ["add", ".gitignore"]);
+    run(root, ["commit", "-q", "-m", "ignore"]);
+    writeFileSync(join(root, "keys.local"), "mine\n");
+    mkdirSync(join(root, "build"));
+    writeFileSync(join(root, "build", "out.txt"), "built\n");
+    /** @type {any[]} */
+    const rounds = [];
+    const tree = createTurnTree({ root, memory: { recordRoundChange: (_, r) => rounds.push(r) }, chainId: "first", turnId: 2, turnNo: 2 });
+    await tree.begin();
+    writeFileSync(join(root, ".gitignore"), "logs/\n");
+    writeFileSync(join(root, "made.txt"), "new\n");
+    for (const p of ["keys.local", "build/out.txt"]) writeFileSync(join(root, p), "changed\n");
+    await tree.take(1, { own: [".gitignore", "made.txt", "keys.local", "build/out.txt"].map((p) => join(root, p)) });
+    const plan = await planFiles(rounds);
+    assert.deepEqual(plan.files.map((f) => [f.path, f.kind]).sort(), [[".gitignore", "changed"], ["made.txt", "deleted"]]);
+    assert.deepEqual(plan.cannot.map((c) => c.path).sort(), ["build/out.txt", "keys.local"]);
+    assert.match(plan.cannot[0].why, /ignored/);
+    const back = await putBack(plan, { name: "ignored/before" });
+    assert.ok(back.ok, !back.ok ? back.error : "");
+    assert.deepEqual([existsSync(join(root, "made.txt")), readFileSync(join(root, "keys.local"), "utf8"), readFileSync(join(root, "build", "out.txt"), "utf8")], [false, "changed\n", "changed\n"]);
+  }));
+
+  // (fails before: yes — a filter that failed had the pointer git stores written over the file)
+  test("a file Git LFS keeps goes back whole, or nothing moves where its filter fails", async () => {
+    /** @type {string[]} */
+    const made = [];
+    const root = mkdtempSync(join(tmpdir(), "filament-rewind-lfs-"));
+    try {
+      const lfs = fakeLfs(made);
+      run(root, ["init", "-q", "-b", "main"]);
+      run(root, ["config", "core.autocrlf", "false"]);
+      useFakeLfs(root, lfs);
+      const file = join(root, "hero.bin");
+      writeFileSync(join(root, ".gitattributes"), "*.bin filter=lfs -text\n");
+      writeFileSync(file, "the first picture\n");
+      run(root, ["add", "."]);
+      run(root, ["commit", "-q", "-m", "init"]);
+      /** @type {any[]} */
+      const rounds = [];
+      const tree = createTurnTree({ root, memory: { recordRoundChange: (_, r) => rounds.push(r) }, chainId: "first", turnId: 1, turnNo: 1 });
+      await tree.begin();
+      writeFileSync(file, "the second picture\n");
+      await tree.take(1, { own: [file] });
+      const plan = await planFiles(rounds);
+      assert.deepEqual(plan.files.map((f) => f.path), ["hero.bin"]);
+      run(root, ["config", "filter.lfs.process", lfs.process.replace("/store\"", "/gone\"")]);
+      const no = await putBack(plan, { name: "lfs/failed" });
+      assert.equal(no.ok, false);
+      assert.equal(readFileSync(file, "utf8"), "the second picture\n");
+      run(root, ["config", "--unset", "filter.lfs.process"]);
+      run(root, ["config", "filter.lfs.required", "false"]);
+      const none = await putBack(await planFiles(rounds), { name: "lfs/none" });
+      assert.equal(none.ok, false, "no filter to bring it back");
+      assert.equal(readFileSync(file, "utf8"), "the second picture\n");
+      useFakeLfs(root, lfs);
+      const back = await putBack(await planFiles(rounds), { name: "lfs/back" });
+      assert.ok(back.ok, !back.ok ? back.error : "");
+      assert.equal(readFileSync(file, "utf8"), "the first picture\n");
+    } finally {
+      await removeDirs(root, ...made);
+    }
+  });
 
   test("an old command with no proof of isolation stays separate in an empty chat list", () => replay(async ({ rounds }) => {
     const plan = await planFiles([{ ...rounds[0], own: [], command: true }], { alone: new Set([rounds[0].place]) });
@@ -426,6 +506,29 @@ describe("rewind in place, against a real Filament", () => {
     const second = sent.indexOf("before their message of turn 2: turn 2 is out of it");
     assert.ok(first >= 0 && second > first, sent);
     assert.equal((await doc(id)).turns.at(-1).rewindNote, true, "the row says the word rode with it");
+  });
+
+  // (fails before: yes — the second rewind's record took the first's place: its files could not come back)
+  test("two rewinds before a message: Undo takes the second back, then the first", async () => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model", preset: "plain", title: "Two undos (safe to delete)" } });
+    const id = (await r.json()).id;
+    writeFileSync(join(root, "a.txt"), "one\n");
+    await turn(id, "turn one");
+    assert.equal(file("a.txt"), "one\ntwo\n");
+    assert.equal((await rewind(id, { turn: 1, what: "files" })).status, 200);
+    assert.equal((await rewind(id, { turn: 1, what: "conversation" })).status, 200);
+    const undo = async () => shim.api(`/api/sessions/${id}/rewind/undo`, { method: "POST", body: {} });
+    const second = await (await undo()).json();
+    assert.deepEqual([second.what, second.standing?.what], ["conversation", "files"]);
+    const stands = await doc(id);
+    assert.deepEqual([stands.turns.some((/** @type {any} */ t) => t.rewound), stands.rewind?.what, file("a.txt")], [false, "files", "one\n"]);
+    const first = await undo();
+    assert.equal(first.status, 200, await first.clone().text());
+    assert.deepEqual([file("a.txt"), (await doc(id)).rewind ?? null], ["one\ntwo\n", null]);
+    assert.equal((await undo()).status, 409);
+    const at = calls.length;
+    await turn(id, "go on");
+    assert.doesNotMatch(JSON.stringify(calls[at].body.messages.at(-1)), /the person (rewound|put the files back)/);
   });
 
   // (fails before: yes — the review of 11-07: a summary went on standing for turns a rewind took out, the reply that

@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { gitMode, oneName, spelledOnDisk } from "../files/plain-path.js";
-import { DIFF_BYTES, applyTaskWork, changedFiles, compareApply, diffTaskWork, prepareTaskWork, previewApply, rebaseMarks } from "../adapters/git/worktree.js";
+import { DIFF_BYTES, applyTaskWork, changedFiles, compareApply, diffTaskWork, dropEmptied, prepareTaskWork, previewApply, rebaseMarks } from "../adapters/git/worktree.js";
 import { snapshotTree } from "../adapters/git/snapshot.js";
 import { cleanSubmodule } from "../adapters/git/worktree-set.js";
 import { fewAtOnce } from "../core/at-once.js";
@@ -14,7 +14,7 @@ import { fewAtOnce } from "../core/at-once.js";
 /** @typedef {import("../adapters/git/worktree.js").ApplyConflict} Conflict */
 /** @typedef {import("../adapters/git/worktree.js").SeenYours} Seen */
 /** @typedef {import("../adapters/git/worktree.js").Preview & {yours: Seen}} Review */
-/** @typedef {{repo: string, path: string, before: Buffer | null, mode: number | null, bytes: Buffer | null, exec: boolean}} Write */
+/** `exec`: null where the change leaves the file executable or not as it is. @typedef {{repo: string, path: string, before: Buffer | null, mode: number | null, bytes: Buffer | null, exec: boolean | null, emptied?: string[]}} Write */
 /** @typedef {import("../services/memory/archive.js").Archive} Archive */
 /** @typedef {(which: "before" | "after") => Promise<string>} Open */
 /** @typedef {{choices?: Readonly<Record<string, import("../adapters/git/worktree.js").ApplyChoice>>, yours?: Readonly<Seen> | null, overlap?: import("../adapters/git/worktree.js").OverlapWay | null, signal?: AbortSignal, check?: (open: Open, review: Review) => Promise<boolean>}} Options */
@@ -103,7 +103,7 @@ export async function planWorker(set, options, preview) {
       for (const c of r.came) review.came.push({ ...c, path: prefix + c.path });
     }
     if ("steps" in r) for (const s of r.steps) writes.push({
-      repo: m.repo, path: prefix + s.f.path, before: s.before, mode: s.mode, bytes: s.bytes, exec: s.f.dstMode === "100755",
+      repo: m.repo, path: prefix + s.f.path, before: s.before, mode: s.mode, bytes: s.bytes, exec: s.exec, ...(s.emptied ? { emptied: s.emptied } : {}),
     });
   }
   return { review, writes };
@@ -150,6 +150,7 @@ export async function checkWorker(set, options, review, writes, lane, read) {
       if (JSON.stringify(came) !== JSON.stringify(review.came)) throw new Error("The merge changed during preparation. Review it again.");
       for (const file of writes) {
         const abs = join(copy.root, file.path);
+        if (file.bytes === null && !spelledOnDisk(copy.root, file.path)) continue;
         try {
           const bytes = readFileSync(abs);
           if (!file.bytes?.equals(bytes)) throw new Error("The checked contents changed in " + file.path);
@@ -233,15 +234,23 @@ function current(run, { repo, path }) {
   }
 }
 
-/** @param {string} abs @param {Buffer | null} data @param {number | null} mode */
-function write(abs, data, mode) {
-  if (data == null) unlinkSync(abs);
-  else {
+/** @param {string} abs @param {Buffer | null} data @param {number | null} mode @param {string[]} [emptied]  worktree.js `PlanStep` */
+function write(abs, data, mode, emptied) {
+  if (data == null) {
+    unlinkSync(abs);
+    dropEmptied(emptied);
+  } else {
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, data);
     if (mode != null && process.platform !== "win32") chmodSync(abs, mode);
   }
 }
+
+/** @param {number | null} mode  the file's own, null where none is there @param {boolean | null} exec */
+const permissionsOf = (mode, exec) => {
+  const had = mode ?? (0o666 & ~process.umask());
+  return exec == null ? had : gitMode(had, exec);
+};
 
 /** @param {Archive} archive @param {WorktreeSet} run @param {() => void} [publish] */
 function finish(archive, run, publish) {
@@ -273,7 +282,7 @@ export function undoChanges(archive, run) {
           stuck.push(file.path);
           continue;
         }
-        write(abs, file.before, file.mode);
+        write(abs, file.before, file.mode, file.emptied);
       }
       archive.restoredWorktreeEdit(run.id, run.edit.started - 1 - i);
     } catch {
@@ -297,7 +306,7 @@ export function writeChanges(archive, run, heads, writes, publish) {
     return null;
   }
   const originals = writes.map(({ bytes, exec, ...original }) => ({
-    ...original, after: digest(bytes), permissions: bytes == null ? null : gitMode(original.mode ?? (0o666 & ~process.umask()), exec),
+    ...original, after: digest(bytes), permissions: bytes == null ? null : permissionsOf(original.mode, exec),
   }));
   const pending = { ...run, phase: "applying", edit: { heads, started: 0, written: 0 } };
   archive.transaction(() => {
@@ -320,7 +329,7 @@ export function writeChanges(archive, run, heads, writes, publish) {
         archive.keepWorktreeSet(pending);
         throw e;
       }
-      write(abs, file.bytes, originals[i].permissions);
+      write(abs, file.bytes, originals[i].permissions, file.emptied);
       pending.edit.written = i + 1;
     }
     finish(archive, pending, publish);

@@ -557,6 +557,20 @@ describe("the agent loop snapshots after writing rounds; a fork rewinds conversa
     const f5 = await r5.json();
     assert.equal(r5.status, 200);
     assert.ok(f5.chainId);
+    // (fails before: yes — the snapshot was looked for in the project the chat had moved to since)
+    const archive = /** @type {any} */ (shim.app).memory.archive;
+    const away = archive.chainForKey("k-away", { cwd: worktrees[0] + "-away", client: "c", model: "m" });
+    const at = archive.getChain(chain).project_id ?? archive.getChain(chain).project;
+    assert.ok(!archive.moveChain(chain, archive.getChain(away.id).project_id).error);
+    try {
+      const r6 = await shim.api(`/api/sessions/${chain}/fork`, { method: "POST", body: { atTurn: 1, worktree: true } });
+      const f6 = await r6.json();
+      assert.ok(f6.tree.worktree, JSON.stringify(f6.tree));
+      worktrees.push(f6.tree.worktree);
+      assert.equal(readFileSync(join(f6.tree.worktree, "notes.md"), "utf8").replace(/\r/g, ""), "first draft\n");
+    } finally {
+      archive.moveChain(chain, at);
+    }
     assert.equal(f5.tree.worktree, null);
     assert.match(f5.tree.note, /the worktree folder exists already/);
     assert.equal(f5.tree.snapshotRef, snaps[0].ref, "the ref is still on the fork for a later checkout");

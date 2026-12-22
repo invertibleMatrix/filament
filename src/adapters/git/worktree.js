@@ -19,8 +19,8 @@
 // to the folder before — its work waiting again (HarnessV3-TaskGraph-v2 TG2-D55). A command task's lanes are such
 // worktrees too, each going back to its snapshot between two items (V2-3). No git, no repository: answered in words,
 // never thrown.
-import { plainPath } from "../../files/plain-path.js";
-import { cleanupWarning, removeFileSync, removeTree, removeTreeSync } from "../../files/remove-tree.js";
+import { gitMode, oneName, plainPath } from "../../files/plain-path.js";
+import { cleanupWarning, removeEmptyDirSync, removeFileSync, removeTree, removeTreeSync } from "../../files/remove-tree.js";
 import { createHash, randomUUID } from "node:crypto";
 import { isUtf8 } from "node:buffer";
 import { setImmediate as yieldTurn } from "node:timers/promises";
@@ -2465,8 +2465,32 @@ function folderLook(repo) {
   const outs = new Map();
   /** @type {Map<string, string>} */
   const files = new Map();
+  /** @type {Map<string, Set<string>>} */
+  const listed = new Map();
+  /** @param {string} dir */
+  const namesIn = (dir) => {
+    let names = listed.get(dir);
+    if (!names) {
+      try {
+        names = new Set(readdirSync(dir));
+      } catch {
+        names = new Set();
+      }
+      listed.set(dir, names);
+    }
+    return names;
+  };
   return {
     kindOf,
+    /** Whether a path stands under this very spelling, its folders' too. @param {string} path  from the repository's top */
+    spelled(path) {
+      let dir = repo;
+      for (const name of path.split("/")) {
+        if (!namesIn(dir).has(name)) return false;
+        dir = join(dir, name);
+      }
+      return true;
+    },
     /**
      * Whether a write in `dir` would land outside the repository: a link on its way that leads nowhere, or out of it.
      * Nothing there at all up to the root — a drive or a share gone — is no link in the way: the write fails in words.
@@ -2529,6 +2553,29 @@ function folderLook(repo) {
 /** @typedef {ReturnType<typeof folderLook>} FolderLook */
 
 /** @typedef {{ how: CameIn, write?: string, remove?: boolean } | { conflict: ApplyConflict, marked?: string }} Way  a file's way into the developer's folder, or what stops it */
+/** A file a change renames by letter case alone, by index: its new name (`to`), its old one (`from`), and whether the folder still spells it another way. @typedef {{ from: number, to: number, respell: boolean }} Recased */
+/** @param {ChangedFile} a @param {ChangedFile} b */
+const caseTwin = (a, b) => a.path !== b.path && a.path.toLowerCase() === b.path.toLowerCase();
+/**
+ * The renames by letter case alone whose two names are one file in the developer's folder: on a disk that ignores case
+ * the new name is there already, and removing the old one would remove the file.
+ * @param {string} repo @param {ChangedFile[]} files @param {FolderLook} look @returns {Recased[]}
+ */
+function recasedIn(repo, files, look) {
+  /** @type {Map<string, number>} */
+  const gone = new Map();
+  for (const [i, f] of files.entries()) if (f.status === "D") gone.set(f.path.toLowerCase(), i);
+  /** @type {Recased[]} */
+  const out = [];
+  for (const [to, f] of files.entries()) {
+    const from = f.status === "A" && gone.size ? gone.get(f.path.toLowerCase()) : undefined;
+    if (from === undefined || !caseTwin(f, files[from])) continue;
+    if (!look.kindOf(join(repo, f.path)).there || !look.kindOf(join(repo, files[from].path)).there) continue;
+    const respell = !look.spelled(f.path);
+    if (respell || !look.spelled(files[from].path)) out.push({ from, to, respell });
+  }
+  return out;
+}
 /** @param {ChangedFile} f @param {ConflictKind} kind @param {string} why @returns {Way} */
 const stopsAt = (f, kind, why) => ({ conflict: { path: f.path, why, kind } });
 /** A link's mode in a tree, or a submodule's. @param {string} m */
@@ -2577,11 +2624,12 @@ const comesSame = (w) => !!w && "how" in w && w.how === "same";
  * null at the first that does not, nothing merged after it. `sure` false where a git call the read stood on failed,
  * which another read may not. `signal`: its stop, which throws once its git is gone, and starts no git after it.
  * `seen`: what each way was judged on, in order — the id git gave the developer's file as it was read (the merge's read
- * where both changed it), null where none stood there or git could not read it.
- * @param {string} repo @param {ChangedFile[]} files @param {{ store?: boolean, whole?: boolean, signal?: AbortSignal | null }} [o]
- * @returns {Promise<{ ways: Way[] | null, sure: boolean, seen: (string | null)[] }>}
+ * where both changed it), null where none stood there or git could not read it. `recased`: the renames by letter case
+ * alone (`recasedIn`), each judged as one changed file under its new name.
+ * @param {string} repo @param {ChangedFile[]} listed @param {{ store?: boolean, whole?: boolean, signal?: AbortSignal | null }} [o]
+ * @returns {Promise<{ ways: Way[] | null, sure: boolean, seen: (string | null)[], recased: Recased[] }>}
  */
-async function waysOf(repo, files, { store = true, whole = false, signal = null } = {}) {
+async function waysOf(repo, listed, { store = true, whole = false, signal = null } = {}) {
   /** @type {(Way | null)[]} */
   const ways = [];
   /** @type {boolean[]} */
@@ -2589,6 +2637,9 @@ async function waysOf(repo, files, { store = true, whole = false, signal = null 
   /** @type {number[]} */
   const here = [];
   const look = folderLook(repo);
+  const recased = recasedIn(repo, listed, look);
+  const files = [...listed];
+  for (const { from, to } of recased) files[to] = { ...listed[to], status: "M", srcMode: listed[from].srcMode, srcSha: listed[from].srcSha };
   for (const [i, f] of files.entries()) {
     // The folder's checks a few dozen files at a time, Filament's loop let turn between.
     if (i && i % LOOKS_PER_TURN === 0) {
@@ -2597,7 +2648,7 @@ async function waysOf(repo, files, { store = true, whole = false, signal = null 
     }
     const abs = join(repo, f.path);
     const stop = stopOnTheWay(repo, f, abs, look);
-    if (stop && whole) return { ways: null, sure: true, seen: [] };
+    if (stop && whole) return { ways: null, sure: true, seen: [], recased };
     ways.push(stop);
     const at = look.kindOf(abs);
     dirs.push(!stop && at.dir);
@@ -2624,15 +2675,17 @@ async function waysOf(repo, files, { store = true, whole = false, signal = null 
     ways[i] = cameBy(f, dirs[i], ours.get(i) ?? null);
     if (!ways[i]) both.push(i);
   }
+  for (const { to, respell } of recased) if (!respell && ours.get(to) === files[to].dstSha) ways[to] = { how: "same" };
   const seen = files.map((_, i) => ours.get(i) ?? null);
-  if (whole && ways.some((w) => w && !comesSame(w))) return { ways: null, sure, seen };
+  const renamed = new Set(recased.map((r) => r.from));
+  if (whole && (recased.some((r) => r.respell) || ways.some((w, i) => w && !renamed.has(i) && !comesSame(w)))) return { ways: null, sure, seen, recased };
   const merged = await mergesOf(repo, both.map((i) => files[i]), { store, whole, signal });
-  if (!merged.ways) return { ways: null, sure: sure && merged.sure, seen };
+  if (!merged.ways) return { ways: null, sure: sure && merged.sure, seen, recased };
   for (const [k, i] of both.entries()) {
     ways[i] = merged.ways[k];
     seen[i] = merged.seen[k];
   }
-  return { ways: /** @type {Way[]} */ (ways), sure: sure && merged.sure, seen };
+  return { ways: /** @type {Way[]} */ (ways), sure: sure && merged.sure, seen, recased };
 }
 
 /**
@@ -2678,9 +2731,6 @@ async function mergesOf(repo, list, { store, whole, signal = null }) {
   return { ways, sure, seen };
 }
 
-/** One file's way into the developer's folder, or what stops it (`waysOf`). @param {string} repo @param {ChangedFile} f @param {boolean} store @returns {Promise<Way>} */
-const wayOf = async (repo, f, store) => /** @type {Way[]} */ ((await waysOf(repo, [f], { store })).ways)[0];
-
 /**
  * A file that stopped, as the developer chose it: theirs kept, its version taken, or both with markers — or null where
  * the choice is none of those its kind offers (`CHOICES`), and it still stops.
@@ -2721,7 +2771,10 @@ async function planApply(repo, { base, head }, { store = true, choices = {}, ove
   const stopped = {};
   const read = await waysOf(repo, files, { store });
   const ways = /** @type {Way[]} */ (read.ways);
-  for (const [i, f] of files.entries()) {
+  const oldNames = new Set(read.recased.map((r) => r.from));
+  /** @type {({ how: CameIn, write?: string, remove?: boolean } | null)[]} */
+  const chosen = files.map((f, i) => {
+    if (oldNames.has(i)) return null;
     const got = ways[i];
     const seen = read.seen[i] ?? null;
     const choice = choices[f.path];
@@ -2732,14 +2785,56 @@ async function planApply(repo, { base, head }, { store = true, choices = {}, ove
         conflicts.push(got.conflict);
         stopped[f.path] = seen ?? "";
       }
-      continue;
     }
+    return way;
+  });
+  /** What a rename by letter case adds to its steps, by index. @type {Map<number, Pick<PlanStep, "fresh" | "emptied">>} */
+  const extra = new Map();
+  for (const { from, to, respell } of read.recased) {
+    const way = chosen[to];
+    // Yours kept, the file keeps its name too.
+    if (way?.how === "kept") chosen[from] = { how: "kept" };
+    else if (way && !respell) chosen[from] = { how: "same" };
+    else if (way) {
+      const seen = read.seen[to] ?? null;
+      chosen[from] = { how: "deleted", remove: true };
+      chosen[to] = { how: way.how === "same" ? "took" : way.how, write: way.write ?? seen ?? "" };
+      extra.set(from, { emptied: respelledFolders(files[from].path, files[to].path) });
+      extra.set(to, { fresh: true, emptied: respelledFolders(files[to].path, files[from].path) });
+      read.seen[from] = seen;
+      read.seen[to] = null;
+    }
+  }
+  for (const [i, f] of files.entries()) {
+    const way = chosen[i];
+    if (!way) continue;
     came.push({ path: f.path, how: way.how });
-    if (way.write != null || way.remove) plan.push({ f, ...(way.remove ? { remove: true } : { write: way.write }), yours: seen });
+    if (way.write != null || way.remove) plan.push({ f, ...(way.remove ? { remove: true } : { write: way.write }), yours: read.seen[i] ?? null, ...extra.get(i) });
   }
   return { files, plan, came, conflicts, yours: stopped };
 }
-/** A file an apply writes or removes, and the id git gave the developer's version it was judged on (null: none there). @typedef {{ f: ChangedFile, write?: string, remove?: boolean, yours: string | null }} PlanStep */
+/**
+ * A file an apply writes or removes, and the id git gave the developer's version it was judged on (null: none there).
+ * `fresh`: the new name of a rename by letter case, written once the old one is gone. `emptied`: the folders such a
+ * rename spells anew, deepest first, given up once they are empty.
+ * @typedef {{ f: ChangedFile, write?: string, remove?: boolean, yours: string | null, fresh?: true, emptied?: string[] }} PlanStep
+ */
+/** The folders of `path` that `other` spells another way, deepest first. @param {string} path @param {string} other */
+function respelledFolders(path, other) {
+  const [mine, theirs] = [path.split("/").slice(0, -1), other.split("/")];
+  const at = mine.findIndex((name, i) => name !== theirs[i]);
+  return at < 0 ? [] : mine.slice(at).map((_, k) => mine.slice(0, mine.length - k).join("/"));
+}
+/** Remove these folders, deepest first, as long as each is empty. @param {readonly string[]} [folders] */
+export function dropEmptied(folders = []) {
+  for (const dir of folders) {
+    try {
+      removeEmptyDirSync(dir);
+    } catch {
+      return;
+    }
+  }
+}
 /**
  * The developer's version of each file that stopped an apply, by path, as the read that stopped it found it: the id git
  * gives it, "" where none stood there. A look says it with its conflicts; the choices made on them name it back.
@@ -2990,14 +3085,18 @@ async function statsOf(list, also = "") {
  * @returns {Promise<{ ok: true, path: string, kind: ConflictKind | null, why: string, overlaps: Overlap[] } | { ok: false, error: string }>}
  */
 export async function compareApply(repo, { base, head }, path) {
-  const f = (await changedFiles(repo, base, head)).find((x) => x.path === path);
+  const files = await changedFiles(repo, base, head);
+  const f = files.find((x) => x.path === path);
   if (!f) return { ok: false, error: `${path} is not among the files of its work` };
-  const got = await wayOf(repo, f, false);
+  const was = f.status === "A" ? files.find((x) => x.status === "D" && caseTwin(x, f)) : undefined;
+  const read = await waysOf(repo, was ? [f, was] : [f], { store: false });
+  const [got] = /** @type {Way[]} */ (read.ways);
+  const start = was && read.recased.length ? was.srcSha : f.srcSha;
   if (!("conflict" in got)) return { ok: true, path, kind: null, why: "", overlaps: [] };
   const c = got.conflict;
   if (c.kind !== "lines") return { ok: true, path, kind: c.kind || "unread", why: c.why, overlaps: [] };
   const ours = await git(["hash-object", "-w", `--path=${f.path}`, "--", join(repo, f.path)], { cwd: repo });
-  const [o, b, t] = await Promise.all([blobOf(repo, ours.out), blobOf(repo, f.srcSha), blobOf(repo, f.dstSha)]);
+  const [o, b, t] = await Promise.all([blobOf(repo, ours.out), blobOf(repo, start), blobOf(repo, f.dstSha)]);
   const m = await mergeFile(o, b, t, { diff3: true });
   if (!m.ok) return { ok: false, error: m.why };
   const merged = m.out.toString("utf8");
@@ -3243,35 +3342,73 @@ export async function redoOnto(repo, onto, { base, head }, { message, skip = nul
   } catch (/** @type {any} */ e) {
     return { ok: false, error: e.message };
   }
-  let commit = onto;
-  if (records.length) {
-    const tmp = mkdtempSync(join(tmpdir(), "filament-rebase-"));
-    try {
-      const env = { GIT_INDEX_FILE: join(tmp, "index") };
-      const said = (/** @type {{ code: number, out: Buffer, err: string }} */ r, /** @type {string} */ what) => `git ${what} failed: ${firstLine(r.err) || `exit ${r.code}`}`;
-      // Every git that writes the temporary index writes it whole: never a split index, whose shared part would land in
-      // the repository's git folder.
-      const unsplit = ["-c", "core.splitIndex=false"];
-      const rt = await gitBytes([...unsplit, "read-tree", onto], { cwd: repo, env });
-      if (rt.code !== 0) return { ok: false, error: said(rt, "read-tree") };
-      const ui = await gitBytes([...unsplit, "update-index", "-z", "--add", "--remove", "--index-info"], { cwd: repo, env, input: Buffer.from(records.map((r) => `${r}\0`).join(""), "utf8") });
-      if (ui.code !== 0) return { ok: false, error: said(ui, "update-index") };
-      const wt = await gitBytes([...unsplit, "write-tree"], { cwd: repo, env });
-      if (wt.code !== 0) return { ok: false, error: said(wt, "write-tree") };
-      // The files left with markers ride in its message, so an apply knows them after a restart too (`rebaseMarks`).
-      const trailers = marked.filter((p) => !p.includes("\n")).map((p) => `${MARKED_TRAILER}${p}`);
-      const whole = [message, ...(trailers.length ? ["", ...trailers] : [])].join("\n");
-      const ct = await gitBytes(["commit-tree", wt.out.toString("utf8").trim(), "-p", onto, "-m", whole], { cwd: repo });
-      if (ct.code !== 0) return { ok: false, error: said(ct, "commit-tree") };
-      commit = ct.out.toString("utf8").trim();
-    } finally {
-      try {
-        removeTreeSync(tmp);
-      } catch {}
-    }
-  }
-  return { ok: true, commit, marked, left };
+  // The files left with markers ride in its message, so an apply knows them after a restart too (`rebaseMarks`).
+  const trailers = marked.filter((p) => !p.includes("\n")).map((p) => `${MARKED_TRAILER}${p}`);
+  const made = await commitOver(repo, onto, records, [message, ...(trailers.length ? ["", ...trailers] : [])].join("\n"));
+  return made.ok ? { ok: true, commit: made.commit, marked, left } : made;
 }
+
+/**
+ * A commit on `onto` with some of its files changed: `records`, one line each as `git update-index --index-info` takes
+ * them. Nothing but git's objects is written. → the commit, `onto` itself where there is no record.
+ * @param {string} repo @param {string} onto @param {readonly string[]} records @param {string} message
+ * @returns {Promise<{ ok: true, commit: string } | { ok: false, error: string }>}
+ */
+async function commitOver(repo, onto, records, message) {
+  if (!records.length) return { ok: true, commit: onto };
+  const tmp = mkdtempSync(join(tmpdir(), "filament-rebase-"));
+  try {
+    const env = { GIT_INDEX_FILE: join(tmp, "index") };
+    const said = (/** @type {{ code: number, out: Buffer, err: string }} */ r, /** @type {string} */ what) => ({ ok: /** @type {const} */ (false), error: `git ${what} failed: ${firstLine(r.err) || `exit ${r.code}`}` });
+    // Every git that writes the temporary index writes it whole: never a split index, whose shared part would land in
+    // the repository's git folder.
+    const unsplit = ["-c", "core.splitIndex=false"];
+    const rt = await gitBytes([...unsplit, "read-tree", onto], { cwd: repo, env });
+    if (rt.code !== 0) return said(rt, "read-tree");
+    const ui = await gitBytes([...unsplit, "update-index", "-z", "--add", "--remove", "--index-info"], { cwd: repo, env, input: Buffer.from(records.map((r) => `${r}\0`).join(""), "utf8") });
+    if (ui.code !== 0) return said(ui, "update-index");
+    const wt = await gitBytes([...unsplit, "write-tree"], { cwd: repo, env });
+    if (wt.code !== 0) return said(wt, "write-tree");
+    const ct = await gitBytes(["commit-tree", wt.out.toString("utf8").trim(), "-p", onto, "-m", message], { cwd: repo });
+    if (ct.code !== 0) return said(ct, "commit-tree");
+    return { ok: true, commit: ct.out.toString("utf8").trim() };
+  } finally {
+    try {
+      removeTreeSync(tmp);
+    } catch {}
+  }
+}
+
+/**
+ * What an apply wrote, as a change of its own: the folder from before it (`before`) with the files it wrote as the
+ * folder holds them now, and nothing else that differs there since — an edit saved meanwhile, a file its .gitignore no
+ * more ignores. An undo made from it takes back these files alone.
+ * @param {string} repo @param {{ before: string, files: readonly ChangedFile[], came: readonly Came[], message: string }} o
+ * @returns {Promise<{ ok: true, commit: string } | { ok: false, error: string }>}
+ */
+export async function appliedCommit(repo, { before, files, came, message }) {
+  const untouched = new Set(came.filter((c) => c.how === "same" || c.how === "kept").map((c) => c.path));
+  const wrote = files.filter((f) => !untouched.has(f.path));
+  const there = wrote.filter((f) => f.status !== "D");
+  const ids = await hashesOf(repo, there.map((f) => f.path), { write: true });
+  const unread = ids.findIndex((h) => h.code !== 0 || !h.out);
+  if (unread >= 0) return { ok: false, error: `git could not read ${there[unread].path} (${firstLine(ids[unread].err || ids[unread].error || "") || `exit ${ids[unread].code}`})` };
+  /** @type {Map<string, { mode: string }>} */
+  const modes = new Map();
+  const same = there.filter((f) => f.srcMode === f.dstMode).map((f) => f.path);
+  try {
+    for (let i = 0; i < same.length; i += PATHS_PER_LIST) for (const [path, at] of await entriesAt(repo, before, same.slice(i, i + PATHS_PER_LIST), "the folder")) modes.set(path, at);
+  } catch (/** @type {any} */ e) {
+    return { ok: false, error: e.message };
+  }
+  const none = "0".repeat(before.length);
+  return commitOver(repo, before, [
+    ...wrote.filter((f) => f.status === "D").map((f) => `0 ${none}\t${f.path}`),
+    ...there.map((f, i) => `${modes.get(f.path)?.mode ?? f.dstMode} ${ids[i].out}\t${f.path}`),
+  ], message);
+}
+/** How many paths one `git ls-tree` is asked for: a command line has a length. */
+const PATHS_PER_LIST = 100;
 
 /**
  * Bring base→head into the developer's folder, file by file. A file they left as it was takes the sub-agent's
@@ -3304,7 +3441,8 @@ export async function prepareTaskWork(repo, { base, head }, { choices = {}, over
   if (conflicts.length) return { ok: false, conflicts, yours: stopped };
   /** @type {Step[]} */
   const steps = [];
-  for (const p of plan) {
+  // Removals first: a file's new name by letter case is written once its old one is gone.
+  for (const p of [...plan.filter((s) => s.remove), ...plan.filter((s) => !s.remove)]) {
     const abs = join(repo, p.f.path);
     let bytes = null;
     if (!p.remove) {
@@ -3313,8 +3451,10 @@ export async function prepareTaskWork(repo, { base, head }, { choices = {}, over
       bytes = b.out;
     }
     try {
-      const had = existsSync(abs);
-      steps.push({ f: p.f, abs, bytes, before: had ? readFileSync(abs) : null, mode: had ? statSync(abs).mode & 0o777 : null, yours: p.yours });
+      const had = !p.fresh && existsSync(abs);
+      const mode = had ? statSync(abs).mode & 0o777 : null;
+      const exec = had && p.f.srcMode === p.f.dstMode ? null : p.f.dstMode === "100755";
+      steps.push({ f: p.f, abs, bytes, before: had ? readFileSync(abs) : null, mode, exec, yours: p.yours, ...(p.emptied?.length ? { emptied: p.emptied.map((dir) => join(repo, dir)) } : {}) });
     } catch (/** @type {any} */ e) {
       return { ok: false, conflicts: [{ path: p.f.path, why: `your folder would not let it be read (${e.code || e.message})` }] };
     }
@@ -3348,11 +3488,19 @@ function writeTaskWork({ files, came, steps }) {
       return { ok: false, conflicts: [{ path: s.f.path, why }], ...(stuck.length ? { stuck } : {}) };
     }
     try {
-      if (s.bytes == null) removeFileSync(s.abs);
-      else {
+      if (s.bytes == null) {
+        removeFileSync(s.abs);
+        dropEmptied(s.emptied);
+      } else {
         mkdirSync(dirname(s.abs), { recursive: true });
+        // Another name on disk for the same file keeps what it holds, as git's own checkout leaves it.
+        if (s.before != null && !oneName(lstatSync(s.abs))) removeFileSync(s.abs);
         writeFileSync(s.abs, s.bytes);
-        if (s.f.dstMode === "100755" && process.platform !== "win32") chmodSync(s.abs, 0o755);
+        if (process.platform !== "win32") {
+          const mode = lstatSync(s.abs).mode & 0o777;
+          const wanted = s.exec == null ? (s.mode ?? mode) : gitMode(s.mode ?? mode, s.exec);
+          if (wanted !== mode) chmodSync(s.abs, wanted);
+        }
       }
       written.push(s);
     } catch (/** @type {any} */ e) {
@@ -3399,7 +3547,7 @@ function linkOnTheWay(repo, abs, look) {
 }
 const LINK_OUT = "a folder on its way in yours is a link out of the project: apply it by hand";
 
-/** @typedef {{ f: ChangedFile, abs: string, bytes: Buffer | null, before: Buffer | null, mode: number | null, yours: string | null }} Step */
+/** `exec`: whether the change makes the file executable, null where it leaves that as it is. @typedef {{ f: ChangedFile, abs: string, bytes: Buffer | null, before: Buffer | null, mode: number | null, exec: boolean | null, yours: string | null, emptied?: string[] }} Step */
 /** Why a file the developer changed as an apply came in stops it (`applyTaskWork`). */
 const CHANGED_AS_IT_CAME = "it changed in your folder as this came in, and stays as you have it: try again to bring it in as your folder stands now";
 /**
@@ -3429,8 +3577,10 @@ function putBack(s) {
     const now = existsSync(s.abs) ? readFileSync(s.abs) : null;
     if (s.before == null) {
       if (now != null) removeFileSync(s.abs);
+      dropEmptied(s.emptied);
       return true;
     }
+    if (now == null) mkdirSync(dirname(s.abs), { recursive: true });
     if (now == null || !now.equals(s.before)) writeFileSync(s.abs, s.before);
     if (s.mode != null && process.platform !== "win32" && (statSync(s.abs).mode & 0o777) !== s.mode) chmodSync(s.abs, s.mode);
     return true;

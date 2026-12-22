@@ -7,7 +7,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as worktree from "../src/adapters/git/worktree.js";
@@ -238,4 +238,134 @@ test("a repository that sets core.splitIndex: a rebase leaves no shared index in
   const at = (/** @type {string} */ p) => git(dir, "show", `${r.head}:${p}`);
   assert.deepEqual([at("b.txt"), at("c.txt"), at("e.txt")], ["BEE, its", "sea", "your own new file"]);
   assert.deepEqual(shared(), had);
+});
+
+const FOLDS_CASE = existsSync(join(process.cwd(), "PACKAGE.JSON"));
+/** The names in a folder, `.git` aside, sorted. @param {string} dir */
+const names = (dir) => readdirSync(dir).filter((n) => n !== ".git").sort();
+/** A repository with Button.tsx and Parts/Icon.tsx committed. */
+const buttons = () => {
+  const dir = repo();
+  mkdirSync(join(dir, "Parts"));
+  writeFileSync(join(dir, "Button.tsx"), TEN);
+  writeFileSync(join(dir, "Parts", "Icon.tsx"), TEN);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "buttons");
+  return dir;
+};
+/** Rename a file by its letter case, as `git mv` does. @param {string} wd @param {string} from @param {string} to */
+const recase = (wd, from, to) => {
+  renameSync(join(wd, from), join(wd, `${from}.moving`));
+  mkdirSync(join(wd, to, ".."), { recursive: true });
+  renameSync(join(wd, `${from}.moving`), join(wd, to));
+  git(wd, "rm", "-q", "--cached", from);
+  git(wd, "add", to);
+};
+
+// (fails before: yes — on a disk that ignores case the new name read as there already and the old one was deleted: the
+// file was gone)
+test("a file renamed by letter case alone comes in under its new name, with the change it brings and the edits you made", async () => {
+  for (const [from, to] of [["Button.tsx", "button.tsx"], ["Parts/Icon.tsx", "Parts/icon.tsx"]]) {
+    const leaf = (/** @type {string} */ p) => /** @type {string} */ (p.split("/").pop());
+    const under = (/** @type {string} */ dir) => names(join(dir, from, ".."));
+    const plain = buttons();
+    const o = await subWork(plain, "sa_ca5e0001", (wd) => recase(wd, from, to));
+    const look = await previewApply(plain, o);
+    assert.deepEqual([look.conflicts, ways(look.came)], [[], { [from]: "deleted", [to]: "took" }]);
+    assert.equal((await w.foundWhole(plain, o)).whole, null, "not in the folder yet");
+    const done = await applyTaskWork(plain, o);
+    assert.ok(done.ok, JSON.stringify(done));
+    assert.ok(under(plain).includes(leaf(to)) && !under(plain).includes(leaf(from)), under(plain).join(" "));
+    assert.equal(read(join(plain, to)), TEN);
+    assert.ok((await w.foundWhole(plain, o)).whole, "all of it is in the folder now");
+    const again = await applyTaskWork(plain, o);
+    assert.ok(again.ok);
+    assert.equal(read(join(plain, to)), TEN, "applied again, the file stays");
+
+    // Undone, it has its old name back.
+    const undo = await applyTaskWork(plain, { base: o.head, head: o.base });
+    assert.ok(undo.ok, JSON.stringify(undo));
+    assert.ok(under(plain).includes(leaf(from)) && !under(plain).includes(leaf(to)));
+
+    const edited = buttons();
+    const c = await subWork(edited, "sa_ca5e0002", (wd) => {
+      recase(wd, from, to);
+      writeFileSync(join(wd, to), TEN.replace("9\n", "NINE\n"));
+    });
+    if (!FOLDS_CASE) continue;
+    writeFileSync(join(edited, from), TEN.replace("2\n", "TWO\n"));
+    const merged = await applyTaskWork(edited, c);
+    assert.ok(merged.ok, JSON.stringify(merged));
+    assert.deepEqual(ways(merged.came), { [from]: "deleted", [to]: "merged" });
+    assert.equal(read(join(edited, to)), TEN.replace("2\n", "TWO\n").replace("9\n", "NINE\n"));
+    assert.ok(under(edited).includes(leaf(to)) && !under(edited).includes(leaf(from)));
+  }
+});
+
+// (fails before: yes — the same)
+test("a rename by letter case whose lines overlap yours: keep yours leaves the file as it is, both writes the markers under the new name", { skip: !FOLDS_CASE }, async () => {
+  for (const choice of /** @type {const} */ (["yours", "both"])) {
+    const dir = buttons();
+    const o = await subWork(dir, `sa_ca5e001${choice.length}`, (wd) => {
+      recase(wd, "Button.tsx", "button.tsx");
+      writeFileSync(join(wd, "button.tsx"), TEN.replace("3\n", "THREE, its\n"));
+    });
+    const mine = TEN.replace("3\n", "three, yours\n");
+    writeFileSync(join(dir, "Button.tsx"), mine);
+    const p = await previewApply(dir, o);
+    assert.deepEqual(kinds(p.conflicts), { "button.tsx": "lines" });
+    const seen = await w.compareApply(dir, o, "button.tsx");
+    assert.deepEqual([seen.kind, seen.overlaps.length], ["lines", 1]);
+    const r = await applyTaskWork(dir, o, { choices: { "button.tsx": choice } });
+    assert.ok(r.ok, JSON.stringify(r));
+    if (choice === "yours") {
+      assert.deepEqual([read(join(dir, "Button.tsx")), names(dir).includes("Button.tsx")], [mine, true]);
+    } else {
+      assert.match(read(join(dir, "button.tsx")), /<<<<<<< [\s\S]*three, yours[\s\S]*THREE, its/);
+      assert.ok(names(dir).includes("button.tsx") && !names(dir).includes("Button.tsx"));
+    }
+  }
+});
+
+// (fails before: yes — the same, for every file of the folder)
+test("a folder renamed by letter case takes its new name, and one that cannot be written puts every file back", async () => {
+  const dir = buttons();
+  const o = await subWork(dir, "sa_ca5e0003", (wd) => recase(wd, "Parts/Icon.tsx", "parts/Icon.tsx"));
+  const r = await applyTaskWork(dir, o);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(read(join(dir, "parts", "Icon.tsx")), TEN);
+  assert.ok(names(dir).includes("parts"));
+
+  const held = buttons();
+  const p = await subWork(held, "sa_ca5e0004", (wd) => {
+    recase(wd, "Button.tsx", "button.tsx");
+    writeFileSync(join(wd, "d.txt"), "DEE\n");
+  });
+  chmodSync(join(held, "d.txt"), 0o444);
+  const no = await applyTaskWork(held, p);
+  if (no.ok) return; // a user the disk refuses nothing
+  assert.ok(!no.stuck, JSON.stringify(no));
+  assert.deepEqual([read(join(held, "Button.tsx")), names(held).includes("Button.tsx"), read(join(held, "d.txt"))], [TEN, true, "dee\n"]);
+});
+
+// (fails before: yes — the write went through the link into the other name's file, and an executable file stayed one)
+test("an apply writes the file it names alone, and keeps its permissions but for the change's own", async () => {
+  const dir = repo();
+  const other = join(mkdtempSync(join(tmpdir(), "filament-applylink-")), "store.txt");
+  made.push(join(other, ".."));
+  linkSync(join(dir, "b.txt"), other);
+  const o = await subWork(dir, "sa_ca5e0005", (wd) => writeFileSync(join(wd, "b.txt"), "BEE\n"));
+  const r = await applyTaskWork(dir, o);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual([read(join(dir, "b.txt")), read(other)], ["BEE\n", "bee\n"]);
+  if (process.platform === "win32") return;
+  chmodSync(join(dir, "a.txt"), 0o700);
+  git(dir, "add", "a.txt");
+  git(dir, "commit", "-qm", "executable");
+  const p = await subWork(dir, "sa_ca5e0006", (wd) => {
+    writeFileSync(join(wd, "a.txt"), "plain\n");
+    chmodSync(join(wd, "a.txt"), 0o644);
+  });
+  assert.ok((await applyTaskWork(dir, p)).ok);
+  assert.equal(statSync(join(dir, "a.txt")).mode & 0o777, 0o600);
 });

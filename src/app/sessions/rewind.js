@@ -11,9 +11,10 @@
 // place is snapshotted under a ref and every file's old content is read: a write that fails then puts back what had
 // moved, and the answer says nothing did.
 import { createHash } from "node:crypto";
-import { removeFileSync } from "../../files/remove-tree.js";
+import { removeFileSync, removeTreeSync } from "../../files/remove-tree.js";
 import { gitMode, oneName, spelledOnDisk } from "../../files/plain-path.js";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { diffFiles, ownChangesOf } from "../../adapters/git/changes.js";
 import { dropRefs } from "../../adapters/git/footprint.js";
@@ -100,20 +101,69 @@ export function eolOf(abs) {
   }
 }
 
+/** The first line of a Git LFS pointer (its spec, v1). */
+const LFS_POINTER = Buffer.from("version https://git-lfs.github.com/spec/v1\n");
+/** Whether a file on disk is a Git LFS pointer. @param {string} abs */
+const pointerOnDisk = (abs) => {
+  try {
+    return lstatSync(abs).size < 1024 && readFileSync(abs).subarray(0, LFS_POINTER.length).equals(LFS_POINTER);
+  } catch {
+    return false;
+  }
+};
+
 /**
  * A file's content in a commit as it stood on disk. A snapshot stores a file as the repository's filters clean it, so
  * where they change only its line endings (`core.autocrlf`, `eol` attributes) the bytes it had are not kept: the file
  * gets back the endings it had (`eol`, read from disk), else those a checkout gives it. Any other filter (LFS) gives
- * what a checkout writes; none gives the bytes as stored.
+ * what a checkout writes; none gives the bytes as stored. A filter that fails, or an LFS file git gives as its pointer
+ * alone, is an error: what git stores is not what the file held.
  * @param {string} place @param {string} commit @param {Entry} entry @param {string} path @param {"crlf" | "lf" | null} eol
  * @returns {Promise<{ ok: true, data: Buffer } | { ok: false, error: string }>}
  */
 async function contentAt(place, commit, entry, path, eol) {
   const [raw, out] = await Promise.all([catFile(place, ["blob", entry.sha]), catFile(place, ["--filters", `${commit}:${path}`])]);
   if (!raw.ok) return raw;
-  if (!out.ok || raw.data.equals(out.data)) return raw;
+  if (!out.ok) return out;
+  if (raw.data.equals(out.data)) {
+    const pointer = raw.data.subarray(0, LFS_POINTER.length).equals(LFS_POINTER);
+    return pointer && !pointerOnDisk(join(place, path)) ? { ok: false, error: "Git LFS did not give its content back" } : raw;
+  }
   const endingsOnly = out.data.toString("latin1").replace(/\r\n/g, "\n") === raw.data.toString("latin1");
   return endingsOnly && eol === "lf" ? raw : out;
+}
+
+/**
+ * Which of these paths git ignored by the .gitignore files a commit holds, and the ignore lists git keeps outside the
+ * folder: a snapshot leaves them out, so one it lacks may have been on disk all the same.
+ * @param {string} place @param {string | null} commit @param {readonly string[]} paths
+ * @returns {Promise<{ ok: true, ignored: Set<string> } | { ok: false, error: string }>}
+ */
+async function ignoredAt(place, commit, paths) {
+  if (!paths.length) return { ok: true, ignored: new Set() };
+  const folders = new Set(paths.flatMap((p) => p.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/") + "/")));
+  const lists = await entriesAt(place, commit, ["", ...folders].map((dir) => dir + ".gitignore"));
+  if (!lists.ok) return lists;
+  const at = await git(["rev-parse", "--absolute-git-dir"], { cwd: place });
+  if (at.code !== 0) return { ok: false, error: firstLine(at.err || at.error || "git could not name its folder") };
+  // The rules alone, in a folder of their own: git reads them from a working tree.
+  const rules = mkdtempSync(join(tmpdir(), "filament-ignored-"));
+  try {
+    for (const [path, entry] of lists.entries) {
+      if (!plainFile(entry)) continue;
+      const list = await catFile(place, ["blob", entry.sha]);
+      if (!list.ok) return list;
+      mkdirSync(dirname(join(rules, path)), { recursive: true });
+      writeFileSync(join(rules, path), list.data);
+    }
+    const r = await git([`--git-dir=${at.out}`, `--work-tree=${rules}`, "check-ignore", "--no-index", "-z", "--stdin"], { cwd: rules, input: paths.map((p) => `${p}\0`).join("") });
+    if (r.code !== 0 && r.code !== 1) return { ok: false, error: firstLine(r.err || r.error || `git check-ignore exited ${r.code}`) };
+    return { ok: true, ignored: new Set(r.out.split("\0").filter(Boolean)) };
+  } finally {
+    try {
+      removeTreeSync(rules);
+    } catch {}
+  }
 }
 
 /** An entry a rewind writes as a file: a link or a submodule it leaves to the person. @param {Entry | null | undefined} e */
@@ -162,12 +212,15 @@ export async function planFiles(rounds, { alone = null } = {}) {
   // A file by its name as git keeps it: two that differ by case alone are two files to git (`caseTwins`).
   const keyOf = (place, path) => join(place, path);
   const kept = new Set();
+  /** The files an Apply brought in. @type {Map<string, { place: string, path: string, turn: number | null }>} */
+  const brought = new Map();
+  for (const r of rounds) if (r.place && r.base === "apply") for (const p of r.own) brought.set(keyOf(r.place, p), { place: r.place, path: p, turn: r.turn ?? null });
   /** @param {string} place @param {string} path @param {number | null} [turn] @param {string[]} [background] */
   const keep = (place, path, turn = null, background = []) => {
     const key = keyOf(place, path);
     if (kept.has(key)) return;
     kept.add(key);
-    const why = background.length ? "Changed while " + background.join(", ") + " ran. Kept." : "";
+    const why = background.length ? "Changed while " + background.join(", ") + " ran. Kept." : brought.has(key) ? "Brought in from a helper’s copy. Kept." : "";
     plan.left.push({ place, path, turn, ...(why && { why }) });
   };
   /** @param {RoundChange} row @param {string} from @param {string} to @param {string[]} background */
@@ -193,6 +246,9 @@ export async function planFiles(rounds, { alone = null } = {}) {
     keep(f.place, f.path, f.turn, bg);
     if (f.oldPath) keep(f.place, f.oldPath, f.turn, bg);
   }
+  // An Apply takes no snapshot of its own: its files stay where no round's holds them.
+  const held = new Set(own.files.flatMap((f) => [f.path, f.oldPath].filter(Boolean).map((p) => keyOf(f.place, p))));
+  for (const [key, b] of brought) if (!held.has(key)) keep(b.place, b.path, b.turn);
   const missing = new Set(rounds.filter((r) => r.base === "head").flatMap((r) => r.own.map((p) => keyOf(r.place, p))));
   /** @type {Map<string, typeof own.files>} */
   const byPlace = new Map();
@@ -240,14 +296,27 @@ export async function planFiles(rounds, { alone = null } = {}) {
       if (r.ok) snapshots.set(at, r.entries);
       else plan.errors.push({ place, error: r.error });
     }
+    /** The files a snapshot from before a change lacks because git ignored them then. @type {Map<string | null, Set<string>>} */
+    const ignored = new Map();
+    for (const [at, had] of snapshots) {
+      const fresh = files.filter((f) => f.from === at).flatMap(pathsOf).filter((p) => !had.has(p) && nowE.entries.has(p));
+      const r = await ignoredAt(place, at, fresh);
+      if (r.ok) ignored.set(at, r.ignored);
+      else plan.errors.push({ place, error: r.error });
+    }
     for (const f of files) {
       const was = snapshots.get(f.from);
       const last = snapshots.get(f.to);
-      if (!was || !last) continue;
+      const hidden = ignored.get(f.from);
+      if (!was || !last || !hidden) continue;
       const renamed = !!f.oldPath && f.oldPath !== f.path;
       const spots = renamed ? [/** @type {string} */ (f.oldPath), f.path] : [f.path];
       if (spots.some((p) => !plainFile(was.get(p)) || !plainFile(nowE.entries.get(p)))) {
         plan.cannot.push({ place, path: f.path, why: "a link or a submodule, which Filament leaves to you" });
+        continue;
+      }
+      if (spots.some((p) => hidden.has(p))) {
+        plan.cannot.push({ place, path: f.path, why: "Git ignored it before this change, so the snapshot does not say whether it was there" });
         continue;
       }
       const linked = spots.map((p) => linkInTheWay(place, join(place, p))).find(Boolean);

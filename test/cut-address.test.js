@@ -133,7 +133,7 @@ test("a skill named past the spec's 64 is offered, found and loaded by its whole
 });
 
 // (fails before: yes — group A 14: a tool's name was cut at 60 characters in a folded line)
-test("a folded call names its tool whole, under the fold's fourth view", () => {
+test("a folded call names its tool whole, under the fold's view", () => {
   const tool = `mcp__${"a_server_with_a_long_name_".repeat(2)}__read_the_thing`;
   assert.ok(tool.length > 60);
   assert.equal(stubLine(tool, { path: "a.md" }, "ok"), `⚙ ${tool} a.md → ok`);
@@ -143,7 +143,7 @@ test("a folded call names its tool whole, under the fold's fourth view", () => {
   ];
   const line = foldLines(turn, 0, turn.length, "anthropic", { stubChars: 160, calls: "tally" }).tally?.line(3) ?? "";
   assert.ok(line.startsWith(`⚙ [Filament left this turn's 1 tool call out: ${tool} — `), line);
-  assert.equal(VIEW_VERSION, 4);
+  assert.equal(VIEW_VERSION, 5);
 });
 
 // (fails before: yes — group A 15: a detached HEAD was its id's first 7 characters, which git may not read as one commit)

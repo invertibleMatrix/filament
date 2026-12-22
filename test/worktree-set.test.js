@@ -4,7 +4,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { removeDirs } from "./helpers/wait.js";
@@ -570,6 +570,42 @@ test("set apply checks a move and a deletion in different repositories without t
   assert.ok(result.ok);
   check(run.root);
   assert.deepEqual(index(), original);
+});
+
+// (fails before: yes — on a disk that ignores case the file was gone from the repository)
+test("set apply renames a file and a folder by letter case alone, checked first, and puts the old names back where a write fails", { skip: !hasGit }, async (t) => {
+  const { sets, run, set } = await editedSet(t);
+  const [a, , c] = set.members;
+  const names = () => readdirSync(a.repo).filter((n) => /^(file|parts)/i.test(n)).sort();
+  mkdirSync(join(a.repo, "Parts"));
+  writeFileSync(join(a.repo, "Parts", "icon.txt"), "icon");
+  git(a.repo, "add", ".");
+  git(a.repo, "commit", "-qm", "parts");
+  const second = await sets.worker(run.id, run.root, "namer", null);
+  const [wa, , wc] = second.set.members;
+  git(wa.dest, "mv", "file.txt", "File.txt");
+  git(wa.dest, "mv", "Parts", "moving");
+  git(wa.dest, "mv", "moving", "parts");
+  writeFileSync(join(wc.dest, "file.txt"), "changed");
+  const capture = await sets.captureWorker(second.set, "namer", run.id);
+  chmodSync(join(c.repo, "file.txt"), 0o444);
+  const refused = await sets.applyWorker(capture.set, "namer", run.id, run.root);
+  chmodSync(join(c.repo, "file.txt"), 0o644);
+  if (!refused.ok) {
+    assert.equal(refused.stuck, undefined, JSON.stringify(refused));
+    assert.deepEqual([names(), readFileSync(join(a.repo, "file.txt"), "utf8"), readFileSync(join(a.repo, "Parts", "icon.txt"), "utf8")], [["Parts", "file.txt"], "client", "icon"]);
+    let checked = false;
+    const out = await sets.applyWorker(capture.set, "namer", run.id, run.root, {
+      check: async (open) => {
+        const root = join(await open("after"), a.prefix);
+        checked = readFileSync(join(root, "File.txt"), "utf8") === "client" && readFileSync(join(root, "parts", "icon.txt"), "utf8") === "icon";
+        return checked;
+      },
+    });
+    assert.ok(out.ok, JSON.stringify(out));
+    assert.equal(checked, true);
+  }
+  assert.deepEqual([names(), readFileSync(join(a.repo, "File.txt"), "utf8"), readFileSync(join(a.repo, "parts", "icon.txt"), "utf8")], [["File.txt", "parts"], "client", "icon"]);
 });
 
 test("set apply refuses a green check that rewrote the proposed source", { skip: !hasGit }, async (t) => {

@@ -2662,7 +2662,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     }
     return false;
   }
-  const moveProject = createProjectMove({ memory, config, cwdOf, ownChat, busyOf: projectBusyOf, handoff: projectHandoff, sessionTurns, log });
+  const moveProject = createProjectMove({ memory, config, cwdOf, ownChat, busyOf: projectBusyOf, handoff: projectHandoff, sessionTurns, log,
+    unfinished: (chain) => {
+      const last = archive().getTurns(chain.id).at(-1);
+      return !!last && !last.final_hash && !last.meta?.command;
+    },
+    said: (id, event) => {
+      publish?.(id, event);
+      memory.onListMoved?.([id]);
+    },
+  });
 
   const chatMove = createChatMove({ memory, config, sessionTurns, cwdOf, busyOf: (chain) => chain.meta?.worktreeSet ? "this chat works in a coordinated set of worktrees" : busyOf(chain), log, now, copies, templateOf: (place) => worktreeTemplate(place).copy, moved: (id) => copyMoved(id) });
   /**
@@ -4215,7 +4224,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     let message = input;
     /** The message is Filament's answer to a question the send asked. */
     let answered = false;
-    if (moveProject.pending(id)) await moveProject.beforeTurn(id);
+    // A cut turn goes on in the folder its edits are in.
+    const from = turnBy(input);
+    if (moveProject.pending(id) && ("error" in from || from.by !== "resume")) await moveProject.beforeTurn(id);
     const pending = pendingSends.get(id) || new Set();
     pendingSends.set(id, pending.add(send));
     try {
@@ -10198,7 +10209,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const note = rewindNote({ what, turn: n, to: line?.to ?? null, spots: moved.spots, kept });
       // A rewind whose note no message has carried yet hands its note on, oldest first.
       const owed = [rewindOf(chainOf(chain.id))?.note, note].filter(Boolean).join("\n");
-      const record = { at, turn: n, what, line: line?.line || null, from: n, to: line?.to ?? null, places: moved.places, spots: moved.spots, files: restored.length, ...(left.length ? { left } : {}), ...(owed ? { note: owed } : {}), ...(takesAsking ? { paused: asking } : {}) };
+      // A rewind that still stands is kept inside this one: Undo takes this back, then that.
+      const earlier = standingRewind(chainOf(chain.id));
+      const record = { at, turn: n, what, line: line?.line || null, from: n, to: line?.to ?? null, places: moved.places, spots: moved.spots, files: restored.length, ...(left.length ? { left } : {}), ...(owed ? { note: owed } : {}), ...(takesAsking ? { paused: asking } : {}), ...(earlier ? { earlier } : {}) };
       archive().mergeMeta(chain.id, { rewind: record, ...(takesAsking ? { paused: undefined } : {}) });
       return { line, record };
     };
@@ -10223,7 +10236,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /**
    * Undo the rewind that stands (`rewindTo`), until the next message: its files as the snapshot taken before it holds
-   * them, and its turns back in the conversation — a question one of them asked waiting again. Refused while a turn
+   * them, and its turns back in the conversation — a question one of them asked waiting again. One made before it with
+   * no message between stands again then (`standing`), to undo next. Refused while a turn
    * runs or a helper of the chat works where its files lie, and once a message was sent since.
    * @param {string} id
    */
@@ -10245,13 +10259,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (edit && (heldByOther(chain) || standingRewind(chainOf(chain.id))?.at !== r.at)) throw refusal(409, "The chat changed during Undo.");
       if (r.line) for (const t of archive().getTurns(chain.id)) if (t.meta?.rewound?.line === r.line) archive().mergeTurnMeta(t.id, { rewound: undefined });
       // The question the rewind took away with its turn waits again with it.
-      archive().mergeMeta(chain.id, { rewind: undefined, ...(r.paused ? { paused: r.paused } : {}) });
+      archive().mergeMeta(chain.id, { rewind: r.earlier || undefined, ...(r.paused ? { paused: r.paused } : {}) });
     };
     if (edit) await edit.commit(recordUndo).catch(rewindFailed);
     else recordUndo();
     ops.record("archive", `session ${chain.id}: the rewind to before turn ${r.turn} undone`, { sub: "rewind-undo", detail: { chainId: chain.id, turn: r.turn, what: r.what, line: r.line, files: r.files ?? (r.spots || []).length }, ref: { chainId: chain.id } });
     publish?.(chain.id, { type: "rewind-undone", turn: r.turn, line: r.line });
-    return { ok: true, turn: r.turn, what: r.what, files: r.files ?? (r.spots || []).length, note: `the rewind to before turn ${r.turn} undone` };
+    const { turn, what, line, from, to, files } = r.earlier || {};
+    return { ok: true, turn: r.turn, what: r.what, files: r.files ?? (r.spots || []).length, ...(r.earlier ? { standing: { turn, what, line, from, to, files } } : {}), note: `the rewind to before turn ${r.turn} undone` };
   }
 
   /**
