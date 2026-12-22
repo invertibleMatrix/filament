@@ -110,7 +110,7 @@ test("the sidebar's top row: Hide, the room for the crumb, Settings; the page ha
   // A Mac's window buttons at that row's left end keep it in the header (the owner's of 11-08), painted again as they show.
   const shell = readFileSync("src/ui/harness/shell.js", "utf8");
   // Compact, the sidebar is the chats' page and the crumb the chat page's header's (test/narrow-layout.test.js).
-  assert.match(shell, /const sideHidden = chatOnly \|\| \(compact \? !listUp : !userOpen \|\| autoCollapsed\);[\s\S]*?header\.crumbIn\(sideHidden \|\| compact \|\| lightsAtLeft\(\) \? null : crumbSlot\);/);
+  assert.match(shell, /const sideHidden = chatOnly \|\| bare \|\| \(compact \? !listUp : !userOpen \|\| autoCollapsed\);[\s\S]*?header\.crumbIn\(sideHidden \|\| compact \|\| lightsAtLeft\(\) \? null : crumbSlot\);/);
   assert.match(shell, /function lightsAtLeft\(\) \{\n\s*return document\.documentElement\.classList\.contains\("app-frame-left"\);/);
   assert.match(shell, /onShown: \(\) => \{\n(?:\s*\/\/[^\n]*\n)?\s*paintLayout\(\);\n\s*if \(titleBar\) return;/);
 });
