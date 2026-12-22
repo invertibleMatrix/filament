@@ -17,7 +17,10 @@ description: Load it when the person asks about orchestrators or teams, wants on
 4. Picking a plain model while one leads switches only its backing model; **Standard agent** in the picker leaves it.
    Either may happen mid-chat or mid-turn, as when a model's limits run out.
 5. Its words reach the agent in a standing block of Filament's context, never in its system prompt: picking or
-   leaving one keeps the provider's cache, and takes effect from the chat's next turn.
+   leaving one keeps the provider's cache, and takes effect from the chat's next turn. Settings › Experimental ›
+   **An agent's words as its system prompt** (off; `filament settings set experimental.cardPrompt true`) puts them in the system prompt instead,
+   in place of Filament's own role and manners: for a chat that should be that agent and no coding agent. Each change of
+   agent, or of its words, then costs one message without the cache. Claude Code and Codex keep their own prompt.
 6. A thread (`as` on the `thread` tool) or a workflow's box can be led by one.
 7. Never one inside another: an orchestrator is never a worker, a backing model or a `@` tag.
 

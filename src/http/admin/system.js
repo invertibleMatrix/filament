@@ -24,7 +24,7 @@ import { clonesOf, folderFacts, remoteKey } from "../../adapters/git/inspect.js"
 import { MEMORY_TOOL_NAMES, RECALL_TOOL } from "../../app/memory-tools.js";
 import { KNOBS } from "../../services/session-settings.js";
 import { OWN_WORKERS, SHIPPED_CARDS, shippedCard } from "../../services/agent-cards.js";
-import { CUSTOM_GONE_TEXT, META_GONE_TEXT, metaContextText } from "../../core/meta-words.js";
+import { CUSTOM_GONE_TEXT, META_GONE_TEXT, metaContextText, personaOf } from "../../core/meta-words.js";
 import { clip } from "../../core/text.js";
 import { startFacts } from "../../app/readiness.js";
 import { CODER_GRAPH_TEXT } from "../../app/agent-context.js";
@@ -319,6 +319,12 @@ export function systemRoutes(a) {
         }
         // The Environment section as this machine writes it for the same folder (the machine alone without one); the
         // model and window lines are a session's, so the preview has none (HarnessV3-SystemPrompt SP-D12).
+        /** A card's words as a chat on it reads them: its system prompt, where that is on, else a block of the conversation's. @param {any} c */
+        const wordsOf = (c) => {
+          const skills = cardSkillsText(skillsOf(c), { name: c.name, tool: true });
+          const own = personaOf(cfg, c, skills);
+          return { text: own || metaContextText(c, skills), ...(own ? { leads: true } : {}) };
+        };
         const envFacts = environment ? await environment(folder || "").catch(() => null) : null;
         const env = envFacts ? environmentText(envFacts) : "";
         return sendJson(r.res, 200, {
@@ -363,14 +369,15 @@ export function systemRoutes(a) {
             notes: SUBAGENT_NOTES,
             forkRefusals: FORK_REFUSALS,
           },
-          // The orchestrators (the plan's p4): none has a prompt of its own. Each runs on its backing model's, Filament's
+          // The orchestrators (the plan's p4): none has a prompt of its own unless `experimental.cardPrompt` is on, where
+          // its words lead it (`leads`). Each runs on its backing model's, Filament's
           // loop's or a coding agent's, and its instructions ride Filament's context as a block of their own
           // (core/meta-words.js), as a chat on it is given them: each orchestrator's, the person's own among them, and
           // the words a chat that leaves one hears. Its workers are sub-agents, with the sub-agents' prompts above.
           orchestrators: {
             cards: (a.agentCards?.list() || Object.keys(SHIPPED_CARDS).map(shippedCard))
               .filter((c) => c?.meta)
-              .map((c) => ({ tag: c.tag, name: c.name, may: c.may, text: metaContextText(c, cardSkillsText(skillsOf(c), { name: c.name, tool: true })) })),
+              .map((c) => ({ tag: c.tag, name: c.name, may: c.may, ...wordsOf(c) })),
             gone: META_GONE_TEXT,
           },
           // The Custom agents (the owner's of 12-11): a worker card a chat runs as its own agent, from the model picker's
@@ -378,7 +385,7 @@ export function systemRoutes(a) {
           custom: {
             cards: (a.agentCards?.list() || Object.keys(SHIPPED_CARDS).map(shippedCard))
               .filter((c) => c && !c.meta && !c.plugin)
-              .map((c) => ({ tag: c.tag, name: c.name, text: metaContextText(c, cardSkillsText(skillsOf(c), { name: c.name, tool: true })) })),
+              .map((c) => ({ tag: c.tag, name: c.name, ...wordsOf(c) })),
             gone: CUSTOM_GONE_TEXT,
           },
           // A coding agent's session (Claude Code, Codex, Antigravity, Cursor over a bridge): Filament writes none of its

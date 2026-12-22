@@ -2879,15 +2879,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     return Object.fromEntries(Object.entries(KNOBS).map(([path, k]) => [path, { type: k.type, default: k.default, phase: k.phase, live: k.phase <= BUILT_PHASE, doc: k.doc, ...(k.options ? { options: k.options } : {}), ...(k.nullable ? { nullable: true } : {}), ...(k.scope ? { scope: k.scope } : {}), ...(k.reach ? { reach: k.reach } : {}) }]));
   }
 
-  /**
-   * The active orchestrator card (`model.meta`) for a resolved effective document, or null.
-   * @param {any} eff
-   */
+  /** The card a resolved effective document's chat runs as (`model.meta`), an orchestrator's or a Custom agent's, or null. @param {any} eff */
+  function activeCardOf(eff) {
+    const tag = eff ? sessionMetaOf(eff) : null;
+    return (tag && agentCards?.find(tag)) || null;
+  }
+
+  /** That card where it is an orchestrator, or null. @param {any} eff */
   function activeMetaOf(eff) {
-    if (!agentCards || !eff) return null;
-    const tag = sessionMetaOf(eff);
-    if (!tag) return null;
-    const card = agentCards.find(tag);
+    const card = activeCardOf(eff);
     return card?.meta ? card : null;
   }
 
@@ -4072,7 +4072,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const bare = changed.length
       ? resolveSettings({ global: harnessGlobalLayer(config.get()), skillAliases: a.skillAliases?.(), space: spaceLayerOf(a, project?.id), project: project ? a.projectSettings(project.id) || {} : {}, session: draftOf({ ...args, settings: null }).layer }).flat
       : {};
-    const anatomy = startAnatomy({ cfg: config.get(), eff: pluginsIn(resolved.effective, { project: draft.projectId, cwd: draft.cwd }), cwd: draft.cwd, projectId: draft.projectId, spaceMade, text: String(args.text || ""), memory, modelProblem, environment: env, asks, places: subagents?.placesFor?.(asks) || [], paired: agentsPaired?.() ?? null, mcpTested: (spec) => mcpTests?.get(specKey(spec)) ?? null, excluded: excludedOf(resolved.effective, String(resolved.effective?.model?.name || "").trim(), draft.cwd), outside: !!args.outside, metaParallel: parallelWriters(draftMeta), agentProfile });
+    const anatomy = startAnatomy({ cfg: config.get(), eff: pluginsIn(resolved.effective, { project: draft.projectId, cwd: draft.cwd }), cwd: draft.cwd, projectId: draft.projectId, spaceMade, text: String(args.text || ""), memory, modelProblem, environment: env, asks, places: subagents?.placesFor?.(asks) || [], paired: agentsPaired?.() ?? null, mcpTested: (spec) => mcpTests?.get(specKey(spec)) ?? null, excluded: excludedOf(resolved.effective, String(resolved.effective?.model?.name || "").trim(), draft.cwd), outside: !!args.outside, metaParallel: parallelWriters(draftMeta), agentProfile, card: activeCardOf(resolved.effective), cardSkills });
     return {
       cwd: draft.cwd,
       projectId: draft.projectId,

@@ -247,7 +247,7 @@ describe("which engine a name reaches (NT-D8)", () => {
     // with the switch as it was then (`instructionsOn`, the owner's of 12-17); every other chat's is the document itself.
     assert.match(turn, /const yoursOut = fenced && doc\?\.instructions\?\.userFiles\?\.length;\n    const instrDoc = doc && \(yoursOut \|\| loadOn !== \(doc\.instructions\?\.load !== false\)\) \? \{ \.\.\.doc, instructions: \{ \.\.\.doc\.instructions, load: loadOn, \.\.\.\(yoursOut \? \{ userFiles: \[\] \} : \{\}\) \} \} : doc;/);
     // What the prompt is written from is kept (`sysInput`): a switch to another model the turn takes writes it again.
-    assert.match(turn, /const sysInput = \{ cfg, doc: forked \? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, requestSystem: sysText, environment: envSaid, model: promptModel, window: loopWindow, graph: graphOn, asks: asks\.length > 0, launches, noTools: wordsOnly, added: wordsOnly \? \[\] : added\.folders, browser: browserOn, skillSet: forked \? null : skillsBase, hooksSaid: startSaid, instructionsKept, metaParallel \};/);
+    assert.match(turn, /const sysInput = \{ cfg, doc: forked \? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, requestSystem: sysText, environment: envSaid, model: promptModel, window: loopWindow, graph: graphOn, asks: asks\.length > 0, launches, noTools: wordsOnly, added: wordsOnly \? \[\] : added\.folders, browser: browserOn, skillSet: forked \? null : skillsBase, hooksSaid: startSaid, instructionsKept, metaParallel, persona \};/);
     assert.match(turn, /const sys = loopSystem\(sysInput\);/, "the loop assembles its prompt through loopSystem");
     assert.match(turn, /let request = prefix\?\.request \?\? sys\.request;/);
     assert.match(turn, /let standing = prefix\?\.system \?\? sys\.standing;/);
@@ -359,6 +359,26 @@ describe("startAnatomy, unit by unit", () => {
     const fixed = (/** @type {any} */ o) => startAnatomy({ cfg: cfgOf(), eff: { model: { name: "brain-model" } }, cwd, projectId: "p1", memory: null, ...o }).loopFixed;
     assert.equal(fixed({}), fixed({ paired: [] }));
     assert.notEqual(fixed({ paired: ["Mac"] }), fixed({ paired: [] }), "a machine paired is named");
+  });
+
+  // (fails before: yes — an agent's words, up to 32,000 characters, were weighed nowhere on the board)
+  test("the words of the agent the chat starts as are weighed: beside the prompt, or as the prompt itself", () => {
+    const card = { tag: "roo", meta: true, name: "Roo", may: "edit", thinks: "Make games people love to play. ".repeat(400) };
+    const words = estimateTokens(card.thinks);
+    const of = (/** @type {string} */ model, /** @type {any} */ o = {}, on = false) => {
+      const d = startAnatomy({ cfg: cfgOf((c) => { c.experimental = { cardPrompt: on }; }), eff: { model: { name: model } }, cwd, projectId: "p1", memory: null, ...o });
+      return { prompt: d.parts[0].tokens, fixed: d.loopFixed };
+    };
+    for (const model of ["brain-model", "coder-one"]) {
+      const [none, beside, own] = [of(model), of(model, { card }), of(model, { card }, true)];
+      assert.ok(beside.prompt >= none.prompt + words, `${model}: ${JSON.stringify({ none, beside })}`);
+      assert.ok(own.prompt < beside.prompt, `${model}: Filament's manners go`);
+      assert.ok(own.prompt > words, model);
+      assert.equal(beside.fixed, none.fixed, "said in the conversation, never in the system prompt");
+      assert.deepEqual(of(model, {}, true), none, "a chat with no agent weighs the same with the switch on");
+    }
+    const skills = (/** @type {any} */ _card, /** @type {boolean} */ tool) => (tool ? "Its skills, to load." : "x".repeat(4000));
+    assert.ok(of("brain-model", { card, cardSkills: skills }, true).prompt > of("brain-model", { card }, true).prompt, "its skills with it");
   });
 
   test("the reader behind delegate_read is offered under the loop's own rule: a model the loop would refuse leaves it out", () => {

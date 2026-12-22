@@ -55,7 +55,7 @@ import { worktreeFolders } from "./worktree-folders.js";
 import { answerAgentCommand, noteForeignCommand, parseAgentCommand } from "./commands/acp.js";
 import { ENVELOPES_BLOCK, HOOKS_SAID_BLOCK, MOVED_BLOCK, PROMPT_HOOKS_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, hooksSaidBlock, instructionsBlocks, nudgesBlock, startBlocks, wakesNamed, whereBlock } from "./agent-context.js";
 import { mcpServerProblem, sessionMetaOf } from "../services/session-settings.js";
-import { metaContextText, metaGoneWords } from "../core/meta-words.js";
+import { metaContextText, metaGoneWords, personaOf } from "../core/meta-words.js";
 import { cardSkillsText, libraryFinder, readCardSkills } from "./agent/card-skills.js";
 import { browserOffered } from "./agent/browser-tool.js";
 import { BROWSER } from "../core/browser.js";
@@ -902,6 +902,7 @@ export function createAcpTurn(deps) {
       ownArtifacts: seat ? agentOwnArtifacts(upstream) : null,
       // Its own timer, which nothing Filament gives it holds back (TL-09), named where come_back stands in for it.
       wakes: wakesNamed(agentOwnWakes(upstream), { seat, launch: !!launchOffer, theirs }),
+      led: !host && !!personaOf(config(), activeMeta),
       care: !ownSays.care,
       environment: envFacts ? coderEnvironmentText(envFacts) : null,
       date: dateNote || null,

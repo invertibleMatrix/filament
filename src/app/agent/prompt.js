@@ -956,6 +956,18 @@ export const PROMPT = Object.freeze({
   coderStop: `Filament, the harness you run in, keeps this session. ${NEVER_STOP}`,
 });
 
+/** Filament's words for whoever talks with an agent that leads by its own, who may be no developer. @param {string} s */
+export const forPersona = (s) => s.replaceAll("on the developer's machine", "on this machine").replace(/\b([Tt])he developer\b/g, "$1he person");
+/**
+ * The prompt's lines beside an agent's own words (`persona`): whoever talks with it may be no developer, and the talk's
+ * manners give way to the one fact of the page it is read on.
+ */
+const FOR_PERSONA = Object.freeze({
+  .../** @type {{ [K in keyof typeof PROMPT]: string }} */ (Object.fromEntries(Object.entries(PROMPT).map(([k, v]) => [k, forPersona(v)]))),
+  headTalk: "# Messages while you work",
+  talk: "The person reads your words on a chat page where Markdown renders.",
+});
+
 /**
  * The loop's working rules for a coding agent's standing context (the parity plan's k6), from the lines the loop's own
  * prompt reads, so the two cannot drift: how it works, the permission pause, the person's messages relayed mid-task,
@@ -965,15 +977,16 @@ export const PROMPT = Object.freeze({
  * tool for a question to the person (catalogues.js `agentOwnAsk`), which the loop's line on when to ask names (k4, SS-08);
  * none, no such line. `wakes`: the agent's own timer tool, which nothing Filament gives it holds back (catalogues.js
  * `agentOwnWakes`, TL-09), given where come_back stands in: a main agent's line asks it to come back with come_back in
- * its place, a part's that it sets none, its run ending with its report.
- * @param {{ part?: boolean, ask?: string | null, wakes?: string | null }} [o]
+ * its place, a part's that it sets none, its run ending with its report. `led`: the main agent's chat runs as an agent
+ * whose own words lead (`cardPrompt`): how to work, ambiguity and the report are theirs, and what the session needs stays.
+ * @param {{ part?: boolean, ask?: string | null, wakes?: string | null, led?: boolean }} [o]
  */
-export function coderRules({ part = false, ask = null, wakes = null } = {}) {
+export function coderRules({ part = false, ask = null, wakes = null, led = false } = {}) {
   const main = !part;
   return [
-    PROMPT.headWork,
-    PROMPT.work,
-    main && PROMPT.ambiguity,
+    led ? FOR_PERSONA.headTalk : PROMPT.headWork,
+    !led && PROMPT.work,
+    main && !led && PROMPT.ambiguity,
     main && ask && `- Use ${ask} ${ASK_WHEN} Filament puts the question on the developer's page, and the turn waits for their answer, which comes back as its result.`,
     main && wakes && `- To come back to this chat later, use Filament's come_back rather than your client's own ${wakes}: the developer sees it on their page and can cancel it, and a restart of Filament keeps it.`,
     part && wakes && `- Set no timer with your client's own ${wakes}: your run ends with your report, and nothing of Filament's waits for it to fire.`,
@@ -982,7 +995,7 @@ export function coderRules({ part = false, ask = null, wakes = null } = {}) {
     PROMPT.coderStop,
     PROMPT.headContext,
     PROMPT.coderContext,
-    main && PROMPT.report,
+    main && !led && PROMPT.report,
   ]
     .filter(Boolean)
     .join("\n");
@@ -1028,18 +1041,6 @@ export const PERMISSION_MODES = Object.freeze(/** @type {PermissionMode[]} */ ([
 
 /** The hands the prompt names and the toolsOff line filters — every mode offers the same set; the gate refuses, the list never shrinks. */
 const HANDS = ["read", "write", "edit", "bash", "bash_background", "bash_output", "bash_kill", "powershell", "grep", "glob"];
-
-/** @param {string} s */
-const forPersona = (s) => s.replaceAll("on the developer's machine", "on this machine").replace(/\b([Tt])he developer\b/g, "$1he person");
-/**
- * The prompt's lines beside an agent's own words (`persona`): whoever talks with it may be no developer, and the talk's
- * manners give way to the one fact of the page it is read on.
- */
-const FOR_PERSONA = Object.freeze({
-  .../** @type {{ [K in keyof typeof PROMPT]: string }} */ (Object.fromEntries(Object.entries(PROMPT).map(([k, v]) => [k, forPersona(v)]))),
-  headTalk: "# Messages while you work",
-  talk: "The person reads your words on a chat page where Markdown renders.",
-});
 
 /**
  * The system prompt for one session — the same bytes in every permission mode: the mode is enforced at the tool

@@ -14,6 +14,7 @@ import { findRoute, findUpstream, maxInputForModel } from "../../core/routing.js
 import { agentLaunchEnv, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes, nativeCapable } from "../../core/catalogues.js";
 import { agentEnv } from "../../adapters/agents/agent-process.js";
 import { BRIEFING_TOKENS, briefingLimit, isAgentUpstream } from "../../core/schema.js";
+import { metaContextText, personaOf } from "../../core/meta-words.js";
 import { harnessRunsLoop } from "../engine.js";
 import { loopSystem } from "../agent/system.js";
 import { coderEnvironmentText, environmentSummary } from "../agent/environment.js";
@@ -88,17 +89,20 @@ function upstreamOf(cfg, name) {
  *   asks?: readonly import("../agent/tools.js").Askable[], places?: readonly import("../agent/tools.js").Askable[], paired?: readonly string[] | null,
  *   mcpTested?: ((spec: any) => { ok: boolean, words: string } | null) | null,
  *   spaceMade?: ((project: string) => boolean) | null, excluded?: string | null, outside?: boolean, metaParallel?: boolean,
- *   agentProfile?: ((upstreamId: string) => any) | null }} a
+ *   agentProfile?: ((upstreamId: string) => any) | null, card?: any, cardSkills?: ((card: any, tool: boolean) => string) | null }} a
  *   `spaceMade`: whether a project has a Space (10-29: one the person made) — the space tool rides only there; none
  *   given, every project's chat has it. `excluded`: why Memory settings leave the chat out (memory/brain.js
  *   `capturedOut`), or null — none of memory's parts ride its first request there — no briefing, no recall, no memory
  *   tools (D4 of 11-01) — while the recall tool does, which reads the chat's own record; the answer's `memory.out`
  *   says why. `outside`: a chat outside a project, in Everything's folder (app/everything.js) — its memory counts
  *   what holds everywhere too (`memory.knows.everywhere`), what it draws on beside Everything's own.
+ *   `card`: the agent the chat starts as, with the words of its skills (`cardSkills`, by whether the skill tool rides):
+ *   its words are weighed in the prompt, whether they are the system prompt itself (`experimental.cardPrompt`) or said
+ *   beside it.
  *   `agentProfile`: what a coding agent's program declared at its last start (acp/profile.js `readProfile`), whose
  *   tool names the work block's own question tool takes, as acp-turn.js gives it
  */
-export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = null, modelProblem = null, environment = null, asks = [], places = [], paired = null, mcpTested = null, spaceMade = null, excluded = null, outside = false, metaParallel = false, agentProfile = null }) {
+export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = null, modelProblem = null, environment = null, asks = [], places = [], paired = null, mcpTested = null, spaceMade = null, excluded = null, outside = false, metaParallel = false, agentProfile = null, card = null, cardSkills = null }) {
   const name = String(eff?.model?.name || "").trim();
   const engine = draftEngine(cfg, name);
   const w = engine.model ? sessionWindowFor(cfg, engine.model, eff?.model?.window) : { tokens: 0, source: null };
@@ -130,14 +134,17 @@ export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = nul
   // launches is its prompt's, as the turn says it: none paired where the caller names none (`paired`).
   const machines = !wordsOnly && (!off.includes("agent") || !off.includes("bash_background") || !off.includes(THREAD));
   const launches = off.includes("agent") ? "" : launchesNow({ asks, places, machines: machines ? paired ?? [] : null }, "your tools");
-  const sys = loop ? loopSystem({ cfg, noTools: wordsOnly, doc: eff, root: cwd, readerModel, off: sendOff, web, mcp: [], environment, model: engine.model || "", window: windowTokens, graph: true, asks: asks.length > 0 && !off.includes("agent"), launches, added: addedFoldersOf(cfg, eff?.loop?.addedFolders).folders, browser, skillSet: skillsBase, metaParallel }) : null;
+  const skillOn = !!skillsBase && !wordsOnly && !sendOff.includes(SKILL_TOOL_NAME) && skillsBase.skills.length + (skillsBase.library?.length ?? 0) > 0;
+  const skillsSaid = card ? cardSkills?.(card, loop ? skillOn : true) || "" : "";
+  const persona = personaOf(cfg, card, skillsSaid);
+  const sys = loop ? loopSystem({ cfg, noTools: wordsOnly, doc: eff, root: cwd, readerModel, off: sendOff, web, mcp: [], environment, model: engine.model || "", window: windowTokens, graph: true, asks: asks.length > 0 && !off.includes("agent"), launches, added: addedFoldersOf(cfg, eff?.loop?.addedFolders).folders, browser, skillSet: skillsBase, metaParallel, persona }) : null;
   // The skill tool rides where the Library or the plugins on hold a skill, after the loop's own and its MCP tools, as
   // the turn sends it (B4; prompt version 54).
   const own = loop && !wordsOnly
     ? [
         // A chat's own agent may come back to it later (agent/come-back.js).
         ...loopToolArgs({ delegateRead: !!readerModel, disabled: sendOff, web, graph: true, browser, comeBack: true, machines }),
-        ...(sys && sys.skillSet.skills.length + (sys.skillSet.library?.length ?? 0) > 0 && !sendOff.includes(SKILL_TOOL_NAME) ? [SKILL_TOOL] : []),
+        ...(skillOn ? [SKILL_TOOL] : []),
       ]
     : [];
   // The system prompt split three ways that add up to what the loop sends: the instruction block without the skills
@@ -216,13 +223,15 @@ export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = nul
   const workTokens =
     agent && ownSays
       ? estimateTokens(
-          [workBlock(seat, agentOwnAsk(agentUp, agentUp?.id ? (agentProfile?.(String(agentUp.id)) ?? null) : null), agentOwnWakes(agentUp)).text, ...(ownSays.care ? [] : [careBlock(seat).text]), ...(!ownSays.environment && environment ? [environmentBlock(coderEnvironmentText(environment)).text] : [])].join("\n\n"),
+          [workBlock(seat, agentOwnAsk(agentUp, agentUp?.id ? (agentProfile?.(String(agentUp.id)) ?? null) : null), agentOwnWakes(agentUp), !!persona).text, ...(ownSays.care ? [] : [careBlock(seat).text]), ...(!ownSays.environment && environment ? [environmentBlock(coderEnvironmentText(environment)).text] : [])].join("\n\n"),
         )
       : 0;
+  // The words of the agent the chat starts as, where they ride beside the prompt.
+  const cardTokens = card && (agent || (loop && !persona)) ? estimateTokens(metaContextText(card, skillsSaid)) : 0;
   const tools = [...own, ...memTools, ...recall];
   const toolTokens = tools.length ? estimateTokens(JSON.stringify(tools)) : 0;
   const parts = [
-    { id: "prompt", tokens: Math.max(0, systemTokens - blockTokens) + workTokens },
+    { id: "prompt", tokens: Math.max(0, systemTokens - blockTokens) + workTokens + cardTokens },
     { id: "instructions", tokens: agentInstr ? estimateTokens(instructionsBlocks(agentInstr).map((b) => b.text).join("\n\n")) : Math.min(plainTokens, blockTokens) },
     { id: "skills", tokens: Math.max(0, blockTokens - plainTokens) },
     { id: "tools", tokens: toolTokens },

@@ -407,6 +407,15 @@ describe("the Environment through real loop turns", () => {
         assert.ok(c.text.startsWith('<filament-context kind="orchestrator">\n') && !c.text.includes("—"), c.text);
       }
       assert.equal(gone, META_GONE_TEXT);
+      assert.ok(cards.every((/** @type {any} */ c) => !c.leads));
+      // An agent's words as the system prompt (`experimental.cardPrompt`): shown as the prompt leads with them.
+      const flip = await shim.api("/api/config/fields", { method: "PATCH", body: { set: { "experimental.cardPrompt": true } } });
+      assert.equal(flip.status, 200, await flip.clone().text());
+      const led = await (await shim.api("/api/prompts")).json();
+      for (const c of [...led.orchestrators.cards, ...led.custom.cards]) {
+        assert.equal(c.leads, true, c.tag);
+        assert.ok(c.text.startsWith(/** @type {any} */ (SHIPPED_CARDS)[c.tag].thinks) && !c.text.includes("filament-context"), c.text.slice(0, 200));
+      }
     } finally {
       await shim.stop();
     }

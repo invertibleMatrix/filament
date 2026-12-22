@@ -15,7 +15,7 @@ import { liftMemoryBlocks, memoryBlock } from "../services/memory/brain.js";
 import { GOAL_BLOCK_KIND } from "../services/memory/goal.js";
 import { LAUNCH_BLOCK, LAUNCH_GONE, LAUNCHES_BLOCK, LAUNCHES_GONE, launchWords, launchesWords } from "./agent-launch.js";
 import { ROLE_BLOCK } from "./agent-worker.js";
-import { PROMPT, SERVED_ASK_RULE, coderCare, coderRules, ownArtifactsRule } from "./agent/prompt.js";
+import { PROMPT, SERVED_ASK_RULE, coderCare, coderRules, forPersona, ownArtifactsRule } from "./agent/prompt.js";
 import { INSTRUCTIONS_HEADS } from "./agent/instructions.js";
 import { noteOf } from "../services/mcp-servers.js";
 import { FILAMENT_TRAILER } from "../core/schema.js";
@@ -151,11 +151,11 @@ const WORK_GONE = "Filament's working rules no longer stand for this session.";
  * `coderRules`): a harness chat's main agent whole; a sub-agent's or a worker's less what its part says.
  * `ask`: the agent's own tool for a question to the person (catalogues.js `agentOwnAsk`), which a main agent's rules name;
  * `wakes`: its own timer tool that stays beside come_back (`agentOwnWakes`), as `wakesNamed` gives it for the seat: a
- * main agent's rules put come_back for it, a part's say it sets none.
- * @param {"main" | "part"} who @param {string | null} [ask] @param {string | null} [wakes]
+ * main agent's rules put come_back for it, a part's say it sets none. `led`: the chat's agent leads by its own words.
+ * @param {"main" | "part"} who @param {string | null} [ask] @param {string | null} [wakes] @param {boolean} [led]
  * @returns {ContextBlock}
  */
-export const workBlock = (who, ask = null, wakes = null) => ({ id: WORK_BLOCK, text: `<filament-context kind="${WORK_BLOCK}">\n${coderRules({ part: who === "part", ask, wakes })}\n</filament-context>`, gone: WORK_GONE });
+export const workBlock = (who, ask = null, wakes = null, led = false) => ({ id: WORK_BLOCK, text: `<filament-context kind="${WORK_BLOCK}">\n${coderRules({ part: who === "part", ask, wakes, led })}\n</filament-context>`, gone: WORK_GONE });
 
 const ASK_BLOCK = "ask";
 const ASK_GONE = "Filament's ask is no longer served in this session: put a question to the developer in your answer instead.";
@@ -363,17 +363,20 @@ function goneOf(kind) {
  * keeps them, never in native mode (`editsBlock`).
  * `hooksSaid`: what the plugins' session-start hooks said at the chat's start (hooks.js `startSaidOf`), standing after
  * the skills that name the plugins.
+ * `led`: the chat runs as an agent whose own words lead (`experimental.cardPrompt`, meta-words.js `personaOf`): Filament's
+ * manners — how to work, when to send work out, the report — are left out beside them, and what its tools need is
+ * said for whoever talks with it (prompt.js `forPersona`).
  * @param {{ format: string, body: any, originalBlocks?: number, graph: boolean, trailer?: boolean, edits?: boolean, role?: string | null, roleGone?: string | null,
  *   launch?: import("./agent/tools.js").LaunchOffer | null, parallel?: boolean, moved?: string | null, servers?: readonly Record<string, any>[] | null,
  *   skills?: { skills: readonly import("./agent/skills.js").Skill[], plugins: readonly import("./agent/skills.js").PluginSet[] } | null,
- *   instructions?: import("./agent/instructions.js").InstructionsBlock | null, work?: "main" | "part" | null, ask?: string | null, asks?: boolean, wakes?: string | null,
+ *   instructions?: import("./agent/instructions.js").InstructionsBlock | null, work?: "main" | "part" | null, ask?: string | null, asks?: boolean, wakes?: string | null, led?: boolean,
  *   ownArtifacts?: { tool: string, shownIn: string } | null,
  *   care?: boolean, environment?: string | null, date?: string | null,
  *   own?: Omit<import("../adapters/agents/context.js").OwnReading, "at" | "count"> | null,
  *   briefing?: string | null, briefingIdentity?: string | null, goal?: string | null, hooksSaid?: string }} o
  * @returns {AgentContext}
  */
-export function agentContext({ format, body, originalBlocks = 0, graph, trailer = false, edits = false, role = null, roleGone = null, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, own = null, work = null, ask = null, asks = false, wakes = null, ownArtifacts = null, care = false, environment = null, date = null, briefing = null, briefingIdentity = null, goal = null, hooksSaid = "" }) {
+export function agentContext({ format, body, originalBlocks = 0, graph, trailer = false, edits = false, role = null, roleGone = null, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, own = null, work = null, ask = null, asks = false, wakes = null, led = false, ownArtifacts = null, care = false, environment = null, date = null, briefing = null, briefingIdentity = null, goal = null, hooksSaid = "" }) {
   const lifted = liftMemoryBlocks(format, body, originalBlocks);
   /** @type {[string, string][]} */
   const inForce = [];
@@ -383,22 +386,24 @@ export function agentContext({ format, body, originalBlocks = 0, graph, trailer 
   const mine = (bs) => bs.filter((b) => !given.has(b.kind));
   const system = [...mine(lifted.system), ...inForce.filter(([, text]) => text).map(([kind, text]) => ({ kind, text }))];
   const newest = mine(lifted.newest);
+  /** @param {ContextBlock} b @returns {ContextBlock} */
+  const worded = (b) => (led ? { ...b, text: forPersona(b.text), ...(b.gone ? { gone: forPersona(b.gone) } : {}) } : b);
   /** @type {ContextBlock[]} */
   const standing = [
     // Who it runs as steers all it does: back right after its own compaction took it (context.js `steeringAgain`).
     ...(role ? [{ id: ROLE_BLOCK, text: role, steers: true, ...(roleGone ? { gone: roleGone } : {}) }] : []),
-    ...(work ? [workBlock(work, ask, wakes)] : []),
-    ...(work === "main" && asks && !ask ? [askBlock()] : []),
-    ...(work && ownArtifacts ? [ownArtifactsBlock(ownArtifacts)] : []),
-    ...(work && care ? [careBlock(work)] : []),
+    ...(work ? [worded(workBlock(work, ask, wakes, led))] : []),
+    ...(work === "main" && asks && !ask ? [worded(askBlock())] : []),
+    ...(work && ownArtifacts ? [worded(ownArtifactsBlock(ownArtifacts))] : []),
+    ...(work && care ? [worded(careBlock(work))] : []),
     ...system.map((b) => ({ id: b.kind, text: memoryBlock(b.kind, b.text), gone: goneOf(b.kind), ...(b.kind === GOAL_BLOCK_KIND ? { steers: true } : {}), ...(b.kind === BRIEFING_BLOCK_KIND ? { seated: true, ...(briefingIdentity ? { identity: briefingIdentity } : {}) } : {}) })),
   ];
   if (graph) standing.push({ id: GRAPH_TOOL, text: `<filament-context kind="tasks">\n${CODER_GRAPH_TEXT}\n</filament-context>`, gone: GRAPH_GONE, tool: GRAPH_TOOL });
   if (graph && parallel && launch) standing.push({ id: PARALLEL_BLOCK, text: `<filament-context kind="parallel">\n${CODER_PARALLEL_TEXT}\n</filament-context>`, gone: PARALLEL_GONE, tool: GRAPH_TOOL });
   else if (!parallel && launch) standing.push({ id: PARALLEL_BLOCK, text: `<filament-context kind="parallel">\n${CODER_PARALLEL_OFF_TEXT}\n</filament-context>`, gone: PARALLEL_OFF_GONE, tool: LAUNCH_TOOL });
-  if (launch) standing.push({ id: LAUNCH_BLOCK, text: launchWords({ held: false }), held: launchWords({ held: true }), gone: LAUNCH_GONE, tool: LAUNCH_TOOL });
-  if (launch) standing.push({ id: LAUNCHES_BLOCK, text: launchesWords(launch), gone: LAUNCHES_GONE, tool: LAUNCH_TOOL });
-  if (work === "main") standing.push(threadBlock());
+  if (launch) standing.push({ id: LAUNCH_BLOCK, text: launchWords({ held: false, led }), held: launchWords({ held: true, led }), gone: LAUNCH_GONE, tool: LAUNCH_TOOL });
+  if (launch) standing.push({ id: LAUNCHES_BLOCK, text: launchesWords(launch, led), gone: LAUNCHES_GONE, tool: LAUNCH_TOOL });
+  if (work === "main" && !led) standing.push(threadBlock());
   if (trailer) standing.push({ id: TRAILER_BLOCK, text: CODER_TRAILER_TEXT, gone: TRAILER_GONE });
   if (edits) standing.push(editsBlock());
   const uses = usesBlock(servers);

@@ -192,6 +192,25 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     assert.deepEqual(agentContext({ format: "anthropic", body: structuredClone(body), graph: false }).standing, [], "none where the turn is no harness chat's");
   });
 
+  // (fails before: yes — an agent whose own words lead still read how a coding agent works, and of a developer)
+  test("beside an agent that leads by its own words, what the session needs stays and Filament's manners go", () => {
+    const body = { system: "Be brief.", messages: [{ role: "user", content: "hi" }] };
+    const base = /** @type {any} */ ({ format: "anthropic", graph: true, work: "main", ask: "AskUserQuestion", wakes: "ScheduleWakeup", ownArtifacts: { tool: "Artifact", shownIn: "its own app" }, care: true, role: "<filament-context kind=\"orchestrator\">\nRoo.\n</filament-context>",
+      launch: { asks: [{ tag: "artist", name: "Artist", goodFor: "Draws", may: "read", from: "yours" }], places: [], machines: false, paired: [] } });
+    const led = agentContext({ ...base, body: structuredClone(body), led: true });
+    const plain = agentContext({ ...base, body: structuredClone(body) });
+    assert.deepEqual(plain.standing.map((b) => b.id).filter((id) => !led.standing.some((b) => b.id === id)), ["threads"]);
+    const said = led.standing.map((b) => `${b.text}\n${b.held || ""}\n${b.gone || ""}`).join("\n");
+    for (const gone of [PROMPT.headWork, PROMPT.work, PROMPT.ambiguity, PROMPT.report, PROMPT.agentRecipes, PROMPT.askFirst, PROMPT.threadOrAgent]) {
+      assert.ok(plain.standing.some((b) => b.text.includes(gone)), gone.slice(0, 40));
+      assert.ok(!said.includes(gone), gone.slice(0, 40));
+    }
+    for (const kept of ["Use AskUserQuestion when", "use Filament's come_back", "permission mode", "Never stop or restart it", "# Your context window", "use Filament's artifact", "# Care with actions", "Filament gives you a tool of its own, named agent", "artist"]) assert.ok(said.includes(kept), kept);
+    assert.doesNotMatch(said, /the developer/i);
+    assert.equal(led.standing[0].text, base.role, "its own words stand first, as they were given");
+    assert.deepEqual(agentContext({ ...base, body: structuredClone(body), led: false }), plain);
+  });
+
   // (fails before: yes — the parity plan's k4, SS-08: a coding agent never heard when to put a question to the person,
   // which the loop's ask line says)
   test("the main agent's rules say when to ask the person, naming its own question tool as its catalogue does; no line where it has none", () => {

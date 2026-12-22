@@ -8141,6 +8141,17 @@ then its **Skills**, each **In full** whole and each **On demand** named, to loa
 said from the chat's first turn, or the turn after a switch, and again right after a compaction that takes them.
 Leaving it tells the agent it no longer runs as one.
 
+**An agent's words as its system prompt**, in Settings › Experimental (`experimental.cardPrompt`, off until you turn it
+on; `filament settings set experimental.cardPrompt true` from a shell), goes further: in a chat that runs as an orchestrator or a
+Custom agent, **How it thinks** is the system prompt itself, in place of Filament's own words on being a coding agent,
+how it works and how it reports. So an agent you wrote for something else, a guide to your product or a game maker's
+helper, is that agent from its first word. What its tools cannot work without stays: the folder, permissions, the tools,
+questions, sub-agents, compaction, care with actions, the environment, your instruction files and its skills. Claude
+Code and Codex keep their maker's prompt with the agent's words added to it, as now, and Filament leaves its own working
+manners out of what it adds. Picking another agent, or editing this one's words, writes the prompt again with your next
+message, which reads the chat once without the provider's cache. An agent with no words of its own, a chat with no agent,
+and every sub-agent keep their prompts.
+
 It runs on the card's **Model** list where it names models, the first that can run now (a model you pick after it is
 the chat's own); else the chat's model. Your permission mode alone decides what it may change: a card's **May do**
 holds where it runs as a sub-agent, not here, so Reviewer leading a chat in Edit automatically may edit. Its tool
@@ -10185,7 +10196,9 @@ meanwhile elsewhere to the same setting is said and shown, never undone.
   memory's own, in the background, its purpose *Chat name*. **Parallelize tasks**, under *Planning*: on, for every
   chat, your consent to your agent starting independent tasks on sub-agents itself (see *Parallelize tasks*); off, it
   asks you on a card first: they start on your Accept, or after 60 seconds if you say nothing; One at a time keeps the
-  work with your agent (see *Work in parallel: the card*). **Weigh your messages aside**, under *While your agent works*: your default for new
+  work with your agent (see *Work in parallel: the card*). **An agent's words as its system prompt**, under *Your
+  agents*: off by default; on, an orchestrator's or a Custom agent's own words are its chat's system prompt (see *Custom
+  agents: a chat run as one of your agents*). **Weigh your messages aside**, under *While your agent works*: your default for new
   chats, off unless turned on (see *A message weighed aside*). **Cursor through its SDK**: off by default; on,
   Settings › Coding agents offers Cursor's SDK beside its CLI, an account per API key Cursor makes, and off, an SDK
   account you have stays in your settings, its models out of the pickers (see [Cursor, and its SDK behind Experimental](#cursor-and-its-sdk-behind-experimental)). **Use memory**, under *Memory*: on by default, and the

@@ -650,8 +650,8 @@ describe("Experimental", () => {
   test("naming chats with memory's model: off until turned on, kept at once; the model it names with, and where it is set", async () => {
     const p = await open(renderExperimental, { gets: (path) => (path === "/memory/models" ? { models: { summarizer: "", effort: "", curatorUsesModel: true, now: "mock-1", from: "default", whyNone: null } } : undefined) });
     // Your defaults not read here: no Weigh your messages aside, and no heading over nothing.
-    assert.deepEqual(labels(p.body), ["Name chats with memory's model", "Memory's model", "Parallelize tasks", "Ask before a handoff", "Ask before compacting", "Start fresh after a cold cache", "Compact idle chats before their cache ends", "Cursor through its SDK", "Use memory"]);
-    assert.deepEqual(all(p.body, "nset-h").map((n) => textOf(n)), ["Chats", "Planning", "Switching and making room", "Coding agents", "Memory"]);
+    assert.deepEqual(labels(p.body), ["Name chats with memory's model", "Memory's model", "Parallelize tasks", "An agent's words as its system prompt", "Ask before a handoff", "Ask before compacting", "Start fresh after a cold cache", "Compact idle chats before their cache ends", "Cursor through its SDK", "Use memory"]);
+    assert.deepEqual(all(p.body, "nset-h").map((n) => textOf(n)), ["Chats", "Planning", "Your agents", "Switching and making room", "Coding agents", "Memory"]);
     const name = rowOf(p.body, "Name chats with memory's model");
     assert.equal(textOf(all(name, "settings-row-desc")[0]), NAME_DESC);
     assert.equal(textOf(all(name, "nset-from")[0]), "Filament's default", "off by Filament's default");
@@ -731,8 +731,8 @@ describe("Experimental", () => {
       return { layer: {}, flat: { "loop.steerFork": fork }, sources: { "loop.steerFork": fork ? "yours" : "default" }, ...(init.method === "PATCH" ? { changes: [{ path: "loop.steerFork" }] } : {}) };
     };
     const p = await open(renderExperimental, { gets: (path, init) => (path === "/defaults/settings" ? defaults(init) : undefined) });
-    assert.deepEqual(labels(p.body), ["Name chats with memory's model", "Memory's model", "Parallelize tasks", "Weigh your messages aside", "Ask before a handoff", "Ask before compacting", "Start fresh after a cold cache", "Compact idle chats before their cache ends", "Cursor through its SDK", "Use memory"]);
-    assert.deepEqual(all(p.body, "nset-h").map((n) => textOf(n)), ["Chats", "Planning", "While your agent works", "Switching and making room", "Coding agents", "Memory"]);
+    assert.deepEqual(labels(p.body), ["Name chats with memory's model", "Memory's model", "Parallelize tasks", "An agent's words as its system prompt", "Weigh your messages aside", "Ask before a handoff", "Ask before compacting", "Start fresh after a cold cache", "Compact idle chats before their cache ends", "Cursor through its SDK", "Use memory"]);
+    assert.deepEqual(all(p.body, "nset-h").map((n) => textOf(n)), ["Chats", "Planning", "Your agents", "While your agent works", "Switching and making room", "Coding agents", "Memory"]);
     const row = rowOf(p.body, "Weigh your messages aside");
     assert.equal(textOf(all(row, "settings-row-desc")[0]), STEER_FORK_WORDS);
     assert.match(STEER_FORK_WORDS, /^On: a message you send while Filament's own agent, or Claude Code, works goes first to a fork of its conversation/);

@@ -23,6 +23,7 @@ export const SEARCH_ROWS = Object.freeze([
   { path: "experimental.nameChats", label: "Name chats with memory's model", words: "title rename thread name" },
   { label: "Memory's model", words: "summarizer side model memory" },
   { path: "experimental.parallelizeTasks", label: "Parallelize tasks", words: "parallel sub-agents tasks at once plan every chat consent start card" },
+  { path: "experimental.cardPrompt", label: "An agent's words as its system prompt", words: "custom agent orchestrator system prompt persona replace default own how it thinks host" },
   { label: "Weigh your messages aside", words: "steer fork message while it works correction question tasks letter" },
   { label: "Use memory", words: "memory off on turn off disable recall learn engine everywhere" },
   { path: "experimental.askHandoff", label: "Ask before a handoff", words: "switch model card handoff carry summary fold automatic seamless" },
@@ -47,6 +48,9 @@ export const NAME_DESC = "As a chat's first message is sent — or its next once
  * would work) — and each chat's prompt is written anew once when it flips; its schema's words say it whole on hover.
  */
 export const PARALLEL_DESC = "Turning this on is your consent: in every chat, where tasks of your agent's plan can run at once — truly independent, none needing another's work — your agent starts them on sub-agents itself, with no card asking you first. Off, it asks you on a card first: they start on your Accept, or after 60 seconds if you say nothing; One at a time keeps the work with your agent. Each works in its own worktree, so they may share a file — unless sub-agents work in the chat's folder (Session folder): then tasks that share a file run one after another. Switching it writes each chat's prompt anew once, at its next message.";
+
+/** What An agent's words as its system prompt does, under its switch; its schema's words say it whole on hover. */
+export const CARD_PROMPT_DESC = "On: in a chat that runs as an orchestrator or an agent of yours, its How it thinks is the system prompt, in place of Filament's own words on how a coding agent works. What the tools need stays. Claude Code and Codex keep their own prompt with the agent's words added to it, and Filament leaves its working manners out. A change of agent, or of its words, writes the prompt again at your next message, once without the cache.";
 
 /** What Cursor through its SDK does, under its switch; its schema's words say it whole on hover. */
 export const CURSOR_SDK_DESC = "Cursor is its CLI: its permission questions come to your chat's switch, and it signs in with your Cursor login. On, Settings › Coding agents offers Cursor's SDK beside it, signed in with an API key Cursor makes, each key an account. Its agent approves its own tools, so its shell and file tools are off and Filament's checked ones do that work; a chat stricter than Auto also runs without its sub-agents and your MCP servers. Off, an SDK account you have stays in your settings, its models out of the pickers.";
@@ -118,6 +122,8 @@ export function renderExperimental(body, cb = {}, io = {}) {
           m("a", { class: "inst-link", href: routeFor("settings", { section: "memory" }) }, "Settings › Memory")),
         kit.head("Planning"),
         kit.field("experimental.parallelizeTasks", { label: "Parallelize tasks", desc: PARALLEL_DESC }),
+        kit.head("Your agents"),
+        kit.field("experimental.cardPrompt", { label: "An agent's words as its system prompt", desc: CARD_PROMPT_DESC }),
         steerEl,
         kit.head("Switching and making room"),
         kit.field("experimental.askHandoff", { label: "Ask before a handoff", desc: HANDOFF_DESC }),

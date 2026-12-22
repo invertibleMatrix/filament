@@ -164,12 +164,13 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | Import | Chats from other coding agents, only read |
 | Feature board | Each feature's switch and its number |
 | Experimental › **Name chats with memory's model** | `experimental.nameChats` |
-| **Memory's model** | Which model that is, with a link to Settings › Memory |
+| **Memory's model** | That model, with a link to Settings › Memory |
 | **Parallelize tasks** | `experimental.parallelizeTasks`; one chat's own is `subagents.parallelize` |
+| **An agent's words as its system prompt** | `experimental.cardPrompt` |
 | **Weigh your messages aside** | `loop.steerFork` |
 | **Use memory** | `filament memory on\|off` |
-| **Ask before a handoff** | `experimental.askHandoff`: off, a switch of model, coding agent or account carries the chat over as its card's Recommended would, with no card |
-| **Ask before compacting** | `experimental.askCompaction`: off, Filament makes room as the compaction card's Recommended would, with no card; the chat's own `context.compaction.mode`, `resumeQuestion` and `changeQuestion` still say whether there is a question at all |
+| **Ask before a handoff** | `experimental.askHandoff`: off, a switch of model, coding agent or account carries the chat over as its card's Recommended would |
+| **Ask before compacting** | `experimental.askCompaction`: off, Filament makes room as the compaction card's Recommended would; the chat's own `context.compaction.mode`, `resumeQuestion` and `changeQuestion` still say whether to ask at all |
 | **Start fresh after a cold cache** | `experimental.freshAfterCold`: on by default, a coding agent's session whose cache went cold after a break, or one switched back to, starts fresh from Filament's copy — the instant fold, else the side model's summary, else the fold; a session that holds little, or turns Filament's copy only points to, goes on as it stands; off, it goes on in its old session |
 | **Compact idle chats before their cache ends** | `experimental.idleCompaction`: off by default |
 | **Cursor through its SDK** | `experimental.cursorSdk` |

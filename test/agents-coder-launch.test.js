@@ -857,6 +857,29 @@ describe("through the app", () => {
     assert.deepEqual(opens(first.sessionId).map((o) => o.snapshot), opens(first.sessionId).map(() => false), "no open leaves a record of its prompt");
   });
 
+  // (fails before: yes — a chat that ran as an agent of its own words was told how a coding agent works as well)
+  test("a chat that runs as an agent, its words leading (Settings › Experimental): Filament's manners go, and come back in the same session once it is off", async () => {
+    const lead = async (/** @type {boolean} */ on) => assert.equal((await shim.api("/api/config/fields", { method: "PATCH", body: { set: { "experimental.cardPrompt": on } } })).status, 200);
+    const id = await newSession({ model: { meta: "orchestrator" }, subagents: { pool: [{ model: "m-1", seats: 4 }] } }, "plain-1");
+    await lead(true);
+    try {
+      await whole(id, "led first");
+      const first = /** @type {any} */ (promptWith("led first"));
+      assert.ok(first.prompt.includes('<filament-context kind="orchestrator">') && first.prompt.includes("# Messages while you work") && first.prompt.includes("Filament gives you a tool of its own"), first.prompt);
+      for (const gone of [PROMPT.headWork, PROMPT.report, PROMPT.agentRecipes, PROMPT.threadOrAgent]) assert.ok(!first.prompt.includes(gone), gone.slice(0, 40));
+      await lead(false);
+      await whole(id, "led second");
+      const second = /** @type {any} */ (promptWith("led second"));
+      assert.equal(second.sessionId, first.sessionId, "the session goes on");
+      assert.ok(second.prompt.startsWith(UPDATE_HEAD) && second.prompt.includes(workBlock("main").text) && second.prompt.includes(PROMPT.agentRecipes), second.prompt);
+      assert.ok(!second.prompt.includes('kind="orchestrator"'), "its own words stand as they were said");
+      await whole(id, "led third");
+      assert.equal(/** @type {any} */ (promptWith("led third")).prompt, "led third");
+    } finally {
+      await lead(false);
+    }
+  });
+
   // (fails before: yes — an agent with no system channel was told nothing of Filament's tool, nor of a change to it)
   test("an agent with no system channel reads the words ahead of its first prompt, and again when they change", async () => {
     // The loop's working rules (the parity plan's k6) and its care with actions, which no probe saw this agent's own
