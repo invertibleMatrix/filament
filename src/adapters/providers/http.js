@@ -628,7 +628,8 @@ function plainCapsTable(t) {
  * `max_input_tokens`: elsewhere `max_tokens` is not always the output ceiling), OpenRouter's
  * `top_provider.max_completion_tokens`, Groq's top-level `max_completion_tokens`; whether it takes tools from
  * OpenRouter's `supported_parameters` (the whole list of what it takes, so one without `tools` says none) and
- * Mistral's `capabilities.function_calling`. A listing that does not say is not read as "no": absence claims nothing.
+ * Mistral's `capabilities.function_calling`. OpenCode states its limits under `limit`, Google's own listing as
+ * `inputTokenLimit` and `outputTokenLimit`. A listing that does not say is not read as "no": absence claims nothing.
  * Fast mode is never listed (Anthropic's is a beta header, xAI's a service tier) — that one is the operator's to
  * declare.
  * @param {any} m
@@ -649,8 +650,8 @@ function capsOf(m) {
     }
   }
   if (typeof c?.thinking?.supported === "boolean") out.thinking = c.thinking.supported;
-  const max = m.max_output_tokens ?? m.top_provider?.max_completion_tokens ?? m.max_completion_tokens ?? (m.max_input_tokens != null ? m.max_tokens : null);
-  return plainCaps({ ...out, maxInput: m.max_input_tokens, maxOutput: max });
+  const max = m.max_output_tokens ?? m.top_provider?.max_completion_tokens ?? m.max_completion_tokens ?? (m.max_input_tokens != null ? m.max_tokens : null) ?? m.limit?.output ?? m.outputTokenLimit;
+  return plainCaps({ ...out, maxInput: m.max_input_tokens ?? m.limit?.input ?? m.inputTokenLimit, maxOutput: max });
 }
 // The fields a provider's model listing uses for its context window, when it states one at all. OpenRouter and
 // LM Studio are the common ones; OpenAI's and Anthropic's listings carry nothing, which is why discovery also
@@ -658,8 +659,8 @@ function capsOf(m) {
 const WINDOW_FIELDS = ["context_length", "max_model_len", "max_context_length", "context_window"];
 const windowOf = (m) => {
   if (!m || typeof m !== "object") return null;
-  for (const f of WINDOW_FIELDS) {
-    const n = Number(m[f]);
+  for (const v of [...WINDOW_FIELDS.map((f) => m[f]), m.limit?.context, m.inputTokenLimit]) {
+    const n = Number(v);
     if (Number.isFinite(n) && n >= 1000 && n <= 100_000_000) return n;
   }
   // Anthropic lists its window as max_input_tokens beside max_tokens.
@@ -696,6 +697,30 @@ async function readListing(u) {
   });
   if (redirected(r)) throw redirectRefusal("the provider", r);
   return listingRead(r, t0);
+}
+
+const GOOGLE = "https://generativelanguage.googleapis.com";
+
+/**
+ * Google's OpenAI-style listing gives names alone; its own states each model's limits, and takes the key only in a
+ * header of its own. The entries with those limits beside what they say themselves, as they came where it gives none.
+ * @param {any} u @param {any[]} list
+ */
+async function withGoogleLimits(u, list) {
+  if (!u.apiKey || !list.length || !String(u.baseUrl || "").startsWith(GOOGLE + "/")) return list;
+  try {
+    const r = await fetch(`${GOOGLE}/v1beta/models?pageSize=1000`, {
+      redirect: "manual",
+      headers: { "x-goog-api-key": u.apiKey, "user-agent": ownUserAgent() },
+      signal: AbortSignal.timeout(15000),
+    });
+    const own = r.ok ? (await listingRead(r, performance.now())).list || [] : [];
+    const last = (/** @type {any} */ m) => String(listedName(m) || "").split("/").pop();
+    const limits = new Map(own.map((m) => [last(m), { inputTokenLimit: m?.inputTokenLimit, outputTokenLimit: m?.outputTokenLimit }]));
+    return list.map((m) => (m && typeof m === "object" && limits.has(last(m)) ? { ...limits.get(last(m)), ...m } : m));
+  } catch {
+    return list;
+  }
 }
 
 /**
@@ -792,7 +817,7 @@ export async function fetchUpstreamModels(upstream, { force = false, read = read
     const got = await read(upstream);
     if (!got.ok) throw new Error(`HTTP ${got.status}`);
     if (got.parseError) throw got.parseError;
-    const { names, windows, caps } = namesOfListing(got.list || []);
+    const { names, windows, caps } = namesOfListing(await withGoogleLimits(upstream, got.list || []));
     modelCache.set(upstream.id, { at: Date.now(), names, windows, caps });
     return { names: [...new Set([...names, ...manual])], source: "discovered", windowCount: Object.keys(windows).length, capsCount: Object.keys(caps).length };
   } catch (/** @type {any} */ e) {

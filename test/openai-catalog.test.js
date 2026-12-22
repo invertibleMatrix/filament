@@ -122,3 +122,53 @@ test("refreshing the same key replaces endpoint limits independently without cha
     wireDiscoveredWindows(() => null);
   }
 });
+
+test("nested limits, as OpenCode's listing states them, are read apart; a field a listing already states goes first", () => {
+  const { windows, caps } = namesOfListing([
+    { id: "nested", limit: { context: 200000, input: 160000, output: 32000 } },
+    { id: "part", limit: { context: 128000, output: 8192 } },
+    { id: "both", context_length: 64000, max_input_tokens: 50000, max_output_tokens: 4000, limit: { context: 200000, input: 160000, output: 32000 } },
+    { id: "odd", limit: { context: "many", input: -5, output: 0 } },
+    { id: "number", limit: 200000 },
+  ]);
+  assert.deepEqual(windows, { nested: 200000, part: 128000, both: 64000 });
+  assert.deepEqual(caps, { nested: { maxInput: 160000, maxOutput: 32000 }, part: { maxOutput: 8192 }, both: { maxInput: 50000, maxOutput: 4000 } });
+});
+
+test("Google's limits come from its own listing, asked with the key in its own header and at its own address alone", async t => {
+  /** @type {{ url: string, headers: Record<string, string> }[]} */
+  const asked = [];
+  let own = () => Response.json({ models: [{ name: "models/gemini-3.5-pro", inputTokenLimit: 2097152, outputTokenLimit: 65536 }, { name: "models/other", inputTokenLimit: 9000 }] });
+  t.mock.method(globalThis, "fetch", async (/** @type {string} */ url, /** @type {any} */ init) => {
+    asked.push({ url: String(url), headers: init.headers });
+    return String(url).includes("pageSize") ? own() : Response.json({ data: [{ id: "models/gemini-3.5-pro" }, { id: "models/gemini-unlisted" }] });
+  });
+  const google = {
+    id: "google", type: "openai-compatible", enabled: true, apiKey: "key",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", modelsPath: "https://generativelanguage.googleapis.com/v1beta/openai/models",
+  };
+  const cfg = { upstreams: [google], routes: [{ match: "g", upstream: "google", upstreamModel: "gemini-3.5-pro", enabled: true }] };
+  wireDiscoveredCaps(discoveredCaps);
+  wireDiscoveredWindows(discoveredWindows);
+  try {
+    assert.equal((await fetchUpstreamModels(google, { force: true })).source, "discovered");
+    assert.deepEqual(asked.map(a => a.url), ["https://generativelanguage.googleapis.com/v1beta/openai/models", "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"]);
+    assert.equal(asked[1].headers["x-goog-api-key"], "key");
+    assert.equal(asked[1].headers.authorization, undefined);
+    assert.equal(contextWindowForModel(cfg, "g"), 2097152);
+    assert.equal(maxOutputForModel(cfg, "g"), 65536);
+    assert.deepEqual(modelCapsFor(cfg, "g")?.maxInput, { tokens: 2097152, source: "endpoint" });
+    // Its own listing refused: the names stand, with no limit made up for them.
+    own = () => new Response("no", { status: 403 });
+    assert.deepEqual((await fetchUpstreamModels(google, { force: true })).names, ["models/gemini-3.5-pro", "models/gemini-unlisted"]);
+    assert.equal(discoveredWindows("google"), null);
+    asked.length = 0;
+    await fetchUpstreamModels({ ...google, id: "elsewhere", baseUrl: "https://gateway.example/v1", modelsPath: "" }, { force: true });
+    assert.equal(asked.length, 1);
+  } finally {
+    forgetModelCache("google");
+    forgetModelCache("elsewhere");
+    wireDiscoveredCaps(() => null);
+    wireDiscoveredWindows(() => null);
+  }
+});
