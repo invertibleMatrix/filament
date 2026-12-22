@@ -39,7 +39,7 @@ import { ownModelOf } from "../../../core/own-model.js";
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
 import { SessionMap, forkGiven, givenAgain, ownAddress, ownedWhole, resumedConversation, newConversation, windowNamed } from "./sessions.js";
 import { authenticateMethod, promptIn, readProfile, ProfileStore, usageCommandOf, withPrompt } from "./profile.js";
-import { CLAUDE_HOOK_MOST, claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeCacheEnv, claudeSessionDefaults, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, openedNative, planToolset, noteToolset, splitGiven, toolsetMode, withSettingsHeaders, withSettingsHooks, withSettingsIdle } from "./toolset.js";
+import { CLAUDE_HOOK_MOST, claudeAccountToolsOff, claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeCacheEnv, claudeSessionDefaults, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, openedNative, planToolset, noteToolset, splitGiven, toolsetMode, withSettingsHeaders, withSettingsHooks, withSettingsIdle } from "./toolset.js";
 import { heldAtStart, heldOpened, heldUnknownSaid, heldWanted } from "./own-agents.js";
 import { grokRefusal, heldCall, refusesAtCall } from "./held-calls.js";
 import { chatKeyOf } from "../chat-servers.js";
@@ -269,7 +269,7 @@ const readOnlyMode = (c) => READ_ONLY_MODES.find((m) => c.availableModes?.includ
 /**
  * Where Filament's own tools stand while a turn runs, with what app/acp-turn.js gives beyond the turn bridge's `ToolsAt`.
  * @typedef {import("../turn-bridge.js").ToolsAt & { run?: string, launch?: string, thread?: boolean, flow?: boolean,
- *   browser?: boolean, skills?: boolean, ask?: boolean, agentsChat?: boolean, instructionsOff?: boolean, instructionsOffNext?: boolean, trailer?: boolean, off?: string[],
+ *   browser?: boolean, skills?: boolean, ask?: boolean, agentsChat?: boolean, accountToolsOff?: boolean, instructionsOff?: boolean, instructionsOffNext?: boolean, trailer?: boolean, off?: string[],
  *   ownPlugins?: import("../../../core/plugins.js").OwnPlugins, commandEnv?: Record<string, string>, pasted?: boolean, tell?: (text: string) => void }} ToolsAtGiven
  */
 /**
@@ -6639,6 +6639,7 @@ export class AcpBridge extends TurnBridge {
       hooksRefused: claudeHooksRefused({ cwd, env: launchEnv }),
       // The variables of Filament's lifts the person's own settings set, read where its process reads them: theirs stand.
       ...(agentKey(upstream) === "claude-code" ? { prior, ...claudeSessionDefaults({ cwd, env: launchEnv, user: turn.toolsAt?.agentsChat !== true }) } : {}),
+      ...(agentKey(upstream) === "claude-code" && turn.toolsAt?.accountToolsOff ? { accountToolsOff: claudeAccountToolsOff({ env: launchEnv, prior }) } : {}),
     });
     /**
      * Filament's switches as the plan `p` gives them, on the session's record (`switches`), whose address serves its tools

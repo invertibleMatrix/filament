@@ -346,3 +346,39 @@ describe("through Claude chats", () => {
     assert.deepEqual(await warnings(await say(ranId)), []);
   });
 });
+
+test("Filament's reviewer opens its Claude session without the claude.ai account's skills and connectors; the chat and a builder keep them", async (t) => {
+  const work = fresh("reviewer-work");
+  const home = fresh("reviewer-account");
+  put(join(home, "skills", "synced", "acc1", "pdf", "SKILL.md"), "---\nname: pdf\ndescription: PDF files\n---\nRead them.");
+  put(join(home, "skills", "synced", ".trash", "old", "SKILL.md"), "---\nname: old\ndescription: gone\n---\n.");
+  put(join(home, "skills", "mine", "SKILL.md"), "---\nname: mine\ndescription: the person's own\n---\n.");
+  const calls = join(work, "calls.jsonl");
+  const command = fakeClaude(fresh("reviewer-bin"));
+  const shim = await startApp({
+    configure: (cfg) => {
+      cfg.upstreams = [{ id: "cc", name: "Claude Code", type: "acp", acp: { command, env: { FAKE_ACP_CALLS: calls, FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http", CLAUDE_CONFIG_DIR: home }, cwdDefault: work, permissions: "allow-all", clientBridge: "full" } }];
+      cfg.routes = [{ match: "coder-*", upstream: "cc", upstreamModel: "{model}", enabled: true }];
+      cfg.agentLoop = { enabled: true, permissions: "edit", roots: [work], readerModel: "" };
+    },
+  });
+  t.after(() => shim.stop());
+  const opened = () => (existsSync(calls) ? readFileSync(calls, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []).filter((c) => c.method === "session/new");
+  const created = await shim.api("/api/sessions", { method: "POST", body: { cwd: work, model: "coder-1", preset: "plain" } });
+  assert.equal(created.status, 200, await created.clone().text());
+  const id = String((await created.json()).id);
+  /** What the session opened by `act` was given of the two. @param {() => Promise<Response>} act */
+  const given = async (act) => {
+    const had = opened().length;
+    const res = await act();
+    assert.equal(res.status, 200, await res.clone().text());
+    await res.text();
+    const row = await until(() => opened()[had] || null, "its session to open");
+    assert.ok(row.settings?.attribution, "its settings are Filament's");
+    return [row.settings.disableClaudeAiConnectors, row.settings.skillOverrides];
+  };
+  const launch = (/** @type {string} */ worker) => given(() => shim.api(`/api/sessions/${id}/subagents`, { method: "POST", body: { prompt: "look aside", description: "Aside", worker, model: "coder-1", deliver: false } }));
+  assert.deepEqual(await given(() => shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "hello", stream: false } })), [undefined, undefined], "the chat");
+  assert.deepEqual(await launch("reviewer"), [true, { "anthropic-skills:pdf": "off" }], "the reviewer: the account's skill by its name, not the person's own");
+  assert.deepEqual(await launch("builder"), [undefined, undefined], "a builder");
+});

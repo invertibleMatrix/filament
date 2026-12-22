@@ -4,7 +4,7 @@
 // steering experiment — decided before the session is opened, and explained on the record after it, so the notes
 // claim only what the agent was really given.
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -473,6 +473,30 @@ export function claudeCacheEnv(short, ownTtl, prior) {
   return { [key]: short ? "5m" : "1h" };
 }
 /**
+ * The settings that open a Claude Code session without its claude.ai account's skills and connectors, for that session
+ * alone: the skills by their names (`skillOverrides`), as `syncClaudeAiSkills` off can move their downloaded files,
+ * which every session shares. A session that goes on keeps what it opened with (`prior`).
+ * @param {{ env?: Record<string, string | undefined>, prior?: any, list?: (dir: string) => string[] }} [o]
+ * @returns {Record<string, any>}
+ */
+export function claudeAccountToolsOff({ env = process.env, prior = null, list = foldersIn } = {}) {
+  if (prior) {
+    const { disableClaudeAiConnectors, skillOverrides } = prior.opened?.sessionMeta?._meta?.claudeCode?.options?.settings || {};
+    return { ...(disableClaudeAiConnectors ? { disableClaudeAiConnectors } : {}), ...(skillOverrides ? { skillOverrides } : {}) };
+  }
+  const synced = join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "skills", "synced");
+  const names = [...new Set(list(synced).flatMap((account) => list(join(synced, account))))].sort();
+  return { disableClaudeAiConnectors: true, ...(names.length ? { skillOverrides: Object.fromEntries(names.map((n) => [`anthropic-skills:${n}`, "off"])) } : {}) };
+}
+/** The folders in one, but those that start with a dot; none where it cannot be read. @param {string} dir */
+const foldersIn = (dir) => {
+  try {
+    return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => e.name);
+  } catch {
+    return [];
+  }
+};
+/**
  * What one answer of Filament's hook after a call, and of the one as its turn would end, carries whole to Claude's
  * model (turn-bridge.js `HookMost`): Claude Code keeps a hook's added context whole to 10,000 characters, and past them
  * shows its first 2 KB, the whole saved in a file under its own config folder; a stop's reason went whole at 30,000
@@ -767,6 +791,7 @@ export const openedNative = (opened) => opened?.sessionMeta?._meta?.disableBuilt
  * settings may keep Filament's hooks from Claude Code, by a hook's address (`claudeHooksRefused`); none, nothing read.
  * → `hooksOut`: what `hooksRefused` said of the hooks this session is given, null where it said nothing or none are.
  * `ownLifts`: the variables of `CLAUDE_LIFT` the person's own settings set (`claudeSessionDefaults`), whose cut is then theirs.
+ * `accountToolsOff`: the settings that leave the claude.ai account's skills and connectors out (`claudeAccountToolsOff`), if any.
  */
 export function planToolset({
   acp,
@@ -802,6 +827,7 @@ export function planToolset({
   hooksRefused = /** @type {((url: string) => string | null) | null} */ (null),
   ownLifts = /** @type {Record<string, string>} */ ({}),
   ownTtl = false,
+  accountToolsOff = /** @type {Record<string, any>} */ ({}),
   prior = /** @type {any} */ (null),
 }) {
   let pending = null;
@@ -1067,7 +1093,7 @@ export function planToolset({
   // person's plan unasked, an hour into a pause, and change the chat behind Filament, which compacts it as the chat's
   // compaction line says. It follows the adapter's version, so a session takes it as its process starts, never mid-way.
   const idle = profile.idleOff ? CLAUDE_IDLE_OFF : {};
-  const settings = profile.compactWindow && !replaces ? { attribution, ...(given ? { autoCompactWindow: given.window } : {}), ...idle, ...hooks, ...headers } : null;
+  const settings = profile.compactWindow && !replaces ? { attribution, ...(given ? { autoCompactWindow: given.window } : {}), ...idle, ...accountToolsOff, ...hooks, ...headers } : null;
   // Where the person's own settings may keep them from Claude Code: what their hook before a call would carry — the
   // person's objection — is not offered (bridge.js, the steer's `vetoes`).
   const hooksOut = hookAt && settings ? (hooksRefused?.(hookAddress(hookAt, CLAUDE_HOOK_EVENTS[0])) ?? null) : null;

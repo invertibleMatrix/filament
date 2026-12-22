@@ -23,7 +23,7 @@ import { CLAUDE_HOOK_EVENTS, CONNECTOR_PATH, HOOK_EVENTS, HOOK_TIMEOUT_S, HOOK_W
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { SessionMap, kept, keptConversations } from "../src/adapters/agents/acp/sessions.js";
 import { HOOKS_FROM, readProfile } from "../src/adapters/agents/acp/profile.js";
-import { CLAUDE_HEADERS_VAR, CLAUDE_IDLE_OFF, CLAUDE_LIFT, CLAUDE_OFF, claudeHookCall, claudeSessionDefaults, claudeHooks, claudeHooksRefused, claudeManagedSettings, planToolset, withSettingsHeaders, withSettingsHooks, withSettingsIdle } from "../src/adapters/agents/acp/toolset.js";
+import { CLAUDE_HEADERS_VAR, CLAUDE_IDLE_OFF, CLAUDE_LIFT, CLAUDE_OFF, claudeAccountToolsOff, claudeHookCall, claudeSessionDefaults, claudeHooks, claudeHooksRefused, claudeManagedSettings, planToolset, withSettingsHeaders, withSettingsHooks, withSettingsIdle } from "../src/adapters/agents/acp/toolset.js";
 import { confirmedOf } from "../src/core/catalogues.js";
 import { createAgentPermits } from "../src/app/agent-permits.js";
 import { NODE } from "./helpers/runtime.js";
@@ -255,13 +255,13 @@ describe("the token's live turn", () => {
 describe("the session's options", () => {
   /**
    * One turn's plan for a Claude session at `version`. @param {string} version
-   * @param {{ memoryWanted?: boolean, token?: string | null, mcpBase?: string | null, hooksRefused?: (url: string) => string | null, ownLifts?: Record<string, string>, ownTtl?: boolean, prior?: any, purpose?: string, toolsAt?: Record<string, any> }} [o]
+   * @param {{ memoryWanted?: boolean, token?: string | null, mcpBase?: string | null, hooksRefused?: (url: string) => string | null, ownLifts?: Record<string, string>, ownTtl?: boolean, prior?: any, purpose?: string, toolsAt?: Record<string, any>, accountToolsOff?: Record<string, any> }} [o]
    */
-  const plan = (version, { memoryWanted = true, token = "tok", mcpBase = "http://127.0.0.1:20399", hooksRefused, ownLifts, ownTtl, prior, purpose, toolsAt = {} } = {}) => {
+  const plan = (version, { memoryWanted = true, token = "tok", mcpBase = "http://127.0.0.1:20399", hooksRefused, ownLifts, ownTtl, prior, purpose, toolsAt = {}, accountToolsOff } = {}) => {
     const init = claudeInit(version);
     /** @type {string[]} */
     const notes = [];
-    const p = planToolset({ acp: CLAUDE.acp, upstream: CLAUDE, proc: { initResult: init }, profile: readProfile(init, confirmedOf(CLAUDE)), turn: { bridge: "prompts", toolsAt, sessionPurpose: purpose }, prior, ownTtl, fullBridge: false, cwd: "/w", mcpBase, memoryWanted, existingToken: token, notes, ...(hooksRefused ? { hooksRefused } : {}), ...(ownLifts ? { ownLifts } : {}) });
+    const p = planToolset({ acp: CLAUDE.acp, upstream: CLAUDE, proc: { initResult: init }, profile: readProfile(init, confirmedOf(CLAUDE)), turn: { bridge: "prompts", toolsAt, sessionPurpose: purpose }, prior, ownTtl, fullBridge: false, cwd: "/w", mcpBase, memoryWanted, existingToken: token, notes, ...(hooksRefused ? { hooksRefused } : {}), ...(ownLifts ? { ownLifts } : {}), ...(accountToolsOff ? { accountToolsOff } : {}) });
     return { p, notes, settings: /** @type {any} */ (p.sessionMeta)._meta?.claudeCode?.options?.settings };
   };
 
@@ -295,6 +295,20 @@ describe("the session's options", () => {
     assert.equal(ttl({ prior: restored }), "5m", "a resumed warm conversation retains its lifetime");
     assert.equal(ttl({ prior: { lastUsed: Date.now(), opened: { sessionMeta: {} } } }), undefined);
     assert.equal(ttl({ prior: { ...prior, lastUsed: Date.now() - 301000 } }), "1h");
+  });
+
+  test("the claude.ai account's skills, by name, and its connectors are off in the session's settings; a session that goes on keeps what it opened with", () => {
+    const folders = (/** @type {Record<string, string[]>} */ at) => (/** @type {string} */ dir) => at[dir.replaceAll("\\", "/")] || [];
+    const env = { CLAUDE_CONFIG_DIR: "/home/me/.claude" };
+    const list = folders({ "/home/me/.claude/skills/synced": ["acc1", "acc2"], "/home/me/.claude/skills/synced/acc1": ["pdf", "docx"], "/home/me/.claude/skills/synced/acc2": ["pdf"] });
+    const off = claudeAccountToolsOff({ env, list });
+    assert.deepEqual(off, { disableClaudeAiConnectors: true, skillOverrides: { "anthropic-skills:docx": "off", "anthropic-skills:pdf": "off" } });
+    assert.deepEqual(claudeAccountToolsOff({ env, list: () => [] }), { disableClaudeAiConnectors: true }, "no skill synced");
+    const { p, settings } = plan("0.117.1", { accountToolsOff: off });
+    assert.deepEqual([settings.disableClaudeAiConnectors, settings.skillOverrides], [true, off.skillOverrides]);
+    assert.ok(settings.attribution && settings.hooks, "beside the rest of its settings");
+    assert.deepEqual(claudeAccountToolsOff({ env, list: () => ["later"], prior: { opened: { sessionMeta: p.sessionMeta } } }), off, "a skill synced since does not move its prompt");
+    assert.deepEqual(claudeAccountToolsOff({ env, list, prior: { opened: { sessionMeta: plan("0.117.1").p.sessionMeta } } }), {}, "one opened with them keeps them");
   });
 
   test("a Claude session offered Filament's server carries a hook at each event under its MCP address; without the server, or on an adapter before the one read, none", () => {

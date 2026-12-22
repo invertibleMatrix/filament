@@ -1822,7 +1822,9 @@ with its report: Claude Code's Cron and ScheduleWakeup tools, Codex's `sleep`, a
 A sub-agent goes without its own question to the person too — Claude Code's AskUserQuestion, Codex's
 `request_user_input`, Grok Build's `AskQuestion` (1.x's `ask_user_question`), refused at its call with words that send
 what is open to its report — as Filament's own
-sub-agents have no ask. A Codex sub-agent is served Filament's tools as one on Claude Code is: its
+sub-agents have no ask. Filament's reviewer on Claude Code also opens without your claude.ai account's skills and
+connectors, about 5,000 tokens it only reads past: your own skills stay, and so do both in your chats and in every other
+sub-agent. A Codex sub-agent is served Filament's tools as one on Claude Code is: its
 `background_command`, and the envelope that writes whoever launched it.
 
 A tool of Filament's you switch off for a chat is named to its agent as off, and Codex's own of the kind goes with it:

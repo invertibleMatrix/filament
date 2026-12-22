@@ -2027,6 +2027,9 @@ export function createAcpTurn(deps) {
       // keeps it (the bridge's `pluginsHeld`, plug-twice).
       ...(ownPlugins ? { ownPlugins } : {}),
       ...(host ? { by: { id: host.id, exchange: host.brief.exchange, name: host.card.name } } : {}),
+      // Filament's reviewer reads and reports: its Claude Code opens without the account's skills and connectors
+      // (acp/toolset.js `claudeAccountToolsOff`).
+      ...(host?.card.tag === "reviewer" ? { accountToolsOff: true } : {}),
       // A worker in its own worktree: the commands Filament starts for it are given that worktree and the developer's
       // folder (agent-permits.js `worktreeEnv`) — a terminal served it, Filament's Bash, its background_command.
       ...(worktreeEnv(host) ? { commandEnv: worktreeEnv(host) } : {}),
