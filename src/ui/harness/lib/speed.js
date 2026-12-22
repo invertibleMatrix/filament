@@ -1,13 +1,10 @@
 // @ts-check
-// How fast the model writes (HarnessV3-AtHome AH-S1): the figure the tray reads, one source for both (the owner's of
-// 12-19: "the tps showing inside the tray widget seems more accurate"). The server measures the model call in flight —
-// its stream's characters, about four to a token, over the time it was writing, a pause longer than PAUSE_MS or a tool
-// running left out (services/records.js `writingRate`) — and says it on the turn's run once a second at most while the
-// call streams (the run's `speed`, app/live-speed.js). The gauge eases toward each figure, never snapping, and keeps the last
-// one, stepped back, while the model is not writing and after the reply.
+// How fast the model writes (HarnessV3-AtHome AH-S1): the figure the tray reads, one source for both. The server
+// averages what the provider counted the turn's model calls wrote over the time they were writing, and says it on the
+// turn's run as each call ends and once a second at most while the next one streams (the run's `speed`,
+// app/live-speed.js). The gauge eases toward each figure, never snapping, and keeps the last one, stepped back, while
+// the model is not writing and after the reply.
 
-/** A gap in the writing longer than this (ms) is a pause, as the server counts it (services/records.js WRITE_PAUSE_MS). */
-export const PAUSE_MS = 4000;
 /** How long after the run's newest figure the model still reads as writing (ms): its figures come once a second while it writes. */
 export const LIVE_MS = 2500;
 /** How quickly the shown figure follows the measure (ms): in this time it covers about two thirds of a change. */

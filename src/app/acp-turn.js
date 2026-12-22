@@ -62,7 +62,7 @@ import { BROWSER } from "../core/browser.js";
 import { spaceProjectOf } from "./agent/space.js";
 import { SKILL_TOOL_NAME, agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js";
 import { folderInstructions, instructionFiles, instructionsBlock, instructionsOn, ownPin, ownReads } from "./agent/instructions.js";
-import { agentFollowsInTurn, agentKey, agentLaunchEnv, memoryChannelFor, agentOwnArtifacts, agentOwnAsk, agentOwnContext, agentOwnEditTrims, agentOwnInstructions, agentOwnWakes, agentServedAsk, ownArtifactIn } from "../core/catalogues.js";
+import { agentCountsCalls, agentFollowsInTurn, agentKey, agentLaunchEnv, memoryChannelFor, agentOwnArtifacts, agentOwnAsk, agentOwnContext, agentOwnEditTrims, agentOwnInstructions, agentOwnWakes, agentServedAsk, ownArtifactIn } from "../core/catalogues.js";
 import { coderEnvironmentText, createEnvironmentKeeper } from "./agent/environment.js";
 import { dateToSay } from "../core/date-words.js";
 import { agentEnv, serverEnvOf } from "../adapters/agents/agent-process.js";
@@ -4303,6 +4303,8 @@ export function createAcpTurn(deps) {
         reader ||= sessionPermits();
         return !!reader.onlyReads?.(calls, String(cwd || ""));
       };
+      // Its model calls are each counted by its provider: the turn's speed waits for a count (app/live-speed.js).
+      rec._counts = agentCountsCalls(upstream, { rawMessages });
       run.agent = createAgentRun({
         // A sub-agent's events reach its launcher too: its card, its lead's watch (AC6-1).
         publish: (evt) => {

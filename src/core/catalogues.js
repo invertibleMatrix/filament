@@ -1121,6 +1121,10 @@ export function agentOwnAsk(u, declared = null) {
   const ask = currentAgent(u)?.ownAsk || null;
   return ask ? (declared?.toolNames?.[ask] ?? ask) : null;
 }
+/** Whether a coding agent says what its provider counted each of its model calls wrote: Claude by its raw messages, Codex
+ *  by its token reports. @param {{ type?: string }} u @param {{ rawMessages?: boolean }} [profile] */
+export const agentCountsCalls = (u, profile) => u?.type === "codex" || profile?.rawMessages === true;
+
 /** @param {{ type?: string, acp?: { command?: string } }} u @param {{ rawMessages?: boolean }} [profile] */
 export function agentTemporarySession(u, profile) {
   return u.type === "codex" || (u.type === "acp" && (profile?.rawMessages ?? (agentKey(u) === "claude-code")));

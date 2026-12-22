@@ -508,6 +508,10 @@ export class UsageStore extends EventEmitter {
       this.emit("event", { type: "first-byte", record: this.publicRecord(rec) });
   }
 
+  /** How fast a request in flight writes; the server's reads the calls its provider counted (app/live-speed.js).
+   * @type {(rec: any) => number | null} */
+  writingSpeed = (rec) => writingRate(rec._writing);
+
   /** An observer run inside `finish`, after the tokens settle and before the record persists; its string return is
    * appended to the record's changes. The cache-churn watch stamps the request that crossed its line this way.
    * @param {(rec: any) => string | null} fn */
@@ -558,7 +562,7 @@ export class UsageStore extends EventEmitter {
   /**
    * A call's progress, broadcast. `quietMs` is how long ago its output last grew: zero as it grows, the wait since
    * where the throttle held the word back. `tps`: its speed while it was writing, as the live list says it
-   * (`liveTpsWriting`); null before its first byte, or a quarter second of writing.
+   * (`liveTpsWriting`); null before its first byte, or before there is one to say (`writingSpeed`).
    * @param {any} rec @param {number} [now]
    */
   sayProgress(rec, now = performance.now()) {
@@ -566,7 +570,7 @@ export class UsageStore extends EventEmitter {
     rec._progressDue = null;
     rec._lastProgress = now;
     if (this.options?.broadcast !== false)
-      this.emit("event", { type: "progress", record: this.publicRecord(rec), quietMs: rec._lastOutput != null ? Math.max(0, Math.round(now - rec._lastOutput)) : 0, tps: rec.ttftMs != null ? writingRate(rec._writing) : null });
+      this.emit("event", { type: "progress", record: this.publicRecord(rec), quietMs: rec._lastOutput != null ? Math.max(0, Math.round(now - rec._lastOutput)) : 0, tps: rec.ttftMs != null ? this.writingSpeed(rec) : null });
   }
   // In-flight requests as the dashboard shows them. phase: `pending` (sent on, no byte of the reply yet) or
   // `streaming` (the reply is arriving). Times: elapsed, the wait before the first byte, the streaming time. Output so
@@ -603,7 +607,7 @@ export class UsageStore extends EventEmitter {
           liveThinkTokens: thinkTok,
           liveTps: streamMs ? Math.round((outTok / (streamMs / 1000)) * 10) / 10 : null,
           liveTpsNow: streaming ? rateNow(r._samples, now) : null,
-          liveTpsWriting: streaming ? writingRate(r._writing) : null,
+          liveTpsWriting: streaming ? this.writingSpeed(r) : null,
           sinceOutputMs,
           stalled: streaming && /** @type {number} */ (sinceOutputMs) > 3000,
           stage: r.liveStage || null,
@@ -1230,8 +1234,8 @@ export function rateNow(samples, now, windowMs = 1000) {
   return Math.round(((last[1] - base[1]) / 4 / (dt / 1000)) * 10) / 10;
 }
 
-// Writing time, one count for the tray and the composer's speed gauge (which hears it on the turn's run:
-// app/live-speed.js): output that grows within WRITE_PAUSE_MS of its last growth was being written — a provider may
+// Writing time as the stream shows it, for a request whose provider's own counts Filament does not have as it runs
+// (app/live-speed.js): output that grows within WRITE_PAUSE_MS of its last growth was being written — a provider may
 // send its words in bursts (Z.AI's GLM, some two seconds apart); a longer gap, or one an agent's stage says was no writing (its tools running, its question waiting), was a pause, and neither
 // its time nor the output that ends it counts.
 export const WRITE_PAUSE_MS = 4000;

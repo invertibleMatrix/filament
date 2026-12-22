@@ -160,6 +160,25 @@ describe("the agent's count as it works (AC3-5)", () => {
   // (fails before: yes — the review of 12-18: Claude Code sends each block as it ends, before the call's message_delta,
   // so its usage may hold the count the call started with; claude-agent-acp's own usage_update at that delta is the
   // call's final count, which the gauge never read)
+  // (fails before: yes — such a call was timed from its first finished block: 411 tokens in 200 ms, 2,055 tok/s)
+  test("a call first seen in a block already written has no time to rate, and the next one is timed as ever", () => {
+    let clock = 0;
+    /** @type {any[]} */
+    const events = [];
+    const run = createAgentRun({ publish: (e) => events.push(e), sink: { breakBlock: () => 0 }, rawMessages: true, now: () => clock });
+    const block = (/** @type {number} */ t, /** @type {string} */ id, /** @type {any} */ b, /** @type {number} */ output) => {
+      clock = t;
+      run.take({ type: "raw", message: { type: "assistant", parent_tool_use_id: null, message: { id, content: [b], usage: { input_tokens: 3, output_tokens: output } } } });
+    };
+    block(3000, "m1", { type: "tool_use", id: "c1", name: "Read", input: { file_path: "a.txt" } }, 411);
+    block(3200, "m1", { type: "tool_use", id: "c2", name: "Read", input: { file_path: "b.txt" } }, 411);
+    clock = 5000;
+    run.take({ type: "text", text: "Done.", messageId: "m2" });
+    block(7000, "m2", { type: "text", text: "Done." }, 300);
+    run.close({ status: "done" });
+    assert.deepEqual(events.filter((e) => e.type === "round-written").map((e) => [e.output, e.ms]), [[411, null], [300, 2000]]);
+  });
+
   test("Claude's call whose blocks carry the count it started with: what it wrote is what the agent holds rose by across the call, as its count at the call's end says it — never a figure heard once its steps ran", () => {
     let clock = 0;
     /** @type {any[]} */
@@ -529,7 +548,7 @@ describe("the speed gauge (AH-S1)", () => {
     state.live = { streaming: true, speed: fig };
     assert.deepEqual([spec.visible?.(), spec.state(), spec.marks?.().still, spec.title?.()], [true, "52 tok/s", false, "Speed: 52 tok/s while the model writes — writing now"]);
     let text = textOf(spec.panel?.(fakeH, () => {}));
-    for (const bit of ["Speed", "Writing now", "52", "tok/s", "while the model writes", "Tokens a second over the time the model call in flight was writing", "a gap longer than 4 s isn't writing time", "The same figure the tray shows"])
+    for (const bit of ["Speed", "Writing now", "52", "tok/s", "while the model writes", "averaged over its last minute of writing: what its provider counted", "An agent that gives no counts is measured on the words it streams", "The same figure the tray shows"])
       assert.ok(text.includes(bit), `${bit} — in ${text}`);
     state.live = { streaming: true, speed: { ...fig, live: false } };
     assert.deepEqual([spec.state(), spec.marks?.().still, spec.title?.()], ["52 tok/s", true, "Speed: 52 tok/s while the model writes — it isn't writing this moment"]);

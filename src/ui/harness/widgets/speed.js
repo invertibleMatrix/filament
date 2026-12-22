@@ -1,15 +1,15 @@
 // @ts-check
 // The Speed instrument (HarnessV3-AtHome AH-S1, built with HarnessV3-ACP AC3-5): how fast the model writes. The pill,
-// on the strip's right beside what the session costs, is one figure — the model call in flight's speed while it writes,
-// as the tray reads it (lib/speed.js), eased between figures — stepped back while the model isn't writing; nothing
+// on the strip's right beside what the session costs, is one figure — the turn's speed while its model writes, as the
+// tray reads it (lib/speed.js), eased between figures — stepped back while the model isn't writing; nothing
 // before the first reply this page has seen. The popover gives the same figure large, and how it is measured. Every
 // model's turn alike, handed over with the composer's live figures: it never fetches.
 import { h } from "../../lib/dom.js";
 import { head, hero, note } from "./kit.js";
-import { speedNumber, speedWords, PAUSE_MS } from "../lib/speed.js";
+import { speedNumber, speedWords } from "../lib/speed.js";
 
 /** How it is measured, in words. */
-const HOW = `Tokens a second over the time the model call in flight was writing: what it streams, about four characters to a token. A tool running, the agent waiting, or a gap longer than ${PAUSE_MS / 1000} s isn't writing time. The same figure the tray shows.`;
+const HOW = "Tokens a second while the model writes, averaged over its last minute of writing: what its provider counted, with the thinking and file contents you don't see. It moves as each model call ends. An agent that gives no counts is measured on the words it streams. The same figure the tray shows.";
 
 /**
  * @param {import("./registry.js").WidgetContext} ctx

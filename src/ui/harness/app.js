@@ -5872,7 +5872,7 @@ function meterHears(chat, live, e) {
     if (chatOf(state.currentId) === chat) composer.setCall(call);
     return;
   }
-  // How fast the model call in flight writes, as the server measures it for the tray too (lib/speed.js).
+  // How fast the turn's model writes, as the server measures it for the tray too (lib/speed.js).
   if (e?.type === "speed") {
     speedOf(chat, live).heard(Number(e.tps), Date.now());
     paintSpeed(chat);

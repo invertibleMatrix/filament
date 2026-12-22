@@ -399,9 +399,10 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
    * and when it last did (0 for not yet), and what its provider counted it wrote where the call's own message says it
    * (Claude's raw message, on each of its blocks). Claude Code sends a block as it ends, before its call's last count,
    * so a block may carry the count the call started with: `msg` names the call, `fromHeld` is what the agent held as
-   * its first block came (claude-agent-acp's count at the call's start), `toHeld` its count at the call's end.
+   * its first block came (claude-agent-acp's count at the call's start), `toHeld` its count at the call's end. `unseen`:
+   * its first sign was a block already written, so when it began is not known.
    */
-  let writing = { from: 0, at: 0, output: 0, msg: "", fromHeld: 0, toHeld: 0 };
+  let writing = { from: 0, at: 0, output: 0, msg: "", fromHeld: 0, toHeld: 0, unseen: false };
   /** Claude's thinking estimate for its next call, heard before that call's output opened its round: where it began. */
   let nextFrom = 0;
   /** The agent's window as its own count last named it, null where it named none. */
@@ -506,22 +507,25 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     thinkingSaid = n;
   };
 
-  /** The agent's own model call shows its writing now: its words, its thinking, a call it makes. */
-  const writes = () => {
+  /** The agent's own model call shows its writing now: its words, its thinking, or a block it has `written` whole. @param {boolean} [whole] */
+  const writes = (whole = false) => {
     const at = now();
-    if (!writing.from) writing.from = at;
+    if (!writing.from) {
+      writing.from = at;
+      writing.unseen = whole;
+    }
     writing.at = at;
   };
   /**
    * The call is over: what its provider counted it wrote, said with the time it was writing — from its first sign of
    * writing to its last, as the loop's is from its first byte to its end — or null where that was too short to rate
-   * (services/daily-usage.js `writingMs`). The next call's writing starts with what was heard of it already.
+   * (services/daily-usage.js `writingMs`) or its beginning went unseen. The next call's writing starts with what was heard of it already.
    * @param {number} output
    */
   const written = (output) => {
     const ms = writing.at - writing.from;
-    if (output > 0) publish({ type: "round-written", round, output, ms: writing.from && ms >= RATED_MS ? ms : null });
-    writing = { from: nextFrom, at: nextFrom, output: 0, msg: "", fromHeld: 0, toHeld: 0 };
+    if (output > 0) publish({ type: "round-written", round, output, ms: writing.from && !writing.unseen && ms >= RATED_MS ? ms : null });
+    writing = { from: nextFrom, at: nextFrom, output: 0, msg: "", fromHeld: 0, toHeld: 0, unseen: false };
     nextFrom = 0;
   };
 
@@ -1089,7 +1093,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       c = newCall(id, owner);
       calls.set(id, c);
       // The model wrote the call: writing, where no message of the agent's says its blocks (Claude's does).
-      if (!rawMessages && !ev.subagent && !ev.parentToolCallId) writes();
+      if (!rawMessages && !ev.subagent && !ev.parentToolCallId) writes(true);
     }
     if (ev.subagent || ev.parentToolCallId) c.nested = true;
     if (ev.toolName) c.toolName = String(ev.toolName);
@@ -1476,7 +1480,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       // Each block of the call ends as Claude sends it, its usage the call's: what it wrote, said as its round closes.
       if (main && msg && content.length && message.message?.model !== "<synthetic>") {
         if (writing.msg !== msg) writing = { ...writing, msg, fromHeld: heldNow?.exact ? heldNow.tokens : 0, toHeld: 0 };
-        writes();
+        writes(true);
         writing.output = Math.max(writing.output, Math.round(Number(u?.output_tokens)) || 0);
       }
       if (main) for (const b of content) batchBlock(String(message.message?.id || ""), b);
