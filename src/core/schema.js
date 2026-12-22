@@ -2112,6 +2112,12 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
       "Start fresh after a cold cache.",
       "On: a coding agent's session whose prompt cache went cold after a break — or one you switch back to whose cache went cold meanwhile — does not go on as it stands, which writes all it holds to the cache again at a write's price: Filament makes room on its copy of the chat first and the agent starts a fresh session from that, the cheapest way first — the instant fold where what it leaves is within your instant line, else the side model's summary, else the fold past the line; where none can be made, the session goes on as it stands. A session that holds no more than your instant line, or no more than the fresh session would write (the agent's own prompt and tools counted), goes on as it stands — where the agent never said what it holds, a chat whose turns since the newest summary weigh no more than your instant line whole —, and so does one that holds turns Filament's copy has only a pointer to (its agent compacted its own context and handed no summary over), which a fresh session would lose; switched back to, such a session goes on handed the turns it missed. With Ask before compacting on, the card recommends the same; with it off, Filament takes it and the turn says so. A session whose cache is still warm goes on as it is either way. Off: a session after a break goes on as it stands, and switching back goes on in the agent's old session. Filament's own loop is not changed by this.",
     ),
+    idleCompaction: p(
+      "boolean",
+      false,
+      "Compact idle chats before their cache ends.",
+      "On: a chat you leave alone is compacted once, five minutes before its one-hour prompt cache ends, so the summary reads that cache at its low price and your next message writes the short conversation instead of all the chat held. It goes the chat's own way: a coding agent compacts its own session, or writes the summary in it; Filament's own agent writes it from the cache. Only a chat that holds 100,000 tokens or more, whose model said its cache lives an hour or longer; never a sub-agent's. Not while a question waits for you or a come-back is due before the cache ends, not once you picked another model, and not again until you write and leave it again. It costs a summary for a chat you may never come back to, which is why it is off until you turn it on; each one's row in the chat has Undo.",
+    ),
     cursorSdk: p(
       "boolean",
       false,

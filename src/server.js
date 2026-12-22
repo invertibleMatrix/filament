@@ -2710,6 +2710,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     switchTurn: (chainId) => switchTurn(chainId),
     recoveryTurn: (id, source) => recoveryTurn(id, source),
     idleWake,
+    wakeClock,
     // Each message of the person's tells letters which chats its agent may write to (the owner's of 11-04).
     letters,
     // Each turn's end, on every engine, to the watchers (the plan of 11-11).
@@ -5191,6 +5192,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           stopKeepingComeBacks();
           owedKeeper.stop();
           idleWake.dispose();
+          sessions.endIdleRoom();
           handOn?.close();
           // So do the commands another machine's agents run here (http/admin/exec.js), stopped now rather than as their
           // streams close below, which no wait would follow.

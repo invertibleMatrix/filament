@@ -28,6 +28,7 @@ export const SEARCH_ROWS = Object.freeze([
   { path: "experimental.askHandoff", label: "Ask before a handoff", words: "switch model card handoff carry summary fold automatic seamless" },
   { path: "experimental.askCompaction", label: "Ask before compacting", words: "compaction card cold cache line make room automatic" },
   { path: "experimental.freshAfterCold", label: "Start fresh after a cold cache", words: "cold cache break idle expired resume fresh session fold coding agent switch back" },
+  { path: "experimental.idleCompaction", label: "Compact idle chats before their cache ends", words: "idle compaction cache expire hour summary cheaper away overnight" },
   { path: "experimental.cursorSdk", label: "Cursor through its SDK", words: "cursor sdk api key coding agent second way official" },
 ]);
 
@@ -60,6 +61,9 @@ export const COMPACTION_ASK_DESC = "On: a message past the chat's line, after it
 
 /** What Start fresh after a cold cache does, under its switch (the owner's of 12-19); its schema's words say it whole on hover. */
 export const FRESH_COLD_DESC = "On: a coding agent's session whose cache went cold after a break, or one you switch back to, starts fresh from Filament's copy instead of writing all it holds to the cache again: the instant fold where it fits your instant line, else the side model's summary, else the fold. A small chat goes on as it stands. Off: it goes on in its old session as it stands.";
+
+/** What Compact idle chats does, under its switch (the owner's of 12-19); its schema's words say it whole on hover. */
+export const IDLE_COMPACT_DESC = "On: a chat you leave alone that holds 100,000 tokens or more is compacted once, five minutes before its one-hour cache ends, while reading it is still cheap. Your next message then writes a short conversation instead of all of it. Off by default: it pays for a summary even in a chat you never come back to.";
 
 /**
  * Memory's model as the page says it: the one set, else what names a chat where none is set, or why none does. `md`:
@@ -119,6 +123,7 @@ export function renderExperimental(body, cb = {}, io = {}) {
         kit.field("experimental.askHandoff", { label: "Ask before a handoff", desc: HANDOFF_DESC }),
         kit.field("experimental.askCompaction", { label: "Ask before compacting", desc: COMPACTION_ASK_DESC }),
         kit.field("experimental.freshAfterCold", { label: "Start fresh after a cold cache", desc: FRESH_COLD_DESC }),
+        kit.field("experimental.idleCompaction", { label: "Compact idle chats before their cache ends", desc: IDLE_COMPACT_DESC }),
         kit.head("Coding agents"),
         kit.field("experimental.cursorSdk", { label: "Cursor through its SDK", desc: CURSOR_SDK_DESC }),
         kit.head("Memory"),

@@ -23,6 +23,7 @@ import { PAST_TEAM_WORDS } from "../../core/legacy-teams.js";
 import { placeOf } from "../../adapters/git/snapshot.js";
 import { languageServers } from "../../adapters/lsp/servers.js";
 import { redactorOf } from "../../core/redact.js";
+import { IDLE_COMPACT_MIN_TOKENS, createIdleCompactor } from "./idle-compact.js";
 import { AGENT_CACHE_MS, agentCacheClock, cacheClock, cacheLifetime, resumeWords, writtenTtlMs, routeCacheTtl, ttlMsOf } from "./cache-clock.js";
 import { STEERING_HEAD, relayedWords } from "../../core/relay-words.js";
 import { imageBlock, mediaIn } from "../../core/media.js";
@@ -689,6 +690,7 @@ export function settingsChangeOfLine(line) {
  *   switchTurn?: ((chainId: string) => Promise<{ status: number, body: any }>) | null,
  *   roomHoldMs?: number,
  *   idleWake?: Pick<import("./idle-wake.js").IdleWaker, "ended" | "began" | "stopped" | "cancel" | "next" | "list" | "unasked"> | null,
+ *   wakeClock?: import("../../core/ports.js").WakeClock,
  *   letters?: { heard: (chainId: string, typed: unknown) => void } | null,
  *   turnEnded?: ((chainId: string, t: { turn: number | null, failed: boolean, stopped: boolean, since: number | null }) => void) | null,
  *   threadReady?: ((chainId: string) => Promise<{ ok: true } | { ok: false, error: string }>) | null,
@@ -782,7 +784,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, previewTools, providerCounts, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, agentsPaired = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roundWaits = null, roundOver = null, roomMade = null, cardUnanswered = null, switchTurn = null, recoveryTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, worktreeSets = null, agentHold = null, accountRoute = null, fallback = null, fallbackPins = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, previewTools, providerCounts, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, agentsPaired = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roundWaits = null, roundOver = null, roomMade = null, cardUnanswered = null, switchTurn = null, recoveryTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, wakeClock = undefined, letters = null, turnEnded = null, threadReady = null, worktreeSets = null, agentHold = null, accountRoute = null, fallback = null, fallbackPins = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -1224,6 +1226,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    */
   const idleTurnEnded = (chainId, live, mine) =>
     idleStep(chainId, () => {
+      const kept = subagents?.cacheOf?.(chainId);
+      idleRoom.ended(chainId, kept?.state === "warm" ? kept.leftMs : 0);
       if (!idleWake) return;
       const chain = endReadOf(chainId);
       if (!chain || live.cancel.signal.aborted || mine.at(-1)?.meta?.stopped || pausedNow(chain) || stoppedSince(chain)) return void idleWake.cancel(chainId);
@@ -5030,6 +5034,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       }
       stretchStep(chain.id, "begun", () => stretches.began(chain.id, { woken: who.woken }));
       // Any turn drops the idle wake (idle-wake.js); its back-off goes on only where Filament's check-in alone woke it.
+      idleRoom.began(chain.id);
       idleStep(chain.id, () => idleWake?.began(chain.id, { idle: shellsCame === "idle" }));
       // Room being made for the chat outside a turn — a summary or a fold on request (Compact, /autofit, a switch's
       // handoff), or the agent compacting its own session (HarnessV3-ACP AC5-5), whose session this turn goes to —: the
@@ -8408,6 +8413,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       memory.assertPrivacy(chain.id);
       // Its agent's own task woke it: the chat's work stretch goes on with it where one is kept.
       stretchStep(chain.id, "begun", () => stretches.began(chain.id, { woken: true }));
+      idleRoom.began(chain.id);
       idleStep(chain.id, () => idleWake?.began(chain.id));
       const body = { model, stream: true, messages: [{ role: "user", content: [{ type: "text", text: ownTurnText(agent, tasks) }] }] };
       const place = await ownPlace(chain, body.messages[0], model);
@@ -9810,6 +9816,52 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
+   * A resting chat as its cache nears its end (idle-compact.js): what is left of that cache, and the coding agent's own
+   * way to make room from it. Null where there is nothing to save, or something else has the chat: Settings ›
+   * Experimental › Compact idle chats off, a turn, a question or a come-back due while the cache is warm, another model
+   * picked since, little held, or only Filament's copy to compact, which reads no cache.
+   * @param {string} chainId @returns {{ leftMs: number, way: "own" | "self" | null } | null}
+   */
+  function idleRoomOf(chainId) {
+    const cfg = config.get();
+    const chain = cfg.experimental?.idleCompaction === true ? archive().getChain(chainId) : null;
+    if (!chain?.meta?.native || chain.kind === "team" || notByItself(chain) || heldByOther(chain) || compacting.has(chain.id) || askingNow(chain.id)) return null;
+    const settings = settingsOf(chain.id);
+    const eff = settings.effective;
+    const name = String(eff.model?.name || chain.model || "").trim();
+    const inner = parseAgentModel(name)?.model || name;
+    if (!inner || walled?.(inner)) return null;
+    const turns = modelTurns(chain.id);
+    const last = turns.at(-1);
+    const compactions = compactionsOf(chain.id);
+    if (!last || !copyWindow(turns, compactions).inWindow.length) return null;
+    /** @param {number} leftMs @param {number} held */
+    const worth = (leftMs, held) => leftMs > 0 && held >= IDLE_COMPACT_MIN_TOKENS && !(Number(comeBackOf(chain.id)?.at) < now() + leftMs);
+    const up = agentSessionOf(cfg, inner);
+    if (!up) {
+      const kept = subagents?.cacheOf?.(chain.id);
+      return kept?.state === "warm" && sameRouteModel(cfg, kept.model, inner) && worth(kept.leftMs, kept.tokens) ? { leftMs: kept.leftMs, way: null } : null;
+    }
+    const facts = last.meta?.facts;
+    if (facts?.upstream !== up || !ranOn(cfg, up, name)(String(facts.model || ""))) return null;
+    const window = sessionWindowFor(cfg, inner, eff.model?.window).tokens || null;
+    const at = agentHeld({ turns, compactions, upstream: up, window });
+    const cache = agentCacheClock(chain.meta?.spend?.last, up, endedAtOf(last), now());
+    // Only a lifetime the agent's last request reported: one nobody said may have ended long ago.
+    if (!at || !cache?.seen || cache.state !== "warm" || !worth(cache.leftMs, at.held)) return null;
+    const ref = { upstream: up, chainId: chain.id, cwd: cwdOf(chain), base: basesOf(compactions, turns).of(up) };
+    const { way } = agentRoom(eff, at, ref, inner, null, compactionHead(compactions)).way;
+    return way === "own" || way === "self" ? { leftMs: cache.leftMs, way } : null;
+  }
+  const idleRoom = createIdleCompactor({
+    weigh: idleRoomOf,
+    // Filament's own agent: its model alone holds the cache, whichever writer the chat chose.
+    compact: (chainId, { way }) => compact(chainId, { idle: true, ...(way ? { way } : { method: "summary", once: { writer: "session" } }) }),
+    clock: wakeClock,
+    log,
+  });
+
+  /**
    * Compact now: make room by the session's compaction method — or `method`, for this one compaction — through the
    * compactor (summary or fold). The turns stay in the archive; the next request starts
    * from what it wrote. `within` is the response of the turn the caller runs inside — a typed `/compact`
@@ -9835,11 +9887,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * before it (`roomFor`, the owner's of 11-09). `message`: that message's content, as a send takes it (`contentBlocks`),
    * pictures and files with it: the room a summary by the session that alone holds what a pointer left out may take is
    * weighed with it (`sealedRoom`).
+   * `idle`: Filament's own, as the resting chat's cache nears its end (`idleRoomOf`), and said so on its row.
    * @param {string} id
    * @param {{ method?: string | null, within?: any, way?: string | null, words?: string, onEvent?: ((ev: any) => void) | null, onceTurnEnds?: boolean, signal?: AbortSignal | null,
-   *   once?: { model?: string | null, writer?: string | null } | null, by?: "last" | null, sending?: boolean, message?: any, beforeSwitch?: number, transfer?: Transfer }} [o]
+   *   once?: { model?: string | null, writer?: string | null } | null, by?: "last" | null, sending?: boolean, message?: any, beforeSwitch?: number, transfer?: Transfer, idle?: boolean }} [o]
    */
-  async function compact(id, { method = null, within = null, way = null, words = "", onEvent = null, onceTurnEnds = false, signal = null, once = null, by = null, sending = false, message = null, beforeSwitch = undefined, transfer = undefined } = {}) {
+  async function compact(id, { method = null, within = null, way = null, words = "", onEvent = null, onceTurnEnds = false, signal = null, once = null, by = null, sending = false, message = null, beforeSwitch = undefined, transfer = undefined, idle = false } = {}) {
     const chain = chainOf(id);
     if (!chain.meta?.native) throw clientSessionRefusal(chain, "its client owns the history and compacts it", { fork: false });
     // A team's own chat is kept to read: its record stays as it was, and no model is asked to fold it.
@@ -9944,7 +9997,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         owning.set(chain.id, new Promise((done) => (ended = done)));
         try {
           // A typed `/compact` draws the agent's events in its own turn (`onEvent`): no second word of them here.
-          r = await ownCompaction({ chain, turns: adaptForCompose(completed, eff, chain, compactions), compactions, model: inner, ref, door: onEvent ? null : "manual", stoppable: stopper.own, trigger: "manual", words, fork: room.owns === "fork", signal: stop, onEvent });
+          r = await ownCompaction({ chain, turns: adaptForCompose(completed, eff, chain, compactions), compactions, model: inner, ref, door: onEvent ? null : "manual", stoppable: stopper.own, trigger: idle ? "idle" : "manual", words, fork: room.owns === "fork", signal: stop, onEvent });
         } finally {
           owning.delete(chain.id);
           ended();
@@ -9955,7 +10008,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         }
       }
       if (!r) {
-        const trigger = transfer && sending ? "switch" : "manual";
+        const trigger = idle ? "idle" : transfer && sending ? "switch" : "manual";
         const progress = compactionJob(chain.id, trigger, { stoppable: stopper.own });
         try {
           /** @type {Parameters<typeof compactor.run>[0]} */
@@ -10501,7 +10554,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * A compaction's job begins: the id its calls carry, `onStep` for where it is, `onAgent` for a coding agent's own
    * word of its compaction (how much of its summary it has written), `end` when it is over.
-   * @param {string} chainId @param {"line" | "manual" | "autofit" | "fresh" | "switch"} door
+   * @param {string} chainId @param {"line" | "manual" | "autofit" | "fresh" | "switch" | "idle"} door
    * `fresh`: the summary a session that alone holds the copy's head writes before a turn lets it go for its stale tools
    * (`toolsStale`)
    * @param {{ own?: boolean, stoppable?: boolean }} [o]
@@ -11907,6 +11960,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     goOnMoves,
     /** Every chat's check-in that is due (idle-wake.js): the holders read's, for the page. */
     idleWakesNow: () => idleWake?.list() ?? [],
+    /**
+     * The timers of the chats that rest let go: Filament stopping.
+     */
+    endIdleRoom: () => idleRoom.dispose(),
     /**
      * The person stopped the chat: its idle wake dropped, its back-off from the start, and a check-in that waits untold
      * goes too (hands.js `dropIdleNotes`). @param {string} chainId

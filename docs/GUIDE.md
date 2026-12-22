@@ -9514,6 +9514,18 @@ Through the API a turn's `carry`, `sendAsIs` or Compact and send is followed as 
   same holds when you switch back to an agent whose own session of the chat went cold meanwhile: it starts fresh from
   Filament's copy, as a switch does, instead of going on in it — but for such a session, which goes on handed the
   turns it missed. Off, both go on in the session they had.
+- **Compacting a chat you left alone.** With **Settings › Experimental › Compact idle chats before their cache ends** on
+  (off by default), a chat you leave is compacted once, five minutes before its one-hour cache ends. The summary then
+  reads the cache at its low price, and your next message writes the short conversation instead of all the chat held. A
+  coding agent compacts its own session, or writes the summary in it, whichever way the chat takes; Filament's own
+  agent writes it from its cache. It is for chats and threads, never sub-agents, and only where:
+  - the chat holds 100,000 tokens or more, and its model's last request said its cache lives an hour or longer;
+  - no question waits for you, no turn runs, and no come-back is due before the cache ends;
+  - the chat is still on the model that answered last, and is not archived.
+
+  It happens once for each time you leave the chat, and not after a restart of Filament. Its row reads *before the idle
+  chat's cache ended, turns 1–24 compacted…* and has **Undo**. It pays for a summary even in a chat you never come back
+  to, which is why it is off until you turn it on. Claude Code's own idle compaction stays off, so the two never meet.
 - **Reset a coding agent's session.** `/reset`, the Context popover's **Reset** beside Compact now…, or
   `filament chats reset <id>`, between turns: the agent's next turn starts a fresh session from Filament's copy of the
   chat — for a session that the skills and files it read again after each of its own compactions have filled. The

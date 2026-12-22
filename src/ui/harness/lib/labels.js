@@ -1966,7 +1966,11 @@ export function compactionWords(b, { here = false } = {}) {
     const writer = b.method === "summary" && b.detail.model ? ` by ${b.detail.model}` : "";
     return `${compactionWords({ ...b, detail: { ...b.detail, refusal: null } }, { here })}${writer}. ${b.detail.refusal.message}`;
   }
-  if (b.detail?.trigger === "switch") return `${compactionWords({ ...b, detail: { ...b.detail, trigger: undefined } }, { here })} for a model switch`;
+  const trigger = b.detail?.trigger;
+  if (trigger === "switch" || trigger === "idle") {
+    const words = compactionWords({ ...b, detail: { ...b.detail, trigger: undefined } }, { here });
+    return trigger === "switch" ? `${words} for a model switch` : `before the idle chat's cache ended, ${words}`;
+  }
   const one = !!b.fromTurn && b.fromTurn === b.toTurn;
   const span = b.fromTurn && b.toTurn ? (one ? `turn ${b.toTurn}` : `turns ${b.fromTurn}–${b.toTurn}`) : "the earlier turns";
   if (b.method === "own") {

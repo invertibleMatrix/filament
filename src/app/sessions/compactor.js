@@ -49,9 +49,11 @@ export const ASSUMED_WINDOW = 128_000;
  * Which row kind a compaction writes, by what asked for it (the stored vocabulary every reader knows): `resume`, the
  * fold Filament makes by itself as it goes on with a turn a restart cut off, is no press of the person's.
  */
-const KIND_BY_TRIGGER = Object.freeze({ line: "plain", manual: "manual", fresh: "plain", switch: "plain" });
-/** What asked for a compaction, as its note says it. @param {"line" | "manual" | "fresh" | "switch"} trigger */
-const triggerWords = (trigger) => (trigger === "line" ? "at the compaction line" : trigger === "fresh" ? "for the fresh session that reads the agent's tools as they stand" : trigger === "switch" ? "for a model switch" : "on request");
+const KIND_BY_TRIGGER = Object.freeze({ line: "plain", manual: "manual", fresh: "plain", switch: "plain", idle: "plain" });
+/** What asked for a compaction, as its note says it. @param {"line" | "manual" | "fresh" | "switch" | "idle"} trigger */
+const triggerWords = (trigger) => (trigger === "line" ? "at the compaction line" : trigger === "fresh" ? "for the fresh session that reads the agent's tools as they stand" : trigger === "switch" ? "for a model switch" : trigger === "idle" ? "as the idle chat's cache neared its end" : "on request");
+/** What a row keeps of what asked for it, where its line says so. @param {string} trigger */
+const triggerKept = (trigger) => (trigger === "switch" || trigger === "idle" ? { trigger } : {});
 /**
  * The least room a fork's reply may have: a short summary of 2,048 tokens. With less,
  * the summary is written from the transcript instead.
@@ -948,7 +950,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
    * (the filament-agent plan's D6). `job` and `onStep` go to the summary's writer: its calls carry the job's id, and
    * it says its steps (HarnessV3-FailurePoints §5.1 item 3).
    * @param {{ chain: any, doc: any, turns: any[], compactions: any[], sessionModel: string, window: number | null, measure: MeasureFn, held?: number | null, live?: LiveSummary | null, inTurn?: boolean, rounds?: Promise<import("./reattach.js").RoundCoverage | null>, orFold?: boolean,
-   *   trigger: "line" | "manual" | "fresh" | "switch", method?: string | null, signal?: AbortSignal | null, fallback?: boolean, skip?: AbortSignal | null,
+   *   trigger: "line" | "manual" | "fresh" | "switch" | "idle", method?: string | null, signal?: AbortSignal | null, fallback?: boolean, skip?: AbortSignal | null,
    *   transfer?: ((model: string, self: boolean) => string | { message: string }) | null, guard?: (() => string | null) | null, root?: string | null, self?: SelfWriter | null, selfOnly?: boolean, job?: string | null, onStep?: StepSink | null }} o
    * @returns {Promise<{ ok: true, method: Method, kind: string, id: number, fromTurn: number, toTurn: number, chars: number, before: number, after: number, model: string | null, how: string, note: string, learning: Learning | null, refusal?: SummaryRefusal["refusal"] }
    *   | { ok: false, method: Method | null, status: number, error: string, refusal?: SummaryRefusal["refusal"], covered?: true }>} `covered`: a fold asked where every turn is
@@ -992,7 +994,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
       const list = work.lists.fold;
       const fromTurn = list[0].n, toTurn = list[list.length - 1].n;
       const marks = work.foldMarks.map((m) => ({ turnId: m.turn.turnId, shape: m.shape }));
-      const { id } = a.compactTurns(chain.id, { marks, kind, method: "fold", fromTurn, toTurn, window: "harness", detail: { ...(trigger === "switch" && { trigger }), before: p.now, ...(p.nowEstimated ? { beforeEstimated: true } : {}), after: lest.after, exact: !!lest.exact, model: null, how: "local", ...failedCall } });
+      const { id } = a.compactTurns(chain.id, { marks, kind, method: "fold", fromTurn, toTurn, window: "harness", detail: { ...triggerKept(trigger), before: p.now, ...(p.nowEstimated ? { beforeEstimated: true } : {}), after: lest.after, exact: !!lest.exact, model: null, how: "local", ...failedCall } });
       // A fold brings nothing back after it: the next turn's first message says what is open (the owner's of 11-09).
       stillOpen?.folded?.(chain.id);
       const learning = learns(chain, trigger);
@@ -1114,7 +1116,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
     const after = weighed ?? est.after;
     // What a coding agent holds (`held`) is not Filament's composition: there the figure stays an estimate.
     const exact = weighed != null && !work.folded && !(Number(held) > 0);
-    const { id } = a.addCompaction(chain.id, { fromTurn, toTurn, summaryText: w.text, kind, window: "harness", method: m, detail: { ...(trigger === "switch" && { trigger }), before: p.now, ...(p.nowEstimated ? { beforeEstimated: true } : {}), after, exact, model: w.model, how: w.how, ...failedCall, ...(w.calls ? { calls: w.calls } : {}), ...(w.slicedBecause ? { slicedBecause: w.slicedBecause } : {}), ...(w.folded ? { folded: true } : {}), ...(pointed ? { pointed } : {}), ms: Math.max(0, now() - began) }, attached: back?.text ? back : null });
+    const { id } = a.addCompaction(chain.id, { fromTurn, toTurn, summaryText: w.text, kind, window: "harness", method: m, detail: { ...triggerKept(trigger), before: p.now, ...(p.nowEstimated ? { beforeEstimated: true } : {}), after, exact, model: w.model, how: w.how, ...failedCall, ...(w.calls ? { calls: w.calls } : {}), ...(w.slicedBecause ? { slicedBecause: w.slicedBecause } : {}), ...(w.folded ? { folded: true } : {}), ...(pointed ? { pointed } : {}), ms: Math.max(0, now() - began) }, attached: back?.text ? back : null });
     // What is still open, as the block after it says it, is what the agent reads from now on.
     stillOpen?.told(chain.id);
     const learning = learns(chain, trigger);
@@ -1168,7 +1170,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
    * `share` of its context where that figure is `bare`; `exact` false), which can leave out its prompt and tools, until
    * its session's next turn counts it in its first request (agent-copy.js `ownCounted`, by `session`; the lead's X14b). The row keeps the agent's own id for it (`compactionId`, with
    * `upstream`): one the chat keeps a row of already is not written again (core/pointer.js `ownCompactionKey`).
-   * @param {{ chain: any, turns: any[], compactions: any[], model: string, by?: string | null, upstream?: string | null, share?: number | null, trigger: "line" | "manual", words?: string, fork: boolean,
+   * @param {{ chain: any, turns: any[], compactions: any[], model: string, by?: string | null, upstream?: string | null, share?: number | null, trigger: "line" | "manual" | "idle", words?: string, fork: boolean,
    *   blockAfter?: ((toTurn: number, cut?: { during?: number, cutAfter?: string | null, pointer?: boolean } | null) => { text: string } | null) | null,
    *   agent: (o: { keep: string, fork: boolean, record: (facts: import("../../core/ports.js").AgentOwnCompaction) => number, signal: AbortSignal | null,
    *     onEvent: ((ev: any) => void) | null }) => Promise<import("../../core/ports.js").AgentOwnCompaction>,
@@ -1206,7 +1208,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
       const start = ownStart(head, turns[0].n, upstream, facts.session);
       const about = ownAfter({ rows: compactions, upstream, said: facts.tokensAfter, share, bare: !!facts.bare });
       const detail = {
-        ...(facts.tokensBefore ? { before: facts.tokensBefore } : {}), ...(about ? { ...about, exact: false } : { exact: true }), model, ...(by ? { by } : {}), ...(upstream ? { upstream } : {}), how: "agent-own", ms: facts.ms,
+        ...triggerKept(trigger), ...(facts.tokensBefore ? { before: facts.tokensBefore } : {}), ...(about ? { ...about, exact: false } : { exact: true }), model, ...(by ? { by } : {}), ...(upstream ? { upstream } : {}), how: "agent-own", ms: facts.ms,
         ...(facts.forked ? { forked: true } : {}), ...(keep && !facts.instructed ? { untold: true } : {}), ...(kept ? { kept } : {}), ...(pointer ? { pointer: true } : {}), ...(facts.compactionId ? { compactionId: facts.compactionId } : {}), ...(facts.session ? { session: facts.session } : {}),
         ...(start.pointed ? { pointed: start.pointed } : {}),
       };
@@ -1241,7 +1243,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
     // does — and names the skills it had loaded, kept with the chat until then as a compaction in a turn keeps them.
     stillOpen?.untold(chain.id);
     skillsBack.compacted(chain.id, CHATS_AGENT, [...loaded].reverse());
-    const when = trigger === "line" ? "at the compaction line" : "on request";
+    const when = triggerWords(trigger);
     const figures = f.tokensBefore && after ? ` — ${f.tokensBefore.toLocaleString()} → ${about ? "about " : ""}${after.toLocaleString()} tokens` : f.tokensBefore ? ` — at ${f.tokensBefore.toLocaleString()} tokens` : "";
     const kept = f.forked ? "; a fork keeps the session from before, for Undo" : "";
     const unsaid = keep && !f.instructed ? "; it takes no instructions for it, so what to keep was not passed on" : "";
