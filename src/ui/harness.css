@@ -2509,7 +2509,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
    left on the turn (aqua.css `.a-reviewed`), which stays. */
 .a-foot { display: flex; flex-direction: column; gap: 4px; }
 /* The failure's card says it; once that is dismissed, the flag does. */
-.a-final:has(> .ix-error) > .a-foot > .a-status > .a-flag.err, .a-final:has(> .ix-error) > .a-foot > .a-status:has(> .a-flag.err:only-child) { display: none; }
+.a-final > .ix-error ~ .a-foot > .a-status > .a-flag.err, .a-final > .ix-error ~ .a-foot > .a-status:has(> .a-flag.err:only-child) { display: none; }
 .cards:has(> .file-card:is(.hidden, [hidden]):only-child) { display: none; }
 .a-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .a-row > .a-actions { flex: 1 1 auto; min-width: 0; }
