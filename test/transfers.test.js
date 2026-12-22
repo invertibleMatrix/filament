@@ -1055,3 +1055,18 @@ test("between two Filaments: their agents' device sends a copy into its machine'
     await two.stop();
   }
 });
+
+test("a send cut again and again goes on for as long as each try brings it further", async (t) => {
+  const dir = project(folder(t, "repo"));
+  const over = machinesOver(service(folder(t, "copies")), 0);
+  const c = await over.machines.clientOf();
+  const post = c.post;
+  let n = 0;
+  c.post = async (/** @type {string} */ path, /** @type {any} */ body, /** @type {any} */ o) => {
+    if (path.endsWith("/part") && ++n % 2 === 0) throw new Error("fetch failed: the connection was cut");
+    return post(path, body, o);
+  };
+  const out = await createRemoteAgents({ machines: over.machines, wait: async () => {} }).sendCopy("Workstation", { folder: dir, sent: sendsKept(null), ask: async () => true, partBytes: 64 });
+  assert.ok(n > 10, `${n} parts asked`);
+  assert.match(out.commit, /^[0-9a-f]{40}$/);
+});

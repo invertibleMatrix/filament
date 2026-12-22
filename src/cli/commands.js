@@ -1599,7 +1599,7 @@ export const COMMANDS = [
       "                                                    person's press while the desktop app runs",
       "filament set model.name <model> --chat <id> --now  a turn running in that chat switches at its next step: on the",
       "                                                    same engine it goes on there (a level alone keeps the cache on",
-      "                                                    Opus 5.5, Sonnet 5.5 and Fable 5.2, rules.effort.inPlaceModels);",
+      "                                                    Opus and Sonnet 5.5 and later and Fable 5.2, rules.effort.inPlaceModels);",
       "                                                    on another engine, provider or account it ends there and",
       "                                                    Filament starts the next turn on it, --carry <form> saying",
       "                                                    what it carries (into a coding agent words, fold, fold+2 or",

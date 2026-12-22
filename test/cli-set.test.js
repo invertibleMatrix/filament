@@ -164,6 +164,16 @@ describe("filament set and settings show, against a running Filament", () => {
       assert.equal((await proposed("paid", "m", "skip")).paid.m, "skip");
       assert.equal((await run(["fallback", "move", "2", "1"])).code, EXIT.usage);
       assert.equal((await run(["fallback", "set", "oops"])).code, EXIT.usage);
+      // One whose provider was turned off since still moves with the others; as a new row it is refused.
+      const on = (/** @type {boolean} */ yes) => (shim.app.config.upstreams.find((/** @type {any} */ u) => u.id === "m").enabled = yes);
+      on(false);
+      try {
+        assert.equal((await put(order, { ...order, then: "ask" })).status, 200);
+        assert.equal((await put({ ...order, then: "ask" }, { ...order, rows: [...order.rows, { upstream: "m", model: "another" }] })).status, 400);
+        assert.equal((await put({ ...order, then: "ask" }, order)).status, 200);
+      } finally {
+        on(true);
+      }
     } finally {
       assert.equal((await put(order, was)).status, 200);
     }

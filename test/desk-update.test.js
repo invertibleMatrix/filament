@@ -161,8 +161,9 @@ describe("this Filament updated on request", () => {
     const launched = [];
     // An update under way: a process that runs.
     const busy = spawn(NODE, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    const begun = Date.now();
     try {
-      const u = createSelfUpdate({ dataDir: data, supervisor: "service", root: () => dir, run: f.run, now: () => 1_000, launch: (file, args) => (launched.push([file, args]), Number(busy.pid)) });
+      const u = createSelfUpdate({ dataDir: data, supervisor: "service", root: () => dir, run: f.run, now: () => begun, launch: (file, args) => (launched.push([file, args]), Number(busy.pid)) });
       assert.deepEqual(u.can(), { can: true, why: null, version: "1.0.0" }, "no systemd-run asked for");
       assert.deepEqual(await u.state(), { running: false, last: null });
       assert.deepEqual(await u.start("1.1.0"), { ok: true, version: "1.1.0" });
@@ -171,8 +172,13 @@ describe("this Filament updated on request", () => {
       assert.deepEqual(launched, [[node, ["-e", UPDATE_RUNNER, join(data, "update", "last"), node, join(current, "bin", "filament.js"), "--data-dir", data, "update", "--version", "1.1.0", "--wait", "--json"]]]);
       assert.deepEqual(f.ran, [], "nothing of systemd's");
       assert.equal(JSON.parse(readFileSync(join(data, "update", "last.started"), "utf8")).pid, busy.pid);
-      assert.deepEqual(await u.state(), { running: true, last: { version: "1.1.0", at: 1_000, code: null, report: null, words: "" } });
+      assert.deepEqual(await u.state(), { running: true, last: { version: "1.1.0", at: begun, code: null, report: null, words: "" } });
       await assert.rejects(u.start("1.1.0"), { status: 409, message: "An update runs here already: it says how it went once it ends." });
+      // One the computer's restart cut short: its pid is another program's, begun after it.
+      const kept = join(data, "update", "last.started");
+      writeFileSync(kept, JSON.stringify({ version: "1.1.0", at: begun - 3_600_000, pid: busy.pid }));
+      assert.equal((await u.state()).running, false);
+      writeFileSync(kept, JSON.stringify({ version: "1.1.0", at: begun, pid: busy.pid }));
       // Its exit code kept: it ended, whatever runs under that pid now.
       writeFileSync(join(data, "update", "last.code"), "0");
       assert.equal((await u.state()).running, false);
@@ -193,8 +199,9 @@ describe("this Filament updated on request", () => {
     /** @type {[string, string[]][]} */
     const launched = [];
     const busy = spawn(NODE, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    const begun = Date.now();
     try {
-      const u = createSelfUpdate({ dataDir: data, supervisor: "service", root: () => dir, run: f.run, now: () => 1_000, launch: (file, args) => (launched.push([file, args]), Number(busy.pid)) });
+      const u = createSelfUpdate({ dataDir: data, supervisor: "service", root: () => dir, run: f.run, now: () => begun, launch: (file, args) => (launched.push([file, args]), Number(busy.pid)) });
       const both = await Promise.allSettled([u.start("1.1.0"), u.start("1.1.0")]);
       assert.deepEqual(
         both.map((s) => (s.status === "fulfilled" ? s.value : { status: s.reason?.status, message: s.reason?.message })),

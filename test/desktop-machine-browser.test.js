@@ -185,6 +185,24 @@ describe("a machine's link for this app's browser", () => {
     assert.deepEqual(t.cookies.at(-1), ["persist:machine-m-box.1", "https://192.168.0.9:20343"]);
   });
 
+  test("a refused link dials anew once its machine is paired again, though it is reached and kept as before", async () => {
+    const t = rig({ list: [box({ browser: true })] });
+    t.mb.sync();
+    await t.settle();
+    t.dials[0].onClose({ status: 401, why: "revoked" });
+    await t.settle();
+    t.mb.sync();
+    await t.settle();
+    assert.equal(t.dials.length, 1);
+    t.mb.paired("m-box");
+    await t.settle();
+    assert.equal(t.dials.length, 2);
+    t.dials[1].onOpen();
+    t.mb.paired("m-box");
+    await t.settle();
+    assert.equal(t.dials.length, 2, "one that is up stays");
+  });
+
   test("dropped, or no way answers: made again a little later each time, the last wait holding; once it holds, from the first wait again", async () => {
     const t = rig({ list: [box({ browser: true })] });
     t.mb.sync();

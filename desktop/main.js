@@ -742,6 +742,8 @@ async function run() {
    * its windows gone at once and none opened while it drains, the tray and the card saying it stops.
    */
   const leavingNow = () => owned && sup.now().state === "stopping";
+  /** The windows that went as it stopped, shown again where the app goes on after all. @type {BrowserWindow[]} */
+  const hidden = [];
   /**
    * The app's harness or dashboard, shown; `route`, a chat's place in the harness (a row of the card's Now, a
    * notification's chat): the open window goes there without loading again, a new one opens there. `launch`: a person's
@@ -861,6 +863,8 @@ async function run() {
         log: (line) => log.line(line),
         pick: pickHeld,
         check: (input) => checkMachine(input, { ssh: tunnels }),
+        onPaired: (id) => machineBrowsers.paired(id),
+        letAgentsGo: (id) => agentsThere.forget(id),
         linkAgents: (id) => {
           const warn = (/** @type {string} */ detail) => {
             if (!w.isDestroyed()) void dialog.showMessageBox(w, { type: "warning", message: "Paired, but the agents link is incomplete", detail, noLink: true });
@@ -1264,7 +1268,7 @@ async function run() {
     // is in flight (up to its stop's own limit) — and background pollers/SSE stop immediately instead of running through
     // the drain. Those for good only under a Quit (`leaving`): a Linux update's stop whose install fails starts Filament
     // again, and the app goes on with them.
-    if (leavingNow()) for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.hide();
+    if (leavingNow()) for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && w.isVisible()) (hidden.push(w), w.hide());
     if (leavingNow() && leaving) stopBackgroundWork();
     // A Restart the person asked from the tray or the card: said as Filament takes it, and once it is back.
     if (state === "restarting" && restartAsked) say(restartingNote(restartAsked.inFlight));
@@ -1358,8 +1362,9 @@ async function run() {
         log: (line) => log.line(line),
         enabled: () => settings.updates,
         restartWhenIdle: async () => {
-          if (!owned || leaving) throw new Error("The app is closing or no longer runs its own server.");
-          if (restarting || sup.now().state !== "up") return false;
+          if (!owned || quitting) throw new Error("The app is closing or no longer runs its own server.");
+          // A Quit that still asks may be taken back: the update waits for its answer.
+          if (leaving || restarting || sup.now().state !== "up") return false;
           await quit({ update: "restart", idleOnly: true });
           return quitting;
         },
@@ -1480,6 +1485,7 @@ async function run() {
       const r = u.kind === "appimage" ? (process.env.APPIMAGE ? replaceAppImage(u.file, process.env.APPIMAGE) : { ok: /** @type {const} */ (false), why: "this app was not started from an AppImage" }) : await installDeb(u.file, u.sha512);
       if (!r.ok) {
         sup.start();
+        for (const w of hidden.splice(0)) if (!w.isDestroyed()) w.show();
         log.line(`updates: Filament ${u.version} was not installed: ${r.why}`);
         const { response } = await dialog.showMessageBox({
           type: "warning",

@@ -45,9 +45,9 @@ const repoWith = (t, files, there) => {
 
 /**
  * A store over `dir` whose machine there is a stand-in, the record sent and its chat named: each send placed at the
- * folder's HEAD, each bring back `head`. @param {import("node:test").TestContext} t @param {string} dir @param {string} head
+ * folder's HEAD, each bring back `head`, or as `takeBack` says. @param {import("node:test").TestContext} t @param {string} dir @param {string} head @param {(m: string, o: any) => Promise<any>} [takeBack]
  */
-const sentFrom = async (t, dir, head) => {
+const sentFrom = async (t, dir, head, takeBack = async () => ({ commit: head, left: [] })) => {
   const data = mkdtempSync(join(tmpdir(), "filament-remote-work-local-data-"));
   t.after(() => removeTreeSync(data));
   const remote = {
@@ -55,7 +55,7 @@ const sentFrom = async (t, dir, head) => {
       o.sent.has("machine-1", dir);
       return { machine: { id: "machine-1", name: m }, project: "widgets", repo: dir, commit: gitIn(dir, "rev-parse", "HEAD"), sub: "", files: 1, bytes: 1, left: [], copy: { id: "c1", folder: "/there/1" }, cwd: "/there/1", reused: false };
     },
-    takeBack: async () => ({ commit: head, left: [] }),
+    takeBack,
     placesFor: async () => ({ here: true, machines: [] }),
   };
   const s = createRemoteWork({ dataDir: data, remote: /** @type {any} */ (remote) });
@@ -107,4 +107,20 @@ test("a choice answers the person's file as the look read it: one they changed s
   const came = /** @type {any} */ (await s.back(id, { choices: { "a.txt": "its" }, at: again.at, yours: again.yours }));
   assert.equal(came.ok, true, JSON.stringify(came));
   assert.equal(textOf(join(dir, "a.txt")), "1\n2, there\n3\n4\n5\n6\n7\n");
+});
+
+test("a look longer than its asker waits runs on, and the next ask gets its answer instead of starting over", async (t) => {
+  const { dir, head } = repoWith(t, { "a.txt": SEVEN }, { "a.txt": "1\n2, there\n3\n4\n5\n6\n7\n" });
+  let asked = 0;
+  let land = () => {};
+  const { s, id } = await sentFrom(t, dir, head, () => (asked++, new Promise((r) => (land = () => r({ commit: head, left: [] })))));
+  const gaveUp = new AbortController();
+  const first = s.check(id, { signal: gaveUp.signal });
+  await new Promise((r) => setImmediate(r));
+  gaveUp.abort();
+  await assert.rejects(first, { status: 408 });
+  const next = s.check(id);
+  land();
+  assert.equal((await next).count, 1);
+  assert.equal(asked, 1);
 });

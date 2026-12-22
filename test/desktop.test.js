@@ -720,7 +720,8 @@ test("a Quit taken: the windows go at once, none opens while Filament stops, the
   const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
   assert.match(main, /const leavingNow = \(\) => owned && sup\.now\(\)\.state === "stopping";/);
   assert.match(main, /const openWindow = \(name, route = "", \{ launch = false \} = \{\}\) => \{\n    if \(leavingNow\(\)\) return null;/, "no window opens while Filament stops");
-  assert.match(main, /if \(leavingNow\(\)\) for \(const w of BrowserWindow\.getAllWindows\(\)\) if \(!w\.isDestroyed\(\)\) w\.hide\(\);/, "every window goes as the stop is taken");
+  assert.match(main, /sup\.start\(\);\n\s+for \(const w of hidden\.splice\(0\)\) if \(!w\.isDestroyed\(\)\) w\.show\(\);/, "shown again where a Linux update did not install");
+  assert.match(main, /if \(leavingNow\(\)\) for \(const w of BrowserWindow\.getAllWindows\(\)\) if \(!w\.isDestroyed\(\) && w\.isVisible\(\)\) \(hidden\.push\(w\), w\.hide\(\)\);/, "every window goes as the stop is taken");
   assert.equal((main.match(/w\.once\("ready-to-show", \(\) => void \(!leavingNow\(\) && w\.show\(\)\)\);/g) || []).length, 2, "a window on its way shows not once the stop is taken");
   assert.equal((main.match(/sup\.stop\(/g) || []).length, 2, "only Quit stops Filament for good: `stopping` is a Quit's");
   // (fails before: yes — a Linux update's stop, which starts Filament again where its install fails, ended the app's

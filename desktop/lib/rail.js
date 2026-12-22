@@ -23,6 +23,7 @@ import { CLAIM_FROM, checkMachine, claimOutcome, claimScript, deviceNameHere, pa
 import { cleanName } from "../../src/services/machine.js";
 import { isNewer } from "../../src/services/updates.js";
 import { nameRenderer } from "./renderer-names.js";
+import { RELOAD_AFTER_MS, watchRenderer } from "./renderer-watch.js";
 import { aliasOf } from "./ssh-route.js";
 import { tailnetFilaments } from "./tailnet-peers.js";
 
@@ -376,7 +377,7 @@ button{margin-top:8px;font:inherit;font-weight:600;padding:6px 14px;border-radiu
 /**
  * @typedef {{ view: any, at: string | null, page?: string, shown: string, opening: boolean, popups: Set<any>, wanted?: { hash: string, asked: number } | null,
  *   only?: string, chat?: string, moves?: number, update?: import("./machines.js").Update | null, updating?: boolean,
- *   typed?: number, pressed?: number, carry?: [string, string][] | null, loadedAt?: string, updateWhy?: string, renewing?: { keys: boolean } | null, lastUsed?: number }} RemoteView
+ *   ended?: boolean, typed?: number, pressed?: number, carry?: [string, string][] | null, loadedAt?: string, updateWhy?: string, renewing?: { keys: boolean } | null, lastUsed?: number }} RemoteView
  *   `at`: the origin its page is Filament's at, null while it shows the app's own page; `page`: the harness's address
  *   it was sent to there, its hash left out; `shown`: the app's page shown, as last drawn; `popups`: the windows its
  *   pages opened, in its partition — closed with it; `wanted`: the address of its harness it opens at next, asked for
@@ -384,7 +385,8 @@ button{margin-top:8px;font:inherit;font-weight:600;padding:6px 14px;border-radiu
  *   shows a chat alone by (`only=chat&theme=…`, `showChat`), "" for its whole page; `chat`: the chat it shows so, as its
  *   address last said; `moves`: the chats it was moved to so since its page was made; `update`: the machine answers on a
  *   wire this app does not speak, and which side is to update (`updatePage`); `updating`: its own page opened all the
- *   same, at the person's Open its page — kept until it speaks this app's wire; `typed`: when the person's hand was last
+ *   same, at the person's Open its page — kept until it speaks this app's wire; `ended`: its page's process kept ending, so
+ *   it opens again only as its machine is picked; `typed`: when the person's hand was last
  *   on it; `pressed`: when they last pressed in it — a key, a click, a touch (`openNamed`); `carry`: what its page kept for this tab where it last loaded (`loadedAt`), read as it moved, handed to its
  *   page at the next address it loads at (`carryFor`); `renewing`: its page read to be made anew (`renew`), and whether
  *   the keys were asked for it meanwhile
@@ -495,7 +497,7 @@ export function pageKept(said) {
  *   pick?: typeof pickRoute, log?: (line: string) => void, now?: () => number, every?: typeof setInterval, stopEvery?: typeof clearInterval, platform?: string,
  *   keep?: { add: (m: { id: string, name: string, routes: import("./machines.js").Route[], partition?: string }) => Machine, remove: (id: string) => boolean, off?: (id: string, off: boolean) => Machine | null, rename?: (id: string, name: string) => Machine | null,
  *     look?: (id: string, look: { color?: string | null, icon?: string | null }) => unknown },
- *   check?: typeof checkMachine, linkAgents?: (id: string) => void, deviceName?: () => string, claimMs?: number, menu?: (rows: MenuRow[]) => void, confirm?: (q: { title: string, detail: string, yes: string }) => Promise<boolean>,
+ *   check?: typeof checkMachine, linkAgents?: (id: string) => void, onPaired?: (id: string) => void, letAgentsGo?: (id: string) => Promise<unknown>, deviceName?: () => string, claimMs?: number, menu?: (rows: MenuRow[]) => void, confirm?: (q: { title: string, detail: string, yes: string }) => Promise<boolean>,
  *   ownId?: () => string | null | Promise<string | null>, peers?: () => Promise<import("./tailnet-peers.js").TailnetLook>,
  *   waiting?: (id: string) => number, busy?: (id: string) => boolean, tint?: (colors: { color: string, symbolColor: string } | null) => void,
  *   browserOf?: (id: string) => { lift: (win: any) => void, parkAll: (win: any) => void } | null, onGuest?: (g: { id: string, hash: string | null }) => void,
@@ -517,7 +519,7 @@ export function pageKept(said) {
  *   (the data folder's `ui.desk.hidden`, src/core/desk-hidden.js), read as a machine's menu opens — null where they could
  *   not be read, or not within `menuWaitMs` — and moved by its Show chats in the left bar, → why not where it was not moved
  */
-export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, linkAgents, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, updateFailed = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500 }) {
+export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, onPaired = () => {}, letAgentsGo = async () => {}, linkAgents, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, updateFailed = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500 }) {
   const wc = win.webContents;
   /** @type {Machine[]} */
   let list = [];
@@ -903,6 +905,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     const at = originOfRoute(route);
     if (v.at !== null && v.at !== at) closePopups(v);
     v.at = at;
+    v.ended = false;
     v.shown = "";
     log(`rail: a machine's harness opens at ${v.at}`);
     // A chat shown alone opens at its chat again, whatever its page went through meanwhile.
@@ -989,7 +992,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       openAt(v, route);
       return true;
     };
-    if (was === null) return openAt(v, r.route);
+    if (was === null) return v.ended && !opening ? undefined : openAt(v, r.route);
     const failed = tried.filter((t) => originOfRoute(t) === was);
     if (failed.length) return void (await moveTo(r.route, { wrong: failed.some((t) => t.wrong) }));
     if (was === at) return;
@@ -1131,6 +1134,27 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       const was = v.at;
       log(`rail: ${was} did not load (${desc || code})`);
       showUnreachable(machineOf(m.id) ?? m, v, [{ url: String(url || was), why: `${was} did not load (${desc || `error ${code}`})` }]);
+    });
+    // Its page's process ended: loaded again where it was, as the app's own windows are. One that keeps ending says so,
+    // and opens again when its machine is picked.
+    watchRenderer(view.webContents, {
+      name: () => `the page of ${m.name}`,
+      log,
+      quitting: () => gone || views.get(m.id) !== v,
+      now,
+      recover: (plan) => {
+        const at = v.at;
+        setTimeout(() => {
+          if (gone || views.get(m.id) !== v || !alive(view) || pairing.has(m.id) || v.at !== at || at === null) return;
+          if (plan.do === "again" || plan.do === "without") {
+            if (plan.url) void Promise.resolve(view.webContents.loadURL(plan.url)).catch(() => {});
+            else view.webContents.reload?.();
+            return;
+          }
+          v.ended = true;
+          showUnreachable(machineOf(m.id) ?? m, v, [{ url: at, why: "its page kept stopping in this window, and is loaded no more until you pick the machine again" }]);
+        }, RELOAD_AFTER_MS).unref?.();
+      },
     });
     view.setVisible(false);
     win.contentView.addChildView(view);
@@ -1668,6 +1692,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     refresh();
     if (active === id || input?.stay) layout();
     else select(id);
+    onPaired(id);
     if (fullPair && !had && !c.ssh && input.startAgents === true && input.expect === id) linkAgents?.(id);
     return { ok: true, id, name: c.machine.name };
   }
@@ -1713,6 +1738,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     refresh();
     if (active === id || stay) layout();
     else select(id);
+    onPaired(id);
     return { ok: true, id, name: c.machine.name, note: why };
   }
 
@@ -1817,14 +1843,19 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       {
         label: `Remove ${m.name} from this window…`,
         click: () =>
-          void confirm({ title: `Remove ${m.name}?`, detail: `This window stops driving ${m.name}, and forgets its sign-in here. Filament on ${m.name} keeps this device listed until it is revoked there (Settings › Remote access).`, yes: "Remove" }).then((yes) => {
+          void confirm({ title: `Remove ${m.name}?`, detail: `This window stops driving ${m.name}, and forgets its sign-in here. Filament on ${m.name} keeps this device listed until it is revoked there (Settings › Remote access). This Filament's agents work there no more.`, yes: "Remove" }).then((yes) => {
             if (!yes || gone) return;
+            // Read before the machine goes: its agents' device is revoked with the sign-in cleared below.
+            const agentsGone = Promise.resolve(letAgentsGo(id)).catch((/** @type {any} */ e) => log(`rail: machine ${id}'s agents' access stays (${e?.message || e})`));
             keep.remove(id);
             log(`rail: machine ${id} removed`);
             // Its view and windows closed first, then what they kept cleared: no page of it left to write again.
             refresh();
-            void Promise.resolve(sessionOf(m.partition).clearStorageData?.()).catch(() => {});
-            armed.delete(m.partition);
+            void agentsGone.then(() => {
+              if (machineOf(id)) return;
+              armed.delete(m.partition);
+              return sessionOf(m.partition).clearStorageData?.();
+            }).catch(() => {});
           }),
       },
     ]);

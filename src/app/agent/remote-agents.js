@@ -10,7 +10,7 @@
 // keys or house key goes there, and that machine fences what the device may do (http/admin/remote.js AGENT_ROUTES).
 import { removeTree } from "../../files/remove-tree.js";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
@@ -23,6 +23,7 @@ import { CliError, EXIT } from "../../services/machines/client.js";
 import { WIRE_KEPT_MS } from "../../services/machines/remotes.js";
 import { clip, headBytes } from "../../core/text.js";
 import { addressWords, inNotice, unnoticed } from "../../core/notices.js";
+import { replaceFileSync } from "../../files/replace-file.js";
 
 /** How long a machine has to say who it is before it counts as not answering: a launch is refused, a list says so. */
 export const ANSWER_MS = 5000;
@@ -420,7 +421,7 @@ export function sendsKept(file) {
       try {
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(`${file}.tmp`, JSON.stringify(kept, null, 1), { mode: 0o600, flush: true });
-        renameSync(`${file}.tmp`, file);
+        replaceFileSync(`${file}.tmp`, file);
       } catch {}
     },
   };
@@ -693,6 +694,8 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
             let t = null;
             let tries = 0;
             let moves = 0;
+            // The furthest any try brought it: one that goes past it is no failure in a row.
+            let most = 0;
             for (;;) {
               if (stop.aborted) throw stopped();
               try {
@@ -709,6 +712,10 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
                   const { bytesRead } = await fh.read(buf, 0, buf.length, tr.have);
                   const part = await c.post(`/transfers/${encodeURIComponent(tr.id)}/part`, { offset: tr.have, data: buf.subarray(0, bytesRead).toString("base64") }, { timeoutMs: 120_000, signal: stop });
                   tr.have = Number(part?.have);
+                  if (tr.have > most) {
+                    most = tr.have;
+                    tries = 0;
+                  }
                 }
                 const done = await c.post(`/transfers/${encodeURIComponent(tr.id)}/commit`, {}, { timeoutMs: COMMIT_MS, signal: stop });
                 return { ...out, commit: String(done?.commit || b.commit) };

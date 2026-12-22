@@ -437,6 +437,11 @@ export function createMachineBrowsers({ machines, cookieOf, keep, pagesFor, pick
   return {
     sync,
     rowOf,
+    /** A machine paired again: a link refused under its sign-in from before dials anew. @param {string} id */
+    paired(id) {
+      if (held.get(String(id))?.refused) end(String(id));
+      sync();
+    },
     /**
      * A machine let use this app's browser, or not — kept, then the link made or let go; → its row after. Switched on
      * again, a link that was refused dials anew. @param {string} id @param {boolean} on @returns {BrowserRow}

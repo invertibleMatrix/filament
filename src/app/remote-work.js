@@ -10,11 +10,12 @@
 // (adapters/git/worktree.js `applyTaskWork`): a file the person left as it was takes its version, one both changed is
 // merged three ways, and one that cannot come through stops the whole apply with choices — nothing written.
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { git, repoOf } from "../adapters/git/snapshot.js";
 import { applyTaskWork, notApplied, previewApply } from "../adapters/git/worktree.js";
 import { BIND_MS } from "../services/transfers.js";
+import { replaceFileSync } from "../files/replace-file.js";
 
 /** Where a record's commits are held in the folder's repository, against git's pruning: `<id>/copy`, `/back`, `/applied`. */
 export const WORK_REF_PREFIX = "refs/filament/work/";
@@ -57,6 +58,8 @@ export const PLACED_MS = BIND_MS;
 
 /** The most files an ask names, or a look at what waits: the rest are counted. */
 export const SAID_MAX = 200;
+/** The longest a look at what a copy changed runs. */
+const LOOK_MOST_MS = 30 * 60_000;
 
 /** An error with the status a route answers it by. @param {number} status @param {string} words @param {Record<string, unknown>} [more] */
 const refused = (status, words, more = {}) => Object.assign(new Error(words), { status, ...more });
@@ -96,7 +99,7 @@ export function createRemoteWork({ dataDir, remote, sets, may = () => "", inRepo
     try {
       mkdirSync(dirname(f), { recursive: true });
       writeFileSync(`${f}.tmp`, JSON.stringify(what), { mode: 0o600, flush: true });
-      renameSync(`${f}.tmp`, f);
+      replaceFileSync(`${f}.tmp`, f);
     } catch (/** @type {any} */ e) {
       log("warn", `[remote-work] could not keep ${f}: ${e?.message || e}`);
     }
@@ -113,6 +116,19 @@ export function createRemoteWork({ dataDir, remote, sets, may = () => "", inRepo
     turns.set(id, run);
     return run.finally(() => turns.get(id) === run && turns.delete(id));
   };
+  /**
+   * The looks under way (`check`), by record: a large copy over a slow link takes longer than an asker waits, so the look
+   * runs on to its end and the next ask joins it. @type {Map<string, Promise<any>>}
+   */
+  const looks = new Map();
+  /** A look as one asker waits on it: hung up, the wait alone ends. @template T @param {Promise<T>} p @param {AbortSignal | null} signal @returns {Promise<T>} */
+  const whileAsked = (p, signal) =>
+    new Promise((resolve, reject) => {
+      const off = () => reject(refused(408, "the look goes on, but this ask for it hung up"));
+      if (signal?.aborted) off();
+      signal?.addEventListener("abort", off, { once: true });
+      p.then(resolve, reject).finally(() => signal?.removeEventListener("abort", off));
+    });
   /** @template T @param {string} repo @param {() => Promise<T>} fn @returns {Promise<T>} */
   const writeIn = (repo, fn) => (inRepo ? inRepo(repo, fn) : inTurn(`repo:${repoKey(repo)}`, fn));
   /** An ask's id: what it asked of which repository and machine. @param {unknown[]} what */
@@ -400,9 +416,10 @@ export function createRemoteWork({ dataDir, remote, sets, may = () => "", inRepo
      * @returns {Promise<{ work: RemoteWork, unchanged: boolean, files: WorkFile[], count: number, came: { path: string, how: string }[], conflicts: import("../adapters/git/worktree.js").ApplyConflict[], yours: import("../adapters/git/worktree.js").SeenYours, at: string, left: { path: string, why: string }[], leftMore?: number }>}
      */
     check(id, { seen = 0, signal = null } = {}) {
-      return inTurn(String(id), async () => {
+      const key = String(id);
+      const look = looks.get(key) ?? inTurn(key, async () => {
         const w = find(id);
-        const got = await capture(w, signal);
+        const got = await capture(w, AbortSignal.timeout(LOOK_MOST_MS));
         const from = w.applied || w.base;
         const p = got.commit === from ? null : await preview(w, from, got.commit);
         w.checkedAt = now();
@@ -414,6 +431,11 @@ export function createRemoteWork({ dataDir, remote, sets, may = () => "", inRepo
         save();
         return { work: said(w), unchanged: !w.waiting, files: (p?.files ?? []).slice(0, SAID_MAX).map(fileOf), count: p?.files.length ?? 0, came: (p?.came ?? []).slice(0, SAID_MAX), conflicts: p?.conflicts ?? [], yours: p?.yours ?? {}, at: got.commit, left: got.left, ...(got.leftMore ? { leftMore: got.leftMore } : {}) };
       });
+      if (!looks.has(key)) {
+        looks.set(key, look);
+        void look.catch(() => {}).then(() => looks.delete(key));
+      }
+      return whileAsked(look, signal);
     },
     /**
      * A record forgotten here, its commits' refs with it, once a bring back under way has ended; its copy there is that

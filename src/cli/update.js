@@ -30,7 +30,7 @@ import { STORE_FILES, STORE_FILES_BEFORE, asidesOf, setAside, setAsideIn, unread
 import { toDisk } from "../services/on-disk.js";
 import { fetchInstaller, fetchTested, isNewer, lookForUpdate, serverAsset, serverTarball } from "../services/updates.js";
 import { CliError, EXIT, clientAt, connect, whereFilament } from "./client.js";
-import { processRuns, takeStartLock } from "./listening.js";
+import { holderRuns, processRuns, takeStartLock } from "./listening.js";
 import { ownerHeaders } from "../services/owner.js";
 import { UNIT, mainPid, onMac, onPath, onWindows, runTool, serviceNow, serviceSupervisor, tools, underSystemd, upWords } from "./service.js";
 import { pause } from "./flows.js";
@@ -1086,11 +1086,14 @@ export function createSelfUpdate({ dataDir, supervisor, root = () => here.root, 
   const running = async () => {
     if (windows) {
       if (read("code") !== null) return false;
-      let pid = 0;
+      /** @type {any} */
+      let started = null;
       try {
-        pid = Number(JSON.parse(read("started") || "null")?.pid) || 0;
+        started = JSON.parse(read("started") || "null");
       } catch {}
-      return pid > 0 && processRuns(pid);
+      const pid = Number(started?.pid) || 0;
+      // Cut short by a restart of the computer, its process id may be another program's now.
+      return pid > 0 && (await holderRuns(pid, { startedAt: Number(started.at) }));
     }
     return /^(active|activating|reloading)$/.test((await run("systemctl", ["--user", "is-active", UPDATE_UNIT])).out.trim());
   };

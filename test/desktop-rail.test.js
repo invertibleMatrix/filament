@@ -5,6 +5,7 @@
 // pieces — views made, shown, moved, closed, its keys, its looks, its popover.
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
+import { until } from "./helpers/wait.js";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -297,12 +298,12 @@ function fakeContents() {
  * @param {{ kept?: any[], answers?: Record<string, any>, zoom?: number, inserts?: string[], check?: any, keep?: any, claim?: () => Promise<any>,
  *   menu?: (rows: any[]) => void, confirm?: (q: any) => Promise<boolean>, ownId?: () => string | null, peers?: () => Promise<any>,
  *   waiting?: (id: string) => number, busy?: (id: string) => boolean, platform?: string, browserOf?: (id: string) => any, onGuest?: (g: any) => void, updateHere?: () => void, updateFailed?: (detail: string) => void,
- *   appVersion?: string, updateThere?: any, linkAgents?: (id: string) => void, sshPair?: (alias: string, machine: any) => Promise<any>,
+ *   appVersion?: string, updateThere?: any, linkAgents?: (id: string) => void, letAgentsGo?: (id: string) => Promise<unknown>, sshPair?: (alias: string, machine: any) => Promise<any>,
  *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> }, menuWaitMs?: number }} [o]
  *   `sshPair`: a code made over SSH — none given, a test's ssh asks fail, never running ssh itself; `leftBar`: This
  *   computer's left bar, read as a machine's menu opens and moved by it
  */
-function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, updateHere, updateFailed, appVersion, updateThere, linkAgents, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); }, leftBar, menuWaitMs } = {}) {
+function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, updateHere, updateFailed, appVersion, updateThere, linkAgents, letAgentsGo, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); }, leftBar, menuWaitMs } = {}) {
   let list = [localMachine(ORIGIN), ...kept];
   /** @type {any[]} */
   const views = [];
@@ -434,7 +435,7 @@ function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ (
     ...(updateThere ? { updateThere } : {}),
     ...(leftBar ? { leftBar } : {}),
     ...(menuWaitMs ? { menuWaitMs } : {}),
-    linkAgents, sshPair,
+    linkAgents, letAgentsGo, sshPair,
   });
   const settle = async () => {
     for (let i = 0; i < 6; i++) await new Promise((res) => setImmediate(res));
@@ -2206,6 +2207,60 @@ describe("adding a machine", () => {
     assert.equal(closedFirst, true, "after its page closed: none left to write again");
     assert.ok(t.viewOf("persist:machine-m-box").webContents.closed);
     assert.equal(t.r.active(), LOCAL_ID);
+  });
+
+  test("a machine removed: its agents' access let go with the sign-in it needs, which is cleared after", async () => {
+    /** @type {any[]} */
+    let rows = [];
+    let done = () => {};
+    /** @type {string[]} */
+    const let_ = [];
+    const t = rig({
+      keep: { add: (m) => m, remove: () => true },
+      menu: (r) => void (rows = r),
+      confirm: async () => true,
+      letAgentsGo: (/** @type {string} */ id) => (let_.push(id), new Promise((r) => (done = () => r(undefined)))),
+    });
+    await t.settle();
+    t.r.select("m-box");
+    await t.settle();
+    t.r.machineMenu("m-box");
+    t.setList([localMachine(ORIGIN), MAC]);
+    rows.at(-1).click();
+    await t.settle();
+    assert.deepEqual(let_, ["m-box"]);
+    assert.equal(t.sessions["persist:machine-m-box"].cleared, 0);
+    done();
+    await t.settle();
+    assert.equal(t.sessions["persist:machine-m-box"].cleared, 1);
+  });
+
+  test("a machine's page whose process ends is loaded again where it was; one that keeps ending says so, and opens again once picked", async () => {
+    const t = rig({ answers: { "m-box": answered(BOX.routes[1]) } });
+    await t.settle();
+    t.r.select("m-box");
+    await t.settle();
+    const c = t.viewOf("persist:machine-m-box").webContents;
+    const own = c.loads.at(-1);
+    assert.match(own, /^https:.*\/ui\/harness\.html$/);
+    const crash = async () => {
+      const n = c.loads.length;
+      c.emit("render-process-gone", {}, { reason: "crashed", exitCode: 5 });
+      await until(() => c.loads.length > n, "a load after the crash");
+    };
+    await crash();
+    assert.ok(c.loads.at(-1).startsWith(own), c.loads.at(-1));
+    await crash();
+    assert.ok(c.loads.at(-1).startsWith(own), c.loads.at(-1));
+    await crash();
+    assert.match(decodeURIComponent(c.loads.at(-1)), /kept stopping/);
+    const n = c.loads.length;
+    await t.tick();
+    assert.equal(c.loads.length, n, "a look does not load it again");
+    t.r.select("local");
+    t.r.select("m-box");
+    await t.settle();
+    assert.equal(c.loads.at(-1), own);
   });
 
   // (fails before: yes — the owner's of 11-08: a machine could be removed, never only disconnected — its notifications kept coming)
