@@ -2427,7 +2427,7 @@ export class CursorSdkBridge extends TurnBridge {
             if (mine.stopped) throw new Error("the turn was stopped before the command started");
             /** @type {any} */
             const term = { output: "", exit: null };
-            const p = this.hands.runTerminal({ command, cwd }, term, { env: turn.toolsAt?.commandEnv ?? null });
+            const p = this.hands.runTerminal({ command, cwd }, term, { env: turn.toolsAt?.commandEnv ?? null, pasted: turn.toolsAt?.pasted !== false });
             mine.terms.add(term);
             const ms = Math.min(600000, Math.max(1000, Number(a.timeout) || 120000));
             let timedOut = false;

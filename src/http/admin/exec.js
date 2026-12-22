@@ -18,7 +18,7 @@ import { agentsDevice, drives } from "../guards.js";
 import { agentFolderRefusal } from "./remote.js";
 import { SHELL, startCommand } from "../../adapters/tools/shell.js";
 import { TIMED_OUT_CEILING_MS, safeEnv } from "../../adapters/tools/hands.js";
-import { personEnvFresh } from "../../adapters/tools/passed-env.js";
+import { pastedFor, personEnvFresh } from "../../adapters/tools/passed-env.js";
 import { readOnlyCommand } from "../../adapters/tools/read-only-commands.js";
 import { gate, permissionMode, ruled } from "../../app/agent/tools.js";
 import { FILAMENT_FOLDER_WORDS, filamentFolderNamed } from "../../app/agent-permits.js";
@@ -229,7 +229,7 @@ const byOf = (who) => (who?.kind === "device" ? String(who.device.name) : String
  * The environment an exec's command runs in: the bash hand's, without what was pasted for this machine's own commands
  * (passed-env.js) where another machine's agents' `device` runs it. @param {string | null} device
  */
-const envOf = (device) => safeEnv(device === null ? {} : { sealed: {} });
+const envOf = (device) => safeEnv(pastedFor(device === null));
 /** Whose commands count together against EXEC_LIVE_PER_CALLER: a device by its id, else the kind of caller. @param {any} who */
 const callerOf = (who) => (who?.kind === "device" ? `device ${who.device.id}` : String(who?.kind || "unknown"));
 

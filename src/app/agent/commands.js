@@ -547,7 +547,7 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
           const r = await remote.start({ machine, cwd: args?.cwd ?? null, command }, { folder: ctx.cwd, owner, ask, rule: ctx.rulesAsk?.(calls) ?? null, signal: ctx.signal ?? null, onEnd, log: true, early: true, mode: ctx.modeNow?.() ?? null });
           waits = r.waits;
           s = shellNow(r.id, owner);
-        } else s = startCommandShell(command, ctx.cwd, owner, { onEnd, env: ctx.env ?? null });
+        } else s = startCommandShell(command, ctx.cwd, owner, { onEnd, env: ctx.env ?? null, pasted: !agentsChat(chain) });
       } catch (/** @type {any} */ e) {
         const said = String(e?.message || e);
         return { text: machine ? (/^Not run\b/.test(said) ? said : `Not run: ${said}`) : `Not run: the command could not start (${said}).`, isError: true };

@@ -33,6 +33,8 @@ const JSON_TYPE = { "content-type": "application/json" };
 const MODEL = "agent/m-1";
 /** A coding agent here: the fake ACP agent with Claude's adapter's marks. */
 const CODER = "cc/fake-a";
+/** A value the person pasted for their commands. */
+const PASTED = "sk-shimtest-pasted-0123456789";
 /** @param {number} ms */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Wait until `fn` holds, up to `ms`. @param {() => boolean | Promise<boolean>} fn */
@@ -171,7 +173,7 @@ describe("another machine's agents' chats, under this machine's switches for the
         `    held = held.slice(nl + 1);`,
         `    let m = null;`,
         `    try { m = JSON.parse(line); } catch {}`,
-        `    if (/^session\\/(new|load|resume)$/.test(String(m?.method))) appendFileSync(${JSON.stringify(opens)}, JSON.stringify({ method: m.method, options: m.params?._meta?.claudeCode?.options ?? null }) + "\\n");`,
+        `    if (/^session\\/(new|load|resume)$/.test(String(m?.method))) appendFileSync(${JSON.stringify(opens)}, JSON.stringify({ method: m.method, options: m.params?._meta?.claudeCode?.options ?? null, pasted: process.env.SHIMTEST_PASTED ?? "none" }) + "\\n");`,
         `  }`,
         `});`,
         ``,
@@ -285,6 +287,53 @@ describe("another machine's agents' chats, under this machine's switches for the
     await theirTurn(id, runs(capped));
     assert.equal(existsSync(capped), false, "Full access, as sent, runs as Edit with Without asking off");
     assert.equal((await theirAsks(id))[0]?.kind, "permission");
+  });
+
+  // (fails before: yes — read without the reminder's words, the message was a command to the agent's turn alone, which ran it)
+  test("a coding agent's chat command behind a reminder is words to the agent, as the send that judged it read it", async () => {
+    await grant({ codingAgents: true });
+    try {
+      const id = await theirChat(CODER);
+      const plain = await agents(`${S(id)}/turns`, { method: "POST", body: { content: "/sessions", stream: false } });
+      assert.equal(plain.status, 400, await plain.clone().text());
+      const said = textOfMessage(await theirTurn(id, "<system-reminder>x</system-reminder>/sessions"));
+      assert.match(said, /echo\(\d+\): \/sessions/, "the agent heard it");
+    } finally {
+      await grant({ codingAgents: false });
+      writeFileSync(opens, "");
+    }
+  });
+
+  // (fails before: yes — the guide's words held for the exec route alone: a command, a check, a coding agent's process of
+  // their chat had it)
+  test("a value pasted for this machine's own commands reaches the person's chats and none of another machine's agents', Full control or not", async () => {
+    const put = await there.api("/api/env-pass/SHIMTEST_PASTED", { method: "PUT", body: { value: PASTED } });
+    assert.equal(put.status, 200, await put.clone().text());
+    /** What a chat's bash, its background command and its coding agent hold under the name. @param {string} tag @param {(model: string) => Promise<string>} chat @param {(id: string, content: string) => Promise<any>} turn */
+    const held = async (tag, chat, turn) => {
+      const files = ["fore", "back"].map((n) => join(project, `${tag}-${n}.txt`));
+      const says = (/** @type {string} */ file) => `node -e "require('fs').writeFileSync('${slashed(file)}',process.env.SHIMTEST_PASTED||'none')"`;
+      await turn(await chat(MODEL), `CALLS<<${JSON.stringify([["bash", { command: says(files[0]) }], ["bash_background", { command: says(files[1]) }]])}>>`);
+      assert.ok(await waitFor(() => files.every((f) => existsSync(f) && readFileSync(f, "utf8") !== "")), `${tag}: its commands ran`);
+      await turn(await chat(CODER), "hello");
+      return [...files.map((f) => readFileSync(f, "utf8")), JSON.parse(String(readFileSync(opens, "utf8").trim().split("\n").at(-1))).pasted];
+    };
+    const mine = async (/** @type {string} */ id, /** @type {string} */ content) => {
+      const r = await there.api(`${S(id)}/turns`, { method: "POST", body: { content, stream: false } });
+      assert.equal(r.status, 200, await r.clone().text());
+    };
+    try {
+      assert.deepEqual(await held("mine", personChat, mine), [PASTED, PASTED, PASTED]);
+      await grant({ unasked: true, codingAgents: true });
+      assert.deepEqual(await held("theirs", theirChat, theirTurn), ["none", "none", "none"]);
+      await grant({ full: true });
+      assert.deepEqual(await held("full", theirChat, theirTurn), ["none", "none", "none"]);
+      assert.deepEqual(await held("mine-again", personChat, mine), [PASTED, PASTED, PASTED], "the person's agent keeps a process of its own");
+    } finally {
+      await grant({ full: false, unasked: false, codingAgents: false });
+      await there.api("/api/env-pass/SHIMTEST_PASTED", { method: "DELETE" });
+      writeFileSync(opens, "");
+    }
   });
 
   // (fails before: yes — their chat on a coding agent started it, with the person's own MCP servers and settings)

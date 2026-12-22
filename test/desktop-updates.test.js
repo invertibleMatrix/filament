@@ -107,6 +107,33 @@ test("a paired desk updates the Mac app through its own updater and waits for id
   }
 });
 
+// (fails before: yes — any other download there refused the desk's: "A Filament update is already in progress.")
+test("a desk update takes the place of an older download there; a newer one there is named", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-desk-older-"));
+  const exe = "Filament-0.8.5-setup-x64.exe";
+  const older = github({ tag: "v0.8.5", assets: [exe, "latest.yml"], yml: yml(exe, sha(EXE)).replace("0.9.0", "0.8.5") });
+  let release = older;
+  let restarts = 0;
+  const updater = createUpdater({
+    current: "0.8.1", repo: { owner: "o", repo: "r" }, dir, fetchImpl: (/** @type {any} */ url) => release.fetchImpl(url),
+    restartWhenIdle: async () => { restarts++; return true; }, retryMs: 1,
+  });
+  try {
+    await updater.look(true);
+    await updater.fetch();
+    assert.equal(updater.ready?.version, "0.8.5");
+    const refused = updater.desk("0.8.4");
+    assert.deepEqual([refused.status, refused.body.error], [409, "Filament 0.8.5 is downloaded there already: update to that one."]);
+    release = github();
+    assert.equal(updater.desk("0.9.0").status, 202);
+    await until(() => !updater.desk().body.running, "the newer update");
+    assert.deepEqual([updater.desk().body.last.code, updater.desk().body.last.words, updater.ready?.version, restarts], [0, "", "0.9.0", 1]);
+  } finally {
+    updater.stop();
+    removeTreeSync(dir);
+  }
+});
+
 test("a desk update never restarts on a failed checksum, another release, or a store build", async () => {
   const dir = mkdtempSync(join(tmpdir(), "filament-desk-bad-"));
   let restarts = 0;

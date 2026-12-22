@@ -595,7 +595,7 @@ test("Grok Build's own tools are judged as the loop's own call each is: a listin
   const map = (/** @type {any} */ tc, platform = "win32") => loopCalls(tc, "grok-build", platform);
   assert.deepEqual(map(GROK_OWN.list), [{ name: "glob", input: { pattern: "*", path: "C:/w" } }]);
   assert.deepEqual(map(GROK_OWN.read), [{ name: "read", input: { path: "C:/w/a.txt" } }]);
-  assert.deepEqual(map(GROK_OWN.grep), [{ name: "grep", input: { pattern: "hello", path: "C:/w" } }]);
+  assert.deepEqual(map(GROK_OWN.grep), [{ name: "grep", input: { pattern: "hello", path: "C:/w" }, walks: true }]);
   assert.deepEqual(map(GROK_OWN.web), [{ name: "web_search", input: { query: "grok build" } }]);
   assert.deepEqual(map(GROK_OWN.monitor), [{ name: "powershell", input: { command: "echo hi" } }]);
   assert.deepEqual(map(GROK_OWN.monitor, "linux"), [{ name: "bash", input: { command: "echo hi" } }]);

@@ -157,6 +157,7 @@ import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
  * @property {boolean} [unattended]  a harness session's turn nobody is at the page for (Filament's replay of it in a
  *   copy): a request its mode asks about is refused at once (HarnessV4_Overnight_Plan OV-D34)
  * @property {import("../core/wire/flatten.js").PersonBlocks | null} [personBlocks]  the person's words in a mixed message
+ * @property {string} [commandText]  the person's words as the session took them, where a command of the agent's is read
  * @property {AgentDelivery} [agentDelivery]
  * @property {import("../core/turn-by.js").TurnBy | null} [by]  a harness session's turn: who began it, where it is not
  *   the person (core/turn-by.js)
@@ -505,6 +506,7 @@ export function createAcpTurn(deps) {
     agentDelivery,
     handover = null,
     session = false,
+    commandText = undefined,
     ownCycle = null,
     phase = null,
     named = null,
@@ -2000,6 +2002,8 @@ export function createAcpTurn(deps) {
       // `theirsOff`), and Claude Code with none of the person's settings nor its own tools that reach past the folder
       // (acp/toolset.js).
       ...(fenced ? { agentsChat: true } : {}),
+      // Under Full control too: what was pasted for this machine's own commands (tools/passed-env.js `pastedFor`).
+      ...(theirs ? { pasted: false } : {}),
       // The chat's instruction files off (`loadOn` above): its session opens reading none of its own where its program can
       // (Claude Code's variable, acp/toolset.js). An agent that takes them in only as it starts or compacts its thread
       // (Codex's project docs, codex/bridge.js) follows the switch as it stands now: its next compaction goes without them.
@@ -6271,8 +6275,8 @@ export function createAcpTurn(deps) {
     ).trim();
     // They are a harness session's alone: an outside client's `/status` or `/sessions` goes to its agent as typed. A
     // turn of the agent's own is no client's request: never a command, housekeeping, or a word to the agent; nor is a
-    // sub-agent's brief, whatever it opens with.
-    const cmd = !session || toolResults.length || ownCycle || host || ownCall ? null : parseAgentCommand(lastUserText);
+    // sub-agent's brief, whatever it opens with. Read in the person's own words (`commandText`), as the send was judged.
+    const cmd = !session || toolResults.length || ownCycle || host || ownCall ? null : parseAgentCommand(commandText ?? lastUserText);
     /** @type {string | null} */
     let localReply = null;
     /** @type {string | null} */

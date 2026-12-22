@@ -204,7 +204,7 @@ const ASK_IDS = new WeakMap();
  *   callOf?: (name: string) => Promise<{ id: string, round: number } | null>, callIsOwn?: (name: string) => Promise<boolean | null>,
  *   served?: (name: string, input: unknown) => void, ownEnded?: (name: string, input: any, refusal: string | null) => void,
  *   hookAnswer?:(event: string, payload: any, o?: HookHold) => Promise<object>, askAnswer?: (payload: any, o?: HookHold) => Promise<{ text: string, why: string, how?: "vetoed" | "refused" } | null>,
- *   none?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[],
+ *   none?: boolean, pasted?: boolean, mcp?: readonly ChatServer[], dirs?: readonly string[],
  *   redact?: ((text: string) => string) | null, door?: string, cardOff?: () => import("../../core/tools-off.js").CardOff | null }} ToolsAt  `redact`: the chat's redaction as the turn read its settings
  *   at its start (k15), which Filament's answers fall back on where the settings cannot be read now. `door`: the chat's
  *   name at Filament's MCP door, which its servers are given under (http/mcp-connector.js): a server's question in the
@@ -369,7 +369,8 @@ export const WAKE_IMAGES = Symbol("wakeImages");
  * hand's own — Grok Build's (acp/grok-shell.js): Git Bash, cmd.exe, or `any` where it may be any of them or a
  * PowerShell —, which every guard reads its words as (tools/shell.js `callShell`); Filament's own word, from how it
  * started the agent, never the call's input, which an agent or a model writes.
- * @typedef {{ name: string, input: any, reads?: boolean, called?: string, shell?: "git-bash" | "cmd" | "any" }} LoopCall
+ * `walks`: the agent's own search that reads every file below its folder and shows the lines it finds.
+ * @typedef {{ name: string, input: any, reads?: boolean, called?: string, shell?: "git-bash" | "cmd" | "any", walks?: boolean }} LoopCall
  */
 /**
  * The session's switch's verdict on a request (AC3-2): run, refuse (`why`: what refused it, as the call's card says
@@ -940,7 +941,11 @@ export function loopCalls(tc, agent, platform = process.platform, own = null, se
   if (kind === "fetch")
     return typeof raw.query === "string" && typeof raw.url !== "string" ? [{ name: "web_search", input: { query: raw.query } }] : [{ name: "web_fetch", input: { url: String(raw.url ?? title) } }];
   if (kind === "read") return each("read");
-  if (kind === "search") return [{ name: tool === "Glob" ? "glob" : "grep", input: { pattern: String(raw.pattern ?? raw.query ?? title), ...(typeof raw.path === "string" && raw.path ? { path: raw.path } : {}) } }];
+  if (kind === "search") {
+    // Claude Code's Grep names files alone unless its input asks for their lines.
+    const lines = tool !== "Glob" && (raw.output_mode == null ? tool !== "Grep" : raw.output_mode === "content");
+    return [{ name: tool === "Glob" ? "glob" : "grep", input: { pattern: String(raw.pattern ?? raw.query ?? title), ...(typeof raw.path === "string" && raw.path ? { path: raw.path } : {}) }, ...(lines ? { walks: true } : {}) }];
+  }
   if (kind === "think" || tool === "EnterPlanMode") return [{ name: tool === "Agent" || tool === "Task" ? "agent" : "plan", input: {} }];
   return [{ name: `mcp__${agent}__${tool || kind || "tool"}`, input: raw }];
 }

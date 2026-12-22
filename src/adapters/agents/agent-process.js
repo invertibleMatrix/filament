@@ -15,7 +15,7 @@ import { START_FAILED } from "../tools/agent-job.js";
 import { RUNTIME } from "../../core/runtime.js";
 import { withoutOwnSwitch } from "../tools/own-programs.js";
 import { withEnv } from "../tools/shell.js";
-import { passedOf } from "../tools/passed-env.js";
+import { passedOf, pastedFor } from "../tools/passed-env.js";
 import { RUNS_CODE } from "../../core/app-secrets.js";
 import { KNOWN_AGENTS, agentTitle } from "../../core/catalogues.js";
 import { LINE_MAX, createLineReader, overFields } from "../../core/lines.js";
@@ -420,6 +420,7 @@ export function programVersion(command, args, env = {}, remove = [], ms = PROGRA
  * @property {string[]} [args]
  * @property {Record<string, unknown>} [env]
  * @property {unknown} [envRemove]
+ * @property {boolean} [pasted]  false: a process another machine's agents' chat runs on (passed-env.js `pastedFor`)
  * @property {string} [cwd]
  * @property {(level: string, msg: string) => void} [log]
  * @property {string} [name]  the protocol's name, in a timeout's words (`ACP`, `Codex`) and, lower-case, in the log's
@@ -431,14 +432,15 @@ export class RpcProcess extends EventEmitter {
   /** Initial `agentEnv` result cached between construction and first `start()`. @type {{ env: Record<string, string>, removed: string[] } | null} */
   #initialEnv = null;
   /** @param {RpcOptions} o */
-  constructor({ command, args = [], env, envRemove = [], cwd, log = () => {}, name = "agent", jsonrpc = true }) {
+  constructor({ command, args = [], env, envRemove = [], pasted = true, cwd, log = () => {}, name = "agent", jsonrpc = true }) {
     super();
     // Found as the environment it starts with finds it (`start`).
-    const built = agentEnv(env, envRemove);
+    const built = agentEnv(env, envRemove, { passed: passedOf(pastedFor(pasted)) });
     this.spec = resolveAgentCommand(command, args, built.env);
     this.#initialEnv = built;
     this.env = env || {};
     this.envRemove = envRemove || [];
+    this.pasted = pasted;
     /** Inherited variables withheld at start(), for the turn record. @type {string[]} */
     this.scrubbed = [];
     this.cwd = cwd;
@@ -495,7 +497,7 @@ export class RpcProcess extends EventEmitter {
   }
 
   start() {
-    const { env, removed } = this.#initialEnv || agentEnv(this.env, this.envRemove);
+    const { env, removed } = this.#initialEnv || agentEnv(this.env, this.envRemove, { passed: passedOf(pastedFor(this.pasted)) });
     this.#initialEnv = null;
     this.scrubbed = removed;
     const run = agentLaunch(this.spec, env);

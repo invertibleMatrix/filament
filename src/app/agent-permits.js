@@ -1202,10 +1202,12 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
   /** The mode the newest request was judged under; the turn began under the one in force at its start. */
   let seen = modeNow();
   /**
-   * What a call's read past the working folder and the folders added to it keeps, for the gate (tools.js `keptPastIn`):
-   * none for another machine's agents, whose reads keep to their folder. @param {LoopCall} c @param {string} root
+   * Why a call's read past the working folder and the folders added to it asks, for the gate (tools.js `keptPastIn`):
+   * none for another machine's agents, whose reads keep to their folder, nor under Full access.
+   * @param {import("./agent/prompt.js").PermissionMode} mode @param {LoopCall} c @param {string} root
    */
-  const pastOf = (c, root) => (agentsDevice ? null : (/** @type {any} */ input) => keptPastIn(c.name, input, root, reads));
+  const pastOf = (mode, c, root) =>
+    agentsDevice || (mode === "read-only" && readsAs ? readsAs() : mode) === "auto" ? null : (/** @type {any} */ input) => keptPastIn(c.name, input, root, reads, c.walks === true);
   /**
    * The gate's verdict on one call before the rules: the browser's own for Filament's browser tool (AT-D7), every other's
    * from `gate`. @param {import("./agent/prompt.js").PermissionMode} mode @param {LoopCall} c @param {string} root
@@ -1213,7 +1215,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
    */
   const gateOf = (mode, c, root, reads) => {
     if (c.name === BROWSER) return browserGate(mode, c.input, { page: String(c.input?.page || ""), allowed: (site) => !!browserAllowed?.(site) });
-    const g = gate(mode, c.name, c.input, learned && liftable(c) ? learned.allowed : null, kindOf(c), readerOf(c, reads), root, heldOf(root, c.shell), c.shell, pastOf(c, root));
+    const g = gate(mode, c.name, c.input, learned && liftable(c) ? learned.allowed : null, kindOf(c), readerOf(c, reads), root, heldOf(root, c.shell), c.shell, pastOf(mode, c, root));
     // A routine's run acts through the connections' tools the person switched it on with, read-only or not
     // (HarnessV4_SpacesPlugins_Plan A2c), as the loop's own does: the rules still judge it after.
     return g.verdict !== "run" && isMcpTool(c.name) && (acts?.has(c.name) || (!!c.called && acts?.has(c.called))) ? { verdict: /** @type {const} */ ("run") } : g;
@@ -1446,7 +1448,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
         const hit = ruleFor(rules, c.name, c.input, placeOf(c, root), c.called ?? null);
         if (hit?.verdict === "deny")
           return { verdict: "refuse", mode, notes, how: `the person said yes, but the rule ${describeRule(hit.rule)} refuses it now`, why: `the rule ${describeRule(hit.rule)}`, text: denialText(c.name, hit.rule, hit.subject, yes) };
-        const g = c.name === BROWSER ? gateOf(mode, c, root, reads) : gate(mode, c.name, c.input, null, kindOf(c), readerOf(c, reads), root, heldOf(root, c.shell), c.shell, pastOf(c, root));
+        const g = c.name === BROWSER ? gateOf(mode, c, root, reads) : gate(mode, c.name, c.input, null, kindOf(c), readerOf(c, reads), root, heldOf(root, c.shell), c.shell, pastOf(mode, c, root));
         if (g.verdict === "refuse") {
           const why = "why" in g && typeof g.why === "string" ? g.why : null;
           const text = c.name === BROWSER ? String(g.text || readOnlyRefusal(c.name, { why })).replace(/^Not run: /, `${yes} `) : readOnlyRefusal(c.name, { yes: true, why });

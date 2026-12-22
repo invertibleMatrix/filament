@@ -1225,7 +1225,7 @@ export class McpToolServer {
         } else {
           sink.via = "filament";
           await this.bridge.permitLocal(turn, ctx.upstream, "execute", command, { chat: ctx.chat === true });
-          const term = { output: "", exit: /** @type {{ exitCode: number | null, signal: string | null } | null} */ (null) }; const p = this.hands.runTerminal({ command, cwd }, term, { env: ctx.turn?.toolsAt?.commandEnv ?? null });
+          const term = { output: "", exit: /** @type {{ exitCode: number | null, signal: string | null } | null} */ (null) }; const p = this.hands.runTerminal({ command, cwd }, term, { env: ctx.turn?.toolsAt?.commandEnv ?? null, pasted: ctx.turn?.toolsAt?.pasted !== false });
           const ms = Math.min(600000, Math.max(1000, Number(args.timeout) || 120000)); let timedOut = false; let timer = /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined);
           // The timer must not outlive the command it guards: left running, every Bash call held a 120 s timer after
           // the command had already finished — one per call in production, and a two-minute wait for the process to

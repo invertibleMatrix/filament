@@ -69,6 +69,13 @@ export const sealedNow = () => {
   }
 };
 
+/**
+ * What a command or an agent's process takes of the values pasted: all of them, or none where another machine's
+ * agents run it (`pasted: false`) — theirs is this machine's own commands' alone.
+ * @param {boolean} [pasted] @returns {{ sealed?: Record<string, string> }}
+ */
+export const pastedFor = (pasted = true) => (pasted ? {} : { sealed: {} });
+
 /** How long the person's environment as read is taken for theirs before it is read again. */
 export const FRESH_MS = 5000;
 /** How long a program that reads it may take: past that it is stopped, and the read before it stands. */

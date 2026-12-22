@@ -829,6 +829,16 @@ function differ(args, at) {
   return kept ? no(kept) : YES;
 }
 
+/**
+ * Whether a file an operand names in a commit (`HEAD:.ssh/id_rsa`) is one another machine's agents read, judged as the
+ * file itself. @param {Word} w @param {Place} at @returns {Verdict}
+ */
+function committed(w, at) {
+  const file = /^[A-Za-z]:[\\/]/.test(w.text) ? "" : (/^:?[^:]*:(.*)$/s.exec(w.text)?.[1] ?? "");
+  const p = file ? place(file, at) : null;
+  return p && !p.ok ? p : YES;
+}
+
 /** sed's commands that only pick what it prints: print, the line's number, print unambiguously, delete, quit. */
 const SED_PRINTS = "p=ldqQ";
 /**
@@ -1387,8 +1397,12 @@ const PROGRAMS = {
     for (const w of p.operands) {
       const v = operand(w, there);
       if (!v.ok) return v;
+      const c = there.theirs ? committed(w, there) : YES;
+      if (!c.ok) return c;
     }
-    return YES;
+    // Of two places of which one lies outside the repository, git diff reads every file below them, as diff does.
+    const past = form === "diff" && there.past && p.operands.length ? walksPast("git diff", p.operands, there, null) : null;
+    return past ? no(past) : YES;
   },
   // echo prints its words; a word with a glob is still the shell reading a folder. Its options only shape the output,
   // so a name it expands into one does no harm.

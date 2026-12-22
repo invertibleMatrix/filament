@@ -46,6 +46,7 @@ import { sessionSaves, writeWhole } from "../whole-file.js";
 import { CodexProcess, codexProfile } from "./app-server.js";
 import { CODEX_LIFTS, CODEX_SCHEMA_BYTES, codexServers, serversFor } from "../chat-servers.js";
 import { PROBE_WAIT_MS, agentEnv } from "../agent-process.js";
+import { passedOf, pastedFor } from "../../tools/passed-env.js";
 import { createCodexReader, powershellCommand, readsOnly } from "./items.js";
 import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "./hooks.js";
 
@@ -252,6 +253,21 @@ function theirsOff(upstream, ownGiven) {
   }
   const named = doc.mcp_servers && typeof doc.mcp_servers === "object" && !Array.isArray(doc.mcp_servers) ? Object.keys(doc.mcp_servers) : [];
   return Object.fromEntries(named.filter((n) => !ownGiven || `mcp_servers.${n}` !== OWN_SERVER).map((n) => [`mcp_servers.${n}.enabled`, /** @type {false} */ (false)]));
+}
+/**
+ * The values pasted for this machine's own commands, taken out of the environment Codex gives the commands of a thread
+ * of another machine's agents' chat: its app-server, which every chat of the upstream shares, started with them. Each
+ * is what the name has without the paste, else blank.
+ * @param {any} upstream @returns {Record<string, string>}
+ */
+function pastedOff(upstream) {
+  const [launch, remove] = [agentLaunchEnv(upstream), upstream.acp?.envRemove];
+  const without = agentEnv(launch, remove, { passed: passedOf(pastedFor(false)) }).env;
+  return Object.fromEntries(
+    Object.entries(agentEnv(launch, remove).env)
+      .filter(([k, v]) => without[k] !== v)
+      .map(([k]) => [`shell_environment_policy.set.${k}`, without[k] ?? ""]),
+  );
 }
 /**
  * What is said to point a provider built into Codex at another address: a variable it starts with, and a key at the
@@ -2728,7 +2744,7 @@ export class CodexBridge extends TurnBridge {
     // the door known by Filament's places, a turn given no address of Filament's too, else by the turn's own.
     const doorAsk = addsNothingAt(upstream, filamentsDoor(this.ownPlaces, mcpBase));
     const docsOff = turn.toolsAt?.instructionsOffNext === true;
-    const own = { ...codexServers(chat.servers), ...(fenced ? theirsOff(upstream, !!mcpToken) : {}), ...(sideLine ? { model_auto_compact_token_limit: sideLine } : {}), ...(context ? CODEX_BESIDE_GOES : {}), ...(docsOff ? CODEX_DOCS_OFF : {}), ...holdConfig, ...doorAsk.asks };
+    const own = { ...codexServers(chat.servers), ...(fenced ? theirsOff(upstream, !!mcpToken) : {}), ...(turn.toolsAt?.pasted === false ? pastedOff(upstream) : {}), ...(sideLine ? { model_auto_compact_token_limit: sideLine } : {}), ...(context ? CODEX_BESIDE_GOES : {}), ...(docsOff ? CODEX_DOCS_OFF : {}), ...holdConfig, ...doorAsk.asks };
     const openWith = () => {
       if (!mcpToken) return Object.keys(own).length ? { ...settings, config: own } : settings;
       this.pendingMcp.set(mcpToken, { cwd, upstream: { id: upstream.id, name: upstream.name || upstream.id, acp }, chain: turn.toolsAt?.chain ?? null, results: turn.toolsAt?.door ? String(turn.toolsAt.door) : null, graph: graphWanted, report: reportWanted, launch: !!launchWanted, held: ownHeld, visuals: visualsWanted, artifacts: artifactsWanted, thread: threadWanted, flow: flowWanted, browser: browserWanted, skills: skillsWanted, ...(turn.toolsAt?.leftOut ? { leftOut: true } : {}), confined: turn.toolsAt?.confined === true, ...(turn.toolsAt?.by ? { by: turn.toolsAt.by } : {}), ...(turn.toolsAt?.space === false ? { space: false } : {}), shape, door, at: Date.now() });

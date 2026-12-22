@@ -17,6 +17,7 @@ import { SHELL } from "../src/adapters/tools/shell.js";
 import { runHand, safeEnv } from "../src/adapters/tools/hands.js";
 import { createAgentPermits } from "../src/app/agent-permits.js";
 import { gate, keptPastIn } from "../src/app/agent/tools.js";
+import { loopCalls } from "../src/adapters/agents/turn-bridge.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
 const fw = (/** @type {string} */ p) => p.replaceAll("\\", "/");
@@ -217,4 +218,44 @@ test("a read, a search or a listing of what is kept past the folder: asked in Ed
   const mine = createAgentPermits({ rules: [], modeNow: () => "edit", learned: null });
   assert.equal(mine.judge([{ name: "read", input: { path: key } }], proj).verdict, "ask");
   assert.equal(mine.judge([{ name: "read", input: { path: join(away, "notes.txt") } }], proj).verdict, "run");
+});
+
+// (fails before: yes — git diff of two folders past the repository read every file in them, a key among them, unasked;
+// and a key git keeps in a commit was read by its name there)
+test("git diff of a folder past the repository reads no key short of Full access, and another machine's agents name none in a commit", () => {
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), "filament-read-repo-")));
+  try {
+    mkdirSync(join(repo, ".git"));
+    writeFileSync(join(repo, ".git", "HEAD"), "ref: refs/heads/main\n");
+    const cmd = (/** @type {string} */ c, /** @type {any} */ o) => readOnlyCommand(c, { root: repo, shell: SHELL, env: safeEnv(), ...o });
+    const mine = { anywhere: true, past: true };
+    const folders = cmd(`git diff ${fw(join(away, "lib"))} ${fw(top)}`, mine);
+    assert.equal(folders.ok, false);
+    assert.match(String(/** @type {any} */ (folders).why), /^git diff reads every file below its folder, and .* only in Full access or with the person's yes/);
+    assert.deepEqual(cmd(`git diff ${fw(join(away, "lib"))} ${fw(top)}`, { anywhere: true }), { ok: true }, "in Full access");
+    for (const c of ["git diff", "git diff HEAD~1 -- src", `git diff ${fw(join(away, "lib"))} ${fw(join(away, "notes.txt"))}`, "git show HEAD:.ssh/id_rsa"]) assert.deepEqual(cmd(c, mine), { ok: true }, c);
+    for (const c of ["git show HEAD:.ssh/id_rsa", "git show :0:.ssh/id_rsa", "git cat-file -p HEAD:.aws/credentials", "git diff HEAD:.ssh/config HEAD~1:.ssh/config"]) {
+      const v = cmd(c, { agentsDevice: true });
+      assert.equal(v.ok, false, c);
+      assert.match(String(/** @type {any} */ (v).why), /credentials folder/, c);
+    }
+    for (const c of ["git show HEAD:src/a.js", "git cat-file -p HEAD:src/a.js", "git diff HEAD~1 HEAD", "git log -p -3"]) assert.deepEqual(cmd(c, { agentsDevice: true }), { ok: true }, c);
+  } finally {
+    removeTreeSync(repo);
+  }
+});
+
+// (fails before: yes — Claude Code's own Grep over a folder above a key ran unasked in Edit: only the folder's own name
+// was judged, as if the search left the key out)
+test("a coding agent's own search that prints what it finds asks where a key lies below its folder; one that names files alone, or in Full access, runs", () => {
+  const search = (/** @type {any} */ input, tool = "Grep") => /** @type {any[]} */ (loopCalls({ kind: "search", _meta: { claudeCode: { toolName: tool } }, rawInput: { pattern: "kfind", ...input } }, "claude-code"));
+  const judged = (/** @type {string} */ mode, /** @type {any[]} */ calls) => createAgentPermits({ rules: [], modeNow: () => /** @type {any} */ (mode), learned: null }).judge(calls, proj);
+  const asks = judged("edit", search({ path: top, output_mode: "content" }));
+  assert.equal(asks.verdict, "ask", JSON.stringify(asks));
+  assert.match(String(/** @type {any} */ (asks).question ?? JSON.stringify(asks)), / holds .*, in .* only in Full access or with the person's yes/);
+  assert.equal(judged("read-only", search({ path: top, output_mode: "content" })).verdict, "refuse");
+  assert.equal(judged("auto", search({ path: top, output_mode: "content" })).verdict, "run");
+  for (const input of [{ path: top }, { path: top, output_mode: "count" }, { path: join(away, "lib"), output_mode: "content" }, { output_mode: "content" }])
+    assert.equal(judged("edit", search(input)).verdict, "run", JSON.stringify(input));
+  assert.equal(judged("edit", search({ path: top }, "Glob")).verdict, "run");
 });

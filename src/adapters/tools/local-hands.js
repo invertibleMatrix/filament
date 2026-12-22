@@ -9,6 +9,7 @@ import { parse, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { SHELL, cmdLine, startCommand, terminalSpawn, withEnv } from "./shell.js";
 import { runHand, safeEnv } from "./hands.js";
+import { pastedFor } from "./passed-env.js";
 import { inFileTurn } from "./file-turn.js";
 import { removeInside, writeInside } from "./fs-fence.js";
 import { killTree } from "./kill-tree.js";
@@ -103,14 +104,15 @@ export class LocalHands {
   // chose, so it gets none of the keys and tokens Filament was started with, and the chat's switch reads it with that
   // same environment. The agent's own variables come over it, and replace their namesakes in any case (`withEnv`): on
   // Windows `PATH` and `Path` are one name. Filament's own for the command (`given`: a worker's worktree and the
-  // developer's folder, for one in its own worktree) come last, apart from what the agent sent.
+  // developer's folder, for one in its own worktree) come last, apart from what the agent sent. `pasted`: false in a
+  // chat of another machine's agents (passed-env.js `pastedFor`).
   /** @returns {Promise<void>} */
-  runTerminal({ command, args = [], env = [], cwd = null, outputByteLimit = null }, term, { env: given = null } = /** @type {{ env?: Record<string, string> | null }} */ ({})) {
+  runTerminal({ command, args = [], env = [], cwd = null, outputByteLimit = null }, term, { env: given = null, pasted = true } = /** @type {{ env?: Record<string, string> | null, pasted?: boolean }} */ ({})) {
     const line = String(command ?? "");
     const argv = (Array.isArray(args) ? args : []).map(String);
     const limit = Number(outputByteLimit) > 0 ? Number(outputByteLimit) : 1_000_000;
     const vars = Object.fromEntries((Array.isArray(env) ? env : []).filter((e) => e?.name).map((e) => [e.name, String(e.value ?? "")]));
-    const envObj = withEnv(withEnv(safeEnv(), vars), given);
+    const envObj = withEnv(withEnv(safeEnv(pastedFor(pasted)), vars), given);
     /** @type {import("node:child_process").ChildProcessByStdio<null, import("node:stream").Readable, import("node:stream").Readable>} */
     let child;
     try {

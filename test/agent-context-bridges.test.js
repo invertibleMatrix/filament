@@ -34,6 +34,7 @@ import { ADDED_GONE, ADDED_WORDS } from "../src/core/added-folders.js";
 import { READ_ONLY_LIFTED_WORDS, READ_ONLY_TEXT } from "../src/core/mode-words.js";
 import { goalBlockText, newGoal, rewriteGoal } from "../src/services/memory/goal.js";
 import { NODE } from "./helpers/runtime.js";
+import { envPassFrom, sealedFrom } from "../src/adapters/tools/passed-env.js";
 
 const quiet = () => {};
 const MCP_BASE = "http://127.0.0.1:9";
@@ -1650,6 +1651,24 @@ describe("Codex (AC4-1, AC4-2, AC4-4, AC4-5)", () => {
     const bare = upstream("cx-feature-bare");
     await bridge.run({ upstream: bare, modelId: "gpt-6-astra", format: "anthropic", body: { model: "m", max_tokens: 100, messages: [{ role: "user", content: "hello" }] }, conversationId: "bare", onEvent: () => {} });
     assert.ok(!("features.retain_client_developer_messages" in (heard(bare.id, "thread/start")[0].params.config || {})));
+  });
+
+  // (fails before: yes — the app-server, which every chat of the account shares, started with the pasted values, and a
+  // thread of another machine's agents ran its commands with them)
+  test("Codex: a thread of another machine's agents runs its commands without the values pasted for this machine's own; the person's says nothing of them", async () => {
+    const up = upstream("cx-pasted");
+    const stop = [envPassFrom(() => ["SHIMTEST_PASTED", "SHIMTEST_OPEN"]), sealedFrom(() => ({ SHIMTEST_PASTED: "sk-shimtest-pasted-0123456789" }))];
+    try {
+      const opened = async (/** @type {string} */ chat, /** @type {any} */ toolsAt) => {
+        await bridge.run({ upstream: up, modelId: "gpt-6-astra", format: "anthropic", body: { model: "m", max_tokens: 100, messages: [{ role: "user", content: "hello" }] }, conversationId: chat, onEvent: () => {}, mcpBase: MCP_BASE, toolsAt: { chain: chat, turn: "t", graph: false, ...toolsAt } });
+        const config = heard(up.id, "thread/start").at(-1).params.config || {};
+        return Object.fromEntries(Object.entries(config).filter(([k]) => k.startsWith("shell_environment_policy")));
+      };
+      assert.deepEqual(await opened("mine", {}), {});
+      assert.deepEqual(await opened("theirs", { pasted: false }), { "shell_environment_policy.set.SHIMTEST_PASTED": "" });
+    } finally {
+      for (const fn of stop) fn();
+    }
   });
 
   test("Codex carries the edited Goal intact across compaction", async () => {

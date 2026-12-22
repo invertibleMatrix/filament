@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { HAND_TOOLS, isHandTool, isCommandHand, editsIn } from "../../adapters/tools/hands.js";
-import { PAST_KEPT_WORDS, keptPast, keptWords } from "../../adapters/tools/fs-fence.js";
+import { PAST_KEPT_WORDS, keptPast, keptWords, walksIntoPast } from "../../adapters/tools/fs-fence.js";
 import { callShell } from "../../adapters/tools/shell.js";
 import { WEB_FETCH_TOOL, WEB_SEARCH_TOOL, isWebTool } from "../../adapters/tools/web-hands.js";
 import { isMcpTool } from "../../adapters/tools/mcp-client.js";
@@ -933,14 +933,21 @@ export const outsideRoot = (input, root = "") => {
 export const FOREGROUND_SHELLS = new Set(["bash", "powershell"]);
 
 /**
- * What a read, a search or a listing names past the working folder and the folders added to it (`reads`) that a read
- * past them keeps short of Full access (fs-fence.js `keptPast`), for `gate`'s `kept`; "" for none, and for a call that
- * names no path, which works in its folder. Its path as the call says it, from `root`.
- * @param {string} name @param {any} input @param {string} root @param {readonly string[]} reads
+ * Why a read, a search or a listing past the working folder and the folders added to it (`reads`) needs the person's
+ * yes short of Full access (fs-fence.js `keptPast`), for `gate`'s `kept`; "" where it needs none, and for a call that
+ * names no path, which works in its folder. Its path as the call says it, from `root`. `walks`: a search that reads
+ * every file below its folder, the kept ones among them (fs-fence.js `walksIntoPast`) — Filament's own leaves them out.
+ * @param {string} name @param {any} input @param {string} root @param {readonly string[]} reads @param {boolean} [walks]
  */
-export const keptPastIn = (name, input, root, reads) => {
+export const keptPastIn = (name, input, root, reads, walks = false) => {
   const p = input?.path;
-  return (name === "read" || name === "grep" || name === "glob") && typeof p === "string" && p && root ? keptPast(resolve(root, p), [root, ...reads]) : "";
+  if (!(name === "read" || name === "grep" || name === "glob") || typeof p !== "string" || !p || !root) return "";
+  const [abs, bases] = [resolve(root, p), [root, ...reads]];
+  const own = keptPast(abs, bases);
+  if (own) return `${p} is in ${keptWords(own)}, ${PAST_KEPT_WORDS}`;
+  const held = walks ? walksIntoPast(abs, bases) : null;
+  if (held === "many") return `${p} holds too many folders to look through here for a key or a secret's file, ${PAST_KEPT_WORDS}`;
+  return held ? `${p} holds ${held.at}, in ${keptWords(held.kept)}, ${PAST_KEPT_WORDS}` : "";
 };
 
 /**
@@ -980,7 +987,7 @@ export const keptPastIn = (name, input, root, reads) => {
  * @param {"git-bash" | "cmd" | "any"} [shell]  the shell a command of the `bash` hand's runs in where it is not that
  *   hand's own: a coding agent's (turn-bridge.js LoopCall's `shell`), whose words the link guard and a learned yes read
  *   as that shell's
- * @param {((input: any) => string) | null} [kept]  what a read, a search or a listing past the working folder keeps
+ * @param {((input: any) => string) | null} [kept]  why a read, a search or a listing past the working folder asks
  *   (`keptPastIn`, by the caller's folders): a key, a secret's file, Filament's data folder — none for a chat of another
  *   machine's agents, whose reads keep to their folder
  * @returns {{ verdict: "run", learned?: true, readOnly?: true, grant?: string[], kept?: string[] } | { verdict: "ask", question: string, why?: string, outside?: true, sends?: true, links?: true } | { verdict: "refuse", text: string, why?: string }}
@@ -1005,13 +1012,12 @@ export function gate(mode, name, input, learned = null, kind = undefined, readOn
   const command = isCommandHand(name) || mcp;
   // A read, a search or a listing of what a read past the working folder keeps asks, its yes passing that call alone
   // (`outside`) and never learned; in Read-only it is refused, save for a run held to reading under a mode that reads it.
-  const keeps = !mutates && !command && kept ? kept(input) : "";
-  if (keeps) {
-    const why = `${String(input?.path)} is in ${keptWords(keeps)}, ${PAST_KEPT_WORDS}`;
+  const past = !mutates && !command && kept ? kept(input) : "";
+  if (past) {
     const as = mode === "read-only" ? (held?.mode ?? mode) : mode;
     if (as === "auto") return { verdict: "run" };
-    if (as === "read-only") return { verdict: "refuse", text: readOnlyRefusal(name, { why }), why };
-    return { verdict: "ask", question: permissionQuestion(name, input, why, root), why, outside: true };
+    if (as === "read-only") return { verdict: "refuse", text: readOnlyRefusal(name, { why: past }), why: past };
+    return { verdict: "ask", question: permissionQuestion(name, input, past, root), why: past, outside: true };
   }
   if (!mutates && !command) return { verdict: "run" };
   const git = mutates && intoGit(input, root);

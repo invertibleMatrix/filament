@@ -299,7 +299,7 @@ export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = f
         move({ phase: "failed", why: String(e?.message || e) });
       }
     })().finally(() => (fetching = null)));
-  // A paired desk's confirmation names one release. Leave a different local download alone.
+  // A paired desk's confirmation names one release: a download of an older one gives way to it, any other stays.
   /** @param {string | null} [version] @returns {{ status: number, body: any }} */
   function desk(version) {
     const why = !restartWhenIdle || !repo || (kind !== "mac" && kind !== "nsis") ? "Update this installation on the machine itself." : null;
@@ -307,8 +307,9 @@ export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = f
     if (why || !restartWhenIdle) return { status: 409, body: { error: why } };
     if (!version || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) return { status: 400, body: { error: "Name a release version to update the app." } };
     if (!isNewer(version, current)) return { status: 409, body: { error: `Filament ${current} is already installed.` } };
-    if (requested() || ((ready || fetching) && available?.version !== version))
-      return { status: 409, body: { error: "A Filament update is already in progress." } };
+    if (requested()) return { status: 409, body: { error: `The update to Filament ${requested()} asked for before is not done: it installs once no chat works there.` } };
+    if (available && available.version !== version && (fetching || (ready && !isNewer(version, ready.version))))
+      return { status: 409, body: { error: fetching ? `Filament ${available.version} is downloading there: ask again once it ends.` : `Filament ${available.version} is downloaded there already: update to that one.` } };
     last = { version, at: Date.now(), code: null, words: "" };
     void installFromDesk(last, restartWhenIdle);
     return { status: 202, body: { ok: true, version } };
@@ -317,7 +318,7 @@ export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = f
   async function installFromDesk(job, restart) {
     try {
       if (looking) await looking;
-      if (!ready && !fetching) {
+      if (!fetching && ready?.version !== job.version) {
         const result = await look(true);
         if (result.result !== "out") throw new Error(result.why || "Could not check the requested release.");
       }
