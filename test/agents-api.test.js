@@ -186,10 +186,10 @@ describe("/api/agents", () => {
   test("skills: any agent's, the Library's by name in its own casing, Full or On demand; a name the Library does not hold is refused; no press", async () => {
     const list = (await call("GET", "/agents")).json;
     assert.deepEqual(list.skillLoads, ["full", "demand"]);
-    // The editor's Add a skill: the Library's skills, by name and what each is for.
+    // The editor's Add skills: the Library's skills, by name and what each is for, those that ship marked.
     assert.equal(list.library.find((/** @type {any} */ s) => s.name === "filament-workflows")?.previous, "filament-flows");
     const own = list.library.find((/** @type {any} */ s) => s.name === "filament-skill");
-    assert.ok(own && own.description && Object.keys(own).join() === "name,description", JSON.stringify(list.library.slice(0, 3)));
+    assert.ok(own && own.description && Object.keys(own).join() === "name,description,shipped", JSON.stringify(list.library.slice(0, 3)));
     const made = await call("POST", "/agents", { tag: "skilled", name: "Skilled", goodFor: "Works with skills", thinks: THINKS, skills: [{ name: "FILAMENT-SKILL", load: "demand" }, "filament-agents"] });
     assert.equal(made.status, 200, JSON.stringify(made.json));
     assert.deepEqual(made.json.agent.skills, [{ name: "filament-skill", load: "demand" }, { name: "filament-agents", load: "full" }]);

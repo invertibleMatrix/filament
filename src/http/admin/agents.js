@@ -146,8 +146,8 @@ export function agentCardRoutes(a) {
   const told = (tag) => events.publish("config", { type: "agents-changed", tag });
   /** @type {ReturnType<typeof import("../../app/skill-store.js").createSkillStore> | null} */
   const skillStore = a.skillStore ?? null;
-  /** The Library's skills a card may carry, for the editor's Skills: those whose folder is there, by name and what each is for. */
-  const library = () => (skillStore ? skillStore.list().filter((s) => s.there).map((s) => ({ name: s.name, description: s.description, ...(s.previous && s.previous !== s.name ? { previous: s.previous } : {}) })) : []);
+  /** The Library's skills a card may carry, for the editor's Skills: those whose folder is there, by name and what each is for, those that ship marked. */
+  const library = () => (skillStore ? skillStore.list().filter((s) => s.there).map((s) => ({ name: s.name, description: s.description, ...(s.previous && s.previous !== s.name ? { previous: s.previous } : {}), ...(s.kind === "shipped" ? { shipped: true } : {}) })) : []);
   /** Whom a session's main agent may ask unless the session chose its own list: the config's, as it is written. */
   const ask = () => (Array.isArray(config.get().agentLoop?.subagents?.ask) ? config.get().agentLoop.subagents.ask.map(String) : []);
   /** @param {string[]} tags */

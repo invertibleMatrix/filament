@@ -27,6 +27,7 @@ import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { AGENT_CARDS_FILE, CARD_LIMITS, SHIPPED_CARDS, shippedCard } from "../src/services/agent-cards.js";
 import { fakeH, textOf, buttonsOf, writesOf } from "./helpers/fake-dom.js";
 import { all, every, one, btn, field, type, pick, settle, openAgents as open } from "./helpers/agents-page.js";
+import { skillsFound } from "../src/ui/harness/library/skill-pick.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
 /** An agent's card. @param {any} n @param {string} tag */
@@ -801,9 +802,26 @@ describe("Library › Agents", () => {
   const skillRow = (ed, name) => every(ed, "aset-skill").find((r) => textOf(one(r, "ed-row-label")) === name);
   /** A skill's load buttons in its row: their words, and the one on. @param {any} ed @param {string} name */
   const loadOf = (ed, name) => every(skillRow(ed, name), "set-seg-btn").filter((b) => b.classList.contains("on")).map(textOf)[0];
+  /** Open an editor's Add skills. @param {any} p @param {any} ed */
+  const addSkills = (p, ed) => {
+    /** @type {any} */ (btn(ed, "Add skills…")).dispatch("click");
+    const pop = p.pops.at(-1);
+    return {
+      pop,
+      search: field(pop.el, "Search skills"),
+      /** The rows on show: their names. */
+      names: () => every(pop.el, "skp-row").map((r) => textOf(one(r, "skp-name"))),
+      /** Those ticked. */
+      on: () => every(pop.el, "skp-row").filter((r) => r.attrs["aria-selected"] === "true").map((r) => r.attrs["data-skill"]),
+      /** Press one. @param {string} name */
+      press: (name) => every(pop.el, "skp-row").find((r) => r.attrs["data-skill"] === name).dispatch("click"),
+      count: () => textOf(one(pop.el, "skp-count")),
+    };
+  };
 
   // (fails before: yes — the owner's 12-11: "i open the Agents tab and i attach skills to that agent", with "a switch
-  // … on each skill asking load on demand vs load full in prompt")
+  // … on each skill asking load on demand vs load full in prompt"; changed with the owner's of 12-23: the drop-down is a
+  // search over a list of ticks)
   test("Skills: the Library's, added one by one, each In full until switched On demand, as many as it holds; sent with Save, in the card's order, and said on its card; Take out sends what is left", async () => {
     const p = await open({ saved: [SECURITY], library: LIBRARY });
     /** @type {any} */ (btn(cardOf(p.body, "security"), "Edit")).dispatch("click");
@@ -811,17 +829,21 @@ describe("Library › Agents", () => {
     const part = all(ed, (x) => x.tag === "section" && x.attrs?.["aria-label"] === "Skills")[0];
     assert.ok(part, "a Skills part in its editor");
     assert.ok(textOf(one(part, "ed-part-foot")).startsWith("Skills from your Library that come with it wherever it runs"));
-    const add = field(ed, "Add a skill");
-    assert.deepEqual(add.kids.map((/** @type {any} */ o) => textOf(o)), ["Add a skill…", "release-checks — Checklist before tagging a release", "pr-review — Review a pull request the way the team does"]);
-    pick(add, "release-checks");
+    const add = addSkills(p, ed);
+    assert.deepEqual([add.names(), add.on(), add.count()], [["release-checks", "pr-review"], [], "2 skills"]);
+    add.press("release-checks");
     assert.equal(loadOf(ed, "release-checks"), "In full", "a skill added starts in full");
-    assert.ok(every(skillRow(ed, "release-checks"), "set-seg-btn").find((b) => textOf(b) === "In full").focused, "the keys go to how it loads");
     assert.equal(textOf(one(skillRow(ed, "release-checks"), "aset-skill-desc")), "Checklist before tagging a release");
-    pick(add, "pr-review");
+    add.press("pr-review");
+    assert.deepEqual([add.on(), add.count(), add.pop.closed], [["release-checks", "pr-review"], "2 of 2 added", false], "both in one visit");
+    // A second press takes one off again.
+    add.press("pr-review");
+    assert.deepEqual([add.on(), skillRow(ed, "pr-review")], [["release-checks"], undefined]);
+    add.press("pr-review");
+    /** @type {any} */ (btn(add.pop.el, "Done")).dispatch("click");
+    assert.ok(add.pop.closed && /** @type {any} */ (btn(ed, "Add skills…")).focused, "the keys go back to Add skills");
     every(skillRow(ed, "pr-review"), "set-seg-btn").find((b) => textOf(b) === "On demand").dispatch("click");
     assert.equal(loadOf(ed, "pr-review"), "On demand");
-    assert.ok("hidden" in add.attrs, "nothing left to add");
-    assert.ok(textOf(part).includes("Every skill in your Library is attached."));
     /** @type {any} */ (btn(ed, "Save")).dispatch("click");
     await settle();
     assert.deepEqual(p.writes()[0], ["PUT", "/agents/security", { skills: [{ name: "release-checks", load: "full" }, { name: "pr-review", load: "demand" }] }]);
@@ -844,7 +866,7 @@ describe("Library › Agents", () => {
     type(field(made, "Tag"), "docs");
     type(field(made, "Name"), "Docs");
     type(field(made, "Good for"), "Writing the docs");
-    pick(field(made, "Add a skill"), "pr-review");
+    addSkills(p, made).press("pr-review");
     /** @type {any} */ (btn(made, "Save")).dispatch("click");
     await settle();
     assert.deepEqual(p.writes()[2][2].skills, [{ name: "pr-review", load: "full" }]);
@@ -862,7 +884,8 @@ describe("Library › Agents", () => {
     /** @type {any} */ (btn(cardOf(p.body, "lead"), "Edit")).dispatch("click");
     const ed = p.editor();
     assert.equal(loadOf(ed, "filament-workflows"), "On demand");
-    assert.ok("hidden" in field(ed, "Add a skill").attrs);
+    const add = addSkills(p, ed);
+    assert.deepEqual([add.on(), add.count()], [["filament-workflows"], "1 of 1 added"], "ticked under its new name");
     type(field(ed, "Name"), "Lead two");
     /** @type {any} */ (btn(ed, "Save")).dispatch("click");
     await settle();
@@ -899,7 +922,7 @@ describe("Library › Agents", () => {
       // A shipped agent's skills: set in place, marked, and put back as it ships.
       /** @type {any} */ (btn(cardOf(p.body, "reviewer"), "Edit")).dispatch("click");
       const r = p.editor();
-      pick(field(r, "Add a skill"), "release-checks");
+      addSkills(p, r).press("release-checks");
       assert.deepEqual(changedIn(r), ["Skills"]);
       /** @type {any} */ (btn(r, "Save")).dispatch("click");
       await settle();
@@ -909,7 +932,7 @@ describe("Library › Agents", () => {
       const back = p.editor();
       /** @type {any} */ (buttonsOf(back).find((b) => b.attrs["aria-label"] === "Put back Skills")).dispatch("click");
       assert.deepEqual(every(back, "aset-skill"), [], "as it ships: none");
-      assert.ok(field(back, "Add a skill").focused, "the keys go to Add a skill");
+      assert.ok(/** @type {any} */ (btn(back, "Add skills…")).focused, "the keys go to Add skills");
       /** @type {any} */ (btn(back, "Save")).dispatch("click");
       await settle();
       assert.deepEqual(p.writes()[3], ["PUT", "/agents/reviewer", { skills: null }]);
@@ -917,6 +940,36 @@ describe("Library › Agents", () => {
     } finally {
       removeTreeSync(dir);
     }
+  });
+
+  // (fails before: yes — the owner's of 12-23: "there is no way to search the skills, what if there were so so many")
+  test("Add skills over a long Library: yours before Filament's; a search holds every word in a name or in what it is for, a name first; the arrows and Enter tick; a search that finds none says so", async () => {
+    const many = Array.from({ length: 200 }, (_, i) => ({ name: `team-skill-${i}`, description: i === 150 ? "Tag a release and cut the notes" : "One of many" }));
+    const p = await open({ saved: [SECURITY], library: [{ name: "filament-skill", description: "How Filament works", shipped: true }, ...many, { name: "release-checks", description: "Checklist before a tag" }] });
+    /** @type {any} */ (btn(cardOf(p.body, "security"), "Edit")).dispatch("click");
+    const ed = p.editor();
+    const add = addSkills(p, ed);
+    assert.deepEqual([add.names().length, add.names()[0], add.names().at(-1), every(add.pop.el, "mp-group").map(textOf)], [202, "team-skill-0", "filament-skill", ["Yours", "Come with Filament"]]);
+    type(add.search, "Release tag");
+    assert.deepEqual(add.names(), ["team-skill-150", "release-checks"], "every word, wherever it stands");
+    type(add.search, "release");
+    assert.deepEqual(add.names(), ["release-checks", "team-skill-150"], "a name before what one is for");
+    const key = (/** @type {string} */ k) => add.search.dispatch("keydown", { key: k });
+    key("ArrowDown");
+    assert.equal(one(add.pop.el, "is-hi").attrs["data-skill"], "team-skill-150");
+    assert.equal(add.search.attrs["aria-activedescendant"], one(add.pop.el, "is-hi").attrs.id);
+    key("Enter");
+    key("ArrowDown");
+    key("Enter");
+    assert.deepEqual([every(ed, "aset-skill").map((r) => textOf(one(r, "aset-skill-name"))), add.count(), add.pop.closed], [["team-skill-150", "release-checks"], "2 of 202 added", false]);
+    type(add.search, "nothing like it");
+    assert.deepEqual([add.names(), textOf(one(add.pop.el, "skp-none"))], [[], "No skill matches “nothing like it”."]);
+    assert.deepEqual(skillsFound([{ name: "a-release", description: "" }, { name: "release-notes", description: "" }, { name: "release", description: "" }], " release ").map((s) => s.name), ["release", "release-notes", "a-release"], "the whole name, its start, then within it");
+    // No skill in the Library: where to add one, and no button.
+    const bare = await open({ saved: [SECURITY] });
+    /** @type {any} */ (btn(cardOf(bare.body, "security"), "Edit")).dispatch("click");
+    assert.ok("hidden" in /** @type {any} */ (btn(bare.editor(), "Add skills…")).attrs);
+    assert.ok(textOf(bare.editor()).includes("Your Library has no skills yet: add one in Library › Skills, then attach it here."));
   });
 
   // (SA-D3, fails before: yes — nothing told you that Filament's words for a part you changed had moved since)
@@ -1561,7 +1614,7 @@ describe("on a view-only device's page", () => {
       // The tick says whether your agent may use it: it stays, and the page's client refuses its write in its own words.
       assert.ok(field(footOf(p.body, "security"), "Your agent may use Security"), "the tick stands");
       /** @type {any} */ (btn(footOf(p.body, "security"), "Edit")).dispatch("click");
-      assert.deepEqual(writesOf(p.editor()), { hidden: ["Save"], offered: ["Cancel"] });
+      assert.deepEqual(writesOf(p.editor()), { hidden: ["Save"], offered: ["Add skills…", "Cancel"] });
     } finally {
       removeTreeSync(dir);
     }

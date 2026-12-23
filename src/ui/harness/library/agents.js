@@ -37,6 +37,7 @@ import { workerSpeedOf } from "../lib/pool.js";
 import { effortChip, workerSpeedChip } from "../lib/effort-chip.js";
 import { SUBAGENT_VIEW_WORDS } from "../../lib/context-words.js";
 import { effortsIn, modelList } from "./model-list.js";
+import { openSkillPick } from "./skill-pick.js";
 import { line as formRow, openEditorSheet, part, shippedMarks } from "./editor-sheet.js";
 import { mountConfigPage } from "../lib/config-rows.js";
 import { keptField } from "../lib/fields.js";
@@ -59,13 +60,6 @@ const MODELS_HINT = "First choice first: where one cannot run now, has no room, 
 const SKILLS_HINT = "Skills from your Library that come with it wherever it runs, whoever starts it: you, your agent or an orchestrator. In full: its whole text is in its instructions from the start. On demand: it sees the skill's name and what it is for, and loads it when its work needs it.";
 /** What the editor says under an orchestrator's Skills. */
 const ORCH_SKILLS_HINT = "Skills from your Library it leads with, in every chat that picks it. In full: its whole text from the start. On demand: its name and what it is for, loaded when the work needs it. Its workers carry their own cards' skills: attach those on each worker.";
-/** The most of a skill's description Add a skill's choice shows after its name. */
-const SKILL_CHOICE_CHARS = 70;
-/** A skill as Add a skill's choice says it: its name, and what it is for cut to a line. @param {{ name: string, description: string }} s */
-const skillChoiceWords = (s) => {
-  const d = s.description;
-  return !d ? s.name : `${s.name} — ${d.length > SKILL_CHOICE_CHARS ? `${d.slice(0, SKILL_CHOICE_CHARS - 1).trimEnd()}…` : d}`;
-};
 /** A change's choices under "and the code changes, as a patch:". */
 const CHANGE_SHORT = Object.freeze({ turn: "the last turn's", uncommitted: "everything uncommitted" });
 /** A card's models, first choice first: a card from before the list names one or none. @param {any} c @returns {string[]} */
@@ -174,7 +168,8 @@ const lineWords = (v) => (Number(v) === 0 ? "no ceiling, 85% of the window" : `$
  *   a new agent's editor, "new-orchestrator" on a new orchestrator's; `acts`: the page's head, where New orchestrator…
  *   and New agent… stand — else a bar at the top of `body`
  * @param {{ h?: typeof h, api?: (path: string, o?: any) => Promise<any>, modelSelect?: typeof createModelSelect, confirm?: typeof confirmDialog,
- *   dialog?: typeof import("../lib/ui.js").dialog, menu?: Parameters<typeof import("../lib/effort-chip.js").effortChip>[0]["menu"] }} [io]  `dialog`: what an editor's sheet opens on
+ *   dialog?: typeof import("../lib/ui.js").dialog, menu?: Parameters<typeof import("../lib/effort-chip.js").effortChip>[0]["menu"],
+ *   popover?: typeof import("../lib/ui.js").popover }} [io]  `dialog`: what an editor's sheet opens on; `popover`: Add skills'
  */
 export function renderLibraryAgents(body, cb = {}, io = {}) {
   const m = io.h || h;
@@ -259,7 +254,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
   const always = () => st.data?.always || [];
   /** Whose place a card takes where your agent may use it: a copy of Builder or Reviewer. @param {any} c @returns {string | null} */
   const placeOf = (c) => (!c.shipped && always().includes(c.from) ? c.from : null);
-  /** The Library's skills a card may carry, by name and what each is for (`GET /agents` `library`). @returns {{ name: string, description: string, previous?: string }[]} */
+  /** The Library's skills a card may carry, by name and what each is for (`GET /agents` `library`). @returns {{ name: string, description: string, previous?: string, shipped?: boolean }[]} */
   const library = () => st.data?.library || [];
   const skillsByName = () => {
     const held = new Map(library().map((s) => [s.name.toLowerCase(), s]));
@@ -1118,19 +1113,28 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     const skillsNone = m("p", { class: "tset-hint" });
     /** Each row's controls, by its skill, for the keys to go to. @type {Map<string, { on: () => HTMLElement | undefined, out: HTMLElement }>} */
     const skillKeys = new Map();
-    const addSkill = /** @type {HTMLSelectElement} */ (m("select", {
-      class: "set-select aset-skill-add",
-      "aria-label": "Add a skill",
-      onchange: () => {
-        const name = String(addSkill.value);
-        if (!name || skillRows.some((r) => r.name.toLowerCase() === name.toLowerCase())) return;
-        skillRows.push({ name, load: "full" });
-        paintSkills();
-        mark();
-        skillKeys.get(name)?.on()?.focus({ preventScroll: true });
-      },
-    }));
-    /** Add a skill's row, under the skills: why there is nothing to add, where there is not. */
+    /** The skills on the card in the rows' order, by the Library's name for each now, lower case. */
+    const skillsOn = () => {
+      const held = skillsByName();
+      return skillRows.map((r) => (held.get(r.name.toLowerCase())?.name ?? r.name).toLowerCase());
+    };
+    const addSkill = m("button", { class: "zc-btn zc-btn-v-secondary zc-btn-s-sm", type: "button", "aria-haspopup": "dialog", onclick: () => {
+      openSkillPick(addSkill, {
+        h: m,
+        ...(io.popover ? { popover: io.popover } : {}),
+        skills: library(),
+        on: () => new Set(skillsOn()),
+        toggle: (name) => {
+          const at = skillsOn().indexOf(name.toLowerCase());
+          if (at >= 0) skillRows.splice(at, 1);
+          else skillRows.push({ name, load: "full" });
+          paintSkills();
+          mark();
+        },
+        onClose: () => addSkill.focus({ preventScroll: true }),
+      });
+    } }, m("span", { class: "zc-btn-ic", html: ICONS.plus }), m("span", { class: "zc-btn-label" }, "Add skills…"));
+    /** Add skills' row, under the skills: with none in the Library, where to add one instead. */
     const skillsAdd = m("div", { class: "ed-row is-add" }, addSkill, skillsNone);
     /** A skill's two ways to load: one Tab stop, the arrows move it (mcp-list.js's Tools). @param {{ name: string, load: string }} r */
     const loadSeg = (r) => {
@@ -1164,7 +1168,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       paintSeg();
       return { el, on: () => btns.get(r.load) };
     };
-    /** The skills as `skillRows` stands: a row each — its name, what it is for, how it loads, Take out —, then Add a skill. */
+    /** The skills as `skillRows` stands: a row each — its name, what it is for, how it loads, Take out —, then Add skills. */
     function paintSkills() {
       const held = skillsByName();
       skillKeys.clear();
@@ -1174,7 +1178,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           skillRows.splice(i, 1);
           paintSkills();
           mark();
-          // The keys go to the row that took its place, else the one before, else Add a skill.
+          // The keys go to the row that took its place, else the one before, else Add skills.
           (skillKeys.get(skillRows[i]?.name ?? skillRows[i - 1]?.name ?? "")?.out || addSkill).focus({ preventScroll: true });
         } }, "Take out");
         const seg = loadSeg(r);
@@ -1186,13 +1190,9 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           cls: `aset-skill${s ? "" : " is-missing"}`,
         }, m("div", { class: "aset-skill-ctl" }, seg.el, out));
       }));
-      const free = library().filter((s) => !skillRows.some((r) => held.get(r.name.toLowerCase()) === s));
-      addSkill.replaceChildren(
-        m("option", { value: "", selected: "" }, skillRows.length ? "Add another skill…" : "Add a skill…"),
-        ...free.map((s) => m("option", { value: s.name, ...(s.description ? { title: s.description } : {}) }, skillChoiceWords(s))));
-      addSkill.value = "";
-      addSkill.toggleAttribute("hidden", !free.length);
-      skillsNone.replaceChildren(!library().length ? "Your Library has no skills yet: add one in Library › Skills, then attach it here." : !free.length ? "Every skill in your Library is attached." : "");
+      const none = !library().length;
+      addSkill.toggleAttribute("hidden", none);
+      skillsNone.replaceChildren(none ? "Your Library has no skills yet: add one in Library › Skills, then attach it here." : "");
     }
 
     // A level raised while how it thinks stays as written: its words may say otherwise (the plan's case 8).

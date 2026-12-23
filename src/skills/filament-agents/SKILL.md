@@ -89,7 +89,7 @@ tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestra
    name.
 3. **How it thinks**: the words it works by, up to 32,000 characters (what it looks for, what it reports, what it
    never does).
-4. Under **Skills**, choose **Add a skill** as often as you like. Whoever starts the agent, **In full** (the default)
+4. Under **Skills**, **Add skills…** searches the Library's; tick as many as you like. Whoever starts the agent, **In full** (the default)
    puts the whole skill in the loop's system prompt or the coding agent's instructions. **On demand** gives its
    name and purpose until loaded, or the full text without a skill tool. Missing skills are omitted on launch and
    stay marked *Not in your Library now* until **Take out**. Remote agents need Full control to get skills.

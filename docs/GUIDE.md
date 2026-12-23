@@ -7569,8 +7569,9 @@ copy*: where it can, it starts your app in its copy, goes through it in the brow
   hears the card's words. A patch an agent applies through its shell is its edits, which the level judges. The card's face says *Web off*, or how many
   are off, and its whole **Goes without**.
 - **Its skills.** Every agent's editor, an orchestrator's too, has **Skills**: the skills of your Library it carries
-  wherever it runs, whoever starts it (you, your agent, an orchestrator, a workflow), as many as you like. **Add a skill**
-  lists the Library's; each one added has two ways to load. **In full** (a new one's start) puts its whole text in the
+  wherever it runs, whoever starts it (you, your agent, an orchestrator, a workflow), as many as you like. **Add skills…**
+  opens the Library's list, yours first: search it by name or by what a skill is for, and tick as many as you want in one
+  visit (↑ ↓ and Enter do it from the keys). Each one added has two ways to load. **In full** (a new one's start) puts its whole text in the
   agent's instructions from its start: ready at once, and its length counts in every request. **On demand** gives the
   agent its name and what it is for, and the agent loads it with the skill tool when its work needs it; an agent with
   no skill tool (Filament's tools off on a coding agent) gets it whole instead. One skill can be a guide that names

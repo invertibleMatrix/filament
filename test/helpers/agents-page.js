@@ -9,7 +9,7 @@ import { defaultConfig } from "../../src/config.js";
 import { changeFields } from "../../src/app/config-fields.js";
 import { CARD_MAY, CARD_VIEWS, CARD_CHANGES, CARD_LIMITS, CARD_SKILL_LOADS, CARD_TOOLS, OWN_WORKERS, createAgentCardStore } from "../../src/services/agent-cards.js";
 import { SUBAGENT_STARTS } from "../../src/services/subagent-starts.js";
-import { fakeH, textOf, buttonsOf } from "./fake-dom.js";
+import { fakeH, textOf, buttonsOf, recordingPopover } from "./fake-dom.js";
 import { modelSelects } from "./views-io.js";
 
 /** Every node under `n` that `pred` picks. @param {any} n @param {(x: any) => boolean} pred @param {any[]} [out] @returns {any[]} */
@@ -55,7 +55,7 @@ export const settle = async () => {
  *   failRead?: boolean, ask?: string[], problems?: Record<string, string>, workerProblems?: Record<string, string>,
  *   hold?: (method: string, path: string) => Promise<void> | null,
  *   acts?: any, dataDir?: string, config?: (cfg: any) => void,
- *   catalogue?: any[], families?: any[], library?: { name: string, description: string }[] }} [o]
+ *   catalogue?: any[], families?: any[], library?: { name: string, description: string, previous?: string, shipped?: boolean }[] }} [o]
  */
 export async function openAgents(o = {}) {
   const library = o.library || [];
@@ -202,10 +202,11 @@ export async function openAgents(o = {}) {
   /** The menus an effort chip opened, newest last: each its items. @type {any[][]} */
   const menus = [];
   const menu = (/** @type {any[]} */ items) => void menus.push(items);
-  const page = renderLibraryAgents(body, { onToast: (msg, kind) => toasts.push([msg, kind]), onChanged: () => { changed++; }, start: o.start, acts: o.acts || null }, { h: /** @type {any} */ (fakeH), api, modelSelect: /** @type {any} */ (pickers.make), confirm, dialog: /** @type {any} */ (dialog), menu: /** @type {any} */ (menu) });
+  const { popover, pops } = recordingPopover();
+  const page = renderLibraryAgents(body, { onToast: (msg, kind) => toasts.push([msg, kind]), onChanged: () => { changed++; }, start: o.start, acts: o.acts || null }, { h: /** @type {any} */ (fakeH), api, modelSelect: /** @type {any} */ (pickers.make), confirm, dialog: /** @type {any} */ (dialog), menu: /** @type {any} */ (menu), popover: /** @type {any} */ (popover) });
   await settle();
   return {
-    body, calls, toasts, sheets, pickers, store: cardStore, page, dialogs, menus,
+    body, calls, toasts, sheets, pickers, store: cardStore, page, dialogs, menus, pops,
     /** Filament's settings as saved now. */
     config: () => settings.get(),
     /** The editor's sheet open, whole — its title, its parts, its foot — or undefined. */
