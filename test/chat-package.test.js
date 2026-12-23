@@ -277,7 +277,7 @@ describe("a chat's package", () => {
     const old = add("The save file is save.json.", { turnId: turns[1] });
     const now = add("The save file is save.dat.", { turnId: turns[2], quoted: { quote: "it is save.dat", turn: 3, by: "model" } });
     a.items.setStatus(old, "superseded", { by: "model", reason: `see i${now}`, replacement: now });
-    a.anchors.add(now, [{ path: `${HOME}\\src\\save.js`, name: "src/save.js", kind: "file", hash: "h", size: 1, mtime: 2, symbols: ["save"] }, { path: "D:\\tools\\x.js", name: "x.js", kind: "file", symbols: [] }]);
+    a.anchors.add(now, [{ path: `${HOME}\\src\\save.js`, name: "src/save.js", kind: "file", hash: "h", size: 1, mtime: 2, symbols: ["save"] }, { path: "D:\\tools\\x.js", name: "x.js", kind: "file", symbols: [] }, { path: `${HOME}\\dist\\save.js`, name: "dist/save.js", kind: "file", symbols: [] }]);
     a.triggers.set(now, "words", [{ tool: "bash", shape: "rm", args: "save.dat" }]);
     const everywhere = add("The person writes Urdu.", { projectId: null, chainId: "elsewhere" });
     const unseen = add("Said in every project, never to this chat.", { projectId: null, chainId: "elsewhere" });
@@ -287,13 +287,17 @@ describe("a chat's package", () => {
     const taken = b.items.add({ projectId: b.ensureProject("/Users/me/else").id, chainId: "x", kind: "fact", text: "A memory there has the first number.", origin: "model" }).id;
     assert.equal(taken, known);
 
+    // Its folder stands there as the copy left it: git ignores one of the files, so it has not come.
+    const copy = join(root, "memories-home");
+    mkdirSync(join(copy, "src"), { recursive: true });
+    writeFileSync(join(copy, "src", "save.js"), "save");
     const { pack, at } = steps("memories");
     const packed = await here.chats.pack(id, { out: pack, seal });
     assert.deepEqual([packed.counts.memories, packed.counts.memoriesStay], [4, 2]);
     assert.ok(!JSON.stringify(rowsIn(pack, packed)).includes("npm test") && !JSON.stringify(rowsIn(pack, packed)).includes("never to this chat"));
     await there.chats.stage({ from: pack, seal, at });
-    const home = b.ensureProject(THERE).id;
-    await there.chats.settle({ at, id, transfer: "t1", project: home, homes: [{ was: HOME, now: THERE }] });
+    const home = b.ensureProject(copy).id;
+    await there.chats.settle({ at, id, transfer: "t1", project: home, homes: [{ was: HOME, now: copy }] });
 
     const got = (/** @type {number} */ n) => /** @type {any} */ (b.items.get(Number(String(b.refs.here(id, `i${n}`)).slice(1))));
     assert.equal(b.items.get(taken).text, "A memory there has the first number.");
@@ -309,7 +313,7 @@ describe("a chat's package", () => {
     assert.deepEqual(events.map((e) => [e.action, e.by]), a.items.events(old).map((e) => [e.action, e.by]));
     assert.deepEqual([events.at(-1).reason, events.at(-1).detail.replacement], [`see i${got(now).id}`, got(now).id], "its history names it by its number there");
     assert.equal(b.items.events(got(now).id)[0].detail.turn, 3, "the person said it in turn three there too");
-    assert.deepEqual(b.anchors.of(got(now).id).map((x) => x.path), [`${THERE}/src/save.js`], "a file outside its folders is not looked for there");
+    assert.deepEqual(b.anchors.of(got(now).id).map((x) => x.path), [join(copy, "src", "save.js")], "a file that has not come is not looked for there");
     assert.deepEqual(b.triggers.of(got(now).id).map((t) => [t.tool, t.shape, t.args]), [["bash", "rm", "save.dat"]]);
     for (const n of [others, allowed]) assert.equal(b.refs.here(id, `i${n}`), null);
     const chat = b.getChain(id), first = `i${got(known).id}`;
@@ -321,7 +325,7 @@ describe("a chat's package", () => {
     const third = machine("memories-third"), on = steps("memories-on");
     await there.chats.pack(id, { out: on.pack, seal });
     await third.chats.stage({ from: on.pack, seal, at: on.at });
-    await third.chats.settle({ at: on.at, id, transfer: "t2", project: third.archive.ensureProject(HOME).id, homes: [{ was: THERE, now: HOME }] });
+    await third.chats.settle({ at: on.at, id, transfer: "t2", project: third.archive.ensureProject(HOME).id, homes: [{ was: copy, now: HOME }] });
     const c = third.archive;
     assert.equal(c.items.get(Number(String(c.refs.here(id, `i${now}`)).slice(1)))?.text, "The save file is save.dat.");
     assert.equal(c.refs.here(id, `i${others}`), null);

@@ -483,8 +483,8 @@ function writeRows(db, rows, { key, secretKey }, { project, paths = (p) => p, me
   const before = Number(db.prepare("SELECT MAX(id) AS id FROM turns").get()?.id) || 0;
   const count = rows.filter(([kind]) => kind === "turn").length;
   const turn = (/** @type {any} */ place) => (Number.isSafeInteger(place) && place > 0 && place <= count ? before + place : null);
-  const { at: memory, moved } = writeMemories(db, rows, { id, project, turn, paths, now: Date.now(), whole });
-  if (moved.length) added = { ...added, arrived: { ...added.arrived, moved } }; // said to the chats here (brain.js `chatArrived`)
+  const { at: memory, moved, stale } = writeMemories(db, rows, { id, project, turn, paths, now: Date.now(), whole });
+  if (moved.length || stale.length) added = { ...added, arrived: { ...added.arrived, moved, stale } }; // said to the chats here, and to it (brain.js `chatArrived`)
   const numbers = { compaction, turn, memory };
   const memoryId = (/** @type {unknown} */ ref) => (/^i[1-9]\d*$/.test(String(ref)) ? ((n) => (n == null ? null : `i${n}`))(memory(Number(String(ref).slice(1)))) : ref);
   let turns = 0;

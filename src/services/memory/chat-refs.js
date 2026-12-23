@@ -8,7 +8,7 @@
 /** Where a chat knows a memory's own number as another's, it is shown under one this far on: a number no archive gives. */
 export const APART = 1_000_000_000;
 /** Where a line shows memories, or a memory call's result gives one, by their ids: never a name in a chat's code that looks like one. */
-const SHOWN = /\[(?:memory )?(?:i[1-9]\d{0,14}, )*i[1-9]\d{0,14}\b|\bmemory i[1-9]\d{0,14}\b|"id\\*":\\*"i[1-9]\d{0,14}\b/g;
+const SHOWN = /(?<=^|[^\w)\]]|\\[nrt])\[(?:memory )?(?:i[1-9]\d{0,14}, )*i[1-9]\d{0,14}\b|\bmemory i[1-9]\d{0,14}\b|"id\\*":\\*"i[1-9]\d{0,14}\b/g;
 const ID = /\bi([1-9]\d{0,14})\b/g;
 /** An id in words Filament wrote, never a part of a path or of a longer name. */
 export const ID_SAID = /(?<![\w./\\-])i(\d{1,15})(?![\w/\\-]|\.\w)/g;
@@ -83,10 +83,10 @@ export function createChatRefs(db) {
       if (item === undefined) return n !== null && n > APART ? `i${n % APART}` : ref; // one another chat was given, in its letter
       return item === null ? null : `i${item}`;
     },
-    /** Words a chat gives about memories, each id in them as this archive has it. @param {string | null | undefined} chain @param {string} text */
+    /** Words a chat gives about memories, each id in them as this archive has it, `i0` for one that stayed. @param {string | null | undefined} chain @param {string} text */
     meant(chain, text) {
       const its = of(chain);
-      return its && text ? text.replace(ID_SAID, (w, d) => (its.here.get(Number(d)) != null ? `i${its.here.get(Number(d))}` : w)) : text;
+      return its && text ? text.replace(ID_SAID, (w, d) => (its.here.has(Number(d)) ? `i${its.here.get(Number(d)) ?? 0}` : w)) : text;
     },
     /** The ids found in what a chat has in view, each as this archive has it. @param {string} chain @param {Set<string>} ids */
     allHere(chain, ids) {

@@ -8,6 +8,7 @@
 // there says already is that one: where its history goes on from what stands there it is taken as it came, else the
 // person's own word wins, then the later change. What each number the chat has read names from then on is kept for it
 // (chat-refs.js).
+import { existsSync } from "node:fs";
 import { NO_PROJECT_ID } from "../../core/project-id.js";
 import { ITEM_ORIGINS, ITEM_STATUSES, isRetired, normItem } from "./archive.js";
 import { APART, ID_SAID } from "./chat-refs.js";
@@ -73,8 +74,13 @@ export function memoryRows(db, { id, project, shown, shows = [], names = [], tur
   const triggers = db.prepare("SELECT * FROM item_triggers WHERE item_id = ? ORDER BY tool, shape, args");
   /** @type {[string, any][]} */
   const rows = [];
+  /** The memories a history's words name that do not go: there each would name another. @param {unknown} words */
+  const named = (words) => {
+    for (const [, d] of String(words ?? "").matchAll(ID_SAID)) if (Number(d) <= most && !goes.has(Number(d)) && !refs.has(Number(d))) refs.set(Number(d), null);
+  };
   for (const n of goes) {
     const it = /** @type {any} */ (row.get(n));
+    named(it.invalid_reason);
     rows.push(["memory", {
       n, everywhere: it.project_id == null, chat: it.chain_id, turn: it.chain_id === id && it.turn_id != null ? turn(Number(it.turn_id)) : null, ...only(it, ITEM),
       by: it.superseded_by != null && goes.has(Number(it.superseded_by)) ? Number(it.superseded_by) : null,
@@ -82,6 +88,7 @@ export function memoryRows(db, { id, project, shown, shows = [], names = [], tur
         const detail = read(e.detail_json);
         // A turn is told by its place, which only this chat's own have there.
         if (detail?.turn != null && !NTH.has(String(e.action))) detail.turn = (detail.chain ?? it.chain_id) === id ? turn(Number(detail.turn)) : null;
+        named(e.reason);
         for (const k of OTHER) if (detail?.[k] != null && !goes.has(Number(detail[k]))) return k === "other" ? [] : [{ ...only(e, EVENT), detail: { ...detail, [k]: null } }];
         return [{ ...only(e, EVENT), detail }];
       }),
@@ -107,31 +114,108 @@ export function memoriesWhole(rows) {
   });
 }
 
+/** What a memory's history says of it, its own beginning first: what two machines both know is one event. @param {any} e */
+const key = (e) => `${e.at} ${e.action} ${e.by ?? ""}`;
+/** Those of a history that say what the memory is. @param {any[]} events */
+const changes = (events) => events.filter((e) => CHANGES.has(String(e.action)));
+/** Whether how a memory stands is the person's own doing. @param {any} it @param {any[]} events */
+const persons = (it, events) => ((last) => (last ? speaksForUser(last.by) : userBacked(it)))(events.findLast((e) => e.action === "status"));
+/** When a memory last became what it is. @param {any} it @param {any[]} events */
+const changedAt = (it, events) => changes(events).reduce((most, e) => Math.max(most, Number(e.at) || 0), Number(it.created_at) || 0);
+
+/**
+ * Which memory of here each that came is, if any: the one that began as it did, before one that only says the same, and
+ * none twice. @param {any[]} came @param {(m: any) => any[]} alike  the rows of here that say what one says, standing ones first
+ * @param {(n: number) => any[]} historyOf @returns {Map<any, any>}
+ */
+function twins(came, alike, historyOf) {
+  /** @type {Map<any, any>} */
+  const found = new Map();
+  const claimed = new Set();
+  const claim = (/** @type {any} */ m, /** @type {any} */ row) => {
+    if (!row) return;
+    found.set(m, row);
+    claimed.add(row.id);
+  };
+  const free = (/** @type {any} */ m) => alike(m).filter((r) => !claimed.has(r.id));
+  for (const m of came) {
+    const began = new Set(m.events.filter((/** @type {any} */ e) => e.action === "created").map(key));
+    claim(m, began.size ? free(m).find((r) => historyOf(r.id).some((e) => began.has(key(e)))) : null);
+  }
+  for (const retired of [false, true]) for (const m of came) if (!found.has(m) && isRetired(m.status) === retired) claim(m, free(m)[0]);
+  return found;
+}
+
 /**
  * The same written into an archive, within the caller's transaction. → `at`: a memory's number there, by the one it came
- * with, null for one that has not come; `moved`: those that were there and stand otherwise now, by their number there.
+ * with, null for one that has not come; `moved`: those that were there and stand otherwise now, by their number there;
+ * `stale`: those that came standing and do not stand there.
  * @param {Db} db @param {any[]} rows  a package's
  * @param {{ id: string, project: string, turn: (place: any) => number | null, paths: (path: string, other: null) => string | null, now: number, whole?: boolean }} o
  *   `whole`: the archive is the chat's own (a staged one), which keeps every number as it came and what each names
- * @returns {{ at: (n: number) => number | null, moved: number[] }}
+ * @returns {{ at: (n: number) => number | null, moved: number[], stale: number[] }}
  */
 export function writeMemories(db, rows, { id, project, turn, paths, now, whole = false }) {
   const came = rows.flatMap(([kind, r]) => (kind === "memory" ? [r] : []));
-  const twin = db.prepare("SELECT id FROM items WHERE project_id IS ? AND kind = ? AND text_norm = ? ORDER BY status IN ('dismissed', 'superseded'), id LIMIT 1");
+  const same = db.prepare("SELECT * FROM items WHERE project_id IS ? AND kind = ? AND text_norm = ? ORDER BY status IN ('dismissed', 'superseded'), id");
+  const alike = (/** @type {any} */ m) => same.all(m.everywhere ? null : project, m.kind, normItem(m.text));
+  const history = db.prepare("SELECT * FROM item_events WHERE item_id = ? ORDER BY id");
   const taken = db.prepare("SELECT 1 FROM items WHERE id = ?");
+  /** Those there already, each as it stands there. @type {Map<any, any>} */
+  const joined = whole ? new Map() : twins(came, alike, (n) => history.all(n));
   let next = came.reduce((most, m) => Math.max(most, m.n), Number(db.prepare("SELECT MAX(id) AS id FROM items").get()?.id) || 0);
   /** @type {Map<number, number>} */
   const numbers = new Map();
-  /** Those there already, each by its number there. @type {Map<any, number>} */
-  const joined = new Map();
-  for (const m of came) {
-    const was = whole ? null : twin.get(m.everywhere ? null : project, m.kind, normItem(m.text));
-    if (was) joined.set(m, Number(was.id));
-    numbers.set(m.n, was ? Number(was.id) : !taken.get(m.n) ? m.n : ++next);
-  }
+  const place = (/** @type {any} */ m) => void numbers.set(m.n, joined.has(m) ? Number(joined.get(m).id) : !taken.get(m.n) ? m.n : ++next);
+  came.forEach(place);
   const to = (/** @type {any} */ n) => (n == null ? null : (numbers.get(Number(n)) ?? null));
-  /** Words of a memory's history, the memories in them by their number there. @param {string | null} text */
-  const told = (text) => (whole || text == null ? text : text.replace(ID_SAID, (w, d) => (numbers.has(Number(d)) ? `i${to(d)}` : w)));
+
+  // How each that is there already stands from now on, all weighed before any is written: as it came, or as it stood.
+  /** @type {Set<any>} */
+  const takes = new Set();
+  /** Whether a history that came goes on from the one there. @type {Set<any>} */
+  const onward = new Set();
+  for (const [m, was] of joined) {
+    const had = history.all(was.id);
+    const [mine, theirs] = [new Set(m.events.map(key)), new Set(had.map(key))];
+    if (changes(had).length && changes(had).every((e) => mine.has(key(e)))) onward.add(m);
+    if (!changes(m.events).some((e) => !theirs.has(key(e)))) continue;
+    const [ours, its] = [persons(was, had), persons(m, m.events)];
+    if (onward.has(m) || (its === ours ? changedAt(m, m.events) > changedAt(was, had) : its)) takes.add(m);
+  }
+  // Of those that say the same, one stands: the one there, where another that came would stand beside it.
+  const stands = (/** @type {any} */ m) => !isRetired((!joined.has(m) || takes.has(m) ? m : joined.get(m)).status);
+  const whose = new Map([...joined].map(([m, was]) => [was.id, m]));
+  for (const m of whole ? [] : came) {
+    if (isRetired(m.status) || !stands(m)) continue;
+    const beside = alike(m).find((r) => r.id !== joined.get(m)?.id && (whose.has(r.id) ? stands(whose.get(r.id)) : !isRetired(String(r.status))));
+    if (!beside) continue;
+    joined.set(m, beside);
+    takes.delete(m);
+    onward.delete(m);
+    place(m);
+  }
+  const asCame = new Map(came.flatMap((m) => (!joined.has(m) || takes.has(m) ? [[to(m.n), m]] : [])));
+  const replacedBy = db.prepare("SELECT superseded_by FROM items WHERE id = ?");
+  /** What replaces a memory of here from now on. @param {any} n @returns {any} */
+  const replaces = (n) => (asCame.has(n) ? to(asCame.get(n).by) : (replacedBy.get(n)?.superseded_by ?? null));
+  // Two that replace each other would leave neither: the one there stays as it stood.
+  for (const m of [...takes].sort((a, b) => changedAt(a, a.events) - changedAt(b, b.events))) {
+    const n = /** @type {number} */ (to(m.n));
+    const seen = new Set();
+    for (let by = replaces(n); by != null && !seen.has(by); by = replaces(by)) {
+      seen.add(by);
+      if (by === n) {
+        takes.delete(m);
+        asCame.delete(n);
+        break;
+      }
+    }
+  }
+
+  const refs = new Map(rows.flatMap(([kind, r]) => (kind === "ref" ? [[r.n, r.item]] : [])));
+  /** Words of a memory's history, the memories in them by their number there; `i0` for one that has not come. @param {string | null} text */
+  const told = (text) => (whole || text == null ? text : text.replace(ID_SAID, (w, d) => (numbers.has(Number(d)) ? `i${to(d)}` : refs.has(Number(d)) ? "i0" : w)));
   const insert = (/** @type {string} */ table, /** @type {readonly string[]} */ names, or = "") =>
     db.prepare(`INSERT ${or} INTO ${table} (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`);
   const item = insert("items", ["id", "project_id", "chain_id", "turn_id", "superseded_by", "text_norm", ...ITEM]);
@@ -142,12 +226,13 @@ export function writeMemories(db, rows, { id, project, turn, paths, now, whole =
   /** What is known of a memory, added to it. @param {number} n @param {any} m @param {any[]} events */
   const known = (n, m, events) => {
     for (const e of events) {
-      const detail = e.detail && { ...e.detail, ...(e.detail.turn != null && !NTH.has(e.action) && { turn: turn(e.detail.turn) }), ...Object.fromEntries(OTHER.filter((k) => e.detail[k] != null).map((k) => [k, to(e.detail[k])])) };
+      const detail = e.detail && { ...e.detail, ...(!whole && { event: undefined }), ...(e.detail.turn != null && !NTH.has(e.action) && { turn: turn(e.detail.turn) }), ...Object.fromEntries(OTHER.filter((k) => e.detail[k] != null).map((k) => [k, to(e.detail[k])])) };
       event.run(n, ...EVENT.map((k) => (k === "reason" ? told(e[k]) : e[k])), detail ? JSON.stringify(detail) : null);
     }
     for (const a of m.anchors) {
-      const path = paths(a.path, null); // one of a file that has not come would hold it back as gone
-      if (path != null) anchor.run(n, ...ANCHOR.map((k) => (k === "path" ? path : a[k])));
+      // A file that is not there, one git ignores or one of a folder that has not come, would retire the memory as gone.
+      const path = whole ? a.path : paths(a.path, null);
+      if (path != null && (whole || existsSync(path))) anchor.run(n, ...ANCHOR.map((k) => (k === "path" ? path : a[k])));
     }
     for (const t of m.triggers) trigger.run(n, ...TRIGGER.map((k) => t[k]));
   };
@@ -166,36 +251,20 @@ export function writeMemories(db, rows, { id, project, turn, paths, now, whole =
     if (!isRetired(m.status)) engine(n, "mirror");
   }
 
-  const row = db.prepare("SELECT * FROM items WHERE id = ?");
-  const history = db.prepare("SELECT * FROM item_events WHERE item_id = ? ORDER BY id");
   const change = db.prepare(`UPDATE items SET superseded_by = ?, ${ITEM.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`);
   const undone = db.prepare("UPDATE item_events SET undone_at = ? WHERE id = ?");
-  const key = (/** @type {any} */ e) => `${e.at} ${e.action} ${e.by ?? ""}`;
-  /** Whether how a memory stands is the person's own doing. @param {any} it @param {any[]} events */
-  const persons = (it, events) => ((last) => (last ? speaksForUser(last.by) : userBacked(it)))(events.findLast((e) => e.action === "status"));
-  /** Whether what replaces a memory leads back to it, and would leave none standing. @param {number | null} by @param {number} n */
-  const leadsBack = (by, n) => {
-    for (const seen = new Set(); by != null && !seen.has(by); by = /** @type {any} */ (row.get(by))?.superseded_by ?? null) {
-      if (by === n) return true;
-      seen.add(by);
-    }
-    return false;
-  };
   /** @type {number[]} */
-  const moved = [];
-  for (const [m, n] of joined) {
-    const was = /** @type {any} */ (row.get(n)), had = history.all(n);
+  const moved = [], stale = [];
+  for (const [m, was] of joined) {
+    const n = Number(was.id), had = history.all(n);
     const [mine, theirs] = [new Map(m.events.map((/** @type {any} */ e) => [key(e), e])), new Set(had.map(key))];
     const fresh = m.events.filter((/** @type {any} */ e) => !theirs.has(key(e)));
-    const [here, there] = [had, m.events].map((l) => l.filter((/** @type {any} */ e) => CHANGES.has(String(e.action))));
-    const onward = here.every((e) => mine.has(key(e)));
-    const newer = there.some((/** @type {any} */ e) => !theirs.has(key(e)));
-    const [ours, its] = [persons(was, had), persons(m, m.events)];
-    const takes = newer && (onward || (its === ours ? m.updated_at > was.updated_at : its)) && !leadsBack(to(m.by), n);
-    if (onward) for (const e of had) if (e.undone_at == null && mine.get(key(e))?.undone_at) undone.run(mine.get(key(e)).undone_at, e.id);
-    known(n, m, takes ? fresh : fresh.filter((/** @type {any} */ e) => !CHANGES.has(e.action)));
-    if (takes) change.run(to(m.by), ...values(m), n);
-    if (!takes || m.status === was.status) {
+    if (onward.has(m)) for (const e of had) if (e.undone_at == null && mine.get(key(e))?.undone_at) undone.run(mine.get(key(e)).undone_at, e.id);
+    known(n, m, takes.has(m) ? fresh : fresh.filter((/** @type {any} */ e) => !CHANGES.has(e.action)));
+    inTime(db, history.all(n));
+    if (takes.has(m)) change.run(to(m.by), ...values(m), n);
+    else if (!isRetired(m.status) && isRetired(was.status)) stale.push(n);
+    if (!takes.has(m) || m.status === was.status) {
       if (fresh.length) fed.run(now, "evidence", null, n);
       continue;
     }
@@ -205,6 +274,24 @@ export function writeMemories(db, rows, { id, project, turn, paths, now, whole =
     moved.push(n);
   }
   const ref = insert("chat_refs", ["chain_id", "n", "item_id"], "OR REPLACE");
-  for (const [kind, r] of rows) if (kind === "ref" && (whole || to(r.item) !== r.n)) ref.run(id, r.n, to(r.item));
-  return { at: whole ? (n) => n : to, moved };
+  for (const [n, of] of refs) if (whole || to(of) !== n) ref.run(id, n, to(of));
+  return { at: whole ? (n) => n : to, moved, stale };
+}
+
+/**
+ * A memory's history in its order, as every reader of one takes it to stand: what came is older than some of what was
+ * there, and takes its place among it. @param {Db} db @param {any[]} events  the whole of it, as it stands
+ */
+function inTime(db, events) {
+  const sorted = [...events].sort((a, b) => a.at - b.at || a.id - b.id);
+  if (sorted.every((e, i) => e === events[i])) return;
+  const now = new Map(sorted.map((e, i) => [e.id, events[i].id]));
+  db.prepare("DELETE FROM item_events WHERE item_id = ?").run(events[0].item_id);
+  const names = Object.keys(events[0]);
+  const put = db.prepare(`INSERT INTO item_events (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`);
+  for (const e of sorted) {
+    const detail = read(e.detail_json);
+    const row = { ...e, id: now.get(e.id), ...(now.has(detail?.event) && { detail_json: JSON.stringify({ ...detail, event: now.get(detail.event) }) }) };
+    put.run(...names.map((k) => row[k]));
+  }
 }

@@ -6719,7 +6719,7 @@ export class MemoryBrain {
       wrong.add(it.id);
       if (this.archive.items.events(it.id).some((e) => e.action === "suspected" && !e.undone_at && e.detail?.chain === chainId)) continue;
       const turn = turnOf(Number(c?.turn));
-      const why = clip(String(c?.why ?? "").replace(/\s+/g, " ").trim(), 200) || "the session showed it wrong";
+      const why = clip(this.archive.refs.meant(chainId, String(c?.why ?? "").replace(/\s+/g, " ").trim()), 200) || "the session showed it wrong";
       this.archive.items.note(it.id, "suspected", { by: "learner", reason: why, detail: { chain: chainId, project: projectId, ...(turn ? { turn: turn.id, n: turn.n } : {}), why } });
       out.suspected++;
     }
@@ -7761,12 +7761,12 @@ export class MemoryBrain {
    * Tell the sessions shown a memory in the last `ERRATA_DAYS` that it was retired (M1-7): an entry on each chain's
    * meta, said once at the top of that session's next turn block. The session that retired it was there and is not
    * told. @returns {number} the sessions told
-   * @param {any} item @param {{ replacement?: number | null, by: string, finder?: Finder | null, exceptChain?: string | null }} o
+   * @param {any} item @param {{ replacement?: number | null, by: string, finder?: Finder | null, exceptChain?: string | null, onlyChain?: string | null }} o
    */
-  queueErrata(item, { replacement = null, by, finder = null, exceptChain = null }) {
+  queueErrata(item, { replacement = null, by, finder = null, exceptChain = null, onlyChain = null }) {
     const chains = this.archive.injections
       .chainsShown(shownRefs(item), this.now() - ERRATA_DAYS * 86400000)
-      .filter((c) => c !== exceptChain);
+      .filter((c) => c !== exceptChain && (onlyChain == null || c === onlyChain));
     if (!chains.length) return 0;
     const now = replacement ? this.archive.items.get(replacement) : null;
     const entry = {
@@ -7784,22 +7784,32 @@ export class MemoryBrain {
   /**
    * A chat that came from another machine is here, its memories with it (chat-pack.js). Of one that stood here and was
    * retired there, or came back, once: the chats shown it hear that it no longer holds, as from here (`setItemStatus`),
-   * the questions about it are withdrawn, and the merge looks at it anew. Then the engine's copies are made.
+   * the questions about it are withdrawn, and the merge looks at it anew. The chat itself hears of those it was shown
+   * that were retired here. Then the engine's copies are made.
    * @param {string} chainId
    */
   chatArrived(chainId) {
     const arrived = this.archive.metaOf(chainId, ["arrived"])?.arrived;
+    /** Said to the chats shown a memory that is retired, unless it is a quiet change. @param {any} it @param {{ onlyChain?: string, exceptChain?: string }} whom */
+    const say = (it, whom) => {
+      const { by, reason, detail } = this.archive.items.events(it.id).filter((e) => e.action === "status").at(-1) ?? {};
+      if (!isQuiet(reason, detail)) this.queueErrata(it, { replacement: it.superseded_by, by, finder: detail?.finder ?? null, ...whom });
+      return by;
+    };
     for (const id of arrived?.moved || []) {
       const it = this.archive.items.get(id);
       if (!it) continue;
-      const { by, reason, detail } = this.archive.items.events(id).filter((e) => e.action === "status").at(-1) ?? {};
       if (!isRetired(it.status)) this.archive.curator.forgetNear([id]);
       else {
+        const by = say(it, { exceptChain: chainId });
         for (const q of this.archive.inbox.about(id)) this.archive.inbox.decide(q.id, { status: "withdrawn", by, outcome: { why: `${itemRef(id)} was ${it.status} meanwhile` } });
-        if (!isQuiet(reason, detail)) this.queueErrata(it, { replacement: it.superseded_by, by, finder: detail?.finder ?? null, exceptChain: chainId });
       }
     }
-    if (arrived?.moved) this.archive.mergeMeta(chainId, { arrived: { ...arrived, moved: undefined } });
+    for (const id of arrived?.stale || []) {
+      const it = this.archive.items.get(id);
+      if (it && isRetired(it.status)) say(it, { onlyChain: chainId });
+    }
+    if (arrived?.moved || arrived?.stale) this.archive.mergeMeta(chainId, { arrived: { ...arrived, moved: undefined, stale: undefined } });
     void this.outbox.drain();
   }
 

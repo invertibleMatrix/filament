@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { world } from "./fixtures/memory-world.mjs";
 import { executeMemoryTool } from "../src/app/memory-tools.js";
 import { createChatPackages } from "../src/app/sessions/chat-package.js";
-import { numbersIn } from "../src/services/memory/chat-refs.js";
+import { numbersIn, shownIn } from "../src/services/memory/chat-refs.js";
 
 const packages = (/** @type {any} */ w) =>
   createChatPackages({ archive: () => w.svc.archive, results: null, notes: null, artifacts: null, arrived: (id) => w.svc.brain.chatArrived(id) });
@@ -230,6 +230,148 @@ test("a memory that comes back is as it was left there: its history goes on from
       await move(mac, pc, prep.chain, prep.project, "t3");
       assert.deepEqual([items.events(wrong).length, items.get(back).status], [count, "dismissed"], "one that changed only here stays as it is here");
     })));
+
+describe("what changed on both machines while a chat was away", () => {
+  /** A chat of the PC's goes to the Mac, `there` happens on it, then `here` at home, and it comes back. @param {{ first: (o: any) => Promise<any>, there?: (o: any) => Promise<any>, here?: (o: any) => Promise<any>, after: (o: any) => Promise<any> }} o */
+  const roundTrip = ({ first, there, here, after }) =>
+    world({ cwd: "C:\\pc" }, (pc) =>
+      world({ cwd: "C:\\mac" }, async (mac) => {
+        const chat = pc.session("moving");
+        const { prep } = await chat.send("hello");
+        const home = mac.svc.archive.ensureProject("C:\\mac").id;
+        // The Mac has a memory of its own, so the first number is taken there: that one comes back after those behind it.
+        mac.svc.archive.items.add({ projectId: mac.svc.archive.ensureProject("C:\\else").id, chainId: "x", kind: "fact", text: "The Mac's own.", origin: "model" });
+        const wait = () => new Promise((r) => setTimeout(r, 5));
+        const side = (/** @type {any} */ w, /** @type {string} */ project) => ({
+          w, project, chain: prep.chain, items: w.svc.archive.items, person: w.svc.scope({ role: "person", project }), owner: w.svc.scope({ role: "owner", project }), chat, wait,
+          learned: async (/** @type {string} */ words) => (await w.svc.brain.fileLearned({ projectId: project, chainId: prep.chain, kind: "fact", text: words, importance: 0.7 })).id,
+          /** Said a second time beside one that was dismissed, as two chats' memories stand once both are in one project. */
+          again: (/** @type {string} */ words) => {
+            const { id } = w.svc.archive.items.add({ projectId: project, chainId: prep.chain, kind: "fact", text: "for now", origin: "learner", status: "inferred" });
+            w.svc.archive.db.prepare("UPDATE items SET text = ?, text_norm = (SELECT text_norm FROM items WHERE text = ?) WHERE id = ?").run(words, words, id);
+          },
+          of: (/** @type {string} */ words) => w.svc.archive.items.list({ projectId: project, all: true }).filter((/** @type {any} */ it) => it.text === words),
+        });
+        const [at, away] = [side(pc, prep.project), side(mac, home)];
+        await first(at);
+        await wait();
+        await move(pc, mac, prep.chain, home, "t1");
+        await wait();
+        await there?.(away);
+        await wait();
+        await here?.(at);
+        await wait();
+        for (const [table, key] of [["blocks", "chain_id"], ["chains", "id"]]) pc.svc.archive.db.prepare(`DELETE FROM ${table} WHERE ${key} = ?`).run(prep.chain);
+        await move(mac, pc, prep.chain, prep.project, "t2");
+        await after(at);
+      }));
+  const stand = (/** @type {any[]} */ rows) => rows.map((it) => it.status);
+
+  test("a correction the person took back there is taken back here, and the correction stands no more", () => {
+    const [old, now] = ["The levels are kept in levels.json.", "The levels are kept in levels.db."];
+    return roundTrip({
+      first: async ({ learned, person }) => person.correct(`i${await learned(old)}`, { text: now, reason: "moved" }),
+      there: async ({ of, w }) => {
+        await w.svc.brain.setItemStatus(of(old)[0].id, "confirmed", { by: "person", reason: "it was right" });
+        await w.svc.brain.setItemStatus(of(now)[0].id, "superseded", { by: "person", replacement: of(old)[0].id, reason: "it was wrong" });
+      },
+      after: async ({ of }) => {
+        assert.deepEqual([stand(of(old)), stand(of(now))], [["confirmed"], ["superseded"]]);
+        assert.equal(of(now)[0].superseded_by, of(old)[0].id);
+      },
+    });
+  });
+
+  test("the later of two words of the person's holds, whatever the engine wrote since", () => {
+    const words = "The boss has three phases.";
+    return roundTrip({
+      first: async ({ learned }) => learned(words),
+      there: async ({ of, person }) => person.confirm(`i${of(words)[0].id}`),
+      here: async ({ of, person }) => person.forget(`i${of(words)[0].id}`, { reason: "not so" }),
+      after: async ({ of }) => assert.deepEqual(stand(of(words)), ["dismissed"]),
+    });
+  });
+
+  test("the engine's own mark on a memory there is no later change of it", () => {
+    const words = "The boss has three phases.";
+    return world({ cwd: "C:\\pc" }, (pc) =>
+      world({ cwd: "C:\\mac" }, async (mac) => {
+        const { prep } = await pc.session("moving").send("hello");
+        const n = (await pc.svc.brain.fileLearned({ projectId: prep.project, chainId: prep.chain, kind: "fact", text: words, importance: 0.7 })).id;
+        const home = mac.svc.archive.ensureProject("C:\\mac").id;
+        await move(pc, mac, prep.chain, home, "t1");
+        const wait = () => new Promise((r) => setTimeout(r, 5));
+        await wait();
+        await mac.svc.scope({ role: "person", project: home }).confirm(`i${n}`);
+        await wait();
+        await pc.svc.scope({ role: "person", project: prep.project }).forget(`i${n}`, { reason: "not so" });
+        await wait();
+        mac.svc.archive.items.setMemoryId(n, "engine-again");
+        assert.ok(mac.svc.archive.items.get(n).updated_at > pc.svc.archive.items.get(n).updated_at);
+        pc.svc.archive.db.prepare("DELETE FROM chains WHERE id = ?").run(prep.chain);
+        await move(mac, pc, prep.chain, prep.project, "t2");
+        assert.equal(pc.svc.archive.items.get(n).status, "dismissed");
+      }));
+  });
+
+  test("two that say the same, one of them dismissed, are two again", () => {
+    const words = "The tiles are 16 pixels wide.";
+    return roundTrip({
+      first: async ({ learned, person, again }) => {
+        await person.forget(`i${await learned(words)}`, { reason: "not so" });
+        again(words);
+      },
+      after: async ({ of }) => assert.deepEqual(stand(of(words)).sort(), ["dismissed", "inferred"]),
+    });
+  });
+
+  test("one that is learned again there after the person dismissed it is one that stands, and one that does not", () => {
+    const words = "The tiles are 16 pixels wide.";
+    return roundTrip({
+      first: async ({ learned }) => learned(words),
+      there: async ({ of, person, again }) => {
+        await person.forget(`i${of(words)[0].id}`, { reason: "not so" });
+        again(words);
+      },
+      after: async ({ of }) => assert.deepEqual(stand(of(words)).sort(), ["dismissed", "inferred"]),
+    });
+  });
+
+  test("the chat hears of what it was shown that no longer holds here", () => {
+    return roundTrip({
+      first: async ({ w, chat }) => {
+        await w.session("teller").remember(PORT);
+        await chat.send("which port does the API server listen on?");
+      },
+      here: async ({ of, person }) => person.correct(`i${of(PORT)[0].id}`, { text: "The API server listens on port 9090.", reason: "it moved" }),
+      after: async ({ w, chain }) => {
+        assert.match(w.svc.brain.sayErrata(chain).text, /port 8080\." no longer holds — now \[i\d+\] "The API server listens on port 9090\."/);
+        assert.equal(w.svc.brain.sayErrata(chain).text, "");
+      },
+    });
+  });
+
+  test("a doubt cast here is not taken for one that was cleared there before it", () => {
+    const words = "The save file is save.dat.";
+    return roundTrip({
+      first: async ({ learned }) => learned(words),
+      there: async ({ of, items }) => items.note(of(words)[0].id, "cleared", { by: "curator" }),
+      here: async ({ of, items }) => items.note(of(words)[0].id, "suspected", { by: "learner", detail: { chain: "another", why: "it wrote save.bin" } }),
+      after: async ({ of, items, project }) => {
+        const events = items.events(of(words)[0].id);
+        assert.deepEqual(events.map((/** @type {any} */ e) => e.action), ["created", "cleared", "suspected"]);
+        assert.ok(events.every((/** @type {any} */ e, /** @type {number} */ i) => !i || e.id > events[i - 1].id));
+        assert.equal(items.suspicionsSince(project, 0).length, 1);
+      },
+    });
+  });
+});
+
+test("a name in code is no memory a text shows", () => {
+  assert.deepEqual(shownIn("[i12 fact] and [memory i7 · open thread], [i3, i4]"), [12, 7, 3, 4]);
+  assert.deepEqual(shownIn(JSON.stringify("first\n[i12 fact]\t[i13]")), [12, 13]);
+  assert.deepEqual(shownIn("grid[i1] = a[i1, i2]; f()[i3]; m[0][i4]"), []);
+});
 
 test("every number a chat may have read is found, in its words and in their JSON", () => {
   assert.deepEqual(numbersIn('i1 [i12 fact · user confirmed] [memory i7 · open thread] {"id":"i9"} {\\"id\\":\\"i10\\"} [i3, i4] `i5` (i6). See i8.'), [1, 12, 7, 9, 10, 3, 4, 5, 6, 8]);
