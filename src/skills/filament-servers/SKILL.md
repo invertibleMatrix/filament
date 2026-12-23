@@ -1,6 +1,6 @@
 ---
 name: filament-servers
-description: Load it when the person asks to put Filament on a server, a VM or another computer, keep it running, update it, or why it does not start or answer. It covers Filament on a machine with no one at it (a Linux server or cloud VM, a Windows host, a Mac): installed with its one-line installer, kept running as a service (systemd, a scheduled task, launchd), reached and paired, set up over SSH from the desktop app, updated, rolled back and removed.
+description: Load it when the person wants Filament on a server or another computer, kept running or updated, asks why it does not start, or wants its chat inside a website. It covers Filament on a machine with no one at it (a Linux server or cloud VM, a Windows host, a Mac): installed with its one-line installer, kept running as a service (systemd, a scheduled task, launchd), reached and paired, set up over SSH from the desktop app, updated, rolled back and removed; and the door a website's own visitors chat through.
 ---
 
 # Filament on a server, a Windows host or a Mac
@@ -160,6 +160,30 @@ up says *Nothing to do*. Buttons: **Retry**, **Run in a terminal**.
   server runs `filament update --wait` itself. A server on 0.9.85 or older is updated over SSH. Desktop apps
   use their own updater (skill **filament-machines**).
 - Running the installer again also installs a version, but restarts nothing: `filament restart` after.
+
+## Show its chat inside a website
+
+The person's own website frames Filament's chat for its visitors, who come in by a port of its own (`server.embed`, 20347, plain
+http) with tickets the website's server signs. Filament's own port is never opened for this.
+
+- **Try it first**: `filament embed example <folder>` writes a small website (two files); `node <folder>/website.mjs` starts it
+  and prints the line that starts a Filament for it. Read `website.mjs` before writing the person's own: it signs tickets,
+  takes the feed and deletes a chat.
+- **Set it up**: `filament embed keys` prints a key pair; the private half is for the website's own secrets, so let the person
+  run it and never repeat it in chat. Then `filament settings set server.embed.name <name>`, `server.embed.keys '["<public
+  key>"]'`, `server.embed.sites '["https://app.example.com"]'` and `server.embed.enabled true`: it opens at once. In a
+  container, `FILAMENT_EMBED` holds that object as JSON and wins over the settings.
+- **An https address** in front of 20347 by a proxy (`reverse_proxy 127.0.0.1:20347` in Caddy): the visit's cookie needs it,
+  `localhost` aside.
+- **Look**: `filament embed` says whether the door is open, where, for which websites, and what keeps it shut.
+  `<address>/embed/health` answers `{ "ok": true, "ready": true }`.
+- **Say this before it opens to strangers**: the agent acts on that machine for whoever writes to it, and one with a shell
+  can be asked for any key there. Either a pack whose agent goes without the shell and files (`filament start --pack
+  <folder>`), or one machine per visitor with no key on it worth taking. Filament caps no visitor's spending.
+- **Refused at the door**: a ticket is good once and for a minute (clocks that differ, a page loaded twice); its `aud` is
+  `server.embed.name`, its `site` one of `sites` to the letter; 429 is a limit (60 chats an hour for a visitor).
+- The tickets' fields, the page's messages, the website's own calls, the feed, a machine that sleeps and a drive that moves
+  between machines: the guide, *Your website shows the chat*.
 
 ## Remove it
 

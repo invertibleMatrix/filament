@@ -195,6 +195,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament settings get <path>` · `settings set <path> <value>` | One setting by its path, as Settings' rows name it (`memory.enabled`, `telemetry.enabled`…), and the request rules the console's Rules page sets (`rules.resilience.failover`, `rules.cache.ttl`; a pattern is checked before it is kept). A credential is never set here, nor the headers every request is sent with (`rules.headers.set`). |
 | `filament library agents` · `library agents show\|add\|edit\|remove\|use <tag>` | Library › Agents from the command line: the worker agents, then the orchestrators. `add` makes a saved agent (`--name`, `--good-for`, `--thinks`, `--may read\|copy\|edit`, `--models a,b` first choice first, `--sees none\|folded\|window`, `--tools-off`, `--servers a,b\|none\|all`, `--may-run`, `--from <tag>` to copy one), or with `--orchestrator` an orchestrator (`--models` its backing models, `--workers-models a,b`, `--ask <tags>\|none\|default`, `--only on\|off`, `--parallel on\|off`, `--one-writer on\|off`); `edit` takes the same flags, and a shipped one `--put-back <fields>` or `--reset`; `--json-stdin` hands in the whole card as JSON (each model's effort, an orchestrator's per-worker overrides). `use <tag> on\|off` is the page's *Your agent may use it*, for worker agents. `remove` asks first (`--yes` does not). What the Library's page weighs is weighed here: a card that runs commands unasked, one more agent your agent may use by itself, and an orchestrator given more workers to ask or its file-editing workers started with no card are your press while the desktop app runs. |
 | `filament library connectors` · `library skills` · `library plugins` · `library workflows`, each `list`, `show` and the rest, with `--chat <id>` or `--project <folder, name or id>` (else every chat) | Connectors (MCP servers), skills and plugins at a place, and the saved workflows, from the command line. `connectors add <name> --command <program> --args a,b` (the program alone; its arguments in `--args`, a JSON list where one holds a comma or starts with `--`) or `--url <address>` (`--type sse`, `--note`, `--tools-off a,b`: its tools no agent is given) adds one; its env and headers, which may hold keys, go on stdin alone (`--json-stdin`), and `show` never says their values; `edit` keeps what it does not name (env and headers by name, `null` taking one out; `--note ""` clears the note, `--tools-off ""` gives every tool back); `on`, `off`, `inherit` (the place's switch taken back alone), `test` (connects and lists its tools), `remove` (on one that comes from beneath, all the place says of it: its switch, account, loading and note), `tidy` (takes out of the place's list what its chats cannot read). `where <name>`, for skills and plugins too, says where it stands at every place (all chats, each Space, each project), and why. `skills add --path <folder>`, `--git <repository>` or `--make <name>` (added off, as on the page; `--on` turns it on where it is added), `skills write <name> < SKILL.md`, `on`, `off`, `inherit`, `update`, `remove`. `plugins` says where each is on (at `--chat` or `--project`, there), `plugins on\|off\|inherit <id>`. `workflows draft <key> --chat <id> <goal>` puts a saved workflow in a chat as a draft, whose Start stays yours. Removals ask first (`--yes`). A connector added, changed (but for its note), switched on or tested, and a plugin switched on, are your press while the desktop app runs, as on their pages — so is a removal, a reset or a fix that starts a server there or beneath (one switched off at the place, or one a list the chats could not read held back); sign-ins and installs stay the pages'. |
+| `filament embed` · `embed keys` · `embed example <folder>` | Your website shows the chat ([how](#your-website-shows-the-chat-visitors-by-signed-tickets)): whether the door for its visitors is open, where, for which websites and what keeps it shut; a key pair for its tickets; and a small example website that runs as it is. |
 | `filament pack` · `pack save <folder>` · `pack check <folder>` · `pack use <folder or none>` | A team of agents as a folder ([Packs](#packs-a-team-of-agents-as-a-folder)): saved from your Library (`--agent <tag>` opens chats, `--agents`, `--name`, `--lock on`, `--connectors`, `--settings`), read and judged, and the one this Filament starts with from its next start, your press while the desktop app runs. `save` and `check` need no Filament running. `filament start --pack <folder>` loads one for that start. |
 | `filament set <setting> <value>` · `set <setting> --unset` · `settings show`, each with `--chat <id>`, `--project <folder, name or id>` or `--defaults` | A chat's settings as its own `/set` and `/settings` say them: one chat's, a project's chats', or your defaults for every chat that has not chosen its own, from its next request (`filament set model.effort high --defaults`). The setting is named as `/set` names it, its dotted name or an ending of it alone (an ending of several, or a group's name as `model` is, is said back with each it could mean), and its value typed as `/set` takes it. A project holds only its repository's own settings (`privacy.learn`, `privacy.index`…) and refuses the rest in words. `set model.name <model> --defaults` is the model new chats start on, Settings › General's *New chats start on*. On a chat whose turn runs, a change of `model.name`, `model.effort`, `model.fast`, `model.flex` or `model.window` says the switch that turn may follow; `--now` switches it at its next step (`--carry <form>`: what a move to another engine or account carries), as the card over the box does. `settings show` lists what is not Filament's default there, each with where it comes from; a setting or a prefix after `show` narrows it, `--all` lists every one. A change that lets agents do more unasked is refused here while the desktop app runs: it is your press there, as on the page. |
 | `filament open [console] [--no-open]` · `filament stop [--force]` · `filament restart [--force]` | Open the harness (or the console) in your browser, paired by a one-time link as this computer's own browser: Settings › Remote access lists its pairing, which a later one takes the place of, and Filament answers it as this computer, from here or an SSH tunnel's other end alone. The link opens at 127.0.0.1, and the page moves on to this Filament's own name under localhost (`http://filament-….localhost:<port>`) to pair there, so the browser's cookie goes to no other port of this computer; a browser that cannot open that name (Safari) is told so and pairs nothing. `--no-open` says the link instead, for a browser at a tunnel's other end (open it at the tunnel's own address and port). While the Filament app runs here, its tray's **Open in browser** does it, and `filament open` opens the pairing page, which asks for a code from the app's Settings › Remote access; with `--machine`, that machine's page asks for a code. `filament status` says the harness by `filament open`, and `filament setup` opens it so. Stop Filament once no turn runs (`--force`: now). The Filament app's is quit with the app — which asks where a turn runs —, as the app starts its Filament again whenever it stops by itself. `restart` stops it where something starts it again — the app, systemd, or a Windows host's scheduled task — and refuses one started by hand. Under systemd both go through `systemctl --user`, and under the task through its runner's stop file, so neither starts again what was stopped. |
@@ -8261,16 +8262,24 @@ Your own website can show Filament's chat in a frame, for its own visitors. They
 (`server.embed`), off until you turn it on, and nothing else of Filament answers there. Your server signs a short
 **ticket** for each visitor; Filament checks it with your public key, which opens nothing by itself.
 
+**Try it on your own computer first.** `filament embed example website` writes a small website into that folder: two files,
+nothing to install beside Node 20 or newer. `node website/website.mjs` starts it at `http://localhost:4000` and prints the line
+that starts a Filament for it. Run that line in another terminal, with any Filament that runs quit first, open the page, and
+write to it as Ada, then as Ben: each sees their own chats alone. Its server is a short file that does what yours will: signs
+tickets, takes the feed, deletes a chat. The agent works in the example's `work` folder, with your own settings for new chats.
+
+For a website of your own:
+
 1. **Start Filament with a pack** ([Packs](#packs-a-team-of-agents-as-a-folder)) whose agent names its models: visitors'
    chats run as that agent.
-2. **Make a key pair** and keep the private half in your website's own secrets:
-   `node -e "const k=require('crypto').generateKeyPairSync('ed25519');console.log(k.publicKey.export({format:'jwk'}).x);console.log(k.privateKey.export({type:'pkcs8',format:'pem'}))"`
-   prints the public key, then the private one.
-3. **Open the door**, in the settings file or, for a hosted Filament, in one variable that wins over it:
+2. **Make a key pair**: `filament embed keys` prints both halves. Keep the private one in your website's own secrets.
+3. **Open the door**, with `filament settings set` ([the four lines](server.md#12-a-website-of-yours-shows-its-chat)) or, for a
+   hosted Filament, in one variable that wins over the settings:
    `FILAMENT_EMBED='{"host":"0.0.0.0","name":"my-app","keys":["<public key>"],"sites":["https://app.example.com"]}'`.
    It listens at port 20347 over plain http, so give it an https address of its own by your host or a proxy: the visit's
    cookie works over https alone (`localhost` aside).
 4. **Sign a ticket on your server and frame the page**: `https://<the door>/embed#ticket=<ticket>`.
+5. **`filament embed`** on that machine says whether the door is open, where, and what keeps it shut.
 
 ```js
 import { createHash, randomUUID, sign } from "node:crypto";
@@ -8285,18 +8294,20 @@ ticket({ use: "visit", sub: user.id, site: "https://app.example.com", folder: "/
 
 A ticket is good for a minute and once; the visit it opens lasts 12 hours in that browser. One visitor may have the chat in one
 window and the whole of Filament in another. A ticket of another visitor's in that browser ends both, and a page left open from
-before is refused, never answered as theirs.
+before is refused, never answered as theirs. A second ticket for the same visitor, with fewer `chats` or no `approve`, opens a
+visit of its own and does not narrow the first: end that one with `visitors/leave`. A visit's end stops no turn. Taking a site or a
+key off the settings, turning `full` off or shutting the door ends the visits it let in at once.
 
 These settings are changed on the machine itself, in the file or its own Filament: never from another device, nor by a visitor
 to the whole of Filament.
 
 | In a visit's ticket | What it says |
 |---|---|
-| `sub` | Whose visit it is, by your own id for them. |
+| `sub` | Whose visit it is, by your own id for them. All of `sites` share these ids: the same `sub` from two of them is one visitor. |
 | `site` | Which of `sites` shows the page. |
 | `chats` | The chats this visit opens; left out, all of that visitor's. `chat` names the one it opens on. |
 | `folder` | Where a chat the visitor starts works; left out, they start none. |
-| `approve` | `true`: they may answer a permission card. Left out, they answer questions alone. |
+| `approve` | `true`: they may answer a permission card. Left out, they answer questions alone. The page that frames the chat can lay something over a card, so give it only on a site you trust as you do yourself. |
 | `view` | `full` opens the whole of Filament, where `server.embed.full` is on: only for somebody you would give the machine to. |
 | `opens` | With `view: "full"`, `chat` opens it on the chat alone; `/full` and `/chat` switch from there without a load. |
 
@@ -8340,9 +8351,20 @@ key, a file, a terminal, your chats, or which model answers and what it costs. T
 card (its level, tool switches and connectors), start no chats of their own, send nothing to your other machines, and
 use no memory unless `server.embed.memory` is on.
 
-**What the agent reaches is another matter.** It works on the machine Filament runs on, for whoever talks to it: an agent
-with a shell, or one that reads files, can be asked for anything that machine holds, the keys Filament keeps among them. So
-give each visitor you do not know a machine of their own, or an agent whose card goes without those tools.
+A visitor may start 60 chats an hour, and a message may be 32 MB. Past what the door holds at once it answers 429.
+
+**What the agent reaches is another matter.** It works on the machine Filament runs on, for whoever talks to it. In a visitor's
+chat its file tools keep out of Filament's data folder, in Full access too, but nothing can hold a command to that: an agent
+with a shell can be asked for anything that machine holds, the keys Filament keeps among them. So give a visitor you do not know
+an agent whose card goes without the shell and without files, or a machine of their own, set up like this:
+
+- One visitor to a machine, with nobody else's data on it.
+- No provider key on it that opens more than that machine's use: one key per machine with a spending cap at the provider, or a
+  proxy of yours that holds the real key outside the machine. A connector's key opens that visitor's own data alone.
+- `server.loopbackTrust` left on `token`, or a command there can do whatever you can in Filament.
+- The pack where the agent cannot write (a read-only mount), or it can rewrite its own instructions.
+- What a machine's feed says is that machine's own word: believe it about its own visitor and nothing else.
+- Filament sets no limit on what a visitor spends. Follow the feed's `cost`, and stop a chat by the call below.
 
 **Your server's own calls** take a ticket each in `Authorization: Bearer …`, with `use: "call"`, the `method`, the `path` and
 `body`, the SHA-256 of the body sent (base64url; of an empty one too). An answer is JSON; a refusal has `error`.
@@ -8364,8 +8386,8 @@ give each visitor you do not know a machine of their own, or an agent whose card
 **The feed to your website.** With `"feed": { "url": "https://app.example.com/filament", "token": "…" }` beside the other
 settings, Filament posts what its visitors' chats say to that address as it happens, so your website can show a chat, and count
 what it cost, while the machine sleeps. Each post is `{ feed, name, items }`, with your `token` as its bearer. Keep the items, then
-answer any 2xx; anything else, and the same items come again until you do, in order, after a restart too. A feed moved to
-another website starts there: what waited for the first is let go of.
+answer any 2xx; anything else, and the same items come again until you do, in order, after a restart too. A post is about 1 MB
+at most: take bodies up to 2 MB. A feed moved to another website starts there: what waited for the first is let go of.
 
 - Items are numbered from 1 (`n`) under the post's `feed`, a name each start makes anew: skip those of a `feed` you have already
   taken up to. `at` is when it happened, `chat` whose it is.
@@ -8382,6 +8404,11 @@ another website starts there: what waited for the first is let go of.
   `unpriced` requests ran on a model with no price and are in neither sum.
 - Of a step you get what its row in the chat names (`subject`: a file, an address, the start of a command), never the rest of its
   input nor its result. A picture goes by its `ref`: fetch it soon, by the call above.
+- Keys and tokens Filament knows by their form are masked, here and in a chat's turns, and so is what `privacy.redact` names.
+- `cut: true` marks a text past 250,000 characters: the call above has the whole. `left: true` marks an item your address kept
+  refusing by itself (400, 413 or 422, for some four minutes): it comes without its words, so that the rest can follow.
+- Where an older copy of the data folder is put back, the feed goes on from what that copy holds, and turns you have already may
+  come again under the same numbers: keep the newest. A chat the copy lacks is not told as `deleted`.
 - `"chats": "all"` tells of every chat of this Filament, not its visitors' alone.
 
 An agent with a shell can read the token and write what it likes to that address: let it open nothing but this Filament's feed.
