@@ -8346,6 +8346,7 @@ and Filament's origin, and send yours to that origin; the page hears your websit
 |---|---|
 | `ready` `{ visit, view, chat }` | It stands: after each load, so what it told you before is void. |
 | `chat` `{ chat, title }` · `turn` `{ chat, running, asks }` | The chat shown; whether its turn runs, and whether it waits for an answer. |
+| `work` `{ chat, agents }` | Who works in the chat now, its own agent first (`main`): each `{ agent, name, tool, on, since }`, the tag of its card, the tool it used last and what on. Nobody works: an empty list. |
 | `draft` `{ chat, text }` | What is typed and not sent. Safari forgets it at a reload: send it back after `ready`. |
 | `view` `{ view }` | `chat` or `full`, as the person switched. |
 | `ticket-wanted` `{ view, why }` | Answer with a `ticket`: `full` was typed, the visit is `ending`, or `over`. |

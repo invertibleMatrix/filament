@@ -24,7 +24,7 @@ import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, setThemePref, hintTheme, themeHinted } from "./theme.js";
 import { DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
 import { chooseView, openingView, settledView } from "./lib/page-view.js";
-import { createSiteTalk } from "./lib/site-talk.js";
+import { createSiteTalk, whoWorks } from "./lib/site-talk.js";
 import { GUEST, NOT_A_VISITORS, SITE_TAB, VISIT, withSent } from "./lib/visit.js";
 import { createDeskGuest } from "./lib/desk-guest.js";
 import { createShell } from "./shell.js";
@@ -544,6 +544,8 @@ function sayToSite() {
   const title = chatTitle(chat);
   siteTalk.says("chat", { chat: id, title: title === "untitled" ? "" : title });
   siteTalk.says("turn", { chat: id, running: !!chat.live && !chat.live.turn?.paused, asks: !decisions.el.classList.contains("is-empty") });
+  const rows = id && subagentStore.chainId() === String(id) ? subagentStore.rows() : [];
+  siteTalk.says("work", { chat: id, agents: whoWorks({ turn: chat.live?.turn, tag: metaTagOf(chat) || null, name: activeMetaCard(chat)?.name || "", rows }) });
 }
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let siteDraftTimer;
@@ -2824,6 +2826,7 @@ headerModule.statusSlot.append(flowStatus.el);
 // file it writes said): it hears every hearing, and draws where one moved. The rest draw no agent's live line — its
 // round, its call, what it spent —, only where it stands (its ask): a hearing where only live lines moved goes by them.
 subagentStore.onChange((moved) => {
+  sayToSite();
   if (!moved.list) return void paintBand();
   paintStatus(chatOf(state.currentId));
   paintAgents();
@@ -3699,6 +3702,7 @@ const boxCalls = {
   onLive: () => {
     widgets.paintLive();
     draftChanged();
+    sayToSite();
   },
   // The draft changed, its estimate as it was: its readers alone, the live figures as they stand.
   onDraft: () => draftChanged(),
