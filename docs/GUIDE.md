@@ -936,7 +936,8 @@ out — install dependencies there — and what stays here: a secret's file by i
 credentials, `.npmrc`, `.yarnrc`, `nuget.config`, `sftp.json`) that git does not track, a small file git does not
 track whose first lines are a private key, a credentials folder, a link out of the folder, what a Windows junction
 leads to, a submodule, a file over 100 MB. A repository that is a credentials folder or holds one (a dotfiles
-repository of `~/.config` or `~/.ssh`), like your home folder's, is never sent. A project's first copy
+repository of `~/.config` or `~/.ssh`), like your home folder's, is never sent, nor one in a merge not finished: it
+says which files wait to be resolved, and goes once they are. A project's first copy
 to a machine waits on your press: its sub-agent's line in your chat says it *wants to send a copy of widgets to Studio:
 214 files, 1.2 MB; kept here: .env*, its question names the files in no commit yet, which go too, and **Allow** sends it; **Deny**, words or a stop send nothing, and the launch ends
 saying so. Later launches send what changed, unasked. On Studio it lies in its copies folder (*From Laptop › widgets ›

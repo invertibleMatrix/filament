@@ -363,9 +363,10 @@ async function leaveOut({ pre, cwd, env, at, keepSent = false, signal = null }) 
  * `untracked`: the files that go which no commit of the project holds — untracked, or added and not committed —, for
  * the person's yes. `ask`: that yes, asked before the bundle is built — its bytes what git keeps of the objects that go,
  * near the bundle's — so a no or a question answered later builds none; a git that cannot measure them (before 2.31)
- * asks once it is built. What it throws ends the send. `repo`: the top folder of `folder`'s repository, where the
- * caller found it a moment before (`repoOf`), so it is not asked of git again. `head`: the commit HEAD was at as the
- * snapshot was taken, the one its tree was read against; null before the first commit.
+ * asks once it is built. What it throws ends the send. A merge not resolved is refused before the yes, its files named.
+ * `repo`: the top folder of `folder`'s repository, where the caller found it a moment before (`repoOf`), so it is not
+ * asked of git again. `head`: the commit HEAD was at as the snapshot was taken, the one its tree was read against; null
+ * before the first commit.
  * @param {string} folder
  * @param {{ machine: string, project: string, haves?: readonly string[], signal?: AbortSignal | null, prepare?: boolean,
  *   ask?: ((o: { files: number, bytes: number, untracked: string[], left: { path: string, why: string }[] }) => Promise<unknown>) | null, repo?: string | null }} o
@@ -378,7 +379,7 @@ export async function bundleSnapshot(folder, { machine, project, haves = [], sig
   if (top && tooWide(top)) return { ok: false, error: `this folder's repository is ${top}, the home folder or a drive's root: no copy of it is sent` };
   if (top && credentialTop(top)) return { ok: false, error: `this folder's repository is ${top}, a credentials folder, or holds one: no copy of it is sent` };
   void sweepLeft();
-  const snap = await snapshotTree(folder, { name: "send", keep: false, keepIndex: true, signal });
+  const snap = await snapshotTree(folder, { name: "send", keep: false, keepIndex: true, settled: true, signal });
   if (!snap.ok || !snap.repo || !snap.index) {
     if (snap.index) await removeTree(dirname(snap.index)).catch(() => {});
     return { ok: false, error: snap.error || "the project's snapshot could not be taken" };
