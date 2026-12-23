@@ -4,14 +4,14 @@
 // kept as it went (services/move/kept-list.js); the person sees it, says which where both changed a file, and it is put
 // in place (services/move/put-in-place.js). What stood here is kept, so all of it can be taken back until the next one,
 // or for a month. A state is on the disk before it is acted on: one cut while it put files goes on at the next start.
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { MOVE_WIRE, ROWS_PAGE, copyFailure, isTransfer, noRoom } from "../core/move-wire.js";
-import { removeTree, tryRemoveFileSync } from "../files/remove-tree.js";
+import { removeTree } from "../files/remove-tree.js";
 import { open as unseal, seal } from "../services/config/secrets.js";
 import { farEnd } from "../services/move/far-side.js";
-import { KEPT_DIR, keptFile, openKept } from "../services/move/kept-list.js";
+import { keptFile, openKept } from "../services/move/kept-list.js";
 
 /** How often a bring's progress is told, at most. */
 const TOLD_MS = 500;
@@ -334,9 +334,20 @@ export function createBringBack({ dataDir, copiers, records, owners, git, ticket
           if (older) void letGo(older);
         } else void letGo(m);
       }
-      // The list of a move that is nobody's record any more says nothing to anyone.
-      const lists = join(dataDir, KEPT_DIR);
-      if (existsSync(lists)) for (const n of readdirSync(lists)) if (!owners.get(n.slice(0, 32))) tryRemoveFileSync(join(lists, n));
+    },
+    /** Whether what changed is being put in the project of a move, or taken back. @param {string} of */
+    busy: (of) => [under.get(of), last.get(of)].some((m) => m && ["putting", "undoing"].includes(m.b.state)),
+    /** The chat of a move came back, and its project with it: nothing is brought by that move any more, nor taken back. @param {string} of */
+    async over(of) {
+      const all = [under.get(of), last.get(of)].filter((m) => m != null);
+      under.delete(of);
+      last.delete(of);
+      for (const m of all) m.stop?.abort(copyFailure("the chat came back", "STOPPED"));
+      await Promise.all(all.map(async (m) => {
+        await m.ended;
+        tell(m, true);
+        await letGo(m);
+      }));
     },
     async stop() {
       stopping = true;

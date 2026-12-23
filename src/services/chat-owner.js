@@ -108,6 +108,8 @@ export function createChatOwners({ dir, now = Date.now, log = () => {}, onChange
     get: (transfer) => transfers.get(transfer) ?? null,
     /** Every transfer that stands here, the newest of a chat or not. @returns {Owned[]} */
     all: () => [...transfers.values()],
+    /** Whether a transfer says how any of its chats stands: none newer took all of them on. @param {string} transfer */
+    stands: (transfer) => transfers.get(transfer)?.chats.some((c) => newest.get(c)?.transfer === transfer) === true,
     /** The chat's handovers so far. @param {string} chat */
     epochOf: (chat) => newest.get(String(chat))?.epoch ?? 0,
 

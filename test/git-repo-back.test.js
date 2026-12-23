@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { differs, stateOf } from "../src/adapters/git/move-repo.js";
-import { dropGit, gitOf, joinGit, packGit, takeGit } from "../src/adapters/git/repo-back.js";
+import { dropGit, gitOf, joinGit, packGit, takeGit, tipsOf } from "../src/adapters/git/repo-back.js";
 import { sha256 } from "../src/core/hash.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { removeDirs } from "./helpers/wait.js";
@@ -49,7 +49,7 @@ async function apart(/** @type {{ beside?: (here: string) => void }} */ { beside
   const base = await gitOf(folders(here));
   const join_ = () => joinGit({ at, place, transfer: TRANSFER, base, here: "This PC", there: "Studio" });
   const back = async ({ files = true } = {}) => {
-    await packGit({ trees: folders(there), there: await gitOf(folders(here)), at });
+    await packGit({ trees: folders(there), there: tipsOf(await gitOf(folders(here))), at });
     await takeGit({ at, place, transfer: TRANSFER });
     if (files) cpSync(there, here, { recursive: true, filter: (f) => !/[\\/]\.git(?:[\\/]|$)/.test(f) });
     return join_();
@@ -188,7 +188,7 @@ describe("a repository that comes back", () => {
     const p = await apart();
     commit(p.there, "b.txt", "two\n");
     const was = refs(p.here);
-    await packGit({ trees: { project: p.there }, there: await gitOf({ project: p.here }), at: p.at });
+    await packGit({ trees: { project: p.there }, there: tipsOf(await gitOf({ project: p.here })), at: p.at });
     const gone = JSON.parse(readFileSync(join(p.at, "git.json"), "utf8"));
     writeFileSync(join(p.at, "git.json"), JSON.stringify([{ ...gone[0], pack: "" }]));
     await assert.rejects(takeGit({ at: p.at, place: p.place, transfer: TRANSFER }), { code: "GIT" });
@@ -204,6 +204,6 @@ describe("a repository that comes back", () => {
     git(p.there, "checkout", "-q", "side");
     commit(p.there, "a.txt", "of the side\n");
     assert.throws(() => git(p.there, "stash", "pop"));
-    await assert.rejects(packGit({ trees: { project: p.there }, there: await gitOf({ project: p.here }), at: p.at }), { code: "UNMERGED" });
+    await assert.rejects(packGit({ trees: { project: p.there }, there: tipsOf(await gitOf({ project: p.here })), at: p.at }), { code: "UNMERGED" });
   });
 });

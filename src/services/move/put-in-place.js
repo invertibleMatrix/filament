@@ -314,7 +314,7 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
     const rows = /** @type {any[]} */ (db.prepare(`SELECT path FROM plan WHERE state=${OPEN} AND round>=${ROUNDS} ORDER BY path`).all());
     if (!rows.length) return;
     db.exec(`UPDATE plan SET round=0 WHERE state=${OPEN}`);
-    throw heldBy(rows.map((r) => String(r.path)));
+    throw heldBy(rows.map((r) => String(r.path)), "it goes on");
   };
 
   /** A file, and Unity's own beside it, taken as made one of both, where each that both changed was. @param {string} path */
@@ -325,10 +325,11 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
   return {
     /**
      * Everything that came weighed against what stands here, a slice at a time: `after`, where the answer before said to
-     * go on. Nothing is changed. @param {{ after?: string }} [o]
+     * go on. Nothing is changed. `anew`: it came once more, and what was put of it before is what stands here.
+     * @param {{ after?: string, anew?: boolean }} [o]
      */
-    async weigh({ after = "" } = {}) {
-      if (begun()) throw copyFailure("what came is being put in place already", "BEGUN");
+    async weigh({ after = "", anew = false } = {}) {
+      if (begun() && !anew) throw copyFailure("what came is being put in place already", "BEGUN");
       if (!after) {
         db.exec("DELETE FROM plan; DELETE FROM folds;");
         if (folds) {
@@ -339,7 +340,7 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
       const until = Date.now() + sliceMs;
       const q = db.prepare("SELECT path, kind, size, mtime, mode, target, sha FROM entries WHERE path>? ORDER BY path LIMIT ?");
       for (let rows; (rows = /** @type {any[]} */ (q.all(after, WEIGHED))).length; ) {
-        await weighed(rows);
+        await weighed(rows.filter((r) => into.roots[splits(r.path).key])); // what comes beside the project's folders is no part of it
         after = rows[rows.length - 1].path;
         if (Date.now() > until) return { after };
       }
@@ -370,7 +371,7 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
         bytes: one(`SELECT coalesce(sum(e.size), 0) n FROM plan p JOIN entries e ON e.path=p.path WHERE p.act='take' AND p.state=0`),
         left: /** @type {any[]} */ (db.prepare(`SELECT path, left why FROM plan WHERE left IS NOT NULL ORDER BY path LIMIT ${PAGE}`).all()).map((r) => ({ path: r.path, why: r.why })),
         /** This machine's own that the other's took the place of, where the chat's is taken: by where they are kept. */
-        aside: one("SELECT count(*) n FROM plan WHERE aside IS NOT NULL"),
+        aside: { files: one("SELECT count(*) n FROM plan WHERE aside IS NOT NULL"), paths: /** @type {any[]} */ (db.prepare(`SELECT aside FROM plan WHERE aside IS NOT NULL ORDER BY path LIMIT ${PAGE}`).all()).map((r) => String(r.aside)) },
       };
     },
     /**
@@ -440,7 +441,7 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
         after = rows[rows.length - 1].path;
         if (Date.now() > until && !held.length) return { after };
       }
-      if (held.length) throw heldBy(held);
+      if (held.length) throw heldBy(held, "try again");
       return { after: null };
     },
     /**
@@ -496,8 +497,8 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
 
 /** @typedef {ReturnType<typeof createPutting>} Putting */
 
-/** @param {string[]} paths */
-const heldBy = (paths) => copyFailure(`a program holds ${paths.length === 1 ? paths[0] : `${paths.length} files, ${paths[0]} the first`}: close it, and it goes on`, "HELD", paths.map((path) => ({ path, why: "a program holds it" })));
+/** @param {string[]} paths @param {string} then */
+const heldBy = (paths, then) => copyFailure(`a program holds ${paths.length === 1 ? paths[0] : `${paths.length} files, ${paths[0]} the first`}: close it, and ${then}`, "HELD", paths.map((path) => ({ path, why: "a program holds it" })));
 
 /** A folder taken away where nothing is in it: whether it was. @param {string} at */
 function emptied(at) {
@@ -552,13 +553,15 @@ function moved(from, to) {
 
 /** Refused where what stands here has no room to be kept in. @param {import("node:sqlite").DatabaseSync} db @param {Into} into */
 function roomFor(db, into) {
-  fs.mkdirSync(longPath(into.was), { recursive: true });
-  const drive = fs.statSync(longPath(into.was)).dev;
+  /** The folder there is, at or above one. @param {string} p @returns {string} */
+  const stands = (p) => (fs.existsSync(longPath(p)) ? p : stands(dirname(p)));
+  const was = stands(into.was);
+  const drive = fs.statSync(longPath(was)).dev;
   let needs = 0;
   for (const [key, folder] of Object.entries(into.roots)) {
-    if (fs.statSync(longPath(folder)).dev === drive) continue;
+    if (fs.statSync(longPath(stands(folder))).dev === drive) continue;
     needs += Number(/** @type {any} */ (db.prepare(`SELECT coalesce(sum(json_extract(now, '$.size')), 0) n FROM plan WHERE state=${OPEN} AND act IN ('take', 'merge') AND ${into.wins ? "why='both'" : "1"} AND path>? AND path<?`).get(`${key}/`, `${key}0`)).n);
   }
-  const free = needs ? fs.statfsSync(into.was) : null;
+  const free = needs ? fs.statfsSync(was) : null;
   if (free && free.bavail * free.bsize < needs * 1.05) throw copyFailure("there is no room to keep the files that stand here now: make room on the drive Filament keeps its data on", "FULL");
 }

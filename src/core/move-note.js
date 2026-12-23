@@ -7,19 +7,34 @@ import { startOf } from "./turn-facts.js";
 
 /** The files, or folders, a note names at most; the rest are counted. */
 const NAMED_MAX = 20;
-/** @param {readonly string[]} names */
-const listed = (names) => names.slice(0, NAMED_MAX).join(", ") + (names.length > NAMED_MAX ? `, and ${names.length - NAMED_MAX} more` : "");
+/** @param {readonly string[]} names @param {number} [all]  how many there are, where not all are named here */
+const listed = (names, all = names.length) => names.slice(0, NAMED_MAX).join(", ") + (all > Math.min(names.length, NAMED_MAX) ? `, and ${all - Math.min(names.length, NAMED_MAX)} more` : "");
 
 /**
  * A chat's move from one machine to another, kept on it there (`meta.machines`): the transfer's id, when, the chat's
  * newest turn as it went and when that one last started (`startOf`), each machine by its name and system with the chat's folder on it, where each folder that was
  * copied stood and stands, and the names of what was left behind. `told`: the turn its agent heard of it with.
  * @typedef {{ id: string, at: number, turn: number, start?: number, from: { name: string, system: string, cwd?: string }, to: { name: string, system: string, cwd?: string },
- *   homes: import("./chat-rows.js").Home[], left: string[], told?: number }} WentTo
+ *   homes: import("./chat-rows.js").Home[], left: string[], told?: number, back?: Returned }} WentTo
+ * Where it came back to the project it had left (`back`), whose own changes since were kept beside the chat's: how many
+ * files and in which folder, the branches by the names they have now, what could not be put and why.
+ * @typedef {{ was: string, aside: { files: number, paths: string[] }, saved: { name: string, as: string }[], notes: string[], left: { path: string, why: string }[] }} Returned
  */
 
 /** @param {{ name?: string, system?: string } | undefined} m */
 const machineWords = (m) => `${m?.name || "another machine"}${m?.system ? ` (${m.system})` : ""}`;
+
+/** What this machine's own version became where a chat came back to a project both changed; "" where only one did. @param {Returned | undefined} b */
+function keptWords(b) {
+  if (!b) return "";
+  const said = [
+    ...(b.aside?.files ? [`${b.aside.files === 1 ? "One file was" : `${b.aside.files} files were`} changed on both machines: the chat's version stands, and the one that was here is kept in ${b.was} (${listed(b.aside.paths, b.aside.files)}).`] : []),
+    ...(b.saved ?? []).map((s) => `${s.name} went on on both machines: it is as this chat left it, and what was here is ${s.as}.`),
+    ...(b.notes ?? []).map((n) => `${n}.`),
+    ...(b.left?.length ? [`These could not be put here as the chat had them: ${listed(b.left.map((l) => l.path))}.`] : []),
+  ];
+  return said.length ? `This folder had changed too while the chat was away. ${said.join(" ")}` : "";
+}
 
 /**
  * What the agent hears where the person continued its chat on another machine: which one it runs on now, where the paths
@@ -31,13 +46,15 @@ function machineNote(went) {
   if (!went.length) return null;
   const last = /** @type {WentTo} */ (went.at(-1));
   const from = went[0].from;
-  if (went.length > 1 && /** @type {const} */ (["name", "system", "cwd"]).every((k) => (from?.[k] ?? "") === (last.to?.[k] ?? ""))) return null;
+  const kept = keptWords(last.back) || null;
+  if (went.length > 1 && /** @type {const} */ (["name", "system", "cwd"]).every((k) => (from?.[k] ?? "") === (last.to?.[k] ?? ""))) return kept && `[Filament: since your last turn the person took this chat to another machine and back. ${kept}]`;
   const moved = [...new Set(went.flatMap((w) => w.homes ?? []).filter((h) => h.was !== h.now).map((h) => `${h.was} is ${h.now} here`))];
   const left = [...new Set(went.flatMap((w) => (Array.isArray(w.left) ? w.left.map(String) : [])))];
   return [
     `[Filament: since your last turn the person continued this chat on another machine. It ran on ${machineWords(from)} and runs on ${machineWords(last.to)} now, where its files were copied.`,
     ...(last.to?.cwd ? [`Work in ${last.to.cwd}.`] : []),
     moved.length ? `Earlier turns name folders as they stood there: ${listed(moved)}. Read each path in them so.` : "Its folders stand at the same paths here.",
+    ...(kept ? [kept] : []),
     ...(left.length ? [`The copy left out what can be made again: ${listed(left)}. Install or build what your work needs before you run it.`] : []),
     "Go by the system, shell and tools you are given now, not by what earlier turns say of them. No command, server or sub-agent that ran there runs here.]",
   ].join(" ");

@@ -9,11 +9,16 @@
 //
 // Each may be asked twice, or again after a stop: it goes on from where it was, and is done once. They are asked in turn,
 // each with a number above the last one's: one step at a time, and one that comes late, after a newer, changes nothing.
+//
+// A chat that left this machine comes back to the project it left, where that stands still (project-return.js): `stands`
+// says so first, `brought` and `clash` what this machine did to it since, `tips` what its repositories have.
 import { MOVE_WIRE, copyFailure, underOf } from "../core/move-wire.js";
 import { pathsThere } from "../core/chat-rows.js";
-import { keptFile } from "../services/move/kept-list.js";
+import { KEPT_DIR, keptFile } from "../services/move/kept-list.js";
+import { tryRemoveFileSync } from "../files/remove-tree.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { GIT_ROOT } from "./project-return.js";
 
 /** How long a step is waited for before it is said to be still at it: every call answers in a request's time, and is asked again. */
 const ANSWER_MS = 1000;
@@ -26,19 +31,21 @@ const STAGED = "staged";
 
 /**
  * @typedef {{ role: "there", state: "landing" | "ready" | "opening", at: number, from: { id: string, name: string }, digest?: string, epoch?: number,
- *   ids?: string[], projects?: { folder: string, name: string | null }[], homes?: import("../core/chat-rows.js").Home[], went?: any }} Coming
+ *   ids?: string[], projects?: { folder: string, name: string | null }[], homes?: import("../core/chat-rows.js").Home[], went?: any, bare?: string[], windows?: boolean, returned?: import("./project-return.js").Returned }} Coming
+ *   `bare`: the folders that are git's own alone; `windows`: whether the machine it comes from is one; `returned`: what was
+ *   done to a project the chat came back to
  */
 
 /**
  * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, tickets: import("../services/move/tickets.js").Tickets,
- *   records: ReturnType<typeof import("../services/move/records.js").createMoveRecords<Coming>>, arrivals: import("./project-arrival.js").Arrivals,
+ *   records: ReturnType<typeof import("../services/move/records.js").createMoveRecords<Coming>>, arrivals: import("./project-arrival.js").Arrivals, returns: import("./project-return.js").Returns,
  *   packages: import("./sessions/chat-package.js").ChatPackages, owners: import("../services/chat-owner.js").ChatOwners,
  *   archive: () => import("../services/memory/archive.js").Archive, git: Pick<typeof import("../adapters/git/move-repo.js"), "gitThere" | "putRight" | "stateOf">,
  *   machine: () => { id: string, name: string }, version: string, system: () => string, resolves: (model: string) => boolean,
  *   opened?: (chats: string[]) => void, now?: () => number, againMs?: readonly number[], log?: (level: string, line: string) => void }} o
  *   `resolves`: whether a chat could answer here on a model of that name; `opened`: told of the chats that are this machine's now
  */
-export function createHandoverThere({ dataDir, copiers, tickets, records, arrivals, packages, owners, archive, git, machine, version, system, resolves, opened = () => {}, now = Date.now, againMs = AGAIN_MS, log = () => {} }) {
+export function createHandoverThere({ dataDir, copiers, tickets, records, arrivals, returns, packages, owners, archive, git, machine, version, system, resolves, opened = () => {}, now = Date.now, againMs = AGAIN_MS, log = () => {} }) {
   /** @typedef {{ name: string, n: number, stop: AbortController, over: boolean, out: any, error: any, ended: Promise<void> }} Job */
   /** What is under way for each transfer: one step at a time. @type {Map<string, Job>} */
   const jobs = new Map();
@@ -102,17 +109,29 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
   /** What the project was as it came kept, for what changes here to be told by. @param {string} transfer */
   const listed = async (transfer) => {
     const to = keptFile(dataDir, transfer);
-    const roots = (arrivals.of(transfer)?.roots ?? []).filter((r) => r.kind !== "chat");
+    const a = arrivals.of(transfer);
+    const bare = records.read(transfer)?.bare ?? [];
+    const roots = (a?.roots ?? []).filter((r) => r.kind !== "chat" && !bare.includes(r.key));
     if (existsSync(to) || !roots.length) return;
     try {
       const { other } = /** @type {import("../services/chat-owner.js").Owned} */ (owners.get(transfer));
-      await copiers.call(transfer, { op: "keep", to, facts: { roots: Object.fromEntries(roots.map((r) => [r.key, r.final])), other, at: now(), marks: false } });
+      await copiers.call(transfer, { op: "keep", to, facts: { roots: Object.fromEntries(roots.map((r) => [r.key, r.final])), other, at: now(), marks: false }, ...(a?.back ? { over: a.back.kept } : {}) });
     } catch (/** @type {any} */ e) {
       log("error", `[move] what the project was as it came could not be kept: what changes here cannot be brought back by it (${e?.message || e})`);
     }
   };
   /** What was kept of a transfer that is over goes: where a program holds it, as Filament starts again. @param {string} transfer */
-  const settled = (transfer) => listed(transfer).then(() => arrivals.settled(transfer)).catch((/** @type {any} */ e) => log("info", `[move] what was kept of a chat's move goes at the next start (${e?.message || e})`));
+  const settled = async (transfer) => {
+    try {
+      await listed(transfer);
+      const back = arrivals.of(transfer)?.back;
+      await arrivals.settled(transfer);
+      // The list it came back by is of a move that is over, where every chat of it came back.
+      if (back && !owners.stands(back.of)) tryRemoveFileSync(back.kept);
+    } catch (/** @type {any} */ e) {
+      log("info", `[move] what was kept of a chat's move goes at the next start (${e?.message || e})`);
+    }
+  };
   /** @param {string} transfer */
   const notOpen = (transfer) => {
     if (isOpen(transfer)) throw copyFailure("the chat is on this machine already", "OPEN");
@@ -122,23 +141,42 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
   /** The chats of a move that are here already, each in words. @param {readonly string[]} ids */
   const hereAlready = (ids) => ids.filter((id) => archive().hasChain(id) && !wentFrom(id)).map((id) => ({ code: "THERE", words: `${machine().name} has this chat already (${archive().chainHead(id)?.title || id})` }));
 
-  /** @param {any} head */
-  const asking = ({ folder, roots, files, bytes }) => ({ folder: String(folder || ""), roots: [...(Array.isArray(roots) ? roots : []), { key: CHAT_ROOT, name: CHAT_ROOT, kind: /** @type {const} */ ("chat") }], files: Number(files) || 0, bytes: Number(bytes) || 0 });
+  /** What stands here of the project a chat comes back to, where its machine said it does (`back`: the chat). @param {import("../services/move/tickets.js").Ticket} ticket @param {any} head @returns {import("./project-arrival.js").Back | null} */
+  const backTo = (ticket, head) => {
+    const s = head.back ? returns.standing(String(head.back), ticket.from.id) : null;
+    return s && { of: s.of, roots: s.roots, kept: keptFile(dataDir, s.of), was: join(dataDir, KEPT_DIR, ticket.transfer), marks: s.marks };
+  };
+  /** @param {import("../services/move/tickets.js").Ticket} ticket @param {any} head */
+  const asking = (ticket, head) => {
+    const back = backTo(ticket, head);
+    const own = [CHAT_ROOT, ...(back ? [GIT_ROOT] : [])].map((key) => ({ key, name: key, kind: /** @type {const} */ ("chat") }));
+    return { folder: String(head.folder || ""), roots: [...(Array.isArray(head.roots) ? head.roots : []), ...own], files: Number(head.files) || 0, bytes: Number(head.bytes) || 0, back };
+  };
+  /** Everything of a transfer that did not become this machine's gone. @param {string} transfer */
+  const dropped = async (transfer) => {
+    await returns.drop(transfer);
+    await arrivals.drop(transfer);
+  };
 
   /** @type {Record<string, import("../services/move/index.js").Step>} */
   const steps = {
+    /** The project a chat left here, where it comes back: `chat`, the one that leads those that come. */
+    stands: (ticket, head) => step(ticket.transfer, "stands", head, async () => ({ back: returns.standing(String(head.chat), ticket.from.id) })),
+    brought: (ticket, head) => step(ticket.transfer, "brought", head, async () => returns.brought(String(head.chat), ticket.from.id, String(head.after || ""))),
+    clash: (ticket, head) => step(ticket.transfer, "clash", head, () => returns.clash(String(head.chat), ticket.from.id, Array.isArray(head.rows) ? head.rows : [])),
+    tips: (ticket, head) => step(ticket.transfer, "tips", head, (signal) => returns.tips(ticket.transfer, Array.isArray(head.trees) ? head.trees.map(String) : [], signal)),
     /** Whether a project and its chats may come to stand here, and where: nothing is written. */
     look: (ticket, head) =>
       step(ticket.transfer, "look", head, async () => {
         await arrivals.back(ticket.transfer);
-        const c = arrivals.check({ ...asking(head), transfer: ticket.transfer });
+        const c = arrivals.check({ ...asking(ticket, head), transfer: ticket.transfer });
         const had = arrivals.of(ticket.transfer);
         const m = machine();
         return {
           wire: MOVE_WIRE, version, platform: process.platform, system: system(), machine: { id: m.id, name: m.name },
           folder: c.folder, instead: c.instead ?? null, free: c.free, need: c.need, places: c.places, lends: c.lends, notes: c.notes,
           // What came of it already takes some of that room itself.
-          blockers: [...c.blockers.filter((b) => b.code !== "ROOM" || had?.folder !== c.folder), ...(head.needs ? await git.gitThere(head.needs) : []), ...hereAlready(head.chats || [])],
+          blockers: [...c.blockers.filter((b) => b.code !== "ROOM" || had?.folder !== c.folder), ...(head.needs ? await git.gitThere(head.needs) : []), ...hereAlready(head.chats || []), ...(head.back ? returns.blockers(String(head.back), ticket.from.id) : [])],
           models: Object.fromEntries((head.models || []).map((/** @type {string} */ n) => [n, resolves(String(n))])),
         };
       }),
@@ -147,7 +185,9 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
       step(ticket.transfer, "land", head, async () => {
         const t = ticket.transfer;
         await arrivals.back(t);
-        const { folder } = await arrivals.land(t, asking(head));
+        if (head.back && returns.blockers(String(head.back), ticket.from.id).length) throw copyFailure(returns.blockers(String(head.back), ticket.from.id)[0].words, "CHANGED");
+        await returns.drop(t);
+        const { folder } = await arrivals.land(t, asking(ticket, head));
         records.write(t, { role: "there", state: "landing", at: now(), from: ticket.from });
         return { folder };
       }),
@@ -169,12 +209,29 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
         if (had.length) throw copyFailure(had[0].words, had[0].code);
         const epoch = Number(head.epoch);
         if (!Number.isSafeInteger(epoch) || ids.some((id) => owners.epochOf(id) >= epoch)) throw copyFailure("a chat that came has gone further here since", "EPOCH");
+        const came = /** @type {import("./project-arrival.js").Arrival} */ (arrivals.of(t));
+        /** All of it is proven: what an opening needs of it is kept. @param {import("../core/chat-rows.js").Home[]} homes @param {string} folder @param {string[]} [bare] */
+        const proven = (homes, folder, bare = []) => {
+          const there = pathsThere(homes);
+          signal.throwIfAborted();
+          records.write(t, {
+            role: "there", state: "ready", at: now(), from: ticket.from, digest: packed.digest, epoch, ids, homes, went: head.went, bare, windows: head.machine?.platform === "win32",
+            projects: packed.projects.map((p) => ({ folder: String(there(p.cwd || "", folder)), name: p.name })),
+          });
+        };
+        /** Every way a folder's path was written there, and where it stands here. @param {ReadonlyMap<string, string>} at */
+        const rootsAt = (at) => (Array.isArray(head.roots) ? head.roots : []).map((/** @type {any} */ r) => ({ key: String(r.key), was: /** @type {string[]} */ (r.was.map(String)), now: String(at.get(String(r.key))) }));
+        const homesOf = (/** @type {ReturnType<typeof rootsAt>} */ roots) => roots.flatMap((r) => r.was.map((was) => ({ was, now: r.now })));
+        if (came.back) {
+          await returns.prove(t, signal);
+          proven(homesOf(rootsAt(new Map(came.roots.map((r) => [r.key, r.final])))), came.folder);
+          return { digest: packed.digest, states: {}, notes: [], folder: came.folder };
+        }
         const repositories = /** @type {any} */ ((await copiers.call(t, { op: "repositories" })).head);
         try {
           const placed = await arrivals.place(t);
           const at = new Map(placed.roots.map((r) => [r.key, r.folder]));
-          /** @type {{ key: string, was: string[], now: string }[]} */
-          const roots = (Array.isArray(head.roots) ? head.roots : []).map((/** @type {any} */ r) => ({ key: String(r.key), was: r.was.map(String), now: String(at.get(String(r.key))) }));
+          const roots = rootsAt(at);
           const { trees, notes } = await git.putRight({ roots, repositories, machine: head.machine, signal });
           /** @type {Record<string, any>} */
           const states = {};
@@ -182,14 +239,8 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
             const [key, ...rest] = tree.split("/");
             states[tree] = await git.stateOf(join(String(at.get(key)), ...rest), { without: underOf(tree, head.stays || []), signal });
           }
-          const homes = roots.flatMap((r) => r.was.map((was) => ({ was, now: r.now })));
-          const there = pathsThere(homes);
           await arrivals.back(t);
-          signal.throwIfAborted();
-          records.write(t, {
-            role: "there", state: "ready", at: now(), from: ticket.from, digest: packed.digest, epoch, ids, homes, went: head.went,
-            projects: packed.projects.map((p) => ({ folder: String(there(p.cwd || "", placed.folder)), name: p.name })),
-          });
+          proven(homesOf(roots), placed.folder, repositories.dirs.filter((/** @type {string} */ d) => !d.includes("/")));
           return { digest: packed.digest, states, notes, folder: placed.folder };
         } finally {
           // Whatever became of the proof, nothing stands under the project's name for the person to begin to work in.
@@ -213,7 +264,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
     /** Nothing of it stays here. */
     cancel: (ticket, head) =>
       step(ticket.transfer, "cancel", head, async () => {
-        await arrivals.drop(ticket.transfer);
+        await dropped(ticket.transfer);
         return { gone: true };
       }),
   };
@@ -222,19 +273,22 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
   async function open(transfer, r) {
     const a = archive();
     const ids = /** @type {string[]} */ (r.ids);
+    const back = arrivals.of(transfer)?.back;
     try {
-      await arrivals.place(transfer);
+      if (!back) await arrivals.place(transfer);
+      else if (!r.returned) r = records.write(transfer, { ...r, returned: await returns.put(transfer, { of: back.of, from: r.from.name, windows: r.windows === true }) });
     } catch (/** @type {any} */ e) {
       // A folder that came is not here any more: that machine sends it again. Nothing of the chats was taken in before all stood.
       if (e?.code === "GONE") records.write(transfer, { role: "there", state: "landing", at: now(), from: r.from });
       throw e;
     }
     const projects = (r.projects || []).map((p) => String(a.ensureProject(p.folder, { name: p.name }).id));
-    const { apart } = await packages.settle({ at: join(copiers.folderOf(transfer), STAGED), ids, transfer, projects, homes: r.homes || [], went: r.went, back: ids.some(wentFrom) });
+    const { apart } = await packages.settle({ at: join(copiers.folderOf(transfer), STAGED), ids, transfer, projects, homes: r.homes || [], went: { ...r.went, ...(r.returned ? { back: r.returned } : {}) }, back: ids.some(wentFrom) });
     if (apart.length) log("info", `[move] ${apart.length} artifacts of a chat that came are on this machine in another version: each was left as it is here (${apart.slice(0, 5).join(", ")})`);
     owners.take({ transfer, epoch: Number(r.epoch), chats: ids, from: r.from });
+    if (back) await returns.over(back.of);
     await settled(transfer);
-    log("info", `[move] ${ids.length === 1 ? "a chat" : `a chat and ${ids.length - 1} of its threads`} came from ${r.from.name}, with ${r.projects?.length === 1 ? "its project" : "their projects"}`);
+    log("info", `[move] ${ids.length === 1 ? "a chat" : `a chat and ${ids.length - 1} of its threads`} came ${back ? "back " : ""}from ${r.from.name}, with ${back ? `what changed in ${back.roots.project}` : r.projects?.length === 1 ? "its project" : "their projects"}`);
     opened(ids);
     return { open: true };
   }
@@ -285,7 +339,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
           if (!arrivals.of(t)) return records.has(t) ? null : copiers.drop(t); // what a cleanup left
           if (owners.get(t)?.standing === "here") return settled(t);
           if (r?.state === "opening") return opening(t, r);
-          if (r?.state !== "ready" && !tickets.get(t)) return arrivals.drop(t);
+          if (r?.state !== "ready" && !tickets.get(t)) return dropped(t);
           await arrivals.back(t);
         });
         await job.ended;

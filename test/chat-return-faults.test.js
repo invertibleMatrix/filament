@@ -1,0 +1,40 @@
+// @ts-check
+// A chat's way back into the project it left, which changed on both machines (app/project-return.js), whatever breaks:
+// killed at every write that says how it stands, the disks full from it on, the network cut (helpers/broken-move.js). It
+// ends as on a day when nothing broke: the chat's version in place, this machine's own kept once, and named.
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { anthropicReply, fakeUpstream } from "./helpers/app.js";
+import { PAIRS, broken, each, pair } from "./helpers/broken-move.js";
+
+describe("a chat's way back, whatever breaks", () => {
+  /** @type {Awaited<ReturnType<typeof fakeUpstream>>} */
+  let up;
+  /** @type {import("./helpers/broken-move.js").Two[]} */
+  const pairs = [];
+  /** What the machine it goes from passes on the way, and the one it comes back to. @type {{ from: string[], to: string[] }} */
+  const passed = { from: [], to: [] };
+
+  before(async () => {
+    up = await fakeUpstream(async (c) => (c.kind === "anthropic" ? anthropicReply("OK", { model: "m-1" }) : undefined));
+    pairs.push(...(await Promise.all(Array.from({ length: PAIRS }, () => pair(up.url)))));
+    const [two] = pairs;
+    assert.deepEqual(await broken(two, "whole", {}, { back: true }), []);
+    Object.assign(passed, { from: two.there.points(), to: two.here.points() });
+  });
+  after(async () => {
+    await Promise.all(pairs.flatMap((p) => [p.here.stop(), p.there.stop()]));
+    await up?.close();
+  });
+  /** Each point of each once, the last of one with the middle of the other. @param {string[]} from @param {string[]} to */
+  const both = (from, to) => Array.from({ length: Math.max(from.length, to.length) }, (_, i) => ({ here: from[i] ?? "", there: to[(i + (to.length >> 1)) % to.length] }));
+
+  test("both machines killed at every write that says how it stands", async () => {
+    for (const at of ["after move opening 1", "after joined 1", "before commit 1", "before owner here 1"]) assert.ok(passed.to.includes(at), at);
+    await each(pairs, both(passed.from, passed.to).map((f, i) => [`game${i}`, f]), { back: true });
+  });
+  test("the disk of either full at every such write, and the network cut again and again", async () => {
+    const [from, to] = [passed.from, passed.to].map((ps) => ps.filter((p) => p.startsWith("before")));
+    await each(pairs, [...both(from, to).map((full) => ({ full })), ...[2500, 7300, 12_100].map((cut) => ({ cut }))].map((f, i) => [`full${i}`, f]), { back: true });
+  });
+});

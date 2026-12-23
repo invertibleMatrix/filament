@@ -59,8 +59,11 @@ import { createHandoverThere } from "./app/chat-handover-there.js";
 import { createChatHandover } from "./app/chat-handover.js";
 import { bringSteps, createBringBack } from "./app/bring-back.js";
 import { createArrivals } from "./app/project-arrival.js";
+import { createReturns } from "./app/project-return.js";
 import { createMovePlaces } from "./app/move-places.js";
-import { commitsSince, differs, fileAt, gitThere, goingWith, putRight, stateOf } from "./adapters/git/move-repo.js";
+import { commitsSince, differs, fileAt, gitThere, goingWith, putRight, runMarks, stateOf } from "./adapters/git/move-repo.js";
+import { dropGit, gitOf, joinGit, packGit, takeGit, tipsOf } from "./adapters/git/repo-back.js";
+import { sweepKept } from "./services/move/kept-list.js";
 import { awayWhy, createChatOwners } from "./services/chat-owner.js";
 import { loadKey } from "./services/config/secrets.js";
 import { createMoves } from "./services/move/index.js";
@@ -5074,17 +5077,30 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // A chat that goes on on another machine: from here (`chatHandover`), and to here (`handoverThere`), whose steps the
   // machine it comes from asks for under its ticket.
   const systemName = () => systemOf().name;
+  const bringBack = createBringBack({
+    dataDir,
+    copiers: moves.copiers,
+    records: createMoveRecords({ dataDir, role: "back", log }),
+    owners: chatOwners,
+    git: { fileAt, mergeFile },
+    ticketAt: movePlaces.ticketAt,
+    key: () => loadKey(dataDir),
+    told: ({ chat, ...bring }) => events.publish("turns", { type: "chat-bring", chainId: chat, bring }),
+    log,
+  });
+  const arrivals = createArrivals({
+    copiers: moves.copiers,
+    projects: () => projectFolders(),
+    may: mayWorkIn,
+    closed: () => [dataDir, remoteCopies.root],
+  });
   const handoverThere = createHandoverThere({
     dataDir,
     copiers: moves.copiers,
     tickets: moves.tickets,
     records: createMoveRecords({ dataDir, role: "there", log }),
-    arrivals: createArrivals({
-      copiers: moves.copiers,
-      projects: () => projectFolders(),
-      may: mayWorkIn,
-      closed: () => [dataDir, remoteCopies.root],
-    }),
+    arrivals,
+    returns: createReturns({ dataDir, copiers: moves.copiers, arrivals, owners: chatOwners, brings: bringBack, git: { gitOf, tipsOf, takeGit, dropGit, joinGit, runMarks }, machine: () => machine.get() }),
     packages: chatPackages,
     owners: chatOwners,
     archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),
@@ -5099,25 +5115,16 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   });
   Object.assign(moveSteps.landing, handoverThere.steps);
   Object.assign(moveSteps.source, bringSteps({ dataDir, copiers: moves.copiers, machine: () => machine.get(), system: systemName, commitsSince }));
-  const bringBack = createBringBack({
-    dataDir,
-    copiers: moves.copiers,
-    records: createMoveRecords({ dataDir, role: "back", log }),
-    owners: chatOwners,
-    git: { fileAt, mergeFile },
-    ticketAt: movePlaces.ticketAt,
-    key: () => loadKey(dataDir),
-    told: ({ chat, ...bring }) => events.publish("turns", { type: "chat-bring", chainId: chat, bring }),
-    log,
-  });
+  /** @type {ReturnType<typeof createMoveRecords<import("./app/chat-handover.js").Going>>} */
+  const goings = createMoveRecords({ dataDir, role: "here", log });
   const chatHandover = createChatHandover({
     dataDir,
     copiers: moves.copiers,
-    records: createMoveRecords({ dataDir, role: "here", log }),
+    records: goings,
     packages: chatPackages,
     owners: chatOwners,
     archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),
-    git: { goingWith, stateOf, differs },
+    git: { goingWith, stateOf, differs, gitOf, packGit },
     sessions,
     settle: (chainId) => bridge.chatGoing(chainId),
     sessionTurns,
@@ -5242,6 +5249,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     if (!draining && memory.archive) {
       chatHandover.start();
       bringBack.start();
+      // What a return under way is told by, and what it kept, stays until it is over, whichever side of it this machine is.
+      const needed = new Set(moves.copiers.transfers().flatMap((t) => [t, arrivals.of(t)?.back?.of, goings.read(t)?.back?.of]));
+      void sweepKept(dataDir, { needed: (t) => needed.has(t), stands: chatOwners.stands, now: Date.now() });
       void handoverThere.start();
     }
     if (!draining) {

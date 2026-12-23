@@ -351,7 +351,12 @@ export function moveOver({ here, there, remote, ask }, transfer) {
     get,
     /** A ticket there, as the person's app opens it. */
     async ticket() {
-      const r = await ask("/api/moves/tickets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ transfer, role: "landing", from: here.machine }) });
+      const asked = () => ask("/api/moves/tickets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ transfer, role: "landing", from: here.machine }) });
+      // The connection kept from the call before may end as this one takes it; a ticket may be asked for twice.
+      const r = await asked().catch((e) => {
+        if (e?.code !== "ECONNRESET") throw e;
+        return asked();
+      });
       const said = /** @type {any} */ (await r.json());
       if (r.status !== 200) throw new Error(`no ticket: HTTP ${r.status} ${JSON.stringify(said)}`);
       return String(said.ticket);

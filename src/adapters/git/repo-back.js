@@ -108,16 +108,22 @@ export async function gitOf(trees, { signal } = {}) {
   }
   return out;
 }
-/** Every commit a repository is known to have by what stands in it. @param {Git | null | undefined} g @param {string} repo */
-const tipsOf = (g, repo) => (g?.refs[repo] ? [...Object.values(g.refs[repo]), ...g.stashes[repo], ...Object.values(g.trees).filter((t) => t.repo === repo).map((t) => t.commit)].filter(Boolean) : []);
-/** What a repository of one look is in another: by any working folder they share. @param {Git | null | undefined} g @param {string[]} wires */
+/** Every commit a repository is known to have by what stands in it. @param {Git} g @param {string} repo */
+const tipsIn = (g, repo) => [...new Set([...Object.values(g.refs[repo]), ...g.stashes[repo], ...Object.values(g.trees).filter((t) => t.repo === repo).map((t) => t.commit)])].filter(Boolean);
+/**
+ * What of it the other machine needs to know: each folder's repository, and the commits each has.
+ * @typedef {{ trees: Record<string, { repo: string }>, tips: Record<string, string[]> }} Tips
+ * @param {Git} g @returns {Tips}
+ */
+export const tipsOf = (g) => ({ trees: Object.fromEntries(Object.entries(g.trees).map(([w, t]) => [w, { repo: t.repo }])), tips: Object.fromEntries(Object.keys(g.refs).map((r) => [r, tipsIn(g, r)])) });
+/** What a repository of one look is in another: by any working folder they share. @param {{ trees: Record<string, { repo: string }> } | null | undefined} g @param {string[]} wires */
 const repoIn = (g, wires) => wires.map((w) => g?.trees[w]?.repo).find((r) => r) ?? "";
 
 // There ---------------------------------------------------------------------------------------------------------------
 
 /**
  * What the repositories here have that the other machine's have not, written into a folder of its own, made anew.
- * @param {{ trees: Record<string, string>, there: Git, at: string, signal?: AbortSignal }} o  `there`: the other machine's as they stand
+ * @param {{ trees: Record<string, string>, there: Tips, at: string, signal?: AbortSignal }} o  `there`: the other machine's as they stand
  * @returns {Promise<Git>}  how these stand
  */
 export async function packGit({ trees, there, at, signal }) {
@@ -148,8 +154,8 @@ export async function packGit({ trees, there, at, signal }) {
       staged.push(tree.out);
     }
     const stashes = await stashesOf(folder);
-    const had = await known(folder, tipsOf(there, repoIn(there, own)), signal);
-    const wants = [...new Set([...tipsOf(now, repo), ...staged])].filter((s) => !had.has(s));
+    const had = await known(folder, there.tips[repoIn(there, own)] ?? [], signal);
+    const wants = [...new Set([...tipsIn(now, repo), ...staged])].filter((s) => !had.has(s));
     const pack = wants.length ? `${n}.pack` : "";
     const revs = `${wants.join("\n")}\n${[...had].map((s) => `^${s}\n`).join("")}`;
     if (pack) {
@@ -257,7 +263,7 @@ const isIn = async (folder, a, b) => (await git(["merge-base", "--is-ancestor", 
  * What came joined to what stands here, the files in their place already.
  * @param {{ at: string, place: (wire: string) => string, transfer: string, base: Git | null, here: string, there: string, signal?: AbortSignal }} o
  *   `base`: the repositories as they went; `here`, `there`: the two machines' names
- * @returns {Promise<Joined>}
+ * @returns {Promise<Joined & { trees: string[] }>}  `trees`: every working folder that came
  */
 export async function joinGit({ at, place, transfer, base, here, there, signal }) {
   const told = join(at, JOINED);
@@ -266,9 +272,12 @@ export async function joinGit({ at, place, transfer, base, here, there, signal }
   const tell = () => writeWhole(told, JSON.stringify(out));
   /** @type {string[]} */
   const modules = [];
+  /** @type {string[]} */
+  const trees = [];
   for (const [n, g] of (await goneIn(at)).entries()) {
     signal?.throwIfAborted();
     const wires = Object.keys(g.trees);
+    trees.push(...wires);
     let home = await homeOf(g, place);
     const fresh = !home;
     if (fresh) {
@@ -302,7 +311,7 @@ export async function joinGit({ at, place, transfer, base, here, there, signal }
     const { repo } = await repoPlaceOf(dirname(m));
     if (repo) await git(["submodule", "absorbgitdirs", relative(repo, m).replaceAll("\\", "/")], { cwd: repo });
   }
-  return out;
+  return { ...out, trees };
 }
 
 /** A folder whose files stand made a worktree of a repository here. @param {string} home @param {string} folder @param {string} commit @param {string} transfer */

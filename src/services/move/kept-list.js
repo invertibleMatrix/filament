@@ -4,16 +4,18 @@
 // path. It is what both sides changed from: the machine that has the chat says by it what changed there since
 // (source.js), and this one tells by it a file of the person's own from one that stands as it went (put-in-place.js).
 // What git keeps of its own is in none of it.
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isTransfer } from "../../core/move-wire.js";
-import { removeFileSync } from "../../files/remove-tree.js";
+import { removeFileSync, removeTree } from "../../files/remove-tree.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 import { GONE, modeOf } from "./scan.js";
 
 /** Where the lists are, in the data folder. */
 export const KEPT_DIR = "moves-kept";
+/** How long this machine's own files are kept that a chat that came back had others of. */
+const ASIDE_MS = 30 * 86_400_000;
 /** Two times that are one: a drive rounds what it is given. */
 const TIME_MS = 2;
 
@@ -77,6 +79,21 @@ export function keepList(db, { to, facts, over = "" }) {
     if (over) db.exec("DETACH before");
   }
   replaceFileSync(fresh, to);
+}
+
+/**
+ * As Filament starts: the lists that say nothing any more go, and what was kept of this machine's own files as a chat came
+ * back (`<transfer>/`), after a while. @param {string} dataDir
+ * @param {{ needed: (transfer: string) => boolean, stands: (transfer: string) => boolean, now: number }} o  `needed`: a transfer is
+ *   under way that they are of; `stands`: a chat is where it is by that transfer
+ */
+export async function sweepKept(dataDir, { needed, stands, now }) {
+  const lists = join(dataDir, KEPT_DIR);
+  for (const n of existsSync(lists) ? readdirSync(lists) : []) {
+    const transfer = n.slice(0, 32);
+    if (needed(transfer)) continue;
+    if (n === transfer ? now - (statSync(join(lists, n), { throwIfNoEntry: false })?.mtimeMs ?? now) > ASIDE_MS : !stands(transfer)) await removeTree(join(lists, n)).catch(() => {}); // held, it goes at the next start
+  }
 }
 
 /** A list opened. @param {string} file @param {{ write?: boolean }} [o] */

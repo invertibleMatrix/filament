@@ -4,6 +4,8 @@
 // is written beside it under a name of its own and takes its place by one rename, once the whole is right; until then
 // it is no project, and a copy given up leaves nothing. A folder that has files in it is never written in: one of the
 // same project only lends its equal files. What stands is the person's: no sweep takes it, and no limit counts it.
+//
+// One a chat comes back to is the exception: it stands, and what changed of it waits beside it (project-return.js).
 import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, statfsSync, writeFileSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -31,7 +33,10 @@ const KEPT = "arrival.json";
  * a worktree of it or another folder the chats work in beside it, a chat's own package in the data folder.
  * @typedef {{ key: string, name: string, kind: "project" | "worktree" | "folder" | "chat" }} Coming
  * @typedef {{ key: string, at: string, final: string, kind: string, placed?: boolean, placing?: boolean }} Standing
- * @typedef {{ folder: string, roots: Standing[] }} Arrival
+ * What a project that stands here gets the changes of: the transfer its chat went by, each folder by its key, its list
+ * (services/move/kept-list.js), where this machine's own files are kept, and whether run marks say the same on both.
+ * @typedef {{ of: string, roots: Record<string, string>, kept: string, was: string, marks: boolean }} Back
+ * @typedef {{ folder: string, roots: Standing[], back?: Back | null }} Arrival
  */
 
 /**
@@ -87,10 +92,10 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
   /**
    * Whether a project may come to stand in a folder: where each of its folders would be, what is in the way, and what
    * the person should know. `folder` "": a free name in the first place offered. `transfer`: whose folders they are: those
-   * another is on its way to are not free.
-   * @param {{ folder?: string, roots: Coming[], files?: number, bytes?: number, longest?: number, transfer?: string }} o
+   * another is on its way to are not free. `back`: it stands here, and what changed of it comes.
+   * @param {{ folder?: string, roots: Coming[], files?: number, bytes?: number, longest?: number, transfer?: string, back?: Back | null }} o
    */
-  const check = ({ folder = "", roots, files = 0, bytes = 0, longest = 0, transfer = "" }) => {
+  const check = ({ folder = "", roots, files = 0, bytes = 0, longest = 0, transfer = "", back = null }) => {
     const main = roots.find((r) => r.kind === "project");
     if (!main || roots.some((r) => !/^[a-z0-9-]{1,40}$/.test(r.key) || typeof r.name !== "string")) throw copyFailure("a project names its folders", "BAD");
     /** @type {{ code: string, words: string }[]} */
@@ -98,7 +103,7 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
     /** @type {{ code: string, words: string }[]} */
     const notes = [];
     const places = parents();
-    const asked = String(folder || "").trim();
+    const asked = back ? back.roots[main.key] : String(folder || "").trim();
     const name = clean(main.name);
     const others = copiers.transfers().filter((t) => t !== transfer).flatMap((t) => read(t)?.roots.filter((r) => r.kind !== "chat").map((r) => r.final) ?? []);
     let final = asked ? resolve(asked) : freeName(places[0], name, others);
@@ -118,7 +123,7 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
         else if (own) no("FOLDER", `${final} is in or around a folder Filament keeps its own files in`);
         else if (credentialFolderOf(final)) no("FOLDER", `${final} is in a folder that holds sign-ins`);
         else if (final.split(sep).some((n) => n.toLowerCase() === ".git")) no("FOLDER", `${final} is inside a repository's own folder`);
-        else if (!s.rest.length && !empty(final)) no("TAKEN", isDir(final) ? `${final} has files in it already` : `${final} is a file`);
+        else if (!back && !s.rest.length && !empty(final)) no("TAKEN", isDir(final) ? `${final} has files in it already` : `${final} is a file`);
         else if (others.some((o) => same(o) === same(final))) no("TAKEN", `another project is on its way to ${final}`);
         else {
           const refused = may(s.at);
@@ -127,14 +132,14 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
         room = free(s.at);
         if (room - need < SPARE_BYTES) no("ROOM", `the project needs ${gb(need)} and that drive has ${gb(room)} free`);
         // What comes beside the project takes a free name there: the person chose the project's place, not these.
-        for (const r of roots) at.push({ key: r.key, kind: r.kind, at: "", final: r.kind === "chat" ? "" : r === main ? final : freeName(dirname(final), clean(r.name, r.key), [final, ...others, ...at.map((a) => a.final)]) });
+        for (const r of roots) at.push({ key: r.key, kind: r.kind, at: "", final: r.kind === "chat" ? "" : r === main ? final : back?.roots[r.key] ?? freeName(dirname(final), clean(r.name, r.key), [final, ...others, ...at.map((a) => a.final)]) });
         if (process.platform === "win32" && longest && final.length + 1 + longest > WINDOWS_PATH) notes.push({ code: "LONG", words: `its longest path would be ${final.length + 1 + longest} characters there; many Windows programs open none past 260` });
       } catch (/** @type {any} */ e) {
         no("FOLDER", e?.code === "FOLDER" ? e.message : `${final} could not be looked at (${e?.code || e?.message || e})`);
       }
     }
     // A folder of the same name among the projects here may hold the same files: it lends what is equal, by its bytes.
-    const lends = projects().filter((p) => [name, main.name].some((n) => same(basename(resolve(p))) === same(n)) && isDir(p)).slice(0, 2);
+    const lends = back ? [] : projects().filter((p) => [name, main.name].some((n) => same(basename(resolve(p))) === same(n)) && isDir(p)).slice(0, 2);
     return { folder: final, free: room, need, places, lends, blockers, notes, roots: at, ...(blockers.some((b) => b.code === "TAKEN") ? { instead: freeName(dirname(final), basename(final), others) } : {}) };
   };
   const fileOf = (/** @type {string} */ transfer) => join(copiers.folderOf(transfer), KEPT);
@@ -190,7 +195,8 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
       const c = check({ ...o, transfer });
       const had = read(transfer);
       if (had && had.roots.some((r) => r.placed)) throw copyFailure("this project stands there already", "PLACED");
-      if (had && same(had.folder) === same(c.folder)) {
+      const back = o.back ?? null;
+      if (had && same(had.folder) === same(c.folder) && had.back?.of === back?.of) {
         // Room and names were judged as it began; what came since takes some of that room itself.
         const other = c.blockers.filter((b) => b.code !== "ROOM");
         if (other.length) throw copyFailure(other[0].words, other[0].code);
@@ -199,19 +205,19 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
         const gone = had.roots.filter((h) => !roots.includes(h));
         if (gone.length || roots.length !== had.roots.length) {
           // Still named while it goes, so a stop meanwhile leaves none that nobody knows.
-          keep(transfer, { folder: had.folder, roots: [...roots, ...gone] });
+          keep(transfer, { folder: had.folder, roots: [...roots, ...gone], back });
           for (const r of gone) await removeTree(r.at, { tries: 10, delayMs: 200 });
-          keep(transfer, { folder: had.folder, roots });
+          keep(transfer, { folder: had.folder, roots, back });
         }
-        await copiers.open(transfer, { role: "landing", what: { roots: rootsOf({ folder: had.folder, roots }, c.lends) } });
+        await copiers.open(transfer, { role: "landing", what: openedAs({ folder: had.folder, roots, back }, c.lends) });
         return { folder: had.folder };
       }
       if (c.blockers.length) throw copyFailure(c.blockers[0].words, c.blockers[0].code);
       if (had) await drop(transfer);
-      const a = { folder: c.folder, roots: c.roots.map((r) => arriving(transfer, r)) };
+      const a = { folder: c.folder, roots: c.roots.map((r) => arriving(transfer, r)), back };
       // Kept first: what is made after it is known for this transfer's, whenever this Filament stops.
       keep(transfer, a);
-      await copiers.open(transfer, { role: "landing", what: { roots: rootsOf(a, c.lends) } });
+      await copiers.open(transfer, { role: "landing", what: openedAs(a, c.lends) });
       return { folder: a.folder };
     },
     /** What came, whole, takes its place: one rename for each folder, the project's own last. @param {string} transfer */
@@ -241,11 +247,25 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
     back,
     drop,
     /** It stands and is the person's: what Filament kept of the transfer goes, never the folder. @param {string} transfer */
-    settled: (transfer) => copiers.drop(transfer),
+    async settled(transfer) {
+      const a = read(transfer);
+      for (const r of a?.back ? a.roots : []) if (r.kind !== "chat") await removeTree(r.at, { tries: 10, delayMs: 200 });
+      await copiers.drop(transfer);
+    },
   };
 }
 
 /** @typedef {ReturnType<typeof createArrivals>} Arrivals */
+
+/** What the copy is opened with. @param {Arrival} a @param {string[]} lends @returns {{ roots: Record<string, import("../services/move/landing.js").LandingRoot>, into?: import("../services/move/put-in-place.js").Into }} */
+const openedAs = (a, lends) =>
+  a.back
+    ? {
+        // A large file that changed in places takes the rest of itself from the one that stands here.
+        roots: Object.fromEntries(a.roots.map((r) => [r.key, { at: r.at, final: r.final, ...(a.back?.roots[r.key] ? { lend: [r.final] } : {}) }])),
+        into: { roots: Object.fromEntries(a.roots.filter((r) => r.kind !== "chat").map((r) => [r.key, r.final])), kept: a.back.kept, was: a.back.was, marks: a.back.marks, wins: true },
+      }
+    : { roots: rootsOf(a, lends) };
 
 /**
  * The folders as the copy takes them: the project's own first, which lends the ones beside it what they hold alike.

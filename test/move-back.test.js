@@ -321,7 +321,7 @@ test("its chat comes back with it: nobody is asked, the chat's is taken where bo
   // Written once more after it was weighed: kept like any other.
   put(w.here, { "src/other.c": "mine, a moment ago" });
   const out = await b.settle();
-  assert.deepEqual([out.left, out.aside], [[], 3]);
+  assert.deepEqual([out.left, out.aside], [[], { files: 3, paths: ["project/new.txt", "project/src/main.c", "project/src/other.c"] }]);
   assert.deepEqual(["src/main.c", "src/other.c", "new.txt", "mine.txt", "src/deep/er/x.txt"].map((p) => textOf(w.here, p)), ["theirs", "theirs too", "new there", "only here", "x, changed here"]);
   assert.equal(existsSync(join(w.here, "README.md")), false);
   assert.deepEqual(treeOf(b.was), { project: "folder", "project/src": "folder", "project/src/main.c": hashed("mine"), "project/src/other.c": hashed("mine, a moment ago"), "project/new.txt": hashed("new here") });
@@ -341,16 +341,16 @@ test("its chat comes back, and a program holds a file: it is said before anythin
   put(w.there, { "src/main.c": "theirs", "src/other.c": "theirs too" });
   const b = await w.bring({ wins: true });
   const release = await holdFiles([join(w.here, "src/main.c")]);
-  const held = { code: "HELD", message: "a program holds project/src/main.c: close it, and it goes on" };
+  const held = (/** @type {string} */ then) => ({ code: "HELD", message: `a program holds project/src/main.c: close it, and ${then}` });
   try {
-    await assert.rejects(b.ask("able"), held);
-    await assert.rejects(b.settle(), held);
+    await assert.rejects(b.ask("able"), held("try again"));
+    await assert.rejects(b.settle(), held("it goes on"));
     assert.equal(textOf(w.here, "src/other.c"), "theirs too");
   } finally {
     await release();
   }
   const out = await (await w.bring({ again: true, wins: true })).settle();
-  assert.deepEqual([out.left, out.aside, textOf(w.here, "src/main.c")], [[], 0, "theirs"]);
+  assert.deepEqual([out.left, out.aside.files, textOf(w.here, "src/main.c")], [[], 0, "theirs"]);
 });
 
 test("its chat comes back, and what came of a file is gone: that is said, for it to be sent again", async (t) => {

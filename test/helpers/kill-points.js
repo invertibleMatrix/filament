@@ -2,7 +2,7 @@
 // Where a Filament of a test's own may be killed (machine-child.js starts it with this loaded first, in every thread of
 // it): it ends there as by a kill from outside, nothing after that write done. Every write that says how a chat's move
 // stands is a point, each just before and just after it: the two sides' journals, whose the chats are, where a folder
-// stands, and each commit of the chats' own rows as they come in. Named in `points.txt` as they pass, so a test knows
+// stands, what a repository that comes back is joined to, and each commit of the chats' own rows as they come in. Named in `points.txt` as they pass, so a test knows
 // them all; the one named in `die.txt` is its end. From the one named in `full.txt` on, the disk has no room: each such
 // write fails, till the test empties that file.
 import fs from "node:fs";
@@ -28,6 +28,7 @@ const said = (from, to) => {
   if (basename(dirname(to)) === "chat-owners") return `owner ${JSON.parse(readFileSync(from, "utf8")).standing}`;
   if (basename(to) === "handover.json") return `move ${JSON.parse(readFileSync(from, "utf8")).state}`;
   if (basename(to) === "arrival.json") return "arrival";
+  if (basename(to) === "joined.json") return "joined";
   return [from, to].some((p) => basename(p).includes(".filament-arriving-")) ? "folder" : "";
 };
 fs.renameSync = (from, to) => {

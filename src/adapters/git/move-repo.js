@@ -354,7 +354,7 @@ export async function putRight({ roots, repositories, machine, signal }) {
     const tree = now(path);
     if ((await git(["rev-parse", "--is-inside-work-tree"], { cwd: tree })).out !== "true") continue;
     standing.push(path);
-    if (machine.platform === "win32" && process.platform !== "win32") await marks(tree, signal);
+    if (machine.platform === "win32" && process.platform !== "win32") await runMarks(tree, signal);
     // Each file is as the index knows it, and only its times and numbers are this drive's: read once, so no status after is slow.
     const r = await git(["update-index", "-q", "--refresh", "--ignore-submodules"], { cwd: tree, timeoutMs: REFRESH_MS, signal });
     if (r.error || r.code > 1) throw copyFailure(`git cannot read ${tree}: ${r.error || firstLine(r.err)}`, "GIT");
@@ -533,7 +533,7 @@ async function head(file, most) {
  * its target in it. A file the person changed is left as it is.
  * @param {string} tree @param {AbortSignal} [signal]
  */
-async function marks(tree, signal) {
+export async function runMarks(tree, signal) {
   /** @type {{ mode: string, id: string, path: string }[]} */
   const todo = [];
   const r = await parts([...NO_LOCKS, "ls-files", "-s", "-z"], tree, (e) => {
