@@ -3,14 +3,15 @@
 // it): it ends there as by a kill from outside, nothing after that write done. Every write that says how a chat's move
 // stands is a point, each just before and just after it: the two sides' journals, whose the chats are, where a folder
 // stands, and each commit of the chats' own rows as they come in. Named in `points.txt` as they pass, so a test knows
-// them all; the one named in `die.txt` is its end.
+// them all; the one named in `die.txt` is its end. From the one named in `full.txt` on, the disk has no room: each such
+// write fails, till the test empties that file.
 import fs from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { syncBuiltinESMExports } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 
 const { dataDir } = JSON.parse(String(process.env.FILAMENT_TEST_MACHINE));
-const [points, die, opening] = ["points.txt", "die.txt", "opening.txt"].map((f) => join(dataDir, f));
+const [points, die, opening, full] = ["points.txt", "die.txt", "opening.txt", "full.txt"].map((f) => join(dataDir, f));
 const { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } = fs;
 const text = (/** @type {string} */ f) => (existsSync(f) ? readFileSync(f, "utf8") : "");
 
@@ -19,6 +20,8 @@ const point = (what) => {
   const n = 1 + text(points).split("\n").filter((l) => l.startsWith(`${what} `)).length;
   appendFileSync(points, `${what} ${n}\n`);
   if (text(die) === `${what} ${n}`) process.kill(process.pid, "SIGKILL");
+  if (text(full) === `${what} ${n}`) writeFileSync(full, "now");
+  if (text(full) === "now" && what.startsWith("before")) throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
 };
 /** What a file put in its place says, or "". @param {string} from @param {string} to */
 const said = (from, to) => {

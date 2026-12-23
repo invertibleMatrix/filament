@@ -1,7 +1,7 @@
 // @ts-check
 // A chat's move to another machine (app/chat-handover.js), whatever breaks: each of two Filaments killed at every write
-// that says how the move stands, just before it and just after, one after the other in the same move, and the network
-// between them cut again and again. Each time a word is sent in the chat on both: at most one takes it. Then the move is
+// that says how the move stands, just before it and just after, one after the other in the same move, their disks full
+// from each such write on, and the network between them cut again and again. Each time a word is sent in the chat on both: at most one takes it. Then the move is
 // tried once more, the same one, and ends: the chat is one machine's alone, with every word either ever took, and
 // nothing is left of the way there.
 import { after, before, describe, test } from "node:test";
@@ -58,8 +58,8 @@ async function chatIn({ here, mine }, name) {
 
 /**
  * One move from its sheet to its end, with something broken on the way.
- * @param {Two} two @param {string} name @param {{ here?: string, there?: string, cut?: number }} fault  where each
- *   machine dies, or after how many bytes the network is cut, twice as many each time after
+ * @param {Two} two @param {string} name @param {{ here?: string, there?: string, cut?: number, full?: { here?: string, there?: string } }} fault
+ *   where each machine dies or its disk runs full, or after how many bytes the network is cut, twice as many each time after
  * @returns {Promise<string[]>}  the machines that died, in turn
  */
 async function broken(two, name, fault) {
@@ -80,6 +80,10 @@ async function broken(two, name, fault) {
   };
   here.die(fault.here);
   there.die(fault.there);
+  here.fill(fault.full?.here);
+  there.fill(fault.full?.there);
+  /** The machines whose disk ran full on the way. @type {Set<string>} */
+  const filled = new Set();
   const move = moveOver(two, nextId());
   const folder = join(theirs, name);
   const died = () => !here.runs() || !there.runs();
@@ -101,8 +105,17 @@ async function broken(two, name, fault) {
         cut *= 2;
         await probe();
       }
+      // Its disk full, it says so and no more; then the person makes room on it.
+      for (const f of [here, there].filter((x) => x.isFull())) {
+        await new Promise((r) => setTimeout(r, 300));
+        await probe();
+        const { error } = await (await here.api(`/api/moves/${move.transfer}`)).json();
+        if (error?.words) assert.match(error.words, /drive is full: make room on it/, `${name}: what is said`);
+        f.fill();
+        filled.add(f.machine.name);
+      }
       try {
-        if (!m && (await here.api("/api/moves")).status === 200) await ok(here, "POST", "/api/moves", { chat: chat.id, transfer: move.transfer, to: there.machine, ways: [{ url: there.far, fingerprint: two.remote.fingerprint }], ticket: await move.ticket(), folder });
+        if (m ? m.state === "failed" && !m.sheet : (await here.api("/api/moves")).status === 200) await ok(here, "POST", "/api/moves", { chat: chat.id, transfer: move.transfer, to: there.machine, ways: [{ url: there.far, fingerprint: two.remote.fingerprint }], ticket: await move.ticket(), folder });
         else if (m?.state === "asked") {
           assert.deepEqual(m.sheet.blockers, [], name);
           await move.go(m.print);
@@ -129,6 +142,7 @@ async function broken(two, name, fault) {
   }
   there.relay.cutAfter(Infinity);
   assert.deepEqual(deaths.slice().sort(), [fault.here && here.machine.name, fault.there && there.machine.name].filter(Boolean).sort(), `${name}: each died where it was to`);
+  assert.deepEqual([...filled].sort(), [fault.full?.here && here.machine.name, fault.full?.there && there.machine.name].filter(Boolean).sort(), `${name}: each disk ran full where it was to`);
 
   // It is that machine's alone, whole, and as it was.
   assert.deepEqual(await probe(), [false, true], name);
@@ -189,6 +203,12 @@ describe("a chat's move, whatever breaks", () => {
     const most = Math.max(passed.here.length, passed.there.length), half = passed.there.length >> 1;
     await each(Array.from({ length: most }, (_, i) => [`game${i}`, { here: passed.here[i] ?? "", there: passed.there[(i + half) % passed.there.length] }]));
   });
+  test("the disk of either full at every write that says how it stands", async () => {
+    const [mine, others] = [passed.here, passed.there].map((ps) => ps.filter((p) => p.startsWith("before")));
+    await each(mine.map((here, i) => [`full${i}`, { full: { here } }]));
+    await each(others.map((there, i) => [`filled${i}`, { full: { there } }]));
+  });
+
   test("what was being opened is opened as that machine starts, the other one off", async () => {
     const [two] = pairs;
     const { here, there } = two;

@@ -37,8 +37,10 @@ export const NAMED_MOST = 50;
  */
 export const copyFailure = (message, code, files = [], more = 0) =>
   Object.assign(new Error(message), { code, files: files.slice(0, NAMED_MOST), more: more + Math.max(0, files.length - NAMED_MOST) });
+/** Whether a write failed for want of room on its drive: a file's, or a database's (SQLITE_FULL). @param {any} e */
+export const noRoom = (e) => e?.code === "ENOSPC" || e?.code === "EDQUOT" || (e?.code === "ERR_SQLITE_ERROR" && e.errcode === 13);
 /** A failure as an answer's head carries it. @param {any} e */
-export const failureHead = (e) => ({ error: String(e?.message || e), code: String(e?.code || "FAILED"), ...(e?.files?.length ? { files: e.files, more: e.more || 0 } : {}) });
+export const failureHead = (e) => ({ error: String(e?.message || e), code: noRoom(e) ? "ENOSPC" : String(e?.code || "FAILED"), ...(e?.files?.length ? { files: e.files, more: e.more || 0 } : {}) });
 
 /**
  * One frame: the lengths of its head and bytes, then both. @param {any} head @param {Uint8Array | null} [body]

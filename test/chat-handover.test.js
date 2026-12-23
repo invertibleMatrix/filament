@@ -11,7 +11,7 @@ import { basename, join, resolve } from "node:path";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
 import { createChatHandover } from "../src/app/chat-handover.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
-import { moveOver, startTwoMachines } from "./helpers/two-machines.js";
+import { moveOver, pairMachines, startTwoMachines } from "./helpers/two-machines.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { until } from "./helpers/wait.js";
 
@@ -421,6 +421,68 @@ describe("a chat that goes on on another machine", () => {
       await late.until((m) => m.state === "done", "that the first one hears of it");
     } finally {
       steps.open = open;
+    }
+  });
+
+  test("another version of Filament there, and a model that does not answer there, are said before anything goes", async () => {
+    const { id } = await game();
+    const steps = two.there.app.moveSteps;
+    const { look } = steps;
+    try {
+      steps.look = async (...a) => ({ ...(await look(...a)), wire: 99 });
+      const older = moveOver(two, nextId());
+      const no = await older.look(id, { folder: join(theirs, "older") });
+      assert.deepEqual([no.state, no.given, no.error.words], ["failed", false, "Workstation runs another version of Filament: update the older of the two"]);
+      await older.cancel();
+      steps.look = async (...a) => ({ ...(await look(...a)), models: { "m-1": false } });
+      const { sheet } = await moveOver(two, nextId()).look(id, { folder: join(theirs, "older") });
+      assert.deepEqual([sheet.blockers, sheet.notes.filter((/** @type {any} */ x) => x.code === "MODEL")], [[], [{ code: "MODEL", words: "m-1 does not answer on Workstation: pick another model there" }]]);
+      assert.equal((await say(two.here, id, "still here")).status, 200);
+      assert.ok(!existsSync(join(theirs, "older")));
+    } finally {
+      steps.look = look;
+    }
+  });
+
+  test("this machine's access there taken away: before the chat is given it stays here, after it is that machine's, and paired again the same move ends", async () => {
+    const steps = two.there.app.moveSteps;
+    const { ready, open } = steps;
+    /** Paired anew, as the person does it. */
+    const again = async () => Object.assign(two, await pairMachines(two.here, two.there));
+    const revoke = () => ok(two.there, "DELETE", `/api/remote/devices/${two.remote.device.id}`);
+    try {
+      const { id } = await game();
+      const move = moveOver(two, nextId());
+      const sheet = await move.look(id, { folder: join(theirs, "revoked") });
+      steps.ready = async (...a) => (await revoke(), ready(...a));
+      await move.go(sheet.print);
+      const m = await move.until((x) => x.state === "failed", "the move refused there");
+      assert.equal(m.given, false);
+      assert.equal((await say(two.here, id, "still here")).status, 200);
+      assert.equal((await say(two.there, id, "and there?")).status, 404);
+      steps.ready = ready;
+      await again();
+      const back = moveOver(two, move.transfer);
+      await back.again({ ticket: await back.ticket() });
+      await back.until((x) => x.state === "done", "the same move, ended");
+
+      const other = await game();
+      const given = moveOver(two, nextId());
+      const print = (await given.look(other.id, { folder: join(theirs, "revoked2") })).print;
+      steps.open = async () => (await revoke(), Promise.reject(Object.assign(new Error("off"), { code: "LOST" })));
+      await given.go(print);
+      const g = await given.until((x) => x.given && x.error, "given, and not heard opened");
+      assert.equal(g.state, "given");
+      assert.equal((await say(two.here, other.id, "still here?")).status, 410);
+      steps.open = open;
+      await again();
+      const on = moveOver(two, given.transfer);
+      await on.again({ ticket: await on.ticket() });
+      await on.until((x) => x.state === "done", "opened by the new pairing");
+      assert.equal((await say(two.there, other.id, "go on")).status, 200);
+      assert.equal((await say(two.here, other.id, "go on")).status, 410);
+    } finally {
+      Object.assign(steps, { ready, open });
     }
   });
 

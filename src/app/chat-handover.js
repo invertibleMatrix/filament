@@ -14,7 +14,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { shortHash } from "../core/hash.js";
-import { MOVE_WIRE, copyFailure, isTransfer, underOf } from "../core/move-wire.js";
+import { MOVE_WIRE, copyFailure, isTransfer, noRoom, underOf } from "../core/move-wire.js";
 import { stateWords } from "../core/running-state.js";
 import { farEnd } from "../services/move/far-side.js";
 import { open as unseal, seal } from "../services/config/secrets.js";
@@ -57,6 +57,10 @@ const LOCK = Object.freeze({ window: "handover", client: "the move to another ma
 
 /** An answer's refusal, for the admin API: a status, words, and what the page weighs. @param {number} status @param {string} error @param {Record<string, any>} [extra] */
 const refusal = (status, error, extra = {}) => Object.assign(new Error(error), { status, extra });
+/** What a full drive is said as. @param {string} whose */
+const fullWords = (whose) => `${whose} drive is full: make room on it, and try again`;
+/** A failure of a write on this machine, a full drive's in words. @param {any} e */
+const heard = (e) => (noRoom(e) ? Object.assign(refusal(507, fullWords("this machine's")), { code: "FULL" }) : e);
 /** The states a move is under way in. */
 const UNDER_WAY = new Set(["copying", "waiting", "handing", "giving", "given"]);
 /** Those from which the chats are the other machine's. */
@@ -106,10 +110,18 @@ export function createChatHandover({ copiers, records, packages, owners, archive
     moves.set(t.transfer, m);
     return m;
   };
+  /** @param {Going} t */
+  const keep = (t) => {
+    try {
+      records.write(t.transfer, t);
+    } catch (e) {
+      throw heard(e);
+    }
+  };
   /** A move's next state: on the disk, then told. @param {Move} m @param {MoveState} state @param {Partial<Going>} [more] */
   const set = (m, state, more = {}) => {
     const next = { ...m.t, error: null, ...more, state };
-    records.write(next.transfer, next);
+    keep(next);
     stand(m, next);
   };
   /** @param {Move} m @param {Going} next */
@@ -144,11 +156,13 @@ export function createChatHandover({ copiers, records, packages, owners, archive
   /** One step asked of the other machine, until it is done with it; the same one however often it is asked. @param {Move} m @param {Record<string, any>} what @param {AbortSignal} signal @returns {Promise<any>} */
   const ask = async (m, what, signal) => {
     const { t } = m;
-    records.write(t.transfer, { ...t, n: t.n + 1 });
+    keep({ ...t, n: t.n + 1 });
     const head = { ...what, n: ++t.n };
     const far = farEnd({ ways: t.ways, transfer: t.transfer, ticket: unseal(t.ticket, key()), signal, onLink: (up, why) => linked(m, up, why) });
     for (;;) {
-      const { head: said } = await far(head);
+      const { head: said } = await far(head).catch((e) => {
+        throw noRoom(e) ? copyFailure(fullWords(`${t.to.name}'s`), "FULL") : e;
+      });
       if (!said.more) return said;
     }
   };
@@ -498,9 +512,10 @@ export function createChatHandover({ copiers, records, packages, owners, archive
       setTimeout(() => !stopping && !UNDER_WAY.has(m.t.state) && free(m), FREE_MS).unref();
     }
   };
-  /** @param {Move} m @param {any} e */
-  const failed = (m, e) => {
+  /** @param {Move} m @param {any} why */
+  const failed = (m, why) => {
     const { t } = m;
+    const e = heard(why);
     const error = { code: String(e?.code || "FAILED"), words: String(e?.message || e), ...(e?.files?.length ? { files: e.files, more: e.more || 0 } : {}) };
     m.progress = null;
     // Given, they are that machine's: it is asked again, by itself and as the person says.
@@ -599,7 +614,13 @@ export function createChatHandover({ copiers, records, packages, owners, archive
         if (m.t.chat !== t.chat) throw refusal(409, "this transfer is another chat's");
       };
       return instead(m, may, () => {
-        set(m, "look", { ...t, n: m.t.n, ...(m.t.landed ? { landed: true } : {}) });
+        try {
+          set(m, "look", { ...t, n: m.t.n, ...(m.t.landed ? { landed: true } : {}) });
+        } catch (e) {
+          // One that was never kept is none: it is looked at again as a new one.
+          if (!had) moves.delete(transfer);
+          throw e;
+        }
         under(m, looking);
       });
     },

@@ -162,13 +162,14 @@ const KILL_POINTS = new URL("./kill-points.js", import.meta.url).href;
 /**
  * A Filament as a machine of its own in a process of its own (machine-child.js), its data folder kept from one start to
  * the next, always at the same address on the network between machines: for a test that kills it. `die`: where it ends,
- * as `points` names what it passed since it was last told (kill-points.js); `dead` settles as it is.
+ * as `points` names what it passed since it was last told (kill-points.js); `dead` settles as it is. `fill`: where its
+ * disk runs full, till it is filled with "".
  * @param {{ name: string, upstream: string, overrides?: Record<string, unknown> }} o  `upstream`: where `m-*` answers
  */
 export async function machineProcess({ name, upstream, overrides = {} }) {
   if (!(await farUsable())) throw new Error(NO_FAR);
   const dataDir = scratchDir("machine-");
-  const [points, end] = ["points.txt", "die.txt"].map((f) => join(dataDir, f));
+  const [points, end, full] = ["points.txt", "die.txt", "full.txt"].map((f) => join(dataDir, f));
   const machine = { id: randomUUID(), name };
   writeFileSync(join(dataDir, "machine.json"), JSON.stringify({ version: 1, ...machine }));
   /** @type {{ child: import("node:child_process").ChildProcess, dead: Promise<void>, url: string, headers: any, port: number, fingerprint: string } | null} */
@@ -214,6 +215,9 @@ export async function machineProcess({ name, upstream, overrides = {} }) {
       writeFileSync(points, "");
     },
     dead: () => now?.dead ?? Promise.resolve(),
+    /** @param {string} [at] */
+    fill: (at = "") => writeFileSync(full, at),
+    isFull: () => existsSync(full) && readFileSync(full, "utf8") === "now",
     /** What it passed since. @returns {string[]} */
     points: () => readFileSync(points, "utf8").split("\n").filter(Boolean),
     async kill() {

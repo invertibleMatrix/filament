@@ -5,7 +5,7 @@
 // sent, both sides' digests compared; a file that changed as it was read is the next pass's. Every call may be made
 // twice, so a cut anywhere costs the units under way and nothing else.
 import { setTimeout as sleep } from "node:timers/promises";
-import { PACK_FILES, PACK_NAMES, UNIT_BYTES, copyFailure } from "../../core/move-wire.js";
+import { PACK_FILES, PACK_NAMES, UNIT_BYTES, copyFailure, noRoom } from "../../core/move-wire.js";
 import { HELD_MOST } from "./landing.js";
 
 /** How many units are under way at once: enough to fill a link whose answers take a tenth of a second. */
@@ -245,7 +245,7 @@ async function sendLacking({ from, to, pass, root, first: opens, allowed, signal
       }
     }),
   );
-  if (ended?.code === "ENOSPC" || ended?.code === "EDQUOT") throw copyFailure("the drive the project is copied to is full: make room on it, and the copy goes on from where it stopped", "FULL");
+  if (noRoom(ended)) throw copyFailure("the drive the project is copied to is full: make room on it, and the copy goes on from where it stopped", "FULL");
   if (ended) throw ended;
   signal.throwIfAborted();
   if (ready.length) await sayWhole(ready.splice(0));
