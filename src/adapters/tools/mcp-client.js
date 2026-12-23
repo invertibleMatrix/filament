@@ -1469,8 +1469,15 @@ const forwarding = (holder) => ({
 });
 
 /**
+ * A server as the pool gives it: its connection, or the problem in words.
+ * @typedef {{ name: string, conn: McpConnection | null, problem: string | null, cause: string | null, signIn?: boolean, ms: number, fresh: boolean }} PooledNow
+ * @typedef {PooledNow & { again: () => Promise<PooledNow> }} PooledServer
+ */
+
+/**
  * Connections pooled per session and spec: a turn asks for its servers and gets the live ones, connecting what is
- * missing, side by side; a spec that changed replaces its connection; idle ones close after `idleMs`; everything dies
+ * missing, side by side; a spec that changed replaces its connection; one nobody holds (`until`) closes `idleMs` after
+ * its last call; everything dies
  * with the process. A server that fails to connect is reported, not retried within the same turn; with `failedWaitMs`
  * (a turn's pool: the slowness of 11-01 — every turn waited out a dead server's connect before its first request) it
  * is never waited for again: it is asked again behind a turn once `failedWaitMs` has passed, twice as long after each
@@ -1525,10 +1532,10 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
    */
   const failed = new Map();
   /**
-   * Each connection's calls under way: a call is no idleness — a dashboard's button has no clock (HarnessV4_Space_Plan
-   * S4a) and may run past `idleMs` — so the sweep never closes a connection in the middle of one. A request counts
-   * too: a resources list reads page after page (mcp_resources).
-   * @type {WeakMap<McpConnection, { calls: number }>}
+   * Each connection's calls under way, and the turns that hold it: a call is no idleness — a dashboard's button has no
+   * clock (HarnessV4_Space_Plan S4a) and may run past `idleMs` —, nor is a long turn between two of them, whose server
+   * may keep something open for it. A request counts too: a resources list reads page after page (mcp_resources).
+   * @type {WeakMap<McpConnection, { calls: number, last: number }>}
    */
   const busy = new WeakMap();
   /**
@@ -1556,15 +1563,19 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
   /** A connection whose calls are counted, once. @param {McpConnection} conn */
   const counted = (conn) => {
     if (busy.has(conn)) return conn;
-    const b = { calls: 0 };
+    const b = { calls: 0, last: now() };
     busy.set(conn, b);
+    const over = () => {
+      b.calls--;
+      b.last = now();
+    };
     const call = conn.call.bind(conn);
     conn.call = /** @type {McpConnection["call"]} */ (async (...a) => {
       b.calls++;
       try {
         return await call(...a);
       } finally {
-        b.calls--;
+        over();
       }
     });
     if (conn.request) {
@@ -1574,11 +1585,22 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
         try {
           return await request(...a);
         } finally {
-          b.calls--;
+          over();
         }
       });
     }
     return conn;
+  };
+  /** A connection held as one in a call is, until `until` settles. @param {McpConnection | null} conn @param {Promise<unknown> | null} until */
+  const held = (conn, until) => {
+    const b = conn && until ? busy.get(conn) : null;
+    if (!b || !until) return;
+    b.calls++;
+    const over = () => {
+      b.calls--;
+      b.last = now();
+    };
+    until.then(over, over);
   };
   const sweep = () => {
     const cutoff = now() - idleMs;
@@ -1588,7 +1610,7 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
         v.usedAt = now();
         continue;
       }
-      if (v.usedAt < cutoff || !v.conn.alive()) {
+      if (Math.max(v.usedAt, busy.get(v.conn)?.last ?? 0) < cutoff || !v.conn.alive()) {
         live.delete(k);
         v.conn.close().catch(() => {});
       }
@@ -1712,7 +1734,7 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
    * another way, is another connection.
    * @param {string} slot @param {McpSpec} spec @param {string} cwd @param {number} timeoutMs @param {McpHandlers} handlers
    * @param {Record<string, string | undefined> | null} env
-   * @returns {Promise<{ name: string, conn: McpConnection | null, problem: string | null, cause: string | null, signIn?: boolean, ms: number, fresh: boolean }>}
+   * @returns {Promise<PooledNow>}
    */
   const one = async (slot, spec, cwd, timeoutMs, handlers, env) => {
     const key = poolKey(spec, handlers, env);
@@ -1811,14 +1833,28 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
      * in words. `handlers`: what this asker serves of the servers' own requests and hears of their notifications —
      * a pooled connection serves the latest asker's. `env`: the environment its servers over stdio start from
      * (`connectMcp`'s), Filament's own commands' unless given. `cause`: the problem without when it is asked again, the
-     * same words turn after turn while it stays down.
+     * same words turn after turn while it stays down. `until`: the asker's end, whose servers are not idle before it.
+     * An entry's `again` is that server as it is by then: itself while its connection lives, else asked for anew, as
+     * one that ended in the middle of a long turn is.
      * @param {string} session @param {McpSpec[]} specs
-     * @param {{ cwd?: string, timeoutMs?: number, handlers?: McpHandlers, env?: Record<string, string | undefined> | null }} [o]
-     * @returns {Promise<{ name: string, conn: McpConnection | null, problem: string | null, cause: string | null, signIn?: boolean, ms: number, fresh: boolean }[]>}
+     * @param {{ cwd?: string, timeoutMs?: number, handlers?: McpHandlers, env?: Record<string, string | undefined> | null, until?: Promise<unknown> | null }} [o]
+     * @returns {Promise<PooledServer[]>}
      */
-    async servers(session, specs, { cwd = "", timeoutMs = MCP_CONNECT_TIMEOUT_MS, handlers = {}, env = null } = {}) {
+    async servers(session, specs, { cwd = "", timeoutMs = MCP_CONNECT_TIMEOUT_MS, handlers = {}, env = null, until = null } = {}) {
       const wanted = new Set(specs.map((spec) => `${session}|${spec.name}`));
-      const out = await Promise.all(specs.map((spec) => one(`${session}|${spec.name}`, spec, cwd, timeoutMs, handlers, env)));
+      const ask = async (/** @type {McpSpec} */ spec) => {
+        let is = await one(`${session}|${spec.name}`, spec, cwd, timeoutMs, handlers, env);
+        held(is.conn, until);
+        const again = async () => {
+          if (is.conn?.alive()) return { ...is, ms: 0, fresh: false };
+          const had = is.conn;
+          is = await one(`${session}|${spec.name}`, spec, cwd, timeoutMs, handlers, env);
+          if (is.conn !== had) held(is.conn, until);
+          return is;
+        };
+        return { ...is, again };
+      };
+      const out = await Promise.all(specs.map(ask));
       // Servers the session dropped from its document go with the turn that dropped them.
       for (const [slot, v] of live)
         if (slot.startsWith(`${session}|`) && !wanted.has(slot)) {

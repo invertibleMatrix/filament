@@ -747,17 +747,19 @@ export function createAgentLoopTurn(deps) {
     const id = String(args.rec?.id ?? "");
     /** @type {() => void} */
     let ended = () => {};
-    if (id && args.clientAbort) inFlight.set(id, { cut: args.clientAbort, ended: new Promise((r) => (ended = () => r(undefined))) });
+    /** @type {Promise<void>} */
+    const until = new Promise((r) => (ended = () => r(undefined)));
+    if (id && args.clientAbort) inFlight.set(id, { cut: args.clientAbort, ended: until });
     try {
-      return await runTurn(args);
+      return await runTurn(args, until);
     } finally {
       inFlight.delete(id);
       ended();
     }
   }
 
-  /** @param {AgentTurnArgs} args */
-  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, composed, counts = null, runEvents = false, workerChoices = false, earlier = null, weights = null, handover = null, resumeAhead = null, goesOn = null, by = null, unattended = false, switching = null, fallbackPin = null, warmCache = null, lastEndedOn = null }) {
+  /** @param {AgentTurnArgs} args @param {Promise<void>} until  its end */
+  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, composed, counts = null, runEvents = false, workerChoices = false, earlier = null, weights = null, handover = null, resumeAhead = null, goesOn = null, by = null, unattended = false, switching = null, fallbackPin = null, warmCache = null, lastEndedOn = null }, until) {
     /** When this request began: its outcome's time (M7-D48). */
     const startedAt = Date.now();
     /** Why its request was cut: Filament's stop (`cutAll`), else its client's hang-up. */
@@ -1167,8 +1169,18 @@ export function createAgentLoopTurn(deps) {
     const asked = mcpSpecs.length && !ownMcp ? sessionMcp : mcpSpecs;
     const here = checkouts ? checkouts.servers(asked, mcpSaid) : ownMcp ? asked.map(inWorktree) : asked;
     const blocked = reachNoted && !fenced && !wordsOnly ? noteBlocked(memState?.sit?.settings?.plugins, here, noteReach) : null;
-    const mcpServers = here.length ? (await mcpPool.servers(mcpKey, here, { cwd: mcpRoot, handlers: mcpHandlers })).filter((s) => givesServer(cardMcp, s.name)) : [];
+    const mcpServers = here.length ? (await mcpPool.servers(mcpKey, here, { cwd: mcpRoot, handlers: mcpHandlers, until })).filter((s) => givesServer(cardMcp, s.name)) : [];
     tellRoots(mcpRootsTold, mcpServers, roots);
+    /** A server's connection for a call now: one that ended since the turn began is connected again. @param {(typeof mcpServers)[number]} s */
+    const mcpConn = async (s) => {
+      const is = await s.again();
+      if (!is.conn) throw new McpError(is.problem || `MCP server ${s.name} is not connected`);
+      if (is.fresh) {
+        mcpSaid(`agent: MCP server ${s.name} had ended, and was connected again in ${is.ms} ms`);
+        tellRoots(mcpRootsTold, [is], roots);
+      }
+      return is.conn;
+    };
     if (ownMcp) (rec.changes ||= []).push(`agent: the session's MCP servers run in this worker's own worktree (${root}), started for its run and closed with it`);
     // The chat's language servers (`lsp.servers` and its plugins', then Filament's own): each started in the folder the
     // turn works in at the lsp tool's first ask about a file it serves. A worker in its own worktree has its own there,
@@ -1178,7 +1190,7 @@ export function createAgentLoopTurn(deps) {
     if (host?.workdir) res?.once?.("close", () => void lspLetGo());
     // Every tool of a connected server, whole, under its own name, mcp__<server>__<tool> (s6 g-native): the door finds
     // and loads it so, and a call of it is judged so, by whatever name the model called it.
-    /** @type {Map<string, { conn: import("../../adapters/tools/mcp-client.js").McpConnection, tool: string }>} */
+    /** @type {Map<string, { server: (typeof mcpServers)[number], tool: string }>} */
     const mcpByName = new Map();
     const mcpReadOnly = new Set();
     /** @type {import("../../core/mcp-door.js").DoorTool[]} */
@@ -1187,8 +1199,8 @@ export function createAgentLoopTurn(deps) {
     for (const s of mcpLive)
       for (const t of s.conn?.tools || []) {
         const name = `${MCP_TOOL_PREFIX}${s.name}__${t.tool}`;
-        if (mcpByName.has(name) || !s.conn) continue;
-        mcpByName.set(name, { conn: s.conn, tool: t.tool });
+        if (mcpByName.has(name)) continue;
+        mcpByName.set(name, { server: s, tool: t.tool });
         if (t.readOnly) mcpReadOnly.add(name);
         mcpTools.push({ name, description: t.description, input_schema: t.input_schema, server: s.name, tool: t.tool, ...(t.readOnly ? { readOnly: true } : {}) });
       }
@@ -1203,7 +1215,7 @@ export function createAgentLoopTurn(deps) {
     // What of each the project uses, where its place says (the owner's word of 10-26), rides on its line.
     const notes = new Map(mcpSpecs.map((m) => [m.name, noteOf(m)]));
     // The servers that say they have resources (agent/mcp-resources.js): one tool lists and reads them, after the door.
-    const resourceServers = mcpServers.flatMap((s) => (s.conn?.resources && s.conn.request ? [{ name: s.name, conn: s.conn }] : []));
+    const resourceServers = mcpServers.flatMap((s) => (s.conn?.resources && s.conn.request ? [{ name: s.name, conn: s.conn, server: s }] : []));
     const resourcesOn = resourceServers.length > 0 && !off.includes(MCP_RESOURCES) && !off.includes("mcp");
     // The saved agents this session's agent — or its team's lead — may ask (HarnessV4_Tasks E15 step 3): the list of who
     // its agent tool launches names the session's `subagents.ask` (`meta: false`); orchestrator-specific askable cards
@@ -2311,7 +2323,7 @@ export function createAgentLoopTurn(deps) {
       // A server's resources, listed or read (agent/mcp-resources.js): its words redacted and cut as a tool's result.
       if (name === MCP_RESOURCES) {
         if (!resourcesOn) throw new Error("no MCP server in this session offers resources");
-        return settled(name, await resourcesAnswer(input, resourceServers.filter((s) => givesServer(metaHold.servers, s.name)), { signal: signal || null, maxBytes: take.maxBytes, redact, idle: callIdle }));
+        return settled(name, await resourcesAnswer(input, await Promise.all(resourceServers.filter((s) => givesServer(metaHold.servers, s.name)).map(async (s) => ({ name: s.name, conn: await mcpConn(s.server).catch(() => s.conn) }))), { signal: signal || null, maxBytes: take.maxBytes, redact, idle: callIdle }));
       }
       // A skill loaded by the model (HarnessV4_SpacesPlugins_Plan B4): its text as the tool's result — one of the
       // Library's off here too, on demand, turning nothing on (the owner's of 11-07).
@@ -2336,11 +2348,12 @@ export function createAgentLoopTurn(deps) {
         const t = mcpByName.get(name) ?? mcpByName.get(String(mcpIndex?.aliases?.get(name)?.name));
         if (!t) throw new Error(`no MCP server offers ${name} in this session`);
         // The chat's model writes for the chat's own servers alone: a worker's own were told no sampling is served.
-        const serve = ask ? callServes(t.conn.name, ask, mcpSaid, ownMcp ? null : mcpSampler) : null;
-        if (!resultsKey) return settled(name, await t.conn.call(t.tool, input, { signal: signal || null, ...take, serve, idle: callIdle }));
+        const serve = ask ? callServes(t.server.name, ask, mcpSaid, ownMcp ? null : mcpSampler) : null;
+        const conn = await mcpConn(t.server);
+        if (!resultsKey) return settled(name, await conn.call(t.tool, input, { signal: signal || null, ...take, serve, idle: callIdle }));
         // Taken whole, redacted, then kept within the budget (s6 g-results): an error's words too, which reach the model so.
         try {
-          return settled(name, await keptWhole(name, await t.conn.call(t.tool, input, { signal: signal || null, ...take, maxBytes: Infinity, serve, idle: callIdle })));
+          return settled(name, await keptWhole(name, await conn.call(t.tool, input, { signal: signal || null, ...take, maxBytes: Infinity, serve, idle: callIdle })));
         } catch (/** @type {any} */ e) {
           if (e instanceof McpError) e.message = String(await keptWhole(name, e.message));
           throw e;
