@@ -48,7 +48,7 @@ import { keysCopyRoutes } from "./keys-copy.js";
 import { remoteWorkRoutes } from "./remote-work.js";
 import { updateRoutes } from "./update.js";
 import { pressClass } from "./press.js";
-import { answerGuest, guestRequest } from "./embed.js";
+import { GUEST_BODY_BYTES, answerGuest, guestRequest } from "./embed.js";
 
 /** How long an answer a device's revoke finds not begun yet may still take before it is cut (`createAdminHandler`). */
 export const REVOKED_GRACE_MS = 1000;
@@ -194,7 +194,8 @@ export function createAdminHandler(a) {
       (body ??= (async () => {
         let text = "";
         try {
-          text = await readBody(req, a.config.get().server.maxBodyBytes);
+          const most = a.config.get().server.maxBodyBytes;
+          text = await readBody(req, who?.kind === "guest" ? Math.min(GUEST_BODY_BYTES, most) : most);
         } catch (/** @type {any} */ e) {
           if (e?.status === 413) sendJson(res, 413, { error: "request body too large" });
           else sendJson(res, 400, { error: "invalid JSON body" });
@@ -257,7 +258,7 @@ export function createAdminHandler(a) {
       // A website's visitor (embed.js): the rows its table names, of their own chats alone, each answer cut to what is
       // theirs; any other is an address that is not there.
       if (who?.kind === "guest") {
-        const g = await guestRequest({ req, method, path, m, url, json }, { visit: who.visit, version: a.VERSION, full: () => a.embed?.().full === true, archive: a.memory?.archive, runs: a.runs, writers: a.sessionWriters });
+        const g = await guestRequest({ req, method, path, m, url, json }, { visit: who.visit, version: a.VERSION, full: () => a.embed?.().full === true, archive: a.memory?.archive, runs: a.runs, mayStart: () => a.visits?.mayStart(who.visit) !== false, writers: a.sessionWriters });
         if ("status" in g) return sendJson(res, g.status, { error: g.error });
         if ("done" in g) return sendJson(res, 200, g.done);
         answerGuest(res, g.row, g.at);

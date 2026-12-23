@@ -16,7 +16,7 @@ import { listenerSet } from "../../lib/listeners.js";
 import { holdWhileShown } from "../../lib/put-away.js";
 import { leaveIfRefused } from "../../lib/standing.js";
 import { api } from "./api.js";
-import { VISIT } from "./visit.js";
+import { VISIT, VISIT_QUERY } from "./visit.js";
 
 /** @typedef {(msg: any) => void} BusListener */
 
@@ -33,7 +33,7 @@ let again = AGAIN_MS;
 let source = null;
 
 function open() {
-  source = new EventSource(`/api/events?tab=${encodeURIComponent(TAB_ID)}`);
+  source = new EventSource(`/api/events?tab=${encodeURIComponent(TAB_ID)}${VISIT_QUERY && `&${VISIT_QUERY}`}`);
   const letGo = holdWhileShown(() => {
     source?.close();
     source = null;

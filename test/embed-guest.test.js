@@ -4,7 +4,8 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { GUEST_ROUTES, GUEST_RUN_EVENTS, answerGuest, guestEvent, guestFeed } from "../src/http/admin/embed.js";
+import { GUEST_FAILED, GUEST_ROUTES, GUEST_RUN_EVENTS, answerGuest, guestEvent, guestFeed } from "../src/http/admin/embed.js";
+import { onlyAsks } from "../src/adapters/agents/asks.js";
 import { hosted } from "./helpers/embed.js";
 import { scaledMs, until } from "./helpers/wait.js";
 
@@ -207,6 +208,15 @@ describe("a visitor and the admin API", () => {
     assert.equal(flat["loop.permissions"], "edit", "the pack's own, as the website set it up");
   });
 
+  test("a card that opens a link or lets a server use the model is no question, and names no model", () => {
+    assert.deepEqual([{ kind: "question" }, { kind: "question", form: { kind: "question" } }].map(onlyAsks), [true, true]);
+    const sampling = { kind: "question", from: "mcp-sampling", title: "May m-1 write it, for $0.02?", questions: [{ id: "q", choices: [{ id: "allow", label: "Let m-1 write it", description: "about $0.02" }, { id: "deny", label: "No" }] }] };
+    assert.deepEqual([{ kind: "permission" }, { kind: "question", form: { kind: "link" } }, { kind: "question", form: sampling }].map(onlyAsks), [false, false, false]);
+    const read = guestEvent({ type: "ask", kind: "question", form: sampling, options: sampling.questions[0].choices });
+    assert.ok(!/m-1|0\.02/.test(JSON.stringify(read)), JSON.stringify(read));
+    assert.deepEqual(read.options.map((/** @type {any} */ c) => c.id), ["allow", "deny"]);
+  });
+
   test("a visit with no folder starts no chat", async () => {
     const reader = await h.visitor({ folder: undefined });
     const r = await reader.json("/api/sessions", { method: "POST", body: {} });
@@ -311,6 +321,39 @@ describe("a visitor and the admin API", () => {
     }
   });
 
+  test("their socket follows so many runs and no more, and takes no message longer than a page sends", async () => {
+    const chat = await h.chat(ana);
+    const going = turn(ana, chat, "HOLD");
+    await until(() => h.mind.holds, "the turn to run");
+    const [theirs] = await runsOf(chat);
+    const ws = ana.socket();
+    /** @type {any[]} */
+    const got = [];
+    let closed = false;
+    ws.onmessage = (e) => got.push(JSON.parse(String(e.data)));
+    ws.onclose = () => (closed = true);
+    await new Promise((resolve, reject) => ((ws.onopen = () => resolve(undefined)), (ws.onerror = reject)));
+    ws.onerror = null;
+    for (let i = 0; i <= 64; i++) ws.send(JSON.stringify({ op: "follow", key: `k${i}`, run: theirs.id, since: 0 }));
+    await until(() => got.some((m) => m.key === "k64"), "the last follow answered");
+    assert.deepEqual([got.filter((m) => m.missing).map((m) => m.key)], [["k64"]]);
+    ws.send(JSON.stringify({ op: "follow", key: "x".repeat(20_000), run: theirs.id }));
+    await until(() => closed, "the socket to be shut");
+    h.mind.release();
+    await going;
+  });
+
+  test("a turn whose model fails tells them nothing of which, where or why", async () => {
+    const chat = await h.chat(ana);
+    await turn(ana, chat, "hello");
+    const sent = await ana.json(`${S(chat)}/turns`, { method: "POST", body: { content: "BREAK", stream: false } });
+    const streamed = await (await ana.ask(`${S(chat)}/turns`, { method: "POST", body: { content: "BREAK again", stream: true } })).text();
+    const read = await ana.json(`${S(chat)}/transcript`);
+    const events = await Promise.all((await runsOf(chat)).map(async (r) => (await ana.json(`/api/runs/${r.id}/events`)).body));
+    for (const [what, said] of Object.entries({ answer: sent.body, streamed, read: read.body, events })) assert.ok(!/secret-provider|sk-live|srv.keys|m-1/.test(JSON.stringify(said)), `${what}: ${JSON.stringify(said).slice(0, 2000)}`);
+    assert.ok(JSON.stringify(read.body).includes(GUEST_FAILED), JSON.stringify(read.body).slice(0, 2000));
+  });
+
   test("a window's name is its own visitor's: another speaks for none of it", async () => {
     const stop = new AbortController();
     const r = await fetch(`${h.door}/api/events?tab=ana-window`, { headers: ana.headers(), signal: stop.signal });
@@ -374,6 +417,9 @@ describe("what of an answer and an event is a visitor's", () => {
     assert.deepEqual(guestEvent({ type: "run-start", title: "m-1", meta: { model: "m-1", chain: "h1", root: "/work" } }), { type: "run-start", meta: { chain: "h1" } });
     assert.deepEqual(guestEvent({ type: "run-end", status: "done", summary: { rounds: 2, childCostUsd: 1, inputTokens: 3 } }), { type: "run-end", status: "done", summary: { rounds: 2 } });
     assert.deepEqual(guestEvent({ type: "turn-state", to: "waiting", why: "Anthropic said 529", retry: { upstream: "claude-2", waitMs: 5, next: 2, of: 9 } }), { type: "turn-state", to: "waiting", why: "the model is busy: Filament tries again", retry: { waitMs: 5, next: 2, of: 9 } });
+    assert.deepEqual(guestEvent({ type: "turn-state", to: "failed", why: "m-1 at H:\\work: 401" }), { type: "turn-state", to: "failed", why: GUEST_FAILED });
+    assert.deepEqual(guestEvent({ type: "run-end", status: "failed", error: "m-1: no key", summary: { error: "m-1: no key" } }), { type: "run-end", status: "failed", summary: { error: GUEST_FAILED } });
+    assert.deepEqual(guestEvent({ type: "subagent-end", agentId: "a1", status: "failed", error: "m-1: no key", model: "m-1" }), { type: "subagent-end", agentId: "a1", status: "failed", error: GUEST_FAILED });
     assert.deepEqual(guestEvent({ type: "compaction", round: 1, summary: "for the model" }), { type: "compaction", round: 1 });
     assert.deepEqual(guestEvent({ type: "tool-start", name: "write", input: { model: "in a tool's own input" } }).input, { model: "in a tool's own input" });
   });
@@ -402,11 +448,22 @@ describe("what of an answer and an event is a visitor's", () => {
     assert.deepEqual(JSON.parse(answered(row, json(200, { live: null, secret: 1 })).body), { live: null });
     const no = answered(row, json(409, { error: "busy", busy: true, holder: { client: "x" } }));
     assert.deepEqual([no.status, JSON.parse(no.body)], [409, { error: "busy", busy: true }]);
+    for (const [status, body] of /** @type {[number, any][]} */ ([[500, { error: "m-1: no key" }], [400, { error: { message: "m-1 says no" } }], [404, { error: "no folder H:\\work\\a" }], [409, { error: "in /home/me/work already" }], [403, {}]]))
+      assert.deepEqual(JSON.parse(answered(row, json(status, body)).body), { error: GUEST_FAILED });
+    assert.deepEqual(JSON.parse(answered(row, json(503, { error: "Filament is starting again", restarting: true })).body).error, "Filament is starting again");
     const page = answered(row, (res) => {
       res.writeHead(200, { "content-type": "text/html" });
       res.end("<b>secret</b>");
     });
     assert.deepEqual([page.status, /secret/.test(page.body)], [502, false]);
+  });
+
+  test("a stream that fails says so in fixed words", () => {
+    const { body } = answered(GUEST_ROUTES["POST /sessions/:id/turns"], (res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(`event: error\ndata: {"type":"error","error":{"type":"api_error","message":"m-1 at https://up.example: 401"}}\n\n`);
+    });
+    assert.ok(body.includes(GUEST_FAILED) && !/m-1|up\.example/.test(body), body);
   });
 
   test("a stream cut anywhere is read whole: no model in it, every word there", () => {

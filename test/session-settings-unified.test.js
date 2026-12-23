@@ -7,13 +7,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Archive } from "../src/services/memory/archive.js";
 import { SessionPolicies } from "../src/services/memory/policy.js";
-import { applyPatch, chosenDocument, derivedFor, readLayer, resolveSettings } from "../src/services/session-settings.js";
+import { applyPatch, chosenDocument, derivedFor, readLayer, resolveChainSettings, resolveSettings } from "../src/services/session-settings.js";
 import { thinksUnasked } from "../src/core/model-traits.js";
 import { situate } from "../src/app/pipeline/stages/situate.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const dir = mkdtempSync(join(tmpdir(), "filament-step1-"));
 after(() => removeDirs(dir));
+
+test("a chat whose record cannot be read is kept to what a website's visitor's is", () => {
+  const archive = (/** @type {() => any} */ metaOf) => ({ chainHead: (/** @type {string} */ id) => ({ id, project_id: null, model: null, native: false }), projectSettings: () => null, chainSettings: () => null, metaOf });
+  const toolsOf = (/** @type {() => any} */ metaOf) => {
+    const { flat } = /** @type {any} */ (resolveChainSettings(archive(metaOf), {}, "c"));
+    return ["thread", "artifact", "secret"].map((t) => flat["loop.tools"]?.[t] !== false);
+  };
+  let asked = 0;
+  const unread = () => {
+    if (asked++) return null;
+    throw new Error("the record does not read");
+  };
+  assert.deepEqual([toolsOf(unread), toolsOf(() => null)], [[false, false, false], [true, true, true]]);
+});
 
 describe("the room Step 3 needs", () => {
   test("an outside client's request runs under only the knobs its session or project chose", () => {

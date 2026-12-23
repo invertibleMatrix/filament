@@ -6,9 +6,11 @@
 // The file is lines of JSON: `{ feed, items, marks }` — items and what the one who puts them has read up to, in one
 // line, so neither stands without the other —, and `{ took: [feed, n] }`. A line a crash cut short is none.
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { appendFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { replaceFileSync } from "../files/replace-file.js";
+import { mayWrite } from "../files/write-fence.js";
 import { toDisk } from "./on-disk.js";
 
 /** The most one send carries. */
@@ -21,15 +23,18 @@ const TIDY_BYTES = 1_000_000;
 /** The wait before a refused send goes again: doubled each time, up to the last. */
 const AGAIN_MS = 1000;
 const AGAIN_MOST_MS = 60_000;
+/** An item refused by itself this often, as one its address will not take, goes on without its words. */
+const UNFIT_TRIES = 10;
 
 /** @typedef {{ n: number, at: number } & Record<string, any>} Item */
 /** @typedef {{ feed: string, items: Item[] }} Batch */
 
 /**
  * @param {{ file: string, send: (batch: Batch, signal: AbortSignal) => Promise<void>, log?: (level: string, msg: string) => void, now?: () => number,
- *   againMs?: number, fullBytes?: number }} o  `send` throws where the address did not take the batch
+ *   bare?: (item: Item) => Item, againMs?: number, fullBytes?: number }} o  `send` throws where the address did not take the
+ *   batch, with `unfit` where it will not take it however often: the item it is about is found, and goes as `bare` says it
  */
-export function createOutbox({ file, send, log = () => {}, now = Date.now, againMs = AGAIN_MS, fullBytes = FULL_BYTES }) {
+export function createOutbox({ file, send, bare = (item) => item, log = () => {}, now = Date.now, againMs = AGAIN_MS, fullBytes = FULL_BYTES }) {
   const feed = randomBytes(9).toString("base64url");
   let n = 0;
   /** @type {{ feed: string, item: Item, bytes: number }[]} */
@@ -42,6 +47,9 @@ export function createOutbox({ file, send, log = () => {}, now = Date.now, again
   let torn = false;
   let closed = false;
   let failures = 0;
+  /** The most the next send carries, fewer while the item its address will not take is looked for; and how often that one was refused. */
+  let most = SEND_ITEMS;
+  let unfit = 0;
   let why = "";
   let putAt = 0;
   const stop = new AbortController();
@@ -99,7 +107,7 @@ export function createOutbox({ file, send, log = () => {}, now = Date.now, again
     const whole = [{ marks: Object.fromEntries(marks) }, ...groups].map((l) => `${JSON.stringify(l)}\n`).join("");
     const tmp = `${file}.tmp`;
     writeFileSync(tmp, whole, { mode: 0o600, flush: true });
-    renameSync(tmp, file);
+    replaceFileSync(tmp, file);
     toDisk(dirname(file));
     fileBytes = Buffer.byteLength(whole);
   };
@@ -110,6 +118,7 @@ export function createOutbox({ file, send, log = () => {}, now = Date.now, again
   /** @param {string} line @param {boolean} flush */
   const append = async (line, flush) => {
     if (torn) tidy();
+    mayWrite();
     torn = true;
     await appendFile(file, line, { mode: 0o600, flush });
     torn = false;
@@ -131,6 +140,16 @@ export function createOutbox({ file, send, log = () => {}, now = Date.now, again
     }, ms);
     timer.unref?.();
   };
+  /** The first that waits, without its words. */
+  const leaveOut = async () => {
+    const first = waiting[0];
+    const item = bare(first.item);
+    const bytes = Buffer.byteLength(JSON.stringify(item));
+    log("error", `the feed: its address will not take item ${first.item.n} (${why}), ${first.bytes.toLocaleString("en-US")} bytes: it is told without its words`);
+    waitingBytes += bytes - first.bytes;
+    Object.assign(first, { item, bytes });
+    await next(tidy).catch(() => {});
+  };
   const go = async () => {
     if (sending || closed || timer || !waiting.length) return;
     sending = true;
@@ -138,14 +157,16 @@ export function createOutbox({ file, send, log = () => {}, now = Date.now, again
     const batch = { feed: waiting[0].feed, items: [] };
     let bytes = 0;
     for (const w of waiting) {
-      if (w.feed !== batch.feed || batch.items.length >= SEND_ITEMS || (batch.items.length && bytes + w.bytes > SEND_BYTES)) break;
+      if (w.feed !== batch.feed || batch.items.length >= most || (batch.items.length && bytes + w.bytes > SEND_BYTES)) break;
       batch.items.push(w.item);
       bytes += w.bytes;
     }
     try {
       await send(batch, stop.signal);
-      if (failures) log("info", "the feed: its address takes it again");
+      if (why) log("info", "the feed: its address takes it again");
       failures = 0;
+      unfit = 0;
+      most = SEND_ITEMS;
       why = "";
       const upTo = /** @type {Item} */ (batch.items.at(-1)).n;
       took(batch.feed, upTo);
@@ -156,10 +177,13 @@ export function createOutbox({ file, send, log = () => {}, now = Date.now, again
       });
     } catch (/** @type {any} */ e) {
       if (closed) return;
+      const began = !why;
       why = String(e?.message || e).slice(0, 300);
-      if (!failures) log("warn", `the feed: ${batch.items.length} item(s) not taken (${why}); they are sent again until they are`);
-      later(Math.min(AGAIN_MOST_MS, againMs * 2 ** Math.min(failures, 16)));
-      failures++;
+      if (began) log("warn", `the feed: ${batch.items.length} item(s) not taken (${why}); they are sent again until they are`);
+      const looking = !!e?.unfit && batch.items.length > 1;
+      if (looking) most = Math.ceil(batch.items.length / 2);
+      else if (e?.unfit && ++unfit === UNFIT_TRIES) await leaveOut();
+      later(looking ? againMs : Math.min(AGAIN_MOST_MS, againMs * 2 ** Math.min(failures++, 16)));
     } finally {
       sending = false;
     }

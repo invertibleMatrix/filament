@@ -13,7 +13,7 @@ import { FILAMENT_MARK, lowerHeaders } from "../core/headers.js";
 import { stateWords } from "../core/running-state.js";
 import { grantsOf } from "../services/devices.js";
 import { TicketRefused, UNREAD_VISITOR, VISIT_MS, bodyMark, readTicket, visitClaims, visitorIdOf, visitorMark, visitorOf } from "../services/embed.js";
-import { guestChats } from "./admin/embed.js";
+import { GUEST_BODY_BYTES, guestChats } from "./admin/embed.js";
 import { hostNameOf, ownOrigin, readBody, sayVisitor, takeVisitorSocket } from "./guards.js";
 import { serveStatic } from "./static.js";
 
@@ -39,6 +39,11 @@ const CONSOLE_PAGES = Object.freeze(["/ui", "/ui/", "/ui/index.html"]);
 const ASSET = /^\/ui\/(?:b\/[0-9a-f]{12}\/)?[A-Za-z0-9_./-]+\.(?:js|mjs|css|svg|png|ico|woff2)$/;
 /** A ticket's request, and a call's answer to a visitor whose visit is over. */
 const ENTER_BYTES = 64 * 1024;
+/** The most one visit holds open at once: its streams, its sockets, its requests going on. */
+const HELD_MOST = 100;
+/** The bodies of a visitor's requests being read at once, all together: two of the largest (admin/embed.js). */
+const READING_BYTES = 2 * GUEST_BODY_BYTES;
+const TOO_MUCH = "this page asks for too much at once: try again in a moment";
 export const NO_VISIT = "this visit is over: open the chat from its website again";
 /** An answer to a page whose visitor is no longer this browser's. */
 const OTHER_VISIT = "another visitor came in by this browser: open the chat from its website again";
@@ -67,7 +72,8 @@ const urlOf = (req) => {
 
 /**
  * Whose page an address is of: its view, "" where it does not say, and its visitor's mark; null for an address of no
- * page of a visit's. A page's own requests name it as where they come from; a socket says it itself.
+ * page of a visit's. A page's own requests name it as where they come from, and in a header of theirs (ui/harness/lib/visit.js)
+ * for a browser that says no such thing; a socket and the events' stream say it in their address.
  * @param {URL | null} url @returns {{ view: VisitView | "", who: string } | null}
  */
 const pageAt = (url) => {
@@ -98,11 +104,12 @@ const refused = (status, message) => new TicketRefused(message, status);
  *   computer (services/loopback.js), which the website's calls are done by
  */
 export function createEmbedDoor({ settings, visits, front, upgrades, archive, sessions, call, messages, work, feed = { tells: () => false, waits: () => null }, copyOf = () => [], picture = () => null, machine = () => null, port, ready, begun = ready, maxBytes, log = () => {}, sweepMs = SWEEP_MS }) {
-  /** What each visit holds open: its streams, its sockets. @type {Map<string, Set<() => void>>} */
+  /** What each visit holds open: its streams, its sockets, its requests. @type {Map<string, Set<() => void>>} */
   const held = new Map();
   /** @param {string} id @param {() => void} close @returns {() => void} what lets it go */
   const hold = (id, close) => {
     const all = held.get(id) || new Set();
+    if (all.size >= HELD_MOST) throw refused(429, TOO_MUCH);
     held.set(id, all.add(close));
     return () => {
       all.delete(close);
@@ -113,6 +120,30 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
     for (const close of [...(held.get(id) || [])]) close();
     held.delete(id);
   });
+  /** The bytes of each visitor's bodies being read now, by visit. @type {Map<string, number>} */
+  const reading = new Map();
+  /**
+   * A visitor's request's body, held to its size and to what their others being read leave.
+   * @param {Visit} visit @param {Req} req @param {Res} res
+   */
+  const roomFor = (visit, req, res) => {
+    const size = req.headers["content-length"] != null ? Number(req.headers["content-length"]) : req.headers["transfer-encoding"] ? GUEST_BODY_BYTES : 0;
+    if (!size) return;
+    if (!(size <= GUEST_BODY_BYTES)) throw refused(413, "request body too large");
+    const now = reading.get(visit.id) || 0;
+    if (now + size > READING_BYTES) throw refused(429, TOO_MUCH);
+    reading.set(visit.id, now + size);
+    let read = false;
+    const done = () => {
+      if (read) return;
+      read = true;
+      const left = (reading.get(visit.id) || 0) - size;
+      if (left > 0) reading.set(visit.id, left);
+      else reading.delete(visit.id);
+    };
+    req.once("close", done);
+    res.once("close", done);
+  };
   const sweep = setInterval(() => visits.sweep(), sweepMs);
   sweep.unref?.();
 
@@ -126,7 +157,8 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
     const cookies = String(h.cookie || "").split(/;\s*/);
     const secretOf = (/** @type {string} */ name) => cookies.find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1) || "";
     const secrets = { chat: secretOf(VISIT_COOKIES.chat), full: secretOf(VISIT_COOKIES.full) };
-    const from = pageAt(url) || pageAt(URL.canParse(String(h.referer || "")) ? new URL(String(h.referer)) : null);
+    const [, view = "", who = ""] = /^(chat|full)\.([\w-]*)$/.exec(String(h["x-filament-visit"] || "")) || [];
+    const from = pageAt(url) || (view ? { view: /** @type {VisitView} */ (view), who } : pageAt(URL.canParse(String(h.referer || "")) ? new URL(String(h.referer)) : null));
     const ticket = /^bearer\s+(\S+)$/i.exec(String(h.authorization || ""))?.[1] || "";
     for (const k of Object.keys(req.headers)) if (!KEPT_HEADERS.has(k) && !k.startsWith("sec-")) delete req.headers[k];
     return { secrets, from, ticket };
@@ -265,10 +297,11 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
     if (c.method !== req.method || c.path !== url.pathname || url.search) throw refused(401, "the ticket is for another call: it names this one's method and path, and its address has no query");
     const raw = await readBody(req, maxBytes());
     if (c.body !== bodyMark(raw)) throw refused(401, "the ticket is for another body: it names this one's SHA-256, base64url, of the empty body too");
+    // Before its ticket is spent: the same call is sent again. The state is said of a Filament whose archive did not open
+    // too: how its data stands is in it.
+    if (!(req.method === "GET" && url.pathname === "/embed/v1/state" ? begun() : ready())) throw refused(503, "Filament is still opening: try again in a moment");
     visits.spend(c);
     const b = raw ? jsonIn(raw) : {};
-    // The state is said of a Filament whose archive did not open too: how its data stands is in it.
-    if (!(req.method === "GET" && url.pathname === "/embed/v1/state" ? begun() : ready())) throw refused(503, "Filament is still opening: try again in a moment");
     const parts = url.pathname.split("/").slice(3);
     const what = `${req.method} ${parts.map((p, i) => (parts[0] === "chats" && i === 1 ? ":id" : p)).join("/")}`;
     if (what === "GET state") return sendJson(res, 200, stateFor(work.look()));
@@ -308,6 +341,7 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
   /** @param {Req} req @param {Res} res */
   const handler = async (req, res) => {
     res.setHeader(FILAMENT_MARK, "1");
+    res.setHeader("x-content-type-options", "nosniff");
     try {
       const url = urlOf(req);
       if (!url) throw refused(400, "the request's target is no address");
@@ -329,6 +363,8 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
       }
       if (path.startsWith("/api/")) {
         if (!visit) throw refused(401, NO_VISIT);
+        res.setHeader("content-security-policy", `frame-ancestors 'self' ${visit.site}`);
+        if (visit.view === "chat") roomFor(visit, req, res);
         sayVisitor(req, callerOf(visit));
         // An answer not begun yet is let finish first: a sign-out ends its visit before it answers.
         res.on("close", hold(visit.id, () => void (res.headersSent ? res.destroy() : setTimeout(() => void (res.writableEnded || res.destroy()), END_GRACE_MS).unref())));
@@ -364,7 +400,11 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
     } catch {}
     if (!visit) return no("401 Unauthorized", NO_VISIT);
     sayVisitor(req, callerOf(visit));
-    socket.on("close", hold(visit.id, () => socket.destroy()));
+    try {
+      socket.on("close", hold(visit.id, () => socket.destroy()));
+    } catch {
+      return no("429 Too Many Requests", TOO_MUCH);
+    }
     if (upgrades.runs(req, socket, head)) return;
     if (visit.view === "full" && url.pathname.startsWith("/api/terminal/")) return void upgrades.terminal(req, socket, head);
     no("404 Not Found", "no such websocket");

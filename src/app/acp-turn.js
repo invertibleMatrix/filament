@@ -4790,6 +4790,7 @@ export function createAcpTurn(deps) {
         // Another machine's agents' chat, or a sub-agent's run in one: a command that reads this machine's Filament is no
         // read-only command there (read-only-commands.js `agentsDevice`) — unless under Full control, as the person's.
         agentsDevice: fenced,
+        visitors: visitorOf(memory?.archive, memChain) !== null,
         // There, the parts of its servers' answers Filament kept as files for its conversation, under the door's name for
         // it (served-answer.js), are read as their words said: the one place in Filament's data folder they read.
         ownFiled: fenced && memory?.results ? (/** @type {string} */ p) => memory.results.filed(doorChat, p) : null,
@@ -6018,7 +6019,7 @@ export function createAcpTurn(deps) {
       const reads = [...added.folders, ...worktreeReads];
       const mode = sessionMode({ config, archive: /** @type {any} */ (memory).archive || null, chain: memChain || chainRef || null, sit: mem?.sit, header: modeAsked, devices: deps.devices ?? null, device: agentDevice }).modeNow();
       return {
-        judge: readJudge({ root: cwd, rules: rulesFrom(mem?.sit?.settings || null), fenced: fenced && mode !== "auto", reads, theirs: fenced }),
+        judge: readJudge({ root: cwd, rules: rulesFrom(mem?.sit?.settings || null), fenced: fenced && mode !== "auto", reads, theirs: fenced || (mode === "auto" && visitorOf(memory?.archive, memChain) !== null) }),
         redact: redactorOf(mem?.sit?.settings?.privacy?.redact),
         pictures: () => [...openingPictures(body), ...heardPictures],
         folders: [...(cwd ? [cwd] : []), ...reads],

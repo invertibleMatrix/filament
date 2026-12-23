@@ -35,6 +35,7 @@ import { makeWorktree, takeBack } from "../../adapters/git/places.js";
 import { lastCheckout, yoursOf } from "../../adapters/git/worktree.js";
 import { repoOf } from "../../adapters/git/snapshot.js";
 import { imageTypeOf } from "../../core/media.js";
+import { onlyAsks } from "../../adapters/agents/asks.js";
 import { rangeBlock } from "../../core/hunt-range.js";
 import { yourFilesCheck } from "../../app/agent/instructions.js";
 import { spaceable } from "../../core/space.js";
@@ -1353,7 +1354,7 @@ export function sessionRoutes(a) {
           return sendJson(r.res, status, { error });
         }
         const guest = r.who?.kind === "guest";
-        if (guest && !r.who.visit.approve && ask.kind !== "question")
+        if (guest && !r.who.visit.approve && !onlyAsks(ask))
           return sendJson(r.res, 403, { error: "a visitor answers this chat's questions; this one asks for more than an answer" });
         const choice = b.choice == null ? null : ask.options.find((o) => o.id === b.choice) || null;
         if (b.choice != null && !choice) return sendJson(r.res, 400, { error: `choice is the id of one of its options${ask.options.length ? `: ${ask.options.map((o) => o.id).join(", ")}` : ", and it has none: words answer it"}` });

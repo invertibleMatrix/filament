@@ -3147,6 +3147,10 @@ export class Archive {
       }),
     );
   }
+  /** Whether a chat was deleted here, of those this archive kept since (`goneSince`). @param {string} chainId */
+  wasDeleted(chainId) {
+    return !!this.#q("SELECT 1 FROM gone_chains WHERE id = ?").get(String(chainId));
+  }
   /**
    * When this archive began keeping the chats it deletes (`gone_chains`), in ms: a chat whose refs were written since,
    * that it neither has nor deleted, was never this data folder's.

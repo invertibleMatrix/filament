@@ -7,6 +7,8 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { COPY_EVENTS, chatCopy, costOf, picturesOf, runItems, saidIn } from "../core/chat-export.js";
+import { redactSecrets } from "../core/redact.js";
+import { headChars } from "../core/text.js";
 import { byOfTurn } from "../core/turn-by.js";
 import { UNREAD_VISITOR, visitorOf } from "../services/embed.js";
 import { createOutbox } from "../services/outbox.js";
@@ -24,14 +26,18 @@ const GATHER_MS = 200;
 const RETRY_MS = 5000;
 const POST_MS = 30_000;
 const PAGE = 500;
+/** The most of one text an item carries: the rest is the chat's, which the website may ask for whole. */
+const TEXT_MOST = 250_000;
+/** The answers that say what was sent is not to be taken, however often it is sent. */
+const UNFIT = Object.freeze([400, 413, 422]);
 /** What waits for the address holds a stop of an idle Filament at most this long. */
 export const FEED_HOLDS_MS = 60_000;
 
 /**
- * What was told of a chat. `told`: every turn up to it, to its end; a later one's runs are in `runs`, each read up to
- * `upTo`. `agents`: the sub-agents told as running. `undone`: the turns told as undone, as ranges.
- * @typedef {{ upTo: number, begun?: true, ended?: true, lost?: true, count?: number }} RunMark
- * @typedef {{ title: string, visitor: string, turns: number, undone: number[][], spent: string, told: number, runs: Record<string, RunMark>, agents: Record<string, { turn: number, run: string }> }} ChatMark
+ * What was told of a chat. `told`: every turn up to it, to its end, and `toldAt` when that one began; a later one's runs
+ * are in `runs`, each read up to `upTo`. `agents`: the sub-agents told as running. `undone`: the turns told as undone, as ranges.
+ * @typedef {{ upTo: number, begun?: true, ended?: true, lost?: true, count?: number, at?: number }} RunMark
+ * @typedef {{ title: string, visitor: string, turns: number, undone: number[][], spent: string, told: number, toldAt: number, runs: Record<string, RunMark>, agents: Record<string, { turn: number, run: string }> }} ChatMark
  */
 
 /** Numbers in order as ranges, `[from, to]` each. @param {number[]} ns */
@@ -47,15 +53,38 @@ const ranges = (ns) => {
 };
 
 /**
+ * An item as it goes out: with no key or token whole, none of what its chat keeps out (`privacy.redact`), and a text past
+ * `TEXT_MOST` cut (`cut`). @param {Record<string, any>} item @param {((text: string) => string) | null} redact
+ */
+const outgoing = (item, redact) => {
+  const x = /** @type {Record<string, any>} */ (copyClean(item, redact));
+  if (typeof x.text !== "string" || x.text.length <= TEXT_MOST) return x;
+  return { ...x, text: headChars(x.text, TEXT_MOST), cut: true };
+};
+/** The fields of a copy that name something, and are read back by their names. */
+const NAMING = new Set(["type", "id", "chat", "run", "runs", "ref", "mediaType", "visitor", "n", "state", "by", "tool", "kind"]);
+/**
+ * A chat's copy, or an item of the feed, with its keys and tokens masked and what its chat keeps out left out.
+ * @param {any} v @param {((text: string) => string) | null} redact @returns {any}
+ */
+export function copyClean(v, redact) {
+  if (typeof v === "string") return redactSecrets(redact ? redact(v) : v);
+  if (Array.isArray(v)) return v.map((x) => copyClean(x, redact));
+  if (!v || typeof v !== "object") return v;
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, NAMING.has(k) ? x : copyClean(x, redact)]));
+}
+
+/**
  * @param {{
  *   dataDir: string | null, name: () => string, archive: () => any, transcript: (chat: string, o: any) => any, agent: (chat: string, id: string) => any,
  *   runs: import("../services/runs.js").RunLog,
  *   events: { subscribe: (topic: string, fn: (p: any, entry: { topic: string }) => void) => () => void },
- *   ready: () => boolean, log?: (level: string, msg: string) => void, now?: () => number, fetch?: typeof globalThis.fetch,
+ *   ready: () => boolean, redactor?: (chat: string) => ((text: string) => string) | null, log?: (level: string, msg: string) => void, now?: () => number, fetch?: typeof globalThis.fetch,
  *   gatherMs?: number, retryMs?: number, box?: Record<string, any>,
- * }} o  `ready`: the archive is open and Filament is not stopping. `agent`: a chat's sub-agent as it stands, by its id
+ * }} o  `ready`: the archive is open and Filament is not stopping. `agent`: a chat's sub-agent as it stands, by its id.
+ *   `redactor`: what a chat keeps out of what is read of it, null for nothing
  */
-export function createOutsideFeed({ dataDir, name, archive, transcript, agent, runs, events, ready, log = () => {}, now = Date.now, fetch = globalThis.fetch, gatherMs = GATHER_MS, retryMs = RETRY_MS, box = {} }) {
+export function createOutsideFeed({ dataDir, name, archive, transcript, agent, runs, events, ready, redactor = () => null, log = () => {}, now = Date.now, fetch = globalThis.fetch, gatherMs = GATHER_MS, retryMs = RETRY_MS, box = {} }) {
   /** @type {import("../services/embed.js").EmbedFeed | null} */
   let to = null;
   /** @type {ReturnType<typeof createOutbox> | null} */
@@ -87,8 +116,10 @@ export function createOutsideFeed({ dataDir, name, archive, transcript, agent, r
       signal: AbortSignal.any([signal, AbortSignal.timeout(POST_MS)]),
     });
     await r.body?.cancel().catch(() => {});
-    if (!r.ok) throw new Error(`it answered ${r.status}`);
+    if (!r.ok) throw Object.assign(new Error(`it answered ${r.status}`), { unfit: UNFIT.includes(r.status) });
   };
+  /** An item the address will not take, as it is told instead: what it is of, and that its words were left out. @param {import("../services/outbox.js").Item} item */
+  const bare = (item) => Object.assign({ n: item.n, at: item.at, left: true }, Object.fromEntries(["type", "chat", "turn", "run", "id", "by", "state", "visitor"].flatMap((k) => (item[k] === undefined ? [] : [[k, item[k]]]))));
 
   /** Whose chat it is where the feed tells of it: a visitor's id, or "" for one of the person's; null for one it does not tell of. @param {string} chat @param {string} kind */
   const told = (chat, kind) => {
@@ -100,7 +131,10 @@ export function createOutsideFeed({ dataDir, name, archive, transcript, agent, r
   const kept = (pictures) => runs.keepImages(pictures).images.filter((/** @type {any} */ x) => x?.ref).map((/** @type {any} */ x) => ({ ref: String(x.ref), mediaType: String(x.mediaType) }));
 
   /** Items put with how far the chat was read. @param {ReturnType<typeof createOutbox>} box @param {string} chat @param {Record<string, any>[]} items @param {ChatMark | null} mark */
-  const tell = (box, chat, items, mark) => box.put(items, { [`chat:${chat}`]: structuredClone(mark) });
+  const tell = (box, chat, items, mark) => {
+    const redact = items.length && mark ? redactor(chat) : null;
+    return box.put(items.map((x) => outgoing(x, redact)), { [`chat:${chat}`]: structuredClone(mark) });
+  };
 
   /** How a turn's telling opens. @param {any} row @param {string} run @param {string[]} made @returns {Record<string, any>[]} */
   const opening = (row, run, made) => {
@@ -181,7 +215,7 @@ export function createOutsideFeed({ dataDir, name, archive, transcript, agent, r
       { type: "turn", ...where, state: t.final ? "done" : t.failed ? "failed" : "aborted" },
     ];
     for (const id of row.requestIds) delete mark.runs[id];
-    mark.runs[`copy:${row.n}`] = { upTo: 0, ended: true, count: row.requestIds.length };
+    mark.runs[`copy:${row.n}`] = { upTo: 0, ended: true, count: row.requestIds.length, at: row.startedAt };
     await tell(box, row.chat, items, mark);
   };
 
@@ -192,7 +226,8 @@ export function createOutsideFeed({ dataDir, name, archive, transcript, agent, r
    */
   const readTurn = async (box, mark, row, newest) => {
     const ids = row.requestIds.map(String);
-    if (mark.runs[`copy:${row.n}`]?.count === ids.length) return "over";
+    const copied = mark.runs[`copy:${row.n}`];
+    if (copied?.count === ids.length && copied.at === row.startedAt) return "over";
     let lost = true;
     let open = false;
     for (const id of ids) {
@@ -220,6 +255,18 @@ export function createOutsideFeed({ dataDir, name, archive, transcript, agent, r
       return [{ type: "agent", id, chat, turn: at.turn, run: at.run, state: String(x?.status || "stopped"), ...(x?.endedAt && x.startedAt ? { ms: x.endedAt - x.startedAt } : {}), ...(x?.spentUsd != null ? { usd: Number(x.spentUsd) || 0 } : {}), ...(x?.report ? { report: String(x.report) } : {}) }];
     });
 
+  /**
+   * How far a chat was told, held to the archive as it is: an older copy of it put back lacks the last turns told, and
+   * turns of the same numbers may have been made since. Told again from the last one both hold.
+   * @param {ChatMark} mark @param {string} chat
+   */
+  const heldTo = (mark, chat) => {
+    const a = archive();
+    if (!mark.told || a.getTurns(chat, { from: mark.told, to: mark.told })[0]?.started_at === mark.toldAt) return;
+    const both = a.turnOutline(chat).filter((/** @type {any} */ t) => t.n < mark.told && t.startedAt < mark.toldAt).at(-1);
+    Object.assign(mark, { told: both?.n ?? 0, toldAt: both?.startedAt ?? 0 });
+  };
+
   /** A chat's news, told; false where some of it waits for room. @param {string} chat @param {boolean} whole */
   const read = async (chat, whole) => {
     const box = /** @type {ReturnType<typeof createOutbox>} */ (out);
@@ -228,17 +275,19 @@ export function createOutsideFeed({ dataDir, name, archive, transcript, agent, r
     const was = box.marks.get(`chat:${chat}`);
     const head = a.chainHead(chat);
     if (!head) {
-      if (was) await tell(box, chat, [{ type: "deleted", chat, visitor: was.visitor }], null);
+      // Not there and never deleted: an older copy of the archive, from before the chat, was put back.
+      if (was) await tell(box, chat, a.wasDeleted(chat) ? [{ type: "deleted", chat, visitor: was.visitor }] : [], null);
       return true;
     }
     if (visitorOf(a, chat) === UNREAD_VISITOR) throw new Error("whose chat it is could not be read");
     const visitor = told(chat, head.kind);
     if (visitor === null) return true;
     /** @type {ChatMark} */
-    const mark = was ? structuredClone(was) : { title: "", visitor, turns: 0, undone: [], spent: "", told: 0, runs: {}, agents: {} };
-    if (!was) {
+    const mark = was ? structuredClone(was) : { title: "", visitor, turns: 0, undone: [], spent: "", told: 0, toldAt: 0, runs: {}, agents: {} };
+    if (was) heldTo(mark, chat);
+    else {
       const since = box.marks.get(visitor ? "since" : "own");
-      for (const t of a.turnOutline(chat)) if (t.endedAt != null && t.endedAt < since) mark.told = t.n;
+      for (const t of a.turnOutline(chat)) if (t.endedAt != null && t.endedAt < since) Object.assign(mark, { told: t.n, toldAt: t.startedAt });
     }
     const undone = whole || !was ? ranges(a.rewoundOf(chat).map((/** @type {any} */ t) => t.n)) : mark.undone;
     const chain = { title: head.title || "", visitor, turns: Number(head.turns) || 0, undone };
@@ -254,7 +303,7 @@ export function createOutsideFeed({ dataDir, name, archive, transcript, agent, r
       if (at === "open" || row === rows.at(-1)) continue;
       // Told to its end, with a later turn after it: nothing more comes of it.
       if (rows[rows.indexOf(row) - 1]?.n > mark.told) continue;
-      mark.told = row.n;
+      Object.assign(mark, { told: row.n, toldAt: row.startedAt });
       for (const id of [...row.requestIds, `copy:${row.n}`]) delete mark.runs[id];
       await tell(box, chat, [], mark);
     }
@@ -382,7 +431,7 @@ export function createOutsideFeed({ dataDir, name, archive, transcript, agent, r
     if (out) await end();
     to = next;
     if (!next) return;
-    const opened = createOutbox({ file: join(/** @type {string} */ (dataDir), "feed.jsonl"), send: post, log, now, ...box });
+    const opened = createOutbox({ file: join(/** @type {string} */ (dataDir), "feed.jsonl"), send: post, bare, log, now, ...box });
     try {
       await claim(opened, next);
     } catch (e) {
@@ -430,6 +479,15 @@ export function createOutsideFeed({ dataDir, name, archive, transcript, agent, r
       if (!out) return null;
       const { waiting, since, why } = out.state();
       return waiting || news.size || going || unlooked ? { waiting, since: since ?? (newsSince || now()), why } : null;
+    },
+    /** Off at once, nothing more kept of it: the data folder is another machine's. */
+    abandon() {
+      shut = true;
+      quiet();
+      if (again) clearTimeout(again);
+      const box = out;
+      out = null;
+      return box?.close();
     },
     close() {
       shut = true;

@@ -10,7 +10,7 @@ import { saidUnder } from "./failure.js";
 import { TAB_ID, takeNow } from "./tab.js";
 import { holdWhileShown } from "../../lib/put-away.js";
 import { runSocket } from "./run-socket.js";
-import { GUEST, VISIT, guestAsk, notAVisitors } from "./visit.js";
+import { GUEST, VISIT, VISIT_HEADERS, guestAsk, notAVisitors } from "./visit.js";
 
 // A turn needs no inbound key (guards.js `markSessionTurn`): the page sets none, and the keys never leave the machine they
 // belong to (the owner's remote Filament of 11-06). A test that calls the turn route as another client sets one.
@@ -33,7 +33,7 @@ const taking = (init) => {
   return chain ? { ...rest, headers: { ...(/** @type {any} */ (rest.headers) || {}), "x-filament-take": chain } } : rest;
 };
 // This computer's press carries the desktop app's key on each write of the page (ui/lib/api.js `pressFetch`).
-const tabApi = createApi({ headers: { "x-filament-tab": TAB_ID }, fetchImpl: (url, init) => pressFetch(url, taking(init)) });
+const tabApi = createApi({ headers: { "x-filament-tab": TAB_ID, ...VISIT_HEADERS }, fetchImpl: (url, init) => pressFetch(url, taking(init)) });
 /** Heard when the server refuses a write because another tab writes the session: the page's view of it was stale. */
 let onReadOnly = () => {};
 /** @param {() => void} fn */
@@ -276,7 +276,7 @@ export async function postTurn({ chainId, content, sendId = null, permissions = 
     method: "POST",
     // When the page sent it: the record holds the gap to the route's own stamp (BUG-19, F3 item 17).
     // Sent as the person acts in this tab (a press, a key): it takes the session over from the tab that writes it.
-    headers: chatHeaders({ "x-filament-ui": "1", "x-filament-sent-at": String(Date.now()), "x-filament-tab": TAB_ID, ...(take ? { "x-filament-take": chainId } : {}), ...viaHeader(via), ...(pressBridge() ? await pressHeaders(pressBridge()) : {}) }),
+    headers: chatHeaders({ "x-filament-ui": "1", "x-filament-sent-at": String(Date.now()), "x-filament-tab": TAB_ID, ...VISIT_HEADERS, ...(take ? { "x-filament-take": chainId } : {}), ...viaHeader(via), ...(pressBridge() ? await pressHeaders(pressBridge()) : {}) }),
     body: JSON.stringify(GUEST ? guestAsk(path, { method: "POST", body: asked })?.init?.body : asked),
     signal,
   });

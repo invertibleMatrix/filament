@@ -985,6 +985,8 @@ export function createAgentLoopTurn(deps) {
     // instruction files. What it may never do stays on `agentsChat`: send work on to a machine of this Filament's, or
     // have a third machine's models answer it.
     const fenced = agentsChat && !fullControl(deps.devices ?? null, agentDevice);
+    /** The chat is a website's visitor's (services/embed.js). */
+    const visitors = visitorOf(archiveOf, sessionChain || chainRef) !== null;
     const remoteAccess = agentsChat ? (fenced ? "fenced" : "full") : undefined;
     // Fenced, it works only where their fence lets a chat start (`deps.agentsFolder`), judged at each turn: one started
     // under Full control in a folder the fence refuses (a home or a credentials folder, around Filament's data folder)
@@ -1012,6 +1014,11 @@ export function createAgentLoopTurn(deps) {
     const readsFenced = () => fenced && readsNow() !== "auto";
     /** Whether a read past the folder keeps out of what fs-fence.js `keptPast` names: unfenced, short of Full access. */
     const readsPast = () => !readsFenced() && readsNow() !== "auto";
+    /**
+     * Whether its file tools keep out of Filament's data folder where nothing else keeps them: another machine's agents'
+     * chat, and in Full access a website's visitor's, which is no owner of this Filament.
+     */
+    const keepsData = () => fenced || (visitors && readsNow() === "auto");
     /** The mode the turn begins under: what its record, its run and the ops line say. */
     const mode = modeNow();
     // A run that only reads for the whole of its turn — its request names read-only, as a Reviewer's does — reads its
@@ -1214,7 +1221,7 @@ export function createAgentLoopTurn(deps) {
     // (a18b) — a call with none paired is refused in words. bash_background takes machine there too (c-tools), on its
     // own switch, and so does thread (rt2a). Another machine's agents' chat takes none, nor a website's visitor's: what
     // this Filament keeps there is for the person's agents.
-    const keepsMachine = !wordsOnly && !host && !agentsChat && visitorOf(archiveOf, sessionChain || chainRef) === null && (!off.includes("agent") || !off.includes("bash_background") || !off.includes(THREAD));
+    const keepsMachine = !wordsOnly && !host && !agentsChat && !visitors && (!off.includes("agent") || !off.includes("bash_background") || !off.includes(THREAD));
     const commandsThere = keepsMachine && !off.includes("bash_background") ? createRemoteCommands({ machines: deps.machines ?? null }) : null;
     const own = offered.tools({ report: !!host?.task, browser: browserOn, craft: !!craftHere, runCheck: runCheckOffered, machines: keepsMachine });
     // Who the agent tool launches now, a section of the main agent's prompt (a18b): the saved agents, Builder's and
@@ -2255,7 +2262,7 @@ export function createAgentLoopTurn(deps) {
       // Full control they keep to the folder, and the fence keeps a repository's own .git and a credentials folder from
       // them (`theirs`, fs-fence.js `keptFromAgents`).
       const writes = name === "write" || name === "edit";
-      const take = { maxBytes: RESULT_BUDGET_BYTES, redact, fenced: writes ? modeNow() !== "auto" && !outside : readsFenced(), theirs: fenced, past: !writes && readsPast() && !outside };
+      const take = { maxBytes: RESULT_BUDGET_BYTES, redact, fenced: writes ? modeNow() !== "auto" && !outside : readsFenced(), theirs: keepsData(), past: !writes && readsPast() && !outside };
       // A patch moves to a worktree for what needs a checkout, the call past its gate (the owner's plan of 11-09): a
       // command; the language server — after a write, only where one serves the file —; a page of the folder's in the
       // browser.
@@ -2366,7 +2373,7 @@ export function createAgentLoopTurn(deps) {
             let text;
             try {
               // The reader takes text: an image is the line that names it (TL-D17). A patch's reads come from its overlay.
-              const o = { redact, fenced: readsFenced(), theirs: fenced, past: readsPast(), reads: [...added.folders, ...worktreeReads, ...linksNow()], fetchLfs: host?.fetchLfs ?? null };
+              const o = { redact, fenced: readsFenced(), theirs: keepsData(), past: readsPast(), reads: [...added.folders, ...worktreeReads, ...linksNow()], fetchLfs: host?.fetchLfs ?? null };
               text = String(patchHands ? await patchHand("read", { path: p }, patchHands, { root: r, ...o }) : await hand("read", { path: p }, r, o));
             } catch (/** @type {any} */ e) {
               text = `(could not read: ${e.message})`;
@@ -3096,7 +3103,7 @@ export function createAgentLoopTurn(deps) {
             // What its agent attaches is read as its own read tool reads (`runHandFn`'s fence, its read rules), at the call.
             attach: () => {
               const reads = [...added.folders, ...worktreeReads, ...linksNow()];
-              return { judge: readJudge({ root, rules, fenced: readsFenced(), reads, theirs: fenced }), redact, pictures: () => (knowsPictures ? [...openedWith, ...heardPictures] : null), folders: [...(root ? [root] : []), ...reads] };
+              return { judge: readJudge({ root, rules, fenced: readsFenced(), reads, theirs: keepsData() }), redact, pictures: () => (knowsPictures ? [...openedWith, ...heardPictures] : null), folders: [...(root ? [root] : []), ...reads] };
             },
           })
         : null;

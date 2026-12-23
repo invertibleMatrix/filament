@@ -41,7 +41,7 @@ import { wsHandshake, wsTextFrame, wsCloseFrame, wsPingFrame, wsPongFrame, WsDec
 import { drainedOrGone, writeHeld } from "../events.js";
 import { eventJson, followRunEvents } from "../../services/runs.js";
 import { wordsFrames } from "../../services/live-words.js";
-import { guestEvent, guestRun, opener } from "./embed.js";
+import { GUEST_FAILED, guestEvent, guestRun, opener } from "./embed.js";
 
 export const RUN_SOCKET_PATH = "/api/runs/socket";
 /** The replay's page, as the events route pages it. */
@@ -50,6 +50,9 @@ const PAGE = 5000;
 const HEARTBEAT_MS = 15_000;
 /** A follow's key is the page's own short name for it. */
 const MAX_KEY = 64;
+/** The runs a website's visitor's socket follows at once, and the most one message of theirs holds. */
+const GUEST_FOLLOWS = 64;
+const GUEST_MESSAGE_BYTES = 16 * 1024;
 /** What a cast says where this Filament was handed no chats' browsers. */
 const NO_CASTS = "this Filament casts no browser";
 /** What a view-only device's input is refused with. */
@@ -105,7 +108,7 @@ export function runSocketUpgrade(a) {
     // Who may see and use a chat's browser from it, as from the pane: this computer, the admin token, a full device —
     // a view-only device neither.
     const opens = who?.kind === "guest" ? opener(who.visit, archive()) : null;
-    serve(socket, head, { runs, liveWords, sseClients, maxBytes: server.maxBodyBytes, browsers, drive: !who || drives(who), opens });
+    serve(socket, head, { runs, liveWords, sseClients, maxBytes: opens ? GUEST_MESSAGE_BYTES : server.maxBodyBytes, browsers, drive: !who || drives(who), opens });
     // A device revoked, or signed out, follows no more: its socket closes at once.
     socket.on("close", endsWithDevice(devices, who, () => socket.destroy()));
     return true;
@@ -152,6 +155,8 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
     shut();
     return false;
   };
+  /** A follow that could not be read, said to the page. @param {string} key @param {any} e */
+  const failed = (key, e) => send(JSON.stringify({ key, failed: opens ? GUEST_FAILED : String(e?.message || e) }));
   const ping = setInterval(() => {
     if (!closed && !writeHeld(socket, wsPingFrame())) shut();
   }, HEARTBEAT_MS);
@@ -170,7 +175,7 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
     const data = (json) => send(`{"key":${keyed},"data":${json}}`);
     /** @param {Record<string, unknown>} said */
     const say = (said) => send(JSON.stringify({ key, ...said }));
-    if (opens && !opens(runs.getRun(runId)?.meta?.chain)) return void say({ missing: true });
+    if (opens && (follows.size >= GUEST_FOLLOWS || !opens(runs.getRun(runId)?.meta?.chain))) return void say({ missing: true });
     const page = runs.events(runId, { since, limit: PAGE });
     if (!page) return void say({ missing: true });
     let over = false;
@@ -217,7 +222,7 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
     run.live.catch((/** @type {any} */ e) => {
       if (over) return;
       stop();
-      say({ failed: String(e?.message || e) });
+      failed(key, e);
     });
   };
 
@@ -333,7 +338,7 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
           follow(key, msg.run, Math.max(0, Number(msg.since) || 0), msg.words === true);
         } catch (/** @type {any} */ e) {
           follows.get(key)?.();
-          send(JSON.stringify({ key, failed: String(e?.message || e) }));
+          failed(key, e);
         }
       } else if (msg.op === "cast" && typeof msg.chain === "string" && msg.chain) {
         try {

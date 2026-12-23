@@ -187,6 +187,8 @@ export function systemRoutes(a) {
           // The pack this start loaded (app/provision.js): the agent a new chat opens with, and whether the picker is
           // locked to it.
           ...(a.pack ? { pack: a.pack } : {}),
+          // The door a website's visitors come in by, while it is on (`filament embed`).
+          ...(a.embedState?.() ? { embed: a.embedState() } : {}),
           // What a draft read from this answer sends back with its save, so a newer change is never quietly undone.
           configVersion: config.version(),
           summary: usage.summary(24 * 3600 * 1000),

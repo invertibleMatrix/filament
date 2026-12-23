@@ -5,7 +5,7 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { VISIT_COOKIES } from "../src/http/embed-door.js";
 import { EMBED_VAR } from "../src/services/embed.js";
@@ -149,6 +149,48 @@ describe("a visitor at the door", () => {
     assert.equal(await upgrade("/api/runs/socket", { origin: h.door }), 401);
     assert.equal(await upgrade("/api/runs/socket?token=admin-token", { origin: h.door, authorization: "Bearer admin-token" }), 401);
     for (const path of ["/api/terminal/x", "/api/browser/host", "/api/nothing"]) assert.equal(await upgrade(path, mine), 404, path);
+  });
+
+  test("a visit holds so much open at once, and its messages have a size", async () => {
+    const b = await h.visitor({ sub: "greedy" });
+    /** @type {AbortController[]} */
+    const held = [];
+    try {
+      const open = async () => {
+        const stop = new AbortController();
+        held.push(stop);
+        return (await fetch(`${h.door}/api/events?tab=t${held.length}`, { headers: b.headers(), signal: stop.signal })).status;
+      };
+      const got = [];
+      for (let i = 0; i < 101; i++) got.push(await open());
+      assert.deepEqual([got.filter((s) => s === 200).length, got.at(-1)], [100, 429]);
+      assert.equal((await (await h.visitor()).json("/api/state")).status, 200, "another visitor is in nobody's way");
+    } finally {
+      for (const s of held) s.abort();
+    }
+    await until(async () => (await b.json("/api/state")).status === 200, "room again");
+    const big = await new Promise((resolve, reject) => {
+      const { port } = new URL(h.door);
+      const req = http.request({ port, host: "127.0.0.1", path: "/api/sessions", method: "POST", headers: { ...b.headers(), origin: h.door, "content-type": "application/json", "content-length": String(33 * 1024 * 1024) } }, (res) => resolve(res.statusCode));
+      req.on("error", reject);
+      req.write("{");
+    });
+    assert.equal(big, 413, "refused by its length, before it is read");
+  });
+
+  test("a page says which visit is its own in a header, where its browser says no address", async () => {
+    const b = await h.visitor({ sub: "eve" });
+    const { body } = await b.enter(h.site.visit({ sub: "eve", view: "full", folder: h.folder }));
+    const who = new URL(body.to, h.door).searchParams.get("who");
+    const view = async (/** @type {Record<string, string>} */ headers) => (await b.json("/api/state", { headers })).body;
+    assert.ok((await view({ "x-filament-visit": `chat.${who}` })).guest, "the chat alone");
+    assert.ok(!(await view({ "x-filament-visit": `full.${who}` })).guest, "the whole");
+    assert.equal((await b.json("/api/state", { headers: { "x-filament-visit": "chat.somebodyelse" } })).status, 401);
+  });
+
+  test("no page of another's frames an answer of the API, nor reads it as another kind", async () => {
+    const r = await (await h.visitor()).ask("/api/state");
+    assert.deepEqual([r.headers.get("content-security-policy"), r.headers.get("x-content-type-options")], [`frame-ancestors 'self' ${SITE}`, "nosniff"]);
   });
 
   test("leaving ends what the visit holds open, and its cookie opens nothing after", async () => {
@@ -425,6 +467,21 @@ describe("a visitor's chat", () => {
     assert.equal(h.archive.settingsSnapshot ? JSON.parse(await (await h.t.api(`${S(chat)}/settings`)).text()).flat["privacy.learn"] : false, false);
   });
 
+  test("in Full access too, its file tools keep out of Filament's data folder", async () => {
+    const key = join(h.t.dataDir, "owner.key");
+    const words = readFileSync(key, "utf8").trim();
+    const chats = { theirs: await h.chat(await h.visitor()), own: await h.own() };
+    assert.ok(!(await say(chats.theirs, `READ ${key}`)).includes(words), "at the pack's own level");
+    for (const id of Object.values(chats)) {
+      const set = await h.t.api(`${S(id)}/settings`, { method: "PATCH", body: { patch: { "loop.permissions": "auto" } } });
+      assert.equal(set.status, 200, await set.text());
+    }
+    assert.ok(!(await say(chats.theirs, `READ ${key}`)).includes(words));
+    assert.ok((await say(chats.own, `READ ${key}`)).includes(words), "the person's own, in Full access, does as they say");
+    writeFileSync(join(h.folder, "seen.txt"), "seen by the agent");
+    assert.match(await say(chats.theirs, `READ ${join(h.folder, "seen.txt")}`), /seen by the agent/);
+  });
+
   test("a chat tagged in a visitor's words, or an agent named in them, is words", async () => {
     const own = await h.own({ title: "Payroll" });
     await say(own, "the secret number is 4711");
@@ -528,12 +585,34 @@ describe("the door opening", () => {
       assert.equal(await up(`http://127.0.0.1:${first}`), 0);
       const b = browser(door);
       assert.equal((await b.enter(h.site.visit())).status, 200);
-      const feed = await fetch(`${door}/api/events?tab=x`, { headers: b.headers() });
+      const feed = () => fetch(`${door}/api/events?tab=x`, { headers: b.headers() });
+      const cut = async (/** @type {Response} */ r) => {
+        for await (const _ of /** @type {any} */ (r.body)) void _;
+      };
+      const [first_, socket] = [await feed(), b.socket()];
+      const shut = new Promise((resolve) => (socket.onclose = resolve));
+      await new Promise((resolve) => (socket.onopen = resolve));
+      await save({ sites: ["https://elsewhere.example"] });
+      await Promise.all([assert.rejects(cut(first_)), shut]);
+      assert.equal((await b.json("/api/state")).status, 401, "a website taken off the list has no visits");
+      await save({ sites: [h.site.site] });
+      assert.equal((await b.json("/api/state")).status, 401, "nor does putting it back bring one back");
+      assert.equal((await b.enter(h.site.visit())).status, 200);
+      const last = await feed();
       await save({ enabled: false });
       await until(async () => (await up()) === 0, "the door to shut");
-      await assert.rejects(async () => {
-        for await (const _ of /** @type {any} */ (feed.body)) void _;
-      });
+      await assert.rejects(cut(last));
+    } finally {
+      await h.stop();
+    }
+  });
+
+  test("where the pack it kept does not load, it stays shut and says so: its lock and its agents went with it", async () => {
+    const h = await hosted({ configure: (cfg) => void (cfg.server.pack = join(cfg.server.dataDir || "", "no-such-pack")), start: { overrides: { pack: undefined } } });
+    try {
+      const { embed: said } = /** @type {any} */ (h.t.started);
+      assert.deepEqual([said.on, said.listening], [true, null]);
+      assert.match(said.error, /its pack did not load/);
     } finally {
       await h.stop();
     }

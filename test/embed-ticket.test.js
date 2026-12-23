@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { createHmac, generateKeyPairSync } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { EMBED_PORT, EMBED_VAR, SKEW_MS, TicketRefused, UNREAD_VISITOR, VISIT_MS, VISITS_MOST, createVisits, embedSettings, readTicket, visitClaims, visitOpens, visitorOf } from "../src/services/embed.js";
+import { EMBED_PORT, EMBED_VAR, SKEW_MS, TicketRefused, UNREAD_VISITOR, VISIT_MS, VISITS_MOST, createVisits, embedSettings, readTicket, visitClaims, visitOpens, visitStands, visitorOf } from "../src/services/embed.js";
 import { validateConfig } from "../src/services/config/store.js";
 import { defaultConfig } from "../src/config.js";
 import { SITE, website } from "./helpers/embed.js";
@@ -69,8 +69,9 @@ describe("a ticket", () => {
 describe("what a visit's ticket opens", () => {
   test("its visitor, website, view, chats and folder, the rest left out", () => {
     const got = visitClaims(readTicket(site.visit({ name: "Ana", chats: ["h1", "h2", "h1"], folder: "/work/a", approve: true, more: 1 }), "visit", settings), settings);
-    assert.deepEqual(got, { visitor: "ana", name: "Ana", site: SITE, view: "chat", opens: "chat", chats: ["h1", "h2"], folder: "/work/a", approve: true });
-    assert.deepEqual(visitClaims(readTicket(site.visit(), "visit", settings), settings), { visitor: "ana", name: "", site: SITE, view: "chat", opens: "chat", chats: null, folder: null, approve: false });
+    assert.deepEqual(got, { visitor: "ana", name: "Ana", site: SITE, view: "chat", opens: "chat", chats: ["h1", "h2"], folder: "/work/a", approve: true, signer: got.signer });
+    assert.match(got.signer, /^[\w-]{16}$/);
+    assert.deepEqual(visitClaims(readTicket(site.visit(), "visit", settings), settings), { visitor: "ana", name: "", site: SITE, view: "chat", opens: "chat", chats: null, folder: null, approve: false, signer: got.signer });
     const all = { ...settings, full: true };
     const opens = (/** @type {any} */ claims) => visitClaims(readTicket(site.visit({ view: "full", ...claims }), "visit", all), all).opens;
     assert.deepEqual([opens({}), opens({ opens: "chat" })], ["full", "chat"], "a visit to the whole may open on its chat");
@@ -162,13 +163,56 @@ describe("the visits", () => {
     assert.deepEqual([bob.visit.chats, bob.visit.started], [["h3"], []], "nothing of Ana's comes with it");
   });
 
-  test("no more than so many are kept: the oldest goes for a new one", () => {
-    const visits = createVisits();
+  test("no more than so many are kept: the one nearest its end goes for a new one", () => {
+    let at = 1_000_000;
+    const visits = createVisits({ now: () => at++ });
     const first = visits.begin(claims());
     const second = visits.begin(claims({ visitor: "b" }));
+    visits.begin(claims(), first.secret);
     for (let i = 2; i <= VISITS_MOST; i++) visits.begin(claims({ visitor: `v${i}` }));
-    assert.equal(visits.of(first.secret), null);
-    assert.ok(visits.of(second.secret));
+    assert.ok(visits.of(first.secret), "gone on with since, it ends later");
+    assert.equal(visits.of(second.secret), null);
+  });
+
+  test("it ends as its website, its key, the whole's switch or the door is taken from the settings, after a restart too", () => {
+    const other = website();
+    const both = { keys: [site.key, other.key], sites: [SITE, "https://two.example"], full: true };
+    const begin = (/** @type {ReturnType<typeof createVisits>} */ visits, /** @type {any} */ by, /** @type {any} */ said) => visits.begin(visitClaims(readTicket(by.visit(said), "visit", now), now));
+    let now = open(both);
+    const dataDir = scratchDir("filament-visits-");
+    const visits = createVisits({ dataDir, stands: (v) => visitStands(v, now) });
+    /** @type {string[]} */
+    const over = [];
+    visits.onEnd((id) => over.push(id));
+    const plain = begin(visits, site, {});
+    const second = begin(visits, site, { sub: "bob", site: "https://two.example" });
+    const signed = begin(visits, other, { sub: "cleo" });
+    const whole = begin(visits, site, { sub: "dan", view: "full" });
+    visits.sweep();
+    assert.deepEqual(over, []);
+    for (const [gone, embed] of /** @type {[any, any][]} */ ([[second, { ...both, sites: [SITE] }], [signed, { ...both, keys: [site.key] }], [whole, { ...both, full: false }], [plain, { ...both, enabled: false }]])) {
+      now = open(embed);
+      assert.equal(visits.of(gone.secret), null);
+      assert.equal(createVisits({ dataDir, stands: (v) => visitStands(v, now) }).of(gone.secret), null);
+      now = open(both);
+      assert.ok(visits.of(gone.secret), "until it is swept, the settings may come back");
+      now = open(embed);
+      visits.sweep();
+      assert.equal(over.at(-1), gone.visit.id);
+      now = open(both);
+      assert.equal(visits.of(gone.secret), null);
+      assert.ok(gone === plain || visits.of(plain.secret));
+    }
+  });
+
+  test("a visitor begins so many chats in an hour, whichever visit they are in, and another as many", () => {
+    let at = 1_000_000;
+    const visits = createVisits({ now: () => at });
+    const [a, b, c] = [claims(), claims(), claims({ visitor: "bob" })].map((x) => visits.begin(x).visit);
+    for (let i = 0; i < 60; i++) assert.equal(visits.mayStart(i % 2 ? a : b), true);
+    assert.deepEqual([visits.mayStart(a), visits.mayStart(b), visits.mayStart(c)], [false, false, true]);
+    at += 3_600_000;
+    assert.equal(visits.mayStart(a), true);
   });
 
   test("a file that cannot be read signs the visitors out and is said, and stops nothing", () => {
@@ -237,6 +281,7 @@ describe("the door's settings", () => {
     ["no website", { sites: [] }, /sites is empty/],
     ["a website over plain http", { sites: ["http://site.example"] }, /no website's address/],
     ["any website", { sites: ["*"] }, /no website's address/],
+    ["a pattern of websites", { sites: ["https://*.site.example"] }, /with no \*/],
     ["a port there is none of", { port: 70000 }, /port must be/],
   ]))
     test(`${what}: it does not open, and says why`, () => assert.match(embedSettings({ embed: site.settings(embed) }, {}).problem, words));

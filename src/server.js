@@ -53,7 +53,7 @@ import { createMachine } from "./services/machine.js";
 import { UNREAD_DEVICE, createDevices, fullControl, heldGrant } from "./services/devices.js";
 import { createOwner } from "./services/owner.js";
 import { copiesRootOf, createCopies } from "./services/copies.js";
-import { createVisits, embedSettings, visitorOf } from "./services/embed.js";
+import { createVisits, embedSettings, visitStands, visitorOf } from "./services/embed.js";
 import { createTransfers } from "./services/transfers.js";
 import { bundleKept, captureCopy, checkoutCopy, dropKept, importBundle, keepCapture, mirrorHas, mirrorHaves } from "./adapters/git/send.js";
 import { createMachines } from "./services/machines/index.js";
@@ -158,7 +158,7 @@ import { createResponsesFrontDoor } from "./http/responses.js";
 import { LENT_IN_FLIGHT, createFrontDoor, lanDoor, mainDoor } from "./http/front-door.js";
 import { createEmbedDoor, createEmbedListener } from "./http/embed-door.js";
 import { createSiteMessages } from "./app/site-messages.js";
-import { FEED_HOLDS_MS, createOutsideFeed } from "./app/outside-feed.js";
+import { FEED_HOLDS_MS, copyClean, createOutsideFeed } from "./app/outside-feed.js";
 import { chatCopy } from "./core/chat-export.js";
 import { createWorkNow } from "./app/work-now.js";
 import { plainContent } from "./http/admin/embed.js";
@@ -707,8 +707,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   memory.fullControlOf = (id) => fullControl(devices, id);
   // What the door a website's visitors come in by opens with, and their visits (services/embed.js). Their chats use
   // memory only where the settings say so, relayed the same way.
-  let embedNow = embedSettings(config.get().server);
-  const visits = createVisits({ dataDir, log });
+  // A pack that did not load took its lock and its agents with it: the door stays shut until a start with it.
+  const doorNow = (/** @type {any} */ server) => {
+    const now = embedSettings(server);
+    return packProblem && now.settings.enabled && !now.problem ? { ...now, problem: `its pack did not load (${packProblem}): start Filament again once it does, or with server.pack empty` } : now;
+  };
+  let embedNow = doorNow(config.get().server);
+  const visits = createVisits({ dataDir, stands: (v) => visitStands(v, embedNow.settings), log });
   memory.visitorsMemory = () => embedNow.settings.memory;
   /** @param {string} chainId */
   const chainRow = (chainId) => {
@@ -4624,6 +4629,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     sessionWriters,
     visits,
     embed: () => embedNow.settings,
+    /** How the door stands, as `filament embed` says it; null while it is off. */
+    embedState: () => {
+      const { settings } = embedNow;
+      const { listening: at, error } = embed.state();
+      return settings.enabled ? { listening: at, error, name: settings.name, sites: settings.sites, feed: settings.feed?.url ?? null, full: settings.full } : null;
+    },
     replayCompare,
     destinationFor,
     environment: deps.environment,
@@ -4898,7 +4909,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const embedCall = (path, body) => loopbackPost(`${selfBase()}/api/${path}`, { headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const embedReady = () => opened && !draining && !!memory.archive;
   const siteMessages = createSiteMessages({ archive: () => memory.archive, sessions: () => deps.sessions, runs, events, call: embedCall, plain: plainContent, ready: embedReady, log });
-  const outsideFeed = createOutsideFeed({ dataDir, name: () => embedNow.settings.name, archive: () => memory.archive, transcript: (chat, o) => /** @type {any} */ (deps.sessions).transcript(chat, o), agent: (chat, id) => (subagents.recall(chat), subagents.get(id)), runs, events, ready: embedReady, log, ...overrides.outsideFeed });
+  const outsideFeed = createOutsideFeed({ dataDir, name: () => embedNow.settings.name, archive: () => memory.archive, transcript: (chat, o) => /** @type {any} */ (deps.sessions).transcript(chat, o), agent: (chat, id) => (subagents.recall(chat), subagents.get(id)), runs, events, ready: embedReady, redactor: (chat) => /** @type {any} */ (deps.sessions).redactorFor(chat), log, ...overrides.outsideFeed });
   /** What waits to be told to the website, while its address may still take it: it holds a stop of an idle Filament. */
   const feedWork = () => {
     const w = outsideFeed.waits();
@@ -4942,7 +4953,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     call: embedCall,
     messages: siteMessages,
     feed: outsideFeed,
-    copyOf: (chat) => chatCopy(/** @type {any} */ (deps.sessions).transcript(chat, { work: true }).turns, (p) => runs.keepImages([p]).images[0]?.ref || null),
+    copyOf: (chat) => copyClean(chatCopy(/** @type {any} */ (deps.sessions).transcript(chat, { work: true }).turns, (p) => runs.keepImages([p]).images[0]?.ref || null), /** @type {any} */ (deps.sessions).redactorFor(chat)),
     picture: (ref) => {
       const type = runs.imageType(ref);
       const bytes = type ? runs.imageBytes(ref) : null;
@@ -4964,7 +4975,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     workNow.start();
   };
   config.onChange((c) => {
-    embedNow = embedSettings(c.server);
+    embedNow = doorNow(c.server);
+    visits.sweep();
     if (!listening) return;
     void embed.apply(embedNow);
     doorsWork();
@@ -5125,7 +5137,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const api = {
     /** The data folder is another machine's now: every program Filament started is ended, as each may write there; nothing is saved. */
     abandon: () => {
-      const ends = [() => memory.abandon(), () => appSql.stop(), () => agentLoop.cutAll(), ...agentBridges.map((b) => () => b.shutdown()), () => codingAgents.stopAll(), () => disposeBackgroundShells(), () => terminal.stopAll(), () => scripting.stop(), () => dashboards.stop(), () => copies.stopAll(), () => connectors.close(), () => browsers.stop()];
+      const ends = [() => memory.abandon(), () => outsideFeed.abandon(), () => appSql.stop(), () => agentLoop.cutAll(), ...agentBridges.map((b) => () => b.shutdown()), () => codingAgents.stopAll(), () => disposeBackgroundShells(), () => terminal.stopAll(), () => scripting.stop(), () => dashboards.stop(), () => copies.stopAll(), () => connectors.close(), () => browsers.stop()];
       return Promise.race([Promise.allSettled(ends.map(async (end) => end())).then(() => endsCarriedOut(KILL_MS)), new Promise((r) => setTimeout(r, ABANDON_MS))]);
     },
     // `memory` is exposed for the same reason `usage`, `ops` and `acp` are: tests and scratch rigs need to reach the

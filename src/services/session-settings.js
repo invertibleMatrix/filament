@@ -1751,9 +1751,9 @@ export function redactorForChain(archive, cfg, chainId) {
 
 /**
  * What the chat on another machine whose agent started this one as its thread keeps it to (`leadKeeps`,
- * http/admin/sessions.js), flat: kept on another machine's agents' chat alone, so null for any other. A meta that
- * cannot be read keeps nothing here: that chat is taken for another machine's agents' all the same, and fenced
- * (`archive.fenced`, server.js `agentDeviceOf`). A website's visitor's chat is kept to `visitorKeeps`.
+ * http/admin/sessions.js), or a website's visitor's chat is kept to, flat; null for any other chat. A meta that cannot
+ * be read is taken for both: fenced as another machine's agents' (`archive.fenced`, server.js `agentDeviceOf`), and
+ * kept to what a website's visitor's chat is (`visitorKeeps`).
  * @param {{ metaOf?: (id: string, keys: readonly string[]) => Record<string, any> | null, visitorsMemory?: () => boolean }} archive @param {string} chainId
  * @returns {Record<string, any> | null}
  */
@@ -1764,7 +1764,7 @@ function leadKeepsOf(archive, chainId) {
     const keeps = typeof m?.agentDevice === "string" ? m?.leadKeeps : null;
     return keeps && typeof keeps === "object" && !Array.isArray(keeps) ? flatten(keeps) : null;
   } catch {
-    return null;
+    return flatten(visitorKeeps(false));
   }
 }
 

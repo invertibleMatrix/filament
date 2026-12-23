@@ -20,6 +20,7 @@ import { drewPart, madePart } from "../agent-card.js";
 import { followStore } from "../subagent-marks.js";
 import { ticking } from "../turn.js";
 import { chatLinkEl } from "../../lib/chat-open.js";
+import { VISIT_HEADERS } from "../../lib/visit.js";
 import { nextFrame } from "../../lib/weak-frame.js";
 import { proposedOf, routineCard } from "../routine-card.js";
 
@@ -1496,7 +1497,7 @@ function wholeResult(det, t, o, at) {
  */
 async function readResult(at) {
   try {
-    const r = await fetch(`/api/sessions/${encodeURIComponent(at.chain)}/turns/${at.n}/calls/${encodeURIComponent(at.id)}/result`, { headers: { "x-filament-ui": "1" } });
+    const r = await fetch(`/api/sessions/${encodeURIComponent(at.chain)}/turns/${at.n}/calls/${encodeURIComponent(at.id)}/result`, { headers: { "x-filament-ui": "1", ...VISIT_HEADERS } });
     const j = await r.json().catch(() => null);
     if (r.ok && typeof j?.result === "string") return { ok: true, result: j.result, chars: Number(j.chars) || j.result.length, cut: j.cut === true };
     return { ok: false, status: r.status, why: String(j?.why || ""), error: String(j?.error || "") };

@@ -22,7 +22,7 @@ import { modeAhead, modeBlocks, READ_ONLY_LIFTED_WORDS, READ_ONLY_POLICY_WORDS, 
 import { agentCompacted, contextState, contextUpdate, said } from "../src/adapters/agents/context.js";
 import { ALWAYS_ALLOW_WORDS } from "../src/adapters/agents/asks.js";
 import { climbsOut, createAgentPermits, linkedIn, namesOutside, strayWords } from "../src/app/agent-permits.js";
-import { resolveInside } from "../src/adapters/tools/fs-fence.js";
+import { keepFromAgents, resolveInside } from "../src/adapters/tools/fs-fence.js";
 import { permissionShape } from "../src/services/memory/permissions.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { openTaskWorktree, releaseTaskWorktree } from "../src/adapters/git/worktree.js";
@@ -1687,6 +1687,24 @@ test("another machine's agents' chat without Full control: a coding agent's read
     assert.equal(mine.judge([{ name: "read", input: { path: key } }], root).verdict, "ask", "the person's own chat: a key");
     assert.equal(mine.judge([{ name: "grep", input: { pattern: "BEGIN", path: join(base, "home") } }], root).verdict, "run", "the person's own chat: a search past it");
   } finally {
+    await removeDirs(base);
+  }
+});
+
+test("a website's visitor's chat in Full access: a coding agent's file tools keep out of Filament's data folder; its commands, and the person's own chat, run as the mode says", async () => {
+  const base = mkdtempSync(join(tmpdir(), "filament-visitor-permits-"));
+  const [root, data] = [join(base, "project"), join(base, "data")];
+  for (const d of [root, data]) mkdirSync(d);
+  const unkeep = keepFromAgents(data);
+  try {
+    const judged = (/** @type {boolean} */ visitors, /** @type {string} */ name, /** @type {any} */ input) => createAgentPermits({ rules: [], modeNow: () => "auto", learned: null, visitors }).judge([{ name, input }], root).verdict;
+    const key = join(data, "owner.key");
+    for (const [name, input] of /** @type {[string, any][]} */ ([["read", { path: key }], ["grep", { pattern: "fok_", path: data }], ["write", { path: key, content: "x" }]]))
+      assert.deepEqual([judged(true, name, input), judged(false, name, input)], ["refuse", "run"], name);
+    assert.equal(judged(true, "read", { path: join(root, "a.txt") }), "run");
+    assert.equal(judged(true, "bash", { command: "ls /" }), "run");
+  } finally {
+    unkeep();
     await removeDirs(base);
   }
 });
