@@ -10,6 +10,7 @@ import { saidUnder } from "./failure.js";
 import { TAB_ID, takeNow } from "./tab.js";
 import { holdWhileShown } from "../../lib/put-away.js";
 import { runSocket } from "./run-socket.js";
+import { carried } from "./carried.js";
 import { GUEST, VISIT, VISIT_HEADERS, guestAsk, notAVisitors } from "./visit.js";
 
 // A turn needs no inbound key (guards.js `markSessionTurn`): the page sets none, and the keys never leave the machine they
@@ -32,8 +33,18 @@ const taking = (init) => {
   const chain = take === false || String(rest.method || "GET").toUpperCase() === "GET" ? "" : takeNow();
   return chain ? { ...rest, headers: { ...(/** @type {any} */ (rest.headers) || {}), "x-filament-take": chain } } : rest;
 };
+/**
+ * `fetch`, a call that may take long on the page's WebSocket (lib/carried.js), so it holds none of the browser's six
+ * connections to Filament; where the socket does not take it, the browser's own.
+ * @param {string} url @param {RequestInit} init @returns {Promise<Response>}
+ */
+const pageFetch = async (url, init) => {
+  const { method = "GET", headers, body = null, signal, keepalive } = init;
+  const goes = !keepalive && (body === null || typeof body === "string") && carried(method, url);
+  return (goes ? await runSocket.ask(url, { method, headers: /** @type {Record<string, string>} */ (headers), body: /** @type {string | null} */ (body), signal }) : null) ?? fetch(url, init);
+};
 // This computer's press carries the desktop app's key on each write of the page (ui/lib/api.js `pressFetch`).
-const tabApi = createApi({ headers: { "x-filament-tab": TAB_ID, ...VISIT_HEADERS }, fetchImpl: (url, init) => pressFetch(url, taking(init)) });
+const tabApi = createApi({ headers: { "x-filament-tab": TAB_ID, ...VISIT_HEADERS }, fetchImpl: (url, init) => pressFetch(url, taking(init), pageFetch) });
 /** Heard when the server refuses a write because another tab writes the session: the page's view of it was stale. */
 let onReadOnly = () => {};
 /** @param {() => void} fn */
@@ -272,7 +283,7 @@ export async function postTurn({ chainId, content, sendId = null, permissions = 
     ...(thread ? { by: "thread" } : {}),
     ...(Number.isInteger(continues) ? { continues } : {}),
   };
-  const res = await fetch(`/api${path}`, {
+  const res = await pageFetch(`/api${path}`, {
     method: "POST",
     // When the page sent it: the record holds the gap to the route's own stamp (BUG-19, F3 item 17).
     // Sent as the person acts in this tab (a press, a key): it takes the session over from the tab that writes it.

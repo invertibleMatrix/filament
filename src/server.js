@@ -4823,7 +4823,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       socket.write("HTTP/1.1 400 Bad Request\r\nconnection: close\r\n\r\nthe request's target is no address");
       return void socket.destroy();
     }
-    void (hostUpgrade(req, socket, head) || runsUpgrade(req, socket, head) || termUpgrade(req, socket, head));
+    void (hostUpgrade(req, socket, head) || runsUpgrade(req, socket, head, door) || termUpgrade(req, socket, head));
   };
   for (const s of [server, twin]) {
     s.on("upgrade", upgrade);
@@ -4868,12 +4868,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // behind the network's door (front-door.js `lanDoor`), with the run socket, the terminal's stream and the browser host
   // — there a viewer's app's alone, by its full device's sign-in (b-remote). On and off as server.lan says, once
   // Filament listens.
+  const networkDoor = lanDoor(frontDoor, { devices });
   const lan = createLanListener({
     dataDir,
-    handler: lanDoor(frontDoor, { devices }),
+    handler: networkDoor,
     upgrade: (req, socket, head) => {
       if (!URL.canParse(String(req.url || ""), "http://localhost")) return void socket.destroy();
-      void (hostUpgrade(req, socket, head) || runsUpgrade(req, socket, head) || termUpgrade(req, socket, head));
+      void (hostUpgrade(req, socket, head) || runsUpgrade(req, socket, head, networkDoor) || termUpgrade(req, socket, head));
     },
     name: () => machine.get().name,
     log,
@@ -4894,10 +4895,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // the network's door, and the artifacts' network address to doors of their own on loopback — on and off as
   // server.tailscale says, once Filament listens; its sockets as the network's. Tests answer for Tailscale's command line.
   const tailnet = createTailnetShare({
-    handler: lanDoor(frontDoor, { devices }),
+    handler: networkDoor,
     upgrade: (req, socket, head) => {
       if (!URL.canParse(String(req.url || ""), "http://localhost")) return void socket.destroy();
-      void (hostUpgrade(req, socket, head) || runsUpgrade(req, socket, head) || termUpgrade(req, socket, head));
+      void (hostUpgrade(req, socket, head) || runsUpgrade(req, socket, head, networkDoor) || termUpgrade(req, socket, head));
     },
     artifacts: artifactsDoor({ answer: artifactsAnswer, server: () => config.get().server, devices, log, passes: createPasses({ key: passKeyIn(dataDir) }) }),
     log,

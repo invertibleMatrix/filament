@@ -29,6 +29,16 @@
 // A frame the socket cannot take yet waits as the newest alone: one that comes meanwhile takes its place, so a slow
 // network shows the page as it is now, never a backlog of how it was.
 //
+// And it carries the page's calls that may take long (ui/harness/lib/carried.js), which would hold one of the six until
+// their answer ends: a message's turn, a compaction, an install (http/carried-calls.js).
+//
+//   page → server   { op: "here", key }    { op: "ask", key, method, path, headers, body }    { op: "stop", key }
+//   server → page   { key, here: carries } the socket is alive, and whether it carries calls at this door; asked once,
+//                                          it says so again with each ping: { beat: true }
+//                   { key, head: { status, headers } }    { key, text }   the answer's head, then its body, in pieces
+//                   { key, end: true }     the answer ended, whole
+//                   { key, cut: true }     it ended before its end, or none came: a connection lost, to its caller
+//
 // An upgrade passes no front door, so the socket holds the terminal stream's guards itself (admin/terminal.js): the
 // artifacts' fence, the Host check, loopback or the admin token. A page anywhere may open a WebSocket to this host,
 // where its fetch of the events route could never read the answer, so an Origin other than this server's is refused
@@ -39,6 +49,7 @@ import { artifactNameOfHost, isArtifactOrigin } from "../../core/artifacts.js";
 import { agentsDevice, atVisitorsDoor, countOwnerless, drives, endsWithDevice, hostAllowed, hostNameOf, ownOrigin, safeEq, whoIs } from "../guards.js";
 import { wsHandshake, wsTextFrame, wsCloseFrame, wsPingFrame, wsPongFrame, WsDecoder } from "../ws.js";
 import { drainedOrGone, writeHeld } from "../events.js";
+import { carryCall, openedWith } from "../carried-calls.js";
 import { eventJson, followRunEvents } from "../../services/runs.js";
 import { wordsFrames } from "../../services/live-words.js";
 import { GUEST_FAILED, guestEvent, guestRun, opener } from "./embed.js";
@@ -48,6 +59,8 @@ export const RUN_SOCKET_PATH = "/api/runs/socket";
 const PAGE = 5000;
 /** A ping this often keeps an idle socket open through whatever sits between, as the events route's comment does. */
 const HEARTBEAT_MS = 15_000;
+/** What a call's message holds beside its body, whose own size its door weighs (server.maxBodyBytes). */
+const CALL_ROOM_BYTES = 1024 * 1024;
 /** A follow's key is the page's own short name for it. */
 const MAX_KEY = 64;
 /** The runs a website's visitor's socket follows at once, and the most one message of theirs holds. */
@@ -74,13 +87,16 @@ export const VIEW_CAST_WORDS = "A view-only device does not see the chat's brows
  *   `archive`: memory's, which knows a website's visitor's chats: their socket follows the runs of those alone.
  *   `sseClients`: the open streams shutdown ends — each socket joins them. `devices`: the paired devices, whose
  *   browsers' cookies open it. `browsers`: the chats' browsers, which a page watches live on it
- * @returns {(req: import("node:http").IncomingMessage, socket: import("node:stream").Duplex, head: Buffer) => boolean}  true when it answered
+ * @returns {(req: import("node:http").IncomingMessage, socket: import("node:stream").Duplex, head: Buffer, door?: import("node:http").RequestListener | null) => boolean}  true when it answered.
+ *   `door`: what answers a request at the door the socket came in at, which its carried calls go to; none carries none
  */
 export function runSocketUpgrade(a) {
   const { config, runs, liveWords = null, sseClients = null, devices = null, browsers = null, archive = () => null } = a;
-  return (req, socket, head) => {
+  return (req, socket, head, door = null) => {
     const url = new URL(String(req.url || ""), "http://localhost");
     if (url.pathname !== RUN_SOCKET_PATH) return false;
+    // Read before `whoIs` below, which takes the owner's session out of the request.
+    const calls = door && { door, opened: openedWith(req) };
     /** @param {string} why @param {number} status */
     const refuse = (why, status) => {
       socket.write(`HTTP/1.1 ${status} ${status === 404 ? "Not Found" : status === 400 ? "Bad Request" : "Forbidden"}\r\nconnection: close\r\n\r\n${why}`);
@@ -108,7 +124,7 @@ export function runSocketUpgrade(a) {
     // Who may see and use a chat's browser from it, as from the pane: this computer, the admin token, a full device —
     // a view-only device neither.
     const opens = who?.kind === "guest" ? opener(who.visit, archive()) : null;
-    serve(socket, head, { runs, liveWords, sseClients, maxBytes: opens ? GUEST_MESSAGE_BYTES : server.maxBodyBytes, browsers, drive: !who || drives(who), opens });
+    serve(socket, head, { runs, liveWords, sseClients, maxBytes: opens ? GUEST_MESSAGE_BYTES : server.maxBodyBytes + CALL_ROOM_BYTES, browsers, drive: !who || drives(who), opens, calls: opens ? null : calls });
     // A device revoked, or signed out, follows no more: its socket closes at once.
     socket.on("close", endsWithDevice(devices, who, () => socket.destroy()));
     return true;
@@ -118,13 +134,13 @@ export function runSocketUpgrade(a) {
 /**
  * One page's socket, from its handshake to its close.
  * @param {import("node:stream").Duplex} socket @param {Buffer} head
- * @param {{ runs: import("../../services/runs.js").RunLog, liveWords: import("../../services/live-words.js").LiveWords | null, sseClients: Set<any> | null, maxBytes?: number, browsers: Casts | null, drive: boolean, opens?: ((chat: unknown) => boolean) | null }} o
- *   `maxBytes`: the most one message of the page's may hold (server.maxBodyBytes); `drive`: its caller may see and use
+ * @param {{ runs: import("../../services/runs.js").RunLog, liveWords: import("../../services/live-words.js").LiveWords | null, sseClients: Set<any> | null, maxBytes?: number, browsers: Casts | null, drive: boolean, opens?: ((chat: unknown) => boolean) | null, calls?: { door: import("node:http").RequestListener, opened: Record<string, string> } | null }} o
+ *   `maxBytes`: the most one message of the page's may hold; `calls`: the door its carried calls go to, and what opened the socket; `drive`: its caller may see and use
  *   a chat's browser — a view-only device does neither; `opens`: for a website's visitor, the chats that are theirs:
  *   they follow those chats' runs, each event as a visitor reads it (embed.js `guestEvent`)
  */
-function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, drive, opens = null }) {
-  /** The follows the page holds, by key: each one's stop. @type {Map<string, () => void>} */
+function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, drive, opens = null, calls = null }) {
+  /** The follows the page holds, and its carried calls under way, by key: each one's stop. @type {Map<string, () => void>} */
   const follows = new Map();
   /** The casts among them: each one's chat. @type {Map<string, string>} */
   const casts = new Map();
@@ -157,7 +173,10 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
   };
   /** A follow that could not be read, said to the page. @param {string} key @param {any} e */
   const failed = (key, e) => send(JSON.stringify({ key, failed: opens ? GUEST_FAILED : String(e?.message || e) }));
+  /** The page asks calls of the socket: it hears a word of it as often as a ping goes, and so knows it is alive. */
+  let beats = false;
   const ping = setInterval(() => {
+    if (beats) send('{"beat":true}');
     if (!closed && !writeHeld(socket, wsPingFrame())) shut();
   }, HEARTBEAT_MS);
   ping.unref?.();
@@ -303,6 +322,29 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
     });
   };
 
+  /**
+   * A call of the page's, asked of the socket's own door: its answer in pieces, as they come. Its stop is the
+   * browser hanging up, as the socket's end is.
+   * @param {string} key @param {any} msg
+   */
+  const ask = (key, msg) => {
+    if (closed || !calls) return;
+    follows.get(key)?.();
+    /** @param {Record<string, unknown>} said */
+    const say = (said) => send(JSON.stringify({ key, ...said }));
+    const over = () => void (follows.get(key) === stop && follows.delete(key));
+    /** @param {Record<string, unknown>} said */
+    const last = (said) => (over(), void say(said));
+    const hangUp = carryCall(calls.door, { socket, opened: calls.opened }, { method: String(msg.method || "POST"), path: msg.path, headers: msg.headers || {}, body: typeof msg.body === "string" ? msg.body : null }, {
+      head: (status, headers) => void say({ head: { status, headers } }),
+      text: (text) => (say({ text }), socket.writableNeedDrain ? drainedOrGone(socket) : null),
+      end: () => last({ end: true }),
+      cut: () => last({ cut: true }),
+    });
+    const stop = () => (over(), hangUp());
+    follows.set(key, stop);
+  };
+
   const dec = new WsDecoder(maxBytes);
   const onChunk = (/** @type {Buffer} */ chunk) => {
     let frames;
@@ -348,6 +390,18 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
           send(JSON.stringify({ key, failed: String(e?.message || e) }));
         }
       } else if (msg.op === "input") input(key, msg.input);
+      else if (msg.op === "here") {
+        beats = !!calls;
+        send(JSON.stringify({ key, here: beats }));
+      }
+      else if (msg.op === "ask" && typeof msg.path === "string" && msg.path.startsWith("/api/")) {
+        try {
+          ask(key, msg);
+        } catch {
+          follows.get(key)?.();
+          send(JSON.stringify({ key, cut: true }));
+        }
+      }
     }
   };
   socket.on("data", onChunk);

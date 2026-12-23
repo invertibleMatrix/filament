@@ -92,12 +92,13 @@ export const pressHeaders = async (bridge) => {
 const PRESS_READS = ["/api/keys", "/address", "/api/remote/ide-asks"];
 /**
  * `fetch`, a write carrying the app's key where the window's bridge gives one; a read never, but the few that are
- * presses (`PRESS_READS`). @param {string} url @param {RequestInit} [init]
+ * presses (`PRESS_READS`). `by`: what asks it, `fetch` or a page's own way.
+ * @param {string} url @param {RequestInit} [init] @param {(url: string, init: RequestInit) => Promise<Response>} [by]
  */
-export const pressFetch = (url, init = {}) => {
+export const pressFetch = (url, init = {}, by = fetch) => {
   const read = String(init.method || "GET").toUpperCase() === "GET";
   const bridge = read && !PRESS_READS.some((p) => String(url).split("?")[0].endsWith(p)) ? null : pressBridge();
-  return bridge ? pressHeaders(bridge).then((h) => fetch(url, { ...init, headers: { .../** @type {Record<string, string>} */ (init.headers), ...h } })) : fetch(url, init);
+  return bridge ? pressHeaders(bridge).then((h) => by(url, { ...init, headers: { .../** @type {Record<string, string>} */ (init.headers), ...h } })) : by(url, init);
 };
 
 /** Same contract the dashboard has always used: `api("/state")`, `api("/config", { method: "PUT", body })`. */
