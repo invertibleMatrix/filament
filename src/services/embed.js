@@ -231,7 +231,7 @@ export function createVisits({ dataDir = null, now = () => Date.now(), log = () 
     if (!file) return;
     behind = true;
     const tmp = `${file}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ version: 1, visits, spent: [...spent] }), { mode: 0o600 });
+    writeFileSync(tmp, JSON.stringify({ version: 1, visits, spent: [...spent] }), { mode: 0o600, flush: true });
     replaceFileSync(tmp, file);
     behind = false;
   };
