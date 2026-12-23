@@ -1,0 +1,271 @@
+// @ts-check
+// Continue on another machine, its sheet: the machines the chat can go on on, each asked by itself, the one that suits
+// it best picked as they answer; then, read there and here before anything goes, the folder it comes to, what goes and
+// what stays, and Continue. A machine picked has a move of its own, read and never begun: those not taken end as the
+// sheet closes. The server checks it all again at the press, by the print of what this sheet showed
+// (app/chat-handover.js).
+import { h } from "../lib/dom.js";
+import { icon } from "./lib/icons.js";
+import { keepingFocus } from "./lib/keep-focus.js";
+import { button, dialog } from "./lib/ui.js";
+import { bestOf, open, placeWords, readingWords, roomWords, sheetWords, startWords } from "./lib/move-on.js";
+
+/** How long the machines still asked are waited for, once one the chat can go on on answered, before the best is picked. */
+const PICK_AFTER_MS = 800;
+
+/**
+ * A machine as the sheet reads it: its move, what the person chose for it — `folders`, those made again there it named,
+ * in the order they came —, what came of the last read (`words`), and what is said once the next one stands (`then`).
+ * @typedef {{ machine: string, transfer: string, folder: string, take: Set<string>, folders: Map<string, { path: string, name: string, sub: string }>, summary: boolean, move: any, words: string, then: string }} Look
+ */
+
+/**
+ * @param {{ chat: { id: string, title: string, model: string, live: boolean }, calls: import("./lib/move-on.js").MoveCalls, newTransfer: () => string,
+ *   hear: (fn: (msg: any) => void) => () => void, onGoing: (move: any) => void, onPair: () => void, pickAfterMs?: number }} o
+ *   `hear`: the events feed while the sheet is open (lib/bus.js \`onBus\`); `onGoing`: the move, once it is on its way;
+ *   `onPair`: Settings › Remote access, where no machine is kept
+ */
+export function moveOnSheet({ chat, calls, newTransfer, hear, onGoing, onPair, pickAfterMs = PICK_AFTER_MS }) {
+  /** @type {Map<string, { name: string, place: import("./lib/run-on.js").Place | null, row: HTMLElement, input: HTMLInputElement, why: HTMLElement, best: HTMLElement }>} */
+  const machines = new Map();
+  /** @type {Map<string, Look>} */
+  const looks = new Map();
+  let picked = "";
+  let gone = false;
+  let pressing = false;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let soon = null;
+
+  const list = h("div", { class: "mo-machines", role: "radiogroup", "aria-label": "Machine" });
+  const what = h("div", { class: "mo-what" });
+  const said = h("div", { class: "mv-said", role: "status" });
+  /** @type {any} */
+  const d = dialog({
+    title: "Continue on another machine",
+    glyph: h("span", { class: "chg-sheet-glyph", html: icon("laptop") }),
+    description: `“${chat.title}” goes on there with all it holds. Its project is copied and stays here too; the chat here is then read only.`,
+    body: h("div", { class: "chg-sheet mv-sheet" }, list, what, said),
+    wide: true,
+    actions: [
+      { label: "Cancel", variant: "outline", onClick: () => d.close() },
+      { label: "Continue", onClick: () => void go() },
+    ],
+    onClose: () => {
+      gone = true;
+      off();
+      if (soon) clearTimeout(soon);
+      // What was only looked at ends, here and there; one on its way is no more in the list.
+      for (const l of looks.values()) void calls.cancel({ machine: l.machine, transfer: l.transfer }).catch(() => {});
+    },
+  });
+  const goBtn = /** @type {HTMLButtonElement} */ ([...d.el.querySelectorAll(".zc-dialog-foot button")].at(-1));
+  const goLabel = h("span", {}, "Continue");
+  goBtn.replaceChildren(h("span", { class: "mv-spin", "aria-hidden": "true", html: icon("loader") }), goLabel);
+
+  /** What it waits on, or what came of it. @param {string} words @param {"" | "wait" | "err"} [as] */
+  const say = (words, as = "") => {
+    said.classList.toggle("is-waiting", as === "wait");
+    said.classList.toggle("is-err", as === "err");
+    said.replaceChildren(...(as === "wait" ? [h("span", { class: "mv-wait-spin", "aria-hidden": "true", html: icon("loader") })] : []), h("span", {}, words));
+  };
+  const lookOf = () => looks.get(picked);
+  /** Whether a look says all it has to: its sheet, read as it stands. @param {Look | undefined} l */
+  const isRead = (l) => l?.move?.state === "asked" && !!l.move.sheet;
+
+  function draw() {
+    if (gone) return;
+    const l = lookOf();
+    for (const [id, m] of machines) {
+      m.input.checked = id === picked;
+      m.row.classList.toggle("is-on", id === picked);
+    }
+    goLabel.textContent = l ? `Continue on ${machines.get(l.machine)?.name}` : "Continue";
+    const s = isRead(l) ? l?.move.sheet : null;
+    goBtn.disabled = !s || pressing || s.blockers.length > 0;
+    goBtn.setAttribute("aria-busy", pressing ? "true" : "false");
+    // A sheet read anew stays on the page, dimmed, till the new one stands.
+    what.classList.toggle("is-stale", !!l && !s);
+    if (!l) return what.replaceChildren();
+    if (l.words) {
+      say(l.words, "err");
+      if (!s) what.replaceChildren(button({ label: "Try again", size: "sm", variant: "outline", onClick: () => void look(l) }));
+      return;
+    }
+    if (!s) return say(readingWords(l.move), "wait");
+    keepingFocus(what, () => what.replaceChildren(...sheet(l)));
+    const no = s.blockers[0]?.words;
+    say(no ?? (l.then || (chat.live ? "A turn runs now: the move waits until it ends." : "")), no ? "err" : "");
+  }
+
+  /** The sheet of a machine, as it was read. @param {Look} l @returns {HTMLElement[]} */
+  function sheet(l) {
+    const { sheet: s } = l.move;
+    const w = sheetWords(l.move);
+    const folder = /** @type {HTMLInputElement} */ (h("input", { class: "zc-input mv-name", type: "text", spellcheck: "false", autocomplete: "off", "aria-label": "Its folder there", value: s.there.folder }));
+    /** @param {string} to */
+    const moveTo = (to) => {
+      if (to.trim() === s.there.folder) return;
+      l.folder = to.trim();
+      void look(l);
+    };
+    folder.addEventListener("change", () => moveTo(folder.value));
+    const rows = (/** @type {string} */ head, /** @type {{ head: string, sub: string }[]} */ all) =>
+      h("div", { class: "mo-col" }, h("div", { class: "chg-sect" }, head), h("div", { class: "chg-block" }, ...all.map((r) => h("div", { class: "mo-line" }, h("b", {}, r.head), h("span", {}, r.sub)))));
+    /** A tick, its words and what is said beside them. @param {boolean} on @param {string} name @param {string} sub @param {(on: boolean) => void} set */
+    const tick = (on, name, sub, set) => {
+      const input = /** @type {HTMLInputElement} */ (h("input", { type: "checkbox" }));
+      input.checked = on;
+      input.addEventListener("change", () => set(input.checked));
+      return h("label", { class: "check mo-tick" }, input, h("span", {}, name), sub ? h("span", { class: "mo-sub" }, sub) : null);
+    };
+    // Those it takes are in what goes now, and named by it no more: ticked still, each at its place, to be left out again.
+    for (const f of w.folders) l.folders.set(f.path, f);
+    const folders = [...l.folders.values()].filter((f) => l.take.has(f.path) || w.folders.some((x) => x.path === f.path));
+    const starts = startWords(l.move);
+    return /** @type {HTMLElement[]} */ ([
+      h("div", { class: "mo-folder" }, h("span", {}, "Folder there"), folder, s.there.instead ? button({ label: `Use ${s.there.instead}`, size: "sm", variant: "outline", onClick: () => moveTo(s.there.instead) }) : null),
+      h("div", { class: "mv-where" }, roomWords(s.there)),
+      h("div", { class: "mo-cols" }, rows("Goes", w.goes), rows("Stays here", w.stays)),
+      folders.length
+        ? h("div", { class: "mo-folders" }, h("div", { class: "chg-sect" }, "Left out, as they are made again there. Tick one to send it too."),
+            ...folders.map((f) => tick(l.take.has(f.path), f.name, f.sub, (on) => {
+              if (on) l.take.add(f.path);
+              else l.take.delete(f.path);
+              void look(l);
+            })),
+            w.foldersMore ? h("p", { class: "mo-sub" }, `and ${w.foldersMore} more`) : null)
+        : null,
+      starts && s.leaving.summary ? tick(l.summary, starts, "", (on) => void (l.summary = on)) : starts ? h("p", { class: "mo-sub" }, starts) : null,
+      ...s.notes.map((/** @type {any} */ n) => h("p", { class: "mo-note" }, n.words)),
+      // The first thing in the way is under the list; the others here.
+      ...s.blockers.slice(1).map((/** @type {any} */ b) => h("p", { class: "mo-note is-err" }, b.words)),
+    ].filter(Boolean));
+  }
+
+  /** What stands of a machine's look, by the server's word. @param {Look} l */
+  async function read(l) {
+    try {
+      const move = await calls.get(l.transfer);
+      l.move = move;
+      l.words = move.state === "failed" ? String(move.error?.words || move.error || "It could not be read") : "";
+    } catch (e) {
+      l.words = String(/** @type {any} */ (e)?.message || e);
+    }
+    if (l === lookOf()) draw();
+  }
+  /** Asks for a machine's sheet, with what the person chose for it. @param {Look} l */
+  async function look(l) {
+    l.words = l.then = "";
+    l.move = { ...l.move, state: "look", progress: null };
+    draw();
+    try {
+      await calls.look({ machine: l.machine, chat: chat.id, transfer: l.transfer, folder: l.folder, take: [...l.take], leave: [] });
+    } catch (e) {
+      l.words = String(/** @type {any} */ (e)?.message || e);
+      if (l === lookOf()) draw();
+      return;
+    }
+    await read(l);
+  }
+  /** @param {string} id */
+  function pick(id) {
+    if (id === picked || pressing) return;
+    picked = id;
+    const had = looks.get(id);
+    if (had) return draw();
+    /** @type {Look} */
+    const l = { machine: id, transfer: newTransfer(), folder: "", take: new Set(), folders: new Map(), summary: true, move: null, words: "", then: "" };
+    looks.set(id, l);
+    what.replaceChildren();
+    void look(l);
+  }
+
+  async function go() {
+    const l = lookOf();
+    if (!l || !isRead(l) || pressing) return;
+    pressing = true;
+    draw();
+    say(`Asking ${machines.get(l.machine)?.name}…`, "wait");
+    try {
+      const move = await calls.go(l.transfer, { print: l.move.print, summary: l.summary });
+      looks.delete(l.machine);
+      d.close(true);
+      onGoing(move);
+    } catch (e) {
+      const err = /** @type {any} */ (e);
+      pressing = false;
+      // What goes changed since this was read: it is read anew, and shown before it is asked again.
+      if (err?.body?.changed) {
+        l.then = "What would go changed since you looked: this is how it stands now.";
+        return void read(l);
+      }
+      draw();
+      say(String(err?.message || err), "err");
+    }
+  }
+
+  const off = hear((msg) => {
+    if (msg?.type === "hello") for (const l of looks.values()) void read(l);
+    if (msg?.type !== "chat-move") return;
+    const l = [...looks.values()].find((x) => x.transfer === msg.move?.transfer);
+    if (!l || pressing) return;
+    if (msg.move.state !== "look") return void read(l);
+    l.move = { ...l.move, state: "look", progress: msg.move.progress };
+    if (l === lookOf()) draw();
+  });
+
+  /** The one that suits the chat best is said so, and picked where the person picked none. @param {boolean} all  every machine answered, or was waited for */
+  const weigh = (all) => {
+    const best = bestOf([...machines.values()].flatMap((m) => (m.place ? [m.place] : [])), chat.model);
+    for (const [id, m] of machines) m.best.hidden = !all || machines.size < 2 || id !== best?.id;
+    if (all && best && !picked) pick(best.id);
+    if (all && !best && [...machines.values()].every((m) => m.place)) say(machines.size > 1 ? "No machine can take this chat now." : "");
+  };
+  /** @param {string} id @param {any} place */
+  const answered = (id, place) => {
+    const m = machines.get(id);
+    if (!m || gone) return;
+    m.place = place;
+    m.why.textContent = placeWords(place, chat.model);
+    m.input.disabled = !open(place);
+    m.row.classList.toggle("is-off", !open(place));
+    const left = [...machines.values()].some((x) => !x.place);
+    weigh(!left);
+    if (left && open(place)) soon ??= setTimeout(() => weigh(true), pickAfterMs);
+  };
+  void (async () => {
+    say("Looking for your machines…", "wait");
+    /** @type {{ id: string, name: string }[]} */
+    let all;
+    try {
+      all = await calls.places();
+    } catch (e) {
+      return say(String(/** @type {any} */ (e)?.message || e), "err");
+    }
+    if (gone) return;
+    say("");
+    if (!all.length) {
+      list.replaceChildren(h("p", {}, "No other machine is paired with this one yet."), button({ label: "Pair a machine…", size: "sm", variant: "outline", onClick: () => {
+        d.close();
+        onPair();
+      } }));
+      return;
+    }
+    for (const { id, name } of all) {
+      const input = /** @type {HTMLInputElement} */ (h("input", { type: "radio", name: "move-on" }));
+      input.disabled = true;
+      input.addEventListener("change", () => pick(id));
+      const why = h("span", { class: "mo-sub" }, "Asking it…");
+      const best = h("span", { class: "zc-badge success", hidden: true }, "Recommended");
+      const row = h("label", { class: "mo-machine is-off" }, input, h("b", {}, name), best, why);
+      machines.set(id, { name, place: null, row, input, why, best });
+      list.append(row);
+    }
+    for (const { id, name } of all) {
+      const none = (/** @type {string} */ words) => ({ id, name, answers: false, words });
+      void calls.place(id).then((p) => answered(id, p ?? none("It does not answer")), (e) => answered(id, none(String(e?.message || e))));
+    }
+  })();
+  draw();
+  return d;
+}

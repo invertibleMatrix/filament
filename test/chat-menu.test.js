@@ -14,23 +14,26 @@ const rowOf = (host, chain) => all(host, "sess-row").find((r) => r.getAttribute(
 const acts = {
   pin: noop, rename: noop, archive: noop, unarchive: noop, markUnread: noop, detach: noop,
   header: { copyPath: noop, copyChatPath: noop, copyId: noop, reload: noop },
-  fork: noop, child: { why: null, run: noop }, loadInto: noop, moves: [{ label: "Move to project…", icon: "folder", onClick: noop }], worktree: noop, watch: { can: true, run: noop },
+  fork: noop, child: { why: null, run: noop }, loadInto: noop, moves: [{ label: "Move to project…", icon: "folder", onClick: noop }], worktree: noop, moveOn: noop, watch: { can: true, run: noop },
   hidden: { n: 2, show: noop }, remove: noop,
 };
 const chat = { has: true, pinned: false, archived: false, thread: true, live: false, viewOnly: false };
 /** @param {any[]} items */
 const labels = (items) => items.map((i) => (i.type === "separator" ? "—" : i.label));
 const WHOLE = ["Pin", "Rename…", "Archive", "Mark as unread", "Detach from its lead", "—", "Copy path", "Copy chat path", "Copy session ID", "—",
-  "Fork…", "New child thread…", "Load into a new chat", "Move to project…", "Move to a worktree…", "Watch this chat…", "Reload session", "Show 2 hidden agent cards", "—", "Delete chat…"];
+  "Fork…", "New child thread…", "Load into a new chat", "Move to project…", "Move to a worktree…", "Continue on another machine…", "Watch this chat…", "Reload session", "Show 2 hidden agent cards", "—", "Delete chat…"];
 
 const SIDE = ["Pin", "Rename…", "Archive", "Mark as unread", "Detach from its lead", "—",
-  "Fork…", "New child thread…", "Move to project…", "Move to a worktree…", "Watch this chat…", "Show 2 hidden agent cards", "—", "Delete chat…"];
+  "Fork…", "New child thread…", "Move to project…", "Move to a worktree…", "Continue on another machine…", "Watch this chat…", "Show 2 hidden agent cards", "—", "Delete chat…"];
 
 test("the sidebar omits the header's copy, load and reload actions and explains only exceptions", () => {
   const { header, ...side } = acts;
   const items = chatMenuItems(chat, side);
   assert.deepEqual(labels(items), SIDE);
-  assert.deepEqual(items.filter((i) => i.desc), []);
+  // A thread goes on on another machine with its lead: off for it alone, and why.
+  const on = "Continue on another machine…";
+  assert.deepEqual(items.filter((i) => i.desc || i.disabled).map((i) => [i.label, i.desc]), [[on, "it goes with its lead: detach it to move it alone"]]);
+  assert.deepEqual(chatMenuItems({ ...chat, thread: false, live: true }, side).filter((i) => i.label === on).map((i) => [i.disabled, i.desc]), [[false, ""]], "a turn that runs is waited for");
   assert.deepEqual(chatMenuItems({ ...chat, viewOnly: true }, side), []);
   const busy = chatMenuItems({ ...chat, live: true }, { ...side, watch: { can: "make", run: noop } });
   assert.equal(busy.find((i) => i.label === "Move to a worktree…").desc, "not while a turn runs");
@@ -123,10 +126,11 @@ test("a linked thread can move from either menu and the header adds copy, load a
     rowOf(host, "t1").dispatch("contextmenu", { preventDefault() {} });
     const row = opened();
     assert.equal(doc.document.body.querySelectorAll(".zc-menu").at(-1)?.style.width, "248px");
-    assert.deepEqual(row, SIDE.filter((w) => w !== "—" && w !== "Show 2 hidden agent cards").map((w) => [w, false]));
+    const withLead = "Continue on another machine…";
+    assert.deepEqual(row, SIDE.filter((w) => w !== "—" && w !== "Show 2 hidden agent cards").map((w) => [w, w === withLead]));
     assert.deepEqual(header.map(([w]) => w), ["Pin", "Rename…", "Archive", "Mark as unread", "Detach from its lead", "Copy path", "Copy chat path", "Copy session ID",
-      "Fork…", "New child thread…", "Load into a new chat", "Move to project…", "Move to a worktree…", "Watch this chat…", "Reload session", "Delete chat…"], "a linked thread can move to a project by itself");
-    assert.deepEqual(header.filter(([, off]) => off), [], "each on, in both");
+      "Fork…", "New child thread…", "Load into a new chat", "Move to project…", "Move to a worktree…", withLead, "Watch this chat…", "Reload session", "Delete chat…"], "a linked thread can move to a project by itself");
+    assert.deepEqual(header.filter(([, off]) => off), [[withLead, true]], "each on, in both, but what its lead takes it along to");
     rowOf(host, "t1").dispatch("contextmenu", { preventDefault() {} });
     current = "team";
     hd.setChat({ chainId: current, cwd: "/x" });

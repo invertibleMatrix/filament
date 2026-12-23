@@ -1,0 +1,270 @@
+// @ts-check
+// Continue on another machine, its sheet (src/ui/harness/move-on-sheet.js) in a stand-in page, over calls the test
+// answers: each machine's row as it answers, a slow one holding no other's; the best one picked and said so, or the
+// person's pick kept; what goes and what stays in words; what is made again there, ticked to go; what is in the way;
+// Continue by the print the person saw, one that no longer stands shown anew; and what was only looked at let go of as
+// the sheet closes. The server's side is test/chat-handover.test.js's.
+import { after, afterEach, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { stubDocument } from "./helpers/dom-stub.js";
+import { gate, until } from "./helpers/wait.js";
+import { bestOf, moveCalls, placeWords, sheetWords, startWords } from "../src/ui/harness/lib/move-on.js";
+import { moveOnSheet } from "../src/ui/harness/move-on-sheet.js";
+
+const g = /** @type {any} */ (globalThis);
+const GB = 1024 ** 3;
+/** A machine that takes chats, as its row says it. @param {string} id @param {Record<string, any>} [o] @returns {any} */
+const machine = (id, o = {}) => ({ id, name: id, answers: true, words: null, cpus: 10, load1: 1, busy: null, memFree: 8 * GB, memTotal: 16 * GB, models: ["m-1"], personCopy: false, maker: null, clones: null, ...o });
+
+/** A sheet as the server read it. @param {Record<string, any>} [o] @returns {any} */
+const read = ({ files = {}, there = {}, counts = {}, ...o } = {}) => ({
+  files: { files: 1200, bytes: 3 * GB, folders: 80, stays: [{ path: "project/node_modules", bytes: 5 * 1024 ** 2, why: "the package manager downloads it again" }], staysMore: 0, ...files },
+  there: { folder: "/work/Game", instead: null, system: "macOS 26", free: 200 * GB, models: { "m-1": true }, ...there },
+  chats: [{ id: "c1" }], counts: { turns: 38, messages: 90, compactions: 1, memories: 12, memoriesStay: 0, ...counts },
+  beside: [], servers: [], standing: [], worktrees: [], leaving: { summary: null, form: null, switches: false }, blockers: [], notes: [], ...o,
+});
+
+describe("the words", () => {
+  const move = (/** @type {any} */ sheet) => ({ to: { id: "mac", name: "Studio" }, sheet });
+
+  test("a chat alone: what goes, what stays, and what is made again there", () => {
+    const w = sheetWords(move(read()));
+    assert.deepEqual(w.goes, [
+      { head: "The conversation", sub: "38 turns · 1 compaction" },
+      { head: "A copy of the project", sub: "1,200 files, 3.0 GB, uncommitted work with them" },
+      { head: "Its goal, task graph and memories", sub: "12 memories about this chat" },
+      { head: "Its model", sub: "m-1, as Studio runs it" },
+    ]);
+    assert.deepEqual(w.stays, [
+      { head: "The project here", sub: "Nothing of it is moved or deleted" },
+      { head: "Your sign-ins and keys", sub: "Studio uses its own" },
+    ]);
+    assert.deepEqual(w.folders, [{ path: "project/node_modules", name: "node_modules", sub: "5.0 MB · the package manager downloads it again" }]);
+  });
+
+  test("a lead with its threads, and everything that stays", () => {
+    const w = sheetWords(move(read({
+      chats: Array.from({ length: 10 }, (_, i) => ({ id: `c${i}` })), counts: { turns: 1, compactions: 0, memories: 0, memoriesStay: 3 }, there: { models: { "m-1": true, "m-2": true } },
+      beside: ["Game-crab", "Game-arena"], servers: ["figma", "linear"], standing: ["alwaysRun", "loop.addedFolders"], worktrees: [{ folder: "/w/x", branch: "x" }],
+    })));
+    assert.deepEqual(w.goes.map((r) => r.sub), ["1 turn · 9 child threads with it", "1,200 files, 3.0 GB, uncommitted work with them · with Game-crab and Game-arena beside it", "Exactly as they are", "m-1, m-2, as Studio runs them"]);
+    assert.deepEqual(w.stays.slice(1), [
+      { head: "Your sign-ins and keys", sub: "Sign in again there for figma, linear" },
+      { head: "What you always allow in these chats", sub: "Studio asks you again" },
+      { head: "More folders you let these chats read", sub: "They are this machine's" },
+      { head: "Your other memories", sub: "3 memories not about these chats" },
+      { head: "1 worktree", sub: "None of these chats works in them" },
+    ]);
+    assert.match(sheetWords(move(read({ beside: ["a", "b", "c"] }))).goes[1].sub, /with 3 more folders its chats work in beside it$/);
+  });
+
+  test("the machine that suits the chat best: idle before memory, one its model does not answer on last, one in the way never", () => {
+    const [busy, idle] = [machine("busy", { load1: 9, memFree: 16 * GB }), machine("idle", { load1: 1, memFree: GB })];
+    assert.equal(bestOf([busy, idle], "m-1")?.id, "idle");
+    assert.equal(bestOf([busy, { ...idle, models: ["other"] }], "m-1")?.id, "busy");
+    assert.equal(bestOf([busy, { ...idle, words: "no full access" }], "m-1")?.id, "busy");
+    assert.equal(bestOf([machine("a", { words: "no" })], "m-1"), null);
+    assert.equal(placeWords(idle, "m-1"), "90% idle · 1.0 GB of memory free · m-1 answers there");
+    assert.equal(placeWords({ ...idle, models: ["other"] }, "m-1"), "90% idle · 1.0 GB of memory free · m-1 does not answer there");
+    assert.equal(placeWords(machine("x", { cpus: null, load1: null, memFree: null, models: [] }), "m-1"), "It answers");
+    assert.equal(placeWords(machine("x", { answers: false, words: "Studio does not answer" }), "m-1"), "Studio does not answer");
+  });
+
+  test("what the chat starts from there is said where there is something to say", () => {
+    assert.equal(startWords(move(read())), "");
+    assert.equal(startWords(move(read({ leaving: { summary: { way: "self", by: "Claude Code" } } }))), "Claude Code writes a summary here first, so its new session on Studio reads less");
+    assert.match(startWords(move(read({ leaving: { summary: null, form: "fold" } }))), /from this chat's own record/);
+  });
+});
+
+test("the calls: by the app where it hears this page, its refusal thrown with its answer; else the server's own", async () => {
+  /** @type {any[]} */
+  const asked = [];
+  const api = async (/** @type {string} */ path, /** @type {any} */ init) => void asked.push([init?.method || "GET", path, init?.body]);
+  const own = moveCalls({ api });
+  await own.look({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [] });
+  await own.again({ machine: "mac", transfer: "t" });
+  assert.deepEqual(asked.splice(0), [["POST", "/moves", { chat: "c1", transfer: "t", folder: "", take: [], leave: [], to: { id: "mac" } }], ["POST", "/moves/t/again", {}]]);
+  /** @type {any} */
+  let answer = { ok: true, status: 200, json: { machines: [{ id: "mac", name: "Studio" }] } };
+  /** @type {any[]} */
+  const heard = [];
+  const app = moveCalls({ api, bridge: async (p) => (heard.push(p), answer) });
+  assert.deepEqual((await app.places()).map((p) => p.name), ["Studio"]);
+  answer = { ok: false, status: 409, words: "Studio gives no full access", json: { code: "ACCESS" } };
+  await assert.rejects(app.look({ machine: "mac", chat: "c1", transfer: "t", folder: "", take: [], leave: [] }), (/** @type {any} */ e) => e.message === "Studio gives no full access" && e.body.code === "ACCESS");
+  // Taken back is asked here at once, whether that machine answers or not; by a new way in only where it is left over there.
+  await app.cancel({ machine: "mac", transfer: "t" });
+  assert.deepEqual([asked.splice(0), heard.map((p) => p.op)], [[["POST", "/moves/t/cancel", {}]], ["places", "look"]]);
+  answer = null;
+  await app.cancel({ machine: "mac", transfer: "t", left: true });
+  assert.deepEqual([asked.splice(0), heard.at(-1)], [[["POST", "/moves/t/cancel", {}]], { op: "cancel", machine: "mac", transfer: "t" }], "a page the app does not hear asks the server");
+});
+
+describe("the sheet", () => {
+  /** @type {ReturnType<typeof stubDocument>} */
+  let doc;
+  const had = g.HTMLElement;
+  before(() => {
+    doc = stubDocument();
+    g.HTMLElement = class {};
+  });
+  after(() => {
+    doc.restore();
+    if (had === undefined) delete g.HTMLElement;
+    else g.HTMLElement = had;
+  });
+  afterEach(() => doc.document.body.replaceChildren());
+
+  /**
+   * The sheet over the machines given, each a row or a promise of one. What the server holds of a move is \`moves\`, by its
+   * transfer; \`tell\` says one moved on, as the events feed does.
+   * @param {Record<string, any>} rows @param {{ sheet?: (o: any) => any, live?: boolean, go?: (t: string, o: any) => any, pickAfterMs?: number }} [o]
+   */
+  const opened = (rows, { sheet = () => read(), live = false, go, pickAfterMs = 5 } = {}) => {
+    /** @type {Map<string, any>} */
+    const moves = new Map();
+    /** @type {any[]} */
+    const asked = [];
+    /** @type {any[]} */
+    const going = [];
+    /** @type {(m: any) => void} */
+    let hears = () => {};
+    let paired = 0;
+    let n = 0;
+    const tell = (/** @type {string} */ transfer, /** @type {any} */ more) => {
+      moves.set(transfer, { ...moves.get(transfer), ...more });
+      hears({ type: "chat-move", move: { transfer, ...more } });
+    };
+    /** @type {any} */
+    const calls = {
+      places: async () => Object.keys(rows).map((id) => ({ id, name: id })),
+      place: async (/** @type {string} */ id) => rows[id],
+      look: async (/** @type {any} */ o) => {
+        asked.push(["look", o]);
+        moves.set(o.transfer, { transfer: o.transfer, to: { id: o.machine, name: o.machine }, state: "look", progress: null, sheet: null, print: "" });
+        setTimeout(() => moves.get(o.transfer)?.state === "look" && tell(o.transfer, { state: "asked", sheet: sheet(o), print: `print ${++n}` }), 1);
+      },
+      get: async (/** @type {string} */ t) => structuredClone(moves.get(t)),
+      go: async (/** @type {string} */ t, /** @type {any} */ o) => {
+        asked.push(["go", t, o]);
+        return go ? go(t, o) : { ...moves.get(t), state: "copying" };
+      },
+      cancel: async (/** @type {any} */ o) => void asked.push(["cancel", o]),
+    };
+    let t = 0;
+    const d = moveOnSheet({ chat: { id: "c1", title: "Crab boss", model: "m-1", live }, calls, newTransfer: () => `t${++t}`, hear: (fn) => ((hears = fn), () => void (hears = () => {})), onGoing: (m) => void going.push(m), onPair: () => void paired++, pickAfterMs });
+    const body = doc.document.body;
+    const all = (/** @type {string} */ sel) => /** @type {any[]} */ ([...body.querySelectorAll(sel)]);
+    return {
+      d, asked, going, tell, all, paired: () => paired,
+      text: (/** @type {string} */ sel) => all(sel)[0]?.textContent ?? null,
+      goBtn: () => all(".zc-dialog-foot .zc-btn").at(-1),
+      machines: () => all(".mo-machine").map((r) => [r.querySelector("b").textContent, r.querySelector(".mo-sub").textContent, !r.querySelector(".zc-badge").hidden, r.querySelector("input").checked]),
+      isRead: () => until(() => all(".zc-dialog-foot .zc-btn").at(-1)?.disabled === false, "the sheet read"),
+      pick: (/** @type {string} */ name) => all(".mo-machine").find((r) => r.querySelector("b").textContent === name).querySelector("input").dispatchEvent(new Event("change")),
+    };
+  };
+
+  test("the best machine is picked and read by itself; Continue goes by the print the person saw", async () => {
+    const s = opened({ Studio: machine("Studio"), Laptop: machine("Laptop", { load1: 8 }), Old: machine("Old", { answers: false, words: "Old does not answer" }) });
+    assert.equal(s.goBtn().disabled, true, "nothing to go before a sheet stands");
+    await s.isRead();
+    assert.deepEqual(s.machines().map(([name, , best, on]) => [name, best, on]), [["Studio", true, true], ["Laptop", false, false], ["Old", false, false]]);
+    assert.equal(s.machines()[2][1], "Old does not answer");
+    assert.deepEqual(s.asked, [["look", { machine: "Studio", chat: "c1", transfer: "t1", folder: "", take: [], leave: [] }]]);
+    assert.equal(s.goBtn().textContent, "Continue on Studio");
+    assert.deepEqual(s.all(".mo-col").map((c) => c.querySelector(".chg-sect").textContent), ["Goes", "Stays here"]);
+    s.goBtn().click();
+    await until(() => s.going.length === 1, "on its way");
+    assert.deepEqual(s.asked.slice(1), [["go", "t1", { print: "print 1", summary: true }]], "nothing of it cancelled as the sheet closed");
+    assert.equal(s.all(".zc-dialog").length, 0);
+  });
+
+  test("a machine that answers late holds no other, and never takes the pick back; the person's own pick is kept", async () => {
+    const late = gate();
+    const s = opened({ Slow: late.promise, Laptop: machine("Laptop", { load1: 8 }) });
+    await s.isRead();
+    assert.deepEqual(s.machines().map(([name, why, , on]) => [name, why === "Asking it…", on]), [["Slow", true, false], ["Laptop", false, true]]);
+    late.open(machine("Slow"));
+    await until(() => s.machines()[0][2], "said the better one");
+    assert.equal(s.machines()[1][3], true, "picked all the same");
+    s.pick("Slow");
+    await until(() => s.goBtn().textContent === "Continue on Slow" && !s.goBtn().disabled, "the other's sheet");
+    s.pick("Laptop");
+    assert.equal(s.goBtn().disabled, false, "read once, shown at once");
+    assert.equal(s.asked.length, 2);
+    s.d.close();
+    assert.deepEqual(s.asked.slice(2).map(([op, o]) => [op, o.machine]), [["cancel", "Laptop"], ["cancel", "Slow"]], "what was only looked at is let go of");
+  });
+
+  test("a folder made again there is ticked to go, and stays on the list to be left out again; a folder typed is asked for", async () => {
+    const s = opened({ Studio: machine("Studio") }, { sheet: (o) => read({ files: o.take.length ? { stays: [] } : {}, there: { folder: o.folder || "/work/Game" } }) });
+    await s.isRead();
+    const tick = () => s.all(".mo-tick input")[0];
+    assert.deepEqual([s.all(".mo-tick").length, tick().checked], [1, false]);
+    tick().checked = true;
+    tick().dispatchEvent(new Event("change"));
+    assert.equal(s.goBtn().disabled, true, "not by a sheet that no longer says what goes");
+    await s.isRead();
+    assert.deepEqual([s.asked.at(-1)[1].take, s.all(".mo-tick").length, tick().checked], [["project/node_modules"], 1, true]);
+    const folder = s.all(".mv-name")[0];
+    folder.value = "/work/Other";
+    folder.dispatchEvent(new Event("change"));
+    await s.isRead();
+    assert.deepEqual([s.asked.at(-1)[1].folder, s.asked.at(-1)[1].take, s.all(".mv-name")[0].value], ["/work/Other", ["project/node_modules"], "/work/Other"]);
+  });
+
+  test("what is in the way is said and Continue stands off, a free folder one press away; how far the read is, meanwhile", async () => {
+    const s = opened({ Studio: machine("Studio") }, { live: true, sheet: (o) => (o.folder ? read({ there: { folder: o.folder } }) : read({ there: { instead: "/work/Game 2" }, blockers: [{ code: "TAKEN", words: "/work/Game has files in it already" }, { code: "ROOM", words: "no room" }] })) });
+    await until(() => s.asked.length === 1, "asked");
+    await until(() => s.text(".mv-said") === "/work/Game has files in it already", "what is in the way");
+    assert.deepEqual([s.goBtn().disabled, s.all(".mo-note.is-err").map((e) => e.textContent)], [true, ["no room"]]);
+    s.all(".mo-folder .zc-btn")[0].click();
+    s.tell("t1", { state: "look", progress: { files: 1500, bytes: 2 * GB } });
+    assert.equal(s.text(".mv-said"), "Reading what would go: 1,500 files, 2.0 GB…");
+    await s.isRead();
+    assert.deepEqual([s.asked.at(-1)[1].folder, s.text(".mv-said")], ["/work/Game 2", "A turn runs now: the move waits until it ends."]);
+  });
+
+  test("a yes to what no longer stands shows what does, to be asked again; another refusal is said as it is", async () => {
+    let refusals = 0;
+    const s = opened({ Studio: machine("Studio") }, {
+      go: (t) => {
+        if (refusals++) throw new Error("Studio does not answer");
+        setTimeout(() => s.tell(t, { state: "asked", print: "print new" }), 5);
+        s.tell(t, { state: "look" });
+        throw Object.assign(new Error("look at it again"), { body: { changed: true } });
+      },
+    });
+    await s.isRead();
+    s.goBtn().click();
+    await until(() => s.text(".mv-said") === "What would go changed since you looked: this is how it stands now.", "shown anew");
+    assert.equal(s.goBtn().disabled, false);
+    s.goBtn().click();
+    await until(() => s.text(".mv-said") === "Studio does not answer", "the refusal");
+    assert.deepEqual([s.asked.at(-1)[2].print, s.goBtn().disabled, s.going], ["print new", false, []]);
+  });
+
+  test("a read that fails is said, and tried again; no machine kept leads to pairing one; none that can, said so", async () => {
+    let fails = true;
+    const s = opened({ Studio: machine("Studio") });
+    await s.isRead();
+    s.d.close();
+    const f = opened({ Studio: machine("Studio") }, { sheet: () => (fails ? null : read()) });
+    await until(() => f.asked.length === 1, "asked");
+    f.tell("t1", { state: "failed", error: { code: "AWAY", words: "Studio stopped answering" } });
+    await until(() => f.text(".mv-said") === "Studio stopped answering", "why");
+    fails = false;
+    f.all(".mo-what .zc-btn")[0].click();
+    await f.isRead();
+    f.d.close();
+    const none = opened({});
+    await until(() => none.all(".mo-machines .zc-btn").length === 1, "the way to pair one");
+    none.all(".mo-machines .zc-btn")[0].click();
+    assert.equal(none.paired(), 1);
+    const no = opened({ A: machine("A", { words: "A gives no full access" }), B: machine("B", { answers: false, words: "B does not answer" }) });
+    await until(() => no.text(".mv-said") === "No machine can take this chat now.", "none can");
+    assert.deepEqual([no.asked, no.goBtn().disabled], [[], true]);
+  });
+});

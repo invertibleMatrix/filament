@@ -1045,6 +1045,8 @@ export function asksLess(change) {
 
 /** @param {any} v @param {(e: any) => boolean} stays */
 const without = (v, stays) => (Array.isArray(v) ? v.filter((e) => !stays(e)) : v);
+/** A list or a map as it is where it holds nothing, which is no yes: a chat given none asks for what others are given. @param {any} v */
+const ifNone = (v) => (v && typeof v === "object" && !Object.keys(v).length ? v : undefined);
 /**
  * The knobs where a chat's own layer holds a standing yes, or runs something nobody is asked about, each with what of
  * it is neither: what goes with the chat to another machine; undefined for nothing.
@@ -1052,11 +1054,11 @@ const without = (v, stays) => (Array.isArray(v) ? v.filter((e) => !stays(e)) : v
  */
 const STANDING_YES = Object.freeze({
   "loop.rules": (v) => without(v, (r) => r?.verdict === "allow"),
-  [FOLDERS_KNOB]: () => undefined,
+  [FOLDERS_KNOB]: ifNone,
   [PARALLEL_KNOB]: (v) => (v === true ? undefined : v),
   "loop.learnedPermissions.enabled": (v) => (v === true ? undefined : v),
   "subagents.ask": (v) => (namesMore(v) ? undefined : v),
-  hooks: () => undefined,
+  hooks: ifNone,
   "loop.verify.afterEdits": (v) => (v === "" ? v : undefined),
   [PLUGINS_ON]: (v) => (Array.isArray(v) ? v.map((e) => (e?.hooks === true ? { ...e, hooks: undefined } : e)) : v),
 });

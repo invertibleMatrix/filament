@@ -259,6 +259,8 @@ export function createChatHandover({ copiers, records, packages, owners, archive
       print: printOf(t, { ids: f.ids, going: f.going, folder: there.folder }),
       sheet: {
         files, there, chats: packed.chats, counts: packed.counts, servers: packed.servers, standing: packed.stays,
+        // The folders that go beside the project's own: a thread's worktree, another project a thread works in.
+        beside: f.going.roots.filter((r) => r.kind !== "project").map((r) => r.name),
         worktrees: f.stays, leaving: await sessions.leavingOf(t.chat),
         blockers: [...f.blockers, ...there.blockers, ...no(files.troubles, files.troublesMore, "UNREAD", "cannot be read here"), ...no(files.names, files.namesMore, "NAMES", `cannot stand on ${t.to.name}`)],
         notes: [

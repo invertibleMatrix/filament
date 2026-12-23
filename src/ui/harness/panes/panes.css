@@ -341,6 +341,32 @@ html.app-frame .app-shell.pane-window .tile-head :is(button, a, input, select, t
 .mv-where.is-stale, .mv-list.is-stale { opacity: 0.5; transition: opacity 150ms; }
 [data-motion="reduced"] :is(.mv-wait-spin, .zc-btn .mv-spin) { animation: none; }
 @media (prefers-reduced-motion: reduce) { .mv-wait-spin, .zc-btn .mv-spin { animation: none; } }
+/* Continue on another machine: the machines, then the folder there, what goes beside what stays, and what is made again
+   there. One column where the sheet is narrow. */
+.mo-machines { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.mo-machines > .zc-btn { align-self: flex-start; }
+.mo-machine {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 9px 12px; cursor: pointer;
+  border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); color: var(--aq-label);
+}
+.mo-machine:hover { background: var(--aq-control-hover); }
+.mo-machine.is-on { border-color: var(--aq-accent); }
+.mo-machine:has(input:focus-visible) { outline: 2px solid var(--aq-accent); outline-offset: 1px; }
+.mo-machine.is-off { cursor: default; background: none; color: var(--aq-label-3); }
+.mo-machine input { width: 15px; height: 15px; margin: 0; accent-color: var(--aq-accent); }
+.mo-machine .mo-sub { flex: 1 1 100%; padding-left: 23px; }
+.mo-sub { font-size: var(--text-ui-sm); color: var(--aq-label-3); overflow-wrap: anywhere; }
+.mo-what.is-stale { opacity: 0.5; pointer-events: none; transition: opacity 150ms; }
+.mo-folder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 2px 6px; font-size: var(--text-ui-base); color: var(--aq-label-2); }
+.mo-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 12px; }
+.mo-line { display: flex; flex-direction: column; padding: 7px 12px; font-size: var(--text-ui-base); color: var(--aq-label); }
+.mo-line + .mo-line { border-top: 1px solid var(--aq-hairline); }
+.mo-line b { font-weight: 500; }
+.mo-line span { font-size: var(--text-ui-sm); color: var(--aq-label-3); overflow-wrap: anywhere; }
+.mo-folders { margin-bottom: 10px; }
+.chg-sheet label.check.mo-tick { display: flex; flex-wrap: wrap; margin: 0 2px 4px; }
+.chg-sheet p.mo-note { font-size: var(--text-ui-sm); }
+.chg-sheet p.mo-note.is-err { color: var(--color-sys-red-text); }
 /* The worktree template's picker (HarnessV4_Four_Plan FO-D35): a filter, what git leaves out biggest first, a path
    typed in. A path copied with a folder above it on the list is dimmed. */
 .wt-pick-filter { width: 100%; margin-bottom: 8px; }

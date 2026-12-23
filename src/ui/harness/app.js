@@ -108,6 +108,8 @@ import { standInWords, threadHeadOf } from "./lib/thread-head.js";
 import { threadsWaiting } from "./lib/thread-letters.js";
 import { branchWords, isReceipt, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, sentOnce, canResumeLimit, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, turnRecord } from "./lib/labels.js";
 import { moveSheet } from "./move-sheet.js";
+import { moveOnSheet } from "./move-on-sheet.js";
+import { moveCalls } from "./lib/move-on.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
 import { watchLive, LIVE_QUIET_MS } from "./lib/live-watch.js";
 import { keepPageSaid, pageSaid, toastSaid } from "./lib/page-said.js";
@@ -380,6 +382,10 @@ const shell = createShell(must("app"), {
     onMove: () => {
       const c = chatOf(state.currentId);
       if (c?.chainId) openMoveSheet(c);
+    },
+    onMoveOn: () => {
+      const c = chatOf(state.currentId);
+      if (c?.chainId) openMoveOn({ id: String(c.chainId), title: chatTitle(c), model: baseModelOf(c.model || ""), live: state.runningChains.has(String(c.chainId)) });
     },
     // A thread's header pills open the box's own controls (`paintThreadHead`): the model picker, the Account instrument.
     // The linked chats' chip's Show in the Threads pane: offered while the pane lists a thread of the chat, its header
@@ -5513,6 +5519,7 @@ const sidebar = createSidebar(shell.sidebarHost, {
     });
     return {
       worktree: () => shown(() => { const c = chatOf(state.currentId); if (c) openMoveSheet(c); }),
+      ...(row ? { moveOn: () => openMoveOn({ id, title: String(row.title || ""), model: baseModelOf(row.model || ""), live: state.runningChains.has(id) }) } : {}),
       watch: { can: watchableOf(chatByChain(id) || { chainId: id, cwd: row?.cwd }), run: () => shown(() => watchAsk()) },
       hidden: { n: closedCards.count(id), show: () => shown(() => { if (closedCards.reopen(id)) subagentStore.touch(); }) },
     };
@@ -7903,6 +7910,20 @@ function openMoveSheet(c) {
       const running = (done.running || []).map((/** @type {any} */ s) => s.command);
       void movedTo(c, done.cwd, `Moved to ${placeName(done.cwd)}${running.length ? ` — still running in the old folder: ${running.join(", ")}` : ""}`, mark);
     },
+  });
+}
+
+/** Continue on another machine: its calls, by the desktop app where this page is its window's own (lib/move-on.js). */
+const moveOn = moveCalls({ api, bridge: /** @type {any} */ (globalThis).filamentMachines?.move });
+/** Its sheet, for a chat open here or not. @param {{ id: string, title: string, model: string, live: boolean }} chat */
+function openMoveOn(chat) {
+  moveOnSheet({
+    chat,
+    calls: moveOn,
+    newTransfer: newSendId,
+    hear: onBus,
+    onGoing: (move) => toast(`“${chat.title}” is on its way to ${move.to.name}`),
+    onPair: () => void (location.hash = routeFor("settings", { section: "remote" })),
   });
 }
 

@@ -30,6 +30,7 @@ import { WORDS } from "./words.js";
  * @property {any[]} [moves]  Move to project… and its Undo (move-project.js `items`)
  * @property {((folder: string) => void) | null} [moveTo]  its preview for one folder, the place card's; null where no move takes the chat
  * @property {() => void} [worktree]
+ * @property {() => void} [moveOn]  Continue on another machine… (move-on-sheet.js)
  * @property {{ can: true | "project" | "make" | "deleted", run: () => void }} [watch]
  * @property {{ n: number, show: () => void }} [hidden]  the agents' cards hidden in the chat (E37)
  * @property {() => void} [remove]
@@ -70,7 +71,8 @@ export const worktreeItem = (has, live, act) => ({
 /**
  * The chat's menu items, in one order wherever it opens: what the chat is (Pin, Rename…, Archive, Mark as unread,
  * Detach), its paths to copy, what makes or moves a chat (Fork…, New child thread…, Load into a new chat, Move to
- * project…, Move to a worktree…, Watch this chat…, Reload session, the hidden cards), and Delete chat… last.
+ * project…, Move to a worktree…, Continue on another machine…, Watch this chat…, Reload session, the hidden cards), and
+ * Delete chat… last.
  * @param {MenuChat} c @param {MenuActs} a @returns {any[]}
  */
 export function chatMenuItems(c, a) {
@@ -107,6 +109,8 @@ export function chatMenuItems(c, a) {
     ...(header ? [by({ label: "Load into a new chat", icon: "messageCirclePlus" }, a.loadInto)] : []),
     ...(a.moves ?? [{ label: "Move to project…", icon: "folder", disabled: true, desc: c.has ? NOT_LISTED : "" }]),
     worktreeItem(c.has, c.live, a.worktree),
+    // A thread goes where its lead goes: alone, it is detached first.
+    { label: "Continue on another machine…", icon: "laptop", disabled: !c.has || c.thread || !a.moveOn, desc: c.thread ? "it goes with its lead: detach it to move it alone" : "the chat goes on there, with a copy of its project", onClick: () => a.moveOn?.() },
     watch,
     ...reload,
     ...(c.has && a.hidden?.n

@@ -20,6 +20,7 @@ import { CHAT_FORMAT, settleChats, settleFiles } from "../src/services/memory/ch
 import { createFlowStore } from "../src/services/flow-store.js";
 import { createTaskNotes } from "../src/services/task-notes.js";
 import { removeDirs } from "./helpers/wait.js";
+import { layerAway } from "../src/services/session-settings.js";
 
 const root = mkdtempSync(join(tmpdir(), "filament-chat-package-"));
 /** @type {any[]} */
@@ -542,4 +543,12 @@ test("a path stands in the copy of the folder it was in, joined as it is there",
   const back = pathsThere([{ was: "/Users/me/Tiny", now: "H:\\games\\Tiny" }]);
   assert.equal(back("/Users/me/Tiny/src/a.js"), "H:\\games\\Tiny\\src\\a.js");
   assert.equal(back("/users/me/tiny/src"), "/users/me/tiny/src", "case tells folders apart where it does there");
+});
+
+// (fails before: yes — a thread starts with its lead's list of folders, empty where the lead has none: said on the sheet
+// as a yes that stays, and dropped, it read what that machine's own settings add)
+test("a list that gives nothing is no standing yes: it goes with the chat as it is", () => {
+  const none = { loop: { addedFolders: [], rules: [] }, hooks: {} };
+  assert.deepEqual(layerAway(none), { layer: none, stays: [] });
+  assert.deepEqual(layerAway({ loop: { addedFolders: ["/w"] } }).stays, ["loop.addedFolders"]);
 });
