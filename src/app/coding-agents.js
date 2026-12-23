@@ -837,5 +837,5 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     }
   }
 
-  return { list, entry: entryById, installing: (/** @type {string} */ id) => pending.has(id), connect, off, remove, askModels, install, cancelInstall, moveTo, moveBack, refreshRegistry, refreshIfStale, iconOf: registry.iconOf, stopAll };
+  return { list, entry: entryById, installing: (/** @type {string} */ id) => pending.has(id), installsNow: () => pending.size, connect, off, remove, askModels, install, cancelInstall, moveTo, moveBack, refreshRegistry, refreshIfStale, iconOf: registry.iconOf, stopAll };
 }

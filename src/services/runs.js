@@ -164,6 +164,7 @@ import { join } from "node:path";
  * @property {(answer: any) => void} settle  the wait's end: the answer, or null
  * @property {import("../core/ports.js").SecretKeeper | null} keep  a secret's card's keeper (`keep`), else null
  * @property {boolean} keeping  its keeper holds a typed value now: no other answer settles the card meanwhile
+ * @property {(() => boolean) | null} held  whether the agent's call still holds on the card (asks.js `heldOf`), else null
  * @property {(() => void) | null} stopKeeping  tells that keeper the card's wait ended (a stop, the run's end): it keeps
  *   nothing it has not kept yet, as the agent is told nothing was kept
  * @property {number} lapsed  the card's wait ran out while its keeper held a value: it settles so once the keeper is done
@@ -190,6 +191,7 @@ import { join } from "node:path";
  * @property {(runId: string) => RunMeta | null} getRun
  * @property {(chainId: string) => RunMeta[]} runningIn  the turns running in a session now, as their runs name it
  * @property {(runId: string) => RunEvent[]} waitingAsks  the asks a running turn's chat lists that wait still, each its `ask` event
+ * @property {(runId: string) => { at: number }[] | null} besideAsks  what a turn that waits for the person has at work beside its asks
  * @property {(runId: string) => boolean} hasRun  whether `getRun` would answer: in memory or on disk, read by name alone
  * @property {(opts?: { limit?: number, kind?: string | null }) => RunMeta[]} listRuns
  * @property {(runId: string, opts?: { since?: number, limit?: number, types?: string[] | null, bodies?: boolean, graphs?: "all" | "last", calls?: "all" | "apart" }) => { run: RunMeta, events: RunEvent[], firstAvailable: number, gap: { requested: number, firstAvailable: number } | null } | null} events
@@ -211,7 +213,7 @@ import { join } from "node:path";
  *   the developer's message taken back while it waits (HarnessV4_Tasks C34)
  * @property {(runId: string, opts?: { from?: string }) => { ok: true, queued: boolean } | { ok: false, error: string }} force
  *   a Force stop: the stop made to land now (HarnessV3-FixRound F2 item 13) — queued when none is, then the turn ends
- * @property {(runId: string, id: string, o?: { check?: (answer: any) => string, signal?: AbortSignal | null, within?: number | null, keep?: import("../core/ports.js").SecretKeeper | null }) => Promise<any>} awaitAnswer
+ * @property {(runId: string, id: string, o?: { check?: (answer: any) => string, signal?: AbortSignal | null, within?: number | null, keep?: import("../core/ports.js").SecretKeeper | null, held?: (() => boolean) | null }) => Promise<any>} awaitAnswer
  *   a question the run waits on the person to answer (HarnessV3-ACP AC2-4): the answer, or null on the signal or
  *   the run's end; `keep`: a secret's card's keeper, which `keep` hands what the person typed
  * @property {(runId: string, id: string, answer: any) => { ok: true } | { ok: false, error: string, gone?: boolean, busy?: true }} answer
@@ -352,6 +354,8 @@ export const RUN_EVENT_TYPE_LIST = Object.freeze(Object.values(RUN_EVENT_TYPES).
  */
 export const STANDING_TYPES = Object.freeze(["round-start", "tool-start", "tool-end", "turn-state", "ask", "ask-end"]);
 const STANDING_SET = new Set(STANDING_TYPES);
+/** Filament's own tools whose call holds on a card of the person's (agent/held-asks.js), by the names a run records them by. */
+const HELD_CALLS = new Set(["ask", "secret", "mcp__filament__ask", "mcp__filament__secret"]);
 /**
  * The events that say a figure of the moment, told to whoever follows the run then and kept nowhere: one a second for as
  * long as a model writes, they were a third of a long run's events. Each bears the number of the event before it.
@@ -716,7 +720,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       return /** @type {any} */ ({ unkept: true });
     }
   };
-  /** @type {Map<string, { meta: RunMeta, announced: boolean, ring: RunEvent[], sizes: number[], ringChars: number, ringGone: boolean, fileGap: boolean, subscribers: Set<(evt: RunEvent) => void>, fileBroken: number, unkeptSaid: boolean, written: number, ended: boolean, queue: SteerMessage[], waiters: Set<() => void>, stopper: AbortController, forcer: AbortController, asks: Map<string, OpenAsk>, waitingAsks: Map<string, RunEvent>, movers: Map<string, () => { id: string } | null>, handed: Set<string>, destination: SteerTarget | null, applied?: number, move: { id: number, receive: (notes: SteerMessage[]) => void } | null, asides: SteerAsides | null }>} */
+  /** @type {Map<string, { meta: RunMeta, announced: boolean, ring: RunEvent[], sizes: number[], ringChars: number, ringGone: boolean, fileGap: boolean, subscribers: Set<(evt: RunEvent) => void>, fileBroken: number, unkeptSaid: boolean, written: number, ended: boolean, queue: SteerMessage[], waiters: Set<() => void>, stopper: AbortController, forcer: AbortController, asks: Map<string, OpenAsk>, waitingAsks: Map<string, RunEvent>, openCalls: Map<string, { name: string, at: number }>, movers: Map<string, () => { id: string } | null>, handed: Set<string>, destination: SteerTarget | null, applied?: number, move: { id: number, receive: (notes: SteerMessage[]) => void } | null, asides: SteerAsides | null }>} */
   const runs = new Map();
   /** @param {string} id */
   const fileOf = (id) => join(dir, `${id}.jsonl`);
@@ -875,6 +879,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
        * @type {Map<string, RunEvent>}
        */
       waitingAsks: new Map(),
+      /** The calls that run in it now, by id (`besideAsks`). @type {Map<string, { name: string, at: number }>} */
+      openCalls: new Map(),
       /**
        * The commands running in the foreground the developer may send to the background, by call id: each the way to
        * do it (HarnessV4_Four_Plan E21). @type {Map<string, () => { id: string } | null>}
@@ -1294,6 +1300,9 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     entry.sizes.push(size);
     entry.ringChars += size;
     trimRing(entry, { maxPerRun, ringMB });
+    const call = /** @type {any} */ (evt);
+    if (call.type === "tool-start" && call.id != null) entry.openCalls.set(String(call.id), { name: String(call.name || ""), at: call.ts });
+    if (call.type === "tool-end") entry.openCalls.delete(String(call.id));
     // Where a chat's turn stands moved: said on the feed in a moment, with whatever moves it meanwhile.
     if (isTurnKind(entry.meta.kind) && entry.meta.endedAt == null && STANDING_SET.has(evt.type)) standingMoved(entry);
     // A card nobody answered in its wait (core/card-wait.js), its own or a worker's it heard of: its run's end counts it
@@ -2081,6 +2090,19 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       const entry = runs.get(String(runId || ""));
       return entry && entry.meta.endedAt == null ? [...entry.waitingAsks.values()] : [];
     },
+    /**
+     * What a running turn that waits for the person has at work beside its asks: its other calls that run still, side by
+     * side with the one that asks. Null where it does not wait: nothing asks, its agent works on past the card, or a
+     * secret typed on one is being kept.
+     * @param {string} runId
+     */
+    besideAsks(runId) {
+      const entry = runs.get(String(runId || ""));
+      if (!entry || entry.meta.endedAt != null || !entry.waitingAsks.size) return null;
+      if ([...entry.asks.values()].some((o) => o.keeping) || [...entry.waitingAsks.keys()].every((id) => entry.asks.get(id)?.held?.() === false)) return null;
+      const on = new Set([...entry.waitingAsks].flatMap(([id, a]) => [`ask:${id}`, String(/** @type {any} */ (a).call ?? "")]));
+      return [...entry.openCalls].filter(([id, c]) => !on.has(id) && !HELD_CALLS.has(c.name)).map(([, { at }]) => ({ at }));
+    },
     // The transcript asks this for every turn it lists (HarnessV3-Launch LD-D13), so the page looks a run up only
     // where one exists: the file's presence answers, not its events — as the index of the run files has it.
     hasRun(runId) {
@@ -2362,11 +2384,12 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
      * producer's `ask` event and its end the producer's `ask-end`: the run log only holds the wait. `within` (ms): a
      * card nobody answered by then settles as such, `{ lapsed }` the ms it waited (core/card-wait.js), for its asker to
      * say no for the person. `keep`: a secret's card's keeper (t-secret-card), which `keep` hands what the person typed.
+     * `held`: whether the agent's call still holds on the card, for one the card may outlive (agent/held-asks.js).
      * @param {string} runId @param {string} id
-     * @param {{ check?: (answer: any) => string, signal?: AbortSignal | null, within?: number | null, keep?: import("../core/ports.js").SecretKeeper | null }} [o]
+     * @param {{ check?: (answer: any) => string, signal?: AbortSignal | null, within?: number | null, keep?: import("../core/ports.js").SecretKeeper | null, held?: (() => boolean) | null }} [o]
      * @returns {Promise<any>}
      */
-    awaitAnswer(runId, id, { check = () => "", signal = null, within = null, keep = null } = {}) {
+    awaitAnswer(runId, id, { check = () => "", signal = null, within = null, keep = null, held = null } = {}) {
       const entry = runs.get(runId);
       if (!entry || entry.meta.endedAt != null || signal?.aborted) return Promise.resolve(null);
       return new Promise((resolve) => {
@@ -2381,7 +2404,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
           resolve(answer);
         };
         /** @type {OpenAsk} */
-        const open = { check, settle, keep, keeping: false, stopKeeping: null, lapsed: 0 };
+        const open = { check, settle, keep, held, keeping: false, stopKeeping: null, lapsed: 0 };
         // A stop ends the wait at once: a keeper at work is told, and keeps nothing more (`keep`).
         const onAbort = () => {
           open.stopKeeping?.();

@@ -20,14 +20,14 @@ export const TURN_RUNS = Object.freeze(["agent-turn", "coding-agent"]);
 const PAGE = 50_000;
 
 /**
- * Every event of a run, oldest first.
- * @param {import("../../services/runs.js").RunLog} runs @param {string} id
+ * Every event of a run, oldest first, or those of `types` alone.
+ * @param {import("../../services/runs.js").RunLog} runs @param {string} id @param {string[] | null} [types]
  */
-export function eventsOf(runs, id) {
+export function eventsOf(runs, id, types = null) {
   /** @type {any[]} */
   const all = [];
   for (let since = 0; ; ) {
-    const page = runs.events(id, { since, limit: PAGE })?.events || [];
+    const page = runs.events(id, { since, limit: PAGE, types })?.events || [];
     all.push(...page);
     if (page.length < PAGE) return all;
     since = page[page.length - 1].n;
@@ -75,7 +75,7 @@ export async function keepCutTurns({ runs, archive, log = () => {}, onKept = nul
         if (k) {
           kept++;
           rides = k.unread?.map((n) => n.id);
-          onKept?.(k);
+          onKept?.({ ...k, kind });
         }
       } catch (e) {
         log("warn", `sessions: the work of the turn a restart cut off (run ${o.id}) could not be kept: ${/** @type {any} */ (e)?.message || e}`);
@@ -88,8 +88,9 @@ export async function keepCutTurns({ runs, archive, log = () => {}, onKept = nul
 
 /**
  * A turn given its work: its chat, its row, and the calls its run's log shows (a resumed turn cut again before it ran
- * one does not go on a second time, resume-cut.js). `unread`: what the person typed into it that it never read.
- * @typedef {{ chainId: string, turnId: number, run: string, tools: number, unread?: import("../../core/run-work.js").LoggedNote[] }} KeptTurn
+ * one does not go on a second time, resume-cut.js). `kind`: its run's. `unread`: what the person typed into it that it
+ * never read.
+ * @typedef {{ chainId: string, turnId: number, run: string, tools: number, kind?: string, unread?: import("../../core/run-work.js").LoggedNote[] }} KeptTurn
  */
 
 /**

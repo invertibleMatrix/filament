@@ -228,6 +228,17 @@ describe("a result handed on goes to the registry first (EN4)", () => {
     assert.deepEqual(heard, [["sent", undefined]]);
   });
 
+  test("one on its way as a turn of its own is under way until the chat's route has answered", async () => {
+    /** @type {(r: { status: number, body: any }) => void} */
+    let answer = () => {};
+    const w = world({ busy: false, post: () => new Promise((r) => (answer = r)) });
+    const sent = w.results.deliver("c1", { ...END, sent: () => {} });
+    assert.deepEqual(w.results.going(), ["c1"]);
+    answer({ status: 200, body: null });
+    await sent;
+    assert.deepEqual(w.results.going(), []);
+  });
+
   // (fails before: yes — the bug hunt of 10-30, SVC-13: a turn took the chat as a waiting result was sent, and let go of it
   // while that send was refused: the let-go found a send under way and went unheard, and the result waited for some
   // later turn of the chat to end)

@@ -21,7 +21,7 @@ import { authoredParts, flattenMessages } from "../core/wire/flatten.js";
 import { ClientToolset, extractToolResults, isActionId } from "../adapters/agents/client-bridge.js";
 import { WAKE_IMAGES, loopCalls, preToolDecision, preToolRewritten } from "../adapters/agents/turn-bridge.js";
 import { upstreamServersOf } from "../adapters/agents/chat-servers.js";
-import { answeredByPerson, cardHandedOver, checkAnswer, keeperOf, lapsedAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
+import { answeredByPerson, cardHandedOver, checkAnswer, heldOf, keeperOf, lapsedAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
 import { cardWaitMs, unansweredText } from "../core/card-wait.js";
 import { unwatchedClock } from "../core/call-clock.js";
 import { ActivityRenderer, describeKeptEnd, describeStopReason, mapStopReason } from "./acp-render.js";
@@ -4681,6 +4681,7 @@ export function createAcpTurn(deps) {
           signal: AbortSignal.any([stopCtl.signal, clientAbort.signal, ...(signal ? [signal] : [])]),
           within: form.judged ? cardWaitMs(sessionMode({ config, archive: /** @type {any} */ (memory).archive || null, chain: memChain || chainRef || null, sit: mem?.sit, header: modeAsked }).docNow()) : null,
           keep: keeperOf(form),
+          held: heldOf(form),
         })
         .then((a) => {
           if (a?.lapsed) {

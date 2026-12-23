@@ -3297,7 +3297,10 @@ export class MemoryService {
       result: null,
     });
     this.jobs.set(id, job);
-    if (this.jobs.size > 20) this.jobs.delete(this.jobs.keys().next().value);
+    for (const [k, j] of this.jobs) {
+      if (this.jobs.size <= 20) break;
+      if (j.status !== "running") this.jobs.delete(k);
+    }
     const onProgress = (p) => {
       job.progress.push({ ...p, at: this.now() });
       if (job.progress.length > 400) job.progress.shift();

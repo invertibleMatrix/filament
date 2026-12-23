@@ -184,6 +184,8 @@ function withNote(messages, note) {
 }
 
 export const PAUSE_TTL_MS = 6 * 3600_000;
+/** …and how long one of a website's visitor's does on its chat, a question or a permission: they come back to it on another day, their machine off meanwhile. */
+export const VISITOR_PAUSE_MS = 14 * 86_400_000;
 /** What a turn pauses on (the loop's `PausedTurn`): a question to the developer, or a permission. A park on the chain of
  *  any other kind waits for nothing: no answer resumes it, and the page draws no card for it. */
 export const PAUSE_KINDS = Object.freeze(["ask", "permission"]);
@@ -3593,7 +3595,7 @@ export function createAgentLoopTurn(deps) {
         const p = out.pause;
         archiveOf.mergeMeta(sessionChain, {
           paused: p
-            ? { kind: p.kind, question: p.question || null, ...(p.offer ? { offer: p.offer } : {}), ...(p.keeps ? { keeps: p.keeps } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.review ? { review: p.review } : {}), ...(p.look ? { look: p.look } : {}), dangling: p.convo.at(-1), results: p.results, pending: p.pending, remaining: p.remaining, round: p.round, plan: p.plan, root: p.root, readerModel: p.readerModel, heard: p.heard || [], subagentWrote: p.subagentWrote || [], ...(p.wrote ? { wrote: true } : {}), unread: p.unread || [], changed: p.changed || [], spent: p.spent, ...(p.treeFrom ? { treeFrom: p.treeFrom } : {}), ...(p.treeWaiting ? { treeWaiting: p.treeWaiting } : {}), ...(p.model ? { model: p.model, upstream: p.upstream ?? null } : {}), requestId: rec.id, at: Date.now(), expires: Date.now() + PAUSE_TTL_MS }
+            ? { kind: p.kind, question: p.question || null, ...(p.offer ? { offer: p.offer } : {}), ...(p.keeps ? { keeps: p.keeps } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.review ? { review: p.review } : {}), ...(p.look ? { look: p.look } : {}), dangling: p.convo.at(-1), results: p.results, pending: p.pending, remaining: p.remaining, round: p.round, plan: p.plan, root: p.root, readerModel: p.readerModel, heard: p.heard || [], subagentWrote: p.subagentWrote || [], ...(p.wrote ? { wrote: true } : {}), unread: p.unread || [], changed: p.changed || [], spent: p.spent, ...(p.treeFrom ? { treeFrom: p.treeFrom } : {}), ...(p.treeWaiting ? { treeWaiting: p.treeWaiting } : {}), ...(p.model ? { model: p.model, upstream: p.upstream ?? null } : {}), requestId: rec.id, at: Date.now(), expires: Date.now() + (visitorOf(archiveOf, sessionChain) === null ? PAUSE_TTL_MS : VISITOR_PAUSE_MS) }
             : undefined,
           // The MCP servers' mark: a turn that failed or was cut off leaves it for the next turn's note.
           ...(mcpTrack && JSON.stringify(mcpSeen) !== JSON.stringify(mcpNow) && out.status !== "failed" && out.status !== "aborted" ? { mcpSeen: mcpNow } : {}),

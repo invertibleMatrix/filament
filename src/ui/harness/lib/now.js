@@ -208,8 +208,8 @@ const modelOf = (r) => {
 };
 
 /**
- * The runs a fold should follow: each chat's newest turn that goes or waits on you (paused), newest first, at most
- * `max` of them.
+ * The runs a fold should follow: each chat's newest turn that goes, then those that wait on you (paused), whose rows say
+ * so without it; newest first, at most `max` of them.
  * @param {readonly RunRow[]} runs @param {number} [max]
  */
 export function runsToFold(runs, max = 6) {
@@ -222,7 +222,7 @@ export function runsToFold(runs, max = 6) {
     seen.add(chain);
     if (goes(r) || r.status === "paused") out.push(r);
   }
-  return out.slice(0, max);
+  return [...out.filter(goes), ...out.filter((r) => !goes(r))].slice(0, max);
 }
 
 /**

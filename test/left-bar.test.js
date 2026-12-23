@@ -108,6 +108,8 @@ describe("Now: what it follows", () => {
     const many = Array.from({ length: 9 }, (_, i) => turn(`x${i}`, `chain${i}`));
     assert.equal(runsToFold(many).length, 6);
     assert.equal(runsToFold(many, 2).length, 2);
+    const waiting = Array.from({ length: 6 }, (_, i) => turn(`w${i}`, `kept${i}`, { status: "paused" }));
+    assert.equal(runsToFold([...waiting, turn("asks", "live")])[0].id, "asks", "a waiting one's row says so by itself; a running one asks only in its events");
   });
 
   // (fails before: yes — the owner's of 10-28: four at most, and a fifth chat's thread that asked you never showed)

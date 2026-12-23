@@ -154,10 +154,18 @@ test("the registry: a program that ends by itself keeps node-pty's exit code; wh
   const program = { file: "agent", args: ["login"], env: { HOME: dir } };
   const t = svc.create({ cwd: dir, title: "Sign in · Agent", program, onExit: (code, closed) => heard.push([code, closed]) });
   assert.deepEqual(spawned[0].program, program, "the program goes to the PTY with its whole environment");
+  assert.deepEqual(svc.own(), [], "one whose starter hears its end is that starter's to count");
   pty.end(3);
   assert.deepEqual(svc.list().map((x) => [x.id, x.title, x.exited, x.exitCode]), [[t.id, "Sign in · Agent", true, 3]]);
   const closed = svc.create({ cwd: dir, onExit: (code, wasClosed) => heard.push([code, wasClosed]) });
+  assert.deepEqual(svc.own(), []);
   svc.kill(closed.id);
+  const theirs = [svc.create({ cwd: dir }), svc.create({ cwd: dir, title: "ssh", program })];
+  assert.deepEqual(svc.own(), theirs.map((t) => t.createdAt), "a shell, and a program run in one's place");
+  pty.end(0);
+  assert.deepEqual(svc.own(), [theirs[0].createdAt]);
+  svc.kill(theirs[0].id);
+  assert.deepEqual(svc.own(), []);
   assert.deepEqual(heard, [[3, false], [0, true]], "the one closed (the pane's ×, the cap) says so");
 });
 

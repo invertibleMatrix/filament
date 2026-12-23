@@ -196,6 +196,7 @@ describe("the runner answers the card at its deadline", () => {
     assert.deepEqual([card.onTimeout, card.until - card.at], ["accept", 60_000]);
     r.pass(59_999);
     assert.deepEqual(r.launches, [], "not before its deadline");
+    assert.deepEqual(r.runner.atWork(), [{ kind: "start", chat: "c1" }], "what it starts by itself is under way till then");
     r.pass(1);
     mock.timers.reset();
     await until(() => r.launches.length === 2, "the card's tasks start");

@@ -1089,6 +1089,8 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
     auto: () => ({ on: autoOn(), held: env.FILAMENT_AGENT_UPDATES === "0", newest: newestOn() }),
     update,
     prepare,
+    /** How many agents' updates are asked for, installed or checked now. */
+    now: () => new Set([...wanted, ...busy.keys()]).size,
     /**
      * The program this Filament was tested with for agent `id`, as it installs on this computer, which a first install
      * from its card takes (app/coding-agents.js): null where its set names none, none for this system, or it was put back.

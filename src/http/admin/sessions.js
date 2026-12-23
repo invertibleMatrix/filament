@@ -158,6 +158,17 @@ export function sessionRoutes(a) {
     return p?.kind === "ask" && !(Number(p.expires) > 0 && Number(p.expires) <= Date.now());
   };
   /**
+   * Whether a stop of Filament is under way, said in the answer where it is: a turn started now would be cut as Filament
+   * exits, and an answer taken now would reach an agent about to end, while its question is kept for the next start.
+   * @param {any} r @param {"send" | "answer"} what
+   */
+  const stopping = (r, what) => {
+    if (!isDraining()) return false;
+    r.res.setHeader("retry-after", "5");
+    sendJson(r.res, 503, { error: `Filament is restarting; ${what} again in a few seconds`, restarting: true });
+    return true;
+  };
+  /**
    * A write to the session (HarnessV3-FixRound decision 22): a harness tab that follows it, read-only, is refused in
    * words. A request that names no tab is not a harness tab's, and passes. Stop and Force stop never come here.
    * @param {(r: any, a: any) => any} fn
@@ -1360,10 +1371,7 @@ export function sessionRoutes(a) {
           if (ask.kind === "permission" && allow === null) return sendJson(r.res, 400, { error: noPress });
           const content = ask.kind === "permission" ? words || (allow ? "yes" : "no") : choice?.label || words;
           if (!content) return sendJson(r.res, 400, { error: noAnswer });
-          if (isDraining()) {
-            r.res.setHeader("retry-after", "5");
-            return sendJson(r.res, 503, { error: "Filament is restarting; answer again in a few seconds", restarting: true });
-          }
+          if (stopping(r, "answer")) return;
           const agents = agentsDevice(r.who);
           markSessionTurn(r.req, { reads: turnReads(r.params.id, r.who) });
           if (!guest) a.browsers?.drive?.(chainId, driverOf(deviceCaller(r.req, a.devices || null) ?? r.who));
@@ -1371,6 +1379,7 @@ export function sessionRoutes(a) {
           await native().turn(chainId, turn, r.req, r.res, { receivedAt, bodyAt: Date.now(), sentAt: null }, { commands: !agents && !guest });
           return;
         }
+        if (stopping(r, "answer")) return;
         const done = () => sendJson(r.res, 200, { ok: true, id: ask.id, from: ask.from });
         const dot = ask.id.lastIndexOf(".");
         const [head, tail] = [ask.id.slice(0, dot), ask.id.slice(dot + 1)];
@@ -2031,14 +2040,12 @@ export function sessionRoutes(a) {
       "POST",
       "/sessions/:id/turns",
       guard(writes(async (r) => {
-        // A stop under way takes no new turn (system.js's /shutdown): one started now would be cut as Filament exits.
-        if (isDraining()) {
-          r.res.setHeader("retry-after", "5");
-          return sendJson(r.res, 503, { error: "Filament is restarting; send again in a few seconds", restarting: true });
-        }
+        if (stopping(r, "send")) return;
         // When the turn reached the route, and when the page says it sent it (BUG-19, F3 item 17): the record's timing.
         const receivedAt = Date.now();
         const b = await r.json();
+        // Asked again: the stop may have come while the message was read, and it counts only what this route has begun.
+        if (stopping(r, "send")) return;
         if (!b || typeof b !== "object") return sendJson(r.res, 400, { error: "a JSON object is required: { content, stream?, permissions?, allow?, modeSwitch?, settingsPatch?, load?, runEvents?, sendAsIs?, unattended?, overrules?, carry?, by?, resume?, wake?, byFilament?, thread?, watch?, works?, sendId?, continues? }" });
         const sentAt = Number(r.req.headers["x-filament-sent-at"]);
         // The admin gate let its caller in, so the pipeline asks it for no inbound key: a page on another machine sends

@@ -44,6 +44,8 @@ export function createResultDelivery({ sessions, registry, reach, log = () => {}
    * go, so the results that wait are tried once more after it. @type {Set<string>}
    */
   const askedMeanwhile = new Set();
+  /** The results that go now as turns of their own, each with its main chat, until the chat's route answers. @type {Map<Result, string>} */
+  const posting = new Map();
   /** Filament stopped: no waiting result goes. */
   let closed = false;
 
@@ -80,7 +82,8 @@ export function createResultDelivery({ sessions, registry, reach, log = () => {}
   async function send(main, d) {
     const alone = d.auto ? sessions.notByItself?.(main) : null;
     if (alone) throw refused(409, `the result could not reach the main agent: ${archivedSaid(alone)}, and Filament starts no turn in it by itself`);
-    const r = await reach.post(main, d.text);
+    posting.set(d, main);
+    const r = await Promise.resolve(reach.post(main, d.text)).finally(() => posting.delete(d));
     if (r.status >= 200 && r.status < 300) return "done";
     if (r.status === 409 && (r.body?.beside === "asking" || r.body?.holder)) return "wait";
     throw refused(r.status >= 400 && r.status < 500 ? r.status : 502, `the result could not reach the main agent: ${String(r.body?.error || `HTTP ${r.status}`)}`);
@@ -131,6 +134,8 @@ export function createResultDelivery({ sessions, registry, reach, log = () => {}
     deliver: (/** @type {string} */ main, /** @type {Result} */ d) => deliver(String(main || ""), d),
     /** How many results wait for a main chat's turn to end: each reaches its agent by itself (sessions/stretch.js). @param {string} mainId */
     owing: (mainId) => (waiting.get(String(mainId || "")) || []).length,
+    /** The main chats a result goes to now, or in a moment. */
+    going: () => [...new Set([...sending, ...posting.values()])],
     /** Whether a result waits for a main chat. @param {string} mainId @param {string} id */
     holds: (mainId, id) => (waiting.get(String(mainId || "")) || []).some((w) => w.id === id),
     /** A chat's turn ended (the turn lock let go of it): the results waiting for it go. @param {string} chainId */

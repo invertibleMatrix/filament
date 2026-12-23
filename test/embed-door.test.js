@@ -12,7 +12,7 @@ import { EMBED_VAR } from "../src/services/embed.js";
 import { SITE, browser, hosted, teamPack } from "./helpers/embed.js";
 import { noteSendId } from "../src/app/site-messages.js";
 import { startApp } from "./helpers/app.js";
-import { until } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 const S = (/** @type {string} */ id) => `/api/sessions/${id}`;
 
@@ -306,6 +306,64 @@ describe("the website's own calls", () => {
     const r = await h.t.api("/api/sessions", { method: "POST", body: { cwd: h.folder, settings: {}, visitor: "ana" } });
     assert.equal(r.status, 400);
     assert.match((await r.json()).error, /its own door says it/);
+  });
+});
+
+describe("what Filament is at, for the website that runs its machine", () => {
+  /** @type {Awaited<ReturnType<typeof hosted>>} */
+  let h;
+  let exited = false;
+  before(async () => void (h = await hosted({ start: { onShutdown: () => (exited = true), keep: true } })));
+  after(async () => {
+    h?.mind.release();
+    if (!exited) await h?.t.stop();
+    await h?.up.close();
+    if (h) await removeDirs(h.t.dataDir);
+  });
+  /** @param {string} method @param {string} path @param {any} [body] */
+  const call = (method, path, body) => h.site.call(h.door, method, `/embed/v1/${path}`, body);
+  const state = async () => (await call("GET", "state")).body;
+  const make = async () => (await call("POST", "chats", { visitor: "ana", folder: h.folder })).body.id;
+  let n = 0;
+  const say = async (/** @type {string} */ id, /** @type {string} */ text) => assert.equal((await call("POST", `chats/${id}/messages`, { id: `message-${++n}`, text })).status, 200);
+
+  test("running, waiting for the person or idle: what holds it, by the visitors' chats, and any other's unnamed", async () => {
+    const began = await state();
+    assert.deepEqual([began.state, began.holds, began.waits, began.next, began.words], ["idle", [], [], null, ""]);
+    const [id, own] = [await make(), await h.own()];
+    await say(id, "HOLD on");
+    const theirs = h.t.api(`/api/sessions/${own}/turns`, { method: "POST", body: { content: "HOLD mine", stream: false } });
+    await until(() => h.mind.holds === 2, "both turns to wait on their model");
+    const now = await state();
+    assert.equal(now.state, "running");
+    assert.deepEqual(now.holds.map((/** @type {any} */ x) => [x.kind, x.chat]).sort(), [["turn", id], ["turn", null]].sort());
+    assert.equal(now.words, "2 turns at work");
+    assert.ok(now.since >= began.since && now.since <= Date.now());
+    h.mind.release();
+    await theirs;
+    await until(async () => (await state()).state === "idle", "both turns' end");
+    assert.ok((await state()).since > now.since, "idle since the last of it ended");
+    await say(id, "PICK");
+    await until(async () => (await state()).state === "waiting", "the question to wait");
+    assert.deepEqual((await state()).waits.map((/** @type {any} */ x) => [x.kind, x.chat]), [["question", id]]);
+    const waits = h.archive.metaOf(id, ["paused"]).paused;
+    assert.equal(waits.expires - waits.at, 14 * 86_400_000, "a visitor comes back to it on another day");
+  });
+
+  test("it stops only where nothing works, with a question waiting only on the website's word, and says what comes next", async () => {
+    const id = await make();
+    await say(id, "HOLD on");
+    await until(() => h.mind.holds === 1, "the turn to wait on its model");
+    const busy = await call("POST", "stop", { waiting: true });
+    assert.deepEqual([busy.status, busy.body.error, busy.body.state], [409, "not stopped: 1 turn at work", "running"]);
+    h.mind.release();
+    await until(async () => (await state()).state === "waiting", "the turn's end");
+    const asks = await call("POST", "stop", {});
+    assert.deepEqual([asks.status, asks.body.error], [409, "not stopped: 1 question waits for the person"]);
+    assert.equal(exited, false);
+    const stopped = await call("POST", "stop", { waiting: true });
+    assert.deepEqual([stopped.status, stopped.body.ok, stopped.body.waits.length, stopped.body.next], [200, true, 1, null]);
+    await until(() => exited, "Filament to stop");
   });
 });
 

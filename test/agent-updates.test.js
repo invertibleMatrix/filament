@@ -320,11 +320,12 @@ describe("a newer release, installed aside, checked, moved to at a quiet hour", 
     let answer = () => {};
     const t = setup({ latest: "0.100.0", gate: new Promise((r) => (answer = () => r())) });
     const asked = t.updates.update("claude-code");
+    assert.equal(t.updates.now(), 1, "from the press on, its newest release not known yet");
     await new Promise((r) => setTimeout(r, 50));
     t.updates.stop();
     answer();
     await asked;
-    assert.deepEqual([t.updates.of("claude-code")?.checking, t.checks.length, existsSync(join(t.dir, "installed", "claude-code", "0.100.0"))], [null, 0, false]);
+    assert.deepEqual([t.updates.of("claude-code")?.checking, t.checks.length, existsSync(join(t.dir, "installed", "claude-code", "0.100.0")), t.updates.now()], [null, 0, false, 0]);
   });
 });
 

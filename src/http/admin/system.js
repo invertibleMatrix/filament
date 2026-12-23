@@ -25,6 +25,7 @@ import { MEMORY_TOOL_NAMES, RECALL_TOOL } from "../../app/memory-tools.js";
 import { KNOBS } from "../../services/session-settings.js";
 import { OWN_WORKERS, SHIPPED_CARDS, shippedCard } from "../../services/agent-cards.js";
 import { CUSTOM_GONE_TEXT, META_GONE_TEXT, metaContextText, personaOf } from "../../core/meta-words.js";
+import { leftAtStop, stateWords } from "../../core/running-state.js";
 import { clip } from "../../core/text.js";
 import { startFacts } from "../../app/readiness.js";
 import { CODER_GRAPH_TEXT } from "../../app/agent-context.js";
@@ -481,6 +482,13 @@ export function systemRoutes(a) {
       "/shutdown",
       async (r) => {
         const b = await r.json();
+        // `{ unlessAtWork: true }`, as the website that runs this machine asks it (http/embed-door.js `POST /embed/v1/stop`):
+        // held by all that works or waits (core/running-state.js), but what its caller lets go (`waiting`, `commands`).
+        const state = b?.unlessAtWork === true ? a.workNow() : null;
+        if (state) {
+          const left = leftAtStop(state, { waiting: b.waiting === true, commands: b.commands === true });
+          if (left.holds.length || left.waits.length) return sendJson(r.res, 409, { ok: false, state, note: `not stopped: ${stateWords(left)}` });
+        }
         const inflight = usage.live().length;
         const holders = sessionTurns?.holders() || [];
         const turns = holders.length;
@@ -526,6 +534,7 @@ export function systemRoutes(a) {
         sendJson(r.res, 200, {
           ok: true,
           inflight,
+          ...(state ? { state } : {}),
           note: inflight ? "finishing the requests in flight first (up to 20 s)" : "stopping now",
         });
         setTimeout(() => stopApi().finally(() => onShutdown()), 50);

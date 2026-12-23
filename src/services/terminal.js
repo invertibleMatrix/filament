@@ -104,6 +104,7 @@ export function createTerminalService({ log, spawn, windowsPty = null, ending = 
       pty,
       cwd: o.cwd,
       title: o.title || "",
+      followed: !!o.onExit,
       createdAt: now(),
       lastAt: now(),
       exited: false,
@@ -239,6 +240,9 @@ export function createTerminalService({ log, spawn, windowsPty = null, ending = 
     return [...sessions.values()].sort((a, b) => a.createdAt - b.createdAt).map(row);
   }
 
+  /** Since when each terminal the person opened runs; one whose starter hears its end (a sign-in, an install) is that starter's to say. */
+  const own = () => [...sessions.values()].filter((s) => !s.followed && !s.exited).map((s) => Number(s.createdAt));
+
   /** Everything stops when the server stops. → once each terminal has ended (`closing`). @returns {Promise<void>} */
   function stopAll() {
     /** @type {Promise<void>[]} */
@@ -255,5 +259,5 @@ export function createTerminalService({ log, spawn, windowsPty = null, ending = 
     return Promise.all(ends).then(() => {});
   }
 
-  return { create, input, resize, kill, attach, ticket, redeem, list, stopAll };
+  return { create, input, resize, kill, attach, ticket, redeem, list, own, stopAll };
 }

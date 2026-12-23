@@ -122,9 +122,12 @@ describe("the waker tries a failed wake again", () => {
     // The person's message carried what waited, and its turn is kept: the wait ends, and nothing is sent.
     const k = made({ againMs: [60_000] });
     k.waker.wake("B");
+    assert.deepEqual(k.waker.going(), ["B"]);
     await posted(k, 1);
     k.waker.ended("B", false);
     assert.equal(k.waker.coming("B"), true);
+    await until(() => k.waker.waiting().length, "its wait to begin");
+    assert.deepEqual(k.waker.going(), [], "it waits out its failed turn");
     k.state.due = false;
     k.waker.ended("B", true);
     await until(() => (k.waker.pending() === 0 ? true : null), "the wait to end");

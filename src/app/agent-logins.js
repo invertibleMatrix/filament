@@ -1021,6 +1021,9 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     };
   }
 
+  /** How many sign-ins are under way: each waits for the person on its page. */
+  const signingIn = () => new Set([...pending.keys(), ...starting.keys()]).size;
+
   /** The server's stop: every sign-in under way stops. */
   async function stopAll() {
     for (const id of [...pending.keys()]) {
@@ -1030,5 +1033,5 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     }
   }
 
-  return { add, rename, remove, setOff, setWorkerHistory, workerReady, signIn, cancelSignIn, signOut, state, stopAll, refresh, check, turnSaid, endOf, keyWays };
+  return { add, rename, remove, setOff, setWorkerHistory, workerReady, signIn, cancelSignIn, signOut, state, signingIn, stopAll, refresh, check, turnSaid, endOf, keyWays };
 }

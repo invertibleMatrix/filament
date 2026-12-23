@@ -952,6 +952,45 @@ describe("run log: the admin rows", () => {
   });
 });
 
+describe("a turn that waits for the person (besideAsks)", () => {
+  test("what runs beside its question is its other open calls; one whose own call ended while the card stays works on", async () => {
+    const bus = createEventBus();
+    const runs = createRunLog({ events: bus, dataDir: scratch(), config: knobs(), ops: fakeOps });
+    runs.startRun({ id: "t", kind: "coding-agent", meta: { chain: "c1" } });
+    const say = (/** @type {any} */ e) => bus.publish("run:t", { round: 1, ...e });
+    const beside = () => runs.besideAsks("t")?.length ?? null;
+    let held = true;
+    /** @type {(out: any) => void} */
+    let kept = () => {};
+    say({ type: "tool-start", id: "a", name: "mcp__db__setup" });
+    assert.equal(beside(), null, "it asks nothing");
+    say({ type: "ask", id: "q1", call: "a", kind: "question", waits: true });
+    void runs.awaitAnswer("t", "q1", { held: () => held, keep: () => new Promise((r) => (kept = r)) });
+    assert.equal(beside(), 0);
+    say({ type: "tool-start", id: "b", name: "Read" });
+    say({ type: "tool-start", id: "c", name: "Bash", command: true });
+    assert.equal(beside(), 2);
+    say({ type: "tool-end", id: "b", name: "Read", ok: true });
+    say({ type: "tool-end", id: "c", name: "Bash", ok: true });
+    assert.equal(beside(), 0);
+    held = false;
+    assert.equal(beside(), null, "its agent goes on past the card, whether or not it said its own call's end");
+    say({ type: "tool-start", id: "d", name: "ask" });
+    held = true;
+    assert.equal(beside(), 0, "it holds on the card again");
+    const keeping = runs.keep("t", "q1", "a-secret");
+    assert.equal(beside(), null, "what was typed on it is being kept");
+    kept({ kept: false, said: "no" });
+    await keeping;
+    assert.equal(beside(), 0);
+    say({ type: "ask-end", id: "q1", outcome: "answered" });
+    assert.equal(beside(), null);
+    runs.endRun("t");
+    assert.equal(beside(), null);
+    await runs.close();
+  });
+});
+
 describe("the SSE data reader (core/wire/sse.js)", () => {
   test("lines split across chunks, [DONE], and a final line without a newline all arrive whole and in order", async () => {
     const { createSseDataReader } = await import("../src/core/wire/sse.js");

@@ -11,6 +11,7 @@ import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { lift } from "./helpers/app-lift.js";
 import { newestOnRecord } from "../src/ui/harness/conversation/history.js";
 import { switchAnswer } from "../src/ui/harness/composer/mode.js";
+import { pauseOf } from "../src/ui/harness/lib/labels.js";
 
 /** @param {any} p @param {any[]} k */
 const place = (p, k) => p.replaceChildren(...k);
@@ -51,6 +52,17 @@ test("the dock: the loop's question waits for Filament's agent, nothing to press
     assert.ok(!dock.el.kids[0]?.classList.contains("dock-loop-waits") && buttonsOf(dock.el).length > 0, `${paused.kind}: the loop's card`);
   }
   assert.deepEqual(did, []);
+});
+
+// (fails before: yes — a coding agent's question kept through a restart was said to be Filament's agent's, nothing to press)
+test("the dock: a coding agent's own question a stop left open is a card to answer, whatever engine the chat runs on", () => {
+  for (const coder of ["Claude Code", ""]) {
+    const dock = createDecisions(io, { h: fakeH, place, later: () => {} });
+    const chat = { chainId: "c1", turns: [{ n: 1, paused: pauseOf({ kind: "ask", question: "Which grammar?", options: [{ label: "PEG" }, { label: "LR" }], cut: true }) }] };
+    dock.paint(/** @type {any} */ ({ chat, rows: [], view: "chat", team: null, coder }));
+    assert.ok(!dock.el.kids[0]?.classList.contains("dock-loop-waits"));
+    assert.match(textOf(dock.el), /Which grammar\?[\s\S]*PEG[\s\S]*LR/);
+  }
 });
 
 // (fails before: yes — the dock was told no coding agent (its coder undefined), and the switch moved while the

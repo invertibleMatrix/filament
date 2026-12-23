@@ -278,7 +278,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
    * @type {Set<string>}
    */
   const soloChains = new Set();
-  /** The sessions whose merge pass could not keep its end, by session: how often in a row, and the try to come (`mergeLater`). @type {Map<string, { n: number, timer: ReturnType<typeof setTimeout> }>} */
+  /** The sessions whose merge pass could not keep its end, by session: how often in a row, and the try to come (`mergeLater`), null once it is made. @type {Map<string, { n: number, timer: ReturnType<typeof setTimeout> | null }>} */
   const retried = new Map();
   /** The tries to come of what ended and could not be kept (`endAgain`). @type {Set<ReturnType<typeof setTimeout>>} */
   const endsAgain = new Set();
@@ -300,6 +300,8 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
    * answers it at its deadline (`armCard`). @type {Map<string, { at: number, timer: ReturnType<typeof setTimeout> }>}
    */
   const cardTimers = new Map();
+  /** The sessions whose card answers itself now. @type {Set<string>} */
+  const cardsStarting = new Set();
   /**
    * The sessions whose planning turn runs (the owner's plan mode of 11-06) — a /plan's, or its answer's: their tasks
    * calls start nothing, what they change waits for the person's Approve, and their checks are weighed against the
@@ -534,7 +536,10 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
     if (!card || typeof card.until !== "number") return;
     const timer = setTimeout(() => {
       if (cardTimers.get(chainId)?.timer === timer) cardTimers.delete(chainId);
-      answerCard(chainId, card.at).catch((/** @type {any} */ e) => log("warn", `task graph of ${chainId}: its card could not answer itself (${e?.message || e})`));
+      cardsStarting.add(chainId);
+      answerCard(chainId, card.at)
+        .catch((/** @type {any} */ e) => log("warn", `task graph of ${chainId}: its card could not answer itself (${e?.message || e})`))
+        .finally(() => cardsStarting.delete(chainId));
     }, Math.max(0, card.until - now()));
     timer.unref?.();
     cardTimers.set(chainId, { at: card.at, timer });
@@ -1336,8 +1341,12 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
       settle(chainId);
       return;
     }
-    clearTimeout(retried.get(chainId)?.timer);
-    const timer = setTimeout(() => mergeWaiting(chainId), mergeRetryMs * n);
+    clearTimeout(retried.get(chainId)?.timer ?? undefined);
+    const timer = setTimeout(() => {
+      const r = retried.get(chainId);
+      if (r) r.timer = null;
+      mergeWaiting(chainId);
+    }, mergeRetryMs * n);
     timer.unref?.();
     retried.set(chainId, { n, timer });
   };
@@ -2452,6 +2461,21 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
       return n;
     },
     /**
+     * What works for the sessions' graphs outside every turn and sub-agent: the commands of their tasks and checks, the
+     * merges, the reviews about to start and what is tried again in a moment; and what a card starts by itself, within
+     * `SIDE_ANSWER_MS`.
+     * @returns {{ kind: "start" | "job", chat: string | null }[]}
+     */
+    atWork: () => [
+      ...[
+        ...[...running, ...checks].flatMap(([chat, mine]) => [...mine.keys()].map(() => chat)),
+        ...new Set([...merging, ...[...retried].flatMap(([chat, r]) => (r.timer ? [chat] : []))]),
+        ...[...starting].flatMap(([chat, mine]) => (mine.size ? [chat] : [])),
+        ...[...endsAgain].map(() => null),
+      ].map((chat) => ({ kind: /** @type {const} */ ("job"), chat })),
+      ...[...new Set([...cardTimers.keys(), ...cardsStarting])].map((chat) => ({ kind: /** @type {const} */ ("start"), chat })),
+    ],
+    /**
      * Filament is stopping (G2-9): nothing starts any more — a sub-agent launched while it drains could make no call —
      * and no running turn waits on its graph, so it ends without one more round; the tasks the stop cuts fail, told
      * with the session's next turn.
@@ -2463,7 +2487,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
       for (const abort of gates.values()) abort.abort();
       for (const chainId of [...waiting.keys()]) settle(chainId);
       // A merge pass that could not keep its end is tried again no more: a restart fails what it left merging (G2-9).
-      for (const r of retried.values()) clearTimeout(r.timer);
+      for (const r of retried.values()) clearTimeout(r.timer ?? undefined);
       retried.clear();
       for (const t of endsAgain) clearTimeout(t);
       endsAgain.clear();

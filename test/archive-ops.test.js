@@ -45,6 +45,18 @@ const seedChain = (s) => {
   return ch;
 };
 
+test("a job that runs on stays listed however many came and went after it", async () => {
+  const { s } = svc();
+  let end = () => {};
+  const long = s.startJob("import", () => new Promise((r) => (end = () => r(null))));
+  for (let i = 0; i < 25; i++) s.startJob("mirror", async () => null);
+  await new Promise((r) => setTimeout(r, 20));
+  s.startJob("mirror", async () => null);
+  assert.equal([...s.jobs.values()].filter((j) => j.status === "running" && j.id === long.id).length, 1);
+  assert.ok(s.jobs.size <= 26);
+  end();
+});
+
 test("deleting a session records a warn-level op with counts and the id, and no user text", async () => {
   const { s, seen } = svc();
   const ch = seedChain(s);

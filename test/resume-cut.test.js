@@ -7,16 +7,18 @@ import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { disposeBackgroundShells, peekShellExits, tellLater, untellShellExits } from "../src/adapters/tools/hands.js";
 import { keepCutTurns } from "../src/app/sessions/cut-turns.js";
-import { CUT_AGAIN, FLOW_WAITS, RESUME_LINE, RUNNING_AT_STOP, TEAM_WAITS, isResumeMessage, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop, heldAtRestart } from "../src/app/sessions/resume-cut.js";
+import { ASK_WAITS, CUT_AGAIN, FLOW_WAITS, RESUME_LINE, RUNNING_AT_STOP, TEAM_WAITS, askedAgain, askedNote, isResumeMessage, keepAsksAtStop, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop, heldAtRestart } from "../src/app/sessions/resume-cut.js";
 import { Archive } from "../src/services/memory/archive.js";
 import { createEventBus } from "../src/services/events.js";
 import { createRunLog } from "../src/services/runs.js";
 import { textOfMessage } from "../src/core/messages.js";
 import { openTurnWords, RESUMED_WORDS } from "../src/ui/harness/lib/labels.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
+import { NODE } from "./helpers/runtime.js";
 import { textDelta, textOpen } from "./helpers/sse.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
@@ -75,9 +77,9 @@ async function crashed(during) {
  * it: `by`). @param {any} a @param {string} chain @param {any} log @param {any} bus @param {string} id @param {any} message
  * @param {any[]} events @param {Record<string, any>} [more]
  */
-const cutTurn = (a, chain, log, bus, id, message, events, more = {}) => {
+const cutTurn = (a, chain, log, bus, id, message, events, { kind = "agent-turn", ...more } = {}) => {
   const turnId = a.beginTurn(chain, { requestId: id, model: "m-1", upstream: "m", client: "harness", window: "harness", running: true, userMessage: message, ...more }).turnId;
-  log.startRun({ id, kind: "agent-turn", meta: { model: "m-1", chain } });
+  log.startRun({ id, kind, meta: { model: "m-1", chain } });
   publish(bus, id, events);
   return turnId;
 };
@@ -366,6 +368,215 @@ describe("a clean stop's turns (TG2-D85: resume-cut.js noteRunningAtStop, takeRu
     assert.deepEqual([idle.noted, idle.plan, idle.resume], [[["r-2", 0]], 0, { held: CUT_AGAIN }], "failed before it ran a call: held, not gone on again");
     const busy = await goneOn(0, 3);
     assert.deepEqual([busy.noted, busy.plan, busy.resume], [[["r-2", 3]], 1, "going"], "failed after its calls: it goes on");
+  });
+});
+
+describe("a coding agent's question open as Filament stopped (resume-cut.js keepAsk)", () => {
+  const choices = [{ id: "pg", label: "Postgres", description: "relational" }, { id: "lite", label: "SQLite", description: "" }];
+  const question = (/** @type {any} */ more = {}) => ({ id: "q", header: "Database", prompt: "Which database?", choices, several: false, words: "text", ...more });
+  /** An `ask` event as a run's log holds one. @param {string} id @param {any} form @param {any} [more] */
+  const ask = (id, form, more = {}) => ev("ask", { round: 1, id, kind: form.kind, tool: "ask", question: "?", waits: true, form: { title: "", questions: [], plan: null, ...form }, ...more }, 160);
+  const asks = (/** @type {any[]} */ ...questions) => ({ kind: "question", questions });
+  /** A chat whose cut turn's log ends with these events; what its plan leaves of it. @param {any[]} events @param {any} [o] */
+  const planned = async (events, { on = true, message = "turn 2", asksAt = /** @type {any} */ (null), alone = null, meta = {}, kind = "coding-agent" } = {}) => {
+    let turnId = 0;
+    const { a, chain, runs } = await crashed((arch, c, log, bus) => {
+      turnId = cutTurn(arch, c, log, bus, "r-asks", user(message), [...LOGGED, ...events], { kind });
+      arch.mergeMeta(c, { ...meta, ...(asksAt ? { askedAtStop: asksAt } : {}) });
+    });
+    const plan = resumePlan({ archive: a, runs, kept: await keptOf(runs, a), on, notByItself: () => alone });
+    await runs.close();
+    const { paused, askedAtStop } = a.metaOf(chain, ["paused", "askedAtStop"]) || {};
+    assert.equal(askedAtStop, undefined, "the stop's word of it is read once");
+    return { plan, paused, held: a.getTurn(turnId).meta.cut?.resume?.held };
+  };
+
+  // (fails before: yes — Filament sent the chat a turn of its own, and the question the person was reading was gone)
+  test("waits on, whether or not cut turns go on: the chat keeps it with its choices, and the agent is told what the next message answers", async () => {
+    for (const on of [true, false]) {
+      const { plan, paused, held } = await planned([ask("q1", asks(question()))], { on });
+      assert.deepEqual([plan, held], [[], ASK_WAITS]);
+      assert.deepEqual(paused, {
+        kind: "ask", question: "Which database?", cut: true, requestId: "r-asks", at: paused.at,
+        pending: { id: "ask:q1", name: "ask", input: { question: "Which database?", options: [{ label: "Postgres", description: "relational" }, { label: "SQLite", description: "" }] } },
+      });
+      assert.ok(paused.at > 0);
+      assert.match(askedNote(paused), /^\[Filament: Filament stopped while you waited[\s\S]*The message here is their answer[\s\S]*Which database\?\n- Postgres\n- SQLite$/);
+    }
+  });
+
+  test("one answered or withdrawn before the stop, a permission, a link, a secret or an MCP server's own is not kept: the turn goes on", async () => {
+    assert.equal((await planned([ask("q1", asks(question()))], { kind: "agent-turn" })).paused, undefined, "what a server asks in a call of Filament's own loop is asked again with the call");
+    for (const events of [
+      [ask("q1", asks(question())), ev("ask-end", { round: 1, id: "q1", outcome: "answered", words: [] }, 170)],
+      [ask("q1", { kind: "permission", questions: [question()] })],
+      [ask("q1", { kind: "link" })],
+      [ask("q1", asks(question({ words: "secret", choices: [] })))],
+      [ask("q1", asks(question()), { waits: false })],
+      [ask("q1", { ...asks(question()), from: "mcp-sampling" })],
+    ]) {
+      const { plan, paused } = await planned(events);
+      assert.deepEqual([plan.length, paused], [1, undefined]);
+    }
+  });
+
+  test("one kept already waits on where Filament stops again before a message answered it", async () => {
+    const paused = { kind: "ask", question: "Which port?", pending: { id: "ask:q0", name: "ask", input: { question: "Which port?", options: [] } }, cut: true, requestId: "r-asks", at: 5 };
+    const again = await planned([], { meta: { paused } });
+    assert.deepEqual([again.plan, again.held, again.paused], [[], ASK_WAITS, paused]);
+    assert.equal((await planned([], { meta: { paused: { ...paused, expires: 6 } } })).plan.length, 1, "its time out, the turn goes on");
+  });
+
+  test("nor one in a chat Filament starts nothing in, or beside an account change it holds", async () => {
+    const { paused, held } = await planned([ask("q1", asks(question()))], { alone: "the person archived it" });
+    assert.deepEqual([paused, held], [undefined, "the person archived it"]);
+  });
+
+  test("a clean stop ends each run's asks as it ends the run: what waited then is known from its chat, with no log of the run too", async () => {
+    const events = [ask("q0", asks(question({ prompt: "Which port?" }))), ask("q1", asks(question())), ev("ask-end", { round: 1, id: "q0", outcome: "cancelled", words: [] }, 170), ev("ask-end", { round: 1, id: "q1", outcome: "cancelled", words: [] }, 171)];
+    const kept = [{ id: "q1", ts: 160, form: asks(question()) }];
+    for (const logged of [events, []]) assert.equal((await planned(logged, { asksAt: { run: "r-asks", asks: kept } })).paused.question, "Which database?");
+    assert.equal((await planned(events, { asksAt: { run: "r-earlier", asks: kept } })).paused, undefined, "another run's asks say nothing of this one");
+    assert.equal((await planned(events)).paused, undefined);
+  });
+
+  test("a stop keeps on each chat what its turn waits on then, as each look finds it", () => {
+    const a = new Archive({ file: join(dir, `asked${++seq}.db`) });
+    const [one, two] = ["one", "two"].map((k) => a.chainForKey(`h:${k}`, { cwd: dir, client: "harness", model: "m-1" }).id);
+    /** @type {Record<string, any[]>} */
+    const waiting = { [one]: [{ ...ask("q1", asks(question())), ts: 7 }, ask("q2", { kind: "permission" })], [two]: [ask("q3", { kind: "permission" })] };
+    let kind = "coding-agent";
+    const runs = /** @type {any} */ ({ runningIn: (/** @type {string} */ c) => [{ id: c, kind }], waitingAsks: (/** @type {string} */ id) => waiting[id] });
+    const kept = (/** @type {string} */ id) => a.metaOf(id, ["askedAtStop"])?.askedAtStop;
+    keepAsksAtStop(a, runs, [one, two]);
+    assert.deepEqual([kept(one)?.run, kept(one)?.asks.map((/** @type {any} */ x) => [x.id, x.ts, x.form.questions[0].prompt]), kept(two)], [one, [["q1", 7, "Which database?"]], undefined]);
+    kind = "agent-turn";
+    keepAsksAtStop(a, runs, [one]);
+    assert.equal(kept(one), undefined, "Filament's own loop's");
+    kind = "coding-agent";
+    keepAsksAtStop(a, runs, [one]);
+    assert.ok(kept(one));
+    a.mergeMeta(two, { paused: { kind: "ask" } });
+    assert.deepEqual(a.pausedChats(), [two]);
+    const plan = a.db.prepare("EXPLAIN QUERY PLAN SELECT id FROM chains WHERE (CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.paused.kind') END) IS NOT NULL").all();
+    assert.match(String(plan[0]?.detail), /chains_paused/, "asked at each look: no chat's meta is read for it");
+    waiting[one] = [];
+    keepAsksAtStop(a, runs, [one]);
+    assert.equal(kept(one), undefined, "answered meanwhile");
+    a.close();
+  });
+
+  test("a visitor's question waits as long as any of theirs, and a plan is asked them again", async () => {
+    const meta = { visitor: "v-1" };
+    const { paused } = await planned([ask("q1", asks(question()))], { meta });
+    assert.equal(paused.expires - paused.at, 14 * 86_400_000);
+    const plan = await planned([ask("q1", { kind: "plan", plan: { name: "Add auth" } })], { meta });
+    assert.deepEqual([plan.plan.length, plan.paused], [1, undefined]);
+  });
+
+  test("several questions, one that takes more than one choice, and a plan each read as one question the chat can hold", () => {
+    const several = question({ prompt: "Which extras?", several: true });
+    assert.deepEqual(askedAgain([ask("q1", asks(several))]), { question: "Which extras? (more than one may be chosen)\n- Postgres: relational\n- SQLite", options: [] });
+    assert.deepEqual(askedAgain([ask("q1", asks(question(), several)), ask("q2", asks(question({ prompt: "Its name?", choices: [] })))]), {
+      question: "1. Which database?\n- Postgres: relational\n- SQLite\n\n2. Which extras? (more than one may be chosen)\n- Postgres: relational\n- SQLite\n\n3. Its name?",
+      options: [],
+    });
+    const plan = askedAgain([ask("q1", { kind: "plan", title: "Ready to code?", plan: { name: "Add auth", overview: "Sessions", text: "1. Sessions", todos: [{ text: "Write it", status: "pending" }] }, questions: [question()] })]);
+    assert.deepEqual([plan.question, plan.options.map((o) => o.label)], ["Add auth\n\nSessions\n\n1. Sessions\n\n- Write it", ["Accept the plan", "Reject the plan"]]);
+  });
+
+  test("through the app: a stop does not wait the drain out for it, the next start shows it, and the answer begins a turn that knows it was asked", async () => {
+    const root = mkdtempSync(join(tmpdir(), "filament-kept-ask-"));
+    const log = join(root, "prompts.jsonl");
+    const prompts = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
+    /** @type {Record<string, string>} */
+    let env = {};
+    const configure = (/** @type {any} */ cfg) => {
+      const fake = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp-agent.mjs");
+      cfg.upstreams = [{ id: "plain", name: "plain", type: "acp", acp: { command: NODE, args: [fake], env: { FAKE_ACP_LOG: log, FAKE_ACP_ALLOW_LOAD: "1", ...env }, cwdDefault: root, permissions: "allow-all", hints: false } }];
+      cfg.routes = [{ match: "plain/*", upstream: "plain", upstreamModel: "{1}", enabled: true }];
+      cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+      cfg.memory.autopilot = { enabled: false };
+    };
+    let shim = await startApp({ memory: true, keep: true, configure });
+    const dataDir = shim.dataDir;
+    const read = async (/** @type {string} */ id) => (await shim.api(`/api/sessions/${id}/transcript`)).json();
+    try {
+      const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "plain/fake-a", preset: "plain" } })).json()).id);
+      const say = (/** @type {string} */ content) => shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content, stream: false } });
+      const asking = say("~elicit").catch(() => null);
+      const run = await until(() => shim.app.runs.runningIn(id).find((r) => shim.app.runs.waitingAsks(r.id).length), "the question");
+      assert.ok(run);
+      const at = Date.now();
+      await shim.stop();
+      await asking;
+      assert.ok(Date.now() - at < 15_000, "sooner than the 20 s a turn at work is given");
+
+      env = { FAKE_ACP_FAIL_KIND: "overloaded" };
+      shim = await startApp({ memory: true, keep: true, dataDir, configure });
+      assert.deepEqual(await shim.app.resumedAtStart, [], "nothing goes on by itself");
+      const tr = await read(id);
+      assert.deepEqual([tr.paused.kind, tr.paused.requestId, tr.paused.question, tr.paused.options.map((/** @type {any} */ o) => o.label)], ["ask", run.id, "Which database?", ["Postgres", "SQLite"]]);
+      assert.equal(tr.paused.cut, true, "any engine's next turn answers it");
+      assert.equal(openTurnWords(tr.turns[0]), "Filament stopped while this turn waited for your answer");
+      const status = async () => (await (await shim.api("/api/runs?limit=50")).json()).runs.find((/** @type {any} */ r) => r.id === run.id);
+      assert.deepEqual([(await status()).status, (await status()).meta.chain], ["paused", id], "Now lists its chat as waiting");
+      const { asks: listed } = await (await shim.api(`/api/sessions/${id}/asks`)).json();
+      assert.deepEqual(listed.map((/** @type {any} */ x) => [x.kind, x.question]), [["question", "Which database?"]]);
+
+      // (fails before: yes — an answer that reached no agent took the question with it)
+      const { config } = await (await shim.api("/api/state")).json();
+      const routed = async (/** @type {any[]} */ routes) => assert.equal((await shim.api("/api/config", { method: "PUT", body: { ...config, routes } })).status, 200);
+      await routed([]);
+      assert.equal((await say("SQLite")).status, 404);
+      assert.equal((await read(id)).paused?.question, "Which database?", "refused before it went anywhere");
+      await routed(config.routes);
+      assert.ok((await say("SQLite")).status >= 400);
+      await until(async () => (await read(id)).paused?.question === "Which database?", "its question to wait again: the agent failed before it read the answer");
+      await shim.stop();
+      env = {};
+      shim = await startApp({ memory: true, keep: true, dataDir, configure });
+      await shim.app.resumedAtStart;
+      assert.equal((await status()).status, "paused", "and through the next restart");
+      const resumed = await shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { by: "resume", stream: false } });
+      assert.deepEqual([resumed.status, (await resumed.json()).byFilament], [409, "asking"], "no turn of Filament's own is the answer");
+      const turns = (await read(id)).turns.length;
+
+      const before = prompts().length;
+      const answer = await say("SQLite");
+      assert.equal(answer.status, 200, await answer.clone().text());
+      const heard = prompts().slice(before).join("\n");
+      assert.match(heard, /Filament stopped while you waited for the person's answer[\s\S]*Which database\?[\s\S]*SQLite/);
+      const after = await read(id);
+      assert.deepEqual([after.paused, after.turns.length, after.turns.at(-1).open], [null, turns, false], "the same message again is the failed turn's own");
+      assert.notEqual((await status()).status, "paused");
+
+      // (fails before: yes — the question went with its turn, and the agent was told of it with whatever came next)
+      const rewound = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "plain/fake-a", preset: "plain" } })).json()).id);
+      const post = (/** @type {string} */ path, /** @type {any} */ body = {}) => shim.api(`/api/sessions/${rewound}/${path}`, { method: "POST", body });
+      const asked = post("turns", { content: "~elicit", stream: false }).catch(() => null);
+      await until(() => shim.app.runs.runningIn(rewound).some((r) => shim.app.runs.waitingAsks(r.id).length), "the second question");
+      const stop = shim.app.stop();
+      assert.equal(shim.app.stop(), stop, "asked twice, it is one stop");
+      await shim.stop();
+      await asked;
+      shim = await startApp({ memory: true, keep: true, dataDir, configure });
+      await shim.app.resumedAtStart;
+      const waits = async () => [!!(await read(rewound)).paused, (await (await shim.api("/api/runs?limit=1")).json()).runs.map((/** @type {any} */ r) => [r.meta?.chain, r.status])];
+      assert.deepEqual(await waits(), [true, [[rewound, "paused"]]]);
+      assert.equal((await post("rewind", { turn: 1, what: "conversation" })).status, 200);
+      const [paused, [listed0]] = /** @type {any} */ (await waits());
+      assert.deepEqual([paused, listed0?.[1] === "paused"], [false, false]);
+      assert.equal((await post("rewind/undo")).status, 200);
+      assert.deepEqual(await waits(), [true, [[rewound, "paused"]]], "Undo brings it back, waiting as it did");
+      assert.equal((await post("rewind", { turn: 1, what: "conversation" })).status, 200);
+      const from = prompts().length;
+      assert.equal((await post("turns", { content: "hello", stream: false })).status, 200);
+      assert.doesNotMatch(prompts().slice(from).join("\n"), /while you waited for the person's answer/);
+    } finally {
+      await shim.stop();
+      await removeDirs(dataDir, root);
+    }
   });
 });
 

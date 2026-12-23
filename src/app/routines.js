@@ -240,6 +240,11 @@ export function createRoutines({ spaces, sessions, mark, markTurn = () => {}, po
     return Math.max(t, waitOf(key, r)?.until ?? 0, r.wakes === "you" ? 0 : (wakesFreeAt(r.woke, t) ?? 0));
   };
 
+  /** The soonest time of every routine on, and of every watcher whose events wait; null where none is. */
+  const soonest = () => {
+    const times = spaces.routinesAll().flatMap(({ project, r }) => wakeAt(project, r) ?? nextOf(r) ?? []);
+    return times.length ? Math.min(...times) : null;
+  };
   /** The timer set to the soonest time of every routine on, and of every watcher whose events wait; none where none is. */
   function arm() {
     if (timer) clearTimeout(timer);
@@ -250,14 +255,10 @@ export function createRoutines({ spaces, sessions, mark, markTurn = () => {}, po
     } catch (/** @type {any} */ e) {
       log("warn", `routines: the watchers' sources could not follow them (${e?.message || e})`);
     }
-    let soon = Infinity;
-    for (const { project, r } of spaces.routinesAll()) {
-      // A watcher gone off, paused or removed is held back no more: back on, it looks at once.
-      if (r.state !== "on" || r.paused) parked.delete(`${project}|${r.id}`);
-      const n = wakeAt(project, r) ?? nextOf(r);
-      if (n != null && n < soon) soon = n;
-    }
-    if (!Number.isFinite(soon)) return;
+    // A watcher gone off, paused or removed is held back no more: back on, it looks at once.
+    for (const { project, r } of spaces.routinesAll()) if (r.state !== "on" || r.paused) parked.delete(`${project}|${r.id}`);
+    const soon = soonest();
+    if (soon == null) return;
     timer = setTimeout(() => {
       timer = null;
       void tick().catch((/** @type {any} */ e) => log("warn", `routines: a look at the times failed (${e?.message || e})`));
@@ -743,6 +744,10 @@ export function createRoutines({ spaces, sessions, mark, markTurn = () => {}, po
       if (timer) clearTimeout(timer);
       timer = null;
     },
+    /** The routines whose run is being made: its chat, its folder and what woke it are read, and no turn of it runs yet. */
+    beginning: () => starting.size,
+    /** When the next of them runs by itself, or a watcher with events waiting looks again; null where none will. */
+    nextAt: () => (started ? soonest() : null),
     /** The timer set again: a routine switched on, paused, resumed, removed, put back; Pause all switched. */
     arm,
     /** The times looked at now, as the timer does (the tests'). */

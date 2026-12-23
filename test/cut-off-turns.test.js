@@ -70,6 +70,13 @@ test("the page says a restart cut the turn off; an open turn it can't account fo
   assert.match(timeline, /if \(turn\.status === "open" && !c\.live\) v\.shim = h\("div", \{ class: "turn-open-note" \}, openTurnWords\(turn, \{ kept: !!c\.pastTeam \}\)\);/);
 });
 
+// (fails before: yes — a stop ends a coding agent's process, and its turn's "agent process exited" stood as a failure)
+test("a turn a stop cut off is no failed turn, whatever error the stop left on it", () => {
+  const row = (/** @type {Record<string, any>} */ o) => ({ n: 2, turnId: 2, requestIds: [], user: user("turn 2"), work: [], final: null, open: true, facts: { error: "agent process exited (code 1)" }, ...o });
+  const [cut, failed] = transcriptTurns({ turns: [row({ cutOff: true }), row({ n: 3 })] });
+  assert.deepEqual([cut.status, cut.error, failed.status, failed.error], ["open", undefined, "error", "agent process exited (code 1)"]);
+});
+
 // (fails before: yes — HarnessV4_Tasks U1: the line said only that the turn was cut. That the next start kept its work
 // from its run's log (A2), and that the agent has it with the next message, was said nowhere on the page)
 test("the cut-off line says what was kept of the turn — its rounds and calls, from its run's log; a log that held none, and a turn with no mark, say no more than is known", () => {

@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS withheld (anchor TEXT PRIMARY KEY, entry TEXT, create
 CREATE VIRTUAL TABLE IF NOT EXISTS fts_text USING fts5(chain_id UNINDEXED, turn_id UNINDEXED, role UNINDEXED, text);
 CREATE VIRTUAL TABLE IF NOT EXISTS fts_tri USING fts5(chain_id UNINDEXED, turn_id UNINDEXED, role UNINDEXED, text, tokenize='trigram');
 CREATE INDEX IF NOT EXISTS chains_project ON chains (project_id, last_at);
+CREATE INDEX IF NOT EXISTS chains_paused ON chains (id) WHERE (CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.paused.kind') END) IS NOT NULL;
 CREATE INDEX IF NOT EXISTS turns_chain ON turns (chain_id, n);
 CREATE INDEX IF NOT EXISTS items_project ON items (project_id, status);
 CREATE INDEX IF NOT EXISTS injections_request ON injections (request_id);
@@ -3975,6 +3976,12 @@ export class Archive {
   /** @returns {string[]} */
   pausedCards() {
     return this.#q(`SELECT id FROM chains WHERE ${jsonAt("meta_json", "paused.kind")} = 'permission'`)
+      .all()
+      .map((r) => String(r.id));
+  }
+  /** The chats whose turn paused on a question or a permission, its time out or not. @returns {string[]} */
+  pausedChats() {
+    return this.#q(`SELECT id FROM chains WHERE ${jsonAt("meta_json", "paused.kind")} IS NOT NULL`)
       .all()
       .map((r) => String(r.id));
   }

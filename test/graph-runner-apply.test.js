@@ -411,6 +411,20 @@ test("a merge's end the session's record never takes is told as it came after th
   assert.equal(r.told.filter((d) => d.task === "t1").length, 2, "its ready end and its verdict");
 });
 
+test("a merge's end that waits to be kept again is under way still", async () => {
+  const r = rig({ mergeRetryMs: 60_000 });
+  ok(r.runner.apply("c1", { ...ADD, tasks: [ADD.tasks[0]] }));
+  r.runner.attach("c1", TURN);
+  r.runner.ended({ chainId: "c1", task: END("t1", "sa-1", FIX) });
+  ok(/** @type {any} */ (r.runner.applyAsked({ chainId: "c1", agentId: "sa-1" })));
+  r.state.refuseKeeps = 1;
+  r.merges[0].done({ ok: true, files: FIX, repo: "/p", check: { kind: "passed", runs: [], ruled: [] } });
+  await tick();
+  assert.deepEqual([r.task("t1").state, r.runner.atWork()], ["merging", [{ kind: "job", chat: "c1" }]]);
+  r.runner.shutdown();
+  assert.deepEqual(r.runner.atWork(), []);
+});
+
 // (fails before: yes — a restart that cut the agent's apply of a failed task left the task failed and "Merged as it
 // stood, on the agent's word", and a lead's merge of it after went in on the agent's word, standing whatever its check)
 test("a merge as it stood a restart cut goes in on nobody's word; the agent's apply of it after is on the agent's", () => {

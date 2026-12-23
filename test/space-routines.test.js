@@ -632,8 +632,12 @@ describe("the runner", () => {
     w.switchedOn();
     await w.routines.start();
     assert.equal(w.created.length, 0, "not yet its time");
+    assert.deepEqual([w.routines.nextAt(), w.routines.beginning()], [at(MON, 9), 0]);
     w.clock.at = at(MON, 9);
-    await w.routines.tick();
+    const looked = w.routines.tick();
+    assert.equal(w.routines.beginning(), 1, "its run is being made");
+    await looked;
+    assert.equal(w.routines.beginning(), 0);
     assert.deepEqual(w.created, [{ cwd: "/work/app", model: "agent/brain-model", title: "Morning brief · Mon 26 Oct", settings: { loop: { permissions: "read-only" } } }]);
     assert.deepEqual(w.marked, [["run1", { routine: { project: "p1", id: "r1", title: "Morning brief", at: at(MON, 9), by: "time" } }]]);
     assert.deepEqual(w.posted, [["run1", { by: "routine", content: [{ type: "text", text: runWords(w.r1(), { project: "app", when: "weekdays at 09:00", by: "time" }) }] }]]);

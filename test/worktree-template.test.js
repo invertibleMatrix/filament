@@ -168,12 +168,14 @@ describe("the copy", () => {
     assert.equal(copies.start("c1", { from: "/a", to: "/b-x", paths: [] }), null, "an empty list copies nothing (FOC-71)");
     const job = /** @type {any} */ (copies.start("c1", { from: "/a", to: "/b-x", paths: ["Library"] }));
     assert.equal(copies.running("c1"), job);
+    assert.deepEqual(copies.all(), [{ chat: "c1", since: 1000 }]);
     assert.deepEqual(job.progress, { done: 5, total: 10, files: 1, totalFiles: 2, entry: "Library" });
     assert.equal(metas.get("c1").copies[0].state, "running");
     assert.deepEqual(said[0].boundary, { type: "copied", id: job.id, at: 1000, afterTurn: 2, into: "b-x", paths: ["Library"], state: "running", result: null, ms: null });
     open.open();
     await job.done;
     assert.equal(copies.running("c1"), null);
+    assert.deepEqual(copies.all(), []);
     assert.equal(metas.get("c1").copies.length, 1, "one record per copy");
     assert.equal(said.at(-1).boundary.state, "done");
     assert.equal(said.at(-1).boundary.result.files, 2);
@@ -201,6 +203,13 @@ describe("the copy", () => {
     assert.deepEqual([copies.running("a"), copies.running("b")], [null, b]);
     await copies.stopAll();
     assert.equal((await b.done).cut, COPY_CUT);
+  });
+
+  test("one that fails is over too", async () => {
+    const archive = { getChain: (/** @type {string} */ id) => ({ id, meta: {} }), mergeMeta: () => {}, newestTurnN: () => 0 };
+    const copies = createWorktreeCopies({ memory: { archive }, copy: () => Promise.reject(new Error("the disk went away")) });
+    await assert.rejects(/** @type {any} */ (copies.start("a", { from: "/r", to: "/r-a", paths: ["Library"] })).done, /the disk went away/);
+    assert.deepEqual([copies.running("a"), copies.all()], [null, []]);
   });
 });
 
@@ -273,6 +282,8 @@ describe("what a list can hold, and the app", { skip: !hasGit && "git is not on 
     const s = await r.json();
     const job = shim.app.copies.running(s.id);
     assert.ok(job, "the copy runs beside the new chat");
+    const stop = await shim.post("/api/shutdown", { unlessAtWork: true });
+    assert.deepEqual([stop.status, (await stop.json()).state.holds.map((/** @type {any} */ h) => [h.kind, h.chat])], [409, [["job", s.id]]]);
     const result = await job.done;
     const wt = s.worktree.folder;
     assert.equal(readFileSync(join(wt, ".env"), "utf8"), "KEY=1\n");

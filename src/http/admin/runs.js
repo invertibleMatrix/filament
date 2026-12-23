@@ -76,7 +76,14 @@ export function firstOf(answer, n) {
  * @returns {import("../router.js").RouteRow[]}
  */
 export function runRoutes(a) {
-  const { runs, sseClients, sessionWriters = null, liveWords = null, bridge = null, config = null, subagents = null, memory = null, sessions = null, letters = null, afterStop = () => {} } = a;
+  const { runs, sseClients, sessionWriters = null, liveWords = null, bridge = null, config = null, subagents = null, memory = null, sessions = null, letters = null, afterStop = () => {}, isDraining = () => false } = a;
+  /** An answer refused while Filament stops, which keeps the question for the next start: taken now, it would reach an agent about to end. @param {any} r */
+  const stopping = (r) => {
+    if (!isDraining()) return false;
+    r.res.setHeader("retry-after", "5");
+    sendJson(r.res, 503, { error: "Filament is restarting; answer again in a few seconds", restarting: true });
+    return true;
+  };
   /**
    * The developer's waiting message changed or taken back (HarnessV4_Tasks C34). @param {any} r @param {boolean} edit
    */
@@ -124,12 +131,19 @@ export function runRoutes(a) {
       "/runs",
       (r) => {
         const q = r.url.searchParams;
-        return sendJson(r.res, 200, {
-          runs: runs.listRuns({
-            limit: Math.min(500, Math.max(1, Number(q.get("limit")) || 50)),
-            kind: (q.get("kind") || "").trim() || null,
-          }),
-        });
+        const limit = Math.min(500, Math.max(1, Number(q.get("limit")) || 50));
+        const kind = (q.get("kind") || "").trim() || null;
+        // The turns that wait for the person come first, however many ran since: one from before Filament started is on the
+        // disk's list as a run that ended, its log maybe past its retention, or without its start.
+        const waiting = (memory?.archive ? sessions?.waitingRuns?.() || [] : [])
+          .filter((w) => !kind || w.kind === kind)
+          .slice(0, limit)
+          .map(({ chat, run, kind, at }) => {
+            const got = runs.getRun(run);
+            return { id: run, title: null, parentId: null, startedAt: at, endedAt: at, summary: null, events: 0, firstAvailable: 0, persisted: false, ...got, kind, meta: { ...got?.meta, chain: chat }, status: "paused" };
+          });
+        const asks = new Set(waiting.map((run) => run.id));
+        return sendJson(r.res, 200, { runs: [...waiting, ...runs.listRuns({ limit, kind }).filter((run) => !asks.has(run.id))].slice(0, limit) });
       },
     ],
     [
@@ -372,6 +386,7 @@ export function runRoutes(a) {
         const chain = runs.getRun(id)?.meta?.chain;
         const why = chain ? sessionWriters?.refusal(String(chain), tabOf(r.req), { take: takeOf(r.req) }) || null : null;
         if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
+        if (stopping(r)) return;
         const out = runs.answer(id, String(b?.ask || ""), { outcome: b?.outcome, answers: b?.answers, reason: b?.reason });
         if (out.ok) return sendJson(r.res, 200, { ok: true });
         return sendJson(r.res, out.gone || out.busy ? 409 : 400, { error: out.error });
@@ -390,6 +405,7 @@ export function runRoutes(a) {
         const chain = runs.getRun(id)?.meta?.chain;
         const why = chain ? sessionWriters?.refusal(String(chain), tabOf(r.req), { take: takeOf(r.req) }) || null : null;
         if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
+        if (stopping(r)) return;
         const out = await runs.keep(id, decodeURIComponent(r.params.ask), b?.value);
         if (!out.ok) return sendJson(r.res, out.gone || out.busy ? 409 : 400, { error: out.error });
         return sendJson(r.res, 200, out.kept ? { kept: true, works: out.works, said: out.said } : { kept: false, said: out.said });

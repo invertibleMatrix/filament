@@ -999,7 +999,7 @@ function steerAnswer(text) {
 function pointerWords(turn, coder) {
   if (!turn.paused && !turn.waiting?.length) return "";
   const asks = turn.paused ? [] : turn.waiting;
-  return asks.length ? askWaitWords(asks) : coder ? `${loopWaitWords(turn.paused)}, below` : waitWords(turn.paused);
+  return asks.length ? askWaitWords(asks) : coder && !turn.paused.cut ? `${loopWaitWords(turn.paused)}, below` : waitWords(turn.paused);
 }
 
 /**

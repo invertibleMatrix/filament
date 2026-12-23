@@ -24,7 +24,7 @@ export const COPY_CUT = "Filament stopped while it copied";
  * @property {"running" | "done"} state
  * @property {CopyResult | null} result
  * @property {number | null} ms
- * @typedef {{ id: string, chainId: string, progress: CopyProgress | null, done: Promise<CopyResult>,
+ * @typedef {{ id: string, chainId: string, since: number, progress: CopyProgress | null, done: Promise<CopyResult>,
  *   on: (fn: (p: CopyProgress) => void) => () => void }} CopyJob
  */
 
@@ -85,6 +85,7 @@ export function createWorktreeCopies({ memory, log = () => {}, publish = null, n
     const job = {
       id,
       chainId,
+      since: rec.at,
       progress: null,
       done: /** @type {any} */ (null),
       on: (fn) => {
@@ -98,15 +99,17 @@ export function createWorktreeCopies({ memory, log = () => {}, publish = null, n
     };
     const own = new AbortController();
     cuts.set(job, own);
-    job.done = copy({ from, to, paths, onProgress, signal: AbortSignal.any([stopping.signal, own.signal]) }).then((result) => {
+    const over = () => {
       cuts.delete(job);
+      if (jobs.get(chainId) === job) jobs.delete(chainId);
+    };
+    job.done = copy({ from, to, paths, onProgress, signal: AbortSignal.any([stopping.signal, own.signal]) }).then((result) => {
       const ms = now() - rec.at;
       keep(chainId, { ...rec, state: "done", result, ms });
-      if (jobs.get(chainId) === job) jobs.delete(chainId);
       const said = `${result.files} files, ${result.bytes} bytes in ${ms} ms${result.failed.length ? `; ${result.failed.length + result.failedMore} not copied` : ""}${result.cut ? `; cut: ${result.cut}` : ""}`;
       log(result.failed.length || result.cut ? "warn" : "info", `worktree copy: ${paths.join(", ")} into ${to} for chat ${chainId}: ${said}`);
       return result;
-    });
+    }).finally(over);
     jobs.set(chainId, job);
     log("info", `worktree copy: ${paths.join(", ")} from ${from} into ${to} for chat ${chainId}`);
     return job;
@@ -114,6 +117,8 @@ export function createWorktreeCopies({ memory, log = () => {}, publish = null, n
 
   return {
     start,
+    /** Every copy running now, by its chat and since when. */
+    all: () => [...jobs.values()].map((j) => ({ chat: j.chainId, since: j.since })),
     /** The copy running for a chat now, or null. @param {string} chainId */
     running: (chainId) => jobs.get(String(chainId)) || null,
     /**

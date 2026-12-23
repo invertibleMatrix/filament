@@ -760,7 +760,8 @@ export function transcriptTurns(transcript, was = null) {
     const requestId = ids[ids.length - 1] || null;
     const answer = askedIn(list[i + 1]);
     const asked = waiting && ids.includes(waiting.requestId) ? [waiting.reply] : answer ? [{ role: "assistant", content: contentOf(answer).filter(isWords) }] : [];
-    const failed = !!t.open && !!t.facts?.error;
+    // What a stop cut off ended in the stop's own way (its agent's process gone), which is no failure of the turn's.
+    const failed = !!t.open && !t.cutOff && !!t.facts?.error;
     const saidThen = failed && !t.final && t.failed?.text ? { role: "assistant", content: [{ type: "text", text: String(t.failed.text) }] } : null;
     const final = t.final || saidThen;
     // The transcript holds each turn's work back: it says how many messages the work has (`workCount`) and how it

@@ -334,6 +334,7 @@ test("while a command task runs its progress is kept, at most every two seconds,
   r.runner.apply("c1", { action: "add", goal: "Mutants", tasks: [MUT, FIXER] });
   const owes = r.runner.owes("c1");
   assert.ok(owes, "the turn owes the running command task");
+  assert.deepEqual(r.runner.atWork(), [{ kind: "job", chat: "c1" }]);
   const { o } = r.calls[0];
   o.progress(RUN("m01", 0));
   assert.deepEqual(r.graph("c1").tasks[0].progress, { ran: 0, passed: 0, of: 3, lanes: 2 }, "not two seconds yet");

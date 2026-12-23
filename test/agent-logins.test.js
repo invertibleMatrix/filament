@@ -389,6 +389,8 @@ describe("more than one account through the app: added, signed in each agent's w
     assert.equal((await row("claude-wait")).signingIn.terminal, r.signIn.terminal);
     const t = ran.at(-1);
     await until(() => t?.out.includes("Open the page"), "the waiting program to start");
+    const held = await shim.api("/api/shutdown", { method: "POST", body: { unlessAtWork: true } });
+    assert.deepEqual([held.status, (await held.json()).note], [409, "not stopped: 1 sign-in waits for the person"]);
     const stop = await call("POST", "/claude-wait/sign-in/cancel");
     assert.deepEqual([stop.status, stop.stopped, stop.agent.signingIn, stop.agent.lastSignIn.outcome, stop.agent.lastSignIn.error], [200, true, null, "cancelled", null]);
     await until(() => t?.child.exitCode !== null || t?.child.signalCode !== null, "its program to stop");

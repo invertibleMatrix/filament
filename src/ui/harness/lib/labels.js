@@ -1617,8 +1617,8 @@ export function foldHeader(turn, folded) {
  * a reload: its kind and words, the tool that asks, a question's choices (TL-D11), the always-allow waiting for a
  * call's shape (HarnessV3-Views V3) or what the chat's own would keep (d-allow), a command whole with the reason it asks (V6-9), the
  * files a change makes, each as its diff (HarnessV3-ACP, AC3's drive D5), and a review rule with its second look
- * (HarnessV4_Space_Plan SG-D13), and the call a permission waits on, which a press on its card names — nothing else of
- * either.
+ * (HarnessV4_Space_Plan SG-D13), and the call a permission waits on, which a press on its card names; and whether it is
+ * a coding agent's question a stop left open (`cut`), which any engine's next turn answers — nothing else of either.
  * @param {any} p
  */
 export function pauseOf(p) {
@@ -1635,6 +1635,7 @@ export function pauseOf(p) {
     ...(Array.isArray(p.changes) && p.changes.length ? { changes: p.changes } : {}),
     ...(p.changesLeft ? { changesLeft: p.changesLeft } : {}),
     ...(p.review ? { review: String(p.review), look: p.look || null } : {}),
+    ...(p.cut ? { cut: true } : {}),
   };
 }
 
@@ -2245,6 +2246,10 @@ const HELD_YOURS = new Map([
   ["its project is archived", "this chat's project is archived"],
 ]);
 
+/** The mark of a cut turn whose coding agent waited on its question (sessions/resume-cut.js `ASK_WAITS`), and what the page says there. */
+const ASK_HELD = "its question still waits for the person's answer";
+const ASK_HELD_WORDS = "Filament stopped while this turn waited for your answer";
+
 /** Why a team's own chat of an older Filament went on with no cut turn, whatever its mark says: it is kept to read. */
 const KEPT_WORDS = "this chat is kept to read: Teams became orchestrators, which lead in the chat they work for";
 
@@ -2268,6 +2273,7 @@ export function openTurnWords(turn, { kept = false } = {}) {
   const r = turn.cut.resume;
   const went = r === "going" ? ", and Filament went on with it below" : "";
   const said = r && typeof r === "object" ? String(r.refused || r.held || "") : "";
+  if (said === ASK_HELD) return ASK_HELD_WORDS;
   const why = kept ? KEPT_WORDS : HELD_YOURS.get(said) || said;
   const not = why ? `. Filament did not go on by itself: ${why}${kept ? "" : ". Send a message to go on"}` : "";
   const rounds = Number(turn.cut.rounds) || 0, tools = Number(turn.cut.tools) || 0;

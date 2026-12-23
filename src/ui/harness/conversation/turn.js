@@ -99,7 +99,7 @@ export function markNamed(root, turn) {
  * goal's drive halted (`goalHalt`, core/goal-drive.js `haltLine`), as word of why your goal halted. Of the shells' items,
  * a watch's lines (`shellWatch`), the agent's come-back note (`shellWake`), Filament's check-in on a command that runs
  * on with its agent idle (`shellIdle`, sessions/idle-wake.js) and word of your Cancel of a come-back (`shellCancel`,
- * the Designer's of 10-27) are no command's end, nor is a message a restart kept from it (`shellNote`), and said so. `deliveredCounts` counts each; this says them.
+ * the Designer's of 10-27) are no command's end, nor is what a restart kept for it — a message it had not read, the question it waited on — (`shellNote`), and said so. `deliveredCounts` counts each; this says them.
  * @param {DeliveredTurn} turn
  */
 export function deliveredWords(turn) {
@@ -116,7 +116,7 @@ export function deliveredWords(turn) {
     wake ? "the agent's come-back note" : "",
     idle ? "Filament's check-in on a running command" : "",
     cancelled ? "word of the come-back you cancelled" : "",
-    notes ? (notes === 1 ? "the message it had not read" : `the ${notes} messages it had not read`) : "",
+    notes ? "word of what the restart cut off" : "",
   ].filter(Boolean);
   return said.length ? `with ${said.join(" and ")}` : "";
 }

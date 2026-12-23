@@ -6757,6 +6757,10 @@ but its screenshots are files in the temp folder, outside the project, which the
   Filament's own agent loop still running after that is cut, and what it was running ends with it: a command it ran
   in your project's folder does not outlive Filament, nor hold the folder after it. The turn reads failed, *Filament
   stopped while this turn ran*, with everything it did kept, and Filament goes on with it after the restart the same way.
+  A turn that only waits for your answer holds the stop up no more, and Filament does not go on with it by itself: a
+  question of Filament's agent and a coding agent's question or plan are there again after the restart, the chat under
+  *Needs you*, and your answer goes to the agent with its next turn. A coding agent's permission to run something is not
+  kept: Filament goes on with that turn, and the agent asks again.
 - **What a chat was owed comes after a restart too.** Each chat keeps what waits for its agent while no turn runs —
   a background command's end, the lines a watch caught, another agent's report, a letter — and what will wake it: the
   time it set to come back, Filament's check-in on its idle agent, a driving goal's next round. As Filament starts
@@ -8296,8 +8300,32 @@ give each visitor you do not know a machine of their own, or an agent whose card
 | `POST /embed/v1/chats/<id>/messages` | `{ id, text }` (or `content` blocks) sends a message as the visitor's; into the running turn where one runs, else as the next turn, as it is where that turn ends without reading it. The same `id` again, among the chat's last 200, is taken once. A 409 took nothing: send it again. |
 | `POST /embed/v1/chats/<id>/stop` · `DELETE /embed/v1/chats/<id>` | Stops its turn · deletes it. |
 | `POST /embed/v1/visitors/leave` | `{ visitor }` ends every visit of theirs. |
+| `GET /embed/v1/state` | What Filament is at, for the whole machine: below. |
+| `POST /embed/v1/stop` | `{ waiting?, commands? }` stops Filament where nothing works. |
 
 `GET /embed/health` answers `{ ok, ready }` to anyone.
+
+**A machine that sleeps while nobody uses it.** Your server decides when; `GET /embed/v1/state` tells it what it needs:
+
+```json
+{ "state": "waiting", "since": 1798001327595, "words": "1 question waits for the person",
+  "holds": [], "waits": [{ "kind": "question", "chat": "hepb1sb6", "since": 1798001320000 }],
+  "next": { "kind": "come-back", "chat": "hepb1sb6", "at": 1798008000000 } }
+```
+
+- `state` is `running` while anything works (`holds`: a turn, one about to begin, a sub-agent, a background command, a
+  workflow, a copy or an install of Filament's own and the like), `waiting` where all that is left waits for a person
+  (`waits`), else `idle`. `since`: how long that has been so. A chat that is no visitor's is counted, never named.
+- `next` is what Filament would do by itself first: a time an agent asked to be woken at, a routine's, its answer to a card
+  nobody answers. Start the machine again by then.
+- `POST /embed/v1/stop` is decided and done in one step, so no turn that just began is cut: it stops Filament, or answers
+  409 with the same state and why. A question that waits, and a background command (a dev server may run for ever), each
+  hold it back unless you let them go with `"waiting": true` or `"commands": true`.
+- **A question outlives the stop.** The next start shows it again, a coding agent's too, and what a visitor is asked waits
+  14 days. A permission or a plan a coding agent asks for is asked anew: its turn goes on as Filament starts. A sub-agent
+  that waits is ended by the stop, and the agent it works for hears so.
+- Keep the runs' events on disk (`observability.runEvents.persist`, on unless you turned it off): a message sent while a
+  turn runs is known to be unread from them, should the machine stop first.
 
 ### Envelopes: other agents' results while your agent works
 

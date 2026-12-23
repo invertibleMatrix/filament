@@ -7,8 +7,10 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runRoutes } from "../src/http/admin/runs.js";
 import { systemRoutes } from "../src/http/admin/system.js";
 import { runHand } from "../src/adapters/tools/hands.js";
+import { runningState } from "../src/core/running-state.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { gate, removeDirs, until } from "./helpers/wait.js";
 
@@ -18,9 +20,9 @@ const task = (kind) => ({ id: `t-${kind}`, kind, description: kind, background: 
 /**
  * The stop route over a context where nothing else runs.
  * @param {{ live?: any[], holders?: any[], compactions?: any[], running?: number, tasks?: any[], commands?: number,
- *   titles?: Record<string, string | null>, previews?: Record<string, string> }} now
+ *   titles?: Record<string, string | null>, previews?: Record<string, string>, work?: { holds?: any[], waits?: any[] } }} now
  */
-const shutdownRoute = ({ live = [], holders = [], compactions = [], running = 0, tasks = [], commands = 0, titles = {}, previews = {} }) => {
+const shutdownRoute = ({ live = [], holders = [], compactions = [], running = 0, tasks = [], commands = 0, titles = {}, previews = {}, work = {} }) => {
   const stops = { drained: 0, exited: 0 };
   /** @type {Record<string, string | null>} */
   const named = titles;
@@ -36,6 +38,7 @@ const shutdownRoute = ({ live = [], holders = [], compactions = [], running = 0,
     subagents: { running: () => running },
     agentTasksNow: () => tasks,
     commandsNow: () => commands,
+    workNow: () => runningState({ holds: work.holds || [], waits: work.waits || [], timers: [], lastWork: 0 }),
     log: () => {},
     ops: { record: () => {} },
     drain: () => (stops.drained += 1),
@@ -89,6 +92,39 @@ test("a paired update waits for background commands after a turn ends, including
   }
 });
 
+test("a stop unless at work is held by all that works or waits, but by what its caller lets go", async () => {
+  const command = { kind: "command", chat: "c1", since: 1 };
+  const question = { kind: "question", chat: "c1", since: 2 };
+  const both = shutdownRoute({ work: { holds: [command], waits: [question] } });
+  for (const [ask, note] of /** @type {[Record<string, boolean>, RegExp][]} */ ([[{}, /1 background command.*1 question/], [{ waiting: true }, /1 background command/], [{ commands: true }, /1 question/], [{ waiting: true, commands: false }, /1 background command/]])) {
+    const r = await both.ask({ unlessAtWork: true, ...ask });
+    assert.equal(r.status, 409, JSON.stringify(ask));
+    assert.match(r.body.note, note);
+  }
+  assert.deepEqual(both.stops, { drained: 0, exited: 0 }, "Filament goes on");
+  assert.equal((await both.ask({ unlessAtWork: true, waiting: true, commands: true })).status, 200);
+  await until(() => both.stops.exited === 1, "the stop to run");
+
+  const turn = shutdownRoute({ work: { holds: [{ kind: "turn", chat: "c1", since: 1 }] } });
+  assert.equal((await turn.ask({ unlessAtWork: true, waiting: true, commands: true })).status, 409, "nothing lets a turn go");
+  assert.equal((await shutdownRoute({}).ask({ unlessAtWork: true })).status, 200);
+});
+
+// (fails before: yes — an answer taken while Filament stopped reached an agent about to end, and the next start asked again)
+test("an answer sent as Filament stops is refused, to be given again after the start", async () => {
+  /** @type {any[]} */
+  const taken = [];
+  const row = (/** @type {boolean} */ draining) => runRoutes({ runs: { getRun: () => null, answer: (/** @type {any[]} */ ...x) => (taken.push(x), { ok: true }) }, sseClients: new Set(), isDraining: () => draining }).find(([method, path]) => method === "POST" && path === "/runs/:id/answer");
+  const ask = async (/** @type {boolean} */ draining) => {
+    const res = { status: 0, text: "", writableEnded: false, destroyed: false, setHeader() {}, writeHead(/** @type {number} */ s) { this.status = s; }, end(/** @type {string} */ t) { this.text = t; } };
+    await /** @type {any} */ (row(draining))[2]({ req: { headers: {} }, params: { id: "r1" }, json: async () => ({ ask: "q1", outcome: "answered" }), res });
+    return { status: res.status, body: JSON.parse(res.text) };
+  };
+  const no = await ask(true);
+  assert.deepEqual([no.status, no.body.restarting, taken.length], [503, true, 0]);
+  assert.deepEqual([(await ask(false)).status, taken.length], [200, 1]);
+});
+
 // (fails before: yes — the refusal counted the turns and named no chat: the harness's Restart could not say which to
 // wait for, HarnessV4_Settings_Plan HC-65)
 test("an idle-only stop held by turns names their chats as the sidebar does, and a key with no chat not at all", async () => {
@@ -138,6 +174,8 @@ test("a real Filament reads its running sub-agents and its coding agents' tasks 
     const paired = await stop(true);
     assert.equal(paired.status, 409);
     assert.match(paired.body.note, /1 background command running/);
+    const site = await shim.api("/api/shutdown", { method: "POST", body: { unlessAtWork: true } });
+    assert.deepEqual([site.status, (await site.json()).note], [409, "not stopped: 1 background command at work"], "one of no chat's");
     await runHand("bash_kill", { id: shell }, { root: folder });
     // Claude's background agent, as its bridge reports it, after the turn that started it ended.
     const acp = /** @type {any} */ (shim.app).acp;

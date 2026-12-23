@@ -6,7 +6,7 @@
 // waiting. An answer that lands while no call waits on it reaches the agent as a note of
 // Filament's into its turn (`tell`), never dropped. One card waits at a time in a chat, for as long as its asker does:
 // the turn that asked it ends its wait (a stop, its run's end), and the asker's answer then lets it go.
-import { filamentAskSaid, fromFilamentAsk, keepOn } from "../../adapters/agents/asks.js";
+import { filamentAskSaid, fromFilamentAsk, heldBy, keepOn } from "../../adapters/agents/asks.js";
 import { durationWords } from "../../core/text.js";
 import { ASK_OWN_TOOL, askOwnOf } from "./tools.js";
 
@@ -143,6 +143,7 @@ export function createHeldAsks({ now = Date.now, kind = SERVED_ASK } = {}) {
       const own = await (ctx.callOf?.(tool) ?? Promise.resolve(null)).catch(() => null);
       const form = own?.id ? { ...made.form, call: String(own.id) } : made.form;
       if (made.keep) keepOn(form, made.keep);
+      heldBy(form, () => held.waiters > 0);
       held.form = form;
       const ended = made.ended ?? null;
       /**

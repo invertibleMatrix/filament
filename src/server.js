@@ -146,7 +146,7 @@ import { resolveChainSettings, sessionMetaOf, withMetaBacking } from "./services
 import { sidecar } from "./adapters/sidecar/index.js";
 import { createAgentTools } from "./app/agent-tools.js";
 import { agentSkillFolders, skillsForAgent } from "./app/agent/skills.js";
-import { commandsOf, createBackgroundCommands, runningRecord, tellStoppedCommands } from "./app/agent/commands.js";
+import { allCommands, commandsOf, createBackgroundCommands, runningRecord, tellStoppedCommands } from "./app/agent/commands.js";
 import { FOLDER_PARTS, MORE_KEPT_MS, changesOf, createStillOpen, moreOf } from "./app/agent/still-open.js";
 import { createAgentTurns } from "./app/agent-inbox.js";
 import { createToolTails } from "./app/agent/tool-tail.js";
@@ -157,6 +157,7 @@ import { createResponsesFrontDoor } from "./http/responses.js";
 import { LENT_IN_FLIGHT, createFrontDoor, lanDoor, mainDoor } from "./http/front-door.js";
 import { createEmbedDoor, createEmbedListener } from "./http/embed-door.js";
 import { createSiteMessages } from "./app/site-messages.js";
+import { createWorkNow } from "./app/work-now.js";
 import { plainContent } from "./http/admin/embed.js";
 import { createHookDoor } from "./http/hooks.js";
 import { createAgentHookDoor } from "./http/agent-hooks.js";
@@ -177,7 +178,7 @@ import { createMcpListings } from "./services/mcp-listings.js";
 import { STORE_FILES } from "./services/store-files.js";
 import { createProviders } from "./app/providers.js";
 import { LEFT_OPEN, TURN_RUNS, keepCutTurns, tellUnreadNotes } from "./app/sessions/cut-turns.js";
-import { heldAtRestart, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop } from "./app/sessions/resume-cut.js";
+import { heldAtRestart, keepAsksAtStop, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop } from "./app/sessions/resume-cut.js";
 import { afterStop } from "./app/sessions/turn-stop.js";
 import { createModelCache } from "./app/models.js";
 import { memoryTarget, modelsThatAnswer } from "./app/readiness.js";
@@ -185,7 +186,7 @@ import { createFinish, createLeftSpend } from "./app/finish.js";
 import { flushWatcher, reapedWords, SHELLS_REAPED, watcherReports } from "./adapters/tools/shell.js";
 import { endsCarriedOut, keepEnding, KILL_MS } from "./adapters/tools/kill-tree.js";
 import { makeHelperSoon, procTreeReports } from "./adapters/tools/proc-tree.js";
-import { cancelComeBack, comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onShellWindow, onUntoldChange, onUntoldLost, runningShellCount, runningShells, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
+import { cancelComeBack, comeBackKept, comeBackOf, comeBacksNow, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onShellWindow, onUntoldChange, onUntoldLost, runningShellCount, runningShells, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
 import { SYSTEM_WAKE_CLOCK } from "./adapters/tools/wake-clock.js";
 import { WAKE_AGAIN_MS, createWaker } from "./app/sessions/wake.js";
 import { createIdleWaker } from "./app/sessions/idle-wake.js";
@@ -287,6 +288,10 @@ const pathKey = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() 
 export function createApp({ dataDir, overrides = {}, onShutdown = () => process.exit(0), autoInstall = false, supervisor = null, telemetry: sendsTelemetry = false } = /** @type {any} */ ({})) {
   // The version every call of Filament's own goes out under, said to core once (core/headers.js `ownUserAgent`).
   wireOwnVersion(VERSION);
+  /** The stop under way, once one was asked. @type {Promise<void> | null} */
+  let stopsNow = null;
+  /** Whether the start still goes on with what the last stop left: cut turns, wakes owed, cards, routines. */
+  let goingOn = true;
   let draining = false; // set by /api/shutdown and stop(): new model requests are refused while in-flight turns finish
   /** Where Filament listens since it started: a host or port saved since waits for a restart (HC-67). @type {{ host: string, port: number } | null} */
   let listening = null;
@@ -335,6 +340,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const sseClients = new Set(); // the open dashboard streams, so shutdown can end them
   /** Stops for other commands and the number each would interrupt. @type {Map<() => Promise<unknown>, () => number>} */
   const atStop = new Map();
+  const othersCommands = () => [...atStop.values()].reduce((n, count) => n + count(), 0);
   const log = (level, ...args) => {
     if (LEVELS[level] <= LEVELS[config.get().server.logLevel || "info"])
       console[level === "debug" ? "log" : level](
@@ -3173,7 +3179,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   /**
    * The note a stop leaves the next start (TG2-D85): the chats whose harness turn runs now, the turns memory's open kept
    * and did not send on (`keptAtStart`), and the chats of the last stop's note where memory's open has not read it — a
-   * stop during the open leaves the next start all of them. Called again, it adds what the open kept since.
+   * stop during the open leaves the next start all of them. Called again, it adds what the open kept since. What the
+   * running ones' coding agents wait on is kept on their chats, as it stands at each call.
    * @param {string[]} running
    */
   const noteAtStop = (running) => {
@@ -3184,6 +3191,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       for (const c of takeRunningAtStop(dataDir)?.chains || []) notedAtStop.add(c);
     }
     noteRunningAtStop(dataDir, [...notedAtStop]);
+    if (memory.archive) keepAsksAtStop(memory.archive, runs, running);
   };
   /** What the start sent the chats whose turn a restart cut off (TG2-D83): each chat's outcome once its reply's head is
    *  in; none before the server listens. */
@@ -4604,7 +4612,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     selfBase,
     onShutdown,
     onStop: (/** @type {() => Promise<unknown>} */ fn, count = () => 0) => void atStop.set(fn, count),
-    commandsNow: () => [...atStop.values()].reduce((n, count) => n + count(), runningShellCount()),
+    // What works and what waits (app/work-now.js), made below with the website's door.
+    workNow: () => workNow.look(),
+    commandsNow: () => othersCommands() + runningShellCount(),
   });
 
   // A copy idle a week goes once memory has opened, so the chats in it go with it (http/admin/sessions.js hears it),
@@ -4842,6 +4852,32 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const embedCall = (path, body) => loopbackPost(`${selfBase()}/api/${path}`, { headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const embedReady = () => opened && !draining && !!memory.archive;
   const siteMessages = createSiteMessages({ archive: () => memory.archive, sessions: () => deps.sessions, runs, events, call: embedCall, plain: plainContent, ready: embedReady, log });
+  const workNow = createWorkNow({
+    memory,
+    usage,
+    runs,
+    sessionTurns,
+    sessions,
+    subagents,
+    agentTasks,
+    commands: allCommands,
+    // Another machine's agents' commands, one of no chat's, and the person's terminals.
+    others: () => othersCommands() + runningShellCount() - allCommands().reduce((n, c) => n + c.commands.length, 0) + terminal.own().length,
+    flows,
+    graphs,
+    apps: dashboards,
+    routines: () => routines,
+    starts: () => [...(goingOn ? [{ chat: null, since: null }] : []), ...sessions.sendsNow(), ...[...waker.going(), ...goalWaker.going(), ...(handOn?.going() || [])].map((chat) => ({ chat, since: null }))],
+    jobs: () => [
+      ...copies.all(),
+      ...[...memory.jobs.values()].filter((j) => j.status === "running").map((j) => ({ chat: null, since: Date.parse(j.startedAt) })),
+      ...Array.from({ length: codingAgents.installsNow() + (agentUpdates?.now() || 0) }, () => ({ chat: null, since: null })),
+    ],
+    signIns: () => logins.signingIn(),
+    comeBacks: comeBacksNow,
+    wakesAgain: wakesWaiting,
+    events,
+  });
   const embedDoor = createEmbedDoor({
     settings: () => embedNow.settings,
     visits,
@@ -4851,17 +4887,23 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     sessions: () => deps.sessions,
     call: embedCall,
     messages: siteMessages,
+    work: workNow,
     port: selfPort,
     ready: embedReady,
     maxBytes: () => config.get().server.maxBodyBytes,
     log,
   });
   const embed = createEmbedListener({ door: embedDoor, requestMs, log });
+  const doorsWork = () => {
+    if (!embedNow.settings.enabled) return workNow.stop();
+    siteMessages.start();
+    workNow.start();
+  };
   config.onChange((c) => {
     embedNow = embedSettings(c.server);
     if (!listening) return;
     void embed.apply(embedNow);
-    if (embedNow.settings.enabled) siteMessages.start();
+    doorsWork();
   });
   config.onChange((c) => {
     if (!listening) return;
@@ -4932,7 +4974,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       // go on stay among the start's turns, which a stop's note holds (`noteAtStop`), until their resume is answered
       // other than by a stop's drain, or fails other than under a stop: one the drain refused, the stop cut, or not
       // answered yet, goes on at the next start. The others' marks say why they wait.
-      const plan = resumePlan({ archive: memory?.archive ?? null, kept: keptAtStart, on: config.get().sessions?.resumeAfterRestart !== false, notByItself: (chainId) => sessions.notByItself(chainId), flowGoesOn });
+      const plan = resumePlan({ archive: memory?.archive ?? null, runs, kept: keptAtStart, on: config.get().sessions?.resumeAfterRestart !== false, notByItself: (chainId) => sessions.notByItself(chainId), flowGoesOn });
       /** @param {(chainId: string) => boolean} out */
       const letGo = (out) => {
         for (let i = keptAtStart.length - 1; i >= 0; i--) if (out(keptAtStart[i].chainId)) keptAtStart.splice(i, 1);
@@ -4970,7 +5012,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         .then(() => sweepOwed());
       // The permission cards the chats' loops paused on are watched for their wait again, once the cut turns went on: one
       // whose wait went by while Filament was stopped is answered for the person now (core/card-wait.js).
-      void owedWokenAtStart
+      const cardsWatched = owedWokenAtStart
         .catch(() => [])
         .then(() => {
           if (draining) return;
@@ -4982,13 +5024,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       // work, not failed; the times missed while Filament was off are caught up.
       // A Space whose project is gone was paused as memory opened, before its watches were armed (A5).
       // Not once a stop was asked for meanwhile: its first step stopped them, and nothing begins them again.
-      void resumedAtStart
+      const routinesBegun = resumedAtStart
         .catch(() => [])
         .then(() => (draining ? undefined : routines?.start()))
         .catch((/** @type {any} */ e) => log("warn", `routines: could not start (${e?.message || e})`))
         // A watcher's guidance that waited through the restart goes on, once the cut turns did.
         .then(() => guidance?.start())
         .catch((/** @type {any} */ e) => log("warn", `guidance: could not start (${e?.message || e})`));
+      void Promise.all([cardsWatched, routinesBegun]).then(() => (goingOn = false));
       spaceMachines.start();
       // Only the process that owns the port installs memory's engine: one that could not listen never does.
       if (autoInstall) memory.armAutoInstall();
@@ -5153,7 +5196,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           afterListening(answering).then(
             async ({ memoryAt, ...now }) => {
               await Promise.all([lanUp, twinUp, embedUp]);
-              if (embedNow.settings.enabled) siteMessages.start();
+              doorsWork();
               resolve({
                 host: config.get().server.host,
                 port,
@@ -5174,8 +5217,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
     // Stop in order: refuse new model requests, let the turns in flight finish (agent turns take time; cap 20 s), then
     // close the agents and every connection. A chat flowing through Filament at that moment is cut only after the cap.
+    // Asked again while it stops, it is that same stop.
     /** @returns {Promise<void>} */
     stop({ drainMs = DRAIN_MS } = {}) {
+      if (stopsNow) return stopsNow;
       // The chats whose harness turn runs now, before the drain fails or cuts them: the next start goes on with them
       // (HarnessV3-TaskGraph-v2 TG2-D85), and with what memory's open has not sent on yet (`noteAtStop`).
       try {
@@ -5207,7 +5252,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       // one mid-call when the cap ran out used to die with the process, unannounced.
       subagents.shutdown();
       const t0 = Date.now();
-      return new Promise((resolve) => {
+      return (stopsNow = new Promise((resolve) => {
         // Async and awaited: the daily-usage stores write asynchronously now (a synchronous 6.7 MB write blocked the
         // event loop for ~18 ms every 1.5 s under load), so exiting without waiting could cut the last write and lose
         // usage data. Bounded by a race, because a hung filesystem must never stop the proxy from shutting down.
@@ -5370,6 +5415,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // The network's listener closes with what it holds open: a device's terminal, its stream.
           embedDoor.close();
           siteMessages.close();
+          workNow.stop();
           await Promise.race([Promise.all([lan.close(), artLan.close(), tailnet.close(), embed.close()]), new Promise((r) => setTimeout(r, 2000).unref())]);
           // Last, what Filament began ending and that still ends is waited for (kill-tree.js `endsCarriedOut`): an agent's
           // terminals, ended as it exited; a kill begun before the stop; the terminal pane's shells; a command a stream's
@@ -5391,12 +5437,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           }, 2000).unref();
         };
         const tick = () => {
-          if (usage.live().length === 0 || Date.now() - t0 > drainMs) {
+          // A turn that only waits for the person has nothing to finish: the drain is for the work beside it.
+          if (usage.live().every((/** @type {any} */ r) => runs.besideAsks(String(r.id))?.length === 0) || Date.now() - t0 > drainMs) {
             finish().catch(() => resolve());
           } else setTimeout(tick, 250);
         };
         tick();
-      });
+      }));
     },
   };
   return api;

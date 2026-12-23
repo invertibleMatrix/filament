@@ -696,6 +696,13 @@ export const keepOn = (form, keeper) => void KEEPERS.set(form, keeper);
 /** A card's keeper, or null for every card but a secret's. @param {AskForm} form @returns {SecretKeeper | null} */
 export const keeperOf = (form) => KEEPERS.get(form) ?? null;
 
+/** Whether the agent's call still holds on a card that may outlive it (app/agent/held-asks.js), by the card. @type {WeakMap<AskForm, () => boolean>} */
+const HELD = new WeakMap();
+/** Say how a card tells whether its agent's call still holds on it. @param {AskForm} form @param {() => boolean} held */
+export const heldBy = (form, held) => void HELD.set(form, held);
+/** Whether the agent's call holds on the card, as it stands at each call; null for a card its call always waits on. @param {AskForm} form */
+export const heldOf = (form) => HELD.get(form) ?? null;
+
 /**
  * What a form asks, in a few words: its title, else its first question, its plan's name or its link.
  * @param {AskForm} f

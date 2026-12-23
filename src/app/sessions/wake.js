@@ -365,6 +365,8 @@ export function createWaker({ post, due, attended, idle = () => {}, moved = () =
      * @param {string} session @param {{ held?: boolean }} [o]
      */
     coming: (session, { held = true } = {}) => waking.has(session) && (held || waitOf(session) == null),
+    /** The chats whose wake goes in a moment: none that waits out a failed turn's wait (`waiting`). */
+    going: () => [...waking].filter((session) => waitOf(session) == null),
     /** How many wakes are on their way (the tests' wait). */
     pending: () => waking.size,
     /**

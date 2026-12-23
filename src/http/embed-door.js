@@ -10,6 +10,7 @@ import http from "node:http";
 import { sendJson } from "../app/pipeline/respond.js";
 import { artifactNameOfHost } from "../core/artifacts.js";
 import { FILAMENT_MARK, lowerHeaders } from "../core/headers.js";
+import { stateWords } from "../core/running-state.js";
 import { grantsOf } from "../services/devices.js";
 import { TicketRefused, UNREAD_VISITOR, VISIT_MS, bodyMark, readTicket, visitClaims, visitorIdOf, visitorOf } from "../services/embed.js";
 import { guestChats } from "./admin/embed.js";
@@ -67,12 +68,13 @@ const refused = (status, message) => new TicketRefused(message, status);
  *   upgrades: { runs: (req: Req, socket: import("node:stream").Duplex, head: Buffer) => boolean, terminal: (req: Req, socket: import("node:stream").Duplex, head: Buffer) => unknown },
  *   archive: () => any, sessions: () => any,
  *   call: (path: string, body: unknown) => Promise<Response>, messages: Pick<import("../app/site-messages.js").SiteMessages, "send">,
+ *   work: Pick<import("../app/work-now.js").WorkNow, "look">,
  *   port: () => number, ready: () => boolean, maxBytes: () => number,
  *   log?: (level: string, msg: string) => void, sweepMs?: number,
  * }} o  `front`: the front door, which the admin API is asked through; `call`: a POST to Filament's own admin API as this
  *   computer (services/loopback.js), which the website's calls are done by
  */
-export function createEmbedDoor({ settings, visits, front, upgrades, archive, sessions, call, messages, port, ready, maxBytes, log = () => {}, sweepMs = SWEEP_MS }) {
+export function createEmbedDoor({ settings, visits, front, upgrades, archive, sessions, call, messages, work, port, ready, maxBytes, log = () => {}, sweepMs = SWEEP_MS }) {
   /** What each visit holds open: its streams, its sockets. @type {Map<string, Set<() => void>>} */
   const held = new Map();
   /** @param {string} id @param {() => void} close @returns {() => void} what lets it go */
@@ -184,6 +186,25 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
     return b.key ? once(`chat\0${visitor}\0${b.key}`, make) : make();
   };
 
+  /** What Filament is at, as the website hears it: a chat is named where it is a visitor's, and said without its id elsewhere. */
+  const stateFor = (/** @type {import("../core/running-state.js").RunningState} */ now) => {
+    /** @template {{ chat: string | null }} T @param {T} x @returns {T} */
+    const named = (x) => {
+      const visitor = visitorOf(archive(), x.chat);
+      return visitor === null || visitor === UNREAD_VISITOR ? { ...x, chat: null } : x;
+    };
+    return { ...now, holds: now.holds.map(named), waits: now.waits.map(named), next: now.next && named(now.next), words: stateWords(now) };
+  };
+  /** Stopped where nothing works that the website does not let go: decided by the stop itself, in one step. @param {any} b @param {Res} res */
+  const stopIdle = async (b, res) => {
+    const r = await call("shutdown", { unlessAtWork: true, waiting: b.waiting === true, commands: b.commands === true });
+    const j = await r.json().catch(() => null);
+    if (r.status === 409) return sendJson(res, 409, { error: String(j?.note || "not stopped"), ...stateFor(j.state) });
+    if (!r.ok) throw refused(r.status, String(j?.error?.message || j?.error || `Filament answered ${r.status}`));
+    const { waits, next } = stateFor(j.state);
+    sendJson(res, 200, { ok: true, waits, next });
+  };
+
   /**
    * A call of the website's (`/embed/v1/…`), by a ticket of its own for this method, this address and this body.
    * @param {Req} req @param {Res} res @param {URL} url @param {string} ticket
@@ -198,6 +219,8 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
     if (!ready()) throw refused(503, "Filament is still opening: try again in a moment");
     const parts = url.pathname.split("/").slice(3);
     const what = `${req.method} ${parts.map((p, i) => (parts[0] === "chats" && i === 1 ? ":id" : p)).join("/")}`;
+    if (what === "GET state") return sendJson(res, 200, stateFor(work.look()));
+    if (what === "POST stop") return await stopIdle(b, res);
     if (what === "POST chats") return sendJson(res, 200, await makeChat(b));
     if (what === "POST visitors/leave") {
       const visitor = visitorIdOf(b.visitor);

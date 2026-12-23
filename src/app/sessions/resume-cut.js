@@ -10,11 +10,16 @@
 // A clean stop (TG2-D85) refuses every new model call while it drains, its own turns' included: a turn between rounds
 // fails on that refusal instead of being cut. So the stop notes the chats whose turn runs (`noteRunningAtStop`), and the
 // next start goes on with each one's newest turn that has no reply (`takeRunningAtStop`, `stoppedTurns`).
+// One whose coding agent waited on a question of its own to the person waits on: the question is kept on the chat as a
+// turn's of Filament's loop is (`meta.paused`), and the person's next message answers it (`keepAsk`).
 import { removeFileSync } from "../../files/remove-tree.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { byOfTurn } from "../../core/turn-by.js";
 import { replaceFileSync } from "../../files/replace-file.js";
+import { visitorOf } from "../../services/embed.js";
+import { VISITOR_PAUSE_MS } from "../agent/turn.js";
+import { eventsOf } from "./cut-turns.js";
 
 /** The message Filament sends the chat: its own words, not the person's — the page draws them as Filament's. */
 export const RESUME_LINE =
@@ -34,6 +39,9 @@ export const TEAM_WAITS = "a team's own chat is kept to read: Teams became orche
 
 /** Why a flow's orchestrator box stays stopped (HarnessV4_Flow_Plan FL-D19): its flow goes on on the person's Go on alone. */
 export const FLOW_WAITS = "a workflow's box goes on only on your word: Go on, on its workflow's card";
+
+/** Why a chat waits whose coding agent's question was open as Filament stopped. */
+export const ASK_WAITS = "its question still waits for the person's answer";
 
 /**
  * Why a chat does not go on by itself after a restart, whatever the switch says, or null: a flow's box — an
@@ -103,6 +111,100 @@ export function takeRunningAtStop(dataDir) {
 }
 
 /**
+ * Whether a stop keeps an ask: a question, or a plan, that the person decides in words the chat may hold. A permission
+ * is asked again as its call runs again, and a link or a secret lives in the call that opened it. A visitor's plan is
+ * asked again too: whether they may accept one is their visit's to say, as they press. So is what an MCP server asked in
+ * the middle of its call: only that call takes the answer.
+ * @param {any} e  its `ask` event @param {boolean} visitor
+ */
+const keepsAsk = (e, visitor) => e.waits === true && ((e.form?.kind === "plan" && !visitor) || (e.form?.kind === "question" && e.form.from !== "mcp-sampling" && !(e.form.questions || []).some((/** @type {any} */ q) => q.words === "secret")));
+
+/** What a coding agent's turn waited on as Filament stopped, on its chat (`askedAtStop`): its run and the asks. @typedef {{ run: string, asks: { id: string, ts: number, form: any }[] }} AskedAtStop */
+
+/**
+ * Keep on each chat what its coding agent waits on as Filament stops: the stop ends the asks with their runs, and their
+ * words may be in no log. One that waits on nothing keeps nothing; nor does Filament's own loop, whose agent's question
+ * is its turn's pause already: what else it asks is a server's or a permission's.
+ * @param {any} archive @param {Pick<import("../../services/runs.js").RunLog, "runningIn" | "waitingAsks">} runs @param {Iterable<string>} chains
+ */
+export function keepAsksAtStop(archive, runs, chains) {
+  for (const chain of chains) {
+    const visitor = visitorOf(archive, chain) !== null;
+    /** @type {AskedAtStop | undefined} */
+    let kept;
+    for (const run of runs.runningIn(chain)) {
+      if (run.kind !== "coding-agent") continue;
+      const asks = /** @type {any[]} */ (runs.waitingAsks(run.id)).filter((e) => keepsAsk(e, visitor)).map(({ id, ts, form }) => ({ id: String(id), ts, form }));
+      if (asks.length) kept = { run: run.id, asks };
+    }
+    if (kept || archive.metaOf(chain, ["askedAtStop"])?.askedAtStop) archive.mergeMeta(chain, { askedAtStop: kept });
+  }
+}
+
+/** A form's one question with its choices listed under it. @param {any} q */
+const questionWords = (q) =>
+  [`${String(q.prompt || q.header || "").trim()}${q.several ? " (more than one may be chosen)" : ""}`, ...(q.choices || []).map((/** @type {any} */ c) => `- ${c.label}${c.description ? `: ${c.description}` : ""}`)].join("\n");
+/** The choices a question's card draws (agent/tools.js `askOf`): more than these are said in its words. */
+const CHOICES_MOST = 4;
+
+/**
+ * The asks a stop left open as the one question the chat's card draws and `ask` takes: a lone question with its
+ * choices, a plan to accept or not, and else each of them in words, which the person answers in theirs.
+ * @param {readonly any[]} asks  their `ask` events @returns {{ question: string, options: { label: string, description: string }[] }}
+ */
+export function askedAgain(asks) {
+  const parts = asks.flatMap(({ form }) =>
+    form.kind === "plan"
+      ? [{ words: [form.plan?.name || form.title, form.plan?.overview, form.plan?.text, (form.plan?.todos || []).map((/** @type {any} */ t) => `- ${t.text}`).join("\n")].map((x) => String(x || "").trim()).filter(Boolean).join("\n\n"), options: [{ label: "Accept the plan", description: "" }, { label: "Reject the plan", description: "It plans again" }] }]
+      : (form.questions || []).map((/** @type {any} */ q) => {
+          const picks = !q.several && q.choices?.length >= 2 && q.choices.length <= CHOICES_MOST;
+          return { words: questionWords(q), alone: String(q.prompt || form.title || "").trim(), options: picks ? q.choices.map((/** @type {any} */ c) => ({ label: String(c.label), description: String(c.description || "") })) : [] };
+        }),
+  );
+  if (parts.length === 1) return { question: (parts[0].options.length && parts[0].alone) || parts[0].words, options: parts[0].options };
+  return { question: parts.map((p, i) => `${i + 1}. ${p.words}`).join("\n\n"), options: [] };
+}
+
+/**
+ * Keep what a cut turn's coding agent waited on: its question on the chat, waiting with no end — a visitor's for as long
+ * as any of theirs. The stop's own word of it goes first; a process that died left its asks open in the run's log.
+ * One kept already waits still: no message answered it since. → whether it had one.
+ * @param {{ archive: any, runs: import("../../services/runs.js").RunLog | null, k: import("./cut-turns.js").KeptTurn }} o
+ */
+function keepAsk({ archive, runs, k }) {
+  const visitor = visitorOf(archive, k.chainId) !== null;
+  const { askedAtStop, paused } = archive.metaOf(k.chainId, ["askedAtStop", "paused"]) || {};
+  if (paused?.cut && !(Number(paused.expires) <= Date.now())) return true;
+  /** @type {AskedAtStop | undefined} */
+  const said = askedAtStop;
+  /** @type {{ id: string, ts: number, form: any }[]} */
+  let open = [];
+  if (said?.run === k.run) open = said.asks;
+  else if (runs && k.run && k.kind === "coding-agent") {
+    const all = eventsOf(runs, k.run, ["ask", "ask-end"]);
+    const ended = new Set(all.filter((e) => e.type === "ask-end").map((e) => e.id));
+    open = all.filter((e) => e.type === "ask" && keepsAsk(e, visitor) && !ended.has(e.id));
+  }
+  if (!open.length) {
+    if (said) archive.mergeMeta(k.chainId, { askedAtStop: undefined });
+    return false;
+  }
+  const at = Number(open[0].ts) || Date.now();
+  const input = askedAgain(open);
+  archive.mergeMeta(k.chainId, {
+    askedAtStop: undefined,
+    paused: { kind: "ask", question: input.question, pending: { id: `ask:${open[0].id}`, name: "ask", input }, cut: true, requestId: k.run, at, ...(visitor ? { expires: at + VISITOR_PAUSE_MS } : {}) },
+  });
+  return true;
+}
+
+/** The agent's word, with the message that answers it, of the question a stop cut its call on (`keepAsk`). @param {any} paused */
+export function askedNote(paused) {
+  const { question, options } = paused.pending.input;
+  return `[Filament: Filament stopped while you waited for the person's answer, so your call ended without one. The message here is their answer, or what they want instead. You had asked:]\n${[question, ...options.map((/** @type {any} */ o) => `- ${o.label}`)].join("\n")}`;
+}
+
+/**
  * Of the chats a clean stop noted, each one's newest turn the stop left with no reply: it failed while Filament stopped,
  * or a restart cut it. Only a harness turn; not one that finished, nor one waiting on the person. Its calls are its
  * newest run's: the ones its cut mark counted where the mark is that run's (`meta.cut.tools`: a start kept its work from
@@ -143,12 +245,13 @@ function mark(archive, turnId, resume) {
  * a resume and was cut again before it ran a call, nor one a team had beside a chat or a flow's box, switch or not,
  * nor one in a chat where Filament starts no turn by itself (`notByItself`: why, or null — sessions/service.js's rule,
  * which a wake's gate and the start's sweep ask too: the person archived it). Each one's mark says it (`going`, or `held` with why); such a
- * chat's turn a clean stop failed gets a mark of its own, so its card knows a stop cut it.
- * @param {{ archive: any, kept: import("./cut-turns.js").KeptTurn[], on: boolean, notByItself?: (chainId: string) => string | null, flowGoesOn?: (chainId: string, mark: { id: string, box: string }) => boolean, now?: number }} o
+ * chat's turn a clean stop failed gets a mark of its own, so its card knows a stop cut it. One whose coding agent waited on its
+ * question waits for the answer, switch or not (`keepAsk`).
+ * @param {{ archive: any, runs?: import("../../services/runs.js").RunLog | null, kept: import("./cut-turns.js").KeptTurn[], on: boolean, notByItself?: (chainId: string) => string | null, flowGoesOn?: (chainId: string, mark: { id: string, box: string }) => boolean, now?: number }} o
  *   `flowGoesOn`: whether a box's flow goes on (`heldAtRestart`)
  * @returns {{ chainId: string, turnId: number }[]}
  */
-export function resumePlan({ archive, kept, on, notByItself = () => null, flowGoesOn = () => true, now = Date.now() }) {
+export function resumePlan({ archive, runs = null, kept, on, notByItself = () => null, flowGoesOn = () => true, now = Date.now() }) {
   if (!archive) return [];
   /** @type {{ chainId: string, turnId: number }[]} */
   const plan = [];
@@ -158,21 +261,22 @@ export function resumePlan({ archive, kept, on, notByItself = () => null, flowGo
     if (archive.getTurns(k.chainId).at(-1)?.id !== k.turnId) continue;
     seen.add(k.chainId);
     const chain = archive.getChain(k.chainId);
-    const held = heldAtRestart(chain, flowGoesOn, k.chainId);
+    const alone = notByItself(k.chainId);
+    const turn = archive.getTurn(k.turnId);
+    const changing = !!turn?.meta?.accountRecovery || turn?.meta?.by === "recovery";
+    const held = heldAtRestart(chain, flowGoesOn, k.chainId) || (!alone && !changing && keepAsk({ archive, runs, k }) ? ASK_WAITS : null);
     if (held) {
-      const cut = archive.getTurn(k.turnId)?.meta?.cut;
+      const cut = turn?.meta?.cut;
       archive.mergeTurnMeta(k.turnId, { cut: { ...(cut || { run: k.run, at: now, rounds: 0, tools: k.tools, logged: 0 }), resume: { held } } });
       continue;
     }
     if (!on) continue;
     // What the cut turn's chat is owed stays owed, and rides its next turn with the cut turn's work.
-    const alone = notByItself(k.chainId);
     if (alone) {
       mark(archive, k.turnId, { held: alone });
       continue;
     }
-    const turn = archive.getTurn(k.turnId);
-    if (turn?.meta?.accountRecovery || turn?.meta?.by === "recovery") {
+    if (changing) {
       mark(archive, k.turnId, { held: "Review the interrupted account change before continuing. Its work may already have run." });
       continue;
     }

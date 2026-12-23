@@ -86,7 +86,7 @@ import { compactedShapeOf, conversationProblem, cutOffBefore, modelTurnsOf, pers
 import { mediaWeights, readPdfs } from "../pipeline/dispatch/pdfs.js";
 import { LEAD_WORDS_CHARS, compactionWords, leadNow, newestCompaction, runningWork } from "../../core/run-work.js";
 import { eventsOf } from "./cut-turns.js";
-import { NOTHING_TO_RESUME, RESUME_LINE, isResumeMessage } from "./resume-cut.js";
+import { NOTHING_TO_RESUME, RESUME_LINE, askedNote, isResumeMessage } from "./resume-cut.js";
 import { changesView } from "./changes-view.js";
 import { recall as recallFromArchive, recallTurn } from "./recall.js";
 import { instructionsBlock } from "../agent/instructions.js";
@@ -888,6 +888,19 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     return p && PAUSE_KINDS.includes(p.kind) && !(Number(p.expires) > 0 && Number(p.expires) <= now()) ? p : null;
   };
   /**
+   * The pause a message goes on in, as the answer to its turn. A coding agent's question a stop left open (`cut`,
+   * resume-cut.js `keepAsk`) is none: that turn is over, and its answer begins one of its own. @param {any} chain
+   */
+  const parkedNow = (chain) => {
+    const p = pausedNow(chain);
+    return p?.cut ? null : p;
+  };
+  /** A coding agent's question a stop left open, as its chat stands now: another message may have answered it since the chat was read. @param {string} chainId */
+  const cutAskNow = (chainId) => {
+    const p = askingNow(chainId);
+    return p?.cut ? p : null;
+  };
+  /**
    * The question the session's turn paused on, read as it stands now (`meta.paused` alone): while it waits for the
    * person's answer, nothing is written into the session's history — the answer goes on in that turn, which makes room
    * by itself. Null when none. @param {string} chainId
@@ -897,10 +910,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   const lapses = /** @type {Map<string, { at: number, timer: ReturnType<typeof setTimeout> }>} */ (new Map());
   /**
    * The question a turn of the session paused on ended with no answer's turn — left for a coding agent (`unanswered`),
-   * taken away by a rewind (`rewound`), or out of time (`lapsed`): that turn is over, and what waited on its question
+   * taken away by a rewind (`rewound`), out of time (`lapsed`), or a coding agent's a stop left open, answered in a turn
+   * of its own (`answered`): that turn is over, and what waited on its question
    * goes — what the registry held for the turn's end (`pauseLetGo`), the loop's park with its in-process work
    * (`parks.letGo`), and the asker of a coding agent's own turn, told on the feed (`question-over`).
-   * @param {string} chainId @param {"unanswered" | "rewound" | "lapsed"} why
+   * @param {string} chainId @param {"unanswered" | "rewound" | "lapsed" | "answered"} why
    */
   const questionOver = (chainId, why) => {
     clearTimeout(lapses.get(chainId)?.timer);
@@ -2345,7 +2359,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // each, and are told once the turn can no longer be refused, as the reports leave their queue. An answer carries
     // none either: the resumed loop tells them at its next round boundary.
     const shellOwner = { session: chain.id, agent: null };
-    const exits = carriesNone ? [] : peekShellExits(shellOwner);
+    // Ahead of them, what a coding agent waited on as Filament stopped, which this message answers (resume-cut.js).
+    const cutAsk = carriesNone ? null : cutAskNow(chain.id);
+    const exits = carriesNone ? [] : [...(cutAsk ? [{ id: `asked:${cutAsk.requestId}`, kind: /** @type {const} */ ("note"), text: askedNote(cutAsk) }] : []), ...peekShellExits(shellOwner)];
     // The saved agents this turn's main agent may ask are named with the message itself, first of Filament's blocks
     // (HarnessV4_Tasks E15 step 3, AG-74): a model weighing two ways has its instructions' rule far behind it, and
     // the message in front of it. Only where the turn's agent holds the tool that asks them: Filament's loop with its
@@ -2623,6 +2639,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   // A send can be waiting for a turn to settle or a folder to open before it takes the turn lock.
   /** @type {Map<string, Set<Send>>} */
   const pendingSends = new Map();
+  /** The chats whose project moves ahead of a send. @type {Set<string>} */
+  const movesFirst = new Set();
 
   /** @param {any} chain */
   function recoveryHold(chain) {
@@ -4355,14 +4373,17 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
      */
     const sent = { asked: /** @type {Set<string>} */ (new Set()), stopped: false, struck: /** @type {Struck[]} */ ([]) };
     /** @type {Send} */
-    const send = { id: "" };
+    const send = { id: "", since: now() };
     send.ahead = new Promise((r) => (send.arrived = () => r()));
     let message = input;
     /** The message is Filament's answer to a question the send asked. */
     let answered = false;
     // A cut turn goes on in the folder its edits are in.
     const from = turnBy(input);
-    if (moveProject.pending(id) && ("error" in from || from.by !== "resume")) await moveProject.beforeTurn(id);
+    if (moveProject.pending(id) && ("error" in from || from.by !== "resume")) {
+      movesFirst.add(id);
+      await moveProject.beforeTurn(id).finally(() => movesFirst.delete(id));
+    }
     const pending = pendingSends.get(id) || new Set();
     pendingSends.set(id, pending.add(send));
     try {
@@ -4649,7 +4670,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * `send.carried`: what it carries into a switch nobody attends (`carryUnattended`), kept where it starts over.
    * `send.stopped`: the person's Stop came before it held the chat, `send.stop` ends the wait it is in.
    * `send.ahead`: done once it holds the chat or is over (`send.arrived`), for what waits behind it.
-   * @typedef {{ id: string, stopped?: boolean, stop?: () => void, ahead?: Promise<void>, arrived?: () => void, account?: string, transfer?: Transfer, carriedBy?: CarriedBy, roomMade?: boolean, round?: boolean, carried?: { input: any, made: boolean, attempted: boolean } }} Send
+   * `since`: when it came.
+   * @typedef {{ id: string, since?: number, stopped?: boolean, stop?: () => void, ahead?: Promise<void>, arrived?: () => void, account?: string, transfer?: Transfer, carriedBy?: CarriedBy, roomMade?: boolean, round?: boolean, carried?: { input: any, made: boolean, attempted: boolean } }} Send
    * @param {{ commands?: boolean, unpressed?: string | null, chose?: string[], send?: Send, answered?: boolean }} [o]
    */
   async function turnOnce(id, input, req, res, arrival = null, { commands = true, unpressed = null, chose = [], send = { id: "" }, answered = false } = {}) {
@@ -4880,7 +4902,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // …and any other turn of Filament's own waits out a question for the person, as a team's result does: it would be read
     // as the answer to it (the review of 54f63529f) — the flow keeps its line, and sends it once the answer's turn ends. A
     // resume goes on in its row, as an answer does, and Filament's no to a card nobody answered is that card's answer.
-    if (!who.person && !resuming && !lapsing && !held && !own && pausedNow(chain)) throw refusal(409, `a question waits for the person's answer: ${who.what} goes once the answer's turn ends`, { byFilament: "asking" });
+    // One a stop left open is no turn to resume: it waits all the same.
+    if (!who.person && (!resuming || pausedNow(chain)?.cut) && !lapsing && !held && !own && pausedNow(chain)) throw refusal(409, `a question waits for the person's answer: ${who.what} goes once the answer's turn ends`, { byFilament: "asking" });
     // A press names the card it was pressed on (`card`: the call that card waits on). One that waits no more — Filament
     // said no for the person as nobody answered it, or another tab did — answers nothing: never the card that waits
     // now, which the person has not seen (the review of t-card-waits: an Allow queued behind Filament's no ran the next
@@ -4927,9 +4950,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     }
     if (input?.settingsPatch && typeof input.settingsPatch === "object" && Object.keys(input.settingsPatch).length)
       patchSettings(chain.id, { patch: input.settingsPatch }, { via: "turn", held: !commands });
-    if (!pausedNow(chain)) keepOnPack(chain.id);
+    if (!parkedNow(chain)) keepOnPack(chain.id);
     const step = commands && !modelsLentTo(req) && !owedMove && !recovering && !lapsing && !resuming && !input?.unattended &&
-      !input?.continues && !input?.modeSwitch && typeof input?.allow !== "boolean" && !pausedNow(chain) && onOrder(config.get(), chain)
+      !input?.continues && !input?.modeSwitch && typeof input?.allow !== "boolean" && !parkedNow(chain) && onOrder(config.get(), chain)
       ? await orderStep(chain, input, content, !who.person, send) : null;
     const cfg = config.get();
     // The chat's layers resolved — its document, where each knob comes from, its hash —, what the turn reads: never the
@@ -5254,7 +5277,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // its turn answers it: the person's message to a coding agent leaves it unanswered and ends its park (`leaves`),
       // once the turn can no longer be refused. The permission switch sent to a coding agent is its words too, as any
       // message is: no header of the loop's goes with it.
-      const parked = pausedNow(chain);
+      const parked = parkedNow(chain);
       const leaves = !!parked && !!agentUp && !typedCommand;
       const modeSwitch = !agentUp && input?.modeSwitch === true;
       // The person's press on the card (`allow`): Allow is the one way the call it waits on runs — their words never are —
@@ -6124,6 +6147,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         c.report.notes.push(`agent: the ${PAUSE_WORDS[parked.kind] || "question"} ${asked ? `turn ${asked.n}` : "the loop's turn"} waited on was left unanswered — this message went to ${agentName}`);
         questionOver(chain.id, "unanswered");
       }
+      // A question a stop left open is answered once the archive holds this message (`ackCarried`).
+      const answers = parked || typedCommand ? null : cutAskNow(chain.id);
       // The archive takes custody of what waited only when it saves the message. Up to that write a crash or a Stop
       // must leave the reports in the queue and the letters sealed, ready for the next turn.
       const opened = openedNow;
@@ -6131,6 +6156,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const ackCarried = (/** @type {string} */ saved) => {
         if (acknowledged || saved !== chain.id || carriesNone) return;
         subagents?.ackQueued(chain.id, queuedNow, opened, owedNow);
+        if (answers) {
+          archive().mergeMeta(chain.id, { paused: undefined });
+          questionOver(chain.id, "answered");
+        }
         acknowledged = true;
       };
       const lettersTold = typedCommand ? [] : (subagents?.lettersOwed?.(chain.id) || []).filter(l => !opened.some(d => Number(d.envelope) === l.n));
@@ -6671,7 +6700,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       live.since = before;
       // What this turn's message carried that waited untold until it went: told only by a turn the model's history keeps
       // (`carriedEnded`). `byItself`: Filament started the turn, so no one is there to send it again.
-      const carriedNow = { queued: queuedNow, opened, letters: lettersTold, exits: exitsTold, halt: goalNotes.length > 0, byItself: !who.person, agentDelivery };
+      const carriedNow = { queued: queuedNow, opened, letters: lettersTold, exits: exitsTold, halt: goalNotes.length > 0, answers, byItself: !who.person, agentDelivery };
       /** The turn the pipeline archived: the rows past the last one we saw, else (a re-sent message reopened an older turn) the one carrying this request's id. */
       const rowsOf = () => {
         const rows = archive().getTurns(chain.id, { from: before + 1 });
@@ -7431,12 +7460,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * (wake.js `ended`: WAKE_AGAIN_MS, three, then none until a turn the history keeps).
    * Bookkeeping: what fails in it is logged, and never fails the turn.
    * @param {any} chain @param {LiveTurn} live @param {() => any[]} rowsOf  the turn's archived rows
-   * @param {{ queued: readonly any[], opened: readonly any[], letters: readonly { n: number, wakes: boolean, fresh: boolean }[], exits: ReturnType<typeof tellShellExits> | null, halt: boolean, byItself: boolean, failed: boolean, agentDelivery?: import("../acp-turn.js").AgentDelivery }} o
+   * @param {{ queued: readonly any[], opened: readonly any[], letters: readonly { n: number, wakes: boolean, fresh: boolean }[], exits: ReturnType<typeof tellShellExits> | null, halt: boolean, answers?: any, byItself: boolean, failed: boolean, agentDelivery?: import("../acp-turn.js").AgentDelivery }} o
    *   `opened`: the letters its wake carried open, sealed again should it give back; `halt`: it carried the line on why
-   *   the goal's drive halted; `byItself`: Filament started it; `failed`: it answered with a failure, or threw — a turn
+   *   the goal's drive halted; `answers`: the question a stop left open it answered, which waits again should it give
+   *   back; `byItself`: Filament started it; `failed`: it answered with a failure, or threw — a turn
    *   with no row at all gives back only then
    */
-  function carriedEnded(chain, live, rowsOf, { queued, opened, letters, exits, halt, byItself, failed, agentDelivery }) {
+  function carriedEnded(chain, live, rowsOf, { queued, opened, letters, exits, halt, answers = null, byItself, failed, agentDelivery }) {
     try {
       const rows = rowsOf();
       const stands = endReadOf(chain.id);
@@ -7444,7 +7474,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // A turn its provider refused keeps no message its model reads again: the letters its wake carried open are sealed
       // again, listed at the next turn's start, and wake nothing (`refused`) — the same words would be refused again.
       if (stands && opened.length && refused) subagents?.backQueued?.(chain.id, [], [], opened.map(({ wakes: _wakes, ...d }) => ({ ...d, fresh: true, refused: true })));
-      if (!stands || rows.some((t) => t.meta?.command) || pausedNow(stands)) return;
+      if (!stands || rows.some((t) => t.meta?.command) || parkedNow(stands)) return;
       // An earlier prompt heard this turn's original message. Only the follow-up failed, and
       // its own inbox returned what it carried. Apply the wake policy to that batch alone.
       if (agentDelivery?.follow) {
@@ -7452,8 +7482,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         if (!live.cancel.signal.aborted && !stoppedSince(stands)) wakeEnded?.(chain.id, false, agentDelivery.follow === "unknown");
         return;
       }
+      const asksAgain = () => {
+        if (!answers || pausedNow(stands)) return;
+        archive().mergeMeta(chain.id, { paused: answers });
+        watchLapse(chain.id);
+      };
       // The other letters still sealed owe the chat a wake all the same: it carries them open in a message of its own.
       if (refused) {
+        asksAgain();
         subagents?.oweLetters?.(chain.id);
         return void wakeEnded?.(chain.id, true);
       }
@@ -7472,6 +7508,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (queued.length || opened.length || letters.length) subagents?.backQueued?.(chain.id, queued, letters, opened);
       if (back?.items.length) untellShellExits({ session: chain.id, agent: null }, back);
       if (halt) haltUntold(chain.id);
+      asksAgain();
       const n = queued.length + opened.length + letters.length + (back?.items.length || 0);
       if (n || halt) log("info", `sessions: session ${chain.id}: its turn ${stopped ? "was stopped" : "failed"} before its model did any work; what its message carried (${n} item${n === 1 ? "" : "s"}${halt ? ", and the line on why its goal's drive halted" : ""}) waits untold again, for its next turn`);
       // Each letter still sealed owes the chat a wake, as at any end; the waker tries it as it tries a turn of Filament's
@@ -9715,6 +9752,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
             requestId: chain.meta.paused.requestId || null,
             at: chain.meta.paused.at || null,
             expires: chain.meta.paused.expires || null,
+            // A coding agent's, which a stop left open: any engine's next turn answers it.
+            ...(chain.meta.paused.cut ? { cut: true } : {}),
             ...(chain.meta.paused.kind === "ask"
               ? askOf(chain.meta.paused.pending?.input)
               : { question: chain.meta.paused.question || null, tool: chain.meta.paused.pending?.name || null, ...(chain.meta.paused.pending?.id ? { call: String(chain.meta.paused.pending.id) } : {}), ...(chain.meta.paused.offer ? { offer: chain.meta.paused.offer } : {}), ...(chain.meta.paused.keeps ? { keeps: chain.meta.paused.keeps } : {}), ...(chain.meta.paused.review ? { review: chain.meta.paused.review } : {}), ...(chain.meta.paused.look ? { look: chain.meta.paused.look } : {}), ...shownPause(chain.meta.paused) }),
@@ -12021,6 +12060,18 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
      * (`watchCardWait`) — one whose wait went by while Filament was stopped is answered at once. → how many.
      */
     watchCardWaits: () => rewatchCards(archive().pausedCards?.() || []),
+    /** The chats whose turn paused and waits for the person, each with that turn's run, its kind and since when: a run read off the disk says nothing of it. None in a chat the person archived. */
+    waitingRuns: () => archive().pausedChats().flatMap((id) => {
+      const head = archive().chainHead(id);
+      const chain = head && { ...head, meta: archive().metaOf(id, ["paused", "archived"]) };
+      if (!chain || notByItself(chain)) return [];
+      const p = waitingNow(chain);
+      return p?.requestId ? [{ chat: id, run: String(p.requestId), kind: p.cut ? "coding-agent" : "agent-turn", at: Number(p.at) || 0 }] : [];
+    }),
+    /** The chats a send is on its way in, until its turn is over: before the turn holds its chat it reads its folder, makes room or opens its worktree. */
+    sendsNow: () => [...[...movesFirst].map((chat) => ({ chat, since: null })), ...[...pendingSends].flatMap(([chat, sends]) => [...sends].slice(0, 1).map((s) => ({ chat, since: s.since ?? null })))],
+    /** When Filament says no for the person to each permission card that waits (`watchCardWait`). */
+    cardWaitsNow: () => [...cardWaits].map(([chat, w]) => ({ chat, at: w.at + w.wait })),
     goOnMoves,
     /** Every chat's check-in that is due (idle-wake.js): the holders read's, for the page. */
     idleWakesNow: () => idleWake?.list() ?? [],

@@ -243,6 +243,7 @@ describe("Filament's ask through the app, to an agent served it (SS-08)", () => 
     assert.deepEqual([ask.kind, ask.waits, ask.form.from, ask.form.questions[0].prompt], ["question", true, "filament-ask", "Which database?"]);
     assert.ok(ask.call, "on the agent's own call");
     assert.equal((await runEvents(runId)).some((e) => e.type === "tool-start" && e.id === `ask:${ask.id}`), false, "one card: the agent's own call's");
+    assert.deepEqual(shim.app.runs.besideAsks(runId), [], "its turn only waits");
     const r = await shim.api(`/api/runs/${encodeURIComponent(runId)}/answer`, { method: "POST", body: { ask: ask.id, outcome: "answered", answers: { answer: { chosen: ["Postgres"] } } } });
     assert.equal(r.status, 200, await r.clone().text());
     assert.match(await words(res), /mcp:The developer answered your question \(ask 1\): "Postgres"/);
@@ -261,6 +262,7 @@ describe("Filament's ask through the app, to an agent served it (SS-08)", () => 
 ~mcpthen ask {"ask":1}`);
     const ask = await until(async () => (await runEvents(runId)).find((e) => e.type === "ask") || null, "the question on the card");
     await until(() => seen().some((x) => x.what === "answer" && x.tool === "ask" && x.error), "its own clock ended the call");
+    await until(() => shim.app.runs.besideAsks(runId) === null, "its turn to be seen at work past the card");
     const r = await shim.api(`/api/runs/${encodeURIComponent(runId)}/answer`, { method: "POST", body: { ask: ask.id, outcome: "answered", answers: { answer: { chosen: ["Postgres"] } } } });
     assert.equal(r.status, 200, await r.clone().text());
     writeFileSync(gate, "");
