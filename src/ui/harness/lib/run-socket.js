@@ -38,7 +38,7 @@ import { VISIT_QUERY } from "./visit.js";
  * cut, as the socket's own drop is.
  * @typedef {object} CallTap
  * @property {(carries: boolean) => void} here
- * @property {(status: number, headers: Record<string, string>) => void} head
+ * @property {(status: number, headers: Record<string, string>, words: string) => void} head  `words`: the status's own
  * @property {(text: string) => void} text
  * @property {() => void} end
  * @property {() => void} drop
@@ -49,6 +49,12 @@ const OPEN = 1; // WebSocket.OPEN
 const HEARD_MS = 20_000;
 /** How long it may take to say so before a call goes another way. */
 const HERE_MS = 2500;
+/** How long one that did not say so is asked no more, unless it says a word: each call would wait for it again. */
+const SILENT_MS = 60_000;
+/** A socket that takes calls is looked at as often as its server says a word on it. */
+const BEAT_MS = 15_000;
+/** The looks in a row that heard nothing before it is given up: its link is gone, and what waits on it would wait on. */
+const DEAD_LOOKS = 3;
 /** The largest body a call takes to the socket: a larger one goes by `fetch`, whose bytes no frame waits behind. */
 const CARRIED_BYTES = 8 * 1024 * 1024;
 /** The statuses whose answer has no body (`Response` takes none with them). */
@@ -71,6 +77,12 @@ export function createRunSocket({ open = () => new WebSocket(address()), hereMs 
   /** The socket takes calls, as it said (`here`). */
   let carries = false;
   let heardAt = 0;
+  /** When it last did not say it is alive in time. */
+  let silentAt = 0;
+  /** The looks at a socket that takes calls since its last word: counted, no time told, for a sleep stops both ends. */
+  let looks = 0;
+  /** @type {any} */
+  let looking = null;
   /**
    * What the socket carries, by key: each one's ears — a run's (`tap`), a cast's (`cast`) or a call's (`call`) — and the
    * ask that starts it on a socket that opens.
@@ -104,9 +116,24 @@ export function createRunSocket({ open = () => new WebSocket(address()), hereMs 
     };
   };
   const close = () => {
+    clearInterval(looking);
     const sock = ws;
     ws = null;
     sock?.close();
+  };
+  /** The socket let go of with what it carries: a follow asks again on the next one, a call under way is lost. */
+  const letGo = () => {
+    close();
+    dropAll();
+  };
+  /** The socket takes calls, as it said: looked at from now on. */
+  const taken = () => {
+    if (carries) return;
+    carries = true;
+    looks = 0;
+    clearInterval(looking);
+    looking = setInterval(() => void (++looks >= DEAD_LOOKS && letGo()), BEAT_MS);
+    looking.unref?.();
   };
   const connect = () => {
     /** @type {WebSocket} */
@@ -126,6 +153,7 @@ export function createRunSocket({ open = () => new WebSocket(address()), hereMs 
     sock.onmessage = (e) => {
       const text = String(e.data);
       heardAt = Date.now();
+      looks = 0;
       /** @type {any} */
       let m = null;
       try {
@@ -139,7 +167,7 @@ export function createRunSocket({ open = () => new WebSocket(address()), hereMs 
       if (t.cast && "cast" in m) return t.cast.state(m.cast);
       if (t.cast && "refused" in m) return t.cast.refused(String(m.refused));
       if (t.call && "text" in m) return t.call.text(m.text);
-      if (t.call && "head" in m) return t.call.head(m.head.status, m.head.headers);
+      if (t.call && "head" in m) return t.call.head(m.head.status, m.head.headers, String(m.head.words || ""));
       if (t.call && "here" in m) return t.call.here(m.here === true);
       taps.delete(m.key);
       if (!taps.size && !carries) close();
@@ -150,9 +178,7 @@ export function createRunSocket({ open = () => new WebSocket(address()), hereMs 
       else t.tap?.drop();
     };
     sock.onclose = () => {
-      if (ws !== sock) return;
-      ws = null;
-      dropAll();
+      if (ws === sock) letGo();
     };
   };
   return {
@@ -192,6 +218,7 @@ export function createRunSocket({ open = () => new WebSocket(address()), hereMs 
      */
     ask(path, { method, headers, body = null, signal = null }) {
       if (body !== null && body.length > CARRIED_BYTES) return Promise.resolve(null);
+      if (silentAt > heardAt && Date.now() - silentAt < SILENT_MS) return Promise.resolve(null);
       return new Promise((resolve, reject) => {
         if (signal?.aborted) return reject(signal.reason);
         /** @type {ReadableStreamDefaultController<Uint8Array> | null} */
@@ -224,15 +251,15 @@ export function createRunSocket({ open = () => new WebSocket(address()), hereMs 
           call: {
             here: (takes) => {
               if (sent) return;
-              carries = takes;
               if (!takes) return elsewhere();
+              taken();
               clearTimeout(quiet);
               sent = true;
               ws?.send(call(key));
             },
-            head: (status, said) => {
+            head: (status, said, words) => {
               const stream = new ReadableStream({ start: (c) => void (out = c), cancel: () => (stop(), over()) });
-              resolve(new Response(NO_BODY.has(status) ? null : stream, { status, headers: said }));
+              resolve(new Response(NO_BODY.has(status) ? null : stream, { status, statusText: words, headers: said }));
             },
             text: (text) => out?.enqueue(bytes.encode(text)),
             end: () => {
@@ -243,10 +270,11 @@ export function createRunSocket({ open = () => new WebSocket(address()), hereMs 
           },
         }));
         // The socket itself stays as it is: a server busy for a moment is no dead one, and other calls may be on it.
-        const quiet = sent ? undefined : setTimeout(elsewhere, hereMs);
+        const quiet = sent ? undefined : setTimeout(() => ((silentAt = Date.now()), elsewhere()), hereMs);
         signal?.addEventListener("abort", aborted);
       });
     },
+    letGo,
   };
 }
 

@@ -233,6 +233,13 @@ const handedOn = new WeakSet();
  * @param {import("node:http").IncomingMessage} req
  */
 export const servedThrough = (req) => handedOn.has(req);
+/**
+ * A call a page's socket carries (http/carried-calls.js) came as the request that opened the socket did: handed on where
+ * that one was. @param {import("node:http").IncomingMessage} req @param {import("node:http").IncomingMessage} opener
+ */
+export const servedAs = (req, opener) => {
+  if (handedOn.has(opener)) handedOn.add(req);
+};
 
 /** The name a request's Host says, without its port, in lower case. @param {unknown} h */
 const hostnameOf = (h) => {

@@ -10,7 +10,8 @@
 //   server → page   { key, data }          one frame of the stream: exactly the JSON the events route sends as `data:`
 //                                          (the hello, each event with its `n`, the words, `ended`)
 //                   { key, missing: true } the run is not held — where the route answers 404
-//                   { key, failed }        it could not be read — where the route answers an error
+//                   { key, failed }        it could not be read — where the route answers an error —, or the page reads it
+//                                          too slowly: the page asks it again from where it stands
 //                   { key, end: true }     the follow is over — where the route ends its response
 //
 // The same socket carries a chat's browser, live, to a page with no app of its own to show the page itself — another
@@ -35,20 +36,22 @@
 //   page → server   { op: "here", key }    { op: "ask", key, method, path, headers, body }    { op: "stop", key }
 //   server → page   { key, here: carries } the socket is alive, and whether it carries calls at this door; asked once,
 //                                          it says so again with each ping: { beat: true }
-//                   { key, head: { status, headers } }    { key, text }   the answer's head, then its body, in pieces
+//                   { key, head: { status, words, headers } }    { key, text }   the answer's head, then its body, in pieces
 //                   { key, end: true }     the answer ended, whole
 //                   { key, cut: true }     it ended before its end, or none came: a connection lost, to its caller
 //
 // An upgrade passes no front door, so the socket holds the terminal stream's guards itself (admin/terminal.js): the
 // artifacts' fence, the Host check, loopback or the admin token. A page anywhere may open a WebSocket to this host,
 // where its fetch of the events route could never read the answer, so an Origin other than this server's is refused
-// too. A frame the socket cannot take yet waits in its queue (http/events.js `writeHeld`); a page that stopped reading,
-// its queue past the cap, is cut off, and each of its follows resumes from its own cursor on the page's next socket.
+// too. A frame the socket cannot take yet waits in its queue (http/events.js `writeHeld`). A page that falls behind loses
+// the follow that would take the queue past half its cap, which resumes from its own cursor, and keeps the rest, the
+// calls under way among them; one whose queue goes past the cap even so is cut off, and all it followed resumes on its
+// next socket.
 import { lowerHeaders } from "../../core/headers.js";
 import { artifactNameOfHost, isArtifactOrigin } from "../../core/artifacts.js";
 import { agentsDevice, atVisitorsDoor, countOwnerless, drives, endsWithDevice, hostAllowed, hostNameOf, ownOrigin, safeEq, whoIs } from "../guards.js";
 import { wsHandshake, wsTextFrame, wsCloseFrame, wsPingFrame, wsPongFrame, WsDecoder } from "../ws.js";
-import { drainedOrGone, writeHeld } from "../events.js";
+import { BACKLOG_BYTES, drainedOrGone, writeHeld } from "../events.js";
 import { carryCall, openedWith } from "../carried-calls.js";
 import { eventJson, followRunEvents } from "../../services/runs.js";
 import { wordsFrames } from "../../services/live-words.js";
@@ -61,6 +64,13 @@ const PAGE = 5000;
 const HEARTBEAT_MS = 15_000;
 /** What a call's message holds beside its body, whose own size its door weighs (server.maxBodyBytes). */
 const CALL_ROOM_BYTES = 1024 * 1024;
+/**
+ * The largest body a page sends here, as its message holds it (ui/harness/lib/run-socket.js CARRIED_BYTES): read whole
+ * whatever the door takes, so that one too large for it is refused in the door's words, not by the socket's end.
+ */
+const CALL_BODY_BYTES = 32 * 1024 * 1024;
+/** What the socket may hold unsent before a follow that adds to it ends: the page asks again from where it stands. */
+const FOLLOW_BACKLOG_BYTES = BACKLOG_BYTES / 2;
 /** A follow's key is the page's own short name for it. */
 const MAX_KEY = 64;
 /** The runs a website's visitor's socket follows at once, and the most one message of theirs holds. */
@@ -96,7 +106,7 @@ export function runSocketUpgrade(a) {
     const url = new URL(String(req.url || ""), "http://localhost");
     if (url.pathname !== RUN_SOCKET_PATH) return false;
     // Read before `whoIs` below, which takes the owner's session out of the request.
-    const calls = door && { door, opened: openedWith(req) };
+    const calls = door && { door, opened: openedWith(req), by: req };
     /** @param {string} why @param {number} status */
     const refuse = (why, status) => {
       socket.write(`HTTP/1.1 ${status} ${status === 404 ? "Not Found" : status === 400 ? "Bad Request" : "Forbidden"}\r\nconnection: close\r\n\r\n${why}`);
@@ -124,9 +134,12 @@ export function runSocketUpgrade(a) {
     // Who may see and use a chat's browser from it, as from the pane: this computer, the admin token, a full device —
     // a view-only device neither.
     const opens = who?.kind === "guest" ? opener(who.visit, archive()) : null;
-    serve(socket, head, { runs, liveWords, sseClients, maxBytes: opens ? GUEST_MESSAGE_BYTES : server.maxBodyBytes + CALL_ROOM_BYTES, browsers, drive: !who || drives(who), opens, calls: opens ? null : calls });
+    serve(socket, head, { runs, liveWords, sseClients, maxBytes: opens ? GUEST_MESSAGE_BYTES : Math.max(server.maxBodyBytes, CALL_BODY_BYTES) + CALL_ROOM_BYTES, browsers, drive: !who || drives(who), opens, calls: opens ? null : calls });
     // A device revoked, or signed out, follows no more: its socket closes at once.
     socket.on("close", endsWithDevice(devices, who, () => socket.destroy()));
+    // A browser of this computer paired again has another cookie: its calls go on a socket opened with that one.
+    const here = who && "here" in who ? who.here : null;
+    if (here && devices) socket.on("close", devices.onRevoke((gone) => void (gone === here && socket.destroy())));
     return true;
   };
 }
@@ -134,7 +147,7 @@ export function runSocketUpgrade(a) {
 /**
  * One page's socket, from its handshake to its close.
  * @param {import("node:stream").Duplex} socket @param {Buffer} head
- * @param {{ runs: import("../../services/runs.js").RunLog, liveWords: import("../../services/live-words.js").LiveWords | null, sseClients: Set<any> | null, maxBytes?: number, browsers: Casts | null, drive: boolean, opens?: ((chat: unknown) => boolean) | null, calls?: { door: import("node:http").RequestListener, opened: Record<string, string> } | null }} o
+ * @param {{ runs: import("../../services/runs.js").RunLog, liveWords: import("../../services/live-words.js").LiveWords | null, sseClients: Set<any> | null, maxBytes?: number, browsers: Casts | null, drive: boolean, opens?: ((chat: unknown) => boolean) | null, calls?: { door: import("node:http").RequestListener, opened: Record<string, string>, by: import("node:http").IncomingMessage } | null }} o
  *   `maxBytes`: the most one message of the page's may hold; `calls`: the door its carried calls go to, and what opened the socket; `drive`: its caller may see and use
  *   a chat's browser — a view-only device does neither; `opens`: for a website's visitor, the chats that are theirs:
  *   they follow those chats' runs, each event as a visitor reads it (embed.js `guestEvent`)
@@ -190,8 +203,17 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
     if (closed) return;
     follows.get(key)?.();
     const keyed = JSON.stringify(key);
-    /** A frame of the stream, spliced in as its JSON: an event's is the run log's own string. @param {string} json */
-    const data = (json) => send(`{"key":${keyed},"data":${json}}`);
+    /**
+     * A frame of the stream, spliced in as its JSON: an event's is the run log's own string. One the page is too far
+     * behind to take ends the follow, never the socket and what else it carries. @param {string} json
+     */
+    const data = (json) => {
+      if (over) return false;
+      if (!socket.writableNeedDrain || socket.writableLength + Buffer.byteLength(json) <= FOLLOW_BACKLOG_BYTES) return send(`{"key":${keyed},"data":${json}}`);
+      stop();
+      failed(key, "the page fell behind");
+      return false;
+    };
     /** @param {Record<string, unknown>} said */
     const say = (said) => send(JSON.stringify({ key, ...said }));
     if (opens && (follows.size >= GUEST_FOLLOWS || !opens(runs.getRun(runId)?.meta?.chain))) return void say({ missing: true });
@@ -211,6 +233,7 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
     };
     follows.set(key, stop);
     data(JSON.stringify({ type: "hello", run: opens ? guestRun(page.run) : page.run, firstAvailable: page.firstAvailable, gap: page.gap }));
+    if (over) return;
     if (words && liveWords) {
       const frames = wordsFrames({
         blocks: () => liveWords.blocks(runId),
@@ -218,6 +241,7 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
         write: (frame) => data(JSON.stringify(frame)),
       });
       frames.start();
+      if (over) return;
       leaveWords = liveWords.follow(runId, frames.piece);
     }
     run = followRunEvents(runs, runId, page, {
@@ -335,8 +359,8 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
     const over = () => void (follows.get(key) === stop && follows.delete(key));
     /** @param {Record<string, unknown>} said */
     const last = (said) => (over(), void say(said));
-    const hangUp = carryCall(calls.door, { socket, opened: calls.opened }, { method: String(msg.method || "POST"), path: msg.path, headers: msg.headers || {}, body: typeof msg.body === "string" ? msg.body : null }, {
-      head: (status, headers) => void say({ head: { status, headers } }),
+    const hangUp = carryCall(calls.door, { socket, opened: calls.opened, by: calls.by }, { method: String(msg.method || "POST"), path: msg.path, headers: msg.headers || {}, body: typeof msg.body === "string" ? msg.body : null }, {
+      head: (status, headers, words) => void say({ head: { status, words, headers } }),
       text: (text) => (say({ text }), socket.writableNeedDrain ? drainedOrGone(socket) : null),
       end: () => last({ end: true }),
       cut: () => last({ cut: true }),

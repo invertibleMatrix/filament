@@ -7,6 +7,9 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
+import { pageSocket } from "./helpers/page-socket.js";
+import { runSocketUpgrade } from "../src/http/admin/run-socket.js";
+import { ownerKeyOf, OWNER_HEADER } from "../src/services/owner.js";
 import { pointPageAt } from "./helpers/run-socket.js";
 import { until } from "./helpers/wait.js";
 import { api, postTurn } from "../src/ui/harness/lib/api.js";
@@ -20,6 +23,8 @@ test("what a press starts goes on the socket, and so does a read that waits for 
   for (const [method, path] of [["POST", "/sessions/a/turns"], ["POST", "/sessions/a/compact"], ["PATCH", "/sessions/a/settings"], ["DELETE", "/agents/a"], ["PUT", "/config"]])
     assert.ok(carried(method, `/api${path}`), path);
   assert.ok(!carried("POST", "/api/remote/sign-out"), "its answer sets a cookie, which no script can");
+  assert.ok(!carried("DELETE", "/api/remote/devices/d1?forget=1"), "the page's own device taken out ends its socket before the answer");
+  assert.ok(carried("PATCH", "/api/remote/devices/d1") && carried("POST", "/api/remote/devices/d1/copies/clear"));
   for (const row of WAITING_READS) {
     assert.ok(ROWS.has(`GET /api${row.split("?")[0].replace(/:[a-z]+/g, "*")}`), `${row} is no row`);
     assert.ok(carried("GET", `/api${row.replace(/:[a-z]+/g, "a%2Fb")}${row.includes("?") ? "&" : "?"}x=1`), row);
@@ -44,6 +49,7 @@ describe("against the app", () => {
     shim = await startApp({
       memory: true,
       configure: (/** @type {any} */ cfg) => {
+        cfg.server.maxBodyBytes = 2 * 1024 * 1024;
         cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
         cfg.routes = [{ match: "m-1", upstream: "m", upstreamModel: "{model}", enabled: true }];
       },
@@ -52,7 +58,7 @@ describe("against the app", () => {
     globalThis.fetch = /** @type {any} */ ((/** @type {any} */ url, /** @type {any} */ init) => {
       if (!String(url).startsWith("/")) return real(url, init);
       plain.push(`${init?.method || "GET"} ${url}`);
-      return real(shim.url + url, init);
+      return real(shim.url + url, { ...init, headers: { ...init?.headers, ...browsers } });
     });
   });
   after(async () => {
@@ -62,6 +68,8 @@ describe("against the app", () => {
     await up?.close();
   });
   const create = async () => (await api("/sessions", { method: "POST", body: { cwd: shim.dataDir, model: "m-1" } })).id;
+  /** Every request the browser makes of its own says this too. @type {Record<string, string>} */
+  const browsers = {};
   /** @param {string} chainId @param {string} content @param {Partial<Parameters<typeof postTurn>[0]>} [more] */
   const send = (chainId, content, more = {}) => postTurn({ chainId, content, signal: new AbortController().signal, onEvent: () => {}, ...more });
 
@@ -93,6 +101,88 @@ describe("against the app", () => {
     await until(() => shim.app.sessionTurns.holders().length === 0, "the turn let go of, ended");
     const [turn] = (await api(`/sessions/${a}/transcript`)).turns;
     assert.match(JSON.stringify(turn.final), /Twelve größere words/);
+  });
+
+  test("a body larger than Filament takes is refused in its words, and the socket stays", async () => {
+    const id = await create();
+    await assert.rejects(api(`/sessions/${id}/compact`, { method: "POST", body: { method: "x".repeat(3 * 1024 * 1024) } }), (/** @type {any} */ e) => e.status === 413 && /too large/i.test(e.message));
+    assert.deepEqual(plain.filter((p) => /\/compact$/.test(p)), []);
+  });
+
+  test("a sign-in that is over is refused on the socket it opened, and the browser asks the call by the one it holds now", async () => {
+    await create();
+    const owner = { [OWNER_HEADER]: ownerKeyOf(shim.dataDir) };
+    const trust = (/** @type {string} */ to) => real(`${shim.url}/api/config/fields`, { method: "PATCH", headers: { "content-type": "application/json", ...owner }, body: JSON.stringify({ set: { "server.loopbackTrust": to } }) });
+    assert.equal((await trust("token")).status, 200);
+    Object.assign(browsers, owner);
+    try {
+      plain.length = 0;
+      assert.ok(await create());
+      assert.deepEqual(plain, ["POST /api/sessions"]);
+    } finally {
+      delete browsers[OWNER_HEADER];
+      await trust("legacy");
+    }
+    plain.length = 0;
+    assert.ok(await create());
+    assert.deepEqual(plain, [], "let in again, it goes on a socket opened anew");
+  });
+});
+
+describe("a socket and what it carries", () => {
+  /** @type {http.Server} */ let server;
+  /** @type {Set<any>} */ const open = new Set();
+  /** The live event's way in. @type {(evt: any) => void} */ let live = () => {};
+  /** The calls the door holds. @type {http.ServerResponse[]} */ const held = [];
+  let left = 0;
+  before(async () => {
+    const run = { id: "r", endedAt: null };
+    const runs = { events: () => ({ run, events: [], firstAvailable: 1, gap: null }), getRun: () => run, subscribe: (/** @type {string} */ _id, /** @type {any} */ fn) => ((live = fn), () => void (live = () => {})) };
+    const upgrade = runSocketUpgrade({ config: { get: () => ({ server: { maxBodyBytes: 1024 * 1024, loopbackTrust: "legacy" } }) }, runs: /** @type {any} */ (runs), sseClients: open });
+    server = http.createServer();
+    server.on("upgrade", (req, socket, head) => void upgrade(req, socket, head, (_q, res) => {
+      held.push(res);
+      res.on("close", () => void (left += res.writableEnded ? 0 : 1));
+    }));
+    await new Promise((r) => void server.listen(0, "127.0.0.1", () => r(undefined)));
+  });
+  after(() => void server.close());
+  const page = () => pageSocket({ port: /** @type {any} */ (server.address()).port });
+
+  // (fails before: yes — the socket was cut off, and the calls under way on it with it)
+  test("a page that falls behind loses the follow that adds to it, and the call under way is answered", async () => {
+    const p = await page();
+    p.say({ op: "follow", key: "f", run: "r", since: 0 });
+    const call = p.ask("POST", "/api/x");
+    await until(() => held.length === 1, "the call");
+    await until(() => p.got.some((m) => m.key === "f"), "the follow");
+    p.socket.pause();
+    const big = "x".repeat(512 * 1024);
+    let sent = 0;
+    const hear = live;
+    while (live === hear && sent < 200) {
+      hear({ n: ++sent, type: "text", text: big });
+      await new Promise((r) => setImmediate(r));
+    }
+    assert.ok(sent < 200, "the follow ended");
+    held[0].end("{}");
+    p.socket.resume();
+    assert.equal((await call).status, 200);
+    const f = p.got.filter((m) => m.key === "f");
+    assert.ok(f.at(-1).failed, "said over");
+    assert.equal(f.at(-2).data.n, sent - 1, "what it had is whole up to there: the page asks on from it");
+    p.socket.destroy();
+  });
+
+  test("Filament's stop ends the calls under way, as a browser's hanging up", async () => {
+    held.length = left = 0;
+    const p = await page();
+    const call = assert.rejects(p.ask("POST", "/api/x"), /cut/);
+    await until(() => held.length === 1, "the call");
+    for (const s of [...open]) s.end();
+    await call;
+    await until(() => left === 1, "its door heard it");
+    assert.equal(open.size, 0);
   });
 });
 
@@ -194,9 +284,9 @@ describe("the page's side", () => {
     assert.deepEqual(all[0].sent, [{ op: "here", key: "1" }]);
     all[0].hear({ key: "1", here: true });
     assert.deepEqual(all[0].sent[1], { op: "ask", key: "1", method: "POST", path: "/api/sessions/a/turns", headers: CALL.headers, body: "{}" });
-    all[0].hear({ key: "1", head: { status: 409, headers: { "content-type": "application/json" } } });
+    all[0].hear({ key: "1", head: { status: 409, words: "Conflict", headers: { "content-type": "application/json" } } });
     const r = /** @type {Response} */ (await asked);
-    assert.deepEqual([r.ok, r.status, r.headers.get("content-type")], [false, 409, "application/json"]);
+    assert.deepEqual([r.ok, r.status, r.statusText, r.headers.get("content-type")], [false, 409, "Conflict", "application/json"]);
     all[0].hear({ key: "1", text: '{"error":' });
     all[0].hear({ key: "1", text: '"no"}' });
     all[0].hear({ key: "1", end: true });
@@ -242,6 +332,39 @@ describe("the page's side", () => {
     visitors.all[0].hear({ key: "1", here: false });
     assert.equal(await c, null);
     assert.equal(await made().socket.ask("/api/x", { ...CALL, body: "x".repeat(8 * 1024 * 1024 + 1) }), null, "one this large goes by itself");
+  });
+
+  test("a socket that said nothing in time is asked no more for a while, unless it says a word", async (t) => {
+    const { all, socket } = made();
+    socket.tap("run", {}, { frame: () => {}, missing: () => {}, end: () => {}, drop: () => {} });
+    const first = socket.ask("/api/x", CALL);
+    all[0].open();
+    assert.equal(await first, null);
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 1000 });
+    assert.equal(await socket.ask("/api/y", CALL), null, "at once: no other wait for it");
+    assert.deepEqual(all[0].sent.map((m) => m.op), ["follow", "here", "stop"]);
+    all[0].hear({ key: "1", data: { type: "hello" } });
+    void socket.ask("/api/z", CALL);
+    assert.equal(all[0].sent.at(-1).op, "here", "heard again, it is asked");
+  });
+
+  test("a socket that takes calls and is heard no more is given up: its call is lost, its follow asks again", async (t) => {
+    t.mock.timers.enable({ apis: ["Date", "setInterval"] });
+    const { all, socket } = made();
+    let dropped = 0;
+    socket.tap("run", {}, { frame: () => {}, missing: () => {}, end: () => {}, drop: () => void dropped++ });
+    const call = socket.ask("/api/x", CALL);
+    all[0].open();
+    all[0].hear({ key: "2", here: true });
+    for (let i = 0; i < 6; i++) {
+      t.mock.timers.tick(15_000);
+      all[0].hear({ beat: true });
+    }
+    t.mock.timers.tick(30_000);
+    assert.deepEqual([all[0].readyState, dropped], [1, 0], "a word late is no lost link");
+    t.mock.timers.tick(15_000);
+    assert.deepEqual([all[0].readyState, dropped], [3, 1]);
+    await assert.rejects(/** @type {Promise<any>} */ (call), TypeError);
   });
 
   test("a connection lost is a TypeError, before its head and after; an abort is the signal's reason, and says stop", async () => {

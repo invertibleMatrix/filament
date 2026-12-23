@@ -5,8 +5,11 @@
 // the socket, whatever it does — a turn, a compaction, an install, a checkout, a dialog that waits for them — and the six
 // are left to the reads. A read that waits for a model, an MCP server or another machine goes on the socket too.
 
-/** The writes whose answer sets a cookie, which no script can: the browser asks them itself. */
-const COOKIES = new Set(["/api/remote/sign-out"]);
+/**
+ * The writes the browser asks itself: a sign-out, whose answer sets a cookie, which no script can, and a device taken
+ * out, which may be this page's own, whose socket ends with it before the answer.
+ */
+const BROWSERS_OWN = /^(?:POST \/api\/remote\/sign-out|DELETE \/api\/remote\/devices\/[^/]+)$/;
 
 /** The reads that wait for something other than Filament, as the admin API names them; one of them by its query. @type {readonly string[]} */
 export const WAITING_READS = Object.freeze([
@@ -32,6 +35,7 @@ const READS = WAITING_READS.map((row) => {
 /** Whether a call goes on the page's socket. @param {string} method @param {string} url  its address on the page's own host */
 export function carried(method, url) {
   const [path, query = ""] = String(url).split("?");
-  if (method.toUpperCase() !== "GET") return !COOKIES.has(path);
+  const how = method.toUpperCase();
+  if (how !== "GET") return !BROWSERS_OWN.test(`${how} ${path}`);
   return READS.some((r) => r.path.test(path) && (!r.query || query.split("&").includes(r.query)));
 }

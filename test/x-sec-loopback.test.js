@@ -19,6 +19,8 @@ import { runCli } from "../src/cli/main.js";
 import { EXIT } from "../src/cli/client.js";
 import { OWNER_HEADER, ownerKeyOf } from "../src/services/owner.js";
 import { startApp } from "./helpers/app.js";
+import { pageSocket } from "./helpers/page-socket.js";
+import { until } from "./helpers/wait.js";
 
 const KEY = randomBytes(32).toString("base64url");
 const PRESS = { [PRESS_HEADER]: KEY };
@@ -383,6 +385,20 @@ describe("the flip: a Filament whose server.loopbackTrust is token, the schema's
     const cookie = String(claimed.headers["set-cookie"]?.[0] || "").split(";")[0];
     assert.equal((await call("/api/memory/sessions", { headers: { host: at.host, cookie } })).status, 200, "at its name, this computer's owner");
     assert.equal((await call("/api/memory/sessions", { headers: { cookie } })).status, 403, "at 127.0.0.1, its cookie is no one's");
+    // Its page's calls go on its socket as its owner's, until it is paired again: the socket ends with the pairing it
+    // was opened by, whose cookie its calls would say (fails before: yes — each was refused till the page was loaded again).
+    const page = await pageSocket({ port: shim.port, headers: { ...at, cookie } });
+    const made2 = await page.ask("POST", "/api/remote/pair", { body: { scope: "full", here: true } });
+    assert.equal(made2.status, 200, made2.text);
+    const again = await call("/api/remote/claim", { method: "POST", headers: { ...at, cookie }, body: { code: made2.json.code, name: "Chrome here" } });
+    assert.equal(again.status, 200, again.text);
+    const gone = await call(`/api/remote/devices/${claimed.json.device.id}`, { method: "DELETE", headers: owner });
+    assert.ok([200, 404].includes(gone.status), gone.text);
+    await until(() => page.closed(), "the socket opened by the pairing that is over");
+    const cookie2 = String(again.headers["set-cookie"]?.[0] || "").split(";")[0];
+    const next = await pageSocket({ port: shim.port, headers: { ...at, cookie: cookie2 } });
+    assert.equal((await next.ask("GET", "/api/remote/me")).status, 200);
+    next.socket.destroy();
   });
 
   // (fails before: yes — guards.js `whoIs` made any browser here this computer's owner, whatever scope its code was made

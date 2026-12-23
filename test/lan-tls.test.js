@@ -14,6 +14,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp } from "./helpers/app.js";
+import { pageSocket } from "./helpers/page-socket.js";
 import { LAN_DIR, LAN_PORT, WSL_NAT_WORDS, createLanListener, firewallVerdict, lanIdentity, lanIps, lanPortOf, readFirewall, allowThroughFirewall, FIREWALL_RULE, quoted, wslNat } from "../src/services/lan-tls.js";
 import { HERE_ALONE_WORDS, lanDoor } from "../src/http/front-door.js";
 import { artifactsListener, artifactsPort } from "../src/http/artifacts.js";
@@ -718,6 +719,12 @@ test("on the network, a device pairs over https: a stranger is sent to the pairi
     assert.deepEqual([here.firewall.open, here.firewall.fix], [false, true]);
     const theirs = await askTls(port, "/api/remote/lan", { headers: as });
     assert.equal(theirs.status, 200, "a full device reads it");
+    // Its page's calls go on its socket as that device's, by the same door: what it may, and no more.
+    const page = await pageSocket({ port, secure: true, headers: { ...as, ...own } });
+    const said = await page.ask("GET", "/api/state");
+    assert.deepEqual([said.status, said.json.viewer, said.json.device.name], [200, "remote", "Laptop"]);
+    assert.equal((await page.ask("POST", "/api/remote/lan/firewall", { body: {} })).status, 403);
+    page.socket.destroy();
     // Another machine's app learning its ways reads it with no firewall run (desktop/lib/learn-routes.js).
     const reads = firewallReads;
     const lean = await askTls(port, "/api/remote/lan?firewall=0&fresh=1", { headers: as });

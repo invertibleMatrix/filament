@@ -25,6 +25,7 @@ import { agentCardRoutes } from "./agents.js";
 import { fileRoutes } from "./files.js";
 import { gitRoutes } from "./git.js";
 import { terminalRoutes } from "./terminal.js";
+import { isCarried } from "../carried-calls.js";
 import { mcpServerRoutes } from "./mcp-servers.js";
 import { threadViewRoutes } from "./thread-views.js";
 import { mcpEventRoutes } from "./mcp-events.js";
@@ -145,10 +146,10 @@ export function createAdminHandler(a) {
     }));
     // A device's cookie is sent again on its calls too, a day apart at the most (guards.js `cookieAgain`), whoever lets it
     // in: the desktop app reaches another machine by calls alone, its pages opened seldom or never. Not on the claim nor
-    // the sign-out, which set their own.
+    // the sign-out, which set their own, nor on a call a page's socket carries, whose answer sets none.
     if (who && !claim && path !== SIGN_OUT_PATH) {
       const named = who.kind === "device" ? who.device : cookieDevice(req, a.devices || null);
-      const again = named ? cookieAgain(req, named.id) : "";
+      const again = named && !isCarried(req) ? cookieAgain(req, named.id) : "";
       if (again) res.setHeader("set-cookie", again);
     }
     const h = lowerHeaders(req.headers);
