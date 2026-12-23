@@ -74,14 +74,16 @@ const GIVEN = new Set(["giving", "given", "done"]);
  *   settle: (chat: string) => Promise<void>,
  *   sessionTurns: Pick<import("../services/session-turns.js").SessionTurns, "acquire" | "release">, work: () => import("../core/running-state.js").RunningState,
  *   learning: (chat: string) => boolean, unapplied: (chat: string) => number, flowsOf: (chat: string) => readonly any[], modelAway: (name: string) => string,
+ *   ticketAt: (o: { machine: string, transfer: string }) => Promise<{ to: { id: string, name: string }, ways: Way[], ticket: string }>,
  *   machine: () => { id: string, name: string }, system: () => string, key: () => Buffer, notYet?: () => string, told?: (move: any) => void,
  *   now?: () => number, restMs?: number, againMs?: readonly number[], log?: (level: string, line: string) => void }} o
  *   `settle`: what the chat's coding agents spent that no turn showed, booked on its record while it is written here;
  *   `work`: what Filament is at now (work-now.js); `learning`: whether memory reads the chat; `unapplied`: how many of its
- *   sub-agents' changes wait to be applied; `notYet`: why the moves are not known, before `start`; `told`: a move that went on, as
+ *   sub-agents' changes wait to be applied; `ticketAt`: a ticket for the transfer opened there by the access this
+ *   Filament keeps (move-places.js); `notYet`: why the moves are not known, before `start`; `told`: a move that went on, as
  *   the page shows it
  */
-export function createChatHandover({ copiers, records, packages, owners, archive, git, sessions, settle, sessionTurns, work, learning, unapplied, flowsOf, modelAway, machine, system, key, notYet = () => "Filament is starting: ask again in a moment", told = () => {}, now = Date.now, restMs = REST_MS, againMs = AGAIN_MS, log = () => {} }) {
+export function createChatHandover({ copiers, records, packages, owners, archive, git, sessions, settle, sessionTurns, work, learning, unapplied, flowsOf, modelAway, ticketAt, machine, system, key, notYet = () => "Filament is starting: ask again in a moment", told = () => {}, now = Date.now, restMs = REST_MS, againMs = AGAIN_MS, log = () => {} }) {
   /** @type {Map<string, Move>} */
   const moves = new Map();
   /** Whether what the disk says of the moves is read: till then none is known to be over. */
@@ -503,6 +505,8 @@ export function createChatHandover({ copiers, records, packages, owners, archive
     if (ways?.length) m.t.ways = ways;
     if (ticket) m.t.ticket = seal(ticket, key());
   };
+  /** The ways and the ticket given, else new ones this Filament opens; none where it cannot, and those it has are tried. @param {Move} m @param {{ ways?: Way[], ticket?: string }} o */
+  const renewed = (m, o) => (o.ticket ? Promise.resolve(o) : ticketAt({ machine: m.t.to.id, transfer: m.t.transfer }).catch(() => /** @type {{ ways?: Way[], ticket?: string }} */ ({})));
   /** The chats of a move that ended before they were given are written here again. @param {Move} m */
   const free = (m) => {
     try {
@@ -592,14 +596,17 @@ export function createChatHandover({ copiers, records, packages, owners, archive
 
     /**
      * The sheet of a move, read anew: again as the person picks another folder or what goes. The ticket is one the person
-     * opened there for this transfer. Answers at once; what it finds is told, and read by `get`.
-     * @param {{ chat: string, transfer: string, to: { id: string, name: string }, ways: Way[], ticket: string, folder?: string, take?: string[], leave?: string[] }} o
+     * opened there for this transfer, else one this Filament opens there now. Answers at once; what it finds is told, and
+     * read by `get`.
+     * @param {{ chat: string, transfer: string, to: { id: string, name?: string }, ways?: Way[], ticket?: string, folder?: string, take?: string[], leave?: string[] }} o
      */
-    async look({ chat, transfer, to, ways, ticket, folder = "", take = [], leave = [] }) {
+    async look({ chat, transfer, to: machine, ways: given, ticket: opened, folder = "", take = [], leave = [] }) {
       const words = (/** @type {any} */ v) => Array.isArray(v) && v.every((x) => typeof x === "string");
       ready();
-      if (!isTransfer(transfer) || !to?.id || !to?.name || !ticket || !Array.isArray(ways) || !ways.length || ways.some((w) => typeof w?.url !== "string") || !words(take) || !words(leave)) throw refusal(400, "chat, transfer, to, ways and ticket are required");
+      if (!isTransfer(transfer) || typeof machine?.id !== "string" || !machine.id || !words(take) || !words(leave)) throw refusal(400, "chat, transfer and to are required");
+      if (opened && (!machine.name || !Array.isArray(given) || !given.length || given.some((w) => typeof w?.url !== "string"))) throw refusal(400, "a ticket comes with the machine's name and the ways to it");
       if (!archive().chainHead(String(chat))) throw refusal(404, "no such session");
+      const { to, ways, ticket } = opened ? { to: machine, ways: given ?? [], ticket: opened } : await ticketAt({ machine: machine.id, transfer });
       for (const m of moves.values()) if (m.t.state === "asked" && m.t.transfer !== transfer && now() - m.t.at > SHEET_MS) await this.cancel(m.t.transfer);
       const had = moves.get(transfer);
       /** @type {Going} */
@@ -640,10 +647,11 @@ export function createChatHandover({ copiers, records, packages, owners, archive
 
     /**
      * Tried again from where it stands — after a failure, or once that machine can be reached — over the ways and with the
-     * ticket given, where there are new ones. @param {string} transfer @param {{ ways?: Way[], ticket?: string }} [o]
+     * ticket given, else new ones where this Filament opens one. @param {string} transfer @param {{ ways?: Way[], ticket?: string }} [o]
      */
-    async again(transfer, { ways, ticket } = {}) {
+    async again(transfer, o = {}) {
       const m = moveOf(transfer);
+      const { ways, ticket } = await renewed(m, o);
       const may = () => {
         if (!UNDER_WAY.has(m.t.state) && m.t.state !== "failed") throw refusal(409, "there is nothing of this move to try again");
         if (!m.t.sheet?.there) throw refusal(409, "look at it again", { changed: true });
@@ -660,8 +668,9 @@ export function createChatHandover({ copiers, records, packages, owners, archive
      * Taken back: the chats stay, and what came there goes. Never once they were given. Asked again where that machine
      * would not hear of it, with a ticket it takes. @param {string} transfer @param {{ ways?: Way[], ticket?: string }} [o]
      */
-    async cancel(transfer, { ways, ticket } = {}) {
+    async cancel(transfer, o = {}) {
       const m = moveOf(transfer);
+      const { ways, ticket } = m.t.state === "cancelled" ? await renewed(m, o) : o;
       const may = () => {
         if (GIVEN.has(m.t.state) || owners.get(transfer)?.standing === "given") throw refusal(409, `the chat is ${m.t.to.name}'s already: move it back from there`, { given: true });
         return m.t.state !== "cancelled" || (!!ticket && !m.stop);

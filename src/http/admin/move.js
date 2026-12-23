@@ -1,12 +1,14 @@
 // @ts-check
-// The admin API's part of a chat and its project going on at another machine. A device paired with full access opens a
-// ticket for one transfer (`POST /moves/tickets`); every call of its copy then comes to one address under that ticket
-// (`answerWire`), as raw frames (core/move-wire.js): no other caller is let in there, and that ticket opens nothing else.
+// The admin API's part of a chat and its project going on at another machine. A device with full access here — paired
+// full, or another machine's agents' under Full control — opens a ticket for one transfer (`POST /moves/tickets`); every
+// call of its copy then comes to one address under that ticket (`answerWire`), as raw frames (core/move-wire.js): no
+// other caller is let in there, and that ticket opens nothing else.
 import { sendJson } from "../../app/pipeline/respond.js";
 import { FRAME_MOST, MOVE_WIRE, REQUEST_MS, TICKET_PREFIX, frameOf, readFrame } from "../../core/move-wire.js";
 import { lowerHeaders } from "../../core/headers.js";
 import { atVisitorsDoor, endsWithDevice, sealedWay } from "../guards.js";
 import { guard } from "./guard.js";
+import { fullAccess } from "../../services/devices.js";
 
 /** Where a copy's calls come, the transfer's id after it. */
 export const WIRE_PATH = "/moves/wire/";
@@ -39,8 +41,9 @@ export async function answerWire(a, req, res, path) {
   if (!ticket || !a.moves) return no(401, "this copy's ticket is not taken here: its device was revoked, or the copy ended");
   if (!Number.isSafeInteger(length)) return no(411, "a part of a copy says how long it is");
   if (!fits) return no(413, "a part of a copy is not that long");
-  // The device revoked, what it has under way ends, whatever it is.
-  res.on("close", endsWithDevice(a.devices || null, /** @type {any} */ ({ kind: "device", device: { id: ticket.device }, scope: "full" }), () => res.destroy()));
+  // The device revoked, or its Full control switched off, what it has under way ends, whatever it is.
+  const device = a.devices?.get(ticket.device);
+  res.on("close", endsWithDevice(a.devices || null, device ? { kind: "device", device, scope: device.scope } : null, () => res.destroy(), "full"));
   const bytes = await wholeBody(req, length);
   if (!bytes) return void res.destroy();
   const frame = readFrame(bytes);
@@ -91,7 +94,8 @@ const moving = (what) =>
   });
 
 /**
- * @param {any} a  the admin context: `moves` (services/move/index.js), `chatHandover` (app/chat-handover.js), `machine`
+ * @param {any} a  the admin context: `moves` (services/move/index.js), `chatHandover` (app/chat-handover.js),
+ *   `movePlaces` (app/move-places.js), `machine`
  * @returns {import("../router.js").RouteRow[]}
  */
 export function moveRoutes(a) {
@@ -103,7 +107,7 @@ export function moveRoutes(a) {
       "POST",
       "/moves/tickets",
       guard(async (r) => {
-        if (r.who?.kind !== "device" || r.who.scope !== "full")
+        if (r.who?.kind !== "device" || !fullAccess(a.devices, r.who.device.id))
           return sendJson(r.res, 403, { error: "a project is copied here by a machine paired with this one with full access: pair it so in Settings › Remote access", pair: true });
         if (!a.moves) return sendJson(r.res, 503, { error: "this Filament takes no copies" });
         const b = await r.json();
@@ -117,9 +121,13 @@ export function moveRoutes(a) {
         }
       }),
     ],
+    // The machines this Filament keeps a way into, each with whether it has full access there, else why a chat cannot go
+    // on on it, and what it has to work with (app/move-places.js).
+    ["GET", "/moves/places", moving(async () => ({ machines: await a.movePlaces.places() }))],
     // A chat that goes on on another machine, from this one (app/chat-handover.js): every move, each as the page shows it.
     ["GET", "/moves", moving(async () => ({ moves: a.chatHandover().all() }))],
-    // `{ chat, transfer, to: { id, name }, ways, ticket, folder?, take?, leave? }`: the sheet read, or read anew.
+    // `{ chat, transfer, to: { id, name? }, ways?, ticket?, folder?, take?, leave? }`: the sheet read, or read anew. With
+    // no ticket, this Filament opens one there itself, by the access it keeps.
     ["POST", "/moves", moving(async (r) => a.chatHandover().look((await r.json()) || {}))],
     ["GET", "/moves/:transfer", moving(async (r) => a.chatHandover().get(r.params.transfer))],
     // `{ print, summary? }`: the yes to the sheet that has that print.

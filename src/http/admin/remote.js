@@ -131,19 +131,22 @@ export const COPY_ROUTES = Object.freeze([
   "POST /transfers/back", "GET /transfers/back/:id",
 ]);
 const copyRows = new Set(COPY_ROUTES);
+/** What another machine's agents' device opens under Full control alone: the ticket a chat of its person's comes here by (move.js). */
+const FULL_ROW = "POST /moves/tickets";
 
 /**
  * Why another machine's agents' device may not make this request, in words; null where it may: /remote/me always,
- * while its grant `agents` is on a row of AGENT_ROUTES, and while its grant `copies` is on a row of COPY_ROUTES. No row
- * matched: nothing.
+ * while its grant `agents` is on a row of AGENT_ROUTES — and FULL_ROW with `full` —, and while its grant `copies` is on a
+ * row of COPY_ROUTES. No row matched: nothing.
  * @param {string} method @param {string} path  as asked, under /api @param {string | null | undefined} pattern  the matched row's
- * @param {{ name: string, grants?: { agents?: boolean, copies?: boolean } }} device
+ * @param {{ name: string, grants?: { agents?: boolean, copies?: boolean, full?: boolean } }} device
  */
 export function agentRefusal(method, path, pattern, device) {
   const row = pattern ? `${method} ${pattern}` : "";
   if (row === AGENT_ME_ROW) return null;
   if (device.grants?.agents !== true && device.grants?.copies === true && copyRows.has(row)) return null;
   if (device.grants?.agents !== true) return `${device.name} may not run agents here: its grant is switched on in Settings › Remote access — by this computer, or a full device paired with it`;
+  if (row === FULL_ROW) return device.grants.full === true ? null : `${device.name} may not bring a chat here: switch on Full control for it in Settings › Remote access`;
   return agentRows.has(row) ? null : `another machine's agents start and follow chats here; ${method} ${path} is more than that`;
 }
 
@@ -184,6 +187,7 @@ export const AGENT_BODIES = Object.freeze({
   "POST /transfers/:id/commit": [],
   "POST /transfers/place": ["project", "repo", "commit", "for", "group", "prepare"],
   "POST /transfers/back": ["copy", "chat", "haves", "member", "generation"],
+  "POST /moves/tickets": ["transfer", "role", "from"],
 });
 /**
  * The settings their chat takes from them, at its start (`settings`) and in a turn (`settingsPatch`): its model and

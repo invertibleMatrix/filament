@@ -58,6 +58,7 @@ import { createTransfers } from "./services/transfers.js";
 import { createHandoverThere } from "./app/chat-handover-there.js";
 import { createChatHandover } from "./app/chat-handover.js";
 import { createArrivals } from "./app/project-arrival.js";
+import { createMovePlaces } from "./app/move-places.js";
 import { differs, gitThere, goingWith, putRight, stateOf } from "./adapters/git/move-repo.js";
 import { awayWhy, createChatOwners } from "./services/chat-owner.js";
 import { loadKey } from "./services/config/secrets.js";
@@ -439,6 +440,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     log("warn", `[copies] FILAMENT_COPIES_DIR names a drive's root or a home folder, which a Clear would empty: copies are kept in ${remoteCopies.root}`);
   // The machines it is paired with as a device, where its agents send work (services/machines, the remote-agents plan).
   const machines = createMachines({ dataDir });
+  const movePlaces = createMovePlaces({ machines, own: () => machine.get() });
   // This Filament updated on the person's word from another machine's desktop app (the remote desk's s3d): where it is a
   // server build systemd runs, `filament update --wait` in a unit of systemd's own (cli/update.js).
   const selfUpdate = createSelfUpdate({ dataDir, supervisor });
@@ -4648,6 +4650,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     transfers,
     moves,
     chatHandover: () => chatHandover,
+    movePlaces,
     remoteWork,
     selfUpdate,
     updatePort: supervisor === "desktop" ? /** @type {any} */ (process).parentPort : null,
@@ -5090,6 +5093,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     unapplied: (chainId) => subagents.list(chainId, { head: true }).reduce((n, s) => n + (Number(s.work?.pending) || 0), 0),
     flowsOf: (chainId) => flowStore?.list(chainId) ?? [],
     modelAway: (name) => modelAway(config.get(), name),
+    ticketAt: movePlaces.ticketAt,
     machine: () => machine.get(),
     system: systemName,
     key: () => loadKey(dataDir),

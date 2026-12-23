@@ -1,0 +1,123 @@
+// @ts-check
+// Who may send a chat to another machine (app/move-places.js, http/admin/move.js): full access there is enough, and
+// nobody there is asked; without it nothing is sent, and the machine is listed with what is missing. No agent starts a
+// move, on either side, and access taken back ends what is under way.
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { anthropicReply, fakeUpstream } from "./helpers/app.js";
+import { scratchDir } from "./helpers/scratch.js";
+import { keptForAgents, startMachine } from "./helpers/two-machines.js";
+import { answering } from "../src/services/machines/facts.js";
+import { createMachines } from "../src/services/machines/index.js";
+import { until } from "./helpers/wait.js";
+
+describe("who may send a chat to another machine", () => {
+  /** @type {any} */ let here;
+  /** @type {any} */ let there;
+  /** @type {any} */ let up;
+  let mine = "", theirs = "";
+  const configure = (/** @type {any} */ cfg) => {
+    cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
+    cfg.routes = ["m-*", "named-1"].map((match) => ({ match, upstream: "m", upstreamModel: "{model}", enabled: true }));
+    cfg.memory.autopilot = { enabled: false };
+    cfg.memory.capture = { ...cfg.memory.capture, learn: false };
+  };
+  /** @param {any} m @param {string} method @param {string} path @param {any} [body] */
+  const call = async (m, method, path, body) => {
+    const r = await m.api(path, { method, ...(body === undefined ? {} : { body }) });
+    return { status: r.status, body: await r.json() };
+  };
+  const nextId = (() => {
+    let n = 0;
+    return () => (++n).toString(16).padStart(32, "0");
+  })();
+  const chat = async (/** @type {string} */ name) => {
+    const folder = join(mine, name);
+    mkdirSync(folder);
+    writeFileSync(join(folder, "level.txt"), `${name}\n`);
+    const { id } = (await call(here, "POST", "/api/sessions", { cwd: folder, model: "m-1", preset: "plain" })).body;
+    assert.equal((await call(here, "POST", `/api/sessions/${id}/turns`, { content: `a word about ${name}`, stream: false })).status, 200);
+    return String(id);
+  };
+  const grant = (/** @type {any} */ grants) => call(there, "PATCH", `/api/remote/devices/${there.agents}`, { grants });
+  const place = async () => (await call(here, "GET", "/api/moves/places")).body.machines.find((/** @type {any} */ m) => m.id === there.machine.id);
+  before(async () => {
+    const dir = scratchDir("move-access");
+    [mine, theirs] = [join(dir, "mine"), join(dir, "theirs")];
+    for (const f of [mine, theirs]) mkdirSync(f);
+    up = await fakeUpstream(async (c) => (c.kind === "anthropic" ? anthropicReply("OK", { model: "m-1" }) : undefined));
+    here = await startMachine({ name: "Laptop", memory: true, configure, overrides: { handover: { restMs: 50, againMs: [200] } } });
+    there = await keptForAgents(here, { there: { memory: true, configure } });
+    // The agents' device alone is kept here: the person's own is the app's, which keeps it itself.
+    const file = join(here.dataDir, "remotes.json");
+    const kept = JSON.parse(readFileSync(file, "utf8"));
+    const list = Object.keys(kept).find((k) => Array.isArray(kept[k])) ?? "";
+    kept[list] = kept[list].filter((/** @type {any} */ m) => m.device.scope === "agent");
+    assert.equal(kept[list].length, 1);
+    writeFileSync(file, JSON.stringify(kept));
+  });
+  after(async () => {
+    await there?.stop();
+    await here?.stop();
+    await up?.close();
+  });
+
+  test("without full access the machine is listed with what is missing, and nothing is sent", async () => {
+    const p = await place();
+    assert.deepEqual([p.name, p.answers, p.cpus], ["Workstation", true, null]);
+    assert.match(p.words, /Workstation gives this machine no full access: .*Full control/);
+    const id = await chat("Crab");
+    const r = await call(here, "POST", "/api/moves", { chat: id, transfer: nextId(), to: { id: there.machine.id }, folder: join(theirs, "Crab") });
+    assert.deepEqual([r.status, r.body.code], [409, "ACCESS"]);
+    assert.match(r.body.error, /no full access/);
+    assert.deepEqual((await call(here, "GET", "/api/moves")).body.moves, []);
+    // Its agents' own way there is refused as well, and so is a start of a move by it.
+    const c = await createMachines({ dataDir: here.dataDir }).clientOf(there.machine.id, { agents: true });
+    await assert.rejects(c.post("/moves/tickets", { transfer: nextId(), role: "landing" }), /switch on Full control/);
+    await grant({ full: true });
+    await assert.rejects(c.post("/moves", { chat: id, transfer: nextId(), to: { id: here.machine.id } }), /more than that/);
+    await grant({ full: false });
+    assert.equal((await call(here, "POST", "/api/moves", { chat: id, transfer: nextId(), to: { id: "no-such-machine" } })).status, 404);
+  });
+
+  test("with full access the press here is enough: this Filament opens the way in itself, and nobody there is asked", async () => {
+    await grant({ full: true });
+    const p = await place();
+    assert.deepEqual([p.words, p.cpus > 0, p.memTotal > 0], [null, true, true]);
+    assert.deepEqual(p.models, answering((await call(there, "GET", "/api/models")).body).map((m) => m.id));
+    assert.ok(p.models.includes("named-1"), JSON.stringify(p.models));
+    const id = await chat("Whale");
+    const transfer = nextId();
+    const get = async () => (await call(here, "GET", `/api/moves/${transfer}`)).body;
+    assert.equal((await call(here, "POST", "/api/moves", { chat: id, transfer, to: { id: there.machine.id }, folder: join(theirs, "Whale") })).status, 200);
+    await until(async () => (await get()).state === "asked", "the sheet");
+    const sheet = await get();
+    assert.deepEqual([sheet.to, sheet.sheet.blockers], [{ id: there.machine.id, name: "Workstation" }, []]);
+    assert.equal((await call(here, "POST", `/api/moves/${transfer}/go`, { print: sheet.print })).status, 200);
+    await until(async () => (await get()).state === "done", "the chat there");
+    assert.equal(readFileSync(join(theirs, "Whale", "level.txt"), "utf8"), "Whale\n");
+    assert.equal((await call(there, "POST", `/api/sessions/${id}/turns`, { content: "a word there", stream: false })).status, 200);
+    assert.equal((await call(here, "POST", `/api/sessions/${id}/turns`, { content: "a word here", stream: false })).status, 410);
+  });
+
+  test("full access taken back ends the ticket opened by it; given again, a new one is opened and the move ends", async () => {
+    await grant({ full: true });
+    const id = await chat("Squid");
+    const transfer = nextId();
+    const get = async () => (await call(here, "GET", `/api/moves/${transfer}`)).body;
+    assert.equal((await call(here, "POST", "/api/moves", { chat: id, transfer, to: { id: there.machine.id }, folder: join(theirs, "Squid") })).status, 200);
+    await until(async () => (await get()).state === "asked", "the sheet");
+    await grant({ full: false });
+    const { print } = await get();
+    const went = await call(here, "POST", `/api/moves/${transfer}/go`, { print });
+    assert.notEqual(went.status, 200, JSON.stringify(went.body));
+    assert.equal((await call(here, "POST", `/api/sessions/${id}/turns`, { content: "still here", stream: false })).status, 200);
+    await grant({ full: true });
+    assert.equal((await call(here, "POST", "/api/moves", { chat: id, transfer, to: { id: there.machine.id }, folder: join(theirs, "Squid") })).status, 200);
+    await until(async () => (await get()).state === "asked", "the sheet anew");
+    assert.equal((await call(here, "POST", `/api/moves/${transfer}/go`, { print: (await get()).print })).status, 200);
+    await until(async () => (await get()).state === "done", "the chat there");
+  });
+});

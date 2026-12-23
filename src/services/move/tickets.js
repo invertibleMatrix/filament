@@ -1,11 +1,13 @@
 // @ts-check
-// The tickets of the copies another machine drives here: a paired device with full access opens one for one transfer
-// (http/admin/move.js), and the calls of that copy alone are let in with it, for as long as the device is paired. Kept by
+// The tickets of the copies another machine drives here: a paired device with full access (devices.js `fullAccess`) opens
+// one for one transfer (http/admin/move.js), and the calls of that copy alone are let in with it, for as long as the
+// device is paired so. Kept by
 // hash in `<dataDir>/moves/tickets.json`, so a copy goes on after a restart here; one not used for a month goes.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { TICKET_PREFIX, copyFailure, isTransfer } from "../../core/move-wire.js";
+import { fullAccess } from "../devices.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 import { MOVES_DIR } from "./copiers.js";
 
@@ -23,7 +25,7 @@ const USED_MS = 3600_000;
  */
 
 /**
- * @param {{ dataDir: string, devices: Pick<import("../devices.js").DeviceStore, "get" | "onRevoke">, now?: () => number, log?: (level: string, line: string) => void }} o
+ * @param {{ dataDir: string, devices: Pick<import("../devices.js").DeviceStore, "get" | "onRevoke" | "onGrant">, now?: () => number, log?: (level: string, line: string) => void }} o
  */
 export function createTickets({ dataDir, devices, now = Date.now, log = () => {} }) {
   const file = join(dataDir, MOVES_DIR, "tickets.json");
@@ -46,11 +48,10 @@ export function createTickets({ dataDir, devices, now = Date.now, log = () => {}
     if (gone) save();
   };
   /** Whether the device a ticket was opened by is still paired, with full access. @param {string} id */
-  const alive = (id) => {
-    const d = devices.get(id);
-    return !!d && d.revokedAt == null && d.scope === "full";
-  };
-  const unhear = devices.onRevoke(() => sweep());
+  const alive = (id) => fullAccess(devices, id);
+  /** The person's device a device is: a machine's agents' is the full one's that made it. @param {string} id */
+  const ownerOf = (id) => devices.get(id)?.of ?? id;
+  const unhear = [devices.onRevoke(() => sweep()), devices.onGrant(() => sweep())];
   sweep();
 
   return {
@@ -63,7 +64,7 @@ export function createTickets({ dataDir, devices, now = Date.now, log = () => {}
       if (role !== "landing" && role !== "source") throw copyFailure("role is landing or source", "BAD");
       sweep();
       const had = tickets.get(transfer);
-      if (had && (had.device !== device || had.role !== role)) throw copyFailure("this transfer is another's", "TAKEN");
+      if (had && (ownerOf(had.device) !== ownerOf(device) || had.role !== role)) throw copyFailure("this transfer is another's", "TAKEN");
       const secret = `${TICKET_PREFIX}${randomBytes(32).toString("base64url")}`;
       tickets.set(transfer, { transfer, role, device, from, hashes: [...(had?.hashes ?? []), hashOf(secret)].slice(-SECRETS), at: had?.at ?? now(), usedAt: now() });
       save();
@@ -82,7 +83,7 @@ export function createTickets({ dataDir, devices, now = Date.now, log = () => {}
     },
     /** @param {string} transfer */
     get: (transfer) => tickets.get(transfer) ?? null,
-    stop: unhear,
+    stop: () => unhear.forEach((off) => off()),
   };
 }
 

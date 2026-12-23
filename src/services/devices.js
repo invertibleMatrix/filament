@@ -158,6 +158,14 @@ export const fullControl = (devices, id) => {
   return !!d && d.scope === "agent" && d.revokedAt == null && d.grants.agents === true && d.grants.full === true;
 };
 /**
+ * Whether the device `id` acts here as the person does: paired full, or another machine's agents' under Full control —
+ * what a chat and its project come here by. @param {Pick<DeviceStore, "get"> | null | undefined} devices @param {string | null | undefined} id
+ */
+export const fullAccess = (devices, id) => {
+  const d = typeof id === "string" ? devices?.get?.(id) : null;
+  return !!d && d.revokedAt == null && (d.scope === "full" || fullControl(/** @type {any} */ (devices), id));
+};
+/**
  * Why what an agents' device runs here ends as its grants are set, in words; "" where nothing ends: `agents` off ends
  * it all, and so does Full control switched off — what ran under it may reach past what the rest let in —; another pill
  * moved, or Full control switched on, ends nothing. @param {Partial<Grants> | null | undefined} grants  as they are now

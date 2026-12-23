@@ -101,6 +101,7 @@ The [architecture](../ARCHITECTURE.md) explains the layers; each row below says 
 | File | What it is |
 | ---- | ---------- |
 | `services/machines/client.js` | A client of a Filament's admin API: `clientAt` (get, post, patch, put, del and an SSE `stream`; a call's own `signal`; a paired machine's device token on each, `remote` that machine without it), `EXIT` (0 done, 1 failed, 2 typed wrong, 3 no Filament answers, 4 needs the person, 5 busy, 130 stopped), `CliError` (its `status`), `refusalWords`, `busyOf`, `readEvents`. Moved from cli/client.js, which re-exports it. |
+| `services/machines/facts.js` | What another machine has to work with, as it says it: `factsOf(ask)` (processors, load, memory, the models that answer), `answering`, and `moveRefusal(me, name)`: why a chat cannot go on on it from here. |
 | `services/machines/index.js` | `createMachines({ dataDir })` → `list`, `find` (by name, id or address), `connect(link)`, `keep` (a token given: the desktop app's agents' device), `forget`, `clientOf`, `modelsWay` — the machines this data folder is paired with as a device, for this Filament's own work on another machine. Its store is the command line's remotes.json, read anew each call; a token leaves it for a call alone: `clientOf` (remotes.js `connectRemote`) sends it, pinned; `modelsWay` hands a model call its way, pinned. |
 | `services/machines/map.js` | `machineMap` joins incoming pairings and the app’s outgoing links by machine id. `machineSummary` keeps numeric resource and model summaries, recent Now counts, the system and the coding agents' names. No addresses or account details. |
 | `services/machines/key-pins.js` | The public keys behind the certificates this computer pinned (`KEY_PINS_FILE`, `usePinBook(dataDir)`), learned only over a connection the pinned certificate made: `pinHolds(pin, peer)` takes that certificate or one its key signed since (a renewal), `learnKey`, `keyFor`, `sameKey`. Read by pinned.js, desktop/lib/pinned-socket.js and the app's view (rail.js `certVerdict`). |
@@ -123,7 +124,7 @@ The [architecture](../ARCHITECTURE.md) explains the layers; each row below says 
 | `services/move/scan.js` | `scanRoots` — the folders read: every file, folder and link, what stays behind and why (core/stays-behind.js, core/secret-files.js), and what cannot go. What git tracks goes always, and what the person ticked. |
 | `services/move/sides.js` | The calls each side answers, by name, whoever asks: the pump beside it or the other machine. |
 | `services/move/source.js` | The side that has the files: scan.js's list on disk in SQLite, its pages, each unit's bytes, and one digest of the whole (`digestOf`, both sides' own). |
-| `services/move/tickets.js` | `createTickets` — the secrets that let another machine drive one copy here, each opened by a device paired with full access and dead with it; kept by hash. |
+| `services/move/tickets.js` | `createTickets` — the secrets that let another machine drive one copy here, each opened by a device with full access (`services/devices.js` `fullAccess`) and dead with it; kept by hash. |
 
 ## `services/memory/`
 

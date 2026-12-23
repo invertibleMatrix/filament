@@ -23,6 +23,7 @@ import { CliError, EXIT } from "../../services/machines/client.js";
 import { WIRE_KEPT_MS } from "../../services/machines/remotes.js";
 import { clip, headBytes } from "../../core/text.js";
 import { addressWords, inNotice, unnoticed } from "../../core/notices.js";
+import { MODEL_ID_MOST, NO_FACTS, answering, factsOf, num } from "../../services/machines/facts.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 
 /** How long a machine has to say who it is before it counts as not answering: a launch is refused, a list says so. */
@@ -223,16 +224,6 @@ const short = (sha) => (sha ? String(sha).slice(0, 10) : "no commit yet");
 /** A clone's branch as words. @param {string | null | undefined} branch */
 const onBranch = (branch) => (branch ? `branch ${branch}` : "a detached HEAD");
 /**
- * The models a machine's GET /models says answer there: those it marks answering, where it marks any; else every one
- * but an effort's variant. @param {any} j @returns {any[]}
- */
-const answering = (j) => {
-  /** @type {any[]} */
-  const all = (Array.isArray(j?.models) ? j.models : []).filter((x) => x && typeof x === "object");
-  const said = all.some((x) => "answers" in x);
-  return all.filter((x) => (said ? x.answers === true : x.source !== "effort-variant"));
-};
-/**
  * The model a sub-agent's chat on another machine runs on where neither its launch nor that machine names one — a new
  * chat's model there is its person's pick in their window, which that machine's server does not keep —: the model of
  * the chat that sent it where it answers there, else the first that answers there; null where none does.
@@ -276,15 +267,11 @@ const GPUS_SAID = 4;
 const AGENTS_SAID = 8;
 const GRANTS_SAID = 8;
 const MODELS_SAID = 60;
-/** The longest model id another machine's list names: a longer one is no model's, and is not said. */
-const MODEL_ID_MOST = 256;
 /**
  * The last line of the machines' list: the skill Filament ships for one check on several machines at once
  * (src/skills/run-everywhere), which is on nowhere until the person turns it on, so the agent learns of it here.
  */
 export const RUN_EVERYWHERE_LINE = "To run one check on several of them at once (the suite, a build, a screenshot), load the skill run-everywhere with the skill tool first: it says how each run reaches this commit and how to report what passed where.";
-/** A number another machine sends, where it is one. @param {unknown} x */
-const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : null);
 /**
  * The first `n` of a list another machine sends, each said as a field (`say`), and how many more it named.
  * @param {unknown} list @param {number} n @param {(x: any) => string} [say]
@@ -985,27 +972,21 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
       const sub = rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel.split(sep).join("/") : "";
       const machines = await Promise.all(
         kept().map(async (m) => {
-          const base = { id: m.machine.id, name: m.name, maker: null, cpus: null, load1: null, busy: null, memFree: null, memTotal: null, models: null, clones: null };
+          const base = { id: m.machine.id, name: m.name, maker: null, ...NO_FACTS, clones: null };
           try {
             const c = await clientOf(m);
             /** @param {string} path @returns {Promise<any>} */
             const ask = (path) => c.get(path, { timeoutMs: ANSWER_MS }).catch(() => null);
-            const [me, caps, models, clones] = await Promise.all([ask("/remote/me"), ask("/machine/caps"), ask("/models"), remote ? ask(`/clones?remote=${encodeURIComponent(remote)}`) : null]);
-            const cpu = caps?.cpu || {};
+            const [me, facts, clones] = await Promise.all([ask("/remote/me"), factsOf(ask), remote ? ask(`/clones?remote=${encodeURIComponent(remote)}`) : null]);
             return /** @type {RunOnPlace} */ ({
               ...base,
+              ...facts,
               answers: true,
               words: null,
               personCopy: takes(c, "person-copy") && (!set || ["copy-set", "transfer", "repo", "back"].every((s) => takes(c, s))),
               // The full device there that made this Filament's agents' device: a copy placed for the person is its
               // chat's alone (services/copies.js `ownedAt`), so the window that starts the chat must be it.
               maker: typeof me?.device?.of === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(me.device.of) ? me.device.of : null,
-              cpus: num(cpu.count),
-              load1: num(cpu.load1),
-              busy: num(cpu.busyPercent),
-              memFree: num(caps?.memory?.freeBytes),
-              memTotal: num(caps?.memory?.totalBytes),
-              models: models ? answering(models).slice(0, 300).map((x) => addressWords(x?.id, { most: MODEL_ID_MOST })) : null,
               clones: Array.isArray(clones?.clones)
                 ? clones.clones.slice(0, 20).map((/** @type {any} */ x) => ({ path: addressWords(x?.path), head: /^[0-9a-f]{40,64}$/.test(String(x?.head)) ? String(x.head) : null, branch: x?.branch ? addressWords(x.branch) : null, dirty: typeof x?.dirty === "boolean" ? x.dirty : null }))
                 : null,

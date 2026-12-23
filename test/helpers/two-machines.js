@@ -118,7 +118,7 @@ async function relayTo(port) {
  * @param {MachineOptions} o
  * @returns {Promise<Machine>}
  */
-async function startMachine({ name = "A machine", configure = () => {}, overrides = {}, ...rest }) {
+export async function startMachine({ name = "A machine", configure = () => {}, overrides = {}, ...rest }) {
   const app = await startApp({
     ...rest,
     configure: (cfg, ctx) => {

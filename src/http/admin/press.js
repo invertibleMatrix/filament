@@ -746,6 +746,7 @@ export const PRESS_TABLE = [
   // computer it is refused either way.
   ["POST /moves/tickets", ALWAYS],
   ["GET /moves", READS],
+  ["GET /moves/places", READS],
   ["GET /moves/:transfer", READS],
   ["POST /moves", ALWAYS],
   ["POST /moves/:transfer/go", ALWAYS],

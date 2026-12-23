@@ -14,7 +14,7 @@ const COPY_CALLS = Object.freeze({
 
 /**
  * @typedef {(ticket: import("./tickets.js").Ticket, head: any, body: Uint8Array) => Promise<any>} Step  its answer's head
- * @param {{ dataDir: string, devices: Pick<import("../devices.js").DeviceStore, "get" | "onRevoke">, git?: (() => Promise<import("./scan.js").Git | null>) | null,
+ * @param {{ dataDir: string, devices: Pick<import("../devices.js").DeviceStore, "get" | "onRevoke" | "onGrant">, git?: (() => Promise<import("./scan.js").Git | null>) | null,
  *   steps?: Record<string, Step>, busy?: () => boolean, idleMs?: number, log?: (level: string, line: string) => void }} o
  *   `busy`: whether a chat works on this machine now
  */
