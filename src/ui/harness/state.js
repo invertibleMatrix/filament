@@ -87,7 +87,9 @@ import { offeredId } from "./lib/families.js";
  * @property {string} [pickedCodexSpeed]  a choice for this chat, including an explicit Inherit
  * @property {boolean} [effortTouched]  the person picked an effort for this chat: it is sent at creation; untouched, the chat follows your defaults' `model.effort`
  * @property {string | null} [pickedEffort]  that effort (null: Auto), which the composer shows again when the chat is selected
- * @property {string | null} [meta]  orchestrator tag held for a new chat before its session is created (`model.meta`)
+ * @property {string | null} [meta]  orchestrator tag held for a new chat before its session is created (`model.meta`);
+ *   null once the person took it off, not there where nobody chose
+ * @property {string} [packPut]  the pack's agent this chat was put on, unasked, before its first send
  * @property {boolean} [backingTouched]  whether the person explicitly picked a backing model for this new chat over the orchestrator's list
  * @property {{ folder: string, path?: string, cwd?: string, name?: string, branch?: string, make?: boolean, typed?: boolean, fromMessage?: string, off?: string[], copy?: string[], repositories?: import("./lib/repositories.js").Repositories, preview?: string, previewModel?: string, problem?: string, root?: string }} [worksIn]
  *   where in its folder's repository the chat will work, held until the first send (HarnessV4_Git_Plan step 5): a
@@ -126,6 +128,8 @@ export const state = {
   /** The system Filament runs on, in Node's names (win32, darwin, linux), as `/api/state` says it: the header's Open in
    *  menu names the file manager by it (Explorer, Finder). "" until read. */
   platform: "",
+  /** The pack Filament started with, as `/api/state` says it: the agent a new chat opens with, and whether every chat stays on it. */
+  pack: /** @type {{ name: string, agent: string | null, lock: boolean } | null} */ (null),
   /** "New chats start in" (Settings › Permissions, HarnessV4_Settings_Plan HS-D48): your defaults' `loop.permissions`,
    *  read at boot and after every saved change. A new chat's switch stands on it until the person picks; null until
    *  read. @type {string | null} */

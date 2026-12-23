@@ -72,7 +72,7 @@ export function lspRoutes(a) {
         const doc = project ? sessions.projectSettingsOf(project) : sessions.defaultsOf();
         const effective = project ? doc.resolved?.effective : doc.effective;
         const cwd = project ? String(doc.cwd || "") : "";
-        const settings = plugins && effective ? plugins.into(effective, { project, cwd }) : effective;
+        const settings = plugins && effective ? plugins.into(effective, { project, cwd, shown: true }) : effective;
         const servers = languageServers(settings?.lsp).map((s) => ({
           name: s.name,
           from: s.from,

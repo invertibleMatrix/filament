@@ -115,7 +115,7 @@ const HEADER_ARG = /^(([A-Za-z][\w-]*):[ \t]*)(\S[\s\S]*)$/;
  * (`${user_config.token}`, `Bearer ${GITHUB_TOKEN}`): no credential, and shown as written — it says where the value
  * comes from.
  */
-const REFERENCE = /^(?:(?:Bearer|Basic|Token)\s+)?\$\{[^{}]+\}$/i;
+export const REFERENCE = /^(?:(?:Bearer|Basic|Token)\s+)?\$\{[^{}]+\}$/i;
 /** A flag alone (`--api-key`), whose value is the argument after it: its name. */
 const FLAG_ARG = /^-{1,2}([A-Za-z][\w.-]*)$/;
 /** A query parameter's name as written, read as it means. @param {string} name */

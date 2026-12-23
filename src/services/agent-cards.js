@@ -137,6 +137,7 @@ function isMetaModelRef(m, lookup) {
  *   since you set them (SA-D3)
  * @property {number} [createdAt]
  * @property {number} [updatedAt]
+ * @property {string} [pack]  the pack that brings it, or sets a shipped one, by its name (app/provision.js): never saved here
  * @property {string} [plugin]  the plugin it came with, by its id (HarnessV4_SpacesPlugins_Plan B3): read from the
  *   plugin's agents/ file, tagged `<plugin>:<name>`, never saved here — Make a copy to change it — and asked only in
  *   the chats where its plugin is on
@@ -781,6 +782,14 @@ function fieldsOf(input, runsProblem, allowed = [], opts = {}) {
 const copyOf = (c) => ({ ...c, models: [...c.models], efforts: { ...(c.efforts || {}) }, sees: { ...c.sees }, mayRun: [...c.mayRun], toolsOff: [...(c.toolsOff || [])], servers: c.servers ? [...c.servers] : null, skills: (c.skills || []).map((s) => ({ ...s })), meta: c.meta === true, workers: cloneWorkers(c.workers), ...(c.set ? { set: [...c.set] } : {}), ...(c.ships ? { ships: structuredClone(c.ships) } : {}), ...(c.moved ? { moved: [...c.moved] } : {}) });
 
 /**
+ * A card of yours as its file keeps it: nothing the store adds itself, and the tools it goes without, the servers it is
+ * kept to, the skills it carries and its workers only where it has them. @param {AgentCard} card @returns {Record<string, any>}
+ */
+function filed({ tag: _t, shipped: _s, set: _set, pack: _p, toolsOff, servers, skills, efforts, meta, workers, ...c }) {
+  return { ...c, ...(efforts && Object.keys(efforts).length ? { efforts } : {}), ...(toolsOff?.length ? { toolsOff } : {}), ...(servers ? { servers } : {}), ...(skills?.length ? { skills } : {}), ...(meta ? { meta: true, ...(workers ? { workers } : {}) } : {}) };
+}
+
+/**
  * What a card must be as a whole, past each field's own check: one that only reads runs no commands of its own — it
  * has no copy to run them in; and only an orchestrator (`meta: true`) holds worker settings (`workers`). Where it is
  * listed asks nothing of it (U13-D1).
@@ -795,17 +804,23 @@ function whole(c) {
 
 /**
  * @param {{ dataDir: string | null, log?: (level: string, msg: string) => void, now?: () => number,
- *   runsProblem?: (list: readonly string[]) => string | null, plugins?: () => AgentCard[], skillNamed?: ((name: string) => string | null) | null }} o
+ *   runsProblem?: (list: readonly string[]) => string | null, plugins?: () => AgentCard[], skillNamed?: ((name: string) => string | null) | null,
+ *   pack?: { name: string, cards: { list: () => AgentCard[] }, shipped: readonly string[] } | null, given?: any }} o
  *   `runsProblem`: why a card's commands cannot be saved, in words, or null (grants.js `cardRunsProblem`)
  *   `plugins`: the agents the plugins installed bring (HarnessV4_SpacesPlugins_Plan B3), each `<plugin>:<name>`, after
  *   yours — read, never saved here
  *   `skillNamed`: the Library's own name for a skill, or null where it holds none (app/skill-store.js `named`): what a
  *   save checks a skill added to a card with; none — names kept as given
+ *   `pack`: the pack Filament started with (app/provision.js), its agents read by a store of its own: each stands
+ *   under its tag, read and never saved here, and so does each shipped one it uses (`shipped`), as the pack has it
+ *   `given`: the agents' document itself, already read, in place of the folder's file
  */
-export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date.now(), runsProblem = () => null, plugins = () => [], skillNamed = null }) {
+export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date.now(), runsProblem = () => null, plugins = () => [], skillNamed = null, pack = null, given = null }) {
   const file = dataDir ? join(dataDir, AGENT_CARDS_FILE) : null;
   /** @type {AgentCard[]} */
   const shipped = Object.keys(SHIPPED_CARDS).map((tag) => /** @type {AgentCard} */ (shippedCard(tag)));
+  /** The pack's agents by tag: its own, and the shipped ones it uses. @type {Map<string, AgentCard>} */
+  const packed = new Map((pack?.cards.list() ?? []).filter((c) => !c.shipped || pack?.shipped.includes(c.tag)).map((c) => [c.tag, { ...c, pack: /** @type {{ name: string }} */ (pack).name }]));
   /** Your cards by tag. @type {Map<string, AgentCard>} */
   let saved = new Map();
   /** What of each shipped card is set in place, by tag. @type {Map<string, ShippedSet>} */
@@ -828,6 +843,8 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
    * @param {unknown} e  what reading it threw
    */
   const keptWhy = (tag, c, e) => {
+    const theirs = packed.get(tag);
+    if (theirs) return `the pack ${theirs.pack} brings its own agent under \`@${tag}\`: yours is back once Filament starts without the pack`;
     if (Object.hasOwn(SHIPPED_CARDS, tag)) return `${SHIPPED_CARDS[/** @type {keyof typeof SHIPPED_CARDS} */ (tag)].name} ships under \`@${tag}\` now: make your card again under another tag`;
     if (cardTag(tag) !== tag) return `\`${tag}\` is no agent's tag: make your card again under one — 2 to 24 letters, digits and dashes, starting with a letter`;
     if (!c || typeof c !== "object" || Array.isArray(c)) return "it is no agent's card";
@@ -863,13 +880,20 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       workers: read("workers", o.workers ?? null, null),
     };
   };
-  /** The kept cards but `tag`. @param {string} tag */
-  const keptBut = (tag) => new Map([...kept].filter(([t]) => t !== tag));
+  /** The kept cards but `tag`, which one a pack's agent stands over asks no more. @param {string} tag */
+  const keptBut = (tag) =>
+    new Map([...kept].filter(([t]) => t !== tag).map(([t, h]) => {
+      const raw = /** @type {any} */ (h.raw);
+      const [ask, byCard] = [raw?.workers?.ask, raw?.workers?.byCard];
+      if (!packed.has(t) || !((Array.isArray(ask) && ask.includes(tag)) || Object.hasOwn(Object(byCard), tag))) return [t, h];
+      const workers = { ...raw.workers, ...(Array.isArray(ask) ? { ask: ask.filter((x) => x !== tag) } : {}), byCard: Object.fromEntries(Object.entries(Object(byCard)).filter(([x]) => x !== tag)) };
+      return [t, { ...h, raw: { ...raw, workers } }];
+    }));
 
   /** A shipped card as it stands: as it ships, with what is set in place on top. @param {AgentCard} c @returns {AgentCard} */
   const asSet = (c) => {
     const o = over.get(c.tag);
-    return o ? dressed(c, o) : c;
+    return packed.get(c.tag) ?? (o ? dressed(c, o) : c);
   };
   /** The plugins' agents, each with a plugin's tag; none where they cannot be read. @returns {AgentCard[]} */
   const brought = () => {
@@ -880,17 +904,28 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       return [];
     }
   };
-  /** Every card: the shipped ones in their order, then yours by name, then the plugins'. */
-  const all = () => [...shipped.map(asSet), ...[...saved.values()].sort((a, b) => a.name.localeCompare(b.name)), ...brought()];
+  /** Every card: the shipped ones in their order, then the pack's, then yours by name, then the plugins'. */
+  const all = () => [...shipped.map(asSet), ...[...packed.values()].filter((c) => !c.shipped), ...[...saved.values()].sort((a, b) => a.name.localeCompare(b.name)), ...brought()];
   /** @param {string} tag */
   const byTag = (tag) => all().find((c) => c.tag === tag) || null;
+  /** A card as it stands with no pack: what yours are read against, so a pack's agent of a name changes none of them. @param {string} tag */
+  const unpacked = (tag) => {
+    const s = shipped.find((c) => c.tag === tag);
+    const o = over.get(tag);
+    return s ? (o ? dressed(s, o) : s) : saved.get(tag) ?? brought().find((c) => c.tag === tag) ?? null;
+  };
   /** @param {AgentCard} c */
-  const taken = (c) => refused(400, `\`@${c.tag}\` is taken by ${c.name}${c.shipped ? " (shipped)" : ""} — pick another tag.`);
+  const taken = (c) => refused(400, `\`@${c.tag}\` is taken by ${c.name}${c.pack ? ` (from the pack ${c.pack})` : c.shipped ? " (shipped)" : ""} — pick another tag.`);
+  /** Refuse a change to one the pack brings. @param {string} tag @param {string} verb */
+  const notPacked = (tag, verb) => {
+    const c = packed.get(tag);
+    if (c) throw refused(403, `\`@${tag}\` comes with the pack ${c.pack}: it cannot be ${verb} here — make a copy of it to change it, or change the pack's folder and start Filament again.`);
+  };
 
-  if (file)
+  if (file || given)
     try {
       // One of another build's version is set aside first, never saved over (r-itself, 11-12; services/store-files.js).
-      const raw = readStoreFile(file, STORE_FILES.agents, (level, msg) => log(level, `agents: ${msg}`), { now });
+      const raw = given ?? readStoreFile(/** @type {string} */ (file), STORE_FILES.agents, (level, msg) => log(level, `agents: ${msg}`), { now });
       if (raw?.version !== 1) throw new Error("it is not a version 1 agents file");
       const agents = raw.agents && typeof raw.agents === "object" && !Array.isArray(raw.agents) ? raw.agents : {};
       /** @type {string[]} */
@@ -935,7 +970,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       // hand-edited orchestrators so recursion cannot sneak in across JSON key order; and, from every card, a model that
       // names an orchestrator (`@<tag>` of one loaded after it), which a save refuses (the review of 12-07).
       /** @param {string} m */
-      const metaRef = (m) => isMetaModelRef(m, byTag);
+      const metaRef = (m) => isMetaModelRef(m, unpacked);
       for (const [tag, c] of saved) {
         const models = c.models.filter((m) => !metaRef(m));
         const wModels = c.workers ? c.workers.models.filter((m) => !metaRef(m)) : null;
@@ -952,7 +987,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
         if (!c.meta || !c.workers) continue;
         let w = c.workers;
         for (const ref of [...new Set([...(w.ask || []), ...Object.keys(w.byCard)])]) {
-          const target = byTag(ref);
+          const target = unpacked(ref);
           if (ref === tag || target?.meta) {
             const nextW = pruneWorker(w, ref);
             if (nextW) {
@@ -994,7 +1029,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
                 { [k]: k === "sees" ? storedSees(v) : k === "efforts" ? storedEfforts(v) : k === "skills" ? storedSkills(v) : v },
                 runsProblem,
                 [],
-                { selfTag: tag, lookup: byTag, lenient: true, onPrune: (ref) => log("warn", `agents: pruned invalid worker reference \`@${ref}\` from orchestrator \`@${tag}\``) },
+                { selfTag: tag, lookup: unpacked, lenient: true, onPrune: (ref) => log("warn", `agents: pruned invalid worker reference \`@${ref}\` from orchestrator \`@${tag}\``) },
               )
             )[k];
             if (!same(val, /** @type {any} */ (base)[k])) cur[/** @type {typeof SHIPPED_SETS[number]} */ (k)] = val;
@@ -1041,14 +1076,10 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
     if (file) {
       mkdirSync(join(file, ".."), { recursive: true });
       const tmp = `${file}.${process.pid}.tmp`;
-      // The file holds nothing the store adds itself, and the tools it goes without, the servers it is kept to and the
-      // skills it carries only where it has them. A card kept goes back as it was read.
+      // A card kept goes back as it was read.
       const agents = Object.fromEntries([
         ...[...nextKept].map(([tag, k]) => [tag, k.raw]),
-        ...[...next.values()].map(({ tag, shipped: _s, set: _set, toolsOff, servers, skills, efforts, meta, workers, ...c }) => [
-          tag,
-          { ...c, ...(efforts && Object.keys(efforts).length ? { efforts } : {}), ...(toolsOff?.length ? { toolsOff } : {}), ...(servers ? { servers } : {}), ...(skills?.length ? { skills } : {}), ...(meta ? { meta: true, ...(workers ? { workers } : {}) } : {}) },
-        ]),
+        ...[...next.values()].map((c) => [c.tag, filed(c)]),
       ]);
       try {
         const shippedSets = { ...leadSets, ...Object.fromEntries(sets) };
@@ -1066,6 +1097,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
   /** A saved card by tag, or the refusal: a shipped one cannot be `verb`, and an unknown one is not there. @param {string} tag @param {string} verb */
   const yours = (tag, verb) => {
     const t = String(tag ?? "");
+    notPacked(t, verb);
     if (Object.hasOwn(SHIPPED_CARDS, t)) throw refused(403, `\`@${t}\` is a shipped agent: it cannot be ${verb}.`);
     const from = PLUGIN_TAG_RE.test(t) ? brought().find((x) => x.tag === t) : null;
     if (from) throw refused(403, `\`@${t}\` comes with the plugin ${from.plugin}: it cannot be ${verb} here — make a copy of it to change it, or uninstall its plugin.`);
@@ -1081,6 +1113,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
    * as yours are. `dry`: the card it would make, nothing saved. @param {string} tag @param {any} input @param {boolean} [dry]
    */
   const setShipped = (tag, input, dry = false) => {
+    notPacked(tag, "edited");
     const base = /** @type {AgentCard} */ (shippedCard(tag));
     const { reset, ...given } = input;
     if (reset !== undefined && reset !== true) throw refused(400, "reset is true, or left out: true puts every field back as the agent ships.");
@@ -1133,9 +1166,15 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
     return c ? copyOf(c) : null;
   };
 
-  /** Orchestrators that currently list `tag` in `workers.ask` or `workers.byCard`. @param {string} tag */
-  const usedAsWorkerBy = (tag) =>
-    all().filter((c) => c.meta && c.tag !== tag && c.workers && ((Array.isArray(c.workers.ask) && c.workers.ask.includes(tag)) || Object.hasOwn(c.workers.byCard, tag)));
+  /** Orchestrators that list `tag` in `workers.ask` or `workers.byCard`, those a pack's stand over too. @param {string} tag */
+  const usedAsWorkerBy = (tag) => {
+    const under = [...packed.keys()].map((t) => {
+      const h = kept.get(t);
+      const raw = /** @type {any} */ (h?.raw);
+      return h ? { tag: t, name: h.name, meta: raw?.meta === true, workers: raw?.workers } : over.has(t) ? unpacked(t) : null;
+    });
+    return [...all(), ...under].flatMap((c) => (c?.meta && c.tag !== tag && c.workers && ((Array.isArray(c.workers.ask) && c.workers.ask.includes(tag)) || Object.hasOwn(Object(c.workers.byCard), tag)) ? [{ tag: c.tag, name: c.name }] : []));
+  };
   /**
    * Prune `tag` from every saved and shipped orchestrator's `workers.ask` and `workers.byCard`, returning updated maps.
    * @param {string} tag @param {Map<string, AgentCard>} savedMap @param {Map<string, ShippedSet>} overMap @param {number} at
@@ -1171,6 +1210,29 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
     /** Every card: the shipped ones in their order, then yours by name. */
     list: () => all().map(copyOf),
     find,
+    /**
+     * Your agents as a file of this store holds them, for a pack (app/provision.js): yours whole, without when they
+     * were made, a shipped one by what is set on it, if anything. Any other tag is left out.
+     * @param {readonly string[]} tags
+     * @returns {{ version: 1, agents: Record<string, any>, shipped?: Record<string, any> }}
+     */
+    fileOf(tags) {
+      /** @type {Record<string, any>} */
+      const agents = {};
+      /** @type {Record<string, any>} */
+      const sets = {};
+      for (const tag of [...new Set(tags)].sort()) {
+        const c = byTag(tag);
+        if (!c || c.plugin || c.pack) continue;
+        if (c.shipped) {
+          sets[tag] = structuredClone(over.get(tag) ?? {});
+        } else {
+          const { model: _m, createdAt: _c, updatedAt: _u, from, ...card } = filed(copyOf(c));
+          agents[tag] = { ...card, ...(from ? { from } : {}) };
+        }
+      }
+      return { version: 1, agents, ...(Object.keys(sets).length ? { shipped: sets } : {}) };
+    },
     /**
      * A card's place: the shipped card it is, or was copied from, however many copies back — what makes a copy of
      * Reviewer a reviewer (HarnessV4_Tasks E15 step 6, AG-172). Null for a card written from nothing.
@@ -1279,6 +1341,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
      */
     remove(tag) {
       const k = String(tag ?? "");
+      notPacked(k, "deleted");
       const h = kept.get(k);
       if (h) {
         // Prune dangling references to a deleted held card only when no active card (e.g. a shipped card) holds `k`.
@@ -1292,13 +1355,14 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
       }
       const cur = yours(tag, "deleted");
       const { next, nextOver } = prunedMaps(cur.tag, saved, over, now());
-      commit(next, nextOver);
+      commit(next, nextOver, keptBut(cur.tag));
       return copyOf(cur);
     },
     /**
      * Your cards the file holds that cannot be used now, each with why and its fields as an editor opens them to make it
-     * again (`card`): kept until you delete one or save a card under its tag.
+     * again (`card`): kept until you delete one or save a card under its tag. `pack`: its tag is the pack's agent's, so
+     * nothing is done with it until Filament starts without the pack.
      */
-    held: () => [...kept].map(([tag, h]) => ({ tag, name: h.name, why: h.why, card: keptFields(h.raw) })),
+    held: () => [...kept].map(([tag, h]) => ({ tag, name: h.name, why: h.why, card: keptFields(h.raw), ...(packed.has(tag) ? { pack: true } : {}) })),
   };
 }

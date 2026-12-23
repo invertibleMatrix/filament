@@ -1038,6 +1038,7 @@ async function unitFor(dataDir, signal, runtime = RUNTIME) {
 export async function startUnit(r) {
   const unit = await unitFor(resolve(r.dataDir), r.signal, r.runtime);
   if (!unit) return false;
+  if (r.flags.pack !== undefined) throw new CliError(`the ${serviceKind()} runs this data folder's Filament (${unit.file}), with the pack its settings keep: filament pack use ${r.flags.pack}, then filament restart`, EXIT.usage);
   for (const l of await act("start", unit.dataDir, r.signal)) r.out(l);
   const up = await upOf(r, unit.dataDir);
   if (!up.client) throw notUp(up.ended);

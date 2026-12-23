@@ -97,7 +97,8 @@ import { agentOwnPlugins, ownPluginsOf, readsOwnPlugins, withoutPlugins } from "
 const onNames = (eff) => (Array.isArray(eff?.skills?.on) ? eff.skills.on : []).map((/** @type {any} */ s) => String(s?.name));
 import { draftEngine, startAnatomy } from "./draft-start.js";
 import { storedEnvironment } from "../agent/environment.js";
-import { KNOBS, withoutRetired, BUILT_PHASE, RESULTS_BY_FORM, CARRY_FORMS, COMPACTION_METHODS, COMPACTION_WRITERS, RULE_VERDICTS, resolveChainSettings, withMetaBacking, redactorForChain, resolveSettings, spaceLayerOf, globalLayer, harnessGlobalLayer, ownDefaults, applyPatch, flatten, scopeOf, sessionMetaOf, unmarkedRules, chainBeneath } from "../../services/session-settings.js";
+import { KNOBS, withoutRetired, BUILT_PHASE, RESULTS_BY_FORM, CARRY_FORMS, COMPACTION_METHODS, COMPACTION_WRITERS, RULE_VERDICTS, resolveChainSettings, withMetaBacking, redactorForChain, resolveSettings, spaceLayerOf, globalLayer, harnessGlobalLayer, ownDefaults, applyPatch, flatten, unflatten, scopeOf, sessionMetaOf, unmarkedRules, chainBeneath } from "../../services/session-settings.js";
+import { PACK_LAYER, lockProblem, opensOnPack } from "../../core/pack.js";
 import { cardHold, cardWriters, heldToOf, metaPatchProblem, onlyWorkers, personaOf } from "../../core/meta-words.js";
 import { chatCommandOf } from "../commands/recognize.js";
 import { setAsksLess } from "../commands/settings.js";
@@ -650,6 +651,7 @@ export function settingsChangeOfLine(line) {
  *   walled?: ((name: string) => string | null) | null,
  *   environment?: ((root: string) => Promise<import("../agent/environment.js").EnvironmentFacts>) | null,
  *   agentCards?: import("../../services/agent-cards.js").AgentCardStore | null,
+ *   pack?: import("../../core/pack.js").PackAgent | null,
  *   agentsPaired?: (() => string[]) | null,
  *   results?: (() => Pick<import("../result-delivery.js").ResultDelivery, "owing"> | null) | null,
  *   flows?: (() => Pick<import("../flow-runner.js").FlowRunner, "asked" | "roster" | "list"> | null) | null,
@@ -783,7 +785,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, previewTools, providerCounts, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, agentsPaired = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, cardSkills = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roundWaits = null, roundOver = null, roomMade = null, cardUnanswered = null, switchTurn = null, recoveryTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, wakeClock = undefined, letters = null, turnEnded = null, threadReady = null, worktreeSets = null, agentHold = null, accountRoute = null, fallback = null, fallbackPins = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, previewTools, providerCounts, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, agentsPaired = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, cardSkills = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, pack = null, wakeEnded = null, graphChecks = null, goalRound = null, roundWaits = null, roundOver = null, roomMade = null, cardUnanswered = null, switchTurn = null, recoveryTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, wakeClock = undefined, letters = null, turnEnded = null, threadReady = null, worktreeSets = null, agentHold = null, accountRoute = null, fallback = null, fallbackPins = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -3131,7 +3133,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         throw refusal(409, why, { fallbackQuestion: { ranOut: current, until: soonest(out) ?? current.until ?? null, out, next: row, carry, cost: result.preview.cost, confirm: check } });
       if (!change) return result;
       a.transaction(() => {
-        patchSettings(chain.id, modelWrite(session.model, next), { via: "fallback" });
+        patchSettings(chain.id, modelWrite(session.model, next), { via: "fallback", locked: false });
         a.updateMeta(chain.id, (meta) => {
           if (kind === "back" || !row.model) {
             delete meta.fallback;
@@ -3655,19 +3657,23 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * mirror and its audit line; what stays here is the HTTP answer's shape, `settingsOf` added. Unknown keys are
    * refused by name and nothing is written.
    * @param {string} id @param {{ patch?: any, unset?: string[], runningTurn?: "next" | null }} change
-   * @param {{ audit?: boolean, via?: string, title?: string | null, held?: boolean }} [o]  `held`: as `patchSessionSettings` takes it
+   * @param {{ audit?: boolean, via?: string, title?: string | null, held?: boolean, locked?: boolean }} [o]  `held`: as `patchSessionSettings` takes it;
+   *   `locked` false: a change of Filament's own, which a pack's lock does not weigh
    */
-  function patchSettings(id, { patch = {}, unset = [], runningTurn = null } = {}, { audit = true, via = "settings", title = null, held = false } = {}) {
+  function patchSettings(id, { patch = {}, unset = [], runningTurn = null } = {}, { audit = true, via = "settings", title = null, held = false, locked = true } = {}) {
     const chain = chainOf(id);
     const unsetList = Array.isArray(unset) ? unset.map(String) : [];
     const curResolved = resolveChainSettings(archive(), config.get(), chain.id);
+    const flat = flatten(patch);
     const metaErr = metaPatchProblem({
       findCard: agentCards ? (t) => agentCards.find(t) : null,
       wasMeta: sessionMetaOf(curResolved?.effective),
-      patch,
+      patch: flat,
       unset: unsetList,
     });
     if (metaErr) throw refusal(metaErr.status, metaErr.message);
+    const lock = locked && !held ? packLock({ flat, unset: unsetList }) : null;
+    if (lock) throw refusal(lock.status, lock.message);
     // The synchronous settings event cannot tell which knobs this CLI write changed. Bind notes only
     // after applying its next-turn choice, so an intermediate automatic step never claims them.
     const running = liveTurns.get(chain.id)?.switching || null;
@@ -4035,6 +4041,45 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
+   * Why the pack's lock refuses a change of a chat's settings, or null (core/pack.js `lockProblem`).
+   * @param {{ flat?: Record<string, any>, unset?: string[] }} change
+   */
+  const packLock = (change) => lockProblem(pack, { ...change, models: (pack?.agent && agentCards?.find(pack.agent)?.models) || [] });
+
+  /**
+   * The settings of a chat the person starts — from a page, the command line, a guest's door — as a pack has them: on
+   * its agent where they name none, and refused where its lock keeps them off what they name.
+   * @param {any} settings @param {unknown} [model]
+   */
+  function started(settings, model = null) {
+    if (!pack?.agent) return settings;
+    const flat = { ...flatten(settings), ...(model ? { "model.name": String(model) } : {}) };
+    if (opensOnPack(pack, flat)) flat["model.meta"] = pack.agent;
+    const why = packLock({ flat });
+    if (why) throw refusal(why.status, why.message);
+    return unflatten(flat);
+  }
+
+  /** What marks a chat Filament, another agent or a workflow made: it runs as whoever made it set it, a pack's lock or none. */
+  const MADE_BY_OTHERS = Object.freeze(["sentAs", "readOnlyMeta", "agentDevice", "heldTo", "routine", "ask", "flowBox", "craft", "replayOf", "remoteThread"]);
+  /**
+   * Under a pack's lock, a chat of the person's that is off its agent, or off that agent's models — one from before the
+   * pack, a copy on its project's settings, a pack that changed since — put on them.
+   * @param {string} chainId
+   */
+  function keepOnPack(chainId) {
+    if (!pack?.lock || !pack.agent) return;
+    const a = archive();
+    const chain = chainOf(chainId);
+    if (!chain.meta?.native || MADE_BY_OTHERS.some((k) => chain.meta[k]) || a.threadStarters([chain.id]).size) return;
+    const { flat, sources } = settingsBase(chain).resolved;
+    const own = sources["model.name"] === "session" ? flat["model.name"] : null;
+    if (!packLock({ flat: { "model.meta": flat["model.meta"] ?? null, "model.name": own } })) return;
+    const other = own && packLock({ flat: { "model.name": own } });
+    patchSettings(chain.id, { patch: { model: { meta: pack.agent } }, unset: other ? ["model.name"] : [] }, { via: "pack", locked: false });
+  }
+
+  /**
    * A start checked as `create` checks it, nothing written: the folder and the settings — the same refusal
    * thrown. A new worktree is made for a chat only once its start passed this (HarnessV4_Git_Plan GW-D45).
    * @param {{ cwd: string, model?: string | null, settings?: any, preset?: string | null }} args
@@ -4121,22 +4166,23 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * Your defaults for sessions (HarnessV4_Tasks U3-8, UX-13): the global layer as a document — every knob it may hold
    * (never a session's own state), resolved, each with where it comes from: `yours` (`sessions.defaults`, what
-   * Settings › Context wrote), `dashboard` (the config's rules, mirrored) or `default` (built in). A new chat starts
+   * Settings › Context wrote), `pack` (the pack Filament started with), `dashboard` (the config's rules, mirrored) or `default` (built in). A new chat starts
    * from these.
    */
   function defaultsOf() {
     const cfg = config.get();
     const own = ownDefaults(cfg);
+    const packed = cfg[PACK_LAYER] || {};
     const mirror = globalLayer(cfg);
     const resolved = resolveSettings({ global: harnessGlobalLayer(cfg), skillAliases: memory.skillAliases?.() });
     /** @type {Record<string, any>} */
     const flat = {};
-    /** @type {Record<string, "yours" | "dashboard" | "default">} */
+    /** @type {Record<string, "yours" | "pack" | "dashboard" | "default">} */
     const sources = {};
     for (const [path, v] of Object.entries(resolved.flat)) {
       if (scopeOf(path) === "session") continue;
       flat[path] = v;
-      sources[path] = path in own ? "yours" : path in mirror ? "dashboard" : "default";
+      sources[path] = path in own ? "yours" : path in packed ? "pack" : path in mirror ? "dashboard" : "default";
     }
     const layer = cfg.sessions?.defaults && typeof cfg.sessions.defaults === "object" ? cfg.sessions.defaults : {};
     return {
@@ -4876,6 +4922,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     }
     if (input?.settingsPatch && typeof input.settingsPatch === "object" && Object.keys(input.settingsPatch).length)
       patchSettings(chain.id, { patch: input.settingsPatch }, { via: "turn", held: !commands });
+    if (commands && !pausedNow(chain)) keepOnPack(chain.id);
     const step = commands && !modelsLentTo(req) && !owedMove && !recovering && !lapsing && !resuming && !input?.unattended &&
       !input?.continues && !input?.modeSwitch && typeof input?.allow !== "boolean" && !pausedNow(chain) && onOrder(config.get(), chain)
       ? await orderStep(chain, input, content, !who.person, send) : null;
@@ -11566,9 +11613,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * `plan`: the chat's plan goes with it (the owner's plan mode of 11-06, piece E) — its task graph, with the notes and
    * files kept behind it, and it closes here; refused before the fork is made where it cannot go now. → `plan`: what
    * went, or why it did not after all.
-   * @param {string} id @param {{ atTurn: number, worktree?: boolean | string, strategy?: string | null, results?: string | null, settings?: string | null, plan?: boolean }} args
+   * @param {string} id @param {{ atTurn: number, worktree?: boolean | string, strategy?: string | null, results?: string | null, settings?: string | null, plan?: boolean, locked?: boolean }} args
+   *   `locked` false: a replay's copy, which a pack's lock leaves as it is
    */
-  async function fork(id, { atTurn, worktree = false, strategy = null, results = null, settings: settingsMode = null, plan = false }) {
+  async function fork(id, { atTurn, worktree = false, strategy = null, results = null, settings: settingsMode = null, plan = false, locked = true }) {
     const chain = chainOf(id);
     const n = Number(atTurn);
     if (!Number.isInteger(n) || n < 1) throw refusal(400, "atTurn must be a whole number ≥ 1");
@@ -11667,6 +11715,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       a.mergeMeta(forkId, { native: true, ...(setFork ? {} : { cwd: cwdOf(chain) }), forkStrategy: { transcript: transcriptMode, results: resultsMode || undefined } });
       // A fork of the person's chat in the copy Run on placed for it works in that copy too, unless it has a worktree of its own.
       adoptCopy(chain.id, forkId);
+      if (locked) keepOnPack(forkId);
       memory.assertPrivacy(forkId);
       const inherited = modelTurns(forkId);
       let mark;
@@ -11805,6 +11854,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     create,
     adoptCopy,
     check,
+    started,
     folderProject,
     draftStart,
     projectSettingsOf,

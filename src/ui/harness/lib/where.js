@@ -64,7 +64,7 @@ const placesWord = (list) => {
  * follows its plugin ("On with Sentry tools"). `chats`: how many chats turn it on in their own settings, which name it
  * where no place does ("On in 2 chats", not "On nowhere yet").
  * @param {WhereKind} kind
- * @param {{ on: boolean, set?: boolean | null, others?: { label: string, kind?: string, on: boolean }[], filament?: boolean, via?: string, chats?: number }} s
+ * @param {{ on: boolean, set?: boolean | null, others?: { label: string, kind?: string, on: boolean }[], filament?: boolean, pack?: boolean, via?: string, chats?: number }} s
  *   at the place shown; `others`: the Spaces and projects whose own word says on or off (All chats shown)
  * @param {string} [shown]  the place the page shows, "all" by default
  * @returns {{ words: string, cls: "" | "on" | "some", here: boolean }}
@@ -76,7 +76,7 @@ export function whereButtonWords(kind, s, shown = "all") {
   if (shown !== "all") return { words: `${s.on ? w.on : w.off} here`, cls: s.on ? "on" : "", here };
   const odd = (s.others || []).filter((o) => o.on !== s.on);
   const name = odd.length === 1 ? odd[0].label : placesWord(odd);
-  if (s.on && !odd.length) return { words: s.filament ? `${w.on} · Filament's default` : w.on, cls: "on", here: false };
+  if (s.on && !odd.length) return { words: s.filament || s.pack ? `${w.on} · ${s.pack ? "the pack's" : "Filament's"} default` : w.on, cls: "on", here: false };
   if (s.on) return { words: `${w.on} · ${w.but} ${name}`, cls: "some", here: false };
   if (odd.length) return { words: `${w.onIn} ${name}`, cls: "some", here: false };
   if (s.chats) return { words: `${w.onIn} ${s.chats} chat${s.chats === 1 ? "" : "s"}`, cls: "some", here: false };
@@ -90,9 +90,9 @@ export function whereButtonWords(kind, s, shown = "all") {
  */
 export function placeStateWords(s, p, nameOf) {
   const on = s.on ? "On" : "Off";
-  if (p.kind === "all") return s.set == null && s.from === "filament" ? "On · Filament's default" : on;
+  if (p.kind === "all") return s.set == null && (s.from === "filament" || s.from === "pack") ? `${on} · ${s.from === "pack" ? "the pack's" : "Filament's"} default` : on;
   if (s.set != null) return `${s.set ? "On" : "Off"} · set here`;
-  return `as ${s.from && s.from !== "filament" ? nameOf(s.from) : "All chats"}`;
+  return `as ${s.from && s.from !== "filament" && s.from !== "pack" ? nameOf(s.from) : "All chats"}`;
 }
 
 /** A place's name in the popover: All chats with a capital, a Space or a project by its label. @param {WherePlace | undefined} p */

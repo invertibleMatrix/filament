@@ -1,6 +1,6 @@
 ---
 name: filament-orchestrators
-description: Load it when the person asks about orchestrators or teams, wants one made or changed, asks what its workers run on, or wants a thread or flow led by one. It covers orchestrators in Filament, a chat or thread run as one that plans, hands work to worker sub-agents and checks what they bring: the two that ship (Orchestrator, Bug Hunter), picking one in the model picker's Orchestrators tab, its backing model and effort switched mid-chat or mid-turn, what its workers run on, read-only orchestrators and parallel workers, making or editing one step by step in Library › Agents, a thread or a flow box led by one, and what became of Teams.
+description: Load it when the person asks about orchestrators or teams, wants one made, changed or handed on as a pack, or a thread or flow led by one. It covers orchestrators in Filament, a chat or thread run as one that plans, hands work to worker sub-agents and checks what they bring: the two that ship (Orchestrator, Bug Hunter), picking one in the model picker's Orchestrators tab, its backing model and effort switched mid-chat or mid-turn, what its workers run on, read-only orchestrators and parallel workers, making or editing one step by step in Library › Agents, a thread or a flow box led by one, what a team of agents becomes as a folder Filament starts with (a pack), on a server or another computer, and what became of Teams.
 ---
 
 # Orchestrators
@@ -125,6 +125,34 @@ the same flags, and a shipped one `--put-back workers` or `--reset`. `--json-std
   (skill **filament-threads**).
 - **A workflow's orchestrator box** runs as a thread chat of the workflow, on its worktree (skill **filament-workflows**). An
   orchestrator a workflow box runs starts no workflow of its own.
+
+## A team as a folder: a pack
+
+A pack holds agents, their skills, connectors and settings, and the agent new chats open on: kept in git, copied to
+another computer or into a server's image, and loaded as Filament starts.
+
+1. Make the orchestrator and its workers in the Library and try them there.
+2. `filament pack save <folder> --agent <tag>` saves it with every worker it asks and the skills and connectors on
+   their cards. `--agents a,b`: others; `--connectors a,b`: of every chat's; `--settings model.effort,experimental.cardPrompt`:
+   which of the person's defaults; `--lock on`: every chat stays on that agent and its card's models; `--name <words>`.
+3. Set what it says it set apart: a connector names the variable that holds its key (`${API_TOKEN}`), read from the
+   environment Filament starts in. Unset, that connector stays off and its row says so. What looks like a key in a file
+   is refused, but not every password is known by its look: read the files before the folder is shared.
+4. `filament pack check <folder>`, then try it apart: `filament start --pack <folder> --data-dir <an empty folder>`.
+5. `filament start --pack <folder>` (or the variable `FILAMENT_PACK`) loads it for that start; `filament pack use
+   <folder>` at every start from the next, the person's press while the desktop app runs; `pack use none` ends it.
+   `filament pack` says which one runs. A Filament that runs as a system service takes `pack use` alone. Its connectors
+   and hooks are programs that run: only a pack the person trusts.
+
+- What it brings shows in the Library **from the pack**, read-only, and stands over the person's under the same tag or
+  name; its settings and connectors stand under their defaults. Nothing of it is saved in their data folder.
+- To change it: edit its files (`pack.json`, `agents.json`, `skills/<name>/SKILL.md`), or change the agents in the
+  Library without the pack and save into the same folder: the agents named (none named: all of its own) are taken
+  again, the rest stays. Then start Filament again.
+- `--lock on` moves the person's older chats onto the agent with their next turn; threads, workflow boxes, routines
+  and sub-agents run as whoever started them says.
+- A connector's program can live in the folder: `${FILAMENT_PACK}/server.mjs` in its arguments.
+- A start that names a pack it cannot use does not go on, and says every reason; one kept by `pack use` is left out.
 
 ## What became of Teams
 

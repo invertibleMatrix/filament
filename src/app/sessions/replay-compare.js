@@ -136,12 +136,12 @@ export function createReplayCompare({ sessions, archive, usage, runs, events, co
     // would refuse is refused before either is made.
     let forkId;
     if (atTurn >= 1) {
-      const f = await sessions.fork(id, { atTurn, strategy, settings: defaults ? "project" : "inherit" });
+      const f = await sessions.fork(id, { atTurn, strategy, settings: defaults ? "project" : "inherit", locked: false });
       forkId = String(f.chainId);
       // It replays on the model it names alone, as a fresh copy does: no Fallback order where the patch names none.
       const alone = { ...patch, model: { ...patch?.model, fallbackOrder: patch?.model?.fallbackOrder ?? false } };
       try {
-        sessions.patchSettings(forkId, { patch: alone }, { via: "replay-compare" });
+        sessions.patchSettings(forkId, { patch: alone }, { via: "replay-compare", locked: false });
       } catch (/** @type {any} */ e) {
         throw Object.assign(new Error(`the copy ${forkId} could not take the settings: ${e?.message || e}`), { status: 400 });
       }

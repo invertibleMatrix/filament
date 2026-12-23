@@ -138,13 +138,14 @@ export function webOf(url) {
  * Where a skill came from, as its page's line under its words says it (Product's redesign 04–05): `words`, then where
  * it is (a folder, or a repository's address, `href` its web page where it has one) and the commit it is at, and a
  * fainter `note`.
- * @param {{ kind: string, from: string, fromWords?: string, url?: string, sha?: string, path: string }} s
+ * @param {{ kind: string, from: string, fromWords?: string, url?: string, sha?: string, path: string, hides?: boolean }} s
  * @returns {{ words: string, where: string, href: string, at: string, note: string }}
  */
 export function sourceLine(s) {
   const none = { where: "", href: "", at: "", note: "" };
   if (s.kind === "made") return { ...none, words: "Yours · made in Filament, written here" };
   if (s.kind === "shipped") return { ...none, words: "Comes with Filament", note: "It updates with Filament" };
+  if (s.kind === "pack") return { ...none, words: `Comes with ${s.fromWords}`, where: s.path, note: s.hides ? "It stands in for yours of this name, which is back once Filament starts without the pack" : "Filament started with it" };
   if (s.kind === "git") {
     const href = webOf(s.url || "");
     return { words: "Yours · from", where: href ? href.replace(/^https?:\/\//i, "") : String(s.url || ""), href, at: s.sha || "", note: "Filament keeps a copy; Update fetches it again" };
@@ -163,6 +164,7 @@ export function readOnlyWords(s, path) {
   if (s.kind === "made") return /^(references|sources)\//.test(path) ? "Read-only: Filament writes it from its books." : "";
   if (s.kind === "git") return "Read-only: Filament's copy of the git repository. Change it there, then Update.";
   if (s.kind === "shipped") return "Read-only: it comes with Filament, and updates with it.";
+  if (s.kind === "pack") return `Read-only: it comes with ${s.fromWords}. Change it in the pack's folder, then start Filament again.`;
   const app = appOf(s);
   return `Read-only: it lives in ${app ? `${app}'s folder` : "its folder"}. Change it there; this page shows your edits.`;
 }
@@ -279,7 +281,7 @@ export function renderSkillPage(body, name, cb = {}, io = {}) {
 
   /** The title row's acts: Craft in a chat… or Update from git, and ⋯. */
   function paintActs() {
-    const more = s.kind === "shipped" ? null : m("button", { class: "skl-more", type: "button", title: `More for ${s.name}`, "aria-label": `More for ${s.name}`, html: ICONS.ellipsis, onclick: () =>
+    const more = s.kind === "shipped" || s.kind === "pack" ? null : m("button", { class: "skl-more", type: "button", title: `More for ${s.name}`, "aria-label": `More for ${s.name}`, html: ICONS.ellipsis, onclick: () =>
       openMenu([
         { label: `Copy $${s.name}`, icon: "copy", onClick: () => void copyTag() },
         { type: "separator" },

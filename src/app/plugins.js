@@ -510,13 +510,14 @@ export function readPlugin(root, guess, fallback) {
  * @param {{ dataDir: string, sources: { entry: (id: string, name: string) => { market: { id: string, name: string, title: string, root?: string }, entry: import("../core/plugins.js").MarketEntry } },
  *   config?: { get: () => any }, git?: typeof runGit, now?: () => number, log?: (level: string, msg: string) => void, key?: () => Buffer | null,
  *   mcpLayers?: (where: { project: string | null, chat: string | null }) => { at: string, list: unknown }[], env?: Record<string, string | undefined>,
- *   spaceOf?: (projectId: string) => string | null }} o
+ *   spaceOf?: (projectId: string) => string | null, pack?: Pick<import("./provision.js").Pack, "into"> | null }} o
  *   `mcpLayers`: your connectors' stored lists at a chat's place, broadest first — a switch, an account or a load
  *   picked there for a plugin's server is the plugin's server's too; `env`: Filament's environment, where a name a
  *   server reads (`envAsksOf`) is found when no value is set; `spaceOf`: the Space of your own that shows a project,
- *   whose values its chats read beneath the project's
+ *   whose values its chats read beneath the project's; `pack`: the pack Filament started with, whose connectors and
+ *   language servers join as they start, their variables filled
  */
-export function createPlugins({ dataDir, config, sources, git = runGit, now = Date.now, log = () => {}, key = () => loadKey(dataDir), mcpLayers = () => [], env = process.env, spaceOf = () => null }) {
+export function createPlugins({ dataDir, config, sources, git = runGit, now = Date.now, log = () => {}, key = () => loadKey(dataDir), mcpLayers = () => [], pack = null, env = process.env, spaceOf = () => null }) {
   const ownDir = join(dataDir, "plugins");
   const installedDir = join(ownDir, "installed");
   const dataRoot = join(ownDir, "data");
@@ -1339,22 +1340,25 @@ export function createPlugins({ dataDir, config, sources, git = runGit, now = Da
      * `plugins.notes`, for the turn's record. A switch, an account or a load the place picked for a plugin's server in
      * your Connectors is its own (`mcpLayers`): one switched off there is left out. Nothing starts here.
      * @param {any} doc  the effective settings document
-     * @param {{ project?: string | null, chat?: string | null, cwd?: string, upstream?: string }} [where]  the chat’s project, folder and selected route
+     * @param {{ project?: string | null, chat?: string | null, cwd?: string, upstream?: string, shown?: boolean }} [where]  the chat’s project, folder and selected route;
+     *   `shown`: for a page, a pack's servers as they are written, none of their variables filled
      */
-    into(doc, { project = null, chat = null, cwd = "", upstream } = {}) {
+    into(doc, { project = null, chat = null, cwd = "", upstream, shown = false } = {}) {
+      if (pack) doc = pack.into(doc, { shown });
       const on = Array.isArray(doc?.plugins?.on) ? doc.plugins.on : [];
       if (!on.length) return doc;
       const check = launchChecks(doc?.model?.name, upstream);
       const installed = all();
       const own = Array.isArray(doc.plugins.mcp) ? doc.plugins.mcp : [];
-      const names = new Set(own.map((/** @type {any} */ m) => m?.name));
+      // A pack's that waits for a variable keeps its name too.
+      const names = new Set([...own.map((/** @type {any} */ m) => m?.name), ...(doc.plugins.blocked ?? []).map((/** @type {any} */ b) => b.server)]);
       const places = placesOf(project, chat);
       /** The place's picks, read once a plugin brings a server. @type {{ at: string, list: unknown }[] | null | false} */
       let picks = null;
       /** @type {Record<string, any>[]} */
       const servers = [];
       /** @type {{ server: string, plugin: string, problem: string }[]} */
-      const blocked = [];
+      const blocked = [...(doc.plugins.blocked ?? [])];
       /** @type {Record<string, any>[]} */
       const hooks = [];
       /** @type {Record<string, any>[]} */
@@ -1364,7 +1368,7 @@ export function createPlugins({ dataDir, config, sources, git = runGit, now = Da
       /** The plugins on that bring skills or commands, each a line in the prompt. @type {import("./agent/skills.js").PluginOn[]} */
       const pluginsOn = [];
       /** @type {string[]} */
-      const notes = [];
+      const notes = [...(doc.plugins.notes ?? [])];
       const slashed = (/** @type {string} */ s) => (process.platform === "win32" ? s.replace(/\\/g, "/") : s);
       /** What each server joined reaches, so a plugin's that reaches the same is left out. @type {Map<string, string>} */
       const reached = new Map();

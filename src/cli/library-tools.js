@@ -70,7 +70,7 @@ function whereLines(w, what, { cols = [], why = (_s, said) => said, one }) {
   const placeWords = (p) => `${nameOf(p)}${p.kind === "project" && p.space ? ` (in ${nameOf(byKey.get(p.space))})` : ""}${p.archived ? " (archived)" : ""}`;
   /** @param {any} s */
   const said = (s) =>
-    s.set === true ? "turned on here" : s.set === false ? "turned off here" : s.from === "filament" ? "Filament turns it on" : s.from ? `follows ${byKey.has(s.from) ? nameOf(byKey.get(s.from)) : s.from}` : "nothing turns it on";
+    s.set === true ? "turned on here" : s.set === false ? "turned off here" : s.from === "filament" ? "Filament turns it on" : s.from === "pack" ? "the pack turns it on" : s.from ? `follows ${byKey.has(s.from) ? nameOf(byKey.get(s.from)) : s.from}` : "nothing turns it on";
   const rows = (w.places || []).map((/** @type {any} */ p) => {
     const s = w.at?.[p.place] || { on: false, set: null, from: null };
     return [placeWords(p), s.on ? "on" : "off", ...cols.map(([, cell]) => cell(s)), why(s, said(s))];
@@ -88,7 +88,7 @@ function whereLines(w, what, { cols = [], why = (_s, said) => said, one }) {
 
 /** Where a connector's row comes from, in a few words. @param {any} s */
 const fromOf = (s) =>
-  s.from === "plugin" ? `plugin ${s.pluginTitle || s.plugin}` : s.from === "global" ? "all chats" : s.from === "space" ? `the Space ${s.spaceName || ""}`.trim() : s.from === "project" ? "the project" : s.from === "session" ? "this chat" : String(s.from || "");
+  s.from === "plugin" ? `plugin ${s.pluginTitle || s.plugin}` : s.from === "pack" ? `the pack ${s.packName || ""}`.trim() : s.from === "global" ? "all chats" : s.from === "space" ? `the Space ${s.spaceName || ""}`.trim() : s.from === "project" ? "the project" : s.from === "session" ? "this chat" : String(s.from || "");
 
 /** Only this chat's own active request takes precedence over the last test. @param {any} s */
 const recoveryOf = (s) => s.recoverable ? `${s.signIn?.state === "waiting" ? "Finish sign-in" : "Sign in"} as ${s.account} in this chat` : "";
@@ -99,6 +99,7 @@ const selectedHere = (s) => !!(s?.on || s?.selected || s?.waits?.length);
 /** @param {any} s */
 function readinessOf(s) {
   if (s.pluginOff) return `plugin ${s.plugin} is off`;
+  if (s.unset?.length) return `off until ${s.unset.join(" and ")} is set where Filament starts`;
   if (s.readiness?.blocked) return s.readiness.words;
   if (!selectedHere(s) && s.switchedAt === "plugin") return "off by default in its plugin";
   if (s.needsSetup) return "needs setup";
@@ -391,7 +392,7 @@ export async function runConnectors(client, r) {
 // ── Skills ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Where a skill stands at a place, in a few words. @param {any} on  skill-places.js `at` */
-const skillOn = (on) => (!on?.on ? "off" : on.here ? "on here" : on.from === "filament" ? "on (Filament's)" : on.from === "all" ? "on (all chats)" : on.from ? `on (from ${on.from})` : "on");
+const skillOn = (on) => (!on?.on ? "off" : on.here ? "on here" : on.from === "filament" ? "on (Filament's)" : on.from === "pack" ? "on (the pack's)" : on.from === "all" ? "on (all chats)" : on.from ? `on (from ${on.from})` : "on");
 
 /**
  * `filament library skills …`. → the lines to say, and the answer for --json.
@@ -447,7 +448,7 @@ export async function runSkills(client, r) {
     const s = await client.get(`/skills/${enc(n)}`);
     const places = (s.places || []).map((/** @type {any} */ p) => `${p.label} ${p.on ? "on" : "off"}`).join(", ");
     return {
-      lines: [`${s.name} (${s.fromWords || s.kind})${s.there === false ? " — its folder is gone" : ""}`, `  for: ${s.description || ""}`, `  folder: ${s.path}`, `  turned on or off: ${places || "nowhere of its own"}`, `  costs ${s.lineTokens ?? "?"} tokens a request where it is on`, ...((s.books || []).length ? [`  books: ${s.books.map((/** @type {any} */ b) => b.title || b.name).join(", ")}`] : [])],
+      lines: [`${s.name} (${s.fromWords || s.kind}${s.hides ? "; yours of this name is back once Filament starts without the pack" : ""})${s.there === false ? " — its folder is gone" : ""}`, `  for: ${s.description || ""}`, `  folder: ${s.path}`, `  turned on or off: ${places || "nowhere of its own"}`, `  costs ${s.lineTokens ?? "?"} tokens a request where it is on`, ...((s.books || []).length ? [`  books: ${s.books.map((/** @type {any} */ b) => b.title || b.name).join(", ")}`] : [])],
       json: s,
     };
   }

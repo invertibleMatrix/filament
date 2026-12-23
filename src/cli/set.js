@@ -278,12 +278,14 @@ const fromWords = (s, under) =>
     : s === "project"
       ? "its project or its Space"
       : s === "global"
-        ? under === "dashboard" ? "the console's rules" : "your defaults"
+        ? under === "dashboard" ? "the console's rules" : under === "pack" ? "the pack" : "your defaults"
         : s === "yours"
           ? "your defaults"
-          : s === "dashboard"
-            ? "the console's rules"
-            : "Filament's default";
+          : s === "pack"
+            ? "the pack"
+            : s === "dashboard"
+              ? "the console's rules"
+              : "Filament's default";
 
 /** What a chat's or a project's settings say comes from your defaults' layer, split as your defaults' document splits
  *  it: yours, or the console's rules. @param {any} client @param {Record<string, string>} sources @param {string} kind */
@@ -327,6 +329,6 @@ export async function runShow(client, r) {
       : [ask ? `No setting of ${place.words} is named ${ask}: filament ${SHOW_USAGE.replace(" [<setting or prefix>] [--all]", " --all")} lists them all.` : `Nothing is set for ${place.words}: it runs on Filament's defaults. --all lists every setting.`];
   if (startsOn) lines.push(startLine);
   if (speed && doc.codexSpeed) lines.push(codexSpeedWords(doc.codexSpeed));
-  const settings = rows.map((x) => ({ ...x, from: x.from === "global" ? (under[x.path] === "dashboard" ? "dashboard" : "yours") : x.from }));
+  const settings = rows.map((x) => ({ ...x, from: x.from === "global" ? (under[x.path] === "dashboard" || under[x.path] === "pack" ? under[x.path] : "yours") : x.from }));
   return { lines, json: { place: place.kind, settings, ...(startsOn ? { newChatModel: model } : {}), ...(speed && doc.codexSpeed ? { codexSpeed: doc.codexSpeed } : {}) } };
 }

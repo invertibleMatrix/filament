@@ -469,6 +469,9 @@ describe("filament service, on a Linux server with systemd's user manager", () =
     assert.equal((await m.run(["stop"])).code, EXIT.ok);
     assert.equal(m.read().active, "inactive");
     m.calls();
+    await assert.rejects(startUnit({ dataDir: m.data, flags: { pack: "/srv/team" }, runtime: ON_NODE, out: (s) => said.push(s) }), /with the pack its settings keep: filament pack use \/srv\/team/);
+    assert.equal(m.read().active, "inactive", "a pack it would not start with starts nothing");
+    m.calls();
     const STARTS = [["systemctl", "--user", "show-environment"], ["systemctl", "--user", "is-enabled", "filament"], ["systemctl", "--user", "start", "filament"]];
     assert.equal(await startUnit({ dataDir: m.data, flags: {}, runtime: IN_THE_APP, out: (s) => said.push(s) }), false, "the app's command line: the app runs its own Filament, never a service");
     assert.deepEqual([m.calls(), said], [[], []]);

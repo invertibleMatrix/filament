@@ -30,10 +30,11 @@ import { replaceFileSync } from "../files/replace-file.js";
  */
 
 /**
- * A skill as the page shows it: a record's words, or one Filament ships (`shipped`, from `filament`), with its SKILL.md's
- * description and whether its folder is still there.
- * @typedef {{ name: string, previous?: string, kind: SkillRecord["kind"] | "shipped", from: string, fromWords: string, path: string,
- *   description: string, there: boolean, at: number, url?: string, ref?: string, sha?: string }} SkillView
+ * A skill as the page shows it: a record's words, or one Filament ships (`shipped`, from `filament`) or a pack brings
+ * (`pack`), with its SKILL.md's description and whether its folder is still there.
+ * @typedef {{ name: string, previous?: string, kind: SkillRecord["kind"] | "shipped" | "pack", from: string, fromWords: string, path: string,
+ *   description: string, there: boolean, at: number, url?: string, ref?: string, sha?: string, hides?: boolean }} SkillView
+ *   `hides`: a pack's, where one of yours has its name, which is back once Filament starts without the pack
  */
 
 /** The most skills Filament keeps; the most a look for skills under one folder finds. */
@@ -168,8 +169,8 @@ export function skillFoldersUnder(root, depth, max = FOUND_MAX) {
 }
 
 /**
- * A skill folder's head: its name — its SKILL.md's, else its folder's, made one Filament takes — and its description.
- * @param {string} dir @returns {{ name: string, description: string, body: string }}
+ * A skill folder's head: its name — its SKILL.md's, else its folder's, made one Filament takes —, the one it had before,
+ * and its description. @param {string} dir @returns {{ name: string, previous?: string, description: string, body: string }}
  */
 export function skillHead(dir) {
   let text = "";
@@ -246,11 +247,12 @@ export function agentFoldersOf({ home, env, cwd = "" }) {
 
 /**
  * `onChanged`: told after each write of your skills' list (one added, made, updated or removed), whoever asked for it:
- * the page, the command line or a crafter's tool.
- * @param {{ dataDir: string, shippedDir?: string | null, git?: typeof runGit, now?: () => number,
+ * the page, the command line or a crafter's tool. `pack`: the pack Filament started with (app/provision.js) and its
+ * folder of skills, read like the shipped ones: each stands over one of yours under its name.
+ * @param {{ dataDir: string, shippedDir?: string | null, pack?: { name: string, dir: string } | null, git?: typeof runGit, now?: () => number,
  *   log?: (level: string, msg: string) => void, home?: string, env?: Record<string, string | undefined>, onChanged?: () => void }} deps
  */
-export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now = Date.now, log = () => {}, home = homedir(), env = process.env, onChanged = () => {} }) {
+export function createSkillStore({ dataDir, shippedDir = null, pack = null, git = runGit, now = Date.now, log = () => {}, home = homedir(), env = process.env, onChanged = () => {} }) {
   const ownDir = join(dataDir, "skills");
   const listFile = join(ownDir, "skills.json");
   const gitRoot = join(ownDir, "git");
@@ -300,38 +302,50 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
     }
   };
 
-  /** Cached sorted subdirectory names of `shippedDir`, keyed by its stat while it stands. @type {{ key: string, dirs: string[] } | null} */
-  let shippedDirs = null;
-  /** The skills Filament ships: each folder of its own with a SKILL.md, by its name. @returns {SkillView[]} */
-  const shipped = () => {
-    /** @type {SkillView[]} */
-    const out = [];
-    if (!shippedDir) return out;
-    /** @type {string[]} */
-    let dirs;
-    let st = null;
-    try {
-      st = statSync(shippedDir);
-    } catch {
+  /**
+   * The skills of a folder nothing is written in: each folder in it with a SKILL.md, by its name. Its sorted subfolders
+   * are kept by the folder's stat while it stands.
+   * @param {string | null} root @param {Pick<SkillView, "kind" | "from" | "fromWords">} as @returns {() => SkillView[]}
+   */
+  const folderOf = (root, as) => {
+    /** @type {{ key: string, dirs: string[] } | null} */
+    let kept = null;
+    return () => {
+      /** @type {SkillView[]} */
+      const out = [];
+      if (!root) return out;
+      /** @type {string[]} */
+      let dirs;
+      let st = null;
+      try {
+        st = statSync(root);
+      } catch {
+        return out;
+      }
+      const key = statKey(st);
+      if (kept && kept.key === key) {
+        dirs = kept.dirs;
+      } else {
+        dirs = entriesOf(root)
+          .filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules")
+          .map((e) => e.name)
+          .sort((a, b) => a.localeCompare(b));
+        kept = statStands(st, now()) ? { key, dirs } : null;
+      }
+      for (const name of dirs) {
+        const dir = join(root, name);
+        const head = keptHead(dir);
+        if (head) out.push({ name: head.name, ...(head.previous ? { previous: head.previous } : {}), ...as, path: dir, description: head.description, there: true, at: 0 });
+      }
       return out;
-    }
-    const key = statKey(st);
-    if (shippedDirs && shippedDirs.key === key) {
-      dirs = shippedDirs.dirs;
-    } else {
-      dirs = entriesOf(shippedDir)
-        .filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules")
-        .map((e) => e.name)
-        .sort((a, b) => a.localeCompare(b));
-      shippedDirs = statStands(st, now()) ? { key, dirs } : null;
-    }
-    for (const name of dirs) {
-      const dir = join(shippedDir, name);
-      const head = keptHead(dir);
-      if (head) out.push({ name: head.name, ...(head.previous ? { previous: head.previous } : {}), kind: "shipped", from: "filament", fromWords: FROM_WORDS.filament, path: dir, description: head.description, there: true, at: 0 });
-    }
-    return out;
+    };
   };
+  /** The skills Filament ships. */
+  const shipped = folderOf(shippedDir, { kind: "shipped", from: "filament", fromWords: FROM_WORDS.filament });
+  /** The pack's. */
+  const packed = folderOf(pack?.dir ?? null, { kind: "pack", from: "pack", fromWords: `the pack ${pack?.name}` });
+  /** Whether the pack holds a skill of a name, which then hides yours. @param {string} name */
+  const packHolds = (name) => !!pack && packed().some((s) => s.name.toLowerCase() === String(name || "").toLowerCase());
 
   /** @param {SkillRecord} r @returns {SkillView} */
   const view = (r) => {
@@ -349,13 +363,20 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
     };
   };
 
-  /** Every skill by its name without case: yours, then those Filament ships under a name none of yours has. */
+  /** Every skill by its name without case: the pack's, yours, then those Filament ships under a name none of these has. */
   const everyView = () => {
-    const mine = all().map(view);
+    const theirs = new Map(packed().map((s) => [s.name.toLowerCase(), s]));
+    const yours = all().filter((r) => {
+      const s = theirs.get(r.name.toLowerCase());
+      if (s) s.hides = true;
+      return !s;
+    });
+    const mine = [...theirs.values(), ...yours.map(view)];
     // A shipped rename keeps its earlier name for saved settings. A personal entry always owns its spelling.
     const built = shipped();
     const names = new Set([...mine, ...built].map((s) => s.name.toLowerCase()));
     const personal = new Set(mine.map((s) => s.name.toLowerCase()));
+    for (const s of theirs.values()) if (s.previous && names.has(s.previous.toLowerCase())) delete s.previous;
     const out = [...mine];
     for (const s of built) {
       const former = s.previous?.toLowerCase();
@@ -379,10 +400,10 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
     if (!s) throw refused(404, `There is no skill named ${String(name).slice(0, 64)} in your skills.`);
     return s;
   };
-  /** A record of yours by its name. @param {string} name */
+  /** A record of yours by its name; none where the pack holds one of that name. @param {string} name */
   const record = (name) => {
     const want = String(name || "").toLowerCase();
-    return all().find((x) => x.name.toLowerCase() === want) || null;
+    return packHolds(want) ? null : all().find((x) => x.name.toLowerCase() === want) || null;
   };
 
   /**
@@ -626,8 +647,8 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
     remove(name) {
       const r = record(name);
       if (!r) {
-        one(name);
-        throw refused(409, `${name} comes with Filament: turn it off where it is on instead.`);
+        const s = one(name);
+        throw refused(409, `${name} comes with ${s.kind === "pack" ? s.fromWords : "Filament"}: turn it off where it is on instead.`);
       }
       const rest = all().filter((x) => x.name.toLowerCase() !== r.name.toLowerCase());
       writeAll(rest);

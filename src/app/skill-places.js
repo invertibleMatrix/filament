@@ -5,7 +5,8 @@
 // at a place, a skill is on in every chat there unless a narrower layer turns it off; turned off where a broader layer
 // has it on, the place says so with `enabled: false`. Removed from Library › Skills, it is taken off your defaults,
 // every project and every chat. Beneath your defaults, Filament turns on its own (`SKILLS_ON_SHIPPED`): a place turns
-// one off as it turns off any skill, and where nothing does, it is on from Filament.
+// one off as it turns off any skill, and where nothing does, it is on from Filament. The pack Filament started with
+// turns on its own between the two.
 import { SKILLS_ON, SKILLS_ON_SHIPPED, mergeSkillsOn, skillOnProblem } from "../services/session-settings.js";
 import { placeLayers } from "./plugin-places.js";
 
@@ -128,7 +129,7 @@ export function createSkillPlaces(deps) {
           const s = at[p.place];
           if (!s) continue;
           if (s.set !== null) (out[key] ||= []).push({ place: p.place, label: p.label, kind: p.kind, on: s.set });
-          else if (p.kind === "all" && s.from === "filament" && s.on) (out[key] ||= []).push({ place: p.place, label: p.label, kind: p.kind, on: true });
+          else if (p.kind === "all" && (s.from === "filament" || s.from === "pack") && s.on) (out[key] ||= []).push({ place: p.place, label: p.label, kind: p.kind, on: true });
         }
       return out;
     },

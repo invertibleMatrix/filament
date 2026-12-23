@@ -61,7 +61,7 @@ const andWords = (list) => (list.length < 2 ? list.join("") : `${list.slice(0, -
  */
 export const appOf = (s) => (s.kind === "linked" && s.from !== "folder" ? s.fromWords || s.from : "");
 /** A skill's glyph, by where it came from. @param {{ kind: string, from: string, fromWords?: string }} s */
-export const glyphOf = (s) => (s.kind === "made" ? ICONS.wandSparkles : s.kind === "git" ? ICONS.gitBranch : s.kind === "shipped" ? ICONS.bookOpen : appOf(s) ? ICONS.bot : ICONS.folder);
+export const glyphOf = (s) => (s.kind === "made" ? ICONS.wandSparkles : s.kind === "git" ? ICONS.gitBranch : s.kind === "shipped" ? ICONS.bookOpen : s.kind === "pack" ? ICONS.package : appOf(s) ? ICONS.bot : ICONS.folder);
 
 /**
  * What a row says under a skill's words (Product's redesign 02–03): where it came from, and, where the list shows a
@@ -74,12 +74,12 @@ export const glyphOf = (s) => (s.kind === "made" ? ICONS.wandSparkles : s.kind =
  */
 export function metaWords(s, shown = "all") {
   const app = appOf(s);
-  const from = s.kind === "made" ? ["Made in Filament"] : s.kind === "git" ? ["From git", repoWords(s.url || "")] : s.kind === "shipped" ? ["Comes with Filament"] : app ? [`From ${app}'s folder`] : ["From a folder", s.path];
+  const from = s.kind === "made" ? ["Made in Filament"] : s.kind === "git" ? ["From git", repoWords(s.url || "")] : s.kind === "shipped" ? ["Comes with Filament"] : s.kind === "pack" ? [`From ${s.fromWords}`] : app ? [`From ${app}'s folder`] : ["From a folder", s.path];
   if (shown === "all" || s.on?.here) return from.filter(Boolean);
   const name = (/** @type {{ place: string, label: string, kind?: string }} */ p) => (p.place === "all" ? "All chats" : p.label);
   if (s.on?.on) {
     const beneath = (s.places || []).find((p) => p.place === s.on?.from);
-    return [...from, s.on.from === "filament" ? "Filament's default" : `as ${beneath ? name(beneath) : "All chats"}`].filter(Boolean);
+    return [...from, s.on.from === "filament" ? "Filament's default" : s.on.from === "pack" ? "the pack's default" : `as ${beneath ? name(beneath) : "All chats"}`].filter(Boolean);
   }
   const elsewhere = (s.places || []).filter((p) => p.on && p.place !== "all" && p.place !== shown);
   return [...from, elsewhere.length === 1 ? `always on in ${name(elsewhere[0])}` : elsewhere.length ? `always on in ${elsewhere.length} places` : ""].filter(Boolean);
@@ -251,7 +251,8 @@ export function renderSkills(body, cb = {}, io = {}) {
   );
   lens.start(/^project:/.test(String(cb.start || "")) ? String(cb.start).slice("project:".length) : null);
 
-  const yours = () => /** @type {any[]} */ (data?.skills || []).filter((s) => s.kind !== "shipped").sort(byName);
+  const yours = () => /** @type {any[]} */ (data?.skills || []).filter((s) => s.kind !== "shipped" && s.kind !== "pack").sort(byName);
+  const packs = () => /** @type {any[]} */ (data?.skills || []).filter((s) => s.kind === "pack").sort(byName);
   const shipped = () => /** @type {any[]} */ (data?.skills || []).filter((s) => s.kind === "shipped").sort(byName);
   const placeLabel = () => (picked ? picked.name : "All chats");
   const open = (/** @type {string} */ name) => go(routeFor("library", { page: "skills", scope: name }));
@@ -336,14 +337,14 @@ export function renderSkills(body, cb = {}, io = {}) {
    * @param {any} s
    */
   function rowEl(s) {
-    const look = whereButtonWords("skill", { on: !!s.on?.on, set: s.on?.here ? !!s.on.on : null, others: (s.places || []).filter((/** @type {any} */ p) => p.place !== "all"), filament: s.on?.from === "filament" }, shown);
+    const look = whereButtonWords("skill", { on: !!s.on?.on, set: s.on?.here ? !!s.on.on : null, others: (s.places || []).filter((/** @type {any} */ p) => p.place !== "all"), filament: s.on?.from === "filament", pack: s.on?.from === "pack" }, shown);
     // The menu hangs off the button that stands on the page (`standing`): drawn in place, this draw's is the newest.
     const more = m("button", { class: "skl-more", type: "button", "data-key": "more", title: `More for ${s.name}`, "aria-label": `More for ${s.name}`, html: ICONS.ellipsis, onclick: () =>
       openMenu([
         { label: `Copy $${s.name}`, icon: "copy", onClick: () => void copyTag(`$${s.name}`) },
         { label: "Open", icon: "bookOpen", onClick: () => open(s.name) },
         s.kind === "git" ? { label: updating.has(s.name) ? "Updating…" : "Update from git", icon: "refreshCw", disabled: updating.has(s.name), writes: true, onClick: () => void update(s) } : null,
-        ...(s.kind !== "shipped" ? [{ type: "separator" }, { label: "Remove from Filament…", icon: "trash2", variant: "destructive", writes: true, onClick: () => void remove(s) }] : []),
+        ...(s.kind !== "shipped" && s.kind !== "pack" ? [{ type: "separator" }, { label: "Remove from Filament…", icon: "trash2", variant: "destructive", writes: true, onClick: () => void remove(s) }] : []),
       ].filter(Boolean), { anchor: standing(more), align: "end" }) });
     const meta = metaWords(s, shown);
     return m("div", { class: "skl-row", "data-key": `skill:${s.name}` },
@@ -397,8 +398,8 @@ export function renderSkills(body, cb = {}, io = {}) {
 
   /** Always on at the place shown: its skills as tags, what their lines cost every message, and what that means. */
   function alwaysOnEl() {
-    // In the lists' order: yours, then Filament's own.
-    const on = [...yours(), ...shipped()].filter((s) => s.on?.on);
+    // In the lists' order: yours, then the pack's, then Filament's own.
+    const on = [...yours(), ...packs(), ...shipped()].filter((s) => s.on?.on);
     const plugins = /** @type {any[]} */ (data.plugins || []).filter((p) => p.on);
     const tokens = on.reduce((n, s) => n + (Number(s.lineTokens) || 0), 0);
     return m("div", { class: "skl-ao", "data-key": "ao" },
@@ -407,7 +408,7 @@ export function renderSkills(body, cb = {}, io = {}) {
         m("div", { class: "skl-ao-h" }, m("b", {}, `Always on in ${placeLabel()}`), on.length ? m("span", { class: "skl-cap" }, onWords(on.length, tokens)) : null),
         on.length
           ? m("div", { class: "skl-tags" },
-              ...on.flatMap((s) => [tagEl(s), ...(s.on.from === "filament" ? [m("span", { class: "skl-cap is-faint", "data-key": `why:${s.name}` }, "Filament's default")] : [])]),
+              ...on.flatMap((s) => [tagEl(s), ...(s.on.from === "filament" || s.on.from === "pack" ? [m("span", { class: "skl-cap is-faint", "data-key": `why:${s.name}` }, s.on.from === "pack" ? "the pack's default" : "Filament's default")] : [])]),
               ...(plugins.length ? [m("span", { class: "skl-cap is-faint", "data-key": "plugins" }, `plus the skills of ${andWords(plugins.map((p) => p.title || p.name))}`)] : []))
           : null,
         m("p", { class: "skl-ao-say" }, on.length ? `Each is one line in every chat's prompt${shown === "all" ? "" : ` in ${placeLabel()}`}, so the agent can load it by itself when a request needs it. Every other skill works when you tag it.` : NONE_ON)));
@@ -439,13 +440,14 @@ export function renderSkills(body, cb = {}, io = {}) {
 
   function draw() {
     const mine = yours();
+    const theirs = packs();
     const ours = shipped();
     const plugins = /** @type {any[]} */ (data?.plugins || []);
-    const total = mine.length + ours.length + plugins.reduce((n, p) => n + p.skills.length + p.commands.length, 0);
+    const total = mine.length + theirs.length + ours.length + plugins.reduce((n, p) => n + p.skills.length + p.commands.length, 0);
     const says = total > 1 ? `Search all ${total} skills` : "Search your skills";
     field.setAttribute("placeholder", says);
     field.setAttribute("aria-label", says);
-    const ex = (mine[0] || ours[0])?.name;
+    const ex = (mine[0] || theirs[0] || ours[0])?.name;
     example.replaceChildren(...(ex ? [", like ", m("code", { class: "skl-tagged" }, `$${ex}`)] : []));
     howLink.setAttribute("aria-expanded", howOpen ? "true" : "false");
     if (!data) {
@@ -456,6 +458,7 @@ export function renderSkills(body, cb = {}, io = {}) {
     const q = filter.trim().toLowerCase().replace(/^[$/]/, "");
     const hit = (/** @type {any[]} */ ...words) => !q || words.some((w) => String(w || "").toLowerCase().includes(q));
     const mineHit = mine.filter((s) => hit(s.name, s.description));
+    const theirsHit = theirs.filter((s) => hit(s.name, s.description));
     const oursHit = ours.filter((s) => hit(s.name, s.description));
     const pluginsHit = plugins
       .map((p) => {
@@ -475,6 +478,9 @@ export function renderSkills(body, cb = {}, io = {}) {
             mine.length ? m("div", { class: "skl-list" }, ...mineHit.map(rowEl)) : addCardsEl())
         : null,
       howOpen && cardsFirst ? howEl() : null,
+      theirsHit.length
+        ? m("section", { class: "skl-sec", "data-key": "pack" }, secHead(`From ${theirs[0].fromWords}`, `${theirs.length} · Filament started with it, read-only`), m("div", { class: "skl-list" }, ...theirsHit.map(rowEl)))
+        : null,
       pluginsHit.length ? m("section", { class: "skl-sec", "data-key": "plugins" }, secHead("From your plugins", "on wherever their plugin is on"), ...pluginsHit.map(pluginEl)) : null,
       oursHit.length
         ? m("section", { class: "skl-sec", "data-key": "shipped" },
@@ -483,7 +489,7 @@ export function renderSkills(body, cb = {}, io = {}) {
               ? m("div", { class: "skl-list", "data-key": "rows" }, ...oursHit.map(rowEl))
               : m("div", { class: "skl-ship", "data-key": "tags" }, m("div", { class: "skl-tags is-box" }, ...ours.map(tagEl)), m("p", { class: "skl-hint" }, shippedHint(ours, shown))))
         : null,
-      q && !mineHit.length && !oursHit.length && !pluginsHit.length ? m("p", { class: "mcps-quiet", "data-key": "none" }, "No skill holds those words.") : null,
+      q && !mineHit.length && !theirsHit.length && !oursHit.length && !pluginsHit.length ? m("p", { class: "mcps-quiet", "data-key": "none" }, "No skill holds those words.") : null,
     ].filter(Boolean));
   }
 

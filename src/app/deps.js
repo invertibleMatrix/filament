@@ -73,6 +73,7 @@
  * @property {import("./agent/graph-runner.js").GraphRunner} [graphs]
  *   the sessions' task graphs (HarnessV3-TaskGraph G2): every change to one goes through it, and it starts, merges and
  *   tells the sub-agents' tasks while a turn with the switch on runs
+ * @property {import("../core/pack.js").PackAgent | null} [pack]  the pack this start loaded (app/provision.js)
  * @property {import("../services/agent-cards.js").AgentCardStore} [agentCards]
  *   the saved agents and orchestrators (services/agent-cards.js): turns look up a chat's active orchestrator (`model.meta`) here
  * @property {import("../services/artifacts.js").ArtifactStore} [artifacts]

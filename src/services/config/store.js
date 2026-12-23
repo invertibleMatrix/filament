@@ -22,6 +22,7 @@ import { BILLINGS } from "../../core/pricing.js";
 import { KNOWN_AGENTS, RETIRED_SEEDS, agentHomeVar, agentKey, agentRoute, agentTitle, agentUpstream } from "../../core/catalogues.js";
 import { fallbackOrderErrors, fallbackOrderFrom } from "../../core/fallback-order.js";
 import { withoutUpstreams } from "../../core/routing.js";
+import { PACK_LAYER } from "../../core/pack.js";
 import { dataFileRefusal } from "../../core/data-file.js";
 import { LAN_PORT_MAX, lanPortOf } from "../lan-tls.js";
 import { TAILNET_PORT_MAX, tailnetPortOf } from "../tailscale.js";
@@ -847,13 +848,24 @@ export function createConfigStore({ dataDir, agents = [], overrides = {} }) {
     current.server[k] = v;
     if (v !== filed) own.set(k, { filed, now: v });
   };
+  /**
+   * What the pack this start loaded gives (app/provision.js): its settings, which chats read under your defaults, and
+   * the switches of `experimental` it turns, each with the file's own. @type {{ settings: Record<string, any>, switches: Map<string, { filed: any, now: any }> } | null}
+   */
+  let pack = null;
+  const layPack = () => {
+    if (pack) current[PACK_LAYER] = pack.settings;
+  };
   if (overrides.port != null) overlay("port", overrides.port);
   if (overrides.host) overlay("host", overrides.host);
   /** The configuration as its file keeps it. */
   const filed = () => {
     const server = { ...current.server };
     for (const [k, v] of own) if (server[k] === v.now) server[k] = v.filed;
-    return { ...current, server };
+    if (!pack) return { ...current, server };
+    const experimental = { ...current.experimental };
+    for (const [k, v] of pack.switches) if (experimental[k] === v.now) experimental[k] = v.filed;
+    return { ...current, server, experimental };
   };
   /** @type {Set<(cfg: any) => void>} */
   const listeners = new Set();
@@ -872,6 +884,9 @@ export function createConfigStore({ dataDir, agents = [], overrides = {} }) {
   };
   const set = (next) => {
     current = normalizeConfig(next);
+    layPack();
+    // A switch turned here since is the person's from then on: saved as they set it, back on too.
+    for (const [k, v] of pack?.switches ?? []) if (current.experimental[k] !== v.now) pack?.switches.delete(k);
     for (const fn of listeners) fn(current);
     return current;
   };
@@ -887,12 +902,25 @@ export function createConfigStore({ dataDir, agents = [], overrides = {} }) {
         v.filed = read.config.server[k];
         read.config.server[k] = v.now;
       }
+      for (const [k, v] of pack?.switches ?? []) {
+        v.filed = read.config.experimental[k];
+        read.config.experimental[k] = v.now;
+      }
       set(read.config);
       moved();
       return current;
     },
     /** The port this start listens on: its own, never the file's. @param {number} port */
     listensOn: (port) => overlay("port", port),
+    /**
+     * A pack laid over this start: nothing of it is saved. A switch it turns that is set here since is the person's until
+     * the next start, where the pack turns it again. @param {{ settings: Record<string, any>, experimental: Record<string, any> }} p
+     */
+    usePack(p) {
+      pack = { settings: p.settings, switches: new Map(Object.entries(p.experimental).map(([k, now]) => [k, { filed: current.experimental[k], now }])) };
+      current.experimental = { ...current.experimental, ...p.experimental };
+      layPack();
+    },
     save: ({ forget = [] } = {}) => {
       const file = saveConfig(dataDir, filed(), { forget });
       unreadable = stillUnreadable(current, unreadable).filter((where) => !forget.includes(where));

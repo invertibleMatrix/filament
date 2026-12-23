@@ -692,7 +692,7 @@ export function sessionRoutes(a) {
         // keeps their memory, and nothing of this machine's other chats reaches them; its turns are recorded as any
         // chat's. What else they may set is their model, effort and mode, the mode capped by their grants (remote.js
         // AGENT_BODIES).
-        const settings = b.settings ?? null;
+        const settings = agentsDevice(r.who) ? b.settings ?? null : native().started(b.settings ?? null, b.model ?? null);
         // `agents`: started by another machine's agents' device — the one kind of chat Filament's copies folder is a root for.
         const args = { cwd: b.cwd, model: b.model ?? null, title: b.title ?? null, autoTitle: b.autoTitle === true, settings, preset: b.preset ?? null, kind: b.kind || "interactive", ...(b.from ? { from: { space: String(b.from.space) } } : {}), ...(agentsDevice(r.who) ? { agents: true } : {}) };
         // A copy another launch's chat works in is that chat's alone: a second chat there would work under its turns. One
@@ -2315,7 +2315,7 @@ export function sessionRoutes(a) {
         const b = await r.json();
         const outside = b?.outside === true;
         if (!b || typeof b !== "object" || (!outside && typeof b.cwd !== "string")) return sendJson(r.res, 400, { error: "a JSON object is required: { cwd, model?, settings?, text? }, or { outside: true, … } for a chat outside a project" });
-        const args = { model: b.model ?? null, settings: b.settings ?? null, preset: b.preset ?? null, text: typeof b.text === "string" ? b.text : "" };
+        const args = { model: b.model ?? null, settings: native().started(b.settings ?? null, b.model ?? null), preset: b.preset ?? null, text: typeof b.text === "string" ? b.text : "" };
         // The New Task board (HarnessV3-NewTask): the body the first send would create from, weighed — nothing written. A
         // copy placed for the person's chat is weighed as POST /sessions makes the chat there (`ownCopy`).
         const own = !outside && r.who?.kind === "device" && r.who.scope === "full" ? a.remoteCopies?.ownedAt?.(r.who.device.id, b.cwd) : null;

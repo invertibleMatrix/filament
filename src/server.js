@@ -63,6 +63,7 @@ import { createChatWatchers } from "./app/chat-watchers.js";
 import { createAgentSelf } from "./app/agent-self.js";
 import { createCodingAgents } from "./app/coding-agents.js";
 import { createRegistry } from "./adapters/agents/registry.js";
+import { withholdFromAgents } from "./adapters/agents/agent-process.js";
 import { createAgyFeed, withAgyFeed } from "./adapters/agents/agy-feed.js";
 import { createAgyUsage } from "./adapters/agents/agy-usage.js";
 import { createGrokUsage } from "./adapters/agents/grok-usage.js";
@@ -219,6 +220,7 @@ import { createEverything } from "./app/everything.js";
 import { createPluginSources } from "./app/plugin-sources.js";
 import { createPlugins } from "./app/plugins.js";
 import { createSkillStore } from "./app/skill-store.js";
+import { packAtStart, waitWords } from "./app/provision.js";
 import { cardSkillsText, libraryFinder, readCardSkills } from "./app/agent/card-skills.js";
 import { createSkillLibrary } from "./app/skill-library.js";
 import { createCrafterChats } from "./app/crafter-chats.js";
@@ -268,7 +270,7 @@ const pathKey = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() 
 // ("desktop", the Filament app), or null when nothing does: the harness's Restart says so before it acts (HarnessV4_Settings_Plan HC-66).
 /**
  * The command line's port and host (`createConfigStore`), and the stand-ins, clocks and waits a test hands in.
- * @typedef {{ port?: number, host?: string, terminalSpawn?: any, importHome?: string, spaceMachinesMs?: number,
+ * @typedef {{ port?: number, host?: string, pack?: string, terminalSpawn?: any, importHome?: string, spaceMachinesMs?: number,
  *   holdWriters?: boolean, cursorSdkLoader?: any, signInOf?: any, registryFetch?: any, agentCheck?: any,
  *   agentTested?: () => import("./adapters/agents/tested.js").TestedSet, stillOpenNow?: () => number,
  *   callClock?: any, findChrome?: () => string, chromeSpawn?: any, heartbeatMs?: number, unwatchedCallMs?: number, bgTaskIdleMs?: number, environment?: any,
@@ -292,6 +294,15 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const selfBase = () => selfAddress(boundAt ?? { host: config.get().server.host, port: selfPort() });
   // The live configuration; the first-run seed (which coding agents this machine has) is the bridge's knowledge, handed in here.
   const config = createConfigStore({ dataDir, overrides, agents: detectedAgentSeed });
+  const shippedSkills = join(__dirname, "skills");
+  // The pack this start loads (app/provision.js): its agents, skills and connectors stand in the Library beside the
+  // person's, its settings under their defaults. Nothing of it is saved.
+  const { pack, problem: packProblem } = packAtStart(
+    { named: overrides.pack, kept: config.get().server.pack },
+    { runsProblem: cardRunsProblem, shippedDir: shippedSkills },
+  );
+  if (pack) config.usePack(pack);
+  const unwithhold = withholdFromAgents(pack?.keys ?? []);
   // This data folder kept from another machine's agents' calls (adapters/tools/fs-fence.js `keepFromAgents`, s0d): its
   // owner key makes a reader this computer's owner. Let go of at the stop.
   const unkeepData = keepFromAgents(dataDir);
@@ -356,6 +367,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       }
     }
   };
+  if (packProblem) log("warn", `pack: ${packProblem}. Filament started without it`);
+  if (pack) log("info", `pack: ${pack.name} (${pack.dir})${pack.agent ? `, chats open with @${pack.agent}` : ""}${pack.lock ? ", the model picker locked to it" : ""}`);
+  for (const w of pack?.waits ?? []) log("warn", `pack: ${waitWords(w)}`);
   // Cursor's CLI became Grok Build / Cursor (app/cursor-moved.js): its connections move once, before any service reads
   // the settings; its chats and cards follow once their stores stand. A failure is said, and the next start tries again.
   try {
@@ -486,6 +500,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     dataDir,
     log,
     runsProblem: cardRunsProblem,
+    pack,
     plugins: () => pluginsOfCards?.agents() ?? [],
     skillNamed: (name) => {
       if (!skillsOfCards) return name;
@@ -2296,7 +2311,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // The plugins installed (B2): each copied at its commit into the data folder, its values per place, its updates; what
   // those on at a chat's place bring joins its settings as each request reads them (B3), its servers with the switch,
   // account and load the place picked for them in its Connectors.
-  const plugins = createPlugins({ dataDir, config, sources: pluginSources, log, mcpLayers: (where) => mcpServers?.layersAt(where) ?? [], spaceOf: (id) => memory.spaceOf(id) });
+  const plugins = createPlugins({ dataDir, config, sources: pluginSources, log, mcpLayers: (where) => mcpServers?.layersAt(where) ?? [], pack, spaceOf: (id) => memory.spaceOf(id) });
   pluginsOfCards = plugins;
   // Your teams onto orchestrator cards, once (app/teams-moved.js): now that the plugins' agents reach the card store, as
   // a team may name one of them.
@@ -2314,7 +2329,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Your skills (HarnessV4_Skills_Plan S1-6): found on this computer, added from a folder or a git address, made here,
   // and Filament's own; those on at a chat's place join its settings after the plugins'. A change of the list rides the
   // feed, so the left bar's Skills counts again at once.
-  const skillStore = createSkillStore({ dataDir, shippedDir: join(__dirname, "skills"), log, onChanged: () => events.publish("config", { type: "skills-changed" }) });
+  const skillStore = createSkillStore({ dataDir, shippedDir: shippedSkills, pack: pack?.skills ?? null, log, onChanged: () => events.publish("config", { type: "skills-changed" }) });
   skillsOfCards = skillStore;
   memory.skillAliases = () => skillStore.aliases();
   // A made skill's books (HarnessV4_Skills_Plan step 2): split into parts, a table of contents, a full-text index.
@@ -2367,6 +2382,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     liveWords,
     memory,
     agentCards,
+    pack,
     artifacts: artifactStore,
     space,
     thread,
@@ -2641,6 +2657,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     walled: (name) => walledProblem(config.get(), name, wallFor),
     environment: deps.environment,
     agentCards,
+    pack,
     // The machines paired for Filament's agents now, which a draft's weight names as its first turn's prompt does.
     agentsPaired: () => agentsMachines(machines),
     // A coding agent's session makes room with the agent writing Filament's summary of it (HarnessV3-ACP AC5-4).
@@ -4400,7 +4417,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Settings › MCP servers (HarnessV4_Settings_Plan HS-1): each place's list, written one server at a time. Import from
   // other apps reads Claude Desktop's file under APPDATA and Codex's under CODEX_HOME where they are set. A Space's
   // dashboards reach a project's servers through it too (HarnessV4_Space_Plan S4a).
-  mcpServers = createMcpServers({ sessions, memory, config, tests: mcpTests, reach: mcpReach,
+  mcpServers = createMcpServers({ sessions, memory, config, pack, tests: mcpTests, reach: mcpReach,
     tested: (chat, spec) => {
       agentLoop.connectorTested(spec);
       connectors.tested(chat ? `chain:${chat}` : null, spec);
@@ -4471,6 +4488,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     copies,
     worktreeSets,
     agentCards,
+    pack: pack ? { name: pack.name, agent: pack.agent, lock: pack.lock } : null,
     artifacts: artifactStore,
     artifactFeeds,
     spaces: spaceStore,
@@ -5308,6 +5326,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
             owner.close();
           } catch {}
           unkeepData();
+          unwithhold();
           // The network's listener closes with what it holds open: a device's terminal, its stream.
           await Promise.race([Promise.all([lan.close(), artLan.close(), tailnet.close()]), new Promise((r) => setTimeout(r, 2000).unref())]);
           // Last, what Filament began ending and that still ends is waited for (kill-tree.js `endsCarriedOut`): an agent's

@@ -51,7 +51,7 @@ export const LAYER_WORDS = Object.freeze({ plugin: "its plugin", global: "all ch
  * the owner's word of 10-26: its connectors reach the projects it shows).
  * @param {string | null | undefined} layer @param {any} [row]
  */
-export const layerWords = (layer, row = null) => (layer === "space" ? row?.spaceName || "its Space" : LAYER_WORDS[String(layer)] || String(layer || ""));
+export const layerWords = (layer, row = null) => (layer === "space" ? row?.spaceName || "its Space" : layer === "pack" ? `the pack ${row?.packName || ""}`.trim() : LAYER_WORDS[String(layer)] || String(layer || ""));
 
 /**
  * Where a row's server comes from, in a line's words: its layer, or where its plugin is on — the Space above the
@@ -356,6 +356,8 @@ export function needsWords(waits) {
   const words = waits.map((t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t));
   return `Needs its ${joined(words) || "values"}`;
 }
+/** What a pack's connector is off for want of: the variables its pack names. @param {readonly string[]} names */
+export const unsetWords = (names) => `Needs ${joined([...names])} set`;
 
 /**
  * The time limits a server's spec sets, in words, or "" where it keeps Filament's own (s6 g-client).
@@ -406,6 +408,7 @@ export function rowLines(row, at, now, here = LAYER_WORDS[at], { pluginsPage = f
   // A plugin's server that waits for a value its plugin needs here: what, the same in every list (Finish setup… on
   // its row sets it where its plugin is on).
   if (row.plugin && row.waits?.length) return [{ text: needsWords(row.waits), bad: true }];
+  if (row.unset?.length) return [{ text: unsetWords(row.unset), bad: true }];
   if (row.selected && row.readiness?.blocked) return [{ text: row.readiness.words, bad: true }];
   if (row.switchedHere) out.push({ text: row.on ? `Off beneath; ${here} switched it on` : `On ${row.plugin ? fromWords(row) : `for ${fromWords(row)}`}; ${here} switched it off` });
   else if (!row.on && row.switchedAt && row.switchedAt !== row.from) out.push({ text: `Switched off for ${layerWords(row.switchedAt, row)}` });
@@ -457,6 +460,7 @@ export function statusOf(row, at, now, place) {
   const where = (/** @type {string | null | undefined} */ layer) => (!layer || layer === at ? place : layer === "global" ? "All chats" : layerWords(layer, row));
   if (row.orphan) return { cls: "idle", lead: "Removed", rest: `· switched ${row.on ? "on" : "off"} for ${place}, but no connector of this name is left: Clear takes the switch away` };
   if (row.plugin && row.waits?.length) return { cls: "warn", lead: needsWords(row.waits), rest: "before it works here" };
+  if (row.unset?.length) return { cls: "warn", lead: unsetWords(row.unset), rest: "in the environment Filament starts in" };
   // A plugin that brings it alone, off at the place shown, whichever place said so.
   const issue = row.readiness?.words && (row.readiness.blocked || !row.test) ? ` · ${row.readiness.words}` : "";
   if (row.pluginOff) return { cls: "idle", lead: `Off for ${place}`, rest: issue.trim() };
@@ -1283,7 +1287,7 @@ export function createMcpList(o, io = {}) {
     const theirs = !!row.plugin;
     const title = String(row.pluginTitle || row.plugin || "");
     // Off with its plugin, nothing of it reaches the place to test.
-    const ready = !!row.spec && !row.waits?.length && !row.pluginOff && !row.needsSetup;
+    const ready = !!row.spec && !row.waits?.length && !row.unset?.length && !row.pluginOff && !row.needsSetup;
     const place = placeName();
     if (row.orphan)
       return m("div", { class: "mcps-row is-orphan", "data-name": row.name, "data-key": row.name },
@@ -1302,7 +1306,7 @@ export function createMcpList(o, io = {}) {
         ready ? { label: "Test now", icon: "zap", writes: true, onClick: () => test(row) } : null,
         // Its sign-in and accounts, how its tools load and the note a place gives its agents are its Details'.
         { label: "Details…", icon: "info", onClick: () => openDetails(row) },
-        row.spec && !theirs ? { label: row.own ? "Edit…" : `Edit for ${place}…`, icon: "pencil", writes: true, onClick: () => openSheet(row) } : null,
+        row.spec && !theirs && row.from !== "pack" ? { label: row.own ? "Edit…" : `Edit for ${place}…`, icon: "pencil", writes: true, onClick: () => openSheet(row) } : null,
         // A plugin that brings this connector alone has its sheet behind it; one that brings more is opened by its name.
         theirs ? { label: row.pluginOnly ? "Plugin details…" : `Open ${title}`, icon: "puzzle", onClick: () => openPlugin(String(row.plugin)) } : null,
         undo || row.own || (theirs && row.pluginOnly) ? { type: "separator" } : null,
@@ -1342,7 +1346,7 @@ export function createMcpList(o, io = {}) {
     const kind = kindLine(row);
     const loadChip = loadChipOf(row);
     // Where a place is shown, the place an inherited server follows.
-    const follows = at() !== "global" && !row.own && !theirs && !row.switchedHere ? ` · as ${row.from === "global" ? "All chats" : layerWords(row.from, row)}` : "";
+    const follows = row.from === "pack" ? ` · from ${layerWords("pack", row)}` : at() !== "global" && !row.own && !theirs && !row.switchedHere ? ` · as ${row.from === "global" ? "All chats" : layerWords(row.from, row)}` : "";
     const lines = o.more ? o.more(row) : [];
     return m("div", { class: `mcps-row${isOn ? "" : " is-off"}`, "data-name": row.name, "data-key": row.name },
       m("span", { class: "mcps-letter", "aria-hidden": "true" }, connectorTile(row)),

@@ -180,6 +180,9 @@ export function systemRoutes(a) {
           configFile: config.loaded.file,
           // The configuration, and the places whose stored value this secret.key cannot open (`unreadable`).
           ...configView(config),
+          // The pack this start loaded (app/provision.js): the agent a new chat opens with, and whether the picker is
+          // locked to it.
+          ...(a.pack ? { pack: a.pack } : {}),
           // What a draft read from this answer sends back with its save, so a newer change is never quietly undone.
           configVersion: config.version(),
           summary: usage.summary(24 * 3600 * 1000),

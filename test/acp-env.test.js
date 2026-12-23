@@ -9,7 +9,7 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentEnv, AGENT_ENV_SCRUB, AcpProcess, AcpBridge } from "../src/acp.js";
-import { dropElectronVars, pathNode, scriptNode } from "../src/adapters/agents/agent-process.js";
+import { dropElectronVars, pathNode, scriptNode, withholdFromAgents } from "../src/adapters/agents/agent-process.js";
 import { AGENT_GIVEN, AGENT_HOMES, AGENT_OWN, AGENT_SET, TEST_HOMES } from "./helpers/clean-env.js";
 import { claudeHooksRefused } from "../src/adapters/agents/acp/toolset.js";
 import { removeDirs } from "./helpers/wait.js";
@@ -245,4 +245,19 @@ test("an agent's list in its own words: printed (Cursor's `--list-models`) and k
     bridge.shutdown();
     await removeDirs(dir);
   }
+});
+
+test("what a pack's connectors read their keys from reaches no agent, but for a name the person passes and one an agent signs in by", async () => {
+  const names = ["STUDIO_TOKEN", "STUDIO_OTHER", "GOOGLE_MAPS_TOKEN", "ANTHROPIC_API_KEY"];
+  await withEnv(Object.fromEntries(names.map((k) => [k, "v"])), () => {
+    const has = (/** @type {any} */ o) => names.filter((k) => k in agentEnv({}, [], o).env);
+    const back = withholdFromAgents(names);
+    try {
+      assert.deepEqual(has({ passed: [{ name: "STUDIO_OTHER", value: "o" }] }), ["STUDIO_OTHER", "ANTHROPIC_API_KEY"]);
+      assert.equal(agentEnv({ STUDIO_TOKEN: "own" }, [], { passed: [] }).env.STUDIO_TOKEN, "own", "a provider's own setting wins");
+    } finally {
+      back();
+    }
+    assert.deepEqual(has({ passed: [] }), names);
+  });
 });

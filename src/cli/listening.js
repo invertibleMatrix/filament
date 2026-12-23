@@ -227,11 +227,11 @@ export function takeStartLock(dataDir, o = {}) {
  * crashed: `holderRuns`) is taken over; one just made, its words not yet written, is read again a moment later first.
  * One taken over is removed under a claim on its very words, which one process holds at a time, and only where it
  * says them still: another's lock — one that took it over first — is never removed, nor moved, so two that found the
- * same gone lock never both hold it. A folder that takes no lock file (read-only, say) is unlocked: what fails there
+ * same gone lock never both hold it. A folder that takes no lock file (read-only, say) is `unlocked`: what fails there
  * says itself.
  * @param {string} file
  * @param {{ pid?: number, alive?: (pid: number, row: LockRow) => boolean | Promise<boolean>, now?: () => number, pause?: (ms: number) => unknown, row?: { pid: number } & Record<string, any> }} [o]
- * @returns {Promise<{ ok: true, release: () => void } | { ok: false, pid: number, startedAt: number | null, file: string }>}
+ * @returns {Promise<{ ok: true, unlocked?: true, release: () => void } | { ok: false, pid: number, startedAt: number | null, file: string }>}
  */
 export async function takeLock(file, { pid = process.pid, alive = holderRuns, now = Date.now, pause = (ms) => new Promise((r) => setTimeout(r, ms)), row } = {}) {
   const words = `${JSON.stringify(row || { pid, startedAt: now(), made: pid === process.pid ? ownMade() : undefined })}\n`;
@@ -281,7 +281,7 @@ export async function takeLock(file, { pid = process.pid, alive = holderRuns, no
       writeFileSync(file, words, { flag: "wx", flush: true });
       return { ok: true, release };
     } catch (/** @type {any} */ e) {
-      if (e?.code !== "EEXIST") return { ok: true, release: () => {} };
+      if (e?.code !== "EEXIST") return { ok: true, unlocked: true, release: () => {} };
     }
     const seen = await look(file);
     if (!seen) continue;

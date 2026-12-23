@@ -12,6 +12,7 @@ import { isAbsolute } from "node:path";
 import { shortHash } from "../core/hash.js";
 import { editDistance } from "../core/text.js";
 import { TRIM_DEFAULTS } from "../core/trim.js";
+import { PACK_LAYER } from "../core/pack.js";
 import { DEFAULT_POOL, byCardProblem, poolKept, poolProblem } from "../core/pool.js";
 import { CODEX_SPEEDS, SUBAGENT_EFFORTS, isAgentUpstream } from "../core/schema.js";
 import { modelKeepsThinking, modelThinksUnasked } from "../core/routing.js";
@@ -864,15 +865,50 @@ export function ownDefaults(cfg) {
   return doc && typeof doc === "object" && !Array.isArray(doc) ? readLayer(doc, "global") : {};
 }
 
+/** The layers made of parts each read already: a list a pack and you both add to may hold more than one layer's may. @type {WeakSet<object>} */
+const LAYERS_READ = new WeakSet();
+/** The lists of a pack's settings that add up with yours by name, each with what names an entry. @type {Readonly<Record<string, "name" | "id">>} */
+const PACK_NAMED = Object.freeze({ [MCP_KNOB]: "name", [SKILLS_ON]: "name", [LSP_KNOB]: "name", [PLUGINS_ON]: "id" });
+/** The ones that add up whole: yours first, then the pack's. */
+const PACK_JOINED = Object.freeze(["loop.rules", "privacy.bashDeny", "privacy.redact"]);
+
+/**
+ * A pack's value of a setting you set too: yours, but for the lists, which add up. Of an entry both name, yours stands;
+ * where yours only switches it or picks its account, that is laid on the pack's.
+ * @param {string} path @param {any} theirs @param {any} yours
+ */
+function overPack(path, theirs, yours) {
+  if (!Array.isArray(theirs) || !Array.isArray(yours)) return yours;
+  if (PACK_JOINED.includes(path)) return [...new Set([...yours, ...theirs])];
+  if (path === FOLDERS_KNOB) return mergeFolders([yours, theirs]);
+  const key = PACK_NAMED[path];
+  if (!key) return yours;
+  const same = (/** @type {any} */ a, /** @type {any} */ b) => String(a?.[key]).toLowerCase() === String(b?.[key]).toLowerCase();
+  const both = theirs.map((t) => {
+    const y = yours.find((e) => same(e, t));
+    if (!y || (path !== PLUGINS_ON && path !== SKILLS_ON && (y.command != null || y.url != null))) return y || t;
+    if (path !== MCP_KNOB) return { ...t, ...y };
+    const [m] = mergeServers([{ at: "global", list: [t] }, { at: "global", list: [y] }]);
+    return { ...m.spec, ...(m.on ? {} : { enabled: false }) };
+  });
+  return [...both, ...yours.filter((y) => !theirs.some((t) => same(y, t)))];
+}
+
 /**
  * The global layer of a session the harness holds — Filament's own loop, a coding agent's chat made here, a
  * draft on the Start board: the config's mirror with your defaults over it (HarnessV4_Tasks U3-8), a choice made in
- * the document's words winning over the dashboard's rule said in its own. Never an outside client's session: what
+ * the document's words winning over the dashboard's rule said in its own. A pack's settings stand between the two. Never an outside client's session: what
  * Settings › Context says of the harness's chats does not reshape a client's requests (V4-D105).
  * @param {any} cfg
  */
 export function harnessGlobalLayer(cfg) {
-  return { ...globalLayer(cfg), ...ownDefaults(cfg) };
+  const own = ownDefaults(cfg);
+  const pack = cfg?.[PACK_LAYER];
+  if (!pack) return { ...globalLayer(cfg), ...own };
+  const both = Object.fromEntries(Object.keys(own).filter((k) => Object.hasOwn(pack, k)).map((k) => [k, overPack(k, pack[k], own[k])]));
+  const layer = { ...readLayer(globalLayer(cfg), "global"), ...pack, ...own, ...both };
+  LAYERS_READ.add(layer);
+  return layer;
 }
 
 /**
@@ -1103,11 +1139,12 @@ const parallelOn = (cfg) => cfg?.experimental?.parallelizeTasks === true;
  * for again, a name taken out and that reach switched off are no press. Or gives the person's consent to more agents
  * started unasked (`parallelOn`): Parallelize tasks switched on. Off is no press. Or lets chats do more by themselves on
  * the Fallback order (`orderWidens`): a row added or moved up, going on where it asked first, paid use asked about where
- * it was skipped. A row taken out is no press.
+ * it was skipped. A row taken out is no press. Or starts Filament with another pack, or with none (`server.pack`): one
+ * brings programs its chats start and agents that ask less, and one taken out ends what it refused.
  * @param {any} was @param {any} now
  */
 export function configAsksLess(was, now) {
-  if (orderWidens(was, now)) return true;
+  if (orderWidens(was, now) || String(was?.server?.pack || "") !== String(now?.server?.pack || "")) return true;
   const [before, after] = [agentModes(was), agentModes(now)];
   if ([...after].some(([id, m]) => before.get(id) !== m)) return true;
   const routed = modeRoutes(was);
@@ -1357,7 +1394,7 @@ function keptTo(flat, keeps) {
  * @param {{ global?: any, space?: any, project?: any, session?: any, keeps?: Record<string, any> | null, worktreeSet?: string | null, skillAliases?: ReadonlyMap<string, string> }} layers @returns {Resolved}
  */
 export function resolveSettings({ global = {}, space = {}, project = {}, session = {}, keeps = null, worktreeSet = null, skillAliases } = {}) {
-  const g = readLayer(global, "global"), p = readLayer(project, "project"), s = readLayer(session, "session");
+  const g = LAYERS_READ.has(global) ? global : readLayer(global, "global"), p = readLayer(project, "project"), s = readLayer(session, "session");
   const all = readLayer(space, "project");
   /** @type {Record<string, any>} */
   const sp = Object.fromEntries(SPACE_KNOBS.filter((k) => Object.hasOwn(all, k)).map((k) => [k, all[k]]));
@@ -1486,7 +1523,7 @@ function keptBeneath(beneath, knob) {
   return [
     readLayer(beneath.project || {}, "project")[knob],
     SPACE_KNOBS.includes(knob) ? readLayer(beneath.space || {}, "project")[knob] : undefined,
-    readLayer(beneath.global || {}, "global")[knob],
+    (LAYERS_READ.has(beneath.global) ? beneath.global : readLayer(beneath.global || {}, "global"))[knob],
   ];
 }
 
@@ -1544,11 +1581,12 @@ const resolvedChainCache = new WeakMap();
 function resolveCfgKey(cfg, native, model) {
   const g = globalLayer(cfg);
   const defaults = native ? (cfg?.sessions?.defaults ?? null) : null;
+  const pack = native ? (cfg?.[PACK_LAYER] ?? null) : null;
   const name = model ? String(model) : "";
   const keeps = !!name && modelKeepsThinking(cfg, name);
   const unasked = !!name && modelThinksUnasked(cfg, name);
   const win = name ? [sessionWindowFor(cfg, name, null).tokens, windowOptionsFor(cfg, name)] : null;
-  return JSON.stringify([g, defaults, keeps, unasked, win]);
+  return JSON.stringify([g, defaults, pack, keeps, unasked, win]);
 }
 
 /**

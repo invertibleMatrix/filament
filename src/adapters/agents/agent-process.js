@@ -38,6 +38,8 @@ export const ELECTRON_VAR = /^ELECTRON_/i;
  * or its bill. Filament's own commands get it all the same.
  */
 export const AGENT_OWN_VAR = /^(ANTHROPIC|CLAUDE|OPENAI|CODEX|GEMINI|GOOGLE|CURSOR|XAI|GROK|QODER)/i;
+/** Of them, those an agent signs in by: what a pack's connectors read is kept from it but for these (`withholdFromAgents`). */
+const AGENT_SIGN_IN_VAR = /^(?:ANTHROPIC|CLAUDE|CLAUDE_CODE|OPENAI|CODEX|GEMINI|GOOGLE|CURSOR|XAI|GROK|QODER)_(?:API_KEY|AUTH_TOKEN|OAUTH_TOKEN|ACCESS_TOKEN)$/i;
 /**
  * How long an agent's requests wait, once it has exited, for its pipes to close: a process it started may hold them
  * open, and nothing more of the agent's own comes then.
@@ -59,11 +61,26 @@ export function endGroupOnExit(child) {
   });
 }
 
+/** The names whose values go to no agent's process, from `withholdFromAgents`. @type {readonly string[]} */
+let withheld = [];
+/**
+ * Keep variables of Filament's own environment from the coding agents it starts: those a pack's connectors read their
+ * credentials from (app/provision.js), which reach the connector alone. One the person passes to commands still goes,
+ * and so does one an agent signs in by (`AGENT_SIGN_IN_VAR`). Answers how to take that back.
+ * @param {readonly string[]} names @returns {() => void}
+ */
+export const withholdFromAgents = (names) => {
+  withheld = names;
+  return () => {
+    if (withheld === names) withheld = [];
+  };
+};
+
 /** A wait its waiter's stop ended. @param {string} name @param {string} what */
 const stoppedWhile = (name, what) => Object.assign(new Error(`stopped while waiting for ${name}'s answer to ${what}`), { name: "AbortError" });
 /**
- * The environment an agent process is started with: Filament's own, minus the scrub list and the upstream's
- * `envRemove`, plus the variables the person passes to commands that Filament's own lacks or that they sealed in it
+ * The environment an agent process is started with: Filament's own, minus the scrub list, the upstream's `envRemove` and
+ * what is withheld (`withholdFromAgents`), plus the variables the person passes to commands that Filament's own lacks or that they sealed in it
  * (tools/passed-env.js: its own shell's commands are commands too) — but for a name of an agent's own vendor
  * (`AGENT_OWN_VAR`) or one that has a program run what it names (core/app-secrets.js `RUNS_CODE`) — plus the upstream's own `env` (which wins, so an
  * explicit setting is never withheld). Windows environment names are case-insensitive, so the match is too there, and
@@ -81,6 +98,8 @@ export function agentEnv(extra = {}, remove = [], { passed = passedOf() } = {}) 
       .filter(Boolean)
       .map(fold),
   );
+  const asked = new Set(passed.map((p) => fold(p.name)));
+  for (const k of withheld) if (!AGENT_SIGN_IN_VAR.test(k) && !asked.has(fold(k))) drop.add(fold(k));
   /** @type {Record<string, string>} */
   const env = {};
   /** @type {string[]} */

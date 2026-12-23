@@ -420,17 +420,18 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     const open = st.open.has(c.tag);
     const place = placeOf(c);
     const problem = hasAnyProblem(c);
-    // A plugin's agent is read from its files (B3): no Edit or Delete here — Make a copy to change it.
+    // A plugin's agent is read from its files (B3), and a pack's from its folder: no Edit or Delete here — Make a copy to change it.
     const plug = c.plugin ? String(c.plugin) : "";
+    const kept = !!plug || !!c.pack;
     // A shipped card's Edit sets it in place, every part of it but its tag (SA1).
     // Each of these writes a card, so a view-only device's page offers none (harness.css `.view-only [data-writes]`).
-    const change = plug ? null : m("button", { class: "sm", type: "button", "data-writes": "", ...(c.shipped ? { title: "Every part of it, in place: a part you change carries Put back" } : {}), onclick: () => edit("edit", c) }, "Edit");
-    const copy = open ? m("button", { class: "sm", type: "button", "data-writes": "", ...(plug ? { title: "A copy of its card, yours to change, on this page" } : {}), onclick: () => edit("copy", c) }, "Make a copy") : null;
-    const del = open && !c.shipped && !plug ? m("button", { class: "sm ghost tset-del", type: "button", "data-writes": "", "aria-label": `Delete ${c.name}`, onclick: () => void remove(c) }, "Delete") : null;
+    const change = kept ? null : m("button", { class: "sm", type: "button", "data-writes": "", ...(c.shipped ? { title: "Every part of it, in place: a part you change carries Put back" } : {}), onclick: () => edit("edit", c) }, "Edit");
+    const copy = open ? m("button", { class: "sm", type: "button", "data-writes": "", ...(kept ? { title: "A copy of its card, yours to change, on this page" } : {}), onclick: () => edit("copy", c) }, "Make a copy") : null;
+    const del = open && !c.shipped && !kept ? m("button", { class: "sm ghost tset-del", type: "button", "data-writes": "", "aria-label": `Delete ${c.name}`, onclick: () => void remove(c) }, "Delete") : null;
     const mine = new Set(c.set || []);
-    const back = open && c.shipped && mine.size ? m("button", { class: "sm ghost", type: "button", "data-writes": "", title: `What you changed — ${changedWords(c)} — put back`, onclick: () => void putBackCard(c) }, "Put back as it ships") : null;
+    const back = open && c.shipped && !kept && mine.size ? m("button", { class: "sm ghost", type: "button", "data-writes": "", title: `What you changed — ${changedWords(c)} — put back`, onclick: () => void putBackCard(c) }, "Put back as it ships") : null;
     /** A fact's " — changed by you", where that part of a shipped card is yours. @param {string} k */
-    const yours = (k) => (mine.has(k) ? m("span", { class: "aset-hint" }, " — changed by you") : null);
+    const yours = (k) => (mine.has(k) ? m("span", { class: "aset-hint" }, c.pack ? " — changed by the pack" : " — changed by you") : null);
     const gone = skillsGone(c);
     // Its skills, each with how it loads, and those the Library no longer holds.
     const skillsFact = c.skills?.length
@@ -454,6 +455,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       glyph(cardIcon(c), `team-tile is-sm lib-tile is-${cardTone(c)}`),
       m("span", { class: "lib-card-who" }, m("span", { class: "lib-card-name" }, c.name), m("code", { class: "lib-tag" }, `@${c.tag}`)),
       plug ? m("span", { class: "lib-mark", title: `It comes with the plugin ${plug}: Library › Plugins & Connectors` }, `from ${plug.split("@")[0]}`)
+        : c.pack ? m("span", { class: "lib-mark", title: `${c.shipped ? `It ships with Filament; the pack ${c.pack} changed ${changedWords(c)}` : `It comes with the pack ${c.pack}`}, which Filament started with: read-only here` }, `from ${c.pack}`)
         : !c.shipped ? m("span", { class: "lib-mark" }, "yours")
         : mine.size ? m("span", { class: "lib-mark", title: `It ships with Filament; you changed ${changedWords(c)}` }, "changed by you") : null),
     m("span", { class: "lib-card-line" }, c.goodFor),
@@ -565,7 +567,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
   const agentsList = () => {
     // A plugin's agents after yours (HarnessV4_SpacesPlugins_Plan B3): read from its files, each marked with its plugin.
     const all = [...(st.data.saved || []), ...(st.data.plugins || []), ...(st.data.shipped || [])].filter((c) => !c.meta);
-    openers.add = (st.data.saved || []).some((/** @type {any} */ c) => !c.meta) ? null : newTile();
+    openers.add = (st.data.saved || []).some((/** @type {any} */ c) => !c.meta && !c.pack) ? null : newTile();
     return m("section", { class: "lib-sec aset-agents", "aria-label": "Worker agents" },
       head("Worker agents", all.length, "any of them can be asked or delegated to"),
       m("div", { class: "lib-grid" }, ...all.map(card)),
@@ -578,7 +580,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
    * none.
    */
   const heldCards = () => {
-    /** @type {{ tag: string, name: string, why: string, card: any }[]} */
+    /** @type {{ tag: string, name: string, why: string, card: any, pack?: boolean }[]} */
     const held = st.data.held || [];
     if (!held.length) return null;
     const one = held.length === 1;
@@ -591,7 +593,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           m("span", { class: "lib-held-name" }, `${h.name} (@${h.tag})`),
           m("span", { class: "lib-quiet lib-held-why", title: h.why }, h.why),
           copy,
-          m("button", { class: "sm", type: "button", "data-writes": "", "aria-label": `Delete ${h.name}, kept as saved`, onclick: () => void removeKept(h) }, "Delete"));
+          h.pack ? null : m("button", { class: "sm", type: "button", "data-writes": "", "aria-label": `Delete ${h.name}, kept as saved`, onclick: () => void removeKept(h) }, "Delete"));
       }));
   };
   /** The coding agents' own sub-agents: shown when they run, never kept here — the guide's last word. */

@@ -896,6 +896,6 @@ describe("the row under the Sub Agents list", () => {
     assert.match(app, /defaults: metaAsk \|\| agentCards\.asks\(\),\s+\.\.\.\(metaAsk \? \{ defaultBy: `As \$\{meta\?\.name\} sets it` \} : \{\}\),/);
     assert.match(app, /off: mayAskOff\(st, chipActions\.outsideClient\?\.\(\) \|\| null\),\s+onChange: \(tags\) => void write\(\{ patch: setPath\("subagents\.ask", tags\) \}\),\s+onDefault: \(\) => void write\(\{ unset: \["subagents\.ask"\] \}\),/);
     // The cards moved: the picker's Orchestrators tab and the dock's read-only chip (a chat's orchestrator gone) too.
-    assert.match(app, /agentCards\.onChange\(\(\) => \{\s+composer\.setOrchestrators\(agentCards\.orchestrators\(\), agentCards\.read\(\)\);\s+composer\.setCustom\(agentCards\.all\(\)\);\s+composer\.meter\(\);\s+paintDock\(\);\s+views\.side\.paint\(\);\s+const chat = chatOf\(state\.currentId\);\s+if \(!chat\?\.chainId\) transcript\.startChanged\(\);/);
+    assert.match(app, /agentCards\.onChange\(\(\) => \{\s+composer\.setOrchestrators\(agentCards\.orchestrators\(\), agentCards\.read\(\)\);\s+composer\.setCustom\(agentCards\.all\(\)\);\s+composer\.meter\(\);\s+paintDock\(\);\s+views\.side\.paint\(\);\s+packMoved\(\);\s+const chat = chatOf\(state\.currentId\);\s+if \(!chat\?\.chainId\) transcript\.startChanged\(\);/);
   });
 });

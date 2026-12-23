@@ -1228,6 +1228,12 @@ export const SERVER = group("Listener and access control.", {
     "Store API keys, tokens and inbound keys encrypted in config.json.",
     "AES-256-GCM with a random key in `secret.key` next to the config. Copy both files to move an installation; config.json alone reveals no secrets. Off writes them in plain text (only for debugging).",
   ),
+  pack: p(
+    "string",
+    "",
+    "Folder of the pack Filament starts with: a team of agents, with the agent new chats open on.",
+    "Set it with `filament pack use <folder>`; it is loaded at the next start. `filament start --pack <folder>` (or the variable FILAMENT_PACK) names another for one start, and `--pack none` starts without. One kept here that cannot be read is said at the start, which goes on without it; one named for a start stops it.",
+  ),
   advertiseEffortSuffixes: p(
     "array",
     [],

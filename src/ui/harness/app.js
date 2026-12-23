@@ -3561,9 +3561,8 @@ const composer = createComposer(shell.dock, {
       if (path === "model.name") {
         if (value === null) {
           chat.backingTouched = false;
-          const metaCard = activeMetaCard(chat);
-          if (metaCard?.models?.length) {
-            const first = metaCard.models.find((m) => offeredId(state.models, m)) || metaCard.models[0];
+          const first = cardModel(activeMetaCard(chat));
+          if (first) {
             chat.model = first;
             composer.setModel(first);
           }
@@ -3647,6 +3646,7 @@ agentCards.onChange(() => {
   composer.meter();
   paintDock();
   views.side.paint();
+  packMoved();
   const chat = chatOf(state.currentId);
   if (!chat?.chainId) transcript.startChanged();
   // What its agent's card holds it to is said with its settings.
@@ -3690,7 +3690,64 @@ function heldMetaEffort(chat) {
  */
 function startChoiceOf(chat) {
   const card = activeMetaCard(chat);
-  return { ...effortSaid(chat), metaPinsModel: Array.isArray(card?.models) && card.models.length > 0 };
+  return { ...effortSaid(chat), metaPinsModel: Array.isArray(card?.models) && card.models.length > 0, metaCleared: chat.meta === null && !!state.pack?.agent };
+}
+
+/** The model a chat runs on as a card with models of its own: the first the picker offers, else its first; "" where it names none. @param {any} card */
+const cardModel = (card) => (card?.models?.length ? card.models.find((/** @type {string} */ m) => offeredId(state.models, m)) || card.models[0] : "");
+
+/**
+ * A chat not started yet, put on the agent of the pack Filament started with, as its pick in the model picker would: one
+ * whose agent nobody chose or took off, and whose model nobody picked — or, under the pack's lock, any. One an earlier
+ * pack was put on (`packPut`) leaves it once Filament runs with another, or with none. → whether it moved.
+ * @param {any} chat
+ */
+function startOnPack(chat) {
+  if (!chat || chat.chainId || chat.making) return false;
+  const { pack } = state;
+  const tag = tagOf(pack?.agent);
+  const left = !!chat.packPut && chat.packPut !== tag && chat.meta === chat.packPut;
+  if (left) {
+    delete chat.meta;
+    delete chat.packPut;
+    if (!chat.backingTouched) chat.model = newChatModel();
+  }
+  if (!tag || (!pack?.lock && ((chat.meta !== undefined && chat.meta !== tag) || (chat.backingTouched && chat.meta !== tag)))) return left;
+  const card = agentCards.find(tag);
+  const keeps = chat.backingTouched && (!pack?.lock || !card?.models?.length || card.models.includes(chat.model));
+  const first = keeps ? "" : cardModel(card);
+  const moved = left || chat.meta !== tag || (!!first && chat.model !== first);
+  chat.meta = tag;
+  chat.packPut = tag;
+  if (first) {
+    chat.model = first;
+    chat.backingTouched = false;
+  }
+  return moved;
+}
+
+/** The pack a restarted Filament runs with, and its agents as they stand now, read again. */
+async function packAgain() {
+  const was = state.pack;
+  const st = await api("/state").catch(() => null);
+  if (!st) return;
+  state.pack = st.pack || null;
+  if (!was && !state.pack) return;
+  packMoved();
+  agentCards.load();
+}
+
+/** What the pack says painted: the picker shut under its lock, and the chat on screen on its agent (the pack, the cards or the models were read). */
+function packMoved() {
+  const { pack } = state;
+  composer.lockModel(pack?.lock && pack.agent ? `The pack ${pack.name} keeps every chat on ${agentCards.find(pack.agent)?.name || `@${pack.agent}`}` : null);
+  const chat = chatOf(state.currentId);
+  if (!startOnPack(chat)) return;
+  composer.setMeta(chat?.meta ?? null);
+  if (chat?.model) composer.setModel(chat.model);
+  composer.newChatDefaultsRead();
+  paintDock();
+  transcript.startChanged();
 }
 
 /**
@@ -3717,13 +3774,12 @@ async function pickOrchestrator(card) {
   if (!chat || !card?.tag) return;
   const tag = tagOf(card.tag);
   if (metaTagOf(chat) === tag) return;
-  const hasModels = Array.isArray(card.models) && card.models.length > 0;
   if (!chat.chainId) {
     chat.meta = tag;
     composer.setMeta(tag);
-    if (hasModels) {
+    const first = cardModel(card);
+    if (first) {
       chat.backingTouched = false;
-      const first = card.models.find((/** @type {string} */ m) => offeredId(state.models, m)) || card.models[0];
       chat.model = first;
       startPicked = null;
       composer.setModel(first);
@@ -6837,6 +6893,7 @@ let feedHeard = false;
  */
 function afterFeedGap() {
   void mcpRecovery.refresh();
+  void packAgain();
   const shown = chatOf(state.currentId);
   const drawing = shown && !opening.has(shown) ? shown : null;
   const at = Date.now();
@@ -7743,6 +7800,8 @@ async function ensureSession(chat, model, permissions = "", effort = "", title =
   if (chat.chainId) return chat.chainId;
   chat.making ||= makeSession(chat, model, permissions, effort, title).finally(() => {
     chat.making = null;
+    // One not made after all: Filament may have started again with another pack meanwhile.
+    if (!chat.chainId && chat.id === state.currentId) packMoved();
   });
   if ((!chat.cwd || chat.worksIn?.repositories) && chat.id === state.currentId) transcript.refreshFolder();
   return chat.making;
@@ -7845,6 +7904,7 @@ function newChat({ cwd = null, model = null, worksIn = null, held = null, fresh 
     id: newChatId(),
     cwd: into,
     model: model ?? newChatModel(),
+    ...(model ? { backingTouched: true } : {}),
     ...(worksIn ? { worksIn } : {}),
     // A change the Start holds from the first (Reproduce…'s "Their own worktree for edits" off, S7-D2): its row shows
     // the dot and ↺, as one the person made does.
@@ -7965,6 +8025,7 @@ function selectChat(id, opts = {}) {
   // never the chat shown before (AC3-5).
   paintMeter(chat);
   paintSpeed(chat);
+  startOnPack(chat);
   if (chat.model) composer.setModel(chat.model);
   // The composer's faces follow the selected chat (D6/D9): a session shows its view; a New task hides the
   // pills and the caret until its own session exists (FC 15).
@@ -10833,6 +10894,7 @@ async function boot() {
   const tookState = (st) => {
     state.config = st.config || {};
     state.platform = String(st.platform || "");
+    state.pack = st.pack || null;
     heardDevice(st);
     configMoved();
     // "New chats start on" is the data folder's (state.js): the chat the page opened on, unborn and its model the
@@ -10840,6 +10902,7 @@ async function boot() {
     // where the data folder names one.
     pickStart();
     letGoOwnNewChatModel();
+    packMoved();
     if (!POPPED && !CHAT_ONLY) showView(settledView(state.config?.ui?.view));
     return st;
   };
@@ -10874,7 +10937,7 @@ async function boot() {
   const catalogue = createCatalogueKeeper({
     read: () => api("/models?all=1"),
     // The picker's tab labels follow the upstreams' names, which the same save may have changed.
-    before: () => api("/state").then((st) => { state.config = st.config || {}; heardDevice(st); configMoved(); }),
+    before: () => api("/state").then((st) => { state.config = st.config || {}; heardDevice(st); configMoved(); state.pack = st.pack || null; }),
     paint: (models) => {
       state.models = models.models || models.data || [];
       nameModels();
@@ -10886,6 +10949,7 @@ async function boot() {
       state.families = models.families || [];
       // A fresh install's model, once the accounts are read too. Only a read that is painted picks.
       pickFirstModel();
+      packMoved();
       catalogueHeard.hand(models);
       if (subagentStore.workerChoices().length) paintWorkers();
       // An unborn chat's Start board weighs the model the catalogue gave it, or says none can answer yet (LD-D4).

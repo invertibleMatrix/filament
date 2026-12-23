@@ -6,6 +6,7 @@
 // turned off where a broader layer has it on, the place says so with `enabled: false`; its hooks are a switch of their
 // own (PL-D3). Uninstalled, it is taken off your defaults, every project and every chat.
 import { PLUGINS_ON, mergePluginsOn, pluginOnProblem } from "../services/session-settings.js";
+import { PACK_LAYER } from "../core/pack.js";
 
 /**
  * A place a plugin is turned on at, as the sheet names it.
@@ -19,7 +20,7 @@ import { PLUGINS_ON, mergePluginsOn, pluginOnProblem } from "../services/session
 /**
  * Where an entry stands at a place: `on` as its chats get it; `set` the place's own word (true on, false off, null
  * none: it inherits); `from` where it inherits it from, the narrowest place beneath that names it (`filament` for what
- * Filament turns on itself), null where none does; and what the merge adds (a plugin's `hooks`).
+ * Filament turns on itself, `pack` for what the pack it started with does), null where none does; and what the merge adds (a plugin's `hooks`).
  * @typedef {{ on: boolean, set: boolean | null, from: string | null } & Record<string, unknown>} GridState
  */
 /**
@@ -86,6 +87,11 @@ export function placeLayers({ sessions, memory, config, ownName = () => null }, 
     const v = layer?.[head]?.[tail] ?? layer?.[knob];
     return Array.isArray(v) ? v : [];
   };
+  /** What the pack Filament started with says, beneath your defaults: a place of its own, none where it says nothing. */
+  const packed = () => {
+    const list = listIn(config.get()?.[PACK_LAYER]);
+    return list.length ? [{ place: "pack", list }] : [];
+  };
   const archive = () => {
     const a = memory?.archive;
     if (!a) throw refused(503, "no archive: a project's and a chat's settings are kept in it");
@@ -109,12 +115,12 @@ export function placeLayers({ sessions, memory, config, ownName = () => null }, 
   }
 
   /**
-   * The lists a place reads, broadest first, its own last, each with the place it is: your defaults, the Space of
+   * The lists a place reads, broadest first, its own last, each with the place it is: the pack's, your defaults, the Space of
    * your own that shows the project (its plugins reach the projects it shows, the owner's word of 10-26), the
    * project's, the chat's. @param {PluginPlace} p @returns {{ place: string, list: any[] }[]}
    */
   function placesOf(p) {
-    const out = [{ place: "all", list: listIn(config.get()?.sessions?.defaults) }];
+    const out = [...packed(), { place: "all", list: listIn(config.get()?.sessions?.defaults) }];
     const project = p.at !== "global" && p.projectId && archive().getProject(p.projectId) ? p.projectId : null;
     const space = project ? archive().spaceOf?.(project) || null : null;
     if (space && space !== project) out.push({ place: `project:${space}`, list: listIn(archive().projectSettings(space)) });
@@ -144,7 +150,7 @@ export function placeLayers({ sessions, memory, config, ownName = () => null }, 
    * @returns {Grid}
    */
   function grid({ keyOf, merge, base = [], extra = () => ({}), only = null }) {
-    const beneath = base.map((list) => ({ place: "filament", list }));
+    const beneath = [...base.map((list) => ({ place: "filament", list })), ...packed()];
     const rows = everyPlace({ memory, config, ownName }).map((r) => ({ place: r.place, chain: [...beneath, ...r.chain.map((l) => ({ place: l.place, list: /** @type {readonly any[]} */ (listIn(l.settings)) }))] }));
     /** @type {Record<string, { on: number, off: number }>} */
     const chats = {};

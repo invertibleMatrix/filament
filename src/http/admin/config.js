@@ -167,16 +167,18 @@ export function configRoutes(a) {
         if (plantsKeys(r, merged, config.get())) return sendJson(res, 403, { error: KEYS_SET_HERE });
         const unpressed = pressNeeded(r, merged, config.get());
         if (unpressed) return sendJson(res, 403, { error: unpressed, press: true });
-        // A save that moves the host or port waits for a restart, unless it moves them back to where Filament listens.
+        // A save that moves the host or port waits for a restart, unless it moves them back to where Filament listens; so
+        // does one that names the pack Filament starts with.
         const at = listening();
         const restartNeeded =
-          (merged.server.port !== config.get().server.port || merged.server.host !== config.get().server.host) &&
-          (!at || merged.server.port !== at.port || merged.server.host !== at.host);
+          merged.server.pack !== config.get().server.pack ||
+          ((merged.server.port !== config.get().server.port || merged.server.host !== config.get().server.host) &&
+            (!at || merged.server.port !== at.port || merged.server.host !== at.host));
         // Capture the redacted diff before config.set replaces the live object.
         const diff = describeDiff(config.get(), merged);
         config.set(merged);
         config.save({ forget });
-        log("info", `config saved${restartNeeded ? " (host/port changed: restart Filament to apply)" : ""}`);
+        log("info", `config saved${restartNeeded ? " (restart Filament to apply its host, port or pack)" : ""}`);
         const count = diff.length + forget.length;
         ops.record("config", `configuration saved (${count} change${count === 1 ? "" : "s"})`, {
           sub: "save",

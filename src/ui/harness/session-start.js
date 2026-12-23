@@ -58,7 +58,8 @@ export function worksInPart(choice) {
  * they change (HarnessV4_Settings_Plan HS-D48). The model is the base name — never a suffixed one (Facade D6, FC 11). Where the
  * chat works (`worksInPart`): a place's folder stands for `cwd`, a new worktree rides as `worktree`, made from `cwd`
  * by the create.
- * @param {{ held?: Record<string, any>, permTouched?: boolean, effortTouched?: boolean, meta?: string | null, metaPinsModel?: boolean, backingTouched?: boolean, worksIn?: any, from?: { space: string } }} chat  the held choice
+ * @param {{ held?: Record<string, any>, permTouched?: boolean, effortTouched?: boolean, meta?: string | null, metaPinsModel?: boolean, metaCleared?: boolean, backingTouched?: boolean, worksIn?: any, from?: { space: string } }} chat  the held choice;
+ *   `metaCleared`: the person took the pack's agent off it, which is said, or the server would put it back
  * @param {string} cwd @param {string} model @param {string} [title]
  * @param {string} [perm]  the composer's permission mode at send time ("" = the default)
  * @param {string} [effort]  the composer's effort at send time ("" = Default)
@@ -81,7 +82,7 @@ export function sessionStartBody(chat, cwd, model, title = "", perm = "", effort
   if (chat.from?.space) body.from = { space: chat.from.space };
   /** @type {Record<string, any>} */
   const flat = { ...(chat.held || {}) };
-  if (meta && !("model.meta" in flat)) flat["model.meta"] = meta;
+  if ((meta || chat.metaCleared) && !("model.meta" in flat)) flat["model.meta"] = meta || null;
   // The picker contributes `loop.permissions` only once the person picked — and never over a board change of the
   // same knob, which the held changes already hold.
   if (perm && chat.permTouched && !("loop.permissions" in flat)) flat["loop.permissions"] = perm;

@@ -64,6 +64,20 @@ export function keyShapesMasked(text, mark) {
   return s;
 }
 
+/** Keys known by their shape alone beside the ones above: a private key's block, an AWS key's id, a Slack token. */
+const OTHER_KEYS = [/(-----BEGIN [A-Z ]*PRIVATE KEY-----)/g, keyShape(String.raw`(AKIA)[0-9A-Z]{16}(?![0-9A-Za-z])`), keyShape(String.raw`(xox[abprs]-)[0-9A-Za-z-]{10,}`)];
+
+/**
+ * The start of the first key a text holds, or "": only what nothing but a key looks like, so words about keys, and an
+ * example with a stand-in for one, are none. What a folder meant to be handed on is refused for (app/provision.js).
+ * @param {string} text
+ */
+export function keyIn(text) {
+  for (const re of OTHER_KEYS) for (const m of text.matchAll(re)) return `${m[1]}…`;
+  for (const re of [ANTHROPIC_OPENAI, GOOGLE, GITHUB]) for (const m of text.matchAll(re)) if (m[0].length >= 20 && /\d/.test(m[0])) return `${m[1]}…`;
+  return "";
+}
+
 // Finish a quoted-secret match whose closing quote never arrived, because the text was cut. Needed by callers that
 // redact a bounded window of a larger body before truncating it: every other pattern above matches on a MINIMUM
 // PREFIX, so it still fires when the token is cut mid-way, but this one needs its terminator — and a credential

@@ -49,6 +49,7 @@
  * the unsubscribe. `loaded` is what loading reported besides the config. A save or a reload moves `version()` on and
  * tells `onSaved`; `at(v)` is what a recent version held, or null once it is too old. `unreadable()` names the places
  * whose stored value this secret.key cannot open, which the file keeps; `save({ forget })` lets those it names go.
+ * `usePack` lays a pack's settings over this start, saved nowhere.
  * @typedef {{
  *   dataDir: string,
  *   loaded: { created: boolean, file: string, secretProblems: string[], retired: { teams: boolean } },
@@ -56,6 +57,7 @@
  *   set: (next: any) => any,
  *   reload: () => any,
  *   listensOn: (port: number) => void,
+ *   usePack: (p: { settings: Record<string, any>, experimental: Record<string, any> }) => void,
  *   save: (o?: { forget?: string[] }) => string,
  *   unreadable: () => string[],
  *   version: () => number,

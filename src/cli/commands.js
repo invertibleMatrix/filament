@@ -26,6 +26,7 @@ import { SPACE_USAGE, runSpace } from "./space-tools.js";
 import { chatWorktree, CHECKOUT_WAIT, REPOSITORIES_HELP, REPOSITORIES_USAGE, runRepositories } from "./repositories.js";
 import { THREADS_USAGE, runThreads } from "./thread-tools.js";
 import { DESK_USAGE, runDesk } from "./desk-tools.js";
+import { PACK_USAGE, runPack } from "./pack.js";
 
 /**
  * What a command is given: the words after its name, the flags, the data folder, the terminal, and where it writes —
@@ -1354,8 +1355,12 @@ export const COMMANDS = [
       if (!id) {
         // With no --model, the model new chats start on (Settings › General, `ui.newChatModel`), where one is chosen and
         // the picker offers it; one it does not offer now is said, and Filament picks as for a chat with none.
+        // On a pack's agent it runs on what that agent's card names, where it names one.
         let model = flagValue(r.flags, "model");
-        if (!model) {
+        const lead = model ? null : client.state?.pack?.agent || null;
+        const agents = lead ? /** @type {any} */ (await client.get("/agents")) : null;
+        const card = agents && [...(agents.saved || []), ...(agents.shipped || [])].find((/** @type {any} */ c) => c.tag === lead);
+        if (!model && !card?.models?.length) {
           const start = await newChatModelNow(client);
           model = start.model;
           if (start.notOffered) r.err(`(new chats start on ${start.notOffered}, which is not offered now — filament models lists what is; this chat starts on Filament's pick)`);
@@ -1363,7 +1368,7 @@ export const COMMANDS = [
         /** @type {any} */
         const made = await client.post("/sessions", {
           cwd: await chatFolder(r, client, !!worktree),
-          ...(model ? { model } : {}), ...(worktree ? { worktree } : {}),
+          ...(model ? { model } : {}), ...(lead ? { settings: { model: { meta: lead } } } : {}), ...(worktree ? { worktree } : {}),
         }, worktree ? { timeoutMs: CHECKOUT_WAIT, signal: r.signal } : undefined);
         id = String(made.id);
       }
@@ -1585,6 +1590,35 @@ export const COMMANDS = [
       const { client } = await ready(r);
       const done = await runs[/** @type {keyof typeof runs} */ (area)](client, { ...r, words });
       if (!json(r, done.json)) r.out(done.lines.join("\n"));
+    },
+  },
+  {
+    name: "pack",
+    usage: PACK_USAGE,
+    summary: "A team of agents as a folder: save it from your Library, check it, and start Filament with it",
+    more: [
+      "A pack holds agents, their skills, connectors and settings, and the agent new chats open on. Keep it in git, copy it",
+      "to another machine or into an image, and start Filament with it: filament start --pack <folder>. Its agents and",
+      "skills show in the Library, read-only; its settings stand under your own defaults. Nothing of it is saved in the",
+      "data folder.",
+      "save <folder> [--agent <tag>] [--agents a,b] [--name <words>] [--lock on|off] [--connectors a,b] [--settings a,b]",
+      "    --agent: whom new chats open on, saved with every worker it asks; --agents: others beside it",
+      "    --lock on: every chat stays on that agent and the models its card names",
+      "    --connectors: those of every chat it takes along; an agent's own list is taken without being named",
+      "    --settings: which of your defaults it takes, by name (filament settings show --defaults), or experimental.<switch>",
+      "    A key is never saved: a connector names the variable that holds it, as ${NAME}, to be set where the pack runs.",
+      "    Saved again into the same folder, the agents you name are taken again, or with none named every one of its agents",
+      "    your Library has; the rest of the folder stays.",
+      "check <folder>    what it holds, and what is wrong with it",
+      "use <folder>      the pack this Filament starts with, from its next start; use none starts without. The person's press",
+      "                  while the desktop app runs. start --pack <folder> or the variable FILAMENT_PACK names one for one start",
+      "In a connector, a language server or a hook, ${FILAMENT_PACK} is the pack's own folder: their programs can live there.",
+      "Filament runs those programs: start only with a pack you trust.",
+    ].join("\n"),
+    async run(r) {
+      const done = await runPack({ words: r.words, flags: r.flags, dataDir: r.dataDir, ready: () => ready(r) });
+      if (!json(r, done.json)) r.out(done.lines.join("\n"));
+      return done.code;
     },
   },
   {

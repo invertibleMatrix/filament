@@ -1825,6 +1825,8 @@ export function createComposer(host, cb) {
     setCustom(cards) { model.setCustom(cards); },
     /** The active orchestrator tag (`model.meta`), or null for a standard agent. @param {string | null} tag */
     setMeta(tag) { model.setMeta(tag); },
+    /** The model picker shut, with why on its title: the chats stay on a pack's agent; free again with null. @param {string | null} why */
+    lockModel(why) { model.setLocked(why); },
     /** The server's model families (the catalogue's `families`): the picker's rows and the tuning's offers. @param {any[]} list */
     setFamilies(list) {
       families = Array.isArray(list) ? list : [];

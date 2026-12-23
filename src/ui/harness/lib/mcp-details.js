@@ -17,7 +17,7 @@ import { menu, pageViewOnly, sheet } from "./ui.js";
 import { whereList } from "./where.js";
 import { connectorTile } from "./connector-pick.js";
 import { segStep } from "../widgets/kit.js";
-import { LOAD_FOR, LOAD_WORDS, MAIN_ACCOUNT, NOTE_MAX, OLD_SSE, agoWords, joinArgs, layerWords, loadOf, namesAccount, needsWords, reachLine, selectedHere, signInOf, statusOf } from "./mcp-list.js";
+import { LOAD_FOR, LOAD_WORDS, MAIN_ACCOUNT, NOTE_MAX, OLD_SSE, agoWords, joinArgs, layerWords, loadOf, namesAccount, needsWords, reachLine, selectedHere, signInOf, statusOf, unsetWords } from "./mcp-list.js";
 
 /** How many tools the Tools part names before it counts the rest. */
 export const TOOLS_SHOWN = 24;
@@ -45,6 +45,7 @@ const hostOf = (url) => {
  */
 export function problemOf(row, now = Date.now()) {
   if (row.plugin && row.waits?.length) return { kind: "waits", words: `${needsWords(row.waits)} before it works.` };
+  if (row.unset?.length) return { kind: "waits", words: `${unsetWords(row.unset)} in the environment Filament starts in before it works.` };
   if (row.selected && row.readiness?.blocked) return { kind: "reach", words: row.readiness.words };
   const t = row.test;
   const r = row.reach;
@@ -357,9 +358,9 @@ export function openConnectorDetails(o, io = {}) {
 
   function draw() {
     const st = statusOf(row, layerOfScope(o.scope), now(), o.place);
-    const editable = !!row.spec && !row.plugin;
+    const editable = !!row.spec && !row.plugin && row.from !== "pack";
     // Off with its plugin, nothing of it reaches the place to test.
-    const ready = !!row.spec && !row.waits?.length && !row.pluginOff && !row.needsSetup;
+    const ready = !!row.spec && !row.waits?.length && !row.unset?.length && !row.pluginOff && !row.needsSetup;
     head.replaceChildren(
       m("span", { class: "mcps-letter is-lg", "aria-hidden": "true" }, connectorTile(row)),
       m("div", { class: "mcpd-title" }, m("h3", {}, o.name), m("div", { class: `mcps-st is-${st.cls}`, ...(st.title ? { title: st.title } : {}) }, m("b", {}, st.lead), st.rest ? ` ${st.rest}` : null)));
@@ -371,7 +372,7 @@ export function openConnectorDetails(o, io = {}) {
         p.output ? m("pre", { class: "mcpd-out" }, p.output) : null,
         m("div", { class: "mcpd-inline" },
           selectedHere(row) && o.acts.disable ? btn(`Disable for ${o.place}`, "outline", () => void o.acts.disable?.(row), { writes: true }) : null,
-          p.kind === "waits" && o.acts.finish ? btn("Finish setup…", "default", () => o.acts.finish?.(row), { writes: true }) : null,
+          p.kind === "waits" && row.plugin && o.acts.finish ? btn("Finish setup…", "default", () => o.acts.finish?.(row), { writes: true }) : null,
           p.kind !== "waits" && editable && o.acts.edit ? btn("Edit its settings…", "outline", () => o.acts.edit?.(row), { writes: true }) : null,
           p.kind !== "waits" && ready ? btn("Test again", "outline", () => void o.acts.test(row), { html: ICONS.zap, writes: true }) : null))]
       : []));

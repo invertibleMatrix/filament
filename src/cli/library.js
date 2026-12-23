@@ -107,7 +107,9 @@ const withEfforts = (models, efforts) => models.map((m) => (efforts?.[m] ? `${m}
 /** What an orchestrator's workers run on where neither the launch nor the chat names a model. @param {any} c */
 const workersWords = (c) => (c?.workers?.models?.length ? withEfforts(c.workers.models, c.workers.efforts) : "the chat's list, else each worker's card");
 /** Whose a card is. @param {any} c */
-const whoseWords = (c) => (c.shipped ? "Filament" : c.plugin ? `plugin ${c.plugin}` : "yours");
+const whoseWords = (c) => (c.pack ? `pack ${c.pack}` : c.shipped ? "Filament" : c.plugin ? `plugin ${c.plugin}` : "yours");
+/** Where a card comes from, as its own page says it. @param {any} c */
+const originWords = (c) => (c.pack ? `from the pack ${c.pack}` : c.shipped ? "ships with Filament" : c.plugin ? `from the plugin ${c.plugin}` : "yours");
 /** How an orchestrator is picked, as its lines and the list say it. */
 const PICK_WORDS = "pick it in the model picker's Orchestrators tab, or: filament set model.meta <tag> --chat <id>";
 /** How a worker agent of yours or Filament's leads a chat as a Custom agent (the owner's of 12-11): its words lead,
@@ -168,7 +170,7 @@ function cardFields(r, card, piped) {
 
 /** What a card says, line by line. @param {any} c @param {any} all  GET /agents's answer */
 function cardLines(c, all) {
-  const whose = c.shipped ? "ships with Filament" : c.plugin ? `from the plugin ${c.plugin}` : "yours";
+  const whose = originWords(c);
   const use = (all.always || []).includes(c.tag) ? "always" : (all.ask || []).includes(c.tag) ? "yes" : "no";
   const problem = all.problems?.[c.tag];
   return [
@@ -203,7 +205,7 @@ function orchestratorLines(c, all) {
   const ask = w.ask == null ? "the chat's list" : `${w.ask.length ? w.ask.map((/** @type {string} */ t) => `@${t}`).join(", ") : "none"}${w.only ? ", and nobody else" : ""}`;
   const writers = cardWriters(c);
   return [
-    `@${c.tag} — ${c.name} (${c.shipped ? "ships with Filament" : c.plugin ? `from the plugin ${c.plugin}` : "yours"}), an orchestrator`,
+    `@${c.tag} — ${c.name} (${originWords(c)}), an orchestrator`,
     `  ${PICK_WORDS.replace("<tag>", c.tag)}`,
     `  good for: ${c.goodFor || ""}`,
     `  may, in a thread or workflow another agent starts: ${c.may} (a chat you give it keeps its own mode and every tool)`,

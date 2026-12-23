@@ -18,7 +18,7 @@ const commandLine = () => args.filter((a, i) => a !== "--data-dir" && args[i - 1
 // an agent's process, a call or a timer still closing, can trip libuv's UV_HANDLE_CLOSING assertion on Windows as Node
 // tears down (nodejs/node#56645), and the command, its words printed, exits 0xC0000409 in place of its code.
 /** The flags of start's and the doctor's that take a value: a value is no command. */
-const VALUED = new Set(["--port", "--host", "--agent", "--machine", "--url", "--name", "--code", "--fingerprint"]);
+const VALUED = new Set(["--port", "--host", "--pack", "--agent", "--machine", "--url", "--name", "--code", "--fingerprint"]);
 const words = commandLine();
 const plain = words.filter((a, i) => !a.startsWith("-") && !VALUED.has(words[i - 1]));
 const first = plain[0];
@@ -43,6 +43,8 @@ ${commandsHelp()}
 Options:
   --port <n>        Listen port (overrides config; 0 picks a free port)
   --host <h>        Listen host (overrides config)
+  --pack <folder>   Start with a pack, a team of agents as a folder (filament help pack; env FILAMENT_PACK; none: without
+                    the one filament pack use keeps)
   --machine <name>  Drive a connected machine's Filament (filament connect connects one; --url <address> names it by
                     its address; env FILAMENT_MACHINE)
   --data-dir <p>    Data directory (default: a Filament folder under your user profile, Filament-dev when run from a
@@ -81,6 +83,10 @@ async function start(dataDir) {
   // The CLI installs memory's engine by itself when memory is on and it is missing (HarnessV3-AtHome AH-D2).
   let port;
   try { port = has("--port") ? portOption(opt("--port")) : undefined; } catch (/** @type {any} */ e) { console.error(`Filament: ${e.message}`); process.exit(2); }
+  if (has("--pack") && !opt("--pack")) { console.error("Filament: --pack names a pack's folder, or none"); process.exit(2); }
+  // The pack of this start, taken out of the environment, so a Filament one of its programs starts has its own.
+  const pack = has("--pack") ? opt("--pack") : process.env.FILAMENT_PACK;
+  delete process.env.FILAMENT_PACK;
   // Where systemd's unit runs this data folder's Filament (filament service install), it is started through systemctl —
   // not run here beside it, where systemd would not restart it after a crash, nor stop it; on a Windows host or a Mac,
   // through its task's or LaunchAgent's runner. Not where systemd, the runner or the app runs this very start:
@@ -88,7 +94,7 @@ async function start(dataDir) {
   const runner = process.env.FILAMENT_SUPERVISOR && process.env.FILAMENT_SUPERVISOR !== "plugin";
   if ((process.platform === "linux" || process.platform === "win32" || process.platform === "darwin") && !runner) {
     const { startUnit } = await import("../src/cli/service.js");
-    const flags = { ...(has("--port") ? { port: String(opt("--port")) } : {}), ...(has("--host") ? { host: String(opt("--host")) } : {}) };
+    const flags = { ...(has("--port") ? { port: String(opt("--port")) } : {}), ...(has("--host") ? { host: String(opt("--host")) } : {}), ...(pack ? { pack } : {}) };
     try {
       if (await startUnit({ dataDir, flags, out: (s) => console.log(s) })) return;
     } catch (/** @type {any} */ e) {
@@ -130,7 +136,7 @@ async function start(dataDir) {
   /** @type {ReturnType<typeof createApp>} */
   let app;
   try {
-    app = createApp({ dataDir, overrides: { port, host: opt("--host") }, autoInstall: true, supervisor, telemetry: true });
+    app = createApp({ dataDir, overrides: { port, host: opt("--host"), pack }, autoInstall: true, supervisor, telemetry: true });
   } catch (/** @type {any} */ e) {
     console.error(`Filament failed to start: ${e?.message || e}`);
     process.exit(1);

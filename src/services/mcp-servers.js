@@ -27,7 +27,7 @@ export const SECRET_MARK = "__SECRET__";
  * and the project's: its connectors reach the projects it shows, the owner's word of 10-26), a project's, a chat's —
  * or, broadest of all, a plugin on there (the Connectors list's, E50), whose servers the others may switch, pick an
  * account for and load, never edit.
- * @typedef {"plugin" | "global" | "space" | "project" | "session"} Layer
+ * @typedef {"plugin" | "pack" | "global" | "space" | "project" | "session"} Layer
  */
 /**
  * One server as the merged list holds it: its spec (the entry without its switch, the account, the load and the note

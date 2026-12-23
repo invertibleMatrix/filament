@@ -139,7 +139,8 @@ const valueAt = (doc, path) => path.split(".").reduce((o, k) => (o == null ? und
 /**
  * Some of Filament's settings changed: `set` names each field with its value, `unset` each one put back to Filament's
  * default. → the change in lines (none when nothing moved, and nothing is saved), whether it waits for a restart (it
- * moved the host or port away from where Filament listens, `listening`; anywhere, when that is not known), and each named
+ * moved the host or port away from where Filament listens, `listening`; anywhere, when that is not known; or named the
+ * pack Filament starts with), and each named
  * field's value now.
  * @param {{ get: () => any, set: (cfg: any) => void, save: () => void, version: () => number, at: (v: number) => any }} config
  * @param {{ set?: Record<string, any>, unset?: string[], base?: number | null }} change
@@ -178,7 +179,7 @@ export function changeFields(config, change, listening = null, { refuse = null }
   const away = !listening || now.server?.host !== listening.host || now.server?.port !== listening.port;
   return {
     changes: changeLines(diff),
-    restartNeeded: away && diff.some((d) => RESTART_FIELDS.has(d.path)),
+    restartNeeded: diff.some((d) => d.path === "server.pack" || (away && RESTART_FIELDS.has(d.path))),
     values: Object.fromEntries(paths.map((p) => [p, valueAt(now, p)])),
   };
 }

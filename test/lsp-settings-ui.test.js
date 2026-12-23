@@ -275,12 +275,12 @@ describe("what Filament says of a place's servers (GET /api/lsp/servers)", () =>
     assert.deepEqual(r.body.servers[2], { name: "acme-ls", from: "plugin", plugin: "acme@market", command: NODE, files: [".acme"], on: true, found: true });
     assert.doesNotMatch(r.text, /s3cret/, "a plugin's values stay unsaid");
     assert.deepEqual(r.body.servers[3], { name: "typescript", from: "filament", command: "typescript-language-server", args: ["--stdio"], files: [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"], on: true, found: false, install: "npm install -g typescript-language-server typescript" });
-    assert.deepEqual(srv.where, [{ project: null, cwd: "" }], "your defaults' plugins, in no folder");
+    assert.deepEqual(srv.where, [{ project: null, cwd: "", shown: true }], "your defaults' plugins, in no folder");
     // A project's: its own layer over yours, and its plugins asked in its folder.
     srv.own.p1["lsp.servers"] = [{ name: "pyright", enabled: true }, { name: "mine", enabled: false }];
     const p = await ask(srv.a, "/lsp/servers?project=p1");
     assert.deepEqual(p.body.servers.filter((/** @type {any} */ s) => s.name === "pyright" || s.name === "mine").map((/** @type {any} */ s) => [s.name, s.on]), [["mine", false], ["pyright", true]]);
-    assert.deepEqual(srv.where.at(-1), { project: "p1", cwd: dir });
+    assert.deepEqual(srv.where.at(-1), { project: "p1", cwd: dir, shown: true });
     // Installed since: found at the next ask.
     writeFileSync(join(dir, "bin", "pyright-langserver"), "");
     writeFileSync(join(dir, "bin", "pyright-langserver.cmd"), "");
@@ -377,7 +377,7 @@ describe("Settings › Language servers", () => {
     const { body, toasts } = await mount(srv, { project: true });
     assert.match(textOf(body), /\|filament ▾\|Chats in filament take these over yours; its servers add to yours\./);
     assert.ok(srv.calls.some(([path]) => path === "/lsp/servers?project=p1"), "read for the project");
-    assert.deepEqual(srv.where.at(-1), { project: "p1", cwd: dir });
+    assert.deepEqual(srv.where.at(-1), { project: "p1", cwd: dir, shown: true });
     assert.deepEqual(names(body), ["mine", "acme-ls", "typescript", "pyright", "pylsp", "gopls", "rust-analyzer", "clangd"]);
     assert.equal(rows(body).mine, `mine|Yours|All chats|${NODE}| · .mine|✓ Installed on this computer`);
     assert.equal(rows(body).pyright, "pyright|Filament's|All chats|pyright-langserver --stdio| · .py .pyi|✓ Installed on this computer");
