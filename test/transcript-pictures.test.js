@@ -524,7 +524,7 @@ describe("under a turn's closed fold", () => {
     assert.match(timeline, /const watch = new ResizeObserver\(\(\) => \{\s+if \(strip\.isConnected && !strip\.scrollWidth\) return;\s+if \(strip\.isConnected\) strip\.scrollLeft = strip\.scrollWidth;\s+watch\.disconnect\(\);/, "the newest in view, once, the first time it shows: hidden under open folds or the Plan, as it shows");
     assert.match(timeline, /v\.group\?\.classList\.toggle\("folds-open", folds\.length > 0 && folds\.every\(\(f\) => f\.open\)\)/, "every fold open: its cards show them");
     const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
-    assert.match(css, /\.assistant-turn\.folds-open > \.work-shots, \.work-fold\.hidden \+ \.work-shots \{ display: none; \}/);
+    assert.match(css, /\.assistant-turn\.folds-open > \.work-shots, \.work-fold\.hidden \+ \.work-shots, \.work-fold\.bare \+ \.work-shots \{ display: none; \}/, "nor while a running turn's cards stand in view under a fold that holds none of them");
     assert.match(css, /\.work-shots \{ display: flex; flex-wrap: nowrap;[^}]*overflow-x: auto;/, "one row, scrolled sideways");
     assert.doesNotMatch(css, /\.work-fold\[open\] \+ \.work-shots/, "no longer by the fold right before it alone: a split turn's strip followed its last fold");
   });

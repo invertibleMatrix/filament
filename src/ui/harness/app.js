@@ -3666,7 +3666,10 @@ const boxCalls = {
   },
   // A queued message goes with what it answers and nothing more — a card's question, a waiting call's switch its row
   // held (`queuedAnswer`) — and the row it was sent by (`queuedVia`); why the send refused it is kept on its own `why`.
-  onSend: (text, attachments, modifier, o) => sendMessage(text, attachments, modifier, { modeSwitch: o?.modeSwitch === true, queued: o?.queued === true, overrules: o?.overrules || [], sendAsIs: o?.sendAsIs === true, carry: o?.carry || null, fallback: o?.fallback || null, orderAgent: o?.orderAgent, boxed: o?.queued !== true, fresh: o?.queued !== true, via: o?.via || null, why: o?.why }),
+  onSend: (text, attachments, modifier, o) => {
+    if (o?.queued !== true) siteTalk?.tell("sent", { chat: chatOf(state.currentId)?.chainId || null });
+    return sendMessage(text, attachments, modifier, { modeSwitch: o?.modeSwitch === true, queued: o?.queued === true, overrules: o?.overrules || [], sendAsIs: o?.sendAsIs === true, carry: o?.carry || null, fallback: o?.fallback || null, orderAgent: o?.orderAgent, boxed: o?.queued !== true, fresh: o?.queued !== true, via: o?.via || null, why: o?.why });
+  },
   onStop: () => stopCurrent(),
   onForceStop: () => forceStopCurrent(),
   agentCards: () => agentCards.all(),
