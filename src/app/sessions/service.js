@@ -31,7 +31,7 @@ import { AGENT_CARRIES, LOOP_CARRIES, carryOn, handedNote, handedOf, lineRoomBy,
 import { FORMS_FULLEST, askPick, carryPick, chosenKind, fullestFitting, resetPick, roomLastResort, switchPick, transferFits } from "../../core/card-picks.js";
 import { createAccountRecovery, filesProblem, recoveryChanged, recoveryLine, workProblem } from "./account-recovery.js";
 import { createProjectMove } from "./project-move.js";
-import { MOVE_WINDOW, createChatMove, movedBoundary, movedSince } from "./move.js";
+import { MOVE_WINDOW, createChatMove, machineBoundary, movedBoundary, movedSince } from "./move.js";
 import { AGENT_WORK } from "../../adapters/agents/acp/bridge.js";
 import { modeAsks } from "../../adapters/agents/acp/configure.js";
 import { changeConfig } from "../config-change.js";
@@ -9613,6 +9613,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // each after the turn begun last before it (the owner's design of 11-30): read whole at each reading, as every row
     // here is.
     boundaries.push(...threadsStartedRows(chain.id, all), ...letterRows(chain.id, all));
+    // Its going on on another machine, each after the turn it followed there, and after that turn's own cards.
+    for (const w of Array.isArray(chain.meta?.machines) ? chain.meta.machines : []) boundaries.push(machineBoundary(w));
     // A kept report still waiting to be sent on: its arrival row keeps its Send after a restart too.
     const subagentHeld = (Array.isArray(chain.meta?.subagentHeld) ? chain.meta.subagentHeld : []).map((/** @type {any} */ e) => `${e.agentId}:${Number(e.exchange) || 0}`);
     // The chats linked to it as threads (core/threads.js): the one whose agent started it and those its own agent
@@ -9893,6 +9895,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // and its state there (`remoteStandIn`); its own page says where it runs and offers what it can do from here. The
       // `turns` topic says it again as it moves (`there`).
       ...(chain.meta?.remoteThread ? { remote: remoteStandIn?.(chain.id, { rt: chain.meta.remoteThread, archived: !!chain.meta.archived }) ?? null } : {}),
+      // Another machine's chat now, or on its way there (services/chat-owner.js): kept to read here.
+      ...(owners?.awayOf(chain.id) ? { away: owners.awayOf(chain.id) } : {}),
+      // …or this machine's by a move: the machine it came from last, for the mark by its name.
+      ...(Array.isArray(chain.meta?.machines) && chain.meta.machines.length ? { cameFrom: { name: chain.meta.machines.at(-1).from.name, at: chain.meta.machines.at(-1).at } } : {}),
       // A team's own chat, kept to read since Teams became orchestrators (`turn` refuses one there): the chat it worked
       // for, which its page's bar opens.
       ...(chain.kind === "team" ? { pastTeam: { main: archive().mainOf(chain.id) || null } } : {}),

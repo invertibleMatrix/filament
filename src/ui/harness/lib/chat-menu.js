@@ -10,6 +10,7 @@ import { WORDS } from "./words.js";
  * @property {boolean} archived
  * @property {boolean} thread  a thread of another chat (core/threads.js): it can be detached from its lead
  * @property {boolean} live  a turn of it runs
+ * @property {string} [away]  the machine it continues on, or is on its way to; none where it is this one's
  * @property {boolean} viewOnly  a view-only device's page, which writes nothing: its paths and ids to copy, and Reload
  */
 
@@ -110,7 +111,7 @@ export function chatMenuItems(c, a) {
     ...(a.moves ?? [{ label: "Move to project…", icon: "folder", disabled: true, desc: c.has ? NOT_LISTED : "" }]),
     worktreeItem(c.has, c.live, a.worktree),
     // A thread goes where its lead goes: alone, it is detached first.
-    { label: "Continue on another machine…", icon: "laptop", disabled: !c.has || c.thread || !a.moveOn, desc: c.thread ? "it goes with its lead: detach it to move it alone" : "the chat goes on there, with a copy of its project", onClick: () => a.moveOn?.() },
+    { label: "Continue on another machine…", icon: "laptop", disabled: !c.has || !!c.away || c.thread || !a.moveOn, desc: c.away ? `it is ${c.away}'s: move it on from there` : c.thread ? "it goes with its lead: detach it to move it alone" : "the chat goes on there, with a copy of its project", onClick: () => a.moveOn?.() },
     watch,
     ...reload,
     ...(c.has && a.hidden?.n

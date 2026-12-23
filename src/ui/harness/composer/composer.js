@@ -133,11 +133,13 @@ export function createComposer(host, cb) {
   /** The page is a view-only device's (the owner's remote Filament of 11-06): it reads the chat and sends nothing. */
   let viewOnly = false;
   /**
-   * The chat is a thread on another machine's stand-in (the remote threads plan's rt3a): the machine it runs on, whose
-   * chat there is written in, never this box; null for any other chat.
+   * The chat is a thread on another machine's stand-in (the remote threads plan's rt3a), or one another machine has now:
+   * that machine, whose chat there is written in, never this box; null for any other chat.
    * @type {string | null}
    */
   let thereOn = null;
+  /** What the box itself says meanwhile. */
+  let thereHint = "";
   /** The chat is kept to read (a team's own chat: Teams became orchestrators): no turn of it runs. */
   let kept = false;
   /** Why the box is shut for good, on a page whose website's visit is over; "" while it is not. */
@@ -535,7 +537,7 @@ export function createComposer(host, cb) {
       : viewOnly
       ? VIEW_ONLY_PLACEHOLDER
       : thereOn !== null
-        ? `This thread runs on ${thereOn}: write in it there`
+        ? thereHint
         : kept
         ? KEPT_PLACEHOLDER
         : live
@@ -1394,14 +1396,16 @@ export function createComposer(host, cb) {
     h("span", { class: "ro-ic", html: ICONS.monitor }),
     thereWords,
     thereActs);
-  /** @param {{ machine: string, words: string, acts: HTMLElement[] } | null} t */
+  /** @param {{ machine: string, words: string, acts: HTMLElement[], hint?: string } | null} t */
   const setThere = (t) => {
     thereWords.textContent = t?.words || "";
     thereActs.replaceChildren(...(t?.acts || []));
     thereBar.classList.toggle("hidden", !t);
     const on = t ? t.machine : null;
-    if (thereOn === on) return;
+    const hint = t?.hint || `This thread runs on ${on}: write in it there`;
+    if (thereOn === on && thereHint === hint) return;
     thereOn = on;
+    thereHint = hint;
     paintShut();
   };
 
@@ -1747,9 +1751,9 @@ export function createComposer(host, cb) {
     /** The website's visit this page was opened in is over: its bar says so, and the box takes no words; "" opens it again. @param {string} words */
     setOver(words) { setOver(words); },
     /**
-     * The chat is a thread on another machine's stand-in: its bar says where it runs, with the page's presses for it,
-     * and the box takes no words; null for any other chat.
-     * @param {{ machine: string, words: string, acts: HTMLElement[] } | null} t
+     * The chat is a thread on another machine's stand-in, or another machine's now: its bar says where it is, with the
+     * page's presses for it, and the box takes no words but shows its `hint`; null for any other chat.
+     * @param {{ machine: string, words: string, acts: HTMLElement[], hint?: string } | null} t
      */
     setThere(t) { setThere(t); },
     /**

@@ -12,7 +12,7 @@ import { onCodeClick } from "../lib/markdown-actions.js";
 import { tailOpen } from "../lib/stream.js";
 import { paintFences } from "../lib/highlighter.js";
 import { renderDiagrams } from "../lib/diagrams.js";
-import { AT_END_PX, alignEvents, isReceipt, tookStop, chatTagWords, toldWords, switchedWords, alignLate, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, cardsApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
+import { AT_END_PX, alignEvents, isReceipt, tookStop, chatTagWords, toldWords, switchedWords, alignLate, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, cardsApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, machineRowWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
 import { roundRows, apartRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd } from "./tools/render.js";
 import { forgetWaiting } from "../lib/diff-render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
@@ -2078,6 +2078,10 @@ export function createTimeline(host, cb) {
         : null;
       return h("div", { class: "boundary-row is-moved" },
         h("span", { class: "boundary-label" }, h("span", { class: "boundary-ic", html: ICONS.gitFork }), movedWords(b)), back);
+    }
+    if (b.type === "machine") {
+      const w = machineRowWords(b);
+      return h("div", { class: "boundary-row is-moved", ...(w.title ? { title: w.title } : {}) }, h("span", { class: "boundary-label" }, h("span", { class: "boundary-ic", html: ICONS.laptop }), w.text));
     }
     if (b.type === "copied") {
       // The worktree template's copy (HarnessV4_Four_Plan FO-D37): what it copied, then what it did not and why, under

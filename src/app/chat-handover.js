@@ -95,8 +95,9 @@ export function createChatHandover({ copiers, records, packages, owners, archive
   /** A move as the page shows it. @param {Move} m */
   const view = ({ t, progress, link, waits, words }) => ({
     transfer: t.transfer, state: t.state, chat: t.chat, chats: t.ids, to: t.to, folder: t.sheet?.there?.folder ?? t.folder, at: t.at,
-    // Where the chats are, which no failure leaves open: here until they were given, there from then on.
-    given: GIVEN.has(t.state), print: t.print, sheet: t.sheet, progress, link, waits, words, error: t.error ?? null,
+    // Where the chats are, which no failure leaves open: here until they were given, there from then on. `read`: its
+    // sheet stands, which a word of it on the events feed leaves out: one that failed since was on its way.
+    given: GIVEN.has(t.state), print: t.print, sheet: t.sheet, read: !!t.sheet, progress, link, waits, words, error: t.error ?? null,
   });
   /** @param {Move} m @param {boolean} [atOnce] */
   const tell = (m, atOnce = false) => {

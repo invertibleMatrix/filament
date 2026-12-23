@@ -253,6 +253,7 @@ const boundaryKey = (b) =>
   : b.type === "team" ? `team:${b.id}:${b.event}`
   : b.type === "moved" ? `moved:${b.id}`
   : b.type === "copied" ? `copied:${b.id}`
+  : b.type === "machine" ? `machine:${b.id}`
   : b.type === "engine" ? `engine:${b.afterTurn}:${b.to ?? ""}`
   : b.type === "side" ? `side:${b.at}`
   : b.type === "held" ? `held:${b.id}`
@@ -1061,7 +1062,7 @@ export function placeBoundary(turns, b) {
     t?.boundaries.push(b);
     return t;
   }
-  if (b.type !== "compaction" && b.type !== "subagent" && b.type !== "moved" && b.type !== "copied" && b.type !== "team" && b.type !== "side" && b.type !== "held" && b.type !== "letter" && b.type !== "threads") return null;
+  if (b.type !== "compaction" && b.type !== "subagent" && b.type !== "moved" && b.type !== "copied" && b.type !== "machine" && b.type !== "team" && b.type !== "side" && b.type !== "held" && b.type !== "letter" && b.type !== "threads") return null;
   // A thread's cards (the owner's design of 11-30), once each — a letter by its id, the threads a turn started by that
   // turn —: the transcript's read and the read the feed asks for both carry them, and one that changed since (a thread
   // more, its words no longer kept) takes the place of the one drawn.

@@ -3630,6 +3630,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    */
   const chatsMoved = (chains) => {
     events.publish("turns", { type: "chat-owner", chainIds: chains });
+    memory.onListMoved?.(chains);
     for (const chainId of chains)
       if (chatOwners.awayOf(chainId)?.standing === "given") {
         idleWake.cancel(chainId);
@@ -5071,9 +5072,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     version: VERSION,
     system: systemName,
     resolves: (name) => !!placeOfName(config.get(), parseAgentModel(name)?.model || name)?.up,
-    opened: (chats) => {
-      for (const chainId of chats) events.publish("turns", { type: "chat-came", chainId });
-    },
+    opened: (chats) => memory.onListMoved?.(chats),
     log,
     ...overrides.handoverThere,
   });

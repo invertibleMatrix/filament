@@ -30,6 +30,7 @@ const { subagentMarkRow } = await import("../src/ui/harness/conversation/subagen
 const { chipActions } = await import("../src/ui/harness/conversation/tools/layout.js");
 const { sideRow } = await import("../src/ui/harness/lib/side.js");
 const { fromAgentsWords } = await import("../src/ui/harness/lib/labels.js");
+const { cameFromWords } = await import("../src/ui/harness/lib/move-on.js");
 const { createSideView } = await import("../src/ui/harness/views/side.js");
 const ON = { id: "m1", name: "Workstation" };
 const THERE = { cwd: "/w/app", chat: "c_there", run: "run_there" };
@@ -474,19 +475,27 @@ describe("the machine it runs on", () => {
   // chat's name out of a narrow bar's crumb, so the crumb holds the mark and the words are its title)
   test("the chat's header marks whose agents once open, from the sessions list's row; another chat's header says nothing", async () => {
     const header = readFileSync(new URL("../src/ui/harness/header.js", import.meta.url), "utf8");
-    assert.match(header, /const crumb = h\("div", \{ class: "c-crumb" \}, chip, h\("span", \{ class: "c-sep", "aria-hidden": "true" \}, "›"\), titleBtn, threadTag, fromEl\);/, "after the chat's name, and a thread's tag (thread-head.test.js)");
+    assert.match(header, /const crumb = h\("div", \{ class: "c-crumb" \}, chip, h\("span", \{ class: "c-sep", "aria-hidden": "true" \}, "›"\), titleBtn, threadTag, fromEl, cameEl\);/, "after the chat's name, and a thread's tag (thread-head.test.js)");
     const { lift } = await import("./helpers/app-lift.js");
     const doc = stubDocument();
     try {
       const fromEl = /** @type {any} */ (document.createElement("span"));
       fromEl.className = "c-from hidden";
+      const cameEl = /** @type {any} */ (document.createElement("span"));
+      cameEl.className = "c-from hidden";
       const titleEl = /** @type {any} */ (document.createElement("span"));
       const state = { sessions: [{ id: "c_theirs", fromAgents: { name: "MacBook" } }, { id: "c_mine" }] };
-      const { setTitle } = lift(["setTitle", "paintFromAgents?"], { titleEl, headerModule: { fromEl }, state, fromAgentsWords, chatTitle: (/** @type {any} */ c) => c.title, WORDS: { newChat: "New chat" } });
+      const { setTitle } = lift(["setTitle", "paintFromAgents?"], { titleEl, headerModule: { fromEl, cameEl }, state, fromAgentsWords, cameFromWords, chatTitle: (/** @type {any} */ c) => c.title, WORDS: { newChat: "New chat" } });
       setTitle({ chainId: "c_theirs", title: "Run the suite", turns: [{}] });
       assert.deepEqual([titleEl.textContent, fromEl.title, fromEl.getAttribute("aria-label"), fromEl.classList.contains("hidden")], ["Run the suite", "From MacBook's agents", "From MacBook's agents", false]);
       setTitle({ chainId: "c_mine", title: "My own chat", turns: [{}] });
       assert.deepEqual([fromEl.title, fromEl.classList.contains("hidden")], ["", true], "another chat: hidden again");
+      // A chat that came here from another machine says that one's name by a mark of its own (test/chat-move-ui.test.js).
+      setTitle({ chainId: "c_came", title: "The crab boss", turns: [{}], cameFrom: { name: "MacBook", at: Date.now() } });
+      assert.match(cameEl.getAttribute("aria-label"), /^Continued here from MacBook, /);
+      assert.deepEqual([cameEl.title === cameEl.getAttribute("aria-label"), cameEl.classList.contains("hidden"), fromEl.classList.contains("hidden")], [true, false, true]);
+      setTitle({ chainId: "c_mine", title: "My own chat", turns: [{}] });
+      assert.deepEqual([cameEl.title, cameEl.classList.contains("hidden")], ["", true]);
     } finally {
       doc.restore();
     }

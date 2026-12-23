@@ -4198,6 +4198,24 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .mcp-recovery-row > span { flex: 1 1 190px; overflow-wrap: anywhere; }
 .mcp-recovery-row strong { color: var(--color-foreground); }
 .mcp-recovery-row button:first-of-type { color: var(--color-sys-blue-text); }
+/* A chat's move to another machine, over the box (conversation/move-card.js): its steps, how much is there, what it does. */
+.move-card { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 10px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.move-card.hidden { display: none; }
+.move-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.move-card-head b { font-weight: 600; color: var(--color-foreground); }
+.move-card-ic { display: inline-flex; flex: none; }
+.move-card-ic svg { width: 15px; height: 15px; }
+.move-card-steps { display: flex; flex: 1; gap: 4px 14px; margin: 0; padding: 0; list-style: none; color: var(--color-foreground-subtlest); }
+.move-card-steps li { display: inline-flex; align-items: center; gap: 4px; }
+.move-card-steps .is-now { color: var(--color-foreground); }
+.move-card-done { display: inline-flex; color: var(--color-success); }
+.move-card-done svg { width: 12px; height: 12px; }
+.move-card-acts { display: inline-flex; flex: none; gap: 6px; }
+.move-card-bar { height: 4px; border-radius: 999px; background: var(--color-glass-sep); overflow: hidden; }
+.move-card-bar[hidden] { display: none; }
+.move-card-bar span { display: block; height: 100%; border-radius: inherit; background: var(--aq-accent); }
+.move-card-words { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.move-card.is-err .move-card-words { color: var(--color-sys-red-text); }
 /* The crafter's line over the box (crafter-line.js): quiet as Catch me up's, its buttons open chats. */
 .crafter-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
 .crafter-line-go { display: inline-flex; flex-wrap: wrap; gap: 6px; min-width: 0; }

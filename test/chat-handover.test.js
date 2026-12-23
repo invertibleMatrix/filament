@@ -149,6 +149,14 @@ describe("a chat that goes on on another machine", () => {
     assert.match(JSON.stringify(asked.at(-1).messages.at(-1)), /Laptop.*Workstation|Workstation.*Laptop/);
     // Nothing is kept of it but whose it is.
     for (const m of [two.here, two.there]) assert.equal(existsSync(join(m.dataDir, "moves", move.transfer)), false);
+    // What a page is told of it: here that it is that machine's, on the chat and on its row in the list; there where it
+    // came from, and the row after the turn it followed.
+    const [mine, other] = await Promise.all([two.here, two.there].map(async (m) => (await m.api(`/api/sessions/${id}/transcript`)).json()));
+    assert.deepEqual([mine.away?.standing, mine.away?.to.name, mine.cameFrom, other.away, other.cameFrom?.name], ["given", "Workstation", undefined, undefined, "Laptop"]);
+    const [row, ...more] = other.boundaries.filter((/** @type {any} */ b) => b.type === "machine");
+    assert.deepEqual([row.id, row.afterTurn, row.from, row.to, more.length, mine.boundaries.some((/** @type {any} */ b) => b.type === "machine")], [move.transfer, 1, "Laptop", "Workstation", 0, false]);
+    const list = (await (await two.here.api("/api/memory/sessions?limit=50")).json()).sessions;
+    assert.deepEqual(all.map((c) => list.find((/** @type {any} */ r) => r.id === c)?.away?.standing), all.map(() => "given"));
   });
 
   test("waits for a thread that works, naming it, and goes once it is done", async () => {

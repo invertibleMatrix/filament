@@ -105,6 +105,8 @@ import { WHO } from "./lib/visit.js";
  * @property {{ at: string, turn: number, what: string, line: string, from: number, to: number, files: number } | null} [rewind]  the rewind that stands until the next message (rewind.js): its line's Undo, or the files-only line
  * @property {{ put: string, was: string } | null} [rewindDraft]  the rewound message put back in the box, and the draft it went above, which the rewind's Undo restores
  * @property {Set<string>} [rewoundShown]  the rewound lines whose turns are open, greyed
+ * @property {any} [away]  where the chat goes on, or is going, when another machine owns it: this copy reads only (its transcript's `away`)
+ * @property {{ name: string, at: number } | null} [cameFrom]  the machine it came here from last, and when (its transcript's `cameFrom`)
  */
 
 export const state = {

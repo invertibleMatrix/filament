@@ -105,6 +105,13 @@ export const movedBoundary = (m, { newest, turns }) => ({
 });
 
 /**
+ * The chat gone on on another machine, as the conversation's row there shows it: from which machine to which, after the
+ * turn it followed; `left`, what the copy of its folders left out.
+ * @param {import("../../core/move-note.js").WentTo} w
+ */
+export const machineBoundary = (w) => ({ type: "machine", id: w.id, at: w.at, afterTurn: w.turn, from: w.from.name, to: w.to.name, left: w.left });
+
+/**
  * The folder the chat moved to since its turn `n` ended — the name of the newest move's, where it came after that
  * turn — else null: why a coding agent has no session of the chat where it works now (its sessions are by folder).
  * @param {any} meta @param {number | null | undefined} n

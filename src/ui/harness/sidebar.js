@@ -60,6 +60,7 @@ import { movedNotice } from "./lib/moved-notice.js";
 import { comboOf } from "./shortcuts.js";
 import { archiveChat } from "./archive-chat.js";
 import { createProjectMoves } from "./move-project.js";
+import { awayRowWords } from "./lib/move-on.js";
 import { newChildThread } from "./child-thread.js";
 import { childProblem, dropProblem, tiedOf } from "./lib/thread-drop.js";
 import { threadsBackWords } from "./lib/thread-archive.js";
@@ -2373,8 +2374,9 @@ export function createSidebar(host, cb, rail = null) {
       // A chat another machine's agents started here (the remote-agents plan's s-ui): whose, on a line under its name —
       // beside it, the words cut a narrow bar's title to its first letters, as the place's mark once did.
       from: fromAgentsWords(s) || "",
-      // A thread on another machine: where it runs, on a line under its name (lib/threads-pane.js `thereRowWords`).
-      there: there ? thereRowWords(there) : "",
+      // A thread on another machine: where it runs, on a line under its name (lib/threads-pane.js `thereRowWords`); and a
+      // chat that continues on one, or is on its way there.
+      there: there ? thereRowWords(there) : awayRowWords(s.away),
       where,
       apart,
       two: twoLine(s, { busy, paused, failed: !!failed, unread: !!unread, again }, where),
@@ -2606,6 +2608,7 @@ export function createSidebar(host, cb, rail = null) {
   function rowActs(s) {
     return {
       thread: !!s.threadOf,
+      away: s.away?.to.name || "",
       markUnread: () => void api(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { unread: true } } } }).then((/** @type {any} */ r) => {
         s.unread = markIn(r, "display.unread");
         if (s.unread) state.unreadChains.add(s.id);
@@ -2627,7 +2630,7 @@ export function createSidebar(host, cb, rail = null) {
   function chatMenu(s, anchor) {
     const id = String(s.id);
     const items = chatMenuItems(
-      { has: true, pinned: !!s.pinned, archived: !!s.archived, thread: !!s.threadOf, live: atWork(id, chatFor(s)), viewOnly: !!cb.viewOnly?.() },
+      { has: true, pinned: !!s.pinned, archived: !!s.archived, thread: !!s.threadOf, away: s.away?.to.name || "", live: atWork(id, chatFor(s)), viewOnly: !!cb.viewOnly?.() },
       {
         ...cb.openActs?.(id),
         ...rowActs(s),

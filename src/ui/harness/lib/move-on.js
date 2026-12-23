@@ -109,6 +109,64 @@ export const readingWords = (move) => {
   return p?.files ? `Reading what would go: ${count(p.files, "file")}, ${sizeWords(p.bytes)}…` : "Reading what would go…";
 };
 
+/** The states a move is on its way in, till the chat is open there. */
+const UNDER_WAY = new Set(["copying", "waiting", "handing", "giving", "given"]);
+/** The steps of a move, in order, each with the states it is under way in. @type {readonly [string, readonly string[]][]} */
+const STEPS = Object.freeze([["Files", ["copying"]], ["Chat", ["waiting", "handing", "giving"]], ["Open", ["given"]]]);
+
+/** What a move under way does now, in words. @param {any} move */
+function nowWords({ state, to, progress: p, waits, link, words }) {
+  if (link && !link.up) return `${to.name} does not answer${link.why ? ` (${link.why})` : ""}: it goes on as soon as it does`;
+  if (state === "waiting") return waits?.length ? `It waits for ${waits.map((/** @type {any} */ w) => w.words).join("; ")}` : words || "The chat gets ready to go";
+  if (state === "given") return `${to.name} opens the chat`;
+  if (p?.phase === "send") return `${sizeWords(p.doneBytes)} of ${sizeWords(p.bytes)}, ${count(p.files, "file")}`;
+  return state === "copying" ? "It looks at what goes" : "The last changes go, and all of it is checked there";
+}
+
+/**
+ * A move as its card over the box says it: its steps, what it does now, and what the person can do. Null where there is
+ * nothing to say: only looked at, over there, or taken back whole. `acts`: `cancel` it, `again`, or `dismiss` the card.
+ * @param {any} move  as the events feed and GET /moves say it
+ * @returns {{ title: string, steps: { name: string, at: "done" | "now" | "next" }[], share: number | null, words: string, tone: "" | "err", acts: ("cancel" | "again" | "dismiss")[] } | null}
+ */
+export function moveCardOf(move) {
+  if (!move) return null;
+  const { state, to, error } = move;
+  if (state === "failed" && move.read)
+    return { title: `The chat did not go to ${to.name}`, steps: [], share: null, words: `${sentence(error?.words || "It could not go on")} Nothing moved: the chat stays here and goes on as it was.`, tone: "err", acts: ["again", "dismiss"] };
+  if (state === "cancelled" && error) return { title: `The move to ${to.name} was cancelled`, steps: [], share: null, words: sentence(error.words), tone: "err", acts: ["again", "dismiss"] };
+  if (!UNDER_WAY.has(state)) return null;
+  const at = STEPS.findIndex(([, states]) => states.includes(state));
+  const p = move.progress;
+  return {
+    title: `Continuing on ${to.name}`,
+    steps: STEPS.map(([name], i) => ({ name, at: i < at ? "done" : i === at ? "now" : "next" })),
+    share: state === "copying" && p?.phase === "send" && p.bytes ? Math.min(1, p.doneBytes / p.bytes) : null,
+    // Given and not opened there yet: the chat is that machine's, and what holds it is said.
+    words: state === "given" && error ? `${sentence(error.words)} The chat is ${to.name}'s already: it opens there as soon as it can.` : sentence(nowWords(move)),
+    tone: error ? "err" : "",
+    acts: state === "given" ? (error ? ["again"] : []) : ["cancel"],
+  };
+}
+/** Words as a sentence: a capital, and a full stop. @param {string} w */
+const sentence = (w) => `${w.charAt(0).toUpperCase()}${w.slice(1)}${/[.!?…]$/.test(w) ? "" : "."}`;
+
+/**
+ * What a chat that is another machine's says over its box here, which takes no words. @param {{ standing: string, to: { name: string }, at: number }} away
+ * @param {(at: number) => string} clock
+ */
+export const awayWords = (away, clock) =>
+  away.standing === "held" ? `This chat is on its way to ${away.to.name}: it is read only until the move ends or is cancelled.` : `This chat continues on ${away.to.name} since ${clock(away.at)}. The copy here is read only.`;
+
+/** …and in the box itself. @param {{ standing: string, to: { name: string } }} away */
+export const awayHint = (away) => (away.standing === "held" ? `This chat is on its way to ${away.to.name}` : `This chat is on ${away.to.name}: write in it there`);
+
+/** …and its row in the left bar, under its name. @param {{ standing: string, to: { name: string } } | null | undefined} away */
+export const awayRowWords = (away) => (!away ? "" : away.standing === "held" ? `going to ${away.to.name}` : `on ${away.to.name}`);
+
+/** The words of the mark by a chat's name where it came here from another machine. @param {{ name: string, at: number } | null | undefined} came */
+export const cameFromWords = (came) => (came ? `Continued here from ${came.name}, ${new Date(came.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "");
+
 /** What the chat starts from there, where there is more to say than that it goes on. @param {any} move */
 export const startWords = (move) => {
   const l = move.sheet.leaving;

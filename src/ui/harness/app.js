@@ -54,6 +54,7 @@ import { createModelSelect, firstModel, machinesOf } from "./composer/model.js";
 import { recordHeld, factsHeld, factsAfterCompaction, factsAfterBoundary, factsOfFreshStart, windowFace, lineWindowOf } from "./widgets/context.js";
 import { group, row, tok, usd } from "./widgets/kit.js";
 import { NAMED_MS, createSidebar } from "./sidebar.js";
+import { clockOf } from "./panes/changes-data.js";
 import { createPaneHost } from "./panes/pane-host.js";
 import { ARRANGE_WORDS, PANE_KEYS, PLACE_WORDS, createPaneButtons } from "./panes/pane-buttons.js";
 import { ARRANGES, PLACES } from "./panes/tiles.js";
@@ -109,7 +110,8 @@ import { threadsWaiting } from "./lib/thread-letters.js";
 import { branchWords, isReceipt, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, sentOnce, canResumeLimit, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, turnRecord } from "./lib/labels.js";
 import { moveSheet } from "./move-sheet.js";
 import { moveOnSheet } from "./move-on-sheet.js";
-import { moveCalls } from "./lib/move-on.js";
+import { awayHint, awayWords, cameFromWords, moveCalls, moveCardOf } from "./lib/move-on.js";
+import { createMoveCard } from "./conversation/move-card.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
 import { watchLive, LIVE_QUIET_MS } from "./lib/live-watch.js";
 import { keepPageSaid, pageSaid, toastSaid } from "./lib/page-said.js";
@@ -5865,6 +5867,9 @@ async function hydrate(chat, { whole = false } = {}) {
   chat.remote = tr.remote || null;
   // …and those it waits on while it rests (the owner's design of 11-30): the feed says each change after.
   setThreadWaits(String(chat.chainId), tr.waits);
+  // Another machine's chat now, or on its way there: kept to read here (`paintAway`). Or the one it came here from.
+  chat.away = tr.away || null;
+  chat.cameFrom = tr.cameFrom || null;
   // A team's own chat, kept to read since Teams became orchestrators: the chat it worked for (`paintKept`).
   chat.pastTeam = tr.pastTeam || null;
   // The agents asked in a session that has no turn yet (AG-24): with a turn, the turns hold their marks.
@@ -6405,6 +6410,8 @@ function refreshMoved(chains) {
         if (read !== chat.projectRead) return;
         projectMoved(chat, head?.projectId, head?.cwd);
         chat.threads = head?.threads || null;
+        chat.away = head?.away || null;
+        chat.cameFrom = head?.cameFrom || null;
         if (chatOf(state.currentId) === chat) {
           paintThreads(chat);
           commandCenter.refresh();
@@ -7915,6 +7922,51 @@ function openMoveSheet(c) {
 
 /** Continue on another machine: its calls, by the desktop app where this page is its window's own (lib/move-on.js). */
 const moveOn = moveCalls({ api, bridge: /** @type {any} */ (globalThis).filamentMachines?.move });
+/** The moves that say something over a box (lib/move-on.js `moveCardOf`), each by its transfer, as the feed says it. @type {Map<string, any>} */
+const movesNow = new Map();
+/** Those with a press of their card under way. @type {Set<string>} */
+const movesPressed = new Set();
+const moveCard = createMoveCard({ onAct: (act) => void moveAct(act) });
+composer.asks.append(moveCard.el);
+/** The newest move the chat goes with, its own or its lead's. @param {any} chat */
+const moveWith = (chat) => [...movesNow.values()].filter((m) => m.chats?.includes(String(chat?.chainId))).sort((a, b) => b.at - a.at)[0] ?? null;
+/** @param {any} chat */
+function paintMove(chat) {
+  const move = chat?.chainId ? moveWith(chat) : null;
+  moveCard.paint(moveCardOf(move), !!move && movesPressed.has(move.transfer));
+}
+/** A move as Filament says it now: kept while its card says something. @param {any} move */
+function moveHeard(move) {
+  if (moveCardOf(move)) movesNow.set(move.transfer, move);
+  else movesNow.delete(move.transfer);
+  paintMove(chatOf(state.currentId));
+}
+onBus((msg) => {
+  if (msg?.type === "chat-move") moveHeard(msg.move);
+  // What the feed said of them while it was down, or before this page heard it.
+  if (msg?.type === "hello") void api("/moves").then((/** @type {any} */ r) => {
+    movesNow.clear();
+    for (const move of r.moves) moveHeard(move);
+  }).catch(() => {});
+});
+/** A press on the shown chat's card. @param {"cancel" | "again" | "dismiss"} act */
+async function moveAct(act) {
+  const move = moveWith(chatOf(state.currentId));
+  if (!move || movesPressed.has(move.transfer)) return;
+  const left = move.state === "cancelled";
+  // One already taken back has nothing to end: its card goes, and what is left over there stays.
+  if (act === "dismiss" && left) return moveHeard({ ...move, error: null });
+  movesPressed.add(move.transfer);
+  paintMove(chatOf(state.currentId));
+  const at = { machine: move.to.id, transfer: move.transfer };
+  try {
+    moveHeard(await (act === "again" && !left ? moveOn.again(at) : moveOn.cancel({ ...at, left })));
+  } catch (e) {
+    toast(errText(e), "err");
+  }
+  movesPressed.delete(move.transfer);
+  paintMove(chatOf(state.currentId));
+}
 /** Its sheet, for a chat open here or not. @param {{ id: string, title: string, model: string, live: boolean }} chat */
 function openMoveOn(chat) {
   moveOnSheet({
@@ -7922,7 +7974,10 @@ function openMoveOn(chat) {
     calls: moveOn,
     newTransfer: newSendId,
     hear: onBus,
-    onGoing: (move) => toast(`“${chat.title}” is on its way to ${move.to.name}`),
+    onGoing: (move) => {
+      moveHeard(move);
+      if (chatOf(state.currentId)?.chainId !== chat.id) toast(`“${chat.title}” is on its way to ${move.to.name}`);
+    },
     onPair: () => void (location.hash = routeFor("settings", { section: "remote" })),
   });
 }
@@ -8274,10 +8329,15 @@ function paintImportedFrom(chat) {
 }
 /**
  * A chat another machine's agents started here says whose after its name — "From MacBook's agents" — from the sessions
- * list's row (the remote-agents plan's s-ui): painted with the title, and again when the list arrives.
+ * list's row (the remote-agents plan's s-ui): painted with the title, and again when the list arrives. One that came
+ * here from another machine says that one's name the same way.
  * @param {any} chat
  */
 function paintFromAgents(chat) {
+  const came = cameFromWords(chat?.cameFrom);
+  headerModule.cameEl.title = came;
+  headerModule.cameEl.setAttribute("aria-label", came);
+  headerModule.cameEl.classList.toggle("hidden", !came);
   const words = fromAgentsWords(chat?.chainId ? (state.sessions || []).find((/** @type {any} */ s) => s.id === chat.chainId) : null);
   headerModule.fromEl.title = words;
   headerModule.fromEl.setAttribute("aria-label", words);
@@ -8319,6 +8379,24 @@ function paintThreadHead(chat) {
   composer.setThread(!!head && !chat?.remote);
   paintStandIn(chat);
   paintKept(chat);
+  paintMove(chat);
+}
+/**
+ * A chat that continues on another machine, or is on its way there: its box here takes no words, and its bar says where
+ * it is, with Open on <machine> once it is that machine's. @param {any} chat
+ */
+function paintAway({ away, chainId, title }) {
+  const open = chipActions.openOnMachine;
+  const words = awayWords(away, clockOf);
+  const shown = JSON.stringify([chainId, words, !!open]);
+  if (shown === standInShown) return;
+  standInShown = shown;
+  const needs = `Open on ${away.to.name} ${OPEN_ON_NEEDS}`;
+  const go = away.standing === "given"
+    ? button({ size: "sm", variant: "outline", label: `Open on ${away.to.name}`, title: open ? `Open the chat on ${away.to.name}, where it continues` : needs, class: open ? "" : "is-off", onClick: () => (open ? open(away.to, String(chainId), String(title || "the chat")) : toast(needs)) })
+    : null;
+  if (!open) go?.setAttribute("aria-disabled", "true");
+  composer.setThere({ machine: away.to.name, hint: awayHint(away), words, acts: go ? [go] : [] });
 }
 /** Bring back on its way from a stand-in's own page, by its chat. @type {Set<string>} */
 const standInBringing = new Set();
@@ -8331,10 +8409,12 @@ let standInShown = "";
  * A thread on another machine's stand-in's own page (the remote threads plan's rt3a): its box takes no words, and its
  * bar says where it runs and its state there (lib/thread-head.js `standInWords`), with Open on <machine> — by the page's
  * way there (`chipActions.openOnMachine`), greyed with why in a browser — and Bring back where it rests with a branch
- * here. Whether or not it still has a lead: a detached one runs there all the same. Nothing for any other chat.
+ * here. Whether or not it still has a lead: a detached one runs there all the same. A chat that is another machine's
+ * now says so the same way (`paintAway`). Nothing for any other chat.
  * @param {any} chat
  */
 function paintStandIn(chat) {
+  if (chat?.away) return paintAway(chat);
   const t = chat?.remote || null;
   if (!t?.machine) {
     standInShown = "";

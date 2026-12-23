@@ -87,6 +87,15 @@ export function movedWords(b) {
   return `Moved from ${b.from} to ${b.to}${b.branch && b.branch !== b.to ? ` (${b.branch})` : ""} · ${carried}`;
 }
 
+/**
+ * The chat gone on on another machine, as its row between turns says it there; what the copy left out, in its hover.
+ * @param {{ from: string, to: string, at: number, left?: string[] }} b
+ */
+export const machineRowWords = (b) => ({
+  text: `Continued on ${b.to}, from ${b.from} · ${new Date(b.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`,
+  title: b.left?.length ? `Left out, as it is made again here: ${listWords(b.left)}` : "",
+});
+
 /** A size in words: "312 bytes", "24 KB", "1.2 MB", "8.4 GB". @param {number} n */
 export function sizeWords(n) {
   if (!Number.isFinite(n) || n < 0) return "";

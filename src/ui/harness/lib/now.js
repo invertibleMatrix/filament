@@ -422,9 +422,10 @@ export function nowRows(o) {
       else done.push(row(chain, { group: "done", fact: [r.status === "stopped" || r.status === "aborted" ? "stopped" : "finished", unansweredOf(r, f) ? unansweredWords(unansweredOf(r, f)) : ""].filter(Boolean).join(" · "), icon: "check", tile: "done", model, at: Number(r.endedAt) || r.startedAt }));
     }
   }
-  // Another tab's turn or a worktree move. Filing a chat briefly holds the lock without starting work.
+  // Another tab's turn or a worktree move. Filing a chat briefly holds the lock without starting work, and so does its
+  // move to another machine, for the moment it is judged at rest in (app/chat-handover.js `LOCK`).
   for (const [chain, holder] of o.holders) {
-    if (holder?.projectMove || seen.has(chain)) continue;
+    if (holder?.projectMove || holder?.window === "handover" || seen.has(chain)) continue;
     seen.add(chain);
     works.push(row(chain, { fact: workingWords(holder), at: o.stretches?.get(chain)?.since || Number(holder?.since) || o.now }));
   }

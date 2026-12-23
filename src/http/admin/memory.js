@@ -312,11 +312,14 @@ export function memoryRoutes(a) {
   };
   /**
    * A list's rows, each thread on another machine's stand-in as its pages show it (`there`, app/remote-threads.js
-   * `standIn`): its record's row joined with what its follower knows of it now — its state there, its machine away.
+   * `standIn`): its record's row joined with what its follower knows of it now — its state there, its machine away —, and
+   * each chat that is another machine's, or on its way there, with which (`away`, services/chat-owner.js).
    * @param {any[]} rows
    */
   const standInsThere = (rows) =>
     rows.map((row) => {
+      const away = row ? a.chatOwners?.awayOf(String(row.id)) : null;
+      if (away) return { ...row, away };
       if (!row?.remoteThread) return row;
       const { remoteThread: rt, ...rest } = row;
       return { ...rest, there: a.remoteThreads?.standIn(String(row.id), { rt, archived: !!row.archived }) ?? null };

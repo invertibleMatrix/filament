@@ -38,7 +38,7 @@ const DOUBLE_PRESS_MS = 240;
  *   onOpenFolder?: (path: string) => void, onWelcome?: () => void, viewOnly?: () => boolean,
  *   watchable?: () => true | "project" | "make" | "deleted", onWatch?: () => void,
  *   threadsListed?: () => boolean, onShowThreads?: () => void,
- *   listActs?: () => ({ thread: boolean } & Partial<import("./lib/chat-menu.js").MenuActs>) | null,
+ *   listActs?: () => ({ thread: boolean, away?: string } & Partial<import("./lib/chat-menu.js").MenuActs>) | null,
  *   onBack?: () => void, onMore?: (anchor: HTMLElement) => void }} cb
  *   `onArchived`: the chat shown was archived or unarchived from its menu, which the left bar reads again;
  *   `onBack`, `onMore`: a narrow page's ← and ⋮ (shell.js width class), the page back a step and its views and panes;
@@ -154,7 +154,7 @@ export function createHeader(cb) {
     const has = !!c?.chainId;
     const list = has ? cb.listActs?.() ?? null : null;
     titleMenu = menu(chatMenuItems(
-      { has, pinned: !!c?.pinned, archived: !!c?.archived, thread: !!list?.thread, live: !!c?.live, viewOnly: !!cb.viewOnly?.() },
+      { has, pinned: !!c?.pinned, archived: !!c?.archived, thread: !!list?.thread, away: list?.away || "", live: !!c?.live, viewOnly: !!cb.viewOnly?.() },
       {
         ...list,
         pin: (wanted) => { if (c === chat) void togglePinned(wanted); },
@@ -465,6 +465,8 @@ export function createHeader(cb) {
   // Another machine's agents started this chat: their mark, its words in its title (app.js `paintFromAgents`) — the
   // words themselves pushed the chat's name out of a narrow bar's crumb.
   const fromEl = h("span", { class: "c-from hidden", role: "img", html: icon("bot") });
+  // …and one that came here from another machine: the same, by its own mark.
+  const cameEl = h("span", { class: "c-from hidden", role: "img", html: icon("laptop") });
   // A thread, or a chat whose agent started threads (core/threads.js): the linked chats' chip after the views — "Thread
   // of Build the login flow", "2 threads", counting what the Threads pane lists — which opens the way to each: the chat
   // that started this one ("Thread of Build the login flow on MacBook" for one on another machine, opened there), the
@@ -531,7 +533,7 @@ export function createHeader(cb) {
     const fact = (ic, words) => (words ? [h("span", { class: "brief-fact" }, h("span", { class: "brief-fact-ic", html: icon(ic) }), words)] : []);
     briefFoot.replaceChildren(...fact("monitor", head.there || ""), ...fact("shieldCheck", head.asks), ...fact("gitBranch", head.branch), ...fact("mail", head.letters));
   };
-  const crumb = h("div", { class: "c-crumb" }, chip, h("span", { class: "c-sep", "aria-hidden": "true" }, "›"), titleBtn, threadTag, fromEl);
+  const crumb = h("div", { class: "c-crumb" }, chip, h("span", { class: "c-sep", "aria-hidden": "true" }, "›"), titleBtn, threadTag, fromEl, cameEl);
   // The place chip and its branch's count, under the message box: the app mounts them in the composer's strip.
   const place = h("span", { class: "strip-place" }, placeChip, statsBtn);
   // One row (the owner's look at the design pass, 10-24: a row of the title's own left empty room over the tabs).
@@ -651,7 +653,7 @@ export function createHeader(cb) {
   }
 
   return {
-    el, folderIn, folderLeaf, titleEl, fromEl, setThreads, setThreadHead, setChat, togglePinned, setNow, refreshGit, gitMoved, placeOf, hideCard,
+    el, folderIn, folderLeaf, titleEl, fromEl, cameEl, setThreads, setThreadHead, setChat, togglePinned, setNow, refreshGit, gitMoved, placeOf, hideCard,
     viewsSlot, statusSlot, paneSlot, layoutSlot, place, briefFoot,
     /**
      * Where the crumb stands (the owner's of 11-01: "when the side bar is open we move the git worktree related thing
