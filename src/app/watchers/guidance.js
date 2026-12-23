@@ -71,6 +71,7 @@ const LOOK_MS = 3_600_000;
 const WAITS = Object.freeze({
   asking: (/** @type {string} */ name) => `a question of ${name}'s waits for the person`,
   stopped: (/** @type {string} */ name) => `the person stopped ${name}, and Filament starts no turn there until they write in it again`,
+  came: (/** @type {string} */ name) => `${name} came from another machine, and Filament starts no turn there until the person writes in it`,
   room: (/** @type {string} */ name) => `room is being made for ${name}`,
   compact: (/** @type {string} */ name) => `${name} needs compacting before it can take a turn`,
   work: (/** @type {string} */ name) => `${name}'s agent takes no words while it works, so it goes as its turn ends`,
@@ -225,7 +226,7 @@ export function createGuidance({ spaces, sessions, letters, reach, runOf, projec
       if (res.status >= 200 && res.status < 300) return { state: "sent", how: "turn", sentAt, turn: Number.isInteger(res.turn) && Number(res.turn) > 0 ? Number(res.turn) : 0 };
       if (!host.posts && !host.ids.size) hosts.delete(to);
       const b = res.body || {};
-      const held = res.status !== 409 ? "" : ["room", "asking", "stopped"].includes(b.guide) ? String(b.guide) : b.byFilament === "asking" ? "asking" : b.needsCompaction ? "compact" : "";
+      const held = res.status !== 409 ? "" : ["room", "asking", "stopped", "came"].includes(b.guide) ? String(b.guide) : b.byFilament === "asking" ? "asking" : b.needsCompaction ? "compact" : "";
       // Its own no, which no lock let go ends: kept with its newest turn as it stands (`refusedIn`).
       const stands = held === "compact" ? factsOf(to) : null;
       if (stands) refusedIn.set(to, turnStands(stands.last));

@@ -43,6 +43,8 @@ const META_FOLDERS = [
   "moves.*.from.place", "moves.*.from.cwd", "moves.*.to.place", "moves.*.to.cwd", "moves.*.made.folder", "moves.*.made.main", "moves.*.was.cwd", "moves.*.was.worktree", "moves.*.was.places.*",
   "rewind.earlier~.places.*.place", "rewind.earlier~.spots.*.place", "rewind.earlier~.paused.root",
 ];
+/** Those of them it works in now. */
+const NOW_FOLDERS = ["cwd", "places.*", "tree.worktree", "threadTree.folder", "flowBox.place.folder"];
 /** @type {Readonly<Record<string, string[]>>} */
 const BULK_FOLDERS = {
   graph: ["tasks.*.base.repo", "tasks.*.base.folder"],
@@ -98,6 +100,15 @@ export const promptRows = (prompt, names) => named(prompt, PROMPT_ROWS, names);
 const folders = (value, places, fn) => mapped(value, places, (v) => (typeof v === "string" ? fn(v) : v));
 /** A chat's meta with the folders it names mapped, changed in place, as each below is. @param {any} meta @param {(path: string) => string} fn */
 export const metaFolders = (meta, fn) => folders(meta, META_FOLDERS, fn);
+/** The folders a chat works in now, those its flows still at work or waiting work in among them. @param {any} meta @param {readonly any[]} [flows] @returns {string[]} */
+export function worksIn(meta, flows = []) {
+  /** @type {string[]} */
+  const at = [];
+  const seen = (/** @type {string} */ path) => (path && at.push(path), path);
+  folders(meta, NOW_FOLDERS, seen);
+  folders({ flows: flows.filter((f) => !["done", "stopped"].includes(f?.state)) }, FLOW_FOLDERS.filter((p) => p.endsWith(".folder")), seen);
+  return at;
+}
 /** A bulky key's value. @param {string} key @param {any} value @param {(path: string) => string} fn */
 export const bulkFolders = (key, value, fn) => folders(value, BULK_FOLDERS[key], fn);
 /** A turn's meta. @param {any} meta @param {(path: string) => string} fn */
@@ -139,4 +150,16 @@ export function pathsThere(homes) {
     const now = home.now.replace(/[\\/]+$/, "");
     return rest ? now + (windows(now) ? rest.replace(/\//g, "\\") : rest) : home.now;
   };
+}
+
+/** Of some folders, those that are in none of the others, as they came. @param {Iterable<string>} folders @returns {string[]} */
+export function outermost(folders) {
+  /** @type {string[]} */
+  let kept = [];
+  for (const folder of folders) {
+    if (kept.some((k) => pathsThere([{ was: k, now: k }])(folder, null) !== null)) continue;
+    const here = pathsThere([{ was: folder, now: folder }]);
+    kept = [...kept.filter((k) => here(k, null) === null), folder];
+  }
+  return kept;
 }

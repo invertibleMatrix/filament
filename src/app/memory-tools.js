@@ -25,6 +25,7 @@ import { clip, cut, durationWords, fitWhole, headChars, tailChars } from "../cor
 import { withTrace } from "../services/memory/trace.js";
 import { MEMORY_CHARS, MEMORY_WAIT_MS, REMEMBERED_KINDS, loadedMessagesText, projectOf } from "../services/memory/brain.js";
 import { RECALL_TOOL, recallAsync } from "./sessions/recall.js";
+import { stayedWords } from "../core/threads.js";
 // The recall tool (HarnessV2 §6.4) rides the same loop: the model asks for an archived turn or tool result by its
 // pointer, Filament answers from the session's archive and asks the upstream again. Offered by the session's document
 // (any shape but raw in force), not by memory's switch — a muted session still gets it.
@@ -432,6 +433,8 @@ async function memoryCall(scope, name, a, tally) {
               toTurn: a.to_turn,
             })
           : await scope.grep(id, { text: String(a.text || ""), limit: Math.min(30, Math.max(1, Number(a.limit) || 10)), fromTurn: a.from_turn, toTurn: a.to_turn });
+      const stayed = r ? null : scope.stayedThere(id);
+      if (stayed) return JSON.stringify({ error: `${stayedWords(id, stayed)}: its record is there, not here` });
       if (!r) return JSON.stringify({ error: scope.confined ? "no such session in this project's memory" : "no such session" });
       // One ceiling per request across every load and grep of every round, so a determined model cannot pull the whole
       // archive through the door one 30k slice at a time.

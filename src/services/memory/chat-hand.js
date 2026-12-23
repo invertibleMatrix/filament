@@ -1,5 +1,5 @@
 // @ts-check
-// A chat's package made, staged or settled (chat-pack.js) on a thread of its own: a long chat's messages are hundreds of
+// A package of chats made, staged or settled (chat-pack.js) on a thread of its own: a long chat's messages are hundreds of
 // megabytes to open and seal. The thread has its own connection to the archive, writes to it in short transactions and
 // rests between them as long as each took, so the server's own writes wait for none of it. It ends its work where it is
 // told to (`state`), never by being cut off: a thread that dies in a write would leave the archive locked.
@@ -12,9 +12,9 @@ import { removeTreeSync } from "../../files/remove-tree.js";
 import { fenceWrites, mayWrite } from "../../files/write-fence.js";
 import { takenOver } from "../lease.js";
 import { Archive } from "./archive.js";
-import { STORES, indexChat, packChat, readChat, settleChat, settleFiles, takeIn } from "./chat-pack.js";
+import { STORES, indexChat, packChats, readChats, settleChats, settleFiles, takeIn } from "./chat-pack.js";
 
-const { op, id, file, drive, state, ...o } = /** @type {any} */ (workerData);
+const { op, file, drive, state, ...o } = /** @type {any} */ (workerData);
 const buffer = (/** @type {Uint8Array | null} */ k) => k && Buffer.from(k);
 const keys = { key: buffer(o.key), secretKey: buffer(o.secretKey) };
 
@@ -45,7 +45,7 @@ const closing = (db, fn) => {
 };
 
 const work = {
-  pack: () => closing(new DatabaseSync(file, { readOnly: true }), (db) => packChat(db, id, keys, { out: o.out, seal: Buffer.from(o.seal), stores: o.stores, look })),
+  pack: () => closing(new DatabaseSync(file, { readOnly: true }), (db) => packChats(db, o.ids, keys, { out: o.out, seal: Buffer.from(o.seal), stores: o.stores, machine: o.machine, look })),
 
   /** The package in an archive of its own, packed again there: what it came to is what was sent, or it is refused. */
   stage() {
@@ -55,7 +55,7 @@ const work = {
     const a = new Archive({ file: staged, ...keys, index: false });
     try {
       const packed = takeIn(a.db, keys, { from: o.from, seal: Buffer.from(o.seal), files, look });
-      const again = readChat(a.db, packed.id, keys, { stores: storesIn(files), look });
+      const again = readChats(a.db, packed.chats.map((c) => c.id), keys, { stores: storesIn(files), look });
       if (again.digest !== packed.digest) throw Object.assign(new Error("the chat taken in here does not read as the one that was sent"), { code: "DIFFERS" });
       a.db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); // whole in its file, and on the disk
       return packed;
@@ -71,9 +71,9 @@ const work = {
       const staged = join(o.at, "chat.db"), paths = pathsThere(o.homes);
       const there = (/** @type {any} */ meta) => meta?.arrived?.transfer === o.transfer;
       const put = closing(new DatabaseSync(staged, { readOnly: true }), (chat) =>
-        settleChat(db, staged, chat, keys, { id, project: o.project, paths, meta: { arrived: { transfer: o.transfer, rest: true } }, there, rest }));
+        settleChats(db, staged, chat, keys, { ids: o.ids, projects: o.projects, paths, meta: { arrived: { transfer: o.transfer, rest: true } }, there, rest }));
       const apart = settleFiles(join(o.at, "files"), o.stores, paths);
-      if (o.chars) indexChat(db, id, keys, { chars: o.chars, rest });
+      if (o.chars) for (const id of o.ids) indexChat(db, id, keys, { chars: o.chars, rest });
       return { put, apart };
     }),
 };

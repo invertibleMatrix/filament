@@ -16,7 +16,7 @@ import { sha256 } from "../src/core/hash.js";
 import { createArtifactStore } from "../src/services/artifacts.js";
 import { Archive } from "../src/services/memory/archive.js";
 import { openBytes, openText, sealBytes, sealText } from "../src/services/memory/archive-body.js";
-import { CHAT_FORMAT, settleChat, settleFiles } from "../src/services/memory/chat-pack.js";
+import { CHAT_FORMAT, settleChats, settleFiles } from "../src/services/memory/chat-pack.js";
 import { createFlowStore } from "../src/services/flow-store.js";
 import { createTaskNotes } from "../src/services/task-notes.js";
 import { removeDirs } from "./helpers/wait.js";
@@ -142,12 +142,12 @@ const seal = randomBytes(32);
 const rowsIn = (/** @type {string} */ pack, /** @type {any} */ packed) =>
   packed.parts.rows.flatMap((/** @type {string} */ p) => gunzipSync(openBytes(readFileSync(join(pack, "parts", p)), seal)).toString("utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)));
 const steps = (/** @type {string} */ name) => ({ pack: join(root, `${name}-pack`), at: join(root, `${name}-staged`) });
-/** A package changed by a sender that lies: `fn` over the lines of a part of its rows or messages, all named and sealed as it should be. */
+/** A package changed by a sender that lies: `fn` over the lines of its rows or messages, in one part, all named and sealed as it should be. */
 function forge(/** @type {string} */ pack, /** @type {"rows" | "turns"} */ list, /** @type {(lines: string[]) => string[]} */ fn) {
   const packed = JSON.parse(openBytes(readFileSync(join(pack, "chat.bin")), seal).toString("utf8"));
-  const lines = gunzipSync(openBytes(readFileSync(join(pack, "parts", packed.parts[list][0])), seal)).toString("utf8").split("\n").slice(0, -1);
+  const lines = packed.parts[list].flatMap((/** @type {string} */ p) => gunzipSync(openBytes(readFileSync(join(pack, "parts", p)), seal)).toString("utf8").split("\n").slice(0, -1));
   const part = Buffer.from(fn(lines).map((l) => `${l}\n`).join(""));
-  packed.parts[list][0] = sha256(part);
+  packed.parts[list] = [sha256(part)];
   packed.digest = sha256(JSON.stringify([CHAT_FORMAT, packed.id, packed.parts]));
   writeFileSync(join(pack, "parts", packed.parts[list][0]), sealBytes(gzipSync(part), seal));
   writeFileSync(join(pack, "chat.bin"), sealBytes(Buffer.from(JSON.stringify(packed)), seal));
@@ -161,7 +161,7 @@ describe("a chat's package", () => {
       const here = machine("here", { others: 2, key }), there = machine("there", { others: 7, ...(key ? {} : { key: null }) });
       const was = await fullChat(here);
       const { pack, at } = steps(`same-${key ? 1 : 0}`);
-      const packed = await here.chats.pack(was.id, { out: pack, seal });
+      const packed = await here.chats.pack([was.id], { out: pack, seal });
       assert.equal(packed.counts.turns, 4);
       assert.equal(packed.unread, 0);
       assert.deepEqual(packed.servers, ["tracker"], "the server that needs its sign-in there is named");
@@ -173,7 +173,7 @@ describe("a chat's package", () => {
       assert.deepEqual(everything(there.archive), before, "a staged chat is not in the machine's archive");
 
       const project = there.archive.ensureProject(THERE).id;
-      const o = { at, id: was.id, transfer: "t1", project, homes: [{ was: HOME, now: THERE }] };
+      const o = { at, ids: [was.id], transfer: "t1", projects: [project], homes: [{ was: HOME, now: THERE }] };
       assert.deepEqual(await there.chats.settle(o), { put: true, apart: [] });
       const a = there.archive, chat = a.getChain(was.id), turns = a.getTurns(was.id);
       const [fold, last] = a.getCompactions(was.id).map((c) => c.id);
@@ -236,10 +236,10 @@ describe("a chat's package", () => {
     const here = machine("round", { others: 2 }), there = machine("round-there", { others: 5 });
     const { id } = await fullChat(here);
     const { pack, at } = steps("round");
-    const packed = await here.chats.pack(id, { out: pack, seal });
+    const packed = await here.chats.pack([id], { out: pack, seal });
     await there.chats.stage({ from: pack, seal, at });
-    await there.chats.settle({ at, id, transfer: "t1", project: there.archive.ensureProject(THERE).id, homes: [] });
-    const again = await there.chats.pack(id, { out: `${pack}-back`, seal });
+    await there.chats.settle({ at, ids: [id], transfer: "t1", projects: [there.archive.ensureProject(THERE).id], homes: [] });
+    const again = await there.chats.pack([id], { out: `${pack}-back`, seal });
     assert.deepEqual(rowsIn(`${pack}-back`, again), rowsIn(pack, packed));
     assert.equal(again.digest, packed.digest);
   });
@@ -249,9 +249,9 @@ describe("a chat's package", () => {
     here.archive.schemaMetaSet("bySince", 12_345);
     const { id } = await fullChat(here);
     const { pack, at } = steps("since");
-    await here.chats.pack(id, { out: pack, seal });
+    await here.chats.pack([id], { out: pack, seal });
     await there.chats.stage({ from: pack, seal, at });
-    await there.chats.settle({ at, id, transfer: "t1", project: there.archive.ensureProject(THERE).id, homes: [] });
+    await there.chats.settle({ at, ids: [id], transfer: "t1", projects: [there.archive.ensureProject(THERE).id], homes: [] });
     const a = there.archive, fork = a.forkChain(id, { atTurn: 2, key: "n:forked" });
     assert.deepEqual([a.bySince(id), a.bySince(fork.id)], [12_345, 12_345]);
     assert.ok(a.bySince(/** @type {string} */ (a.chainIdForKey("h:other-0"))) > 12_345, "every other chat's is the archive's own");
@@ -269,7 +269,7 @@ describe("a chat's package", () => {
     const twice = (/** @type {string[]} */ lines) => [...lines, /** @type {string} */ (lines.find((l) => l.startsWith('["file"')))];
     for (const [name, list, fn, code] of /** @type {[string, "rows" | "turns", (lines: string[]) => string[], string][]} */ ([["planted", "turns", message(0), "DAMAGED"], ["planted by a word for no", "turns", message("0"), "DAMAGED"], ["twice", "rows", twice, "NAMES"], ["torn", "rows", (/** @type {string[]} */ l) => [...l, '["turn",{'], "DAMAGED"]])) {
       const { pack, at } = steps(`lies-${name}`);
-      await here.chats.pack(id, { out: pack, seal });
+      await here.chats.pack([id], { out: pack, seal });
       forge(pack, list, fn);
       await assert.rejects(there.chats.stage({ from: pack, seal, at }), { code }, name);
     }
@@ -300,12 +300,12 @@ describe("a chat's package", () => {
     mkdirSync(join(copy, "src"), { recursive: true });
     writeFileSync(join(copy, "src", "save.js"), "save");
     const { pack, at } = steps("memories");
-    const packed = await here.chats.pack(id, { out: pack, seal });
+    const packed = await here.chats.pack([id], { out: pack, seal });
     assert.deepEqual([packed.counts.memories, packed.counts.memoriesStay], [4, 2]);
     assert.ok(!JSON.stringify(rowsIn(pack, packed)).includes("npm test") && !JSON.stringify(rowsIn(pack, packed)).includes("never to this chat"));
     await there.chats.stage({ from: pack, seal, at });
     const home = b.ensureProject(copy).id;
-    await there.chats.settle({ at, id, transfer: "t1", project: home, homes: [{ was: HOME, now: copy }] });
+    await there.chats.settle({ at, ids: [id], transfer: "t1", projects: [home], homes: [{ was: HOME, now: copy }] });
 
     const got = (/** @type {number} */ n) => /** @type {any} */ (b.items.get(Number(String(b.refs.here(id, `i${n}`)).slice(1))));
     assert.equal(b.items.get(taken).text, "A memory there has the first number.");
@@ -331,9 +331,9 @@ describe("a chat's package", () => {
 
     // Sent on as it is there, it is one more machine's chat with the numbers it always knew.
     const third = machine("memories-third"), on = steps("memories-on");
-    await there.chats.pack(id, { out: on.pack, seal });
+    await there.chats.pack([id], { out: on.pack, seal });
     await third.chats.stage({ from: on.pack, seal, at: on.at });
-    await third.chats.settle({ at: on.at, id, transfer: "t2", project: third.archive.ensureProject(HOME).id, homes: [{ was: copy, now: HOME }] });
+    await third.chats.settle({ at: on.at, ids: [id], transfer: "t2", projects: [third.archive.ensureProject(HOME).id], homes: [{ was: copy, now: HOME }] });
     const c = third.archive;
     assert.equal(c.items.get(Number(String(c.refs.here(id, `i${now}`)).slice(1)))?.text, "The save file is save.dat.");
     assert.equal(c.refs.here(id, `i${others}`), null);
@@ -342,7 +342,7 @@ describe("a chat's package", () => {
     const planted = [[/"kind":"fact"/, '"kind":"permission"'], [/"n":\d+/, `"n":${Number.MAX_SAFE_INTEGER}`], [/"n":\d+/, '"n":1000000007'], [/"status":"\w+"/, '"status":"mine"'], [/"origin":"\w+"/, '"origin":"god"']];
     for (const [i, [what, by]] of /** @type {[RegExp, string][]} */ (planted).entries()) {
       const bad = join(root, `memories-bad-${i}`);
-      await here.chats.pack(id, { out: bad, seal });
+      await here.chats.pack([id], { out: bad, seal });
       forge(bad, "rows", (lines) => lines.map((l) => (l.startsWith('["memory"') ? l.replace(what, by) : l)));
       await assert.rejects(third.chats.stage({ from: bad, seal, at: `${on.at}-${i}` }), { code: "DAMAGED" }, by);
     }
@@ -360,9 +360,9 @@ describe("a chat's package", () => {
     const next = here.artifacts.publish({ name, files, by: { chain: id, model: "m", folder: HOME, helper: null, call: null }, who: id });
     assert.ok("artifact" in next && next.artifact.versions.length === 2);
     const { pack, at } = steps("both");
-    await here.chats.pack(id, { out: pack, seal });
+    await here.chats.pack([id], { out: pack, seal });
     await there.chats.stage({ from: pack, seal, at });
-    const { apart } = await there.chats.settle({ at, id, transfer: "t1", project: there.archive.ensureProject(THERE).id, homes: [] });
+    const { apart } = await there.chats.settle({ at, ids: [id], transfer: "t1", projects: [there.archive.ensureProject(THERE).id], homes: [] });
     assert.deepEqual(apart, [name], "said, so the person hears of it");
     assert.equal(there.archive.chainIdForKey("cc:one-session"), own.id);
     assert.equal(there.archive.getChain(id).key, `n:${id}`);
@@ -373,17 +373,17 @@ describe("a chat's package", () => {
     const here = machine("late"), there = machine("late-there");
     const { id, artifact } = await fullChat(here);
     const { pack, at } = steps("late");
-    await here.chats.pack(id, { out: pack, seal });
+    await here.chats.pack([id], { out: pack, seal });
     await there.chats.stage({ from: pack, seal, at });
     const project = there.archive.ensureProject(THERE).id;
     assert.deepEqual([there.artifacts.list(), there.artifacts.get(artifact), there.archive.getChain(id)], [[], null, null], "each store has looked");
     // What a settling that ended there leaves: its rows and its files in, its turns not searched, and no store told.
     const [db, chat] = [new DatabaseSync(there.archive.file), new DatabaseSync(join(at, "chat.db"), { readOnly: true })];
-    settleChat(db, join(at, "chat.db"), chat, there.archive, { id, project, meta: { arrived: { transfer: "t1" } } });
+    settleChats(db, join(at, "chat.db"), chat, there.archive, { ids: [id], projects: [project], meta: { arrived: { transfer: "t1" } } });
     settleFiles(join(at, "files"), [{ name: "artifacts", dir: there.artifacts.dir }]);
     db.close();
     chat.close();
-    assert.equal((await there.chats.settle({ at, id, transfer: "t1", project, homes: [] })).put, false);
+    assert.equal((await there.chats.settle({ at, ids: [id], transfer: "t1", projects: [project], homes: [] })).put, false);
     assert.equal(there.artifacts.get(artifact)?.versions.length, 1);
     assert.equal(there.artifacts.list().length, 1);
     assert.ok(one(there.archive, "SELECT COUNT(*) AS n FROM fts_text WHERE chain_id = ?", id).n >= 8);
@@ -393,18 +393,18 @@ describe("a chat's package", () => {
     const here = machine("half");
     const { id, artifact } = await fullChat(here);
     const { pack } = steps("half");
-    const first = await here.chats.pack(id, { out: pack, seal });
+    const first = await here.chats.pack([id], { out: pack, seal });
     const notes = /** @type {string} */ (here.notes.folder(id)), made = join(here.artifacts.dir, artifact);
     mkdirSync(join(made, ".v2.4242.ab12.tmp"));
     for (const at of [join(made, ".v2.4242.ab12.tmp", "index.html"), join(made, "artifact.json.4242.tmp"), join(notes, "5", "t1", "index.json.4242.tmp"), join(here.results.folder(`chain:${id}`), ".r1.txt.4242.7.part")]) writeFileSync(at, "half");
-    assert.equal((await here.chats.pack(id, { out: pack, seal })).digest, first.digest);
+    assert.equal((await here.chats.pack([id], { out: pack, seal })).digest, first.digest);
     });
 
   test("no key, sign-in or yes of the person's is in it, and the parts are sealed", async () => {
     const here = machine("secret");
     const { id } = await fullChat(here);
     const { pack } = steps("secret");
-    const packed = await here.chats.pack(id, { out: pack, seal });
+    const packed = await here.chats.pack([id], { out: pack, seal });
     let all = JSON.stringify(packed);
     for (const p of readdirSync(join(pack, "parts"))) {
       const bytes = readFileSync(join(pack, "parts", p));
@@ -420,13 +420,13 @@ describe("a chat's package", () => {
     const here = machine("again");
     const { id } = await fullChat(here);
     const { pack } = steps("again");
-    const first = await here.chats.pack(id, { out: pack, seal });
+    const first = await here.chats.pack([id], { out: pack, seal });
     const parts = join(pack, "parts");
     const were = new Set(readdirSync(parts));
-    assert.equal((await here.chats.pack(id, { out: pack, seal })).digest, first.digest);
+    assert.equal((await here.chats.pack([id], { out: pack, seal })).digest, first.digest);
     assert.deepEqual(new Set(readdirSync(parts)), were);
     turn(here.archive, id, "five", []);
-    const next = await here.chats.pack(id, { out: pack, seal });
+    const next = await here.chats.pack([id], { out: pack, seal });
     assert.notEqual(next.digest, first.digest);
     assert.deepEqual(new Set(readdirSync(parts)), new Set(Object.values(next.parts).flat()), "what it no longer names is gone");
     assert.deepEqual(next.parts.files, first.parts.files);
@@ -436,7 +436,7 @@ describe("a chat's package", () => {
     const here = machine("bad"), there = machine("bad-there", { others: 1 });
     const { id } = await fullChat(here);
     const { pack, at } = steps("bad");
-    const packed = await here.chats.pack(id, { out: pack, seal });
+    const packed = await here.chats.pack([id], { out: pack, seal });
     const before = everything(there.archive);
     const part = join(pack, "parts", packed.parts.kept[0]);
     const whole = readFileSync(part);
@@ -453,10 +453,10 @@ describe("a chat's package", () => {
     const here = machine("cut"), there = machine("cut-there", { others: 3 });
     const { id } = await fullChat(here);
     const { pack, at } = steps("cut");
-    await here.chats.pack(id, { out: pack, seal });
+    await here.chats.pack([id], { out: pack, seal });
     await there.chats.stage({ from: pack, seal, at });
     const project = there.archive.ensureProject(THERE).id;
-    const o = { at, id, transfer: "t1", project, homes: [] };
+    const o = { at, ids: [id], transfer: "t1", projects: [project], homes: [] };
 
     const stop = new AbortController();
     const cut = there.chats.settle({ ...o, signal: stop.signal });
@@ -482,9 +482,9 @@ describe("a chat's package", () => {
     there.archive.putMessage("user", answers("tu_9", text));
     assert.equal(there.archive.getMessage(hash)?.truncated, true);
     const { pack, at } = steps("whole");
-    await here.chats.pack(id, { out: pack, seal });
+    await here.chats.pack([id], { out: pack, seal });
     await there.chats.stage({ from: pack, seal, at });
-    await there.chats.settle({ at, id, transfer: "t1", project: there.archive.ensureProject(THERE).id, homes: [] });
+    await there.chats.settle({ at, ids: [id], transfer: "t1", projects: [there.archive.ensureProject(THERE).id], homes: [] });
     assert.deepEqual(kept(there.archive, hash), kept(here.archive, hash));
   });
 
@@ -518,10 +518,10 @@ describe("a chat's package", () => {
     }, 5);
     const { pack, at } = steps("long");
     try {
-      const packed = await here.chats.pack(id, { out: pack, seal });
+      const packed = await here.chats.pack([id], { out: pack, seal });
       assert.equal(packed.counts.messages, 70 * 1002);
       await there.chats.stage({ from: pack, seal, at });
-      await there.chats.settle({ at, id, transfer: "t1", project: there.archive.ensureProject(THERE).id, homes: [] });
+      await there.chats.settle({ at, ids: [id], transfer: "t1", projects: [there.archive.ensureProject(THERE).id], homes: [] });
     } finally {
       clearInterval(timer);
     }

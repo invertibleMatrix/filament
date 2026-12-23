@@ -1,14 +1,15 @@
 // @ts-check
-// A chat as a package another machine's archive takes in (Continue on another machine): everything the archive holds of
-// it, in one order and one form that name nothing of the archive it came from (core/chat-rows.js), so the package of a
-// chat taken in elsewhere has the digest of the one it came in. It is written in parts named by their content — the
+// A chat, with the threads it has, as a package another machine's archive takes in (Continue on another machine):
+// everything the archive holds of them, in one order and one form that name nothing of the archive they came from
+// (core/chat-rows.js), so the package of chats taken in elsewhere has the digest of the one they came in. What they
+// share — a message, a memory, a letter between two — is in it once. It is written in parts named by their content — the
 // messages in the order its turns name them, its other messages, its rows, its files —, so a chat packed again after
 // one more turn writes that turn's parts alone, and only those are sent. Message bodies are opened here and sealed again
 // with the other archive's key; what a sign-in or the person's own yes made is left out.
 //
 // It is taken in in two steps. `stage` writes it to an archive file of its own and packs that again: the digest it
-// comes to is the proof, and the machine's own archive has not been written. `settle` puts a staged chat there, its
-// messages in slices and its rows in one transaction, so it is there whole or not at all.
+// comes to is the proof, and the machine's own archive has not been written. `settle` puts the staged chats there, their
+// messages in slices and their rows in one transaction, so all of them are there whole or none is.
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, utimesSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -16,6 +17,8 @@ import { isDeepStrictEqual } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { bulkFolders, bulkRows, flowFolders, metaFolders, metaRows, promptRows, STAYS, turnFolders, turnRows } from "../../core/chat-rows.js";
 import { textOfMessage, withoutAskLine } from "../../core/messages.js";
+import { NO_PROJECT_ID } from "../../core/project-id.js";
+import { THREAD_LINK } from "../../core/threads.js";
 import { anchorsOf } from "../../core/withheld.js";
 import { removeFileSync } from "../../files/remove-tree.js";
 import { replaceFileSync } from "../../files/replace-file.js";
@@ -37,6 +40,7 @@ const PART_MOST = 512 * 1024 * 1024;
 /** What one write to an archive in use puts there at most, and how long the thread rests after, as long as it worked. */
 const SLICE_BYTES = 1024 * 1024;
 const HASH = /^[0-9a-f]{64}$/;
+const ID = /^[a-z0-9]{1,40}$/i;
 /** The stores a chat's files are in, beside its archive. */
 export const STORES = Object.freeze(["artifacts", "flows", "notes", "results"]);
 /** What a store writes beside a file before it takes its name, by the path in the store: no file of it yet. @type {Readonly<Record<string, RegExp>>} */
@@ -55,7 +59,9 @@ const STEP = /^(?!\.{1,2}$)[^\\/:*?"<>|\u0000-\u001f]+$/;
 /**
  * @typedef {{ format: number, id: string, digest: string, parts: { turns: string[], kept: string[], rows: string[], files: string[] },
  *   counts: { turns: number, messages: number, compactions: number, files: number, bytes: number, memories: number, memoriesStay: number }, unread: number,
- *   servers: string[], stays: string[], project: { id: string | null, cwd: string | null, name: string | null } }} Packed
+ *   servers: string[], stays: string[], chats: { id: string, title: string, lead: string | null, archived: boolean, project: number }[],
+ *   projects: { id: string, cwd: string | null, name: string | null }[] }} Packed  `id`: the chat, first of `chats`, its threads
+ *   after it; `lead`: the one of them it is a thread of; `project`: which of `projects` it is in, as they were where it came from.
  *   `memoriesStay`: those it was shown that do not go, another project's; `unread`: its messages the archive could not open
  *   itself; `servers`: those of its settings whose sign-in stays; `stays`: where it held a standing yes of the person's, which stays too — a knob's path, `alwaysRun`, a worker's `grants`
  */
@@ -105,8 +111,10 @@ function hashesIn(v, on) {
 /**
  * A chat's rows in a package's form and order, and the messages they name: its turns' and the others'.
  * @param {Db} db @param {string} id @param {Keys} keys
+ * @param {{ among: Set<string>, once: Set<string>, machine?: string }} o  `among`: the package's chats; `once`: the letters
+ *   and links between them said already; `machine`: this one's name, where the other chats it wrote with stay
  */
-function rowsOf(db, id, { key, secretKey }) {
+function rowsOf(db, id, { key, secretKey }, { among, once, machine = "" }) {
   const all = (/** @type {string} */ sql, /** @type {any[]} */ ...args) => /** @type {any[]} */ (db.prepare(sql).all(...args));
   const chain = /** @type {any} */ (db.prepare("SELECT * FROM chains WHERE id = ?").get(id));
   if (!chain) throw refusal("GONE", "this chat is not in the archive");
@@ -158,6 +166,14 @@ function rowsOf(db, id, { key, secretKey }) {
   const rows = [];
   const settings = bareLayer(cryptLayer(read(chain.settings_json), secretKey, "open"));
   const away = layerAway(settings.layer);
+  const letters = all("SELECT * FROM letters WHERE from_chain = ? OR to_chain = ? ORDER BY id", id, id);
+  const links = all("SELECT * FROM links WHERE src = ? OR dst = ? ORDER BY src, dst, type", id, id);
+  // The chats it is tied to that do not go are known there by their names, and by the machine they are on.
+  const nameOf = db.prepare("SELECT CASE WHEN json_valid(meta_json) AND json_extract(meta_json, '$.namedApart') THEN NULL ELSE COALESCE(NULLIF(title, ''), preview) END AS title FROM chains WHERE id = ?");
+  for (const other of new Set([...letters.flatMap((r) => [r.from_chain, r.to_chain]), ...links.flatMap((r) => [r.src, r.dst])])) {
+    const r = among.has(other) ? null : /** @type {any} */ (nameOf.get(other));
+    if (r) meta.away = { ...meta.away, [other]: { title: r.title ?? "", on: machine } };
+  }
   rows.push(["chat", { ...only(chain, CHAIN), state: read(chain.state_json), settings: away.layer, meta: metaRows(meta, places), marks: named.size, since }]);
   hashesIn(meta, (h) => kept.add(h));
   for (const b of bulk) {
@@ -182,14 +198,16 @@ function rowsOf(db, id, { key, secretKey }) {
   for (const p of prompts) rows.push(["prompt", { window: p.window, prompt: promptRows(p.prompt, places) }]);
   for (const r of all("SELECT * FROM learning_spans WHERE chain_id = ? ORDER BY through_n", id))
     rows.push(["span", { through_n: r.through_n, learned_n: r.learned_n, own: r.project_id != null && r.project_id === chain.project_id, cwd: r.cwd, model: r.model }]);
-  for (const r of all("SELECT * FROM letters WHERE from_chain = ? OR to_chain = ? ORDER BY id", id, id)) {
+  const first = (/** @type {string} */ what) => !once.has(what) && !!once.add(what);
+  for (const r of letters) {
+    if (!first(`letter ${r.id}`)) continue;
     let words = null;
     try {
       words = r.words == null ? null : openText(r.words, key);
     } catch {}
     rows.push(["letter", { id: r.id, from: r.from_chain, to: r.to_chain, at: r.at, words, chars: r.chars }]);
   }
-  for (const r of all("SELECT * FROM links WHERE src = ? OR dst = ? ORDER BY src, dst, type", id, id)) rows.push(["link", only(r, ["src", "dst", "type", "weight", "created_at"])]);
+  for (const r of links) if (first(`link ${r.src} ${r.dst} ${r.type}`)) rows.push(["link", only(r, ["src", "dst", "type", "weight", "created_at"])]);
   const turnOf = (/** @type {any} */ v) => (v == null ? null : (turnAt.get(Number(v)) ?? null));
   const shown = db.prepare("SELECT memory_id, used FROM injection_ids WHERE injection_id = ? ORDER BY memory_id");
   for (const r of all("SELECT * FROM injections WHERE chain_id = ? ORDER BY id", id))
@@ -197,12 +215,27 @@ function rowsOf(db, id, { key, secretKey }) {
   for (const r of all("SELECT * FROM outcomes WHERE chain_id = ? ORDER BY id", id)) rows.push(["outcome", { turn: turnOf(r.turn_id), ...only(r, OUTCOME) }]);
   for (const r of all("SELECT c.*, w.since AS w_since, w.solo AS w_solo FROM round_changes c LEFT JOIN round_windows w ON w.turn_id = c.turn_id AND w.seq = c.seq WHERE c.chain_id = ? ORDER BY c.turn_id, c.seq", id))
     if (turnAt.has(Number(r.turn_id))) rows.push(["round", { turn: turnOf(r.turn_id), ...only(r, ROUND), window: r.w_since == null ? null : [r.w_since, r.w_solo] }]);
-  /** Its memories, by what it was shown and what its messages show and name. @param {{ shows: Iterable<number>, names: Iterable<number> }} [texts] */
-  const memories = (texts) => memoryRows(db, { id, project: chain.project_id ?? null, shown: shownHere, ...texts, turn: places.turn });
-  return { rows, said, kept, memories, servers: settings.servers, stays: [...stays, ...away.stays], project: /** @type {string | null} */ (chain.project_id), turns: turns.length, compactions: compactions.length };
+  const lead = links.find((r) => r.src === id && r.type === THREAD_LINK && among.has(r.dst))?.dst ?? null;
+  return {
+    id, rows, said, kept, shown: shownHere, shows: new Set(/** @type {number[]} */ ([])), names: new Set(/** @type {number[]} */ ([])), turnAt: places.turn,
+    project: String(chain.project_id ?? NO_PROJECT_ID), servers: settings.servers, stays: [...stays, ...away.stays], turns: turns.length, compactions: compactions.length,
+    chat: { id, title: String(chain.title || chain.preview || ""), lead, archived: !!meta.archived },
+  };
 }
 
-/** @typedef {{ name: string, dir: string, under?: string, file?: string }} Store  a folder of a chat's files: the store's name in a package, and what its paths there begin with; `file`: its one file there, in a folder all chats share */
+/** The chats of a package, read one after another, and the projects they are in. @param {Db} db @param {string[]} ids @param {Keys} keys @param {string} [machine] */
+function chatsOf(db, ids, keys, machine) {
+  const among = new Set(ids), once = new Set();
+  const chats = ids.map((id) => rowsOf(db, id, keys, { among, once, machine }));
+  const projects = [...new Set(chats.map((c) => c.project))];
+  for (const c of chats) c.rows[0][1].project = projects.indexOf(c.project);
+  const byId = new Map(chats.map((c) => [c.id, c]));
+  /** Their memories, by what they were shown and what their messages show and name (`shows`, `names`). */
+  const memories = () => memoryRows(db, chats, { projects, turn: (chain, id) => byId.get(chain)?.turnAt(id) ?? null });
+  return { chats, projects, memories };
+}
+
+/** @typedef {{ name: string, dir: string, under?: string, file?: string }} Store  a folder of a chat's files: the store's name in a package, and what the paths of this folder begin with there; `file`: its one file, in a folder all chats share */
 /** The files of a chat's stores, by their path in each, in one order. @param {Store[]} stores */
 function filesOf(stores) {
   /** @type {{ store: string, path: string, at: string }[]} */
@@ -225,23 +258,24 @@ function filesOf(stores) {
 }
 
 /**
- * A chat read whole, its parts handed to `put` as they fill, and what the package comes to. Every body is opened and
- * held against its hash, so what the digest says was read.
- * @param {Db} db @param {string} id @param {Keys} keys
- * @param {{ stores?: Store[], put?: (sha: string, part: Buffer) => void, look?: () => void }} [o]
- *   `look` is called all along, here and below: it throws where the work is to stop
+ * Chats read whole, their parts handed to `put` as they fill, and what the package comes to. Every body is opened and
+ * held against its hash, so what the digest says was read. No part holds two chats' words or rows: one that goes on
+ * changes its own alone.
+ * @param {Db} db @param {string[]} ids  the chat, then its threads @param {Keys} keys
+ * @param {{ stores?: Store[], put?: (sha: string, part: Buffer) => void, look?: () => void, machine?: string }} [o]
+ *   `look` is called all along, here and below: it throws where the work is to stop; `machine`: this one's name
  * @returns {Packed}
  */
-export function readChat(db, id, keys, { stores = [], put = () => {}, look = () => {} } = {}) {
+export function readChats(db, ids, keys, { stores = [], put = () => {}, look = () => {}, machine } = {}) {
   db.exec("BEGIN"); // one moment of the archive, whatever is written to it meanwhile
   try {
-    const { rows, said, kept, memories, ...chat } = rowsOf(db, id, keys);
-    const counts = { turns: chat.turns, messages: 0, compactions: chat.compactions, files: 0, bytes: 0, memories: 0, memoriesStay: 0 };
-    /** The memories its texts show, by the number each has there, and every number that may name one. */
-    const texts = { shows: new Set(/** @type {number[]} */ ([])), names: new Set(/** @type {number[]} */ ([])) };
-    const scan = (/** @type {string} */ text) => {
-      for (const n of shownIn(text)) texts.shows.add(n);
-      for (const n of numbersIn(text)) texts.names.add(n);
+    const { chats, projects, memories } = chatsOf(db, ids, keys, machine);
+    const sum = (/** @type {"turns" | "compactions"} */ k) => chats.reduce((n, c) => n + c[k], 0);
+    const counts = { turns: sum("turns"), messages: 0, compactions: sum("compactions"), files: 0, bytes: 0, memories: 0, memoriesStay: 0 };
+    /** The memories a chat's texts show, by the number each has there, and every number that may name one. @param {string} text @param {typeof chats[number]} chat */
+    const scan = (text, chat) => {
+      for (const n of shownIn(text)) chat.shows.add(n);
+      for (const n of numbersIn(text)) chat.names.add(n);
     };
     let unread = 0;
     const parts = () => {
@@ -276,12 +310,15 @@ export function readChat(db, id, keys, { stores = [], put = () => {}, look = () 
     const anchors = new Set(db.prepare("SELECT anchor FROM withheld").all().map((r) => String(r.anchor)));
     /** @type {Map<string, any>} */
     const withheld = new Map();
-    /** @type {Set<string>} */
-    const seen = new Set();
-    /** A message, and the messages it is a list of (a helper's conversation), each once. @param {string} hash @param {ReturnType<typeof parts>} to */
-    const take = (hash, to) => {
-      if (seen.has(hash)) return;
-      seen.add(hash);
+    const told = new Set();
+    /** The chats each message was read for. @type {Map<string, Set<object>>} */
+    const readFor = new Map();
+    /** A message of a chat's, and the messages it is a list of (a helper's conversation), each once. @param {string} hash @param {ReturnType<typeof parts>} to @param {typeof chats[number]} chat */
+    const take = (hash, to, chat) => {
+      const had = readFor.get(hash);
+      if (had?.has(chat)) return;
+      if (had) had.add(chat);
+      else readFor.set(hash, new Set([chat]));
       look();
       const r = /** @type {any} */ (body.get(hash));
       if (!r) return; // another thing's hash, or a message the archive has not got
@@ -289,36 +326,53 @@ export function readChat(db, id, keys, { stores = [], put = () => {}, look = () 
       try {
         text = openText(r.body, keys.key);
       } catch {
-        unread++;
+        if (!had) unread++;
         return;
       }
-      const own = shaOf(text);
-      // When it was first kept here is not said: a message is every chat's that holds it, and nothing reads that time.
-      to.add(`${JSON.stringify({ hash, role: r.role, kind: r.kind, bytes: r.bytes, truncated: r.truncated, ...(own === hash ? {} : { own }) })}\t${text}`);
-      counts.messages++;
-      scan(text);
-      if (text.startsWith('{"role":"system","content":"{\\"convo\\":[')) for (const h of read(read(text)?.content)?.convo ?? []) take(String(h), to);
+      scan(text, chat);
+      if (!had) {
+        const own = shaOf(text);
+        // When it was first kept here is not said: a message is every chat's that holds it, and nothing reads that time.
+        to.add(`${JSON.stringify({ hash, role: r.role, kind: r.kind, bytes: r.bytes, truncated: r.truncated, ...(own === hash ? {} : { own }) })}\t${text}`);
+        counts.messages++;
+      }
+      if (text.startsWith('{"role":"system","content":"{\\"convo\\":[')) for (const h of read(read(text)?.content)?.convo ?? []) take(String(h), to, chat);
       if (anchors.size && r.role === "assistant" && /"(?:tool_use|tool_calls|signature)"/.test(text)) {
         const m = read(text);
         for (const a of [...anchorsOf("anthropic", m), ...anchorsOf("openai", m)]) if (anchors.has(a) && !withheld.has(a)) withheld.set(a, noted.get(a));
       }
     };
     const turnParts = parts(), keptParts = parts(), rowParts = parts(), fileParts = [];
-    for (const h of said) take(h, turnParts);
-    turnParts.end();
-    for (const h of kept) take(h, keptParts);
-    // The calls memory made itself are messages no turn names: an exchange found by one of the chat's own (`withheld`).
-    for (const [anchor, r] of withheld) {
-      hashesIn(read(r.entry), (h) => take(h, keptParts));
-      rows.push(["withheld", { anchor, entry: r.entry, created_at: r.created_at }]);
+    /** @type {string[][]} */
+    const said = [];
+    for (const chat of chats) {
+      for (const h of chat.said) take(h, turnParts, chat);
+      turnParts.end();
+      for (const h of chat.kept) take(h, keptParts, chat);
+      // The calls memory made itself are messages no turn names: an exchange found by one of the chat's own (`withheld`).
+      for (const [anchor, r] of withheld) {
+        hashesIn(read(r.entry), (h) => take(h, keptParts, chat));
+        if (!told.has(anchor)) chat.rows.push(["withheld", { anchor, entry: r.entry, created_at: r.created_at }]);
+        told.add(anchor);
+      }
+      withheld.clear();
+      keptParts.end();
+      const lines = chat.rows.map((r) => JSON.stringify(r));
+      for (const line of lines) scan(line, chat); // a summary's, a prompt's
+      said.push(lines);
     }
-    keptParts.end();
-    const lines = rows.map((r) => JSON.stringify(r));
-    for (const line of lines) scan(line); // a summary's, a prompt's
-    const its = memories(texts);
-    for (const r of its.rows) lines.push(JSON.stringify(r));
-    counts.memories = its.rows.filter(([kind]) => kind === "memory").length;
+    const its = memories();
+    for (const [i, lines] of said.entries()) {
+      for (const line of lines) rowParts.add(line);
+      for (const r of its.refs[i]) rowParts.add(JSON.stringify(r));
+      rowParts.end();
+    }
+    for (const r of its.memories) rowParts.add(JSON.stringify(r));
+    rowParts.end();
+    counts.memories = its.memories.length;
     counts.memoriesStay = its.stay;
+    /** @type {string[]} */
+    const lines = [];
     for (const f of filesOf(stores)) {
       look();
       let bytes, at;
@@ -339,10 +393,12 @@ export function readChat(db, id, keys, { stores = [], put = () => {}, look = () 
     for (const line of lines) rowParts.add(line);
     rowParts.end();
     const named = { turns: turnParts.names, kept: keptParts.names, rows: rowParts.names, files: [...new Set(fileParts)] };
-    const from = chat.project == null ? null : /** @type {any} */ (db.prepare("SELECT id, cwd, name FROM projects WHERE id = ?").get(chat.project));
+    const project = db.prepare("SELECT cwd, name FROM projects WHERE id = ?");
+    const all = (/** @type {"servers" | "stays"} */ k) => [...new Set(chats.flatMap((c) => c[k]))];
     return {
-      format: CHAT_FORMAT, id, digest: digestOf(id, named), parts: named, counts, unread,
-      servers: chat.servers, stays: chat.stays, project: from ? { id: from.id, cwd: from.cwd, name: from.name } : { id: null, cwd: null, name: null },
+      format: CHAT_FORMAT, id: ids[0], digest: digestOf(ids[0], named), parts: named, counts, unread, servers: all("servers"), stays: all("stays"),
+      chats: chats.map((c) => ({ ...c.chat, project: projects.indexOf(c.project) })),
+      projects: projects.map((id) => /** @type {any} */ ({ id, cwd: null, name: null, ...project.get(id) })),
     };
   } finally {
     db.exec("ROLLBACK");
@@ -363,16 +419,17 @@ function writeWhole(path, bytes) {
 }
 
 /**
- * A chat packed into a folder, sealed with `seal`: a part there already is left as it is, and one the chat no longer
- * names goes. @param {Db} db @param {string} id @param {Keys} keys
- * @param {{ out: string, seal: Buffer, stores?: Store[], look?: () => void }} o @returns {Packed}
+ * Chats packed into a folder, sealed with `seal`: a part there already is left as it is, and one they no longer name
+ * goes. @param {Db} db @param {string[]} ids @param {Keys} keys
+ * @param {{ out: string, seal: Buffer, stores?: Store[], look?: () => void, machine?: string }} o @returns {Packed}
  */
-export function packChat(db, id, keys, { out, seal, stores, look }) {
+export function packChats(db, ids, keys, { out, seal, stores, look, machine }) {
   const dir = join(out, PARTS);
   mkdirSync(dir, { recursive: true });
-  const packed = readChat(db, id, keys, {
+  const packed = readChats(db, ids, keys, {
     stores,
     look,
+    machine,
     put(sha, part) {
       const at = join(dir, sha);
       if (!existsSync(at)) writeWhole(at, sealBytes(gzipSync(part, { level: 3 }), seal));
@@ -393,8 +450,11 @@ export function packedIn(from, seal) {
     throw refusal("DAMAGED", `the chat's package does not read (${e?.code || e?.message || e})`);
   }
   if (packed?.format !== CHAT_FORMAT) throw refusal("FORMAT", "the chat was packed by a Filament of another version: update both machines, then try again");
-  const { parts, id } = packed;
-  if (![parts?.turns, parts?.kept, parts?.rows, parts?.files].every((l) => Array.isArray(l) && l.every((/** @type {any} */ n) => typeof n === "string" && HASH.test(n))) || !/^[a-z0-9]{1,40}$/i.test(String(id)) || packed.digest !== digestOf(id, parts))
+  const { parts, id, chats, projects } = packed;
+  const lists = [parts?.turns, parts?.kept, parts?.rows, parts?.files].every((l) => Array.isArray(l) && l.every((/** @type {any} */ n) => typeof n === "string" && HASH.test(n)));
+  const named = Array.isArray(projects) && Array.isArray(chats) && chats.length > 0 && new Set(chats.map((c) => c?.id)).size === chats.length &&
+    chats.every((c) => typeof c?.id === "string" && ID.test(c.id) && Number.isSafeInteger(c.project) && c.project >= 0 && c.project < projects.length);
+  if (!lists || !named || id !== chats[0].id || packed.digest !== digestOf(id, parts))
     throw refusal("DAMAGED", "the chat's package does not read");
   return packed;
 }
@@ -435,7 +495,8 @@ export function takeIn(db, keys, { from, seal, files, now = Date.now(), look = (
     db.exec("COMMIT");
   }
   const rows = packed.parts.rows.flatMap((sha) => linesOf(partOf(from, seal, sha)).map(sent));
-  if (!memoriesWhole(rows)) throw refusal("DAMAGED", "a memory of the chat is none this machine takes in");
+  if (!isDeepStrictEqual(rows.flatMap(([kind, r]) => (kind === "chat" ? [[r.id, r.project]] : [])), packed.chats.map((c) => [c.id, c.project]))) throw refusal("DAMAGED", "the package's chats are not those it says");
+  if (!memoriesWhole(rows, packed.projects.length)) throw refusal("DAMAGED", "a memory of the chat is none this machine takes in");
   for (const [kind, f] of rows) {
     if (kind !== "file") continue;
     look();
@@ -448,20 +509,21 @@ export function takeIn(db, keys, { from, seal, files, now = Date.now(), look = (
     utimesSync(at, f.at / 1000, f.at / 1000);
   }
   db.exec("BEGIN IMMEDIATE");
-  db.prepare("INSERT OR IGNORE INTO projects (id) VALUES (?)").run("staged");
-  writeRows(db, rows, keys, { project: "staged", whole: true });
+  const projects = packed.projects.map((_p, i) => `staged-${i}`);
+  for (const p of projects) db.prepare("INSERT OR IGNORE INTO projects (id) VALUES (?)").run(p);
+  writeRows(db, rows, keys, { projects, whole: true });
   db.exec("COMMIT");
   return packed;
 }
 
 /**
- * A chat's rows written, each number this archive's own, within the caller's transaction.
+ * A package's rows written, each number this archive's own, within the caller's transaction.
  * @param {Db} db @param {any[]} rows @param {Keys} keys
- * @param {{ project: string, paths?: (path: string, other?: any) => string, meta?: Record<string, any>, whole?: boolean }} o  `project`: the
- *   one it is in here; `paths`: where a folder of it stands here; `meta`: what is added to its own; `whole`: the archive is
- *   the chat's own
+ * @param {{ projects: string[], paths?: (path: string, other?: any) => string, meta?: Record<string, any>, whole?: boolean }} o  `projects`:
+ *   what each of the package's is here; `paths`: where a folder of the chats' stands here; `meta`: what is added to each
+ *   one's own; `whole`: the archive is the package's own
  */
-function writeRows(db, rows, { key, secretKey }, { project, paths = (p) => p, meta: added = {}, whole = false }) {
+function writeRows(db, rows, { key, secretKey }, { projects, paths = (p) => p, meta: added = {}, whole = false }) {
   /** @type {Map<string, import("node:sqlite").StatementSync>} */
   const made = new Map();
   /** @param {string} table @param {Record<string, any>} r */
@@ -472,84 +534,117 @@ function writeRows(db, rows, { key, secretKey }, { project, paths = (p) => p, me
     made.set(sql, st);
     return Number(st.run(...names.map((n) => r[n])).lastInsertRowid);
   };
-  const { state, settings, meta, marks, since, ...chain } = rows.find(([kind]) => kind === "chat")?.[1] ?? {};
-  if (!chain.id) throw refusal("DAMAGED", "the chat's package has no chat in it");
-  const id = String(chain.id);
-  // The numbers after the last one given, an undone row's too (archive.js `#nextCompactionId`).
+  // The compactions' numbers after the last one given, an undone row's too (archive.js `#nextCompactionId`), and the
+  // turns', one after another: what names one is written before it is.
   const top = Number(db.prepare("SELECT MAX(id) AS id FROM compactions").get()?.id) || 0;
-  const first = Math.max(top, Number(read(db.prepare("SELECT value FROM schema_meta WHERE key = 'compactionIdGiven'").get()?.value)) || 0);
-  if (marks) db.prepare("INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('compactionIdGiven', ?)").run(JSON.stringify(first + marks));
-  const compaction = (/** @type {number} */ place) => first + place;
-  // Its turns' too, one after another: what names one is written before the turn is.
-  const before = Number(db.prepare("SELECT MAX(id) AS id FROM turns").get()?.id) || 0;
-  const count = rows.filter(([kind]) => kind === "turn").length;
-  const turn = (/** @type {any} */ place) => (Number.isSafeInteger(place) && place > 0 && place <= count ? before + place : null);
-  const { at: memory, moved, stale } = writeMemories(db, rows, { id, project, turn, paths, now: Date.now(), whole });
-  if (moved.length || stale.length) added = { ...added, arrived: { ...added.arrived, moved, stale } }; // said to the chats here, and to it (brain.js `chatArrived`)
-  const numbers = { compaction, turn, memory };
-  const memoryId = (/** @type {unknown} */ ref) => (/^i[1-9]\d*$/.test(String(ref)) ? ((n) => (n == null ? null : `i${n}`))(memory(Number(String(ref).slice(1)))) : ref);
-  let turns = 0;
-
-  // One of an outside session's (`cc:…`) that was taken in here too, as another chat, is known by its own id alone.
-  const taken = chain.key != null && !!db.prepare("SELECT 1 FROM chains WHERE key = ?").get(chain.key);
-  insert("chains", {
-    ...chain, ...(taken && { key: `n:${id}` }), project_id: project, state_json: written(state), settings_json: written(cryptLayer(settings, secretKey, "seal")),
-    meta_json: JSON.stringify({ ...metaFolders(metaRows(meta, numbers), paths), ...(since != null && { bySince: since }), ...added }),
-  });
-  for (const [kind, r] of rows) {
-    if (kind === "chat" || kind === "file" || kind === "memory" || kind === "ref") continue;
-    else if (kind === "bulk") insert("chain_bulk", { chain_id: id, key: r.key, value: JSON.stringify(bulkFolders(r.key, bulkRows(r.key, r.value, numbers), paths)) });
-    else if (kind === "turn") {
-      const { requests, work, meta: m, ...rest } = r;
-      insert("turns", { id: turn(++turns), chain_id: id, ...rest, request_ids_json: written(requests), work_json: written(work), meta_json: written(turnFolders(turnRows(m, numbers), paths)) });
-    } else if (kind === "compaction") {
-      const { place, detail, ...rest } = r;
-      insert("compactions", { id: compaction(place), chain_id: id, ...rest, detail_json: written(detail) });
-    } else if (kind === "block") insert("blocks", { chain_id: id, ...r });
-    else if (kind === "words") insert("local_texts", { chain_id: id, ...r });
-    else if (kind === "prefix") {
-      insert("loop_prefixes", { hash: r.hash, body: sealText(r.body, key) }, "OR IGNORE");
-      insert("loop_pins", { chain_id: id, hash: r.hash });
-    } else if (kind === "prompt") insert("last_prompts", { chain_id: id, window: r.window, fingerprint: sealText(JSON.stringify(promptRows(r.prompt, numbers)), key) });
-    else if (kind === "span") insert("learning_spans", { chain_id: id, through_n: r.through_n, learned_n: r.learned_n, project_id: r.own ? project : null, cwd: r.cwd && paths(r.cwd), model: r.model });
-    else if (kind === "letter") insert("letters", { id: r.id, from_chain: r.from, to_chain: r.to, at: r.at, words: r.words == null ? null : sealText(r.words, key), chars: r.chars }, "OR IGNORE");
-    else if (kind === "link") insert("links", r, "OR IGNORE");
-    else if (kind === "withheld") insert("withheld", r, "OR IGNORE");
-    else if (kind === "shown") {
-      const { turn: place, ids, ids_json, ...rest } = r;
-      const listed = read(ids_json);
-      const shown = insert("injections", { chain_id: id, turn_id: turn(place), ...rest, ids_json: Array.isArray(listed) ? JSON.stringify(listed.flatMap((x) => memoryId(x) ?? [])) : ids_json });
-      for (const [ref, used] of ids) {
-        const memory_id = memoryId(ref);
-        if (memory_id != null) insert("injection_ids", { injection_id: shown, memory_id, used }, "OR IGNORE");
-      }
-    } else if (kind === "outcome") {
-      const { turn: place, ...rest } = r;
-      insert("outcomes", { chain_id: id, turn_id: turn(place), ...rest });
-    } else if (kind === "round") {
-      const { turn: place, window, ...rest } = r;
-      insert("round_changes", { chain_id: id, turn_id: turn(place), ...rest, place: paths(rest.place) });
-      if (window) insert("round_windows", { turn_id: turn(place), seq: rest.seq, since: window[0], solo: window[1] });
-    } else throw refusal("FORMAT", `the chat's package holds something this Filament does not know (${kind}): update both machines, then try again`);
+  let first = Math.max(top, Number(read(db.prepare("SELECT value FROM schema_meta WHERE key = 'compactionIdGiven'").get()?.value)) || 0);
+  let before = Number(db.prepare("SELECT MAX(id) AS id FROM turns").get()?.id) || 0;
+  const given = first;
+  /** Each chat, its rows after its own (`chat`), and the number each of its places begins at. @type {Map<string, { chat: any, rows: any[], first: number, before: number, turns: number }>} */
+  const chats = new Map();
+  /** @type {any[]} */
+  const memories = [], shared = [];
+  /** @type {{ chat: any, rows: any[], first: number, before: number, turns: number } | null} */
+  let at = null;
+  for (const row of rows) {
+    const [kind, r] = row;
+    if (kind === "chat") {
+      if (at) [first, before] = [at.first + at.chat.marks, at.before + at.turns];
+      chats.set(String(r.id), (at = { chat: r, rows: [], first, before, turns: 0 }));
+    } else if (kind === "memory") memories.push(r);
+    else if (kind === "withheld" || kind === "file") shared.push(row);
+    else if (!at) throw refusal("DAMAGED", "the chat's package has no chat in it");
+    else {
+      at.rows.push(row);
+      if (kind === "turn") at.turns++;
+    }
   }
-  return id;
+  if (!at) throw refusal("DAMAGED", "the chat's package has no chat in it");
+  if (at.first + at.chat.marks > given) db.prepare("INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('compactionIdGiven', ?)").run(JSON.stringify(at.first + at.chat.marks));
+  const turnIn = (/** @type {any} */ chain, /** @type {any} */ place) => {
+    const c = chats.get(chain);
+    return c && Number.isSafeInteger(place) && place > 0 && place <= c.turns ? c.before + place : null;
+  };
+  const refs = new Map([...chats].map(([id, c]) => [id, c.rows.flatMap(([kind, r]) => (kind === "ref" ? [r] : []))]));
+  const { at: memory, moved, stale } = writeMemories(db, memories, refs, { projects, turn: turnIn, paths, now: Date.now(), whole });
+  for (const [id, c] of chats) {
+    // Said to the chats here, once, and to each that came (brain.js `chatArrived`).
+    const told = { ...(moved.length && c === chats.values().next().value && { moved }), ...(stale.length && { stale }) };
+    writeChat(id, c, Object.keys(told).length ? { ...added, arrived: { ...added.arrived, ...told } } : added);
+  }
+  for (const [kind, r] of shared) if (kind === "withheld") insert("withheld", r, "OR IGNORE");
+
+  /** @param {string} id @param {{ chat: any, rows: any[], first: number }} c @param {Record<string, any>} added */
+  function writeChat(id, { chat, rows, first }, added) {
+    const { state, settings, meta, marks: _marks, since, project: of, ...chain } = chat;
+    const project = projects[of];
+    const compaction = (/** @type {number} */ place) => first + place;
+    const turn = (/** @type {any} */ place) => turnIn(id, place);
+    const numbers = { compaction, turn, memory };
+    const memoryId = (/** @type {unknown} */ ref) => (/^i[1-9]\d*$/.test(String(ref)) ? ((n) => (n == null ? null : `i${n}`))(memory(Number(String(ref).slice(1)))) : ref);
+    let turns = 0;
+
+    // One of an outside session's (`cc:…`) that was taken in here too, as another chat, is known by its own id alone.
+    const taken = chain.key != null && !!db.prepare("SELECT 1 FROM chains WHERE key = ?").get(chain.key);
+    insert("chains", {
+      ...chain, ...(taken && { key: `n:${id}` }), project_id: project, state_json: written(state), settings_json: written(cryptLayer(settings, secretKey, "seal")),
+      meta_json: JSON.stringify({ ...metaFolders(metaRows(meta, numbers), paths), ...(since != null && { bySince: since }), ...added }),
+    });
+    for (const [kind, r] of rows) {
+      if (kind === "ref") continue;
+      else if (kind === "bulk") insert("chain_bulk", { chain_id: id, key: r.key, value: JSON.stringify(bulkFolders(r.key, bulkRows(r.key, r.value, numbers), paths)) });
+      else if (kind === "turn") {
+        const { requests, work, meta: m, ...rest } = r;
+        insert("turns", { id: turn(++turns), chain_id: id, ...rest, request_ids_json: written(requests), work_json: written(work), meta_json: written(turnFolders(turnRows(m, numbers), paths)) });
+      } else if (kind === "compaction") {
+        const { place, detail, ...rest } = r;
+        insert("compactions", { id: compaction(place), chain_id: id, ...rest, detail_json: written(detail) });
+      } else if (kind === "block") insert("blocks", { chain_id: id, ...r });
+      else if (kind === "words") insert("local_texts", { chain_id: id, ...r });
+      else if (kind === "prefix") {
+        insert("loop_prefixes", { hash: r.hash, body: sealText(r.body, key) }, "OR IGNORE");
+        insert("loop_pins", { chain_id: id, hash: r.hash });
+      } else if (kind === "prompt") insert("last_prompts", { chain_id: id, window: r.window, fingerprint: sealText(JSON.stringify(promptRows(r.prompt, numbers)), key) });
+      else if (kind === "span") insert("learning_spans", { chain_id: id, through_n: r.through_n, learned_n: r.learned_n, project_id: r.own ? project : null, cwd: r.cwd && paths(r.cwd), model: r.model });
+      else if (kind === "letter") insert("letters", { id: r.id, from_chain: r.from, to_chain: r.to, at: r.at, words: r.words == null ? null : sealText(r.words, key), chars: r.chars }, "OR IGNORE");
+      else if (kind === "link") insert("links", r, "OR IGNORE");
+      else if (kind === "shown") {
+        const { turn: place, ids, ids_json, ...rest } = r;
+        const listed = read(ids_json);
+        const shown = insert("injections", { chain_id: id, turn_id: turn(place), ...rest, ids_json: Array.isArray(listed) ? JSON.stringify(listed.flatMap((x) => memoryId(x) ?? [])) : ids_json });
+        for (const [ref, used] of ids) {
+          const memory_id = memoryId(ref);
+          if (memory_id != null) insert("injection_ids", { injection_id: shown, memory_id, used }, "OR IGNORE");
+        }
+      } else if (kind === "outcome") {
+        const { turn: place, ...rest } = r;
+        insert("outcomes", { chain_id: id, turn_id: turn(place), ...rest });
+      } else if (kind === "round") {
+        const { turn: place, window, ...rest } = r;
+        insert("round_changes", { chain_id: id, turn_id: turn(place), ...rest, place: paths(rest.place) });
+        if (window) insert("round_windows", { turn_id: turn(place), seq: rest.seq, since: window[0], solo: window[1] });
+      } else throw refusal("FORMAT", `the chat's package holds something this Filament does not know (${kind}): update both machines, then try again`);
+    }
+  }
 }
 
 /**
- * A staged chat put into the machine's own archive, which goes on being used: its messages a slice at a time, then
- * everything else in one transaction. One there already as this same move put it is left as it is.
+ * Staged chats put into the machine's own archive, which goes on being used: their messages a slice at a time, then
+ * everything else in one transaction. Those there already as this same move put them are left as they are.
  * @param {Db} db  the machine's archive, on a connection of the caller's own @param {string} staged  the staged archive's file
  * @param {Db} chat  the same, opened to read @param {Keys} keys
- * @param {{ id: string, project: string, paths?: (path: string) => string, meta?: Record<string, any>, there?: (meta: any) => boolean,
- *   rest?: (ms: number) => void }} o  `there`: whether a chat of this id was put here by this move; `rest` is told how long
- *   each write held the archive, and throws where the work is to stop
- * @returns {boolean}  whether it was put there now
+ * @param {{ ids: string[], projects: string[], paths?: (path: string) => string, meta?: Record<string, any>, there?: (meta: any) => boolean,
+ *   rest?: (ms: number) => void }} o  `projects`: what each of the package's is here; `there`: whether a chat of one's id
+ *   was put here by this move; `rest` is told how long each write held the archive, and throws where the work is to stop
+ * @returns {boolean}  whether they were put there now
  */
-export function settleChat(db, staged, chat, keys, { id, project, paths, meta, there = () => false, rest = () => {} }) {
+export function settleChats(db, staged, chat, keys, { ids, projects, paths, meta, there = () => false, rest = () => {} }) {
+  const one = db.prepare("SELECT meta_json FROM chains WHERE id = ?");
+  // Its first is there where this move put them there: a thread of it the person deleted since is not put back.
   const had = () => {
-    const r = /** @type {any} */ (db.prepare("SELECT meta_json FROM chains WHERE id = ?").get(id));
-    if (!r) return false;
-    if (there(read(r.meta_json))) return true;
+    const here = ids.map((id) => one.get(id)).filter((r) => r != null);
+    if (!here.length) return false;
+    if (here.every((r) => there(read(r.meta_json)))) return true;
     throw refusal("THERE", "this machine has a chat of that id already");
   };
   if (had()) return false;
@@ -577,8 +672,9 @@ export function settleChat(db, staged, chat, keys, { id, project, paths, meta, t
   } finally {
     db.exec("DETACH staged");
   }
-  const { rows, memories } = rowsOf(chat, id, keys);
-  rows.push(...memories().rows);
+  const { chats, memories } = chatsOf(chat, ids, keys);
+  const its = memories();
+  const rows = [...chats.flatMap((c, i) => [...c.rows, ...its.refs[i]]), ...its.memories];
   for (const r of chat.prepare("SELECT anchor, entry, created_at FROM withheld ORDER BY anchor").all()) rows.push(["withheld", { ...r }]);
   // On the disk as it is committed, the messages before it with it: the source gives the chat up on this word.
   db.exec("PRAGMA synchronous=FULL");
@@ -588,7 +684,7 @@ export function settleChat(db, staged, chat, keys, { id, project, paths, meta, t
       db.exec("ROLLBACK");
       return false;
     }
-    writeRows(db, rows, keys, { project, paths, meta });
+    writeRows(db, rows, keys, { projects, paths, meta });
     db.exec("COMMIT");
   } catch (e) {
     try {
@@ -610,11 +706,11 @@ const versionsIn = (dir) => {
 };
 
 /**
- * A staged chat's files put in this machine's stores: one there already stays, and an artifact there goes on from the
- * chat's own where that is the same one with more versions. Cut short, it is done again.
+ * Staged chats' files put in this machine's stores: one there already stays, and an artifact there goes on from the
+ * chats' own where that is the same one with more versions. Cut short, it is done again.
  * @param {string} staged @param {Store[]} stores @param {(path: string) => string} paths  where a folder of the chat's stands here
  * @returns {string[]}  the artifacts that stayed as they are here, though the
- *   chat's own went another way: another of that name, or the same one changed on both machines
+ *   chats' own went another way: another of that name, or the same one changed on both machines
  */
 export function settleFiles(staged, stores, paths) {
   /** @type {Map<string, boolean>} */
@@ -624,9 +720,9 @@ export function settleFiles(staged, stores, paths) {
   // An artifact's record last: what it names is there by then.
   const files = filesOf(STORES.map((name) => ({ name, dir: join(staged, name) }))).sort((a, b) => Number(a.path.endsWith("/artifact.json")) - Number(b.path.endsWith("/artifact.json")));
   for (const f of files) {
-    const store = stores.find((s) => s.name === f.store);
+    const store = stores.find((s) => s.name === f.store && (!s.under || f.path.startsWith(`${s.under}/`)));
     if (!store) continue;
-    const to = join(store.dir, ...f.path.split("/"));
+    const to = join(store.dir, ...f.path.slice(store.under ? store.under.length + 1 : 0).split("/"));
     if (f.store === "artifacts") {
       const name = f.path.split("/")[0];
       if (!newer.has(name)) {

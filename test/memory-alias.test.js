@@ -15,9 +15,9 @@ const packages = (/** @type {any} */ w) =>
 /** A chat moved from one world to another's archive, into the project `project` there. @param {any} from @param {any} to @param {string} id @param {string} project */
 async function move(from, to, id, project, transfer = "t1") {
   const seal = randomBytes(32), pack = join(to.dir, `pack-${transfer}`), at = join(to.dir, `staged-${transfer}`);
-  const packed = await packages(from).pack(id, { out: pack, seal });
+  const packed = await packages(from).pack([id], { out: pack, seal });
   await packages(to).stage({ from: pack, seal, at });
-  await packages(to).settle({ at, id, transfer, project, homes: [] });
+  await packages(to).settle({ at, ids: [id], transfer, projects: [project], homes: [] });
   return packed;
 }
 const RULE = "Always run the cerulean smoke test before shipping.";

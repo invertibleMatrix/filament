@@ -1059,7 +1059,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * chats' own marks untouched, and a message of theirs in one taken as in any chat, bringing no project back. Or its
    * newest turn died with its machine again and again (resume-cut.js `DIES_AGAIN`): a wake would send the same work on.
    * Or it came from another machine: to move a chat is not to send a message in it, so it rests with all it is owed until
-   * a turn begins in it, or in a chat that came with it (`arrived.rest`, archive.js `arrivedGoOn`). The one rule the wake's gate, the goal round's and the resume's (`turn`), the idle check-in (`idleHeld`), the start's
+   * a turn begins in it, or in a chat that came with it (`arrived.rest`, archive.js `beginTurn`). The one rule the wake's gate, the goal round's and the resume's (`turn`), the idle check-in (`idleHeld`), the start's
    * sweep (server.js `liveSkip`) and its plan of the cut turns (resume-cut.js `resumePlan`) all ask. What the chat is
    * owed stays owed, and rides its next turn. The day's cutoff and Go on after a restart are none of it: they weigh
    * what a restart gives back, at the start alone (server.js `startSkip`).
@@ -1067,10 +1067,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    */
   const notByItself = (chain) => {
     if (chain?.meta?.archived) return ARCHIVED_CHAT;
-    if (chain?.meta?.arrived?.rest) return CAME_HERE;
-    if (chain?.id == null) return null;
-    if (archive().projectArchivedOf(String(chain.id))) return ARCHIVED_PROJECT;
-    return diesAgain(chain) ? DIES_AGAIN : null;
+    if (chain?.id != null) {
+      if (archive().projectArchivedOf(String(chain.id))) return ARCHIVED_PROJECT;
+      if (diesAgain(chain)) return DIES_AGAIN;
+    }
+    return chain?.meta?.arrived?.rest ? CAME_HERE : null;
+  };
+  /** The same, asked of a chat a turn already holds, or of what is still to come in it: its rest ends with that turn, so it holds back neither. @param {any} chain */
+  const putAway = (chain) => {
+    const why = notByItself(chain);
+    return why === CAME_HERE ? null : why;
   };
   /**
    * The pause a decision still waits on, as the transcript says it (HarnessV3-Views V6-12): not while the turn that
@@ -4868,6 +4874,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (watching && roomRefused) throw roomRefused;
     if (watching && !held && !own && pausedNow(chain)) throw refusal(409, "a question waits for the person's answer: the watcher's turn goes once the answer's turn ends", { watch: "asking" });
     if (watching && !held && !own && (stoppedSince(chain) || diesAgain(chain))) throw refusal(409, "the chat was stopped: the watcher's turn goes after the person's next message", { watch: "stopped" });
+    if (watching && chain.meta?.arrived?.rest) throw refusal(409, "the chat came from another machine and rests until the person's next message: the watcher's turn goes after it", { watch: "stopped" });
     // A watcher's guidance to the chat it watches, which is at rest (app/watchers/guidance.js): Filament's block and the
     // reviewer's words, never a message of the person's. It starts where a watcher's wake would, and where it does not
     // its sender keeps it and sends it as the chat lets go. It runs in the chat's own mode: what it asks for is the
@@ -4877,6 +4884,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (guiding && roomRefused) throw roomRefused;
     if (guiding && !held && !own && pausedNow(chain)) throw refusal(409, "a question waits for the person's answer: the watcher's guidance goes once the answer's turn ends", { guide: "asking" });
     if (guiding && !held && !own && (stoppedSince(chain) || diesAgain(chain))) throw refusal(409, "the chat was stopped: the watcher's guidance goes after the person's next message", { guide: "stopped" });
+    if (guiding && chain.meta?.arrived?.rest) throw refusal(409, "the chat came from another machine and rests until the person's next message: the watcher's guidance goes after it", { guide: "came" });
     // A routine's run and a Space ask's run are Filament's first message to a chat it made for each (app/routines.js,
     // which marks the chat `routine`; app/space-asks.js, `ask`): taken only in such a chat, while it has no turn. Never the person's — nor sent again: the page
     // offers no Retry of one (the transcript's `opening`).
@@ -5084,8 +5092,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // …and a chat they archived is in use again (`backFromArchive`). No turn of Filament's own brings one back; nor
     // does their message bring back a project they archived, whose flag is the left bar's to set.
     if (personWrote && chain.meta?.archived) backFromArchive(chain);
-    // …and one that came from another machine goes on here, with those that came with it (`notByItself`).
-    if (chain.meta?.arrived?.rest) archive().arrivedGoOn(chain.meta.arrived.transfer);
     // `cancel` is the turn's own stop (cancelTurn): it reaches the turn from here to the end — while it composes and
     // while it waits for the model's first byte, when no request id exists yet to cancel by.
     const { live, gaveBack } = liveTurnFor(res);
@@ -5544,7 +5550,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           current: () => {
             if (live.cancel.signal.aborted || res.destroyed || res.writableEnded) return false;
             const current = chainOf(chain.id);
-            return !notByItself(current) && !selected?.eligible() && goesTo(current, destination);
+            return !putAway(current) && !selected?.eligible() && goesTo(current, destination);
           },
         };
       }
@@ -7409,7 +7415,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       current: () => {
         if (res.destroyed || res.writableEnded) return false;
         const current = chainOf(chain.id);
-        return !notByItself(current) && !stoppedSince(current) && goesTo(current, destination);
+        return !putAway(current) && !stoppedSince(current) && goesTo(current, destination);
       },
     };
     const q = asked.question;
@@ -11641,7 +11647,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           }
         : null,
     };
-    lazy(facts, "waits", () => !busy && !facts.last?.stopped && !stoppedSince(chain) && !notByItself(chain) && notDone(chain.id));
+    lazy(facts, "waits", () => !busy && !facts.last?.stopped && !stoppedSince(chain) && !putAway(chain) && notDone(chain.id));
     return lazy(facts, "turns", () => a.turnOutline(chain.id).length);
   }
 

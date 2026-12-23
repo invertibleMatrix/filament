@@ -305,12 +305,13 @@ const sleepFor = (ms) =>
  * in the log. `wake` is the waker's: it asks again whether the chat is still
  * owed, and sends it one turn at most — false where nothing that wakes it waits any more (a kept report of a kind the
  * restart dropped, a letter in a chat with no turn yet), which is recorded so, not as woken; and so is a wake that
- * throws, with why. `stop`: Filament stopping, which ends the sweep. → each chat's outcome.
- * @param {{ chats: readonly string[], skip: (chainId: string) => string | null, wake: (chainId: string) => boolean | void, staggerMs?: number,
+ * throws, with why. `stop`: Filament stopping, which ends the sweep. `when`: what woke them, where it is no start —
+ * chats that came from another machine and rest no more. → each chat's outcome.
+ * @param {{ chats: readonly string[], skip: (chainId: string) => string | null, wake: (chainId: string) => boolean | void, when?: string, staggerMs?: number,
  *   sleep?: (ms: number) => Promise<unknown>, stop?: () => boolean, log?: (level: string, msg: string) => void }} o
  * @returns {Promise<{ chainId: string, woke: boolean, why?: string }[]>}
  */
-export async function wakeOwedAtStart({ chats, skip, wake, staggerMs = OWED_STAGGER_MS, sleep = sleepFor, stop = () => false, log = () => {} }) {
+export async function wakeOwedAtStart({ chats, skip, wake, when = "as Filament started", staggerMs = OWED_STAGGER_MS, sleep = sleepFor, stop = () => false, log = () => {} }) {
   /** @type {{ chainId: string, woke: boolean, why?: string }[]} */
   const out = [];
   for (const [i, chainId] of [...new Set(chats)].entries()) {
@@ -324,20 +325,20 @@ export async function wakeOwedAtStart({ chats, skip, wake, staggerMs = OWED_STAG
       why = `what it stands on could not be read (${e?.message || e})`;
     }
     if (why) {
-      log("info", `sessions: ${chainId} was owed a wake as Filament started, and is not woken: ${why}. Its next turn carries what came`);
+      log("info", `sessions: ${chainId} was owed a wake ${when}, and is not woken: ${why}. Its next turn carries what came`);
       out.push({ chainId, woke: false, why });
       continue;
     }
     try {
       if (wake(chainId) === false) {
         const nothing = "nothing that wakes it waits for it any more";
-        log("info", `sessions: ${chainId} was owed a wake as Filament started, and ${nothing}: no turn sent`);
+        log("info", `sessions: ${chainId} was owed a wake ${when}, and ${nothing}: no turn sent`);
         out.push({ chainId, woke: false, why: nothing });
         continue;
       }
     } catch (/** @type {any} */ e) {
       const failed = `its wake could not be sent (${e?.message || e})`;
-      log("warn", `sessions: ${chainId} was owed a wake as Filament started, and ${failed}. Its next turn carries what came`);
+      log("warn", `sessions: ${chainId} was owed a wake ${when}, and ${failed}. Its next turn carries what came`);
       out.push({ chainId, woke: false, why: failed });
       continue;
     }

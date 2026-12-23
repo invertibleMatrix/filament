@@ -30,7 +30,7 @@ const NTH = new Set(["created", "heard", "grounded"]);
 /** @param {any} r @param {readonly string[]} names */
 const only = (r, names) => Object.fromEntries(names.map((n) => [n, r[n] ?? null]));
 /** @param {unknown} text */
-const read = (text) => {
+const readJson = (text) => {
   try {
     return text == null ? null : JSON.parse(String(text));
   } catch {
@@ -39,56 +39,59 @@ const read = (text) => {
 };
 
 /**
- * A chat's memories in a package's form: `memory` rows by their number, then a `ref` for each number the chat has read
- * and what it names, none for one that does not go or is gone. `stay`: how many of those it was shown do not go.
- * @param {Db} db
- * @param {{ id: string, project: string | null, shown: Iterable<number>, shows?: Iterable<number>, names?: Iterable<number>, turn: (id: number) => number | null }} o
+ * The memories of the chats of a package in its form: `memory` rows by their number, and for each chat a `ref` for each
+ * number it has read and what it names, none for one that does not go or is gone. `stay`: how many of those the chats
+ * were shown do not go.
+ * @param {Db} db @param {{ id: string, project: string, shown: Iterable<number>, shows?: Iterable<number>, names?: Iterable<number> }[]} chats
  *   `shown`: the memories it was shown, by their number here; `shows`: those its messages show, by the number it knows
- *   each by; `names`: every number they may name one by; `turn`: a turn of the chat's by its place
- * @returns {{ rows: [string, any][], stay: number }}
+ *   each by; `names`: every number they may name one by
+ * @param {{ projects: string[], turn: (chain: any, id: number) => number | null }} o  `projects`: the chats', in the order
+ *   a memory names its own by; `turn`: a turn of one of the chats by its place
+ * @returns {{ memories: [string, any][], refs: [string, any][][], stay: number }}
  */
-export function memoryRows(db, { id, project, shown, shows = [], names = [], turn }) {
-  /** What each number the chat has read names here. @type {Map<number, number | null>} */
-  const refs = new Map();
-  for (const r of db.prepare("SELECT n, item_id FROM chat_refs WHERE chain_id = ?").all(id)) refs.set(Number(r.n), r.item_id == null ? null : Number(r.item_id));
-  const known = new Set(refs.values());
-  for (const item of shown) if (!known.has(item) && !refs.has(item)) refs.set(item, item);
-  const seen = new Set([...refs.values(), ...shown, ...Array.from(shows, (n) => (refs.has(n) ? refs.get(n) : n))]);
+export function memoryRows(db, chats, { projects, turn }) {
+  const refsOf = db.prepare("SELECT n, item_id FROM chat_refs WHERE chain_id = ?");
   // A number no memory here has had is only a word.
   const most = Number(db.prepare("SELECT MAX(MAX(id), (SELECT IFNULL(MAX(item_id), 0) FROM claim_feed)) AS id FROM items").get()?.id) || 0;
-  for (const n of [...shows, ...names]) if (n <= most && !refs.has(n)) refs.set(n, n);
+  /** @type {Set<any>} */
+  const seen = new Set();
+  /** What each number a chat has read names here, for each. */
+  const read = chats.map(({ id, shown, shows = [], names = [] }) => {
+    /** @type {Map<number, number | null>} */
+    const refs = new Map();
+    for (const r of refsOf.all(id)) refs.set(Number(r.n), r.item_id == null ? null : Number(r.item_id));
+    const known = new Set(refs.values());
+    for (const item of shown) if (!known.has(item) && !refs.has(item)) refs.set(item, item);
+    for (const item of [...refs.values(), ...shown, ...Array.from(shows, (n) => (refs.has(n) ? refs.get(n) : n))]) seen.add(item);
+    for (const n of [...shows, ...names]) if (n <= most && !refs.has(n)) refs.set(n, n);
+    return refs;
+  });
 
   const one = db.prepare("SELECT id, project_id, kind FROM items WHERE id = ?");
   const there = [...seen].map((item) => /** @type {any} */ (item == null ? null : one.get(item))).filter(Boolean);
-  const everywhere = there.filter((it) => it.project_id == null && it.kind !== "permission").map((it) => Number(it.id));
-  // Chats in no folder share no project: of theirs, this one's own and those it was shown.
-  const own = !project || project === NO_PROJECT_ID
-    ? [...there.filter((it) => it.project_id === NO_PROJECT_ID && it.kind !== "permission"), ...db.prepare("SELECT id FROM items WHERE project_id = ? AND chain_id = ? AND kind <> 'permission'").all(NO_PROJECT_ID, id)].map((r) => Number(r.id))
-    : db.prepare("SELECT id FROM items WHERE project_id = ? AND kind <> 'permission'").all(project).map((r) => Number(r.id));
-  const wrote = db.prepare("SELECT id FROM items WHERE project_id IS NULL AND chain_id = ? AND kind <> 'permission'").all(id).map((r) => Number(r.id));
-  const goes = new Set([...own, ...wrote, ...everywhere].sort((a, b) => a - b));
+  // Chats in no folder share no project: of theirs, the package's own and those they were shown.
+  const apart = projects.includes(NO_PROJECT_ID);
+  const taken = there.filter((it) => it.kind !== "permission" && (it.project_id == null || (apart && it.project_id === NO_PROJECT_ID))).map((it) => Number(it.id));
+  const ofProject = db.prepare("SELECT id FROM items WHERE project_id = ? AND kind <> 'permission'");
+  const wrote = db.prepare("SELECT id FROM items WHERE chain_id = ? AND (project_id IS NULL OR project_id = ?) AND kind <> 'permission'");
+  const all = [...projects.flatMap((p) => (p === NO_PROJECT_ID ? [] : ofProject.all(p))), ...chats.flatMap((c) => wrote.all(c.id, apart ? NO_PROJECT_ID : null))].map((r) => Number(r.id));
+  const goes = new Set([...taken, ...all].sort((x, y) => x - y));
 
   const row = db.prepare("SELECT * FROM items WHERE id = ?");
   const events = db.prepare("SELECT * FROM item_events WHERE item_id = ? ORDER BY id");
   const anchors = db.prepare("SELECT * FROM item_anchors WHERE item_id = ? ORDER BY path");
   const triggers = db.prepare("SELECT * FROM item_triggers WHERE item_id = ? ORDER BY tool, shape, args");
   /** @type {[string, any][]} */
-  const rows = [];
-  /** The memories a history's words name that do not go: there each would name another. @param {unknown} words */
-  const named = (words) => {
-    for (const [, d] of String(words ?? "").matchAll(ID_SAID)) if (Number(d) <= most && !goes.has(Number(d)) && !refs.has(Number(d))) refs.set(Number(d), null);
-  };
+  const memories = [];
   for (const n of goes) {
     const it = /** @type {any} */ (row.get(n));
-    named(it.invalid_reason);
-    rows.push(["memory", {
-      n, everywhere: it.project_id == null, chat: it.chain_id, turn: it.chain_id === id && it.turn_id != null ? turn(Number(it.turn_id)) : null, ...only(it, ITEM),
+    memories.push(["memory", {
+      n, of: it.project_id == null ? null : projects.indexOf(it.project_id), chat: it.chain_id, turn: it.turn_id != null ? turn(it.chain_id, Number(it.turn_id)) : null, ...only(it, ITEM),
       by: it.superseded_by != null && goes.has(Number(it.superseded_by)) ? Number(it.superseded_by) : null,
       events: events.all(n).flatMap((e) => {
-        const detail = read(e.detail_json);
-        // A turn is told by its place, which only this chat's own have there.
-        if (detail?.turn != null && !NTH.has(String(e.action))) detail.turn = (detail.chain ?? it.chain_id) === id ? turn(Number(detail.turn)) : null;
-        named(e.reason);
+        const detail = readJson(e.detail_json);
+        // A turn is told by its place, which only the package's chats' own have there.
+        if (detail?.turn != null && !NTH.has(String(e.action))) detail.turn = turn(detail.chain ?? it.chain_id, Number(detail.turn));
         for (const k of OTHER) if (detail?.[k] != null && !goes.has(Number(detail[k]))) return k === "other" ? [] : [{ ...only(e, EVENT), detail: { ...detail, [k]: null } }];
         return [{ ...only(e, EVENT), detail }];
       }),
@@ -96,24 +99,26 @@ export function memoryRows(db, { id, project, shown, shows = [], names = [], tur
       triggers: triggers.all(n).map((t) => only(t, TRIGGER)),
     }]);
   }
-  // One that names nothing is kept as one that does: there it would be read as the memory that has it.
-  for (const [n, item] of [...refs].sort((a, b) => a[0] - b[0])) rows.push(["ref", { n, item: item != null && goes.has(item) ? item : null }]);
-  return { rows, stay: there.filter((it) => !goes.has(Number(it.id))).length };
+  return {
+    memories,
+    // One that names nothing is kept as one that does: there it would be read as the memory that has it.
+    refs: read.map((refs) => [...refs].sort((x, y) => x[0] - y[0]).map(([n, item]) => ["ref", { n, item: item != null && goes.has(item) ? item : null }])),
+    stay: there.filter((it) => !goes.has(Number(it.id))).length,
+  };
 }
 
-/** Whether a package's memories are ones an archive holds: an always-allow is given on the machine it holds on. @param {any[]} rows */
-export function memoriesWhole(rows) {
+/** Whether a package's memories are ones an archive holds: an always-allow is given on the machine it holds on. @param {any[]} rows @param {number} projects  how many it has */
+export function memoriesWhole(rows, projects) {
   const numbers = new Set();
   return rows.every(([kind, r]) => {
     if (kind === "ref") return Number.isSafeInteger(r.n) && r.n > 0;
     if (kind !== "memory") return true;
-    if (!(Number.isSafeInteger(r.n) && r.n > 0 && r.n < APART) || numbers.has(r.n)) return false;
+    if (!(Number.isSafeInteger(r.n) && r.n > 0 && r.n < APART) || numbers.has(r.n) || !(r.of === null || (Number.isSafeInteger(r.of) && r.of >= 0 && r.of < projects))) return false;
     numbers.add(r.n);
     return typeof r.text === "string" && !!r.text && typeof r.kind === "string" && !!r.kind && r.kind !== "permission" &&
       ITEM_STATUSES.includes(r.status) && (r.origin == null || ITEM_ORIGINS.includes(r.origin)) && [r.events, r.anchors, r.triggers].every(Array.isArray);
   });
 }
-
 /** What a memory's history says of it, its own beginning first: what two machines both know is one event. @param {any} e */
 const key = (e) => `${e.at} ${e.action} ${e.by ?? ""}`;
 /** Those of a history that say what the memory is. @param {any[]} events */
@@ -150,15 +155,16 @@ function twins(came, alike, historyOf) {
  * The same written into an archive, within the caller's transaction. → `at`: a memory's number there, by the one it came
  * with, null for one that has not come; `moved`: those that were there and stand otherwise now, by their number there;
  * `stale`: those that came standing and do not stand there.
- * @param {Db} db @param {any[]} rows  a package's
- * @param {{ id: string, project: string, turn: (place: any) => number | null, paths: (path: string, other: null) => string | null, now: number, whole?: boolean }} o
- *   `whole`: the archive is the chat's own (a staged one), which keeps every number as it came and what each names
+ * @param {Db} db @param {any[]} came  a package's memories @param {Map<string, { n: number, item: number | null }[]>} read  what each chat's numbers name, by the chat
+ * @param {{ projects: string[], turn: (chain: any, place: any) => number | null, paths: (path: string, other: null) => string | null, now: number, whole?: boolean }} o
+ *   `projects`: the package's, by what each is there; `whole`: the archive is the package's own (a staged one), which keeps
+ *   every number as it came and what each names
  * @returns {{ at: (n: number) => number | null, moved: number[], stale: number[] }}
  */
-export function writeMemories(db, rows, { id, project, turn, paths, now, whole = false }) {
-  const came = rows.flatMap(([kind, r]) => (kind === "memory" ? [r] : []));
+export function writeMemories(db, came, read, { projects, turn, paths, now, whole = false }) {
+  const homeOf = (/** @type {any} */ m) => (m.of === null ? null : projects[m.of]);
   const same = db.prepare("SELECT * FROM items WHERE project_id IS ? AND kind = ? AND text_norm = ? ORDER BY status IN ('dismissed', 'superseded'), id");
-  const alike = (/** @type {any} */ m) => same.all(m.everywhere ? null : project, m.kind, normItem(m.text));
+  const alike = (/** @type {any} */ m) => same.all(homeOf(m), m.kind, normItem(m.text));
   const history = db.prepare("SELECT * FROM item_events WHERE item_id = ? ORDER BY id");
   const taken = db.prepare("SELECT 1 FROM items WHERE id = ?");
   /** Those there already, each as it stands there. @type {Map<any, any>} */
@@ -213,9 +219,8 @@ export function writeMemories(db, rows, { id, project, turn, paths, now, whole =
     }
   }
 
-  const refs = new Map(rows.flatMap(([kind, r]) => (kind === "ref" ? [[r.n, r.item]] : [])));
-  /** Words of a memory's history, the memories in them by their number there; `i0` for one that has not come. @param {string | null} text */
-  const told = (text) => (whole || text == null ? text : text.replace(ID_SAID, (w, d) => (numbers.has(Number(d)) ? `i${to(d)}` : refs.has(Number(d)) ? "i0" : w)));
+  /** Words of a memory's history, the memories in them by their number there; `i0` for one that has not come, where its number is another's. @param {string | null} text */
+  const told = (text) => (whole || text == null ? text : text.replace(ID_SAID, (w, d) => (numbers.has(Number(d)) ? `i${to(d)}` : taken.get(Number(d)) ? "i0" : w)));
   const insert = (/** @type {string} */ table, /** @type {readonly string[]} */ names, or = "") =>
     db.prepare(`INSERT ${or} INTO ${table} (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`);
   const item = insert("items", ["id", "project_id", "chain_id", "turn_id", "superseded_by", "text_norm", ...ITEM]);
@@ -226,7 +231,7 @@ export function writeMemories(db, rows, { id, project, turn, paths, now, whole =
   /** What is known of a memory, added to it. @param {number} n @param {any} m @param {any[]} events */
   const known = (n, m, events) => {
     for (const e of events) {
-      const detail = e.detail && { ...e.detail, ...(!whole && { event: undefined }), ...(e.detail.turn != null && !NTH.has(e.action) && { turn: turn(e.detail.turn) }), ...Object.fromEntries(OTHER.filter((k) => e.detail[k] != null).map((k) => [k, to(e.detail[k])])) };
+      const detail = e.detail && { ...e.detail, ...(!whole && { event: undefined }), ...(e.detail.turn != null && !NTH.has(e.action) && { turn: turn(e.detail.chain ?? m.chat, e.detail.turn) }), ...Object.fromEntries(OTHER.filter((k) => e.detail[k] != null).map((k) => [k, to(e.detail[k])])) };
       event.run(n, ...EVENT.map((k) => (k === "reason" ? told(e[k]) : e[k])), detail ? JSON.stringify(detail) : null);
     }
     for (const a of m.anchors) {
@@ -244,7 +249,7 @@ export function writeMemories(db, rows, { id, project, turn, paths, now, whole =
   for (const m of came) {
     if (joined.has(m)) continue;
     const n = /** @type {number} */ (to(m.n));
-    item.run(n, m.everywhere ? null : project, m.chat, turn(m.turn), to(m.by), normItem(m.text), ...values(m));
+    item.run(n, homeOf(m), m.chat, turn(m.chat, m.turn), to(m.by), normItem(m.text), ...values(m));
     known(n, m, m.events);
     if (whole) continue;
     fed.run(now, "created", null, n);
@@ -274,7 +279,7 @@ export function writeMemories(db, rows, { id, project, turn, paths, now, whole =
     moved.push(n);
   }
   const ref = insert("chat_refs", ["chain_id", "n", "item_id"], "OR REPLACE");
-  for (const [n, of] of refs) if (whole || to(of) !== n) ref.run(id, n, to(of));
+  for (const [id, refs] of read) for (const r of refs) if (whole || to(r.item) !== r.n) ref.run(id, r.n, to(r.item));
   return { at: whole ? (n) => n : to, moved, stale };
 }
 
@@ -290,7 +295,7 @@ function inTime(db, events) {
   const names = Object.keys(events[0]);
   const put = db.prepare(`INSERT INTO item_events (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`);
   for (const e of sorted) {
-    const detail = read(e.detail_json);
+    const detail = readJson(e.detail_json);
     const row = { ...e, id: now.get(e.id), ...(now.has(detail?.event) && { detail_json: JSON.stringify({ ...detail, event: now.get(detail.event) }) }) };
     put.run(...names.map((k) => row[k]));
   }

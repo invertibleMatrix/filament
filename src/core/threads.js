@@ -52,6 +52,28 @@ export function threadHeight(startedOf, id, passed = new Set([id])) {
   return most;
 }
 
+/** Where a chat is that one which moved was tied to and did not take along (archive.js `stayedThere`). @param {string} id @param {{ title: string, on: string }} stayed */
+export const stayedWords = (id, { title, on }) => `the chat ${title ? `“${title}” (${id})` : id} is on ${on || "another machine"}, where this chat was before it went on here`;
+
+/**
+ * A chat and every thread under it, archived ones too, in the order the left bar's tree has them under each: the chat,
+ * then each thread the oldest first, its own threads after it. What goes together where the chat goes on on another
+ * machine: threads never go alone. @param {(id: string) => readonly string[]} startedOf  a chat's threads, the newest first
+ * @param {string} id @returns {string[]}
+ */
+export function threadFamily(startedOf, id) {
+  const family = new Set([id]);
+  const under = (/** @type {string} */ at) => {
+    for (const t of [...startedOf(at)].reverse()) {
+      if (family.has(t)) continue;
+      family.add(t);
+      under(t);
+    }
+  };
+  under(id);
+  return [...family];
+}
+
 /**
  * What ties a chat to other work, in words, so no thread link may take it or go to it: a team's, one Filament keeps but
  * does not run (an import's, a client's through the proxy), another machine's agents', a thread that runs on another

@@ -12,6 +12,7 @@ chat ask: as it is
 chat askedAtStop: as it is
 chat autoNamed: as it is
 chat autoTitle: as it is
+chat away: as it is
 chat beside: as it is
 chat briefingChanges: stays
 chat briefingCursor: stays

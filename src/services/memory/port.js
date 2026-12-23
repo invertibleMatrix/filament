@@ -149,6 +149,8 @@ export function memoryHandle(service, { role, project = null, chain = null, turn
       const r = brain().grep(id, { ...o, others: id !== chain && id !== here });
       return typeof r?.then === "function" ? r.then((/** @type {any} */ found) => retold(id, found)) : retold(id, r);
     },
+    /** The session's word of a chat it left on the machine it came from (archive.js `stayedThere`), or null. @param {string} id @returns {{ title: string, on: string } | null} */
+    stayedThere: (id) => (here || chain ? (service.archive?.stayedThere(String(here || chain), String(id)) ?? null) : null),
     /** How many tokens of past sessions one request may load in all. */
     loadCeiling: () => Number(brain().getConfig?.()?.autopilot?.loadBudgetTokens) || 30000,
     /** How long a turn waits on memory (the brain's `waitMs`), a memory tool's call included; null while memory is closed. */

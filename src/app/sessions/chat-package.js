@@ -1,7 +1,7 @@
 // @ts-check
-// A chat's package on the server's side (Continue on another machine): which stores hold a chat's files, and the thread
-// that packs, stages or settles it (services/memory/chat-hand.js), so the server answers meanwhile. What a chat's rows
-// are, and what of them stays behind, is services/memory/chat-pack.js's to say.
+// A chat's package on the server's side (Continue on another machine), its threads in it: which stores hold the chats'
+// files, and the thread that packs, stages or settles it (services/memory/chat-hand.js), so the server answers meanwhile.
+// What the chats' rows are, and what of them stays behind, is services/memory/chat-pack.js's to say.
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
@@ -15,19 +15,22 @@ const HAND = new URL("../../services/memory/chat-hand.js", import.meta.url);
  * @param {{ archive: () => import("../../services/memory/archive.js").Archive, results: import("../result-store.js").ResultStore | null,
  *   notes: import("../../services/task-notes.js").TaskNotes | null, artifacts: import("../../services/artifacts.js").ArtifactStore | null,
  *   flows?: import("../../services/flow-store.js").FlowStore | null,
- *   arrived?: (id: string) => void }} o  `arrived`: told of a chat that is here, asked again too (chat-arrival.js)
+ *   machine?: () => string, arrived?: (id: string) => void }} o  `machine`: this one's name, where the chats' other
+ *   correspondents stay; `arrived`: told of each chat that is here, asked again too (chat-arrival.js)
  */
-export function createChatPackages({ archive, results, notes, artifacts, flows = null, arrived = () => {} }) {
-  /** The folders a chat's files are in, on this machine. @param {string} id @param {string[]} [made]  its artifacts, by name; the whole store without @returns {Store[]} */
-  const storesOf = (id, made) => {
-    const kept = notes?.folder(id);
-    return [
-      ...(results ? [{ name: "results", dir: results.folder(`chain:${id}`) }] : []),
-      ...(kept ? [{ name: "notes", dir: kept }] : []),
-      ...(flows?.dir ? [{ name: "flows", dir: flows.dir, file: flowsFile(id) }] : []),
-      ...(!artifacts ? [] : made ? made.map((name) => ({ name: "artifacts", dir: join(artifacts.dir, name), under: name })) : [{ name: "artifacts", dir: artifacts.dir }]),
-    ];
-  };
+export function createChatPackages({ archive, results, notes, artifacts, flows = null, machine = () => "", arrived = () => {} }) {
+  /** The folders the chats' files are in, on this machine. @param {readonly string[]} ids @param {string[]} [made]  their artifacts, by name; the whole store without @returns {Store[]} */
+  const storesOf = (ids, made) => [
+    ...ids.flatMap((id) => {
+      const kept = notes?.folder(id);
+      return [
+        ...(results ? [{ name: "results", dir: results.folder(`chain:${id}`), under: id }] : []),
+        ...(kept ? [{ name: "notes", dir: kept, under: id }] : []),
+        ...(flows?.dir ? [{ name: "flows", dir: flows.dir, file: flowsFile(id) }] : []),
+      ];
+    }),
+    ...(!artifacts ? [] : made ? made.map((name) => ({ name: "artifacts", dir: join(artifacts.dir, name), under: name })) : [{ name: "artifacts", dir: artifacts.dir }]),
+  ];
 
   /**
    * One piece of the thread's work, answered as it is done; a signal ends it between two writes.
@@ -59,40 +62,45 @@ export function createChatPackages({ archive, results, notes, artifacts, flows =
 
   return {
     /**
-     * A chat packed into the folder `out`, sealed with `seal` (32 bytes, the transfer's own). Packed again there, only
-     * what changed is written. @param {string} id @param {{ out: string, seal: Buffer, signal?: AbortSignal }} o @returns {Promise<Packed>}
+     * A chat and its threads (`ids`, the chat first: core/threads.js `threadFamily`) packed into the folder `out`, sealed
+     * with `seal` (32 bytes, the transfer's own). Packed again there, only what changed is written.
+     * @param {readonly string[]} ids @param {{ out: string, seal: Buffer, signal?: AbortSignal }} o @returns {Promise<Packed>}
      */
-    pack: (id, { out, seal, signal }) => hand("pack", { id, out, seal, stores: storesOf(id, artifacts?.ofChat(id) ?? []) }, signal),
+    pack: (ids, { out, seal, signal }) =>
+      hand("pack", { ids, out, seal, machine: machine(), stores: storesOf(ids, [...new Set(ids.flatMap((id) => artifacts?.ofChat(id) ?? []))]) }, signal),
 
     /**
-     * A package taken into an archive of its own in the folder `at`, which is made anew, and proven to read as the chat
-     * that was packed. This machine's archive is not written. @param {{ from: string, seal: Buffer, at: string, signal?: AbortSignal }} o @returns {Promise<Packed>}
+     * A package taken into an archive of its own in the folder `at`, which is made anew, and proven to read as the chats
+     * that were packed. This machine's archive is not written. @param {{ from: string, seal: Buffer, at: string, signal?: AbortSignal }} o @returns {Promise<Packed>}
      */
     stage: ({ from, seal, at, signal }) => hand("stage", { from, seal, at }, signal),
 
     /**
-     * A staged chat put in this machine's archive and its files in their stores, by the transfer that brought it: asked
-     * again, it goes on from where it was, and is done once. → whether it was put there now, and the artifacts of the
-     * chat's that this machine has otherwise, each left as it is here.
-     * @param {{ at: string, id: string, transfer: string, project: string, homes: import("../../core/chat-rows.js").Home[], signal?: AbortSignal }} o
-     *   `project`: the one it is in here; `homes`: each folder it worked in, and where that stands here
+     * The staged chats put in this machine's archive and their files in their stores, by the transfer that brought them:
+     * asked again, it goes on from where it was, and is done once. → whether they were put there now, and the artifacts
+     * of theirs that this machine has otherwise, each left as it is here.
+     * @param {{ at: string, ids: readonly string[], transfer: string, projects: string[], homes: import("../../core/chat-rows.js").Home[], signal?: AbortSignal }} o
+     *   `ids`: the package's chats, and `projects`, what each of its projects is here, both in its order; `homes`: each
+     *   folder the chats worked in, and where that stands here
      */
-    async settle({ at, id, transfer, project, homes, signal }) {
+    async settle({ at, ids, transfer, projects, homes, signal }) {
       const a = archive();
       const came = await readdir(join(at, "files", "artifacts")).catch(() => /** @type {string[]} */ ([]));
       /** @type {{ put: boolean, apart: string[] }} */
       let done;
       try {
-        done = (await hand("settle", { at, id, transfer, project, homes, stores: storesOf(id), chars: a.index ? a.caps.inputChars : 0 }, signal));
+        done = (await hand("settle", { at, ids, transfer, projects, homes, stores: storesOf(ids), chars: a.index ? a.caps.inputChars : 0 }, signal));
       } finally {
         // Cut short, it may have written some of it: what each knew before is read again however it ended.
-        a.chainArrived(id);
-        results?.reread(`chain:${id}`);
-        notes?.reread(id);
-        flows?.reread(id);
+        for (const id of ids) {
+          a.chainArrived(id);
+          results?.reread(`chain:${id}`);
+          notes?.reread(id);
+          flows?.reread(id);
+        }
         for (const name of came) artifacts?.reread(name);
       }
-      arrived(id);
+      for (const id of ids) arrived(id);
       return done;
     },
   };

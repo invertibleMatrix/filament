@@ -1,8 +1,9 @@
 // @ts-check
 // A chat that came from another machine, taken up on this one (Continue on another machine): as a start takes up the
 // chats that were here (server.js `openMemory`), what this one is owed is given back to it — what waits untold for its
-// agent, its come-back and its idle check-in armed at their times, a driving goal's round, a first reply it owes — and
-// a card that would have answered itself waits for the person. None of it wakes the chat: it rests until a turn begins
+// agent, its come-back and its idle check-in armed at their times, a driving goal's round, a first reply it owes —,
+// and its task graph and workflows are settled as a restart settles them: what no agent works on any more says so, and a
+// card that would have answered itself waits for the person. None of it wakes the chat: it rests until a turn begins
 // in it here, or in one that came with it (sessions/service.js `notByItself`), and that turn carries what came.
 import { restoreOwed } from "./owed-wakes.js";
 
@@ -14,13 +15,13 @@ const ON_ITS_WAY = "this chat was on its way to another machine";
  * again: one that rests no more was taken up already. Each part is taken up by itself; one that fails is logged, and the
  * next start takes it up.
  * @param {{ archive: () => import("../../services/memory/archive.js").Archive, memory: { chatArrived: (chainId: string) => void },
- *   kept: (chainId: string) => import("./owed-wakes.js").KeptOwed[], graphs: { arrived: (chainId: string) => void },
+ *   kept: (chainId: string) => import("./owed-wakes.js").KeptOwed[], graphs: { reconcile: (only: string) => unknown }, flows: () => { reconcile: (only: string) => unknown },
  *   threads: () => { reconcile: (only: string) => unknown } | null,
  *   keepComeBack: (chainId: string, c: import("./owed-wakes.js").KeptComeBack, why: string) => "armed" | "due" | null,
  *   give: Omit<Parameters<typeof restoreOwed>[1], "keepComeBack">, log?: (level: string, msg: string) => void }} o
  *   `kept`: what a chat's meta says it is owed; `give`: what gives each part back
  */
-export function createChatArrival({ archive, memory, kept, graphs, threads, keepComeBack, give, log = () => {} }) {
+export function createChatArrival({ archive, memory, kept, graphs, flows, threads, keepComeBack, give, log = () => {} }) {
   return (/** @type {string} */ chainId) => {
     /** @param {string} what @param {() => unknown} take */
     const part = (what, take) => {
@@ -33,7 +34,8 @@ export function createChatArrival({ archive, memory, kept, graphs, threads, keep
     part("its memories", () => memory.chatArrived(chainId));
     if (!archive().metaOf(chainId, ["arrived"])?.arrived?.rest) return;
     part("what it is owed", () => restoreOwed(kept(chainId), { ...give, keepComeBack: (id, c) => keepComeBack(id, c, ON_ITS_WAY), log }));
-    part("its task graph", () => graphs.arrived(chainId));
+    part("its task graph", () => graphs.reconcile(chainId));
+    part("its workflows", () => flows().reconcile(chainId));
     part("the reply it owes", () => threads()?.reconcile(chainId));
   };
 }

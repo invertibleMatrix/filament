@@ -295,6 +295,8 @@ export class MemoryService {
   onSessionsDeleted = null;
   /** @type {((chains: string[] | null) => void) | null} */
   onListMoved = null;
+  /** Told of the chats that came from another machine and rest no more, a turn having begun in one that came with them. @type {((chains: string[]) => void) | null} */
+  onArrivedGoOn = null;
   /** @type {((done: { id: string, lead: string }) => void) | null} */
   onThreadDetached = null;
   /** @type {((chainId: string, turn: number | null, failed: boolean) => void) | null} */
@@ -846,6 +848,7 @@ export class MemoryService {
     // The claims feed (M7-D32): told before anything below writes, so no change goes unheard. The archive is rebuilt on
     // every open; the service, stable, relays it.
     archive.onClaimChange = () => this.#claimsChanged();
+    archive.onArrivedGoOn = (others) => this.onArrivedGoOn?.(others);
     // The Space above a project, relayed the same way: the archive is what every settings resolution is handed.
     archive.spaceOf = (id) => this.spaceOf(id);
     archive.skillAliases = () => this.skillAliases();

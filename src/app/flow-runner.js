@@ -1908,12 +1908,15 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
      * As Filament starts (FL-D19): a flow that ran when it stopped says "Stopped by a restart" — each box at work then
      * says so too — and goes on only on the person's Go on. One that waited at a gate, or for the person's review
      * alone, still waits. One its main agent drove In place (OA4 case 7) is told it, with the turn that goes on by itself:
-     * the boxes cut are the agent's to retry or skip.
+     * the boxes cut are the agent's to retry or skip. `only`: a chat that came from another machine, whose flows are read
+     * and settled the same.
+     * @param {string} [only]
      */
-    reconcile() {
+    reconcile(only) {
       let n = 0;
-      for (const chainId of store.chats())
+      for (const chainId of only ? [only] : store.chats())
         for (const flow of store.list(chainId)) {
+          keepAtWork(flow);
           if (flow.drives && flow.state === "cut") told.set(flow.id, newsMark(flow));
           if (flow.state !== "running" && flow.state !== "holds") continue;
           /** @type {string[]} */

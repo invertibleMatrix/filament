@@ -33,7 +33,7 @@ import { CHAT_LINK, chatTagWords, codeBlanked } from "../services/agent-cards.js
 import { visitorOf } from "../services/embed.js";
 import { SUBJECT_CHARS, chatNamed } from "./agent/envelopes.js";
 import { fencedThere, wordsThere } from "./agent/remote-agents.js";
-import { leadKeyOf } from "../core/threads.js";
+import { leadKeyOf, stayedWords } from "../core/threads.js";
 import { inNotice, unnoticed } from "../core/notices.js";
 
 /** The longest letter, in characters. */
@@ -192,6 +192,11 @@ export function createLetters(deps) {
   const chainOf = (id) => {
     const c = deps.archive()?.getChain?.(id);
     return c ? { title: nameOf(c), kept: c.kind === "team" } : null;
+  };
+  /** Where a chat no longer here is, for one that came from the machine it stayed on, or null. @param {string} from @param {string} to */
+  const missing = (from, to) => {
+    const stayed = deps.archive()?.stayedThere?.(from, to);
+    return stayed ? `${stayedWords(to, stayed)}, and no letter goes there` : null;
   };
   /**
    * Why a letter to a chat reaches no agent, or null: a team's own chat of an older Filament is kept to read and runs no
@@ -571,7 +576,7 @@ export function createLetters(deps) {
       return chainOf(to) ? { ok: false, text: `Not sent: ${to} is the id of ${leadThereWords(there)} and of a chat here too, so it names neither. Write your lead with to: "lead".` } : toLeadThere(from, there, input);
     if (to === from) return { ok: false, text: "Not sent: that is this chat." };
     const target = chainOf(to);
-    if (!target) return { ok: false, text: `Not sent: there is no chat ${to}.` };
+    if (!target) return { ok: false, text: `Not sent: ${missing(from, to) ?? `there is no chat ${to}`}.` };
     const kept = keptWords(to, target);
     if (kept) return { ok: false, text: kept };
     const w = lettered(input);
@@ -659,7 +664,7 @@ export function createLetters(deps) {
       return { ok: true, text: `Sent: your reply to letter ${id}, to ${leadThereWords(there)}. ${goesThere(there)}`, sent: { id, to: there.chat, title: there.title, subject, reply: false } };
     }
     const target = chainOf(asked.from);
-    if (!target) return { ok: false, text: `Not sent: the chat that wrote letter ${id} is gone.` };
+    if (!target) return { ok: false, text: `Not sent: ${missing(from, asked.from) ?? `the chat that wrote letter ${id} is gone`}.` };
     const kept = keptWords(asked.from, target);
     if (kept) return { ok: false, text: kept };
     // A letter of a thread on another machine, by its stand-in: the reply waits on it for that machine, by the id there
@@ -764,7 +769,7 @@ export function createLetters(deps) {
     notice(from, { to, subject, text }) {
       if (deps.archive()?.threadsOf?.(from)?.from !== to) return { ok: false, text: `Not sent: ${to} is not the chat whose agent started ${from}.` };
       const target = chainOf(to);
-      if (!target) return { ok: false, text: `Not sent: there is no chat ${to}.` };
+      if (!target) return { ok: false, text: `Not sent: ${missing(from, to) ?? `there is no chat ${to}`}.` };
       const kept = keptWords(to, target);
       if (kept) return { ok: false, text: kept };
       const id = newId();

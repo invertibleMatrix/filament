@@ -2444,11 +2444,13 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
      * Filament starts (G2-9): what a restart cut — a sub-agent's task that ran, was in review, or whose change merged —
      * fails, told with the session's next turn. A card that stood as Filament stopped waits for the person alone, its
      * deadline gone: no turn waits on it now, and nobody may be there to see sub-agents start (the review of 11-14).
-     * @returns {number} how many sessions are told
+     * `only`: a chat that came from another machine, whose graph no sub-agent works on here any more than after a start.
+     * @param {string} [only] @returns {number} how many sessions are told
      */
-    reconcile() {
+    reconcile(only) {
       let n = 0;
       for (const { id: chainId, graph } of archive.openGraphs()) {
+        if (only && chainId !== only) continue;
         const r = restartCut(graph, now());
         const kept = r && keep(chainId, r.graph);
         // Its keep armed the card's clock again: let go of it whichever way it went.
@@ -2459,11 +2461,6 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
         n += 1;
       }
       return n;
-    },
-    /** A chat came here from another machine with its graph: a card that stood waits for the person alone. @param {string} chainId */
-    arrived(chainId) {
-      const g = get(chainId);
-      if (g) letCardWait(chainId, g);
     },
     /**
      * What works for the sessions' graphs outside every turn and sub-agent: the commands of their tasks and checks, the

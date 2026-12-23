@@ -609,6 +609,8 @@ export class Archive {
   #opened = { rounds: 0, at: 0, reachBack: Infinity };
   /** Told after each row the claims feed gets (HarnessV3-Memory M7-D32), inside the writer's transaction: the service relays it, deferred. @type {(() => void) | null} */
   onClaimChange = null;
+  /** Told of the other chats that came from another machine with this one and rest no more, as a turn begins in it (`beginTurn`). @type {((others: string[]) => void) | null} */
+  onArrivedGoOn = null;
   /**
    * The Space of your own that shows a project, or null — the Space whose connectors and plugins its chats get. The
    * Spaces are not the archive's: the service relays the server's answer (session-settings.js `spaceLayerOf`).
@@ -4012,10 +4014,30 @@ export class Archive {
       .all()
       .map((r) => String(r.id));
   }
-  /** The chats a transfer brought here rest no more: a turn began in one of them (sessions/service.js `notByItself`). @param {string} transfer */
-  arrivedGoOn(transfer) {
-    for (const { id } of this.#q(`SELECT id FROM chains WHERE ${jsonAt("meta_json", "arrived.transfer")} = ?`).all(transfer))
-      this.mergeMeta(String(id), { arrived: { ...this.metaOf(String(id), ["arrived"])?.arrived, rest: undefined } });
+  /**
+   * A chat this one was tied to on the machine it came from, which stayed there (services/memory/chat-pack.js `away`):
+   * its name, and that machine's. Null for any other.
+   * @param {string} chainId @param {string} other @returns {{ title: string, on: string } | null}
+   */
+  stayedThere(chainId, other) {
+    const a = this.metaOf(chainId, ["away"])?.away?.[other];
+    return a ? { title: String(a.title || ""), on: String(a.on || "") } : null;
+  }
+  /** The chats a transfer brought here. @param {string} transfer @returns {string[]} */
+  cameWith(transfer) {
+    return this.#q(`SELECT id FROM chains WHERE ${jsonAt("meta_json", "arrived.transfer")} = ?`).all(transfer).map((r) => String(r.id));
+  }
+  /**
+   * A turn begins in a chat that came from another machine and rests since: it rests no more, nor do those that came
+   * with it (sessions/service.js `notByItself`). → those others; null where it did not rest.
+   * @param {string} chainId @returns {string[] | null}
+   */
+  #arrivedGoOn(chainId) {
+    const came = this.metaOf(chainId, ["arrived"])?.arrived;
+    if (!came?.rest) return null;
+    const all = this.cameWith(came.transfer);
+    for (const id of all) this.mergeMeta(id, { arrived: { ...this.metaOf(id, ["arrived"])?.arrived, rest: undefined } });
+    return all.filter((id) => id !== chainId);
   }
   // The chats a move is owed in (sessions/service.js `keepMove`), for the start to go on with.
   /** @returns {string[]} */
@@ -4199,7 +4221,10 @@ export class Archive {
    */
   beginTurn(chainId, { requestId = null, model = null, upstream = null, client = null, window = null, format = null, engine = null, userMessage, command = false, startedAt = null, own = null, running = false, alongside = false, joinsRunning = false, send = null, apart = null, brief = false, by = null, switchFrom = null, personBlocks = null, ahead = null }) {
     if (userMessage === undefined) throw new Error("Archive: beginTurn needs a userMessage");
-    return this.#tx(() => {
+    /** @type {string[] | null} */
+    let others = null;
+    const begun = this.#tx(() => {
+      others = this.#arrivedGoOn(chainId);
       const t = this.now();
       const user = this.putMessage("user", userMessage);
       const text = textOfMessage(userMessage);
@@ -4309,6 +4334,8 @@ export class Archive {
       if (named && apart) this.mergeMeta(chainId, { namedApart: true });
       return { turnId, n, isNew: true };
     });
+    if (others) this.onArrivedGoOn?.(others);
+    return begun;
   }
   // meta.windows upkeep inside a caller's transaction: `{ [window]: { client } }`. A turn of a window the kept list
   // already names with its client writes nothing; otherwise the list is read and written as its one key

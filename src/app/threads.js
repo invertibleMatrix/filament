@@ -395,6 +395,9 @@ export function createThreads(deps) {
   /** @param {string} why */
   const noReply = (why) => `Its first turn ended with no reply${why ? ` (${why})` : ""}. Open the chat to see why.`;
 
+  /** Whether a chat came from another machine and no turn began in it or its kin since (sessions/service.js `notByItself`): what it owes it owes on. @param {string} id */
+  const resting = (id) => !!deps.archive().metaOf(id, ["arrived"])?.arrived?.rest;
+
   /**
    * A turn of a thread that owes its first reply let go of its chat: sent now, read from its newest turn, or why there
    * is none. It waits on while the chat is at work, while a question of its turn waits for the person — its words are
@@ -403,7 +406,7 @@ export function createThreads(deps) {
    */
   const sendOwed = (id) => {
     const o = owed.get(id);
-    if (!o) return;
+    if (!o || resting(id)) return;
     if (o.starting) {
       o.let = true;
       return;
@@ -436,6 +439,7 @@ export function createThreads(deps) {
       return false;
     }
     if (typeof m?.agentDevice !== "string" || m?.agentLead?.owes !== true) return false;
+    if (resting(id)) return true;
     let f;
     try {
       f = deps.sessions.besideFacts(id);
@@ -766,7 +770,7 @@ export function createThreads(deps) {
         if (only && id !== only) continue;
         const theirs = typeof start?.starter === "string" && a.threadsOf(id).from === start.starter;
         if (!(Number(a.newestTurnN(id)) > 0)) {
-          if (a.metaOf(id, ["arrived"])?.arrived?.rest) continue;
+          if (resting(id)) continue;
           const content = Array.isArray(start?.content) && start.content.length ? start.content : null;
           if (start?.answered === true && content && theirs) {
             briefAgain(id, start, content);

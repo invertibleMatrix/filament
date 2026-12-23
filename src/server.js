@@ -3563,6 +3563,32 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     const stop = planStopOf(cfg, inner);
     return stop ? `its account is out of quota: ${stop.words}${stop.freeAt ? ` until ${new Date(stop.freeAt).toTimeString().slice(0, 5)}` : ""}` : null;
   };
+  /** Why the start's hold keeps a chat from its wake, or null: held, with nothing new come for it. @param {string} chainId */
+  const heldWhy = (chainId) => {
+    const held = heldAtStart.get(chainId);
+    return held && !cameSince(chainId, held) ? held.why : null;
+  };
+  /** Chats owed a wake woken one after another, those left alone that no turn of Filament's starts in now. @param {string[]} chats @param {string} [when] */
+  const wakeEachOwed = (chats, when) =>
+    wakeOwedAtStart({ chats, when, skip: (chainId) => liveSkip(chainId) ?? heldWhy(chainId) ?? quotaSkip(chainId), wake: wakeAnyOwed, stop: () => draining, log, staggerMs: Number.isFinite(Number(overrides.owedStaggerMs)) ? Number(overrides.owedStaggerMs) : OWED_STAGGER_MS });
+  /**
+   * Chats that came from another machine rest no more, a turn having begun in one that came with them (archive.js
+   * `beginTurn`): each goes on with what it is owed, as it would where it came from — a first reply it owes, what
+   * watches it, its wake, its goal's round or the one its threads held. That turn's own chat hears what it is owed in it.
+   */
+  memory.onArrivedGoOn = (chains) =>
+    void new Promise((r) => setImmediate(r))
+      .then(async () => {
+        if (draining) return;
+        for (const chainId of chains) {
+          threads?.released(chainId);
+          routines?.released(chainId);
+          guidance?.released(chainId);
+        }
+        await wakeEachOwed(chains.filter((chainId) => wakeOwed(chainId) || sessions.goalOwed(chainId)), "as a chat it came from another machine with went on");
+        for (const chainId of chains) if (!draining && !heldWhy(chainId)) waitsMoved(chainId);
+      })
+      .catch((/** @type {any} */ e) => log("warn", `sessions: chats that came from another machine could not all go on (${e?.message || e}): what each is owed rides its next turn`));
   /**
    * The chats Filament owes a wake as it starts (`wakeSoon`), woken one after another once the cut turns went on —
    * those a stop, the archive or a quota holds back skipped, said in the log (sessions/owed-wakes.js). Every chat the
@@ -3599,12 +3625,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     restoredAtStart.clear();
     tookAtStart.clear();
     if (chats.length) log("info", `sessions: ${chats.length} chat${chats.length === 1 ? " was" : "s were"} owed a wake as Filament started: woken one after another`);
-    /** Why the start's hold keeps a chat from its wake at the sweep, or null: held, with nothing new come for it. @param {string} chainId */
-    const heldWhy = (chainId) => {
-      const held = heldAtStart.get(chainId);
-      return held && !cameSince(chainId, held) ? held.why : null;
-    };
-    return wakeOwedAtStart({ chats, skip: (chainId) => liveSkip(chainId) ?? heldWhy(chainId) ?? quotaSkip(chainId), wake: wakeAnyOwed, stop: () => draining, log, staggerMs: Number.isFinite(Number(overrides.owedStaggerMs)) ? Number(overrides.owedStaggerMs) : OWED_STAGGER_MS })
+    return wakeEachOwed(chats)
       .then((out) => {
         // What each waits on said again and weighed, its held round first (`waitsMoved`: service.js `stretchWeigh`).
         for (const chainId of goalsHeld) if (!draining && !heldWhy(chainId)) waitsMoved(chainId);
@@ -4248,11 +4269,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     notes: taskNotes,
     artifacts: artifactStore,
     flows: flowStore,
+    machine: () => machine.get().name,
     arrived: createChatArrival({
       archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),
       memory,
       kept: (chainId) => owedKeeper.kept(chainId),
       graphs,
+      flows: () => flows,
       threads: () => threads,
       keepComeBack,
       give: givesBack,
