@@ -58,7 +58,7 @@ function led(workers, { parallelize = null, cwd = tmpdir(), workspace = "folder"
       session: () => ({ cwd, model: "coder-1", projectId: "p1" }),
       view: async () => ({ text: "", turns: 0 }),
       brief: async () => null,
-      changes: async (_chain, source) => ({ source, text: "+the new line", files: 1, note: null }),
+      changes: async (_chain, source) => ({ source: /** @type {any} */ (source), text: "+the new line", files: 1, shown: 1, turn: null, note: null }),
       modelProblem: () => null,
       agentOf: () => null,
       mark: (_chain, m) => ({ ...m, afterTurn: 1 }),
