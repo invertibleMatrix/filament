@@ -20,7 +20,7 @@ import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { disposeTokenCalib, initTokenCalib, observeCountedModel } from "../src/services/token-calib.js";
 import { factsLine, shimLineOf } from "../src/ui/harness/lib/labels.js";
 import { pingWords } from "../src/ui/harness/lib/model-rows.js";
-import { askedState, cardFacts, cardState } from "../src/ui/harness/conversation/agent-card.js";
+import { cardFacts, cardState } from "../src/ui/harness/conversation/agent-card.js";
 import { startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { NODE } from "./helpers/runtime.js";
@@ -521,8 +521,6 @@ describe("a sub-agent's report, its card and its launch's answer", () => {
     const listed = cardState({ exchange: 0, model: "cc/claude-fable-5-2[1m]", at: 1_000 }, null, { row, known: true, now: 60_000 });
     assert.equal(listed.other, "answered by Claude Opus 5.5, not Claude Fable 5.2 · 1M");
     assert.equal(cardFacts(listed), "answered by Claude Opus 5.5, not Claude Fable 5.2 · 1M · 15 · 7s");
-    const asked = askedState({ exchange: 0, model: "cc/claude-fable-5-2[1m]", status: "done", report: "FOUND IT", tokens: 15, ms: 7_000 }, { running: false, listed: false, row });
-    assert.equal(cardFacts(asked), "answered by Claude Opus 5.5, not Claude Fable 5.2 · 1M · 15 · 7s");
     const plain = cardState({ exchange: 0, model: "cc/claude-fable-5-2[1m]", at: 1_000 }, null, { row: { ...row, exchanges: [{ ...row.exchanges[0], otherModel: undefined }] }, known: true, now: 60_000 });
     assert.deepEqual([plain.other, cardFacts(plain)], [undefined, "Claude Fable 5.2 · 1M · 15 · 7s"]);
   });

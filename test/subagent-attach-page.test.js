@@ -1,13 +1,12 @@
 // @ts-check
 // What the page says of what the main agent attached to a sub-agent's message (`attach`, the owner's of 11-17): the
-// card of a saved agent the main agent asked, the held card's line and the viewer's message, each
-// "with 2 files and a picture" and the names in its tooltip; nothing where nothing was attached.
+// held card's line and the viewer's message, each "with 2 files and a picture" and the names in its tooltip; nothing
+// where nothing was attached.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { attachedNames, attachedWords } from "../src/ui/harness/lib/agent-cards.js";
 import { alignEvents } from "../src/ui/harness/lib/labels.js";
-import { askedCardRow } from "../src/ui/harness/conversation/agent-card.js";
 import { heldLaunchSub } from "../src/ui/harness/conversation/held-launch.js";
 import { chipActions } from "../src/ui/harness/conversation/tools/layout.js";
 
@@ -41,16 +40,6 @@ test("the start event's attachments reach its sub", () => {
   const s = subOf({ ...START, attached: ATTACHED });
   assert.deepEqual(s.attached, { files: ["notes.md", "src/a.js"], pictures: ["picture 1"] });
   assert.equal(subOf(START).attached, undefined);
-});
-
-test("a saved agent the main agent asked: its card says what went with the question, as it says the person's pictures", () => {
-  const asked = { ...START, agent: "pm", card: { tag: "pm", name: "PM" }, asked: true };
-  const row = /** @type {any} */ (askedCardRow(subOf({ ...asked, attached: ATTACHED }), { running: true }));
-  const pics = row.querySelector(".ask-card-pics");
-  assert.equal(pics.textContent, "with 2 files and a picture");
-  assert.equal(pics.getAttribute("title"), "notes.md, src/a.js, picture 1");
-  const none = /** @type {any} */ (askedCardRow(subOf(asked), { running: true }));
-  assert.deepEqual(none.querySelectorAll(".ask-card-pics").map((/** @type {any} */ e) => e.className), ["ask-card-pics ask-card-handed hidden"], "the handed change's place alone");
 });
 
 test("a held launch's line says what goes with it", () => {

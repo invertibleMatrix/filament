@@ -12,8 +12,8 @@ import { onCodeClick } from "../lib/markdown-actions.js";
 import { tailOpen } from "../lib/stream.js";
 import { paintFences } from "../lib/highlighter.js";
 import { renderDiagrams } from "../lib/diagrams.js";
-import { AT_END_PX, alignEvents, isReceipt, tookStop, chatTagWords, toldWords, switchedWords, alignLate, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
-import { roundRows, askedRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd } from "./tools/render.js";
+import { AT_END_PX, alignEvents, isReceipt, tookStop, chatTagWords, toldWords, switchedWords, alignLate, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, cardsApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
+import { roundRows, apartRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd } from "./tools/render.js";
 import { forgetWaiting } from "../lib/diff-render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
 import { chipActions } from "./tools/layout.js";
@@ -290,8 +290,8 @@ const paintDue = (b) => b.due();
 /** One round's rows: the grouped stubs, then the plan card and the round's notes. The snapshot line and the
  *  files-changed card are NOT per-round: each writing round snapshots, so they would repeat per round (an edit's
  *  pencil chip already carries its own diff and +/-). They are aggregated once per turn in placeCards. `lead`: a
- *  team's lead answered the turn, and the graph's rows say so. A settled turn's rows leave out the saved agents its
- *  main agent asked: their cards stand outside the fold (placeCards). `turnAt`: the turn's chat and number, where
+ *  team's lead answered the turn, and the graph's rows say so. A settled turn's rows leave out the calls whose cards
+ *  stand apart (render.js `apartCall`): they stand outside the fold (placeCards). `turnAt`: the turn's chat and number, where
  *  an edit card asks its call's own change (HarnessV4_Four_Plan E22). `drawn`: the turn's rows drawn last, kept while
  *  what each is drawn from holds (render.js `DrawnRows`) — a call's, and a message the loop read. An agent's thread
  *  draws its rounds with it too (subagent-viewer.js, the transcript audit of 2026-10-23): its asks stay in place
@@ -566,14 +566,14 @@ function reportNote(r, lead) {
   }
   // A report reaching the main agent is an arrival, drawn as one — the green check of the arrival rows — not the faint
   // line of a hook or a snapshot note (the owner "did not see a chip"; the UI/UX review, 2026-09-30). While Filament
-  // holds the agent it is said by its card's name (HarnessV4_Tasks E15): one asked by its tag answered, any other
+  // holds the agent it is said by its card's name (HarnessV4_Tasks E15): one you asked by its tag answered, any other
   // reported.
   const known = chipActions.subagentRow?.(r.agentId) || null;
   const name = known?.card?.name || "";
   const failed = known?.status === "failed";
   const words = failed
     ? `${name || "Agent"} ${who} failed — its error joined the conversation here`
-    : known?.asked
+    : known?.asked && known.origin !== "agent"
     ? r.sent ? `${name}'s answer, which you sent on, joined the conversation here` : `${name} answered — its answer joined the conversation here`
     : r.sent ? `The report of ${name || "agent"} ${who} you sent on joined the conversation here` : `${name || "Agent"} ${who} reported — its report joined the conversation here`;
   return h("div", { class: `tool-note sub-report sub-mark tone-${failed ? "error" : "ok"}` },
@@ -1044,7 +1044,7 @@ function pausePointer(turn, words, onGo) {
  *   onShowRewound?: (chat: any, line: string) => void, onRewindFiles?: (chat: any) => void,
  *   onMoveBack?: (chat: any, b: any) => void,
  *   onPauseChange: () => void, onToDecision: () => void, agentRows?: () => any[], agentRowsKnown?: () => boolean,
- *   agentLogged?: (sub: any) => any, agentCard?: (id: string, exchange: number) => any,
+ *   agentLogged?: (sub: any) => any,
  *   onRevealAgent?: (id: string) => void,
  *   onWatchRun: (chat: any) => void, onExplain?: (chat: any, turn: any) => void, onOpenPlan: () => void,
  *   onOpenFork?: (chat: any, fork: any) => void, onCommand?: (chat: any, command: string) => void,
@@ -1529,9 +1529,8 @@ export function createTimeline(host, cb) {
    *  under them (an answered question's lead-in). Settled, that note is the turn's last word, under its cards, order
    *  rows and tree card, so an answered question sits right over its answer (HarnessV3-Views V6-14). The
    *  steers sit under the newest work while it runs (queued words wait at the bottom) and, once settled, stay in view
-   *  between the work and the reply — they are the person's own words. So do the cards of the saved agents the main
-   *  agent asked (HarnessV4_Tasks E15 step 3): the answer it weighed stands right over what it decided, with its
-   *  Overrule. A team lead's order rows follow its words; a
+   *  between the work and the reply — they are the person's own words. So do the cards that stand apart
+   *  (`cardsApart`). A team lead's order rows follow its words; a
    *  pause's pointer to the dock sits under the newest work, outside the fold. A visual the agent drew, or a page it
    *  published, stands in the work where it was made while the fold over it is open, and under the work, over the
    *  answer, while that fold is closed or holds no work (`picturesApart`): no fold hides it (HarnessV4_Visuals_Plan
@@ -1550,7 +1549,7 @@ export function createTimeline(host, cb) {
     for (const s of turn.segments || []) if (s.kind === "files") s.el.querySelector?.(".file-card")?.classList.toggle("hidden", !!v.tree);
     // The closing note's copy is left out while the page says it (LD-D7: the question's card, the fold's "Stopped"); the
     // reply's own last words are then its answer. Its segment stays, so an answered question draws the copy again.
-    const { asked, rest } = askedApart(segmentsShown(turn));
+    const { apart, rest } = cardsApart(segmentsShown(turn));
     const { lastText, earlier, lead, fold, after, closing } = foldSplit(rest, { live, note: turn.note });
     // Settled, the work folds on either side of each line where its coding agent compacted its own context (foldParts,
     // the owner's words of 10-18), of each reply it ended its turn on before Filament woke it, and of each message the
@@ -1592,7 +1591,7 @@ export function createTimeline(host, cb) {
     const steers = v.steerBox.childNodes.length ? v.steerBox : null;
     showCopies(v);
     // The memory note sits above the reply (§7): "Related memories — here:" and the recall rows come first.
-    placeChildren(v.final, [v.memoryNote || null, live ? null : steers, ...lead.map((s) => s.el), ...pictures.map((s) => s.el), ...asked.map((/** @type {any} */ s) => s.el), ...earlier.map((s) => s.el), lastText ? lastText.el : null, ...workLaid(turn, v, v.laid.at(-1)), v.notices, v.orders, live ? steers : null, live && turn.liveLost ? lostNote(v) : null, (turn.paused || turn.waiting?.length) && v.pointer ? v.pointer : null, v.tree, v.shim, v.unused || null, v.offer || null, closing ? closing.el : null, v.foot].filter(Boolean));
+    placeChildren(v.final, [v.memoryNote || null, live ? null : steers, ...lead.map((s) => s.el), ...pictures.map((s) => s.el), ...apart.map((/** @type {any} */ s) => s.el), ...earlier.map((s) => s.el), lastText ? lastText.el : null, ...workLaid(turn, v, v.laid.at(-1)), v.notices, v.orders, live ? steers : null, live && turn.liveLost ? lostNote(v) : null, (turn.paused || turn.waiting?.length) && v.pointer ? v.pointer : null, v.tree, v.shim, v.unused || null, v.offer || null, closing ? closing.el : null, v.foot].filter(Boolean));
     for (const [at, el] of v.rooms || []) if (!el.parentNode) {
       nearing?.unobserve(el);
       v.rooms.delete(at);
@@ -1757,7 +1756,7 @@ export function createTimeline(host, cb) {
 
   /**
    * One thing picked from a Made chip's list: an artifact opens beside the chat; a picture comes into view, lit as a
-   * turn jumped to is, a helper's on the card that launched or asked the helper. Each fold closed over it opens: the
+   * turn jumped to is, a helper's under the row that launched it. Each fold closed over it opens: the
    * turn's work, closed by hand while it runs, held open as the footer's Collapse holds it; a row of calls as a press
    * on its header opens it.
    * @param {any} turn @param {import("./made-chip.js").MadeItem} item
@@ -1766,22 +1765,15 @@ export function createTimeline(host, cb) {
     if (item.kind === "artifact") return void cb.onOpenArtifact?.(item.name);
     const v = view.get(turn);
     const agent = item.agent;
-    // A helper's card in work its closed folds let go is drawn again first (`letFoldedGo`).
+    // A helper's row in work its closed folds let go is drawn again first (`letFoldedGo`).
     if (agent && v?.folded) drawFolded(turn, v, { whole: true });
     // Its card as the turn stands drawn now (a turn drawn anew, at its end, drew its cards anew): the agent's own by its
-    // call's id (`pictureOf`); a helper's, the card its exchange stands on, under its launch or a saved agent's
-    // (`data-helper`).
+    // call's id (`pictureOf`); a helper's, what its exchange drew, under its launch (`data-helper`).
     const el = !v ? null : agent ? [...v.root.querySelectorAll("[data-helper]")].find((x) => x.getAttribute("data-helper") === agent) : v.pictures.get(item.id)?.el;
     if (!v || !el?.isConnected) {
       // What it drew again for the look stands in closed folds: let go again.
       if (v) letFoldedGo(turn, v);
       return void cb.onToast?.(agent ? "The card of the agent that drew it is not in the chat now." : "That picture is not in the chat now.");
-    }
-    // A card that left the chat (hidden, or gone by itself once its answer reached the main agent) comes back, this one.
-    if (agent && el.classList.contains("hidden")) {
-      const at = agent.lastIndexOf(":");
-      chipActions.cardClosed?.open?.(agent.slice(0, at), Number(agent.slice(at + 1)));
-      if (el.classList.contains("hidden")) return void cb.onToast?.("The card of the agent that drew it is hidden: the chat's menu shows hidden agent cards.");
     }
     const works = new Set([v.fold?.el, ...(v.parts || []).map((/** @type {any} */ p) => p?.el)].filter(Boolean));
     let work = false;
@@ -3599,7 +3591,7 @@ export function createTimeline(host, cb) {
         v.notices = al.notices?.length ? noticesEl(al.notices, cb.onConnector && owner?.chainId && !owner.remote
           ? (target) => cb.onConnector?.(owner, target) : undefined) : null;
       }
-      turn.segments = (turn.segments || []).filter((s) => s.kind !== "cards" && s.kind !== "files" && s.kind !== "asked" && s.kind !== "visual" && s.kind !== "artifact" && s.kind !== "compacted" && s.kind !== "hold" && s.kind !== "thread");
+      turn.segments = (turn.segments || []).filter((s) => s.kind !== "cards" && s.kind !== "files" && s.kind !== "apart" && s.kind !== "visual" && s.kind !== "artifact" && s.kind !== "compacted" && s.kind !== "hold" && s.kind !== "thread");
       // Undo on the files card: the rewind's confirm at this turn, with the files alone chosen (the Designer's §1).
       const onUndo = () => cb.onRewind?.(chat, turn, { what: "files" });
       const { byRound, here: receipts } = receiptsIn(turn, al);
@@ -3608,12 +3600,11 @@ export function createTimeline(host, cb) {
         return cell.order.length || (cell.plan && cell.plan.length) || cell.snapshots.length || cell.hooks.length || cell.reports.length || cell.marks.length || cell.rewrites?.length || cell.compactions?.length || cell.detaches?.length || cell.looks?.length || cell.envelopes?.length || cell.opens?.length || cell.envelopeNotes?.length || cell.told?.length || cell.switches?.length || cell.vetoed || readSteers || (live && cell.compacting) || roundDrew(cell);
       }).map(([round]) => round);
       const onPrompt = (/** @type {any} */ t) => (cb.onPrompt ? cb.onPrompt(t) : cb.onToast?.(`The call's record is ${t.requestId}`));
-      // The saved agents the main agent asked (HarnessV4_Tasks E15 step 3), and the helpers it launched that drew
-      // (HarnessV4_Visuals_Plan VS-D50): while the turn runs their cards stand where it asked; settled, in one box
-      // outside the fold (kind "asked", `apartCall`), so no answer the developer may overrule and no picture is behind
-      // "Worked for…".
+      // The helpers its agent launched that drew (HarnessV4_Visuals_Plan VS-D50) and what it proposed: while the turn
+      // runs their cards stand where it called; settled, in one box outside the fold (kind "apart", `apartCall`), so no
+      // picture is behind "Worked for…".
       const turnAt = turnAtOf(turn);
-      const asked = live ? [] : askedRows(drawn.map((r) => al.byRound.get(r)), { onPrompt, runId: turn.runId, turnAt });
+      const standing = live ? [] : apartRows(drawn.map((r) => al.byRound.get(r)), { onPrompt, runId: turn.runId, turnAt });
       // A coding agent's own compaction stands where it happened (the owner's words of 10-18), a line of its own right
       // after its round's box — a round with a note ends its box (cardBoxes). The newest takes the chat's row for it,
       // once the server has written one (C28): its words and its summary.
@@ -3661,7 +3652,7 @@ export function createTimeline(host, cb) {
         // The visuals its rounds drew stand right after its box, in the order drawn (HarnessV4_Visuals_Plan VC-48), and
         // the pages they published after them (HarnessV4_Artifacts_Plan AF-D34).
         const pics = rounds.flatMap((r) => visualSegments(turn, v, al.byRound.get(r)));
-        // Rounds that only asked hold nothing once their cards stand apart: no empty box for the fold to count.
+        // Rounds whose every call's card stands apart hold nothing: no empty box for the fold to count.
         if (!rows.length && !folded && !pics.length && !own.length) {
           apart.push(...rounds);
           continue;
@@ -3718,13 +3709,13 @@ export function createTimeline(host, cb) {
       }
       // A run whose events were swept (or never landed) leaves the turn without cards: the archived work's (D8)
       // stand in, rather than the turn losing its cards whole.
-      if (!turn.segments.some((s) => s.kind === "cards" || s.kind === "compacted") && !asked.length) archiveCards(turn);
+      if (!turn.segments.some((s) => s.kind === "cards" || s.kind === "compacted") && !standing.length) archiveCards(turn);
       // The chat's row for a line steps aside while the line stands, and comes back where it goes (drawBoundaries).
       if ((lines > 0) !== !!v.hereShown) {
         v.hereShown = lines > 0;
         api_.drawBoundaries(turn);
       }
-      if (asked.length) turn.segments.push({ kind: "asked", round: Infinity, el: h("div", { class: "cards asked-cards" }, ...asked) });
+      if (standing.length) turn.segments.push({ kind: "apart", round: Infinity, el: h("div", { class: "cards apart-cards" }, ...standing) });
       // One files-changed card per TURN, not per round (each writing round snapshots, so a per-round card repeated
       // under every edit's pencil chip). The card spans every round: fillCounts with no round sums the run's totals.
       // BUG-16: only once the turn has settled, at its end, outside the fold (kind "files", foldSplit keeps it under
@@ -3786,10 +3777,10 @@ export function createTimeline(host, cb) {
 
     /**
      * The session's sub-agents moved: a card whose sub-agent ended after its turn stopped hearing of it — the turn
-     * paused, or ended first — is drawn again with its end, from the list (HarnessV4_Tasks U1; the bug report's L10).
-     * Only a turn whose cards would change is drawn again. One the list holds no longer takes its end from its own
-     * run's log (`agentLogged`), once the list is known (`agentRowsKnown`); an answer the list carries as a head, from
-     * its agent's cards' form (`agentCard`).
+     * paused, or ended first — is drawn again with its end, from the list (HarnessV4_Tasks U1; the bug report's L10),
+     * and one that waits to begin with what it waits for. Only a turn whose cards would change is drawn again. One the
+     * list holds no longer takes its end from its own run's log (`agentLogged`), once the list is known
+     * (`agentRowsKnown`).
      */
     paintAgentEnds() {
       const rows = cb.agentRows?.() || [];
@@ -3799,7 +3790,7 @@ export function createTimeline(host, cb) {
       const known = !!cb.agentRowsKnown?.();
       for (const [turn, v] of view) {
         if (!turn.aligned) continue;
-        const key = listEndsKey(turn.aligned, (id) => byId.get(id) || null, known, cb.agentLogged || null, cb.agentCard || null);
+        const key = listEndsKey(turn.aligned, (id) => byId.get(id) || null, known, cb.agentLogged || null);
         if (key === (v.agentEnds || "")) continue;
         v.agentEnds = key;
         this.placeCards(turn);

@@ -143,7 +143,7 @@ will be before making it, and use only the words and models the person wants; `f
   said when unused (*You named @reviewer; it was not used*).
 - The main agent may use a card ticked **Your agent may use it** (Builder and Reviewer always), one ticked for this
   chat (the Agents tab's gear, or the Start board's row), or one the newest message names in plain words ("ask Product
-  about this plan"). A card it asks by itself then says *The main agent asked*, with **Overrule**.
+  about this plan"). Its row in the chat is like a Builder's, its answer in its thread, with **Overrule**.
 - **Models**, the first that is set: the start's pick, this chat's row for that agent (**Who runs on what**,
   `subagents.byCard`), this chat's list (**Agents run on**, `subagents.pool`), the orchestrator's where one leads the
   chat (its row for that agent, then its workers' models), the card's, the main agent's model.

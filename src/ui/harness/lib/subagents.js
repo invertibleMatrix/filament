@@ -11,7 +11,7 @@ import { api } from "./api.js";
 import { onBus } from "./bus.js";
 import { formatWorkedFor } from "./labels.js";
 import { LEVELS, prettyModel, codexSpeedReport } from "./families.js";
-import { teamWords, timesWords } from "./agent-words.js";
+import { teamWords, timesWords, waitLine } from "./agent-words.js";
 import { onceAFrame } from "./once-a-frame.js";
 import { oneBehind } from "./one-behind.js";
 import { whenPageShown } from "./page-shown.js";
@@ -398,21 +398,14 @@ export function roundWords(blocks, from) {
  * ended (`logged`: the run its turn's log named, `sub.run`): that end is drawn as the list's would be, marked
  * `gone` — there is no conversation left to open. Where that log says nothing either it is `forgotten`, with what
  * the events had told of it left as it stands.
- *
- * The list carries each answer as a head (its `heads`, `reportHead`): where it cut this one, and the call's card shows
- * the answer (`asked`: a saved agent's; a sub-agent's row shows none), the agent's cards' form is
- * read (`card`, the store's) and its end is the one the list gave before its heads, its answer cut as the list cut it —
- * the head stands while it is read, and where it could not be (`reportHead`, as the list says it).
- * @param {{ state?: string, exchange?: number, left?: boolean, run?: string, agentId?: string, asked?: boolean } | null | undefined} sub  the call's sub-agent, from its run's events
+ * @param {{ state?: string, exchange?: number, left?: boolean, run?: string, agentId?: string } | null | undefined} sub  the call's sub-agent, from its run's events
  * @param {SubagentRow | null | undefined} row  the session's row of it
  * @param {boolean} [known]  the session's list was answered: a sub-agent with no row is one it holds no longer
  * @param {((sub: any) => LoggedEnd | null | undefined) | null} [logged]  what its own run's log says (the store's
  *   `logged`): undefined while it is read, null where the turn named no run of it
- * @param {((id: string, exchange: number) => SubagentExchange | null | undefined) | null} [card]  its exchange in the
- *   cards' form (the store's `card`): undefined while it is read, null where it could not be
- * @returns {{ state: "done" | "stopped" | "failed", status: string, asking: null, ms?: number, rounds?: number, tokens?: number, report?: string, error?: string | null, failure?: { head?: string, more?: string } | null, gone?: boolean, unread?: string, reportHead?: true } | null}
+ * @returns {{ state: "done" | "stopped" | "failed", status: string, asking: null, ms?: number, rounds?: number, tokens?: number, report?: string, error?: string | null, failure?: { head?: string, more?: string } | null, gone?: boolean, unread?: string } | null}
  */
-export function endFromList(sub, row, known = false, logged = null, card = null) {
+export function endFromList(sub, row, known = false, logged = null) {
   if (!sub || sub.state !== "running") return null;
   if (!row) {
     if (!known || !sub.left) return null;
@@ -423,11 +416,16 @@ export function endFromList(sub, row, known = false, logged = null, card = null)
   if (!Number.isInteger(sub.exchange)) return null;
   const x = row.exchanges[/** @type {number} */ (sub.exchange)];
   // Its status says it ended, whether or not its time is known: a restart that cut it left none.
-  if (!x || x.status === "running") return null;
-  if (!x.reportHead) return endOf(x);
-  const whole = card && sub.asked ? card(String(sub.agentId || ""), /** @type {number} */ (sub.exchange)) : null;
-  return whole ? { ...endOf(x), report: cardCut(String(whole.report ?? x.report ?? "")) } : { ...endOf(x), reportHead: /** @type {const} */ (true) };
+  return !x || x.status === "running" ? null : endOf(x);
 }
+
+/**
+ * What a call's running sub-agent waits for before it begins, as the session's list says it (`waitLine`); "" once the
+ * events told its end, or where the list's row is at another exchange of it.
+ * @param {{ state?: string, exchange?: number } | null | undefined} sub  the call's sub-agent, from its run's events
+ * @param {SubagentRow | null | undefined} row  the session's row of it
+ */
+export const waitsFor = (sub, row) => (sub?.state === "running" && row && (sub.exchange ?? 0) === row.exchanges.length - 1 ? waitLine(row) : "");
 
 /**
  * What a sub-agent's own run's log said of its end (GET /sessions/:id/subagents/:sid/end): the exchange as the list
@@ -449,20 +447,21 @@ const endOf = (x) => ({
 });
 
 /**
- * The ends a turn's cards take from the session's list (`endFromList`), as one key: the timeline draws a turn's cards
- * again when it changes, and only then — an answer the list cut, once more as its cards' form stands in its place.
+ * What a turn's cards take from the session's list — an end (`endFromList`), what one waits for (`waitsFor`) — as one
+ * key: the timeline draws a turn's cards again when it changes, and only then.
  * @param {any} aligned  the turn's alignEvents answer @param {(id: string) => SubagentRow | null} rowOf
  * @param {boolean} [known]  the list was answered (`endFromList`)
  * @param {((sub: any) => LoggedEnd | null | undefined) | null} [logged]  its own run's word (`endFromList`)
- * @param {((id: string, exchange: number) => SubagentExchange | null | undefined) | null} [card]  its cards' form (`endFromList`)
  */
-export function listEndsKey(aligned, rowOf, known = false, logged = null, card = null) {
+export function listEndsKey(aligned, rowOf, known = false, logged = null) {
   /** @type {string[]} */
   const out = [];
   for (const c of aligned?.byRound?.values() || [])
     for (const t of c.tools.values()) {
-      const end = t.sub?.agentId ? endFromList(t.sub, rowOf(String(t.sub.agentId)), known, logged, card) : null;
-      if (end) out.push(`${t.sub.agentId}:${t.sub.exchange}:${end.status}${end.reportHead ? ":head" : ""}`);
+      if (!t.sub?.agentId) continue;
+      const row = rowOf(String(t.sub.agentId));
+      const said = endFromList(t.sub, row, known, logged)?.status || waitsFor(t.sub, row);
+      if (said) out.push(`${t.sub.agentId}:${t.sub.exchange}:${said}`);
     }
   return out.join(",");
 }

@@ -3785,16 +3785,15 @@ export function partWords(ms, stopped = false) {
 export const isPicture = (s) => s.kind === "visual" || s.kind === "artifact";
 
 /**
- * A settled turn's cards of the saved agents its main agent asked (`asked` segments, HarnessV4_Tasks E15 step 3) apart
- * from the rest. They never fold with the work: each is a view the developer may overrule, so it stands between the
- * work and the answer, where the agent's decision follows it. `foldSplit` lays out the rest.
+ * A settled turn's cards that stand apart (`apart` segments, tools/render.js `apartCall`) and the rest. They never fold
+ * with the work: they stand between it and the answer. `foldSplit` lays out the rest.
  * @template {{ kind: string }} S
  * @param {readonly S[] | null | undefined} segments
- * @returns {{ asked: S[], rest: S[] }}
+ * @returns {{ apart: S[], rest: S[] }}
  */
-export function askedApart(segments) {
+export function cardsApart(segments) {
   const all = segments || [];
-  return { asked: all.filter((s) => s.kind === "asked"), rest: all.filter((s) => s.kind !== "asked") };
+  return { apart: all.filter((s) => s.kind === "apart"), rest: all.filter((s) => s.kind !== "apart") };
 }
 
 /** A reply's text among a turn's segments. @param {{ kind: string, block?: { type?: string } }} s */

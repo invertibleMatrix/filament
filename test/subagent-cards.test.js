@@ -250,23 +250,7 @@ describe("HarnessV4_Tasks U1: a sub-agent's card keeps its true state once its t
     assert.match(app, /chipActions\.subagentRow = \(id\) => \(holdsShown\(subagentStore\) \? subagentStore\.row\(id\) : null\);/);
     assert.match(app, /transcript\.paintOrders\(\);\n\s*transcript\.paintAgentEnds\(\);/, "each change of the session's list");
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
-    assert.match(timeline, /const key = listEndsKey\(turn\.aligned, \(id\) => byId\.get\(id\) \|\| null, known, cb\.agentLogged \|\| null, cb\.agentCard \|\| null\);\n\s*if \(key === \(v\.agentEnds \|\| ""\)\) continue;\n\s*v\.agentEnds = key;\n\s*this\.placeCards\(turn\);/, "only a turn whose cards would change is drawn again");
-  });
-
-  test("an answer the list carries as a head is read whole for a saved agent's card alone: a sub-agent's row shows none", () => {
-    const row = rowOf([{ status: "done", report: "Found the callers…", reportHead: true }]);
-    /** @type {any[]} */
-    const asked = [];
-    const form = (/** @type {string} */ id, /** @type {number} */ exchange) => (asked.push([id, exchange]), { status: "done", report: "Found the callers. All of them." });
-    const sub = { state: "running", exchange: 0, agentId: "sa_1" };
-    const plain = endFromList(sub, row, true, null, /** @type {any} */ (form));
-    assert.deepEqual([plain?.state, plain?.report, asked], ["done", "Found the callers…", []]);
-    assert.equal(endFromList({ ...sub, asked: true }, row, true, null, /** @type {any} */ (form))?.report, "Found the callers. All of them.");
-    assert.deepEqual(asked, [["sa_1", 0]]);
-    const app = readFileSync("src/ui/harness/app.js", "utf8");
-    assert.match(app, /chipActions\.subagentCard = \(id, exchange\) => subagentStore\.card\(id, exchange\);/);
-    assert.match(app, /agentCard: \(id, exchange\) => subagentStore\.card\(id, exchange\),/);
-    assert.match(readFileSync("src/ui/harness/conversation/tools/render.js", "utf8"), /chipActions\.subagentLogged, chipActions\.subagentCard\);/);
+    assert.match(timeline, /const key = listEndsKey\(turn\.aligned, \(id\) => byId\.get\(id\) \|\| null, known, cb\.agentLogged \|\| null\);\n\s*if \(key === \(v\.agentEnds \|\| ""\)\) continue;\n\s*v\.agentEnds = key;\n\s*this\.placeCards\(turn\);/, "only a turn whose cards would change is drawn again");
   });
 
   // (fails before: yes — the S5 gap: Filament keeps a session's newest sub-agents and none across a restart, so a card

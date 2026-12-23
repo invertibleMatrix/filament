@@ -4157,6 +4157,8 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .sav-end { display: flex; flex-direction: column; gap: 8px; }
 .sav-acts { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .sav-acts-note { flex: 1 1 auto; min-width: 0; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+/* An answer you overruled: your words' first line, cut where the buttons begin. */
+.sav-acts-note.is-overruled { flex: 1 1 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-sys-orange-text); }
 .sav-acts-line {
   flex: 1 1 220px; min-width: 0; height: 28px; padding: 0 10px; border-radius: 8px; outline: 0;
   background: var(--color-glass-card); border: 1px solid var(--color-glass-sep); color: var(--color-foreground); font: var(--text-ui-sm)/1 var(--font);
@@ -4449,8 +4451,6 @@ details.check-result { display: block; }
 .ask-card-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 12px 10px; }
 .ask-card.is-open .ask-card-acts { padding-top: 8px; }
 .ask-card-note { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
-/* An answer you overruled (step 3): your words' first line, ahead of the card's buttons, cut where the card ends. */
-.ask-card-note.is-overruled { flex: 1 1 12em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-sys-orange-text); }
 .sub-mark-send.is-quiet { border-color: var(--color-glass-sep); color: var(--color-foreground-subtle); }
 .sub-mark-send.is-quiet:hover:not(:disabled) { background: var(--color-hover); color: var(--color-foreground); }
 [data-motion="reduced"] .ask-card-lead.is-dot { animation: none; }

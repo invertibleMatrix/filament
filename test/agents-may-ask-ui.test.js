@@ -1,22 +1,21 @@
 // @ts-check
 // HarnessV4_Tasks E15 step 3, the page: a session's main agent asks the saved agents its session names. What the run's
-// events say of such an ask and how its card on the turn reads them (AG-46): "The main agent asked", the answer folded
-// with what it cost, Overrule, Copy, Open. The line over the composer while your next message overrules an answer
+// events say of such an ask, and its row on the turn: the one a shipped agent's launch draws (the owner's of 12-23: "it
+// should show just like in built sub agents"), its answer in its thread (thread-overrule.test.js). The line over the composer while your next message overrules an answer
 // (AG-47), and that message's marks on its bubble, in the running turn and in the queue. Whom the main agent may ask:
 // the list's words, the row on the Start board and under the Sub Agents tab's list with its menu (AG-44, AG-53), and
-// the head of a thread the main agent asked (AG-54). A finished turn folds its work and keeps those cards in view (AG-56). On the stub document with the page's own `h`, and on the fake `h` where a part
-// takes one. The server's half is agents-may-ask.test.js; Settings › Agents' tick is in agents-page.test.js.
-import { test, describe, before, after, beforeEach } from "node:test";
+// the head of a thread the main agent asked (AG-54). On the stub document with the page's own `h`, and on the fake `h`
+// where a part takes one. The server's half is agents-may-ask.test.js; Settings › Agents' tick is in agents-page.test.js.
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { poolChips, runsOnSubOf } from "./helpers/views-io.js";
 import { h } from "../src/ui/lib/dom.js";
-import { alignEvents, askedApart, foldSplit, settingChangeWords } from "../src/ui/harness/lib/labels.js";
-import { askedCardRow, askedState, cardFacts } from "../src/ui/harness/conversation/agent-card.js";
+import { alignEvents, cardsApart, foldSplit, settingChangeWords } from "../src/ui/harness/lib/labels.js";
 import { chipActions } from "../src/ui/harness/conversation/tools/layout.js";
-import { askedCall, askedRows, roundRows } from "../src/ui/harness/conversation/tools/render.js";
+import { apartCall, apartRows, roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { deliveredWords, overrulesEl, userRow } from "../src/ui/harness/conversation/turn.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { steerEl } from "../src/ui/harness/conversation/timeline.js";
@@ -26,7 +25,7 @@ import { keptQueues } from "../src/ui/harness/composer/kept-queue.js";
 import { createHeldSteers } from "../src/ui/harness/lib/held-steers.js";
 import { askAfter, askNamed, askedWords, createAgentCardList, mayAskWords, withAlways } from "../src/ui/harness/lib/agent-cards.js";
 import { MAY_ASK_SUB, mayAskMenu, mayAskOff, mayAskRow } from "../src/ui/harness/widgets/may-ask.js";
-import { effortAt, startedWords } from "../src/ui/harness/lib/subagents.js";
+import { effortAt, listEndsKey, startedWords, waitsFor } from "../src/ui/harness/lib/subagents.js";
 import { createStartBoard } from "../src/ui/harness/conversation/start-board.js";
 import { createSideView } from "../src/ui/harness/views/side.js";
 import { sideIO, sideSeams } from "./helpers/side-view.js";
@@ -87,245 +86,124 @@ describe("what the run's events say of an agent the main agent asked", () => {
     assert.equal(byRound.get(1).reports[1].kind, "report");
     const timeline = source("conversation/timeline.js");
     assert.ok(timeline.includes('`The main agent read here that you overrule ${r.description || "a saved agent"}\'s answer`'), "the row's words");
-    assert.ok(timeline.includes("`${name} answered — its answer joined the conversation here`"), "a saved agent's answer is said by its name");
+    assert.ok(timeline.includes("`${name} answered — its answer joined the conversation here`"), "the answer of a saved agent you asked is said by its name");
+    assert.match(timeline, /: known\?\.asked && known\.origin !== "agent"\n/, "one the main agent launched reports as a shipped one does, its task named");
   });
 });
 
-// (fails before: yes — the launch's row read as any sub-agent's: the question as a task, "1 tool use · 14k tokens", and
-// the answer behind "Open conversation")
-describe("the card of an agent the main agent asked", () => {
-  test("how it stands while it works: its own newest call, else that it thinks or starts; the list's word where the page has it; a call that waits for you", () => {
-    const at = { running: true, listed: false, row: null };
-    assert.deepEqual([askedState(told(), at).phase, askedState(told(), at).live, askedState(told(), at).model], ["running", "Starting…", "zai/glm-5.3"]);
-    const reading = [{ type: "subagent-tool-start", round: 1, parent: "a1", id: "r1", name: "read", args: "subagents.js", card: { kind: "read", title: "Read", subject: "subagents.js" } }];
-    assert.equal(askedState(told(reading), at).live, "Read subagents.js");
-    assert.equal(askedState(told([...reading, { type: "subagent-tool-end", round: 1, parent: "a1", id: "r1", name: "read", ok: true, ms: 3, chars: 9 }]), at).live, "Thinking…");
-    assert.equal(askedState(told(reading), { ...at, row: listed({ progress: { tool: { name: "grep", args: "maxConcurrent" } } }) }).live, "grep maxConcurrent");
-    assert.equal(askedState(told([...reading, { type: "subagent-ask", round: 1, parent: "a1", agentId: "sa_1", tool: "read", args: ".env" }]), at).live, "Waits for your answer");
-  });
-
-  test("how it stands at its end: the answer and its figures; clipped, or the list's, it is not the whole; one that did not finish; one Filament lost", () => {
-    const at = { running: false, listed: false, row: null };
-    const done = askedState(told([END]), at);
-    assert.deepEqual([done.phase, done.status, done.text, done.whole, done.tokens, done.usd, done.ms], ["done", "done", ANSWER, true, 14_000, 0.004, 21_000]);
-    assert.equal(cardFacts(done), "GLM-5.3 · 14k · $0.0040 · 21s");
-    assert.equal(askedState(told([{ ...END, reportCut: true }]), at).whole, false, "the event's answer was clipped");
-    assert.equal(askedState(told([END]), { ...at, listed: true }).whole, false, "the list's word of the end is clipped there");
-    assert.equal(askedState(told([{ ...END, spentUsd: 0 }]), { ...at, row: listed({ exchanges: [{ status: "done", spentUsd: 0.007 }] }) }).usd, 0.007, "the list's cost where the event named none");
-    const failed = askedState(told([{ ...END, ok: false, status: "failed", report: "", error: "HTTP 500" }]), at);
-    assert.deepEqual([failed.phase, failed.status, failed.error], ["failed", "failed", "HTTP 500"]);
-    assert.deepEqual([askedState({ ...told(), state: "stopped", status: "cut" }, at).phase, askedState({ ...told(), state: "stopped", status: "cut" }, at).lost], ["lost", "was cut off: Filament stopped while it worked"]);
-    assert.equal(askedState({ ...told(), state: "stopped", status: "forgotten" }, at).lost, "its end is not known: Filament holds this agent no longer");
-  });
-
-  /** What the page gives a card. @type {{ row: any, outside: string | null, over: Map<string, { words: string }>, calls: any[], whole: string }} */
-  let page;
-  beforeEach(() => {
-    page = { row: listed(), outside: null, over: new Map(), calls: [], whole: "THE WHOLE ANSWER\n\nfrom the list" };
-    Object.assign(chipActions, {
-      subagentRow: () => page.row,
-      subagentsKnown: () => true,
-      outsideClient: () => page.outside,
-      openSubagent: (/** @type {string} */ id) => page.calls.push(["open", id]),
-      stopSubagent: (/** @type {string} */ id) => page.calls.push(["stop", id]),
-      overrule: (/** @type {any} */ o) => page.calls.push(["overrule", o]),
-      overruledOf: (/** @type {string} */ id, /** @type {number} */ x) => page.over.get(`${id}:${x}`) || null,
-      cardAnswer: async () => page.whole,
-    });
-  });
-  after(() => {
-    for (const k of ["subagentRow", "subagentsKnown", "outsideClient", "openSubagent", "stopSubagent", "overrule", "overruledOf", "cardAnswer"]) /** @type {any} */ (chipActions)[k] = null;
-  });
-  /** A card, and the repaint its follow of the list asks for. @param {any} s @param {any} [io] */
-  const drawn = (s, io = {}) => {
-    /** @type {() => void} */
-    let repaint = () => {};
-    const row = /** @type {any} */ (askedCardRow(s, { running: false, ...io, follow: (_row, onChange) => { repaint = onChange; } }));
-    return { row, repaint: () => repaint() };
-  };
-  const words = (/** @type {any} */ row, /** @type {string} */ cls) => row.querySelector(`.${cls}`)?.textContent ?? null;
-  const buttons = (/** @type {any} */ row) => row.querySelectorAll("button").map((/** @type {any} */ b) => b.textContent).filter(Boolean);
-  const btn = (/** @type {any} */ row, /** @type {string} */ label) => row.querySelectorAll("button").find((/** @type {any} */ b) => b.textContent === label) || null;
-  /** The card opened by its line: folded, a card is its line alone (E37). @param {any} row */
-  const openedRow = (row) => {
-    row.querySelector(".ask-card-line").dispatch("click");
-    return row;
-  };
-
-  test("while it works: who asked and what, the agent, one live line, Open and Stop", () => {
-    const { row } = drawn(told(), { running: true });
-    assert.equal(row.className, "ask-card is-running");
-    assert.deepEqual([words(row, "ask-card-you"), words(row, "ask-card-question"), words(row, "ask-card-name"), words(row, "ask-card-first"), words(row, "ask-card-facts")], ["The main agent asked", QUESTION, "PM", "Starting…", "GLM-5.3"]);
-    assert.deepEqual([row.getAttribute("data-agent"), row.getAttribute("data-tag")], ["sa_1", "pm"]);
-    assert.deepEqual(buttons(row), ["Open", "Stop"]);
-    btn(row, "Stop").dispatch("click");
-    btn(row, "Open").dispatch("click");
-    assert.deepEqual(page.calls, [["stop", "sa_1"], ["open", "sa_1"]]);
-    assert.equal(words(drawn(told([], { ...START, followUp: true }), { running: true }).row, "ask-card-you"), "The main agent asked again");
-  });
-
-  test("done, it folds to the answer's first line with the model, tokens, cost and time: Overrule, Copy, Open — nothing to send on, nothing to ask again", () => {
-    page.row = listed({ status: "done", exchanges: [{ status: "done", startedAt: 1_000, endedAt: 22_000 }] });
-    const { row } = drawn(told([END]));
-    assert.equal(row.className, "ask-card is-done");
-    assert.deepEqual([words(row, "ask-card-first"), words(row, "ask-card-facts")], ["Fail it, and name the limit.", "GLM-5.3 · 14k · $0.0040 · 21s"]);
-    assert.ok(row.querySelector(".ask-card-body").classList.contains("hidden"), "folded");
-    assert.deepEqual(buttons(row), [], "folded: its line alone, nothing waiting for you");
-    row.querySelector(".ask-card-toggle").dispatch("click");
-    assert.deepEqual(buttons(row), ["Overrule", "Copy", "Open"]);
-    btn(row, "Overrule").dispatch("click");
-    assert.deepEqual(page.calls, [["overrule", { agentId: "sa_1", exchange: 0, name: "PM", question: QUESTION, answer: "Fail it, and name the limit." }]]);
-    // Filament holds the agent no longer (a restart): the answer is the card's own, and there is no conversation to open.
-    page.row = null;
-    assert.deepEqual(buttons(openedRow(drawn(told([END])).row)), ["Overrule", "Copy"]);
-  });
-
-  // (fails before: yes — the Hunter's of 10-28: an editor the main agent asked finished with files in its copy, and its
-  // card said nothing of them, nor opened their row in Changes)
-  test("an editor it asked whose files wait in its copy: the card says so, folded too, and Review › opens its row in Changes", () => {
-    page.row = listed({ status: "done", exchanges: [{ status: "done", startedAt: 1_000, endedAt: 22_000 }] });
-    Object.assign(chipActions, { subagentWork: () => ({ pending: 2, applied: 0 }), reviewSubagent: (/** @type {string} */ id) => void page.calls.push(["review", id]) });
-    try {
-      const { row } = drawn(told([END]));
-      assert.deepEqual(buttons(row), ["2 files wait in its copy · Review ›"], "folded: what waits for you");
-      btn(row, "2 files wait in its copy · Review ›").dispatch("click");
-      assert.deepEqual(page.calls, [["review", "sa_1"]]);
-      row.querySelector(".ask-card-toggle").dispatch("click");
-      assert.deepEqual(buttons(row), ["2 files wait in its copy · Review ›", "Overrule", "Copy", "Open"]);
-    } finally {
-      Object.assign(chipActions, { subagentWork: null, reviewSubagent: null });
-    }
-  });
-
-  test("overruled, the card says with which words, and offers to overrule again; the list's change repaints it", () => {
-    page.row = null;
-    const { row, repaint } = drawn(told([END]));
-    openedRow(row);
-    assert.equal(words(row, "is-overruled"), null);
-    page.over.set("sa_1:0", { words: "no: queue it, and say it is queued" });
-    repaint();
-    assert.equal(words(row, "is-overruled"), "Overruled by you: “no: queue it, and say it is queued”");
-    assert.deepEqual(buttons(row), ["Overrule again", "Copy"]);
-    // Another exchange of the same agent is another answer.
-    assert.equal(words(drawn(told([END], { ...START, exchange: 1 })).row, "is-overruled"), null);
-  });
-
-  test("no Overrule where your words could not reach the main agent, or where no answer was given", () => {
-    page.row = null;
-    page.outside = "Claude Code";
-    assert.deepEqual(buttons(openedRow(drawn(told([END])).row)), ["Copy"], "another client writes this session's turns");
-    page.outside = null;
-    const failed = drawn(told([{ ...END, ok: false, status: "failed", report: "half an answer", error: "HTTP 500" }])).row;
-    assert.equal(failed.className, "ask-card is-failed");
-    assert.equal(words(failed, "ask-card-first"), "failed: HTTP 500");
-    assert.deepEqual(buttons(openedRow(failed)), ["Copy"]);
-    /** @type {any} */ (chipActions).overrule = null;
-    assert.deepEqual(buttons(openedRow(drawn(told([END])).row)), ["Copy"], "a page that takes no overrule offers none");
-    const lost = drawn({ ...told(), state: "stopped", status: "forgotten" }).row;
-    assert.equal(lost.className, "ask-card is-lost");
-    assert.equal(words(lost, "ask-card-first"), "its end is not known: Filament holds this agent no longer");
-    assert.deepEqual(buttons(openedRow(lost)), []);
-    // The main agent's own agents wear their colour too: PM, a card of the person's own, an agent's blue.
-    assert.equal(lost.getAttribute("style"), "--card-tone: var(--color-sys-blue)");
-  });
-
-  // (fails before: yes — a turn's rows are drawn anew with each batch of events: a card opened while its turn went on
-  // folded again at the next one)
-  test("opened, the answer whole — and it stays open when its turn draws the card anew; a clipped answer is read whole once", async () => {
-    let open = false;
-    const opened = { get: () => open, set: (/** @type {boolean} */ on) => { open = on; } };
-    page.row = listed({ status: "done", exchanges: [{ status: "done", startedAt: 1_000, endedAt: 22_000 }] });
-    const first = drawn(told([{ ...END, reportCut: true }]), { opened }).row;
-    first.querySelector(".ask-card-toggle").dispatch("click");
-    assert.equal(open, true);
-    assert.equal(first.className, "ask-card is-done is-open");
-    assert.match(String(first.querySelector(".ask-card-body").innerHTML), /<b>Fail it<\/b>, and name the <code>limit<\/code>\./, "the answer as markdown, as far as the card holds it");
-    await settle();
-    assert.match(String(first.querySelector(".ask-card-body").innerHTML), /THE WHOLE ANSWER/, "the clipped answer was read whole from the list");
-    const again = drawn(told([END]), { opened }).row;
-    assert.equal(again.className, "ask-card is-done is-open", "drawn anew, it stands open");
-    assert.ok(!again.querySelector(".ask-card-body").classList.contains("hidden"));
-    again.querySelector(".ask-card-toggle").dispatch("click");
-    assert.equal(open, false);
-  });
-
-  test("the turn draws the card in the launch's row's place, following the page's list", () => {
-    const render = source("conversation/tools/render.js");
-    assert.match(render, /const io = \{ running, listed: !!end && !end\.gone, follow: [^\n]*followStore\(row, onChange, gone\), opened: \{ get: \(\) => openState\.get\(t\.id\) === true, set: [^\n]*openState\.set\(t\.id, open\) \} \};/);
-    // Drawn again, the card that stands is painted from the call's newest facts (the owner's of 11-01: its buttons
-    // blinked under the pointer, made anew at every event).
-    assert.match(render, /return \(stands && askedCardAgain\(stands, s, io\)\) \|\| askedCardRow\(s, io\);/);
-  });
-});
-
-// (fails before: yes — there was no way to answer an agent's answer but a message that named it by hand)
-// (fails before: yes — the card stood among its round's rows, so the fold that closes on a finished turn's work closed
-// on it too: the answer, and its Overrule, were behind "Worked for 11s")
-describe("a finished turn keeps the main agent's asks in view", () => {
-  /** A round whose agent read a file, then asked PM. @returns {any} */
-  const round = () =>
+// (fails before: yes — a saved agent the main agent launched was a wide card with its model, Open and Stop, and stood
+// outside its settled turn's work)
+describe("a saved agent the main agent launches is drawn as one that ships", () => {
+  const SHIPPED = { ...START, agent: "reviewer", card: { tag: "reviewer", name: "Reviewer" }, asked: undefined };
+  const READING = { type: "subagent-tool-start", round: 1, parent: "a1", id: "s1", name: "read", args: "subagents.js", card: { kind: "read", title: "Read", subject: "subagents.js" } };
+  /** A round whose agent read a file, then launched one. @param {any} start @param {any[]} more @returns {any} */
+  const round = (start, more = []) =>
     alignEvents([
       { type: "tool-start", round: 1, id: "r1", name: "read", args: "notes.txt", card: { kind: "read", title: "Read", subject: "notes.txt" } },
       { type: "tool-end", round: 1, id: "r1", ok: true, preview: "the queue holds four" },
       { type: "tool-start", round: 1, id: "a1", name: "agent", args: QUESTION, card: { kind: "subagent", title: "agent", subject: QUESTION } },
-      START,
-      END,
-      { type: "tool-end", round: 1, id: "a1", ok: true },
+      start,
+      ...more,
     ]).byRound.get(1);
-  const classes = (/** @type {any[]} */ rows) => rows.map((r) => r.className);
-
-  test("which call is an ask: its run's events named the agent's card — never a plain launch", () => {
-    const cell = round();
-    assert.deepEqual(cell.order.map((/** @type {string} */ id) => askedCall(cell.tools.get(id))), [false, true]);
-    const plain = alignEvents([{ type: "tool-start", round: 1, id: "a1", name: "agent", args: "Map it" }, { ...START, agent: "scout", card: { tag: "scout", name: "Scout" }, asked: undefined }]).byRound.get(1).tools.get("a1");
-    assert.equal(askedCall(plain), false, "a worker it sent off is the agent's own launch: a row, not a card");
-    assert.equal(askedCall(null), false);
+  const DONE = [END, { type: "tool-end", round: 1, id: "a1", ok: true }];
+  /** Every element under a row, as its tag, its classes, its marks and its own words. @param {any} el @returns {string} */
+  const drawnAs = (el) =>
+    `<${el.tagName} ${el.className} ${["role", "title", "tabindex", "data-agent"].map((k) => el.getAttribute?.(k) ?? "").join("|")}>${el.children?.length ? [...el.children].map(drawnAs).join("") : el.textContent}`;
+  /** The launch's row. @param {any} cell @param {any} [o] @returns {any} */
+  const rowOf = (cell, o = {}) => roundRows(cell, o).at(-1);
+  /** @param {any} row */
+  const reads = (row) => [row.querySelector(".tool-kind")?.textContent, row.querySelector(".tool-primary")?.textContent, row.querySelector(".tool-secondary")?.textContent];
+  /** @type {any} */
+  let page;
+  before(() => {
+    page = { row: null, opened: [] };
+    Object.assign(chipActions, { subagentRow: () => page.row, subagentsKnown: () => true, openSubagent: (/** @type {string} */ id) => page.opened.push(id) });
+  });
+  after(() => {
+    for (const k of ["subagentRow", "subagentsKnown", "openSubagent"]) /** @type {any} */ (chipActions)[k] = null;
   });
 
-  test("while the turn runs the card stands where the agent asked; settled, the round's rows leave it out and it is drawn apart", () => {
-    const cell = round();
-    assert.deepEqual(classes(roundRows(cell)), ["tool-row", "ask-card is-done"], "in the order the round made its calls");
-    assert.deepEqual(classes(roundRows(cell, { asksApart: true })), ["tool-row"]);
-    const apart = askedRows([cell]);
-    assert.deepEqual(classes(apart), ["ask-card is-done"]);
-    assert.equal(/** @type {any} */ (apart[0]).querySelector(".ask-card-you").textContent, "The main agent asked");
-    // A round that only asked holds no row once its card stands apart.
-    const only = alignEvents([{ type: "tool-start", round: 2, id: "a1", name: "agent", args: QUESTION }, { ...START, round: 2 }, { ...END, round: 2 }]).byRound.get(2);
-    assert.deepEqual(roundRows(only, { asksApart: true }), []);
-    assert.equal(askedRows([cell, only]).length, 2, "every round's asks, in order");
+  test("the same row, but for its name: while it starts, while it works, once it answered, failed or was lost", () => {
+    const states = {
+      starts: [],
+      reads: [READING],
+      asks: [READING, { type: "subagent-ask", round: 1, parent: "a1", agentId: "sa_1", tool: "read", args: ".env" }],
+      done: DONE,
+      failed: [{ ...END, ok: false, status: "failed", report: "", error: "HTTP 500" }],
+      lost: [{ type: "run-end", status: "aborted" }],
+    };
+    for (const [name, more] of Object.entries(states)) {
+      const own = drawnAs(rowOf(round(START, more)));
+      assert.equal(own.replaceAll("PM", "Reviewer"), drawnAs(rowOf(round(SHIPPED, more))), name);
+      assert.ok(own.includes("PM"), `${name}: by its own name`);
+      assert.ok(!own.includes("ask-card "), `${name}: no card`);
+    }
+    assert.deepEqual(reads(rowOf(round(START))), ["PM", QUESTION, "Starting"]);
+    assert.deepEqual(reads(rowOf(round(START, DONE))), ["PM", QUESTION, "14,000 tokens · 21.0s"]);
   });
 
-  test("the asked cards never fold: apart from the turn's other segments, which lay out as they always did", () => {
+  test("a press on it opens the agent's thread", () => {
+    rowOf(round(START)).querySelector("summary").dispatch("click");
+    assert.deepEqual(page.opened, ["sa_1"]);
+  });
+
+  // (fails before: yes — a launch that waited its turn said Starting for as long as it waited)
+  test("launched and not at work yet, its row says what it waits for, and follows the list: a saved agent's and a shipped one's alike", () => {
+    const drawn = new Map();
+    try {
+      for (const start of [START, SHIPPED]) {
+        const cell = round(start);
+        page.row = listed({ waiting: { since: 1_000, words: "Builder to finish editing" } });
+        assert.equal(reads(rowOf(cell, { drawn }))[2], "Waits for Builder to finish editing");
+        const waits = listEndsKey({ byRound: new Map([[1, cell]]) }, () => page.row, true);
+        assert.equal(waits, "sa_1:0:Waits for Builder to finish editing", "the turn is drawn again as it moves");
+        page.row = listed();
+        assert.equal(reads(rowOf(cell, { drawn }))[2], "Starting", "at work: the row that stands says so");
+        assert.equal(listEndsKey({ byRound: new Map([[1, cell]]) }, () => page.row, true), "");
+        page.row = listed({ waiting: { since: 1_000, words: "a free slot" }, exchanges: [{ status: "done" }, { status: "running" }] });
+        assert.equal(waitsFor(cell.tools.get("a1").sub, page.row), "", "its next message waits: this call's was another");
+        drawn.clear();
+      }
+    } finally {
+      page.row = null;
+    }
+  });
+
+  test("a finished turn folds it with the work; what drew or was proposed alone stands apart, between the work and the answer", () => {
+    const cell = round(START, DONE);
+    assert.deepEqual(cell.order.map((/** @type {string} */ id) => apartCall(cell.tools.get(id))), [false, false]);
+    assert.equal(roundRows(cell, { asksApart: true }).length, 2, "among its round's rows");
+    assert.deepEqual(apartRows([cell]), []);
     const seg = (/** @type {string} */ kind, /** @type {any} */ more = {}) => ({ kind, ...more });
-    const words = seg("block", { block: { type: "text", text: "Asking PM first." } });
+    const words = seg("block", { block: { type: "text", text: "Drawing it first." } });
     const answer = seg("block", { block: { type: "text", text: "A fifth launch fails." } });
     const cardsSeg = seg("cards");
-    const asked = seg("asked");
+    const standing = seg("apart");
     const files = seg("files");
-    const split = askedApart([words, cardsSeg, answer, asked, files]);
-    assert.deepEqual(split, { asked: [asked], rest: [words, cardsSeg, answer, files] });
+    const split = cardsApart([words, cardsSeg, answer, standing, files]);
+    assert.deepEqual(split, { apart: [standing], rest: [words, cardsSeg, answer, files] });
     assert.deepEqual(foldSplit(split.rest), { lastText: answer, earlier: [], lead: [], fold: [words, cardsSeg], after: [files], closing: null });
-    // A turn that only asked: nothing is left to fold, so its words stand over the card and the answer under it.
-    const bare = askedApart([words, answer, asked]);
+    // A turn with nothing left to fold: its words stand over the card and the answer under it.
+    const bare = cardsApart([words, answer, standing]);
     assert.deepEqual(foldSplit(bare.rest), { lastText: answer, earlier: [], lead: [words], fold: [], after: [], closing: null });
-    assert.deepEqual(askedApart(null), { asked: [], rest: [] });
+    assert.deepEqual(cardsApart(null), { apart: [], rest: [] });
   });
 
-  test("the timeline draws them in one box between the work and the answer, once the turn has settled", () => {
+  test("the timeline draws those that stand apart in one box between the work and the answer, once the turn has settled", () => {
     const timeline = source("conversation/timeline.js");
     // (the owner's of 12-04: `outcomes` rides along too, which only an agent's thread passes)
-    assert.match(timeline, /drawn = null, asksApart = !live, steers = true, ownChat = true, outcomes = false \}\) \{\n\s*const rows = roundRows\(cell, \{ onPrompt, runId, turnAt, asksApart, drawn, live, outcomes \}\);/, "a settled turn's rounds leave the asks out");
-    assert.match(timeline, /const asked = live \? \[\] : askedRows\(drawn\.map\(\(r\) => al\.byRound\.get\(r\)\), \{ onPrompt, runId: turn\.runId, turnAt \}\);/);
+    assert.match(timeline, /drawn = null, asksApart = !live, steers = true, ownChat = true, outcomes = false \}\) \{\n\s*const rows = roundRows\(cell, \{ onPrompt, runId, turnAt, asksApart, drawn, live, outcomes \}\);/, "a settled turn's rounds leave them out");
+    assert.match(timeline, /const standing = live \? \[\] : apartRows\(drawn\.map\(\(r\) => al\.byRound\.get\(r\)\), \{ onPrompt, runId: turn\.runId, turnAt \}\);/);
     assert.match(timeline, /if \(!rows\.length && !folded && !pics\.length && !own\.length\) \{\n\s+apart\.push\(\.\.\.rounds\);\n\s+continue;\n\s+\}/, "no empty box for the fold to count");
     assert.match(timeline, /const box = rows\.length \|\| folded \? keptBox\(v\.boxes, rounds\[0\], rows\) : null;/, "a round that only drew has no box; one a closed fold let go keeps its own, empty");
     assert.match(timeline, /turn\.segments\.splice\(idx, 0, \.\.\.\(box \? \[\{ kind: "cards", round: rounds\[0\], last: rounds\.at\(-1\), rounds: rounds\.length, calls: [^\n]+, el: box, \.\.\.\(records \? \{ records \} : \{\}\) \}\] : \[\]\), \.\.\.pics, \.\.\.here\);/);
-    assert.match(timeline, /if \(asked\.length\) turn\.segments\.push\(\{ kind: "asked", round: Infinity, el: h\("div", \{ class: "cards asked-cards" \}, \.\.\.asked\) \}\);/);
-    assert.match(timeline, /if \(!turn\.segments\.some\(\(s\) => s\.kind === "cards" \|\| s\.kind === "compacted"\) && !asked\.length\) archiveCards\(turn\);/, "the archived stubs do not stand in for cards drawn apart");
+    assert.match(timeline, /if \(standing\.length\) turn\.segments\.push\(\{ kind: "apart", round: Infinity, el: h\("div", \{ class: "cards apart-cards" \}, \.\.\.standing\) \}\);/);
+    assert.match(timeline, /if \(!turn\.segments\.some\(\(s\) => s\.kind === "cards" \|\| s\.kind === "compacted"\) && !standing\.length\) archiveCards\(turn\);/, "the archived stubs do not stand in for cards drawn apart");
     // (changed with the owner's of 12-03 — fails before: yes, no card of the chat's threads stood in a turn's work, so
     // none was among what is drawn anew)
-    assert.match(timeline, /s\.kind !== "cards" && s\.kind !== "files" && s\.kind !== "asked" && s\.kind !== "visual" && s\.kind !== "artifact" && s\.kind !== "compacted" && s\.kind !== "hold" && s\.kind !== "thread"\);/, "drawn anew each time the turn's cards are placed");
-    assert.match(timeline, /const \{ asked, rest \} = askedApart\(segmentsShown\(turn\)\);\s+const \{ lastText, earlier, lead, fold, after, closing \} = foldSplit\(rest, \{ live, note: turn\.note \}\);/);
-    assert.match(timeline, /\.\.\.lead\.map\(\(s\) => s\.el\), \.\.\.pictures\.map\(\(s\) => s\.el\), \.\.\.asked\.map\(\(\/\*\* @type \{any\} \*\/ s\) => s\.el\), \.\.\.earlier\.map\(\(s\) => s\.el\), lastText \? lastText\.el : null,/, "over the answer, where the agent's decision follows");
+    assert.match(timeline, /s\.kind !== "cards" && s\.kind !== "files" && s\.kind !== "apart" && s\.kind !== "visual" && s\.kind !== "artifact" && s\.kind !== "compacted" && s\.kind !== "hold" && s\.kind !== "thread"\);/, "drawn anew each time the turn's cards are placed");
+    assert.match(timeline, /const \{ apart, rest \} = cardsApart\(segmentsShown\(turn\)\);\s+const \{ lastText, earlier, lead, fold, after, closing \} = foldSplit\(rest, \{ live, note: turn\.note \}\);/);
+    assert.match(timeline, /\.\.\.lead\.map\(\(s\) => s\.el\), \.\.\.pictures\.map\(\(s\) => s\.el\), \.\.\.apart\.map\(\(\/\*\* @type \{any\} \*\/ s\) => s\.el\), \.\.\.earlier\.map\(\(s\) => s\.el\), lastText \? lastText\.el : null,/, "over the answer");
   });
 });
 
@@ -377,7 +255,7 @@ describe("the line over the composer while your next message overrules", () => {
     assert.equal(el.textContent, "Overruling the answers of PM and Designer · to the main agent");
   });
 
-  test("the composer: a card's Overrule sets the line, a draft for saved agents takes none, and the message that goes takes it along", () => {
+  test("the composer: an answer's Overrule sets the line, a draft for saved agents takes none, and the message that goes takes it along", () => {
     const composer = source("composer/composer.js");
     assert.match(composer, /overrule\(o\) \{\s+if \(asking \|\| !cb\.getChat\(\)\) return false;\s+setOverruling\(withOverruled\(overruling\(\), o\)\);\s+ta\.focus\(\);\s+return true;/);
     assert.match(composer, /const takeOverruling = \(text\) => \{\s+const list = overruling\(\);\s+if \(!list\.length \|\| text\.startsWith\("\/"\)\) return \[\];\s+setOverruling\(\[\]\);\s+return list;/, "a command's turn overrules nothing: the line stays for the message after it");
@@ -388,11 +266,11 @@ describe("the line over the composer while your next message overrules", () => {
     assert.match(composer, /const asQueued = \(text, files, overrules, via = null, automatic = orderAgent\(\)\) => \(files\.length \|\| overrules\.length \|\| via \|\| automatic \? \{ text, files, \.\.\.\(automatic \? \{ orderAgent: automatic \} : \{\}\), \.\.\.\(overrules\.length \? \{ overrules \} : \{\}\), \.\.\.\(via \? \{ via \} : \{\}\) \} : text\);/);
     assert.match(composer, /const overruling = \(\) => cb\.getChat\(\)\?\.overruling \|\| \[\];/, "the shown chat's own: another chat has its own");
     const app = source("app.js");
-    assert.match(app, /chipActions\.overrule = \(o\) => \{\s+if \(!composer\.overrule\(o\)\) toast\("Your draft is for a saved agent — send or clear it, then overrule"\);/);
-    assert.match(app, /if \(marks\.status === 200\) noteOverruled\(chat, overrules, text\);/, "the card says it once the turn was taken");
+    assert.match(app, /overrule: \(o\) => \{\s+views\.show\("chat"\);\s+if \(!composer\.overrule\(o\)\) toast\("Your draft is for a saved agent — send or clear it, then overrule"\);/, "from the agent's thread, the chat comes to front with its box");
+    assert.match(app, /if \(marks\.status === 200\) noteOverruled\(chat, overrules, text\);/, "the thread says it once the turn was taken");
     assert.match(app, /overrules: overrulesSent\(overrules\),/, "the turn's request carries whose answers");
     assert.match(app, /chat\.subagentOverruled = new Map\(Object\.entries\(tr\.subagentOverruled \|\| \{\}\)/, "and a reload reads it from the session's record");
-    assert.match(app, /if \(msg\?\.type !== "subagent-mark" \|\| msg\.mark\?\.event !== "overruled"\) return;/, "another window's overrule reaches this one's cards");
+    assert.match(app, /if \(msg\?\.type !== "subagent-mark" \|\| msg\.mark\?\.event !== "overruled"\) return;/, "another window's overrule reaches this one's threads");
   });
 });
 
@@ -863,7 +741,7 @@ describe("the row under the Sub Agents list", () => {
     assert.deepEqual([0, 1].map((i) => askedWords({ asked: true, origin: "owner" }, i)), ["You asked", "You asked again"]);
     assert.deepEqual([0, 1].map((i) => askedWords({ origin: "agent" }, i)), ["Task", "Follow-up"], "any other agent was given a task");
     // Its cards carry the machine a mirrored thread's calls ran on (`there`, x22).
-    assert.ok(viewer.includes("label: askedWords(sa, i, ex), onward: { main, send: passOn }, toast, pictures: drawn, at: { chain: chainId, agent: id, there: thereCards } });"), "the viewer says it over each question");
+    assert.ok(viewer.includes("label: askedWords(sa, i, ex), onward: { main, send: passOn, asked }, toast, pictures: drawn, at: { chain: chainId, agent: id, there: thereCards } });"), "the viewer says it over each question");
   });
 
   // (fails before: yes — the row read `engine.active`, true only where the session's engine is set: an ordinary chat,

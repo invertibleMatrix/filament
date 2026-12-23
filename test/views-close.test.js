@@ -561,7 +561,7 @@ test("V6-14: settled, Filament's closing note is the turn's last word — under 
   assert.deepEqual(foldSplit([words, cards, asked], { note }), { lastText: null, earlier: [], lead: [], fold: [words, cards], after: [], closing: asked }, "a note after the work closes the turn too");
   assert.deepEqual(foldSplit([cards, words, asked, files], { live: true, note }), { lastText: words, earlier: [], lead: [], fold: [cards], after: [asked, files], closing: null }, "live, the order it happened in");
   const tl = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
-  assert.match(tl, /const \{ asked, rest \} = askedApart\(segmentsShown\(turn\)\);\s+const \{ lastText, earlier, lead, fold, after, closing \} = foldSplit\(rest, \{ live, note: turn\.note \}\);/);
+  assert.match(tl, /const \{ apart, rest \} = cardsApart\(segmentsShown\(turn\)\);\s+const \{ lastText, earlier, lead, fold, after, closing \} = foldSplit\(rest, \{ live, note: turn\.note \}\);/);
   assert.match(tl, /\.\.\.workLaid\(turn, v, v\.laid\.at\(-1\)\), v\.notices, v\.orders, .*, v\.tree, v\.shim, v\.unused \|\| null, v\.offer \|\| null, closing \? closing\.el : null, v\.foot\]/, "the page draws it after the order rows, the tree card and Run as a flow (OA6), before the footer");
 });
 

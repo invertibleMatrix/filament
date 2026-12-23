@@ -45,6 +45,7 @@ import { shimNote } from "./conversation/turn.js";
 import { answersKey, workerAskBlock } from "./conversation/decisions.js";
 import { markFailureSeen } from "./lib/failures-seen.js";
 import { thinkEl } from "./conversation/reasoning.js";
+import { firstLine } from "./conversation/agent-card.js";
 import { visualCard } from "./conversation/visual.js";
 import { artifactCard } from "./conversation/artifact.js";
 import { chipActions } from "./conversation/tools/layout.js";
@@ -239,11 +240,14 @@ function diffEl(diff) {
 
 /**
  * The session's main agent, as a thread's "Send to main agent" needs it (HarnessV4_Tasks E15 step 5, BW-8).
- * @typedef {{ state: () => "works" | "asks" | "idle", outside: () => string | null, start: (line: string) => void, write: (text: string) => void }} MainDoor
+ * @typedef {{ state: () => "works" | "asks" | "idle", outside: () => string | null, start: (line: string) => void, write: (text: string) => void,
+ *   overrule?: (o: import("./composer/overrule-line.js").Overruling) => void, overruled?: (id: string, exchange: number) => { words: string } | null }} MainDoor
  *   `state`: what it does now; `outside`: the outside client that writes this session's turns, where one does — a
  *   report can be queued only for turns Filament's own page sends; `start`: its turn, begun with a line of yours
  *   through the page's own send; `write`: words into the chat's message box, under what is there, never sent — a
- *   picture's ask or Tell in a thread that has no box of its own (HarnessV4_Visuals_Plan VS-D51)
+ *   picture's ask or Tell in a thread that has no box of its own (HarnessV4_Visuals_Plan VS-D51); `overrule`: the
+ *   chat's next message made one that overrules this answer (HarnessV4_Tasks E15 step 3), and `overruled`: the words
+ *   an answer was overruled with
  */
 
 /**
@@ -259,7 +263,7 @@ function diffEl(diff) {
  * was handed, as each read of the agent brings it (`update`): a launch composes it after the agent is listed.
  * @param {import("./lib/subagents.js").SubagentExchange} ex @param {number} index
  * @param {{ stick: (fn: () => void) => void, label: string,
- *   onward: { main: MainDoor, send: (exchange: number, when: "now" | "next") => Promise<{ into: "turn" | "queue" }> } | null,
+ *   onward: { main: MainDoor, send: (exchange: number, when: "now" | "next") => Promise<{ into: "turn" | "queue" }>, asked?: string | null } | null,
  *   toast: (msg: string, kind?: string) => void, pictures?: Pictures | null,
  *   at?: { chain: string, agent: string, there?: () => import("./conversation/tools/layout.js").There | null } | null,
  *   follow?: (hears: { onEvent: (e: any) => void, onWords: (frame: any) => void }) => { promise: Promise<unknown>, stop: () => void },
@@ -267,7 +271,8 @@ function diffEl(diff) {
  *   `label`: the words over the prompt (`askedWords`) — a saved agent's exchanges are questions, not tasks;
  *   `onward`: the way from its answer to the main agent — the session's main agent, and `send`, which hands this
  *   exchange's answer over — or null for an answer that is nobody's to send: a coding agent's own agent's went to the
- *   call that began it; `pictures`: its pictures' cards, where its thread draws them; `follow`: where its rounds come
+ *   call that began it —, `asked`: the name of a saved agent, whose answers to the main agent the person may overrule;
+ *   `pictures`: its pictures' cards, where its thread draws them; `follow`: where its rounds come
  *   from, for an exchange that has no run of its own to stream; `at`: its chat and its agent, where its edit cards ask
  *   their call's own change (the transcript audit, 2026-10-23); `asleep`: its run is followed only once it is woken
  *   (`wake`), as its thread comes near it
@@ -836,10 +841,26 @@ function exchangeView(ex, index, o) {
       },
     })), { anchor, width: 300 });
   };
+  /** The way to overrule this answer: a saved agent's own to the main agent, which has it. */
+  const overruling = () => {
+    const { main, asked } = o.onward || {};
+    return asked && main?.overrule && current.by === "agent" && current.status === "done" && (current.delivery === "tool" || current.delivery === "auto") ? { main, name: asked } : null;
+  };
+  /** @param {string} name @param {{ words: string } | null} over  the words it was overruled with before */
+  const overruleButton = (name, over) => button({
+    label: over ? "Overrule again" : "Overrule",
+    variant: "outline",
+    size: "sm",
+    title: "Your next message tells the main agent that your words stand over this answer",
+    writes: true,
+    onClick: () => o.onward?.main.overrule?.({ agentId: String(o.at?.agent || ""), exchange: index, name, question: current.prompt, answer: firstLine(current.report || "") }),
+  });
   const paintActs = () => {
     const ended = current.status !== "running";
-    const outside = ended && current.delivery === "held" && o.onward ? o.onward.main.outside() : null;
-    const key = ended ? [current.delivery ?? "", outside || "", current.report ? 1 : 0, line == null ? 0 : 1, passing ? 1 : 0].join("\u0000") : "";
+    const way = overruling();
+    const outside = ended && (current.delivery === "held" || way) && o.onward ? o.onward.main.outside() : null;
+    const over = way?.main.overruled?.(String(o.at?.agent || ""), index) || null;
+    const key = ended ? [current.delivery ?? "", outside || "", current.report ? 1 : 0, line == null ? 0 : 1, passing ? 1 : 0, way ? 1 : 0, over?.words ?? ""].join("\u0000") : "";
     if (key === actsKey) return;
     actsKey = key;
     actsBox.classList.toggle("hidden", !ended);
@@ -847,7 +868,10 @@ function exchangeView(ex, index, o) {
     /** @param {string} words */
     const note = (words) => h("span", { class: "sav-acts-note" }, words);
     const copy = current.report ? button({ label: "Copy", variant: "ghost", size: "sm", title: "Copy the answer", onClick: () => void copyText(current.report || "", { what: "the answer" }) }) : "";
-    if (current.delivery !== "held" || !o.onward) return void actsBox.replaceChildren(note(deliveryFact(current.delivery)), copy);
+    if (current.delivery !== "held" || !o.onward) {
+      const said = over ? h("span", { class: "sav-acts-note is-overruled", title: over.words }, `Overruled by you: “${over.words}”`) : note(deliveryFact(current.delivery));
+      return void actsBox.replaceChildren(said, way && !outside ? overruleButton(way.name, over) : "", copy);
+    }
     if (outside) return void actsBox.replaceChildren(note(`${outside} writes this session's turns: copy the answer over to pass it on`), copy);
     if (line != null) {
       const input = /** @type {HTMLInputElement} */ (h("input", { class: "sav-acts-line", type: "text", "aria-label": "Your line to the main agent" }));
@@ -1497,11 +1521,12 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     if (first) body.replaceChildren();
     const opening = sa.opening || [];
     const newest = sa.exchanges.length - 1;
+    const asked = sa.asked ? sa.card.name : null;
     sa.exchanges.forEach((ex, i) => {
       if (!views[i]) {
         // Opened, the thread follows its newest exchange, and any still running; the rest as it comes near them.
         const sleeps = canSleep && first && i < newest && ex.status !== "running" && !!runOf(ex);
-        const v = exchangeView(ex, i, { stick, asleep: sleeps, label: askedWords(sa, i, ex), onward: { main, send: passOn }, toast, pictures: drawn, at: { chain: chainId, agent: id, there: thereCards } });
+        const v = exchangeView(ex, i, { stick, asleep: sleeps, label: askedWords(sa, i, ex), onward: { main, send: passOn, asked }, toast, pictures: drawn, at: { chain: chainId, agent: id, there: thereCards } });
         views.push(v);
         if (sleeps) asleep.set(v.el, i);
         stick(() => body.append(v.el));

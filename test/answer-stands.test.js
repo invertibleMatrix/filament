@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import * as labels from "../src/ui/harness/lib/labels.js";
 import { cardOf } from "../src/core/tool-vocab.js";
+import { chipActions } from "../src/ui/harness/conversation/tools/layout.js";
 
 const T0 = 1_800_000_000_000;
 /** A call's start and end, as a run says them. @param {number} round @param {string} id @param {string} name @param {any} card */
@@ -222,8 +223,8 @@ describe("the timeline", () => {
       },
       /** The answer's texts, in the order they stand. */
       order: () => walk(final).map((n) => texts.find((t) => elOf(t) === n)).filter(Boolean),
-      /** The box of asks drawn apart, if any. */
-      asked: () => walk(turnEl).find((n) => n.classList?.contains("asked-cards")),
+      /** The box of cards drawn apart, if any. */
+      apart: () => walk(turnEl).find((n) => n.classList?.contains("apart-cards")),
       /** Every node of the turn, in the order they stand. */
       nodes: () => walk(turnEl),
       elOf,
@@ -267,12 +268,12 @@ describe("the timeline", () => {
     assert.deepEqual(t.order(), [texts[2]]);
   });
 
-  // (fails before: no — a guard: words said before a round that only asked an agent fold as they did, so the ask,
-  // drawn apart over the answer, never stands above words said before it)
-  test("words before a round that only asked an agent fold as before; the ask stands between them and the answer", async () => {
+  // (fails before: no — a guard: words said before a round that only launched an agent that drew fold as they did, so its
+  // row, drawn apart over the answer, never stands above words said before it)
+  test("words before a round that only launched an agent that drew fold as before; its row stands between them and the answer; one that drew nothing folds with them", async () => {
     const texts = ["Running the tests.", "Here is the report.", "PM says fail it: done."];
     const question = "Should a fifth launch queue or fail?";
-    const t = await settle([
+    const asking = [
       { type: "run-start", kind: "coding-agent", meta: { agent: "Claude Code" }, ts: T0 },
       { type: "round-start", round: 1, blocksBefore: 0, ts: T0 + 1_000 },
       { type: "round-text", round: 1, text: texts[0] },
@@ -286,10 +287,19 @@ describe("the timeline", () => {
       { type: "tool-end", round: 3, id: "a1", ok: true, ms: 21_000 },
       { type: "round-start", round: 4, blocksBefore: 2, ts: T0 + 63_000 },
       { type: "round-text", round: 4, text: texts[2] },
-    ], "r-asked", texts);
-    assert.deepEqual(texts.map(t.where), ["fold", "fold", "answer"]);
-    const nodes = t.nodes();
-    assert.ok(t.asked(), "the ask is drawn apart");
-    assert.ok(nodes.indexOf(t.asked()) < nodes.indexOf(t.elOf(texts[2])), "over the answer");
+    ];
+    const plain = await settle(asking, "r-asked", texts);
+    assert.deepEqual(texts.map(plain.where), ["fold", "fold", "answer"]);
+    assert.equal(plain.apart(), undefined, "a saved agent that answered in words is a row of the work");
+    chipActions.drewOf = () => ({ chain: "c1", drew: [{ id: "v1", title: "queue_map", bytes: 4, turn: 1 }] });
+    try {
+      const t = await settle(asking, "r-drew", texts);
+      assert.deepEqual(texts.map(t.where), ["fold", "fold", "answer"]);
+      const nodes = t.nodes();
+      assert.ok(t.apart(), "the one that drew is drawn apart");
+      assert.ok(nodes.indexOf(t.apart()) < nodes.indexOf(t.elOf(texts[2])), "over the answer");
+    } finally {
+      chipActions.drewOf = null;
+    }
   });
 });

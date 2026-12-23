@@ -28,7 +28,7 @@ g.fetch = async (/** @type {string} */ url) => {
 // The page reads `fetch` as its modules load: they load after the stand-in stands.
 const { subagentConversation } = await import("../src/ui/harness/subagent-viewer.js");
 const { agentCardRow } = await import("../src/ui/harness/conversation/agent-card.js");
-const { askedRows, roundRows } = await import("../src/ui/harness/conversation/tools/render.js");
+const { apartRows, roundRows } = await import("../src/ui/harness/conversation/tools/render.js");
 const { chipActions } = await import("../src/ui/harness/conversation/tools/layout.js");
 const { alignEvents } = await import("../src/ui/harness/lib/labels.js");
 const { drewIn } = await import("../src/ui/harness/lib/subagents.js");
@@ -274,7 +274,7 @@ describe("in the page", () => {
     });
 
     // (fails before: yes — a helper that drew stood inside its settled turn's folded work: you went looking, VS-D53)
-    test("a settled turn draws a helper that drew apart from its folded work, as it does an agent it asked; one that drew nothing stays in the work", () => {
+    test("a settled turn draws a helper that drew apart from its folded work; one that drew nothing stays in the work", () => {
       page.drew = [{ id: "v5", title: "plan_map", bytes: 4, turn: 2 }];
       /** @param {string} id @param {string} agentId */
       const stubOf = (id, agentId) => ({ id, name: "agent", state: "done", args: { description: `task ${id}`, prompt: "Map it." }, card: { kind: "subagent", title: "Agent", subject: `task ${id}` }, sub: { agentId, exchange: 0, state: "done", status: "done", order: [], tools: new Map(), description: `task ${id}`, report: "Done." } });
@@ -282,7 +282,7 @@ describe("in the page", () => {
       /** @param {any[]} rows */
       const lines = (rows) => rows.flatMap((r) => r.querySelectorAll(".ask-card-drew")).map((/** @type {any} */ l) => (l.classList.contains("hidden") ? "none" : l.textContent));
       assert.deepEqual(lines(roundRows(cell, { asksApart: true })), ["none"], "the folded work keeps the helper that drew nothing");
-      assert.deepEqual(lines(askedRows([cell])), ["Drewplan_map"], "the one that drew stands apart");
+      assert.deepEqual(lines(apartRows([cell])), ["Drewplan_map"], "the one that drew stands apart");
       assert.deepEqual(lines(roundRows(cell)).sort(), ["Drewplan_map", "none"], "a live turn folds nothing: both stay in their round");
     });
 

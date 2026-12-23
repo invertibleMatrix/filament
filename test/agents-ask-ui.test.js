@@ -560,13 +560,12 @@ describe("a saved agent's card in the chat", () => {
       row.remove();
       assert.equal(closed.count("ch_1"), 2, "a row that left the document stands nowhere");
       // The page tells the store which chat's card stands, as it tells it which chat's card closed; a row that leaves the
-      // document lets go of its word (lib/follow-drawn.js `gone`), from both cards' rows.
+      // document lets go of its word (lib/follow-drawn.js `gone`).
       const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
       assert.match(app, /standing: \(row, id, exchange, on\) => closedCards\.standing\(chatOf\(state\.currentId\)\?\.chainId, row, id, exchange, on\),/);
       const card = readFileSync(new URL("../src/ui/harness/conversation/agent-card.js", import.meta.url), "utf8");
       assert.ok(card.includes("follow(row, paint, () => chipActions.cardClosed?.standing?.(row, id, exchange, false));"));
-      for (const f of ["../src/ui/harness/conversation/subagent-marks.js", "../src/ui/harness/conversation/tools/render.js"])
-        assert.ok(readFileSync(new URL(f, import.meta.url), "utf8").includes("follow: (row, onChange, gone) => followStore(row, onChange, gone)"), f);
+      assert.ok(readFileSync(new URL("../src/ui/harness/conversation/subagent-marks.js", import.meta.url), "utf8").includes("follow: (row, onChange, gone) => followStore(row, onChange, gone)"));
     } finally {
       row.remove();
       chipActions.cardClosed = null;

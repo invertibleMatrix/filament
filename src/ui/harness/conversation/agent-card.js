@@ -1,14 +1,11 @@
 // @ts-check
-// A saved agent's answer as one card in the chat (HarnessV4_Tasks E15): the question and the answer together, at the
-// place it was asked. Two cards share one frame, and their first words say who asked.
+// The answer of a saved agent you asked, as one card in the chat (HarnessV4_Tasks E15): the question and the answer
+// together, at the place it was asked. One the main agent launched is no card: its call's row on the turn is every
+// sub-agent's (tools/render.js `subagentRow`), its answer in its thread.
 //
 // An agent you asked (step 2, AG-21): the session keeps two marks of it — sent off with the question, back with the
 // answer and its figures (AG-19) — and the card is drawn at the first, taking the answer from the second, so it reads
 // the same after a reload and after Filament restarts. Ask again, Send to main agent, Copy.
-//
-// An agent the main agent asked by itself (step 3, AG-46): the card is that call's row on the turn, drawn from the
-// run's events. The answer is the main agent's already, so there is nothing to send on: Overrule prepares your next
-// message to the main agent (AG-47), and the card then says what you overruled it with.
 //
 // An agent that started by itself (step 7, AG-195; a chat's from before the owner's word of 11-05 took those agents
 // away): the same two marks as one you asked, with why it started where the question would stand. Nobody asked, so the
@@ -16,7 +13,7 @@
 // answer's first line — and what it started on shows when it is opened. Its answer is yours as any other: Apply,
 // Send to main agent, Copy.
 //
-// While the agent works either card follows the page's list of the session's agents: who, on which model, one live
+// While the agent works the card follows the page's list of the session's agents: who, on which model, one live
 // line, Stop. Done, it folds to the answer's first line with the model, tokens, cost and time; opened, the answer whole.
 // Folded, a card is that one line in its agent's colour, swept by the colour while the agent works, the question its
 // tooltip (the owner's words of 10-24: "collapsed into single colored line, that keeps shimmering as long as the side
@@ -25,8 +22,7 @@
 // the agent's work (the owner's of 11-01).
 //
 // A card paints its own parts (`data-self`): its buttons are drawn again in place at each paint, never made anew under
-// a resting pointer (the owner's of 11-01: "buttons … start blinking … sometimes the clicks even don't pass through"),
-// and the card of a call drawn again is the one that stands, painted from what the call says now (`askedCardAgain`).
+// a resting pointer (the owner's of 11-01: "buttons … start blinking … sometimes the clicks even don't pass through").
 import { h, morphChildren, setHtml } from "../../lib/dom.js";
 import { fmt } from "../../lib/format.js";
 import { waitLine } from "../lib/agent-words.js";
@@ -34,7 +30,7 @@ import { ICONS } from "../lib/icons.js";
 import { copyText } from "../lib/clipboard.js";
 import { prettyModel } from "../lib/families.js";
 import { seatWords } from "../lib/pool.js";
-import { callNamedIn, formatWorkedFor } from "../lib/labels.js";
+import { formatWorkedFor } from "../lib/labels.js";
 import { attachedNames, attachedWords, cardTone, handedWords } from "../lib/agent-cards.js";
 import { answeredOther, cardCut, exchangeSpeed } from "../lib/subagents.js";
 import { mdChat } from "../lib/md-stream.js";
@@ -125,33 +121,6 @@ export function cardState(asked, answer, { row, known, now, card = null }) {
   const sentAt = Number(asked.at) || 0;
   if (!known || (sentAt && now - sentAt < STARTING_MS)) return { ...base, live: "Starting…" };
   return { ...base, phase: "lost", status: "lost", lost: "did not finish: Filament restarted while it worked" };
-}
-
-/**
- * How the card of an agent the main agent asked stands now, from what its turn's events told of it — with the end the
- * page's list gave where the turn stopped hearing (`listed`).
- * @param {any} s  the call's facts (lib/labels.js alignEvents; `endFromList` over them)
- * @param {{ running: boolean, listed: boolean, row: import("../lib/subagents.js").SubagentRow | null }} at
- * @returns {CardState}
- */
-export function askedState(s, { running, listed, row }) {
-  const other = running ? "" : answeredOther(row, Number(s.exchange) || 0);
-  const base = { ...RUNNING, model: String(s.model || row?.model || ""), seat: seatOf(row, s.exchange), speed: exchangeSpeed(row, Number(s.exchange) || 0)?.text, ...(other ? { other } : {}) };
-  if (running) {
-    const calls = (s.order || []).map((/** @type {string} */ id) => s.tools.get(id)).filter(Boolean);
-    const now = [...calls].reverse().find((c) => c.state === "running");
-    // A call named once it has run a moment (labels.js CALL_NAMED_AFTER_MS), so a quick one never swaps the words.
-    // Its calls an ended turn's read left out count as made (labels.js `apart`).
-    const made = s.apart ? Number(s.apart.calls) || 0 : calls.length;
-    const own = now && !callNamedIn(now) ? `${now.card?.title || now.name}${now.card?.subject ? ` ${now.card.subject}` : ""}` : made ? "Thinking…" : "Starting…";
-    // A worker's question to its lead, or its plan, is an older Filament's record's alone (lib/labels.js).
-    return { ...base, live: s.asking ? (s.asking.to === "lead" ? (s.asking.plan ? "Sent its lead its plan" : "Asks its lead") : "Waits for your answer") : waitLine(row) || (row?.progress ? liveLine(row.progress) : own) };
-  }
-  if (s.status === "cut") return { ...base, phase: "lost", status: "lost", lost: "was cut off: Filament stopped while it worked" };
-  if (s.status === "forgotten") return { ...base, phase: "lost", status: "lost", lost: "its end is not known: Filament holds this agent no longer" };
-  const status = String(s.status || (s.state === "done" ? "done" : "failed"));
-  const x = row?.exchanges?.[Number(s.exchange) || 0] || null;
-  return { ...base, phase: phaseOf(status), status, text: String(s.report || ""), whole: !listed && !s.reportCut, tokens: Number(s.tokens) || 0, usd: Number(s.usd) || Number(x?.spentUsd) || 0, ms: Number(s.ms) || 0, error: String(s.error || "") };
 }
 
 /**
@@ -275,15 +244,14 @@ export function madePart(id, exchange) {
  */
 
 /**
- * The frame both cards share: the agent's line; opened, the question under who asked, the answer whole, the buttons.
+ * A card's frame: the agent's line; opened, the question under who asked, the answer whole, the buttons.
  * @param {{ id: string, exchange: number, name: string, tag: string, who: string, question: string, pictures?: string[],
- *   files?: string[], said?: string, quiet?: boolean, tone?: string,
+ *   said?: string, quiet?: boolean, tone?: string,
  *   handed?: (known: import("../lib/subagents.js").SubagentRow | null) => string,
  *   state: (known: import("../lib/subagents.js").SubagentRow | null) => CardState,
  *   acts: (c: CardNow) => (Node | null)[], lost: (c: CardNow) => (Node | null)[], waits?: (c: CardNow) => (Node | null)[],
  *   opened?: { get: () => boolean, set: (open: boolean) => void }, shown?: (on: boolean) => void }} o
- *   `pictures`, `files`: what the question carried, by name — the person's pictures, or what the main agent attached;
- *   `said`: the name as the card's line says it, where that is more than the name; `quiet`: nobody asked (it started
+ *   `pictures`: those the question carried, by name; `said`: the name as the card's line says it, where that is more than the name; `quiet`: nobody asked (it started
  *   by itself); `tone`: its agent's colour, a system colour's name (its Library tile's);
  *   `handed`: the change the agent was handed with the question, in words ("" for none);
  *   `state`: how the card stands now; `acts`: its buttons under an answer, and `lost`, under one that has no end;
@@ -294,9 +262,7 @@ export function madePart(id, exchange) {
  * @param {(row: HTMLElement, onChange: () => void, gone: () => void) => unknown} follow  the card follows the page's
  *   list through it, and hears through `gone` that its row has left the document
  */
-function frame({ id, exchange, name, tag, who, question, pictures = [], files = [], said = name, quiet = false, tone = "blue", handed = () => "", state, acts, lost, waits = () => [], opened, shown }, follow) {
-  /** What it paints from: a card of a call drawn again is painted from what the call says now (`askedCardAgain`). */
-  let from = { handed, state, acts, lost, waits };
+function frame({ id, exchange, name, tag, who, question, pictures = [], said = name, quiet = false, tone = "blue", handed = () => "", state, acts, lost, waits = () => [], opened, shown }, follow) {
   let open = opened?.get() === true;
   /** The person opened or folded it: from then on it stands as they left it. */
   let touched = false;
@@ -308,7 +274,7 @@ function frame({ id, exchange, name, tag, who, question, pictures = [], files = 
   /** The answer the card's body holds now. */
   let bodyText = "";
 
-  const withPictures = pictures.length || files.length ? h("span", { class: "ask-card-pics", title: attachedNames({ files, pictures }) }, attachedWords({ files, pictures })) : null;
+  const withPictures = pictures.length ? h("span", { class: "ask-card-pics", title: attachedNames({ pictures }) }, attachedWords({ pictures })) : null;
   const withChange = h("span", { class: "ask-card-pics ask-card-handed hidden" });
   const lead = h("span", { class: "ask-card-lead" });
   const first = h("span", { class: "ask-card-first" });
@@ -322,9 +288,7 @@ function frame({ id, exchange, name, tag, who, question, pictures = [], files = 
   const made = madePart(id, exchange);
   const asked = h("div", { class: "ask-card-q" }, h("span", { class: "ask-card-you" }, who), h("span", { class: "ask-card-question" }, question), withPictures, withChange);
   const line = h("div", { class: "ask-card-line" }, lead, h("b", { class: "ask-card-name" }, said), first, facts, side);
-  // `data-helper`: the exchange its Drew and Made lines speak of, which a turn's Made chip brings into view (timeline.js
-  // `toMade`), as a helper's card under its launch says it.
-  const row = h("div", { class: "ask-card", "data-agent": id, "data-helper": `${id}:${exchange}`, "data-tag": tag, "data-self": "", style: `--card-tone: var(--color-sys-${tone})` },
+  const row = h("div", { class: "ask-card", "data-agent": id, "data-tag": tag, "data-self": "", style: `--card-tone: var(--color-sys-${tone})` },
     asked,
     line,
     passed,
@@ -376,7 +340,7 @@ function frame({ id, exchange, name, tag, who, question, pictures = [], files = 
   const paint = () => {
     if (!touched && opened?.get() === true) open = true;
     const known = chipActions.subagentRow?.(id) || null;
-    const s = from.state(known);
+    const s = state(known);
     // Its answer reached the main agent: the card leaves the chat by itself, once (`reachedAgent`).
     if (s.phase !== "running" && reachedAgent(known, exchange)) chipActions.cardClosed?.handedOn?.(id, exchange);
     // Closed, once the agent ended: one that runs again shows whatever was said of it before — once the session's list
@@ -392,7 +356,7 @@ function frame({ id, exchange, name, tag, who, question, pictures = [], files = 
     drew.paint();
     made.paint();
     const text = fetched ?? s.text;
-    const change = from.handed(known);
+    const change = handed(known);
     withChange.textContent = change;
     withChange.classList.toggle("hidden", !change);
     passed.textContent = s.seat?.skipped.join(" · ") || "";
@@ -426,7 +390,7 @@ function frame({ id, exchange, name, tag, who, question, pictures = [], files = 
       facts.textContent = "";
       morphChildren(side, hideBtn ? [hideBtn] : []);
       body.classList.add("hidden");
-      morphChildren(foot, open ? from.lost({ s, text, known, button }) : []);
+      morphChildren(foot, open ? lost({ s, text, known, button }) : []);
       return;
     }
     const ended = s.phase === "failed";
@@ -443,26 +407,20 @@ function frame({ id, exchange, name, tag, who, question, pictures = [], files = 
     }
     const c = { s, text, known, button };
     // Folded, the line keeps what waits for the person; opened, every button stands under the answer.
-    morphChildren(side, [...(open ? [] : from.waits(c)), hideBtn, text ? toggle : null]);
+    morphChildren(side, [...(open ? [] : waits(c)), hideBtn, text ? toggle : null]);
     body.classList.toggle("hidden", !open || !text);
     // The answer is read into the card once a text: the card paints again each time the agents' list moves.
     if (open && text && text !== bodyText) {
       setHtml(body, mdChat(text, null).out);
       bodyText = text;
     }
-    morphChildren(foot, open ? from.acts(c) : []);
+    morphChildren(foot, open ? acts(c) : []);
   };
 
   paint();
   follow(row, paint, () => chipActions.cardClosed?.standing?.(row, id, exchange, false));
-  paintsOf.set(row, (/** @type {typeof from} */ next) => {
-    from = next;
-    paint();
-  });
   return row;
 }
-/** Each card's paint from what it is drawn from now (`frame`, `askedCardAgain`). @type {WeakMap<Element, (from: any) => void>} */
-const paintsOf = new WeakMap();
 
 /** @param {CardNow} c */
 const copyButton = (c) => (c.text ? c.button("Copy", "Copy the answer", () => void copyText(c.text, { what: "the answer" })) : null);
@@ -553,86 +511,4 @@ export function agentCardRow(m, { follow = () => {}, now = Date.now, shown } = {
       ];
     },
   }, follow);
-}
-
-/**
- * The card for an agent the main agent asked by itself, in place of that call's row on the turn (AG-46).
- * @param {any} s  the call's facts: what its turn's events told of the agent, with the list's end where the turn
- *   stopped hearing
- * @param {{ running: boolean, listed?: boolean, follow?: (row: HTMLElement, onChange: () => void, gone: () => void) => unknown,
- *   opened?: { get: () => boolean, set: (open: boolean) => void } }} io
- */
-export function askedCardRow(s, { running, listed = false, follow = () => {}, opened }) {
-  const row = frame(askedFrom(s, { running, listed, opened }), follow);
-  askedCards.set(row, askedKey(s));
-  return row;
-}
-
-/** Who the card of an agent the main agent asked is of, and what it was asked: a call drawn again with these the same
- *  paints the card that stands (`askedCardAgain`). @param {any} s */
-const askedKey = (s) => JSON.stringify([String(s.agentId || ""), Number(s.exchange) || 0, s.card?.name ?? null, s.card?.tag ?? null, String(s.prompt || s.description || ""), !!s.followUp, cardTone(s.card)]);
-/** The cards of agents the main agent asked, by the row on the page: whom each is of (`askedKey`). @type {WeakMap<Element, string>} */
-const askedCards = new WeakMap();
-
-/**
- * The card of an agent the main agent asked, on the page as `row`, painted from what its call says now: a running turn
- * draws its rows again at every event, and the card made anew each time — its Stop, Open, Hide and Overrule with it —
- * blinked under a resting pointer and lost the press (the owner's of 11-01). The row, or null where it is no such card
- * of the same agent and question.
- * @param {Element} row @param {any} s @param {{ running: boolean, listed?: boolean, opened?: { get: () => boolean, set: (open: boolean) => void } }} io
- * @returns {HTMLElement | null}
- */
-export function askedCardAgain(row, s, { running, listed = false, opened }) {
-  const paint = paintsOf.get(row);
-  if (!paint || askedCards.get(row) !== askedKey(s)) return null;
-  paint(askedFrom(s, { running, listed, opened }));
-  return /** @type {HTMLElement} */ (row);
-}
-
-/**
- * What the card of an agent the main agent asked is drawn from (`frame`'s parts).
- * @param {any} s @param {{ running: boolean, listed: boolean, opened?: { get: () => boolean, set: (open: boolean) => void } }} io
- */
-function askedFrom(s, { running, listed, opened }) {
-  const id = String(s.agentId || "");
-  const exchange = Number(s.exchange) || 0;
-  const name = String(s.card?.name || "Agent");
-  const tag = String(s.card?.tag || "");
-  const question = String(s.prompt || s.description || "");
-  /**
-   * An editor's files that wait in its copy, as the page's list says — its newest exchange's card says so, folded too,
-   * and its Review › opens its row in Changes (the Hunter's of 10-28: this card alone had none).
-   * @param {CardNow} c
-   */
-  const review = (c) => {
-    const newest = !c.known || exchange >= c.known.exchanges.length - 1;
-    const n = chipActions.reviewSubagent && newest && c.s.phase !== "running" ? chipActions.subagentWork?.(id)?.pending || 0 : 0;
-    return n > 0 ? c.button(waitsWords(n), "Its changes wait in its own copy: its row in Changes says what Apply would do, and applies them", () => chipActions.reviewSubagent?.(id)) : null;
-  };
-  return {
-    id, exchange, name, tag,
-    who: s.followUp ? "The main agent asked again" : "The main agent asked",
-    question,
-    pictures: s.attached?.pictures || [],
-    files: s.attached?.files || [],
-    tone: cardTone(s.card),
-    waits: (c) => [review(c)],
-    handed: (known) => handedWords(s.handed, known?.exchanges?.[exchange]?.handed?.files ?? null),
-    opened,
-    state: (known) => askedState(s, { running, listed, row: known }),
-    lost: (c) => [chipActions.openSubagent && c.known ? c.button("Open", `${name}'s conversation, beside the chat`, () => chipActions.openSubagent?.(id), "is-quiet") : null],
-    acts: (c) => {
-      const over = chipActions.overruledOf?.(id, exchange) || null;
-      // Your words stand over an answer that was given; one that did not finish gave the main agent nothing to follow.
-      // A session another client writes takes no message from this page, so there is nothing to overrule it with.
-      const can = c.s.phase === "done" && !!chipActions.overrule && !chipActions.outsideClient?.();
-      return [
-        review(c),
-        over ?h("span", { class: "ask-card-note is-overruled", title: over.words }, `Overruled by you: “${over.words}”`) : null,
-        can ? c.button(over ? "Overrule again" : "Overrule", "Your next message tells the main agent that your words stand over this answer", () => chipActions.overrule?.({ agentId: id, exchange, name, question, answer: firstLine(c.text) }), "", true) : null,
-        copyButton(c),
-        chipActions.openSubagent && c.known ? c.button("Open", `${name}'s conversation, beside the chat`, () => chipActions.openSubagent?.(id), "is-quiet") : null,
-      ];
-    },
-  };
 }

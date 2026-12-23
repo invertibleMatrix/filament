@@ -15,7 +15,6 @@ import { runRoutes } from "../src/http/admin/runs.js";
 import { createRouter } from "../src/http/router.js";
 import { alignEvents, leaveCallsApart } from "../src/ui/harness/lib/labels.js";
 import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
-import { askedState } from "../src/ui/harness/conversation/agent-card.js";
 import { removeDirs } from "./helpers/wait.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
@@ -246,13 +245,6 @@ test("the route: calls=apart as events() answers it; whole without it", async ()
   assert.deepEqual(await ask("since=0&calls=apart"), log.runs.events("run-r", { since: 0, calls: "apart" })?.events);
   assert.deepEqual((await ask("since=0")).length, log.runs.events("run-r", { since: 0 })?.events.length, "no calls: whole");
   log.runs.close();
-});
-
-test("an agent the main agent asked, left running, its calls apart: its line says it made them", () => {
-  const running = (/** @type {any} */ apart) => askedState(/** @type {any} */ ({ order: [], tools: new Map(), apart }), { running: true, listed: false, row: null }).live;
-  assert.equal(running({ calls: 3 }), "Thinking…");
-  assert.equal(running({ calls: 0 }), "Starting…");
-  assert.equal(running(undefined), "Starting…");
 });
 
 // ── The page ─────────────────────────────────────────────────────────────────────────────────────────────────────────

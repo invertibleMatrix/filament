@@ -8,7 +8,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
-import { askedState } from "../src/ui/harness/conversation/agent-card.js";
 import * as labels from "../src/ui/harness/lib/labels.js";
 
 const { alignEvents, alignOnto } = labels;
@@ -61,13 +60,4 @@ test("a sub-agent's line keeps its count while a quick call runs, and names one 
   } finally {
     doc.restore();
   }
-});
-
-// (fails before: yes — the card of an agent the main agent asked read "Read b.js" for a read just begun, then "Thinking…")
-test("an asked agent's card names its call only once it has run a moment, its words its own events' while the list has none", () => {
-  const told = (/** @type {any[]} */ more) =>
-    alignEvents([{ type: "tool-start", round: 1, id: "a1", name: "agent", args: "Q" }, { type: "subagent-start", round: 1, parent: "a1", agentId: "sa_1", exchange: 0, description: "Q", prompt: "Q", card: { tag: "pm", name: "PM" }, asked: true }, ...more]).byRound.get(1).tools.get("a1").sub;
-  const at = { running: true, listed: false, row: null };
-  assert.equal(askedState(told([reads("s1", "b.js", 0)]), at).live, "Thinking…", "a read just begun");
-  assert.equal(askedState(told([reads("s1", "b.js", CALL_NAMED_AFTER_MS + 500)]), at).live, "Read b.js", "a read that has run a moment");
 });

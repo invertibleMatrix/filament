@@ -1835,7 +1835,7 @@ export function createComposer(host, cb) {
       repaintTuning();
     },
     /**
-     * A card's Overrule (HarnessV4_Tasks E15 step 3): the shown chat's next message to the main agent overrules this
+     * An answer's Overrule in its agent's thread (HarnessV4_Tasks E15 step 3): the shown chat's next message to the main agent overrules this
      * answer too. False where the draft is saved agents' — it is not for the main agent.
      * @param {import("./overrule-line.js").Overruling} o
      */

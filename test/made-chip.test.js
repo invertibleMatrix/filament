@@ -323,16 +323,15 @@ const helperTurn = (n, asked) => {
   return turn;
 };
 
-// (fails before: yes — the reviewer's of 12-09: a saved agent's card is no `.sub-drew`, and a pick found nothing)
-test("a picture a saved agent drew, picked: the agent's card comes into view, lit", () => {
+test("a picture a saved agent drew, picked: its row comes into view, lit, as any helper's", () => {
   const was = { drewOf: chipActions.drewOf, madeOf: chipActions.madeOf };
   chipActions.drewOf = (/** @type {string} */ id) => (id === "sa_3" ? { chain: "c1", drew: [{ id: "hv3", title: "Login screen" }] } : null);
   chipActions.madeOf = () => [];
   try {
     const turn = helperTurn(6, true);
     tl.render({ turns: [turn], live: null, following: true });
-    const card = host.querySelector('section[data-turn="6"] .ask-card');
-    assert.ok(card, "the saved agent's card");
+    const card = host.querySelector('section[data-turn="6"] [data-helper="sa_3:0"]');
+    assert.ok(card, "the saved agent's row");
     const chip = chipIn("section[data-turn='6'] .a-row");
     assert.equal(chip.querySelector(".made-chip-words").textContent, "Made 1");
     chip.dispatch("click");
@@ -382,36 +381,6 @@ test("a lay-out that laid no card anew reads nothing again", () => {
     assert.equal(reads, after, "not read again");
     tl.placeCards(turn);
     assert.ok(reads > after, "its cards laid anew: read again");
-  } finally {
-    Object.assign(chipActions, was);
-  }
-});
-
-// (fails before: yes — a saved agent's card leaves the chat once its answer reached the main agent: the pick scrolled to
-// a hidden card, and nothing showed)
-test("a saved agent's card that left the chat: picking what it drew brings that card back, into view", () => {
-  const was = { drewOf: chipActions.drewOf, madeOf: chipActions.madeOf, cardClosed: chipActions.cardClosed };
-  const closed = new Set(["sa_3:0"]);
-  chipActions.drewOf = (/** @type {string} */ id) => (id === "sa_3" ? { chain: "c1", drew: [{ id: "hv5", title: "Login screen" }] } : null);
-  chipActions.madeOf = () => [];
-  chipActions.cardClosed = {
-    has: (/** @type {string} */ id, /** @type {number} */ exchange) => closed.has(`${id}:${exchange}`),
-    close: (/** @type {string} */ id, /** @type {number} */ exchange) => void closed.add(`${id}:${exchange}`),
-    // As the page's: the card comes back, and each card paints again as the store speaks.
-    open: (/** @type {string} */ id, /** @type {number} */ exchange) => {
-      if (closed.delete(`${id}:${exchange}`)) storeMoved();
-    },
-  };
-  try {
-    const turn = helperTurn(9, true);
-    tl.render({ turns: [turn], live: null, following: true });
-    const card = host.querySelector('section[data-turn="9"] [data-helper="sa_3:0"]');
-    assert.ok(card, "the agent's card, marked by its exchange");
-    assert.equal(card.classList.contains("hidden"), true, "left the chat");
-    chipIn("section[data-turn='9'] .a-row").dispatch("click");
-    assert.deepEqual(scrolled(() => pick("picture:sa_3:0:hv5")), [card]);
-    assert.equal(card.classList.contains("hidden"), false, "back in the chat");
-    assert.deepEqual([...closed], []);
   } finally {
     Object.assign(chipActions, was);
   }

@@ -11,7 +11,7 @@ import {
   poolFrom, priceWords, rowNote, samePool, seatWords, withEffort, withModel, withRow, withoutRow,
 } from "../src/ui/harness/lib/pool.js";
 import { POOL_FOOT, POOL_UNSAVED, createPoolChip } from "../src/ui/harness/widgets/pool.js";
-import { askedState, cardFacts, cardState } from "../src/ui/harness/conversation/agent-card.js";
+import { cardFacts, cardState } from "../src/ui/harness/conversation/agent-card.js";
 import { fakeH, textOf, buttonsOf, recordingPopover } from "./helpers/fake-dom.js";
 
 const GLM = { model: "zai/glm-5.3", seats: 4 };
@@ -189,11 +189,6 @@ describe("an agent's card in the chat", () => {
     assert.deepEqual([cardFacts(own), own.seat?.skipped], ["GLM-5.3 Flash", ["Skipped GLM-5.3: signed out"]]);
     assert.equal(cardState({ agentId: "sa_1", exchange: 0 }, null, { ...now, row: row({ seat: null }) }).seat, null);
     assert.equal(cardState({ agentId: "sa_1", exchange: 0, model: "zai/glm-5.3-flash" }, null, { ...now, row: null }).seat, null);
-  });
-
-  test("the card of an agent the main agent launched says it too", () => {
-    const s = askedState({ model: "", exchange: 0 }, { running: true, listed: false, row: row() });
-    assert.deepEqual([s.model, cardFacts(s), s.seat?.skipped], ["zai/glm-5.3-flash", "GLM-5.3 Flash · from the pool", ["Skipped GLM-5.3: signed out"]]);
   });
 });
 

@@ -1850,11 +1850,11 @@ test("Send to main agent, under each answer: its choices follow what the main ag
   const viewer = readFileSync(new URL("../src/ui/harness/subagent-viewer.js", import.meta.url), "utf8");
   // The row: what stands where the answer is no longer yours, why none is offered in a chat an outside client writes,
   // the line while it is written, else the button — and Copy beside each.
-  assert.match(viewer, /if \(current\.delivery !== "held" \|\| !o\.onward\) return void actsBox\.replaceChildren\(note\(deliveryFact\(current\.delivery\)\), copy\);\n    if \(outside\) return void actsBox\.replaceChildren\(note\(`\$\{outside\} writes this session's turns: copy the answer over to pass it on`\), copy\);\n    if \(line != null\) \{/);
+  assert.match(viewer, /if \(current\.delivery !== "held" \|\| !o\.onward\) \{\n[^\n]*: note\(deliveryFact\(current\.delivery\)\);\n      return void actsBox\.replaceChildren\(said, way && !outside \? overruleButton\(way\.name, over\) : "", copy\);\n    \}\n    if \(outside\) return void actsBox\.replaceChildren\(note\(`\$\{outside\} writes this session's turns: copy the answer over to pass it on`\), copy\);\n    if \(line != null\) \{/);
   assert.match(viewer, /menu\(sendChoices\(\/\*\* @type \{NonNullable<typeof o\.onward>\} \*\/ \(o\.onward\)\.main\.state\(\)\)\.map\(/, "the choices are read when the menu opens: what the main agent does then");
   assert.match(viewer, /if \(!c\.line\) return void pass\(c\.when\);\n        line = ACT_ON_REPORT;/);
   assert.match(viewer, /const out = await way\.send\(index, when\);\n      line = null;\n[^\n]*\n      if \(first != null\) way\.main\.start\(first\);\n      else o\.toast\(sentWords\(when, out\.into\)\);/, "sent first, then the turn begins through the page's own send");
-  assert.match(viewer, /onward: \{ main, send: passOn \}/, "Filament's own agent's answer has its way on: the session's main agent, and the hand-over");
+  assert.match(viewer, /onward: \{ main, send: passOn, asked \}/, "Filament's own agent's answer has its way on: the session's main agent, and the hand-over");
   assert.match(viewer, /const go = \(\) => void pass\("now", input\.value\.trim\(\) \|\| ACT_ON_REPORT\);/);
   assert.match(viewer, /const out = await routes\.send\(id, exchange, when\);/, "each answer sends its own exchange");
   const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");

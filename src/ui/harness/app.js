@@ -906,7 +906,7 @@ async function resetChatAgents() {
   views.side.paint();
 }
 /**
- * The session's main agent, for a thread's "Send to main agent" (HarnessV4_Tasks E15 step 5, BW-8): what it does now,
+ * The session's main agent, for a thread's "Send to main agent" and Overrule (HarnessV4_Tasks E15 step 5, BW-8): what it does now,
  * the outside client that writes its turns where one does, and its turn begun through the page's own send — the one
  * door a turn starts by, so the card that asks before a message is sent shows where it always shows.
  * @type {import("./subagent-viewer.js").MainDoor}
@@ -927,6 +927,11 @@ const mainDoor = {
     composer.add(text);
     if (viewOf(chatOf(state.currentId)) !== "chat") toast("Written into the chat's message box: it is sent only when you send it");
   },
+  overrule: (o) => {
+    views.show("chat");
+    if (!composer.overrule(o)) toast("Your draft is for a saved agent — send or clear it, then overrule");
+  },
+  overruled: (id, exchange) => chatOf(state.currentId)?.subagentOverruled?.get(`${id}:${exchange}`) || null,
 };
 /** The threads drawn beside the chat now, by their agent's id: a follow-up's box takes the keys there. @type {Map<string, ReturnType<typeof renderThreadPane>>} */
 const besideThreads = new Map();
@@ -1300,12 +1305,6 @@ chipActions.outsideClient = () => {
   const last = chatOf(state.currentId)?.turns.findLast((/** @type {any} */ t) => !t.past && !unsent(t));
   return last?.client && last.client !== "harness" ? String(last.clientLabel || last.client) : null;
 };
-// The card of an agent the main agent asked (HarnessV4_Tasks E15 step 3): Overrule turns the box's next message into
-// one that overrules its answer, and the card reads the words it was overruled with from the chat.
-chipActions.overrule = (o) => {
-  if (!composer.overrule(o)) toast("Your draft is for a saved agent — send or clear it, then overrule");
-};
-chipActions.overruledOf = (id, exchange) => chatOf(state.currentId)?.subagentOverruled?.get(`${id}:${exchange}`) || null;
 // A running command sent to the background (HarnessV4_Four_Plan E21): the card ends as the call's end lands; what
 // kept it from moving is said in a toast, and the card's button is pressable again.
 chipActions.toBackground = async (runId, callId) => {
@@ -1319,7 +1318,7 @@ chipActions.toBackground = async (runId, callId) => {
   }
 };
 /**
- * An overrule went out with the developer's words: the cards say so at once, as the session's record will after a
+ * An overrule went out with the developer's words: the agent's thread says so at once, as the session's record will after a
  * reload. @param {any} chat @param {readonly { agentId: string, exchange: number }[]} list @param {string} words
  */
 function noteOverruled(chat, list, words) {
@@ -1447,7 +1446,7 @@ chipActions.reviewSubagent = (id) => {
 };
 onBus((msg) => {
   if (msg?.type !== "subagent-mark" || msg.mark?.event !== "overruled") return;
-  // The session recorded an overrule — this page's, or another's on the same session: its card says so.
+  // The session recorded an overrule — this page's, or another's on the same session: its thread says so.
   for (const chat of state.chats.values())
     if (chat.chainId && chat.chainId === msg.chainId) (chat.subagentOverruled ||= new Map()).set(`${msg.mark.agentId}:${Number(msg.mark.exchange) || 0}`, { words: String(msg.mark.words || "") });
   subagentStore.touch();
@@ -3167,7 +3166,6 @@ const transcript = createTimeline(shell.convFrame, {
   agentRows: () => subagentStore.rows(),
   agentRowsKnown: () => subagentStore.known(),
   agentLogged: (sub) => subagentStore.logged(sub),
-  agentCard: (id, exchange) => subagentStore.card(id, exchange),
   onRevealAgent: (id) => views.reveal(id),
   onWatchRun: () => {
     rail.openTab("run");
@@ -4325,10 +4323,6 @@ chipActions.cardClosed = {
   openedThread: (row) => {
     const holds = (/** @type {number} */ i) => { const m = chipActions.cardMarks?.(row.id, i) || {}; return !!(m.dispatch || m.arrival); };
     if (closedCards.closeThread(chatOf(state.currentId)?.chainId, row, holds)) subagentStore.touch();
-  },
-  // A turn's Made chip picked a picture its agent drew: that one card comes back, each card painting again as it hears.
-  open: (id, exchange) => {
-    if (closedCards.reopenOne(chatOf(state.currentId)?.chainId, id, exchange)) subagentStore.touch();
   },
 };
 

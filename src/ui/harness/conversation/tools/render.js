@@ -8,7 +8,7 @@ import { prefs } from "../../prefs.js";
 import { WORDS } from "../../lib/words.js";
 import { ICONS } from "../../lib/icons.js";
 import { toolRow, rowWords, fileChip, factsOf, statusOf, displayState, refusedWhy, chipActions } from "./layout.js";
-import { endFromList } from "../../lib/subagents.js";
+import { endFromList, waitsFor } from "../../lib/subagents.js";
 import { guestId } from "../../lib/guest-thread.js";
 import { readChange, changeKnown, readWhenShown } from "../../lib/diff-render.js";
 import { fmt } from "../../../lib/format.js";
@@ -16,7 +16,7 @@ import { mdChat } from "../../lib/md-stream.js";
 import { callNamedIn, callRev, callTook, planBody, toolWords } from "../../lib/labels.js";
 import { inlineMarks } from "../../widgets/kit.js";
 import { pictureUrl, pictureThumb, pictureLost } from "../../lib/picture-view.js";
-import { askedCardRow, askedCardAgain, drewPart, madePart } from "../agent-card.js";
+import { drewPart, madePart } from "../agent-card.js";
 import { followStore } from "../subagent-marks.js";
 import { ticking } from "../turn.js";
 import { chatLinkEl } from "../../lib/chat-open.js";
@@ -206,8 +206,7 @@ const openedInGroup = new Set();
  * turn's work flickered at every call (the owner's words of 10-18). A sub-agent's card reads the session's list as
  * well: it is kept while that row says the same, and while nothing its run's events said of it moved (its `rev`,
  * labels.js) — drawn again at every frame, a long turn's cards were its frames' heaviest work (the performance
- * Hunter's find of 10-25). A card of a saved agent the main agent asked reads its marks and answers too, and is drawn
- * again each time.
+ * Hunter's find of 10-25).
  * @typedef {Map<string, { sig: string, row: HTMLElement, quick?: string | null }>} DrawnRows
  */
 /** What a call's row is drawn from: its record as the run's events left it, and the options that reach its card.
@@ -505,23 +504,16 @@ const SUBAGENT_UNTOLD = {
   forgotten: { word: "End unknown", title: "This turn never heard how it ended. Filament holds this agent no longer (a session keeps its newest threads and those whose work waits for your Apply, and a task graph's other agents only while Filament runs), and no log of its own run was found to say" },
 };
 
-/**
- * Whether a call asked a saved agent by its tag (HarnessV4_Tasks E15 step 3): its run's events said the agent was
- * asked by its tag. Such a call is drawn as that agent's card; a worker the call launched is a row, named by its card.
- * @param {any} t  the call's stub
- */
-export const askedCall = (t) => !!(t?.sub?.asked && t.sub.agentId);
 /** Whether a call is of Filament's space tool: its loop's, or a coding agent's over Filament's MCP server. @param {any} t */
 const spaceCall = (t) => /^(mcp__filament__)?space$/.test(String(t?.name || "").toLowerCase());
 /**
- * Whether a call's card stands apart from the work once its turn settles: a saved agent it asked, or Filament's own
- * agent that drew or published — no picture or page is behind "Worked for…" (HarnessV4_Visuals_Plan VS-D50,
- * HarnessV4_Artifacts_Plan AFC-100: you do not go looking) —, or a routine or a watcher it proposed, whose card
- * switches it on (the owner's of 11-12: proposed right in the chat).
+ * Whether a call's card stands apart from the work once its turn settles: Filament's own agent that drew or
+ * published — no picture or page is behind "Worked for…" (HarnessV4_Visuals_Plan VS-D50, HarnessV4_Artifacts_Plan
+ * AFC-100: you do not go looking) —, or a routine or a watcher it proposed, whose card switches it on (the owner's of
+ * 11-12: proposed right in the chat).
  * @param {any} t  the call's stub
  */
 export const apartCall = (t) => {
-  if (askedCall(t)) return true;
   if (spaceCall(t) && proposedOf(t)) return true;
   if (!t?.sub?.agentId) return false;
   const id = String(t.sub.agentId);
@@ -537,7 +529,7 @@ export const apartCall = (t) => {
  * sub-agent does — and where its turn stopped hearing of it (it paused, or ended first), its end is the session's
  * list's (`endFromList`, HarnessV4_Tasks U1); one Filament holds no longer takes its end from its own run's log
  * (`gone`), and says so where that is gone too; one whose launching call was cut with its run was cut with it. A saved
- * agent the main agent asked is drawn as that agent's card instead (agent-card.js).
+ * agent the main agent asked is the same row as one that ships.
  * @param {any} t @param {any} base @param {{ onPrompt?: (t: any) => void, runId?: string, round?: number | null, turnAt?: TurnAt | null, drawn?: DrawnRows | null }} o
  */
 function subagentRow(t, base, o) {
@@ -550,13 +542,6 @@ function subagentRow(t, base, o) {
   const running = !end && (t.state === "running" || s?.state === "running");
   // The card that stands for this call (`rememberedStub`'s): drawn into, where there is one.
   const stands = o.drawn?.get(`call:${t.id}`)?.row || null;
-  // A saved agent the main agent asked by its tag (HarnessV4_Tasks E15 step 3): its card, in this row's place — the one
-  // that stands, painted from what its call says now, as it paints its own parts.
-  if (askedCall(t)) {
-    /** @type {Parameters<typeof askedCardRow>[1]} */
-    const io = { running, listed: !!end && !end.gone, follow: (row, onChange, gone) => followStore(row, onChange, gone), opened: { get: () => openState.get(t.id) === true, set: (open) => openState.set(t.id, open) } };
-    return (stands && askedCardAgain(stands, s, io)) || askedCardRow(s, io);
-  }
   const calls = s ? s.order.map((/** @type {string} */ id) => s.tools.get(id)).filter(Boolean) : [];
   // An ended turn's read leaves its calls apart (labels.js `apart`): counted as its run counted them.
   const count = s?.apart ? Number(s.apart.calls) || 0 : calls.length;
@@ -570,9 +555,10 @@ function subagentRow(t, base, o) {
   // The call it makes now, named once it has run a moment (labels.js CALL_NAMED_AFTER_MS): till then the line keeps its
   // count, so a quick call never swaps its words in and out.
   const namedIn = now && !s?.asking ? callNamedIn(now) : 0;
+  const waits = running ? callWaits(t) : "";
   /** Its line while it runs, the call named or not: a question to its lead, or its plan, an older Filament's record's alone (lib/labels.js). @param {boolean} named */
   const runningWords = (named) =>
-    [s?.asking ? (s.asking.to === "lead" ? (s.asking.plan ? "Sent its lead its plan" : "Asks its lead") : "Asks you") : now && named ? line(now.card?.said || `${now.card?.title || now.name} ${now.card?.subject ?? ""}`) : uses || "Starting", steps, s?.background ? "in the background" : ""].filter(Boolean).join(" · ");
+    [s?.asking ? (s.asking.to === "lead" ? (s.asking.plan ? "Sent its lead its plan" : "Asks its lead") : "Asks you") : waits ? waits : now && named ? line(now.card?.said || `${now.card?.title || now.name} ${now.card?.subject ?? ""}`) : uses || "Starting", steps, s?.background ? "in the background" : ""].filter(Boolean).join(" · ");
   const secondary = running
     ? runningWords(!namedIn)
     : [uses, s?.tokens ? `${fmt.n(s.tokens)} tokens` : "", callTook(ms)].filter(Boolean).join(" · ");
@@ -1370,20 +1356,19 @@ function rememberedStub(t, o = {}) {
     const rev = callRev(t);
     return keptCall(o.drawn, `call:${t.id}`, rev && `${rev}|${optsSig(o)}`, () => rowSig(t, o), () => openStub(t, o));
   }
-  // The card of a saved agent the main agent asked reads its marks and answers too: painted again at each drawing, in
-  // the card that stands (`subagentRow`).
-  if (o.drawn && t.id != null && askedCall(t)) return keptCall(o.drawn, `call:${t.id}`, null, null, () => openStub(t, o));
   if (o.drawn && t.id != null) {
     const rev = callRev(t);
-    return keptCall(o.drawn, `call:${t.id}`, rev && `${rev}|${callRev(t.sub)}|${optsSig(o)}|${JSON.stringify(subagentEnd(t))}`, null, () => openStub(t, o));
+    return keptCall(o.drawn, `call:${t.id}`, rev && `${rev}|${callRev(t.sub)}|${optsSig(o)}|${JSON.stringify(subagentEnd(t))}|${callWaits(t)}`, null, () => openStub(t, o));
   }
   return openStub(t, o);
 }
 /** A sub-agent's end as the session's list says it, where its run's events no longer can (`endFromList`). @param {any} t */
 function subagentEnd(t) {
   const told = t.sub || null;
-  return endFromList(told, told?.agentId && chipActions.subagentRow ? chipActions.subagentRow(String(told.agentId)) : null, !!chipActions.subagentsKnown?.(), chipActions.subagentLogged, chipActions.subagentCard);
+  return endFromList(told, told?.agentId && chipActions.subagentRow ? chipActions.subagentRow(String(told.agentId)) : null, !!chipActions.subagentsKnown?.(), chipActions.subagentLogged);
 }
+/** What a call's running sub-agent waits for before it begins, as the session's list says it; "" for none. @param {any} t */
+const callWaits = (t) => (t.sub?.agentId ? waitsFor(t.sub, chipActions.subagentRow?.(String(t.sub.agentId)) || null) : "");
 /** @param {any} t @param {{ onPrompt?: (t: any) => void, runId?: string, round?: number | null, turnAt?: TurnAt | null, drawn?: DrawnRows | null, live?: boolean, outcomes?: boolean }} o */
 function openStub(t, o) {
   const row = stubOf(t, o);
@@ -1701,7 +1686,7 @@ export function workSentence(tools) {
 /**
  * One box's rows: consecutive completed stubs of one family collapse into a group, and calls of mixed kinds between
  * the groups into one work row; a live stub streams alone. `asksApart`: the calls whose cards stand apart are left
- * out — a saved agent asked, a helper that drew (`apartCall`) — a settled turn draws them outside its fold (`askedRows`).
+ * out — a helper that drew, a proposal (`apartCall`) — a settled turn draws them outside its fold (`apartRows`).
  * `drawn`: the rows the caller drew last, kept while their calls' records hold (`DrawnRows`). `outcomes`: each row says
  * how its call ended (`stubOf`).
  * @param {any} cell
@@ -1925,15 +1910,14 @@ export function steadyRuns(tools, toggles, alone = () => false, was = null) {
 }
 
 /**
- * The cards of the saved agents a turn's main agent asked, in the order it asked them (HarnessV4_Tasks E15 step 3),
- * and of the helpers it launched that drew (HarnessV4_Visuals_Plan VS-D50). A settled turn draws them apart from its
- * rounds' rows: each is a view the developer may overrule, or holds a picture, so it stays in view when the turn's
- * work folds.
+ * The cards of a turn's calls that stand apart (`apartCall`), in their order: the helpers it launched that drew
+ * (HarnessV4_Visuals_Plan VS-D50) and what it proposed. A settled turn draws them apart from its rounds' rows, so each
+ * stays in view when the turn's work folds.
  * @param {readonly any[]} cells  the turn's rounds, in order
  * @param {{ onPrompt?: (t: any) => void, runId?: string, turnAt?: TurnAt | null }} [o]
  * @returns {HTMLElement[]}
  */
-export function askedRows(cells, o = {}) {
+export function apartRows(cells, o = {}) {
   return cells.flatMap((cell) =>
     cell.order
       .map((/** @type {string} */ id) => cell.tools.get(id))

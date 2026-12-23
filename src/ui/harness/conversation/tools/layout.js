@@ -97,9 +97,7 @@ export function rowWords(o) {
  *  store's `card`). A saved agent's card (HarnessV4_Tasks E15 step 2) reads the two marks the chat holds of it
  *  (`cardMarks`: sent off, back), its whole answer where the chat holds only the list's clipped one (`cardAnswer`),
  *  stops it (`stopSubagent`), asks it again (`askAgain`: in its thread, or anew by its tag once Filament holds it no
- *  longer) and says which outside client writes the session's turns, if one does (`outsideClient`). The card of an
- *  agent the main agent asked (step 3) prepares your overrule of its answer (`overrule`: the line over the box) and
- *  reads the words you overruled it with (`overruledOf`). The card that launched or asked a helper says what it drew
+ *  longer) and says which outside client writes the session's turns, if one does (`outsideClient`). The card that launched or asked a helper says what it drew
  *  (`drewOf`, HarnessV4_Visuals_Plan VS-D50), and a picture opened under it writes its words into the message box
  *  (`visualWords`, VS-D51). An envelope's card (HarnessV4_Envelopes_Plan EN5) reads how it stands in the chat now
  *  (`envelopeState`: still sealed, as the store says, and the later turn that opened it) and opens whoever sent it — a
@@ -131,12 +129,10 @@ export function rowWords(o) {
  *   cardOpen: { get: (id: string, exchange: number) => boolean, set: (id: string, exchange: number, open: boolean) => void } | null,
  *   cardClosed: { has: (id: string, exchange: number) => boolean, close: (id: string, exchange: number) => void,
  *     standing?: (row: HTMLElement, id: string, exchange: number, on: boolean) => void, handedOn?: (id: string, exchange: number) => boolean,
- *     openedThread?: (row: import("../../lib/subagents.js").SubagentRow) => void, open?: (id: string, exchange: number) => void } | null,
+ *     openedThread?: (row: import("../../lib/subagents.js").SubagentRow) => void } | null,
  *   stopSubagent: ((id: string) => void) | null,
  *   askAgain: ((id: string, tag: string, question: string) => void) | null,
  *   outsideClient: (() => string | null) | null,
- *   overrule: ((o: { agentId: string, exchange: number, name: string, question: string, answer: string }) => void) | null,
- *   overruledOf: ((id: string, exchange: number) => { words: string } | null) | null,
  *   drewOf: ((id: string, exchange: number) => { chain: string, drew: import("../../lib/subagents.js").Drew[] } | null) | null,
  *   visualWords: ((text: string) => void) | null,
  *   madeOf: ((id: string, exchange: number) => import("../../lib/subagents.js").Made[]) | null,
@@ -151,7 +147,7 @@ export function rowWords(o) {
 export const chipActions = {
   open: null, readFile: null, openSubagent: null, subagentDelivery: null, sendSubagent: null, watchSubagents: null, subagentWork: null, reviewSubagent: null,
   subagentRow: null, subagentsKnown: null, subagentLogged: null, subagentCard: null, cardMarks: null, cardAnswer: null, cardOpen: null, cardClosed: null, stopSubagent: null, askAgain: null, outsideClient: null,
-  overrule: null, overruledOf: null, drewOf: null, visualWords: null, madeOf: null, openArtifact: null, toBackground: null,
+  drewOf: null, visualWords: null, madeOf: null, openArtifact: null, toBackground: null,
   envelopeState: null, openFlow: null, openChat: null, chatThere: null, openOnMachine: null,
 };
 

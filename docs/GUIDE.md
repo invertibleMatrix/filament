@@ -7759,8 +7759,9 @@ They are the same agents whether the main agent is Filament's own or a coding ag
 - **The main agent asks one by itself**: tick **Your agent may use it** on its card in Library (Builder and Reviewer
   it always may), or for one chat in the row **Your agent may use**, on the Start board or at the foot of the Agents
   tab's list — a tick per agent, one list. It then asks before it settles a choice that the files cannot settle,
-  and the turn shows a card, *The main agent asked*, with the question, the answer and **Overrule**: your next
-  message then tells the agent whose answer you overrule, and why.
+  and the turn shows the agent's row under its name, as it shows a Builder's or a Reviewer's. A press opens its
+  thread, with the question and the answer; **Overrule** there makes your next message tell the main agent whose
+  answer you overrule, and why. The wide card in the chat is for an agent you start yourself.
 - **Or ask your agent in plain words**: "ask Product about this plan", "get the End user's view", "send a reviewer
   over the parser". The main agent may use a saved agent that your newest message names, by its name or its tag,
   though it is not in **Your agent may use**: it does what the main agent asks of it, at its card's level, seeing of

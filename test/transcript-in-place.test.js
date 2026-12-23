@@ -3,11 +3,10 @@
 // hover over my mouse over some interactive elements like buttons then those are just suppose to highlight only once
 // they quite a lot of time they start blinking … and during that sometimes the clicks even don't pass through so i have
 // to press more than once"). A running turn draws its rounds again at every run event: a running command's row was made
-// anew at each line of its output, a group's and a helper's card at each new call, and the card of an agent the main
-// agent asked at every event and at every word of the agents' list — each a new element under a resting pointer, whose
-// hover started over and where a press that began on the old one never clicked. Drawn into the row that stands
-// (render.js `drawInto`, dom.js `morph`), a row is the element that stood, its words and its handlers the newest draw's;
-// a card that paints its own parts is the one that stands, painted again (agent-card.js `askedCardAgain`).
+// anew at each line of its output, a group's and a helper's card at each new call — each a new element under a resting
+// pointer, whose hover started over and where a press that began on the old one never clicked. Drawn into the row that
+// stands (render.js `drawInto`, dom.js `morph`), a row is the element that stood, its words and its handlers the newest
+// draw's.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -129,48 +128,6 @@ test("a helper's row drawn again at each of its calls is the row that stood, its
     assert.match(String(press.textContent), /Run npm test$/, "its line says the call it makes now");
     press.dispatch("click");
     assert.deepEqual(opened, ["sub-1"]);
-  });
-});
-
-// (fails before: yes — the card of an agent the main agent asked was made anew at every drawing of the turn and its
-// buttons at every word of the agents' list: Open and Stop new elements under a resting pointer)
-test("the card of an agent the main agent asked is the card that stood at each drawing and each word of the list, its Open and Stop with it", async () => {
-  /** @type {Set<() => void>} */
-  const hearing = new Set();
-  /** @type {string[]} */
-  const pressed = [];
-  const listed = { id: "sa_1", status: "running", model: "zai/glm-5.3", card: { tag: "pm", name: "PM" }, asked: true, may: "read", origin: "agent", description: "Queue or fail?", exchanges: [{ status: "running", startedAt: 1_000, description: "Queue or fail?" }], progress: null };
-  await withActions({
-    subagentRow: () => /** @type {any} */ (listed),
-    subagentsKnown: () => true,
-    openSubagent: (id) => void pressed.push(`open ${id}`),
-    stopSubagent: (id) => void pressed.push(`stop ${id}`),
-    watchSubagents: (fn) => (hearing.add(fn), () => void hearing.delete(fn)),
-  }, async () => {
-    const drawn = new Map();
-    /** @type {any[]} */
-    const evs = [
-      { type: "round-start", round: 1 },
-      { type: "tool-start", round: 1, id: "a1", name: "agent", args: "Queue or fail?", card: { kind: "subagent", title: "agent", subject: "Queue or fail?" } },
-      { type: "subagent-start", round: 1, parent: "a1", agentId: "sa_1", exchange: 0, description: "Queue or fail?", agent: "pm", model: "zai/glm-5.3", prompt: "Queue or fail?", card: { tag: "pm", name: "PM" }, asked: true },
-    ];
-    const [card] = rows(evs, { drawn, live: true });
-    doc.document.body.append(card);
-    await new Promise((r) => setImmediate(r));
-    const buttons = () => /** @type {any[]} */ ([...card.querySelectorAll("button")]);
-    const before = buttons();
-    assert.deepEqual(before.map((b) => b.textContent), ["Open", "Stop"]);
-    evs.push({ type: "subagent-tool-start", round: 1, parent: "a1", id: "r1", name: "read", args: "subagents.js", card: { kind: "read", title: "Read", subject: "subagents.js" } });
-    const [again] = rows(evs, { drawn, live: true });
-    assert.equal(again, card, "the card that stood");
-    assert.match(String(card.textContent), /Read subagents\.js/, "painted from what its call says now");
-    assert.deepEqual(buttons(), before, "its buttons the ones that stood");
-    // The agents' list speaks: the card paints again, its buttons in place.
-    for (const fn of [...hearing]) fn();
-    assert.deepEqual(buttons(), before);
-    assert.equal(hearing.size, 1, "one card hears the list: the drawings into it let go");
-    before[1].dispatch("click");
-    assert.deepEqual(pressed, ["stop sa_1"]);
   });
 });
 

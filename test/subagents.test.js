@@ -1324,7 +1324,7 @@ test("a worker's waiting call reads on its launch's row as its order row says it
   assert.equal(sub([...events, { type: "subagent-ask-end", round: 1, parent: "a1", agentId: "sa_1", answered: true }]).asking, null, "settled");
   // TG2-D49: a worker's question to its lead reads as that, beside the developer's own "Asks you" — and its plan, while
   // its lead reviews it, as its plan (TG2-D50).
-  assert.match(readFileSync("src/ui/harness/conversation/tools/render.js", "utf8"), /\[s\?\.asking \? \(s\.asking\.to === "lead" \? \(s\.asking\.plan \? "Sent its lead its plan" : "Asks its lead"\) : "Asks you"\) : now && named \? line\(/, "the row's words");
+  assert.match(readFileSync("src/ui/harness/conversation/tools/render.js", "utf8"), /\[s\?\.asking \? \(s\.asking\.to === "lead" \? \(s\.asking\.plan \? "Sent its lead its plan" : "Asks its lead"\) : "Asks you"\) : waits \? waits : now && named \? line\(/, "the row's words");
 });
 
 // (fails before: yes — no rowWords: a row named the launch's line, so a follow-up's task showed nowhere on the panel)

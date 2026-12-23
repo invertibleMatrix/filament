@@ -1,6 +1,6 @@
 // @ts-check
-// A launched agent's card whose turn stopped hearing of it takes its end from the chat's list (lib/subagents.js
-// `endFromList`), and the list carries each answer as a head (subagents.js `publicOf` `head`; the owner's of 11-17: the
+// The card of an agent you asked takes its answer from the chat's list where the chat holds no mark of it (agent-card.js
+// `cardState`), and the list carries each answer as a head (subagents.js `publicOf` `head`; the owner's of 11-17: the
 // list carried each exchange's words to 4,000 characters, 2.28 of its 2.48 MB, read again at each move of an agent).
 // Where the list cut the answer, the card reads its agent's cards' form (GET …/subagents/:sid?card=1) and shows that, cut
 // as the list cut it before: the head stands while it is read, and where it could not be. The store holds what it read
@@ -10,7 +10,6 @@ import assert from "node:assert/strict";
 import { cut } from "../src/core/text.js";
 import { sessionRoutes } from "../src/http/admin/sessions.js";
 import { createRouter } from "../src/http/router.js";
-import { alignEvents } from "../src/ui/harness/lib/labels.js";
 import { mockTimers } from "./helpers/clock.js";
 
 const g = /** @type {any} */ (globalThis);
@@ -49,40 +48,6 @@ const at = 1_800_000_000_000;
 const WHOLE = `The answer in full. ${"x".repeat(4400)}`;
 /** The list's row of sa_1, its exchanges ended (`reportHead` where its answer was cut). @param {Record<string, any>[]} xs */
 const rowOf = (xs) => /** @type {any} */ ({ id: "sa_1", status: "done", exchanges: xs.map((x, i) => ({ status: "done", startedAt: at + i, endedAt: at + i + 42_000, ms: 42_000, rounds: 3, tokensIn: 900, tokensOut: 100, ...x })) });
-const running = { state: "running", exchange: 0, agentId: "sa_1", asked: true };
-
-// (fails before: yes — the list's own report was the card's, whatever it carried; no form was read)
-test("an end the list carries as a head takes the agent's cards' form, cut as the list cut it: the head while it is read, and where it could not be; an end the list holds whole, as ever", () => {
-  const head = rowOf([{ report: `${WHOLE.slice(0, 599)}…`, reportHead: true }]);
-  /** @type {[string, number][]} */
-  const asked = [];
-  /** @param {any} said */
-  const form = (said) => (/** @type {string} */ id, /** @type {number} */ n) => (asked.push([id, n]), said);
-  const ended = { state: "done", status: "done", ms: 42_000, rounds: 3, tokens: 1000, error: undefined, failure: null, asking: null };
-  assert.deepEqual(mod.endFromList(running, head, true, null, form(undefined)), { ...ended, report: head.exchanges[0].report, reportHead: true }, "while it is read: the head, said as the list says it");
-  assert.deepEqual(mod.endFromList(running, head, true, null, form(null)), { ...ended, report: head.exchanges[0].report, reportHead: true }, "where it could not be: the head");
-  const before = mod.endFromList(running, rowOf([{ report: cut(WHOLE, 4000) }]));
-  assert.deepEqual(mod.endFromList(running, head, true, null, form({ status: "done", report: cut(WHOLE, 4000) })), before, "the cards' form: the end the list gave before its heads");
-  assert.deepEqual(mod.endFromList(running, head, true, null, form({ status: "done", report: WHOLE })), before, "a host that answers it whole: cut as the server cuts a card's");
-  assert.deepEqual(asked, [["sa_1", 0], ["sa_1", 0], ["sa_1", 0], ["sa_1", 0]]);
-  assert.equal(mod.endFromList(running, head)?.reportHead, true, "no form to read (a card drawn outside the harness): the head");
-  asked.length = 0;
-  const whole = rowOf([{ report: "Found 3 callers." }]);
-  assert.deepEqual(mod.endFromList(running, whole, true, null, form(undefined)), { ...ended, report: "Found 3 callers." }, "held whole: as before");
-  assert.equal(mod.endFromList(running, rowOf([{ status: "running" }]), true, null, form(undefined)), null);
-  assert.equal(mod.endFromList({ ...running, state: "done" }, head, true, null, form(undefined)), null, "the events told its end");
-  assert.deepEqual(asked, [], "and nothing asked of any of them");
-  const al = alignEvents([
-    { type: "tool-start", round: 1, id: "a1", name: "agent", args: "Map the parser" },
-    { type: "subagent-start", round: 1, parent: "a1", agentId: "sa_1", description: "Map the parser", agent: "scout", card: { tag: "scout", name: "Scout" }, asked: true, model: "m", background: true, exchange: 0 },
-    { type: "tool-end", round: 1, id: "a1", ok: true },
-  ]);
-  assert.deepEqual(
-    [mod.listEndsKey(al, () => whole, true, null, form(undefined)), mod.listEndsKey(al, () => head, true, null, form(undefined)), mod.listEndsKey(al, () => head, true, null, form({ status: "done", report: "R" }))],
-    ["sa_1:0:done", "sa_1:0:done:head", "sa_1:0:done"],
-    "the turn's cards drawn again once more, head to whole, which keys as an end held whole always did",
-  );
-});
 
 // (fails before: yes — the folded line was the list's words, a head)
 test("a card you asked, whose answer the chat holds only as the list's head: its cards' form once read, cut as before; the head meanwhile; nothing asked of one held whole or still running", () => {
