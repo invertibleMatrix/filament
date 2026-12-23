@@ -134,7 +134,8 @@ another computer or into a server's image, and loaded as Filament starts.
 1. Make the orchestrator and its workers in the Library and try them there.
 2. `filament pack save <folder> --agent <tag>` saves it with every worker it asks and the skills and connectors on
    their cards. `--agents a,b`: others; `--connectors a,b`: of every chat's; `--settings model.effort,experimental.cardPrompt`:
-   which of the person's defaults; `--lock on`: every chat stays on that agent and its card's models; `--name <words>`.
+   which of the person's defaults; `--lock on`: every chat stays on that agent and its card's models; `--lock agent`: on that agent,
+   any model; `--name <words>`.
 3. Set what it says it set apart: a connector names the variable that holds its key (`${API_TOKEN}`), read from the
    environment Filament starts in. Unset, that connector stays off and its row says so. What looks like a key in a file
    is refused, but not every password is known by its look: read the files before the folder is shared.
@@ -149,7 +150,7 @@ another computer or into a server's image, and loaded as Filament starts.
 - To change it: edit its files (`pack.json`, `agents.json`, `skills/<name>/SKILL.md`), or change the agents in the
   Library without the pack and save into the same folder: the agents named (none named: all of its own) are taken
   again, the rest stays. Then start Filament again.
-- `--lock on` moves the person's older chats onto the agent with their next turn; threads, workflow boxes, routines
+- A lock moves the person's older chats onto the agent with their next turn; threads, workflow boxes, routines
   and sub-agents run as whoever started them says.
 - `"composer": { "shows": ["model", "effort", "context"], "words": "…" }` in its `pack.json` keeps the message box to
   those parts, and says what an empty one reads in a new chat; `pack check` names every part when one is wrong. It is

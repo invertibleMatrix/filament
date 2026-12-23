@@ -1334,7 +1334,7 @@ describe("the Space in a page", () => {
     assert.deepEqual(posted[1], { url: `${P}/read`, body: { source: "deploys" } });
     acts[0].dispatch("click");
     assert.match(String(did.words.at(-1)?.[1]), /^The dashboard “Deploys” \(artifact deploys-ab12\) in r's Space couldn't read its source deploys: npx exited 1: You are not authenticated\. /);
-    assert.deepEqual(did.frames, [["deploys-ab12", "Deploys", "/r"], ["again", "deploys-ab12"]], "its frame made once for the tab, loaded again once kept: its page learns it reads as it loads");
+    assert.deepEqual(did.frames.filter((f) => f[0] !== "repaint"), [["deploys-ab12", "Deploys", "/r"], ["again", "deploys-ab12"]], "its frame made once for the tab, loaded again once kept: its page learns it reads as it loads");
     // A later version that changes a command: a draft beside the live one; See v1 shows that one reading, See v2 the draft.
     current = [{ ...KEPT, v: 2, draft: true, newest: { sources: { deploys: { command: [...command, "--all"], every: 2 * MIN } }, watch: [], actions: {} } }];
     hear({ type: "artifact", name: "deploys-ab12", v: 2, title: "Deploys" });

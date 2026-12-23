@@ -307,7 +307,7 @@ export function chipLabelOf(meta, backing, blank) {
  *   `align`: the popover's edge against the chip's — its right (the composer's, at the box's right) unless `start`;
  *   `accountChoice`: a chat's place in the Fallback order: its foot, and the login the picker opens on;
  *   `includeOrchestrators`: opt-in Orchestrators tab and active-orchestrator banner (chat composer only, never Settings or Library pickers)
- * @returns {{ el: HTMLElement, name: () => string, set: (name: string) => void, setModels: (models: any[]) => void, setFamilies: (families: any[]) => void, setNote: (note: string | null) => void, setLocked: (reason: string | null, only?: readonly string[]) => void, setRunning: (line: string | null) => void,
+ * @returns {{ el: HTMLElement, name: () => string, set: (name: string) => void, setModels: (models: any[]) => void, setFamilies: (families: any[]) => void, setNote: (note: string | null) => void, setLocked: (reason: string | null, only?: readonly string[] | null) => void, setRunning: (line: string | null) => void,
  *   setAccounts: (rows: AgentRow[]) => void, setMachines: (list: ReturnType<typeof machinesOf>) => void,
  *   setOrchestrators: (cards: any[], read?: boolean) => void, setCustom: (cards: any[]) => void, setMeta: (tag: string | null) => void, meta: () => string | null,
  *   openAccounts: (agent?: string, toast?: (msg: string) => void) => void, open: (query?: string, o?: { onClose?: () => void }) => void, matches: (query: string) => boolean, family: () => any | null }}
@@ -330,9 +330,9 @@ export function createModelSelect(cb = {}) {
   let note = null;
   /** @type {string | null} why the chip shows a model nobody may change here, while it does */
   let locked = null;
-  /** The models that may still be picked while it is `locked`: one alone leaves nothing to pick. @type {readonly string[]} */
+  /** The models that may still be picked while it is `locked`: one alone leaves nothing to pick, null is every model. @type {readonly string[] | null} */
   let only = [];
-  const shut = () => !!locked && only.length < 2;
+  const shut = () => !!locked && !!only && only.length < 2;
   /** @type {string | null} what a turn running in the chat runs on, and when a change picked here reaches it */
   let running = null;
   /** The coding agents' accounts (HarnessV3-ACP AC3-6): an agent's tab carries its plan, and one nobody is signed in to
@@ -438,11 +438,11 @@ export function createModelSelect(cb = {}) {
     /** @type {Map<string, any[]>} */
     const map = new Map();
     for (const f of listed()) {
-      if (!offered(accounts, f.upstream) || (locked && !only.includes(f.id) && !only.includes(f.members[0].id))) continue;
+      if (!offered(accounts, f.upstream) || (locked && only && !only.includes(f.id) && !only.includes(f.members[0].id))) continue;
       if (!map.has(f.upstream)) map.set(f.upstream, []);
       /** @type {any[]} */ (map.get(f.upstream)).push(f);
     }
-    if (!locked) for (const m of machines) if (!map.has(m.upstream)) map.set(m.upstream, []);
+    if (!locked || !only) for (const m of machines) if (!map.has(m.upstream)) map.set(m.upstream, []);
     return [...map.entries()];
   };
   /**
@@ -786,7 +786,7 @@ export function createModelSelect(cb = {}) {
     setFamilies(list) { families = Array.isArray(list) ? list : []; paint(); refreshMenu?.(); },
     /** Whose model the chip is showing (the session's words: "this session"…), for its title. */
     setNote(n) { note = n || null; paint(); },
-    /** Fixed to the model it shows, the reason on its title (a fork runs on the main agent's), or to the models of `only` where it names more than one — or free again with null. @param {string | null} reason @param {readonly string[]} [models] */
+    /** Fixed to the model it shows, the reason on its title (a fork runs on the main agent's), or to the models of `only` where it names more than one, or to no orchestrator but any model where that is null — or free again with no reason. @param {string | null} reason @param {readonly string[] | null} [models] */
     setLocked(reason, models = []) { locked = reason || null; only = models; paint(); refreshMenu?.(); },
     /** A turn runs in the chat: what it runs on and when a change picked here reaches it (the owner's of 12-05), on the
      *  chip's title and over the picker's foot as it opens; none with null. The chip itself names the setting. */

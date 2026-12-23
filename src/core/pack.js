@@ -10,9 +10,15 @@ export const PACK_LAYER = Symbol("filament.pack.settings");
 
 /**
  * What a pack says of the agent chats run as: `agent`, the tag a chat the person starts opens with; `lock`, whether it
- * stays on that agent and its models.
- * @typedef {{ name: string, agent: string | null, lock: boolean }} PackAgent
+ * stays on that agent and its models (`true`), or on that agent with any model (`"agent"`).
+ * @typedef {{ name: string, agent: string | null, lock: boolean | "agent" }} PackAgent
  */
+
+/** What a pack's `lock` may say. @type {readonly unknown[]} */
+export const PACK_LOCKS = Object.freeze([true, false, "agent"]);
+
+/** The pack's agent and its lock, as a line of the log or the command line ends. @param {Pick<PackAgent, "lock">} pack */
+export const lockWords = ({ lock }) => (lock === "agent" ? ", kept on it with any model" : lock ? ", the model picker locked to it" : "");
 
 /**
  * The parts of the message box and its row a pack's `composer` may show, as `pack.json` names them: `commands`, the `+`
@@ -55,7 +61,8 @@ export const opensOnPack = (pack, flat) => !!pack?.agent && flat["model.meta"] =
 
 /**
  * Why a change of a chat's settings is refused by the pack's lock, or null: one that takes the chat off the pack's
- * agent, or onto a model that agent's card does not name (`models`; a card that names none takes any).
+ * agent, or onto a model that agent's card does not name (`models`; a card that names none takes any, as does a lock on
+ * the agent alone).
  * @param {PackAgent | null | undefined} pack
  * @param {{ flat?: Record<string, any>, unset?: readonly unknown[], models?: readonly string[] }} change  `flat`: the change by its
  *   settings' dotted names, as its writer reads it
@@ -65,6 +72,6 @@ export function lockProblem(pack, { flat = {}, unset = [], models = [] }) {
   if (!pack?.lock || !pack.agent) return null;
   const { "model.meta": meta, "model.name": name } = flat;
   const off = unset.some((p) => p === "model" || p === "model.meta") || (meta !== undefined && bareTag(meta) !== pack.agent);
-  const other = name != null && name !== "" && models.length > 0 && !models.includes(String(name).trim());
+  const other = pack.lock !== "agent" && name != null && name !== "" && models.length > 0 && !models.includes(String(name).trim());
   return off || other ? { status: 403, message: `The pack ${pack.name} keeps every chat on its agent \`@${pack.agent}\`${other && !off ? " and that agent's models" : ""}: this is not changed here.` } : null;
 }

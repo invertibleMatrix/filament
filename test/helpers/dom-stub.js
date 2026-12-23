@@ -393,9 +393,13 @@ export function stubFocus() {
   };
 }
 
+/** Node's own WebSocket, which is no part of a stub page. */
+const NODE_SOCKET = globalThis.WebSocket;
+
 /**
  * The stub document in place of the page's, and a window beside it where none stands: `restore` puts back what was
- * there (nothing, in node).
+ * there (nothing, in node). The page has no socket but one its test gives it: its calls go to the test's own `fetch`,
+ * not first to the network by node's.
  * @returns {{ document: typeof stubDoc, restore: () => void }}
  */
 export function stubDocument() {
@@ -405,6 +409,8 @@ export function stubDocument() {
   const prev = g.document;
   const prevWindow = g.window;
   g.document = stubDoc;
+  const noSocket = !!NODE_SOCKET && g.WebSocket === NODE_SOCKET;
+  if (noSocket) g.WebSocket = undefined;
   if (!hadWindow) g.window = { innerWidth: 1440, innerHeight: 900, addEventListener() {}, removeEventListener() {} };
   stubDoc.body.replaceChildren();
   return {
@@ -414,6 +420,7 @@ export function stubDocument() {
       else delete g.document;
       if (hadWindow) g.window = prevWindow;
       else delete g.window;
+      if (noSocket && g.WebSocket === undefined) g.WebSocket = NODE_SOCKET;
     },
   };
 }

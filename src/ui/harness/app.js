@@ -3901,7 +3901,7 @@ function startOnPack(chat) {
   }
   if (!tag || (!pack?.lock && ((chat.meta !== undefined && chat.meta !== tag) || (chat.backingTouched && chat.meta !== tag)))) return left;
   const card = agentCards.find(tag);
-  const keeps = chat.backingTouched && (!pack?.lock || !card?.models?.length || card.models.includes(chat.model));
+  const keeps = chat.backingTouched && (pack?.lock !== true || !card?.models?.length || card.models.includes(chat.model));
   const first = keeps ? "" : cardModel(card);
   const moved = left || chat.meta !== tag || (!!first && chat.model !== first);
   chat.meta = tag;
@@ -3924,13 +3924,13 @@ async function packAgain() {
   agentCards.load();
 }
 
-/** What the pack says painted: what the message box and the chat show, the picker kept to its agent's models under its lock, and the chat on screen on its agent (the pack, the cards or the models were read). */
+/** What the pack says painted: what the message box and the chat show, the picker kept to its agent, and to that agent's models, as its lock says, and the chat on screen on its agent (the pack, the cards or the models were read). */
 function packMoved() {
   const { pack } = state;
   const kept = pack?.lock && pack.agent ? agentCards.find(pack.agent) : null;
   composer.setPack(pack?.composer || null);
   shell.convFrame.classList.toggle("no-place", !!pack?.composer?.hides?.includes("place"));
-  composer.lockModel(pack?.lock && pack.agent ? `The pack ${pack.name} keeps every chat on ${kept?.name || `@${pack.agent}`}` : null, kept?.models || []);
+  composer.lockModel(pack?.lock && pack.agent ? `The pack ${pack.name} keeps every chat on ${kept?.name || `@${pack.agent}`}` : null, pack?.lock === "agent" ? null : kept?.models || []);
   const chat = chatOf(state.currentId);
   if (!startOnPack(chat)) return;
   composer.setMeta(chat?.meta ?? null);

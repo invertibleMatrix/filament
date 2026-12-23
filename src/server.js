@@ -241,6 +241,7 @@ import { createPluginSources } from "./app/plugin-sources.js";
 import { createPlugins } from "./app/plugins.js";
 import { createSkillStore } from "./app/skill-store.js";
 import { packAtStart, waitWords } from "./app/provision.js";
+import { lockWords } from "./core/pack.js";
 import { cardSkillsText, libraryFinder, readCardSkills } from "./app/agent/card-skills.js";
 import { createSkillLibrary } from "./app/skill-library.js";
 import { createCrafterChats } from "./app/crafter-chats.js";
@@ -401,7 +402,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     }
   };
   if (packProblem) log("warn", `pack: ${packProblem}. Filament started without it`);
-  if (pack) log("info", `pack: ${pack.name} (${pack.dir})${pack.agent ? `, chats open with @${pack.agent}` : ""}${pack.lock ? ", the model picker locked to it" : ""}`);
+  if (pack) log("info", `pack: ${pack.name} (${pack.dir})${pack.agent ? `, chats open with @${pack.agent}` : ""}${lockWords(pack)}`);
   for (const w of pack?.waits ?? []) log("warn", `pack: ${waitWords(w)}`);
   // Cursor's CLI became Grok Build / Cursor (app/cursor-moved.js): its connections move once, before any service reads
   // the settings; its chats and cards follow once their stores stand. A failure is said, and the next start tries again.
