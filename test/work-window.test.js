@@ -1,11 +1,13 @@
 // @ts-check
 // A long turn's work on the page (the bug hunt of 12-22): a turn that worked for hours kept a row for each of its calls
 // drawn until it ended, 119,000 elements after nine hours, and every event of it went over them all. Its newest rounds
-// stand now, the ones before come back with Show earlier work. The rules, then the real timeline on the stub document.
+// stand now, and room as tall as the ones before, drawn again as the reader nears it: nothing to press (the owner's of
+// 12-23). The rules, then the real timeline on the stub document.
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { longWork, workAway, workBack, workEnds, WORK_KEPT, WORK_MORE, WORK_STEP } from "../src/ui/harness/lib/work-window.js";
+import { nearByHand } from "./helpers/near.js";
+import { longWork, workAway, workEnds, workOpened, workRooms, WORK_KEPT, WORK_STEP } from "../src/ui/harness/lib/work-window.js";
 
 /** @param {number} n @param {number} [rounds] */
 const boxesOf = (n, rounds = 1) => Array.from({ length: n }, (_, i) => ({ round: i * rounds + 1, rounds }));
@@ -26,13 +28,27 @@ describe("the rule", () => {
     const all = new Set(boxesOf(200).map((b) => b.round));
     assert.equal(workAway(boxesOf(200), all)?.size, 200 - WORK_KEPT);
   });
-  test("asked for, the rounds before the first one drawn come back, the oldest last", () => {
-    const boxes = boxesOf(300);
-    const away = /** @type {Set<number>} */ (workAway(boxes));
-    const once = /** @type {Set<number>} */ (workBack(boxes, away, WORK_MORE));
-    assert.deepEqual([once.size, once.has(140), once.has(141)], [140, true, false]);
-    const twice = /** @type {Set<number>} */ (workBack(boxes, once, WORK_MORE));
-    assert.equal(workBack(boxes, twice, WORK_MORE), null, "the last of them");
+  test("what the reader is near stays, whatever its age", () => {
+    const away = workAway(boxesOf(200), null, (round) => round < 100);
+    assert.deepEqual([away?.size, away?.has(99), away?.has(100)], [99, true, false]);
+    assert.equal(workAway(boxesOf(200), null, () => false), null);
+  });
+  test("a fold opens on its start, one that holds few more on all of it", () => {
+    const all = new Set(boxesOf(200).map((b) => b.round));
+    const left = /** @type {Set<number>} */ (workOpened(boxesOf(200), all));
+    assert.deepEqual([left.size, left.has(WORK_KEPT), left.has(WORK_KEPT + 1)], [200 - WORK_KEPT, false, true]);
+    assert.equal(workOpened(boxesOf(LONG - 1), all)?.size, 200 - (LONG - 1));
+  });
+  test("a room stands where boxes hold no rows, with the words that led to them; a picture stays between two", () => {
+    /** @type {any[]} */
+    const parts = ["w1", 1, "w2", 2, "pic", "w3", 3, "w4", 4, "w5"];
+    const boxOf = (/** @type {any} */ p) => (typeof p === "number" ? { round: p, rounds: 1 } : null);
+    const laid = (/** @type {Set<number>} */ away) => workRooms(parts, boxOf, (p) => p === "pic", away).map((p) => ("room" in p ? p.room.map((b) => b.round) : p.part));
+    assert.deepEqual(laid(new Set([1, 2, 3])), [[1, 2], "pic", [3], "w4", 4, "w5"]);
+    assert.deepEqual(laid(new Set([2])), ["w1", 1, [2], "pic", "w3", 3, "w4", 4, "w5"]);
+    assert.deepEqual(laid(new Set()), parts);
+    const many = boxesOf(3 * WORK_STEP);
+    assert.deepEqual(workRooms(many, (b) => b, () => false, new Set(many.map((b) => b.round))).map((p) => ("room" in p ? p.room.length : 0)), [WORK_STEP, WORK_STEP, WORK_STEP], "each of a size to draw at once");
   });
   test("work with no word between ends its boxes on the way, in a long turn alone", () => {
     const rounds = Array.from({ length: LONG }, (_, i) => i + 1);
@@ -51,13 +67,14 @@ let host;
 /** @type {typeof import("../src/ui/harness/lib/labels.js").alignEvents} */
 let alignEvents;
 const g = /** @type {any} */ (globalThis);
+const screen = nearByHand();
 const ADDED = ["requestAnimationFrame", "cancelAnimationFrame", "IntersectionObserver", "ResizeObserver", "getComputedStyle", "localStorage", "sessionStorage"].filter((k) => !(k in g));
 
 before(async () => {
   dom = stubDocument();
   g.requestAnimationFrame ||= () => 0;
   g.cancelAnimationFrame ||= () => {};
-  g.IntersectionObserver ||= class { observe() {} unobserve() {} disconnect() {} };
+  g.IntersectionObserver ||= screen.Near;
   g.ResizeObserver ||= class { observe() {} unobserve() {} disconnect() {} };
   g.getComputedStyle ||= () => ({});
   g.localStorage ||= { getItem: () => null, setItem() {}, removeItem() {} };
@@ -69,6 +86,7 @@ before(async () => {
   ({ alignEvents } = await import("../src/ui/harness/lib/labels.js"));
   const { createTimeline } = await import("../src/ui/harness/conversation/timeline.js");
   host = document.createElement("div");
+  document.body.append(host);
   tl = createTimeline(host, /** @type {any} */ ({ onPauseChange() {} }));
 });
 after(() => {
@@ -100,7 +118,7 @@ const turnOf = (n, status, o = {}) => {
 const fold = () => host.querySelector(".transcript-inner details.work-fold");
 /** The commands drawn, by their round. */
 const runs = () => [...new Set([...host.querySelectorAll(".transcript-inner .term-cmd")].map((el) => Number(/run (\d+)/.exec(el.textContent)?.[1])))].sort((a, b) => a - b);
-const button = () => host.querySelector(".transcript-inner .work-earlier");
+const rooms = () => host.querySelectorAll(".transcript-inner .work-room");
 const words = () => fold().querySelectorAll(".a-md").length;
 /** @param {boolean} open */
 const toggle = (open) => {
@@ -109,21 +127,47 @@ const toggle = (open) => {
 };
 
 // (fails before: yes — all 200 rounds stood drawn)
-test("a turn at work keeps its newest rounds; the rest leave the page, words and all, and a press brings them back", () => {
+test("a turn at work keeps its newest rounds; the rest leave the page, words and all, and come back as the reader nears them", () => {
   const { chat } = turnOf(200, "streaming");
   assert.deepEqual([runs()[0], runs().at(-1), runs().length], [141, 200, WORK_KEPT]);
   assert.ok(words() <= WORK_KEPT, `the words of the work let go went with it: ${words()} stand`);
-  assert.equal(button().textContent, "Show earlier work (140 calls)");
-  assert.equal(fold().querySelectorAll(".a")[0].firstChild, button(), "at the top of the work");
+  assert.deepEqual([rooms().length, host.querySelectorAll(".transcript-inner button.work-earlier").length], [140 / WORK_STEP, 0], "room for the 140, and nothing to press");
+  assert.equal(fold().querySelectorAll(".a")[0].firstChild, rooms()[0], "where they stood: ahead of the rest");
+  assert.ok(rooms().every((/** @type {any} */ r) => parseInt(r.style.height, 10) > 0));
+  chat.following = false;
+  screen.near(rooms().at(-1));
+  assert.deepEqual([runs()[0], runs().length, rooms().length], [121, WORK_KEPT + WORK_STEP, 6]);
+  screen.near(rooms()[0]);
+  assert.deepEqual([runs()[0], runs()[19], runs()[20], rooms().length], [1, 20, 121, 5], "gone to the start at once: it is drawn, and none between");
+  screen.near(...rooms());
+  assert.deepEqual([runs().length, rooms().length], [200, 0], "the whole turn");
+});
+
+// (fails before: yes — what was let go was brought back by a press alone, and let go again at the next event)
+test("what its reader is near at its newest stays drawn as the turn works on", () => {
+  const { more } = turnOf(200, "streaming");
+  screen.near(rooms().at(-1));
+  assert.equal(runs()[0], 121, "a tall screen shows more than its newest rounds");
+  const proto = Object.getPrototypeOf(fold());
+  const was = proto.getBoundingClientRect;
   const scroller = host.querySelector(".transcript");
-  Object.assign(scroller, { scrollHeight: 5000, scrollTop: 300 });
-  button().dispatch("click");
-  assert.deepEqual([runs()[0], runs().length], [41, WORK_KEPT + WORK_MORE]);
-  assert.equal(button().textContent, "Show earlier work (40 calls)");
-  assert.equal(chat.following, false, "the reader reads back: the chat follows its newest no more");
-  button().dispatch("click");
-  assert.equal(runs().length, 200, "the whole turn");
-  assert.equal(button(), null);
+  scroller.clientHeight = 1000;
+  // Every box on the screen; then those of the first rounds far above it.
+  let far = 0;
+  proto.getBoundingClientRect = function () {
+    const round = Number(/run (\d+)/.exec(this.textContent)?.[1] ?? 1e9);
+    return { top: 0, bottom: this !== scroller && round < far ? -9000 : 500, left: 0, right: 0, width: 0, height: 0 };
+  };
+  try {
+    more(230);
+    assert.equal(runs()[0], 121);
+    far = 200;
+    more(260);
+    assert.equal(runs()[0], 200, "once the reader is far below them");
+  } finally {
+    proto.getBoundingClientRect = was;
+    delete scroller.clientHeight;
+  }
 });
 
 // (fails before: yes)
@@ -150,22 +194,46 @@ test("it moves on as the turn works, while its reader follows it; one who reads 
 test("work with no word between its rounds is let go too", () => {
   const { more } = turnOf(200, "streaming", { words: false });
   assert.deepEqual([runs()[0], runs().at(-1)], [141, 200]);
-  assert.equal(button().textContent, "Show earlier work (140 calls)");
+  assert.equal(rooms().length, 140 / WORK_STEP);
   more(222);
   assert.equal(runs().at(-1), 222);
   assert.ok(runs().length <= WORK_KEPT + WORK_STEP + WORK_STEP, `${runs().length} drawn`);
 });
 
 // (fails before: yes — the fold opened drew all of it)
-test("a long turn that ended opens on its newest rounds, the rest behind the button; closed, it holds none", () => {
+test("a long turn that ended opens on its start, the rest drawn as the reader goes on; closed, it holds none", () => {
   turnOf(200, "done");
   assert.equal(runs().length, 0, "folded away");
   toggle(true);
-  assert.deepEqual([runs()[0], runs().at(-1)], [141, 200]);
-  button().dispatch("click");
-  assert.deepEqual([runs()[0], runs().length], [41, WORK_KEPT + WORK_MORE]);
+  assert.deepEqual([runs()[0], runs().at(-1)], [1, WORK_KEPT]);
+  assert.equal(fold().querySelectorAll(".a")[0].children.at(-1), rooms().at(-1), "room for the rest under them");
+  screen.near(rooms()[0]);
+  assert.deepEqual([runs()[0], runs().at(-1)], [1, WORK_KEPT + WORK_STEP]);
   toggle(false);
   assert.equal(runs().length, 0);
+});
+
+// (fails before: yes — the chat followed its latest turn on, and the page went to the end of the work that came in)
+test("a finished turn's work opened at the latest turn is read from its header: the page stays there", () => {
+  const { chat } = turnOf(200, "done");
+  const scroller = host.querySelector(".transcript");
+  const frame = g.requestAnimationFrame;
+  g.requestAnimationFrame = (/** @type {() => void} */ fn) => (fn(), 0);
+  try {
+    Object.assign(scroller, { scrollHeight: 9000, scrollTop: 300, clientHeight: 700 });
+    assert.equal(chat.following, true);
+    const press = () => fold().parentNode.dispatch("click", { target: fold().querySelector("summary") });
+    fold().open = true;
+    press();
+    assert.deepEqual([chat.following, scroller.scrollTop], [false, 300]);
+    chat.following = true;
+    scroller.scrollHeight = 1000;
+    press();
+    assert.equal(chat.following, true, "one with nothing more below is at the latest turn still");
+  } finally {
+    g.requestAnimationFrame = frame;
+    for (const k of ["scrollHeight", "scrollTop", "clientHeight"]) delete scroller[k];
+  }
 });
 
 // (fails before: no — a guard)
@@ -179,14 +247,13 @@ test("Find reads the whole of a long turn, at work or ended", async () => {
 });
 
 // A turn's work splits where its agent read a message or compacted its own context: each part folds by itself.
-test("a long turn's parts each open on their own newest rounds", () => {
+test("a long turn's parts each open on their own start", () => {
   const { chat } = turnOf(300, "done", { extra: { 150: [{ type: "compaction", round: 150, own: true, by: "claude", tokensBefore: 9, tokensAfter: 1, ts: Date.now() }] } });
   const folds = [...host.querySelectorAll(".transcript-inner details.work-fold")];
   assert.equal(folds.length, 2);
   folds[0].open = true;
   folds[0].dispatch("toggle");
-  assert.deepEqual([runs()[0], runs().at(-1), runs().length], [91, 150, WORK_KEPT], "the part before the line, not the turn's newest");
-  assert.equal(folds[0].querySelector(".work-earlier").textContent, "Show earlier work (90 calls)");
+  assert.deepEqual([runs()[0], runs().at(-1)], [1, WORK_KEPT]);
   assert.equal(folds[1].querySelectorAll(".term-cmd").length, 0, "the other stays folded away");
   folds[0].open = false;
   folds[0].dispatch("toggle");

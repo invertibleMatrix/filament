@@ -9,6 +9,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { nearByHand } from "./helpers/near.js";
 import * as history from "../src/ui/harness/conversation/history.js";
 
 /** A turn as the transcript lists it. @param {number} n @param {Record<string, any>} [more] */
@@ -59,20 +60,14 @@ const g = /** @type {any} */ (globalThis);
 const ADDED = ["requestAnimationFrame", "cancelAnimationFrame", "IntersectionObserver", "ResizeObserver", "getComputedStyle", "localStorage", "sessionStorage"].filter((k) => !(k in g));
 const fetchWas = g.fetch;
 let near = false;
+// A turn's row is near the screen as it is watched while `near` is on: its loads run at once.
+const screen = nearByHand((el) => near && el.classList.contains("turn"));
 
 before(async () => {
   dom = stubDocument();
   g.requestAnimationFrame ||= () => 0;
   g.cancelAnimationFrame ||= () => {};
-  // A row is near the screen as it is watched while `near` is on: its loads run at once.
-  g.IntersectionObserver ||= class {
-    /** @param {(entries: any[]) => void} cb */
-    constructor(cb) { this.cb = cb; }
-    /** @param {any} el */
-    observe(el) { if (near) this.cb([{ isIntersecting: true, target: el }]); }
-    unobserve() {}
-    disconnect() {}
-  };
+  g.IntersectionObserver ||= screen.Near;
   g.ResizeObserver ||= class { observe() {} unobserve() {} disconnect() {} };
   g.getComputedStyle ||= () => ({});
   g.localStorage ||= { getItem: () => null, setItem() {}, removeItem() {} };
@@ -95,6 +90,12 @@ after(() => {
 
 /** The turns' rows in the transcript, by their numbers. @returns {Map<string, any>} */
 const rows = () => new Map(host.querySelectorAll(".transcript-inner section.turn").map((/** @type {any} */ s) => [s.getAttribute("data-turn"), s]));
+/** The reader scrolls up until every turn is drawn. */
+const toTheTop = () => {
+  const earlier = host.querySelector(".earlier-turns");
+  for (let i = 0; i < 20 && !earlier.classList.contains("hidden"); i++) screen.near(earlier);
+  assert.ok(earlier.classList.contains("hidden"));
+};
 /** The element under `el` that holds `text` as markup: a block's drawn markdown. @param {any} el @param {string} text @returns {any} */
 const markupOf = (el, text) => {
   if (String(el.html ?? "").includes(text)) return el;
@@ -174,13 +175,11 @@ test("a switch to another chat and back keeps the first chat's rows; a third cha
 });
 
 // (fails before: yes — the shelf kept all the earlier pages, then moved them back just to discard them)
-test("a chat leaves only the page it can show on return, even after Load earlier", () => {
+test("a chat leaves only the page it can show on return, even once read back to its first turn", () => {
   const a = chatOf("expanded", 132);
   tl.render(a);
   const page = rows();
-  const earlier = host.querySelector(".load-earlier");
-  earlier.onclick();
-  earlier.onclick();
+  toTheTop();
   const all = rows();
   assert.equal(all.size, 132);
   tl.render(chatOf("short", 2));
@@ -192,7 +191,7 @@ test("a chat leaves only the page it can show on return, even after Load earlier
   const back = rows();
   assert.equal(back.size, page.size);
   for (const [n, row] of page) assert.equal(back.get(n), row, "the newest page kept");
-  earlier.onclick();
+  toTheTop();
   assert.ok(rows().get("72"));
   assert.notEqual(rows().get("72"), all.get("72"), "earlier rows can be made anew");
 });
@@ -223,7 +222,7 @@ test("earlier rows leave at once and are dismantled between frames, even on a qu
   const tasks = [];
   g.requestIdleCallback = (/** @type {Function} */ fn) => tasks.push(fn);
   try {
-    host.querySelector(".load-earlier").onclick();
+    toTheTop();
     const old = rows().get("1");
     const box = await open();
     tl.render(chatOf("other", 1));
@@ -231,7 +230,7 @@ test("earlier rows leave at once and are dismantled between frames, even on a qu
     assert.equal(tasks.length, 1);
     assert.ok(old.children.length);
     tl.render(a);
-    host.querySelector(".load-earlier").onclick();
+    toTheTop();
     const fresh = rows().get("1");
     const current = await open();
     assert.notEqual(current, box);
@@ -253,7 +252,7 @@ test("the page boundary counts collapsed rewinds too", () => {
   a.turns[4].rewound = { line: "r", from: 5, to: 5 };
   tl.render(a);
   assert.equal(rows().size, 59);
-  host.querySelector(".load-earlier").onclick();
+  toTheTop();
   const first = rows().get("1");
   assert.equal(rows().size, 60);
   tl.render(chatOf("elsewhere", 1));
@@ -303,7 +302,7 @@ test("a kept turn's run read that failed is read again at its next draw; a run t
   }
 });
 
-// (fails before: yes — the rail read the rows in the order their views were made: after Load earlier, the turns drawn
+// (fails before: yes — the rail read the rows in the order their views were made: read back, the turns drawn
 // first came first)
 test("the rail's turn on screen is read in the chat's order however its rows were kept", () => {
   const src = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
@@ -546,13 +545,13 @@ test("a turn past the chat's page lets go of what it read, and reads it again wh
     assert.equal(chat.turns[2], t3, "the same turn, kept by the reading");
     assert.deepEqual([readOf(t3), readOf(t4)], [LET_GO, HOLDS], "past the page: let go of");
     r.asked.length = 0;
-    host.querySelector(".load-earlier").onclick();
+    toTheTop();
     await landed();
     assert.deepEqual([r.asked.sort(), readOf(t3)], [["pg-run-1", "pg-run-2", "pg-run-3"], HOLDS], "drawn again: read again");
     tl.render(chatOf("next", 1));
     assert.deepEqual([readOf(t3), readOf(t4)], [LET_GO, HOLDS], "the shelf holds only the newest page's reads");
     tl.render(chat);
-    host.querySelector(".load-earlier").onclick();
+    toTheTop();
     await landed();
     assert.deepEqual(readOf(t3), HOLDS, "loading earlier still works after returning");
   } finally {

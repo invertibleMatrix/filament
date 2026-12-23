@@ -196,7 +196,7 @@ describe("the page: a turn whose work is held back", () => {
     assert.equal(takeWork(t, stretch(0, 2)), true);
     assert.deepEqual(shape(t), ["thinking:Both files first.", "text:Reading.", "a+b"]);
     assert.deepEqual([t.blocks.map((/** @type {any} */ b) => b.text), t.blocks.at(-1) === answer], [["Both files first.", "Reading.", "Fixed."], true], "the answer is the block it was: drawn once");
-    assert.deepEqual(heldWords(t.held), { text: "2 of 4 steps of this turn's work are shown.", action: "Show more" });
+    assert.deepEqual(heldWords(t.held), { text: "2 of 4 steps of this turn's work are shown.", action: "", more: true });
     assert.deepEqual(heldWords({ ...t.held, reading: Promise.resolve() }), { text: "Reading more of this turn's work…", action: "" });
     assert.deepEqual(heldWords({ ...t.held, failed: "HTTP 500" }), { text: "This turn's work could not be read: HTTP 500", action: "Try again" });
     assert.equal(takeWork(t, stretch(0, 2)), false, "the same stretch twice adds nothing");

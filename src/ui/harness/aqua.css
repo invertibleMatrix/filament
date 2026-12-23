@@ -1373,8 +1373,6 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
   box-shadow: inset 0 1px 0 var(--inst-edge), var(--aq-lift);
 }
 .to-bottom:hover { background: var(--aq-glass-focus); }
-.load-earlier { height: 30px; padding: 0 14px; border-radius: 15px; background: var(--aq-control); color: var(--aq-label-2); font-size: 12px; }
-.load-earlier:hover { background: var(--aq-control-hover); color: var(--aq-label); }
 
 /* The status capsule and its panel: glass. */
 .sp-capsule {

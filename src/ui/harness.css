@@ -1669,11 +1669,9 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .shim-note { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); margin: 4px 0; }
 .shim-note.is-warn { color: var(--color-sys-orange-text); }
 .shim-mark { font-weight: 600; margin-right: 6px; }
-.load-earlier {
-  align-self: center; height: 32px; border: 0; background: none; cursor: pointer;
-  font-size: var(--text-ui-base); color: var(--color-foreground-subtle);
-}
-.load-earlier:hover { color: var(--color-foreground); }
+/* Where the turns not drawn yet begin: seen from afar, never by the reader (timeline.js drawEarlier). */
+.earlier-turns { height: 1px; }
+.work-room { flex: none; overflow-anchor: none; }
 /* Beside the transcript alone, from its top to where it ends: never down beside the dock (timeline.js sets the gaps). */
 .turn-nav {
   position: absolute; left: 0; top: var(--head-gap, 0px); bottom: var(--tail-gap, 0px); width: 48px; z-index: 5;

@@ -3686,9 +3686,10 @@ A chat opened from the left bar opens on its **Chat** tab, whichever tab you lef
 a link that names a tab, and Back and Forward, open on that tab.
 Switching chats is quick however long they are: a chat opens on its latest turn, its code coloured a moment after (the
 newest first), and the turns far above are laid out as you scroll up to them, so the scroll bar may grow as you read.
-Where you scrolled up to read, you stay: **Load earlier messages** draws the turns above where you are, and a chat
-drawn again (another tab's turn ending, the transcript read again) leaves you where you were reading. Following
-the latest turn, you go on following it.
+Scroll up as far as you like, to the chat's first message: the turns above come in as you near them, and so does the
+earlier work of a long turn, with nothing to press. Where you scrolled up to read, you stay, as they come in and as the
+chat is drawn again (another tab's turn ending, the transcript read again). Following the latest turn, you go on
+following it. Open a finished turn's work (**Worked for …**) and the page stays at its header: read down from there.
 
 **Now**, at the top of the bar, is what is going on across every project, in three groups. **Needs you**: a chat that
 asks you something or waits for your yes, a message a card stopped before it was sent (*asks: Make room before this

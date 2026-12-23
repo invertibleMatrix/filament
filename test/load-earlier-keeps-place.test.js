@@ -1,10 +1,11 @@
 // @ts-check
-// Load earlier keeps the reader's place (the Hunters' pass of 10-27 over the transcript). It drew the chat again, and
-// a full render opens a chat on its latest turn: the reader who asked for the turns above was thrown to the bottom.
+// The turns above are drawn as the reader nears them, no button to press (the owner's of 12-23), and leave the reader's
+// place: drawn by a full render, which opens a chat on its latest turn, they threw the reader to the bottom.
 // The real timeline is drawn here, on the stub document, with a layout of its own: each turn 100 px below the last.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { nearByHand } from "./helpers/near.js";
 
 /** @type {ReturnType<typeof stubDocument>} */
 let dom;
@@ -14,6 +15,7 @@ let tl;
 let host;
 const g = /** @type {any} */ (globalThis);
 const ADDED = ["requestAnimationFrame", "cancelAnimationFrame", "IntersectionObserver", "ResizeObserver", "getComputedStyle", "localStorage", "sessionStorage"].filter((k) => !(k in g));
+const screen = nearByHand();
 /** @type {any} */
 let proto;
 /** @type {any} */
@@ -23,7 +25,7 @@ before(async () => {
   dom = stubDocument();
   g.requestAnimationFrame ||= () => 0;
   g.cancelAnimationFrame ||= () => {};
-  g.IntersectionObserver ||= class { observe() {} unobserve() {} disconnect() {} };
+  g.IntersectionObserver ||= screen.Near;
   g.ResizeObserver ||= class { observe() {} unobserve() {} disconnect() {} };
   g.getComputedStyle ||= () => ({});
   g.localStorage ||= { getItem: () => null, setItem() {}, removeItem() {} };
@@ -34,14 +36,16 @@ before(async () => {
   d.removeEventListener ||= () => {};
   const { createTimeline } = await import("../src/ui/harness/conversation/timeline.js");
   host = document.createElement("div");
+  document.body.append(host);
   tl = createTimeline(host, /** @type {any} */ ({}));
   // The layout: the scroller's top at 0; a turn's row at 100 px a turn, less how far the scroller is scrolled.
   const scroller = host.querySelector(".transcript");
   proto = Object.getPrototypeOf(scroller);
   rectWas = proto.getBoundingClientRect;
   proto.getBoundingClientRect = function () {
-    const n = this.getAttribute?.("data-turn");
-    const top = this === scroller || n == null ? 0 : Number(n) * 100 - Number(scroller.scrollTop || 0);
+    // Each turn where its row stands among those drawn.
+    const at = this.getAttribute?.("data-turn") == null ? -1 : host.querySelectorAll(".transcript-inner section.turn").indexOf(this);
+    const top = at < 0 ? 0 : (at + 1) * 100 - Number(scroller.scrollTop || 0);
     return { top, left: 0, right: 0, bottom: top, width: 0, height: 0 };
   };
   scroller.scrollHeight = 7000;
@@ -52,21 +56,57 @@ after(() => {
   dom.restore();
 });
 
-// (fails before: yes — the scroller went to the bottom, 7,000, and followed the latest turn again)
-test("Load earlier draws the turns above and leaves the reader where they were", () => {
+/** The reader scrolls up near the first turn drawn. */
+const nearTheTop = () => screen.near(host.querySelector(".earlier-turns"));
+/** Whether turns wait above, not drawn. */
+const more = () => !host.querySelector(".earlier-turns").classList.contains("hidden");
+
+// (fails before: yes — the turns above waited for a press)
+test("the turns above are drawn as the reader nears them, and leave them where they were", () => {
   const turns = Array.from({ length: 70 }, (_, i) => /** @type {any} */ ({ n: i + 1, status: "done", past: false, blocks: [{ type: "text", text: `turn ${i + 1}` }], steers: [], segments: [], startedAt: Date.now() }));
   const chat = /** @type {any} */ ({ turns, live: null });
   tl.render(chat);
   const scroller = host.querySelector(".transcript");
-  const button = host.querySelector(".load-earlier");
-  assert.match(button.textContent, /Load earlier messages \(10\)/, "the first 10 of 70 wait above");
+  assert.equal(host.querySelectorAll(".transcript-inner button.load-earlier").length, 0, "nothing to press");
+  assert.deepEqual([drawn()[0], more()], [11, true], "the first 10 of 70 wait above");
   // The reader scrolls up to the top of what is shown, and lets go of the latest turn.
   scroller.scrollTop = 1150;
   chat.following = false;
-  button.onclick();
-  assert.equal(host.querySelectorAll(".transcript-inner section.turn").length, 70, "the earlier turns are drawn");
-  assert.equal(scroller.scrollTop, 1150, "the turn that was first on the screen is where it was");
+  nearTheTop();
+  assert.deepEqual([drawn()[0], drawn().at(-1), drawn().length, more()], [1, 70, 70, false], "the earlier turns are drawn, in order");
+  assert.equal(scroller.scrollTop, 2150, "ten turns came in above, and what the reader read is where it was");
   assert.equal(chat.following, false, "and the chat does not follow its latest turn");
+});
+
+// (fails before: yes — each later stretch waited for a press of Show more)
+test("the rest of a turn's archived work is read as its row nears, stretch after stretch", async () => {
+  const { transcriptTurns } = await import("../src/ui/harness/conversation/history.js");
+  const step = (/** @type {number} */ n) => ({ role: "assistant", content: [{ type: "text", text: `step ${n}` }], tools: [{ id: `c${n}`, name: "read", input: { path: `${n}.txt` }, result: "text" }] });
+  /** @type {string[]} */
+  const asked = [];
+  const was = g.fetch;
+  g.fetch = async (/** @type {string} */ url) => {
+    const from = /\/work\?from=(\d+)/.exec(String(url))?.[1];
+    if (from) asked.push(from);
+    return { ok: true, status: 200, json: async () => (from ? { from: +from, total: 3, next: +from < 2 ? +from + 1 : null, work: [step(+from)] } : {}) };
+  };
+  try {
+    const turns = transcriptTurns({ turns: [{ n: 1, turnId: "w1", requestIds: ["r1"], workCount: 3, user: { role: "user", content: [{ type: "text", text: "go" }] }, final: { role: "assistant", content: [{ type: "text", text: "Done." }] } }] });
+    tl.render({ id: "w", chainId: "w", turns, live: null });
+    const landed = () => new Promise((r) => setTimeout(r, 20));
+    const row = () => host.querySelector(".transcript-inner .work-held");
+    screen.near(host.querySelector(".transcript-inner section.turn"));
+    await landed();
+    assert.match(row().textContent, /1 of 3 steps of this turn's work are shown/);
+    assert.equal(row().querySelectorAll("button").length, 0, "nothing to press");
+    screen.near(row());
+    await landed();
+    screen.near(row());
+    await landed();
+    assert.deepEqual([asked, row()], [["0", "1", "2"], null]);
+  } finally {
+    g.fetch = was;
+  }
 });
 
 /** `count` finished turns, numbered from 1. @param {number} count @returns {any[]} */
@@ -84,21 +124,23 @@ test("a chat followed at its latest turn draws its newest page however many turn
   chat.following = true;
   tl.render(chat);
   assert.deepEqual([drawn().length, drawn()[0], drawn().at(-1)], [60, 41, 100], "the newest 60 of 100");
-  assert.match(host.querySelector(".load-earlier").textContent, /Load earlier messages \(40\)/);
+  assert.equal(more(), true);
 });
 
 // (fails before: no — a reader who read back kept their turns before too; this holds it as the page now trims)
-test("a reader reading back keeps the turns they asked for as turns end, until they follow the latest again", () => {
+test("a reader reading back keeps the turns drawn for them as turns end, until they follow the latest again", () => {
   const chat = /** @type {any} */ ({ turns: turnsOf(130), live: null });
   tl.render(chat);
   const scroller = host.querySelector(".transcript");
   scroller.scrollTop = 7100;
   chat.following = false;
-  host.querySelector(".load-earlier").onclick();
-  assert.deepEqual([drawn().length, drawn()[0]], [120, 11], "Load earlier draws the 60 above");
+  nearTheTop();
+  assert.deepEqual([drawn().length, drawn()[0]], [80, 51], "a step of them");
+  for (let i = 0; i < 2; i++) nearTheTop();
+  assert.deepEqual([drawn().length, drawn()[0]], [120, 11], "and on, as the reader does");
   chat.turns = turnsOf(131);
   tl.render(chat);
-  assert.deepEqual([drawn().length, drawn()[0]], [121, 11], "a turn's end while they read back: what they asked for stays");
+  assert.deepEqual([drawn().length, drawn()[0]], [121, 11], "a turn's end while they read back: what was drawn for them stays");
   chat.following = true;
   tl.render(chat);
   assert.deepEqual([drawn().length, drawn()[0]], [60, 72], "back at the latest turn: its newest page again");

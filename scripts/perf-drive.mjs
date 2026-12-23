@@ -1511,17 +1511,16 @@ async function measure(data, seeded) {
     const pages = [];
     for (;;) {
       const page = await t.evaluate(`(async () => {
-        const button = document.querySelector(".transcript .load-earlier:not(.hidden)");
-        if (!button) return null;
+        if (!document.querySelector(".transcript .earlier-turns:not(.hidden)")) return null;
         const turns = () => document.querySelectorAll(".transcript section.turn").length;
         const from = turns();
         const start = performance.now();
-        button.click();
-        await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+        document.querySelector(".transcript").scrollTop = 0;
+        while (turns() === from && performance.now() - start < 5000) await new Promise((r) => requestAnimationFrame(r));
         return { from, frameMs: Math.round(performance.now() - start), to: turns() };
       })()`);
       if (!page) break;
-      if (page.to <= page.from) throw new Error("Load earlier messages revealed no turns");
+      if (page.to <= page.from) throw new Error("Scrolling to the top drew no earlier turns");
       pages.push(page);
     }
     await sleep(1500);

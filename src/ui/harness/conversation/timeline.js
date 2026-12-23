@@ -12,7 +12,7 @@ import { onCodeClick } from "../lib/markdown-actions.js";
 import { tailOpen } from "../lib/stream.js";
 import { paintFences } from "../lib/highlighter.js";
 import { renderDiagrams } from "../lib/diagrams.js";
-import { alignEvents, isReceipt, tookStop, chatTagWords, toldWords, switchedWords, alignLate, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
+import { AT_END_PX, alignEvents, isReceipt, tookStop, chatTagWords, toldWords, switchedWords, alignLate, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, picturesApart, isPicture, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
 import { roundRows, askedRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd } from "./tools/render.js";
 import { forgetWaiting } from "../lib/diff-render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
@@ -27,7 +27,7 @@ import { claimWords } from "../../lib/claims.js";
 import { runChanges } from "../lib/turn-changes.js";
 import { createFetchQueue } from "../lib/fetch-queue.js";
 import { onceAFrame } from "../lib/once-a-frame.js";
-import { longWork, workAway, workBack, workEnds, WORK_KEPT, WORK_MORE } from "../lib/work-window.js";
+import { longWork, roundsDrawn, workAway, workEnds, workOpened, workRooms, WORK_KEPT, WORK_STEP } from "../lib/work-window.js";
 import { nextFrame } from "../lib/weak-frame.js";
 import { createStreamPace } from "../lib/stream-pace.js";
 import { ICONS } from "../lib/icons.js";
@@ -57,8 +57,14 @@ import { quoteButton } from "./quote-button.js";
 import { waitsForYou } from "../lib/overview.js";
 import { pageShown } from "../lib/page-shown.js";
 
-/** How many turns render before the "load earlier" button. The archive answers one payload; slicing is client-side. */
+/** How many turns a chat opens with drawn. The archive answers one payload; slicing is client-side. */
 const PAGE = 60;
+/** How many earlier turns are drawn at a time as the reader nears the first one drawn. */
+const EARLIER = 20;
+/** What is not drawn is drawn this many screens before it shows; a turn at work lets its work go once twice as far. */
+const NEAR_SCREENS = 1.5;
+/** A round's height, until one of its turn was measured. */
+const ROUND_PX = 30;
 /** How many of a run's events one read of a finished turn's run brings. */
 const RUN_PAGE = 5000;
 /** The live view's loss in words, as the turn says it and the page keeps it (the filament-agent plan's Phase 4b). */
@@ -1062,7 +1068,8 @@ function pausePointer(turn, words, onGo) {
 export function createTimeline(host, cb) {
   const scroller = h("div", { class: "transcript" });
   const inner = h("div", { class: "transcript-inner" });
-  const loadEarlier = h("button", { class: "load-earlier hidden", type: "button" }, "Load earlier messages");
+  // Where the turns not drawn yet begin (`drawEarlier`).
+  const earlier = h("div", { class: "earlier-turns hidden", "aria-hidden": "true" });
   const empty = createEmptyState({
     getFolder: () => cb.getFolder?.() || "",
     setFolder: (p) => cb.setFolder?.(p),
@@ -1106,7 +1113,7 @@ export function createTimeline(host, cb) {
   // chat's own (`chat.switching`), drawn again with it.
   const switchSlot = h("div", { class: "transcript-switch" });
   scroller.append(inner, summonedSlot, switchSlot, tail);
-  inner.append(loadEarlier);
+  inner.append(earlier);
   // The saved agents asked before the chat's first turn (HarnessV4_Tasks E15 AG-24): their cards, where it will stand.
   const askedBox = h("div", { class: "asked-first hidden" });
   /** The Compacting row while a compaction runs for the chat shown, and the clock that moves its times. */
@@ -1162,9 +1169,9 @@ export function createTimeline(host, cb) {
 
   /** @type {any} */
   let chat = null;
-  /** how many of the oldest turns are hidden behind "load earlier" — kept per chat, never across chats */
+  /** how many of the oldest turns are not drawn (`drawEarlier`) — kept per chat, never across chats */
   const hiddenOf = new WeakMap();
-  /** The oldest `n` turns of `c` hidden, as its reader asked (Load earlier, a jump): it stands while they read back,
+  /** The oldest `n` turns of `c` not drawn, as its reader read back (`drawEarlier`, a jump): it stands while they read back,
    *  until they follow the latest turn again. @param {any} c @param {number} n */
   const showFrom = (c, n) => void hiddenOf.set(c, n);
   /** @type {Map<any, any>} turn → its DOM handles */
@@ -1339,6 +1346,48 @@ export function createTimeline(host, cb) {
       nearScreen.observe(root);
     }
   }
+  /** What stands where a part of the chat is not drawn, and what draws it as the reader nears it. @type {WeakMap<Element, () => void>} */
+  const drawsOf = new WeakMap();
+  const nearing = typeof IntersectionObserver === "function"
+    ? new IntersectionObserver((entries) => {
+        const draws = entries.filter((e) => e.isIntersecting && e.target.isConnected).map((e) => drawsOf.get(e.target));
+        if (draws.length) keepingPlace(() => { for (const draw of draws) draw?.(); });
+      }, { root: scroller, rootMargin: `${NEAR_SCREENS * 100}% 0px` })
+    : null;
+  /** Draw a part of the chat once `el`, which stands in its place, nears the screen; near it already, at once.
+   *  @param {Element} el @param {() => void} draw */
+  function drawWhenNear(el, draw) {
+    drawsOf.set(el, draw);
+    nearing?.unobserve(el);
+    nearing?.observe(el);
+  }
+  /** What `draw` changes above the reader leaves what they read where it stands; one at the latest turn stays there.
+   *  @param {() => void} draw */
+  function keepingPlace(draw) {
+    if (!chat || chat.following !== false) {
+      draw();
+      return follow();
+    }
+    const read = onScreen();
+    draw();
+    const mark = read.findLast((m) => m.el.isConnected);
+    const moved = mark ? mark.el.getBoundingClientRect().top - mark.top : 0;
+    if (Math.abs(moved) >= 1) scroller.scrollTop += moved;
+    lastTop = scroller.scrollTop;
+  }
+  /** What stands at the top of the screen, the turn first and each part of it within the one before, and where. */
+  function onScreen() {
+    const top = scroller.getBoundingClientRect().top;
+    /** @type {{ el: Element, top: number }[]} */
+    const read = [];
+    for (let el = /** @type {Element | undefined} */ (view.get(topOnScreen()?.turn)?.root); el;) {
+      const at = el.getBoundingClientRect().top;
+      read.push({ el, top: at });
+      el = at >= top ? undefined : Array.from(el.children).find((c) => !drawsOf.has(c) && c.getBoundingClientRect().bottom > top);
+    }
+    return read;
+  }
+
   /** A turn this timeline may draw: one of the displayed chat's own. A background run's events still update the
    * turn's data (steers, aligned cards, the pause) — switching back renders from it — but never this chat's DOM:
    * unguarded, a run left streaming in another chat appended its turns and yanked this chat's scroll. */
@@ -1544,6 +1593,10 @@ export function createTimeline(host, cb) {
     showCopies(v);
     // The memory note sits above the reply (§7): "Related memories — here:" and the recall rows come first.
     placeChildren(v.final, [v.memoryNote || null, live ? null : steers, ...lead.map((s) => s.el), ...pictures.map((s) => s.el), ...asked.map((/** @type {any} */ s) => s.el), ...earlier.map((s) => s.el), lastText ? lastText.el : null, ...workLaid(turn, v, v.laid.at(-1)), v.notices, v.orders, live ? steers : null, live && turn.liveLost ? lostNote(v) : null, (turn.paused || turn.waiting?.length) && v.pointer ? v.pointer : null, v.tree, v.shim, v.unused || null, v.offer || null, closing ? closing.el : null, v.foot].filter(Boolean));
+    for (const [at, el] of v.rooms || []) if (!el.parentNode) {
+      nearing?.unobserve(el);
+      v.rooms.delete(at);
+    }
     paintMade(turn, v);
     if (follow) followSoon();
   }
@@ -1555,7 +1608,7 @@ export function createTimeline(host, cb) {
    * from what was read of its work in the archive — as a fold opens (`v.toggled`), as Find reads the chat (`readWork`)
    * or as the Made chip goes to a card among them (`toMade`). A long chat held every row of every turn that ran while it
    * stood open, folded away: 300,000 elements (the owner's memory log of 12-11). One of its folds open, and Find, keep
-   * them; a turn at work lets go of its earlier work alone (lib/work-window.js, `placeCards`).
+   * them; a turn at work lets go of its work far above alone (lib/work-window.js, `placeCards`).
    * @param {any} turn @param {any} v
    */
   function letFoldedGo(turn, v) {
@@ -1585,7 +1638,7 @@ export function createTimeline(host, cb) {
   }
 
   /** The work `letFoldedGo` let go, drawn again where it stood — its run's cards, else the archive's —: `whole`, all of
-   *  it; else what stands in view now, the newest of each open fold that shows none and a box that stands beside a reply,
+   *  it; else what stands in view now, the first of each open fold that shows none and a box that stands beside a reply,
    *  outside every fold. → whether it drew any. @param {any} turn @param {any} v @param {{ whole?: boolean }} [o] */
   function drawFolded(turn, v, { whole = false } = {}) {
     if (!owned(turn)) return false;
@@ -1593,7 +1646,7 @@ export function createTimeline(host, cb) {
     else {
       const was = v.folded;
       const laid = (v.laid || []).map((/** @type {any} */ f) => ({ open: !!f.a.closest("details")?.open, boxes: f.inside.filter(isCards) }));
-      for (const f of laid) if (f.open && v.folded && f.boxes.length && f.boxes.every((/** @type {any} */ s) => v.folded.has(s.round))) v.folded = workBack(f.boxes, v.folded, WORK_KEPT);
+      for (const f of laid) if (f.open && v.folded && f.boxes.length && f.boxes.every((/** @type {any} */ s) => v.folded.has(s.round))) v.folded = workOpened(f.boxes, v.folded);
       const inside = new Set(laid.flatMap((/** @type {any} */ f) => f.boxes));
       const beside = (turn.segments || []).filter((/** @type {any} */ s) => isCards(s) && !inside.has(s) && v.folded?.has(s.round));
       if (beside.length) v.folded = new Set([...v.folded].filter((r) => !beside.some((/** @type {any} */ s) => s.round === r)));
@@ -1606,39 +1659,65 @@ export function createTimeline(host, cb) {
   /** A turn's cards placed again as `v.folded` now says, their fences and diagrams painted, the page left where the reader
    *  has it. @param {any} turn @param {any} v @param {boolean} [whole] */
   function redrawWork(turn, v, whole = false) {
-    const outputs = api_.placeCards(turn, null, { lay: false, whole });
+    const outputs = api_.placeCards(turn, null, { lay: false, whole, asked: true });
     layout(turn, v, { follow: false });
     if (outputs) keepOutputs(outputs, v.root);
     enrich();
   }
 
   /**
-   * One fold's work as it is laid out: all of it, but for a long turn's earlier rounds let go (`v.folded`), which leave the
-   * page with the words between them, a button that brings the newest of them back in their place. A picture never folds
-   * away (VC-41), nor does the card of a thread the chat started. @param {any} turn @param {any} v
+   * One fold's work as it is laid out: all of it, but for the boxes of a long turn that hold no rows (`v.folded`), which
+   * leave the page with the words that led to them, a room of their height in their place. A picture never folds away
+   * (VC-41), nor does the card of a thread the chat started. @param {any} turn @param {any} v
    * @param {{ a: HTMLElement, inside: any[] }} f @returns {HTMLElement[]}
    */
   function workLaid(turn, v, f) {
-    const cut = v.long && v.folded ? f.inside.findLastIndex((s) => isCards(s) && v.folded.has(s.round)) : -1;
-    if (cut < 0) return f.inside.map((s) => s.el);
-    const calls = f.inside.slice(0, cut + 1).reduce((n, s) => n + (Number(s.calls) || 0), 0);
-    const buttons = (v.earlierWork ||= new Map());
-    const button = buttons.get(f.a) || h("button", { class: "load-earlier work-earlier", type: "button", onclick: () => showEarlierWork(turn, v, f.a) });
-    buttons.set(f.a, button);
-    button.textContent = calls ? `Show earlier work (${calls.toLocaleString()} call${calls === 1 ? "" : "s"})` : "Show earlier work";
-    return [button, ...f.inside.filter((s, i) => i > cut || isPicture(s) || s.kind === "thread").map((s) => s.el)];
+    if (!v.long || !v.folded) return f.inside.map((s) => s.el);
+    return workRooms(f.inside, (s) => (isCards(s) ? s : null), (s) => isPicture(s) || s.kind === "thread", v.folded)
+      .map((p) => ("room" in p ? roomEl(turn, v, p.room) : p.part.el));
   }
 
-  /** Show earlier work pressed: the rounds before the first one drawn there come back above it, what the reader reads
-   *  staying where it is. @param {any} turn @param {any} v @param {HTMLElement} a */
-  function showEarlierWork(turn, v, a) {
-    const f = (v.laid || []).find((/** @type {any} */ x) => x.a === a);
-    if (!f || !v.folded || view.get(turn) !== v || !owned(turn)) return;
-    if (chat) chat.following = false;
-    const below = scroller.scrollHeight - scroller.scrollTop;
-    v.folded = workBack(f.inside.filter(isCards), v.folded, WORK_MORE);
-    redrawWork(turn, v);
-    scroller.scrollTop = scroller.scrollHeight - below;
+  /** The room of boxes that hold no rows, as tall as they stood, else as the turn's rounds usually do. @param {any} turn
+   *  @param {any} v @param {import("../lib/work-window.js").WorkBox[]} boxes */
+  function roomEl(turn, v, boxes) {
+    const rooms = (v.rooms ||= new Map());
+    const at = boxes[0].round;
+    const el = rooms.get(at) || h("div", { class: "work-room", "aria-hidden": "true" });
+    const measured = [...(v.tall?.values() || [])];
+    const usual = measured.length ? measured.reduce((n, t) => n + t.px, 0) / measured.reduce((n, t) => n + t.rounds, 0) : ROUND_PX;
+    el.style.height = `${Math.round(boxes.reduce((n, b) => n + (v.tall?.get(b.round)?.px ?? b.rounds * usual), 0))}px`;
+    if (!rooms.has(at)) rooms.set(at, el);
+    const draw = () => {
+      if (!v.folded || view.get(turn) !== v || !owned(turn)) return;
+      measureWork(v);
+      v.folded = new Set([...v.folded].filter((r) => !boxes.some((b) => b.round === r)));
+      redrawWork(turn, v);
+    };
+    if (drawsOf.has(el)) drawsOf.set(el, draw);
+    else drawWhenNear(el, draw);
+    return el;
+  }
+
+  /** How tall each box of cards drawn stands, with the words that led to it. @param {any} v */
+  function measureWork(v) {
+    const tall = (v.tall ||= new Map());
+    for (const f of v.laid || []) {
+      let from = NaN;
+      for (const [i, s] of f.inside.entries()) {
+        if (Number.isNaN(from)) from = s.el.offsetTop;
+        if (!isCards(s)) continue;
+        const next = f.inside[i + 1]?.el;
+        const px = (next?.isConnected ? next.offsetTop : s.el.offsetTop + s.el.offsetHeight) - from;
+        if (s.el.isConnected && px > 0) tall.set(s.round, { px, rounds: s.rounds });
+        from = NaN;
+      }
+    }
+  }
+
+  /** The boxes of a turn at work its reader is far below. @param {any} v @returns {(round: number) => boolean} */
+  function farAbove(v) {
+    const top = scroller.getBoundingClientRect().top - 2 * NEAR_SCREENS * scroller.clientHeight;
+    return (round) => !(v.boxes?.get(round)?.getBoundingClientRect().bottom > top);
   }
 
   /** A turn's calls that launched or asked a helper: its run's, else the archived work read so far. @param {any} turn
@@ -2092,6 +2171,24 @@ export function createTimeline(host, cb) {
    */
   const wentOn = (turn) => turn.wentOn === true;
 
+  /**
+   * A fold's header pressed: it stays where it was pressed, for one who followed the latest turn too. A settled turn's
+   * work is read from there on, not from the end of all that comes in under it. @param {any} turn @param {any} v @param {Element} head
+   */
+  function foldPressed(turn, v, head) {
+    const c = chat;
+    const at = head.getBoundingClientRect().top;
+    const stays = c?.following !== false && !LIVE.has(turn.status);
+    if (stays && c) c.following = false;
+    requestAnimationFrame(() => {
+      v.toggled();
+      if (!c || chat !== c || c.following !== false) return;
+      scroller.scrollTop += head.getBoundingClientRect().top - at;
+      lastTop = scroller.scrollTop;
+      if (stays) c.following = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= AT_END_PX;
+    });
+  }
+
   function ensureView(turn) {
     if (!view.has(turn)) {
       turn.startedAt ||= Date.now();
@@ -2127,7 +2224,7 @@ export function createTimeline(host, cb) {
       // just opened without it.
       group.addEventListener("click", (e) => {
         const head = /** @type {Element | null} */ (e.target)?.closest?.("summary");
-        if (/** @type {Element | null} */ (head?.parentNode)?.classList?.contains("work-fold")) requestAnimationFrame(() => v.toggled());
+        if (head && /** @type {Element | null} */ (head.parentNode)?.classList?.contains("work-fold")) foldPressed(turn, v, head);
       });
       view.set(turn, v);
       turnTops = null;
@@ -2248,7 +2345,7 @@ export function createTimeline(host, cb) {
     return { query: chatTagWords(t.brief ? String(t.brief.text || "") : t.userText || "").slice(0, 160), answer };
   }
 
-  /** The turns on screen: past the load-earlier cut, past-cards excluded from the rail's count. */
+  /** The turns drawn: past those not drawn yet (`hiddenOf`), past-cards excluded from the rail's count. */
   function shownTurns() {
     return (chat?.turns || []).slice(hiddenOf.get(chat) || 0).filter((t) => !t.past || t.history);
   }
@@ -2344,12 +2441,33 @@ export function createTimeline(host, cb) {
       });
   }
 
-  loadEarlier.onclick = () => {
-    // The reader stays where they read, the earlier turns drawn above (render keeps the place of a reader who let go).
-    chat.following = false;
-    showFrom(chat, Math.max(0, (hiddenOf.get(chat) || 0) - PAGE));
-    api_.render(chat);
-  };
+  /** The turns before the first one drawn, the next `EARLIER` of them, drawn above it; the rest once the reader nears those. */
+  function drawEarlier() {
+    const hidden = (chat && hiddenOf.get(chat)) || 0;
+    if (!hidden) return;
+    const from = Math.max(0, hidden - EARLIER);
+    showFrom(chat, from);
+    /** @type {Node[]} */
+    const rows = [];
+    dividersNow = engineDividers(chat.turns);
+    try {
+      for (const turn of chat.turns.slice(from, hidden)) drawTurn(chat, turn, rows);
+    } finally {
+      dividersNow = null;
+    }
+    askedBox.after(.../** @type {any[]} */ (rows));
+    turnTops = null;
+    refreshNav();
+    enrich();
+    watchEarlier();
+  }
+  /** Whether turns wait above the first one drawn: drawn as the reader nears it. */
+  function watchEarlier() {
+    const waits = (hiddenOf.get(chat) || 0) > 0;
+    earlier.classList.toggle("hidden", !waits);
+    if (waits) drawWhenNear(earlier, drawEarlier);
+    else nearing?.unobserve(earlier);
+  }
 
   /** The turn at the top of the screen and how far below the scroller's top it starts (negative: it started above),
    *  for a render to put back where it stood. @returns {{ turn: any, gap: number } | null} */
@@ -2495,10 +2613,6 @@ export function createTimeline(host, cb) {
     letFoldedGo(turn, v);
   }
 
-  /** A past turn's work, which the transcript holds back (a long session's is hundreds of megabytes): its next
-   *  stretch, read and drawn onto the turn's row. The first is read when the row nears the screen, each later one
-   *  when the fold's own row asks. A read that failed says why on that row, with the way to try again.
-   *  @param {any} c @param {any} turn @returns {Promise<void>} */
   /**
    * The card under a turn's reply, one at most: Run as a flow, where its agent offered it (OA6); a plan offered first
    * (the owner's plan mode of 11-06), until the person's next message of their own (`cardStands`: a wake, a goal's
@@ -2515,6 +2629,10 @@ export function createTimeline(host, cb) {
     );
   }
 
+  /** A past turn's work, which the transcript holds back (a long session's is hundreds of megabytes): its next
+   *  stretch, read and drawn onto the turn's row. The first is read when the row nears the screen, each later one
+   *  as the open fold's last row does. A read that failed says why on that row, with the way to try again.
+   *  @param {any} c @param {any} turn @returns {Promise<void>} */
   function heldWork(c, turn) {
     const held = turn.held;
     if (!held || held.next == null || !c?.chainId) return Promise.resolve();
@@ -2525,7 +2643,7 @@ export function createTimeline(host, cb) {
       .then((page) => void takeWork(turn, page), (e) => { held.failed = String(e?.message || e); })
       .then(() => {
         held.reading = null;
-        redrawPast(turn);
+        keepingPlace(() => redrawPast(turn));
       });
     // Asked for by its row: the row says it is reading.
     if (asked) redrawPast(turn);
@@ -2543,9 +2661,11 @@ export function createTimeline(host, cb) {
   function heldRow(c, turn) {
     const w = heldWords(turn.held);
     if (!w) return null;
-    return h("div", { class: "work-held" },
+    const row = h("div", { class: "work-held" },
       h("span", { class: "tool-note" }, w.text),
       w.action ? h("button", { class: "tool-note link", type: "button", onclick: () => void heldWork(c, turn) }, w.action) : null);
+    if (w.more) drawWhenNear(row, () => void heldWork(c, turn));
+    return row;
   }
 
   /** Whether nothing of a turn's held work was read or asked for yet. @param {any} held */
@@ -2881,7 +3001,7 @@ export function createTimeline(host, cb) {
     const turn = live.turn;
     const v = ensureView(turn);
     const blocks = replyBlocks(live);
-    // A render that rebuilt the view (Load earlier) detached this drawing's nodes: start the handles over so
+    // A render that rebuilt the view detached this drawing's nodes: start the handles over so
     // the drawing repaints into the new view instead of feeding detached ones (self-healing, no caller flag).
     const startsOver = drawingStartsOver(live, v);
     if (startsOver) live.blockHandles = [];
@@ -2991,7 +3111,7 @@ export function createTimeline(host, cb) {
 
     /** A full render of a chat (switch or initial paint). */
     render(c) {
-      // The chat on the screen drawn again — its transcript read again, a followed turn's end, Load earlier — keeps its
+      // The chat on the screen drawn again — its transcript read again, a followed turn's end — keeps its
       // reader's place: at its latest turn where they followed it, else the turn at the screen's top where it stood.
       const again = c === chat;
       const followed = !again || c.following !== false;
@@ -3042,7 +3162,7 @@ export function createTimeline(host, cb) {
       cardWork = null;
       // The transcript's rows in their order, placed once they are drawn: a row that stands where it stood is not moved.
       /** @type {Node[]} */
-      const rows = [loadEarlier];
+      const rows = [earlier];
       const turns = c.turns || [];
       // A chat followed at its latest turn draws its newest page: a chat kept open for days draws a page at each of its
       // turns' ends, never every turn added since it opened. One whose reader reads back draws from where they asked
@@ -3051,8 +3171,6 @@ export function createTimeline(host, cb) {
       const readFrom = hiddenOf.get(c);
       const hidden = followed || readFrom === undefined || readFrom > turns.length ? newest : readFrom;
       hiddenOf.set(c, hidden);
-      loadEarlier.classList.toggle("hidden", hidden === 0);
-      loadEarlier.textContent = hidden ? `Load earlier messages (${hidden})` : "Load earlier messages";
       // The session's head note: a fork says where it came from; a task that loads a session as material says so.
       if (c.forkNote || (c.load && c.loadTitle && !turns.length)) {
         rows.push(h("div", { class: "history-note" },
@@ -3109,6 +3227,7 @@ export function createTimeline(host, cb) {
       // whose height was the last one heard — two chats of a height left the tail short of the end, the drive found.
       grows?.unobserve(inner);
       grows?.observe(inner);
+      watchEarlier();
       enrich(); // history's fences and diagrams, painted after the switch lands
     },
 
@@ -3453,9 +3572,10 @@ export function createTimeline(host, cb) {
     /** The run's events, aligned: cards before the next text block. A turn with no run of its own (an outside
      *  client's, a chat read from a coding agent's files) draws the cards of its archived work instead (D8,
      *  `archiveCards`): each after the words that led to it. `lay: false`: the caller lays the turn out after
-     *  (`drawTurn`), with the outputs' places this returns. `whole`: every round's, a long turn's too.
-     *  @param {any} turn @param {any} [aligned] @param {{ lay?: boolean, whole?: boolean }} [o] */
-    placeCards(turn, aligned = null, { lay = true, whole = false } = {}) {
+     *  (`drawTurn`), with the outputs' places this returns. `whole`: every round's, a long turn's too;
+     *  `asked`: those `v.folded` leaves, as the caller set it.
+     *  @param {any} turn @param {any} [aligned] @param {{ lay?: boolean, whole?: boolean, asked?: boolean }} [o] */
+    placeCards(turn, aligned = null, { lay = true, whole = false, asked: set = false } = {}) {
       if (!owned(turn)) return null;
       const v = ensureView(turn);
       const al = aligned || turn.aligned;
@@ -3515,15 +3635,21 @@ export function createTimeline(host, cb) {
       /** The rounds that drew no box here: their asks stand apart. @type {number[]} */
       const apart = [];
       const inBoxes = cardBoxes(turn.segments, byRound, drawn, live, ends);
-      // The boxes whose rows a closed fold let go stand empty until it opens (`letFoldedGo`). So do a long turn's earlier
-      // ones (lib/work-window.js), as it is first drawn and as it works on while its reader follows it; a turn at work
-      // again starts over.
+      // The boxes whose rows a closed fold let go stand empty until it opens (`letFoldedGo`). So do a long turn's far above
+      // its newest (lib/work-window.js), as it is first drawn and as it works on while its reader follows it, looked for
+      // again every few rounds; a turn at work again starts over.
       v.long = longWork(drawn.length);
       const wasAway = v.folded;
       if (live && !v.atWork) v.folded = undefined;
       v.atWork = live;
+      const boxesNow = inBoxes.map((b) => ({ round: b[0], rounds: b.length }));
       if (findOpen || whole || !v.fold) v.folded = null;
-      else if (v.folded === undefined || (live && chat?.following !== false)) v.folded = workAway(inBoxes.map((b) => ({ round: b[0], rounds: b.length })), v.folded);
+      else if (!set && (v.folded === undefined || (live && chat?.following !== false && roundsDrawn(boxesNow, v.folded) > (v.lookAt || 0)))) {
+        if (v.folded !== undefined) measureWork(v);
+        v.folded = workAway(boxesNow, v.folded, v.folded === undefined ? undefined : farAbove(v));
+        const stands = roundsDrawn(boxesNow, v.folded);
+        v.lookAt = (v.folded || longWork(stands) ? stands : WORK_KEPT) + WORK_STEP;
+      }
       if (v.folded && v.folded.size !== wasAway?.size) v.workMoved = true;
       for (const rounds of inBoxes) {
         const folded = !!v.folded?.has(rounds[0]);

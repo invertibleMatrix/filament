@@ -986,17 +986,17 @@ export function withReadWork(turns, was) {
 }
 
 /**
- * What a turn's fold says of its work while not all of it is read: that it is being read; how much is shown, with
- * the way to more; or why a read failed, with the way to try again. Null once the whole work is read. A step is one
- * message of the work: a reply of the model's, or what a call returned.
- * @param {any} held  the turn's `held` @returns {{ text: string, action: string } | null}
+ * What a turn's fold says of its work while not all of it is read: that it is being read; how much is shown (`more`:
+ * the rest is read as the row nears the screen); or why a read failed, with the way to try again. Null once the whole
+ * work is read. A step is one message of the work: a reply of the model's, or what a call returned.
+ * @param {any} held  the turn's `held` @returns {{ text: string, action: string, more?: boolean } | null}
  */
 export function heldWords(held) {
   if (!held || held.next == null) return null;
   const n = (/** @type {number} */ v) => Number(v).toLocaleString("en-US");
   if (held.failed) return { text: `This turn's work could not be read: ${held.failed}`, action: "Try again" };
   if (held.reading || !held.next) return { text: held.next ? "Reading more of this turn's work…" : "Reading this turn's work…", action: "" };
-  return { text: `${n(held.next)} of ${n(held.total)} steps of this turn's work are shown.`, action: "Show more" };
+  return { text: `${n(held.next)} of ${n(held.total)} steps of this turn's work are shown.`, action: "", more: true };
 }
 
 /** Speed belongs to the last visible exchange even if it measured no tokens.

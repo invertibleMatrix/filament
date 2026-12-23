@@ -335,6 +335,9 @@ export function toolResultHint(e) {
   return parts.length ? ` → ${parts.join(" · ")}` : "";
 }
 
+/** How near the bottom is at the latest turn. */
+export const AT_END_PX = 40;
+
 /**
  * The follow-scroll rule (its re-arm band): following breaks on any upward scroll and re-arms only inside a
  * strict band above the bottom — never halfway up the transcript. A scroll that did not move up (the page's own
@@ -344,7 +347,7 @@ export function toolResultHint(e) {
  * @param {boolean} [movedUp]  whether this scroll went up; unknown counts as up
  */
 export function shouldFollow(distFromBottom, wasFollowing, movedUp = true) {
-  if (distFromBottom <= 40) return true; // inside the re-arm band: follow again
+  if (distFromBottom <= AT_END_PX) return true; // inside the re-arm band: follow again
   return movedUp ? false : !!wasFollowing;
 }
 

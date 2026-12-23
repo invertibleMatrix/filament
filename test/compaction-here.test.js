@@ -97,7 +97,7 @@ describe("the fold under the line", () => {
 });
 
 test("the timeline: the line out of its round's box, the folds around it, the row aside while it stands", () => {
-  const cards = timeline.slice(timeline.indexOf("    placeCards(turn, aligned = null, { lay = true, whole = false } = {}) {"), timeline.indexOf("    /** The session's sub-agents moved: the order rows on screen"));
+  const cards = timeline.slice(timeline.indexOf("    placeCards(turn, aligned = null, { lay = true, whole = false, asked: set = false } = {}) {"), timeline.indexOf("    /** The session's sub-agents moved: the order rows on screen"));
   assert.match(cards, /const own = \(merged\.compactions \|\| \[\]\)\.filter\(ownCompacted\);/);
   assert.match(cards, /const cell = own\.length \? \{ \.\.\.merged, compactions: merged\.compactions\.filter\(\(\/\*\* @type \{any\} \*\/ k\) => !ownCompacted\(k\)\) \} : merged;/, "not a note inside the box");
   assert.match(cards, /const b = k === newestOwn \? ownRow : null;/, "the newest takes the chat's row: its words and summary");
