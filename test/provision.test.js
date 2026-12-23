@@ -85,12 +85,12 @@ describe("a pack saved from the Library", () => {
     const first = files(dir);
     save(lib, dir);
     assert.deepEqual(files(dir), first);
-    const said = { ...read(dir, PACK_FILE), composer: { shows: ["model", "cost"], words: "Say it" } };
+    const said = { ...read(dir, PACK_FILE), composer: { shows: ["model", "cost"], words: "Say it", greeting: "What shall we make?" } };
     write(dir, PACK_FILE, said);
     save(lib, dir);
     assert.deepEqual(read(dir, PACK_FILE).composer, said.composer, "what the box shows is the folder's own");
     const box = reads(dir).pack?.composer;
-    assert.deepEqual([box?.words, box?.hides.includes("cost"), box?.hides.includes("permissions")], ["Say it", false, true]);
+    assert.deepEqual([box?.words, box?.greeting, box?.hides.includes("cost"), box?.hides.includes("permissions")], ["Say it", "What shall we make?", false, true]);
 
     // Another computer's Library, with one of its agents changed and one more: the rest of the folder stays.
     writeFileSync(join(dir, "server.mjs"), "// the team's own\n");
@@ -282,6 +282,7 @@ describe("a pack read", () => {
     ["newer", (_d, doc) => void (doc.version = 2), /made by a newer Filament/],
     ["field", (_d, doc) => void (doc.model = "x"), /a field `model` a pack does not take/],
     ["box", (_d, doc) => void (doc.composer = { shows: ["model", "terminal"] }), /composer shows "terminal", which is no part of the message box/],
+    ["greeting", (_d, doc) => void (doc.composer = { greeting: "two\nlines" }), /composer's greeting is one line, up to 120 characters/],
     ["nameless", (_d, doc) => void delete doc.name, /needs a name/],
     ["stranger", (_d, doc) => void (doc.agent = "ghost"), /opens chats with `ghost`/],
     ["lockless", (_d, doc) => void Object.assign(doc, { agent: undefined, lock: true }), /locks the model picker but names no agent/],
@@ -505,7 +506,7 @@ describe("Filament started with a pack", async () => {
     const skills = (await get("/skills")).skills;
     const art = skills.filter((/** @type {any} */ s) => s.name === "pixel-art");
     assert.deepEqual(art.map((/** @type {any} */ s) => [s.kind, s.hides]), [["pack", true]], "it says it stands in for yours");
-    assert.deepEqual((await get("/state")).pack, { name: "Studio team", agent: "lead", lock: true, composer: { hides: COMPOSER_PARTS.filter((p) => p !== "model"), words: "" } });
+    assert.deepEqual((await get("/state")).pack, { name: "Studio team", agent: "lead", lock: true, composer: { hides: COMPOSER_PARTS.filter((p) => p !== "model"), words: "", greeting: "" } });
   });
 
   test("a chat opens on its agent, with its settings under yours and the lists of both", async () => {

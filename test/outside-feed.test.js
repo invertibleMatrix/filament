@@ -137,6 +137,9 @@ describe("a hosted Filament's feed", () => {
     assert.equal(agent[0].id, agent[1].id);
     const cost = all.filter((i) => i.type === "cost").at(-1);
     assert.equal(cost.requests, 6);
+    const by = Object.fromEntries(cost.by.map((/** @type {any} */ r) => [r.agent ?? "", r.requests]));
+    assert.deepEqual(Object.keys(by).sort(), ["", "builder"], "each agent's own part, a sub-agent's by its card's tag");
+    assert.deepEqual([by[""] + by.builder, by.builder], [6, cost.agents.requests]);
     assert.equal(cost.unpriced, 6, "a model with no price is said to have none, never to cost nothing");
     assert.deepEqual([web.got[0].auth, web.got[0].name], ["Bearer t0k", "hosted"]);
     const numbers = web.items().map((i) => i.n);

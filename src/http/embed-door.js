@@ -9,9 +9,11 @@
 import http from "node:http";
 import { sendJson } from "../app/pipeline/respond.js";
 import { artifactNameOfHost } from "../core/artifacts.js";
+import { costOf } from "../core/chat-export.js";
 import { FILAMENT_MARK, lowerHeaders } from "../core/headers.js";
 import { stateWords } from "../core/running-state.js";
 import { grantsOf } from "../services/devices.js";
+import { usageOf } from "../services/spend.js";
 import { TicketRefused, UNREAD_VISITOR, VISIT_MS, bodyMark, readTicket, visitClaims, visitorIdOf, visitorMark, visitorOf } from "../services/embed.js";
 import { GUEST_BODY_BYTES, guestChats } from "./admin/embed.js";
 import { hostNameOf, ownOrigin, readBody, sayVisitor, takeVisitorSocket } from "./guards.js";
@@ -325,7 +327,7 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
     if (what === "GET chats/:id") {
       const s = sessions().threadState(chat);
       const { busy, asking, goesOn, archived, began, last } = s;
-      return sendJson(res, 200, { id: chat, visitor, title: archive().chainHead(chat)?.title || null, busy, asking, goesOn, archived, began, last });
+      return sendJson(res, 200, { id: chat, visitor, title: archive().chainHead(chat)?.title || null, busy, asking, goesOn, archived, began, last, cost: costOf(usageOf({ meta: archive().metaOf(chat, ["spend"]) })) });
     }
     if (what === "GET chats/:id/turns") return sendJson(res, 200, { id: chat, turns: copyOf(chat) });
     if (what === "POST chats/:id/messages") return sendJson(res, 200, await once(`send\0${chat}\0${b.id}`, () => messages.send(chat, b)));

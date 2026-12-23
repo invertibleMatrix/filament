@@ -7064,7 +7064,7 @@ What differs is how an agent takes your words while it works, and what it does n
   - An agent whose reply has ended while its turn waits for Filament's sub-agents makes no tool call until one
     reports: your message wakes it at once instead, as its next prompt in the same turn, and the report wakes it
     again when it comes. A message with pictures waits for the turn's end, to go whole. The line under the turn says
-    what the turn waits for: "waiting for its sub-agent “Map the code” to report".
+    what the turn waits for: "waiting for Reviewer “Map the code” to report".
   - Grok Build / Cursor takes it at its next step: the turn is cancelled once a call ends, and goes on with your message.
     Two sent before that step both go, in their order, and what Filament says with them (which task of its own they
     came during, say) goes in at that step after them, said as Filament's. What Filament itself says to it while it works (a sub-agent's
@@ -8226,9 +8226,9 @@ filament pack use ./studio-team                        # every start from the ne
 | anything else | Yours: a connector's program, say. In a connector, a language server or a hook, `${FILAMENT_PACK}` is the pack's folder. |
 
 `composer` says what the message box shows, for a page of yours that opens it on the chat alone:
-`"composer": { "shows": ["model", "effort", "context", "limits", "speed", "cache", "cost"], "words": "Tell Studio what to make" }`.
+`"composer": { "shows": ["model", "effort", "context", "limits", "speed", "cache", "cost"], "words": "Tell Studio what to make", "greeting": "What shall we make?" }`.
 A part `shows` leaves out is hidden, one a later Filament adds among them; `words` is what an empty box says in a new
-chat. Without `composer` the box is whole. It is a look, not a permission: what a chat may do is the agent's card, the
+chat, and `greeting` what stands over it there. Without `composer` the box is whole. It is a look, not a permission: what a chat may do is the agent's card, the
 lock and your settings.
 
 | Part | What it is |
@@ -8394,7 +8394,7 @@ an agent whose card goes without the shell and without files, or a machine of th
 | Call | What it does |
 |---|---|
 | `POST /embed/v1/chats` | `{ visitor, folder, title?, key? }` makes a chat for a visitor. The same `key` again answers the same chat. |
-| `GET /embed/v1/chats/<id>` | Whose it is, its title, and whether it is busy or waits for an answer. |
+| `GET /embed/v1/chats/<id>` | Whose it is, its title, whether it is busy or waits for an answer, and its `cost` so far, as the feed says it. |
 | `GET /embed/v1/chats/<id>/turns` | The whole chat, readable: each turn's message, then the agent's words and steps. A turn that failed stays `open`, for the next message to go on from, and says why in `failed`. |
 | `GET /embed/v1/pictures/<ref>` | A picture the feed or a chat's turns name. |
 | `POST /embed/v1/chats/<id>/messages` | `{ id, text }` (or `content` blocks) sends a message as the visitor's; into the running turn where one runs, else as the next turn, as it is where that turn ends without reading it. The same `id` again, among the chat's last 200, is taken once. A 409 took nothing: send it again. |
@@ -8422,8 +8422,9 @@ at most: take bodies up to 2 MB. A feed moved to another website starts there: w
   its `run`, and the message that opened the turn (`"0"`) comes with each run of it: keep the newest. `step` `{ id, tool,
   kind, title, subject, ok, ms }`; `agent` `{ id, name, about, state, ms?, usd?, report? }`; `question` `{ id, text, options?, state }`, one
   never `closed` answered by the person's next message; `made`, a drawing or an artifact.
-- `cost` `{ usd, listUsd, requests, unpriced, agents, models }` is the chat's total so far, never a difference: the newest stands.
-  `unpriced` requests ran on a model with no price and are in neither sum.
+- `cost` `{ usd, listUsd, requests, unpriced, agents, models, by }` is the chat's total so far, never a difference: the newest stands.
+  `unpriced` requests ran on a model with no price and are in neither sum. `by` has a row for each agent on each model it used,
+  `{ agent, model, usd, listUsd, requests, unpriced, input, output, cacheRead, cacheWrite }`: its card's tag, `null` for the chat's own.
 - Of a step you get what its row in the chat names (`subject`: a file, an address, the start of a command), never the rest of its
   input nor its result. A picture goes by its `ref`: fetch it soon, by the call above.
 - Keys and tokens Filament knows by their form are masked, here and in a chat's turns, and so is what `privacy.redact` names.

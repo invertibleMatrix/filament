@@ -5745,6 +5745,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           ...(fixed ? { "x-filament-permissions": fixed } : {}),
           "x-filament-subagent-of": parent?.live.runId || sa.requestId || "owner",
           "x-filament-subagent": sa.id,
+          "x-filament-subagent-card": sa.card.tag,
         };
         // A sub-agent on another machine runs there (remote-agents.js): its message goes to its chat there as a turn,
         // which ends as a host's run does here (`remoteTurn`). Every other one is a request of Filament's own,
@@ -10600,9 +10601,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           // owed.
           owedWhy: () => {
             const own = ofChain().filter((s) => s.pausing === runId || (live.own.has(s.id) && s.background));
-            const names = own.map((s) => `“${clip(String(s.description || s.id), 60)}”`);
+            const names = own.map((s) => `${s.card.name} “${clip(String(s.exchanges.at(-1)?.description || s.description || s.id), 60)}”`);
             const parts = [
-              own.length === 1 ? `its sub-agent ${names[0]} to report` : own.length ? `its ${own.length} sub-agents ${listed(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names)} to report` : null,
+              own.length ? `${listed(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names)} to report` : null,
               ctx?.flowDriven?.(chainId) ? "the workflow it drives" : null,
               choices.owed(chainId, turnKey(live)) ? "your choice of Codex worker history" : null,
               holds.waiting(chainId) ? "your answer on the card for sub-agents that change files" : null,

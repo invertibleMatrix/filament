@@ -58,6 +58,7 @@ import { communityNotice } from "./lib/community-notice.js";
 import { ideNotice } from "./lib/ide-notice.js";
 import { tourNotice } from "./lib/tour-notice.js";
 import { movedNotice } from "./lib/moved-notice.js";
+import { VISIT } from "./lib/visit.js";
 import { comboOf } from "./shortcuts.js";
 import { archiveChat } from "./archive-chat.js";
 import { createProjectMoves } from "./move-project.js";
@@ -667,6 +668,8 @@ export function createSidebar(host, cb, rail = null) {
   /** The welcome tour's card, where the page hands its ways (`cb.tour`): drawn again as the configuration moves. */
   const tourCard = cb.tour ? tourNotice(cb.tour) : null;
   if (tourCard) onConfigMoved(tourCard.paint);
+  /** A page that asks for no star and no Discord: a view-only device's, and a website's visitor's. */
+  const noAsks = () => !!VISIT || !!cb.viewOnly?.();
   /** What each update's move moved, said once (`cb.moved`, a card a kind): drawn again as the configuration moves. */
   const movedCards = (cb.moved || []).map((moved) => movedNotice(moved));
   for (const card of movedCards) onConfigMoved(card.paint);
@@ -1125,9 +1128,9 @@ export function createSidebar(host, cb, rail = null) {
     // The welcome tour, asked until Don't show again (lib/tour-notice.js).
     ...(tourCard ? [tourCard.el] : []),
     // Filament's Discord, asked until Join or Don't show again (lib/community-notice.js).
-    communityNotice({ api, viewOnly: () => !!cb.viewOnly?.() }).el,
+    communityNotice({ api, viewOnly: noAsks }).el,
     // A star on GitHub, asked once after a few hours of use (lib/star-notice.js).
-    starNotice({ api, viewOnly: () => !!cb.viewOnly?.() }).el,
+    starNotice({ api, viewOnly: noAsks }).el,
     library,
     fly,
   );

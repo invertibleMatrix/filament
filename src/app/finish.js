@@ -151,12 +151,12 @@ export function createFinish({ config, usage, health, liveAborts, pushAlert, log
 /**
  * The session's spend ledger's entry for a request's tokens and figures (`memory.spendAdd`), as its close books it.
  * `own`: the session's own agent's call, which the ledger's last request is (core/turn-facts.js `ownAgentCall`);
- * `agent`: a sub-agent's, which the ledger counts apart too (`subagentCall`). `cacheSeen`: its usage said its cache
+ * `agent`: the sub-agent's whose call it is, which the ledger counts apart too (`subagentCall`). `cacheSeen`: its usage said its cache
  * numbers (core/cache-facts.js), which the ledger's average and its last request go by; `upstream`: where it went,
  * which says whether the chat's next request goes there too.
- * @param {any} rec @param {any} upstream @param {boolean} own @param {boolean} [agent]
+ * @param {any} rec @param {any} upstream @param {boolean} own @param {string | null} [agent]
  */
-export function ledgerEntry(rec, upstream, own, agent = false) {
+export function ledgerEntry(rec, upstream, own, agent = null) {
   const t = rec.tokens || {};
   const ttlMs = reportedCacheTtlMs(t) || rec.cacheTtlMs;
   const model = String(rec.upstreamModel || rec.model || "");

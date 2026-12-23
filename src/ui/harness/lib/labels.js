@@ -3306,7 +3306,7 @@ export function turnStateWords(e) {
 /**
  * What a turn waits for, in its run's words, where the line under it says them (the owner's of 11-04: "it should be
  * mentioned somewhere above composer or maybe at the end of your transcript why the turn is currently blocked"): "waiting
- * for its sub-agent “Map the code” to report". "" where it waits for nothing it named, or for a model call's retry or
+ * for Reviewer “Map the code” to report". "" where it waits for nothing it named, or for a model call's retry or
  * slot, which their own row says; the developer's own launch, as the fold says it.
  * @param {{ to?: string, why?: string, retry?: any, queue?: any } | null | undefined} e
  */
