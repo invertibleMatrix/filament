@@ -747,6 +747,7 @@ export const PRESS_TABLE = [
   ["POST /moves/tickets", ALWAYS],
   ["GET /moves", READS],
   ["GET /moves/places", READS],
+  ["GET /moves/places/:machine", READS],
   ["GET /moves/:transfer", READS],
   ["POST /moves", ALWAYS],
   ["POST /moves/:transfer/go", ALWAYS],

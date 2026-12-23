@@ -1,8 +1,9 @@
 // @ts-check
 // Where a chat can go on from this machine, by the access this Filament keeps itself: the machines `filament connect`
-// paired it with, and those its agents work on, where they have Full control. Each is said with what stands in the way,
-// or what it has to work with; and a ticket for one transfer is opened there by that access. The desktop app opens one
-// by its window's own sign-in (desktop/lib/chat-moves.js), for the machines the window alone keeps.
+// paired it with, and those its agents work on, where they have Full control. One is asked by itself (`place`), so a
+// machine asleep holds no other's row: what stands in the way, or what it has to work with; and a ticket for one
+// transfer is opened there by that access. The desktop app opens one by its window's own sign-in
+// (desktop/lib/chat-moves.js), for the machines the window alone keeps.
 import { MOVE_WIRE } from "../core/move-wire.js";
 import { NO_FACTS, factsOf, moveRefusal } from "../services/machines/facts.js";
 
@@ -13,6 +14,9 @@ const ANSWER_MS = 5000;
  * @typedef {{ id: string, name: string, answers: boolean, words: string | null } & import("../services/machines/facts.js").Facts} MovePlace
  *   `answers`: something of its answered; `words`: why a chat cannot go on on it, null where it can
  */
+
+/** What a machine this Filament keeps no way into is refused with. */
+const unpaired = () => Object.assign(new Error("this Filament is paired with no such machine: pair them in Settings › Remote access"), { status: 404, extra: { code: "UNPAIRED" } });
 
 /** @param {{ machines: import("../services/machines/index.js").Machines, own: () => { id: string, name: string } }} o  `own`: this machine */
 export function createMovePlaces({ machines, own }) {
@@ -42,24 +46,25 @@ export function createMovePlaces({ machines, own }) {
     return no;
   };
   return {
-    /** Every machine kept, asked now. @returns {Promise<MovePlace[]>} */
-    places: () =>
-      Promise.all(
-        [...kept()].map(async ([id, devices]) => {
-          const at = { id, name: devices[0].name };
-          const r = await reached(devices);
-          if ("words" in r) return { ...at, ...r, ...NO_FACTS };
-          const facts = await factsOf((path) => r.client.get(path, { timeoutMs: ANSWER_MS }).catch(() => null));
-          return { ...at, answers: true, words: null, ...facts };
-        }),
-      ),
+    /** Every machine kept, none asked. @returns {{ id: string, name: string }[]} */
+    places: () => [...kept()].map(([id, devices]) => ({ id, name: devices[0].name })),
+    /** One machine, asked now. @param {string} id @returns {Promise<MovePlace>} */
+    async place(id) {
+      const devices = kept().get(id);
+      if (!devices) throw unpaired();
+      const at = { id, name: devices[0].name };
+      const r = await reached(devices);
+      if ("words" in r) return { ...at, ...r, ...NO_FACTS };
+      const facts = await factsOf((path) => r.client.get(path, { timeoutMs: ANSWER_MS }).catch(() => null));
+      return { ...at, answers: true, words: null, ...facts };
+    },
     /**
      * A ticket for one transfer, opened there; else an error in words. @param {{ machine: string, transfer: string }} o
      * @returns {Promise<{ to: { id: string, name: string }, ways: { url: string, fingerprint: string | null }[], ticket: string }>}
      */
     async ticketAt({ machine, transfer }) {
       const devices = kept().get(machine);
-      if (!devices) throw Object.assign(new Error("this Filament is paired with no such machine: pair them in Settings › Remote access"), { status: 404 });
+      if (!devices) throw unpaired();
       const r = await reached(devices);
       if ("words" in r) throw Object.assign(new Error(r.words), { status: 409, extra: { code: r.answers ? "ACCESS" : "AWAY" } });
       const { ticket, wire } = await r.client.post("/moves/tickets", { transfer, role: "landing", from: own() }, { timeoutMs: ANSWER_MS });

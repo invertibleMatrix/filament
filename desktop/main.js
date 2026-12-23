@@ -54,6 +54,7 @@ import { DESK_KEYS } from "../src/ui/harness/lib/chat-only.js";
 import { checkMachine } from "./lib/add-machine.js";
 import { createTunnels, sshHostOf } from "./lib/ssh-route.js";
 import { createMachineAgents } from "./lib/machine-agents.js";
+import { createChatMoves } from "./lib/chat-moves.js";
 import { createMachineMap } from "./lib/machine-map.js";
 import { createDesk } from "./lib/desk.js";
 import { createRouteLearner } from "./lib/learn-routes.js";
@@ -111,6 +112,8 @@ const pickHeld = (m) =>
   });
 /** How often the app looks at Filament for alerts — and, attached to one started elsewhere, whether it still answers. */
 const LOOK_MS = 5000;
+/** How long this computer's Filament has for a word on a chat's move: it may ask the other machine by each way it keeps. */
+const MOVE_MS = 30_000;
 /**
  * How soon a machine is looked at again once its events stream says something moved there (lib/desk.js): at most once
  * each that long, however busy it is.
@@ -1099,7 +1102,7 @@ async function run() {
   const ask = (path, init = {}) => {
     const owner = path.startsWith("/api/") ? ownerHeaders(dataDir, origin) : {};
     if (path !== "/api/owner/session" && owner[OWNER_HEADER] && owner[OWNER_HEADER] !== sessionFor) void ownerSession();
-    return fetch(`${origin}${path}`, { ...init, headers: { "x-filament-ui": "1", ...owner, ...(init.body ? { "content-type": "application/json" } : {}), ...(/** @type {Record<string, string>} */ (init.headers) || {}) }, signal: AbortSignal.timeout(5000) });
+    return fetch(`${origin}${path}`, { ...init, headers: { "x-filament-ui": "1", ...owner, ...(init.body ? { "content-type": "application/json" } : {}), ...(/** @type {Record<string, string>} */ (init.headers) || {}) }, signal: init.signal ?? AbortSignal.timeout(5000) });
   };
   /**
    * The tray's Open in browser: Filament in the person's own browser, paired by a one-time link as this computer's own
@@ -1986,6 +1989,19 @@ async function run() {
     },
   });
   ipcMain.handle("filament:desk-call", (e, p) => (deskPage(e) ? desk.call(p) : null));
+  // A chat of this computer's that goes on on another machine: the way in there opened as this window's device, the rest
+  // this computer's Filament's, which asks that machine itself where the window has none.
+  const chatMoves = createChatMoves({
+    machines: () => readKept(machinesFile),
+    pick: pickHeld,
+    cookieOf,
+    keepSignIn,
+    here: async (path, { method = "GET", body } = {}) => {
+      const r = await ask(`/api${path}`, { method, headers: { "x-filament-press": pressKey }, signal: AbortSignal.timeout(MOVE_MS), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      return { status: r.status, json: await r.json().catch(() => null) };
+    },
+  });
+  ipcMain.handle("filament:chat-move", (e, p) => (deskPage(e) ? chatMoves.call(p) : null));
   /** A rectangle of the page's, in the window's units. @param {BrowserWindow} w @param {unknown} rect */
   const deskRect = (w, rect) => {
     const [width, height] = w.getContentSize();

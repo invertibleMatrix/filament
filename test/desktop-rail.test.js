@@ -2750,7 +2750,7 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   assert.equal(await named.bridge.filamentMachines.openOn("I".repeat(80), { toString: () => "#/task/lead0001" }), true);
   assert.deepEqual(JSON.parse(JSON.stringify(named.invoked)), [["filament:machines-open-on", { id: "I".repeat(64), route: "#/task/lead0001" }]]);
   const h = loadPreload("harness-preload.cjs");
-  assert.deepEqual(Object.keys(h.bridge.filamentMachines).sort(), ["call", "hideChat", "onDesk", "onGuest", "onKey", "onOtherDesktop", "onState", "open", "placeChat", "seen", "showChat"], "This computer's controls wear its colours through its own bridge");
+  assert.deepEqual(Object.keys(h.bridge.filamentMachines).sort(), ["call", "hideChat", "move", "onDesk", "onGuest", "onKey", "onOtherDesktop", "onState", "open", "placeChat", "seen", "showChat"], "This computer's controls wear its colours through its own bridge");
   h.bridge.filamentMachines.open({ x: 1, y: 2, width: 3, height: 4 });
   h.bridge.filamentApp.frameArea({ left: "78", right: 0, top: 9 });
   assert.deepEqual(JSON.parse(JSON.stringify(h.sent)), [
@@ -2789,12 +2789,17 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
     { op: "create", machine: "m-box", cwd: "/w", tune: { effort: null, fast: true, codexSpeed: "inherit", window: 200_000, thinking: 4096 } },
     { op: "create", machine: "m-box", cwd: "/w" },
   ]);
+  // A chat's move through main (desktop/lib/chat-moves.js): its fields alone, and never a ticket or a way.
+  assert.ok(!("move" in m.bridge.filamentMachines), "another machine's page moves no chat of this computer's");
+  await d.bridge.filamentMachines.move({ op: "look", machine: "m-box", chat: "c1", transfer: "ab", folder: "/w", take: ["dist", 7], leave: "all", ticket: "t", ways: [{ url: "https://elsewhere" }] });
+  assert.deepEqual(JSON.parse(JSON.stringify(d.invoked.find((x) => x[0] === "filament:chat-move")?.[1])), { op: "look", machine: "m-box", chat: "c1", transfer: "ab", folder: "/w", take: ["dist", "7"] });
   // main.js hears each from a harness page of the window alone, as its machine.
   const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
   // The desk told to Filament's own page in the harness window alone, and asked for by that page alone — not a popped
   // pane's, which never hears it move (the hunt on s1e).
   assert.match(main, /if \(w && !w\.isDestroyed\(\) && paneHears\(true, w\.webContents\.getURL\(\), origin\)\) w\.webContents\.send\("filament:desk", d\);/);
   assert.match(main, /ipcMain\.handle\("filament:desk", \(e\) => \(deskPage\(e\) \? \(deskNow \?\? deskOf\(\)\) : null\)\);/);
+  assert.match(main, /ipcMain\.handle\("filament:chat-move", \(e, p\) => \(deskPage\(e\) \? chatMoves\.call\(p\) : null\)\);/);
   // Seen there: This computer's page alone, a machine kept and connected, its chats' ids as ids.
   assert.match(main, /ipcMain\.handle\("filament:desk-seen", async \(e, p\) => \{\n\s+const id = String\(p\?\.id \?\? ""\);\n\s+if \(!deskPage\(e\) \|\| !readKept\(machinesFile\)\.some\(\(k\) => k\.id === id && !k\.off\)\) return false;\n\s+const chains = [^\n]+\.filter\(\(c\) => \/\^\[A-Za-z0-9\]\[A-Za-z0-9_\.:-\]\{0,99\}\$\/\.test\(c\)\)\.slice\(0, 50\);\n\s+await Promise\.all\(chains\.map\(\(c\) => fleet\.markSeen\(id, c\)\)\);/);
   assert.match(main, /ipcMain\.on\("filament:machines-open", \(e, rect\) => \{\n\s+const id = rail\?\.hearsPage\(e\.sender, e\.senderFrame\);\n\s+if \(id\) rail\?\.openPop\(id, rect\);/);

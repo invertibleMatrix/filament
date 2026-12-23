@@ -4,9 +4,10 @@
 // the machine's own id answers, its certificate pinned on the network (`pickRoute`, watch.js `routeFetch`); each call
 // sends the cookie its partition holds (lib/rail.js's pairing put it there), and /remote/me says who the machine takes
 // this window for. The page hears what came of it alone, never a token. Plain Node (NA-D13).
-import { isLearned, pickRoute, rankOf } from "./machines.js";
+import { RANKS, isLearned, pickRoute, rankOf } from "./machines.js";
 import { deskFlagsOf, keepSentSignIn, routeFetch } from "./watch.js";
 import { bodyText } from "../../src/services/machines/client.js";
+import { ROUTES_MOST, onThisMachine } from "../../src/services/machines/remotes.js";
 
 /** How long one call to the machine waits, unless its caller says otherwise. */
 export const CALL_MS = 5000;
@@ -22,12 +23,13 @@ export const ANSWER_MAX = 1024 * 1024;
  * network, or through an SSH tunnel, where its token says it (Add pairs one there over SSH); the new-chat menu, which
  * reads its projects as a full device, by the person's tailnet login, or through a tunnel where none is paired, the
  * machine taking this computer for itself — as its page in the rail would; and the desk, which reaches it as the menu
- * does — its presses refused there but as a full device (lib/desk.js).
+ * does — its presses refused there but as a full device (lib/desk.js). A chat goes on there as a full device's alone.
  */
 export const FOR = Object.freeze({
   switch: { then: "this switch moves", full: "a full device lets this Filament's agents in", tailnet: false, tunnel: false },
   picker: { then: "its projects show here", full: "a full device starts chats there", tailnet: true, tunnel: true },
   desk: { then: "its chats can be worked from here", full: "a full device works its chats from here", tailnet: true, tunnel: true },
+  move: { then: "a chat can go on there", full: "a full device brings a chat there", tailnet: false, tunnel: false },
 });
 
 /**
@@ -48,6 +50,39 @@ export const FOR = Object.freeze({
  *   disconnected in this window (`off`), or no way to it answers (`quiet`); `update` where it answers on a wire this
  *   app does not speak, its words saying which side to update
  */
+
+/** Whether a way is one the machine said it has on its home network (machines.js `isLearned`): gone once you are away. @param {Route} x */
+export const homeLearned = (x) => isLearned(x) && rankOf(x) === RANKS.lan;
+/** Whether a way stands while something on this computer holds it: an SSH tunnel, plain http on its loopback. @param {Route} x */
+export const held = (x) => x.kind === "ssh" || String(x.url).startsWith("http:");
+/**
+ * The ways this Filament falls back to where a machine's address does not answer (services/machines remotes.js
+ * `waysOf`): every other way this window has to it, the ones it said it has among them, by where each is (`rankOf`), the
+ * home network's it said after the rest — gone once you are away, each would be waited on —, one held on this computer
+ * last: an SSH tunnel stands while this app holds it, and it holds it while a pick takes it, which it does where no
+ * better way answers. Each once, none at `url`, `ROUTES_MOST` at most, as the store keeps them.
+ * @param {Machine} m @param {string} url  its address @returns {import("../../src/services/machines/remotes.js").Way[]}
+ */
+export function othersOf(m, url) {
+  /** @param {Route} x */
+  const late = (x) => (held(x) ? 2 : homeLearned(x) ? 1 : 0);
+  /** @type {import("../../src/services/machines/remotes.js").Way[]} */
+  const out = [];
+  for (const x of m.routes.filter((x) => x.kind === "url" || x.kind === "lan" || x.kind === "ssh").sort((a, b) => late(a) - late(b) || rankOf(a) - rankOf(b))) {
+    /** @type {URL} */
+    let u;
+    try {
+      u = new URL(String(x.url));
+    } catch {
+      continue;
+    }
+    if (u.protocol !== "https:" && !(u.protocol === "http:" && onThisMachine(u.href))) continue;
+    const fingerprint = x.kind === "lan" ? String(/** @type {any} */ (x).fingerprint) : "";
+    if (u.origin !== url && !out.some((w) => w.url === u.origin)) out.push({ url: u.origin, ...(fingerprint ? { fingerprint } : {}) });
+    if (out.length >= ROUTES_MOST) break;
+  }
+  return out;
+}
 
 /** How long a device went unused before its pairing ran out, as the machine's refusal says it (`days`). @param {any} j */
 export const unusedFor = (j) => (Number.isInteger(j?.days) && j.days > 0 ? `for ${j.days} days` : "too long");

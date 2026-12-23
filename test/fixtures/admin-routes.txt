@@ -136,6 +136,7 @@ GET /api/models
 GET /api/moves
 GET /api/moves/*
 GET /api/moves/places
+GET /api/moves/places/*
 GET /api/ops
 GET /api/plugins/connectors
 GET /api/plugins/connectors/setup

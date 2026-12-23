@@ -121,9 +121,10 @@ export function moveRoutes(a) {
         }
       }),
     ],
-    // The machines this Filament keeps a way into, each with whether it has full access there, else why a chat cannot go
-    // on on it, and what it has to work with (app/move-places.js).
-    ["GET", "/moves/places", moving(async () => ({ machines: await a.movePlaces.places() }))],
+    // The machines this Filament keeps a way into (app/move-places.js), and one of them asked now: why a chat cannot go on
+    // on it, else what it has to work with.
+    ["GET", "/moves/places", moving(async () => ({ machines: a.movePlaces.places() }))],
+    ["GET", "/moves/places/:machine", moving((r) => a.movePlaces.place(r.params.machine))],
     // A chat that goes on on another machine, from this one (app/chat-handover.js): every move, each as the page shows it.
     ["GET", "/moves", moving(async () => ({ moves: a.chatHandover().all() }))],
     // `{ chat, transfer, to: { id, name? }, ways?, ticket?, folder?, take?, leave? }`: the sheet read, or read anew. With

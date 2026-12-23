@@ -18,10 +18,9 @@
 // not answer — the ones the machine said it has kept anew as they are learned (`keepWays`). The new-chat menu's
 // part per machine (pk-list) reads its projects the same way, as a full device or by the person's tailnet login. The
 // machine is reached as lib/reach.js reaches it. Plain Node (NA-D13).
-import { RANKS, isLearned, pickRoute, rankOf } from "./machines.js";
+import { pickRoute, rankOf } from "./machines.js";
 import { routeFetch } from "./watch.js";
-import { FOR, createReach } from "./reach.js";
-import { ROUTES_MOST, onThisMachine } from "../../src/services/machines/remotes.js";
+import { FOR, createReach, held, homeLearned, othersOf } from "./reach.js";
 import { NAME_MAX } from "../../src/services/machine.js";
 
 /**
@@ -138,10 +137,6 @@ export function createMachineAgents({ machines, cookieOf, keepSignIn, store, pic
     return { id: m.id, name: m.name, projects, words: null, newFolder: r.me.pages.includes("new-folder") };
   }
 
-  /** Whether a way is one the machine said it has on its home network (machines.js `isLearned`): gone once you are away. @param {Route} x */
-  const homeLearned = (x) => isLearned(x) && rankOf(x) === RANKS.lan;
-  /** Whether a way stands while something on this computer holds it: an SSH tunnel, plain http on its loopback. @param {Route} x */
-  const held = (x) => x.kind === "ssh" || String(x.url).startsWith("http:");
   /**
    * The way the agents' device kept here reaches a machine by: its address, and its certificate's pin on the network —
    * the way this window reached it by; where that is one the machine said it has on its home network, the best of its
@@ -158,34 +153,6 @@ export function createMachineAgents({ machines, cookieOf, keepSignIn, store, pic
     const url = route === r.route ? r.origin : new URL(String(route.url)).origin;
     const fingerprint = route.kind === "lan" ? String(/** @type {any} */ (route).fingerprint) : "";
     return { url, ...(fingerprint ? { fingerprint } : {}), routes: othersOf(m, url) };
-  };
-  /**
-   * The ways the agents' device kept for a machine falls back to where its address does not answer (services/machines
-   * remotes.js `waysOf`): every other way this window has to it, the ones it said it has among them, by where each is
-   * (`rankOf`), the home network's it said after the rest — gone once you are away, each would be waited on —, one held
-   * on this computer last: an SSH tunnel stands while this app holds it, and it holds it while a pick takes it, which it
-   * does where no better way answers. Each once, none at `url`, `ROUTES_MOST` at most, as the store keeps them.
-   * @param {Machine} m @param {string} url  its address @returns {Way[]}
-   */
-  const othersOf = (m, url) => {
-    /** @param {Route} x */
-    const late = (x) => (held(x) ? 2 : homeLearned(x) ? 1 : 0);
-    /** @type {Way[]} */
-    const out = [];
-    for (const x of m.routes.filter((x) => x.kind === "url" || x.kind === "lan" || x.kind === "ssh").sort((a, b) => late(a) - late(b) || rankOf(a) - rankOf(b))) {
-      /** @type {URL} */
-      let u;
-      try {
-        u = new URL(String(x.url));
-      } catch {
-        continue;
-      }
-      if (u.protocol !== "https:" && !(u.protocol === "http:" && onThisMachine(u.href))) continue;
-      const fingerprint = x.kind === "lan" ? String(/** @type {any} */ (x).fingerprint) : "";
-      if (u.origin !== url && !out.some((w) => w.url === u.origin)) out.push({ url: u.origin, ...(fingerprint ? { fingerprint } : {}) });
-      if (out.length >= ROUTES_MOST) break;
-    }
-    return out;
   };
   /** A list of ways as one text, to say whether two are the same. @param {Way[] | undefined} ways */
   const waysText = (ways) => JSON.stringify((ways ?? []).map((w) => [w.url, w.fingerprint ?? ""]));

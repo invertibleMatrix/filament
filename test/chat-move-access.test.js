@@ -42,7 +42,7 @@ describe("who may send a chat to another machine", () => {
     return String(id);
   };
   const grant = (/** @type {any} */ grants) => call(there, "PATCH", `/api/remote/devices/${there.agents}`, { grants });
-  const place = async () => (await call(here, "GET", "/api/moves/places")).body.machines.find((/** @type {any} */ m) => m.id === there.machine.id);
+  const place = async () => (await call(here, "GET", `/api/moves/places/${there.machine.id}`)).body;
   before(async () => {
     const dir = scratchDir("move-access");
     [mine, theirs] = [join(dir, "mine"), join(dir, "theirs")];
@@ -65,6 +65,7 @@ describe("who may send a chat to another machine", () => {
   });
 
   test("without full access the machine is listed with what is missing, and nothing is sent", async () => {
+    assert.deepEqual((await call(here, "GET", "/api/moves/places")).body, { machines: [there.machine] });
     const p = await place();
     assert.deepEqual([p.name, p.answers, p.cpus], ["Workstation", true, null]);
     assert.match(p.words, /Workstation gives this machine no full access: .*Full control/);
