@@ -11,7 +11,7 @@ import { agentEnv } from "../src/adapters/agents/agent-process.js";
 import { cardRunsProblem } from "../src/app/agent/grants.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
 import { createConfigStore } from "../src/services/config/store.js";
-import { COMPOSER_PARTS, PACK_LAYER } from "../src/core/pack.js";
+import { COMPOSER_PARTS, PACK_LAYER, lockProblem } from "../src/core/pack.js";
 import { createSkillStore } from "../src/app/skill-store.js";
 import { createMcpServers } from "../src/app/sessions/mcp-servers.js";
 import { defaultConfig, loadConfig } from "../src/config.js";
@@ -286,6 +286,7 @@ describe("a pack read", () => {
     ["nameless", (_d, doc) => void delete doc.name, /needs a name/],
     ["stranger", (_d, doc) => void (doc.agent = "ghost"), /opens chats with `ghost`/],
     ["lockless", (_d, doc) => void Object.assign(doc, { agent: undefined, lock: true }), /locks the model picker but names no agent/],
+    ["lock", (_d, doc) => void (doc.lock = "models"), /lock is true, false or "agent"/],
     ["knob", (_d, doc) => void (doc.settings["model.colour"] = "red"), /model\.colour/],
     ["switch", (_d, doc) => void (doc.settings["experimental.warp"] = true), /no switch this Filament has/],
     ["token", (_d, doc) => void (doc.settings["plugins.mcp"][0].env.STUDIO_TOKEN = TOKEN), /the connector studio holds a credential at env\.STUDIO_TOKEN/],
@@ -637,6 +638,15 @@ test("switching one of its connectors back on starts a program, which is a press
   assert.deepEqual(servers.layersAt({ project: null, chat: null })[0], { at: "pack", list: [its] });
 });
 
+test("a lock on the agent alone refuses to leave it, and no model", () => {
+  const pack = { name: "Studio team", agent: "lead", lock: /** @type {const} */ ("agent") };
+  const refused = (/** @type {any} */ change) => lockProblem(pack, { models: ["one/alpha"], ...change })?.message ?? "";
+  assert.equal(refused({ flat: { "model.name": "two/space", "model.meta": "@Lead" } }), "");
+  assert.equal(refused({ unset: ["model.name"] }), "");
+  assert.match(refused({ flat: { "model.name": "two/space", "model.meta": "maker" } }), /keeps every chat on its agent `@lead`: this/);
+  assert.match(refused({ unset: ["model.meta"] }), /keeps every chat on its agent/);
+});
+
 describe("a new chat's page", () => {
   const CARD = { tag: "lead", name: "Lead", meta: true, models: ["one/alpha", "one/beta"] };
   /** The page with a pack, one chat on screen. @param {any} chat @param {{ pack?: any, card?: any, offered?: string[], api?: (path: string, o?: any) => Promise<any> }} [o] */
@@ -723,6 +733,14 @@ describe("a new chat's page", () => {
     assert.deepEqual(body(one.app, kept).settings, { model: { meta: "lead" } });
   });
 
+  test("a lock on the agent alone puts a chat on it and leaves its model, and the picker to every model", () => {
+    const chat = /** @type {any} */ ({ id: "a", chainId: null, model: "two/space", backingTouched: true });
+    const { app, said } = page(chat, { pack: { name: "Studio team", agent: "lead", lock: "agent" } });
+    app.packMoved();
+    assert.deepEqual([chat.meta, chat.model], ["lead", "two/space"]);
+    assert.deepEqual(said[0], ["lock", "The pack Studio team keeps every chat on Lead", null]);
+  });
+
   test("one that could not be made, as Filament started again with another pack, follows it then", async () => {
     /** @type {any} */
     const chat = { id: "a", chainId: null, model: "two/own", cwd: "/work" };
@@ -772,6 +790,10 @@ describe("filament pack", () => {
     const said = JSON.parse(checked.text);
     assert.deepEqual([said.agent, said.lock, said.agents, said.skills, said.connectors], ["lead", true, ["artist", "lead", "maker"], ["pixel-art"], ["studio"]]);
     assert.match(said.waits[0], /studio stays off until STUDIO_TOKEN is set/);
+    assert.match((await run(lib.dataDir, "pack", "save", dir, "--lock", "agent")).text, /@lead, kept on it with any model/);
+    await run(lib.dataDir, "pack", "save", dir, "--name", "Studio");
+    assert.deepEqual([read(dir, PACK_FILE).name, read(dir, PACK_FILE).lock], ["Studio", "agent"]);
+    assert.match((await run(lib.dataDir, "pack", "save", dir, "--lock", "models")).text, /--lock takes on, off or agent/);
     writeFileSync(join(dir, PACK_FILE), "{");
     const broken = await run(lib.dataDir, "pack", "check", dir);
     assert.equal(broken.code, 1);

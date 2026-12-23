@@ -12,7 +12,7 @@ import { isDeepStrictEqual } from "node:util";
 import { copyTreeSync } from "../files/copy-tree.js";
 import { removeEmptyDirSync, tryRemoveTreeSync } from "../files/remove-tree.js";
 import { replaceFileSync } from "../files/replace-file.js";
-import { composerOf, composerProblems } from "../core/pack.js";
+import { composerOf, composerProblems, PACK_LOCKS } from "../core/pack.js";
 import { CONFIG_SCHEMA } from "../core/schema.js";
 import { keyIn } from "../core/redact.js";
 import { hider } from "../core/app-secrets.js";
@@ -56,7 +56,7 @@ const STARTS = Object.freeze(/** @type {Record<string, readonly string[]>} */ ({
  * (`keys`), and what stays off for want of one (`waits`). `start`: a connector as its program is started; `into`: a
  * chat's settings with the pack's own servers so, for a turn — or, `shown`, for a page: each as written; `hide`: a
  * text with none of its credentials' values in it.
- * @typedef {{ dir: string, name: string, agent: string | null, lock: boolean, composer: import("../core/pack.js").PackComposer | null, settings: Record<string, any>,
+ * @typedef {{ dir: string, name: string, agent: string | null, lock: boolean | "agent", composer: import("../core/pack.js").PackComposer | null, settings: Record<string, any>,
  *   experimental: Record<string, boolean>, cards: CardStore, shipped: string[], skills: { name: string, dir: string, names: string[] },
  *   keys: string[], waits: { server: string, names: string[] }[], start: (spec: any) => Start, into: (doc: any, o?: { shown?: boolean }) => any, hide: (text: string) => string }} Pack
  */
@@ -267,9 +267,9 @@ export function readPack(folder, { env = process.env, runsProblem = () => null, 
   for (const k of Object.keys(doc)) if (!PACK_FIELDS.includes(k)) problems.push(`${PACK_FILE} has a field \`${k}\` a pack does not take: it takes ${PACK_FIELDS.join(", ")}`);
   const name = typeof doc.name === "string" ? doc.name.trim() : "";
   if (!name || name.length > NAME_MAX || /[\r\n]/.test(name)) problems.push(`${PACK_FILE} needs a name on one line, up to ${NAME_MAX} characters`);
-  if (doc.lock !== undefined && typeof doc.lock !== "boolean") problems.push(`${PACK_FILE}'s lock is true or false`);
+  if (doc.lock !== undefined && !PACK_LOCKS.includes(doc.lock)) problems.push(`${PACK_FILE}'s lock is true, false or "agent"`);
   if (doc.composer !== undefined) problems.push(...composerProblems(doc.composer).map((p) => `${PACK_FILE}'s ${p}`));
-  if (doc.lock === true && !doc.agent) problems.push(`${PACK_FILE} locks the model picker but names no agent to keep it on`);
+  if (doc.lock && !doc.agent) problems.push(`${PACK_FILE} locks the model picker but names no agent to keep it on`);
 
   // Its agents, by the store that reads the data folder's own: a card it cannot use, or a word it leaves out, is wrong here.
   const skills = skillsIn(join(dir, "skills"), problems);
@@ -360,7 +360,7 @@ export function readPack(folder, { env = process.env, runsProblem = () => null, 
   if (alone.length) notes.push(`${listed(alone)} ${alone.length === 1 ? "is" : "are"} asked by no agent of it`);
   const models = [...new Set(own.flatMap(modelsOf))];
   if (models.length) notes.push(`it runs on ${listed(models)}: the Filament that loads it needs ${models.length === 1 ? "that model" : "those models"}`);
-  if (doc.lock && lead && !lead.models.length) notes.push(`the picker is locked and ${lead.name} names no model, so its chats run on the model new chats start on there`);
+  if (doc.lock === true && lead && !lead.models.length) notes.push(`the picker is locked and ${lead.name} names no model, so its chats run on the model new chats start on there`);
   if (settings[PLUGINS_ON]?.length) notes.push(`it turns on ${listed(settings[PLUGINS_ON].map((/** @type {any} */ p) => p.id))}, which has to be installed there`);
 
   const layer = readLayer(settings, "global");
@@ -375,7 +375,7 @@ export function readPack(folder, { env = process.env, runsProblem = () => null, 
   const waits = [MCP_KNOB, LSP_KNOB].flatMap((path) => (layer[path] ?? []).map((/** @type {any} */ e) => ({ server: String(e.name), names: started(path, e).unset }))).filter((w) => w.names.length);
   /** @type {Pack} */
   const pack = {
-    dir, name, agent, lock: doc.lock === true, composer: doc.composer ? composerOf(doc.composer) : null, settings: layer, experimental, cards, shipped: own.filter((c) => c.shipped).map((c) => c.tag),
+    dir, name, agent, lock: doc.lock ?? false, composer: doc.composer ? composerOf(doc.composer) : null, settings: layer, experimental, cards, shipped: own.filter((c) => c.shipped).map((c) => c.tag),
     skills: { name, dir: join(dir, "skills"), names: [...skills.values()].map((s) => s.name) },
     keys: [...keys],
     waits,
@@ -534,10 +534,10 @@ const letGoEmpty = (dir) => {
  * save at a time is the caller's to see to.
  * @param {string} folder
  * @param {{ cards: CardStore, skills: ReturnType<typeof import("./skill-store.js").createSkillStore>, config: any,
- *   agent?: string | null, agents?: readonly string[], name?: string | null, lock?: boolean | null, settings?: readonly string[],
+ *   agent?: string | null, agents?: readonly string[], name?: string | null, lock?: boolean | "agent" | null, settings?: readonly string[],
  *   connectors?: readonly string[], runsProblem?: (list: readonly string[]) => string | null, shippedDir?: string | null }} o
  *   `cards`, `skills`: the Library's own, no pack laid over them; `config`: the configuration, with your defaults
- * @returns {{ dir: string, name: string, agent: string | null, lock: boolean, agents: string[], skills: string[], connectors: string[], settings: string[], asks: string[], notes: string[] }}
+ * @returns {{ dir: string, name: string, agent: string | null, lock: boolean | "agent", agents: string[], skills: string[], connectors: string[], settings: string[], asks: string[], notes: string[] }}
  */
 export function savePack(folder, { cards, skills, config, agent = null, agents = [], name = null, lock = null, settings = [], connectors = [], runsProblem = () => null, shippedDir = null }) {
   const dir = resolve(folder);
@@ -597,7 +597,7 @@ export function savePack(folder, { cards, skills, config, agent = null, agents =
     version: PACK_VERSION,
     name: name ?? was.name ?? (chosen.get(lead ?? "") ?? [...chosen.values()][0])?.name,
     ...(lead ? { agent: lead } : {}),
-    ...((lock ?? was.lock) ? { lock: true } : {}),
+    ...((lock ?? was.lock) ? { lock: lock ?? was.lock } : {}),
     ...(was.composer ? { composer: was.composer } : {}),
     ...(Object.keys(kept).length ? { settings: Object.fromEntries(Object.entries(kept).sort(([a], [b]) => (a < b ? -1 : 1))) } : {}),
   };

@@ -256,6 +256,27 @@ describe("the / panel and the box's picker", () => {
     assert.deepEqual(picked, ["glm-5.3"]);
   });
 
+  test("kept to an agent with any model it lists every model of every provider, and no agent", () => {
+    /** @type {string[]} */
+    const picked = [];
+    const sel = createModelSelect({ onChange: (name) => picked.push(name), includeOrchestrators: true });
+    sel.setModels(MODELS);
+    sel.setOrchestrators([{ tag: "lead", name: "Lead", meta: true }]);
+    sel.setCustom([{ tag: "maker", name: "Maker", meta: false }]);
+    sel.setMeta("lead");
+    sel.set("claude-opus-5-5");
+    sel.setLocked("Kept on Lead", null);
+    assert.equal(/** @type {any} */ (sel.el.querySelector(".model-chip") || sel.el).hasAttribute("disabled"), false);
+    sel.open("5");
+    assert.deepEqual(all(".mp-row").map((r) => r.getAttribute("data-key")), ["row:anthropic:claude-opus-5-5", "row:zai:glm-5.3"]);
+    assert.equal(all(".mp-orch-banner").length, 0);
+    const tabs = all(".mp-source").map((t) => t.textContent + (t.getAttribute("title") || "")).join(" ");
+    assert.match(tabs, /anthropic/);
+    assert.doesNotMatch(tabs, /Orchestrators|Custom/);
+    all(".mp-row").find((r) => /glm/.test(r.getAttribute("data-key"))).dispatch("click");
+    assert.deepEqual(picked, ["glm-5.3"]);
+  });
+
   // (fails before: yes — the picker opened only on the model in force, and had no word for what its search finds)
   test("the picker says whether words find a model, and opens on them, their first match highlighted; closed, the focus goes back", () => {
     /** @type {string[]} */

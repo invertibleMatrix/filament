@@ -1878,7 +1878,7 @@ export function createComposer(host, cb) {
     setCustom(cards) { model.setCustom(cards); },
     /** The active orchestrator tag (`model.meta`), or null for a standard agent. @param {string | null} tag */
     setMeta(tag) { model.setMeta(tag); },
-    /** The model picker kept to `models`, a pack's agent's own, shut where that leaves no choice, with why on its title; free again with null. @param {string | null} why @param {readonly string[]} [models] */
+    /** The model picker kept to `models`, a pack's agent's own, shut where that leaves no choice, with why on its title; to no agent but any model where `models` is null; free again without `why`. @param {string | null} why @param {readonly string[] | null} [models] */
     lockModel(why, models) { model.setLocked(why, models); },
     /** What the pack says the box shows; null for all of it. @param {{ hides: string[], words: string } | null} next */
     setPack(next) {

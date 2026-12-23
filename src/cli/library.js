@@ -31,12 +31,12 @@ export const listOf = (v) => {
   return t.split(",").map((x) => x.trim()).filter(Boolean);
 };
 
-/** On or off, typed. @param {string} v @param {string} what */
-export const switchOf = (v, what) => {
+/** On or off, typed. @param {string} v @param {string} what @param {string} [takes] */
+export const switchOf = (v, what, takes = "on or off") => {
   const w = String(v || "").trim().toLowerCase();
   if (["on", "yes", "true"].includes(w)) return true;
   if (["off", "no", "false"].includes(w)) return false;
-  throw new CliError(`${what} takes on or off`, EXIT.usage);
+  throw new CliError(`${what} takes ${takes}`, EXIT.usage);
 };
 
 /**
