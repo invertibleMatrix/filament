@@ -4014,7 +4014,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       throw refusal(409, "a website visitor's chat has nobody to answer in it: start Filament with a pack whose agent names its models (filament start --pack <folder>)");
     const chain = a.chainForKey(tmpKey, { project: project.id, cwd: draft.home, client: "harness", model: initialModel, kind, parentId });
     a.rekeyChain(chain.id, `n:${chain.id}`);
-    if (thread != null) a.link(chain.id, String(thread), THREAD_LINK, 1);
+    if (thread != null) {
+      a.link(chain.id, String(thread), THREAD_LINK, 1);
+      a.refs.inherit(String(thread), chain.id); // its brief is in its starter's words
+    }
     if (title && String(title).trim()) a.setTitle(chain.id, String(title).trim().slice(0, 200));
     const named = !!(title && String(title).trim());
     a.mergeMeta(chain.id, { native: true, cwd: real, ...(worktreeSet ? { worktreeSet: worktreeSet.id, ...(a.worktreeSets(worktreeSet.id)[0]?.phase === "ready" ? { worktreeSetOwner: worktreeSet.owner } : {}) } : {}), ...(autoTitle && !named ? { autoTitle: true } : {}), ...(from?.space && from.space !== project.id ? { from: { space: String(from.space) } } : {}), ...(visitor ? { visitor: String(visitor), ...(siteKey ? { siteKey: String(siteKey) } : {}) } : {}), ...(typeof device === "string" ? { agentDevice: device, ...(typeof theirs?.agentFrom === "string" ? { agentFrom: theirs.agentFrom } : {}), ...keeps } : {}) });
@@ -4954,7 +4957,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // Memory page's rows are: what a row refuses unpressed, the same act typed as chat words is refused here.
     if (unpressed) {
       const typed = chatCommandOf(commandText, { memory, situated: memory.isOpen() });
-      if ((typed?.kind === "settings" && setAsksLess(typed.cmd)) || (typed?.kind === "mem" && memAsksLess(memory, typed.cmd))) throw refusal(403, unpressed, { press: true });
+      if ((typed?.kind === "settings" && setAsksLess(typed.cmd)) || (typed?.kind === "mem" && memAsksLess(memory, typed.cmd, chain.id))) throw refusal(403, unpressed, { press: true });
     }
     if (input?.settingsPatch && typeof input.settingsPatch === "object" && Object.keys(input.settingsPatch).length)
       patchSettings(chain.id, { patch: input.settingsPatch }, { via: "turn", held: !commands });

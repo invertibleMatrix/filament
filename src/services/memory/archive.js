@@ -26,6 +26,7 @@ import { normalizeCwd, projectIdOf, projectNameOf } from "../../core/project-id.
 import { chatTagWords } from "../agent-cards.js";
 import { cryptLayer } from "../mcp-servers.js";
 import { KNOBS, MIRRORS, flagsOf, flatten, forkLayer, unflatten, visitorKeeps } from "../session-settings.js";
+import { createChatRefs } from "./chat-refs.js";
 import { PACKING, openBytes, openText, sealBytes, sealText } from "./archive-body.js";
 import { hasUnspaced, shortUnspaced, trigramsOf } from "./words.js";
 import { breather } from "../../core/breather.js";
@@ -202,6 +203,9 @@ const BULK_META = Object.freeze(["briefingSeat", "graph", "subagentMarks", "suba
 const isBulk = (/** @type {string} */ key) => BULK_META.includes(key);
 const CHAIN_BULK = `
 CREATE TABLE IF NOT EXISTS chain_bulk (id INTEGER PRIMARY KEY, chain_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, UNIQUE (chain_id, key));
+-- What each memory number a chat from another machine has read names here (chat-refs.js); null where its memory stayed.
+CREATE TABLE IF NOT EXISTS chat_refs (chain_id TEXT NOT NULL, n INTEGER NOT NULL, item_id INTEGER, PRIMARY KEY (chain_id, n)) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS chat_refs_gone AFTER DELETE ON chains BEGIN DELETE FROM chat_refs WHERE chain_id = OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS chain_bulk_gone AFTER DELETE ON chains BEGIN DELETE FROM chain_bulk WHERE chain_id = OLD.id; END;
 `;
 /** How long the claims feed keeps a change (HarnessV3-Memory M7-D32): a subscriber away longer reads everything again. */
@@ -534,7 +538,7 @@ function fitBudget(count, entryAt, budgetTokens, reserved = 0) {
   }
   return { kept, tokens: used };
 }
-const normItem = (s) =>
+export const normItem = (s) =>
   String(s ?? "")
     .toLowerCase()
     .replace(/\s+/g, " ")
@@ -745,6 +749,8 @@ export class Archive {
     // When this file began keeping who begins each turn (`meta.by`, core/turn-by.js): a turn begun since with no mark is
     // the person's, whatever its words; one begun before is read by Filament's lines as they read. Stamped as it opens.
     if (!Number.isFinite(this.schemaMetaGet("bySince"))) this.schemaMetaSet("bySince", this.now());
+    /** The memory numbers of the chats that came from another machine. */
+    this.refs = createChatRefs(this.db);
     this.items = {
       /** @param {ItemIn} o */
       add: (o) => this.#itemAdd(o),
@@ -2164,6 +2170,7 @@ export class Archive {
         // The fork works under the settings its source had (HarnessV2 §5.7 `fork.settings: inherit` is the default).
         settingsJson,
       );
+      this.refs.inherit(src.id, id);
       this.#q(`INSERT INTO learning_spans(chain_id, through_n, learned_n, project_id, cwd, model)
         SELECT ?, MIN(through_n, ?), MIN(learned_n, ?), project_id, cwd, model FROM learning_spans WHERE chain_id = ?
         AND through_n <= COALESCE((SELECT MIN(through_n) FROM learning_spans WHERE chain_id = ? AND through_n >= ?), ?)`)
@@ -4041,6 +4048,8 @@ export class Archive {
     const id = String(chainId);
     for (const kept of [this.#native, this.#chainFacts, this.#chainLayer, this.#shown]) kept.delete(id);
     this.#q("INSERT OR REPLACE INTO temp.turn_writes (turn_id) SELECT id FROM main.turns WHERE chain_id = ? ORDER BY n").run(id);
+    this.refs.reread(id);
+    this.#claimChanged(); // its memories came with it
   }
   setParent(chainId, parentId) {
     this.#q("UPDATE chains SET parent_id = ? WHERE id = ?").run(parentId ?? null, chainId);

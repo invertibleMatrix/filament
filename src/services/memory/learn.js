@@ -720,7 +720,9 @@ export class MemoryLearner {
     const notes = this.brain.shownClaims(chainId, { through: span[span.length - 1].id, projectId: project, afterN: moved ? after : null });
     const same = !past && (!moved || ch.state?.through > after);
     const sofar = same && first > 1 && ch.state?.summary ? ` The session so far, as learned from its earlier turns: ${clip(ch.state.summary, 400)}` : "";
-    const user = `Project: ${this.archive.getProject(project)?.name || "unknown"}.${sofar} Session turns ${first} to ${last}:\n\n${redactSecrets(this.#replyBefore(chainId, span[0], after) + span.map((t) => t.text).join("\n\n"))}${threadList(shown)}${goalList(goals)}${noteList(notes)}`;
+    // By the numbers its messages show, which its answer names them by.
+    const said = (/** @type {string} */ list, /** @type {string[]} */ ids) => this.archive.refs.said(chainId, list, ids);
+    const user = `Project: ${this.archive.getProject(project)?.name || "unknown"}.${sofar} Session turns ${first} to ${last}:\n\n${redactSecrets(this.#replyBefore(chainId, span[0], after) + span.map((t) => t.text).join("\n\n"))}${said(threadList(shown), shown.map((t) => t.id))}${goalList(goals)}${said(noteList(notes), notes.map((c) => `i${c.id}`))}`;
     beforeCall();
     let parsed = parseJson(await model({ system: LEARN_PROMPT, user, model: scope.model }));
     let retried = false;

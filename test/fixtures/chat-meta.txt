@@ -7,17 +7,18 @@ chat agentWorker: as it is
 chat alwaysRun: stays
 chat archived: as it is
 chat archivedWith: as it is
+chat arrived: stays
 chat ask: as it is
 chat askedAtStop: as it is
 chat autoNamed: as it is
 chat autoTitle: as it is
 chat beside: as it is
-chat briefingChanges: as it is
-chat briefingCursor: as it is
+chat briefingChanges: stays
+chat briefingCursor: stays
 chat briefingHead: names rows
 chat briefingIdentity: as it is
-chat briefingIds: as it is
-chat briefingListed: as it is
+chat briefingIds: names rows
+chat briefingListed: names rows
 chat briefingSeat: names rows
 chat briefingTries: as it is
 chat bySince: as it is
@@ -30,7 +31,7 @@ chat cwd: names folders
 chat diesAgain: names rows
 chat dossier: as it is
 chat environment: as it is
-chat errata: as it is
+chat errata: names rows
 chat fallback: as it is
 chat fallbackReturn: as it is
 chat flowAsk: as it is

@@ -12,9 +12,10 @@ const HAND = new URL("../../services/memory/chat-hand.js", import.meta.url);
 
 /**
  * @param {{ archive: () => import("../../services/memory/archive.js").Archive, results: import("../result-store.js").ResultStore | null,
- *   notes: import("../../services/task-notes.js").TaskNotes | null, artifacts: import("../../services/artifacts.js").ArtifactStore | null }} o
+ *   notes: import("../../services/task-notes.js").TaskNotes | null, artifacts: import("../../services/artifacts.js").ArtifactStore | null,
+ *   arrived?: (id: string) => void }} o  `arrived`: told of a chat that is here, asked again too (memory's brain.js `chatArrived`)
  */
-export function createChatPackages({ archive, results, notes, artifacts }) {
+export function createChatPackages({ archive, results, notes, artifacts, arrived = () => {} }) {
   /** The folders a chat's files are in, on this machine. @param {string} id @param {string[]} [made]  its artifacts, by name; the whole store without @returns {Store[]} */
   const storesOf = (id, made) => {
     const kept = notes?.folder(id);
@@ -76,8 +77,10 @@ export function createChatPackages({ archive, results, notes, artifacts }) {
     async settle({ at, id, transfer, project, homes, signal }) {
       const a = archive();
       const came = await readdir(join(at, "files", "artifacts")).catch(() => /** @type {string[]} */ ([]));
+      /** @type {{ put: boolean, apart: string[] }} */
+      let done;
       try {
-        return /** @type {{ put: boolean, apart: string[] }} */ (await hand("settle", { at, id, transfer, project, homes, stores: storesOf(id), chars: a.index ? a.caps.inputChars : 0 }, signal));
+        done = (await hand("settle", { at, id, transfer, project, homes, stores: storesOf(id), chars: a.index ? a.caps.inputChars : 0 }, signal));
       } finally {
         // Cut short, it may have written some of it: what each knew before is read again however it ended.
         a.chainArrived(id);
@@ -85,6 +88,8 @@ export function createChatPackages({ archive, results, notes, artifacts }) {
         notes?.reread(id);
         for (const name of came) artifacts?.reread(name);
       }
+      arrived(id);
+      return done;
     },
   };
 }

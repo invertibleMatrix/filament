@@ -74,6 +74,8 @@ const THERE = "/Users/me/games/TinyQuest";
 async function fullChat(/** @type {ReturnType<typeof machine>} */ m) {
   const a = m.archive;
   const { id } = a.chainForKey("n:full", { cwd: HOME, client: "harness", model: "m" });
+  const project = one(a, "SELECT project_id AS p FROM chains WHERE id = ?", id).p;
+  const known = a.items.add({ projectId: project, chainId: id, kind: "fact", text: "The boss of level two is a crab.", origin: "person", status: "confirmed" }).id;
   const other = a.chainForKey("n:beside", { cwd: HOME, client: "harness", model: "m" });
   const big = "x".repeat(1_200_000);
   const picture = { type: "image", source: { type: "base64", media_type: "image/png", data: randomBytes(900_000).toString("base64") } };
@@ -101,14 +103,14 @@ async function fullChat(/** @type {ReturnType<typeof machine>} */ m) {
     alwaysRun: [SECRETS.always], shellsRunning: [{ id: "sh1" }], copy: "a-copy-here",
     tree: { snapshotRef: "refs/filament/x", worktree: HOME }, diesAgain: turns[2], takenIn: { by: "codex", turn: turns[1], head: fold.id }, instructionsTold: { head: last.id, hashes: { "AGENTS.md": "h1" } },
     moves: [{ id: "mv1", atTurn: 2, from: { place: "H:\\games\\old", cwd: "H:\\games\\old" }, to: { place: HOME, cwd: HOME }, rounds: { turnId: turns[3], seqs: [0] }, was: { cwd: "H:\\games\\old", worktree: null, places: [HOME] } }],
-    graph: { startedAt: 5, goal: "ship", tasks: [{ id: "t1", state: "done", base: { repo: HOME, folder: `${HOME}\\src` } }] }, briefingSeat: { harness: { head: last.id, ids: ["i7"] } },
+    graph: { startedAt: 5, goal: "ship", tasks: [{ id: "t1", state: "done", base: { repo: HOME, folder: `${HOME}\\src` } }] }, briefingSeat: { harness: { head: last.id, ids: [`i${known}`] } }, briefingIds: [`i${known}`],
     subagentThreads: [{ id: "sa_00000001", cwd: `${HOME}\\sub`, convoHash, exchanges: [{ promptHash }], grants: { check: [SECRETS.granted] } }],
   });
   a.keepLoopPrefix(id, sha256("prefix"), { system: "you are…", tools: [] });
   a.keepPrompt(id, "harness", { id: "p1", head: last.id, scope: { head: last.id, turn: turns[3], project: "p" }, cuts: turns.map((t, i) => [t, i * 2, i * 2, 0]), answerNotes: [{ ask: turns[0], answer: turns[1] }], messages: [["a"]] });
   a.keepPrompt(id, "gone", { id: "p2", cuts: [[987_654, 0, 0, 0]], messages: [] });
   a.addChainVisual(id, { id: "v1", title: "a map", code: "<svg/>" });
-  a.setBlock(id, sha256("one"), "<memory>i7 is kept as read</memory>", 1, "turn");
+  a.setBlock(id, sha256("one"), `<memory>- [i${known} fact] is kept as read</memory>`, 1, "turn");
   a.setTitle(id, "The full one");
   a.setChainSettings(id, { plugins: { mcp: [{ name: "tracker", url: "https://mcp.example/x", headers: { Authorization: `Bearer ${SECRETS.token}` } }] }, model: { name: "m" },
     loop: { permissions: "ask", rules: [{ tool: "bash", pattern: SECRETS.rule, verdict: "allow" }, { tool: "bash", pattern: "git push*", verdict: "deny" }], addedFolders: [SECRETS.folder] }, subagents: { parallelize: true },
@@ -117,9 +119,9 @@ async function fullChat(/** @type {ReturnType<typeof machine>} */ m) {
   a.keepLetter({ id: "lt_1", from: id, to: other.id, subject: "hello", text: "a letter", at: 10 });
   a.link(id, other.id, "thread", 1);
   run(a, "INSERT INTO local_texts VALUES (?, ?, 'cue', 1)", id, sha256("cue"));
-  run(a, "INSERT INTO learning_spans (chain_id, through_n, learned_n, project_id, cwd) VALUES (?, 2, 2, ?, ?)", id, one(a, "SELECT project_id FROM chains WHERE id = ?", id).project_id, HOME);
-  const shown = run(a, "INSERT INTO injections (request_id, chain_id, turn_id, kind, ids_json, tokens, used, created_at) VALUES ('r', ?, ?, 'briefing', '[\"i7\"]', 5, 0, 1)", id, turns[1]).lastInsertRowid;
-  run(a, "INSERT INTO injection_ids VALUES (?, 'i7', 1)", shown);
+  run(a, "INSERT INTO learning_spans (chain_id, through_n, learned_n, project_id, cwd) VALUES (?, 2, 2, ?, ?)", id, project, HOME);
+  const shown = run(a, "INSERT INTO injections (request_id, chain_id, turn_id, kind, ids_json, tokens, used, created_at) VALUES ('r', ?, ?, 'briefing', ?, 5, 0, 1)", id, turns[1], `["i${known}"]`).lastInsertRowid;
+  run(a, "INSERT INTO injection_ids VALUES (?, ?, 1)", shown, `i${known}`);
   run(a, "INSERT INTO outcomes (at, chain_id, turn_id, kind, model, did, counts_json, ended, rounds, calls, tokens_in, tokens_out, ms) VALUES (1, ?, ?, 'chat', 'm', 'built', '{}', 'done', 1, 1, 1, 1, 1)", id, turns[2]);
   run(a, "INSERT INTO round_changes (chain_id, turn_id, seq, place, base, own_json, at) VALUES (?, ?, 0, ?, 'c0', '[\"src/a.js\"]', 3)", id, turns[3], HOME);
   run(a, "INSERT INTO round_windows VALUES (?, 0, 2, 1)", turns[3]);
@@ -128,7 +130,7 @@ async function fullChat(/** @type {ReturnType<typeof machine>} */ m) {
   m.notes.keepFile(id, 5, "t1", { name: "build.tmp", data: Buffer.from("kept under that name"), by: "agent" });
   const made = m.artifacts.publish({ title: "Board", files: [{ path: "index.html", data: Buffer.from("<p>v1</p>") }], by: { chain: id, model: "m", folder: HOME, helper: null, call: null }, who: id });
   assert.ok("artifact" in made);
-  return { id, turns, last: last.id, gone: gone.id, fold: fold.id, ref, artifact: made.artifact.name, big };
+  return { id, turns, known, last: last.id, gone: gone.id, fold: fold.id, ref, artifact: made.artifact.name, big };
 }
 
 const seal = randomBytes(32);
@@ -229,7 +231,6 @@ describe("a chat's package", () => {
     const packed = await here.chats.pack(id, { out: pack, seal });
     await there.chats.stage({ from: pack, seal, at });
     await there.chats.settle({ at, id, transfer: "t1", project: there.archive.ensureProject(THERE).id, homes: [] });
-    there.archive.mergeMeta(id, { arrived: undefined });
     const again = await there.chats.pack(id, { out: `${pack}-back`, seal });
     assert.deepEqual(rowsIn(`${pack}-back`, again), rowsIn(pack, packed));
     assert.equal(again.digest, packed.digest);
@@ -265,6 +266,74 @@ describe("a chat's package", () => {
       await assert.rejects(there.chats.stage({ from: pack, seal, at }), { code }, name);
     }
     assert.deepEqual(everything(there.archive), before);
+  });
+
+  test("its memories go with it, each with its history, files and calls: its project's, those of every project it was shown, no always-allow", async () => {
+    const here = machine("memories"), there = machine("memories-there", { others: 1 });
+    const { id, known, turns } = await fullChat(here);
+    const a = here.archive, b = there.archive;
+    const project = one(a, "SELECT project_id AS p FROM chains WHERE id = ?", id).p;
+    const add = (/** @type {string} */ text, o = {}) => a.items.add({ projectId: project, chainId: id, kind: "fact", text, origin: "model", status: "inferred", ...o }).id;
+    const old = add("The save file is save.json.", { turnId: turns[1] });
+    const now = add("The save file is save.dat.", { turnId: turns[2], quoted: { quote: "it is save.dat", turn: 3, by: "model" } });
+    a.items.setStatus(old, "superseded", { by: "model", reason: `see i${now}`, replacement: now });
+    a.anchors.add(now, [{ path: `${HOME}\\src\\save.js`, name: "src/save.js", kind: "file", hash: "h", size: 1, mtime: 2, symbols: ["save"] }, { path: "D:\\tools\\x.js", name: "x.js", kind: "file", symbols: [] }]);
+    a.triggers.set(now, "words", [{ tool: "bash", shape: "rm", args: "save.dat" }]);
+    const everywhere = add("The person writes Urdu.", { projectId: null, chainId: "elsewhere" });
+    const unseen = add("Said in every project, never to this chat.", { projectId: null, chainId: "elsewhere" });
+    const allowed = add("bash npm test", { kind: "permission", status: "confirmed" });
+    const others = add("Another project's.", { projectId: a.ensureProject("H:\\games\\Else").id, chainId: "elsewhere" });
+    a.injections.add({ requestId: null, chainId: id, turnId: turns[3], kind: "search", ids: [`i${everywhere}`, `i${others}`, `i${allowed}`], tokens: 1 });
+    const taken = b.items.add({ projectId: b.ensureProject("/Users/me/else").id, chainId: "x", kind: "fact", text: "A memory there has the first number.", origin: "model" }).id;
+    assert.equal(taken, known);
+
+    const { pack, at } = steps("memories");
+    const packed = await here.chats.pack(id, { out: pack, seal });
+    assert.deepEqual([packed.counts.memories, packed.counts.memoriesStay], [4, 2]);
+    assert.ok(!JSON.stringify(rowsIn(pack, packed)).includes("npm test") && !JSON.stringify(rowsIn(pack, packed)).includes("never to this chat"));
+    await there.chats.stage({ from: pack, seal, at });
+    const home = b.ensureProject(THERE).id;
+    await there.chats.settle({ at, id, transfer: "t1", project: home, homes: [{ was: HOME, now: THERE }] });
+
+    const got = (/** @type {number} */ n) => /** @type {any} */ (b.items.get(Number(String(b.refs.here(id, `i${n}`)).slice(1))));
+    assert.equal(b.items.get(taken).text, "A memory there has the first number.");
+    for (const n of [known, old, now, everywhere]) {
+      const { id: _a, project_id: p, chain_id: _c, turn_id: _t, superseded_by: _s, ...was } = a.items.get(n);
+      const { id: _b, project_id, chain_id: _d, turn_id: _u, superseded_by: _v, ...is } = got(n);
+      assert.deepEqual(is, was);
+      assert.equal(project_id, p === null ? null : home);
+    }
+    const at2 = b.getTurns(id).map((t) => t.id);
+    assert.deepEqual([got(old).turn_id, got(now).turn_id, got(old).superseded_by], [at2[1], at2[2], got(now).id]);
+    const events = b.items.events(got(old).id);
+    assert.deepEqual(events.map((e) => [e.action, e.by]), a.items.events(old).map((e) => [e.action, e.by]));
+    assert.deepEqual([events.at(-1).reason, events.at(-1).detail.replacement], [`see i${got(now).id}`, got(now).id], "its history names it by its number there");
+    assert.equal(b.items.events(got(now).id)[0].detail.turn, 3, "the person said it in turn three there too");
+    assert.deepEqual(b.anchors.of(got(now).id).map((x) => x.path), [`${THERE}/src/save.js`], "a file outside its folders is not looked for there");
+    assert.deepEqual(b.triggers.of(got(now).id).map((t) => [t.tool, t.shape, t.args]), [["bash", "rm", "save.dat"]]);
+    for (const n of [others, allowed]) assert.equal(b.refs.here(id, `i${n}`), null);
+    const chat = b.getChain(id), first = `i${got(known).id}`;
+    assert.deepEqual([chat.meta.briefingIds, chat.meta.briefingSeat.harness.ids], [[first], [first]]);
+    assert.deepEqual(new Set(b.injections.shownIn(id, 0)), new Set([first, `i${got(everywhere).id}`]));
+    assert.ok(b.db.prepare("SELECT COUNT(*) AS n FROM engine_outbox WHERE op = 'mirror' AND item_id = ?").get(got(now).id)?.n, "the engine there is to have its copy");
+
+    // Sent on as it is there, it is one more machine's chat with the numbers it always knew.
+    const third = machine("memories-third"), on = steps("memories-on");
+    await there.chats.pack(id, { out: on.pack, seal });
+    await third.chats.stage({ from: on.pack, seal, at: on.at });
+    await third.chats.settle({ at: on.at, id, transfer: "t2", project: third.archive.ensureProject(HOME).id, homes: [{ was: THERE, now: HOME }] });
+    const c = third.archive;
+    assert.equal(c.items.get(Number(String(c.refs.here(id, `i${now}`)).slice(1)))?.text, "The save file is save.dat.");
+    assert.equal(c.refs.here(id, `i${others}`), null);
+
+    // What no archive holds is refused: an always-allow, a number none gives, a standing none has.
+    const planted = [[/"kind":"fact"/, '"kind":"permission"'], [/"n":\d+/, `"n":${Number.MAX_SAFE_INTEGER}`], [/"n":\d+/, '"n":1000000007'], [/"status":"\w+"/, '"status":"mine"'], [/"origin":"\w+"/, '"origin":"god"']];
+    for (const [i, [what, by]] of /** @type {[RegExp, string][]} */ (planted).entries()) {
+      const bad = join(root, `memories-bad-${i}`);
+      await here.chats.pack(id, { out: bad, seal });
+      forge(bad, "rows", (lines) => lines.map((l) => (l.startsWith('["memory"') ? l.replace(what, by) : l)));
+      await assert.rejects(third.chats.stage({ from: bad, seal, at: `${on.at}-${i}` }), { code: "DAMAGED" }, by);
+    }
   });
 
   test("a session taken in on both machines stays two chats, and another chat's artifact of that name stays its own", async () => {

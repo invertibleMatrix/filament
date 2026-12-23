@@ -91,14 +91,15 @@ export function memCommandHead(memory, text) {
  * the desktop app's key, and so is the chat that types it (sessions/service.js, beside `/set`; s-rows, 11-12). Its id
  * and its words are read as `answerMemVerb` reads them; an id that names no memory, and memory closed, make none.
  * @param {any} memory @param {{ verb: string, arg: string, more?: string }} cmd
+ * @param {string | null} [chain]  the chat it is typed in, by whose numbers the id is read
  */
-export function memAsksLess(memory, { verb, arg, more = "" }) {
+export function memAsksLess(memory, { verb, arg, more = "" }, chain = null) {
   if (verb !== "confirm" && verb !== "correct") return false;
   const [id, ...rest] = arg.split(/\s+/);
   if (!id) return false;
   let claim = null;
   try {
-    claim = memory.scope({ role: "person" }).claim(id);
+    claim = memory.scope({ role: "person", chain }).claim(id);
   } catch {
     return false;
   }

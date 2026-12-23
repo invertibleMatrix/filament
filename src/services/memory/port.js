@@ -18,6 +18,8 @@ export const ROLES = Object.freeze(["person", "owner", "model", "agent", "learne
 export const filamentRole = (role) => role === "learner" || role === "curator";
 /** Whether a role's word is the user's own: the person in the chat or the owner. A model's or an agent's is a note. @param {string} role */
 export const speaksForUser = (role) => role === "person" || role === "owner";
+/** A claim whose word is the user's: said by them, corrected, quoted, or confirmed. What Filament or a model found is not. @param {any} it */
+export const userBacked = (it) => speaksForUser(it.origin) || it.origin === "correction" || it.origin === "capture" || it.status === "confirmed";
 
 /**
  * A handle on memory for one consumer.
@@ -51,6 +53,25 @@ export function memoryHandle(service, { role, project = null, chain = null, turn
    */
   const reaches = (id) =>
     id === chain || id === here || ((!confined || (!!own && service.archive?.chainHead?.(String(id))?.project_id === own)) && !service.brain?.keptToItself?.(String(id)));
+  /**
+   * The chat whose numbers name memories here (chat-refs.js): an id read and an answer given are in what it has read.
+   * The owner's pages and Filament's own passes go by the archive's.
+   */
+  const reader = role === "owner" || filamentRole(role) ? null : chain || here;
+  const refs = () => brain().archive.refs;
+  /** Words the chat gives about a memory, which its history keeps. @template {string | null | undefined} T @param {T} words @returns {T} */
+  const meant = (words) => (reader && words ? /** @type {T} */ (refs().meant(reader, words)) : words);
+  /** @template T @param {T} value @returns {T} */
+  const answered = (value) => (reader ? refs().answer(reader, value) : value);
+  /** What a verb answers for an id the chat gave. @param {string} id @param {(ref: string) => any} verb @returns {any} */
+  const named = (id, verb) => {
+    const ref = reader ? refs().here(reader, id) : id;
+    if (ref === null) return { ok: false, error: `the memory ${String(id).trim()} stayed on the machine this chat came from` };
+    const r = verb(ref);
+    return typeof r?.then === "function" ? r.then(answered) : answered(r);
+  };
+  /** Another session's words, its ids as this chat knows them. @template T @param {string} id @param {T} value @returns {T} */
+  const retold = (id, value) => (value && reader ? refs().retold(String(id), reader, value) : value);
   /** The verbs that are the user's alone: the person's or the owner's. @param {string} what */
   const userOnly = (what) => {
     if (!speaksForUser(role)) throw new Error(`only the user ${what}`);
@@ -87,7 +108,7 @@ export function memoryHandle(service, { role, project = null, chain = null, turn
     search: async (query, { limit = 10, everywhere = false } = {}) => {
       const found = await brain().search(query, { projectId: own, limit, everywhere: everywhere && !confined });
       if (here && Array.isArray(found)) brain().creditShown(here, found.flatMap((/** @type {any} */ it) => (it?.kind === "page" ? it.covers || [] : [String(it?.id || "")])).filter(Boolean));
-      return found;
+      return answered(found);
     },
     /**
      * What a worker that starts without the session's conversation is handed with its task (HarnessV3-Memory M7-1,
@@ -98,7 +119,9 @@ export function memoryHandle(service, { role, project = null, chain = null, turn
      * @param {{ purpose?: string, task?: string, tools?: string[], budget?: number | null, model?: string }} [o]
      */
     brief: async ({ purpose = "agent", task = "", tools = [], budget = null, model = "" } = {}) =>
-      brain().brief({ projectId: project, chainId: chain, turnId: turn, purpose, task, tools, budget, model }),
+      brain()
+        .brief({ projectId: project, chainId: chain, turnId: turn, purpose, task, tools, budget, model })
+        .then((/** @type {any} */ b) => ({ ...b, ids: answered({ ids: b.ids }).ids })),
     /**
      * Past sessions by what was typed in them: a confined handle's, its project's alone; none Memory settings leave out
      * (brain.js `sessions`' `others`). @param {string} query @param {{ limit?: number }} [o]
@@ -114,35 +137,39 @@ export function memoryHandle(service, { role, project = null, chain = null, turn
       if (!reaches(id)) return null;
       const r = brain().load(id, { ...o, ...(confined ? { within: own || NO_PROJECT_ID } : {}), others: id !== chain && id !== here });
       if (r && chain && here === chain && id !== chain) brain().linkLoaded(chain, id);
-      return r;
+      return retold(id, r);
     },
     /**
      * Where words were said in a session, newest turn first; null for one a confined handle does not reach. Another
      * session's turns kept apart stay out, as `load`'s do.
      * @param {string} id @param {{ text: string, limit?: number, fromTurn?: number | null, toTurn?: number | null }} o
      */
-    grep: (id, o) => (reaches(id) ? brain().grep(id, { ...o, others: id !== chain && id !== here }) : null),
+    grep: (id, o) => {
+      if (!reaches(id)) return null;
+      const r = brain().grep(id, { ...o, others: id !== chain && id !== here });
+      return typeof r?.then === "function" ? r.then((/** @type {any} */ found) => retold(id, found)) : retold(id, r);
+    },
     /** How many tokens of past sessions one request may load in all. */
     loadCeiling: () => Number(brain().getConfig?.()?.autopilot?.loadBudgetTokens) || 30000,
     /** How long a turn waits on memory (the brain's `waitMs`), a memory tool's call included; null while memory is closed. */
     waitMs: () => service.brain?.waitMs ?? null,
     /** A claim: what it says, how it is known, where it is filed. @param {string} id */
-    claim: (id) => brain().claim(id),
+    claim: (id) => named(id, (ref) => brain().claim(ref)),
     /**
      * The open thread a task of the session's graph names (HarnessV4_GraphThreads E28): its words, whether it is the
      * user's own, its project — or why the id names none. @param {string} id
      */
-    thread: (id) => brain().threadOf(id),
+    thread: (id) => named(id, (ref) => brain().threadOf(ref)),
     /** A claim's history: who changed it, why and when, and what it replaced or was replaced by. @param {string} id */
-    history: (id) => brain().history(id),
+    history: (id) => named(id, (ref) => brain().history(ref)),
     /** A claim's card, as the claim browser draws it (HarnessV3-Memory M7-D34); a stored item that is no claim, refused. @param {string} id */
-    card: (id) => brain().card(id),
+    card: (id) => named(id, (ref) => brain().card(ref)),
     /**
      * What the consumer was shown outside a request, logged as shown in its session (M7-D40), so a claim retired later
      * reaches it as an erratum; nothing without a session. @param {string} kind @param {string[]} ids @param {string} text
      */
     shown: (kind, ids, text) => {
-      if (here) brain().noteShown(here, kind, ids, text);
+      if (here) brain().noteShown(here, kind, reader ? [...refs().allHere(reader, new Set(ids))] : ids, text);
     },
     /**
      * What its session was shown and is retired since, or whose files moved: taken and said once, as lines (M7-D40); ""
@@ -174,7 +201,10 @@ export function memoryHandle(service, { role, project = null, chain = null, turn
      * unrecorded, for `fired` once its line reached the agent. @param {string} tool @param {any} input
      * @param {{ mark?: boolean }} [o]
      */
-    reminders: (tool, input, { mark = true } = {}) => brain().remindersFor({ projectId: project, chainId: chain, turnId: turn, conversation, tool, input, mark }),
+    reminders: (tool, input, { mark = true } = {}) =>
+      brain()
+        .remindersFor({ projectId: project, chainId: chain, turnId: turn, conversation, tool, input, mark })
+        .map((/** @type {any} */ r) => ({ ...r, id: answered({ id: r.id }).id })),
     /** The reminders `reminders` read unmarked, said now: each firing recorded. @param {readonly { fire?: any }[]} list */
     fired: (list) => brain().noteFired(list.flatMap((p) => (p.fire ? [p.fire] : []))),
     /**
@@ -187,15 +217,16 @@ export function memoryHandle(service, { role, project = null, chain = null, turn
     // ---- writes: each one by this role ----
     /** `quote`: the person's words that say it, filed as theirs where this chat holds them (the memory plan's d1). @param {string} text @param {{ kind?: string, importance?: number, quote?: string }} [o] */
     remember: async (text, { kind = "fact", importance = 0.8, quote = "" } = {}) =>
-      brain().remember(text, { kind, importance, projectId: project, chainId: chain, turnId: turn, client, by, finder, quote, helper }),
+      answered(await brain().remember(text, { kind, importance, projectId: project, chainId: chain, turnId: turn, client, by, finder, quote, helper })),
     /** Replace a claim, or retire it when there is no new text. @param {string} id @param {{ text?: string, reason?: string, quote?: string }} [o] */
-    correct: async (id, { text = "", reason = "", quote = "" } = {}) => brain().correct(id, { text, reason, by, chainId: chain, turnId: turn, client, finder, quote, helper }),
+    correct: async (id, { text = "", reason = "", quote = "" } = {}) =>
+      named(id, (ref) => brain().correct(ref, { text, reason: meant(reason), by, chainId: chain, turnId: turn, client, finder, quote, helper })),
     /** Close an open thread whose work is done (M7-D64); the user's own is asked about. @param {string} id @param {{ because?: string }} [o] */
-    close: async (id, { because = "" } = {}) => brain().closeThread(id, { by, because, chainId: chain, turnId: turn, finder }),
+    close: async (id, { because = "" } = {}) => named(id, (ref) => brain().closeThread(ref, { by, because: meant(because), chainId: chain, turnId: turn, finder })),
     /** @param {string} id */
-    confirm: async (id) => brain().confirm(id, { by }),
+    confirm: async (id) => named(id, (ref) => brain().confirm(ref, { by })),
     /** Retire a claim: kept with its history, never deleted. @param {string} id @param {{ reason?: string | null }} [o] */
-    forget: async (id, { reason = null } = {}) => brain().forget(id, { by, reason, chainId: chain, finder }),
+    forget: async (id, { reason = null } = {}) => named(id, (ref) => brain().forget(ref, { by, reason: meant(reason), chainId: chain, finder })),
     /**
      * Set a claim's status as it is: the owner's control on the dashboard. Every other role goes through confirm,
      * correct, close and forget, which carry their own rules. @param {number} id @param {string} status @param {{ reason?: string }} [o]
@@ -221,9 +252,9 @@ export function memoryHandle(service, { role, project = null, chain = null, turn
      * f5), and one about another project's claim. @param {{ status?: string }} [o]
      */
     questions: ({ status = "open" } = {}) =>
-      brain()
+      answered(brain()
         .questions(project, { status })
-        .filter((/** @type {any} */ q) => !confined || brain().questionReaches({ kind: q.kind, itemIds: q.claims.map((/** @type {any} */ c) => Number(String(c.id).slice(1))) }, own)),
+        .filter((/** @type {any} */ q) => !confined || brain().questionReaches({ kind: q.kind, itemIds: q.claims.map((/** @type {any} */ c) => Number(String(c.id).slice(1))) }, own))),
     /** Answer a question: `accept` carries it out as this role's word, `reject` closes it for good. @param {string} id @param {string} answer */
     decide: async (id, answer) => {
       userOnly("answers memory's questions");
@@ -231,7 +262,7 @@ export function memoryHandle(service, { role, project = null, chain = null, turn
         const q = service.archive?.inbox?.get(Number(String(id).replace(/^q/i, "")));
         if (q && !brain().questionReaches(q, own)) return { ok: false, error: `${id} is about other projects: it is answered where every project is` };
       }
-      return brain().decide(id, answer, { by, chainId: chain });
+      return answered(await brain().decide(id, answer, { by, chainId: chain }));
     },
     /** A curator pass over the scope's project now, after any pass already running. */
     curate: async () => {
@@ -242,7 +273,7 @@ export function memoryHandle(service, { role, project = null, chain = null, turn
     /** Undo a curator pass (`r12`): its actions reversed and marked, never deleted. @param {string} run */
     undo: async (run) => {
       userOnly("undoes a curator pass");
-      return brain().undoRun(Number(String(run).replace(/^r/i, "")), { by });
+      return answered(await brain().undoRun(Number(String(run).replace(/^r/i, "")), { by }));
     },
   });
 }

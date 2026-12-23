@@ -26,7 +26,8 @@ import { isMachineryRequest } from "../house.js";
 import { projectFolderOf } from "../project-folder.js";
 import { currentTrace, safeQuery } from "./trace.js";
 import { isRetired } from "./archive.js";
-import { ROLES, filamentRole, speaksForUser } from "./port.js";
+import { ROLES, filamentRole, speaksForUser, userBacked } from "./port.js";
+export { userBacked };
 import { EngineOutbox } from "./outbox.js";
 import { holdsValue, slotNorm, aboutUser, USER_SLOT } from "./slots.js";
 import { PROCEDURE_CHARS, asProcedure, goalOfProcedure, procedureHead, procedureRefusal, procedureSlot } from "./procedures.js";
@@ -1647,6 +1648,8 @@ const CHANGE_PAGE = 256;
 // How a merge's status change gives its reason (M4-2): what the merged claim said holds in the survivor's words, so no
 // erratum is said of it, by the queue or by a brief.
 const MERGED = "merged: says the same as";
+/** Whether a retirement leaves the claim true elsewhere, or was never one of being wrong: no erratum says it. @param {any} reason @param {any} detail  its status event's */
+const isQuiet = (reason, detail) => String(reason || "").startsWith(MERGED) || !!detail?.quiet;
 // The most errata a brief opens with (M7-D2): the ones the session was shown most recently.
 const BRIEF_ERRATA = 10;
 /** Who a brief is for (M7-D1), as its head says it. */
@@ -1700,14 +1703,6 @@ function whoSays(by) {
  * @param {string} by @param {string} users the user's origin @param {Finder | null} [finder]
  */
 const originOf = (by, users, finder = null) => (speaksForUser(by) ? users : finder ? finderOrigin(finder) : by === "learner" ? "learner" : "model");
-/**
- * A claim the user said, corrected or confirmed (MD-3), or their own words an agent quoted (`capture`): a learned value
- * never replaces it (M2-6), and a rule or preference of it stands in every briefing (M3-6). The words are theirs: since
- * nothing files a claim from a message by its words (the memory plan's d3), "remember: never X" reaches memory as the
- * agent's quoted remember, and it holds the place capture's explicit remember held.
- * @param {any} it
- */
-export const userBacked = (it) => speaksForUser(it.origin) || it.origin === "correction" || it.origin === "capture" || it.status === "confirmed";
 /**
  * Kinds that are the person's word — how to work, and what they decided: only the person's own words give a learned one
  * that standing (M2-6, MEMR-7). What a session established that they did not say is a fact.
@@ -2046,7 +2041,7 @@ export class MemoryBrain {
       fired.add(r.id);
       const fire = { id: r.id, detail: { ...where, shape: r.trigger_shape, ...(r.trigger_args ? { args: r.trigger_args } : {}), ...(r.trigger_unless ? { unless: r.trigger_unless } : {}) } };
       if (mark) this.noteFired([fire]);
-      out.push({ id: itemRef(r.id), kind: "pitfall", text: r.text, line: `[memory ${itemRef(r.id)} · ${trustOf(r)}${st.flags.length ? ` · ${st.flags.join(" · ")}` : ""}] ${clip(r.text, 300)}`, ...(mark ? {} : { fire }) });
+      out.push({ id: itemRef(r.id), kind: "pitfall", text: r.text, line: this.#said(chainId, `[memory ${itemRef(r.id)} · ${trustOf(r)}${st.flags.length ? ` · ${st.flags.join(" · ")}` : ""}] ${clip(r.text, 300)}`, [{ id: itemRef(r.id), flags: st.flags }]), ...(mark ? {} : { fire }) });
     }
     return out;
   }
@@ -2135,7 +2130,7 @@ export class MemoryBrain {
         id: itemRef(r.id),
         kind: "thread",
         text: r.text,
-        line: `[memory ${itemRef(r.id)} · ${trustOf(r)} · open thread on ${r.anchor_name}${st.flags.length ? ` · ${st.flags.join(" · ")}` : ""}] ${clip(r.text, 300)}`,
+        line: this.#said(chainId, `[memory ${itemRef(r.id)} · ${trustOf(r)} · open thread on ${r.anchor_name}${st.flags.length ? ` · ${st.flags.join(" · ")}` : ""}] ${clip(r.text, 300)}`, [{ id: itemRef(r.id), flags: st.flags }]),
         ...(mark ? {} : { fire }),
       });
     }
@@ -2200,7 +2195,7 @@ export class MemoryBrain {
   async settleThreads({ projectId, chainId, turnId = null, shown, closed = [], still = [] }) {
     const out = { closed: 0, asked: 0, still: 0 };
     const pick = (/** @type {any} */ ref) => {
-      const id = Number(String(ref ?? "").trim().replace(/^i/i, ""));
+      const id = Number(String(this.archive.refs.here(chainId, `i${String(ref ?? "").trim().replace(/^i/i, "")}`)).slice(1));
       const it = Number.isInteger(id) && shown.includes(itemRef(id)) ? this.archive.items.get(id) : null;
       return it && it.kind === "thread" && it.project_id === projectId && !isRetired(it.status) ? it : null;
     };
@@ -3246,7 +3241,7 @@ export class MemoryBrain {
     // messages it still sends — a new turn block does not say again (the memory plan's e2); a compaction that took those
     // messages takes them out of view, and they may be said again.
     const replacements = new Set(/** @type {string[]} */ ([]));
-    const inView = idsInView(placedAgain, replacements);
+    const inView = this.archive.refs.allHere(chain.id, idsInView(placedAgain, replacements));
     if (reattached)
       notes.push(
         `memory: re-attached ${reattached} earlier block${reattached === 1 ? "" : "s"} so the model sees the same history`,
@@ -3296,7 +3291,7 @@ export class MemoryBrain {
           if (applyUserBlock(sit.body, idx, t, kind, laterBlock(h, "tool"))) {
             putBlock(h, t, kind);
             // On the person's message, beside the turn block this request may add: what they give is in view (e2).
-            for (const id of idsInView([{ text: t, kind }], replacements)) inView.add(id);
+            for (const id of this.archive.refs.allHere(chain.id, idsInView([{ text: t, kind }], replacements))) inView.add(id);
           }
           out.tokens += est(t);
           notes.push("memory: results of the model's memory tool calls attached to this message");
@@ -3904,7 +3899,7 @@ export class MemoryBrain {
       if (cursor && !sit.memoryChannel) {
         const updated = this.#changedItems(sit, chain, meta, cursor, briefingIds);
         // A correction replaces a change notice. Its short excerpt still leaves the full item available to recall.
-        const seen = new Set([...inView, ...replacements, ...out.ids]);
+        const seen = new Set([...inView, ...this.archive.refs.allHere(chain.id, replacements), ...out.ids]);
         // Keep the stored standing slot after recall so old messages reattach byte for byte.
         const changes = this.#changes(sit, chain, updated.ids, [], briefingIds, seen);
         if (changes.text && applyUserBlock(sit.body, newestNow(), changes.text, "changes", laterBlock(hash, "standing"))) {
@@ -3948,7 +3943,7 @@ export class MemoryBrain {
           ...(sit.confined ? { within: sit.project.id } : {}),
           others: !own,
         });
-        const text = r?.text || (r?.messages ? loadedMessagesText(r.messages) : "");
+        const text = this.archive.refs.retold(pendingLoad.chainId, chain.id, r?.text || (r?.messages ? loadedMessagesText(r.messages) : ""));
         if (text) {
           const h = sit.scan
             ? sit.scan.hashAt(sit.newestIndex)
@@ -5142,8 +5137,8 @@ export class MemoryBrain {
     const pairs = [];
     const fits = (/** @type {string} */ line) => est(memoryBlock("changes", [...lines, line].join("\n"))) <= CHANGE_TOKENS;
     for (const e of again) {
-      let line = erratumLine(e);
-      if (!lines.length && !fits(line)) line = erratumLine({ ...e, old: clip(e.old, 60), now: clip(e.now || "", 80) });
+      let line = this.#erratumLine(chain.id, e);
+      if (!lines.length && !fits(line)) line = this.#erratumLine(chain.id, { ...e, old: clip(e.old, 60), now: clip(e.now || "", 80) });
       if (!fits(line)) break;
       lines.push(line);
       said.add("-" + e.ref);
@@ -5162,8 +5157,9 @@ export class MemoryBrain {
     for (const r of rows) {
       const entry = r.kind === "procedure" ? { ...r, text: procedureHead(r.text) } : r;
       const head = lines.length > corrections ? "" : "New since the memory briefing:\n";
-      let line = head + memoryLine(entry, 260);
-      if (!lines.length && !fits(line)) line = head + memoryLine({ ...entry, text: clip(entry.text, 160) }, 160);
+      const lineOf = (/** @type {any} */ it, /** @type {number} */ max) => head + this.#said(chain.id, memoryLine(it, max), [r]);
+      let line = lineOf(entry, 260);
+      if (!lines.length && !fits(line)) line = lineOf({ ...entry, text: clip(entry.text, 160) }, 160);
       if (!fits(line)) break;
       lines.push(line);
       pairs.push([r.id, r.text]);
@@ -5635,7 +5631,7 @@ export class MemoryBrain {
     // With only a repository, keep its project line in the seat and send the snapshot on the message.
     if (!count && !toolsNamed && !repo)
       return { text: "", repo, identity, ids: [], listed: [], count: 0, tokens: 0, sources: "" };
-    const text = !count && !toolsNamed && !embedded ? lines.join("\n") : [head, ...lines].join("\n");
+    const text = this.#said(chain.id, !count && !toolsNamed && !embedded ? lines.join("\n") : [head, ...lines].join("\n"), [...ids.map((id) => ({ id })), ...shown]);
     // The cue as data (Facade D5): the sentence any client shows is `cueText`'s over this, one function, one
     // wording — and the harness draws its memory note from the data instead of reading the sentence back.
     let cue = null;
@@ -5719,10 +5715,10 @@ export class MemoryBrain {
       const lines = keep.filter(row => !row.quote).map(row => row.line);
       const quoted = keep.filter(row => row.quote).map(row => row.line);
       const legend = legendOf(keep.map(row => row.it));
-      return [
+      return this.#said(chain.id, [
         lines.length ? `${RELATED_HEAD}\n${lines.join("\n")}${legend.length ? `\n${legend.join("\n")}` : ""}` : null,
         quoted.length ? `${EVIDENCE_HEAD}\n${quoted.join("\n")}` : null,
-      ].filter(Boolean).join("\n");
+      ].filter(Boolean).join("\n"), keep.map((row) => row.it));
     };
     const text = without(new Set());
     return { text, ids, count: shown.length, tokens: est(text), sources: r.sources, pairs, without };
@@ -5867,7 +5863,7 @@ export class MemoryBrain {
     // An outside agent (M7-6) has no session's conversation to start without, and corrects through its MCP server's tool.
     const outside = purpose === "agent";
     const head = `Memory for your task (Filament)${outside ? "" : `, for ${who} that starts without the session's conversation`}: what the user and past sessions established${riding ? ", beyond the session's briefing in your system prompt, which it does not repeat" : ""}. Each line starts with its id, its kind and how it is known — user said, user corrected or user confirmed (the user's own word), user's words, inferred (learned, unchecked), assistant noted, imported. It is background; your task is the instruction. A memory describes the moment it was recorded: when what you find contradicts one, trust what you find and ${outside ? "correct the memory by its id with `correct`; close an open thread whose work you finished with `close`" : "say so in your report, naming its id (with the memory tools, filament_memory_correct(id, text, reason) fixes it; an open thread whose work you finished: filament_memory_close(id, because))"}.`;
-    const text = [head, ...lines, ...legendOf(shown)].join("\n");
+    const text = this.#said(chainId, [head, ...lines, ...legendOf(shown)].join("\n"), [...ids.map((id) => ({ id })), ...shown, ...errata.flatMap((e) => [{ id: e.ref }, { id: e.nowRef }])]);
     if (chain) this.archive.injections.add({ requestId: null, chainId: chain.id, turnId, kind: "brief", ids, tokens: est(text) });
     return { text, ids, count, tokens: est(text), layers };
   }
@@ -5885,7 +5881,7 @@ export class MemoryBrain {
       if (!it || !isRetired(it.status) || out.some((e) => e.ref === itemRef(it.id))) continue;
       const now = this.#replacement(it.superseded_by);
       const last = this.archive.items.events(it.id).filter((e) => e.action === "status").at(-1);
-      if (String(last?.reason || "").startsWith(MERGED) || last?.detail?.quiet) continue;
+      if (isQuiet(last?.reason, last?.detail)) continue;
       if (out.length === BRIEF_ERRATA) return { rows: out, cut: true };
       out.push({ ref: itemRef(it.id), old: clip(it.text, 160), ...(now ? { nowRef: itemRef(now.id), now: clip(now.text, 200) } : {}), by: retiredBy(last?.by, last?.detail?.finder), at: it.invalid_at });
     }
@@ -6712,7 +6708,7 @@ export class MemoryBrain {
    */
   judgeShown({ chainId, projectId, notes, contradicted, held, turnOf }) {
     const listed = new Set(notes);
-    const idOf = (/** @type {unknown} */ ref) => Number(/^i?(\d+)$/.exec(String(ref ?? "").trim())?.[1]) || null;
+    const idOf = (/** @type {unknown} */ ref) => Number(/^i(\d+)$/.exec(String(this.archive.refs.here(chainId, String(ref ?? "").trim().replace(/^i?/, "i"))))?.[1]) || null;
     const standing = (/** @type {number | null} */ id) => (id != null && listed.has(id) ? this.archive.items.get(id) : null);
     const out = { suspected: 0, held: 0 };
     /** @type {Set<number>} */
@@ -7738,6 +7734,17 @@ export class MemoryBrain {
     return { ok: true, id: `q${q.id}`, status: "accepted", result: r.id };
   }
 
+  /**
+   * A text shown to a chat, its memories by the numbers the chat knows them by (chat-refs.js): those it shows, and the
+   * ones their flags name. @param {string | null} chainId @param {string} text @param {{ id?: string | null, flags?: string[] }[]} shown
+   */
+  #said(chainId, text, shown) {
+    return this.archive.refs.said(chainId, text, shown.flatMap((r) => [r.id, ...(r.flags || []).flatMap((f) => (f.startsWith("in question") ? (f.match(/\bi\d+\b/g) ?? []) : []))]));
+  }
+  /** An erratum's line, as the chat knows its memories. @param {string} chainId @param {any} e */
+  #erratumLine(chainId, e) {
+    return this.#said(chainId, erratumLine(e), [{ id: e.ref }, { id: e.nowRef }]);
+  }
   /** Follow a correction to the item that still stands. @param {number | null} id */
   #replacement(id) {
     const seen = new Set();
@@ -7775,6 +7782,28 @@ export class MemoryBrain {
   }
 
   /**
+   * A chat that came from another machine is here, its memories with it (chat-pack.js). Of one that stood here and was
+   * retired there, or came back, once: the chats shown it hear that it no longer holds, as from here (`setItemStatus`),
+   * the questions about it are withdrawn, and the merge looks at it anew. Then the engine's copies are made.
+   * @param {string} chainId
+   */
+  chatArrived(chainId) {
+    const arrived = this.archive.metaOf(chainId, ["arrived"])?.arrived;
+    for (const id of arrived?.moved || []) {
+      const it = this.archive.items.get(id);
+      if (!it) continue;
+      const { by, reason, detail } = this.archive.items.events(id).filter((e) => e.action === "status").at(-1) ?? {};
+      if (!isRetired(it.status)) this.archive.curator.forgetNear([id]);
+      else {
+        for (const q of this.archive.inbox.about(id)) this.archive.inbox.decide(q.id, { status: "withdrawn", by, outcome: { why: `${itemRef(id)} was ${it.status} meanwhile` } });
+        if (!isQuiet(reason, detail)) this.queueErrata(it, { replacement: it.superseded_by, by, finder: detail?.finder ?? null, exceptChain: chainId });
+      }
+    }
+    if (arrived?.moved) this.archive.mergeMeta(chainId, { arrived: { ...arrived, moved: undefined } });
+    void this.outbox.drain();
+  }
+
+  /**
    * What a session was shown that is retired since, or whose files moved since (M1-7, M3-3): its queued errata, taken and
    * said once, as lines, and what replaced each logged as shown to it (`erratum`), so that is followed in turn. A
    * session's turn block says them at its top; an outside agent's session over MCP at the top of its next answer
@@ -7795,7 +7824,7 @@ export class MemoryBrain {
       return [{ ...e, nowRef: now ? itemRef(now.id) : null, now: now ? clip(now.text, 200) : null }];
     });
     if (!errata.length) return { text: "", errata };
-    const text = errata.map(erratumLine).join("\n");
+    const text = errata.map((e) => this.#erratumLine(chainId, e)).join("\n");
     const now = errata.filter((e) => e.nowRef);
     if (now.length) {
       this.noteInjected(requestId, now.map((e) => [e.nowRef, e.now]));

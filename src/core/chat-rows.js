@@ -6,16 +6,17 @@
 // kept stands here: a new one is added here, or a chat that moved compares it with another chat's row.
 
 /**
- * Where a value names rows of its chat: a compaction's, and a turn's.
- * @typedef {{ compaction?: readonly string[], turn?: readonly string[] }} Rows
+ * Where a value names rows: a compaction's and a turn's of its chat, by their number, and a memory's, by its id (`i12`).
+ * @typedef {{ compaction?: readonly string[], turn?: readonly string[], memory?: readonly string[] }} Rows
  */
-/** A chat's meta: the compaction its opening, its instructions, … were last made under, and the turns it goes on from. @type {Rows} */
+/** A chat's meta: the compaction its opening, its instructions, … were last made under, the turns it goes on from, the memories in its briefing. @type {Rows} */
 const META_ROWS = {
   compaction: ["agentPrintSent.head", "briefingHead", "goalPinned.*.head", "instructionsLoad.head", "instructionsRead.head", "instructionsTold.head", "loopPrefix.head", "metaParallel.head", "ownMarkUpgrade.row", "prefixSent.head", "takenIn.head"],
   turn: ["diesAgain", "moves.*.rounds.turnId", "takenIn.turn"],
+  memory: ["briefingIds.*", "briefingListed.*", "errata.*.ref", "errata.*.nowRef"],
 };
 /** Its bulky keys, each a value of its own. @type {Readonly<Record<string, Rows>>} */
-const BULK_ROWS = { briefingSeat: { compaction: ["*.head"] } };
+const BULK_ROWS = { briefingSeat: { compaction: ["*.head"], memory: ["*.ids.*"] } };
 /** A turn's meta: the marks a compaction left on it, those under them, what its start said, and the turn it goes on for. @type {Rows} */
 const TURN_ROWS = {
   compaction: ["compacted.under~.id", "composed.compactions.*.id", "said.files.head", "retyped.*.said.files.head", "retyped.*.folded", "retyped.*.summary"],
@@ -25,10 +26,11 @@ const TURN_ROWS = {
 const PROMPT_ROWS = { compaction: ["head", "scope.head"], turn: ["scope.turn", "answerNotes.*.ask", "answerNotes.*.answer", "cuts.*.0"] };
 
 /**
- * What of a chat's meta stays on its machine: what the person allowed it here, the copy of a folder made for it here,
- * and what waits on this machine's processes or on a move within it.
+ * What of a chat's meta stays on its machine: what the person allowed it here, the transfer that brought it here, how far
+ * it has read this archive's changes to memory, the copy of a folder made for it here, and what waits on this machine's
+ * processes or on a move within it.
  */
-export const STAYS = Object.freeze(["alwaysRun", "copy", "copyLeft", "shellsRunning", "pendingProjectMove", "projectMoveOff", "moveOwed"]);
+export const STAYS = Object.freeze(["alwaysRun", "arrived", "briefingChanges", "briefingCursor", "copy", "copyLeft", "shellsRunning", "pendingProjectMove", "projectMoveOff", "moveOwed"]);
 
 /** A worktree made for a chat, as its threads and a flow's boxes keep it. @param {string} at */
 const treeAt = (at) => ["main", "folder", "place"].map((k) => `${at}.${k}`);
@@ -70,10 +72,15 @@ const mapped = (value, places, fn) => {
   for (const p of places ?? []) eachAt(value, p.split("."), fn);
   return value;
 };
-/** How a row's number is said in another archive, or in a package. @typedef {{ compaction: (id: number) => number | null, turn: (id: number) => number | null }} Names */
-/** The rows a value names, each said another way; 0 and none, "before the first", are left. @param {any} value @param {Rows | undefined} rows @param {Names} names */
+/** How a row's number is said in another archive, or in a package; null for a row that is not there. @typedef {Record<"compaction" | "turn" | "memory", (id: number) => number | null>} Names */
+/**
+ * The rows a value names, each said another way; 0 and none, "before the first", are left. A memory that is not there is
+ * `i0`, which names none.
+ * @param {any} value @param {Rows | undefined} rows @param {Names} names
+ */
 const named = (value, rows, names) => {
   for (const kind of /** @type {const} */ (["compaction", "turn"])) mapped(value, rows?.[kind], (v) => (Number.isSafeInteger(v) && v > 0 ? names[kind](v) : v));
+  mapped(value, rows?.memory, (v) => (typeof v === "string" && /^i[1-9]\d*$/.test(v) ? `i${names.memory(Number(v.slice(1))) ?? 0}` : v));
   return value;
 };
 /** A chat's meta with each row it names said another way, changed in place, as each below is. @param {any} meta @param {Names} names */
@@ -101,7 +108,7 @@ export function saidOf(whose, key) {
   const bulk = whose === "chat" && { rows: BULK_ROWS[key], folders: BULK_FOLDERS[key] };
   return [
     ...(stays.includes(key) ? ["stays"] : []),
-    ...(names(rows.compaction) || names(rows.turn) || (bulk && bulk.rows) ? ["names rows"] : []),
+    ...(names(rows.compaction) || names(rows.turn) || names(rows.memory) || (bulk && bulk.rows) ? ["names rows"] : []),
     ...(names(folds) || (bulk && bulk.folders) ? ["names folders"] : []),
   ].join(", ") || "as it is";
 }
@@ -113,17 +120,17 @@ const windows = (p) => /^(?:[a-z]:|\\\\)/i.test(p);
 
 /**
  * Where a path stands on the other machine: in the copy of the folder it is in, the innermost of those that went, its
- * parts joined as they are there; one in none of them is said as it was. @param {readonly Home[]} homes
- * @returns {(path: string) => string}
+ * parts joined as they are there; one in none of them is `other`, by default itself. @param {readonly Home[]} homes
+ * @returns {<T = string>(path: string, other?: T) => string | T}
  */
 export function pathsThere(homes) {
   const parts = (/** @type {string} */ p) => (windows(p) ? p.replace(/\\/g, "/") : p).replace(/\/+$/, "");
   const key = (/** @type {string} */ p) => (windows(p) ? parts(p).toLowerCase() : parts(p));
   const from = homes.map((h) => ({ key: key(h.was), at: parts(h.was).length, now: h.now })).sort((a, b) => b.key.length - a.key.length);
-  return (path) => {
+  return (path, other = /** @type {any} */ (path)) => {
     const k = key(path);
     const home = from.find((h) => k === h.key || k.startsWith(`${h.key}/`));
-    if (!home) return path;
+    if (!home) return other;
     const rest = parts(path).slice(home.at);
     const now = home.now.replace(/[\\/]+$/, "");
     return rest ? now + (windows(now) ? rest.replace(/\//g, "\\") : rest) : home.now;
