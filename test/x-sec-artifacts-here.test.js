@@ -20,7 +20,7 @@ import { viewReads } from "../src/http/admin/remote.js";
 import { saidUrl } from "../src/app/browser/driver.js";
 import { startApp } from "./helpers/app.js";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { removeDirs } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 const by = { chain: "c1", model: "m", folder: "/p", helper: null, call: null };
 /** @param {Record<string, string>} o */
@@ -390,7 +390,7 @@ describe("this machine's artifacts where its programs need the owner key", () =>
       const rows = dom.document.body.querySelectorAll(".zc-menu .zc-menu-item");
       assert.deepEqual(rows.map((r) => r.textContent.trim()), ["Open in browser", "Copy link"]);
       rows[0].dispatch("click");
-      for (let i = 0; i < 20 && !opened.length; i++) await new Promise((r) => setImmediate(r));
+      await until(() => opened.length > 0, "the page it opens");
       assert.deepEqual(opened, ["http://spend-k3f9.art.localhost:20300/~its.own/"], "its own pass, asked of the server");
       assert.ok(asked.includes("POST /api/artifacts/spend-k3f9/pass"), asked.join(" | "));
       // Another link: the browser's own menu, as it is.

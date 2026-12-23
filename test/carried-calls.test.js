@@ -12,6 +12,7 @@ import { runSocketUpgrade } from "../src/http/admin/run-socket.js";
 import { ownerKeyOf, OWNER_HEADER } from "../src/services/owner.js";
 import { pointPageAt } from "./helpers/run-socket.js";
 import { until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 import { api, postTurn } from "../src/ui/harness/lib/api.js";
 import { WAITING_READS, carried } from "../src/ui/harness/lib/carried.js";
 import { createRunSocket } from "../src/ui/harness/lib/run-socket.js";
@@ -297,7 +298,7 @@ describe("the page's side", () => {
   });
 
   test("a socket not heard for a while is asked again whether it lives", async (t) => {
-    t.mock.timers.enable({ apis: ["Date"] });
+    mockTimers(t.mock.timers, { apis: ["Date"] });
     const { all, socket } = made();
     const asked = [socket.ask("/api/x", CALL)];
     all[0].open();
@@ -340,7 +341,7 @@ describe("the page's side", () => {
     const first = socket.ask("/api/x", CALL);
     all[0].open();
     assert.equal(await first, null);
-    t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 1000 });
+    mockTimers(t.mock.timers, { apis: ["Date"], now: Date.now() + 1000 });
     assert.equal(await socket.ask("/api/y", CALL), null, "at once: no other wait for it");
     assert.deepEqual(all[0].sent.map((m) => m.op), ["follow", "here", "stop"]);
     all[0].hear({ key: "1", data: { type: "hello" } });
@@ -349,7 +350,7 @@ describe("the page's side", () => {
   });
 
   test("a socket that takes calls and is heard no more is given up: its call is lost, its follow asks again", async (t) => {
-    t.mock.timers.enable({ apis: ["Date", "setInterval"] });
+    mockTimers(t.mock.timers, { apis: ["Date", "setInterval"] });
     const { all, socket } = made();
     let dropped = 0;
     socket.tap("run", {}, { frame: () => {}, missing: () => {}, end: () => {}, drop: () => void dropped++ });
@@ -357,14 +358,48 @@ describe("the page's side", () => {
     all[0].open();
     all[0].hear({ key: "2", here: true });
     for (let i = 0; i < 6; i++) {
-      t.mock.timers.tick(15_000);
+      t.mock.timers.tick(14_999);
       all[0].hear({ beat: true });
+      t.mock.timers.tick(1);
     }
-    t.mock.timers.tick(30_000);
-    assert.deepEqual([all[0].readyState, dropped], [1, 0], "a word late is no lost link");
-    t.mock.timers.tick(15_000);
+    t.mock.timers.tick(44_998);
+    assert.deepEqual([all[0].readyState, dropped], [1, 0], "a word heard just before a look, then two missed: no lost link");
+    t.mock.timers.tick(2);
     assert.deepEqual([all[0].readyState, dropped], [3, 1]);
     await assert.rejects(/** @type {Promise<any>} */ (call), TypeError);
+  });
+
+  // (fails before: yes — the socket was closed with all it carried: a call accepted before, and one refused beside it)
+  test("a socket whose sign-in is over ends the calls under way on it; what follows, and a call it refused, goes on the next", async () => {
+    const { all, socket } = made();
+    let dropped = 0;
+    socket.tap("run", {}, { frame: () => {}, missing: () => {}, end: () => {}, drop: () => void dropped++ });
+    const kept = socket.ask("/api/turn", CALL);
+    all[0].open();
+    all[0].hear({ key: "2", here: true });
+    all[0].hear({ key: "2", head: { status: 200, words: "OK", headers: {} } });
+    const refused = [socket.ask("/api/a", CALL), socket.ask("/api/b", CALL)];
+    const no = { status: 403, words: "Forbidden", headers: { "x-filament-stranger": "1" } };
+    all[0].hear({ key: "3", head: no });
+    all[0].hear({ key: "4", head: no });
+    assert.deepEqual(await Promise.all(refused), [null, null], "each asked another way, for nothing was done");
+    assert.deepEqual([dropped, all[0].readyState], [1, 1], "its follow asks again; the call under way stays");
+    void socket.ask("/api/c", CALL);
+    assert.equal(all.length, 2, "the next call opens another");
+    all[0].hear({ key: "2", text: "whole" });
+    all[0].hear({ key: "2", end: true });
+    assert.equal(await /** @type {Response} */ (await kept).text(), "whole");
+    assert.deepEqual([all[0].readyState, all[1].readyState], [3, 0], "its last call over, it closes");
+
+    const told = made();
+    const lost = assert.rejects(/** @type {Promise<any>} */ (told.socket.ask("/api/x", CALL)), TypeError);
+    told.all[0].open();
+    told.all[0].hear({ key: "1", here: true });
+    told.all[0].hear({ over: true });
+    assert.equal(told.all[0].readyState, 1);
+    told.all[0].hear({ key: "1", cut: true });
+    await lost;
+    assert.equal(told.all[0].readyState, 3);
   });
 
   test("a connection lost is a TypeError, before its head and after; an abort is the signal's reason, and says stop", async () => {

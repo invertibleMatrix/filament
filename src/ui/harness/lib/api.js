@@ -12,7 +12,6 @@ import { holdWhileShown } from "../../lib/put-away.js";
 import { runSocket } from "./run-socket.js";
 import { carried } from "./carried.js";
 import { GUEST, VISIT, VISIT_HEADERS, guestAsk, notAVisitors } from "./visit.js";
-import { PAIR_PAGE } from "../../lib/standing.js";
 
 // A turn needs no inbound key (guards.js `markSessionTurn`): the page sets none, and the keys never leave the machine they
 // belong to (the owner's remote Filament of 11-06). A test that calls the turn route as another client sets one.
@@ -37,17 +36,13 @@ const taking = (init) => {
 /**
  * `fetch`, a call that may take long on the page's WebSocket (lib/carried.js), so it holds none of the browser's six
  * connections to Filament; where the socket does not take it, the browser's own — a visitor's page's always, whose
- * socket takes none. A socket opened by a sign-in that is over is refused as a stranger's is, before anything is done
- * (http/admin/index.js `PAIR_PAGE`): it is let go of, and the call asked by the browser, which may hold a new one.
+ * socket takes none.
  * @param {string} url @param {RequestInit} init @returns {Promise<Response>}
  */
 const pageFetch = async (url, init) => {
   const { method = "GET", headers, body = null, signal, keepalive } = init;
   const goes = !VISIT && !keepalive && (body === null || typeof body === "string") && carried(method, url);
-  const r = goes ? await runSocket.ask(url, { method, headers: /** @type {Record<string, string>} */ (headers), body: /** @type {string | null} */ (body), signal }) : null;
-  if (r && (r.status !== 403 || (await r.clone().json().catch(() => null))?.pair !== PAIR_PAGE)) return r;
-  if (r) runSocket.letGo();
-  return fetch(url, init);
+  return (goes ? await runSocket.ask(url, { method, headers: /** @type {Record<string, string>} */ (headers), body: /** @type {string | null} */ (body), signal }) : null) ?? fetch(url, init);
 };
 // This computer's press carries the desktop app's key on each write of the page (ui/lib/api.js `pressFetch`).
 const tabApi = createApi({ headers: { "x-filament-tab": TAB_ID, ...VISIT_HEADERS }, fetchImpl: (url, init) => pressFetch(url, taking(init), pageFetch) });

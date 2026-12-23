@@ -39,6 +39,8 @@
 //                   { key, head: { status, words, headers } }    { key, text }   the answer's head, then its body, in pieces
 //                   { key, end: true }     the answer ended, whole
 //                   { key, cut: true }     it ended before its end, or none came: a connection lost, to its caller
+//                   { over: true }         the sign-in the socket was opened by is over: the page asks nothing more on it,
+//                                          and closes it as its calls under way have ended
 //
 // An upgrade passes no front door, so the socket holds the terminal stream's guards itself (admin/terminal.js): the
 // artifacts' fence, the Host check, loopback or the admin token. A page anywhere may open a WebSocket to this host,
@@ -134,12 +136,13 @@ export function runSocketUpgrade(a) {
     // Who may see and use a chat's browser from it, as from the pane: this computer, the admin token, a full device —
     // a view-only device neither.
     const opens = who?.kind === "guest" ? opener(who.visit, archive()) : null;
-    serve(socket, head, { runs, liveWords, sseClients, maxBytes: opens ? GUEST_MESSAGE_BYTES : Math.max(server.maxBodyBytes, CALL_BODY_BYTES) + CALL_ROOM_BYTES, browsers, drive: !who || drives(who), opens, calls: opens ? null : calls });
+    const page = serve(socket, head, { runs, liveWords, sseClients, maxBytes: opens ? GUEST_MESSAGE_BYTES : Math.max(server.maxBodyBytes, CALL_BODY_BYTES) + CALL_ROOM_BYTES, browsers, drive: !who || drives(who), opens, calls: opens ? null : calls });
     // A device revoked, or signed out, follows no more: its socket closes at once.
     socket.on("close", endsWithDevice(devices, who, () => socket.destroy()));
-    // A browser of this computer paired again has another cookie: its calls go on a socket opened with that one.
+    // A browser of this computer paired again has another cookie, which its page's next socket is opened with: what is
+    // under way here, let in by the first, ends in its own time, as this computer's requests do.
     const here = who && "here" in who ? who.here : null;
-    if (here && devices) socket.on("close", devices.onRevoke((gone) => void (gone === here && socket.destroy())));
+    if (here && devices) socket.on("close", devices.onRevoke((gone) => void (gone === here && page.over())));
     return true;
   };
 }
@@ -436,4 +439,5 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
     shut();
     socket.destroy();
   });
+  return { over: () => void send('{"over":true}') };
 }

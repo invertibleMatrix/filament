@@ -7,7 +7,7 @@
 // server-locals the areas need.
 import { sendJson } from "../../app/pipeline/respond.js";
 import { BACK_PATH } from "../../app/sessions/mcp-sign-in.js";
-import { agentsDevice, cookieAgain, cookieDevice, countOwnerless, doorRefused, endsWithDevice, isLocalCaller, lapsedDevice, ownerNeeded, whoIs, ownOrigin, pressRefusal, readBody, BodyRefused, OWNER_NEEDED, PAIR_PAGE } from "../guards.js";
+import { agentsDevice, cookieAgain, cookieDevice, countOwnerless, doorRefused, endsWithDevice, isLocalCaller, lapsedDevice, ownerNeeded, whoIs, ownOrigin, pressRefusal, readBody, BodyRefused, OWNER_NEEDED, PAIR_PAGE, STRANGER_HEADER } from "../guards.js";
 import { CLAIM_PATH, SIGN_OUT_PATH, VIEW_FOLDER_ROWS, agentBodyRefusal, agentFileRefusal, agentFolderRefusal, agentHeaderRefusal, agentRefusal, aliasedPath, copiesRefusal, remoteRoutes, viewFolderRefusal, viewReads } from "./remote.js";
 import { LAPSED_WORDS, UNUSED_DAYS, fullControl } from "../../services/devices.js";
 import { lowerHeaders } from "../../core/headers.js";
@@ -134,7 +134,7 @@ export function createAdminHandler(a) {
         ? { error: LAPSED_WORDS, lapsed: true, days: UNUSED_DAYS, pair: PAIR_PAGE }
         : ownerNeeded(req)
           ? { error: OWNER_NEEDED, ownerKey: true, pair: PAIR_PAGE }
-          : { error: "admin API answers this machine, a paired device, or server.adminToken: pair this device from Settings on the machine it reaches", pair: PAIR_PAGE });
+          : { error: "admin API answers this machine, a paired device, or server.adminToken: pair this device from Settings on the machine it reaches", pair: PAIR_PAGE }, { [STRANGER_HEADER]: "1" });
     // A device's request ends as the device does, revoked or signed out — every stream it follows (a run's events, the
     // claims, the events feed, a turn's words) at once, whichever row answers it (the hunt of sec-revoke: a run's
     // events went on following) —, and another machine's agents' as their grant `agents` is switched off. An answer not

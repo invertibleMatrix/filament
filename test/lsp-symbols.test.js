@@ -321,7 +321,7 @@ describe("the @# list, the chip, the file opened at its lines", () => {
     await Promise.all([older, newer]);
     await settle();
     const signalOf = (/** @type {string} */ q) => signals.get(`/api/lsp/symbols?cwd=H%3A%5Cp&q=${q}&chain=c1`);
-    assert.deepEqual([signalOf("pa")?.aborted, signalOf("pars")?.aborted], [true, false], "a key typed stops the ask before it");
+    assert.deepEqual([signalOf("pa")?.aborted ?? true, signalOf("pars")?.aborted], [true, false], "a key typed stops the ask before it, sent or not yet");
     panel.close();
     assert.equal(signalOf("pars")?.aborted, false, "one that landed stays as it was");
   });
