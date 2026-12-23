@@ -15,6 +15,10 @@ export const GPU_KEPT_MS = 5000;
 export const SAMPLE_MS = 250;
 /** What nvidia-smi is asked: each GPU's name, its memory and what of it is used, in MiB, and how busy it is, in %. */
 export const NVIDIA_ARGS = Object.freeze(["--query-gpu=name,memory.total,memory.used,utilization.gpu", "--format=csv,noheader,nounits"]);
+/** What a Mac counts its memory's pages with. */
+export const VM_STAT = "/usr/bin/vm_stat";
+/** How long vm_stat has to answer before Node's figure stands. */
+const VM_TIMEOUT_MS = 1000;
 const MIB = 1024 * 1024;
 
 /**
@@ -53,6 +57,20 @@ export function nvidiaGpus(out) {
 }
 
 /**
+ * The memory a program can still take on a Mac, in bytes, of vm_stat's answer: the pages unused, those that hold files
+ * (read again from the disk when wanted) and those their program said may go: what Activity Monitor leaves out of Memory
+ * Used, and Linux's own figure of the kind. Programs' pages not used lately are not in it: the system must compress them
+ * or write them out first. Node's `freemem` counts the unused alone, and a Mac leaves few: 0.1 of 18 GB, with gigabytes
+ * there to take. Null where the answer does not say each. @param {string | null} out
+ */
+export function macAvailable(out) {
+  const page = Number(/page size of (\d+) bytes/.exec(String(out || ""))?.[1]);
+  const pages = ["Pages free", "File-backed pages", "Pages purgeable"].map((k) => Number(new RegExp(`^${k}:\\s+(\\d+)\\.?\\s*$`, "m").exec(String(out || ""))?.[1]));
+  const bytes = pages.reduce((a, b) => a + b, 0) * page;
+  return Number.isFinite(bytes) ? bytes : null;
+}
+
+/**
  * A program's output, or null where it is not here, failed or took past `timeoutMs`.
  * @param {string} file @param {readonly string[]} args @param {number} timeoutMs @returns {Promise<string | null>}
  */
@@ -84,7 +102,7 @@ export const busyBetween = (a, b) => {
  *   load?: () => number[], free?: () => number, total?: () => number,
  *   run?: (file: string, args: readonly string[], timeoutMs: number) => Promise<string | null>,
  *   wait?: (ms: number) => Promise<void>, now?: () => number }} [o]
- *   `run`: a program's output, or null where it is not here or failed (nvidia-smi's)
+ *   `run`: a program's output, or null where it is not here or failed (nvidia-smi's, a Mac's vm_stat's)
  */
 export function createMachineCaps({
   platform = process.platform,
@@ -113,14 +131,19 @@ export function createMachineCaps({
     await wait(SAMPLE_MS);
     return { load1: null, busyPercent: busyBetween(first, cpus()) };
   };
+  /** The memory free now, in bytes: on a Mac what vm_stat counts, elsewhere what Node says, which is what can be taken. */
+  const freeNow = async () => {
+    const mac = platform === "darwin" ? macAvailable(await run(VM_STAT, [], VM_TIMEOUT_MS)) : null;
+    return mac === null ? free() : Math.min(mac, total());
+  };
   return {
     /** @returns {Promise<MachineCaps>} */
     async read() {
       const t = now();
       if (!gpusKept || t - gpusKept.at >= GPU_KEPT_MS) gpusKept = { at: t, gpus: gpusNow().catch(() => []) };
-      const [l, gpus] = await Promise.all([loadNow(), gpusKept.gpus]);
+      const [l, freeBytes, gpus] = await Promise.all([loadNow(), freeNow(), gpusKept.gpus]);
       const cs = cpus();
-      return { cpu: { count: cs.length, model: cs[0]?.model?.trim() || null, ...l }, memory: { freeBytes: free(), totalBytes: total() }, gpus };
+      return { cpu: { count: cs.length, model: cs[0]?.model?.trim() || null, ...l }, memory: { freeBytes, totalBytes: total() }, gpus };
     },
   };
 }
