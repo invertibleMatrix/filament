@@ -99,6 +99,8 @@ async function parts(args, cwd, onPart, signal) {
   });
 }
 
+export { parts as nulParts, real, same, settingsIn, write as writeWhole };
+
 // What goes ---------------------------------------------------------------------------------------------------------
 
 /**
