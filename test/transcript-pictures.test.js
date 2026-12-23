@@ -383,6 +383,30 @@ describe("drawn on the call's card", () => {
     assert.match(css, /\.tool-shots:not\(\.many\) \.tool-shot\.loading \{ width: 330px; height: 220px; \}/, "one alone: a screenshot's shape at the card's height");
   });
 
+  test("a tool's picture stands alone: no parameters, no line that only stands in for it; words of its own fold under it", () => {
+    const url = "/api/assets/generated/owl.webp";
+    /** @param {Record<string, any>} more */
+    const row = (more) => /** @type {any} */ (roundRows(alignEvents([
+      { type: "run-start", kind: "agent-turn", at: 1 },
+      { type: "round-start", round: 1, blocksBefore: 0 },
+      { type: "tool-start", round: 1, id: "p1", name: "mcp__studio__see_picture", args: JSON.stringify({ url }) },
+      { type: "tool-end", round: 1, id: "p1", name: "mcp__studio__see_picture", ok: true, ms: 3, images: [PIC], ...more },
+    ]).byRound.get(1))[0]);
+    /** @param {any} card */
+    const drawn = (card) => [card.querySelectorAll("img.tool-shot").length, card.querySelectorAll(".sub-label, .term-cmd, .term-out").length, !!card.querySelector(".shot-words")];
+    const seen = `${url}\n[image image/webp, shown below]`;
+    assert.deepEqual(drawn(row({ preview: seen, chars: seen.length })), [1, 0, false]);
+    const shot = "A screenshot of http://localhost:3000/ (1280×800).";
+    assert.deepEqual(drawn(row({ preview: shot, chars: shot.length })), [1, 0, false]);
+    const said = `The door is locked.\n${seen}`;
+    const more = row({ preview: said, chars: said.length });
+    assert.deepEqual(drawn(more), [1, 1, true]);
+    assert.equal(more.querySelector(".shot-words").attrs.has("open"), false);
+    assert.equal(more.querySelector(".shot-words [data-result]").textContent, said);
+    assert.equal(drawn(row({ preview: seen, chars: 9000 }))[2], true, "a cut result may say more");
+    assert.match(row({ ok: false, preview: "It broke.", chars: 9 }).textContent, /Parameters.*Result.*It broke\./s, "a failed one says why");
+  });
+
   test("a picture not kept is said on its card", () => {
     const card = /** @type {any} */ (roundRows(round({ images: undefined, imagesNotKept: { count: 1, why: "1 over 10 MB" } }))[0]);
     assert.match(card.textContent, /1 picture was not kept: 1 over 10 MB/);

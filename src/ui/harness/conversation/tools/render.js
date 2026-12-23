@@ -1091,7 +1091,7 @@ function stubOf(t, o = {}) {
     return toolRow({
       ...base, icon: ICONS.globe, kind: t.card?.title || (running ? "Fetching" : "Fetched"),
       primary: subj ? [line(subj)] : [], secondary: facts,
-      body: shots ? h("div", { class: "term-card picture-card" }, shots, ...(t.preview ? previewParts(t) : [])) : t.preview ? previewBody(t) : undefined,
+      body: shots && t.state !== "failed" ? picturesBody(t, shots) : shots || t.preview ? h("div", { class: "term-card" }, shots, ...(t.preview ? previewParts(t) : [])) : undefined,
       open: pictured(t),
     });
   }
@@ -1318,12 +1318,33 @@ function tasksRow(t, base, a, facts) {
   return toolRow({ ...base, icon: ICONS.network, kind: title, primary: subj ? [line(subj)] : [], secondary: facts, body });
 }
 
+/** A result's line that only stands in for a picture: an MCP result's (adapters/tools/mcp-client.js), a page's screenshot. */
+const PICTURE_LINE = /^(\[image [^\]]*, shown below\]|A screenshot of \S+ \([^)]*\)\.)$/;
+
+/** Whether a call's result says more than its pictures and what the call was given. @param {any} t */
+function saysMore(t) {
+  const text = String(t.preview || "");
+  if (t.chars != null && text.length < t.chars) return true;
+  const given = typeof t.args === "string" ? t.args : JSON.stringify(t.args ?? "");
+  return text.split("\n").map((l) => l.trim())
+    .some((l) => l && l !== given && l !== t.card?.subject && !PICTURE_LINE.test(l) && !given.includes(JSON.stringify(l)));
+}
+
+/** The body of a call that showed pictures: the pictures alone, any words of its own folded under them.
+ *  @param {any} t @param {HTMLElement} shots */
+function picturesBody(t, shots) {
+  return h("div", { class: "term-card picture-card" }, shots,
+    saysMore(t) ? h("details", { class: "shot-words" }, h("summary", {}, "What the tool said"), ...previewParts(t)) : null);
+}
+
 /**
- * A call's body of exactly what arrived: a tool's pictures first (an MCP server's screenshot, HarnessV4_Tasks U9),
- * its parameters, its result. @param {any} t @param {string} shown  its parameters, as one line
+ * A call's body of exactly what arrived: its parameters and its result, or the pictures it showed (an MCP server's
+ * screenshot, HarnessV4_Tasks U9) in their place; a failed one keeps both.
+ * @param {any} t @param {string} shown  its parameters, as one line
  */
 function arrivedBody(t, shown) {
   const shots = picturesPart(t, pictureAltOf(t));
+  if (shots && t.state !== "failed") return picturesBody(t, shots);
   return h("div", { class: "term-card" },
     ...(shots ? [shots] : []),
     ...(shown || !t.preview ? [h("div", { class: "sub-label" }, "Parameters"), h("pre", { class: "term-cmd" }, shown || "(none)")] : []),
