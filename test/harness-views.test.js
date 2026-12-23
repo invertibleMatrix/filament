@@ -749,7 +749,7 @@ describe("Views V2: the side pane", () => {
     // A lead's Threads last (the owner's design of 11-30, screen 6): its button the chat's, shown while it has threads.
     assert.deepEqual(rows.map((r) => r[1]), ["changes", "outputs", "files", "terminal", "browser", "run", "next-request", "threads"]);
     // Files alone goes inside an IDE that shows the project's files itself (lib/host-profile.js): its project view.
-    assert.equal(list[2], `p.id !== "files" || !HOST.has("files")`);
+    assert.equal(list[2], `!GUEST && (p.id !== "files" || !HOST.has("files"))`);
     assert.equal(new Set(rows.map((r) => r[2])).size, rows.length, "no two tabs wear the same glyph");
   });
 });

@@ -1280,6 +1280,11 @@ export const SERVER = group("Listener and access control.", {
     sites: p("array", [], "The websites that may show this Filament.", "Origins, as `https://app.example.com`. Every other site's page is refused the frame. `http://localhost:3000` works for trying it on this computer.", { itemType: "string" }),
     full: p("boolean", false, "A ticket may open the whole of Filament.", "On: a ticket whose `view` is `full` lets its visitor use this Filament as you do: every chat, setting, key and a terminal. Only where one Filament runs for one person you would give this computer to."),
     memory: p("boolean", false, "Visitors' chats use memory.", "Off: a visitor's chat is shown nothing from other chats, and nothing is learned from it. On: they use their project's memory, which every visitor whose chats work in that folder shares."),
+    feed: group("Tell your website what its chats say, as they go: each finished message, step, sub-agent, question and cost, numbered and sent again until it is taken.", {
+      url: p("string", "", "Address the feed is posted to.", "https, or http://localhost to try it on this computer. Empty: no feed. Each post is JSON, `{ feed, name, items }`; answer it with any 2xx once you have kept the items."),
+      token: p("secret", "", "What the feed's posts say to your website as `Authorization: Bearer …`.", "Any secret of your own for this Filament alone. An agent here that runs commands can read it, so let it open nothing else."),
+      chats: p("enum", "visitors", "The chats the feed tells of.", "`visitors`: those of your website's visitors. `all`: every chat of this Filament, for one that runs for your website alone.", { options: ["visitors", "all"] }),
+    }),
   }),
 });
 

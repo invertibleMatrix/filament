@@ -420,8 +420,8 @@ export const ownerNeeded = (req) => isLocalCaller(req) && ownerOf(req) !== "owne
  * of its ports — leaves the caller this computer. A tailnet login that carries a device's token is the login, and its
  * device is counted in use all the same (its verify).
  * At the visitors' door it is who that door says (`sayVisitor`): a website's visitor (`guest`), held to its own chats
- * (http/admin/embed.js), or one the website let into the whole of Filament, a full device made up for the visit (`visit`).
- * @typedef {{ kind: "local", owner?: true, here?: string } | { kind: "guest", visit: import("../services/embed.js").Visit } | { kind: "admin" } | { kind: "tailnet", login: string } | { kind: "device", device: import("../services/devices.js").Device, scope: import("../services/devices.js").Scope, visit?: string }} Caller
+ * (http/admin/embed.js), or one the website let into the whole of Filament, a full device made up for the visit (`visit`, `site`).
+ * @typedef {{ kind: "local", owner?: true, here?: string } | { kind: "guest", visit: import("../services/embed.js").Visit } | { kind: "admin" } | { kind: "tailnet", login: string } | { kind: "device", device: import("../services/devices.js").Device, scope: import("../services/devices.js").Scope, visit?: string, site?: string }} Caller
  * @param {import("node:http").IncomingMessage} req
  * @param {any} server  the `server` config section
  * @param {import("../services/devices.js").DeviceStore | null} [devices]  none: no device is known

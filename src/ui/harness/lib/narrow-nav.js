@@ -20,7 +20,7 @@ const CHAT_PARTS = new Set(["find", "view-chat", "view-overview", "view-plan", "
 export const showsChat = (id) => CHAT_PARTS.has(id) || /^(?:pane|reopen|workflow-recipe)-/.test(id);
 
 /**
- * @param {{ shell: { root: HTMLElement, widthClass: () => string, listUp: () => boolean, showList: (on: boolean) => void },
+ * @param {{ shell: { root: HTMLElement, widthClass: () => string, view?: () => string, listUp: () => boolean, showList: (on: boolean) => void },
  *   rail: { shown: boolean, setOpen: (on: boolean) => void, openTab: (id: string) => void, panes: () => { id: string, label: string, icon: string }[] },
  *   views: { shows: (id: string) => boolean, show: (id: string) => void, offers?: (id: string) => boolean }, chat: () => any, menu?: typeof openMenu }} o
  *   `chat`: the chat shown; `menu`: the tests' seam; `views.offers`: whether the wide header shows a view's tab
@@ -33,7 +33,8 @@ export function createNarrowNav(o) {
     if (cls === "expanded" || o.shell.listUp()) return null;
     if (o.rail.shown) return "pane";
     if (!o.views.shows("chat")) return "view";
-    return cls === "compact" ? "chat" : null;
+    // The chat view has no list to go back to.
+    return cls === "compact" && o.shell.view?.() !== "chat" ? "chat" : null;
   };
   /** ← where there is a page to go back to. */
   const paint = () => o.shell.root.classList.toggle("can-back", step() !== null);

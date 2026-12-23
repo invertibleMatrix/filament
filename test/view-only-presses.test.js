@@ -66,7 +66,7 @@ const NONE = (/** @type {number} */ n) => Array(n).fill(false);
 // (fails before: yes — the rule named five presses by their classes: Fork, Retry, Rewind and a failure's Retry and Sign in)
 test("the page's one rule: an element marked data-writes, with all it holds, is gone on a view-only page, whatever its own classes say", () => {
   assert.match(css, /\n\.view-only \[data-writes\] \{ display: none !important; \}\n/);
-  assert.equal((css.match(/data-writes/g) || []).length, 2, "the rule and its comment: no rule of a part's own shows one again");
+  assert.equal((css.replace(/\n\.visitor[^{]*\{ display: none !important; \}/, "").match(/data-writes/g) || []).length, 2, "the rule and its comment, a visitor's page's beside them: no rule of a part's own shows one again");
   assert.doesNotMatch(css, /\.view-only \.a-fork|\.view-only \.u-rewind|\.view-only \.f-retry/, "no second copy by the classes");
   // The page paints its class from /api/state's device, and nothing else; a window that follows the chat paints the box.
   const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
@@ -200,7 +200,7 @@ test("the watch line's press, a button made to write, a menu's items that write:
 
 /** Each module's presses that act on the chat, too big to draw here: the line that makes each carries the mark. */
 const MARKED = /** @type {[string, RegExp[]][]} */ ([
-  ["conversation/timeline.js", [/class: "ghost sm file-undo", type: "button", "data-writes": ""/, /"data-writes": "", title: "Take it back into the box to change it/, /"data-writes": "", title: "Take it back: it is never sent"/, /class: "boundary-toggle is-undo", type: "button", "data-writes": "", title: undoWords\(b\)/, /class: "boundary-toggle is-undo", type: "button", "data-writes": "",\n/]],
+  ["conversation/timeline.js", [/class: "ghost sm file-undo", type: "button", "data-writes": ""/, /"data-writes": "", "data-visitor": "", title: "Take it back into the box to change it/, /"data-writes": "", "data-visitor": "", title: "Take it back: it is never sent"/, /class: "boundary-toggle is-undo", type: "button", "data-writes": "", title: undoWords\(b\)/, /class: "boundary-toggle is-undo", type: "button", "data-writes": "",\n/]],
   ["conversation/tools/render.js", [/class: "tool-bg", type: "button", "data-writes": "",/]],
   ["conversation/agent-card.js", [/button\("Stop", `Stop \$\{name\}[^\n]*, "", true\)/, /c\.button\("Ask again", `Ask \$\{name\} this once more`[^\n]*, "", true\)/, /c\.button\("Ask again", c\.known[^\n]*, "", true\)/, /\}, "", true\);\n/]],
   ["conversation/subagent-marks.js", [/class: "sub-mark-send", type: "button", "data-writes": "",/]],

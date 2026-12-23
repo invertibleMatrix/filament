@@ -13,8 +13,8 @@ import { plainBlock, protoKeyIn } from "./remote.js";
 
 /** @typedef {import("../../services/embed.js").Visit} Visit */
 /**
- * What a row's answer is shaped with. `opens`: whether the visit opens a chat.
- * @typedef {{ visit: Visit, version: string, opens: (chat: unknown) => boolean }} GuestAt
+ * What a row's answer is shaped with. `opens`: whether the visit opens a chat; `full`: a ticket may open this Filament whole.
+ * @typedef {{ visit: Visit, version: string, full: () => boolean, opens: (chat: unknown) => boolean }} GuestAt
  */
 /**
  * @typedef {object} GuestRow
@@ -139,9 +139,9 @@ const ANSWER = Object.freeze({ choice: short, words: text, outcome: short, answe
 export const GUEST_ROUTES = Object.freeze({
   // Who they are here, and what the page may offer them.
   "GET /state": {
-    instead: ({ visit, version }) => ({
+    instead: ({ visit, version, full }) => ({
       version, viewer: "guest", device: null,
-      guest: { name: visit.name, site: visit.site, view: visit.view, chats: visit.chats, starts: visit.folder !== null, approves: visit.approve, until: visit.until },
+      guest: { name: visit.name, site: visit.site, view: visit.view, chats: visit.chats, starts: visit.folder !== null, approves: visit.approve, full: full(), until: visit.until },
     }),
   },
   "GET /events": { sends: "events", query: ["tab", "only"] },
@@ -220,15 +220,15 @@ export const guestHears = (visit, archive) => {
  * How a visitor's request goes on: refused, answered here, or handed to its row with the body and the query that row
  * may see.
  * @param {{ req: import("node:http").IncomingMessage, method: string, path: string, m: { pattern: string, params: Record<string, string> } | null, url: URL, json: () => Promise<any> }} r
- * @param {{ visit: Visit, version: string, archive: any, runs: any, writers?: import("../../services/session-writers.js").SessionWriters | null }} o
+ * @param {{ visit: Visit, version: string, full?: () => boolean, archive: any, runs: any, writers?: import("../../services/session-writers.js").SessionWriters | null }} o
  * @returns {Promise<{ status: number, error: string } | { row: GuestRow, at: GuestAt, done: unknown } | { row: GuestRow, at: GuestAt, url: URL, json: () => Promise<any> }>}
  */
-export async function guestRequest({ req, method, path, m, url, json }, { visit, version, archive, runs, writers = null }) {
+export async function guestRequest({ req, method, path, m, url, json }, { visit, version, full = () => false, archive, runs, writers = null }) {
   const key = m ? `${method} ${m.pattern}` : "";
   const row = m && Object.hasOwn(GUEST_ROUTES, key) ? GUEST_ROUTES[key] : null;
   if (!m || !row) return notThere(method, path);
   const opens = opener(visit, archive);
-  const at = { visit, version, opens };
+  const at = { visit, version, full, opens };
   let chat = null;
   try {
     if (m.pattern.startsWith("/sessions/:id")) chat = decodeURIComponent(m.params.id);

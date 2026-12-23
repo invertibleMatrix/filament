@@ -10,6 +10,7 @@ import { saidUnder } from "./failure.js";
 import { TAB_ID, takeNow } from "./tab.js";
 import { holdWhileShown } from "../../lib/put-away.js";
 import { runSocket } from "./run-socket.js";
+import { GUEST, VISIT, guestAsk, notAVisitors } from "./visit.js";
 
 // A turn needs no inbound key (guards.js `markSessionTurn`): the page sets none, and the keys never leave the machine they
 // belong to (the owner's remote Filament of 11-06). A test that calls the turn route as another client sets one.
@@ -39,6 +40,12 @@ let onReadOnly = () => {};
 export const whenReadOnly = (fn) => {
   onReadOnly = fn;
 };
+/** Heard when the server says the visit this page shows is over; `other`: another visitor came in by this browser. @type {(other: boolean) => void} */
+let onVisitOver = () => {};
+/** @param {(other: boolean) => void} fn */
+export const whenVisitOver = (fn) => {
+  onVisitOver = fn;
+};
 export { VIEW_ONLY_REFUSED } from "../../lib/api.js";
 /**
  * The page is a view-only device's (/api/state's device, app.js `paintViewOnly`): its client asks no write — the
@@ -47,14 +54,19 @@ export { VIEW_ONLY_REFUSED } from "../../lib/api.js";
  */
 export const setViewOnlyApi = (on) => setViewOnly(on);
 /**
- * The admin API, as this tab. On a view-only device's page a write is asked of no one (ui/lib/api.js `createApi`).
+ * The admin API, as this tab. On a view-only device's page a write is asked of no one (ui/lib/api.js `createApi`); on a
+ * website's visitor's, only what is a visitor's (lib/visit.js `guestAsk`).
  * @type {ReturnType<typeof createApi>}
  */
 export const api = async (path, init) => {
+  const ask = GUEST ? guestAsk(path, init) : { path, init };
+  if (!ask) throw notAVisitors();
   try {
-    return await tabApi(path, init);
+    return await tabApi(ask.path, ask.init);
   } catch (e) {
-    if (/** @type {any} */ (e)?.body?.readOnly === true) onReadOnly();
+    const said = /** @type {any} */ (e)?.body;
+    if (said?.readOnly === true) onReadOnly();
+    if (said?.visit === false) onVisitOver(said.other === true);
     throw e;
   }
 };
@@ -236,36 +248,40 @@ export const viaHeader = (via) =>
  *   onEvent: (j: any, reply: any) => void, onRunEvent?: (e: any) => void }} o
  */
 export async function postTurn({ chainId, content, sendId = null, permissions = null, allow = null, card = null, modeSwitch = false, settingsPatch = null, load = null, sendAsIs = false, overrules = [], carry = null, fallback = null, orderAgent = null, use = [], flow = false, plan = false, thread = false, continues = null, via = null, take = !!chainId && takeNow() === chainId, signal, onHeaders, onEvent, onRunEvent }) {
-  const res = await fetch(`/api/sessions/${encodeURIComponent(chainId)}/turns`, {
+  const path = `/sessions/${encodeURIComponent(chainId)}/turns`;
+  const asked = {
+    workerChoices: true,
+    content,
+    stream: true,
+    runEvents: true,
+    previewOptions: true,
+    ...(sendId ? { sendId } : {}),
+    ...(permissions ? { permissions } : {}),
+    ...(typeof allow === "boolean" ? { allow, ...(card ? { card } : {}) } : {}),
+    ...(modeSwitch ? { modeSwitch: true } : {}),
+    ...(fallback ? { fallback } : {}),
+    ...(orderAgent ? { orderAgent } : {}),
+    ...(settingsPatch ? { settingsPatch } : {}),
+    ...(load ? { load } : {}),
+    ...(sendAsIs ? { sendAsIs: true } : {}),
+    ...(overrules.length ? { overrules } : {}),
+    ...(carry ? { carry } : {}),
+    ...(use.length ? { use } : {}),
+    ...(flow ? { flow: true } : {}),
+    ...(plan ? { plan: true } : {}),
+    ...(thread ? { by: "thread" } : {}),
+    ...(Number.isInteger(continues) ? { continues } : {}),
+  };
+  const res = await fetch(`/api${path}`, {
     method: "POST",
     // When the page sent it: the record holds the gap to the route's own stamp (BUG-19, F3 item 17).
     // Sent as the person acts in this tab (a press, a key): it takes the session over from the tab that writes it.
     headers: chatHeaders({ "x-filament-ui": "1", "x-filament-sent-at": String(Date.now()), "x-filament-tab": TAB_ID, ...(take ? { "x-filament-take": chainId } : {}), ...viaHeader(via), ...(pressBridge() ? await pressHeaders(pressBridge()) : {}) }),
-    body: JSON.stringify({
-      workerChoices: true,
-      content,
-      stream: true,
-      runEvents: true,
-      previewOptions: true,
-      ...(sendId ? { sendId } : {}),
-      ...(permissions ? { permissions } : {}),
-      ...(typeof allow === "boolean" ? { allow, ...(card ? { card } : {}) } : {}),
-      ...(modeSwitch ? { modeSwitch: true } : {}),
-      ...(fallback ? { fallback } : {}),
-      ...(orderAgent ? { orderAgent } : {}),
-      ...(settingsPatch ? { settingsPatch } : {}),
-      ...(load ? { load } : {}),
-      ...(sendAsIs ? { sendAsIs: true } : {}),
-      ...(overrules.length ? { overrules } : {}),
-      ...(carry ? { carry } : {}),
-      ...(use.length ? { use } : {}),
-      ...(flow ? { flow: true } : {}),
-      ...(plan ? { plan: true } : {}),
-      ...(thread ? { by: "thread" } : {}),
-      ...(Number.isInteger(continues) ? { continues } : {}),
-    }),
+    body: JSON.stringify(GUEST ? guestAsk(path, { method: "POST", body: asked })?.init?.body : asked),
     signal,
   });
+  if (VISIT && res.status === 401)
+    void res.clone().json().then((said) => { if (said?.visit === false) onVisitOver(said.other === true); }, () => {});
   const requestId = res.headers.get("x-filament-request-id");
   onHeaders?.(requestId, {
     settingsHash: res.headers.get("x-filament-settings-hash"),

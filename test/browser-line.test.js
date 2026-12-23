@@ -93,7 +93,7 @@ test("the Browser pane in sight beside the chat: the line keeps its words, its b
   // The panes tell it at each move of what shows — a pane opened, closed, brought in front, the chat switched, the
   // window narrowed till the panes hide — the Browser in sight where it is a tile's tab in front, or on top.
   const app = readFileSync("src/ui/harness/app.js", "utf8");
-  assert.match(app, /\n  onChange: \(\) => \{ paneButtons\?\.paint\(\); browserLine\.inSight\(rail\.front\(\)\.includes\("browser"\)\); narrowNav\?\.paint\(\); \},\n/);
+  assert.match(app, /\n  onChange: \(\) => \{ paneButtons\?\.paint\(\); browserLine\.inSight\(rail\.front\(\)\.includes\("browser"\)\); narrowNav\?\.paint\(\); sitePane\?\.check\(\); \},\n/);
 });
 
 // (fails before: yes — the owner's word of 11-02: "the Watch Live button when browser is being used moves when text line
@@ -106,7 +106,7 @@ test("the button stands at the line's end: the words take the room between, cut 
 
 test("the page wires it: over the box, opening the Browser pane, fed by the events feed's `browser`, painted with the chat and as runs begin or end", () => {
   const app = readFileSync("src/ui/harness/app.js", "utf8");
-  assert.match(app, /\nconst browserLine = createBrowserLine\(\{ onOpen: \(\) => rail\.openTab\("browser"\) \}\);\nconst rail = createPaneHost\(/, "made before the panes, which tell it whether the Browser pane is in sight");
+  assert.match(app, /\nconst browserLine = createBrowserLine\(\{ onOpen: \(\) => rail\.openTab\("browser"\) \}\);\n[\s\S]*?\nconst rail = createPaneHost\(/, "made before the panes, which tell it whether the Browser pane is in sight");
   assert.match(app, /\ncomposer\.asks\.append\(browserLine\.el\);\nconst browserUse = createBrowserUse\(/, "over the box");
   assert.match(app, /onBus\(\(msg\) => browserUse\.heard\(msg\)\);\nsubagentStore\.onChange\(\(moved\) => \{ if \(moved\.list\) paintBrowserLine\(\); \}\);/, "fed by the events feed, and painted as an agent of the chat starts or ends");
   assert.match(app, /paintCrafterLine\(\);\n  paintBrowserLine\(\);/, "with the chat (selectChat)");

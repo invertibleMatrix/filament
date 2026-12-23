@@ -9408,9 +9408,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * for the turns not sent: a run file the retention sweep removed leaves its turn out), and `written` again; the rest
    * of the answer is whole.
    * A version of no read of this archive's opening — before a restart — is answered whole.
-   * @param {string} id @param {{ since?: number | null, limit?: number | null, work?: boolean | "held", written?: string | null }} [o]
+   * `ns`: the turns of those numbers alone.
+   * @param {string} id @param {{ since?: number | null, limit?: number | null, work?: boolean | "held", written?: string | null, ns?: number[] | null }} [o]
    */
-  function transcript(id, { since = null, limit = null, work = true, written = null } = {}) {
+  function transcript(id, { since = null, limit = null, work = true, written = null, ns = null } = {}) {
     const chain = chainOf(id);
     const a = archive();
     const project = chain.project_id ? a.getProject(chain.project_id) : null;
@@ -9483,6 +9484,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       after: since != null && Number.isFinite(Number(since)) ? Number(since) : null,
       last: limit != null && Number(limit) > 0 ? Number(limit) : null,
       written: past,
+      ns,
       open: work === true ? "all" : "ends",
     });
     // The settings in force as the transcript says them: the resolution, the window and the engine — not the whole

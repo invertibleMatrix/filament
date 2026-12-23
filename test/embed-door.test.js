@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { VISIT_COOKIE } from "../src/http/embed-door.js";
+import { VISIT_COOKIES } from "../src/http/embed-door.js";
 import { EMBED_VAR } from "../src/services/embed.js";
 import { SITE, browser, hosted, teamPack } from "./helpers/embed.js";
 import { noteSendId } from "../src/app/site-messages.js";
@@ -30,7 +30,7 @@ describe("a visitor at the door", () => {
       assert.match(await page.text(), /embed\.js/);
       assert.equal(page.headers.get("content-security-policy"), `frame-src 'none'; frame-ancestors ${SITE}`);
     }
-    const ui = await b.ask("/ui/harness.html?view=chat");
+    const ui = await b.ask("/ui/harness.html?host=website&visit=chat");
     assert.deepEqual([ui.status, ui.headers.get("location")], [302, "/embed"]);
     const api = await b.json("/api/state");
     assert.deepEqual([api.status, api.body.visit], [401, false]);
@@ -43,15 +43,34 @@ describe("a visitor at the door", () => {
     const ticket = h.site.visit({ folder: h.folder });
     const r = await b.ask("/embed/enter", { method: "POST", body: { ticket } });
     const cookie = String(r.headers.get("set-cookie"));
-    for (const part of [`${VISIT_COOKIE}=fvt_`, "Path=/", "HttpOnly", "Secure", "SameSite=None", "Partitioned", "Max-Age=43200"]) assert.ok(cookie.includes(part), `${part}: ${cookie}`);
+    for (const part of [`${VISIT_COOKIES.chat}=fvt_`, "Path=/", "HttpOnly", "Secure", "SameSite=None", "Partitioned", "Max-Age=43200"]) assert.ok(cookie.includes(part), `${part}: ${cookie}`);
     assert.ok(!/domain=/i.test(cookie));
-    assert.deepEqual(await r.json(), { to: "/ui/harness.html?view=chat" });
-    const page = await b.ask("/ui/harness.html?view=chat");
+    const { to, goesOn } = await r.json();
+    assert.match(to, /^\/ui\/harness\.html\?host=website&visit=chat&who=[\w-]{12}$/);
+    assert.equal(goesOn, false);
+    const page = await b.ask("/ui/harness.html?host=website&visit=chat");
     assert.equal(page.status, 200);
     assert.equal(page.headers.get("content-security-policy"), `frame-src 'none'; frame-ancestors ${SITE}`);
     for (const path of ["/ui", "/ui/index.html"]) assert.equal((await b.ask(path)).status, 404, "the console is not theirs");
     const again = await browser(h.door).enter(ticket);
     assert.deepEqual([again.status, again.body.error], [401, "the ticket was used already: the website makes another"]);
+  });
+
+  test("one browser holds a visit of each view side by side, all of one visitor", async () => {
+    const b = await h.visitor();
+    const chat = (await b.enter(h.site.visit({ folder: h.folder }))).body.to;
+    const full = (await b.enter(h.site.visit({ view: "full" }))).body.to;
+    /** Who the state's reader is, asked by a page of that address. @param {string} [page] */
+    const reader = async (page) => (await b.json("/api/state", page ? { headers: { referer: h.door + page } } : {})).body;
+    assert.deepEqual([(await reader(chat)).viewer, (await reader(full)).viewer, (await reader("/ui/harness.html?pane=files")).viewer], ["guest", "remote", "remote"]);
+    assert.equal((await reader()).viewer, "guest", "a request that names no page is the least of the two");
+    assert.equal((await b.enter(h.site.visit({ folder: h.folder }))).body.goesOn, true, "the chat's visit goes on beside the full one");
+
+    const bob = (await b.enter(h.site.visit({ sub: "bob", folder: h.folder }))).body.to;
+    assert.equal((await reader(bob)).guest.view, "chat");
+    assert.deepEqual([(await reader(chat)).visit, (await reader(chat)).other], [false, true], "a page left open from before is never answered as another's");
+    assert.equal(b.jar.full, "", "the visitor before leaves no whole Filament behind");
+    assert.equal((await reader(full)).visit, false);
   });
 
   test("a ticket is taken from the door's own page alone", async () => {
@@ -66,14 +85,14 @@ describe("a visitor at the door", () => {
     const ana = await h.visitor();
     const [one, two] = [await h.chat(ana), await h.chat(ana)];
     const own = await h.own();
-    const to = async (/** @type {any} */ claims) => (await browser(h.door).enter(h.site.visit(claims))).body.to;
-    assert.equal(await to({ chat: one }), `/ui/harness.html?view=chat#/task/${one}`);
-    assert.equal(await to({ chats: [one, two] }), `/ui/harness.html?view=chat#/task/${one}`);
+    const to = async (/** @type {any} */ claims) => (await browser(h.door).enter(h.site.visit(claims))).body.to.replace(/&who=[\w-]+/, "");
+    assert.equal(await to({ chat: one }), `/ui/harness.html?host=website&visit=chat#/task/${one}`);
+    assert.equal(await to({ chats: [one, two] }), `/ui/harness.html?host=website&visit=chat#/task/${one}`);
     assert.match(await to({ chat: own }), new RegExp(`#/task/(${one}|${two})$`), "never on a chat of the person's");
     const windows = browser(h.door);
     await windows.enter(h.site.visit({ chats: [one] }));
-    assert.equal((await windows.enter(h.site.visit({ chats: [two] }))).body.to, `/ui/harness.html?view=chat#/task/${two}`, "a second window opens on its own ticket's");
-    assert.equal(await to({ sub: "newcomer", chat: one }), "/ui/harness.html?view=chat");
+    assert.equal(new URL((await windows.enter(h.site.visit({ chats: [two] }))).body.to, h.door).hash, `#/task/${two}`, "a second window opens on its own ticket's");
+    assert.equal(await to({ sub: "newcomer", chat: one }), "/ui/harness.html?host=website&visit=chat");
   });
 
   test("no key, token or header makes a visitor anyone else, nor lets one in without a visit", async () => {

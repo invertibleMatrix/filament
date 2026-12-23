@@ -150,5 +150,5 @@ test("the setting, the commands and the page say the same thing", () => {
   assert.deepEqual(group?.commands.map((/** @type {any} */ c) => c.command), ["/chat", "/full"]);
   const app = readFileSync("src/ui/harness/app.js", "utf8");
   assert.match(app, /onView: \(v\) => switchView\(v\)/);
-  assert.match(app, /if \(!POPPED && !CHAT_ONLY\) showView\(settledView\(state\.config\?\.ui\?\.view\)\);/);
+  assert.match(app, /if \(!POPPED && !ALONE\) showView\(settledView\(state\.config\?\.ui\?\.view\)\);/);
 });

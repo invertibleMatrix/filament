@@ -8276,7 +8276,12 @@ function ticket(claims) {
 ticket({ use: "visit", sub: user.id, site: "https://app.example.com", folder: "/work/project" });
 ```
 
-A ticket is good for a minute and once; the visit it opens lasts 12 hours in that browser.
+A ticket is good for a minute and once; the visit it opens lasts 12 hours in that browser. One visitor may have the chat in one
+window and the whole of Filament in another. A ticket of another visitor's in that browser ends both, and a page left open from
+before is refused, never answered as theirs.
+
+These settings are changed on the machine itself, in the file or its own Filament: never from another device, nor by a visitor
+to the whole of Filament.
 
 | In a visit's ticket | What it says |
 |---|---|
@@ -8286,6 +8291,42 @@ A ticket is good for a minute and once; the visit it opens lasts 12 hours in tha
 | `folder` | Where a chat the visitor starts works; left out, they start none. |
 | `approve` | `true`: they may answer a permission card. Left out, they answer questions alone. |
 | `view` | `full` opens the whole of Filament, where `server.embed.full` is on: only for somebody you would give the machine to. |
+| `opens` | With `view: "full"`, `chat` opens it on the chat alone; `/full` and `/chat` switch from there without a load. |
+
+Two more words may follow the ticket in the frame's address, each URL-encoded: `&look=` your colours as JSON (`{ "dark": true,
+"colors": { "background", "panel", "input", "text", "accent" }, "font": { "family", "size" } }`), and `&tab=` the name of a tab
+of yours in the right bar (below).
+
+**What a visitor sees** is the chat and its message box, in your colours: no bars, no settings, no model. Where
+`server.embed.full` is on, `/full` asks your page for a ticket to the whole of Filament.
+
+**The page and your page talk** by `postMessage`, each message `{ filament: 1, type, … }`. Take one only from your frame's window
+and Filament's origin, and send yours to that origin; the page hears your website's origin alone.
+
+| The page says | |
+|---|---|
+| `ready` `{ visit, view, chat }` | It stands: after each load, so what it told you before is void. |
+| `chat` `{ chat, title }` · `turn` `{ chat, running, asks }` | The chat shown; whether its turn runs, and whether it waits for an answer. |
+| `draft` `{ chat, text }` | What is typed and not sent. Safari forgets it at a reload: send it back after `ready`. |
+| `view` `{ view }` | `chat` or `full`, as the person switched. |
+| `ticket-wanted` `{ view, why }` | Answer with a `ticket`: `full` was typed, the visit is `ending`, or `over`. |
+| `ticket-refused` `{ error }` | Your ticket was not taken. |
+| `replaced` | Another visitor came in by this browser, and this page is shut. A ticket sent to it ends their visit: send one only at the person's press. |
+| `slot` `{ shown, x, y, width, height, covered, over }` | Where your tab stands in the frame: below. |
+
+| Your page says | |
+|---|---|
+| `ticket` `{ ticket }` | A visit's ticket: the visit goes on, or another opens on the chat shown. |
+| `open` `{ chat }` | Shows a chat; `null` starts one. |
+| `draft` `{ chat, text }` | Put in the message box where that chat shows and its box is empty. |
+| `look` `{ look }` · `focus` | Your colours as they change · the cursor into the message box. |
+| `view` `{ view }` · `tab` `{ open }` | On a visit to the whole of Filament: switches the view · opens or closes your tab. |
+
+**A tab of yours in the right bar.** On a visit to the whole of Filament, `&tab=Canvas` adds a tab by that name, which the
+person sizes, splits, closes and opens like any other. Filament leaves it empty and says in `slot` where it is; lay your own
+element over it, in your own page, by position and size. Never move that element in your page's tree, or what runs in it starts
+again. While `covered`, a menu, a dialog or a dragged tab of Filament's lies over it at `over`, rectangles in the same pixels:
+cut those out of your element (a `clip-path`) and give it `pointer-events: none`, or hide it meanwhile.
 
 **What a visitor reaches.** Their own chats: what was said and done, live, their messages, their Stop. Never a setting, a
 key, a file, a terminal, your chats, or which model answers and what it costs. Their chats stay inside their agent's
@@ -8303,6 +8344,8 @@ give each visitor you do not know a machine of their own, or an agent whose card
 |---|---|
 | `POST /embed/v1/chats` | `{ visitor, folder, title?, key? }` makes a chat for a visitor. The same `key` again answers the same chat. |
 | `GET /embed/v1/chats/<id>` | Whose it is, its title, and whether it is busy or waits for an answer. |
+| `GET /embed/v1/chats/<id>/turns` | The whole chat, readable: each turn's message, then the agent's words and steps. |
+| `GET /embed/v1/pictures/<ref>` | A picture the feed or a chat's turns name. |
 | `POST /embed/v1/chats/<id>/messages` | `{ id, text }` (or `content` blocks) sends a message as the visitor's; into the running turn where one runs, else as the next turn, as it is where that turn ends without reading it. The same `id` again, among the chat's last 200, is taken once. A 409 took nothing: send it again. |
 | `POST /embed/v1/chats/<id>/stop` · `DELETE /embed/v1/chats/<id>` | Stops its turn · deletes it. |
 | `POST /embed/v1/visitors/leave` | `{ visitor }` ends every visit of theirs. |
@@ -8310,6 +8353,31 @@ give each visitor you do not know a machine of their own, or an agent whose card
 | `POST /embed/v1/stop` | `{ waiting?, commands? }` stops Filament where nothing works. |
 
 `GET /embed/health` answers `{ ok, ready }` to anyone.
+
+**The feed to your website.** With `"feed": { "url": "https://app.example.com/filament", "token": "…" }` beside the other
+settings, Filament posts what its visitors' chats say to that address as it happens, so your website can show a chat, and count
+what it cost, while the machine sleeps. Each post is `{ feed, name, items }`, with your `token` as its bearer. Keep the items, then
+answer any 2xx; anything else, and the same items come again until you do, in order, after a restart too. A feed moved to
+another website starts there: what waited for the first is let go of.
+
+- Items are numbered from 1 (`n`) under the post's `feed`, a name each start makes anew: skip those of a `feed` you have already
+  taken up to. `at` is when it happened, `chat` whose it is.
+- `chat` `{ title, visitor, turns, undone }`, as any of them moves. `undone` lists the turns that were undone, as ranges (`[[3, 5]]`),
+  all of them each time. `deleted` `{ visitor }`: it is gone.
+- `turn` `{ turn, run, state }`: `running` as it begins, with the `runs` it was made in (what you hold of that turn under another
+  run was undone), then how it ended: `done`, `paused` on a question, `stopped`, `aborted`, `failed`. `by: "filament"`: it began
+  the turn itself, as a background command ended for one, and no `person` message comes with it.
+- `message` `{ turn, run, id, by, text, pictures? }`, by `person` (`note: true`: sent into a running turn) or `agent`. An `id` is of
+  its `run`, and the message that opened the turn (`"0"`) comes with each run of it: keep the newest. `step` `{ id, tool,
+  kind, title, subject, ok, ms }`; `agent` `{ id, name, about, state, ms?, usd?, report? }`; `question` `{ id, text, options?, state }`, one
+  never `closed` answered by the person's next message; `made`, a drawing or an artifact.
+- `cost` `{ usd, listUsd, requests, unpriced, agents, models }` is the chat's total so far, never a difference: the newest stands.
+  `unpriced` requests ran on a model with no price and are in neither sum.
+- Of a step you get what its row in the chat names (`subject`: a file, an address, the start of a command), never the rest of its
+  input nor its result. A picture goes by its `ref`: fetch it soon, by the call above.
+- `"chats": "all"` tells of every chat of this Filament, not its visitors' alone.
+
+An agent with a shell can read the token and write what it likes to that address: let it open nothing but this Filament's feed.
 
 **A machine that sleeps while nobody uses it.** Your server decides when; `GET /embed/v1/state` tells it what it needs:
 
@@ -8319,6 +8387,8 @@ give each visitor you do not know a machine of their own, or an agent whose card
   "next": { "kind": "come-back", "chat": "hepb1sb6", "at": 1798008000000 } }
 ```
 
+- `feed` says what the feed still has to tell (`{ waiting, since, why }`), null for nothing; it counts as work for its first
+  minute. What is left at a stop goes at the next start.
 - `state` is `running` while anything works (`holds`: a turn, one about to begin, a sub-agent, a background command, a
   workflow, a copy or an install of Filament's own and the like), `waiting` where all that is left waits for a person
   (`waits`), else `idle`. `since`: how long that has been so. A chat that is no visitor's is counted, never named.

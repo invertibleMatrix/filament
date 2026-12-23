@@ -6,6 +6,7 @@
 import { store } from "../lib/store.js";
 import { api } from "./lib/api.js";
 import { offeredId } from "./lib/families.js";
+import { WHO } from "./lib/visit.js";
 
 /** @typedef {object} Chat
  * @property {string} id  the chat's own id on this page (a session gets its chain id at creation; the chat keeps its own)
@@ -499,10 +500,11 @@ function clampWidth(raw, min, fallback) {
 
 /**
  * Where a chat's draft is kept (HarnessV4_Tasks C33): under its session, so the words come back after a refresh, which
- * makes the page's chats anew; a chat with no session yet is the one the Start board shows.
+ * makes the page's chats anew; a chat with no session yet is the one the Start board shows. A website's visitor's are
+ * theirs alone: another who comes in by the same tab finds none.
  * @param {{ chainId?: string | null } | null | undefined} chat
  */
-const draftKey = (chat) => `filament.harness.draft.${chat?.chainId || "new"}`;
+const draftKey = (chat) => `filament.harness.draft.${WHO && `${WHO}.`}${chat?.chainId || "new"}`;
 /** @param {string | undefined} p */
 const placeOf = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 /** A listed chat's project, keeping the managed folder distinct from projects also named Everything.

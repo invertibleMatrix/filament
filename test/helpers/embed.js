@@ -4,7 +4,7 @@
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { VISIT_COOKIE } from "../../src/http/embed-door.js";
+import { VISIT_COOKIES } from "../../src/http/embed-door.js";
 import { anthropicReply, fakeUpstream, startApp } from "./app.js";
 import { scratchDir } from "./scratch.js";
 
@@ -46,10 +46,16 @@ export function website({ name = "hosted", site = SITE } = {}) {
   };
 }
 
-/** A visitor's browser at the door: what it holds is its cookie alone. @param {string} door */
+/** A visitor's browser at the door: what it holds is its cookies, a visit's each, by the view it is of. @param {string} door */
 export function browser(door) {
-  let cookie = "";
-  const headers = (/** @type {Record<string, string>} */ more = {}) => ({ ...(cookie ? { cookie: `theme=dark; ${VISIT_COOKIE}=${cookie}` } : {}), "sec-fetch-site": "same-origin", ...more });
+  /** @type {Record<string, string>} */
+  const jar = {};
+  /** The view it came in by last. */
+  let view = "chat";
+  const headers = (/** @type {Record<string, string>} */ more = {}) => {
+    const held = Object.entries(jar).filter(([, v]) => v).map(([k, v]) => `${VISIT_COOKIES[/** @type {"chat"} */ (k)]}=${v}`);
+    return { ...(held.length ? { cookie: ["theme=dark", ...held].join("; ") } : {}), "sec-fetch-site": "same-origin", ...more };
+  };
   /** @param {string} path @param {{ method?: string, body?: any, headers?: Record<string, string> }} [o] */
   const ask = async (path, { method = "GET", body = undefined, headers: more = {} } = {}) => {
     const r = await fetch(door + path, {
@@ -58,17 +64,23 @@ export function browser(door) {
       headers: headers({ ...(method === "GET" ? {} : { origin: door, "content-type": "application/json" }), ...more }),
       ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }),
     });
-    for (const c of r.headers.getSetCookie()) if (c.startsWith(`${VISIT_COOKIE}=`)) cookie = c.slice(VISIT_COOKIE.length + 1, c.indexOf(";"));
+    for (const c of r.headers.getSetCookie())
+      for (const [of, name] of Object.entries(VISIT_COOKIES))
+        if (c.startsWith(`${name}=`)) {
+          jar[of] = c.slice(name.length + 1, c.indexOf(";"));
+          if (jar[of]) view = of;
+        }
     return r;
   };
   return {
     ask,
     headers,
+    jar,
     get cookie() {
-      return cookie;
+      return jar[view] || "";
     },
     set cookie(v) {
-      cookie = v;
+      jar[view] = v;
     },
     /** A request and its answer read as JSON. @param {string} path @param {any} [o] @returns {Promise<{ status: number, body: any }>} */
     async json(path, o) {

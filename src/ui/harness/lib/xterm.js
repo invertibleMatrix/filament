@@ -8,6 +8,7 @@
 import { api, pressBridge } from "../../lib/api.js";
 import { holdWhileShown } from "../../lib/put-away.js";
 import { copyText } from "./clipboard.js";
+import { VISIT_QUERY } from "./visit.js";
 
 /** The least a shell is given, as the server holds it (services/terminal.js `resize`). */
 const LEAST_COLS = 20;
@@ -112,7 +113,8 @@ function streamIn(el, id, o = {}, ticket = "") {
     return !(ev.ctrlKey && ev.key.toLowerCase() === "v");
   });
   // Loopback admin serves the stream; a deployment with server.adminToken passes ?token= through page config.
-  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/terminal/${encodeURIComponent(id)}/stream${ticket ? `?ticket=${encodeURIComponent(ticket)}` : ""}`);
+  const asks = [ticket && `ticket=${encodeURIComponent(ticket)}`, VISIT_QUERY].filter(Boolean).join("&");
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/terminal/${encodeURIComponent(id)}/stream${asks && `?${asks}`}`);
   // Put away, the page lets the connection go (ui/lib/put-away.js); brought back, it loads afresh and attaches again.
   // That close is the page's own, not the process's end: nothing is said of an exit (HarnessV4_Tasks U4).
   let putAway = false;

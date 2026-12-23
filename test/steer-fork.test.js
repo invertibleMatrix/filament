@@ -783,7 +783,7 @@ test("the ⌄ menu's Weigh aside first and /steer-fork send the note with weigh;
   assert.match(composer, /const agentWeigh = agentWeighs \? \[weighAside\] : \[\];\s+const later = takesNone \? \[\] : agentInterrupts \? \[stopAndSend, \.\.\.agentVeto, \.\.\.agentWeigh\] : agentTurn \? \[\.\.\.agentVeto, \.\.\.agentWeigh\] : \[veto, weighAside\];/);
   const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
   // (and /plan's and /goal's words, which go before it)
-  assert.match(app, /const forkAsk = flowAsk == null && planAsk == null && !goalAsk \? steerForkOf\(text\) : null;/);
+  assert.match(app, /const forkAsk = flowAsk == null && planAsk == null && !goalAsk && !plain \? steerForkOf\(text\) : null;/);
   assert.match(app, /if \(weigh && \(\(agentTurn && chat\.live\.runKind && !chat\.live\.weighs\) \|\| !chat\.live \|\| chat\.live\.turn\.paused\)\) return refuse\(steerForkRefusal\(agentTurn \? "agent" : chat\.live \? "paused" : "idle"\), !away, false\);/);
   assert.match(app, /\.\.\.\(weigh \? \{ weigh: true \} : \{\}\), \.\.\.\(via \? \{ via \} : \{\}\) \}\);/, "posted with the note");
   assert.match(app, /chat\.live\.held\.hold\(kind, text, overrules, \{ \.\.\.\(kind === "note" \? \{ use: useTags \} : \{\}\), weigh \}\);/, "held with it, for a run not known yet");

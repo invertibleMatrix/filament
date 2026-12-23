@@ -29,14 +29,17 @@ export const UNREAD_VISITOR = "(unread)";
 /** @typedef {"chat" | "full"} VisitView */
 /**
  * `name`: this Filament's own name in the website's tickets; `keys`: the website's public keys; `sites`: the origins
- * that may show it; `full`: a ticket may open the whole Filament; `memory`: its visitors' chats use memory.
- * @typedef {{ enabled: boolean, host: string, port: number, name: string, keys: import("node:crypto").KeyObject[], sites: string[], full: boolean, memory: boolean }} EmbedSettings
+ * that may show it; `full`: a ticket may open the whole Filament; `memory`: its visitors' chats use memory; `feed`: where
+ * its chats are told to the website as they go (app/outside-feed.js), null for nowhere — `all`: every chat here, not the
+ * visitors' alone.
+ * @typedef {{ url: string, token: string, all: boolean }} EmbedFeed
+ * @typedef {{ enabled: boolean, host: string, port: number, name: string, keys: import("node:crypto").KeyObject[], sites: string[], full: boolean, memory: boolean, feed: EmbedFeed | null }} EmbedSettings
  */
 /**
  * A visitor's stay, as its ticket began it. `chats`: the chats the ticket names, null for every chat of this visitor's;
  * `started`: those begun in this visit; `folder`: where a chat the visitor starts works, null where they start none;
- * `approve`: the visitor may answer a permission's card.
- * @typedef {{ id: string, visitor: string, name: string, site: string, view: VisitView, chats: string[] | null, started: string[], folder: string | null, approve: boolean, at: number, until: number }} Visit
+ * `approve`: the visitor may answer a permission's card; `opens`: what the page of a visit to the whole of Filament opens on.
+ * @typedef {{ id: string, visitor: string, name: string, site: string, view: VisitView, opens: VisitView, chats: string[] | null, started: string[], folder: string | null, approve: boolean, at: number, until: number }} Visit
  */
 /** @typedef {Visit & { hash: string }} KeptVisit */
 
@@ -110,6 +113,8 @@ export function embedSettings(server, env = process.env) {
     if (site) sites.push(site);
     else problem ||= `server.embed.sites: ${JSON.stringify(s)} is no website's address: https://…, or http://localhost to try it here`;
   }
+  const feed = raw.feed?.url ? { url: String(raw.feed.url).trim(), token: String(raw.feed.token || ""), all: raw.feed.chats === "all" } : null;
+  if (feed && !siteOf(feed.url)) problem ||= `server.embed.feed.url: ${JSON.stringify(feed.url)} is no address the feed can go to: https://…, or http://localhost to try it here`;
   const port = Number(raw.port ?? EMBED_PORT);
   if (!Number.isInteger(port) || port < 0 || port > 65535) problem ||= "server.embed.port must be a whole number from 0 to 65535";
   const settings = {
@@ -121,6 +126,7 @@ export function embedSettings(server, env = process.env) {
     sites: [...new Set(sites)],
     full: raw.full === true,
     memory: raw.memory === true,
+    feed: feed && siteOf(feed.url) ? feed : null,
   };
   if (!problem && !settings.name) problem = "server.embed.name is empty: the name the website's tickets are made out to";
   if (!problem && !keys.length) problem = "server.embed.keys is empty: the website's public key, which its tickets are checked with";
@@ -178,7 +184,7 @@ export const visitorIdOf = (v) => {
 
 /**
  * What a visit's ticket opens, its claims checked against the settings: `sub`, the visitor; `site`, which of the
- * settings' websites shows it; `view`; `chats`; `folder`; `approve`; `name`.
+ * settings' websites shows it; `view`; `opens`; `chats`; `folder`; `approve`; `name`.
  * @param {any} c @param {EmbedSettings} settings @returns {Omit<Visit, "id" | "at" | "until" | "started">}
  */
 export function visitClaims(c, settings) {
@@ -189,10 +195,12 @@ export function visitClaims(c, settings) {
   const view = c.view ?? "chat";
   if (view !== "chat" && view !== "full") throw new TicketRefused('the ticket\'s view is "chat" or "full"', 400);
   if (view === "full" && !settings.full) throw new TicketRefused("this Filament opens whole to no ticket (server.embed.full is off)", 403);
+  const opens = c.opens ?? view;
+  if (opens !== "chat" && opens !== view) throw new TicketRefused('the ticket\'s opens is "chat", or its view', 400);
   if (c.chats != null && !(Array.isArray(c.chats) && c.chats.length <= CHATS_MOST && c.chats.every((/** @type {unknown} */ x) => typeof x === "string" && CHAT_ID.test(x))))
     throw new TicketRefused(`the ticket's chats is a list of chats' ids, ${CHATS_MOST} at most`, 400);
   if (c.folder != null && !line(c.folder, 4096)) throw new TicketRefused("the ticket's folder is a full path", 400);
-  return { visitor, name: line(c.name, 80) || "", site, view, chats: c.chats ? [...new Set(/** @type {string[]} */ (c.chats))] : null, folder: line(c.folder, 4096), approve: c.approve === true };
+  return { visitor, name: line(c.name, 80) || "", site, view, opens, chats: c.chats ? [...new Set(/** @type {string[]} */ (c.chats))] : null, folder: line(c.folder, 4096), approve: c.approve === true };
 }
 
 /** The signature of a call's body, as its ticket says it. @param {string | Buffer} raw */
@@ -200,6 +208,8 @@ export const bodyMark = (raw) => createHash("sha256").update(raw).digest("base64
 
 /** @param {string} secret */
 const hashOf = (secret) => createHash("sha256").update(secret).digest("hex");
+/** Whose visit it is, in one short word: a website's visitor, whatever their visits. @param {{ site: string, visitor: string }} v */
+export const visitorMark = (v) => createHash("sha256").update(`${v.site}\n${v.visitor}`).digest("base64url").slice(0, 12);
 /**
  * A visit as said to the rest of Filament: never the hash of what opens it. Its lists of chats are the visit's own, so
  * what a visit holds open sees a chat begun since. @param {KeptVisit} v @returns {Visit}
@@ -285,32 +295,37 @@ export function createVisits({ dataDir = null, now = () => Date.now(), log = () 
       save();
     },
     /**
-     * A visit begun: → it, and the secret its cookie holds, said this once. A browser holds one: `had`, the secret it
-     * sent, is of the visit this one takes the place of. The same visitor's, from the same website and in the same
-     * view, goes on instead — a second window of theirs, on another chat —, and opens the chats either ticket named.
-     * @param {Omit<Visit, "id" | "at" | "until" | "started">} claims @param {unknown} [had]
+     * A visit begun: → it, the secret its cookie holds, said this once, and whether it is one that goes on. A browser
+     * holds one of each view, all of one visitor: `had`, the secret it sent of this view, is of the visit this one takes
+     * the place of. The same visitor's, from the same website, goes on instead — a second window of theirs, on another
+     * chat —, and opens the chats either ticket named. `beside`, of the other view, ends where it is another visitor's
+     * (`alone`).
+     * @param {Omit<Visit, "id" | "at" | "until" | "started">} claims @param {unknown} [had] @param {unknown} [beside]
      */
-    begin(claims, had = null) {
+    begin(claims, had = null, beside = null) {
       sweep();
       const before = opened(had);
-      const theirs = before?.visitor === claims.visitor && before.site === claims.site ? before : null;
-      if (theirs?.view === claims.view) {
+      const by = visitorMark(claims);
+      const other = opened(beside);
+      const alone = !!other && visitorMark(other) !== by;
+      if (other && alone) end((x) => x.id === other.id);
+      const theirs = before && before.view === claims.view && visitorMark(before) === by ? before : null;
+      if (theirs) {
         if (!claims.chats) theirs.chats = null;
         else theirs.chats?.push(...claims.chats.filter((c) => !theirs.chats?.includes(c)));
-        Object.assign(theirs, { name: claims.name, folder: claims.folder, approve: claims.approve, until: now() + VISIT_MS });
+        Object.assign(theirs, { name: claims.name, opens: claims.opens, folder: claims.folder, approve: claims.approve, until: now() + VISIT_MS });
         saveSoon();
-        return { visit: shown(theirs), secret: String(had) };
+        return { visit: shown(theirs), secret: String(had), goesOn: true, alone };
       }
-      const chats = theirs && claims.chats ? (theirs.chats ? [...new Set([...claims.chats, ...theirs.chats])] : null) : claims.chats;
       const secret = TOKEN_PREFIX + randomBytes(32).toString("base64url");
       /** @type {KeptVisit} */
-      const v = { ...claims, chats, id: randomUUID(), started: theirs ? [...theirs.started] : [], at: now(), until: now() + VISIT_MS, hash: hashOf(secret) };
+      const v = { ...claims, id: randomUUID(), started: [], at: now(), until: now() + VISIT_MS, hash: hashOf(secret) };
       if (before) end((x) => x.id === before.id);
       const oldest = visits.length >= VISITS_MOST ? visits[0].id : null;
       if (oldest) end((x) => x.id === oldest);
       visits.push(v);
       saveSoon();
-      return { visit: shown(v), secret };
+      return { visit: shown(v), secret, goesOn: false, alone };
     },
     /** The visit a cookie's secret opens, null for none. @param {unknown} secret @returns {Visit | null} */
     of(secret) {

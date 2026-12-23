@@ -205,7 +205,7 @@ describe("Ctrl+K reads a setting in what is typed", () => {
     const composer = readFileSync("src/ui/harness/composer/composer.js", "utf8");
     // A view-only device's page picks nothing, nor a thread on another machine's stand-in, whose box is shut
     // (remote-view-ui.test.js).
-    assert.match(composer, /const shut = \(\) => viewOnly \|\| thereOn !== null \|\| kept;/);
+    assert.match(composer, /const shut = \(\) => viewOnly \|\| thereOn !== null \|\| kept \|\| !!visitOver;/);
     assert.match(composer, /pickFamilyById\(id\) \{\n\s+if \(shut\(\)\) return false;\n\s+const f = families\.find\(\(x\) => String\(x\.id\) === id\);\n\s+if \(f\) pickFamily\(f\);/);
     assert.match(composer, /tune\(key, value\) \{ return shut\(\) \? false : effort\.pick\(key, value\); \},/);
   });

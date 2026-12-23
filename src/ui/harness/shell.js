@@ -204,6 +204,8 @@ export function createShell(root, cb = {}) {
     widthClass = cls;
     // A window narrowed into compact keeps the chat it showed: the chats come first only as the page starts.
     if (moved && cls === "compact") listUp = false;
+    // At its new width at once: the panes are fitted to the row the sidebar leaves, not to one on its way.
+    root.classList.toggle("refit", moved);
     if (moved) paintLayout();
     for (const f of roomers) f();
     if (moved) for (const f of pageHearers) f();
@@ -217,6 +219,8 @@ export function createShell(root, cb = {}) {
     }
     paintLayout();
     if (autoCollapsed !== was) for (const f of roomers) f();
+    if (moved) void splitRow.clientWidth;
+    root.classList.remove("refit");
   };
   window.addEventListener("resize", () => {
     clearTimeout(resizeIdle);

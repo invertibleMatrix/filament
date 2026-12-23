@@ -15,6 +15,8 @@ import { TAB_ID } from "./tab.js";
 import { listenerSet } from "../../lib/listeners.js";
 import { holdWhileShown } from "../../lib/put-away.js";
 import { leaveIfRefused } from "../../lib/standing.js";
+import { api } from "./api.js";
+import { VISIT } from "./visit.js";
 
 /** @typedef {(msg: any) => void} BusListener */
 
@@ -49,7 +51,8 @@ function open() {
     if (s.readyState !== EventSource.CLOSED || source !== s) return;
     letGo();
     source = null;
-    void leaveIfRefused();
+    // A website's visit that is over is heard by what any call of the page's is answered (lib/api.js `whenVisitOver`).
+    void (VISIT ? api("/state").catch(() => {}) : leaveIfRefused());
     const timer = setTimeout(() => {
       endWait();
       if (!source && listeners.size) open();

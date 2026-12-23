@@ -606,7 +606,7 @@ describe("the page's wiring", () => {
     // with no folder works in Everything, the folder of Filament's own, made the first time; the modal is a typed
     // folder's that is not on this machine.
     const making = app.slice(app.indexOf("async function makeSession("), app.indexOf("function newChat("));
-    assert.match(making, /if \(!chat\.cwd\) \{\s+const home = await api\("\/memory\/projects\/everything", \{ method: "POST", body: \{\} \}\);[\s\S]*?body\.cwd = home\.cwd;[\s\S]*?sidebar\.load\(\);\s+\}\s+const request = api\("\/sessions"/);
+    assert.match(making, /if \(!chat\.cwd && !GUEST\) \{\s+const home = await api\("\/memory\/projects\/everything", \{ method: "POST", body: \{\} \}\);[\s\S]*?body\.cwd = home\.cwd;[\s\S]*?sidebar\.load\(\);\s+\}\s+const request = api\("\/sessions"/);
     assert.match(making, /chat\.cwd = row\.cwd \|\| body\.cwd;\s+if \(chat\.id === state\.currentId\) headerModule\.setChat\(chat\);/);
     assert.match(ready, /if \(!chat\.cwd\) \{[^}]*return no\(.Could not start a chat in No Project/);
     assert.equal(ready.split("pickProjectFolder()").length, 2, "the modal once: for a folder that is not on this machine");

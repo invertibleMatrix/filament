@@ -158,6 +158,8 @@ import { createResponsesFrontDoor } from "./http/responses.js";
 import { LENT_IN_FLIGHT, createFrontDoor, lanDoor, mainDoor } from "./http/front-door.js";
 import { createEmbedDoor, createEmbedListener } from "./http/embed-door.js";
 import { createSiteMessages } from "./app/site-messages.js";
+import { FEED_HOLDS_MS, createOutsideFeed } from "./app/outside-feed.js";
+import { chatCopy } from "./core/chat-export.js";
 import { createWorkNow } from "./app/work-now.js";
 import { plainContent } from "./http/admin/embed.js";
 import { createHookDoor } from "./http/hooks.js";
@@ -4621,6 +4623,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     footprint,
     sessionWriters,
     visits,
+    embed: () => embedNow.settings,
     replayCompare,
     destinationFor,
     environment: deps.environment,
@@ -4895,6 +4898,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const embedCall = (path, body) => loopbackPost(`${selfBase()}/api/${path}`, { headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const embedReady = () => opened && !draining && !!memory.archive;
   const siteMessages = createSiteMessages({ archive: () => memory.archive, sessions: () => deps.sessions, runs, events, call: embedCall, plain: plainContent, ready: embedReady, log });
+  const outsideFeed = createOutsideFeed({ dataDir, name: () => embedNow.settings.name, archive: () => memory.archive, transcript: (chat, o) => /** @type {any} */ (deps.sessions).transcript(chat, o), agent: (chat, id) => (subagents.recall(chat), subagents.get(id)), runs, events, ready: embedReady, log, ...overrides.outsideFeed });
+  /** What waits to be told to the website, while its address may still take it: it holds a stop of an idle Filament. */
+  const feedWork = () => {
+    const w = outsideFeed.waits();
+    return w && Date.now() - w.since < FEED_HOLDS_MS ? [{ chat: null, since: w.since }] : [];
+  };
   const workNow = createWorkNow({
     memory,
     usage,
@@ -4916,6 +4925,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       ...[...memory.jobs.values()].filter((j) => j.status === "running").map((j) => ({ chat: null, since: Date.parse(j.startedAt) })),
       ...Array.from({ length: codingAgents.installsNow() + (agentUpdates?.now() || 0) }, () => ({ chat: null, since: null })),
       ...[safeCopies?.copying()].flatMap((since) => (since ? [{ chat: null, since }] : [])),
+      ...feedWork(),
     ],
     signIns: () => logins.signingIn(),
     comeBacks: comeBacksNow,
@@ -4931,6 +4941,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     sessions: () => deps.sessions,
     call: embedCall,
     messages: siteMessages,
+    feed: outsideFeed,
+    copyOf: (chat) => chatCopy(/** @type {any} */ (deps.sessions).transcript(chat, { work: true }).turns, (p) => runs.keepImages([p]).images[0]?.ref || null),
+    picture: (ref) => {
+      const type = runs.imageType(ref);
+      const bytes = type ? runs.imageBytes(ref) : null;
+      return type && bytes ? { type, bytes } : null;
+    },
     work: workNow,
     machine: () => (lease && safeCopies ? { number: lease.number, data: { ...safeCopies.state(), ...(opened && !memory.archive ? { state: "unread" } : {}) } } : null),
     begun: () => opened && !draining,
@@ -4941,6 +4958,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   });
   const embed = createEmbedListener({ door: embedDoor, requestMs, log });
   const doorsWork = () => {
+    void outsideFeed.apply(embedNow.settings.enabled && !embedNow.problem ? embedNow.settings.feed : null);
     if (!embedNow.settings.enabled) return workNow.stop();
     siteMessages.start();
     workNow.start();
@@ -5475,7 +5493,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           embedDoor.close();
           siteMessages.close();
           workNow.stop();
-          await Promise.race([Promise.all([lan.close(), artLan.close(), tailnet.close(), embed.close()]), new Promise((r) => setTimeout(r, 2000).unref())]);
+          await Promise.race([Promise.all([outsideFeed.close(), lan.close(), artLan.close(), tailnet.close(), embed.close()]), new Promise((r) => setTimeout(r, 2000).unref())]);
           // Last, what Filament began ending and that still ends is waited for (kill-tree.js `endsCarriedOut`): an agent's
           // terminals, ended as it exited; a kill begun before the stop; the terminal pane's shells; a command a stream's
           // close stopped. Nothing Filament started holds a folder as its stop returns (t-stop-all).

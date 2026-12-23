@@ -536,7 +536,7 @@ describe("the page names its tab and follows read-only (source contract: the pag
     const api = readFileSync("src/ui/harness/lib/api.js", "utf8");
     assert.match(api, /createApi\(\{ headers: \{ "x-filament-tab": TAB_ID \}, fetchImpl: \(url, init\) => pressFetch\(url, taking\(init\)\) \}\)/);
     assert.match(api, /"x-filament-sent-at": String\(Date\.now\(\)\), "x-filament-tab": TAB_ID, \.\.\.\(take \? \{ "x-filament-take": chainId \} : \{\}\)/, "the turn's request");
-    assert.match(api, /if \(\/\*\* @type \{any\} \*\/ \(e\)\?\.body\?\.readOnly === true\) onReadOnly\(\);/, "a refusal heard anywhere asks again");
+    assert.match(api, /const said = \/\*\* @type \{any\} \*\/ \(e\)\?\.body;\n    if \(said\?\.readOnly === true\) onReadOnly\(\);/, "a refusal heard anywhere asks again");
     assert.match(readFileSync("src/ui/harness/lib/bus.js", "utf8"), /new EventSource\(`\/api\/events\?tab=\$\{encodeURIComponent\(TAB_ID\)\}`\)/);
     assert.match(readFileSync("src/ui/lib/api.js", "utf8"), /\{ status: r\.status, body: j \}/, "the error carries its body");
   });

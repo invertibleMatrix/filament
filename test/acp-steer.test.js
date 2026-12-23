@@ -1304,7 +1304,7 @@ describe("the page steers a coding agent's turn as its run says (HarnessV3-ACP A
     // The hint names the same rows (the owner's of 11-09): a veto for an agent only where its run says it hears one (k2),
     // and held until it is up where its run is not known yet.
     assert.match(composer, /\? holds \|\| agentQueues \|\| unfollowed \? `\$\{key\} sends when it's done\$\{veto\} · the Stop button stops`\s+: steerable \? `\$\{key\} sends at its next step\$\{veto\} · the Stop button stops`\s+: agentTurn \? \(!runKnown \? `\$\{key\} sends at its next step, held until the agent is up · the Stop button stops` : `\$\{key\} sends at its next step\$\{veto\} · the Stop button stops`\)/, "no steer promised before its run says");
-    assert.match(composer, /const veto = on && \(!agentTurn \|\| agentVetoes\) && !unfollowed && keys\["composer-veto"\]/, "no veto for an agent whose run hears none");
+    assert.match(composer, /const veto = on && !visitor && \(!agentTurn \|\| agentVetoes\) && !unfollowed && keys\["composer-veto"\]/, "no veto for an agent whose run hears none");
     const menu = composer.slice(composer.indexOf("const openMenu = (more) => {"), composer.indexOf("modBtn.onclick = (e) => {"));
     assert.match(menu, /const takesNone = agentQueues \|\| unfollowed;/, "a turn that takes no message mid-turn: Send when it's done and Stop and send");
     assert.match(menu, /\.\.\.\(takesNone \? \[whenDone, stopAndSend\] : \[nextStep, agentInterrupts \? interrupt : stopAndSend, whenDone\]\),/);
