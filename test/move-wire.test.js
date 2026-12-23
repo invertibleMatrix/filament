@@ -182,10 +182,12 @@ test("a ticket opens its own copy alone, for a device with full access, over a w
   assert.equal((await raw(transfer, Buffer.from("not a frame"), bearer(t.ticket))).status, 400);
   // A copy's own calls are of its side; a source's is none of a landing's.
   assert.equal(readFrame((await raw(transfer, frameOf({ op: "unit", paths: [] }), bearer(t.ticket))).body)?.head.code, "BAD");
-  // Asked again, the new one stands and the old one does not; the other side of it is another's.
+  // Asked again there is another; the other side of it is another's.
   const newer = await opens({ transfer, role: "landing", from: { id: "", name: "Laptop" } });
+  // What is under way with the first goes on beside the newer one, till newer ones yet take its place.
+  for (const secret of [t.ticket, newer.ticket]) assert.equal((await raw(transfer, state, bearer(secret))).status, 200);
+  for (let i = 0; i < 3; i++) await opens({ transfer, role: "landing", from: { id: "", name: "Laptop" } });
   assert.equal((await raw(transfer, state, bearer(t.ticket))).status, 401);
-  assert.equal((await raw(transfer, state, bearer(newer.ticket))).status, 200);
   assert.equal((await opens({ transfer, role: "source" })).status, 409);
   assert.equal((await opens({ transfer: "no", role: "landing" })).status, 400);
   // This computer's own page opens none.

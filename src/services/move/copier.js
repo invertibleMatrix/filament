@@ -30,7 +30,7 @@ const say = (head, body = null) => void pipe.write(frameOf(head, body));
 /** @type {Record<string, (m: any, body: Uint8Array) => Promise<{ head: any, body?: Uint8Array | null }>>} */
 const does = {
   /** The side opened, or opened again with what the person chose since. */
-  async open({ role, file, what }) {
+  async open({ role, file, what, anew }) {
     await side?.stop();
     await side?.close();
     if (role === "source") {
@@ -39,7 +39,7 @@ const does = {
       side = { role, end: endOf(calls), stop, close: () => s.close() };
     } else {
       const l = createLanding({ file });
-      l.open(what.roots);
+      l.open(what.roots, anew);
       const { calls, stop } = landingCalls(l);
       side = { role, end: endOf(calls), stop, close: () => l.close() };
     }

@@ -158,8 +158,10 @@ test("a stop at any point leaves it whole or nothing, and the next start goes on
   const again = m.start();
   await again.arrivals.land(transfer, { folder, roots });
   assert.equal((await send(t, again.copiers, transfer, { project: from, "wt-1": wt, chat })).sentBytes, 0, "what is there goes by its hash alone, whoever asks");
-  // Stopped right after one rename, before it was written down.
+  // Stopped right after one rename, before it was written down that it was done.
   const arrival = /** @type {any} */ (again.arrivals.of(transfer));
+  arrival.roots[1].placing = true;
+  writeFileSync(join(again.copiers.folderOf(transfer), "arrival.json"), JSON.stringify(arrival));
   renameSync(arrival.roots[1].at, arrival.roots[1].final);
   const placed = await again.arrivals.place(transfer);
   assert.deepEqual(placed.roots.slice(0, 2).map((r) => r.folder), [folder, join(m.work, "Game-side")]);

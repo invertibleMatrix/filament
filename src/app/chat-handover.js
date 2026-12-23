@@ -1,0 +1,700 @@
+// @ts-check
+// A chat that goes on on another machine (Continue on another machine), where it goes from: its project's files are copied
+// there and stay here, and the chat goes, with every thread under it, its memories and all it keeps. One transfer from the
+// sheet to the end, by one id for every try, driven from here; the other machine answers its steps (chat-handover-there.js).
+//
+// While its chats work the files are copied (`copying`), then their work is waited for (`waiting`); at rest they are held
+// — read here, written nowhere (`handing`) —, what changed since is sent, and that machine proves it has them. Then, and
+// only then, they are given: one word on this machine's disk (services/chat-owner.js), for all of them at once. Up to it
+// anything that goes wrong, or the person's Cancel, leaves the chats here as they were; from it on they are never this
+// machine's again but by a move back, whatever that machine answers, and it is asked until it says it opened them
+// (`given`). No clock decides either. Every state is on the disk before it is acted on, and a start goes on from it.
+import { mkdirSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { shortHash } from "../core/hash.js";
+import { MOVE_WIRE, copyFailure, isTransfer, underOf } from "../core/move-wire.js";
+import { stateWords } from "../core/running-state.js";
+import { farEnd } from "../services/move/far-side.js";
+import { open as unseal, seal } from "../services/config/secrets.js";
+import { CHAT_ROOT } from "./chat-handover-there.js";
+import { chatFamily } from "./sessions/chat-family.js";
+
+/** The chats' package, in the transfer's own folder. */
+const PACKED = "package";
+/** How often the chats' work is looked at while it is waited for. */
+const REST_MS = 1000;
+/** How long the other machine may take to answer the sheet. */
+const LOOK_MS = 20_000;
+/** How long it is asked to let go of a move that was cancelled, before that waits for the next start. */
+const LET_GO_MS = 10 * 60_000;
+/** The waits before a machine that would not open the chats is asked again by itself, the last one over again. */
+const AGAIN_MS = [60_000, 5 * 60_000, 15 * 60_000];
+/** How often a move's progress is told, at most. */
+const TOLD_MS = 500;
+/** How long a sheet nobody pressed is kept. */
+const SHEET_MS = 3600_000;
+/** How soon a hold that could not be let go of, its file held by another program, is let go of again. */
+const FREE_MS = 5000;
+/** Who holds the chats' turns for the moment they are judged at rest in, and held. */
+const LOCK = Object.freeze({ window: "handover", client: "the move to another machine" });
+
+/**
+ * `look`: the sheet is being read; `asked`: it stands; `copying`, `waiting`, `handing`: under way; `giving`, `given`: the
+ * chats are the other machine's, which has not said it opened them; `done`; `failed`, `cancelled`: they stayed.
+ * @typedef {"look" | "asked" | "copying" | "waiting" | "handing" | "giving" | "given" | "done" | "failed" | "cancelled"} MoveState
+ * @typedef {import("../services/move/far-side.js").Way} Way
+ * @typedef {{ code: string, words: string, chat?: string }} Said
+ * @typedef {{ role: "here", transfer: string, state: MoveState, at: number, chat: string, to: { id: string, name: string }, ways: Way[], ticket: string, seal: string,
+ *   folder: string, take: string[], leave: string[], summary: boolean, n: number, ids: string[], going: Pick<Awaited<ReturnType<typeof import("../adapters/git/move-repo.js").goingWith>>, "roots" | "leave" | "works" | "needs" | "machine"> | null,
+ *   sheet: any, print: string, landed?: boolean, digest?: string, error?: { code: string, words: string, files?: any[], more?: number } | null }} Going
+ *   `ticket`, `seal`: sealed with this machine's key; `n`: the number of the last step the other machine was asked, each above the
+ *   one before it, from the time the first was: so it knows one come late, whatever became of this record since; `print`: what the person says yes to, in one word
+ * @typedef {{ t: Going, stop: AbortController | null, ended: Promise<void>, pressed: { print: string, answer: Promise<any> } | null, progress: any, link: { up: boolean, why: string } | null, waits: any[], words: string | null, toldAt: number, late: NodeJS.Timeout | null, asks: number }} Move
+ *   `stop`: ends what is under way for it, null where nothing is: one thing at a time; `pressed`: the person's yes, being weighed
+ */
+
+/** An answer's refusal, for the admin API: a status, words, and what the page weighs. @param {number} status @param {string} error @param {Record<string, any>} [extra] */
+const refusal = (status, error, extra = {}) => Object.assign(new Error(error), { status, extra });
+/** The states a move is under way in. */
+const UNDER_WAY = new Set(["copying", "waiting", "handing", "giving", "given"]);
+/** Those from which the chats are the other machine's. */
+const GIVEN = new Set(["giving", "given", "done"]);
+
+/**
+ * @param {{ copiers: import("../services/move/copiers.js").Copiers, records: ReturnType<typeof import("../services/move/records.js").createMoveRecords<Going>>,
+ *   packages: import("./sessions/chat-package.js").ChatPackages, owners: import("../services/chat-owner.js").ChatOwners,
+ *   archive: () => import("../services/memory/archive.js").Archive, git: Pick<typeof import("../adapters/git/move-repo.js"), "goingWith" | "stateOf" | "differs">,
+ *   sessions: { leavingOf: (chat: string) => Promise<any>, summaryToLeave: (chat: string, signal: AbortSignal) => Promise<{ made: boolean, words: string | null }>, forgetAgentsOf: (chat: string) => void },
+ *   settle: (chat: string) => Promise<void>,
+ *   sessionTurns: Pick<import("../services/session-turns.js").SessionTurns, "acquire" | "release">, work: () => import("../core/running-state.js").RunningState,
+ *   learning: (chat: string) => boolean, unapplied: (chat: string) => number, flowsOf: (chat: string) => readonly any[], modelAway: (name: string) => string,
+ *   machine: () => { id: string, name: string }, system: () => string, key: () => Buffer, notYet?: () => string, told?: (move: any) => void,
+ *   now?: () => number, restMs?: number, againMs?: readonly number[], log?: (level: string, line: string) => void }} o
+ *   `settle`: what the chat's coding agents spent that no turn showed, booked on its record while it is written here;
+ *   `work`: what Filament is at now (work-now.js); `learning`: whether memory reads the chat; `unapplied`: how many of its
+ *   sub-agents' changes wait to be applied; `notYet`: why the moves are not known, before `start`; `told`: a move that went on, as
+ *   the page shows it
+ */
+export function createChatHandover({ copiers, records, packages, owners, archive, git, sessions, settle, sessionTurns, work, learning, unapplied, flowsOf, modelAway, machine, system, key, notYet = () => "Filament is starting: ask again in a moment", told = () => {}, now = Date.now, restMs = REST_MS, againMs = AGAIN_MS, log = () => {} }) {
+  /** @type {Map<string, Move>} */
+  const moves = new Map();
+  /** Whether what the disk says of the moves is read: till then none is known to be over. */
+  let started = false;
+  let stopping = false;
+
+  // What is said of a move -------------------------------------------------------------------------------------------
+
+  /** A move as the page shows it. @param {Move} m */
+  const view = ({ t, progress, link, waits, words }) => ({
+    transfer: t.transfer, state: t.state, chat: t.chat, chats: t.ids, to: t.to, folder: t.sheet?.there?.folder ?? t.folder, at: t.at,
+    // Where the chats are, which no failure leaves open: here until they were given, there from then on.
+    given: GIVEN.has(t.state), print: t.print, sheet: t.sheet, progress, link, waits, words, error: t.error ?? null,
+  });
+  /** @param {Move} m @param {boolean} [atOnce] */
+  const tell = (m, atOnce = false) => {
+    if (!atOnce && now() - m.toldAt < TOLD_MS) return;
+    m.toldAt = now();
+    const { sheet: _, ...said } = view(m);
+    told(said);
+  };
+  /** @param {Going} t @returns {Move} */
+  const kept = (t) => {
+    /** @type {Move} */
+    const m = { t, stop: null, ended: Promise.resolve(), pressed: null, progress: null, link: null, waits: [], words: null, toldAt: 0, late: null, asks: 0 };
+    moves.set(t.transfer, m);
+    return m;
+  };
+  /** A move's next state: on the disk, then told. @param {Move} m @param {MoveState} state @param {Partial<Going>} [more] */
+  const set = (m, state, more = {}) => {
+    const next = { ...m.t, error: null, ...more, state };
+    records.write(next.transfer, next);
+    stand(m, next);
+  };
+  /** @param {Move} m @param {Going} next */
+  const stand = (m, next) => {
+    Object.assign(m.t, next);
+    if (next.state !== "waiting") m.waits = [];
+    tell(m, true);
+  };
+  /** How a move ended, said even where the disk takes no word of it: a start then goes on from what it took last. @param {Move} m @param {MoveState} state @param {Partial<Going>} [more] */
+  const end = (m, state, more = {}) => {
+    try {
+      set(m, state, more);
+    } catch (/** @type {any} */ e) {
+      log("error", `[move] how the move of ${m.t.chat} ended could not be kept (${e?.message || e})`);
+      stand(m, { ...m.t, error: null, ...more, state });
+    }
+  };
+  const ready = () => {
+    if (!started) throw refusal(503, notYet());
+  };
+  /** @param {string} transfer */
+  const moveOf = (transfer) => {
+    ready();
+    const m = moves.get(String(transfer));
+    if (!m) throw refusal(404, "no such move");
+    return m;
+  };
+  const nameOf = (/** @type {string} */ chat) => `“${String(archive().chainHead(chat)?.title || archive().chainHead(chat)?.preview || "an untitled chat").replace(/\s+/g, " ").trim()}”`;
+
+  // The two ends -----------------------------------------------------------------------------------------------------
+
+  /** One step asked of the other machine, until it is done with it; the same one however often it is asked. @param {Move} m @param {Record<string, any>} what @param {AbortSignal} signal @returns {Promise<any>} */
+  const ask = async (m, what, signal) => {
+    const { t } = m;
+    records.write(t.transfer, { ...t, n: t.n + 1 });
+    const head = { ...what, n: ++t.n };
+    const far = farEnd({ ways: t.ways, transfer: t.transfer, ticket: unseal(t.ticket, key()), signal, onLink: (up, why) => linked(m, up, why) });
+    for (;;) {
+      const { head: said } = await far(head);
+      if (!said.more) return said;
+    }
+  };
+  /** @param {Move} m @param {boolean} up @param {string} why */
+  const linked = (m, up, why) => {
+    m.link = up ? null : { up, why };
+    tell(m, true);
+  };
+  /** What a folder is on the wire, for the other machine to judge. @param {Going} t */
+  const rootsOf = (t) => (t.going?.roots || []).map(({ key: k, name, kind }) => ({ key: k, name, kind }));
+  /** What stayed behind by a word of the person's, or as none of the chats works in it. @param {Going} t */
+  const stayed = (t) => [...(t.going?.leave || []).map((l) => (typeof l === "string" ? l : l.path)), ...t.leave];
+  const packedIn = (/** @type {Going} */ t) => join(copiers.folderOf(t.transfer), PACKED);
+  const sealOf = (/** @type {Going} */ t) => Buffer.from(unseal(t.seal, key()), "base64");
+  /** The chats packed as they stand now: again, what changed alone is written. @param {Going} t @param {AbortSignal} signal */
+  const pack = (t, signal) => packages.pack(t.ids, { out: packedIn(t), seal: sealOf(t), signal });
+  /** This machine's end of the copy opened on what goes now. @param {Going} t */
+  const openCopy = async (t) => {
+    mkdirSync(packedIn(t), { recursive: true });
+    await copiers.open(t.transfer, {
+      role: "source",
+      what: {
+        roots: [...(t.going?.roots || []).map(({ key: k, path, whole }) => ({ key: k, path, ...(whole ? { whole } : {}) })), { key: CHAT_ROOT, path: packedIn(t), whole: true }],
+        take: t.take, leave: [...(t.going?.leave || []), ...t.leave], works: t.going?.works || [],
+      },
+    });
+  };
+  /** The files sent, until both machines hold the same or they keep changing. @param {Move} m @param {AbortSignal} signal */
+  const send = (m, signal) =>
+    copiers.run(m.t.transfer, { ways: m.t.ways, ticket: unseal(m.t.ticket, key()) }, {
+      signal,
+      onProgress: (p) => {
+        m.progress = p;
+        tell(m);
+      },
+      onLink: (up, why) => linked(m, up, why),
+    });
+
+  // The sheet ----------------------------------------------------------------------------------------------------------
+
+  /** Who goes and which folders with them, as it stands now, and what keeps them here. @param {string} chat */
+  const family = async (chat) => {
+    const f = chatFamily(archive(), chat, { flowsOf });
+    if (!f) throw refusal(404, "no such session");
+    const { roots, leave, works, needs, machine: git_, blockers, notes, stays } = await git.goingWith(f.folders);
+    const gone = f.ids.flatMap((id) => {
+      const away = owners.awayOf(id);
+      return away?.standing === "given" ? [{ code: "AWAY", chat: id, words: `${nameOf(id)} continues on ${away.to.name} now: move it on from there` }] : [];
+    });
+    return { ids: f.ids, going: { roots, leave, works, needs, machine: git_ }, stays, notes, blockers: /** @type {Said[]} */ ([...gone, ...f.blockers.map((b) => ({ code: b.code, words: b.text, chat: b.chat })), ...blockers]) };
+  };
+  /** What the person says yes to: where it goes, who and which folders go, and what they chose of it. @param {Going} t @param {{ ids: string[], going: Going["going"], folder: string }} f */
+  const printOf = (t, f) => shortHash(JSON.stringify([t.to.id, f.folder, f.ids, (f.going?.roots || []).map((r) => [r.key, r.path]), t.take, t.leave]), 16);
+  /** The chats' models, by their names there. @param {readonly string[]} ids */
+  const modelsOf = (ids) => [...new Set(ids.map((id) => archive().chainSettings(id)?.model?.name || archive().chainHead(id)?.model).filter((n) => typeof n === "string" && n).map((n) => modelAway(String(n))))];
+  /** What the other machine says of taking it. @param {Move} m @param {Awaited<ReturnType<typeof family>>} f @param {{ files: number, bytes: number }} size @param {AbortSignal} signal */
+  const weighed = async (m, f, { files, bytes }, signal) => {
+    const { t } = m;
+    try {
+      const there = await ask(m, { op: "look", folder: t.folder, roots: f.going.roots.map(({ key: k, name, kind }) => ({ key: k, name, kind })), files, bytes, needs: f.going.needs, models: modelsOf(f.ids), chats: f.ids }, AbortSignal.any([signal, AbortSignal.timeout(LOOK_MS)]));
+      if (there.wire !== MOVE_WIRE) throw copyFailure(`${t.to.name} runs another version of Filament: update the older of the two`, "UPDATE");
+      if (there.machine.id !== t.to.id) throw copyFailure(`another machine answers at ${t.to.name}'s address: ${there.machine.name}`, "ANOTHER");
+      return there;
+    } catch (/** @type {any} */ e) {
+      if (e?.name === "TimeoutError" && !signal.aborted) throw copyFailure(`${t.to.name} does not answer`, "AWAY");
+      throw e;
+    }
+  };
+
+  /** What the person is shown before they say yes. @param {Move} m @param {AbortSignal} signal */
+  async function looking(m, signal) {
+    const { t } = m;
+    const f = await family(t.chat);
+    Object.assign(t, { ids: f.ids, going: f.going });
+    if (!f.going.roots.length) return set(m, "asked", { print: "", sheet: { blockers: f.blockers, notes: f.notes } });
+    await openCopy(t);
+    const packed = await pack(t, signal);
+    for (let head; !(head = (await copiers.call(t.transfer, { op: "scan", pass: `sheet ${t.at}`, measure: true })).head).done; ) {
+      signal.throwIfAborted();
+      m.progress = { phase: "look", files: head.files, bytes: head.bytes };
+      tell(m);
+    }
+    const size = (await copiers.call(t.transfer, { op: "summary" })).head;
+    const there = await weighed(m, f, size, signal);
+    // What that system cannot hold is asked of the list once the system is known.
+    const { scanned: _, ...files } = (await copiers.call(t.transfer, { op: "summary", platform: there.platform })).head;
+    const no = (/** @type {readonly { path: string, why: string }[]} */ list, /** @type {number} */ more, /** @type {string} */ code, /** @type {string} */ words) => (list.length ? [{ code, words: `${list.length + more === 1 ? "one file" : `${list.length + more} files`} ${words}: ${list.slice(0, 3).map((x) => `${x.path} (${x.why})`).join(", ")}` }] : []);
+    const away = Object.keys(there.models).filter((n) => !there.models[n]);
+    const waiting = t.ids.filter((id) => unapplied(id) > 0);
+    m.progress = null;
+    set(m, "asked", {
+      print: printOf(t, { ids: f.ids, going: f.going, folder: there.folder }),
+      sheet: {
+        files, there, chats: packed.chats, counts: packed.counts, servers: packed.servers, standing: packed.stays,
+        worktrees: f.stays, leaving: await sessions.leavingOf(t.chat),
+        blockers: [...f.blockers, ...there.blockers, ...no(files.troubles, files.troublesMore, "UNREAD", "cannot be read here"), ...no(files.names, files.namesMore, "NAMES", `cannot stand on ${t.to.name}`)],
+        notes: [
+          ...f.notes, ...there.notes,
+          ...away.map((n) => ({ code: "MODEL", words: `${n} does not answer on ${t.to.name}: pick another model there` })),
+          ...waiting.map((id) => ({ code: "UNAPPLIED", chat: id, words: `changes ${nameOf(id)}'s sub-agents made wait to be applied: they stay here, where their copies are` })),
+          ...(packed.unread ? [{ code: "UNREAD", words: `${packed.unread} of the chats' messages cannot be read here either, and go as they are` }] : []),
+        ],
+      },
+    });
+  }
+
+  // On its way ---------------------------------------------------------------------------------------------------------
+
+  /** What each of the chats is at, or waits for the person with. @param {readonly string[]} ids @param {{ held?: boolean }} [o]  `held`: this move holds their turns */
+  const atWork = (ids, { held = false } = {}) => {
+    const { holds, waits } = work();
+    return ids.flatMap((chat) => {
+      const its = {
+        holds: [
+          ...holds.filter((h) => h.chat === chat && !(held && h.kind === "turn")),
+          ...(learning(chat) ? [{ kind: /** @type {const} */ ("job"), chat, since: null }] : []),
+          ...(archive().metaOf(chat, ["threadStart"])?.threadStart ? [{ kind: /** @type {const} */ ("start"), chat, since: null }] : []),
+        ],
+        waits: waits.filter((w) => w.chat === chat),
+      };
+      return its.holds.length || its.waits.length ? [{ chat, asks: !its.holds.length, words: `${nameOf(chat)}: ${stateWords(its)}` }] : [];
+    });
+  };
+  /** Waits until none of them is at anything, naming which are. @param {Move} m @param {AbortSignal} signal */
+  const rested = async (m, signal) => {
+    for (;;) {
+      signal.throwIfAborted();
+      const at = atWork(m.t.ids);
+      if (!at.length) return;
+      if (JSON.stringify(at) !== JSON.stringify(m.waits)) {
+        if (m.t.state !== "waiting") set(m, "waiting");
+        m.waits = at;
+        tell(m, true);
+      }
+      await sleep(restMs, undefined, { signal });
+    }
+  };
+  /**
+   * The chats held for that machine, at rest: from here they are read alone. False where one began something, or there
+   * is one more of them, to be waited for again. @param {Move} m
+   */
+  const hold = async (m) => {
+    const { t } = m;
+    const a = archive();
+    if (atWork(t.ids).length) return false;
+    /** @type {{ key: string, token: string }[]} */
+    const locks = [];
+    try {
+      for (const id of t.ids) {
+        const k = String(a.chainHead(id)?.key);
+        const got = sessionTurns.acquire(k, LOCK);
+        if (!got.ok) return false;
+        locks.push({ key: k, token: String(got.token) });
+      }
+      const f = await family(t.chat);
+      if (f.blockers.length) throw copyFailure(f.blockers[0].words, f.blockers[0].code);
+      const known = new Map((t.going?.roots || []).map((r) => [r.key, r.path]));
+      if (f.going.roots.some((r) => known.get(r.key) !== r.path)) throw copyFailure("the chats work in another folder than when you looked: look at it again", "CHANGED");
+      const same = f.ids.join() === t.ids.join();
+      Object.assign(t, { ids: f.ids, going: f.going });
+      if (!same) return false;
+      await Promise.all(t.ids.map(settle));
+      if (atWork(t.ids, { held: true }).length) return false;
+      set(m, "handing");
+      owners.hold({ transfer: t.transfer, chats: t.ids, to: t.to });
+      return true;
+    } finally {
+      for (const l of locks) sessionTurns.release(l.key, l.token);
+    }
+  };
+
+  /** All that is left sent, and proven there. @param {Move} m @param {AbortSignal} signal */
+  async function proven(m, signal) {
+    const { t } = m;
+    const from = machine();
+    for (let changed = ""; ; ) {
+      const packed = await pack(t, signal);
+      await openCopy(t);
+      const copied = await send(m, signal);
+      if (!copied.settled) throw copyFailure(`${copied.moving.length === 1 ? "a file keeps" : "files keep"} changing: close the program that writes ${copied.moving.length === 1 ? "it" : "them"}`, "MOVING", copied.moving.map((path) => ({ path, why: "changed as it was read" })));
+      set(m, t.state, { digest: packed.digest });
+      const ready = await ask(m, {
+        op: "ready", digest: packed.digest, seal: sealOf(t).toString("base64"), epoch: owners.get(t.transfer)?.epoch, stays: stayed(t), machine: t.going?.machine,
+        roots: (t.going?.roots || []).map((r) => ({ key: r.key, was: r.spelled })),
+        went: { at: now(), from: { name: from.name, system: system() }, to: { name: t.to.name, system: t.sheet?.there?.system || "" }, left: (t.sheet?.files?.stays || []).map((/** @type {any} */ s) => s.path.slice(s.path.indexOf("/") + 1)) },
+      }, signal);
+      if (ready.digest !== packed.digest) throw copyFailure(`${t.to.name} did not take the chat in as it was sent`, "DIFFERS");
+      const differ = await compared(t, ready.states, signal);
+      if (!differ) return signal.throwIfAborted();
+      // A program of the person's may have written here since it was read: once more, and what differs still is no such thing.
+      if (changed === differ) throw copyFailure(`git does not read the project on ${t.to.name} as it does here: ${differ}`, "GIT_DIFFERS");
+      changed = differ;
+      await landed(m, signal);
+    }
+  }
+  /** Whether git reads each working folder the same on both machines; "" where it does. @param {Going} t @param {Record<string, any>} states @param {AbortSignal} signal */
+  const compared = async (t, states, signal) => {
+    if (t.going?.needs.git && !Object.keys(states).length) return "it finds no repository there";
+    for (const [tree, there] of Object.entries(states)) {
+      const [k, ...rest] = tree.split("/");
+      const folder = join(String(t.going?.roots.find((r) => r.key === k)?.path), ...rest);
+      const differ = git.differs(await git.stateOf(folder, { without: underOf(tree, stayed(t)), signal }), there);
+      if (differ) return `${folder}: ${differ}`;
+    }
+    return "";
+  };
+  /**
+   * The decision, for all of them. Its intent is on the disk first: where the owner's record is lost after it, the chats
+   * are the other machine's all the same, never written on both. @param {Move} m
+   */
+  const give = (m) => {
+    // What was proven there is what is held here: nothing was written in them since.
+    if (owners.get(m.t.transfer)?.standing !== "held") throw copyFailure("the chats were not held for this move any more", "FREED");
+    set(m, "giving");
+    given(m.t);
+    set(m, "given");
+  };
+  /** @param {Going} t */
+  const given = (t) => {
+    owners.hold({ transfer: t.transfer, chats: t.ids, to: t.to });
+    owners.give(t.transfer);
+  };
+  /** The other machine asked to open what it was given, and what this one kept for the move let go of. @param {Move} m @param {AbortSignal} signal */
+  async function opened(m, signal) {
+    const { t } = m;
+    given(t);
+    if (t.state !== "given") set(m, "given");
+    const open = async () => {
+      if ((await ask(m, { op: "open", digest: t.digest }, signal)).open !== true) throw copyFailure(`${t.to.name} did not say that it opened the chat`, "BAD");
+    };
+    await open().catch(async (/** @type {any} */ e) => {
+      if (e?.code !== "GONE") throw e;
+      // What came there went before it was opened. The chats stand here as they were given: all of it goes once more.
+      log("warn", `[move] what ${t.to.name} was given is not there any more: it is sent again`);
+      await landed(m, signal);
+      await proven(m, signal);
+      await open();
+    });
+    log("info", `[move] ${t.ids.length === 1 ? "a chat" : `a chat and ${t.ids.length - 1} of its threads`} went on on ${t.to.name}`);
+    set(m, "done");
+    await finished(m);
+  }
+  /** @param {Move} m */
+  const finished = async ({ t }) => {
+    for (const id of t.ids)
+      try {
+        sessions.forgetAgentsOf(id);
+      } catch (/** @type {any} */ e) {
+        log("warn", `[move] ${id}'s coding agents' sessions here could not be let go of (${e?.message || e})`);
+      }
+    await cleared(t);
+  };
+  /** What is kept of a move that is over goes: where a program holds it, as Filament starts again. @param {Going} t @returns {Promise<boolean>} */
+  const cleared = (t) =>
+    copiers.drop(t.transfer).then(
+      () => true,
+      (/** @type {any} */ e) => (log("info", `[move] what was kept of a move that is over goes at the next start (${e?.message || e})`), false),
+    );
+  /** The folders there made ready to take the copy. @param {Move} m @param {AbortSignal} signal */
+  const landed = async (m, signal) => {
+    const { t } = m;
+    if (!t.landed) set(m, t.state, { landed: true }); // from here on there is something there to let go of
+    await ask(m, { op: "land", folder: t.sheet.there.folder, roots: rootsOf(t), files: t.sheet.files.files, bytes: t.sheet.files.bytes }, signal);
+  };
+
+  /** A move from wherever it stands to its end. @param {Move} m @param {AbortSignal} signal */
+  async function drive(m, signal) {
+    const { t } = m;
+    if (GIVEN.has(t.state) || owners.get(t.transfer)?.standing === "given") return opened(m, signal);
+    owners.free(t.transfer); // what a stop, or a failure, left held
+    set(m, "copying");
+    await landed(m, signal);
+    await pack(t, signal);
+    await openCopy(t);
+    await send(m, signal);
+    for (;;) {
+      await rested(m, signal);
+      if (t.summary) {
+        // Written once, by the one session only this machine has; at work meanwhile as any compaction is.
+        set(m, "waiting", { summary: false });
+        m.words = (await sessions.summaryToLeave(t.chat, signal)).words;
+      } else if (await hold(m)) break;
+      else await sleep(restMs, undefined, { signal });
+    }
+    await proven(m, signal);
+    give(m);
+    await opened(m, signal);
+  }
+
+  /** What is done for a move, one thing at a time; how it ends otherwise than well is said on it. @param {Move} m @param {(m: Move, signal: AbortSignal) => Promise<any>} what */
+  const under = (m, what) => {
+    if (stopping) return;
+    if (m.stop) throw new Error("a move is driven by one at a time");
+    if (m.late) clearTimeout(m.late);
+    const stop = new AbortController();
+    Object.assign(m, { stop, link: null, late: null });
+    m.ended = what(m, stop.signal)
+      .catch((/** @type {any} */ e) => {
+        if (e?.code !== "OPEN" || GIVEN.has(m.t.state) || stop.signal.aborted) throw e;
+        // It opened them for this very transfer: they were given, whatever became of this machine's word on it.
+        log("error", `[move] ${m.t.to.name} has the chat of a move this machine did not know it had given: it is that machine's`);
+        set(m, "giving");
+        return opened(m, stop.signal);
+      })
+      .then(() => void (m.asks = 0))
+      .catch((/** @type {any} */ e) => {
+        // Filament stops, and a start goes on from here; or the person said something else, which is done next.
+        if (stopping || stop.signal.aborted) return;
+        failed(m, e);
+      })
+      .finally(() => void (m.stop = null));
+  };
+  /**
+   * What is under way for a move stopped, and what another began as it stopped; then `next` in the same breath, so no two
+   * ever drive it. `may` is asked before anything is stopped, and again after: it throws where the move stands so that
+   * `next` is not to be done, and says false where it is done already. What was stopped for nothing goes on.
+   * @param {Move} m @param {() => boolean | void} may @param {() => void} next
+   */
+  const instead = async (m, may, next) => {
+    try {
+      for (;;) {
+        if (may() === false) return view(m);
+        if (!m.stop) break;
+        m.stop.abort(copyFailure("the move was stopped", "STOPPED"));
+        await m.ended;
+      }
+    } catch (e) {
+      if (!m.stop && !m.late && UNDER_WAY.has(m.t.state)) under(m, drive);
+      throw e;
+    }
+    if (m.late) clearTimeout(m.late);
+    m.late = null;
+    next();
+    return view(m);
+  };
+  /** That machine's ways and the ticket it takes, where there are new ones. @param {Move} m @param {Way[]} [ways] @param {string} [ticket] */
+  const reached = (m, ways, ticket) => {
+    if (ways?.length) m.t.ways = ways;
+    if (ticket) m.t.ticket = seal(ticket, key());
+  };
+  /** The chats of a move that ended before they were given are written here again. @param {Move} m */
+  const free = (m) => {
+    try {
+      owners.free(m.t.transfer);
+    } catch (/** @type {any} */ e) {
+      log("warn", `[move] the chats of a move that ended are held here a moment longer: a program holds their record (${e?.message || e})`);
+      setTimeout(() => !stopping && !UNDER_WAY.has(m.t.state) && free(m), FREE_MS).unref();
+    }
+  };
+  /** @param {Move} m @param {any} e */
+  const failed = (m, e) => {
+    const { t } = m;
+    const error = { code: String(e?.code || "FAILED"), words: String(e?.message || e), ...(e?.files?.length ? { files: e.files, more: e.more || 0 } : {}) };
+    m.progress = null;
+    // Given, they are that machine's: it is asked again, by itself and as the person says.
+    if (GIVEN.has(t.state) || owners.get(t.transfer)?.standing === "given") {
+      m.late = setTimeout(() => m.stop || under(m, opened), againMs[Math.min(m.asks++, againMs.length - 1)]);
+      m.late.unref?.();
+      end(m, "given", { error });
+      return log("warn", `[move] ${t.to.name} has not opened the chat it was given yet: ${error.words}`);
+    }
+    free(m);
+    end(m, "failed", { error });
+    log("warn", `[move] a chat stayed here, where it was: ${error.words}`);
+  };
+  /** What came there of a move that is cancelled taken away again, and what is kept of it here. @param {Move} m @param {AbortSignal} signal */
+  async function letGo(m, signal) {
+    const { t } = m;
+    try {
+      await ask(m, { op: "cancel" }, AbortSignal.any([signal, AbortSignal.timeout(t.landed ? LET_GO_MS : LOOK_MS)]));
+    } catch (/** @type {any} */ e) {
+      signal.throwIfAborted();
+      if (e?.code === "OPEN") throw e;
+      // It was never asked to make room for any of it; else what came there is said, for it is that machine's disk it fills.
+      if (t.landed) {
+        const words = `the move was cancelled, and what came to ${t.to.name} could not be taken away yet: it waits there beside ${t.sheet?.there?.folder || "the folder you chose"}`;
+        log("info", `[move] ${words} (${e?.message || e})`);
+        return end(m, "cancelled", { error: { code: String(e?.code || "AWAY"), words } });
+      }
+    }
+    if (await cleared(t)) moves.delete(t.transfer);
+  }
+  /** The move one of these chats is under way in. @param {readonly string[]} ids @param {string} but */
+  const withThem = (ids, but) => [...moves.values()].find((m) => m.t.transfer !== but && UNDER_WAY.has(m.t.state) && m.t.ids.some((id) => ids.includes(id)));
+  /** @param {Move} m @param {readonly string[]} ids */
+  const noOther = (m, ids) => {
+    const other = withThem(ids, m.t.transfer);
+    if (other) throw refusal(409, `${nameOf(other.t.chat)} is on its way to ${other.t.to.name} already`, { transfer: other.t.transfer });
+  };
+
+  /** The person's yes weighed against how it all stands now, then done. @param {Move} m @param {string} print @param {boolean} summary */
+  async function pressed(m, print, summary) {
+    const { t } = m;
+    const changed = () => refusal(409, "that is not what stands on this sheet now: look at it again", { changed: true });
+    if (UNDER_WAY.has(t.state) || t.state === "done") return view(m);
+    if (t.state !== "asked" || !print || print !== t.print) throw changed();
+    // Looked at anew or cancelled meanwhile, this yes was to a sheet that is no more.
+    const stands = () => t.state === "asked" && t.print === print && !m.stop;
+    const f = await family(t.chat);
+    if (!stands()) throw changed();
+    const there = await weighed(m, f, t.sheet.files, new AbortController().signal).catch((e) => {
+      throw stands() ? e : changed();
+    });
+    if (!stands()) throw changed();
+    if (printOf(t, { ...f, folder: there.folder }) !== print) {
+      set(m, "look", { at: now() });
+      under(m, looking);
+      throw refusal(409, "what would go changed since you looked: look at it again", { changed: true });
+    }
+    const no = [...f.blockers, ...there.blockers, ...t.sheet.blockers][0];
+    if (no) throw refusal(409, no.words, { code: no.code });
+    noOther(m, f.ids);
+    set(m, "copying", { summary: summary && !!t.sheet.leaving?.summary, at: now() });
+    under(m, drive);
+    return view(m);
+  }
+
+  return {
+    /** Every move that is not over, and those that ended since Filament started. */
+    all() {
+      ready();
+      return [...moves.values()].map(view);
+    },
+    /** @param {string} transfer */
+    get: (transfer) => view(moveOf(transfer)),
+
+    /**
+     * The sheet of a move, read anew: again as the person picks another folder or what goes. The ticket is one the person
+     * opened there for this transfer. Answers at once; what it finds is told, and read by `get`.
+     * @param {{ chat: string, transfer: string, to: { id: string, name: string }, ways: Way[], ticket: string, folder?: string, take?: string[], leave?: string[] }} o
+     */
+    async look({ chat, transfer, to, ways, ticket, folder = "", take = [], leave = [] }) {
+      const words = (/** @type {any} */ v) => Array.isArray(v) && v.every((x) => typeof x === "string");
+      ready();
+      if (!isTransfer(transfer) || !to?.id || !to?.name || !ticket || !Array.isArray(ways) || !ways.length || ways.some((w) => typeof w?.url !== "string") || !words(take) || !words(leave)) throw refusal(400, "chat, transfer, to, ways and ticket are required");
+      if (!archive().chainHead(String(chat))) throw refusal(404, "no such session");
+      for (const m of moves.values()) if (m.t.state === "asked" && m.t.transfer !== transfer && now() - m.t.at > SHEET_MS) await this.cancel(m.t.transfer);
+      const had = moves.get(transfer);
+      /** @type {Going} */
+      const t = {
+        role: "here", transfer, state: "look", at: now(), chat: String(chat), to: { id: String(to.id), name: String(to.name) }, ways: ways.map((w) => ({ url: w.url, fingerprint: w.fingerprint ?? null })),
+        ticket: seal(ticket, key()), seal: had?.t.seal ?? seal(randomBytes(32).toString("base64"), key()), folder: String(folder), take, leave, summary: false,
+        n: now(), ids: [String(chat)], going: null, sheet: null, print: "",
+      };
+      const m = had ?? kept(t);
+      const may = () => {
+        if (!["look", "asked", "failed"].includes(m.t.state) || moves.get(transfer) !== m) throw refusal(409, "this move is under way");
+        if (m.t.chat !== t.chat) throw refusal(409, "this transfer is another chat's");
+      };
+      return instead(m, may, () => {
+        set(m, "look", { ...t, n: m.t.n, ...(m.t.landed ? { landed: true } : {}) });
+        under(m, looking);
+      });
+    },
+
+    /**
+     * The person's yes to a sheet, by its `print`: refused, and read anew, where what they were shown is not how it
+     * stands. Said twice, it is one move. `summary`: whether the agent writes the one the sheet speaks of.
+     * @param {string} transfer @param {{ print: string, summary?: boolean }} o
+     */
+    go(transfer, { print, summary = true }) {
+      const m = moveOf(transfer);
+      if (m.pressed && m.pressed.print === print) return m.pressed.answer;
+      const answer = pressed(m, String(print || ""), summary).finally(() => void (m.pressed?.answer === answer && (m.pressed = null)));
+      m.pressed = { print, answer };
+      return answer;
+    },
+
+    /**
+     * Tried again from where it stands — after a failure, or once that machine can be reached — over the ways and with the
+     * ticket given, where there are new ones. @param {string} transfer @param {{ ways?: Way[], ticket?: string }} [o]
+     */
+    async again(transfer, { ways, ticket } = {}) {
+      const m = moveOf(transfer);
+      const may = () => {
+        if (!UNDER_WAY.has(m.t.state) && m.t.state !== "failed") throw refusal(409, "there is nothing of this move to try again");
+        if (!m.t.sheet?.there) throw refusal(409, "look at it again", { changed: true });
+        if (!GIVEN.has(m.t.state)) noOther(m, m.t.ids);
+      };
+      return instead(m, may, () => {
+        reached(m, ways, ticket);
+        m.asks = 0;
+        under(m, drive);
+      });
+    },
+
+    /**
+     * Taken back: the chats stay, and what came there goes. Never once they were given. Asked again where that machine
+     * would not hear of it, with a ticket it takes. @param {string} transfer @param {{ ways?: Way[], ticket?: string }} [o]
+     */
+    async cancel(transfer, { ways, ticket } = {}) {
+      const m = moveOf(transfer);
+      const may = () => {
+        if (GIVEN.has(m.t.state) || owners.get(transfer)?.standing === "given") throw refusal(409, `the chat is ${m.t.to.name}'s already: move it back from there`, { given: true });
+        return m.t.state !== "cancelled" || (!!ticket && !m.stop);
+      };
+      return instead(m, may, () => {
+        reached(m, ways, ticket);
+        m.progress = null;
+        free(m);
+        end(m, "cancelled");
+        under(m, letGo);
+      });
+    },
+
+    /** As Filament starts, its archive open: every move goes on from what the disk says of it. */
+    start() {
+      /** Those whose word cannot be read now: what is held for them stays so till it can. @type {Set<string>} */
+      const unread = new Set();
+      for (const transfer of records.transfers()) {
+        const t = records.read(transfer);
+        if (!t) {
+          if (records.has(transfer)) unread.add(transfer);
+          continue;
+        }
+        const m = kept(t);
+        if (t.state === "done") under(m, finished);
+        else if (UNDER_WAY.has(t.state) || owners.get(transfer)?.standing === "given") under(m, drive);
+        else {
+          free(m);
+          if (t.state !== "failed") under(m, letGo); // cancelled, or a sheet nobody answered
+        }
+      }
+      // Held for a move nothing is known of any more: a chat is given by this machine's word alone, and it gave none.
+      for (const o of owners.all())
+        if (o.standing === "held" && !moves.has(o.transfer) && !unread.has(o.transfer)) {
+          try {
+            owners.free(o.transfer);
+          } catch (/** @type {any} */ e) {
+            log("warn", `[move] chats held for a move nothing is kept of could not be let go of: they are as Filament starts again (${e?.message || e})`);
+            continue;
+          }
+          log("warn", `[move] ${o.chats.length === 1 ? "a chat was" : `${o.chats.length} chats were`} held for a move to ${o.other.name} that nothing is kept of: written here again`);
+        }
+      started = true;
+    },
+    /** What is under way stops where it is: the next start goes on from there. */
+    async stop() {
+      stopping = true;
+      for (const m of moves.values()) {
+        if (m.late) clearTimeout(m.late);
+        m.stop?.abort(copyFailure("Filament is stopping", "ENDED"));
+      }
+      await Promise.all([...moves.values()].map((m) => m.ended));
+    },
+  };
+}
+
+/** @typedef {ReturnType<typeof createChatHandover>} ChatHandover */

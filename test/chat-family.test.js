@@ -123,7 +123,7 @@ test("a lead goes with its threads and theirs, and they stand there as they stoo
 
 test("a thread goes with its lead, and one that runs on another machine keeps its family here, each in words", () => {
   /** @type {Record<string, any>} */
-  const metas = { lead: { cwd: "H:\\game" }, one: { cwd: "H:\\game\\src", remoteThread: { machine: { id: "x", name: "Studio Mac" }, chat: "c9" } }, two: { cwd: "h:/trees/two", threadTree: { main: "H:\\game", folder: "H:\\trees\\two" } } };
+  const metas = { lead: { native: true, cwd: "H:\\game" }, one: { native: true, cwd: "H:\\game\\src", remoteThread: { machine: { id: "x", name: "Studio Mac" }, chat: "c9" } }, two: { native: true, cwd: "h:/trees/two", threadTree: { main: "H:\\game", folder: "H:\\trees\\two" } } };
   const started = /** @type {Record<string, string[]>} */ ({ lead: ["two", "one"] });
   const archive = /** @type {any} */ ({
     chainHead: (/** @type {string} */ id) => (metas[id] ? { id, title: { lead: "ShaderBall", one: "Lighting" }[id] ?? null, preview: "Fix the\nleak", project_id: "p1" } : null),
@@ -138,6 +138,29 @@ test("a thread goes with its lead, and one that runs on another machine keeps it
   assert.deepEqual(family?.blockers, [{ code: "ELSEWHERE", chat: "one", text: "“Lighting” runs on Studio Mac: bring it back, or detach it, first." }]);
   assert.deepEqual(chatFamily(archive, "two")?.blockers, [{ code: "THREAD", chat: "lead", text: "“Fix the leak” is a thread of “ShaderBall” and goes with it: continue “ShaderBall” there, or detach this thread first." }]);
   assert.equal(chatFamily(archive, "none"), null);
+});
+
+test("a chat that is another program's, another machine's or a visitor's stays, and one its folder's copy would not be whole for, in words", () => {
+  /** @type {Record<string, any>} */
+  const meta = {};
+  const archive = /** @type {any} */ ({
+    chainHead: () => ({ id: "c1", title: "Lighting", client: "claude-code", project_id: "p1" }),
+    getProject: () => ({ id: "p1", cwd: "H:\\game", name: "game" }),
+    metaOf: () => meta,
+    threadsOf: () => ({ from: null, started: [] }),
+  });
+  const said = (/** @type {any} */ m) => {
+    for (const k of Object.keys(meta)) delete meta[k];
+    Object.assign(meta, { cwd: "H:\\game" }, m);
+    return chatFamily(archive, "c1")?.blockers.map((b) => [b.code, b.text]);
+  };
+  assert.deepEqual(said({ native: true }), []);
+  assert.deepEqual(said({}), [["CLIENT", "“Lighting” is a chat of Claude Code, which Filament only keeps a record of: fork it, and continue the fork there."]]);
+  assert.deepEqual(said({ native: true, agentDevice: "d1", agentFrom: "Studio Mac", copy: "k1" }), [["THEIRS", "“Lighting” was started from Studio Mac, which looks for it here."]]);
+  assert.deepEqual(said({ native: true, visitor: "v1" }), [["VISITOR", "“Lighting” is a visitor's chat on your website, which this machine answers."]]);
+  assert.deepEqual(said({ native: true, copy: "k1" }), [["COPY", "“Lighting” works in a copy another machine had made here, and brings its changes back from."]]);
+  assert.deepEqual(said({ native: true, worktreeSet: "s1" }), [["WORKTREES", "“Lighting” works in worktrees of several repositories at once, which cannot be continued on another machine yet."]]);
+  assert.deepEqual(said({ native: true, pendingProjectMove: { name: "Shaders" } }), [["MOVING", "“Lighting” waits to move to the project Shaders: let it, or cancel that, first."]]);
 });
 
 test("of the folders chats work in, those inside another go with it", () => {

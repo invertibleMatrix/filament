@@ -133,6 +133,8 @@ GET /api/memory/usage.csv
 GET /api/migrate/9router
 GET /api/model-routes
 GET /api/models
+GET /api/moves
+GET /api/moves/*
 GET /api/ops
 GET /api/plugins/connectors
 GET /api/plugins/connectors/setup
@@ -376,6 +378,10 @@ POST /api/memory/uninstall
 POST /api/migrate/9router
 POST /api/models/caps
 POST /api/models/ping
+POST /api/moves
+POST /api/moves/*/again
+POST /api/moves/*/cancel
+POST /api/moves/*/go
 POST /api/moves/tickets
 POST /api/owner/session
 POST /api/plugins/connectors/add

@@ -8487,16 +8487,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * The summary a chat takes along (`leavingOf`), written before it goes. One that fails, or that the person stops, never
    * keeps the chat here: it goes with the copy as it stands. `words`: who wrote it, or why none was written; null where
-   * the order has none.
-   * @param {string} chainId @returns {Promise<{ made: boolean, words: string | null }>}
+   * the order has none. `signal`: ends it, whatever it is at.
+   * @param {string} chainId @param {AbortSignal | null} [signal] @returns {Promise<{ made: boolean, words: string | null }>}
    */
-  async function summaryToLeave(chainId) {
+  async function summaryToLeave(chainId, signal = null) {
     /** @type {import("./switch-question.js").Handoff | null} */
     let summary = null;
     try {
       ({ summary } = await leavingOf(chainId));
-      if (!summary) return { made: false, words: null };
-      await compact(chainId, { way: "self", by: "last", sending: true });
+      if (!summary || signal?.aborted) return { made: false, words: null };
+      await compact(chainId, { way: "self", by: "last", sending: true, ends: signal });
       return { made: true, words: `${summary.by} wrote a summary of the chat for it to go on from` };
     } catch (/** @type {any} */ e) {
       const words = e?.extra?.stopped ? "the summary was stopped: the chat goes without it" : `no summary was written (${e?.message || e}): the chat goes without it`;
@@ -10153,11 +10153,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * pictures and files with it: the room a summary by the session that alone holds what a pointer left out may take is
    * weighed with it (`sealedRoom`).
    * `idle`: Filament's own, as the resting chat's cache nears its end (`idleRoomOf`), and said so on its row.
+   * `ends`: stops it as `stopCompaction` does, from before it is written.
    * @param {string} id
    * @param {{ method?: string | null, within?: any, way?: string | null, words?: string, onEvent?: ((ev: any) => void) | null, onceTurnEnds?: boolean, signal?: AbortSignal | null,
-   *   once?: { model?: string | null, writer?: string | null } | null, by?: "last" | null, sending?: boolean, message?: any, beforeSwitch?: number, transfer?: Transfer, idle?: boolean }} [o]
+   *   once?: { model?: string | null, writer?: string | null } | null, by?: "last" | null, sending?: boolean, message?: any, beforeSwitch?: number, transfer?: Transfer, idle?: boolean, ends?: AbortSignal | null }} [o]
    */
-  async function compact(id, { method = null, within = null, way = null, words = "", onEvent = null, onceTurnEnds = false, signal = null, once = null, by = null, sending = false, message = null, beforeSwitch = undefined, transfer = undefined, idle = false } = {}) {
+  async function compact(id, { method = null, within = null, way = null, words = "", onEvent = null, onceTurnEnds = false, signal = null, once = null, by = null, sending = false, message = null, beforeSwitch = undefined, transfer = undefined, idle = false, ends = null } = {}) {
     const chain = chainOf(id);
     if (!chain.meta?.native) throw clientSessionRefusal(chain, "its client owns the history and compacts it", { fork: false });
     // A team's own chat is kept to read: its record stays as it was, and no model is asked to fold it.
@@ -10241,7 +10242,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const selfWriter = room?.writer ? { ...room.writer, ...(budget != null ? { budget } : {}), ...(viewed.at(-1)?.meta?.switchPending ? { unanswered: true } : {}) } : null;
     // Compact and send: the person's message goes once the room is made, ahead of a wake (`roomFor`).
     const release = claimCompaction(chain, { sending });
-    const stopper = compactionStop(chain, within);
+    const stopper = compactionStop(chain, within, ends);
     const stop = stopper.signal;
     try {
       // A turn that took the session while the room was weighed goes on the history as it stands, with no claim to wait
@@ -10747,15 +10748,22 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * The stop of a compaction written on request, taken once the session's one write is claimed: the stop of the turn
    * it runs inside (`within`: a typed command's), else one of its own (`own`), which `stopCompaction` aborts until
-   * `done`. `stopped` says whether its own stop ended it.
-   * @param {any} chain @param {any} within
+   * `done`, and `ends` where its asker has one. `stopped` says whether its own stop ended it.
+   * @param {any} chain @param {any} within @param {AbortSignal | null} [ends]
    */
-  const compactionStop = (chain, within) => {
+  const compactionStop = (chain, within, ends = null) => {
     const host = within ? liveTurns.get(chain.id) : null;
     if (host && host.res === within) return { signal: /** @type {AbortSignal} */ (host.cancel.signal), own: false, stopped: () => false, done: () => {} };
     const mine = new AbortController();
     compactionStops.set(chain.id, mine);
-    return { signal: mine.signal, own: true, stopped: () => mine.signal.aborted, done: () => void (compactionStops.get(chain.id) === mine && compactionStops.delete(chain.id)) };
+    const end = () => mine.abort();
+    if (ends?.aborted) end();
+    ends?.addEventListener("abort", end, { once: true });
+    const done = () => {
+      ends?.removeEventListener("abort", end);
+      if (compactionStops.get(chain.id) === mine) compactionStops.delete(chain.id);
+    };
+    return { signal: mine.signal, own: true, stopped: () => mine.signal.aborted, done };
   };
   /** @param {CompactionJob} j */
   const compactionNow = (j) => {

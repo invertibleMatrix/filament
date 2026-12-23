@@ -11,12 +11,14 @@ import { MOVES_DIR } from "./copiers.js";
 
 /** How long a ticket is kept with nothing asked under it. */
 export const TICKET_DAYS = 30;
+/** How many of a transfer's secrets are taken: the newest ones. */
+const SECRETS = 4;
 const DAY_MS = 86_400_000;
 /** How often a ticket's use is written down. */
 const USED_MS = 3600_000;
 
 /**
- * @typedef {{ transfer: string, role: "landing" | "source", device: string, from: { id: string, name: string }, hash: string, at: number, usedAt: number }} Ticket
+ * @typedef {{ transfer: string, role: "landing" | "source", device: string, from: { id: string, name: string }, hashes: string[], at: number, usedAt: number }} Ticket
  *   `role`: this machine's side of the copy; `from`: the machine that drives it, as it named itself
  */
 
@@ -53,8 +55,8 @@ export function createTickets({ dataDir, devices, now = Date.now, log = () => {}
 
   return {
     /**
-     * A ticket for a transfer, its secret said once. Asked again by the same device, a new one takes its place; another
-     * device's is refused. @param {{ transfer: string, role: "landing" | "source", device: string, from: { id: string, name: string } }} o
+     * A ticket for a transfer, its secret said once. Asked again by the same device, the ones before are taken still:
+     * what is under way with one is not cut off by a page that opens another. Another device's is refused. @param {{ transfer: string, role: "landing" | "source", device: string, from: { id: string, name: string } }} o
      */
     mint({ transfer, role, device, from }) {
       if (!isTransfer(transfer)) throw copyFailure("a transfer's id is 32 hexadecimal digits", "BAD");
@@ -63,14 +65,14 @@ export function createTickets({ dataDir, devices, now = Date.now, log = () => {}
       const had = tickets.get(transfer);
       if (had && (had.device !== device || had.role !== role)) throw copyFailure("this transfer is another's", "TAKEN");
       const secret = `${TICKET_PREFIX}${randomBytes(32).toString("base64url")}`;
-      tickets.set(transfer, { transfer, role, device, from, hash: hashOf(secret), at: had?.at ?? now(), usedAt: now() });
+      tickets.set(transfer, { transfer, role, device, from, hashes: [...(had?.hashes ?? []), hashOf(secret)].slice(-SECRETS), at: had?.at ?? now(), usedAt: now() });
       save();
       return secret;
     },
     /** The ticket a secret opens for this transfer; null for any other. @param {string} secret @param {string} transfer @returns {Ticket | null} */
     open(secret, transfer) {
       const t = tickets.get(transfer);
-      if (!t || !secret.startsWith(TICKET_PREFIX) || !timingSafeEqual(Buffer.from(hashOf(secret)), Buffer.from(t.hash))) return null;
+      if (!t || !secret.startsWith(TICKET_PREFIX) || !t.hashes.some((h) => timingSafeEqual(Buffer.from(hashOf(secret)), Buffer.from(h)))) return null;
       if (!alive(t.device)) return sweep(), null;
       if (now() - t.usedAt > USED_MS) {
         t.usedAt = now();
@@ -78,10 +80,10 @@ export function createTickets({ dataDir, devices, now = Date.now, log = () => {}
       }
       return t;
     },
-    get: (/** @type {string} */ transfer) => tickets.get(transfer) ?? null,
-    drop(/** @type {string} */ transfer) {
-      if (tickets.delete(transfer)) save();
-    },
+    /** @param {string} transfer */
+    get: (transfer) => tickets.get(transfer) ?? null,
     stop: unhear,
   };
 }
+
+/** @typedef {ReturnType<typeof createTickets>} Tickets */

@@ -4,8 +4,25 @@
 // family itself keeps it here, in words for the person, each with the chat it is about.
 import { outermost, worksIn } from "../../core/chat-rows.js";
 import { threadFamily } from "../../core/threads.js";
+import { clientLabel } from "../../services/memory/brain.js";
 
-/** @typedef {{ code: "THREAD" | "ELSEWHERE", chat: string, text: string }} FamilyBlocker */
+/** @typedef {{ code: "THREAD" | "ELSEWHERE" | "CLIENT" | "THEIRS" | "VISITOR" | "COPY" | "WORKTREES" | "MOVING", chat: string, text: string }} FamilyBlocker */
+
+/**
+ * What a chat is that keeps it on this machine, beside what it is at: another program's, another machine's, or at work
+ * where no copy of its folders would be the whole of it. Null for a chat that can go.
+ * @param {any} meta @param {string | null | undefined} client @param {string} name @returns {Omit<FamilyBlocker, "chat"> | null}
+ */
+function kept(meta, client, name) {
+  if (meta.remoteThread) return { code: "ELSEWHERE", text: `${name} runs on ${String(meta.remoteThread.machine?.name || "another machine")}: bring it back, or detach it, first.` };
+  if (!meta.native) return { code: "CLIENT", text: `${name} is a chat of ${client ? clientLabel(client) : "another program"}, which Filament only keeps a record of: fork it, and continue the fork there.` };
+  if (typeof meta.agentDevice === "string") return { code: "THEIRS", text: `${name} was started from ${String(meta.agentFrom || "another machine")}, which looks for it here.` };
+  if (typeof meta.visitor === "string") return { code: "VISITOR", text: `${name} is a visitor's chat on your website, which this machine answers.` };
+  if (typeof meta.copy === "string") return { code: "COPY", text: `${name} works in a copy another machine had made here, and brings its changes back from.` };
+  if (meta.worktreeSet) return { code: "WORKTREES", text: `${name} works in worktrees of several repositories at once, which cannot be continued on another machine yet.` };
+  if (meta.pendingProjectMove) return { code: "MOVING", text: `${name} waits to move to ${meta.pendingProjectMove.name ? `the project ${meta.pendingProjectMove.name}` : "another project"}: let it, or cancel that, first.` };
+  return null;
+}
 
 /**
  * @param {Pick<import("../../services/memory/archive.js").Archive, "chainHead" | "getProject" | "metaOf" | "threadsOf">} archive
@@ -30,12 +47,11 @@ export function chatFamily(archive, id, { flowsOf = () => [] } = {}) {
   /** @type {string[]} */
   const at = [];
   for (const chat of ids) {
-    const meta = archive.metaOf(chat, ["cwd", "places", "tree", "threadTree", "flowBox", "remoteThread"]) || {};
-    if (meta.remoteThread) {
-      const on = String(meta.remoteThread.machine?.name || "another machine");
-      blockers.push({ code: "ELSEWHERE", chat, text: `${nameOf(chat)} runs on ${on}: bring it back, or detach it, first.` });
-    }
-    const project = String(archive.chainHead(chat)?.project_id ?? "");
+    const meta = archive.metaOf(chat, ["cwd", "places", "tree", "threadTree", "flowBox", "remoteThread", "native", "agentDevice", "agentFrom", "visitor", "copy", "worktreeSet", "pendingProjectMove"]) || {};
+    const head = archive.chainHead(chat);
+    const stays = kept(meta, head?.client, nameOf(chat));
+    if (stays) blockers.push({ ...stays, chat });
+    const project = String(head?.project_id ?? "");
     const p = projects.has(project) ? null : archive.getProject(project);
     if (p?.cwd) {
       projects.set(project, { id: project, cwd: String(p.cwd), name: String(p.name || "") });

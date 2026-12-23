@@ -8,10 +8,14 @@
 // connections come from FAR_ADDRESS, never 127.0.0.1, so each takes the other's calls as another machine's — a paired
 // device by its token, or nobody — and never as this computer's (guards.js `isLocalCaller`), which it trusts as you.
 import net from "node:net";
-import { existsSync, writeFileSync } from "node:fs";
+import { fork } from "node:child_process";
+import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { startApp } from "./app.js";
+import { scratchDir } from "./scratch.js";
+import { removeDirs } from "./wait.js";
 import { createMachines } from "../../src/services/machines/index.js";
 import { connectTo } from "../../src/services/machines/remotes.js";
 import { pinnedFetch } from "../../src/services/machines/pinned.js";
@@ -49,16 +53,24 @@ const farUsable = () =>
 /**
  * The network to a listener on loopback: each connection taken at a port of its own on 127.0.0.1 is handed on, byte for
  * byte, from FAR_ADDRESS — the TLS is the listener's own, end to end, so its certificate is the one a pin reads.
- * `connections`: how many it has taken so far.
- * @param {number} port  the listener's
+ * `connections`: how many it has taken so far; `cutAfter`: the network goes once that many bytes more have passed it,
+ * every connection with it, and is there again for the next one (`whole`: it is to go no more).
+ * @param {() => number} port  the listener's, as it is now
  */
 async function relayTo(port) {
   /** @type {Set<net.Socket>} */
   const held = new Set();
   let taken = 0;
+  let passed = 0, cut = Infinity;
+  const count = (/** @type {Buffer} */ b) => {
+    passed += b.length;
+    if (passed < cut) return;
+    cut = Infinity;
+    for (const s of held) s.destroy();
+  };
   const server = net.createServer((inbound) => {
     taken++;
-    const out = net.connect({ host: "127.0.0.1", port, localAddress: FAR_ADDRESS });
+    const out = net.connect({ host: "127.0.0.1", port: port(), localAddress: FAR_ADDRESS });
     for (const s of [inbound, out]) held.add(s);
     const end = () => {
       for (const s of [inbound, out]) {
@@ -66,13 +78,16 @@ async function relayTo(port) {
         held.delete(s);
       }
     };
-    for (const s of [inbound, out]) s.once("error", end).once("close", end);
+    for (const s of [inbound, out]) s.once("error", end).once("close", end).on("data", count);
     inbound.pipe(out).pipe(inbound);
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
   return {
     port: /** @type {net.AddressInfo} */ (server.address()).port,
     connections: () => taken,
+    passed: () => passed,
+    cutAfter: (/** @type {number} */ bytes) => void (cut = passed + bytes),
+    whole: () => cut === Infinity,
     close: () =>
       new Promise((r) => {
         server.close(() => r(undefined));
@@ -121,7 +136,8 @@ async function startMachine({ name = "A machine", configure = () => {}, override
     const lan = app.started.lan;
     if (!lan?.listening || !lan.fingerprint) throw new Error(`${name}: its network listener is not on (${lan?.error || "server.lan is off"})`);
     const machine = await (await fetch(`${app.url}/.well-known/filament`)).json();
-    const r = await relayTo(lan.listening.port);
+    const { port } = lan.listening;
+    const r = await relayTo(() => port);
     relay = r;
     const stop = app.stop;
     return Object.assign(app, {
@@ -141,12 +157,87 @@ async function startMachine({ name = "A machine", configure = () => {}, override
   }
 }
 
+const CHILD = fileURLToPath(new URL("./machine-child.js", import.meta.url));
+const KILL_POINTS = new URL("./kill-points.js", import.meta.url).href;
+/**
+ * A Filament as a machine of its own in a process of its own (machine-child.js), its data folder kept from one start to
+ * the next, always at the same address on the network between machines: for a test that kills it. `die`: where it ends,
+ * as `points` names what it passed since it was last told (kill-points.js); `dead` settles as it is.
+ * @param {{ name: string, upstream: string, overrides?: Record<string, unknown> }} o  `upstream`: where `m-*` answers
+ */
+export async function machineProcess({ name, upstream, overrides = {} }) {
+  if (!(await farUsable())) throw new Error(NO_FAR);
+  const dataDir = scratchDir("machine-");
+  const [points, end] = ["points.txt", "die.txt"].map((f) => join(dataDir, f));
+  const machine = { id: randomUUID(), name };
+  writeFileSync(join(dataDir, "machine.json"), JSON.stringify({ version: 1, ...machine }));
+  /** @type {{ child: import("node:child_process").ChildProcess, dead: Promise<void>, url: string, headers: any, port: number, fingerprint: string } | null} */
+  let now = null;
+  const running = () => {
+    if (!now) throw new Error(`${name} does not run`);
+    return now;
+  };
+  const relay = await relayTo(() => now?.port ?? 1);
+  const log = join(dataDir, "said.txt");
+  /** What it says next. @param {import("node:child_process").ChildProcess} child @returns {Promise<any>} */
+  const heard = (child) =>
+    new Promise((done, no) => {
+      const ended = (/** @type {number | null} */ code) => no(new Error(`${name} ended (${code}): ${readFileSync(log, "utf8").slice(-2000)}`));
+      child.once("exit", ended);
+      child.once("message", (said) => {
+        child.off("exit", ended);
+        done(said);
+      });
+    });
+  const m = {
+    dataDir,
+    machine,
+    far: `https://127.0.0.1:${relay.port}`,
+    relay,
+    get lan() {
+      return { port: running().port, fingerprint: running().fingerprint };
+    },
+    /** @param {string} path @param {{ method?: string, body?: unknown }} [o] */
+    api: (path, { method = "GET", body } = {}) => fetch(running().url + path, { method, headers: running().headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
+    runs: () => !!now,
+    async start() {
+      m.die();
+      const out = openSync(log, "a");
+      const child = fork(CHILD, { execArgv: ["--import", KILL_POINTS], stdio: ["ignore", out, out, "ipc"], env: { ...process.env, FILAMENT_TEST_MACHINE: JSON.stringify({ dataDir, name, upstream, overrides }) } });
+      closeSync(out);
+      const dead = new Promise((r) => child.once("exit", () => r((now = null))));
+      now = { child, dead: /** @type {Promise<any>} */ (dead), ...(await heard(child)) };
+    },
+    /** It ends at a point, or as it goes on past none of that name; "" for none. @param {string} [at] */
+    die(at = "") {
+      writeFileSync(end, at);
+      writeFileSync(points, "");
+    },
+    dead: () => now?.dead ?? Promise.resolve(),
+    /** What it passed since. @returns {string[]} */
+    points: () => readFileSync(points, "utf8").split("\n").filter(Boolean),
+    async kill() {
+      const was = now;
+      was?.child.kill("SIGKILL");
+      await was?.dead;
+    },
+    async stop() {
+      await m.kill();
+      await relay.close();
+      await removeDirs(dataDir);
+    },
+  };
+  await m.start();
+  return m;
+}
+/** @typedef {Awaited<ReturnType<typeof machineProcess>>} MachineProcess */
+
 /**
  * `from` pairs with `to`: a code started on `to` by its own computer, its link — `to`'s address on the network, the code
  * and its certificate's fingerprint, as Settings › Remote access shows it — claimed by `from` over https pinned to it,
  * and the device token kept in `from`'s remotes.json, sealed. `name`: the device's, else `from`'s machine name. `from`
  * may be any Filament: only its data folder is read.
- * @param {{ dataDir: string, machine?: { name: string } }} from @param {Machine} to
+ * @param {{ dataDir: string, machine?: { name: string } }} from @param {Pick<Machine, "api" | "machine" | "lan" | "far">} to
  * @param {{ scope?: "full" | "view", name?: string }} [o]
  */
 export async function pairMachines(from, to, { scope = "full", name = from.machine?.name || "This computer" } = {}) {
@@ -229,4 +320,53 @@ export async function keptForAgents(from, { there: thereOptions = {}, name } = {
     await there.stop();
     throw e;
   }
+}
+
+/**
+ * The person's own part of a chat's move from `here` to `there` (Continue on another machine): a ticket for one
+ * transfer opened there as the paired device, and the calls of `here`'s own page.
+ * @param {{ here: Pick<Machine, "api" | "machine">, there: Pick<Machine, "machine" | "far"> } & Pick<Awaited<ReturnType<typeof pairMachines>>, "remote" | "ask">} two
+ * @param {string} transfer  its id
+ */
+export function moveOver({ here, there, remote, ask }, transfer) {
+  /** @param {string} method @param {string} path @param {any} [body] */
+  const call = async (method, path, body) => {
+    const r = await here.api(path, { method, ...(body === undefined ? {} : { body }) });
+    return { status: r.status, body: await r.json() };
+  };
+  /** @param {string} path @param {any} [body] */
+  const ok = async (path, body = {}) => {
+    const r = await call("POST", path, body);
+    if (r.status !== 200) throw new Error(`${path}: HTTP ${r.status} ${JSON.stringify(r.body)}`);
+    return r.body;
+  };
+  const get = async () => (await call("GET", `/api/moves/${transfer}`)).body;
+  return {
+    transfer,
+    call,
+    get,
+    /** A ticket there, as the person's app opens it. */
+    async ticket() {
+      const r = await ask("/api/moves/tickets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ transfer, role: "landing", from: here.machine }) });
+      const said = /** @type {any} */ (await r.json());
+      if (r.status !== 200) throw new Error(`no ticket: HTTP ${r.status} ${JSON.stringify(said)}`);
+      return String(said.ticket);
+    },
+    /** The sheet read until it stands. @param {string} chat @param {Record<string, any>} [o] @returns {Promise<any>} */
+    async look(chat, o = {}) {
+      await ok("/api/moves", { chat, transfer, to: there.machine, ways: [{ url: there.far, fingerprint: remote.fingerprint }], ticket: await this.ticket(), ...o });
+      return this.until((m) => m.state === "asked" || m.state === "failed", "the sheet");
+    },
+    go: (/** @type {string} */ print, /** @type {any} */ o = {}) => ok(`/api/moves/${transfer}/go`, { print, ...o }),
+    again: (/** @type {any} */ o = {}) => ok(`/api/moves/${transfer}/again`, o),
+    cancel: () => ok(`/api/moves/${transfer}/cancel`),
+    /** The move as it stands once `is` holds of it. @param {(m: any) => unknown} is @param {string} what @param {number} [ms] @returns {Promise<any>} */
+    async until(is, what, ms = 60_000) {
+      for (const end = Date.now() + ms; ; await new Promise((r) => setTimeout(r, 50))) {
+        const m = await get();
+        if (is(m)) return m;
+        if (Date.now() > end) throw new Error(`${what} did not come: ${JSON.stringify({ ...m, sheet: undefined })}`);
+      }
+    },
+  };
 }

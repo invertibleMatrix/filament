@@ -4,7 +4,7 @@
 // database of the transfer's own, never by an answer the other side may not have heard: a copy ended at any point goes
 // on from it, on either side. Everything goes in the folders it was opened with, which stand beside the real ones until
 // the whole is right (services/move/place.js); nothing outside them is touched.
-import { mkdirSync, symlinkSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { uptime } from "node:os";
 import { join } from "node:path";
@@ -106,12 +106,23 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
   return {
     /**
      * The folders it all goes in, by the root's key, in the order they are sent: a later one may lend from one before.
-     * @param {Record<string, LandingRoot>} given
+     * Each is made as it is asked for (`anew`): gone on with later, one that is not there took its place already. What was
+     * known of one that is not there, or comes no more, is forgotten: whoever opens it took that folder away.
+     * @param {Record<string, LandingRoot>} given @param {boolean} [anew]
      */
-    open(given) {
+    open(given, anew = true) {
+      const known = fact.get("roots") ?? {};
       roots = given;
+      const forget = (/** @type {string} */ k) => {
+        for (const table of ["entries", "blocks", "gone"]) db.prepare(`DELETE FROM ${table} WHERE path>? AND path<?`).run(...span(k));
+      };
+      for (const k of Object.keys(known)) if (!roots[k]) forget(k);
+      for (const [k, r] of anew ? Object.entries(roots) : []) {
+        if (existsSync(longPath(r.at))) continue;
+        forget(k);
+        mkdirSync(longPath(r.at), { recursive: true });
+      }
       fact.set("roots", roots);
-      for (const r of Object.values(roots)) mkdirSync(longPath(r.at), { recursive: true });
     },
     /**
      * How it stands: the pass it is in, whether this machine takes links to files, and `more` while it reads again what

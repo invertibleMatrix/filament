@@ -55,8 +55,14 @@ import { createOwner } from "./services/owner.js";
 import { copiesRootOf, createCopies } from "./services/copies.js";
 import { createVisits, embedSettings, visitorOf } from "./services/embed.js";
 import { createTransfers } from "./services/transfers.js";
+import { createHandoverThere } from "./app/chat-handover-there.js";
+import { createChatHandover } from "./app/chat-handover.js";
+import { createArrivals } from "./app/project-arrival.js";
+import { differs, gitThere, goingWith, putRight, stateOf } from "./adapters/git/move-repo.js";
 import { awayWhy, createChatOwners } from "./services/chat-owner.js";
+import { loadKey } from "./services/config/secrets.js";
 import { createMoves } from "./services/move/index.js";
+import { createMoveRecords } from "./services/move/records.js";
 import { bundleKept, captureCopy, checkoutCopy, dropKept, importBundle, keepCapture, mirrorHas, mirrorHaves } from "./adapters/git/send.js";
 import { createMachines } from "./services/machines/index.js";
 import { createLanListener, lanNames } from "./services/lan-tls.js";
@@ -260,7 +266,7 @@ import { createFlowStore } from "./services/flow-store.js";
 import { createSavedFlows } from "./services/saved-flows.js";
 import { FILAMENT } from "./core/relay-words.js";
 import { createWorktreeCopies } from "./app/sessions/copies.js";
-import { captureEnvironment, cachedCapture, clockOf, cliCommand } from "./app/agent/environment.js";
+import { captureEnvironment, cachedCapture, clockOf, cliCommand, systemOf } from "./app/agent/environment.js";
 import { initTokenCalib, disposeTokenCalib } from "./services/token-calib.js";
 import { teamsSpendOf, usageOf } from "./services/spend.js";
 import { readBody, checkInboundAuth, loopbackTrusted, readsEverySession } from "./http/guards.js";
@@ -426,7 +432,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Which chats are another machine's, or on their way there (Continue on another machine): asked at every door that writes in one.
   const chatOwners = createChatOwners({ dir: join(dataDir, "chat-owners"), log, onChange: (chainIds) => chatsMoved(chainIds) });
   // Projects copied to another paired machine and from it, each copy in a process of its own (services/move).
-  const moves = createMoves({ dataDir, devices, git: gitElsewhere, busy: () => sessions.running().length > 0, log });
+  /** What another machine asks of a copy it drives here beside the copy's own calls (app/chat-handover-there.js). @type {Record<string, import("./services/move/index.js").Step>} */
+  const moveSteps = {};
+  const moves = createMoves({ dataDir, devices, git: gitElsewhere, steps: moveSteps, busy: () => sessions.running().length > 0, log });
   if (process.env.FILAMENT_COPIES_DIR && remoteCopies.root !== resolve(process.env.FILAMENT_COPIES_DIR.trim()))
     log("warn", `[copies] FILAMENT_COPIES_DIR names a drive's root or a home folder, which a Clear would empty: copies are kept in ${remoteCopies.root}`);
   // The machines it is paired with as a device, where its agents send work (services/machines, the remote-agents plan).
@@ -438,14 +446,16 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // what it changed brought back (app/remote-work.js), over this Filament's agents' device there. Its whole repository
   // goes and comes back, so that is judged as a chat's folder is; and a bring back writes in the repository's turn,
   // beside no sub-agent's Apply.
+  /** Why no chat of this machine may work in a folder, in words; "" where one may. @param {string} folder */
+  const mayWorkIn = (folder) => {
+    const v = folderVerdict(config.get(), folder, { person: true });
+    return v.ok ? "" : v.why === "outside" ? outsideRootsWords(folder) : `${folder} is no folder a chat may work in here`;
+  };
   const remoteWork = createRemoteWork({
     dataDir,
     remote: createRemoteAgents({ machines, sourceSet: (root, id) => memory.archive ? worktreeSets().remoteSource(root, id) : Promise.resolve(null) }),
     sets: () => memory.archive ? worktreeSets() : null,
-    may: (repo) => {
-      const v = folderVerdict(config.get(), repo, { person: true });
-      return v.ok ? "" : v.why === "outside" ? outsideRootsWords(repo) : `${repo} is no folder a chat may work in here`;
-    },
+    may: mayWorkIn,
     inRepo: (repo, fn) => subagents.inRepoAhead(repo, fn),
     clock: () => memory?.archive?.roundsNow() ?? Date.now(),
     wrote: (o) =>
@@ -4637,6 +4647,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     remoteCopies,
     transfers,
     moves,
+    chatHandover: () => chatHandover,
     remoteWork,
     selfUpdate,
     updatePort: supervisor === "desktop" ? /** @type {any} */ (process).parentPort : null,
@@ -5036,6 +5047,57 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     wakesAgain: wakesWaiting,
     events,
   });
+  // A chat that goes on on another machine: from here (`chatHandover`), and to here (`handoverThere`), whose steps the
+  // machine it comes from asks for under its ticket.
+  const systemName = () => systemOf().name;
+  const handoverThere = createHandoverThere({
+    copiers: moves.copiers,
+    tickets: moves.tickets,
+    records: createMoveRecords({ dataDir, role: "there", log }),
+    arrivals: createArrivals({
+      copiers: moves.copiers,
+      projects: () => projectFolders(),
+      may: mayWorkIn,
+      closed: () => [dataDir, remoteCopies.root],
+    }),
+    packages: chatPackages,
+    owners: chatOwners,
+    archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),
+    git: { gitThere, putRight, stateOf },
+    machine: () => machine.get(),
+    version: VERSION,
+    system: systemName,
+    resolves: (name) => !!placeOfName(config.get(), parseAgentModel(name)?.model || name)?.up,
+    opened: (chats) => {
+      for (const chainId of chats) events.publish("turns", { type: "chat-came", chainId });
+    },
+    log,
+    ...overrides.handoverThere,
+  });
+  Object.assign(moveSteps, handoverThere.steps);
+  const chatHandover = createChatHandover({
+    copiers: moves.copiers,
+    records: createMoveRecords({ dataDir, role: "here", log }),
+    packages: chatPackages,
+    owners: chatOwners,
+    archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),
+    git: { goingWith, stateOf, differs },
+    sessions,
+    settle: (chainId) => bridge.chatGoing(chainId),
+    sessionTurns,
+    work: () => workNow.look(),
+    learning: (chainId) => memory.learner?.running.has(chainId) === true,
+    unapplied: (chainId) => subagents.list(chainId, { head: true }).reduce((n, s) => n + (Number(s.work?.pending) || 0), 0),
+    flowsOf: (chainId) => flowStore?.list(chainId) ?? [],
+    modelAway: (name) => modelAway(config.get(), name),
+    machine: () => machine.get(),
+    system: systemName,
+    key: () => loadKey(dataDir),
+    notYet: () => (opened && !memory.archive ? `No chat can move: ${memory.archiveWhy()}` : "Filament is starting: ask again in a moment"),
+    told: (move) => events.publish("turns", { type: "chat-move", chainId: move.chat, move }),
+    log,
+    ...overrides.handover,
+  });
   const embedDoor = createEmbedDoor({
     settings: () => embedNow.settings,
     visits,
@@ -5136,6 +5198,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       void remoteCopies.sweep();
       copiesSweep = setInterval(() => void remoteCopies.sweep(), 3600_000);
       copiesSweep.unref?.();
+    }
+    // The chats that were on their way to another machine, or from one, go on from where the last stop left them: those
+    // held here meanwhile are said free or given before anything of the start's own is woken.
+    if (!draining && memory.archive) {
+      chatHandover.start();
+      void handoverThere.start();
     }
     if (!draining) {
       // The turns the last stop cut off go on, now that a turn can be sent (HarnessV3-TaskGraph-v2 TG2-D83). The ones that
@@ -5279,6 +5347,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     moves,
     // The chats' packages, and which chats are another machine's, for the same reason: a test moves a chat as that does.
     chatPackages,
+    chatHandover,
+    moveSteps,
     chatOwners,
     // The providers' health, for the same reason: a test teaches a model a ceiling as a 429 does, the only cap a call
     // holds to.
@@ -5508,6 +5578,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           await Promise.race([saved, new Promise((r) => setTimeout(r, 3000).unref())]);
           // A worktree's copy ends where it is, its record saying Filament stopped (HarnessV4_Four_Plan FOC-70).
           await Promise.race([copies.stopAll(), new Promise((r) => setTimeout(r, 3000).unref())]);
+          // A chat's move stops where it is, before memory and its copy's process do: the next start goes on from there.
+          await Promise.race([Promise.all([chatHandover.stop(), handoverThere.stop()]), new Promise((r) => setTimeout(r, 3000).unref())]);
           disposeSpills();
           // Flush whatever calibration was learned this run (debounced otherwise) — this instance's file only.
           disposeTokenCalib(calibFile);

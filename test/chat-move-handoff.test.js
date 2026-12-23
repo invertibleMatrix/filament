@@ -156,6 +156,22 @@ describe("a coding agent's chat on another machine", () => {
     assert.deepEqual([summaries("pc3"), summaries("mac3"), prompts().length], [0, 0, 1]);
   });
 
+  test("a move that is stopped stops its summary, whatever it is at", async () => {
+    // The agent would write it only once the gate is there: it never is.
+    await begin("pc9", { env: { FAKE_ACP_SUMMARY_GATE: join(folder("pc9"), "never") } });
+    const id = await chat(long("delta"), "What leaks? ~holds 61000");
+    const was = archive().getCompactions(id).length;
+    const begun = () => shim.app.sessions.compactionsNow().some((/** @type {any} */ c) => c.chainId === id);
+    for (const by of [null, () => true, begun]) {
+      const stop = new AbortController();
+      const made = shim.app.sessions.summaryToLeave(id, stop.signal);
+      if (by) await until(by, "the summary at that point");
+      stop.abort();
+      assert.equal((await made).made, false);
+    }
+    assert.equal(archive().getCompactions(id).length, was);
+  });
+
   test("a summary that fails never keeps the chat here", async () => {
     await begin("pc4", { env: { FAKE_ACP_SUMMARY_FAIL: "1" } });
     const id = await chat(long("gamma"), "What leaks? ~holds 61000");

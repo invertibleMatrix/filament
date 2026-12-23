@@ -745,6 +745,12 @@ export const PRESS_TABLE = [
   // move.js: a ticket for one copy between machines. A paired device's alone, which the row asks itself; from this
   // computer it is refused either way.
   ["POST /moves/tickets", ALWAYS],
+  ["GET /moves", READS],
+  ["GET /moves/:transfer", READS],
+  ["POST /moves", ALWAYS],
+  ["POST /moves/:transfer/go", ALWAYS],
+  ["POST /moves/:transfer/again", ALWAYS],
+  ["POST /moves/:transfer/cancel", NARROWS],
   // coach.js
   ["GET /coach", READS],
   ["POST /coach/seen", SETTING],

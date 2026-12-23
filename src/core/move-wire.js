@@ -154,3 +154,6 @@ export function linkStays(path, target) {
   }
   return true;
 }
+
+/** Of some paths as the wire names them, those in a folder of it, from that folder. @param {string} folder @param {readonly string[]} paths */
+export const underOf = (folder, paths) => paths.filter((p) => p.startsWith(`${folder}/`)).map((p) => p.slice(folder.length + 1));

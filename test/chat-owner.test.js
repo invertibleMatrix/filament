@@ -78,7 +78,15 @@ describe("whose a chat is", () => {
     const b = a.again();
     assert.equal(b.owners.awayOf("lead")?.standing, "held");
     assert.match(b.said.join("\n"), new RegExp(`${id(2)}\\.json.*cannot be read`));
-    assert.deepEqual(readdirSync(a.dir).filter((f) => f.endsWith(".json")).length, 2, "nothing of it is thrown away");
+    assert.ok(readdirSync(a.dir).includes(`${id(2)}.json`), "nothing of it is thrown away");
+    // A word that was whole once has its like, whichever of the two is lost.
+    a.owners.give(id(1));
+    for (const file of [`${id(1)}.json`, `${id(1)}.like.json`]) {
+      const whole = readFileSync(join(a.dir, file));
+      writeFileSync(join(a.dir, file), "");
+      assert.equal(a.again().owners.awayOf("lead")?.standing, "given", file);
+      writeFileSync(join(a.dir, file), whole);
+    }
   });
 });
 

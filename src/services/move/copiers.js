@@ -3,7 +3,7 @@
 // once nothing asked it for a while, started again as it was by the next call — after an end of its own, or
 // Filament's, too: what a copy is opened with is kept beside its journal, in `<dataDir>/moves/<transfer>/`.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { constants, setPriority, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,8 +68,8 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
     return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
   };
 
-  /** @param {string} transfer @param {Opened} opened @returns {Lane} */
-  const start = (transfer, opened) => {
+  /** @param {string} transfer @param {Opened} opened @param {boolean} [anew]  asked for now, not gone on with @returns {Lane} */
+  const start = (transfer, opened, anew = false) => {
     const child = spawn(runtime.execPath, ["--no-warnings", CHILD], {
       cwd: folderOf(transfer),
       env: envOf(),
@@ -114,14 +114,14 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
     pipe.on("data", (chunk) => read(/** @type {Buffer} */ (chunk)));
     pipe.on("error", () => {});
     lanes.set(transfer, lane);
-    lane.ready = Promise.race([up, lane.gone]).then(() => tellOpen(lane, transfer, opened));
+    lane.ready = Promise.race([up, lane.gone]).then(() => tellOpen(lane, transfer, opened, anew));
     lane.ready.catch(() => {});
     return lane;
   };
-  /** @param {Lane} lane @param {string} transfer @param {Opened} opened */
-  const tellOpen = async (lane, transfer, opened) => {
+  /** @param {Lane} lane @param {string} transfer @param {Opened} opened @param {boolean} anew */
+  const tellOpen = async (lane, transfer, opened, anew) => {
     const what = opened.role === "source" ? { ...opened.what, git: (await git?.()) ?? null } : opened.what;
-    await send(lane, { op: "open", file: join(folderOf(transfer), JOURNAL), role: opened.role, what });
+    await send(lane, { op: "open", file: join(folderOf(transfer), JOURNAL), role: opened.role, what, anew });
   };
   /** The process let go once nothing asked it for a while. @param {string} transfer @param {Lane} lane */
   const rest = (transfer, lane) => {
@@ -168,6 +168,8 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
   return {
     openedOf,
     folderOf,
+    /** Every transfer with a folder here, whichever side of it this machine is. @returns {string[]} */
+    transfers: () => (existsSync(root) ? readdirSync(root).filter(isTransfer) : []),
     /** A transfer's copy opened, or opened again with what was chosen since: kept, so a later start has it. @param {string} transfer @param {Opened} opened */
     async open(transfer, opened) {
       const dir = folderOf(transfer);
@@ -175,10 +177,11 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
       const file = join(dir, OPENED);
       writeFileSync(`${file}.tmp`, JSON.stringify(opened), { flush: true });
       replaceFileSync(`${file}.tmp`, file);
+      if (stopped) throw copyFailure("Filament is stopping", "ENDED");
       const lane = lanes.get(transfer);
-      if (!lane) return void (await laneOf(transfer));
+      if (!lane) return start(transfer, opened, true).ready;
       await lane.ready.catch(() => {});
-      await tellOpen(lane, transfer, opened);
+      await tellOpen(lane, transfer, opened, true);
     },
     /** One call of the side it holds (sides.js). @param {string} transfer @param {any} head @param {Uint8Array | null} [body] */
     call: async (transfer, head, body = null) => send(await laneOf(transfer), { op: "call", head }, body),

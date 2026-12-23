@@ -79,15 +79,26 @@ function wholeBody(req, length) {
   });
 }
 
+/** A row of a chat's move: its answer, or its refusal in words with what the page weighs. @param {(r: any) => Promise<any>} what */
+const moving = (what) =>
+  guard(async (r) => {
+    try {
+      return sendJson(r.res, 200, await what(r));
+    } catch (/** @type {any} */ e) {
+      if (!Number.isInteger(e?.status)) throw e;
+      return sendJson(r.res, e.status, { ...e.extra, error: e.message });
+    }
+  });
+
 /**
- * @param {any} a  the admin context: `moves` (services/move/index.js), `machine`
+ * @param {any} a  the admin context: `moves` (services/move/index.js), `chatHandover` (app/chat-handover.js), `machine`
  * @returns {import("../router.js").RouteRow[]}
  */
 export function moveRoutes(a) {
   return [
     // `{ transfer, role, from: { id, name } }`: a ticket for one transfer, for a device with full access → `{ ticket,
     // wire, machine, platform }`. `role`: this machine's side, `landing` where the files come here, `source` where they
-    // go from here. Asked again for the same transfer, a new ticket takes the old one's place.
+    // go from here. Asked again for the same transfer, another ticket for it.
     [
       "POST",
       "/moves/tickets",
@@ -106,5 +117,16 @@ export function moveRoutes(a) {
         }
       }),
     ],
+    // A chat that goes on on another machine, from this one (app/chat-handover.js): every move, each as the page shows it.
+    ["GET", "/moves", moving(async () => ({ moves: a.chatHandover().all() }))],
+    // `{ chat, transfer, to: { id, name }, ways, ticket, folder?, take?, leave? }`: the sheet read, or read anew.
+    ["POST", "/moves", moving(async (r) => a.chatHandover().look((await r.json()) || {}))],
+    ["GET", "/moves/:transfer", moving(async (r) => a.chatHandover().get(r.params.transfer))],
+    // `{ print, summary? }`: the yes to the sheet that has that print.
+    ["POST", "/moves/:transfer/go", moving(async (r) => a.chatHandover().go(r.params.transfer, (await r.json()) || {}))],
+    // `{ ways?, ticket? }`: tried again from where it stands.
+    ["POST", "/moves/:transfer/again", moving(async (r) => a.chatHandover().again(r.params.transfer, (await r.json()) || {}))],
+    // `{ ways?, ticket? }`: taken back, or what came there taken away by a new ticket.
+    ["POST", "/moves/:transfer/cancel", moving(async (r) => a.chatHandover().cancel(r.params.transfer, (await r.json()) || {}))],
   ];
 }

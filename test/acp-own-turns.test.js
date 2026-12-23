@@ -1328,6 +1328,18 @@ describe("a coding agent's own turns (HarnessV3-ACP AC3-9)", () => {
     assert.ok(logged.some((l) => l.includes(id) && /is booked on the chat as it goes/.test(l)), logged.slice(-5).join("\n"));
   });
 
+  test("a cycle Claude ran by itself that no turn showed is booked on its chat's spend before the chat goes on on another machine, its session kept", async () => {
+    const id = await session();
+    await keptAsItEnded(id);
+    /** @returns {any} */
+    const spendOf = () => /** @type {any} */ (shim.app).memory.archive.getChain(id).meta.spend || {};
+    const was = spendOf();
+    await bridge().chatGoing(id);
+    assert.equal(spendOf().inputTokens - was.inputTokens, 901, "booked by the time it is answered");
+    assert.equal(bridge().convs.unshown.has(id), false, "nothing left behind");
+    assert.ok(convOf(id), "the chat may stay after all");
+  });
+
   // (fails before: yes — the bridge heard nothing of a chat deleted: its conversation stayed, and what it kept of the
   // cycle with it, an entry nobody would book, nothing said)
   test("a cycle Claude ran by itself that no turn showed goes with its chat as the chat is deleted: the log names what it was, and nothing is left behind", async () => {

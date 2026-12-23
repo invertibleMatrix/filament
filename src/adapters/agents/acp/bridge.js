@@ -4050,12 +4050,13 @@ export class AcpBridge extends TurnBridge {
    * deleted, which leaves none — else let go of with a line in the log naming it, once the map is written without it.
    * Nothing of it is left behind.
    * @param {string} chain @param {string} why  how the chat went @param {{ book?: boolean }} [o]
+   * @returns {Promise<void>}
    */
-  #settleLeft(chain, why, { book = true } = {}) {
+  async #settleLeft(chain, why, { book = true } = {}) {
     const took = this.#takeUnshown(chain);
     if (!took) return;
     const u = took.spent;
-    void took.written.then(() => {
+    return took.written.then(() => {
       let booked = false;
       try {
         booked = book && !!this.onSpentLeft?.({ chain, facts: u, why });
@@ -4074,7 +4075,15 @@ export class AcpBridge extends TurnBridge {
    */
   chatGone(chain) {
     for (const [key, c] of [...this.convs]) if (c.chain === chain) this.forgetConversation(key);
-    this.#settleLeft(chain, "its chat was deleted", { book: false });
+    void this.#settleLeft(chain, "its chat was deleted", { book: false });
+  }
+  /**
+   * A harness chat about to go on on another machine: what it kept of its sessions' spend between turns is booked on its
+   * record, which goes with it. Its sessions stay as they are, for the chat that stays after all.
+   * @param {string} chain
+   */
+  chatGoing(chain) {
+    return this.#settleLeft(chain, "it goes on on another machine");
   }
   /** Let go of what a session held between turns: its waiting requests get no turn. → how many pieces. @param {string} sessionId */
   #dropHeld(sessionId) {
@@ -8613,7 +8622,7 @@ export class AcpBridge extends TurnBridge {
     }
     // A harness chat let go of past its keep limit takes what it kept with it: no turn of it will come here to book it.
     for (const chain of new Set(dropped.map((c) => c.chain).filter(Boolean)))
-      if (![...this.convs.values()].some((c) => c.chain === chain)) this.#settleLeft(chain, "its chat went unused past its keep limit");
+      if (![...this.convs.values()].some((c) => c.chain === chain)) void this.#settleLeft(chain, "its chat went unused past its keep limit");
     for (const c of dropped) this.#op(...idleDropOp(c, now));
     for (const c of resting) if (c.procKey) this.#rest(c);
     // An agent process stops once it has gone 90 minutes unasked and none of its chats has work queued or running, or

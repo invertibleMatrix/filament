@@ -4,13 +4,14 @@
 // that machine's, and stays so here until a move brings it back. No clock ever ends either.
 //
 // The word is one small file per transfer, beside the archive and never in it, so neither a power cut nor an archive put
-// back from a backup makes a chat that was given away writable here again. One file names every chat that goes — a lead
-// and all its threads —, so all of them are given or none is. It is flushed before anything acts on it. A chat's newest
+// back from a backup makes a chat that was given away writable here again; and a second one like it, for a file that
+// cannot be read any more. One names every chat that goes — a lead and all its threads —, so all of them are given or
+// none is. It is flushed before anything acts on it. A chat's newest
 // transfer says how it stands: each handover counts one higher (`epoch`), on both machines.
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeFileSync } from "../files/remove-tree.js";
-import { replaceFileSync } from "../files/replace-file.js";
+import { replaceFileSync, whileHeldSync } from "../files/replace-file.js";
 
 /** How a transfer stands on this machine: on its way out, gone, or come in. @typedef {"held" | "given" | "here"} Standing */
 /**
@@ -20,7 +21,7 @@ import { replaceFileSync } from "../files/replace-file.js";
 /** Why a chat is not written here. @typedef {{ standing: "held" | "given", transfer: string, to: { id: string, name: string }, at: number }} Away */
 
 const TRANSFER = /^[0-9a-f]{32}$/;
-const FILE = /^([0-9a-f]{32})\.json$/;
+const FILE = /^([0-9a-f]{32})(\.like)?\.json$/;
 
 /** What a write to a chat that is not this machine's is told, and how a client reads it: `held` ends, `given` does not. @param {Away} away */
 export const awayRefusal = ({ standing, to, transfer }) => ({
@@ -69,23 +70,26 @@ export function createChatOwners({ dir, now = Date.now, log = () => {}, onChange
   } catch (/** @type {any} */ e) {
     if (e?.code !== "ENOENT") throw e;
   }
-  for (const name of names) {
-    const transfer = FILE.exec(name)?.[1];
-    if (!transfer) continue;
-    try {
-      transfers.set(transfer, read(JSON.parse(readFileSync(join(dir, name), "utf8")), transfer));
-    } catch (/** @type {any} */ e) {
-      log("error", `chat-owner: ${join(dir, name)}, which says where chats that moved are written, cannot be read (${e?.message || e})`);
+  /** A transfer's word, and the one like it. @param {string} transfer */
+  const filesOf = (transfer) => [join(dir, `${transfer}.json`), join(dir, `${transfer}.like.json`)];
+  for (const transfer of new Set(names.flatMap((name) => FILE.exec(name)?.[1] ?? [])))
+    for (const file of filesOf(transfer).filter((f) => existsSync(f))) {
+      try {
+        transfers.set(transfer, read(JSON.parse(whileHeldSync(() => readFileSync(file, "utf8"))), transfer));
+        break;
+      } catch (/** @type {any} */ e) {
+        log("error", `chat-owner: ${file}, which says where chats that moved are written, cannot be read (${e?.message || e})`);
+      }
     }
-  }
   index();
 
   /** @param {Owned} o */
   const keep = (o) => {
     mkdirSync(dir, { recursive: true });
-    const at = join(dir, `${o.transfer}.json`);
-    writeFileSync(`${at}.new`, `${JSON.stringify(o)}\n`, { flush: true });
-    replaceFileSync(`${at}.new`, at);
+    for (const at of filesOf(o.transfer)) {
+      writeFileSync(`${at}.new`, `${JSON.stringify(o)}\n`, { flush: true });
+      replaceFileSync(`${at}.new`, at);
+    }
     transfers.set(o.transfer, o);
     index();
     onChange(o.chats);
@@ -131,7 +135,7 @@ export function createChatOwners({ dir, now = Date.now, log = () => {}, onChange
       const o = transfers.get(transfer);
       if (!o) return true;
       if (o.standing !== "held") return false;
-      removeFileSync(join(dir, `${transfer}.json`));
+      for (const file of filesOf(transfer)) if (existsSync(file)) removeFileSync(file);
       transfers.delete(transfer);
       index();
       onChange(o.chats);
