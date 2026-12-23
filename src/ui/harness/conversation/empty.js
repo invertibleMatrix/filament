@@ -629,24 +629,27 @@ export function createEmptyState(cb) {
     board.paint(d);
     showBoard();
   };
-  /** The greeting now: the hour's, the evening's praise only on a day the developer worked (LD-D4). */
+  /** The greeting now: the pack's, else the hour's, the evening's praise only on a day the developer worked (LD-D4). */
   const greeting = () => {
     const now = new Date();
-    return greetingAt(now.getHours(), workedToday(state.sessions, now));
+    return state.pack?.composer?.greeting || greetingAt(now.getHours(), workedToday(state.sessions, now));
   };
   /** The greeting re-evaluates itself at the next hour boundary. */
   let timer = 0;
+  const sayGreeting = () => {
+    const text = greeting();
+    if (greetText.textContent === text) return;
+    greetText.textContent = text;
+    measure.textContent = text;
+    fit();
+  };
   const schedule = () => {
     clearTimeout(timer);
-    measure.textContent = greeting();
-    greetText.textContent = measure.textContent;
-    fit();
+    sayGreeting();
     timer = window.setTimeout(() => { paint(); schedule(); }, msUntilNextGreetingBoundary());
   };
   const paint = () => {
-    const text = greeting();
-    greetText.textContent = text;
-    measure.textContent = text;
+    sayGreeting();
     paintChip();
     if (!viewOnly()) worksIn.refresh();
     fit();
@@ -667,6 +670,7 @@ export function createEmptyState(cb) {
       if (!viewOnly() && worksIn.moved(msg)) worksIn.refresh();
     },
     draftChanged: () => {
+      sayGreeting();
       ask(150);
       if (!viewOnly()) worksIn.draftChanged();
       paintKept();

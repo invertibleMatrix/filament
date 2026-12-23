@@ -1985,6 +1985,7 @@ describe("the agent loop", () => {
     assert.equal(t.meta.failed.cause, "The model call to brain-model at m failed: messages: a bad block (HTTP 400). 1 finished round is kept.");
     assert.deepEqual([t.meta.failed.failure.what, t.meta.failed.failure.status], ["The model call", 400]);
     assert.equal(rec.agent.failure.what, "The model call", "the record carries the failure's fields");
+    assert.equal(rec.cost, 0, "its calls are billed on their own records");
     const run = (await (await shim.api(`/api/runs/${encodeURIComponent(rec.id)}`)).json()).run;
     assert.equal(run.summary?.failure?.what, "The model call", "and so does the run's end");
   });

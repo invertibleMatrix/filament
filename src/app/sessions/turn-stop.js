@@ -11,23 +11,25 @@
  * @typedef {{ memory?: { markLastStop?: (chainId: string, by: string) => unknown } | null,
  *   sessions?: { holdGoal?: (chainId: string, kind: "stopped") => unknown, idleStop?: (chainId: string) => unknown } | null,
  *   comeBack?: (chainId: string) => unknown, wakes?: { stop?: (chainId: string) => unknown } | null,
- *   waitsMoved?: (chainId: string) => unknown }} AfterStopParts
+ *   waitsMoved?: (chainId: string) => unknown, endAgents?: (chainId: string, from: string) => unknown }} AfterStopParts
  */
 
 /**
  * What follows every deliberate stop of a chat's turn, whoever's act: the person's, the agent's that drives its flow, or
  * Filament's own (FO-D50). Filament starts no turn of its own there until a newer one begins, and a driving goal halts
  * until `/goal go`. The come-back its agent set, Filament's check-in on its running commands and its try again at a
- * woken turn that failed are dropped, and what it waits on of its threads is said again. `from`: whose stop it was, as
- * its steer says it (`stopRuns`).
+ * woken turn that failed are dropped, its sub-agents at work end with it where the chat says so (`endAgents`,
+ * `subagents.stopWithTurn`), and what it waits on of its threads is said again. `from`: whose stop it was, as its steer
+ * says it (`stopRuns`).
  * @param {string} chainId @param {string} from @param {AfterStopParts} parts
  */
-export function afterStop(chainId, from, { memory, sessions, comeBack, wakes, waitsMoved }) {
+export function afterStop(chainId, from, { memory, sessions, comeBack, wakes, endAgents, waitsMoved }) {
   memory?.markLastStop?.(chainId, from);
   sessions?.holdGoal?.(chainId, "stopped");
   comeBack?.(chainId);
   sessions?.idleStop?.(chainId);
   wakes?.stop?.(chainId);
+  endAgents?.(chainId, from);
   waitsMoved?.(chainId);
 }
 

@@ -3749,7 +3749,8 @@ export function createAgentLoopTurn(deps) {
      */
     function failWith(message, recStatus, tokens = null, failure = null) {
       const status = 502;
-      const patch = { status: recStatus, httpStatus: status, error: message, ...(tokens ? { tokens } : {}) };
+      // Its calls are billed on their own records, as a finished turn's are.
+      const patch = { status: recStatus, httpStatus: status, error: message, ...(tokens ? { tokens, cost: 0 } : {}) };
       const parts = failure?.head ? { head: failure.head, more: failure.more || "" } : null;
       if (!res.writableEnded) {
         if (reply.headersSent) reply.endWithError(message, null, parts);

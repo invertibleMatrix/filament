@@ -23,22 +23,23 @@ export const COMPOSER_PARTS = Object.freeze(["commands", "permissions", "limits"
 
 /**
  * What a pack says of the message box, as the page reads it: `hides`, each part its `shows` leaves out, so one a later
- * Filament adds is not shown unasked; `words`, what an empty box says in a new chat, "" for Filament's own.
- * @typedef {{ hides: string[], words: string }} PackComposer
+ * Filament adds is not shown unasked; `words`, what an empty box says in a new chat, and `greeting`, what stands over it
+ * there, each "" for Filament's own.
+ * @typedef {{ hides: string[], words: string, greeting: string }} PackComposer
  */
-/** @param {{ shows?: readonly string[], words?: string }} v @returns {PackComposer} */
-export const composerOf = (v) => ({ hides: v.shows ? COMPOSER_PARTS.filter((p) => !v.shows?.includes(p)) : [], words: v.words?.trim() ?? "" });
+/** @param {{ shows?: readonly string[], words?: string, greeting?: string }} v @returns {PackComposer} */
+export const composerOf = (v) => ({ hides: v.shows ? COMPOSER_PARTS.filter((p) => !v.shows?.includes(p)) : [], words: v.words?.trim() ?? "", greeting: v.greeting?.trim() ?? "" });
 
 /** What is wrong with a pack's `composer`, in words. @param {unknown} v @returns {string[]} */
 export function composerProblems(v) {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return ["composer is an object: { \"shows\": [parts], \"words\": \"…\" }"];
-  const { shows, words, ...more } = /** @type {Record<string, any>} */ (v);
+  if (!v || typeof v !== "object" || Array.isArray(v)) return ["composer is an object: { \"shows\": [parts], \"words\": \"…\", \"greeting\": \"…\" }"];
+  const { shows, words, greeting, ...more } = /** @type {Record<string, any>} */ (v);
   const strange = Array.isArray(shows) ? shows.filter((p) => !COMPOSER_PARTS.includes(p)) : [];
   return [
-    ...Object.keys(more).map((k) => `composer has no \`${k}\`: it takes shows and words`),
+    ...Object.keys(more).map((k) => `composer has no \`${k}\`: it takes shows, words and greeting`),
     ...(shows !== undefined && !Array.isArray(shows) ? ["composer's shows is a list of parts"] : []),
     ...strange.map((p) => `composer shows ${JSON.stringify(p)}, which is no part of the message box: ${COMPOSER_PARTS.join(", ")}`),
-    ...(words !== undefined && (typeof words !== "string" || words.length > 120 || /[\r\n]/.test(words)) ? ["composer's words are one line, up to 120 characters"] : []),
+    ...Object.entries({ words, greeting }).filter(([, v]) => v !== undefined && (typeof v !== "string" || v.length > 120 || /[\r\n]/.test(v))).map(([k]) => `composer's ${k} ${k === "words" ? "are" : "is"} one line, up to 120 characters`),
   ];
 }
 

@@ -3348,11 +3348,16 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     log,
     againMs: wakeAgainMs,
   });
+  /** A chat's sub-agents at work stopped with its turn, where `subagents.stopWithTurn` is on. @param {string} chainId @param {string} from */
+  const endAgents = (chainId, from) => {
+    if (effectiveOf(chainId)?.subagents?.stopWithTurn !== true) return;
+    for (const s of subagents.list(chainId)) if (s.status === "running") subagents.stop(s.id, { from });
+  };
   /**
    * What follows every deliberate stop of a chat's turn, at each of its doors (sessions/turn-stop.js), `from` whose it was.
    * @param {string} chainId @param {string} [from]
    */
-  const afterChatStop = (chainId, from = "harness") => afterStop(chainId, from, { memory, sessions, comeBack: cancelComeBack, wakes: { stop: (id) => (waker.letGo(id), goalWaker.letGo(id)) }, waitsMoved });
+  const afterChatStop = (chainId, from = "harness") => afterStop(chainId, from, { memory, sessions, comeBack: cancelComeBack, wakes: { stop: (id) => (waker.letGo(id), goalWaker.letGo(id)) }, endAgents, waitsMoved });
   /**
    * How a coding agent's plan stops a chat's model now (core/agent-limits.js `planStop`), with the agent and the words
    * of what is spent: the model its agent is sent, by the one rule of the plan's windows — its own group's time where

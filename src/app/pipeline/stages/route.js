@@ -140,6 +140,7 @@ export async function route(ctx, { config, usage, health, liveAborts, agentAccou
     ["agentOf", "x-filament-agent-of", 64],
     ["subagentOf", "x-filament-subagent-of", 64],
     ["subagent", "x-filament-subagent", 32],
+    ["subagentCard", "x-filament-subagent-card", 160],
     // what a fork of a session's own request is for (`compaction`): Traffic names its source from the start
     ["forkFor", "x-filament-fork", 32],
     // the job the call is part of (a compaction): the job counts its calls from their start, so what
