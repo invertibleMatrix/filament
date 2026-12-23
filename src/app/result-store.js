@@ -316,6 +316,13 @@ export function createResultStore({ dir, perKey = RESULTS_PER_KEY_BYTES, total =
       const same = (/** @type {string} */ a, /** @type {string} */ b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
       return FILED.test(basename(at)) && same(dirname(at), resolve(folderOf(key))) && existsSync(at);
     },
+    /** Where a conversation's answers are kept. @param {string} key */
+    folder: folderOf,
+    /** What this store knew of a conversation's folder, read again: another hand wrote it. @param {string} key */
+    reread(key) {
+      newest.delete(folderOf(key));
+      folderBytes.delete(folderOf(key));
+    },
     sweep,
     close() {
       if (timer) clearInterval(timer);

@@ -463,20 +463,57 @@ function cryptLspList(list, key, way) {
  */
 export function cryptLayer(layer, key, way) {
   if (!key || !isObject(layer)) return layer;
+  return withServerLists(layer, (list, knob) => (knob === MCP_KNOB ? cryptList(list, key, way) : cryptLspList(list, key, way)));
+}
+
+/**
+ * A layer with its MCP servers' and its language servers' lists as `next` makes them; itself where none changed.
+ * @param {any} layer @param {(list: any[], knob: string) => any} next
+ */
+function withServerLists(layer, next) {
   let out = layer;
-  for (const [knob, crypt] of /** @type {const} */ ([[MCP_KNOB, cryptList], [LSP_KNOB, cryptLspList]])) {
+  for (const knob of [MCP_KNOB, LSP_KNOB]) {
     const [section, name] = knob.split(".");
     const inner = out[section];
     if (isObject(inner) && Array.isArray(inner[name])) {
-      const next = crypt(inner[name], key, way);
-      if (next !== inner[name]) out = { ...out, [section]: { ...inner, [name]: next } };
+      const list = next(inner[name], knob);
+      if (list !== inner[name]) out = { ...out, [section]: { ...inner, [name]: list } };
     }
     if (Array.isArray(out[knob])) {
-      const next = crypt(out[knob], key, way);
-      if (next !== out[knob]) out = { ...out, [knob]: next };
+      const list = next(out[knob], knob);
+      if (list !== out[knob]) out = { ...out, [knob]: list };
     }
   }
   return out;
+}
+
+/**
+ * An opened layer without its servers' credentials, for another machine to read: each is "", as one that cannot be
+ * opened is, and `servers` names those that lost one, for the person to sign in to there. The layer given is not changed.
+ * @param {any} layer @returns {{ layer: any, servers: string[] }}
+ */
+export function bareLayer(layer) {
+  /** @type {Set<string>} */
+  const servers = new Set();
+  if (!isObject(layer)) return { layer, servers: [] };
+  const bare = withServerLists(layer, (list, knob) => {
+    const next = list.map((e) => {
+      if (!isObject(e)) return e;
+      const mcp = knob === MCP_KNOB ? heldSlots(e) : [];
+      const lsp = knob === LSP_KNOB ? lspSecretSlots(e).filter(([held, k]) => !!held[k]) : [];
+      if (!mcp.length && !lsp.length) return e;
+      servers.add(String(e.name));
+      const out = mcp.length ? structuredClone(e) : lspCopyOf(e);
+      for (const [held, k] of mcp) {
+        const dst = slotTarget(e, out, held);
+        if (dst) dst[k] = "";
+      }
+      for (const [, , way] of lsp) setAtWay(out, way, "");
+      return out;
+    });
+    return next.some((e, i) => e !== list[i]) ? next : list;
+  });
+  return { layer: bare, servers: [...servers] };
 }
 
 /**

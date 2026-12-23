@@ -258,6 +258,15 @@ export function createArtifactStore({ dataDir, log = () => {}, now = () => Date.
       }
       return out.sort((x, y) => y.updatedAt - x.updatedAt || x.name.localeCompare(y.name));
     },
+    /** The artifacts a chat made, or read or published last, itself or a helper of it. @param {string} chain @returns {string[]} */
+    ofChat: (chain) =>
+      api.list().filter((a) => a.versions.some((v) => v.by?.chain === chain) || Object.keys(a.seen).some((who) => who.split("/")[0] === chain)).map((a) => a.name),
+    /** What this store knew of an artifact, read again: another hand wrote its folder. @param {string} name */
+    reread(name) {
+      records.delete(name);
+      goneNames.delete(name);
+      dirCache = null;
+    },
     /**
      * A new artifact (no `name`), or the next version of one, its files whole (AF-D5). A publish over a version the
      * publisher (`who`: a session, or one helper of it) has not read or published is refused with the artifact as it

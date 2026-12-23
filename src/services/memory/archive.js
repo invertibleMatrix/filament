@@ -4031,6 +4031,15 @@ export class Archive {
   turnOpen(turnId) {
     return !!this.#q("SELECT 1 AS x FROM turns WHERE id = ? AND ended_at IS NULL").get(Number(turnId));
   }
+  /**
+   * A chain another connection wrote (chat-pack.js): what this one keeps of it is read anew, and its turns count as
+   * written now, for the readers that go by `turnsVersion`. @param {string} chainId
+   */
+  chainArrived(chainId) {
+    const id = String(chainId);
+    for (const kept of [this.#native, this.#chainFacts, this.#chainLayer, this.#shown]) kept.delete(id);
+    this.#q("INSERT OR REPLACE INTO temp.turn_writes (turn_id) SELECT id FROM main.turns WHERE chain_id = ? ORDER BY n").run(id);
+  }
   setParent(chainId, parentId) {
     this.#q("UPDATE chains SET parent_id = ? WHERE id = ?").run(parentId ?? null, chainId);
   }

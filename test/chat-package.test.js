@@ -1,0 +1,345 @@
+// A chat goes to another machine's archive as a package (src/services/memory/chat-pack.js): packed, taken in and packed
+// again it has one digest, the row numbers it names are the other archive's, no key or yes of the person's leaves the
+// machine, and one refused or cut short leaves the other archive as it was.
+import { test, after, describe } from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
+import { createResultStore } from "../src/app/result-store.js";
+import { createChatPackages } from "../src/app/sessions/chat-package.js";
+import { pathsThere } from "../src/core/chat-rows.js";
+import { sha256 } from "../src/core/hash.js";
+import { createArtifactStore } from "../src/services/artifacts.js";
+import { Archive } from "../src/services/memory/archive.js";
+import { openBytes, openText, sealText } from "../src/services/memory/archive-body.js";
+import { createTaskNotes } from "../src/services/task-notes.js";
+import { removeDirs } from "./helpers/wait.js";
+
+const root = mkdtempSync(join(tmpdir(), "filament-chat-package-"));
+/** @type {any[]} */
+const machines = [];
+after(async () => {
+  for (const m of machines) {
+    m.archive.close();
+    m.results.close();
+  }
+  await removeDirs(root);
+});
+
+const SECRETS = { token: "tok-NEVER-ON-THE-WIRE", always: "rm -rf NEVER-ALLOWED-THERE", granted: "npm run NEVER-GRANTED-THERE" };
+const user = (/** @type {string} */ text) => ({ role: "user", content: [{ type: "text", text }] });
+const says = (/** @type {string} */ text) => ({ role: "assistant", content: [{ type: "text", text }] });
+const calls = (/** @type {string} */ id, /** @type {string} */ command) => ({ role: "assistant", content: [{ type: "tool_use", id, name: "bash", input: { command } }] });
+const answers = (/** @type {string} */ id, /** @type {any} */ content) => ({ role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] });
+
+/** A machine's data folder: its archive, under a key of its own, and its stores. `others` chats have rows there already. */
+function machine(/** @type {string} */ name, { others = 0, key = /** @type {Buffer | null} */ (randomBytes(32)) } = {}) {
+  const dir = join(root, `${name}-${machines.length}`);
+  mkdirSync(dir);
+  const archive = new Archive({ file: join(dir, "archive.db"), key, secretKey: key ?? randomBytes(32) });
+  const results = createResultStore({ dir: join(dir, "results"), sweepEveryMs: null });
+  const notes = createTaskNotes({ dir: join(dir, "task-notes") });
+  const artifacts = createArtifactStore({ dataDir: dir });
+  const m = { dir, archive, results, notes, artifacts, chats: createChatPackages({ archive: () => archive, results, notes, artifacts }) };
+  machines.push(m);
+  for (let i = 0; i < others; i++) {
+    const c = archive.chainForKey(`h:other-${i}`, { cwd: join(dir, `other${i}`), client: "test", model: "m" });
+    turn(archive, c.id, `other ${i}`, []);
+    archive.addCompaction(c.id, { fromTurn: 1, toTurn: 1, summaryText: `other ${i}, in short`, method: "summary" });
+  }
+  return m;
+}
+/** A finished turn. @param {Archive} a @param {string} chat @param {string} text @param {any[]} work */
+function turn(a, chat, text, work) {
+  const { turnId } = a.beginTurn(chat, { requestId: `r-${text}`, model: "m", upstream: "u", userMessage: user(text) });
+  a.addWork(turnId, work);
+  a.finishTurn(turnId, { finalMessage: says(`answer to ${text}`), requestId: `f-${text}` });
+  return turnId;
+}
+const run = (/** @type {Archive} */ a, /** @type {string} */ sql, /** @type {any[]} */ ...args) => a.db.prepare(sql).run(...args);
+const one = (/** @type {Archive} */ a, /** @type {string} */ sql, /** @type {any[]} */ ...args) => /** @type {any} */ (a.db.prepare(sql).get(...args));
+
+/** A message as it is kept, but for when. */
+const kept = (/** @type {Archive} */ a, /** @type {string} */ hash) => ({ ...a.getMessage(hash), createdAt: 0 });
+
+const HOME = "H:\\games\\TinyQuest";
+const THERE = "/Users/me/games/TinyQuest";
+
+/** A chat that holds one of everything a package carries. */
+async function fullChat(/** @type {ReturnType<typeof machine>} */ m) {
+  const a = m.archive;
+  const { id } = a.chainForKey("n:full", { cwd: HOME, client: "harness", model: "m" });
+  const other = a.chainForKey("n:beside", { cwd: HOME, client: "harness", model: "m" });
+  const big = "x".repeat(1_200_000);
+  const picture = { type: "image", source: { type: "base64", media_type: "image/png", data: randomBytes(900_000).toString("base64") } };
+  const turns = [
+    turn(a, id, "one", [calls("tu_1", "ls"), answers("tu_1", "a.js\nb.js")]),
+    turn(a, id, "two, with a picture", [calls("tu_2", "shot"), answers("tu_2", [picture])]),
+    turn(a, id, "three, kept cut", [calls("tu_3", "cat big"), answers("tu_3", big)]),
+    turn(a, id, "four", [calls("tu_4", "ls"), answers("tu_4", "lone \ud83d half, tab\tand\nline")]),
+  ];
+  const fold = a.compactTurns(id, { turnIds: turns.slice(0, 2), kind: "fold", method: "fold", fromTurn: 1, toTurn: 2 });
+  const gone = a.addCompaction(id, { fromTurn: 1, toTurn: 2, summaryText: "undone since", method: "summary" });
+  const last = a.addCompaction(id, { fromTurn: 1, toTurn: 3, summaryText: "the first three, in short", method: "summary", attached: "files read again" });
+  a.undoCompaction(id, gone.id);
+  a.mergeTurnMeta(turns[3], { composed: { compactions: [{ id: gone.id }, { id: last.id }] }, said: { n: 1, head: 1, hash: a.putMessage("user", user("[Filament: said at its start]")).hash, files: { head: last.id } } });
+
+  const talk = [user("look at a.js"), says("looked")].map((x) => a.putMessage(x.role, x).hash);
+  const convoHash = a.putMessage("system", { role: "system", content: JSON.stringify({ convo: talk }) }).hash;
+  const promptHash = a.putMessage("system", { role: "system", content: "the helper's brief" }).hash;
+  a.mergeMeta(id, {
+    cwd: HOME, places: [HOME, "C:\\elsewhere"], briefingHead: last.id, instructionsRead: { head: fold.id, root: HOME }, goalPinned: { harness: { head: last.id, text: "goal" } },
+    loopPrefix: { head: last.id, hash: sha256("prefix"), build: "b1" }, agentPrintSent: { head: 0 }, goal: { text: "ship it", state: "on" },
+    subagentQueue: [{ hash: a.putMessage("user", user("a report that waits")).hash, wakes: false }],
+    alwaysRun: [SECRETS.always], shellsRunning: [{ id: "sh1" }],
+    graph: { startedAt: 5, goal: "ship", tasks: [{ id: "t1", state: "done" }] }, briefingSeat: { harness: { head: last.id, ids: ["i7"] } },
+    subagentThreads: [{ id: "sa_00000001", cwd: `${HOME}\\sub`, convoHash, exchanges: [{ promptHash }], grants: { check: [SECRETS.granted] } }],
+  });
+  a.keepLoopPrefix(id, sha256("prefix"), { system: "you are…", tools: [] });
+  a.keepPrompt(id, "harness", { id: "p1", head: last.id, scope: { head: last.id, turn: turns[3], project: "p" }, cuts: turns.map((t, i) => [t, i * 2, i * 2, 0]), answerNotes: [{ ask: turns[0], answer: turns[1] }], messages: [["a"]] });
+  a.keepPrompt(id, "gone", { id: "p2", cuts: [[987_654, 0, 0, 0]], messages: [] });
+  a.addChainVisual(id, { id: "v1", title: "a map", code: "<svg/>" });
+  a.setBlock(id, sha256("one"), "<memory>i7 is kept as read</memory>", 1, "turn");
+  a.setTitle(id, "The full one");
+  a.setChainSettings(id, { plugins: { mcp: [{ name: "tracker", url: "https://mcp.example/x", headers: { Authorization: `Bearer ${SECRETS.token}` } }] }, model: { name: "m" } });
+  a.putWithheld(["tu:tu_4", "tu:nobody's"], JSON.stringify({ v: 1, format: "anthropic", prefix: [a.putMessage("assistant", says("memory's own call")).hash] }));
+  a.keepLetter({ id: "lt_1", from: id, to: other.id, subject: "hello", text: "a letter", at: 10 });
+  a.link(id, other.id, "thread", 1);
+  run(a, "INSERT INTO local_texts VALUES (?, ?, 'cue', 1)", id, sha256("cue"));
+  run(a, "INSERT INTO learning_spans (chain_id, through_n, learned_n, project_id, cwd) VALUES (?, 2, 2, ?, ?)", id, one(a, "SELECT project_id FROM chains WHERE id = ?", id).project_id, HOME);
+  const shown = run(a, "INSERT INTO injections (request_id, chain_id, turn_id, kind, ids_json, tokens, used, created_at) VALUES ('r', ?, ?, 'briefing', '[\"i7\"]', 5, 0, 1)", id, turns[1]).lastInsertRowid;
+  run(a, "INSERT INTO injection_ids VALUES (?, 'i7', 1)", shown);
+  run(a, "INSERT INTO outcomes (at, chain_id, turn_id, kind, model, did, counts_json, ended, rounds, calls, tokens_in, tokens_out, ms) VALUES (1, ?, ?, 'chat', 'm', 'built', '{}', 'done', 1, 1, 1, 1, 1)", id, turns[2]);
+  run(a, "INSERT INTO round_changes (chain_id, turn_id, seq, place, base, own_json, at) VALUES (?, ?, 0, ?, 'c0', '[\"src/a.js\"]', 3)", id, turns[3], HOME);
+  run(a, "INSERT INTO round_windows VALUES (?, 0, 2, 1)", turns[3]);
+  const ref = await m.results.put(`chain:${id}`, "a tool's whole answer");
+  m.notes.keepNote(id, 5, "t1", { title: "Why", text: "because", by: "agent" });
+  const made = m.artifacts.publish({ title: "Board", files: [{ path: "index.html", data: Buffer.from("<p>v1</p>") }], by: { chain: id, model: "m", folder: HOME, helper: null, call: null }, who: id });
+  assert.ok("artifact" in made);
+  return { id, turns, last: last.id, gone: gone.id, fold: fold.id, ref, artifact: made.artifact.name, big };
+}
+
+const seal = randomBytes(32);
+/** A package's rows. */
+const rowsIn = (/** @type {string} */ pack, /** @type {any} */ packed) =>
+  packed.parts.rows.flatMap((/** @type {string} */ p) => gunzipSync(openBytes(readFileSync(join(pack, "parts", p)), seal)).toString("utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)));
+const steps = (/** @type {string} */ name) => ({ pack: join(root, `${name}-pack`), at: join(root, `${name}-staged`) });
+/** Every row of an archive, by table, for "nothing changed". @param {Archive} a */
+const everything = (a) => Object.fromEntries(["chains", "turns", "messages", "compactions", "chain_bulk", "blocks", "last_prompts", "loop_prefixes", "loop_pins", "letters", "links", "injections", "outcomes", "round_changes", "withheld", "fts_text"].map((t) => [t, one(a, `SELECT COUNT(*) AS n FROM ${t}`).n]));
+
+describe("a chat's package", () => {
+  for (const [name, key] of /** @type {[string, Buffer | null][]} */ ([["sealed archives", randomBytes(32)], ["plaintext archives", null]]))
+    test(`${name}: packed, taken in and packed again, it is the same chat, each number the other archive's`, async () => {
+      const here = machine("here", { others: 2, key }), there = machine("there", { others: 7, ...(key ? {} : { key: null }) });
+      const was = await fullChat(here);
+      const { pack, at } = steps(`same-${key ? 1 : 0}`);
+      const packed = await here.chats.pack(was.id, { out: pack, seal });
+      assert.equal(packed.counts.turns, 4);
+      assert.equal(packed.unread, 0);
+      assert.deepEqual(packed.servers, ["tracker"], "the server that needs its sign-in there is named");
+
+      const before = everything(there.archive);
+      const staged = await there.chats.stage({ from: pack, seal, at });
+      assert.equal(staged.digest, packed.digest);
+      assert.deepEqual(everything(there.archive), before, "a staged chat is not in the machine's archive");
+
+      const project = there.archive.ensureProject(THERE).id;
+      const o = { at, id: was.id, transfer: "t1", project, homes: [{ was: HOME, now: THERE }] };
+      assert.equal(await there.chats.settle(o), true);
+      const a = there.archive, chat = a.getChain(was.id), turns = a.getTurns(was.id);
+      const [fold, last] = a.getCompactions(was.id).map((c) => c.id);
+      assert.notEqual(last, was.last, "the other archive gives its own numbers");
+      assert.equal(chat.project_id, project);
+      assert.deepEqual([chat.meta.briefingHead, chat.meta.loopPrefix.head, chat.meta.goalPinned.harness.head, chat.meta.briefingSeat.harness.head], [last, last, last, last]);
+      assert.equal(chat.meta.instructionsRead.head, fold);
+      assert.equal(chat.meta.agentPrintSent.head, 0, "before the first stays before the first");
+      assert.deepEqual(turns.map((t) => t.meta.compacted?.id), [fold, fold, undefined, undefined]);
+      const [undone, stands] = turns[3].meta.composed.compactions.map((/** @type {any} */ c) => c.id);
+      assert.equal(stands, last);
+      assert.ok(undone > fold && undone < last && !one(a, "SELECT 1 FROM compactions WHERE id = ?", undone), "an undone one keeps its place, and names no row");
+      const next = a.addCompaction(was.id, { fromTurn: 4, toTurn: 4, summaryText: "later", method: "summary" });
+      assert.ok(next.id > last);
+      a.undoCompaction(was.id, next.id);
+      const prompt = a.lastPrompt(was.id, "harness");
+      assert.deepEqual(prompt.cuts.map((/** @type {any} */ c) => c[0]), turns.map((t) => t.id));
+      assert.deepEqual([prompt.head, prompt.scope.turn, prompt.answerNotes[0]], [last, turns[3].id, { ask: turns[0].id, answer: turns[1].id }]);
+      assert.equal(a.lastPrompt(was.id, "gone"), null, "one that names a turn the chat has not got is left out");
+
+      // What it holds reads as it did.
+      const old = here.archive.getTurns(was.id);
+      for (const [i, t] of turns.entries()) for (const h of [t.user_hash, ...t.work, t.final_hash]) assert.deepEqual(kept(a, h), kept(here.archive, h), `turn ${i + 1}`);
+      assert.deepEqual(turns.map((t) => [t.n, t.started_at, t.ended_at, t.work]), old.map((t) => [t.n, t.started_at, t.ended_at, t.work]));
+      assert.equal(a.getMessage(turns[2].work[1]).truncated, true);
+      const [helper] = chat.meta.subagentThreads;
+      const convo = JSON.parse(a.getMessage(helper.convoHash).message.content).convo;
+      assert.deepEqual(convo.map((/** @type {string} */ h) => a.getMessage(h).message), [user("look at a.js"), says("looked")]);
+      assert.ok(a.getMessage(helper.exchanges[0].promptHash) && a.getMessage(chat.meta.subagentQueue[0].hash) && a.getMessage(chat.meta.visuals[0].hash));
+      assert.deepEqual([...a.withheldFor(["tu:tu_4", "tu:nobody's"]).keys()], ["tu:tu_4"], "another chat's is not taken along");
+      assert.ok(a.getMessage(a.withheldFor(["tu:tu_4"]).get("tu:tu_4").prefix[0]));
+      assert.equal(a.lettersOf(was.id)[0].text, "a letter");
+      assert.deepEqual(a.readLoopPrefix(was.id, sha256("prefix")), { system: "you are…", tools: [] });
+      assert.deepEqual([chat.meta.cwd, chat.meta.places, helper.cwd, one(a, "SELECT place FROM round_changes WHERE chain_id = ?", was.id).place], [THERE, [THERE, "C:\\elsewhere"], `${THERE}/sub`, THERE]);
+      assert.equal(chat.settings.plugins.mcp[0].headers.Authorization, "");
+      assert.ok(one(a, "SELECT COUNT(*) AS n FROM fts_text WHERE chain_id = ?", was.id).n >= 8, "its words are searched there");
+      assert.equal(there.notes.note(was.id, 5, "t1", "Why")?.text, "because");
+      assert.equal(there.artifacts.get(was.artifact)?.versions.length, 1);
+
+      // Asked again by the same transfer it changes nothing; and with this move's mark off, it packs to the same digest.
+      const now = everything(a);
+      assert.equal(await there.chats.settle(o), false);
+      assert.deepEqual(everything(a), now);
+      a.mergeMeta(was.id, { arrived: undefined, cwd: HOME, places: [HOME, "C:\\elsewhere"], subagentThreads: chat.meta.subagentThreads.map((/** @type {any} */ t) => ({ ...t, cwd: `${HOME}\\sub` })) });
+      run(a, "UPDATE round_changes SET place = ? WHERE chain_id = ?", HOME, was.id);
+      run(a, "UPDATE learning_spans SET cwd = ? WHERE chain_id = ?", HOME, was.id);
+      const again = await there.chats.pack(was.id, { out: `${pack}-back`, seal });
+      assert.deepEqual(rowsIn(`${pack}-back`, again), rowsIn(pack, packed));
+      assert.equal(again.digest, packed.digest);
+      assert.equal(there.results.get(`chain:${was.id}`, was.ref), "a tool's whole answer");
+    });
+
+  test("no key, sign-in or yes of the person's is in it, and the parts are sealed", async () => {
+    const here = machine("secret");
+    const { id } = await fullChat(here);
+    const { pack } = steps("secret");
+    const packed = await here.chats.pack(id, { out: pack, seal });
+    let all = JSON.stringify(packed);
+    for (const p of readdirSync(join(pack, "parts"))) {
+      const bytes = readFileSync(join(pack, "parts", p));
+      assert.ok(!bytes.includes("answer to one"));
+      all += gunzipSync(openBytes(bytes, seal)).toString("utf8");
+    }
+    assert.ok(all.includes("answer to one") && all.includes("tracker"));
+    for (const [what, words] of Object.entries(SECRETS)) assert.ok(!all.includes(words), `${what} stays`);
+    assert.ok(!all.includes("shellsRunning"));
+  });
+
+  test("packed again after one more turn, only what that turn changed is written", async () => {
+    const here = machine("again");
+    const { id } = await fullChat(here);
+    const { pack } = steps("again");
+    const first = await here.chats.pack(id, { out: pack, seal });
+    const parts = join(pack, "parts");
+    const were = new Set(readdirSync(parts));
+    assert.equal((await here.chats.pack(id, { out: pack, seal })).digest, first.digest);
+    assert.deepEqual(new Set(readdirSync(parts)), were);
+    turn(here.archive, id, "five", []);
+    const next = await here.chats.pack(id, { out: pack, seal });
+    assert.notEqual(next.digest, first.digest);
+    assert.deepEqual(new Set(readdirSync(parts)), new Set(Object.values(next.parts).flat()), "what it no longer names is gone");
+    assert.deepEqual(next.parts.files, first.parts.files);
+  });
+
+  test("a package that was changed, or is of another version, is refused, and the archive there is as it was", async () => {
+    const here = machine("bad"), there = machine("bad-there", { others: 1 });
+    const { id } = await fullChat(here);
+    const { pack, at } = steps("bad");
+    const packed = await here.chats.pack(id, { out: pack, seal });
+    const before = everything(there.archive);
+    const part = join(pack, "parts", packed.parts.kept[0]);
+    const whole = readFileSync(part);
+    for (const [bytes, why] of /** @type {[Buffer, string][]} */ ([[whole.subarray(0, whole.length - 9), "cut"], [readFileSync(join(pack, "parts", packed.parts.rows[0])), "another part's bytes"]])) {
+      writeFileSync(part, bytes);
+      await assert.rejects(there.chats.stage({ from: pack, seal, at }), { code: "DAMAGED" }, why);
+    }
+    writeFileSync(part, whole);
+    await assert.rejects(there.chats.stage({ from: pack, seal: randomBytes(32), at }), { code: "DAMAGED" }, "another transfer's seal");
+    assert.deepEqual(everything(there.archive), before);
+  });
+
+  test("a chat of that id there is never written over, and a settling cut short goes on to the whole", async () => {
+    const here = machine("cut"), there = machine("cut-there", { others: 3 });
+    const { id } = await fullChat(here);
+    const { pack, at } = steps("cut");
+    await here.chats.pack(id, { out: pack, seal });
+    await there.chats.stage({ from: pack, seal, at });
+    const project = there.archive.ensureProject(THERE).id;
+    const o = { at, id, transfer: "t1", project, homes: [] };
+
+    const stop = new AbortController();
+    const cut = there.chats.settle({ ...o, signal: stop.signal });
+    stop.abort(new Error("Filament is stopping"));
+    await assert.rejects(cut, /Filament is stopping/);
+    assert.equal(there.archive.getChain(id), null, "cut short, it is not there at all");
+    assert.equal(await there.chats.settle(o), true);
+    assert.equal(there.archive.getTurns(id).length, 4);
+
+    const now = everything(there.archive);
+    await assert.rejects(there.chats.settle({ ...o, transfer: "t2" }), { code: "THERE" });
+    assert.deepEqual(everything(there.archive), now);
+    there.archive.putMessage("user", user("the archive is free to write"));
+  });
+
+  test("a message kept cut there is made whole by the chat's own", async () => {
+    const here = machine("whole"), there = machine("whole-there");
+    const { id } = here.archive.chainForKey("n:whole", { cwd: HOME, client: "harness", model: "m" });
+    const text = "y".repeat(5000);
+    turn(here.archive, id, "one", [calls("tu_9", "cat"), answers("tu_9", text)]);
+    const hash = sha256(JSON.stringify(answers("tu_9", text)));
+    there.archive.caps.messageBytes = 100;
+    there.archive.putMessage("user", answers("tu_9", text));
+    assert.equal(there.archive.getMessage(hash)?.truncated, true);
+    const { pack, at } = steps("whole");
+    await here.chats.pack(id, { out: pack, seal });
+    await there.chats.stage({ from: pack, seal, at });
+    await there.chats.settle({ at, id, transfer: "t1", project: there.archive.ensureProject(THERE).id, homes: [] });
+    assert.deepEqual(kept(there.archive, hash), kept(here.archive, hash));
+  });
+
+  test("a chat of 70,000 messages goes while the server answers", async () => {
+    const here = machine("long"), there = machine("long-there");
+    const a = here.archive;
+    const { id } = a.chainForKey("n:long", { cwd: HOME, client: "harness", model: "m" });
+    const put = a.db.prepare("INSERT INTO messages (hash, role, kind, bytes, truncated, body, created_at) VALUES (?, ?, ?, ?, 0, ?, 0)");
+    for (let t = 0; t < 70; t++) {
+      const { turnId } = a.beginTurn(id, { requestId: `r${t}`, model: "m", upstream: "u", userMessage: user(`ask ${t}`) });
+      const work = [];
+      a.db.exec("BEGIN");
+      for (let i = 0; i < 500; i++)
+        for (const m of [calls(`c${t}-${i}`, `cat src/part-${i}.js`), answers(`c${t}-${i}`, `line ${t}.${i} of the file `.repeat(12))]) {
+          const json = JSON.stringify(m);
+          work.push(sha256(json));
+          put.run(sha256(json), m.role, m.role === "user" ? "tool_result" : "tool_use", Buffer.byteLength(json), sealText(json, a.key));
+        }
+      a.db.exec("COMMIT");
+      run(a, "UPDATE turns SET work_json = ? WHERE id = ?", JSON.stringify(work), turnId);
+      a.finishTurn(turnId, { finalMessage: says(`done ${t}`), requestId: `f${t}` });
+    }
+    // Each machine's own thread meanwhile, writing its archive as a server does.
+    const beside = there.archive.chainForKey("n:beside", { cwd: HOME, client: "harness", model: "m" });
+    let worst = 0, last = performance.now(), n = 0;
+    const timer = setInterval(() => {
+      there.archive.putMessage("user", user(`meanwhile ${n++}`));
+      there.archive.mergeMeta(beside.id, { mark: n });
+      worst = Math.max(worst, performance.now() - last - 5);
+      last = performance.now();
+    }, 5);
+    const { pack, at } = steps("long");
+    try {
+      const packed = await here.chats.pack(id, { out: pack, seal });
+      assert.equal(packed.counts.messages, 70 * 1002);
+      await there.chats.stage({ from: pack, seal, at });
+      await there.chats.settle({ at, id, transfer: "t1", project: there.archive.ensureProject(THERE).id, homes: [] });
+    } finally {
+      clearInterval(timer);
+    }
+    assert.ok(n > 50 && worst < 1000, `the server's thread waited ${Math.round(worst)} ms at most`);
+    assert.equal(there.archive.getTurns(id).length, 70);
+    assert.equal(openText(one(there.archive, "SELECT body FROM messages WHERE hash = ?", sha256(JSON.stringify(says("done 69")))).body, there.archive.key), JSON.stringify(says("done 69")));
+    assert.ok(existsSync(join(at, "chat.db")));
+  });
+});
+
+test("a path stands in the copy of the folder it was in, joined as it is there", () => {
+  const there = pathsThere([{ was: "H:\\games\\Tiny", now: "/Users/me/Tiny" }, { was: "H:\\games\\Tiny\\.wt\\a", now: "/Users/me/a" }]);
+  assert.equal(there("h:/Games/tiny/src/a.js"), "/Users/me/Tiny/src/a.js");
+  assert.equal(there("H:\\games\\Tiny\\.wt\\a\\b.js"), "/Users/me/a/b.js", "the innermost folder's");
+  assert.equal(there("H:\\games\\Tiny\\"), "/Users/me/Tiny");
+  assert.equal(there("H:\\games\\TinyTwo\\a"), "H:\\games\\TinyTwo\\a", "a name that only begins alike is another folder");
+  assert.equal(there("relative/a.js"), "relative/a.js");
+  const back = pathsThere([{ was: "/Users/me/Tiny", now: "H:\\games\\Tiny" }]);
+  assert.equal(back("/Users/me/Tiny/src/a.js"), "H:\\games\\Tiny\\src\\a.js");
+  assert.equal(back("/users/me/tiny/src"), "/users/me/tiny/src", "case tells folders apart where it does there");
+});

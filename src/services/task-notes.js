@@ -190,6 +190,13 @@ export function createTaskNotes({ dir, now = Date.now, log = () => {} }) {
   const overChain = (chain, bytes, freed) =>
     chainBytes(chain) - freed + bytes > NOTES_LIMITS.chainBytes ? `this chat keeps ${Math.round(NOTES_LIMITS.chainBytes / 1048576)} MB of notes and files at most: forget some first` : null;
 
+  /** What this store knew of a chat, read again: its folder was written by another hand. @param {string} chain */
+  const reread = (chain) => {
+    if (!dir) return;
+    const root = join(dir, chain);
+    for (const kept of [indexes, listed]) for (const f of kept.keys()) if (f === root || f.startsWith(root + sep)) kept.delete(f);
+    totals.delete(chain);
+  };
   return {
     /** Whether it keeps anything: a store with no folder refuses every keep. */
     on: !!dir,
@@ -350,12 +357,12 @@ export function createTaskNotes({ dir, now = Date.now, log = () => {} }) {
         }
       };
       walk(join(dir, from, g), join(dir, to, g));
-      // What this store knew of the chat it went to is read again.
-      const root = join(dir, to);
-      for (const kept of [indexes, listed]) for (const f of kept.keys()) if (f === root || f.startsWith(root + sep)) kept.delete(f);
-      totals.delete(to);
+      reread(to);
       return n;
     },
+    /** Where a chat's notes are kept, or null where this store keeps none. @param {string} chain */
+    folder: (chain) => (dir && SAFE.test(chain) ? join(dir, chain) : null),
+    reread,
     /** Everything a chat kept, gone with it (TN cases 12). @param {string} chain */
     drop(chain) {
       if (!dir || !SAFE.test(chain)) return;

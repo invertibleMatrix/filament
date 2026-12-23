@@ -1,0 +1,86 @@
+// @ts-check
+// A chat's package on the server's side (Continue on another machine): which stores hold a chat's files, and the thread
+// that packs, stages or settles it (services/memory/chat-hand.js), so the server answers meanwhile. What a chat's rows
+// are, and what of them stays behind, is services/memory/chat-pack.js's to say.
+import { join } from "node:path";
+import { Worker } from "node:worker_threads";
+
+const HAND = new URL("../../services/memory/chat-hand.js", import.meta.url);
+
+/** @typedef {import("../../services/memory/chat-pack.js").Packed} Packed @typedef {import("../../services/memory/chat-pack.js").Store} Store */
+
+/**
+ * @param {{ archive: () => import("../../services/memory/archive.js").Archive, results: import("../result-store.js").ResultStore | null,
+ *   notes: import("../../services/task-notes.js").TaskNotes | null, artifacts: import("../../services/artifacts.js").ArtifactStore | null }} o
+ */
+export function createChatPackages({ archive, results, notes, artifacts }) {
+  /** The folders a chat's files are in, on this machine. @param {string} id @param {string[]} [made]  its artifacts, by name; the whole store without @returns {Store[]} */
+  const storesOf = (id, made) => {
+    const kept = notes?.folder(id);
+    return [
+      ...(results ? [{ name: "results", dir: results.folder(`chain:${id}`) }] : []),
+      ...(kept ? [{ name: "notes", dir: kept }] : []),
+      ...(!artifacts ? [] : made ? made.map((name) => ({ name: "artifacts", dir: join(artifacts.dir, name), under: name })) : [{ name: "artifacts", dir: artifacts.dir }]),
+    ];
+  };
+
+  /**
+   * One piece of the thread's work, answered as it is done; a signal ends it between two writes.
+   * @param {string} op @param {Record<string, any>} o @param {AbortSignal} [signal] @returns {Promise<any>}
+   */
+  const hand = (op, o, signal) =>
+    new Promise((done, fail) => {
+      signal?.throwIfAborted();
+      const a = archive();
+      const state = new Int32Array(new SharedArrayBuffer(4));
+      const worker = new Worker(HAND, { workerData: { ...o, op, state, file: a.file, key: a.key, secretKey: a.secretKey, drive: a.drive }, execArgv: ["--no-warnings"] });
+      const stop = () => {
+        Atomics.store(state, 0, 1);
+        Atomics.notify(state, 0);
+      };
+      signal?.addEventListener("abort", stop, { once: true });
+      /** @type {{ done?: any, error?: string, code?: string }} */
+      let said = { error: "the chat's thread ended before its work did" };
+      worker.on("message", (m) => void (said = m));
+      worker.on("error", (e) => void (said = { error: String(e?.message || e) }));
+      // Answered as the thread is gone, and its hold on the archive with it.
+      worker.on("exit", () => {
+        signal?.removeEventListener("abort", stop);
+        if (!said.error) done(said.done);
+        else if (said.code === "STOPPED") fail(signal?.reason ?? new Error(said.error));
+        else fail(Object.assign(new Error(said.error), { code: said.code }));
+      });
+    });
+
+  return {
+    /**
+     * A chat packed into the folder `out`, sealed with `seal` (32 bytes, the transfer's own). Packed again there, only
+     * what changed is written. @param {string} id @param {{ out: string, seal: Buffer, signal?: AbortSignal }} o @returns {Promise<Packed>}
+     */
+    pack: (id, { out, seal, signal }) => hand("pack", { id, out, seal, stores: storesOf(id, artifacts?.ofChat(id) ?? []) }, signal),
+
+    /**
+     * A package taken into an archive of its own in the folder `at`, which is made anew, and proven to read as the chat
+     * that was packed. This machine's archive is not written. @param {{ from: string, seal: Buffer, at: string, signal?: AbortSignal }} o @returns {Promise<Packed>}
+     */
+    stage: ({ from, seal, at, signal }) => hand("stage", { from, seal, at }, signal),
+
+    /**
+     * A staged chat put in this machine's archive and its files in their stores, by the transfer that brought it: asked
+     * again, it goes on from where it was, and is done once. → whether it was put there now.
+     * @param {{ at: string, id: string, transfer: string, project: string, homes: import("../../core/chat-rows.js").Home[], signal?: AbortSignal }} o
+     *   `project`: the one it is in here; `homes`: each folder it worked in, and where that stands here
+     */
+    async settle({ at, id, transfer, project, homes, signal }) {
+      const a = archive();
+      const came = await hand("settle", { at, id, transfer, project, homes, stores: storesOf(id), chars: a.index ? a.caps.inputChars : 0 }, signal);
+      a.chainArrived(id);
+      results?.reread(`chain:${id}`);
+      notes?.reread(id);
+      for (const name of came.artifacts) artifacts?.reread(name);
+      return /** @type {boolean} */ (came.put);
+    },
+  };
+}
+
+/** @typedef {ReturnType<typeof createChatPackages>} ChatPackages */

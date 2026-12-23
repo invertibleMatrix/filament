@@ -310,6 +310,8 @@
  *   putFile: (key: string, bytes: Uint8Array, ext: string) => Promise<string>,
  *   filed: (key: string, path: string) => boolean,
  *   memory?: () => { folders: number, bytes: number, lastReadBytes: number },
+ *   folder: (key: string) => string,
+ *   reread: (key: string) => void,
  *   sweep: () => Promise<void>,
  *   close: () => void,
  * }} ResultStore
