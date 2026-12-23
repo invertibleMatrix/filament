@@ -31,6 +31,8 @@ test("a note read is the person's own alone", () => {
 test("a chat's turns read in their order: the message, then words and steps", () => {
   const turns = [{ n: 3, requestIds: ["r1"], startedAt: 1, endedAt: 2, open: false, user: { content: [{ type: "text", text: "make it" }, PNG] }, tools: [{ id: "c1", name: "read", card: { kind: "read", title: "Read", subject: "a.js" }, isError: true }], work: [{ role: "assistant", content: [{ type: "text", text: "Looking." }, { type: "tool_use", id: "c1", name: "read", input: { path: "a.js" } }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: "secret" }] }], final: { role: "assistant", content: "Done." } }];
   assert.deepEqual(chatCopy(turns, () => "p9"), [{ turn: 3, runs: ["r1"], at: 1, endedAt: 2, open: false, message: { by: "person", text: "make it", pictures: [{ ref: "p9", mediaType: "image/png" }] }, parts: [{ type: "message", by: "agent", text: "Looking." }, { type: "step", id: "c1", tool: "read", kind: "read", title: "Read", subject: "a.js", ok: false }, { type: "message", by: "agent", text: "Done." }] }]);
+  const [cut] = chatCopy([{ n: 4, requestIds: ["r2"], startedAt: 5, open: true, failed: { cause: "invalid key", at: 6 }, user: { content: "again" } }], () => null);
+  assert.deepEqual([cut.open, cut.failed, cut.parts], [true, "invalid key", []]);
   assert.equal(wordsOf("plain"), "plain");
   assert.deepEqual(picturesOf("plain"), []);
 });

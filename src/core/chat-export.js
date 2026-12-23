@@ -137,6 +137,7 @@ export function chatCopy(turns, keep) {
       at: t.startedAt ?? null,
       endedAt: t.endedAt ?? null,
       open: t.open === true,
+      ...(t.failed ? { failed: String(t.failed.cause || "") || "It failed" } : {}),
       ...(t.rewound ? { undone: true } : {}),
       message: { ...saidIn(t), ...(t.by ? {} : pictures(t.user?.content)) },
       parts,
