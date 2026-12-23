@@ -1494,7 +1494,7 @@ describe("Antigravity idle on an earlier-round backgrounded command wakes for re
     // The command holds the turn no more: its prompt is let go of with the answer, and the turn waits for what it owes —
     // its sub-agent's report — as after any answer.
     const waiting = await until(async () => (await runEvents(t.runId)).find((/** @type {any} */ e) => e.type === "turn-state" && e.to === "waiting") || null, "the turn to report waiting on its sub-agent", { timeoutMs: 4000 });
-    assert.match(String(waiting.why), /its sub-agent “Strict review” to report/);
+    assert.match(String(waiting.why), /waiting for Reviewer “Strict review” to report/);
     releaseSub();
     const said = await within(t.said, 5000, "sub-agent wake");
     assert.match(said, /heard:.*Strict review/s);

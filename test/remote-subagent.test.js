@@ -683,13 +683,15 @@ describe("what that machine takes and keeps", () => {
       stream: async (/** @type {string} */ _p, /** @type {any} */ _b, /** @type {(e: string, d: any) => void} */ onEvent) => onEvent(...runEvent({ n: 1, type: "run-end", status: "done", summary: {} })),
       get: async () => ({ asks: [] }),
     });
-    const begin = (/** @type {string[]} */ takes, /** @type {{ name: string, toolsOff: string[], servers: string[] | null } | null} */ card) =>
+    const begin = (/** @type {string[]} */ takes, /** @type {{ name: string, toolsOff: string[], servers: string[] | null, cache?: "1h" } | null} */ card) =>
       createRemoteAgents({ machines: oneMachine(clientOf(takes)), wait: async () => {} }).turn({ ...onBox(), model: "m-1" }, { content: [{ type: "text", text: "go" }], signal: new AbortController().signal, card });
     const QA = { name: "QA", toolsOff: ["shell"], servers: ["play"] };
     await begin(["worker-card"], QA);
     await begin(["worker-card"], null);
     await begin([], QA);
-    assert.deepEqual(started.map((b) => b.card), [QA, undefined, undefined]);
+    await begin(["worker-card"], { ...QA, cache: "1h" });
+    await begin(["worker-card", "worker-cache"], { ...QA, cache: "1h" });
+    assert.deepEqual(started.map((b) => b.card), [QA, undefined, undefined, QA, { ...QA, cache: "1h" }]);
   });
 
   test("a changed mode goes with a follow-up only where that machine takes a mode", async () => {

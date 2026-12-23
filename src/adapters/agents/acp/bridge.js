@@ -1759,7 +1759,7 @@ export class AcpBridge extends TurnBridge {
       // fails, as Claude's adapter's does — and the login is what Check now is to say.
       const { cwd } = determineCwd(acp, [], null);
       const env = agentEnv(agentLaunchEnv(upstream), acp.envRemove).env;
-      const cache = readProfile(p.initResult).sessionEnv ? claudeCacheEnv(true, claudeSessionDefaults({ cwd, env }).ownTtl) : {};
+      const cache = readProfile(p.initResult).sessionEnv ? claudeCacheEnv("5m", claudeSessionDefaults({ cwd, env }).ownTtl) : {};
       const opening = p.request("session/new", { cwd, mcpServers: [], _meta: usageSession(cache) }, 0, signal);
       opening.catch(() => {});
       await p.waitFor(p.heardWho(this.usageWhoMs), { signal, what: "its word on who it runs as" });
@@ -4207,6 +4207,7 @@ export class AcpBridge extends TurnBridge {
       convKey,
       upstreamId: opts.upstream.id,
       sessionPurpose: opts.sessionPurpose,
+      cacheTtl: opts.cacheTtl,
       clientTools: opts.clientTools || ClientToolset.from(opts.format, opts.body),
       bridge: acp.clientBridge || "prompts",
       onEvent: opts.onEvent || (() => {}),
@@ -6639,7 +6640,8 @@ export class AcpBridge extends TurnBridge {
       // adapter run by node or npx takes them too, and its objection is offered only where they reach it.
       hooksRefused: claudeHooksRefused({ cwd, env: launchEnv }),
       // The variables of Filament's lifts the person's own settings set, read where its process reads them: theirs stand.
-      ...(agentKey(upstream) === "claude-code" ? { prior, ...claudeSessionDefaults({ cwd, env: launchEnv, user: turn.toolsAt?.agentsChat !== true }) } : {}),
+      prior,
+      ...(agentKey(upstream) === "claude-code" ? claudeSessionDefaults({ cwd, env: launchEnv, user: turn.toolsAt?.agentsChat !== true }) : {}),
       // By what the adapter can do, not its program's name: one run by node or npx takes a session's settings all the same.
       ...(can.rawMessages && turn.toolsAt?.accountToolsOff ? { accountToolsOff: claudeAccountToolsOff({ env: launchEnv, prior: prior?.procKey === proc.key ? prior : null }) } : {}),
     });

@@ -255,13 +255,13 @@ describe("the token's live turn", () => {
 describe("the session's options", () => {
   /**
    * One turn's plan for a Claude session at `version`. @param {string} version
-   * @param {{ memoryWanted?: boolean, token?: string | null, mcpBase?: string | null, hooksRefused?: (url: string) => string | null, ownLifts?: Record<string, string>, ownTtl?: boolean, prior?: any, purpose?: string, toolsAt?: Record<string, any>, accountToolsOff?: Record<string, any>, skillOverrides?: Record<string, string> }} [o]
+   * @param {{ memoryWanted?: boolean, token?: string | null, mcpBase?: string | null, hooksRefused?: (url: string) => string | null, ownLifts?: Record<string, string>, ownTtl?: boolean, prior?: any, purpose?: string, cacheTtl?: "5m" | "1h", toolsAt?: Record<string, any>, accountToolsOff?: Record<string, any>, skillOverrides?: Record<string, string> }} [o]
    */
-  const plan = (version, { memoryWanted = true, token = "tok", mcpBase = "http://127.0.0.1:20399", hooksRefused, ownLifts, ownTtl, prior, purpose, toolsAt = {}, accountToolsOff, skillOverrides } = {}) => {
+  const plan = (version, { memoryWanted = true, token = "tok", mcpBase = "http://127.0.0.1:20399", hooksRefused, ownLifts, ownTtl, prior, purpose, cacheTtl, toolsAt = {}, accountToolsOff, skillOverrides } = {}) => {
     const init = claudeInit(version);
     /** @type {string[]} */
     const notes = [];
-    const p = planToolset({ acp: CLAUDE.acp, upstream: CLAUDE, proc: { initResult: init }, profile: readProfile(init, confirmedOf(CLAUDE)), turn: { bridge: "prompts", toolsAt, sessionPurpose: purpose }, prior, ownTtl, fullBridge: false, cwd: "/w", mcpBase, memoryWanted, existingToken: token, notes, ...(hooksRefused ? { hooksRefused } : {}), ...(ownLifts ? { ownLifts } : {}), ...(accountToolsOff ? { accountToolsOff } : {}), ...(skillOverrides ? { skillOverrides } : {}) });
+    const p = planToolset({ acp: CLAUDE.acp, upstream: CLAUDE, proc: { initResult: init }, profile: readProfile(init, confirmedOf(CLAUDE)), turn: { bridge: "prompts", toolsAt, sessionPurpose: purpose, cacheTtl }, prior, ownTtl, fullBridge: false, cwd: "/w", mcpBase, memoryWanted, existingToken: token, notes, ...(hooksRefused ? { hooksRefused } : {}), ...(ownLifts ? { ownLifts } : {}), ...(accountToolsOff ? { accountToolsOff } : {}), ...(skillOverrides ? { skillOverrides } : {}) });
     return { p, notes, settings: /** @type {any} */ (p.sessionMeta)._meta?.claudeCode?.options?.settings };
   };
 
@@ -286,6 +286,9 @@ describe("the session's options", () => {
     assert.equal(ttl({ purpose: "worker" }), "5m");
     assert.equal(ttl({ toolsAt: { by: { id: "sa_1" } } }), "5m");
     assert.equal(ttl({ purpose: "job" }), "5m");
+    assert.equal(ttl({ purpose: "worker", cacheTtl: "1h" }), "1h", "its card's hour");
+    assert.equal(ttl({ cacheTtl: "5m" }), "5m", "a chat run as a card of five minutes");
+    assert.equal(ttl({ purpose: "worker", cacheTtl: "1h", ownTtl: true }), undefined);
     assert.equal(ttl({ ownTtl: true }), undefined);
     assert.equal(ttl({}, "0.92.0"), undefined);
     const prior = { lastUsed: Date.now(), opened: { sessionMeta: plan("0.117.1", { purpose: "worker" }).p.sessionMeta } };

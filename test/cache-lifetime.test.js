@@ -5,6 +5,10 @@ import { tmpdir } from "node:os";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { estimateBodyTokens, estimateTokens } from "../src/core/tokens.js";
+import { plan } from "../src/app/plan.js";
+import { cacheLifetime } from "../src/app/sessions/cache-clock.js";
+import { defaultConfig } from "../src/config.js";
+import { readModelName } from "../src/core/model-caps.js";
 import { fakeUpstream, anthropicReply, startApp } from "./helpers/app.js";
 import { gate, until, removeDirs } from "./helpers/wait.js";
 
@@ -112,6 +116,59 @@ test("an Anthropic chat and its fork ask for an hour, an independent worker for 
   const compact = await app.post(warm + "/compact", { method: "fold" });
   assert.equal(compact.status, 200, await compact.clone().text());
   assert.deepEqual(await turn(warm), [true, true]);
+});
+
+test("a card's time holds for its sub-agent and for a chat run as it, and the sub-agents' own where a card says none", async t => {
+  let ask = "";
+  const { app, up, open, choose } = await lifetimeApp(t, call => {
+    const { messages, system, model } = call.body;
+    const done = JSON.stringify(system).includes("You are a sub-agent run by Filament") || JSON.stringify(messages.at(-1)).includes("tool_result") || !ask;
+    return anthropicReply("", { model, stop: done ? "end_turn" : "tool_use",
+      blocks: done ? [{ type: "text", text: "Done." }] : [{ type: "tool_use", id: "toolu_" + messages.length, name: "agent", input: { run_in_background: false, subagent_type: ask, description: "Map the folder", prompt: "Report on the folder." } }],
+      usage: { input_tokens: 100, cache_read_input_tokens: 100, output_tokens: 3 } });
+  });
+  const card = async (/** @type {string} */ tag, /** @type {any} */ body) => {
+    const r = await app.api("/api/agents/" + tag, { method: "PUT", body });
+    assert.equal(r.status, 200, await r.clone().text());
+  };
+  const turn = async (/** @type {string} */ path) => {
+    const mark = up.received.length;
+    const r = await app.post(path + "/turns", { content: "Map it.", stream: false });
+    assert.equal(r.status, 200, await r.clone().text());
+    return up.received.slice(mark).map(hour);
+  };
+  ask = "reviewer";
+  assert.deepEqual(await turn(await open()), [true, false, true]);
+  await card("reviewer", { cache: "1h" });
+  assert.deepEqual(await turn(await open()), [true, true, true]);
+  await card("reviewer", { cache: null });
+  const all = await app.api("/api/config/fields", { method: "PATCH", body: { set: { "agentLoop.subagents.cache": "1h" } } });
+  assert.equal(all.status, 200, await all.clone().text());
+  assert.deepEqual(await turn(await open()), [true, true, true]);
+  await card("reviewer", { cache: "5m" });
+  assert.deepEqual(await turn(await open()), [true, false, true]);
+  ask = "";
+  const led = await open();
+  await choose(led, { meta: "reviewer" });
+  assert.deepEqual(await turn(led), [false]);
+  await choose(led, { cacheTtl: "1h" });
+  assert.deepEqual(await turn(led), [true], "the chat's own choice holds over the card's");
+});
+
+test("the hour a card asks reads the model past its effort, and goes to a stand-in only where that is known to offer it", () => {
+  const cfg = defaultConfig();
+  const at = (/** @type {string} */ id, /** @type {string} */ type, /** @type {string} */ baseUrl) => ({ id, name: id, type, baseUrl, apiKey: "s", enabled: true });
+  cfg.upstreams = [at("a", "anthropic", "https://api.anthropic.com"), at("b", "anthropic", "https://bedrock-runtime.us-east-1.amazonaws.com/anthropic"), at("other", "anthropic-compatible", "https://api.example.com/anthropic")];
+  cfg.routes = [{ match: "claude-opus-5-6", upstream: "a", upstreamModel: "{model}", enabled: true, fallbacks: [{ upstream: "b" }, { upstream: "other" }] }, { match: "*", upstream: "other", upstreamModel: "{model}", enabled: true }];
+  assert.deepEqual(cacheLifetime(cfg, "claude-opus-5-6-high", { card: "1h", worker: true }), { ttl: "1h", from: "card" });
+  assert.deepEqual(cacheLifetime(cfg, "claude-x-high", { card: "1h", worker: true }), { ttl: "5m", from: "worker" });
+  const body = { model: "claude-opus-5-6", max_tokens: 100, system: "S".repeat(9000), messages: [{ role: "user", content: "Hello." }] };
+  const sent = (/** @type {string} */ upstream) => {
+    const p = plan(() => cfg, () => null, { format: "anthropic", body, inboundHeaders: { "x-filament-cache-ttl": "1h" }, candidate: { upstream }, route: cfg.routes[0], requested: readModelName(cfg, body.model), requestId: "r" });
+    assert.ok("shaped" in p, p.error);
+    return hour(p.shaped);
+  };
+  assert.deepEqual(["a", "b", "other"].map(sent), [true, true, false]);
 });
 
 test("an effort changed mid-turn keeps the warm cache's lifetime, as another model does not", async t => {

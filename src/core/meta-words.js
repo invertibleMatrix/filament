@@ -56,7 +56,7 @@ export const onlyWorkers = (card) => (card?.meta === true && card.workers?.only 
 export const holdsToReading = (card) => card?.meta === true && card.may === "read";
 
 /** What of a chat's meta `cardHold` reads. */
-const HOLD_META = Object.freeze(["sentAs", "readOnlyMeta", "agentDevice", "heldTo", "visitor"]);
+const HOLD_META = Object.freeze(["sentAs", "readOnlyMeta", "agentDevice", "agentWorker", "heldTo", "visitor"]);
 /**
  * A chat's meta as `cardHold` reads it, or null for no chat. One that cannot be read is another machine's agents', as
  * the turn takes it: held to its card.
@@ -74,9 +74,16 @@ export function holdMetaOf(archive, chainId) {
 /**
  * The card of another machine's sub-agent whose chat this is, as that machine sent it (http/admin/remote.js
  * `workerCardRefusal`), or null: its tool switches and its servers hold the chat, and each sub-agent the chat starts.
- * @param {{ heldTo?: any } | null | undefined} meta @returns {{ name: string, toolsOff: string[], servers: string[] | null } | null}
+ * @param {{ heldTo?: any } | null | undefined} meta @returns {{ name: string, toolsOff: string[], servers: string[] | null, cache?: "5m" | "1h" } | null}
  */
 export const heldToOf = (meta) => (meta?.heldTo && typeof meta.heldTo === "object" ? meta.heldTo : null);
+
+/**
+ * How long the card a chat runs under keeps its prompt cache, or null where none says: the card of another machine's
+ * sub-agent whose chat it is, else that of the agent it runs as.
+ * @param {{ heldTo?: any } | null | undefined} meta @param {{ cache?: "5m" | "1h" | null } | null | undefined} card
+ */
+export const cardCacheOf = (meta, card) => heldToOf(meta)?.cache ?? card?.cache ?? null;
 
 /**
  * What the card a chat runs as holds it to. A card's level and its tool switches are for where another agent uses it: as

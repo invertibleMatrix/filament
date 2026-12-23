@@ -17,7 +17,7 @@ import { listOf } from "../../lib/lists.js";
  * @typedef {{ tag: string, name: string, goodFor: string, thinks: string, may: "read" | "copy" | "edit",
  *   model: string | null, models?: string[], efforts?: Record<string, string>,
  *   sees: { view: string, running: boolean, changes: "turn" | "uncommitted" | null }, shipped: boolean,
- *   meta?: boolean, workers?: CardWorkers | null,
+ *   meta?: boolean, workers?: CardWorkers | null, cache?: "5m" | "1h" | null,
  *   from?: string | null, always?: boolean }} AgentCard
  *   `always`: the main agent has it in every session — Builder and Reviewer — so no list ticks it; `meta`: an
  *   orchestrator selectable under the model picker's Orchestrators tab rather than asked as a worker
@@ -120,6 +120,8 @@ export const SKILL_LOAD_WORDS = Object.freeze({
   full: { name: "In full", line: "Its whole text is in the agent's instructions from its start: ready at once, and its length counts in every request" },
   demand: { name: "On demand", line: "The agent sees its name and what it is for, and loads it whole when its work needs it: fewer tokens" },
 });
+/** How long a card may ask its agent's prompt cache to be kept (`CARD_CACHES`). @type {Readonly<Record<string, string>>} */
+export const CACHE_WORDS = Object.freeze({ "5m": "5 minutes", "1h": "1 hour" });
 /** The skills a card carries, in a chip's words: "release-checks", "2 skills". @param {readonly { name: string }[] | null | undefined} skills */
 export function skillsWords(skills) {
   const list = skills || [];

@@ -131,6 +131,7 @@ describe("your agents", () => {
         toolsOff: [],
         servers: null,
         skills: [],
+        cache: null,
         meta: false,
         workers: null,
         shipped: false,
@@ -188,13 +189,13 @@ describe("your agents", () => {
     refuses(() => store.create({ ...SECURITY, goodFor: "one\ntwo" }), 400, /An agent's "good for" line is one line, up to 160 characters\./);
     refuses(() => store.create({ ...SECURITY, goodFor: undefined }), 400, /An agent needs a "good for" line: what to ask it, in up to 160 characters\./);
     refuses(() => store.create({ ...SECURITY, thinks: "x".repeat(32_001) }), 400, /How an agent thinks is up to 32,000 characters \(this has 32,001\)\./);
-    refuses(() => store.create({ ...SECURITY, kind: "lead" }), 400, /^unknown field `kind`: an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun, toolsOff, servers, skills, meta and workers$/);
+    refuses(() => store.create({ ...SECURITY, kind: "lead" }), 400, /^unknown field `kind`: an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun, toolsOff, servers, skills, cache, meta and workers$/);
     refuses(() => store.create({ ...SECURITY, model: "a\nb" }), 400, /model must be a model's name on one line, or null for the session's own\./);
     refuses(() => store.create({ ...SECURITY, sees: { view: "fork" } }), 400, /sees\.view must be one of none, folded, window\./);
     refuses(() => store.create({ ...SECURITY, sees: { view: "moderate" } }), 400, /sees\.view must be one of none, folded, window\./);
     refuses(() => store.create({ ...SECURITY, sees: { view: "folded", changes: "all" } }), 400, /sees\.changes must be one of turn, uncommitted, or null\./);
     refuses(() => store.create({ ...SECURITY, sees: { view: "folded", depth: 2 } }), 400, /unknown field `sees\.depth`/);
-    refuses(() => store.create({ ...SECURITY, tools: ["bash"] }), 400, /unknown field `tools`: an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun, toolsOff, servers, skills, meta and workers/);
+    refuses(() => store.create({ ...SECURITY, tools: ["bash"] }), 400, /unknown field `tools`: an agent has a tag, a name, goodFor, thinks, may, models, sees, mayRun, toolsOff, servers, skills, cache, meta and workers/);
     refuses(() => store.create({ ...SECURITY, toolsOff: ["bash", "web"] }), 400, /^`bash` is not among the tools an agent goes without: shell, browser, web, mcp, visuals, space\.$/);
     refuses(() => store.create({ ...SECURITY, toolsOff: "web" }), 400, /^toolsOff must be a list of the tools an agent goes without/);
     assert.deepEqual(store.list().filter((c) => !c.shipped), [], "nothing was saved by a refused save");

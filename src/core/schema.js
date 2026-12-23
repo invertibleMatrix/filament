@@ -1978,6 +1978,13 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
           // The least a ceiling may be, which the page's field reads rather than holding a copy of its own.
           { least: SIDE_LINE_LEAST },
         ),
+        cache: p(
+          "enum",
+          "5m",
+          "How long a sub-agent's prompt cache is kept where its card names no time and its provider offers the choice.",
+          "Claude offers the choice, on Anthropic's API, Amazon Bedrock and Microsoft Foundry, and in Claude Code; every other provider and coding agent sets its own time, which this does not change. One hour outlasts a long wait for a command, a build or another agent, and writes to the cache at twice the input price; at five minutes a write costs 1.25 times it, and a pause past them writes the whole context again. Reads cost the same, and each renews the time. A saved agent's card may name its own (`cache`). A route's or an upstream's `rules.cache.ttl`, and a global `1h`, come before this. A cache still warm keeps the time it was written with, and a fork keeps its chat's.",
+          { options: ["5m", "1h"] },
+        ),
         ask: p(
           "array",
           [],

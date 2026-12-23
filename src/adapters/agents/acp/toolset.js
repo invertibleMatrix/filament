@@ -472,14 +472,14 @@ export function claudeSessionDefaults({ cwd = null, env = process.env, read, pla
 }
 
 /** The opening options persist across restarts. Even an absent override is part of a warm session's settings.
- * @param {boolean} short @param {boolean} ownTtl @param {any} [prior] @returns {Record<string, string>} */
-export function claudeCacheEnv(short, ownTtl, prior) {
+ * @param {"5m" | "1h"} ttl @param {boolean} ownTtl @param {any} [prior] @returns {Record<string, string>} */
+export function claudeCacheEnv(ttl, ownTtl, prior) {
   if (ownTtl) return {};
   const key = "CLAUDE_CODE_PROMPT_CACHE_TTL";
   const was = prior?.opened?.sessionMeta?._meta?.claudeCode?.options?.env?.[key];
   if (prior && Date.now() - prior.lastUsed < (was === "5m" ? 300_000 : 3_600_000))
     return was === "1h" || was === "5m" ? { [key]: was } : {};
-  return { [key]: short ? "5m" : "1h" };
+  return { [key]: ttl };
 }
 /**
  * The settings that open a Claude Code session without its claude.ai account's connectors, skills and plugins, for that
@@ -1154,7 +1154,8 @@ export function planToolset({
   // session again but once, as the update changes what one opens with.
   const quietOff = profile.ownQuiet && profile.sessionEnv;
   // And the cuts of its servers' tools its variables lift (`lifting`), as the session's limits say for the shapes.
-  const cache = profile.sessionEnv ? claudeCacheEnv(side || subWanted || turn.sessionPurpose === "worker" || turn.sessionPurpose === "job", ownTtl, prior) : {};
+  const brief = side || subWanted || turn.sessionPurpose === "worker" || turn.sessionPurpose === "job";
+  const cache = profile.sessionEnv ? claudeCacheEnv(turn.cacheTtl ?? (brief ? "5m" : "1h"), ownTtl, prior) : {};
   const env = { ...offs, ...(quietOff ? { [CLAUDE_OFF.quiet[0]]: CLAUDE_OFF.quiet[1] } : {}), ...lifting, ...cache };
   const options = { ...(turn.sessionPurpose === "job" ? { persistSession: false } : {}), ...thinking, ...ownAgents, ...kept, ...theirs, ...(Object.keys(env).length ? { env } : {}), ...(settings ? { settings } : {}) };
   const meta = {

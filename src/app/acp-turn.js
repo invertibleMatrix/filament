@@ -55,7 +55,7 @@ import { worktreeFolders } from "./worktree-folders.js";
 import { answerAgentCommand, noteForeignCommand, parseAgentCommand } from "./commands/acp.js";
 import { ENVELOPES_BLOCK, HOOKS_SAID_BLOCK, MOVED_BLOCK, PROMPT_HOOKS_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, hooksSaidBlock, instructionsBlocks, nudgesBlock, startBlocks, wakesNamed, whereBlock } from "./agent-context.js";
 import { mcpServerProblem, sessionMetaOf } from "../services/session-settings.js";
-import { cardHold, heldContextText, holdMetaOf, metaContextText, metaGoneWords, personaOf } from "../core/meta-words.js";
+import { cardCacheOf, cardHold, heldContextText, holdMetaOf, metaContextText, metaGoneWords, personaOf } from "../core/meta-words.js";
 import { cardSkillsText, libraryFinder, readCardSkills } from "./agent/card-skills.js";
 import { browserOffered } from "./agent/browser-tool.js";
 import { BROWSER } from "../core/browser.js";
@@ -75,6 +75,7 @@ import { followedBody, joinTurns, ownTurnsOf } from "./agent-followon.js";
 import { followOwnCompaction, ownCounted, takeIn } from "./sessions/agent-copy.js";
 import { switchedInTurnLine } from "./sessions/switch-question.js";
 import { summarizeExchanges, ASSUMED_WINDOW, FORK_SUMMARY_INSTRUCTION } from "./sessions/compactor.js";
+import { workerCacheNow } from "./sessions/cache-clock.js";
 import { activeCompactions, sideLineMostNow, sideLineOf, standingHead, summaryLead, summaryOfReply } from "./sessions/compaction.js";
 import { LINE_HEADER, lineOf } from "../adapters/agents/compactions.js";
 import { claudeCompactWindow, relayHere } from "../adapters/agents/acp/toolset.js";
@@ -6603,6 +6604,7 @@ export function createAcpTurn(deps) {
             mode: modeOverride,
             conversationId,
             sessionPurpose,
+            cacheTtl: ownCall ? undefined : (host ? host.card?.cache : cardCacheOf(holdMeta, activeMeta)) ?? (sessionPurpose === "worker" ? host?.cacheDefault ?? workerCacheNow(config()) : undefined),
             codexSpeed: harnessChat && takesCodexSpeed(upstream) ? host?.codexSpeed ?? peerSpeed?.choice ?? mem?.sit?.settings?.model?.codexSpeed : undefined,
             codexSpeedInherited: host?.codexSpeedInherited ?? peerSpeed?.inherited ?? false,
             effort: acp.effortTemplate ? null : effort,

@@ -780,7 +780,7 @@ export function sessionRoutes(a) {
           const leadMachine = b.lead ? paired || machineIdOf(b.lead.machine) : "";
           // The start's key, where their machine sent one: what it made is archived by it where they never heard its
           // answer (`startArchive`).
-          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: cleanName(b.lead.title, THREAD_LIMITS.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(leadMachine ? { machine: leadMachine } : {}), ...(typeof b.lead.start === "string" ? { start: b.lead.start } : {}) }, ...(b.lead.keeps ? { leadKeeps: b.lead.keeps } : {}) } : b.card ? { heldTo: { name: cleanName(b.card.name, THREAD_LIMITS.title), toolsOff: b.card.toolsOff, servers: b.card.servers } } : {};
+          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: cleanName(b.lead.title, THREAD_LIMITS.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(leadMachine ? { machine: leadMachine } : {}), ...(typeof b.lead.start === "string" ? { start: b.lead.start } : {}) }, ...(b.lead.keeps ? { leadKeeps: b.lead.keeps } : {}) } : b.card ? { heldTo: { name: cleanName(b.card.name, THREAD_LIMITS.title), toolsOff: b.card.toolsOff, servers: b.card.servers, ...(b.card.cache ? { cache: b.card.cache } : {}) } } : {};
           // The agent it runs as holds it as a thread's of this machine's does (core/meta-words.js `cardHold`): one that
           // only reads keeps it reading if its card changes.
           const leads = holdsToReading(a.agentCards?.find(String(b.settings?.model?.meta || ""))) ? { readOnlyMeta: true } : {};

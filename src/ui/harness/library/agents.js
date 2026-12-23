@@ -5,9 +5,9 @@
 // after @, its name, the line that says what it is good for, how it thinks, what it may do, the model it runs on and
 // what it sees of the chat. One kind of worker agent (HarnessV4_OneAgent_Plan OA1): any can be asked, and does what its
 // card's level lets it. The page, top to bottom: the Orchestrators; the Agents — yours first —, one list; under them,
-// Every sub-agent: how soon each compacts (`agentLoop.subagents.lineMost`), a row of Filament's settings as Settings
-// draws them. A card says in chips what it may do, what it sees, its model where it names one; where its own model
-// cannot run an agent now, it says why. Its foot holds its one tick, "Your agent may use it" (step 3, U13-D9): the
+// Every sub-agent: how soon each compacts (`agentLoop.subagents.lineMost`) and how long it keeps its prompt cache
+// (`agentLoop.subagents.cache`), rows of Filament's settings as Settings draws them. A card says in chips what it may
+// do, what it sees, its model where it names one; where its own model cannot run an agent now, it says why. Its foot holds its one tick, "Your agent may use it" (step 3, U13-D9): the
 // ticked agents are whom the main agent of every chat that chose no list of its own may ask by itself — Builder and
 // Reviewer say in grey that it always can, and your copy of either takes its place where the copy is ticked —, and its
 // Edit: every part of a card changes there, a shipped one's too, in place (HarnessV4_ShippedAgents_Plan SA4): a part of
@@ -29,10 +29,10 @@ import { h } from "../../lib/dom.js";
 import { api } from "../lib/api.js";
 import { ICONS } from "../lib/icons.js";
 import { confirmDialog } from "../lib/ui.js";
-import { prettyModel, codexSpeedName } from "../lib/families.js";
+import { locate, prettyModel, codexSpeedName } from "../lib/families.js";
 import { keepingFocus } from "../lib/keep-focus.js";
 import { createModelSelect } from "../composer/model.js";
-import { cardIcon, cardTone, cardWriters, listed, seesWords, askAfter, usedByWords, skillsWords, toolsOffWords, CHANGE_WORDS, COPY_HOLDS, LEVEL_WHERE, MAY_WORDS, NO_WORDS, ORCHESTRATOR_MAY_WORDS, RUNS_HINT, SKILL_LOAD_WORDS, TOOLS_WHERE, TOOL_WORDS } from "../lib/agent-cards.js";
+import { cardIcon, cardTone, cardWriters, listed, seesWords, askAfter, usedByWords, skillsWords, toolsOffWords, CACHE_WORDS, CHANGE_WORDS, COPY_HOLDS, LEVEL_WHERE, MAY_WORDS, NO_WORDS, ORCHESTRATOR_MAY_WORDS, RUNS_HINT, SKILL_LOAD_WORDS, TOOLS_WHERE, TOOL_WORDS } from "../lib/agent-cards.js";
 import { workerSpeedOf } from "../lib/pool.js";
 import { effortChip, workerSpeedChip } from "../lib/effort-chip.js";
 import { SUBAGENT_VIEW_WORDS } from "../../lib/context-words.js";
@@ -40,7 +40,7 @@ import { effortsIn, modelList } from "./model-list.js";
 import { openTickPick } from "./tick-pick.js";
 import { line as formRow, openEditorSheet, part, shippedMarks } from "./editor-sheet.js";
 import { mountConfigPage } from "../lib/config-rows.js";
-import { keptField } from "../lib/fields.js";
+import { keptField, segment } from "../lib/fields.js";
 
 /** The share of a limit from which a count says it is near. */
 const NEAR = 0.9;
@@ -91,15 +91,15 @@ const NEW_SEES = Object.freeze({ view: "none", running: false, changes: null });
 /** What a card sees, in a chip, by its view past "none". */
 const SEES_CHIP = Object.freeze({ folded: "Sees the chat folded", window: "Sees your agent's context" });
 /** A worker card's fields, in the order an edit sends them — every one a shipped card sets in place too (SA1). */
-const CARD_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "sees", "mayRun", "toolsOff", "servers"]);
+const CARD_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "cache", "sees", "mayRun", "toolsOff", "servers"]);
 /** An orchestrator card's fields, in the order an edit sends them. */
-const ORCH_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "toolsOff", "servers", "workers"]);
+const ORCH_FIELDS = /** @type {const} */ (["name", "goodFor", "thinks", "skills", "may", "models", "cache", "toolsOff", "servers", "workers"]);
 /** Each field as the editor names it, for its Put back. @type {Readonly<Record<string, string>>} */
-const FIELD_LABELS = Object.freeze({ name: "Name", goodFor: "Good for", thinks: "How it thinks", skills: "Skills", may: "May do", models: "Model", sees: "Sees", mayRun: "Runs without asking", toolsOff: "Its tools", servers: "Connectors", workers: "Workers" });
+const FIELD_LABELS = Object.freeze({ name: "Name", goodFor: "Good for", thinks: "How it thinks", skills: "Skills", may: "May do", models: "Model", sees: "Sees", mayRun: "Runs without asking", toolsOff: "Its tools", servers: "Connectors", cache: "Prompt cache", workers: "Workers" });
 /** Orchestrator field names where the editor uses orchestrator-specific section titles. @type {Readonly<Record<string, string>>} */
 const ORCH_FIELD_LABELS = Object.freeze({ ...FIELD_LABELS, may: "Permissions", models: "Backing model" });
 /** Each field in a sentence: what of a shipped card you changed. @type {Readonly<Record<string, string>>} */
-const CHANGED_WORDS = Object.freeze({ name: "its name", goodFor: "what it is good for", thinks: "how it thinks", skills: "its skills", may: "what it may do", models: "its models", efforts: "how hard it thinks on each", sees: "what it sees", mayRun: "the commands it runs without asking", toolsOff: "its tools", servers: "its connectors", workers: "its workers" });
+const CHANGED_WORDS = Object.freeze({ name: "its name", goodFor: "what it is good for", thinks: "how it thinks", skills: "its skills", may: "what it may do", models: "its models", efforts: "how hard it thinks on each", sees: "what it sees", mayRun: "the commands it runs without asking", toolsOff: "its tools", servers: "its connectors", cache: "how long it keeps its prompt cache", workers: "its workers" });
 /** Canonical orchestrator worker settings shape for comparisons and saves. @param {any} w */
 const normalizeWorkers = (w) => {
   const models = Array.isArray(w?.models) ? w.models.map(String).filter(Boolean) : [];
@@ -135,6 +135,7 @@ const fieldOf = (card, k) =>
     : k === "sees" ? { view: card.sees?.view || "none", running: !!card.sees?.running, changes: card.sees?.changes || null }
       : k === "mayRun" || k === "toolsOff" ? [...(card[k] || [])]
         : k === "servers" ? (Array.isArray(card.servers) ? [...card.servers].sort() : null)
+        : k === "cache" ? card.cache || null
         : k === "skills" ? (card.skills || []).map((/** @type {any} */ s) => ({ name: String(s.name), load: String(s.load) }))
           : k === "workers" ? normalizeWorkers(card.workers)
             : String(card[k] ?? "");
@@ -156,8 +157,12 @@ const seesChip = (c) => {
 const LINE_PATH = "agentLoop.subagents.lineMost";
 const LINE_LABEL = "Sub-agents compact by";
 const LINE_DESC = "How much a sub-agent's context holds before it compacts, in thousands of tokens, or 85% of its model's window where that is less. No ceiling: 85% of the window alone. A change holds for the sub-agents started after it; one already running keeps its own.";
-/** Settings search's words for this page (settings/search.js, HS-D68): the setting it draws. */
-export const SEARCH_ROWS = Object.freeze([{ path: LINE_PATH, label: LINE_LABEL, desc: LINE_DESC }]);
+/** How long every sub-agent keeps its prompt cache: the setting, its row's name and its words. */
+const CACHE_PATH = "agentLoop.subagents.cache";
+const CACHE_LABEL = "Sub-agents keep their cache";
+const CACHE_DESC = "How long a sub-agent's prompt cache is kept, on Claude and in Claude Code; other providers set their own time. An hour outlasts a long wait, and writes cost 2× the input price; at five minutes they cost 1.25×, and a longer pause writes the whole context again. An agent's card can choose its own.";
+/** Settings search's words for this page (settings/search.js, HS-D68): the settings it draws. */
+export const SEARCH_ROWS = Object.freeze([{ path: LINE_PATH, label: LINE_LABEL, desc: LINE_DESC }, { path: CACHE_PATH, label: CACHE_LABEL, desc: CACHE_DESC }]);
 /** Tokens in thousands, as the row says them: 400000 is "400K". @param {number} n */
 const thousands = (n) => `${(n / 1000).toLocaleString("en-US")}K`;
 /** The ceiling in words, as a toast says it. @param {unknown} v */
@@ -277,13 +282,17 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
 
   // ---- every sub-agent ---------------------------------------------------------------------------------------------
   /**
-   * What holds for every sub-agent, in every chat, under the Agents: how soon each compacts. Its rows are Filament's
+   * What holds for every sub-agent, in every chat, under the Agents: how soon each compacts, how long it keeps its cache. Its rows are Filament's
    * settings as Settings draws them (lib/config-rows.js) — where the value comes from, Reset, kept at once and read again
    * after each write —, drawn once into this part, which each paint of the page puts back in its place.
    */
   const everyRows = m("div", { class: "aset-every-rows" });
   mountConfigPage(everyRows, { onToast: toast }, io, {
-    rows: (kit) => [kit.field(LINE_PATH, { label: LINE_LABEL, desc: `${LINE_DESC} Filament's default: ${thousands(Number(kit.leaf(LINE_PATH)?.default))} tokens.`, control: (label) => lineControl(kit, label) })],
+    rows: (kit) => [kit.field(LINE_PATH, { label: LINE_LABEL, desc: `${LINE_DESC} Filament's default: ${thousands(Number(kit.leaf(LINE_PATH)?.default))} tokens.`, control: (label) => lineControl(kit, label) }),
+      kit.field(CACHE_PATH, { label: CACHE_LABEL, desc: CACHE_DESC, control: (label) => {
+        const now = String(kit.value(CACHE_PATH) ?? kit.leaf(CACHE_PATH)?.default);
+        return segment(m, [{ value: "5m", label: "5 min" }, { value: "1h", label: "1 hour" }], now, (v) => { if (v !== now) void kit.write({ set: { [CACHE_PATH]: v } }, (r) => `${label}: ${CACHE_WORDS[String(r.values?.[CACHE_PATH])]}`); }, label);
+      } })],
   });
   /**
    * Sub-agents compact by: a number of thousands of tokens, kept on Enter or when left, refused in words under the least
@@ -440,6 +449,9 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     const serversFact = c.servers && !c.toolsOff?.includes("mcp")
       ? fact("Connectors", c.servers.length ? `Only ${listed(c.servers)}` : "None", m("span", { class: "aset-hint" }, ` — of those the chat has. ${TOOLS_WHERE}`), yours("servers"))
       : null;
+    const cacheFact = c.cache
+      ? fact("Prompt cache", `Kept ${CACHE_WORDS[c.cache]}`, m("span", { class: "aset-hint" }, " — on Claude and in Claude Code; other providers set their own time"), yours("cache"))
+      : null;
     // The face opens the card to its whole, across its row.
     const face = m("button", {
       class: "lib-card-face",
@@ -478,6 +490,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           fact("Backing model", backingModelWords(c),
             modelsOf(c).length > 1 ? m("span", { class: "aset-hint" }, " — the next takes over where one cannot run, has no room or fails") : null,
             yours("models")),
+          cacheFact,
           fact("Workers", workerSummaryWords(c.workers), yours("workers")),
           fact("Used in", "Model picker › Orchestrators — leads a chat or a thread, and delegates to workers"),
           c.from ? m("div", { class: "tset-d-foot" }, m("span", { class: "tset-from" }, `A copy of ${nameOf(c.from)}`)) : null,
@@ -494,6 +507,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
             modelsOf(c).length > 1 ? m("span", { class: "aset-hint" }, " — the next takes over where one cannot run, has no room or fails") : null,
             yours("models"),
             c.may === "read" && !modelsOf(c).length ? m("span", { class: "aset-hint" }, " — a different model family from your agent's gives a more independent view") : null),
+          cacheFact,
           fact("Sees", seesWords(c.sees), yours("sees")),
           fact("Asked", `${ASKED_DOES[c.may] || ASKED_DOES.read}; its answer comes to you, and stays with you until you send it on; one your agent asks reports to your agent`),
           plug ? fact("Comes with", `The plugin ${plug}, read from its files: it is asked only in the chats where its plugin is on, on the chat's model. Make a copy to change it.`) : null,
@@ -862,10 +876,29 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       ...(isMeta ? { inherit: () => ({ level: "", words: "The model's default", desc: "Uses the chat's or model's default effort level" }) } : {}),
       ...(io.menu ? { menu: io.menu } : {}),
       none: isMeta ? NO_BACKING : "Same as the main agent, unless this chat sets its own",
-      changed: () => { models.forEach(check); mark(); },
+      changed: () => { models.forEach(check); paintCache(); mark(); },
       note: noteFor(() => models, !isMeta),
     });
     models.forEach(check);
+
+    // How long its prompt cache is kept (`cache`), and what that comes to on the models it names.
+    /** @type {"5m" | "1h" | null} */
+    let cache = mode === "new" ? null : c.cache || null;
+    const cacheSub = m("span", {});
+    const cacheIn = m("select", { class: "set-select", "aria-label": "How long it keeps its prompt cache", onchange: () => { cache = /** @type {typeof cache} */ (cacheIn.value || null); paintCache(); mark(); } },
+      ...[["", isMeta ? "As any chat" : "As every sub-agent"], ...Object.entries(CACHE_WORDS)].map(([value, words]) => m("option", { value, ...(value === (cache || "") ? { selected: "" } : {}) }, words)));
+    const cacheRow = formRow(m, { label: labelled("Keep its prompt cache", "cache"), sub: cacheSub }, cacheIn);
+    function paintCache() {
+      cacheIn.value = cache || "";
+      const takes = models.filter((x) => locate(st.families || [], x)?.family.cacheTime);
+      cacheSub.replaceChildren(
+        models.length && !takes.length ? `${prettyModel(models[0])} sets its own time: this changes nothing there`
+          : `${takes.length && takes.length < models.length ? `Holds on ${listed(takes.map(prettyModel))}. ` : ""}${
+            cache === "1h" ? "Outlasts a long wait: writes cost 2× the input price"
+              : cache === "5m" ? "Writes cost 1.25× the input price, and a longer pause writes its whole context again"
+                : "5 minutes or 1 hour, on Claude and in Claude Code; other providers set their own time"}`);
+    }
+    paintCache();
 
     // Orchestrator worker delegation settings (`workers`): default worker models + efforts, per-worker overrides +
     // efforts, askable worker cards, and parallel file-editing toggle.
@@ -1315,6 +1348,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       mayRun: isMeta || may === "read" ? [] : runLines(),
       toolsOff: toolIds.filter((id) => off.has(id)),
       servers: serversOwn ? [...serverSet].sort() : null,
+      cache,
       ...(isMeta ? { workers: currentWorkers() } : {}),
     });
     /**
@@ -1335,8 +1369,8 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
      * MCP servers where it carries some, or is a copy of a card that does: a copy given none takes its card's.
      * @param {ReturnType<typeof values>} v
      */
-    const made = ({ efforts: e, sees: s, mayRun: mr, workers: w, skills: sk, servers: sv, ...v }) => {
-      const own = { ...(Object.keys(e).length ? { efforts: e } : {}), ...(sk.length || c?.skills?.length ? { skills: sk } : {}), ...(sv || c?.servers ? { servers: sv } : {}) };
+    const made = ({ efforts: e, sees: s, mayRun: mr, workers: w, skills: sk, servers: sv, cache: ca, ...v }) => {
+      const own = { ...(Object.keys(e).length ? { efforts: e } : {}), ...(sk.length || c?.skills?.length ? { skills: sk } : {}), ...(sv || c?.servers ? { servers: sv } : {}), ...(ca || c?.cache ? { cache: ca } : {}) };
       return isMeta ? { ...v, meta: true, ...own, workers: w && workersSent(w) } : { ...v, sees: s, mayRun: mr, ...own };
     };
     const why = () => {
@@ -1388,6 +1422,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           : k === "sees" ? seesWords(s)
             : k === "mayRun" ? (s.length ? s.join(" · ") : "none")
               : k === "skills" ? (s.length ? skillsListWords({ skills: s }) : "None")
+                : k === "cache" ? (s ? CACHE_WORDS[s] : isMeta ? "As any chat" : "As every sub-agent")
                 : k === "servers" ? (!s ? "All the chat has" : s.length ? `Only ${listed(s)}` : "None")
                 : k === "toolsOff" ? (s.length ? `Without ${listed(toolNames(s))}` : "Every tool its level gives")
                   : k === "workers" ? workerSummaryWords(s)
@@ -1409,6 +1444,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
         Object.assign(efforts, effortsIn(s, ships?.efforts));
         models.forEach(check);
         list.paint();
+        paintCache();
         at = list.el.querySelector?.(".model-chip");
       }
       else if (k === "sees") { Object.assign(sees, s); viewIn.value = s.view; runningIn.checked = !!s.running; changesIn.value = s.changes || ""; paintRunning(); at = viewIn; }
@@ -1419,6 +1455,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
         at = skillKeys.get(skillRows[0]?.name ?? "")?.on() || addSkill;
       }
       else if (k === "toolsOff") { off.clear(); for (const id of s) off.add(id); paintTools(); paintServers(); at = tools[0]?.sw; }
+      else if (k === "cache") { cache = s; paintCache(); at = cacheIn; }
       else if (k === "servers") { serversOwn = !!s; serverSet.clear(); for (const n of s || []) serverSet.add(n); paintServers(); at = serversIn; }
       else if (k === "workers" && isMeta) {
         wModels.splice(0, wModels.length, ...s.models);
@@ -1496,7 +1533,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
       save);
     const tileCard = c || (isMeta ? { meta: true } : null);
     const tile = glyph(cardIcon(tileCard), `team-tile lib-tile ed-tile is-${cardTone(tileCard)}`);
-    const refresh = () => { paintLists(); paintServers(); };
+    const refresh = () => { paintLists(); paintServers(); paintCache(); };
     // A shipped card's Put back all: every part of it as it ships, on your word (SA-D2).
     const plain = !(c?.set || []).length;
     const resetAll = shipped
@@ -1533,7 +1570,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           part(m, "How it thinks", [m("div", { class: "ed-row is-wide" }, thinksIn, thinksCount), movedAt("thinks")], thinksHint, mineAt("thinks")),
           part(m, "Skills", [skillsEl, skillsAdd, movedAt("skills")], ORCH_SKILLS_HINT, mineAt("skills")),
           part(m, "Permissions", [m("div", { class: "ed-row is-wide" }, levelList, raised), movedAt("may")], `For when another agent starts it as a thread, or a workflow runs it. ${LEVEL_WHERE}`, mineAt("may")),
-          part(m, "Backing model", [m("div", { class: "ed-row is-wide" }, list.el), movedAt("models")], BACKING_HINT, mineAt("models")),
+          part(m, "Backing model", [m("div", { class: "ed-row is-wide" }, list.el), movedAt("models"), cacheRow, movedAt("cache")], BACKING_HINT, mineAt("models")),
           part(m, "Workers", [
             formRow(m, { label: "Default worker models", sub: "First choice first when a worker has no override below", wide: true }, wList?.el),
             formRow(m, { label: "Per-worker model overrides", sub: "Pin specific worker agents to their own model and effort, or choose “Same as backing model”", wide: true }, byCardEl, addByCard),
@@ -1564,7 +1601,7 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
           part(m, "Its tools", [...tools.flatMap((t) => (t.id === "mcp" ? [t.row, serversRow, serverList.rows, serverList.addRow] : [t.row])), movedAt("toolsOff"), movedAt("servers")],
             `For when another agent uses it, as a sub-agent or to lead a thread. ${TOOLS_WHERE} A switch takes a tool away, never gives one: where a chat switches one off, it is off there too. Writing files is its level's — May do. On a coding agent these reach the tools Filament hands it, and its own shell and web calls it asks before making.`,
             mineAt("toolsOff")),
-          part(m, "Model", [m("div", { class: "ed-row is-wide" }, list.el), movedAt("models")], m("span", {}, modelHint, MODELS_HINT), mineAt("models")),
+          part(m, "Model", [m("div", { class: "ed-row is-wide" }, list.el), movedAt("models"), cacheRow, movedAt("cache")], m("span", {}, modelHint, MODELS_HINT), mineAt("models")),
           part(m, "Sees", [
             formRow(m, { label: "Of the chat", sub: "One ask or launch can choose otherwise" }, viewIn),
             formRow(m, { label: "And the turn running now" }, runningIn),

@@ -187,7 +187,7 @@ export function needsThinking(f, level) {
 }
 
 /** @typedef {{ id: string, effort: string | null, speed: string | null, thinking: string | null, window: number | null, context_window?: number }} Member */
-/** @typedef {{ id: string, upstream: string, kind: "variants" | "model" | "other", members: Member[], effort: any, speed: any, codexSpeed?: { supported: boolean, fast: boolean, default: string | null }, thinking: any, window: any, context_window?: number, codingAgent?: boolean, label?: string, note?: string, billing?: "plan", price?: { input: number, output: number } | null, noTools?: "operator" | "endpoint", onMachine?: string }} Family */
+/** @typedef {{ id: string, upstream: string, kind: "variants" | "model" | "other", members: Member[], effort: any, speed: any, codexSpeed?: { supported: boolean, fast: boolean, default: string | null }, thinking: any, window: any, context_window?: number, codingAgent?: boolean, label?: string, note?: string, billing?: "plan", price?: { input: number, output: number } | null, noTools?: "operator" | "endpoint", onMachine?: string, cacheTime?: true }} Family */
 /** @typedef {{ effort: string | null, speed: string, codexSpeed?: string, thinking: string, window: number }} Tuning */
 
 const SUFFIX = /-(low|medium|high|xhigh|max|fast)$/i;

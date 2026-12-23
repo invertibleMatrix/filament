@@ -27,6 +27,7 @@ import { copiesRootOf } from "../../services/copies.js";
 import { CREDENTIAL_FOLDERS, credentialFolderOf } from "../../core/secret-files.js";
 import { keptFromAgents, keptRefusal } from "../../adapters/tools/fs-fence.js";
 import { CARD_SERVERS_MOST, SERVER_NAME_RE } from "../../core/card-mcp.js";
+import { CARD_CACHES } from "../../services/agent-cards.js";
 import { PROTO_KEYS, flatten, keepsProblem } from "../../services/session-settings.js";
 import { CONVERSATION_HEADERS } from "../../core/conversation.js";
 
@@ -210,22 +211,24 @@ const META_TAG_RE = /^[a-z][a-z0-9-]{1,23}$/;
  * one of this machine's orchestrators (`model.meta`, GET /remote/me `orchestrators`); `custom`: one run as one of its
  * worker cards, a Custom agent in the thread's mode (GET /remote/me `agents`, the owner's of 12-11).
  * `thread-views` lets the starter ask the owner to share a thread with one of its paired viewers; `worker-card`: the
- * tools and servers a sub-agent's card leaves it, held in its chat here (POST /sessions `card`).
+ * tools and servers a sub-agent's card leaves it, held in its chat here (POST /sessions `card`); `worker-cache`: with
+ * how long that card keeps its prompt cache (`card.cache`).
  */
-export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "copy-set", "threads", "thread-starts", "meta", "custom", "thread-views", "worker-sessions", "codex-speed", "worker-card"]);
+export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "copy-set", "threads", "thread-starts", "meta", "custom", "thread-views", "worker-sessions", "codex-speed", "worker-card", "worker-cache"]);
 /** The longest name a sub-agent's card is sent with. */
 const CARD_NAME_MOST = 120;
 /**
  * What is wrong, in words, with the card a sub-agent of theirs starts its chat here with, or null: `{ name, toolsOff,
- * servers }`, its tool switches off (services/agent-cards.js `CARD_TOOLS`) and the MCP servers it is given, null for
+ * servers, cache? }`, its tool switches off (services/agent-cards.js `CARD_TOOLS`) and the MCP servers it is given, null for
  * every one. It only narrows the chat (core/meta-words.js `heldToOf`); a switch this Filament does not know holds nothing.
  * @param {any} card @returns {string | null}
  */
 function workerCardRefusal(card) {
-  if (!card || typeof card !== "object" || Array.isArray(card)) return "a sub-agent's card is an object: { name, toolsOff, servers }";
-  const more = Object.keys(card).find((k) => !["name", "toolsOff", "servers"].includes(k));
-  if (more) return `a sub-agent's card holds name, toolsOff and servers alone; ${more} is more than that`;
+  if (!card || typeof card !== "object" || Array.isArray(card)) return "a sub-agent's card is an object: { name, toolsOff, servers, cache }";
+  const more = Object.keys(card).find((k) => !["name", "toolsOff", "servers", "cache"].includes(k));
+  if (more) return `a sub-agent's card holds name, toolsOff, servers and cache alone; ${more} is more than that`;
   if (typeof card.name !== "string" || !card.name.trim() || card.name.length > CARD_NAME_MOST) return `a sub-agent's card needs a name of ${CARD_NAME_MOST} characters at most`;
+  if (card.cache !== undefined && !CARD_CACHES.includes(card.cache)) return `a sub-agent's card keeps its cache ${CARD_CACHES.join(" or ")}`;
   const names = (/** @type {unknown} */ v) => Array.isArray(v) && v.length <= CARD_SERVERS_MOST && v.every((x) => typeof x === "string" && SERVER_NAME_RE.test(x));
   if (!names(card.toolsOff)) return "a sub-agent's card names the tools it goes without in a list, toolsOff: [] for none";
   return card.servers === null || names(card.servers) ? null : `a sub-agent's card names the MCP servers it is given in a list, ${CARD_SERVERS_MOST} at most, or null for every one`;

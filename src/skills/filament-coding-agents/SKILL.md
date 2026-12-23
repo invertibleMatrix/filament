@@ -130,7 +130,7 @@ name and stays: `agents off <id>` turns it off.
 ## Accounts and plans
 
 Claude Code uses your cache settings first. Filament asks for 1h in chats and 5m for workers and jobs
-where supported. Warm sessions keep their lifetime.
+where supported; an agent's card can choose either (**Keep its prompt cache**). Warm sessions keep their lifetime.
 
 - Add an account in Settings › Coding agents or with `filament agents account add`. Select it with
   `--account <name>`. A chat's account switch follows its model switch rules (see **filament-chats**).
