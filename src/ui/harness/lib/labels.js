@@ -2720,6 +2720,25 @@ export function threadParent(r, holds) {
 }
 
 /**
+ * A list's threads by the chat each stands under in it (`threadParent`), in the list's order: what Now groups a lead with
+ * (lib/now.js `ChatFacts`' `threads`), for this machine's chats and another's.
+ * @param {ReadonlyMap<string, { threadOf?: string | null, threadUnder?: string | null }>} rows  each chat by its id
+ * @returns {Map<string, string[]>}
+ */
+export function threadsByLead(rows) {
+  /** @type {Map<string, string[]>} */
+  const by = new Map();
+  for (const [id, r] of rows) {
+    const up = threadParent(r, (at) => rows.has(at));
+    if (!up) continue;
+    const kids = by.get(up);
+    if (kids) kids.push(id);
+    else by.set(up, [id]);
+  }
+  return by;
+}
+
+/**
  * A list's chats with each thread (core/threads.js) under the chat it stands under in that list (`threadParent`) — the
  * chat whose agent started it, or, that one archived, the nearest above it that is not —, as the sidebar draws them:
  * `top` the rows that stand in the list, in its order; `under` each chat's threads, in the list's order. A thread with

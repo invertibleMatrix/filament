@@ -540,6 +540,10 @@ the newest first, each with its machine's icon in its colour and its name; Now's
 the list and on its button while the list is hidden. A row of a Space there that names no chat (a button it runs)
 stays on that machine's page; a Space here of the same repository takes its news (*From your other machines*, in the
 Space's part of the harness's section).
+They stand as they do on their own machine: a chat and the threads it started are one group in Now, counted once, its
+threads and their agents at work under it, what a thread asks under that thread's line; a chat you pinned there stands
+under **Pinned** here, whatever its age, its machine's icon and name on its line; and a chat's threads fold under it in
+its project, those finished behind one line, a long list behind **Show older**.
 Under **Projects**, a chat on another machine stands with the project here of the same repository — its git remote
 names it, on GitHub, GitLab or any host; two folders that are only paths say nothing across machines — and the rest
 stand in projects of their own, a repository on two machines as one. Each machine tells this computer as a turn begins
@@ -576,11 +580,10 @@ it, until they are back; Run on's Auto weighs the work on it as on any machine. 
 the left bar**, its **Left bar** pill in Settings › Remote access › Machines and `filament desk hide|show <machine>`
 (`filament desk` lists each); a move in one shows in the others at once. **Group by** gains
 **Machine**: This computer's projects first, then each other machine's under its name. Grouped by time, and in the
-Archived view, the other machines' chats show in Now alone; a thread shows under its chat
-on its own machine. A chat of theirs under a project wears its mark there too — waiting for you, working — while Now
-is folded. Ctrl+Shift+[ and ] move through the chats the bar lists, another machine's shown in place as they come —
-not one whose machine does not answer. Another machine's page in the window lists
-its own chats alone. A machine on Filament 0.9.85 or older says no repository for its
+Archived view, the other machines' chats show in Now alone. A chat of theirs under Pinned or a project wears its mark
+there too — waiting for you, working, failed — while Now is folded. Ctrl+Shift+[ and ] move through the chats the bar
+lists, another machine's shown in place as they come — not one whose machine does not answer. Another machine's page in
+the window lists its own chats alone. A machine on Filament 0.9.85 or older says no repository for its
 chats: they stand in projects of their own until it is updated. A folder on a drive or a share that does not answer — a
 mapped drive gone offline — is given two seconds: its chats stand in a project of their own meanwhile, and the chat's
 branch line says the folder did not answer; nothing else on that machine waits on it. Another folder on that drive or

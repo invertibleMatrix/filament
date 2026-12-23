@@ -27,14 +27,14 @@ import { onBus } from "./lib/bus.js";
 import { pageShown, whenPageShown } from "./lib/page-shown.js";
 import { atWork, deskHidden, listedProjectName, onConfigMoved, setDeskHidden, state } from "./state.js";
 import { thereLine, thereRowWords, thereState } from "./lib/threads-pane.js";
-import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadsNested, threadParent, threadOfWords, THREAD_STEPS, threadsBelow, pinnedRows, threadPlaces, threadsFolded, threadsFinished, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, sideChatsUnder, projectCountWords } from "./lib/labels.js";
+import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadsNested, threadParent, threadOfWords, THREAD_STEPS, threadsBelow, pinnedRows, threadPlaces, threadsByLead, threadsFolded, threadsFinished, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, sideChatsUnder, projectCountWords } from "./lib/labels.js";
 import { ICONS, glyphOf, icon } from "./lib/icons.js";
 import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from "./lib/ui.js";
 import { copyText } from "./lib/clipboard.js";
 import { chatMenuItems } from "./lib/chat-menu.js";
 import { chatCard, chatCardFacts } from "./lib/chat-card.js";
 import { chipTone, createNow } from "./now-list.js";
-import { awayWords, deskGroups, deskListKey, deskMarks, deskProjects, deskRoute, deskShows, ownKeysOf, readDesk } from "./lib/desk.js";
+import { awayWords, deskGroups, deskLed, deskListKey, deskMarks, deskProjects, deskRoute, deskShows, ownKeysOf, readDesk } from "./lib/desk.js";
 import { createDeskInbox } from "./desk-inbox.js";
 import { createDeskWork } from "./desk-work.js";
 import { holdersWhileSent, thereFact } from "./lib/now.js";
@@ -330,9 +330,10 @@ export function createSidebar(host, cb, rail = null) {
   /**
    * A thread finished and seen, which its lead's finished line holds (the owner's of 12-02): nothing at work in it,
    * nothing waiting for you, its last run not failed, and nothing it finished since you looked — the marks its row wears
-   * otherwise (`rowFacts`). @param {any} t
+   * otherwise (`rowFacts`; another machine's, `deskState`). @param {any} t
    */
   const settledThread = (t) => {
+    if (t.machine) return !deskState(t);
     const id = String(t.id);
     return !state.pausedChains.has(id) && !state.holders.get(id) && !atWork(id, chatFor(t)) && !state.erroredChains?.has(id) && !state.unreadChains.has(id) && !t.unread;
   };
@@ -362,7 +363,8 @@ export function createSidebar(host, cb, rail = null) {
    * A chat's row, with the teams on its side under it — but one whose lead asks you, which stands in Now — and its
    * threads: a lead's folded into its row until opened (`leadsOpen`), then each a step in, joined to it by a line; a
    * thread's a second step in, and theirs at that step too (the owner's design of 11-30, screen 8). An opened lead's
-   * threads finished and seen fold into one line after the rest (`finishedRows`).
+   * threads finished and seen fold into one line after the rest (`finishedRows`). Another machine's chat
+   * (lib/desk.js `DeskChat`) stands the same way, its row its own (`deskChatRow`).
    * @param {any} s @param {{ timeline?: boolean }} [o] @returns {HTMLElement[]}
    */
   const rowsOf = (s, o = {}) => {
@@ -371,13 +373,13 @@ export function createSidebar(host, cb, rail = null) {
     const step = threadAt.get(id)?.step || 0;
     const done = (!step && finishedOf.get(id)) || null;
     return [
-      sessionRow(s, o),
+      s.machine ? deskChatRow(s) : sessionRow(s, o),
       ...(under.get(id) || []).filter((x) => !now.stands(String(x.s.id))).map(sideRow),
       ...(!threads.length || (!step && !leadsOpen.has(id))
         ? []
         : step >= THREAD_STEPS
           ? threads.flatMap((t) => rowsOf(t, o))
-          : [h("div", { class: `row-threads${step ? " is-step2" : ""}`, "data-key": `threads:${id}`, role: "group", "aria-label": `Threads of ${labelOf(s, chatFor(s))}` },
+          : [h("div", { class: `row-threads${step ? " is-step2" : ""}`, "data-key": `threads:${id}`, role: "group", "aria-label": `Threads of ${s.machine ? s.title : labelOf(s, chatFor(s))}` },
             ...(done ? [...done.lines.flatMap((t) => rowsOf(t, o)), ...finishedRows(id, done, o)] : threads.flatMap((t) => rowsOf(t, o))))]),
     ];
   };
@@ -611,7 +613,7 @@ export function createSidebar(host, cb, rail = null) {
     onMenu: (r, anchor) => { const s = sessionOf(r.chain); if (s) chatMenu(s, anchor); },
     onDelete: (r) => { const s = sessionOf(r.chain); if (s) void deleteChat(s); },
     // The other machines' rows among its own, while the bar lists every machine's (the remote desk of 11-22).
-    more: () => deskNow(),
+    more: () => { const g = deskNow(); return g && deskLed(g, desk, hiddenMachines(), keptThere, standIns(), (key) => clearedThere.has(key)); },
     onOpenMore: (r) => { railPop?.close(); openThere(r); },
     onSeenMore: (rows) => { seenThere(rows); now.refresh(); },
     // Under another machine's row: its waiting asks, and what its Run on chat changed there that waits to come back.
@@ -698,7 +700,7 @@ export function createSidebar(host, cb, rail = null) {
   let deskDrawn = "";
   /** What it would draw of it now. */
   const deskListNow = () => (deskListed() ? deskListKey(desk, now.theirsShown(), deskMarks(deskNow()), hiddenMachines(), keptThere, standIns()) : "");
-  /** The other machines' Now as the bar draws it: those left out and the Done rows cleared here gone. @returns {import("./lib/desk.js").DeskGroups | null} */
+  /** The other machines' Now, a row a chat: those left out and the Done rows cleared here gone. The bar draws each lead and its threads one group of it (lib/desk.js `deskLed`). @returns {import("./lib/desk.js").DeskGroups | null} */
   function deskNow() {
     if (!desk || !deskOn()) return null;
     // Cleared ones let go once their machine's list says them no more, a machine left out too (the review of s1b).
@@ -764,7 +766,7 @@ export function createSidebar(host, cb, rail = null) {
         onChange: () => now.refresh(),
         // An answered card's focus goes to its row, as Now draws it.
         focusIn: () => /** @type {any} */ (document.activeElement)?.closest?.(".desk-ask")?.getAttribute("data-key") || null,
-        focusRow: (r) => /** @type {HTMLElement | null} */ (now.el.querySelector(`.now-row[data-key="${CSS.escape(r.key)}"]`))?.focus(),
+        focusRow: (r) => /** @type {HTMLElement | null} */ (now.el.querySelector(`:is(.now-row, .now-thread)[data-key="${CSS.escape(r.key)}"], .now-under[data-key="${CSS.escape(`line:${r.key}`)}"]`))?.focus(),
       });
       bridge.onDesk((/** @type {unknown} */ d) => {
         desk = readDesk(d);
@@ -827,19 +829,7 @@ export function createSidebar(host, cb, rail = null) {
   };
 
   const threadsStarted = (chain) => {
-    if (threadsIndexed.of !== listedWhole) {
-      /** @type {Map<string, string[]>} */
-      const by = new Map();
-      for (const s of listedWhole.values()) {
-        const up = standsUnder(s);
-        if (up) {
-          let kids = by.get(up);
-          if (!kids) by.set(up, (kids = []));
-          kids.push(String(s.id));
-        }
-      }
-      threadsIndexed = { of: listedWhole, by };
-    }
+    if (threadsIndexed.of !== listedWhole) threadsIndexed = { of: listedWhole, by: threadsByLead(listedWhole) };
     return threadsIndexed.by.get(chain) || [];
   };
 
@@ -2422,6 +2412,10 @@ export function createSidebar(host, cb, rail = null) {
     const threads = threadsBelow(id, threadsUnder);
     const open = leadsOpen.has(id);
     const { shown, said } = threadsFolded(open ? [] : threads.map((t) => {
+      if (t.machine) {
+        const as = deskState(t);
+        return { on: t.ranOn, run: as === "works", badge: as === "needs" ? /** @type {const} */ ("needs") : as === "failed" ? /** @type {const} */ ("err") : null };
+      }
       const chat = chatFor(t);
       // A thread on another machine by its state there (`rowFacts`).
       const paused = state.pausedChains.has(t.id) || t.there?.state === "asks";
@@ -2431,6 +2425,41 @@ export function createSidebar(host, cb, rail = null) {
       return { on: ranOnNow(t, chat, run || paused), run, badge };
     }), STACK_MARKS);
     return { open, n: threads.length, marks: shown, said: open ? "" : said };
+  }
+
+  /**
+   * A lead's fold on its row (`foldOf`): folded, its threads' marks and how many (`marks`); its chevron, which opens or
+   * folds them; and → and ← on its row, as a tree's branch does (the owner's of 12-02), whether the key was theirs (`key`).
+   * @param {string} id  the lead's @param {NonNullable<ReturnType<typeof foldOf>>} fold
+   */
+  function foldParts(id, fold) {
+    const marks = fold.open
+      ? null
+      : h("span", { class: "row-stack", role: "img", "aria-label": fold.said },
+        ...fold.marks.map((m) => makerMark(h, makerOf(m.on), { small: true, run: m.run, badge: m.badge, tip: false })),
+        h("span", { class: "row-stack-n" }, String(fold.n)));
+    const chevron = h("button", {
+      class: "ghost icon row-fold",
+      type: "button",
+      title: fold.open ? "Fold its threads" : `Show its ${fold.n === 1 ? "thread" : `${fold.n} threads`}`,
+      "aria-expanded": fold.open ? "true" : "false",
+      html: fold.open ? ICONS.chevronDown : ICONS.chevronRight,
+      onclick: (/** @type {Event} */ e) => {
+        e.stopPropagation();
+        foldLead(id);
+      },
+      // Its own press, not the row's.
+      onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); },
+    });
+    const key = (/** @type {KeyboardEvent} */ e) => {
+      if (e.target !== e.currentTarget || (e.key !== "ArrowRight" && e.key !== "ArrowLeft") || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
+      if (fold.open === (e.key === "ArrowLeft")) {
+        e.preventDefault();
+        foldLead(id);
+      }
+      return true;
+    };
+    return { marks, chevron, key };
   }
 
   /** A chat's row, drawn from what `rowFacts` says of it alone. @param {ReturnType<typeof rowFacts>} f */
@@ -2495,26 +2524,7 @@ export function createSidebar(host, cb, rail = null) {
     // opens or folds them.
     const fold = f.threads;
     const age = f.timeline || fold ? null : ageEl(f.when);
-    const marks = fold && !fold.open
-      ? h("span", { class: "row-stack", role: "img", "aria-label": fold.said },
-        ...fold.marks.map((m) => makerMark(h, makerOf(m.on), { small: true, run: m.run, badge: m.badge, tip: false })),
-        h("span", { class: "row-stack-n" }, String(fold.n)))
-      : null;
-    const chevron = fold
-      ? h("button", {
-        class: "ghost icon row-fold",
-        type: "button",
-        title: fold.open ? "Fold its threads" : `Show its ${fold.n === 1 ? "thread" : `${fold.n} threads`}`,
-        "aria-expanded": fold.open ? "true" : "false",
-        html: fold.open ? ICONS.chevronDown : ICONS.chevronRight,
-        onclick: (/** @type {Event} */ e) => {
-          e.stopPropagation();
-          foldLead(f.id);
-        },
-        // Its own press, not the row's.
-        onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); },
-      })
-      : null;
+    const folds = fold ? foldParts(f.id, fold) : null;
 
     const move = f.movable ? moves.row(f.id) : null;
     const row = h("div", {
@@ -2540,13 +2550,7 @@ export function createSidebar(host, cb, rail = null) {
           const s = sOf();
           if (s) chatMenu(s, /** @type {HTMLElement} */ (e.currentTarget));
         }
-        // A lead's threads open on → and fold on ←, as a tree's branch does, beside its chevron (the owner's of 12-02).
-        else if (fold && e.target === e.currentTarget && (e.key === "ArrowRight" || e.key === "ArrowLeft") && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-          if (fold.open === (e.key === "ArrowLeft")) {
-            e.preventDefault();
-            foldLead(f.id);
-          }
-        }
+        else if (folds?.key(e)) return;
         else if (e.key === "Delete" && !cb.viewOnly?.()) {
           e.preventDefault();
           const s = sOf();
@@ -2559,7 +2563,7 @@ export function createSidebar(host, cb, rail = null) {
         const s = sOf();
         if (s) chatMenu(s, /** @type {HTMLElement} */ (e.currentTarget));
       },
-    }, leadSlot, body, marks, age, f.pin ? pin : null, chevron, move?.button);
+    }, leadSlot, body, folds?.marks, age, f.pin ? pin : null, folds?.chevron, move?.button);
     hoverCard(row, { build: () => cardOf(sOf()), beside: cardBeside });
     return row;
   }
@@ -2898,7 +2902,7 @@ export function createSidebar(host, cb, rail = null) {
     const top = own ? [] : nestThreads(home);
     body.replaceChildren(...keptSpaceRows(g, own, "", !!own), ...top.slice(0, shownOf(String(g.id), top.length)).flatMap((s) => rowsOf(s)), ...olderRow(String(g.id), top.length));
     // The other machines' chats of its repository after its own (the remote desk of 11-22).
-    body.append(...theirs.map(deskChatRow));
+    body.append(...deskRows(`theirs:${g.id}`, theirs));
     // Who is at work in it moved and no chat came or went: its folded head's mark again, on the head that stands.
     partOf(g.id, () => {
       const live = projectEls.get(g.id);
@@ -3207,14 +3211,20 @@ export function createSidebar(host, cb, rail = null) {
       nodes.push(...olderRow("time", top.length));
       return nodes;
     }
+    // The other machines' chats (the remote desk of 11-22): those pinned there under Pinned with this computer's own; by
+    // project, those of a repository a project here has under it and the rest in groups of their own after; by machine, each
+    // machine's under its name, This computer's first.
+    deskJoined = new Map();
+    deskMarked = deskMarks(deskNow());
+    const theirs = deskListed() ? deskChatsHome() : null;
     const everyGroup = projectGroups(sessions);
     // The Spaces of your own stand under Spaces, between Pinned and Projects (A6): one with no chat yet too.
     const ownIds = new Set(ownSpaces.map((o) => o.project));
     const groups = everyGroup.filter((g) => !ownIds.has(g.id));
     const nodes = [];
-    if (pinned.length) {
+    if (pinned.length || theirs?.pinned.length) {
       nodes.push(pinnedHeader());
-      nodes.push(...nestThreads(pinned).flatMap((s) => rowsOf(s)));
+      nodes.push(...nestThreads(pinned).flatMap((s) => rowsOf(s)), ...nestThreads(theirs?.pinned || []).flatMap((c) => rowsOf(c)));
     }
     if (!scope) {
       nodes.push(spacesHeader());
@@ -3224,12 +3234,7 @@ export function createSidebar(host, cb, rail = null) {
       });
     }
     nodes.push(projectsHeader());
-    // The other machines' chats (the remote desk of 11-22): by project, those of a repository a project here has under it
-    // and the rest in groups of their own after; by machine, each machine's under its name, This computer's first.
-    deskJoined = new Map();
-    deskMarked = deskMarks(deskNow());
     const byMachine = organizeBy === "machine" && deskListed();
-    const theirs = deskListed() ? deskChatsHome() : null;
     if (theirs && !byMachine) deskJoined = theirs.joined;
     if (byMachine && desk) nodes.push(machineLabel(desk.here, ""));
     // The first two open where nothing was set by hand; a pinned chat stands under Pinned, and opens no project.
@@ -3242,7 +3247,7 @@ export function createSidebar(host, cb, rail = null) {
         nodes.push(machineLabel(m, awayWords(m)));
         const own = deskChatsHome(m.id);
         nodes.push(...own.apart.map((dg) => deskGroupEl(dg)));
-        if (!own.apart.length) nodes.push(h("div", { class: "muted pad desk-none", "data-key": `desk-none:${m.id}` }, m.recent.length ? "Its chats stand in Now" : "No chats there yet"));
+        if (!own.apart.length) nodes.push(h("div", { class: "muted pad desk-none", "data-key": `desk-none:${m.id}` }, !m.recent.length ? "No chats there yet" : own.pinned.length ? "Its chats stand in Now or under Pinned" : "Its chats stand in Now"));
       }
     }
     return nodes;
@@ -3251,6 +3256,12 @@ export function createSidebar(host, cb, rail = null) {
   // --- the other machines' chats under the projects (the remote desk of 11-22) ---
   /** Each project here's other machines' chats, by its id, as the last draw found them (`deskChatsHome`). @type {Map<string, import("./lib/desk.js").DeskChat[]>} */
   let deskJoined = new Map();
+  /** The other machines' chats by their key, by which a thread's byline names its lead, as the app last told them. @type {{ of: import("./lib/desk.js").Desk | null, by: Map<string, import("./lib/desk.js").DeskChat> }} */
+  let deskNamed = { of: null, by: new Map() };
+  const deskChatsNamed = () => {
+    if (deskNamed.of !== desk) deskNamed = { of: desk, by: new Map((desk?.machines || []).flatMap((m) => m.recent.map((c) => /** @type {[string, import("./lib/desk.js").DeskChat]} */ ([c.key, c])))) };
+    return deskNamed.by;
+  };
   /** Which of theirs wait on you or work, as the last draw found them (lib/desk.js `deskMarks`). @type {Map<string, "needs" | "works">} */
   let deskMarked = new Map();
   /**
@@ -3312,50 +3323,73 @@ export function createSidebar(host, cb, rail = null) {
         h("span", { class: "desk-group-machines" }, ...dg.machines.map((m) => h("span", { class: `desk-machine-ic c-${m.color}`, html: glyphOf(m.icon), title: m.name }))),
         backCount(dg.chats),
         h("span", { class: "proj-count", "data-key": "count" }, String(dg.chats.length))),
-      h("div", { class: "sess-group-body" }, ...dg.chats.map(deskChatRow)));
+      h("div", { class: "sess-group-body" }, ...deskRows(id, dg.chats)));
     return det;
   }
 
+  /** A project's chats of the other machines as this computer's own stand in one: threads under their lead, a long list's newest first and the rest behind Show older. @param {string} key @param {import("./lib/desk.js").DeskChat[]} chats */
+  function deskRows(key, chats) {
+    const top = nestThreads(chats);
+    return [...top.slice(0, shownOf(key, top.length)).flatMap((c) => rowsOf(c)), ...olderRow(key, top.length)];
+  }
+
   /**
-   * Another machine's chat under a project: its machine's icon in its colour and its name on its line — greyed while
-   * that machine does not answer —, its unread dot, its age; pressed, it opens on its machine. Nothing of this computer's
-   * acts on it: no menu, no pin, no Delete. @param {import("./lib/desk.js").DeskChat} c
+   * How another machine's chat stands, as its row's mark says it: waiting on you or at work, as its machine's Now has it,
+   * its last run failed, or finished since you looked; "" at rest. @param {import("./lib/desk.js").DeskChat} c
+   * @returns {"needs" | "works" | "failed" | "unread" | ""}
+   */
+  const deskState = (c) => deskMarked.get(c.key) || (c.last?.failed ? "failed" : c.unread ? "unread" : "");
+
+  /**
+   * Another machine's chat under Pinned or a project: its machine's icon in its colour and its name on its line — greyed
+   * while that machine does not answer —, its unread dot, its age; pressed, it opens on its machine. A lead folds its
+   * threads and a thread stands a step in, as this computer's do, its machine its lead's to say. Nothing of this
+   * computer's acts on it: no menu, no Pin, no Delete. @param {import("./lib/desk.js").DeskChat} c
    */
   function deskChatRow(c) {
     const away = awayWords(c.machine);
     const open = () => openOnMachine(c.machine, deskRoute(c.there));
     // Shown in place beside the bar: its row the mark.
     const current = !spaceAt && !!guestAt && c.key === `m:${guestAt.machine}/chat:${guestAt.chain}`;
+    const at = threadAt.get(c.id) || null;
+    const threadOf = at && !at.deep ? "" : threadOfWords({ threadOf: c.threadOf, threadOfName: c.threadOfName }, deskChatsNamed());
+    const fold = foldOf(c);
+    const folds = fold ? foldParts(c.id, fold) : null;
+    const as = deskState(c);
     return h("div", {
-      class: `sess-row from desk-row${away ? " is-away" : ""}${current ? " current" : ""}`,
+      class: `sess-row${!at || c.from || threadOf ? " from" : ""} desk-row${away ? " is-away" : ""}${current ? " current" : ""}${at ? " is-thread" : ""}${fold ? " is-lead" : ""}`,
       role: "button",
       tabindex: "0",
       "data-key": c.key,
       "data-flip": c.key,
       "data-machine": c.machine.id,
       ...(current ? { "aria-current": "page" } : {}),
-      title: [c.title, `on ${c.machine.name}`, c.from ? `from ${c.from}` : "", away].filter(Boolean).join(" · "),
+      title: [c.title, `on ${c.machine.name}`, c.from ? `from ${c.from}` : "", threadOf, away].filter(Boolean).join(" · "),
       onclick: open,
       onkeydown: (/** @type {KeyboardEvent} */ e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+        else folds?.key(e);
       },
     },
-      // Its maker's mark as its row under its own machine's projects wears it: waiting on you, at work (Now folded), unread.
+      // Its maker's mark as its row under its own machine's projects wears it: waiting on you, at work (Now folded), its
+      // last run failed, unread.
       h("span", { class: "row-lead" },
-        makerMark(h, makerOf(c.ranOn), deskMarked.get(c.key) === "needs"
-          ? { badge: "needs" }
-          : deskMarked.get(c.key) === "works"
-            ? { run: true }
-            : c.unread
-              ? { badge: "unr" }
-              : {})),
+        makerMark(h, makerOf(c.ranOn), as === "works" ? { run: true } : as === "needs" ? { badge: "needs" } : as === "failed" ? { badge: "err" } : as === "unread" ? { badge: "unr" } : {})),
       h("span", { class: "sess-main" },
         h("span", { class: "row-title-line" }, h("span", { class: "sess-title" }, c.title)),
-        h("span", { class: `row-from desk-on c-${c.machine.color}` },
-          h("span", { class: "row-where-ic", html: glyphOf(c.machine.icon) }), h("span", { class: "row-where-text" }, c.from ? `${c.machine.name} · from ${c.from}` : c.machine.name))),
+        threadOf
+          ? h("span", { class: "row-from row-thread" },
+            h("span", { class: "row-where-ic", html: ICONS.messagesSquare }), h("span", { class: "row-where-text" }, threadOf))
+          : null,
+        !at || c.from
+          ? h("span", { class: `row-from desk-on c-${c.machine.color}` },
+            h("span", { class: "row-where-ic", html: glyphOf(c.machine.icon) }), h("span", { class: "row-where-text" }, c.from ? `${c.machine.name} · from ${c.from}` : c.machine.name))
+          : null),
       // A Run on chat's changes that wait to come back here: pressed, Bring back (desk-work.js).
       work?.pill(c.machine.id, c.there.chain) ?? null,
-      ageEl(c.when ? new Date(c.when).toISOString() : ""));
+      folds?.marks,
+      fold ? null : ageEl(c.when ? new Date(c.when).toISOString() : ""),
+      folds?.chevron);
   }
 
   /**
@@ -3578,7 +3612,7 @@ export function createSidebar(host, cb, rail = null) {
   function cycleChat(dir) {
     // Another machine's chats too, in Now and under Projects, shown in place as they come — not its threads' rows, nor
     // one whose machine does not answer —, and a lead's thread chats in its group; a lead's finished line is no chat.
-    const inNow = [...now.el.querySelectorAll('.now-row[data-chain], .now-thread[data-chain], .now-row.is-there[data-key*="/chat:"]:not(.is-away)')];
+    const inNow = [...now.el.querySelectorAll('.now-row[data-chain], .now-thread[data-chain], :is(.now-row, .now-thread).is-there[data-key*="/chat:"]:not(.is-away)')];
     const inList = [...list.querySelectorAll(".sess-row:not(.desk-row.is-away):not(.row-done)")];
     const rows = nowOnTop ? [...inNow, ...inList] : [...inList, ...inNow];
     if (!rows.length) return;

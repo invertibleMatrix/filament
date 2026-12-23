@@ -54,7 +54,8 @@ coding agents checkbox before **Pair**. Model access, browser access and acting 
   **Update all machines…**; a machine's **⋯** holds **Colour**, **Icon**, **Show chats in the left bar**,
   `Update Filament on <name> to <version>…`, `Disconnect <name>` / `Connect <name>` and `Remove <name> from this window…`.
 - **One chat list**: Now's **Needs you / Working / Done** hold every machine's rows, each with its machine's name;
-  under **Projects** a machine's chat stands with the local project of the same git remote. **Group by › Machine**
+  under **Projects** a machine's chat stands with the local project of the same git remote. A chat and its threads are
+  one group there as at home, and a chat pinned on its machine stands under **Pinned**. **Group by › Machine**
   groups them. A machine that does not answer keeps its rows, greyed.
 - **Left bar**: every machine's chats are listed by default. The filter's **Machines**, a machine's **⋯ › Show chats
   in the left bar**, its **Left bar** pill in Settings › Remote access and `filament desk hide|show <machine>` leave one

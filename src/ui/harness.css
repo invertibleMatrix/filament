@@ -906,7 +906,7 @@ html.app-frame-left .view-bar { padding-left: calc(var(--wco-l) + 10px); }
 .now-machine.c-pink .now-machine-ic { color: var(--color-sys-pink-text); }
 .now-machine.c-indigo .now-machine-ic { color: var(--color-sys-indigo-text); }
 .now-machine.c-yellow .now-machine-ic { color: var(--color-sys-yellow-text); }
-.now-row.is-away > .now-tile, .now-row.is-away > .now-text { opacity: 0.55; }
+.now-row.is-away > .now-tile, .now-row.is-away > .now-text, .now-thread.is-away > *, .now-under.is-away > * { opacity: 0.55; }
 /* Where a chat works, on a line of its own under its project's chip: a worktree's branch, quiet, cut before its mark. */
 .now-where { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 3px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
 .now-where-ic { display: flex; flex: none; }
@@ -964,6 +964,9 @@ html.app-frame-left .view-bar { padding-left: calc(var(--wco-l) + 10px); }
 .now-under.is-current .mk { color: var(--color-foreground); }
 .now-under.is-sub { height: 24px; padding-left: 60px; }
 .now-threads.is-step2 > .now-under.is-sub { padding-left: 85px; }
+.now-cards { display: grid; }
+.now-cards > .desk-ask { margin-left: 60px; }
+.now-threads.is-step2 > .now-cards > .desk-ask { margin-left: 85px; }
 /* Another machine's waiting ask, under its row in Needs you, answered here (desk-inbox.js). */
 .desk-ask { display: grid; gap: 6px; min-width: 0; margin: 0 8px 6px 37px; padding: 8px 9px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-card); }
 .desk-ask.is-busy { opacity: .65; }

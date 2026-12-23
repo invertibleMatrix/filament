@@ -174,7 +174,7 @@ export function createCommandCenter(cb) {
     const said = typeof a?.words === "string" ? a.words.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 300) : "";
     if (!a?.ok) return { rows: [], why: said || `${m.name} did not answer the search` };
     // A thread, or a team's on a chat's side, is none the left bar lists: its chat is (`aside`).
-    return { why: "", rows: readDeskChats(a.json?.chats, m).filter((c) => !c.aside).slice(0, THERE_ROWS).map((c) => ({
+    return { why: "", rows: readDeskChats(a.json?.chats, m).filter((c) => !c.aside && !c.threadOf).slice(0, THERE_ROWS).map((c) => ({
       label: c.title,
       detail: [c.project, c.when ? sessionAge(new Date(c.when).toISOString()) : ""].filter(Boolean).join(" · "),
       icon: "messageSquare",
