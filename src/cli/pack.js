@@ -11,6 +11,7 @@ import { listOf, switchOf } from "./library.js";
 import { takeLock } from "./listening.js";
 import { machineOf } from "./remotes.js";
 import { MCP_KNOB } from "../services/mcp-servers.js";
+import { lockWords } from "../core/pack.js";
 
 export const PACK_USAGE = "pack [save <folder> | check <folder> | use <folder> | use none]";
 const SHIPPED_DIR = fileURLToPath(new URL("../skills", import.meta.url));
@@ -20,6 +21,9 @@ const folderOf = (typed, verb) => {
   if (!typed) throw new CliError(`usage: filament pack ${verb} <folder>`, EXIT.usage);
   return resolve(typed);
 };
+
+/** What `--lock` says: on, off, or `agent`. @param {string} v @returns {boolean | "agent"} */
+const lockOf = (v) => (String(v || "").trim().toLowerCase() === "agent" ? "agent" : switchOf(v, "--lock", "on, off or agent"));
 
 /** A pack read from its folder, with what the start that loads it would say. @param {string} dir */
 async function readAt(dir) {
@@ -48,7 +52,7 @@ async function save(dir, flags) {
       agent: flags.agent === undefined ? null : flagValue(flags, "agent"),
       agents: names("agents"),
       name: flags.name === undefined ? null : flagValue(flags, "name"),
-      lock: flags.lock === undefined ? null : switchOf(flagValue(flags, "lock"), "--lock"),
+      lock: flags.lock === undefined ? null : lockOf(flagValue(flags, "lock")),
       settings: names("settings"),
       connectors: names("connectors"),
       runsProblem: cardRunsProblem,
@@ -88,7 +92,7 @@ export async function runPack({ words, flags, dataDir, ready }) {
       json: done,
       lines: [
         `The pack ${done.name} is saved in ${done.dir}.`,
-        ...row("Opens with", done.agent ? [`@${done.agent}${done.lock ? ", the model picker locked to it" : ""}`] : []),
+        ...row("Opens with", done.agent ? [`@${done.agent}${lockWords(done)}`] : []),
         ...row("Agents", done.agents.map((t) => `@${t}`)),
         ...row("Skills", done.skills),
         ...row("Connectors", done.connectors),
@@ -112,7 +116,7 @@ export async function runPack({ words, flags, dataDir, ready }) {
       json: { ok: true, dir, name: pack.name, agent: pack.agent, lock: pack.lock, composer: pack.composer, agents: own, skills: pack.skills.names, connectors, settings: Object.keys(pack.settings), experimental: pack.experimental, waits, notes },
       lines: [
         `The pack ${pack.name} can be used.`,
-        ...row("Opens with", pack.agent ? [`@${pack.agent}${pack.lock ? ", the model picker locked to it" : ""}`] : []),
+        ...row("Opens with", pack.agent ? [`@${pack.agent}${lockWords(pack)}`] : []),
         ...row("Box hides", pack.composer?.hides ?? []),
         ...row("Agents", own.map((t) => `@${t}`)),
         ...row("Skills", pack.skills.names),
@@ -140,7 +144,7 @@ export async function runPack({ words, flags, dataDir, ready }) {
   return {
     json: { running: now, startsWith: kept || null },
     lines: [
-      now ? `Filament runs with the pack ${now.name}${now.agent ? `: chats open with @${now.agent}${now.lock ? ", the model picker locked to it" : ""}` : ""}.` : "Filament runs without a pack.",
+      now ? `Filament runs with the pack ${now.name}${now.agent ? `: chats open with @${now.agent}${lockWords(now)}` : ""}.` : "Filament runs without a pack.",
       ...(kept ? [`It starts with the one in ${kept}.`] : []),
     ],
   };
