@@ -134,7 +134,8 @@ export function pinnedFetch(pin, { connectMs = 0 } = {}) {
         /** @type {Record<string, string>} */
         const headers = {};
         new Headers(init.headers || {}).forEach((v, k) => (headers[k] = v));
-        const body = init.body == null ? null : Buffer.from(String(init.body));
+        // Raw bytes go as they are (a frame of a copy: services/move/far-side.js); anything else as its text.
+        const body = init.body == null ? null : init.body instanceof Uint8Array ? init.body : Buffer.from(String(init.body));
         if (body) headers["content-length"] = String(body.length);
         const port = Number(u.port || 443);
         const method = String(init.method || "GET");

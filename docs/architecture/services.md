@@ -106,6 +106,23 @@ The [architecture](../ARCHITECTURE.md) explains the layers; each row below says 
 | `services/machines/pinned.js` | `pinnedFetch(pin, { connectMs })` — fetch for an https address whose certificate is the pinned one (key-pins.js `pinHolds`); any other ends the connection before a byte of the request is sent, and one not made within `connectMs` fails (ETIMEDOUT). Answers a real Response; ended before its handshake, it ends at once, its connection with it. `certificateAt(url)` reads the fingerprint an address serves, for the person to compare. Moved from cli/pinned.js, which re-exports it. |
 | `services/machines/remotes.js` | remotes.json's machines, tokens sealed unless `server.encryptSecrets` is off (`readRemotes`, `withoutToken`). `connectTo` claims a code (`pairingOf`, `notKept`); `keepRemote` (`routes`, `waysOf`); `remoteNamed`; `connectRemote`, `modelsWayOf` (https or a tunnel here; pinned passes kept `WIRE_KEPT_MS`) ask who answers first (`machineAt`; `certRefused`, `plainWords`), its other ways past a head start (`firstWay`), the one that answers kept (`movedKept`); `disconnect` signs out (not an agents'). |
 
+## `services/move/`
+
+| File | What it is |
+| ---- | ---------- |
+| `services/move/copier.js` | The process one copy between two machines runs in, apart from Filament's: it holds one side (source.js or landing.js), answers frames on one pipe, and on the machine that asked for the copy drives it (pump.js) and calls the other machine (far-side.js). It ends as its pipe does; the journal says what stands. |
+| `services/move/copiers.js` | `createCopiers({ dataDir, idleMs, log })` → `open`, `call`, `run`, `drop`, `stop` — each copy's process, at a low priority: started at its first call, ended when idle, and started again as it was opened, after a restart too (`<dataDir>/moves/<transfer>/`). |
+| `services/move/disk-hands.js` | Several disk-worker.js threads as one: a unit goes to the one that is free, and a thread that ends is replaced. |
+| `services/move/disk-worker.js` | A thread that reads units of a folder with their SHA-256, or writes units another machine sent once their bytes match it. Every folder on the way is checked to be a folder; a file that fails is named and the rest go on, but for a full disk. |
+| `services/move/far-side.js` | `farEnd({ ways, transfer, ticket, signal })` — the side of a copy that is on the other machine, one frame there and one back. What the link does is waited out and asked again over the next way; a refusal ends the copy. |
+| `services/move/index.js` | `createMoves({ dataDir, devices, steps })` — this Filament's part in a copy, whichever machine asked for it: the copies' processes, their tickets, and `answer`, which gives the copy's own calls to its process and any other to `steps`. |
+| `services/move/landing.js` | The side that takes the files: the other side's list, what is lacking, each unit put where it goes, and a journal in SQLite of what is here, so a copy cut anywhere goes on. After the machine went off, what the journal says is read again. |
+| `services/move/pump.js` | `copy({ source, landing })` — both sides coupled, wherever each is: in passes, the folders read, their list sent, what is lacking sent in packs and blocks, several at once, then both digests compared. A file that changed as it was read is the next pass's. |
+| `services/move/scan.js` | `scanRoots` — the folders read: every file, folder and link, what stays behind and why (core/stays-behind.js, core/secret-files.js), and what cannot go. What git tracks goes always, and what the person ticked. |
+| `services/move/sides.js` | The calls each side answers, by name, whoever asks: the pump beside it or the other machine. |
+| `services/move/source.js` | The side that has the files: scan.js's list on disk in SQLite, its pages, each unit's bytes, and one digest of the whole (`digestOf`, both sides' own). |
+| `services/move/tickets.js` | `createTickets` — the secrets that let another machine drive one copy here, each opened by a device paired with full access and dead with it; kept by hash. |
+
 ## `services/memory/`
 
 | File | What it is |

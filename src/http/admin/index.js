@@ -39,6 +39,7 @@ import { skillRoutes } from "./skills.js";
 import { lspRoutes } from "./lsp.js";
 import { execRoutes } from "./exec.js";
 import { transferRoutes } from "./transfers.js";
+import { WIRE_PATH, answerWire, moveRoutes } from "./move.js";
 import { coachRoutes } from "./coach.js";
 import { telemetryRoutes } from "./telemetry.js";
 import { starRoutes } from "./star.js";
@@ -92,6 +93,7 @@ export function createAdminHandler(a) {
     ...lspRoutes(a),
     ...execRoutes(a),
     ...transferRoutes(a),
+    ...moveRoutes(a),
     ...coachRoutes(a),
     ...telemetryRoutes(a),
     ...starRoutes(a),
@@ -105,6 +107,8 @@ export function createAdminHandler(a) {
   return async function handleAdmin(req, res, url) {
     const path = url.pathname.replace(/^\/api/, "");
     const method = req.method;
+    // A copy another machine drives here: its ticket is the whole of who calls, and opens nothing below (move.js).
+    if (path.startsWith(WIRE_PATH)) return answerWire(a, req, res, path);
     // Who calls (guards.js whoIs): this computer, the admin token, or a paired device (the owner's remote Filament of
     // 11-06). A pairing's claim is the one write answered before any is known — its code is what it proves — and it
     // passes the Origin and JSON checks below as every write does; an MCP server's sign-in coming back (`back`) is the one

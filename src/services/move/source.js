@@ -1,0 +1,273 @@
+// @ts-check
+// The side of a copy that has the files (copier.js): the folders read into a list on disk (scan.js), a page of it at a
+// time, the bytes of each unit asked for, and one digest of the whole. The list is a small database of the transfer's
+// own, so a scan again knows what stands as it did, and a restart goes on from it. Nothing here writes in the folders.
+import { createHash } from "node:crypto";
+import { lstat } from "node:fs/promises";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { ROWS_CHARS, ROWS_PAGE, UNIT_BYTES, foldedPath, foldsNames, nameTrouble } from "../../core/move-wire.js";
+import { createHands } from "./disk-hands.js";
+import { FILE, FOLDER, LINK, longPath, scanRoots } from "./scan.js";
+
+/** How many threads read. */
+const READERS = 6;
+/** How many of what stays, and of what cannot go, a summary names. */
+const NAMED_MOST = 500;
+
+/**
+ * @param {{ file: string, readers?: number }} o  `file`: the list's database
+ */
+export function createSource({ file, readers = READERS }) {
+  const db = new DatabaseSync(file);
+  db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
+    CREATE TABLE IF NOT EXISTS entries(path TEXT PRIMARY KEY, kind INTEGER, size INTEGER, mtime REAL, ctime REAL, mode INTEGER, target TEXT, sha BLOB, seen INTEGER) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS stays(path TEXT PRIMARY KEY, kind TEXT, why TEXT, folder INTEGER, files INTEGER, bytes INTEGER, seen INTEGER) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS troubles(path TEXT PRIMARY KEY, why TEXT, seen INTEGER) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS blocks(path TEXT, i INTEGER, sha BLOB, PRIMARY KEY(path, i)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS facts(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;`);
+  const hands = createHands("read", readers);
+  const fact = {
+    get: (/** @type {string} */ k) => JSON.parse(String(/** @type {any} */ (db.prepare("SELECT v FROM facts WHERE k=?").get(k))?.v ?? "null")),
+    set: (/** @type {string} */ k, /** @type {any} */ v) => void db.prepare("INSERT OR REPLACE INTO facts VALUES(?,?)").run(k, JSON.stringify(v)),
+  };
+  /** Each root's folder, by its key. @type {Record<string, string>} */
+  let roots = fact.get("roots") ?? {};
+  let pass = Number(fact.get("pass")) || 0;
+  /** How far the scan under way is, for its asker. */
+  let reading = { files: 0, bytes: 0 };
+  const at = (/** @type {string} */ path) => join(roots[path.slice(0, path.indexOf("/"))], path.slice(path.indexOf("/") + 1));
+
+  /** Writes gathered into one transaction, so a million rows are not a million of them. @param {number} most */
+  const gathered = (most = 1000) => {
+    let n = 0;
+    return {
+      /** @param {() => void} fn */
+      add(fn) {
+        if (!n++) db.exec("BEGIN");
+        fn();
+        if (n >= most) this.end();
+      },
+      end() {
+        if (n) db.exec("COMMIT");
+        n = 0;
+      },
+    };
+  };
+  /**
+   * What goes and the other machine cannot hold, each with why: the first of them, and how many more. SQLite does the
+   * sorting, so a million paths are not held here. @param {string} platform @param {boolean} links
+   */
+  const namesAmiss = (platform, links) => {
+    /** @type {{ path: string, why: string }[]} */
+    const names = [];
+    let more = 0;
+    const say = (/** @type {string} */ path, /** @type {string} */ why) => (names.length < NAMED_MOST ? void names.push({ path, why }) : void more++);
+    const last = (/** @type {string} */ path) => path.slice(path.lastIndexOf("/") + 1);
+    for (const { path, kind, mode } of /** @type {Iterable<any>} */ (db.prepare("SELECT path, kind, mode FROM entries ORDER BY path").iterate())) {
+      const why = nameTrouble(last(path), platform) || (!links && kind === LINK && mode !== 1 ? "it is a link to a file, which Windows lets this account make only in its Developer Mode" : "");
+      if (why) say(path, why);
+    }
+    if (foldsNames(platform)) {
+      db.function("folded", { deterministic: true }, (/** @type {any} */ p) => foldedPath(String(p)));
+      // Two folders told apart by case alone clash once, not each file they both hold.
+      const clash = new Set();
+      for (const { f, first, path } of /** @type {Iterable<any>} */ (db.prepare(`WITH e AS MATERIALIZED (SELECT path, folded(path) f FROM entries), c AS (SELECT f, min(path) first FROM e GROUP BY f HAVING count(*)>1)
+        SELECT e.f, c.first, e.path FROM e JOIN c ON c.f=e.f WHERE e.path<>c.first ORDER BY e.f, e.path`).iterate())) {
+        clash.add(f);
+        if (!clash.has(f.slice(0, f.lastIndexOf("/")))) say(path, `that machine takes ${last(path)} and ${last(first)} for one name`);
+      }
+    }
+    return { names, more };
+  };
+  /** Files without a hash of this reading, one the pack or the block read gives. */
+  const setSha = db.prepare("UPDATE entries SET sha=? WHERE path=? AND kind=0 AND size=? AND mtime=?");
+
+  return {
+    /**
+     * The folders read anew: what stands as it did keeps its hash, what is gone goes from the list.
+     * @param {{ roots: import("./scan.js").Root[], take?: string[], leave?: string[], git?: import("./scan.js").Git | null, measure?: boolean, signal: AbortSignal, onRead?: () => void }} o
+     */
+    async scan(o) {
+      const now = ++pass;
+      reading = { files: 0, bytes: 0 };
+      roots = Object.fromEntries(o.roots.map((r) => [r.key, r.path]));
+      fact.set("roots", roots);
+      fact.set("pass", pass);
+      fact.set("scanned", 0);
+      const entry = db.prepare(`INSERT INTO entries VALUES(?,?,?,?,?,?,?,NULL,?) ON CONFLICT(path) DO UPDATE SET
+        sha=CASE WHEN kind=excluded.kind AND size=excluded.size AND mtime=excluded.mtime AND ctime=excluded.ctime THEN sha ELSE NULL END,
+        kind=excluded.kind, size=excluded.size, mtime=excluded.mtime, ctime=excluded.ctime, mode=excluded.mode, target=excluded.target, seen=excluded.seen`);
+      const stay = db.prepare("INSERT INTO stays VALUES(?,?,?,?,NULL,NULL,?) ON CONFLICT(path) DO UPDATE SET kind=excluded.kind, why=excluded.why, folder=excluded.folder, seen=excluded.seen");
+      const measure = db.prepare("UPDATE stays SET files=?, bytes=? WHERE path=?");
+      const trouble = db.prepare("INSERT OR REPLACE INTO troubles VALUES(?,?,?)");
+      const rows = gathered();
+      const gone = () => {
+        rows.end();
+        for (const t of ["entries", "stays", "troubles"]) db.prepare(`DELETE FROM ${t} WHERE seen<?`).run(now);
+        db.exec("DELETE FROM blocks WHERE path NOT IN (SELECT path FROM entries WHERE kind=0 AND sha IS NULL)");
+        fact.set("scanned", now);
+        o.onRead?.();
+      };
+      try {
+        await scanRoots({
+          ...o,
+          onEntry: (e) => {
+            if (e.kind === FILE) {
+              reading.files++;
+              reading.bytes += e.size;
+            }
+            rows.add(() => entry.run(e.path, e.kind, e.size, e.mtime, e.ctime, e.mode, e.target, now));
+          },
+          onStay: (s) => rows.add(() => stay.run(s.path, s.kind, s.why, s.folder ? 1 : 0, now)),
+          onTrouble: (path, why) => rows.add(() => trouble.run(path, why, now)),
+          onMeasure: (path, files, bytes) => rows.add(() => measure.run(files, bytes, path)),
+          onRead: gone,
+        });
+      } finally {
+        rows.end();
+      }
+    },
+    /** How far the scan under way is. */
+    reading: () => reading,
+    /**
+     * What goes, what stays and what cannot go. `platform`: the other machine's system, whose names are weighed: a
+     * name it cannot hold, two it would take for one, and (`links` false) a link to a file, where it may make none.
+     * @param {{ platform?: string, links?: boolean }} [o]
+     */
+    summary({ platform = "", links = true } = {}) {
+      const one = (/** @type {string} */ sql, /** @type {any[]} */ ...p) => /** @type {any} */ (db.prepare(sql).get(...p));
+      const all = one("SELECT count(*) files, coalesce(sum(size),0) bytes FROM entries WHERE kind=0");
+      const { names, more: namesMore } = platform ? namesAmiss(platform, links) : { names: [], more: 0 };
+      const stays = db.prepare("SELECT path, kind, why, folder, files, bytes FROM stays ORDER BY coalesce(bytes,0) DESC, path LIMIT ?").all(NAMED_MOST);
+      const troubles = db.prepare("SELECT path, why FROM troubles ORDER BY path LIMIT ?").all(NAMED_MOST);
+      return {
+        scanned: fact.get("scanned") === pass && pass > 0,
+        files: Number(all.files),
+        bytes: Number(all.bytes),
+        folders: Number(one("SELECT count(*) n FROM entries WHERE kind=1").n),
+        largest: Number(one("SELECT coalesce(max(size),0) n FROM entries WHERE kind=0").n),
+        stays: stays.map((/** @type {any} */ s) => ({ ...s, folder: s.folder === 1 })),
+        staysMore: Math.max(0, Number(one("SELECT count(*) n FROM stays").n) - stays.length),
+        staysBytes: Number(one("SELECT coalesce(sum(bytes),0) n FROM stays").n),
+        measured: Number(one("SELECT count(*) n FROM stays WHERE bytes IS NULL").n) === 0,
+        troubles: troubles.map((/** @type {any} */ t) => ({ ...t })),
+        troublesMore: Math.max(0, Number(one("SELECT count(*) n FROM troubles").n) - troubles.length),
+        names,
+        namesMore,
+      };
+    },
+    /**
+     * What keeps the copy from being whole there: files that could not be read here, and what that machine cannot hold.
+     * @param {{ platform: string, links: boolean }} o
+     */
+    amiss({ platform, links }) {
+      const troubles = db.prepare("SELECT path, why FROM troubles ORDER BY path LIMIT ?").all(NAMED_MOST);
+      const names = namesAmiss(platform, links);
+      return { files: [...troubles.map((/** @type {any} */ t) => ({ ...t })), ...names.names], more: names.more + Math.max(0, Number(/** @type {any} */ (db.prepare("SELECT count(*) n FROM troubles").get()).n) - troubles.length) };
+    },
+    /**
+     * A page of the list after a path: `[path, kind, size, mtime, mode, target, check]`, `check` for a file with no
+     * hash kept here, whose bytes the other side's are not to be taken for. @param {{ after?: string }} o
+     */
+    async rows({ after = "" }) {
+      /** @type {any[][]} */
+      const rows = [];
+      let chars = 0;
+      let next = "";
+      for (const e of /** @type {Iterable<any>} */ (db.prepare("SELECT path, kind, size, mtime, mode, target, sha IS NULL AS fresh FROM entries WHERE path>? ORDER BY path LIMIT ?").iterate(after, ROWS_PAGE))) {
+        rows.push([e.path, e.kind, e.size, e.mtime, e.mode, e.target, e.kind === FILE && e.fresh ? 1 : 0]);
+        chars += e.path.length + 48;
+        next = e.path;
+        if (chars > ROWS_CHARS) break;
+      }
+      return { rows, next: rows.length === ROWS_PAGE || chars > ROWS_CHARS ? next : "" };
+    },
+    /**
+     * One unit's bytes: a pack's files, each whole, or a large file's block — `skip` where the other side has it. What
+     * could not be read as the scan saw it is `moved`. Its hashes are kept, for the digest.
+     * @param {{ paths?: string[], path?: string, i?: number, has?: string | null, press?: boolean }} u
+     * @returns {Promise<any>}
+     */
+    async unit(u) {
+      const row = db.prepare("SELECT size, mtime, mode FROM entries WHERE path=? AND kind=0");
+      if (u.paths) {
+        /** @type {any[]} */
+        const files = [];
+        /** @type {{ path: string, why: string }[]} */
+        const moved = [];
+        for (const path of u.paths) {
+          const e = /** @type {any} */ (row.get(path));
+          if (e) files.push({ path, at: at(path), size: e.size, mtime: e.mtime, mode: e.mode });
+          else moved.push({ path, why: "gone" });
+        }
+        const out = await hands.do({ op: "pack", files, press: u.press === true });
+        const keep = gathered();
+        for (const f of out.files) keep.add(() => setSha.run(Buffer.from(f.sha, "hex"), f.path, f.size, f.mtime));
+        keep.end();
+        return { kind: "pack", files: out.files, moved: [...moved, ...out.moved], ...(out.z ? { z: true } : {}), body: out.body };
+      }
+      const path = String(u.path);
+      const i = Number(u.i);
+      const e = /** @type {any} */ (row.get(path));
+      if (!e || !(i * UNIT_BYTES < e.size)) return { kind: "block", path, i, moved: [{ path, why: "gone" }], body: null };
+      const from = i * UNIT_BYTES;
+      const out = await hands.do({ op: "block", path, at: at(path), from, len: Math.min(UNIT_BYTES, e.size - from), press: u.press === true, has: u.has ? Buffer.from(u.has, "base64") : null });
+      if (out.sha) db.prepare("INSERT OR REPLACE INTO blocks VALUES(?,?,?)").run(path, i, out.sha);
+      return { kind: "block", path, i, size: e.size, mtime: e.mtime, moved: out.moved, ...(out.sha ? { sha: Buffer.from(out.sha).toString("hex") } : {}), ...(out.skip ? { skip: true } : {}), ...(out.z ? { z: true } : {}), body: out.body };
+    },
+    /**
+     * Large files whose every block was read: the one hash of each, where it is still the file the scan saw; the rest
+     * are `moved`, for the next pass. @param {{ paths: string[] }} o
+     */
+    async whole({ paths }) {
+      /** @type {{ path: string, size: number, mtime: number, mode: number, sha: string }[]} */
+      const files = [];
+      /** @type {{ path: string, why: string }[]} */
+      const moved = [];
+      for (const path of paths) {
+        const e = /** @type {any} */ (db.prepare("SELECT size, mtime, mode FROM entries WHERE path=? AND kind=0").get(path));
+        const st = e ? await lstat(longPath(at(path))).catch(() => null) : null;
+        const shas = db.prepare("SELECT sha FROM blocks WHERE path=? ORDER BY i").all(path);
+        db.prepare("DELETE FROM blocks WHERE path=?").run(path);
+        if (!st || st.size !== e.size || st.mtimeMs !== e.mtime || shas.length !== Math.ceil(e.size / UNIT_BYTES)) {
+          moved.push({ path, why: st ? "changed" : "gone" });
+          continue;
+        }
+        const h = createHash("sha256");
+        for (const x of shas) h.update(/** @type {any} */ (x).sha);
+        const sha = h.digest();
+        setSha.run(sha, path, e.size, e.mtime);
+        files.push({ path, size: Number(e.size), mtime: Number(e.mtime), mode: Number(e.mode), sha: sha.toString("hex") });
+      }
+      return { files, moved };
+    },
+    /** One digest of everything that goes, as this side read it, for the other side's to be compared with. */
+    digest: () => digestOf(db),
+    fact,
+    async close() {
+      await hands.close();
+      db.close();
+    },
+  };
+}
+
+/** @typedef {ReturnType<typeof createSource>} Source */
+
+/**
+ * One digest over a list's entries in their order: every file by its path, size and hash, every folder and link by its
+ * path. Both sides' lists are read by it. `open`: how many files have no hash yet. @param {DatabaseSync} db
+ */
+export function digestOf(db) {
+  const h = createHash("sha256");
+  let files = 0;
+  let open = 0;
+  for (const e of /** @type {Iterable<any>} */ (db.prepare("SELECT path, kind, size, target, sha FROM entries ORDER BY path").iterate())) {
+    h.update(`${e.kind}\0${e.path}\0${e.kind === FILE ? e.size : e.kind === FOLDER ? "" : e.target}\0`);
+    if (e.kind !== FILE) continue;
+    files++;
+    if (e.sha) h.update(e.sha);
+    else open++;
+  }
+  return { digest: h.digest("hex"), files, open };
+}

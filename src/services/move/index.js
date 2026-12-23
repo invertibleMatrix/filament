@@ -1,0 +1,51 @@
+// @ts-check
+// A project copied to another paired machine, or from it: this Filament's part in it, whichever side asked. The machine
+// that asks drives the copy (`run`); the other opens a ticket for it and answers its calls (`answer`): the ones of the
+// copy itself in the copy's own process (copiers.js), any other by what the rest of Filament gives (`steps`).
+import { MOVE_WIRE, copyFailure, failureHead } from "../../core/move-wire.js";
+import { createCopiers } from "./copiers.js";
+import { createTickets } from "./tickets.js";
+
+/** The calls the copy's own process answers, by the side it holds (sides.js). */
+const COPY_CALLS = Object.freeze({
+  source: new Set(["scan", "summary", "amiss", "rows", "unit", "whole", "digest"]),
+  landing: new Set(["state", "rows", "clear", "lacks", "held", "put", "whole", "finish", "digest"]),
+});
+
+/**
+ * @typedef {(ticket: import("./tickets.js").Ticket, head: any, body: Uint8Array) => Promise<any>} Step  its answer's head
+ * @param {{ dataDir: string, devices: Pick<import("../devices.js").DeviceStore, "get" | "onRevoke">, git?: (() => Promise<import("./scan.js").Git | null>) | null,
+ *   steps?: Record<string, Step>, idleMs?: number, log?: (level: string, line: string) => void }} o
+ */
+export function createMoves({ dataDir, devices, git = null, steps = {}, idleMs, log = () => {} }) {
+  const copiers = createCopiers({ dataDir, git, log, ...(idleMs ? { idleMs } : {}) });
+  const tickets = createTickets({ dataDir, devices, log });
+  return {
+    wire: MOVE_WIRE,
+    copiers,
+    tickets,
+    /**
+     * One call of a copy another machine drives here, answered with a head and bytes; a failure is a head with its words.
+     * One this Filament cannot take now — its process ended, Filament is stopping — is thrown, to be asked again.
+     * @param {import("./tickets.js").Ticket} ticket @param {any} head @param {Uint8Array} body
+     * @returns {Promise<{ head: any, body?: Uint8Array | null }>}
+     */
+    async answer(ticket, head, body) {
+      try {
+        const op = String(head.op);
+        if (COPY_CALLS[ticket.role].has(op)) return await copiers.call(ticket.transfer, head, body);
+        if (Object.hasOwn(steps, op)) return { head: await steps[op](ticket, head, body) };
+        throw copyFailure("this Filament knows no such step of a copy: update it there", "BAD");
+      } catch (/** @type {any} */ e) {
+        if (e?.code === "ENDED") throw e;
+        return { head: failureHead(e) };
+      }
+    },
+    async stop() {
+      tickets.stop();
+      await copiers.stop();
+    },
+  };
+}
+
+/** @typedef {ReturnType<typeof createMoves>} Moves */

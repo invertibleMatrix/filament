@@ -387,6 +387,16 @@ export async function git(args, { cwd, env = {}, timeoutMs = GIT_TIMEOUT_MS, sig
 }
 
 /**
+ * What another process of Filament's starts git with as `git` does (services/move/scan.js, a copy's own): the program,
+ * what every call says first, its environment.
+ * @returns {Promise<{ program: string, before: string[], env: Record<string, string> }>}
+ */
+export async function gitElsewhere() {
+  const program = await gitProgram();
+  return { program: program.file, before: [...OWN_CONFIG], env: /** @type {Record<string, string>} */ (program.env(baseEnv())) };
+}
+
+/**
  * A ref name from a free one: git forbids a few characters (`@{`, `..`, `~^:?*[`, control characters, spaces) and
  * a few shapes (a component starting with `.`, ending with `.lock`, an empty component).
  * @param {string} name

@@ -1,0 +1,213 @@
+// @ts-check
+// The copies under way, each in a process of its own (copier.js) at a low priority: started at its first call, ended
+// once nothing asked it for a while, started again as it was by the next call — after an end of its own, or
+// Filament's, too: what a copy is opened with is kept beside its journal, in `<dataDir>/moves/<transfer>/`.
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { constants, setPriority, tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { copyFailure, frameOf, frameReader, isTransfer } from "../../core/move-wire.js";
+import { RUNTIME } from "../../core/runtime.js";
+import { removeTree } from "../../files/remove-tree.js";
+import { replaceFileSync } from "../../files/replace-file.js";
+
+const CHILD = fileURLToPath(new URL("./copier.js", import.meta.url));
+/** Where a transfer's own files are kept, in the data folder. */
+export const MOVES_DIR = "moves";
+/** What a copy was opened with, and its journal, in its folder. */
+const OPENED = "copy.json";
+const JOURNAL = "copy.sqlite";
+/** How long a process is kept with nothing asked of it. */
+const IDLE_MS = 2 * 60_000;
+/** The most of a process's last words that are kept, to say why it ended. */
+const WORDS_MOST = 2000;
+
+/**
+ * What a copy's process is given of Filament's environment: what the system needs alone, never a key.
+ * @returns {Record<string, string>}
+ */
+const envOf = () => {
+  /** @type {Record<string, string>} */
+  const env = { ELECTRON_RUN_AS_NODE: "1", TEMP: tmpdir(), TMP: tmpdir(), TMPDIR: tmpdir() };
+  for (const k of ["SystemRoot", "SYSTEMROOT"]) if (process.env[k]) env[k] = String(process.env[k]);
+  return env;
+};
+
+/**
+ * What a copy is opened with. A source's `what`: its roots, what the person took and left; a landing's: its roots, each
+ * as it arrives and where it will stand.
+ * @typedef {{ role: "source", what: { roots: import("./scan.js").Root[], take?: string[], leave?: string[] } }
+ *   | { role: "landing", what: { roots: Record<string, { at: string, final: string }> } }} Opened
+ * @typedef {{ onProgress?: (p: import("./pump.js").Progress) => void, onLink?: (up: boolean, why: string) => void, signal?: AbortSignal, passes?: number }} RunO
+ */
+
+/**
+ * @param {{ dataDir: string, git?: (() => Promise<import("./scan.js").Git | null>) | null, idleMs?: number, log?: (level: string, line: string) => void, runtime?: import("../../core/runtime.js").Runtime }} o
+ *   `git`: the git that says what a project tracks, asked at each start and never kept: its environment may hold a key
+ */
+export function createCopiers({ dataDir, git = null, idleMs = IDLE_MS, log = () => {}, runtime = RUNTIME }) {
+  const root = join(dataDir, MOVES_DIR);
+  /** @typedef {{ child: import("node:child_process").ChildProcess, pipe: import("node:net").Socket, ready: Promise<void>, asks: Map<number, { done: (v: any) => void, fail: (e: any) => void, tell?: (m: any) => void }>, idle: NodeJS.Timeout | null, gone: Promise<void> }} Lane */
+  /** @type {Map<string, Lane>} */
+  const lanes = new Map();
+  let seq = 0;
+  let stopped = false;
+
+  const folderOf = (/** @type {string} */ transfer) => {
+    if (!isTransfer(transfer)) throw copyFailure("no such transfer", "BAD");
+    return join(root, transfer);
+  };
+  /** What a transfer's copy was opened with; null where it was not. @param {string} transfer @returns {Opened | null} */
+  const openedOf = (transfer) => {
+    const file = join(folderOf(transfer), OPENED);
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+  };
+
+  /** @param {string} transfer @param {Opened} opened @returns {Lane} */
+  const start = (transfer, opened) => {
+    const child = spawn(runtime.execPath, ["--no-warnings", CHILD], {
+      cwd: folderOf(transfer),
+      env: envOf(),
+      // Overlapped: Windows reads and writes such a pipe at once, where a plain one lets a read hold every write.
+      stdio: ["ignore", "ignore", "pipe", "overlapped"],
+      windowsHide: true,
+    });
+    const pipe = /** @type {import("node:net").Socket} */ (child.stdio[3]);
+    /** @type {Lane} */
+    const lane = { child, pipe, ready: Promise.resolve(), asks: new Map(), idle: null, gone: Promise.resolve() };
+    let words = "";
+    child.stderr?.setEncoding("utf8").on("data", (d) => (words = (words + d).slice(-WORDS_MOST)));
+    try {
+      if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
+    } catch {} // the system may not let it: the copy runs all the same
+    lane.gone = new Promise((done) => {
+      const end = (/** @type {any} */ why) => {
+        if (lanes.get(transfer) === lane) lanes.delete(transfer);
+        if (lane.idle) clearTimeout(lane.idle);
+        const last = words.trim().split("\n").pop() || "";
+        if (lane.asks.size && !stopped) log("warn", `[move] a copy's process ended (${why})${last ? `: ${last}` : ""}`);
+        for (const a of lane.asks.values()) a.fail(copyFailure("the copy's process ended", "ENDED"));
+        lane.asks.clear();
+        done();
+      };
+      child.once("error", (e) => end(e.message));
+      child.once("exit", (code, signal) => end(code ?? signal));
+    });
+    /** @type {() => void} */
+    let begun = () => {};
+    const up = new Promise((/** @type {(v?: any) => void} */ r) => (begun = r));
+    const read = frameReader((m, body) => {
+      if (m.ready) return begun();
+      const a = lane.asks.get(m.id);
+      if (!a) return;
+      if (m.progress || m.link) return a.tell?.(m);
+      lane.asks.delete(m.id);
+      rest(transfer, lane);
+      if (m.failed) a.fail(copyFailure(m.failed.error, m.failed.code, m.failed.files, m.failed.more));
+      else a.done({ head: m.head, body: body.length ? body : null });
+    });
+    pipe.on("data", (chunk) => read(/** @type {Buffer} */ (chunk)));
+    pipe.on("error", () => {});
+    lanes.set(transfer, lane);
+    lane.ready = Promise.race([up, lane.gone]).then(() => tellOpen(lane, transfer, opened));
+    lane.ready.catch(() => {});
+    return lane;
+  };
+  /** @param {Lane} lane @param {string} transfer @param {Opened} opened */
+  const tellOpen = async (lane, transfer, opened) => {
+    const what = opened.role === "source" ? { ...opened.what, git: (await git?.()) ?? null } : opened.what;
+    await send(lane, { op: "open", file: join(folderOf(transfer), JOURNAL), role: opened.role, what });
+  };
+  /** The process let go once nothing asked it for a while. @param {string} transfer @param {Lane} lane */
+  const rest = (transfer, lane) => {
+    if (lane.idle) clearTimeout(lane.idle);
+    lane.idle = null;
+    if (lane.asks.size) return;
+    lane.idle = setTimeout(() => {
+      if (lanes.get(transfer) === lane) lanes.delete(transfer);
+      lane.pipe.destroy();
+    }, idleMs);
+    lane.idle.unref?.();
+  };
+  /** @param {Lane} lane @param {any} head @param {Uint8Array | null} [body] @param {(m: any) => void} [tell] @returns {Promise<{ head: any, body: Buffer | null }>} */
+  const send = (lane, head, body = null, tell) =>
+    new Promise((done, fail) => {
+      if (lane.child.exitCode !== null || lane.child.signalCode !== null || lane.pipe.destroyed) return fail(copyFailure("the copy's process ended", "ENDED"));
+      const id = ++seq;
+      if (lane.idle) clearTimeout(lane.idle);
+      lane.idle = null;
+      lane.asks.set(id, { done, fail, ...(tell ? { tell } : {}) });
+      lane.pipe.write(frameOf({ ...head, id }, body));
+    });
+  /** A transfer's process, started as it was opened where none runs. @param {string} transfer */
+  const laneOf = async (transfer) => {
+    if (stopped) throw copyFailure("Filament is stopping", "ENDED");
+    let lane = lanes.get(transfer);
+    if (!lane) {
+      const opened = openedOf(transfer);
+      if (!opened) throw copyFailure("this copy is not open", "CLOSED");
+      lane = start(transfer, opened);
+    }
+    await lane.ready;
+    return lane;
+  };
+  /** @param {Lane | undefined} lane */
+  const end = async (lane) => {
+    if (!lane) return;
+    lane.pipe.destroy();
+    const late = setTimeout(() => lane.child.kill(), 5000);
+    await lane.gone;
+    clearTimeout(late);
+  };
+
+  return {
+    openedOf,
+    folderOf,
+    /** A transfer's copy opened, or opened again with what was chosen since: kept, so a later start has it. @param {string} transfer @param {Opened} opened */
+    async open(transfer, opened) {
+      const dir = folderOf(transfer);
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, OPENED);
+      writeFileSync(`${file}.tmp`, JSON.stringify(opened));
+      replaceFileSync(`${file}.tmp`, file);
+      const lane = lanes.get(transfer);
+      if (!lane) return void (await laneOf(transfer));
+      await lane.ready.catch(() => {});
+      await tellOpen(lane, transfer, opened);
+    },
+    /** One call of the side it holds (sides.js). @param {string} transfer @param {any} head @param {Uint8Array | null} [body] */
+    call: async (transfer, head, body = null) => send(await laneOf(transfer), { op: "call", head }, body),
+    /**
+     * The copy made with the side on the other machine: until both hold the same, or files keep changing. A stop
+     * leaves what came, for the next run to go on from.
+     * @param {string} transfer @param {{ ways: import("./far-side.js").Way[], ticket: string }} far @param {RunO} [o]
+     * @returns {Promise<import("./pump.js").Copied>}
+     */
+    async run(transfer, far, { onProgress = () => {}, onLink = () => {}, signal, passes } = {}) {
+      const lane = await laneOf(transfer);
+      const halt = () => void send(lane, { op: "halt" }).catch(() => {});
+      signal?.throwIfAborted();
+      signal?.addEventListener("abort", halt, { once: true });
+      try {
+        return (await send(lane, { op: "run", far: { ...far, transfer }, ...(passes ? { passes } : {}) }, null, (m) => (m.progress ? onProgress(m.progress) : onLink(m.link.up, m.link.why)))).head;
+      } finally {
+        signal?.removeEventListener("abort", halt);
+      }
+    },
+    /** A transfer's process ended and its files here gone: its journal, never what was copied. @param {string} transfer */
+    async drop(transfer) {
+      const dir = folderOf(transfer);
+      await end(lanes.get(transfer));
+      await removeTree(dir, { tries: 5, delayMs: 200 });
+    },
+    /** The process ids under way, for a look at what they cost. */
+    pids: () => [...lanes.values()].map((l) => l.child.pid),
+    async stop() {
+      stopped = true;
+      await Promise.all([...lanes.values()].map(end));
+    },
+  };
+}
+
+/** @typedef {ReturnType<typeof createCopiers>} Copiers */

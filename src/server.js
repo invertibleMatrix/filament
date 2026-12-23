@@ -19,7 +19,7 @@ import { cardHold, cardWriters, heldToOf, holdMetaOf } from "./core/meta-words.j
 import { DRAIN_MS } from "./core/stop-limits.js";
 import { placeOfName } from "./core/model-caps.js";
 import { poolName } from "./core/pool.js";
-import { git, gitAbove, placeOf, repositoryAbove } from "./adapters/git/snapshot.js";
+import { git, gitAbove, gitElsewhere, placeOf, repositoryAbove } from "./adapters/git/snapshot.js";
 import { isAgentUpstream, isMachineUpstream } from "./core/schema.js";
 import { prefixRouteOf } from "./core/providers.js";
 import { modelGroups, planStop, sameIdentity } from "./core/agent-limits.js";
@@ -55,6 +55,7 @@ import { createOwner } from "./services/owner.js";
 import { copiesRootOf, createCopies } from "./services/copies.js";
 import { createVisits, embedSettings, visitorOf } from "./services/embed.js";
 import { createTransfers } from "./services/transfers.js";
+import { createMoves } from "./services/move/index.js";
 import { bundleKept, captureCopy, checkoutCopy, dropKept, importBundle, keepCapture, mirrorHas, mirrorHaves } from "./adapters/git/send.js";
 import { createMachines } from "./services/machines/index.js";
 import { createLanListener, lanNames } from "./services/lan-tls.js";
@@ -419,6 +420,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const remoteCopies = createCopies({ dataDir, root: copiesRootOf(), devices, log, removeFolder: (f) => removeTree(f, { tries: 5, delayMs: 200 }) });
   // The copies of a project another machine sends here for its agents, taken into its mirror in that machine's store.
   const transfers = createTransfers({ copies: remoteCopies, take: importBundle, haves: mirrorHaves, has: mirrorHas, checkout: checkoutCopy, capture: captureCopy, keep: keepCapture, kept: bundleKept, drop: dropKept, log });
+  // Projects copied to another paired machine and from it, each copy in a process of its own (services/move).
+  const moves = createMoves({ dataDir, devices, git: gitElsewhere, log });
   if (process.env.FILAMENT_COPIES_DIR && remoteCopies.root !== resolve(process.env.FILAMENT_COPIES_DIR.trim()))
     log("warn", `[copies] FILAMENT_COPIES_DIR names a drive's root or a home folder, which a Clear would empty: copies are kept in ${remoteCopies.root}`);
   // The machines it is paired with as a device, where its agents send work (services/machines, the remote-agents plan).
@@ -4534,6 +4537,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     owner,
     remoteCopies,
     transfers,
+    moves,
     remoteWork,
     selfUpdate,
     updatePort: supervisor === "desktop" ? /** @type {any} */ (process).parentPort : null,
@@ -5125,7 +5129,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const api = {
     /** The data folder is another machine's now: every program Filament started is ended, as each may write there; nothing is saved. */
     abandon: () => {
-      const ends = [() => memory.abandon(), () => appSql.stop(), () => agentLoop.cutAll(), ...agentBridges.map((b) => () => b.shutdown()), () => codingAgents.stopAll(), () => disposeBackgroundShells(), () => terminal.stopAll(), () => scripting.stop(), () => dashboards.stop(), () => copies.stopAll(), () => connectors.close(), () => browsers.stop()];
+      const ends = [() => memory.abandon(), () => appSql.stop(), () => moves.stop(), () => agentLoop.cutAll(), ...agentBridges.map((b) => () => b.shutdown()), () => codingAgents.stopAll(), () => disposeBackgroundShells(), () => terminal.stopAll(), () => scripting.stop(), () => dashboards.stop(), () => copies.stopAll(), () => connectors.close(), () => browsers.stop()];
       return Promise.race([Promise.allSettled(ends.map(async (end) => end())).then(() => endsCarriedOut(KILL_MS)), new Promise((r) => setTimeout(r, ABANDON_MS))]);
     },
     // `memory` is exposed for the same reason `usage`, `ops` and `acp` are: tests and scratch rigs need to reach the
@@ -5171,6 +5175,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // The copies another machine's agents work in here (services/copies.js), for the same reason: a test takes one as a
     // launch from there does.
     remoteCopies,
+    // The copies of projects between machines, for the same reason: a test opens one as a chat's going on there does.
+    moves,
     // The providers' health, for the same reason: a test teaches a model a ceiling as a 429 does, the only cap a call
     // holds to.
     health,
@@ -5464,7 +5470,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           browserHost.stop();
           results.close();
           // The apps' databases are let go with their process.
-          await Promise.race([appSql.stop(), new Promise((r) => setTimeout(r, 3000).unref())]);
+          await Promise.race([Promise.all([appSql.stop(), moves.stop()]), new Promise((r) => setTimeout(r, 3000).unref())]);
           // The sessions' MCP servers go with their whole process trees, each close bounded on its own; awaited, so a
           // folder one of them worked in is free when Filament has stopped (HarnessV3-Readiness RD1 d). The coding
           // agents' chats' servers, which Filament's door holds, too.

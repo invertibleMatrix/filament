@@ -1,0 +1,264 @@
+// @ts-check
+// A folder read for a move to another machine: every file, folder and link in it, what stays behind and why, and what
+// cannot go. Runs in the copier's own process (copier.js) and writes each row to the source's database (source.js) as it
+// goes, so a million files are held on disk and not in memory. What a program makes again stays where its project's own
+// files say so (core/stays-behind.js), and a secret's file by its name (core/secret-files.js) — but what git tracks
+// goes always, and what the person ticked (`take`).
+import { execFile, spawn } from "node:child_process";
+import { open, lstat, readdir, readlink, stat } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { foldedPath, foldsNames, linkStays } from "../../core/move-wire.js";
+import { CACHE_SIGNATURE, CACHE_TAG, STAYS_NAMES, staysAs, staysIn } from "../../core/stays-behind.js";
+import { secretFileOf } from "../../core/secret-files.js";
+
+/** What an entry is. */
+export const FILE = 0;
+export const FOLDER = 1;
+export const LINK = 2;
+/** How many folders are read at once: more than the system's own readers gains nothing. */
+const AT_ONCE = 16;
+/** How many of one folder's entries are looked at together: a folder of a million is stopped, and held, a lot at a time. */
+const LOT = 256;
+
+/**
+ * A path as the system opens it whatever its length: Windows holds 260 characters to a path that does not say so.
+ * @param {string} p
+ */
+export const longPath = (p) => (process.platform === "win32" && !p.startsWith("\\\\") ? `\\\\?\\${resolve(p)}` : p);
+/** A path as this system tells it from another. */
+const told = foldsNames(process.platform) ? foldedPath : (/** @type {string} */ p) => p;
+/** A file's run and write marks as they travel. Windows has a read-only mark alone. @param {number} mode */
+const modeOf = (mode) => (process.platform === "win32" ? (mode & 0o200 ? 0o644 : 0o444) : mode & 0o777);
+
+/**
+ * A root to read: its key in every path, its folder here, and `whole` where nothing of it is weighed — a chat's own
+ * package, which has no project's rules.
+ * @typedef {{ key: string, path: string, whole?: boolean }} Root
+ * An entry as the scan hands it on. `size` is a file's; `target` a link's, from its own folder; a link to a folder has
+ * mode 1.
+ * @typedef {{ path: string, kind: number, size: number, mtime: number, ctime: number, mode: number, target: string | null }} Entry
+ * The git that says what is tracked: its program, what every call says first, its environment.
+ * @typedef {{ program: string, before: string[], env: Record<string, string> }} Git
+ * What stays: a file or a folder, by its project's rule or as a secret.
+ * @typedef {{ path: string, kind: string, why: string, folder: boolean }} Stay
+ */
+
+/**
+ * The files git tracks in a repository that a rule could leave behind, read once where a rule first asks. No git, or no
+ * repository: none.
+ * @param {string} at  a folder in the repository @param {Git | null} git
+ */
+function repositoryAt(at, git) {
+  /** @type {Promise<string[]> | null} */
+  let list = null;
+  const read = () =>
+    new Promise((/** @type {(paths: string[]) => void} */ done) => {
+      if (!git) return done([]);
+      const c = spawn(git.program, [...git.before, "ls-files", "-z"], { cwd: at, env: git.env, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+      /** @type {string[]} */
+      const kept = [];
+      let held = "";
+      c.stdout.setEncoding("utf8");
+      c.stdout.on("data", (/** @type {string} */ d) => {
+        const parts = (held + d).split("\0");
+        held = parts.pop() || "";
+        for (const p of parts) if (p.split("/").some((n) => STAYS_NAMES.has(n.toLowerCase())) || secretFileOf(p)) kept.push(p);
+      });
+      c.once("error", () => done([]));
+      c.once("close", (code) => done(code === 0 ? kept : []));
+    });
+  return {
+    at,
+    /** The tracked files under a folder of it, named by a rule (`rel`, from `at`). @param {string} rel */
+    under: async (rel) => (await (list ??= read())).filter((p) => told(p).startsWith(told(`${rel}/`))),
+    /** Whether it tracks a file a rule holds for a secret's. @param {string} rel */
+    tracks: async (rel) => (await (list ??= read())).some((p) => told(p) === told(rel)),
+    /** The tracked files under a folder no rule names (a Python environment, a marked cache). @param {string} rel */
+    inside: (rel) =>
+      new Promise((/** @type {(paths: string[]) => void} */ done) => {
+        if (!git) return done([]);
+        execFile(git.program, [...git.before, "ls-files", "-z", "--", rel], { cwd: at, env: git.env, maxBuffer: 256 * 1024 * 1024, windowsHide: true }, (e, out) => done(e ? [] : String(out).split("\0").filter(Boolean)));
+      }),
+  };
+}
+
+/** Whether a folder's CACHEDIR.TAG is one: its first bytes say so. @param {string} folder */
+async function marked(folder) {
+  let fd;
+  try {
+    fd = await open(longPath(join(folder, CACHE_TAG)), "r");
+    const b = Buffer.alloc(CACHE_SIGNATURE.length);
+    const { bytesRead } = await fd.read(b, 0, b.length, 0);
+    return b.toString("latin1", 0, bytesRead) === CACHE_SIGNATURE;
+  } catch {
+    return false;
+  } finally {
+    await fd?.close();
+  }
+}
+
+/**
+ * Read the roots. Every entry, stay and trouble is handed on as it is found; the folders that stay are measured after,
+ * so the rest is known first.
+ * @param {{ roots: readonly Root[], take?: readonly string[], leave?: readonly string[], git?: Git | null,
+ *   measure?: boolean, signal: AbortSignal, onEntry: (e: Entry) => void, onStay: (s: Stay) => void, onTrouble: (path: string, why: string) => void,
+ *   onMeasure: (path: string, files: number, bytes: number) => void, onRead?: () => void }} o
+ *   `take`: what stays by a rule and goes all the same; `leave`: what the person leaves behind besides; `git`: the git
+ *   that says what is tracked; `onRead`: every entry is read; `measure`: what stays is measured then
+ */
+export async function scanRoots({ roots, take = [], leave = [], git = null, measure = false, signal, onEntry, onStay, onTrouble, onMeasure, onRead = () => {} }) {
+  const taken = new Set(take);
+  const left = new Set(leave);
+  /** @typedef {{ root: Root, rel: string, whole: boolean, repo: ReturnType<typeof repositoryAt>, list?: import("node:fs").Dirent[] }} Todo */
+  /** @type {Todo[]} */
+  const todo = [];
+  /** @type {{ path: string, at: string }[]} */
+  const measured = [];
+  const at = (/** @type {Root} */ r, /** @type {string} */ rel) => (rel ? join(r.path, rel) : r.path);
+  const pathOf = (/** @type {Root} */ r, /** @type {string} */ rel) => `${r.key}/${rel}`;
+
+  /** One file, by its own look at the disk. @param {Root} root @param {string} rel */
+  const file = async (root, rel) => {
+    const st = await lstat(longPath(at(root, rel)));
+    if (st.isFile()) onEntry({ path: pathOf(root, rel), kind: FILE, size: st.size, mtime: st.mtimeMs, ctime: st.ctimeMs, mode: modeOf(st.mode), target: null });
+    else onTrouble(pathOf(root, rel), "it is no ordinary file");
+    return st.size;
+  };
+  /** A link, where it leads to a place inside its own root. @param {Root} root @param {string} rel */
+  const link = async (root, rel) => {
+    const full = at(root, rel);
+    const said = await readlink(longPath(full));
+    const plain = said.replace(/^\\\\\?\\/, "");
+    const from = isAbsolute(plain) ? relative(dirname(full), plain) : plain;
+    const target = (process.platform === "win32" ? from.replaceAll("\\", "/") : from).replace(/\/+$/, "") || ".";
+    if (!linkStays(pathOf(root, rel), target)) return onTrouble(pathOf(root, rel), `it links out of the project, to ${plain}`);
+    const st = await lstat(longPath(full));
+    const dir = await stat(longPath(full)).then((s) => s.isDirectory(), () => false);
+    onEntry({ path: pathOf(root, rel), kind: LINK, size: 0, mtime: st.mtimeMs, ctime: st.ctimeMs, mode: dir ? 1 : 0, target });
+  };
+  /** A folder left behind: what git tracks in it goes, with the folders on its way. @param {Todo} t @param {string} rel @param {{ kind: string, why: string }} s @param {string[]} tracked  from the repository's folder */
+  const stays = async (t, rel, s, tracked) => {
+    const path = pathOf(t.root, rel);
+    onStay({ path, kind: s.kind, why: s.why, folder: true });
+    const base = relative(t.root.path, t.repo.at).replaceAll("\\", "/");
+    const went = new Set();
+    for (const p of tracked) {
+      const own = base ? `${base}/${p}` : p;
+      const names = own.split("/");
+      for (let n = rel.split("/").length; n < names.length; n++) {
+        const dir = names.slice(0, n).join("/");
+        if (went.has(dir)) continue;
+        went.add(dir);
+        onEntry({ path: pathOf(t.root, dir), kind: FOLDER, size: 0, mtime: 0, ctime: 0, mode: 0, target: null });
+      }
+      await file(t.root, own).then(() => went.add(own), () => {}); // deleted here, tracked still: git says so there too
+    }
+    measured.push({ path, at: at(t.root, rel) });
+  };
+  /** Its path from the repository that holds it. @param {Todo} t @param {string} rel */
+  const inRepo = (t, rel) => relative(t.repo.at, at(t.root, rel)).replaceAll("\\", "/");
+
+  /** One folder read: its rows, and the folders in it to read next. @param {Todo} t */
+  const folder = async (t) => {
+    /** @type {import("node:fs").Dirent[]} */
+    let list;
+    try {
+      list = t.list ?? (await readdir(longPath(at(t.root, t.rel)), { withFileTypes: true }));
+    } catch (/** @type {any} */ e) {
+      // The root itself must be read; a folder in it gone since is nothing, any other failure keeps it here, named.
+      if (!t.rel) throw e;
+      if (e?.code !== "ENOENT") onTrouble(pathOf(t.root, t.rel), `it could not be read (${e?.code || e?.message || e})`);
+      return;
+    }
+    const names = new Set(list.map((e) => e.name));
+    const sub = (/** @type {string} */ n) => (t.rel ? `${t.rel}/${n}` : n);
+    // A repository of its own answers for what is in it: a module's, a nested clone's.
+    if (!t.whole && t.rel && names.has(".git")) t = { ...t, repo: repositoryAt(at(t.root, t.rel), git) };
+    const folders = list.filter((e) => e.isDirectory()).map((e) => e.name);
+    const byRule = t.whole ? new Map() : staysIn(names, folders);
+    const here = t;
+    for (let i = 0; i < list.length && !signal.aborted; i += LOT) await Promise.all(list.slice(i, i + LOT).map((e) => entry(here, e, sub(e.name), byRule)));
+  };
+  /** One of a folder's entries: its row, or why it stays. @param {Todo} t  its folder @param {import("node:fs").Dirent} e @param {string} rel @param {ReturnType<typeof staysIn>} byRule */
+  const entry = async (t, e, rel, byRule) => {
+    const path = pathOf(t.root, rel);
+    try {
+      if (left.has(path)) {
+        onStay({ path, kind: "left", why: "you left it here", folder: e.isDirectory() });
+        if (e.isDirectory()) measured.push({ path, at: at(t.root, rel) });
+        else onMeasure(path, 1, (await lstat(longPath(at(t.root, rel)))).size);
+        return;
+      }
+      if (e.name.includes("\ufffd") || !(/** @type {any} */ (e.name).isWellFormed?.() ?? true)) return onTrouble(path, "its name is no text another system could write");
+      if (e.isSymbolicLink()) return await link(t.root, rel);
+      if (!e.isDirectory()) {
+        const secret = t.whole || taken.has(path) ? "" : secretFileOf(rel);
+        if (!secret || (await t.repo.tracks(inRepo(t, rel)))) return void (await file(t.root, rel));
+        onStay({ path, kind: "secret", why: secret, folder: false });
+        return onMeasure(path, 1, (await lstat(longPath(at(t.root, rel)))).size);
+      }
+      // git's own folder goes as it is, and so does everything under a folder the person ticked.
+      let whole = t.whole || e.name === ".git" || taken.has(path);
+      let inner;
+      if (!whole) {
+        const rule = byRule.get(e.name);
+        if (rule && (!rule.file || (await stat(longPath(join(at(t.root, t.rel), rule.file))).then(() => true, () => false)))) return await stays(t, rel, rule, await t.repo.under(inRepo(t, rel)));
+        const held = secretFileOf(`${rel}/-`);
+        if (held.startsWith("in a credentials folder")) return await stays(t, rel, { kind: "secret", why: held }, await t.repo.inside(inRepo(t, rel)));
+        inner = await readdir(longPath(at(t.root, rel)), { withFileTypes: true });
+        const as = staysAs(e.name, new Set(inner.map((x) => x.name)));
+        if (as && (!as.tag || (await marked(at(t.root, rel))))) return await stays(t, rel, as, await t.repo.inside(inRepo(t, rel)));
+      }
+      onEntry({ path, kind: FOLDER, size: 0, mtime: 0, ctime: 0, mode: 0, target: null });
+      // What was just read of it is kept where few wait: a hundred thousand folders' lists are read again, not held.
+      todo.push({ root: t.root, rel, whole, repo: t.repo, ...(inner && todo.length < LOT ? { list: inner } : {}) });
+    } catch (/** @type {any} */ err) {
+      // Gone since its folder was read: nothing to say. Anything else keeps it here, named.
+      if (err?.code !== "ENOENT") onTrouble(path, `it could not be read (${err?.code || err?.message || err})`);
+    }
+  };
+
+  for (const root of roots) todo.push({ root, rel: "", whole: root.whole === true, repo: repositoryAt(root.path, root.whole ? null : git) });
+  await allOf(todo, folder, signal);
+  onRead();
+  if (!measure) return;
+  // How much it is, for the person to weigh.
+  await Promise.all(Array.from({ length: 2 }, async () => {
+    for (let m; (m = measured.pop()) && !signal.aborted; ) {
+      let files = 0;
+      let bytes = 0;
+      /** @type {string[]} */
+      const dirs = [m.at];
+      await allOf(dirs, async (d) => {
+        const list = await readdir(longPath(d), { withFileTypes: true }).catch(() => []);
+        await Promise.all(list.map(async (e) => {
+          if (e.isDirectory()) return void dirs.push(join(d, e.name));
+          if (!e.isFile()) return;
+          bytes += await lstat(longPath(join(d, e.name))).then((s) => s.size, () => 0);
+          files++;
+        }));
+      }, signal, 4);
+      if (!signal.aborted) onMeasure(m.path, files, bytes);
+    }
+  }));
+  signal.throwIfAborted();
+}
+
+/**
+ * Every item of a list that grows as it is worked, `most` at a time; the first failure ends it.
+ * @template T @param {T[]} todo @param {(t: T) => Promise<void>} work @param {AbortSignal} signal @param {number} [most]
+ */
+function allOf(todo, work, signal, most = AT_ONCE) {
+  return new Promise((/** @type {(v?: unknown) => void} */ done, fail) => {
+    let busy = 0;
+    const next = () => {
+      if (signal.aborted) return busy || fail(signal.reason);
+      while (busy < most && todo.length) {
+        busy++;
+        work(/** @type {T} */ (todo.pop())).then(() => (busy--, next()), fail);
+      }
+      if (!busy && !todo.length) done();
+    };
+    next();
+  });
+}

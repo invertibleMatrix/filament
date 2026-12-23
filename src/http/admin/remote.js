@@ -632,9 +632,10 @@ export const PAGES = Object.freeze(["new", "new-folder"]);
  * left bar. `person-copy`: a chat the desk's full device starts in a copy its agents' device placed for the person
  * (`AGENT_TAKES`) is bound to that copy (http/admin/sessions.js), works there whatever agentLoop.roots lists, and is read
  * back from there — Run on. `tunnel-device`: a device's token through a tunnel, on loopback, is that device's (guards.js
- * `whoIs`), so a machine reached by SSH alone pairs the desk a device there.
+ * `whoIs`), so a machine reached by SSH alone pairs the desk a device there. `move`: a project is copied here
+ * from another machine, and from here to it, under a ticket of its own (move.js) — Continue on another machine.
  */
-export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device"]);
+export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device", "move"]);
 
 /** The claim's path, answered before any caller is known (index.js). */
 export const CLAIM_PATH = "/remote/claim";

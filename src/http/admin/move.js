@@ -1,0 +1,110 @@
+// @ts-check
+// The admin API's part of a chat and its project going on at another machine. A device paired with full access opens a
+// ticket for one transfer (`POST /moves/tickets`); every call of its copy then comes to one address under that ticket
+// (`answerWire`), as raw frames (core/move-wire.js): no other caller is let in there, and that ticket opens nothing else.
+import { sendJson } from "../../app/pipeline/respond.js";
+import { FRAME_MOST, MOVE_WIRE, REQUEST_MS, TICKET_PREFIX, frameOf, readFrame } from "../../core/move-wire.js";
+import { lowerHeaders } from "../../core/headers.js";
+import { atVisitorsDoor, endsWithDevice, sealedWay } from "../guards.js";
+import { guard } from "./guard.js";
+
+/** Where a copy's calls come, the transfer's id after it. */
+export const WIRE_PATH = "/moves/wire/";
+/** How long a call's bytes may stop coming before it is ended. */
+const QUIET_MS = 30_000;
+
+/**
+ * One call of a copy another machine drives: a frame in, a frame out. Answered before the admin API's own gates, which
+ * know no ticket: the ticket is the whole of who calls, taken over a sealed way alone, never from a web page.
+ * @param {{ moves?: import("../../services/move/index.js").Moves | null, devices?: any }} a
+ * @param {import("node:http").IncomingMessage} req @param {import("node:http").ServerResponse} res @param {string} path  under /api
+ */
+export async function answerWire(a, req, res, path) {
+  const h = lowerHeaders(req.headers);
+  const length = Number(h["content-length"]);
+  const fits = Number.isSafeInteger(length) && length <= FRAME_MOST;
+  /**
+   * A refusal. The call's bytes are let run out unread: a connection closed on them would take the answer with it, and
+   * the caller ask again for what it was refused. More than a call ever has ends the connection. @param {number} status @param {string} error
+   */
+  const no = (status, error) => {
+    if (fits) req.resume();
+    else res.setHeader("connection", "close");
+    sendJson(res, status, { error });
+  };
+  const secret = String(h.authorization || "").replace(/^bearer\s+/i, "").trim();
+  if (atVisitorsDoor(req) || req.method !== "POST" || h.origin || h["sec-fetch-site"]) return no(403, "a copy between machines alone comes here");
+  if (!sealedWay(req)) return no(403, "a copy's ticket is taken over https alone: this call came where anyone on the network could read it");
+  const ticket = secret.startsWith(TICKET_PREFIX) ? a.moves?.tickets.open(secret, path.slice(WIRE_PATH.length)) : null;
+  if (!ticket || !a.moves) return no(401, "this copy's ticket is not taken here: its device was revoked, or the copy ended");
+  if (!Number.isSafeInteger(length)) return no(411, "a part of a copy says how long it is");
+  if (!fits) return no(413, "a part of a copy is not that long");
+  // The device revoked, what it has under way ends, whatever it is.
+  res.on("close", endsWithDevice(a.devices || null, /** @type {any} */ ({ kind: "device", device: { id: ticket.device }, scope: "full" }), () => res.destroy()));
+  const bytes = await wholeBody(req, length);
+  if (!bytes) return void res.destroy();
+  const frame = readFrame(bytes);
+  if (!frame) return no(400, "this is no part of a copy");
+  try {
+    const out = await a.moves.answer(ticket, frame.head, frame.body);
+    const back = frameOf(out.head, out.body);
+    res.writeHead(200, { "content-type": "application/octet-stream", "content-length": back.length, "cache-control": "no-store" });
+    res.end(back);
+  } catch (/** @type {any} */ e) {
+    sendJson(res, 503, { error: String(e?.message || e) });
+  }
+}
+
+/** A body of a length it says, in one piece; null where it ends before, or stops coming. @param {import("node:http").IncomingMessage} req @param {number} length @returns {Promise<Buffer | null>} */
+function wholeBody(req, length) {
+  return new Promise((done) => {
+    // Memory of its own: its bytes go on to the copy's process as they are.
+    const buf = Buffer.allocUnsafeSlow(length);
+    let at = 0;
+    const end = (/** @type {Buffer | null} */ v) => {
+      clearTimeout(whole);
+      req.setTimeout(0);
+      done(v);
+    };
+    const whole = setTimeout(() => end(null), REQUEST_MS);
+    req.setTimeout(QUIET_MS, () => end(null));
+    req.on("data", (/** @type {Buffer} */ c) => {
+      if (at + c.length > length) return end(null);
+      c.copy(buf, at);
+      at += c.length;
+    });
+    req.once("end", () => end(at === length ? buf : null));
+    req.once("error", () => end(null));
+    req.once("close", () => end(at === length ? buf : null));
+  });
+}
+
+/**
+ * @param {any} a  the admin context: `moves` (services/move/index.js), `machine`
+ * @returns {import("../router.js").RouteRow[]}
+ */
+export function moveRoutes(a) {
+  return [
+    // `{ transfer, role, from: { id, name } }`: a ticket for one transfer, for a device with full access → `{ ticket,
+    // wire, machine, platform }`. `role`: this machine's side, `landing` where the files come here, `source` where they
+    // go from here. Asked again for the same transfer, a new ticket takes the old one's place.
+    [
+      "POST",
+      "/moves/tickets",
+      guard(async (r) => {
+        if (r.who?.kind !== "device" || r.who.scope !== "full")
+          return sendJson(r.res, 403, { error: "a project is copied here by a machine paired with this one with full access: pair it so in Settings › Remote access", pair: true });
+        if (!a.moves) return sendJson(r.res, 503, { error: "this Filament takes no copies" });
+        const b = await r.json();
+        const name = String(b?.from?.name || r.who.device.name || "").slice(0, 80);
+        try {
+          const ticket = a.moves.tickets.mint({ transfer: b?.transfer, role: b?.role, device: r.who.device.id, from: { id: String(b?.from?.id || "").slice(0, 80), name } });
+          const m = a.machine?.get?.() ?? null;
+          return sendJson(r.res, 200, { ticket, wire: MOVE_WIRE, platform: process.platform, machine: m ? { id: m.id, name: m.name } : null });
+        } catch (/** @type {any} */ e) {
+          return sendJson(r.res, e?.code === "TAKEN" ? 409 : 400, { error: String(e?.message || e) });
+        }
+      }),
+    ],
+  ];
+}
