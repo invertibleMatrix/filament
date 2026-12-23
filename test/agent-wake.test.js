@@ -266,7 +266,7 @@ describe("through a real Filament", () => {
       }, "the running turn's row", { timeoutMs: 20_000 });
       assert.equal(tr.turns[0].open, true, "it runs still");
       assert.deepEqual([tr.turns[0].deliveries, tr.turns[0].shellExits, tr.turns[0].shellWatch], [1, 1, 1]);
-      assert.doesNotMatch(JSON.stringify(transcriptTurns(tr)[0].user), /background shell/, "the bubble holds the typed words alone");
+      assert.equal(transcriptTurns(tr)[0].userText, "hold this one", "the bubble holds the typed words alone");
     } finally {
       letGo();
       await (await running).text();
