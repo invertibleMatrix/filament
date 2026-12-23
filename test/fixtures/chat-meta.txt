@@ -32,6 +32,7 @@ chat dossier: as it is
 chat environment: as it is
 chat errata: as it is
 chat fallback: as it is
+chat fallbackReturn: as it is
 chat flowAsk: as it is
 chat flowBox: names folders
 chat fork: as it is
@@ -40,12 +41,14 @@ chat from: as it is
 chat goal: as it is
 chat goalHeld: as it is
 chat goalOwed: as it is
+chat goalPinned: names rows
 chat graph: names folders
 chat heardAgents: as it is
 chat heldTo: as it is
 chat hidden: as it is
 chat hooksSaid: as it is
 chat hooksStarted: as it is
+chat ids: as it is
 chat importedThrough: as it is
 chat instructionsLoad: names rows
 chat instructionsRead: names rows
@@ -118,43 +121,79 @@ chat tree: names folders
 chat visitor: as it is
 chat visuals: as it is
 chat windows: as it is
+chat work: as it is
 chat workSince: as it is
 chat worktreeSet: as it is
 chat worktreeSetOwner: as it is
 turn accountChoice: as it is
 turn accountRecovery: as it is
+turn accountRecoveryOf: names rows
 turn answers: as it is
+turn asking: as it is
+turn before: as it is
 turn capped: as it is
 turn card: as it is
+turn carried: as it is
+turn carriedBy: as it is
 turn command: as it is
 turn commandEnds: as it is
 turn compacted: names rows
+turn composed: names rows
 turn cut: as it is
+turn deliveries: as it is
+turn deliveryFailed: as it is
 turn facts: as it is
 turn failed: names folders
 turn fallbackMove: as it is
 turn filamentWork: as it is
+turn flow: as it is
+turn flowNews: as it is
 turn flowOffer: as it is
+turn flowStarts: as it is
+turn followDeliveryFailed: as it is
+turn goalHalt: as it is
 turn handoverAfter: as it is
 turn handoverOwed: as it is
 turn keptMarks: as it is
+turn letters: as it is
 turn moved: as it is
 turn notice: as it is
 turn opening: as it is
+turn openings: as it is
+turn overrules: as it is
 turn ownCompaction: as it is
+turn plan: as it is
+turn planHeld: as it is
 turn planOffer: as it is
 turn planReady: as it is
+turn planRev: as it is
+turn planSince: as it is
+turn readOpen: as it is
 turn receivedSteers: as it is
 turn resumes: as it is
 turn retyped: names rows
+turn rewindNote: as it is
 turn rewound: as it is
 turn running: as it is
+turn said: names rows
+turn settingsHash: as it is
+turn shellCancel: as it is
+turn shellExits: as it is
+turn shellIdle: as it is
+turn shellNote: as it is
+turn shellWake: as it is
+turn shellWatch: as it is
 turn steerMove: as it is
 turn stopped: as it is
 turn switchedTo: as it is
 turn takenIn: as it is
 turn treeUnheld: as it is
 turn unanswered: as it is
+turn use: as it is
+turn via: as it is
+turn wake: as it is
 turn workAlone: as it is
 turn workAuthors: as it is
 turn worktreeSnapshot: as it is
+chat, by a value: 3
+turn, by a value: 0

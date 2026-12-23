@@ -60,6 +60,8 @@ const STEP = /^(?!\.{1,2}$)[^\\/:*?"<>|\u0000-\u001f]+$/;
 /** An error the callers tell by its code. @param {string} code @param {string} words */
 const refusal = (code, words) => Object.assign(new Error(words), { code });
 const shaOf = (/** @type {Uint8Array | string} */ b) => createHash("sha256").update(b).digest("hex");
+/** What a package comes to, by its parts. @param {string} id @param {Packed["parts"]} p */
+const digestOf = (id, { turns, kept, rows, files }) => shaOf(JSON.stringify([CHAT_FORMAT, id, { turns, kept, rows, files }]));
 /** A stored JSON text read; null for none and for one that does not read, as the archive's own readers take it. @param {unknown} text */
 const read = (text) => {
   if (text == null) return null;
@@ -319,7 +321,7 @@ export function readChat(db, id, keys, { stores = [], put = () => {}, look = () 
     const named = { turns: turnParts.names, kept: keptParts.names, rows: rowParts.names, files: [...new Set(fileParts)] };
     const from = chat.project == null ? null : /** @type {any} */ (db.prepare("SELECT id, cwd, name FROM projects WHERE id = ?").get(chat.project));
     return {
-      format: CHAT_FORMAT, id, digest: shaOf(JSON.stringify([CHAT_FORMAT, id, named])), parts: named, counts, unread,
+      format: CHAT_FORMAT, id, digest: digestOf(id, named), parts: named, counts, unread,
       servers: chat.servers, stays: chat.stays, project: from ? { id: from.id, cwd: from.cwd, name: from.name } : { id: null, cwd: null, name: null },
     };
   } finally {
@@ -372,7 +374,7 @@ export function packedIn(from, seal) {
   }
   if (packed?.format !== CHAT_FORMAT) throw refusal("FORMAT", "the chat was packed by a Filament of another version: update both machines, then try again");
   const { parts, id } = packed;
-  if (![parts?.turns, parts?.kept, parts?.rows, parts?.files].every((l) => Array.isArray(l) && l.every((/** @type {any} */ n) => typeof n === "string" && HASH.test(n))) || !/^[a-z0-9]{1,40}$/i.test(String(id)))
+  if (![parts?.turns, parts?.kept, parts?.rows, parts?.files].every((l) => Array.isArray(l) && l.every((/** @type {any} */ n) => typeof n === "string" && HASH.test(n))) || !/^[a-z0-9]{1,40}$/i.test(String(id)) || packed.digest !== digestOf(id, parts))
     throw refusal("DAMAGED", "the chat's package does not read");
   return packed;
 }
@@ -407,7 +409,7 @@ export function takeIn(db, keys, { from, seal, files, now = Date.now(), look = (
       const tab = line.indexOf("\t");
       const m = sent(line.slice(0, tab)), text = line.slice(tab + 1);
       // Only one kept cut has another hash than its own: any other said to is not the message its name is of.
-      if (shaOf(text) !== (m.truncated ? (m.own ?? m.hash) : m.hash)) throw refusal("DAMAGED", "a message of the chat is not the one its hash says");
+      if (shaOf(text) !== (m.truncated === 1 ? (m.own ?? m.hash) : m.hash) || ![0, 1].includes(m.truncated)) throw refusal("DAMAGED", "a message of the chat is not the one its hash says");
       put.run(m.hash, m.role, m.kind, m.bytes, m.truncated, sealText(text, keys.key), now);
     }
     db.exec("COMMIT");
@@ -580,11 +582,14 @@ const versionsIn = (dir) => {
 /**
  * A staged chat's files put in this machine's stores: one there already stays, and an artifact there goes on from the
  * chat's own where that is the same one with more versions. Cut short, it is done again.
- * @param {string} staged @param {Store[]} stores
+ * @param {string} staged @param {Store[]} stores @returns {string[]}  the artifacts that stayed as they are here, though the
+ *   chat's own went another way: another of that name, or the same one changed on both machines
  */
 export function settleFiles(staged, stores) {
   /** @type {Map<string, boolean>} */
   const newer = new Map();
+  /** @type {string[]} */
+  const apart = [];
   // An artifact's record last: what it names is there by then.
   const files = filesOf(STORES.map((name) => ({ name, dir: join(staged, name) }))).sort((a, b) => Number(a.path.endsWith("/artifact.json")) - Number(b.path.endsWith("/artifact.json")));
   for (const f of files) {
@@ -595,13 +600,17 @@ export function settleFiles(staged, stores) {
       const name = f.path.split("/")[0];
       if (!newer.has(name)) {
         const mine = versionsIn(join(staged, "artifacts", name)), here = versionsIn(join(store.dir, name));
-        newer.set(name, mine.length > here.length && isDeepStrictEqual(mine.slice(0, here.length), here));
+        const both = Math.min(mine.length, here.length);
+        const same = isDeepStrictEqual(mine.slice(0, both), here.slice(0, both));
+        newer.set(name, same && mine.length > here.length);
+        if (!same) apart.push(name);
       }
       if (!newer.get(name)) continue;
     } else if (existsSync(to)) continue;
     mkdirSync(dirname(to), { recursive: true });
     replaceFileSync(f.at, to);
   }
+  return apart;
 }
 
 /**

@@ -520,26 +520,6 @@ export function forkLayer(layer) {
   for (const path of own) delete flat[path];
   return unflatten(flat);
 }
-/**
- * A chat's own layer as it goes to another machine: each standing yes stays on the one it was given on — what its rules
- * allow, the folders its agent may also read, Always accept for sub-agents side by side. What asks for more goes, and so
- * does its permission mode, for that machine's grants to weigh. The layer itself where it holds no such yes.
- * @param {any} layer @returns {{ layer: any, stays: string[] }}  `stays`: the knobs that lost one
- */
-export function layerAway(layer) {
-  const flat = flatten(layer);
-  const rules = Array.isArray(flat["loop.rules"]) ? flat["loop.rules"] : [];
-  const asking = rules.filter((r) => r?.verdict !== "allow");
-  const stays = [
-    ...(asking.length < rules.length ? ["loop.rules"] : []),
-    ...(flat[FOLDERS_KNOB]?.length ? [FOLDERS_KNOB] : []),
-    ...(flat[PARALLEL_KNOB] === true ? [PARALLEL_KNOB] : []),
-  ];
-  if (!stays.length) return { layer, stays };
-  for (const path of stays) delete flat[path];
-  if (asking.length) flat["loop.rules"] = asking;
-  return { layer: unflatten(flat), stays };
-}
 
 // `review` (HarnessV4_Space_Plan SG-D13): asks with a second look first — the Reviewer's five lines — in every mode.
 export const RULE_VERDICTS = Object.freeze(["allow", "ask", "deny", "review"]);
@@ -1061,6 +1041,43 @@ export function asksLess(change) {
   return ASKING_KNOBS.some(
     (k) => gone.some((p) => under(p, k)) || Object.keys(set).some((p) => (p === k ? !asksMore(k, set[p]) : under(k, p) || under(p, k))),
   );
+}
+
+/** @param {any} v @param {(e: any) => boolean} stays */
+const without = (v, stays) => (Array.isArray(v) ? v.filter((e) => !stays(e)) : v);
+/**
+ * The knobs where a chat's own layer holds a standing yes, or runs something nobody is asked about, each with what of
+ * it is neither: what goes with the chat to another machine; undefined for nothing.
+ * @type {Readonly<Record<string, (v: any) => any>>}
+ */
+const STANDING_YES = Object.freeze({
+  "loop.rules": (v) => without(v, (r) => r?.verdict === "allow"),
+  [FOLDERS_KNOB]: () => undefined,
+  [PARALLEL_KNOB]: (v) => (v === true ? undefined : v),
+  "loop.learnedPermissions.enabled": (v) => (v === true ? undefined : v),
+  "subagents.ask": (v) => (namesMore(v) ? undefined : v),
+  hooks: () => undefined,
+  "loop.verify.afterEdits": (v) => (v === "" ? v : undefined),
+  [PLUGINS_ON]: (v) => (Array.isArray(v) ? v.map((e) => (e?.hooks === true ? { ...e, hooks: undefined } : e)) : v),
+});
+/**
+ * A chat's own layer as it goes to another machine: each standing yes stays on the one it was given on. What only asks
+ * for more goes, and so does its permission mode, for that machine's grants to weigh. The layer itself where it holds none.
+ * @param {any} layer @returns {{ layer: any, stays: string[] }}  `stays`: the knobs that lost one
+ */
+export function layerAway(layer) {
+  const flat = flatten(layer);
+  /** @type {string[]} */
+  const stays = [];
+  for (const [path, goes] of Object.entries(STANDING_YES)) {
+    if (flat[path] == null) continue;
+    const left = goes(flat[path]);
+    if (JSON.stringify(left) === JSON.stringify(flat[path])) continue;
+    stays.push(path);
+    if (left === undefined || (Array.isArray(left) && !left.length)) delete flat[path];
+    else flat[path] = left;
+  }
+  return stays.length ? { layer: unflatten(flat), stays } : { layer, stays };
 }
 
 /**

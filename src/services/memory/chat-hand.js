@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
 import { pathsThere } from "../../core/chat-rows.js";
 import { removeTreeSync } from "../../files/remove-tree.js";
+import { fenceWrites, mayWrite } from "../../files/write-fence.js";
 import { takenOver } from "../lease.js";
 import { Archive } from "./archive.js";
 import { indexChat, packChat, readChat, settleChat, settleFiles, takeIn } from "./chat-pack.js";
@@ -20,11 +21,17 @@ const keys = { key: buffer(o.key), secretKey: buffer(o.secretKey) };
 const look = () => {
   if (Atomics.load(state, 0)) throw Object.assign(new Error("stopped"), { code: "STOPPED" });
 };
+// On a drive that moves between machines: nothing more is written once another has it, and each file's name is on the
+// drive as it is given.
+if (drive)
+  fenceWrites(() => {
+    if (takenOver(drive)) throw Object.assign(new Error("another machine has the data folder now"), { code: "TAKEN_OVER" });
+  });
 /** Between two writes to the archive in use. @param {number} ms */
 const rest = (ms) => {
   Atomics.wait(state, 0, 0, ms);
   look();
-  if (drive && takenOver(drive)) throw Object.assign(new Error("another machine has the data folder now"), { code: "TAKEN_OVER" });
+  mayWrite();
 };
 /** The stores' files as a staged chat keeps them. @param {string} dir */
 const storesIn = (dir) => ["artifacts", "notes", "results"].map((name) => ({ name, dir: join(dir, name) }));
@@ -65,9 +72,9 @@ const work = {
       const there = (/** @type {any} */ meta) => meta?.arrived?.transfer === o.transfer;
       const put = closing(new DatabaseSync(staged, { readOnly: true }), (chat) =>
         settleChat(db, staged, chat, keys, { id, project: o.project, paths: pathsThere(o.homes), meta: { arrived: { transfer: o.transfer } }, there, rest }));
-      settleFiles(join(o.at, "files"), o.stores);
+      const apart = settleFiles(join(o.at, "files"), o.stores);
       if (o.chars) indexChat(db, id, keys, { chars: o.chars, rest });
-      return put;
+      return { put, apart };
     }),
 };
 

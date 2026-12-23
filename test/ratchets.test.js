@@ -632,49 +632,95 @@ describe("ratchets: this computer's trust", () => {
 // row's number, a folder and a yes of the person's mean something else. So each key is pinned in fixtures/chat-meta.txt
 // with what that file says of it, and a new one is thought of before it is in.
 const CHAT_META_FIXTURE = join(ROOT, "test", "fixtures", "chat-meta.txt");
-/** The keys a source writes with `mergeMeta` or `mergeTurnMeta`, or asks for with `metaOf`. @param {string} source @returns {["chat" | "turn", string][]} */
+/**
+ * The keys a source writes with `mergeMeta` or `mergeTurnMeta` — in the call, or in what a name given to it was made of
+ * in the same source —, or with `updateMeta` or the brain's `#changeMeta`, or asks for with `metaOf`; `?` for each
+ * written by a value of its own.
+ * @param {string} source @returns {["chat" | "turn", string][]}
+ */
 function metaKeysIn(source) {
   /** @type {["chat" | "turn", string][]} */
   const out = [];
-  /** @param {"chat" | "turn"} whose @param {ts.Node | undefined} n */
-  const keys = (whose, n) => {
+  const file = ts.createSourceFile("a.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  /** What each name was given, and the keys set on it since. @type {Map<string, { from: ts.Node[], set: string[] }>} */
+  const made = new Map();
+  const of = (/** @type {string} */ name) => {
+    const its = made.get(name) ?? { from: [], set: [] };
+    made.set(name, its);
+    return its;
+  };
+  const names = (/** @type {ts.Node} */ n) => {
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) of(n.name.text).from.push(n.initializer);
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      if (ts.isIdentifier(n.left)) of(n.left.text).from.push(n.right);
+      else if (ts.isPropertyAccessExpression(n.left) && ts.isIdentifier(n.left.expression)) of(n.left.expression.text).set.push(n.left.name.text);
+    }
+    ts.forEachChild(n, names);
+  };
+  names(file);
+  /** @param {"chat" | "turn"} whose @param {ts.Node | undefined} n @param {string[]} [through] */
+  const keys = (whose, n, through = []) => {
     if (!n) return;
-    if (ts.isParenthesizedExpression(n)) return keys(whose, n.expression);
-    if (ts.isConditionalExpression(n)) return [n.whenTrue, n.whenFalse].forEach((x) => keys(whose, x));
-    if (ts.isBinaryExpression(n)) return [n.left, n.right].forEach((x) => keys(whose, x));
+    if (ts.isIdentifier(n) && n.text !== "undefined") {
+      const its = through.includes(n.text) ? undefined : made.get(n.text);
+      for (const x of its?.from ?? []) keys(whose, x, [...through, n.text]);
+      for (const key of its?.set ?? []) out.push([whose, key]);
+      return;
+    }
+    if (ts.isParenthesizedExpression(n)) return keys(whose, n.expression, through);
+    if (ts.isConditionalExpression(n)) return [n.whenTrue, n.whenFalse].forEach((x) => keys(whose, x, through));
+    if (ts.isBinaryExpression(n)) return [n.left, n.right].forEach((x) => keys(whose, x, through));
     if (!ts.isObjectLiteralExpression(n)) return;
     for (const p of n.properties)
-      if (ts.isSpreadAssignment(p)) keys(whose, p.expression);
+      if (ts.isSpreadAssignment(p)) keys(whose, p.expression, through);
+      else if (p.name && ts.isComputedPropertyName(p.name)) out.push([whose, "?"]);
       else if (p.name && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) out.push([whose, p.name.text]);
   };
   const visit = (/** @type {ts.Node} */ n) => {
     if (ts.isCallExpression(n)) {
       const callee = n.expression;
       const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : "";
+      const listed = (/** @type {ts.Node | undefined} */ a) => {
+        for (const e of !a ? [] : ts.isArrayLiteralExpression(a) ? a.elements : [a]) if (ts.isStringLiteral(e)) out.push(["chat", e.text]);
+      };
       if (name === "mergeMeta") keys("chat", n.arguments[1]);
       else if (name === "mergeTurnMeta") keys("turn", n.arguments[1]);
-      else if (name === "metaOf" && n.arguments[1] && ts.isArrayLiteralExpression(n.arguments[1]))
-        for (const e of n.arguments[1].elements) if (ts.isStringLiteral(e)) out.push(["chat", e.text]);
+      else if (name === "metaOf") listed(n.arguments[1]);
+      else if (name === "#changeMeta") listed(n.arguments[2]);
+      else if (name === "updateMeta") {
+        listed(n.arguments[2]);
+        const change = n.arguments[1];
+        const meta = change && (ts.isArrowFunction(change) || ts.isFunctionExpression(change)) ? change.parameters[0]?.name : null;
+        const set = (/** @type {ts.Node} */ x) => {
+          if (ts.isBinaryExpression(x) && x.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(x.left) && meta && x.left.expression.getText() === meta.getText()) out.push(["chat", x.left.name.text]);
+          ts.forEachChild(x, set);
+        };
+        if (meta) set(change);
+      }
     }
     ts.forEachChild(n, visit);
   };
-  visit(ts.createSourceFile("a.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS));
+  visit(file);
   return out;
 }
 describe("ratchets: what a chat keeps, on another machine", () => {
   test("every key of a chat's meta and a turn's is in fixtures/chat-meta.txt (UPDATE_RATCHETS=1 once core/chat-rows.js says what it is on another machine)", () => {
-    const keys = srcFiles.filter((f) => !f.startsWith("src/ui/")).map(read).filter((s) => /\b(?:mergeMeta|mergeTurnMeta|metaOf)\(/.test(s)).flatMap(metaKeysIn);
-    const now = [...new Set(keys.map(([whose, key]) => `${whose} ${key}: ${saidOf(whose, key)}`))].sort().join("\n") + "\n";
+    const keys = srcFiles.filter((f) => !f.startsWith("src/ui/")).map(read).filter((s) => /(?:\b(?:mergeMeta|mergeTurnMeta|metaOf|updateMeta)|#changeMeta)\(/.test(s)).flatMap(metaKeysIn);
+    // Those the lists name are there however they are written; one written by a value is counted, for its place to be read.
+    const by = (/** @type {string} */ whose) => keys.filter(([w, key]) => w === whose && key === "?").length;
+    const now = [...new Set(keys.filter(([, key]) => key !== "?").map(([whose, key]) => `${whose} ${key}: ${saidOf(whose, key)}`))].sort().join("\n") + `\nchat, by a value: ${by("chat")}\nturn, by a value: ${by("turn")}\n`;
     if (UPDATE || !existsSync(CHAT_META_FIXTURE)) {
       writeFileSync(CHAT_META_FIXTURE, now);
       return;
     }
     assert.equal(now, readFileSync(CHAT_META_FIXTURE, "utf8"), "does it name a turn's or a compaction's row, or a folder, or is it this machine's alone? Say so in src/core/chat-rows.js");
   });
-  test("the guard sees a key written plainly, by a condition, in a spread and in brackets, and one only asked for", () => {
+  test("the guard sees a key written plainly, by a condition, in a spread, by a name and by a value, and one only asked for", () => {
     const seen = metaKeysIn(`a.mergeMeta(id, { one: 1, two, ...(x ? { three: 3 } : { four: 4 }), ...(y && { five: 5 }), "six": 6 });
-      archive().mergeTurnMeta(t, z ? { seven: { inner: 1 } } : { eight }); a.metaOf(id, ["nine", "ten"])?.nine;`);
-    assert.deepEqual(seen.map(([whose, key]) => `${whose} ${key}`), ["chat one", "chat two", "chat three", "chat four", "chat five", "chat six", "turn seven", "turn eight", "chat nine", "chat ten"]);
+      archive().mergeTurnMeta(t, z ? { seven: { inner: 1 } } : { eight }); a.metaOf(id, ["nine", "ten"])?.nine;
+      const stamp = { eleven: 1 }; stamp.twelve = 2; if (x) more = { thirteen: 3 }; a.mergeTurnMeta(t, stamp); a.mergeMeta(id, { ...more, [key]: 1 });
+      a.updateMeta(id, (meta) => { meta.fourteen = 1; other.no = 2; }, ["fifteen"]); class B { #changeMeta() {} go() { this.#changeMeta(id, meta, "sixteen", f); } }`);
+    assert.deepEqual(seen.map(([whose, key]) => `${whose} ${key}`), ["chat one", "chat two", "chat three", "chat four", "chat five", "chat six", "turn seven", "turn eight", "chat nine", "chat ten", "turn eleven", "turn twelve", "chat thirteen", "chat ?", "chat fifteen", "chat fourteen", "chat sixteen"]);
   });
 });
 

@@ -68,7 +68,8 @@ export function createChatPackages({ archive, results, notes, artifacts }) {
 
     /**
      * A staged chat put in this machine's archive and its files in their stores, by the transfer that brought it: asked
-     * again, it goes on from where it was, and is done once. → whether it was put there now.
+     * again, it goes on from where it was, and is done once. → whether it was put there now, and the artifacts of the
+     * chat's that this machine has otherwise, each left as it is here.
      * @param {{ at: string, id: string, transfer: string, project: string, homes: import("../../core/chat-rows.js").Home[], signal?: AbortSignal }} o
      *   `project`: the one it is in here; `homes`: each folder it worked in, and where that stands here
      */
@@ -76,7 +77,7 @@ export function createChatPackages({ archive, results, notes, artifacts }) {
       const a = archive();
       const came = await readdir(join(at, "files", "artifacts")).catch(() => /** @type {string[]} */ ([]));
       try {
-        return /** @type {boolean} */ (await hand("settle", { at, id, transfer, project, homes, stores: storesOf(id), chars: a.index ? a.caps.inputChars : 0 }, signal));
+        return /** @type {{ put: boolean, apart: string[] }} */ (await hand("settle", { at, id, transfer, project, homes, stores: storesOf(id), chars: a.index ? a.caps.inputChars : 0 }, signal));
       } finally {
         // Cut short, it may have written some of it: what each knew before is read again however it ended.
         a.chainArrived(id);
