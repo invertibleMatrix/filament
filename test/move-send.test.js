@@ -272,6 +272,21 @@ test("what a guard takes away as it lands is sent once more, then named", async 
   await assert.rejects(b.copy({ wrapLanding: guard }), (/** @type {any} */ e) => e.code === "LOST" && e.files[0].path === "project/src/main.c");
 });
 
+test("a full drive stops the copy in words, and the next goes on with what is left", async (t) => {
+  const b = await bench(t);
+  put(b.from, project());
+  let room = 3;
+  const full = (/** @type {any} */ end) => (/** @type {any} */ head, /** @type {any} */ body) => {
+    if (head.op === "put" && room-- <= 0) throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+    return end(head, body);
+  };
+  await assert.rejects(b.copy({ wrapLanding: full, streams: 1 }), (/** @type {any} */ e) => e.code === "FULL" && /make room on it/.test(e.message));
+  const out = await b.copy();
+  assert.equal(out.settled, true);
+  assert.equal(out.asked.put, 9, "three of the twelve were there");
+  assert.deepEqual(treeOf(b.to), treeOf(b.from));
+});
+
 test("a copy stops when it is told to, and goes on later", async (t) => {
   const b = await bench(t);
   put(b.from, project());

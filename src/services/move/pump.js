@@ -220,6 +220,7 @@ async function sendLacking({ from, to, pass, streams, signal, say, at, moving, f
       }
     }),
   );
+  if (ended?.code === "ENOSPC" || ended?.code === "EDQUOT") throw copyFailure("the drive the project is copied to is full: make room on it, and the copy goes on from where it stopped", "FULL");
   if (ended) throw ended;
   signal.throwIfAborted();
   if (ready.length) await sayWhole(ready.splice(0));
