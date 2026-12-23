@@ -9429,6 +9429,10 @@ work. Small work it just does. The card stands on the chat's newest turn alone.
 **Parallelize tasks.** An experimental feature, off until you turn it on in **Settings › Experimental › Parallelize
 tasks**; on, it holds for every chat. One chat can have it alone: the held-launch card's **Always accept in this
 chat** turns it on there (`subagents.parallelize`), and the Agents tab's gear shows it.
+
+**A Stop and its sub-agents.** Your Stop ends a chat's turn; a sub-agent launched in the background works on, and its report
+waits for your next message. `/set subagents.stopWithTurn true` ends them with the turn, in that chat; in a pack's
+`settings` or your defaults, in every one.
 Turning it on is your consent: where tasks of your agent's task graph can run at once — truly independent, none
 needing another's work — your agent starts them on sub-agents itself, and no card asks you first. Each works in its
 own worktree, so they may share a file, the second to land merging at its apply; tasks that need each other stay in

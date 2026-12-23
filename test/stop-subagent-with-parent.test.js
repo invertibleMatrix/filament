@@ -39,7 +39,7 @@ describe("a foreground sub-agent stopped with its parent", () => {
           : blocks([{ type: "text", text: "Sleeping." }, { type: "tool_use", id: "toolu_b1", name: "bash", input: { command: `node -e "setTimeout(()=>{},15000)"` } }], "tool_use");
       if (answered) return blocks([{ type: "text", text: "PARENT DONE" }]);
       if (/run a slow child/.test(textOf(last)))
-        return blocks([{ type: "text", text: "Launching." }, { type: "tool_use", id: "toolu_a1", name: "agent", input: { run_in_background: false, description: "Slow child", prompt: "sleep long" } }], "tool_use");
+        return blocks([{ type: "text", text: "Launching." }, { type: "tool_use", id: "toolu_a1", name: "agent", input: { run_in_background: /behind/.test(textOf(last)), description: "Slow child", prompt: "sleep long" } }], "tool_use");
       return blocks([{ type: "text", text: "PLAIN" }]);
     });
     shim = await startApp({
@@ -94,5 +94,21 @@ describe("a foreground sub-agent stopped with its parent", () => {
     const end = parentEv.find((e) => e.type === "subagent-end");
     assert.equal(end?.status, "stopped", "the parent's timeline says the sub-agent was stopped");
     assert.equal(parentEv.at(-1)?.status, "stopped", "and the parent ended stopped");
+  });
+
+  test("subagents.stopWithTurn: a Stop ends the chat's background sub-agent too, which works on without it", async () => {
+    for (const [on, ends] of /** @type {[boolean, string][]} */ ([[false, "running"], [true, "stopped"]])) {
+      const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1", settings: { subagents: { stopWithTurn: on } } } })).json()).id);
+      const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "run a slow child behind", stream: true } });
+      const body = res.text();
+      const child = async () => (await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents`)).json()).subagents?.[0] || null;
+      await until(async () => (await child())?.runId || null, "the sub-agent to run");
+      assert.equal((await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} })).status, 200);
+      await within(body, 8000, "the chat's turn to end");
+      if (on) await until(async () => ((await child()).status !== "running" ? true : null), "the sub-agent to stop");
+      const sa = await child();
+      assert.equal(sa.status, ends);
+      if (!on) await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents/${sa.id}/stop`, { method: "POST", body: {} });
+    }
   });
 });

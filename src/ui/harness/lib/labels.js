@@ -2506,6 +2506,7 @@ export function settingChangeWords(path, to, from) {
     // How another agent's result reaches the agent while it works (HarnessV4_Envelopes_Plan EN5), as its row says it.
     case "subagents.envelopes": return reset ? "Other agents' results: the default" : to === "whole" ? "Other agents' results reach your agent whole" : "Other agents' results reach your agent sealed while it works";
     // The chat's own Parallelize tasks (the owner's of 11-16: its card's Always accept in this chat), by its row's words.
+    case "subagents.stopWithTurn": return reset ? "Sub-agents at a Stop: the default" : to ? "A Stop ends this chat's sub-agents too" : "A Stop leaves this chat's background sub-agents at work";
     case "subagents.parallelize": return reset ? "Sub-agents that change files: as Settings › Experimental says" : to ? "Sub-agents that change files start without asking in this chat" : "Sub-agents that change files ask first in this chat";
     case "context.carry": return reset ? "A fresh agent session carries: the default" : `A fresh agent session carries: ${nameIn(CARRY_WORDS, String(to))}`;
     case "fork.transcript": return reset ? "Forks carry: the default" : `Forks carry: ${nameIn(FORK_TRANSCRIPT_WORDS, String(to))}`;
