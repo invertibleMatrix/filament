@@ -9426,13 +9426,13 @@ they start at once when you approve. **Plan** sends `/plan` with the depth alone
 plans the work it asks for — and the plan goes as above; **Just do it** sends *Just do it — no plan.*, and your agent goes on with the
 work. Small work it just does. The card stands on the chat's newest turn alone.
 
-**Parallelize tasks.** An experimental feature, off until you turn it on in **Settings › Experimental › Parallelize
-tasks**; on, it holds for every chat. One chat can have it alone: the held-launch card's **Always accept in this
-chat** turns it on there (`subagents.parallelize`), and the Agents tab's gear shows it.
-
 **A Stop and its sub-agents.** Your Stop ends a chat's turn; a sub-agent launched in the background works on, and its report
 waits for your next message. `/set subagents.stopWithTurn true` ends them with the turn, in that chat; in a pack's
 `settings` or your defaults, in every one.
+
+**Parallelize tasks.** An experimental feature, off until you turn it on in **Settings › Experimental › Parallelize
+tasks**; on, it holds for every chat. One chat can have it alone: the held-launch card's **Always accept in this
+chat** turns it on there (`subagents.parallelize`), and the Agents tab's gear shows it.
 Turning it on is your consent: where tasks of your agent's task graph can run at once — truly independent, none
 needing another's work — your agent starts them on sub-agents itself, and no card asks you first. Each works in its
 own worktree, so they may share a file, the second to land merging at its apply; tasks that need each other stay in
