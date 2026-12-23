@@ -315,6 +315,15 @@ export function validateConfig(cfg) {
     else if (ts.serve === true && ts.port !== 0 && (taken.includes(ts.port) || taken.includes(ts.port + 1)))
       errors.push(`server.tailscale.port ${ts.port} or the port after it is one of Filament's other listeners' (server.port, or the network listener's and its artifacts'): the tailnet's door takes two ports of its own — choose another`);
   }
+  // The door a website's visitors come in by (services/embed.js): none of Filament's other listeners'. What it cannot
+  // open with is said as it opens, never here: a section half filled in is saved.
+  const embed = cfg.server?.embed;
+  if (embed?.enabled === true && embed.port) {
+    const lanPort = lan?.enabled === true ? lanPortOf(lan) : 0;
+    const tsPort = ts?.serve === true ? tailnetPortOf(ts) : 0;
+    if ([cfg.server.port, ...(lanPort ? [lanPort, lanPort + 1] : []), ...(tsPort ? [tsPort, tsPort + 1] : [])].includes(embed.port))
+      errors.push(`server.embed.port ${embed.port} is another of Filament's listeners': the door for a website's visitors takes a port of its own — choose another, or 0 for any free one`);
+  }
   for (const [i, u] of (cfg.upstreams || []).entries()) {
     const at = `upstreams[${i}]`;
     // A name, never a value that only reads like one: `["claude-code"]` passed the pattern as its text and was no

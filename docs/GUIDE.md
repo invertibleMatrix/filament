@@ -2747,6 +2747,9 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   names this machine (`localhost`, `*.localhost`, IP addresses, the configured host, `server.allowedHosts`; anything
   else gets HTTP 421, which stops DNS-rebinding attacks from web pages), refuse mutating requests from other origins,
   and require `application/json` on them.
+- **A website's visitors have a door of their own** ([Your website shows the chat](#your-website-shows-the-chat-visitors-by-signed-tickets)),
+  off as it ships. No key, token, proxy header or address makes anyone there this computer: they are who a ticket your
+  website signed says, and reach their own chats alone.
 - **While the desktop app runs, an answer to an ask is its window's.** Every program that runs as you can read the
   owner key, and the `filament` command line sends it for any of them — an agent's own background shell among them —,
   so while the app runs, answering an ask (a
@@ -8234,6 +8237,67 @@ the rest of the folder stays as it was. A save that would not load is not writte
 
 **As a service.** Where Filament runs as a system service, `filament start --pack` has no say in it: keep the pack with
 `filament pack use <folder>`.
+
+### Your website shows the chat: visitors by signed tickets
+
+Your own website can show Filament's chat in a frame, for its own visitors. They come in by a door of its own
+(`server.embed`), off until you turn it on, and nothing else of Filament answers there. Your server signs a short
+**ticket** for each visitor; Filament checks it with your public key, which opens nothing by itself.
+
+1. **Start Filament with a pack** ([Packs](#packs-a-team-of-agents-as-a-folder)) whose agent names its models: visitors'
+   chats run as that agent.
+2. **Make a key pair** and keep the private half in your website's own secrets:
+   `node -e "const k=require('crypto').generateKeyPairSync('ed25519');console.log(k.publicKey.export({format:'jwk'}).x);console.log(k.privateKey.export({type:'pkcs8',format:'pem'}))"`
+   prints the public key, then the private one.
+3. **Open the door**, in the settings file or, for a hosted Filament, in one variable that wins over it:
+   `FILAMENT_EMBED='{"host":"0.0.0.0","name":"my-app","keys":["<public key>"],"sites":["https://app.example.com"]}'`.
+   It listens at port 20347 over plain http, so give it an https address of its own by your host or a proxy: the visit's
+   cookie works over https alone (`localhost` aside).
+4. **Sign a ticket on your server and frame the page**: `https://<the door>/embed#ticket=<ticket>`.
+
+```js
+import { createHash, randomUUID, sign } from "node:crypto";
+const part = (v) => Buffer.from(JSON.stringify(v)).toString("base64url");
+function ticket(claims) {
+  const now = Math.floor(Date.now() / 1000);
+  const said = `${part({ alg: "EdDSA" })}.${part({ aud: "my-app", iat: now, exp: now + 60, jti: randomUUID(), ...claims })}`;
+  return `${said}.${sign(null, Buffer.from(said), process.env.FILAMENT_PRIVATE_KEY).toString("base64url")}`;
+}
+ticket({ use: "visit", sub: user.id, site: "https://app.example.com", folder: "/work/project" });
+```
+
+A ticket is good for a minute and once; the visit it opens lasts 12 hours in that browser.
+
+| In a visit's ticket | What it says |
+|---|---|
+| `sub` | Whose visit it is, by your own id for them. |
+| `site` | Which of `sites` shows the page. |
+| `chats` | The chats this visit opens; left out, all of that visitor's. `chat` names the one it opens on. |
+| `folder` | Where a chat the visitor starts works; left out, they start none. |
+| `approve` | `true`: they may answer a permission card. Left out, they answer questions alone. |
+| `view` | `full` opens the whole of Filament, where `server.embed.full` is on: only for somebody you would give the machine to. |
+
+**What a visitor reaches.** Their own chats: what was said and done, live, their messages, their Stop. Never a setting, a
+key, a file, a terminal, your chats, or which model answers and what it costs. Their chats stay inside their agent's
+card (its level, tool switches and connectors), start no chats of their own, send nothing to your other machines, and
+use no memory unless `server.embed.memory` is on.
+
+**What the agent reaches is another matter.** It works on the machine Filament runs on, for whoever talks to it: an agent
+with a shell, or one that reads files, can be asked for anything that machine holds, the keys Filament keeps among them. So
+give each visitor you do not know a machine of their own, or an agent whose card goes without those tools.
+
+**Your server's own calls** take a ticket each in `Authorization: Bearer …`, with `use: "call"`, the `method`, the `path` and
+`body`, the SHA-256 of the body sent (base64url; of an empty one too). An answer is JSON; a refusal has `error`.
+
+| Call | What it does |
+|---|---|
+| `POST /embed/v1/chats` | `{ visitor, folder, title?, key? }` makes a chat for a visitor. The same `key` again answers the same chat. |
+| `GET /embed/v1/chats/<id>` | Whose it is, its title, and whether it is busy or waits for an answer. |
+| `POST /embed/v1/chats/<id>/messages` | `{ id, text }` (or `content` blocks) sends a message as the visitor's; into the running turn where one runs, else as the next turn, as it is where that turn ends without reading it. The same `id` again, among the chat's last 200, is taken once. A 409 took nothing: send it again. |
+| `POST /embed/v1/chats/<id>/stop` · `DELETE /embed/v1/chats/<id>` | Stops its turn · deletes it. |
+| `POST /embed/v1/visitors/leave` | `{ visitor }` ends every visit of theirs. |
+
+`GET /embed/health` answers `{ ok, ready }` to anyone.
 
 ### Envelopes: other agents' results while your agent works
 

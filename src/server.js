@@ -52,6 +52,7 @@ import { createMachine } from "./services/machine.js";
 import { UNREAD_DEVICE, createDevices, fullControl, heldGrant } from "./services/devices.js";
 import { createOwner } from "./services/owner.js";
 import { copiesRootOf, createCopies } from "./services/copies.js";
+import { createVisits, embedSettings, visitorOf } from "./services/embed.js";
 import { createTransfers } from "./services/transfers.js";
 import { bundleKept, captureCopy, checkoutCopy, dropKept, importBundle, keepCapture, mirrorHas, mirrorHaves } from "./adapters/git/send.js";
 import { createMachines } from "./services/machines/index.js";
@@ -154,6 +155,9 @@ import { agentFileRefusal, agentFolderRefusal } from "./http/admin/remote.js";
 import { testUpstream } from "./app/upstream-test.js";
 import { createResponsesFrontDoor } from "./http/responses.js";
 import { LENT_IN_FLIGHT, createFrontDoor, lanDoor, mainDoor } from "./http/front-door.js";
+import { createEmbedDoor, createEmbedListener } from "./http/embed-door.js";
+import { createSiteMessages } from "./app/site-messages.js";
+import { plainContent } from "./http/admin/embed.js";
 import { createHookDoor } from "./http/hooks.js";
 import { createAgentHookDoor } from "./http/agent-hooks.js";
 import { GROK_ASK_ANSWER } from "./adapters/agents/acp/grok-ask.js";
@@ -672,6 +676,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Another machine's agents' chat whose device holds no Full control here runs with memory's recall and tools off: every
   // settings resolution asks the archive (archive.js `fenced`), which asks memory, which asks here, as the grant stands.
   memory.fullControlOf = (id) => fullControl(devices, id);
+  // What the door a website's visitors come in by opens with, and their visits (services/embed.js). Their chats use
+  // memory only where the settings say so, relayed the same way.
+  let embedNow = embedSettings(config.get().server);
+  const visits = createVisits({ dataDir, log });
+  memory.visitorsMemory = () => embedNow.settings.memory;
   /** @param {string} chainId */
   const chainRow = (chainId) => {
     try {
@@ -3034,6 +3043,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // too; a sub-agent's is its session's): it sends no sub-agent to a machine of this Filament's, and lists none —
     // under Full control too.
     agentsChat: (chainId) => agentDeviceOf(chainId) !== null,
+    visitorsChat: (chainId) => visitorOf(memory.archive, chainId) !== null,
     // The card such a chat is held to where one of their sub-agents works in it: its own sub-agents are too.
     heldTo: (chainId) => heldToOf(holdMetaOf(memory.archive, chainId)),
     // Such a chat whose device may not run without asking here (its grant `unasked` as it stands, or Full control,
@@ -4559,6 +4569,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     agentWork: () => [...agentTasks].filter(([, tasks]) => tasks.some((t) => AGENT_WORK.has(t.kind))).map(([chain]) => chain),
     footprint,
     sessionWriters,
+    visits,
     replayCompare,
     destinationFor,
     environment: deps.environment,
@@ -4735,7 +4746,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // stream — which answers every other upgrade, refusing what is none of them. A viewer's app's link carries its pages'
   // streams to this machine's loopback (b-tunnel), never to a port Filament listens on.
   const hostUpgrade = browserUpgrade({ config, browserHost, devices, tunnels: tunnelsFor({ places: ownPlaces, name: () => machine.get().name }) });
-  const runsUpgrade = runSocketUpgrade({ config, runs, liveWords, sseClients, devices, browsers });
+  const runsUpgrade = runSocketUpgrade({ config, runs, liveWords, sseClients, devices, browsers, archive: () => memory.archive });
   const termUpgrade = terminalUpgrade({ config, terminal, devices });
   // An upgrade whose target no address reads is refused on the raw socket before any of them parses it: a throw there
   // would leave the socket open and unanswered.
@@ -4825,6 +4836,32 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     log,
     memo: fileMemo(join(dataDir, "tailnet-serve.json")),
     ...(overrides.tailnet ?? {}),
+  });
+  // The door a website's visitors come in by (http/embed-door.js): on and off as server.embed says, once Filament listens.
+  /** @param {string} path @param {unknown} body */
+  const embedCall = (path, body) => loopbackPost(`${selfBase()}/api/${path}`, { headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const embedReady = () => opened && !draining && !!memory.archive;
+  const siteMessages = createSiteMessages({ archive: () => memory.archive, sessions: () => deps.sessions, runs, events, call: embedCall, plain: plainContent, ready: embedReady, log });
+  const embedDoor = createEmbedDoor({
+    settings: () => embedNow.settings,
+    visits,
+    front: frontDoor,
+    upgrades: { runs: runsUpgrade, terminal: termUpgrade },
+    archive: () => memory.archive,
+    sessions: () => deps.sessions,
+    call: embedCall,
+    messages: siteMessages,
+    port: selfPort,
+    ready: embedReady,
+    maxBytes: () => config.get().server.maxBodyBytes,
+    log,
+  });
+  const embed = createEmbedListener({ door: embedDoor, requestMs, log });
+  config.onChange((c) => {
+    embedNow = embedSettings(c.server);
+    if (!listening) return;
+    void embed.apply(embedNow);
+    if (embedNow.settings.enabled) siteMessages.start();
   });
   config.onChange((c) => {
     if (!listening) return;
@@ -5112,15 +5149,18 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // The tailnet, where server.tailscale asks for it: Tailscale's command line may take its while, which the start
           // never waits on — Settings › Remote access says how it went.
           void tailnet.apply(config.get().server?.tailscale);
+          const embedUp = embed.apply(embedNow);
           afterListening(answering).then(
             async ({ memoryAt, ...now }) => {
-              await Promise.all([lanUp, twinUp]);
+              await Promise.all([lanUp, twinUp, embedUp]);
+              if (embedNow.settings.enabled) siteMessages.start();
               resolve({
                 host: config.get().server.host,
                 port,
                 created: config.loaded.created,
                 configFile: config.loaded.file,
                 lan: lan.state(),
+                embed: embed.state(),
                 ...now,
                 // Where a start's time went, in ms since its process began (the CLI's `started in` line): listening, and
                 // memory open, which the front door's requests that read it wait on.
@@ -5328,7 +5368,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           unkeepData();
           unwithhold();
           // The network's listener closes with what it holds open: a device's terminal, its stream.
-          await Promise.race([Promise.all([lan.close(), artLan.close(), tailnet.close()]), new Promise((r) => setTimeout(r, 2000).unref())]);
+          embedDoor.close();
+          siteMessages.close();
+          await Promise.race([Promise.all([lan.close(), artLan.close(), tailnet.close(), embed.close()]), new Promise((r) => setTimeout(r, 2000).unref())]);
           // Last, what Filament began ending and that still ends is waited for (kill-tree.js `endsCarriedOut`): an agent's
           // terminals, ended as it exited; a kill begun before the stop; the terminal pane's shells; a command a stream's
           // close stopped. Nothing Filament started holds a folder as its stop returns (t-stop-all).

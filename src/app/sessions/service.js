@@ -99,6 +99,7 @@ import { draftEngine, startAnatomy } from "./draft-start.js";
 import { storedEnvironment } from "../agent/environment.js";
 import { KNOBS, withoutRetired, BUILT_PHASE, RESULTS_BY_FORM, CARRY_FORMS, COMPACTION_METHODS, COMPACTION_WRITERS, RULE_VERDICTS, resolveChainSettings, withMetaBacking, redactorForChain, resolveSettings, spaceLayerOf, globalLayer, harnessGlobalLayer, ownDefaults, applyPatch, flatten, unflatten, scopeOf, sessionMetaOf, unmarkedRules, chainBeneath } from "../../services/session-settings.js";
 import { PACK_LAYER, lockProblem, opensOnPack } from "../../core/pack.js";
+import { visitorOf } from "../../services/embed.js";
 import { cardHold, cardWriters, heldToOf, metaPatchProblem, onlyWorkers, personaOf } from "../../core/meta-words.js";
 import { chatCommandOf } from "../commands/recognize.js";
 import { setAsksLess } from "../commands/settings.js";
@@ -3915,7 +3916,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * A new session: the folder validated, its project row ensured (D3), the chain created with the harness as client
    * and the given session layer (plus `model.name`).
-   * @param {{ cwd: string, model?: string | null, title?: string | null, autoTitle?: boolean, settings?: any, kind?: string, preset?: string | null, parentId?: string | null, from?: { space: string } | null, thread?: string | null, agents?: boolean, ownCopy?: string, projectName?: string, source?: string | null, worktreeSet?: import('../../adapters/git/worktree-set.js').WorktreeSet | null, order?: boolean }} args
+   * @param {{ cwd: string, model?: string | null, title?: string | null, autoTitle?: boolean, settings?: any, kind?: string, preset?: string | null, parentId?: string | null, from?: { space: string } | null, thread?: string | null, agents?: boolean, ownCopy?: string, projectName?: string, source?: string | null, worktreeSet?: import('../../adapters/git/worktree-set.js').WorktreeSet | null, order?: boolean, visitor?: string | null, siteKey?: string | null }} args
    *   `preset`: none, as `draftOf` reads it. `autoTitle` (no `title`): named by the first line of its first message
    *   that reaches the model, never by a command Filament answers (backlog 18) — the archive writes it when that turn
    *   begins.
@@ -3932,8 +3933,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    *   `order`: the chat uses the Fallback order (`model.fallbackOrder`, the owner's of 12-19: one order for every chat,
    *   itself the consent to use its rows) where its settings do not say: one made from a chat takes that chat's choice;
    *   another machine's agents' chat never runs on this machine's order. False: its settings alone say.
+   *   `visitor`: the website's visitor it is made for (services/embed.js), `siteKey` the website's own key for it: kept in
+   *   its meta as it is made, so no moment passes where it is a chat of the person's.
    */
-  function create({ cwd, model = null, title = null, autoTitle = false, settings = null, kind = "interactive", preset, parentId = null, from = null, thread = null, agents = false, ownCopy = "", projectName = "", source = null, worktreeSet = null, order = true }) {
+  function create({ cwd, model = null, title = null, autoTitle = false, settings = null, kind = "interactive", preset, parentId = null, from = null, thread = null, agents = false, ownCopy = "", projectName = "", source = null, worktreeSet = null, order = true, visitor = null, siteKey = null }) {
     const a = archive();
     if (kind !== "interactive" && kind !== "fork") throw refusal(400, `kind must be interactive or fork, not "${kind}"`);
     if (thread != null && (kind !== "interactive" || !a.hasChain(String(thread)))) throw refusal(400, "a thread is an interactive chat started from one that is there");
@@ -3981,12 +3984,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       : draftMetaCard && Array.isArray(draftMetaCard.models) && draftMetaCard.models.length
         ? String(draftMetaCard.models.find((m) => !(problem && problem(m))) || draftMetaCard.models[0])
         : null;
+    if (visitor && !initialModel && !draft.layer.model?.name)
+      throw refusal(409, "a website visitor's chat has nobody to answer in it: start Filament with a pack whose agent names its models (filament start --pack <folder>)");
     const chain = a.chainForKey(tmpKey, { project: project.id, cwd: draft.home, client: "harness", model: initialModel, kind, parentId });
     a.rekeyChain(chain.id, `n:${chain.id}`);
     if (thread != null) a.link(chain.id, String(thread), THREAD_LINK, 1);
     if (title && String(title).trim()) a.setTitle(chain.id, String(title).trim().slice(0, 200));
     const named = !!(title && String(title).trim());
-    a.mergeMeta(chain.id, { native: true, cwd: real, ...(worktreeSet ? { worktreeSet: worktreeSet.id, ...(a.worktreeSets(worktreeSet.id)[0]?.phase === "ready" ? { worktreeSetOwner: worktreeSet.owner } : {}) } : {}), ...(autoTitle && !named ? { autoTitle: true } : {}), ...(from?.space && from.space !== project.id ? { from: { space: String(from.space) } } : {}), ...(typeof device === "string" ? { agentDevice: device, ...(typeof theirs?.agentFrom === "string" ? { agentFrom: theirs.agentFrom } : {}), ...keeps } : {}) });
+    a.mergeMeta(chain.id, { native: true, cwd: real, ...(worktreeSet ? { worktreeSet: worktreeSet.id, ...(a.worktreeSets(worktreeSet.id)[0]?.phase === "ready" ? { worktreeSetOwner: worktreeSet.owner } : {}) } : {}), ...(autoTitle && !named ? { autoTitle: true } : {}), ...(from?.space && from.space !== project.id ? { from: { space: String(from.space) } } : {}), ...(visitor ? { visitor: String(visitor), ...(siteKey ? { siteKey: String(siteKey) } : {}) } : {}), ...(typeof device === "string" ? { agentDevice: device, ...(typeof theirs?.agentFrom === "string" ? { agentFrom: theirs.agentFrom } : {}), ...keeps } : {}) });
     if (fromCopy) adoptCopy(String(madeFrom), chain.id);
     // The layer goes through the one writer (D7): validated, mirrored (memory.enabled, privacy, the model
     // column). It records only the session's creation (nothing else happened). The draft already passed the writer's
@@ -4910,7 +4915,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const commandText = who.person ? userTextAt({ messages: [{ role: "user", content }] }, 0).trim() : "";
     if (!commands) {
       if (chatCommandOf(commandText, { memory, situated: memory.isOpen() }) || parseStatusCommand(commandText) || parseAgentCommand(commandText))
-        throw refusal(400, "another machine's agents send a chat words: Filament's chat commands are the person's, typed here");
+        throw refusal(400, visitorOf(archive(), chain.id) !== null ? "a chat command is not run here: say it in words" : "another machine's agents send a chat words: Filament's chat commands are the person's, typed here");
     }
     // A `/set` or an `/unset` that lets the agent do more unasked is a press (commands/settings.js `setAsksLess`): this
     // computer's caller without the desktop app's key is refused it in `unpressed`'s words, as the settings rows are.
@@ -4922,7 +4927,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     }
     if (input?.settingsPatch && typeof input.settingsPatch === "object" && Object.keys(input.settingsPatch).length)
       patchSettings(chain.id, { patch: input.settingsPatch }, { via: "turn", held: !commands });
-    if (commands && !pausedNow(chain)) keepOnPack(chain.id);
+    if (!pausedNow(chain)) keepOnPack(chain.id);
     const step = commands && !modelsLentTo(req) && !owedMove && !recovering && !lapsing && !resuming && !input?.unattended &&
       !input?.continues && !input?.modeSwitch && typeof input?.allow !== "boolean" && !pausedNow(chain) && onOrder(config.get(), chain)
       ? await orderStep(chain, input, content, !who.person, send) : null;

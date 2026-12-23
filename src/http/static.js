@@ -250,12 +250,13 @@ const isPairPage = (real) => {
  * names its files under the stamp of now; a file asked under it is kept for good, one under another stamp — a page
  * served before a file changed — is checked each time, as a file at its plain address is. For a `stranger` — a browser
  * Filament does not know — anything but the files pages are built of and the pairing page is a redirect to `stranger`.
+ * `framers`: at the door a website's visitors come in by, the websites that may show the page (http/embed-door.js).
  * @param {import("node:http").ServerResponse} res @param {string} pathname
  * @param {number} port  the port Filament listens on
- * @param {{ stranger?: string, req?: import("node:http").IncomingMessage | null }} [o]  `stranger`: where such a browser is sent
+ * @param {{ stranger?: string, req?: import("node:http").IncomingMessage | null, framers?: readonly string[] }} [o]  `stranger`: where such a browser is sent
  * @returns {Promise<void>}
  */
-export async function serveStatic(res, pathname, port, { stranger = "", req = null } = {}) {
+export async function serveStatic(res, pathname, port, { stranger = "", req = null, framers = [] } = {}) {
   const stamped = STAMPED.exec(pathname);
   const plain = stamped ? `/ui${pathname.slice(stamped[0].length)}` : pathname;
   const rel = plain === "/" || plain === "/ui" ? "/index.html" : plain.replace(/^\/ui(?=\/|$)/, "");
@@ -296,7 +297,7 @@ export async function serveStatic(res, pathname, port, { stranger = "", req = nu
       etag,
       "cache-control": cacheControl,
       ...(compressible ? { vary: "Accept-Encoding" } : {}),
-      ...(page ? { "content-security-policy": pageFramePolicy(port) } : {}),
+      ...(page ? { "content-security-policy": pageFramePolicy(port, framers) } : {}),
     });
     return void res.end();
   }
@@ -317,7 +318,7 @@ export async function serveStatic(res, pathname, port, { stranger = "", req = nu
     etag,
     "content-length": String(body.length),
     ...(enc ? { "content-encoding": enc, vary: "Accept-Encoding" } : {}),
-    ...(page ? { "content-security-policy": pageFramePolicy(port) } : {}),
+    ...(page ? { "content-security-policy": pageFramePolicy(port, framers) } : {}),
   });
   res.end(body);
 }

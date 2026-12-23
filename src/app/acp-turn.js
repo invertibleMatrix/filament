@@ -112,6 +112,7 @@ import { redactedValue, redactorOf } from "../core/redact.js";
 import { ERRORS_WAIT_MS, LSP, errorsCarded, errorsLedger, errorsOfDiagnostics, runLsp } from "./agent/lsp-tool.js";
 import { languageServers, serverFor } from "../adapters/lsp/servers.js";
 import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
+import { visitorOf } from "../services/embed.js";
 
 /** @typedef {import("./deps.js").AppDeps} AppDeps */
 /** @typedef {import("../adapters/agents/turn-bridge.js").Steer} Steer  how a bridge hands the person's words to its agent's turn */
@@ -751,7 +752,7 @@ export function createAcpTurn(deps) {
     // plan's s-tools): a fact of the chat, never of what is paired now, so a pairing moves no tool (a18b) — the machines
     // paired, read once for the turn, are named beside it (`paired`). Another machine's agents' chat takes none: what
     // this Filament keeps there is for the person's agents.
-    const launchOffer = offer ? (!theirs ? { ...offer, machines: true, paired: agentsMachines(deps.machines) } : offer) : null;
+    const launchOffer = offer ? (!theirs && visitorOf(memory?.archive, memChain) === null ? { ...offer, machines: true, paired: agentsMachines(deps.machines) } : offer) : null;
     // A turn the session holds to reading: a /plan's and an answer it waits on, a watcher's wake that reads, a turn of
     // Filament's own while a plan waits, an orchestrator's that changes no file.
     const heldToReading = sessionMode({ config, archive: null, chain: null, sit: null, header: modeAsked }).fixed === "read-only";

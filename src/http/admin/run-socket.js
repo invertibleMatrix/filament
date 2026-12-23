@@ -36,11 +36,12 @@
 // its queue past the cap, is cut off, and each of its follows resumes from its own cursor on the page's next socket.
 import { lowerHeaders } from "../../core/headers.js";
 import { artifactNameOfHost, isArtifactOrigin } from "../../core/artifacts.js";
-import { agentsDevice, countOwnerless, drives, endsWithDevice, hostAllowed, hostNameOf, ownOrigin, safeEq, whoIs } from "../guards.js";
+import { agentsDevice, atVisitorsDoor, countOwnerless, drives, endsWithDevice, hostAllowed, hostNameOf, ownOrigin, safeEq, whoIs } from "../guards.js";
 import { wsHandshake, wsTextFrame, wsCloseFrame, wsPingFrame, wsPongFrame, WsDecoder } from "../ws.js";
 import { drainedOrGone, writeHeld } from "../events.js";
 import { eventJson, followRunEvents } from "../../services/runs.js";
 import { wordsFrames } from "../../services/live-words.js";
+import { guestEvent, guestRun, opener } from "./embed.js";
 
 export const RUN_SOCKET_PATH = "/api/runs/socket";
 /** The replay's page, as the events route pages it. */
@@ -66,13 +67,14 @@ export const VIEW_CAST_WORDS = "A view-only device does not see the chat's brows
 
 /**
  * The upgrade for a page's run socket, or false where the path is another's.
- * @param {{ config: any, runs: import("../../services/runs.js").RunLog, liveWords?: import("../../services/live-words.js").LiveWords | null, sseClients?: Set<any> | null, devices?: import("../../services/devices.js").DeviceStore | null, browsers?: Casts | null }} a
+ * @param {{ config: any, runs: import("../../services/runs.js").RunLog, liveWords?: import("../../services/live-words.js").LiveWords | null, sseClients?: Set<any> | null, devices?: import("../../services/devices.js").DeviceStore | null, browsers?: Casts | null, archive?: () => any }} a
+ *   `archive`: memory's, which knows a website's visitor's chats: their socket follows the runs of those alone.
  *   `sseClients`: the open streams shutdown ends — each socket joins them. `devices`: the paired devices, whose
  *   browsers' cookies open it. `browsers`: the chats' browsers, which a page watches live on it
  * @returns {(req: import("node:http").IncomingMessage, socket: import("node:stream").Duplex, head: Buffer) => boolean}  true when it answered
  */
 export function runSocketUpgrade(a) {
-  const { config, runs, liveWords = null, sseClients = null, devices = null, browsers = null } = a;
+  const { config, runs, liveWords = null, sseClients = null, devices = null, browsers = null, archive = () => null } = a;
   return (req, socket, head) => {
     const url = new URL(String(req.url || ""), "http://localhost");
     if (url.pathname !== RUN_SOCKET_PATH) return false;
@@ -92,7 +94,7 @@ export function runSocketUpgrade(a) {
     const who = whoIs(req, server, devices);
     // This computer's socket without its owner key, counted as its calls are (guards.js `countOwnerless`).
     countOwnerless(req, who);
-    if (!who && !(server.adminToken && safeEq(token, server.adminToken))) return refuse("the run socket answers this machine, a paired device, or server.adminToken", 403);
+    if (!who && (atVisitorsDoor(req) || !(server.adminToken && safeEq(token, server.adminToken)))) return refuse("the run socket answers this machine, a paired device, or server.adminToken", 403);
     // Another machine's agents follow the runs of their chats by their events (/api/runs/:id/events), as their grant
     // lets them (remote.js AGENT_ROUTES): the socket follows every run, and serves the person's pages.
     if (agentsDevice(who)) return refuse("another machine's agents follow a run by its events (/api/runs/:id/events), not the run socket", 403);
@@ -102,7 +104,8 @@ export function runSocketUpgrade(a) {
     socket.write(wsHandshake(key));
     // Who may see and use a chat's browser from it, as from the pane: this computer, the admin token, a full device —
     // a view-only device neither.
-    serve(socket, head, { runs, liveWords, sseClients, maxBytes: server.maxBodyBytes, browsers, drive: !who || drives(who) });
+    const opens = who?.kind === "guest" ? opener(who.visit, archive()) : null;
+    serve(socket, head, { runs, liveWords, sseClients, maxBytes: server.maxBodyBytes, browsers, drive: !who || drives(who), opens });
     // A device revoked, or signed out, follows no more: its socket closes at once.
     socket.on("close", endsWithDevice(devices, who, () => socket.destroy()));
     return true;
@@ -112,11 +115,12 @@ export function runSocketUpgrade(a) {
 /**
  * One page's socket, from its handshake to its close.
  * @param {import("node:stream").Duplex} socket @param {Buffer} head
- * @param {{ runs: import("../../services/runs.js").RunLog, liveWords: import("../../services/live-words.js").LiveWords | null, sseClients: Set<any> | null, maxBytes?: number, browsers: Casts | null, drive: boolean }} o
+ * @param {{ runs: import("../../services/runs.js").RunLog, liveWords: import("../../services/live-words.js").LiveWords | null, sseClients: Set<any> | null, maxBytes?: number, browsers: Casts | null, drive: boolean, opens?: ((chat: unknown) => boolean) | null }} o
  *   `maxBytes`: the most one message of the page's may hold (server.maxBodyBytes); `drive`: its caller may see and use
- *   a chat's browser — a view-only device does neither
+ *   a chat's browser — a view-only device does neither; `opens`: for a website's visitor, the chats that are theirs:
+ *   they follow those chats' runs, each event as a visitor reads it (embed.js `guestEvent`)
  */
-function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, drive }) {
+function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, drive, opens = null }) {
   /** The follows the page holds, by key: each one's stop. @type {Map<string, () => void>} */
   const follows = new Map();
   /** The casts among them: each one's chat. @type {Map<string, string>} */
@@ -166,6 +170,7 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
     const data = (json) => send(`{"key":${keyed},"data":${json}}`);
     /** @param {Record<string, unknown>} said */
     const say = (said) => send(JSON.stringify({ key, ...said }));
+    if (opens && !opens(runs.getRun(runId)?.meta?.chain)) return void say({ missing: true });
     const page = runs.events(runId, { since, limit: PAGE });
     if (!page) return void say({ missing: true });
     let over = false;
@@ -181,7 +186,7 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
       if (follows.get(key) === stop) follows.delete(key);
     };
     follows.set(key, stop);
-    data(JSON.stringify({ type: "hello", run: page.run, firstAvailable: page.firstAvailable, gap: page.gap }));
+    data(JSON.stringify({ type: "hello", run: opens ? guestRun(page.run) : page.run, firstAvailable: page.firstAvailable, gap: page.gap }));
     if (words && liveWords) {
       const frames = wordsFrames({
         blocks: () => liveWords.blocks(runId),
@@ -194,7 +199,10 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
     run = followRunEvents(runs, runId, page, {
       since,
       pageSize: PAGE,
-      send: (evt) => !over && data(eventJson(evt)),
+      send: (evt) => {
+        const heard = opens ? guestEvent(evt) : evt;
+        return !over && (!heard || data(eventJson(heard)));
+      },
       needsDrain: () => socket.writableNeedDrain,
       drained: () => drainedOrGone(socket),
       // A gap past the first page is said as the first page's is, in a hello of its own.

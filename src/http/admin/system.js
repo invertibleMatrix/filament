@@ -36,6 +36,7 @@ import { MCP_TOOLS, serverInstructions } from "../mcp.js";
 import { AGENT_WORK } from "../../adapters/agents/acp/bridge.js";
 import { agentsDevice, isLocalCaller, loopbackTrusted, onTailnetDoor } from "../guards.js";
 import { fullControl } from "../../services/devices.js";
+import { guestHears } from "./embed.js";
 import { artifactsAt } from "../../core/artifacts.js";
 import { holderPass } from "../artifacts.js";
 import { tailnetDoor } from "../../services/tailscale.js";
@@ -536,7 +537,7 @@ export function systemRoutes(a) {
       "/events",
       // A device revoked, or signed out, hears no more: its stream ends at once (index.js, as every device's request).
       // Where the page is — this computer or a paired machine — is its tab's place: the words say where a chat is open.
-      (r) => attachEventsStream(r.req, r.res, a, placeOf(r.who, a.machine?.get?.()?.name)),
+      (r) => attachEventsStream(r.req, r.res, a, placeOf(r.who, a.machine?.get?.()?.name), r.who?.kind === "guest" ? guestHears(r.who.visit, a.memory?.archive) : null),
     ],
   ];
 }

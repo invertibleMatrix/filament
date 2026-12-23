@@ -45,8 +45,24 @@ export const ownOrigin = (origin, host) => {
     return false;
   }
 };
+/**
+ * The connections at the door a website's visitors come in by (http/embed-door.js), and who that door said each of their
+ * requests is. Nothing there is this computer, from whatever address it comes — a hosting service hands the internet's
+ * requests on from an address of its own machine —, and no key, token or header names its caller: the door's word alone.
+ * @type {WeakSet<object>}
+ */
+const visitorSockets = new WeakSet();
+/** @type {WeakMap<object, Caller | null>} */
+const visitorCallers = new WeakMap();
+/** A connection the visitors' door took. @param {object} socket */
+export const takeVisitorSocket = (socket) => void visitorSockets.add(socket);
+/** Whether a request came in at the visitors' door. @param {{ socket?: any }} req */
+export const atVisitorsDoor = (req) => visitorSockets.has(req.socket);
+/** Who the visitors' door says a request is. @param {object} req @param {Caller | null} who */
+export const sayVisitor = (req, who) => void visitorCallers.set(req, who);
 /** The request arrived over the loopback interface — which a proxy on this machine's requests do too: ask isLocalCaller. */
 export const isLoopback = (req) => {
+  if (atVisitorsDoor(req)) return false;
   const a = req.socket.remoteAddress || "";
   return a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
 };
@@ -165,6 +181,8 @@ export function checkInboundAuth(req, server) {
  * @param {any} server  the `server` config section
  */
 export function hostAllowed(req, server) {
+  // Nothing at the visitors' door is let in for where it comes from, so a page that rebound a name to it gains nothing.
+  if (atVisitorsDoor(req)) return true;
   const hn = hostNameOf(req);
   if (hn === null) return true;
   if (hn === "") return false;
@@ -401,13 +419,16 @@ export const ownerNeeded = (req) => isLocalCaller(req) && ownerOf(req) !== "owne
  * agents' device stops at its revoke; a cookie that does not — another port's: a browser sends a host's cookies to each
  * of its ports — leaves the caller this computer. A tailnet login that carries a device's token is the login, and its
  * device is counted in use all the same (its verify).
- * @typedef {{ kind: "local", owner?: true, here?: string } | { kind: "admin" } | { kind: "tailnet", login: string } | { kind: "device", device: import("../services/devices.js").Device, scope: import("../services/devices.js").Scope }} Caller
+ * At the visitors' door it is who that door says (`sayVisitor`): a website's visitor (`guest`), held to its own chats
+ * (http/admin/embed.js), or one the website let into the whole of Filament, a full device made up for the visit (`visit`).
+ * @typedef {{ kind: "local", owner?: true, here?: string } | { kind: "guest", visit: import("../services/embed.js").Visit } | { kind: "admin" } | { kind: "tailnet", login: string } | { kind: "device", device: import("../services/devices.js").Device, scope: import("../services/devices.js").Scope, visit?: string }} Caller
  * @param {import("node:http").IncomingMessage} req
  * @param {any} server  the `server` config section
  * @param {import("../services/devices.js").DeviceStore | null} [devices]  none: no device is known
  * @returns {Caller | null}
  */
 export function whoIs(req, server, devices = null) {
+  if (atVisitorsDoor(req)) return visitorCallers.get(req) ?? null;
   const owner = ownerOf(req) === "owner";
   if (isLocalCaller(req)) {
     if (owner) return { kind: "local", owner: true };
@@ -623,9 +644,9 @@ export const pressRefused = (req) => unpressed.get(req) ?? null;
 export const doorRefused = (req) => unopened.get(req) ?? null;
 /**
  * Whether a caller may drive this Filament as you do: this computer, the admin token, your own tailnet login, a full
- * device — never a view device, nor another machine's agents' device. @param {Caller | null} who
+ * device — never a view device, another machine's agents' device, nor a website's visitor. @param {Caller | null} who
  */
-export const drives = (who) => !!who && (who.kind !== "device" || who.scope === "full");
+export const drives = (who) => !!who && who.kind !== "guest" && (who.kind !== "device" || who.scope === "full");
 /**
  * Whether a caller is another machine's agents' device (the remote-agents plan's f-grant): it reaches what its grants
  * let it (remote.js `agentRefusal`), and nothing that serves the person — a terminal, the run socket, an artifact.

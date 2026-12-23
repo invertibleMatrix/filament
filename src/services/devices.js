@@ -96,7 +96,7 @@ export const scopeOf = (s) => (s === "full" || s === "agent" ? s : "view");
  * Grants as kept: each on where it is `true`, off else — a devices.json from before them holds none —, and Full control
  * with `agents` alone. @param {any} g @returns {Grants}
  */
-const grantsOf = (g) => ({ agents: g?.agents === true, copies: g?.copies === true, models: g?.models === true, browser: g?.browser === true, unasked: g?.unasked === true, codingAgents: g?.codingAgents === true, full: g?.full === true && g?.agents === true });
+export const grantsOf = (g) => ({ agents: g?.agents === true, copies: g?.copies === true, models: g?.models === true, browser: g?.browser === true, unasked: g?.unasked === true, codingAgents: g?.codingAgents === true, full: g?.full === true && g?.agents === true });
 /** A code as typed, as it is compared: letters upper-cased, everything that is no letter or digit gone. @param {unknown} s */
 export const normalCode = (s) => String(s ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 /** @param {string} token */

@@ -107,8 +107,10 @@ const progressSent = (payload) => (payload?.record?.priorChanges ? { ...payload,
  * @param {import("node:http").ServerResponse} res
  * @param {{ events: any, sseClients: Set<any>, VERSION: string, sessionWriters?: import("../services/session-writers.js").SessionWriters | null }} a
  * @param {import("../services/session-writers.js").Place | null} [place]  where the page is: this computer, or a paired machine
+ * @param {((payload: any) => any) | null} [heardAs]  a message as this page may hear it, null for one it may not (a
+ *   website's visitor's: admin/embed.js `guestFeed`); none, and it hears every one as it is
  */
-export function attachEventsStream(req, res, a, place = null) {
+export function attachEventsStream(req, res, a, place = null, heardAs = null) {
   if (res.destroyed) return;
   const { events, sseClients, VERSION, sessionWriters = null } = a;
   res.writeHead(200, {
@@ -122,7 +124,8 @@ export function attachEventsStream(req, res, a, place = null) {
   ping.unref?.();
   /** @param {any} payload @param {object} [entry] */
   const send = (payload, entry) => {
-    if (!writeSse(sseClients, res, lineOf(payload, entry))) off();
+    const heard = heardAs ? heardAs(payload) : payload;
+    if (heard && !writeSse(sseClients, res, lineOf(heard, heard === payload ? entry : undefined))) off();
   };
   // records, ops, the sidebar's holder changes (`turns`, Facade D11), sub-agents' state changes and each running one's
   // progress as it moves (`subagents`; its `subagent-progress` at most once each 500 ms, HarnessV3-Views V3), the

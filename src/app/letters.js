@@ -30,6 +30,7 @@
 // wait on the stand-in for its follower to send there (`threadOut`), and so does the person's word in the lead.
 import { randomBytes } from "node:crypto";
 import { CHAT_LINK, chatTagWords, codeBlanked } from "../services/agent-cards.js";
+import { visitorOf } from "../services/embed.js";
 import { SUBJECT_CHARS, chatNamed } from "./agent/envelopes.js";
 import { fencedThere, wordsThere } from "./agent/remote-agents.js";
 import { leadKeyOf } from "../core/threads.js";
@@ -691,11 +692,11 @@ export function createLetters(deps) {
     /**
      * A message of the person's reached their chat — one that begins a turn, or one steered into a turn that runs: the
      * chats it tags are the agent's to write to, and its letters since they last wrote start again from none — as does
-     * the guidance its watchers sent it.
+     * the guidance its watchers sent it. A website's visitor tags none: another chat is not theirs to name.
      * @param {string} chainId @param {unknown} typed
      */
     heard(chainId, typed) {
-      const tags = chatsTagged(typed).filter((id) => id !== chainId);
+      const tags = visitorOf(deps.archive(), chainId) !== null ? [] : chatsTagged(typed).filter((id) => id !== chainId);
       const r = read(chainId);
       // The threads its agent started work for this chat, where the person is: their letters count from none again too —
       // a thread on another machine's there, the word owed it until its follower says it (`threadOut`).

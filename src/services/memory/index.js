@@ -399,6 +399,8 @@ export class MemoryService {
      * says, the archive relays it to whatever resolves a chat's settings (archive.js `fenced`). @type {(deviceId: string) => boolean}
      */
     this.fullControlOf = () => false;
+    /** Whether the chats of a website's visitors use memory (services/embed.js), relayed the same way. @type {() => boolean} */
+    this.visitorsMemory = () => false;
     /**
      * What Filament kept whole of the chats' tool answers (app/result-store.js, s6 g-results): the server sets it, and a
      * scope's recall reads a result's pointer there before the chat's record. None of memory's own.
@@ -842,6 +844,7 @@ export class MemoryService {
     archive.skillAliases = () => this.skillAliases();
     // Whether another machine's agents' device holds Full control here, relayed the same way (archive.js `fenced`).
     archive.fullControlOf = (id) => this.fullControlOf(id);
+    archive.visitorsMemory = () => this.visitorsMemory();
     this.#followFeed();
     this.#prune();
     archive.packMessages({ delay: PACK_AFTER_MS });

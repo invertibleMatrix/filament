@@ -632,10 +632,12 @@ export function lookSheet(sheets) {
  * own over Filament's buttons and have the person press them. Nothing of Filament's frames one of its pages — the
  * desktop app's windows and the Browser pane hold them whole, and its frames hold artifacts and visuals — so no page
  * of its own is refused. While the network's artifacts address listens, its https origin at its port may be framed
- * too, by whichever name the page was reached at (the owner's remote Filament of 11-06, Part 4).
- * @param {number} port  the port Filament listens on
+ * too, by whichever name the page was reached at (the owner's remote Filament of 11-06, Part 4). At the door a website's
+ * visitors come in by, the page is framed by that website, and frames nothing of an address (`framers`).
+ * @param {number} port  the port Filament listens on @param {readonly string[]} [framers]
  */
-export const pageFramePolicy = (port) => `frame-src ${[`http://*.${ART_DOMAIN}:${port}`, ...[...networkPorts].map((p) => `https://*:${p}`)].join(" ")}; frame-ancestors 'self'`;
+export const pageFramePolicy = (port, framers = []) =>
+  framers.length ? `frame-src 'none'; frame-ancestors ${framers.join(" ")}` : `frame-src ${[`http://*.${ART_DOMAIN}:${port}`, ...[...networkPorts].map((p) => `https://*:${p}`)].join(" ")}; frame-ancestors 'self'`;
 
 /**
  * The policy every answer from an artifact's address carries (AF-D2), written by Filament: scripts, styles and fonts

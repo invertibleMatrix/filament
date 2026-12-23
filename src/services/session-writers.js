@@ -27,7 +27,7 @@ const APP_NAMED = "Filament app on ";
 /**
  * The place of a request's caller (http/guards.js `whoIs`): this computer by `here`, its machine's name; a paired device
  * by its machine's name — an agents' device's `from`, else its app's pairing name without "Filament app on " —; a
- * tailnet login or the admin token by none. Null for nobody.
+ * tailnet login or the admin token by none; a website's visitor by who they are there, never by name. Null for nobody.
  * @param {any} who @param {string} [here]
  * @returns {Place | null}
  */
@@ -40,6 +40,7 @@ export function placeOf(who, here = "") {
     return { key: `device:${d.id}`, name: name || null };
   }
   if (who.kind === "tailnet") return { key: `tailnet:${who.login}`, name: null };
+  if (who.kind === "guest") return { key: `visitor:${who.visit.visitor}`, name: null };
   return { key: String(who.kind), name: null };
 }
 

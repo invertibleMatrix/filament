@@ -56,7 +56,7 @@ export const onlyWorkers = (card) => (card?.meta === true && card.workers?.only 
 export const holdsToReading = (card) => card?.meta === true && card.may === "read";
 
 /** What of a chat's meta `cardHold` reads. */
-const HOLD_META = Object.freeze(["sentAs", "readOnlyMeta", "agentDevice", "heldTo"]);
+const HOLD_META = Object.freeze(["sentAs", "readOnlyMeta", "agentDevice", "heldTo", "visitor"]);
 /**
  * A chat's meta as `cardHold` reads it, or null for no chat. One that cannot be read is another machine's agents', as
  * the turn takes it: held to its card.
@@ -85,8 +85,9 @@ export const heldToOf = (meta) => (meta?.heldTo && typeof meta.heldTo === "objec
  * it has every tool: picking another agent in a started chat takes both marks off it (services/memory/index.js
  * `patchSessionSettings`). Fail closed: a started chat whose card is gone only reads, and one started read-only
  * (`readOnlyMeta`) reads whatever its card says since. Another machine's sub-agent is held to its own card there besides
- * (`heldToOf`), whether its chat runs as an agent or as none.
- * @param {{ sentAs?: unknown, readOnlyMeta?: unknown, agentDevice?: unknown, heldTo?: unknown } | null | undefined} meta  the chat's, as `holdMetaOf` reads it
+ * (`heldToOf`), whether its chat runs as an agent or as none. A chat of a website's visitor (`visitor`, services/embed.js)
+ * is held to its agent's card too: whoever set the website up chose the agent, and the visitor is not them.
+ * @param {{ sentAs?: unknown, readOnlyMeta?: unknown, agentDevice?: unknown, heldTo?: unknown, visitor?: unknown } | null | undefined} meta  the chat's, as `holdMetaOf` reads it
  * @param {string | null | undefined} tag  the agent it runs as now (`model.meta`)
  * @param {WordsCard | null | undefined} card  that agent's card, if any
  * @returns {CardHold}
@@ -101,8 +102,9 @@ function ownHold(meta, tag, card) {
   if (!tag) return NO_HOLD;
   // Pinned before `sentAs` was kept: an orchestrator started it, so a worker card there was picked since.
   const started = meta?.sentAs ? meta.sentAs === tag : !!meta?.readOnlyMeta && (!card || card.meta === true);
-  if (!started && typeof meta?.agentDevice !== "string") return NO_HOLD;
-  return { reads: !!meta?.readOnlyMeta || !card || holdsToReading(card), toolsOff: card?.toolsOff || [], servers: cardServers(card) };
+  const visited = typeof meta?.visitor === "string";
+  if (!started && typeof meta?.agentDevice !== "string" && !visited) return NO_HOLD;
+  return { reads: !!meta?.readOnlyMeta || !card || holdsToReading(card) || (visited && card.may === "read"), toolsOff: card?.toolsOff || [], servers: cardServers(card) };
 }
 
 /** @param {string} words @param {string} [kind] */

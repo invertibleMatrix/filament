@@ -271,7 +271,7 @@ export const modesRun = (device) => Object.fromEntries(PERMISSION_MODES.map((m) 
  * A message's block their turn takes: words, and a picture or a document carried whole — never one named by a URL, which
  * a coding agent is handed to open (acp/bridge.js), nor a tool's call or result. @param {any} b
  */
-const plainBlock = (b) =>
+export const plainBlock = (b) =>
   !!b && typeof b === "object" && (b.type === "text" ? typeof b.text === "string" : (b.type === "image" || b.type === "document") && (b.source?.type === "base64" || (b.type === "document" && b.source?.type === "text")));
 
 /**
@@ -279,7 +279,7 @@ const plainBlock = (b) =>
  * keys JSON.parse made, walked without recursion, so a deep body costs no stack.
  * @param {unknown} body
  */
-const protoKeyIn = (body) => {
+export const protoKeyIn = (body) => {
   const todo = [body];
   while (todo.length) {
     const v = /** @type {any} */ (todo.pop());
@@ -1033,7 +1033,8 @@ export function remoteRoutes(a) {
         if (!devices) return none(r);
         const own = r.who?.kind === "device" ? r.who.device : r.who ? null : lapsedDevice(r.req, devices);
         if (!own) return sendJson(r.res, 400, { error: "only a paired device signs out; this is no device" });
-        devices.revoke(own.id);
+        if (r.who?.visit) a.visits.leave(r.who.visit);
+        else devices.revoke(own.id);
         a.log?.("info", `remote: ${own.name} signed out`);
         return sendJson(r.res, 200, { ok: true }, { "set-cookie": cookiesGone(overHttps(r.req)) });
       }),

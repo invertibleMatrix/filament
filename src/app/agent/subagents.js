@@ -491,6 +491,8 @@ const sinceBlock = (v, r, w) =>
  *   the card of another machine's sub-agent whose chat it is (core/meta-words.js `heldToOf`): its own are held to it too
  *   (`meta.agentDevice`), or one up its line — the chat it was made from, forked from, or runs a team beside: it sends
  *   nothing to a machine of this Filament's (`AGENTS_CHAT_MACHINES`)
+ * @property {(chainId: string) => boolean} [visitorsChat]  whether the chat is a website visitor's (services/embed.js): it
+ *   sends nothing to a machine of this Filament's, and its visitor's words name no saved agent its card does not
  * @property {(chainId: string) => boolean} [agentsAsk]  whether the chat is such a chat whose agents' device may not run
  *   without asking here (its grant `unasked` off, read as it stands): Filament runs no command of theirs on its own — no
  *   command task, no check (`AGENTS_ASK`)
@@ -2368,6 +2370,8 @@ function remoteContent(messages, held) {
  */
 export const AGENTS_CHAT_MACHINES =
   "this chat was started by another machine's agents: a sub-agent goes to a machine of this Filament's, and its machines are listed, only from a chat of this machine's person — leave machine and list_machines out";
+/** Why a chat of a website's visitor (services/embed.js) sends no sub-agent to a machine of this Filament's and lists none. */
+export const VISITORS_CHAT_MACHINES = "this chat is a website visitor's: its sub-agents run here, on this machine — leave machine and list_machines out";
 /**
  * Why Filament runs no command of a chat another machine's agents started on its own (`agentsAsk`), as a planner's
  * refusal begins: their commands ask first here, and a command task or a check has nobody to ask.
@@ -10073,6 +10077,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             // A chat another machine's agents started, or one up its line, sends nothing to a machine of this Filament's,
             // whatever its tool offers: refused before anything is asked there.
             if ((on || input?.list_machines === true) && ctx?.agentsChat?.(chainId)) throw new Error(AGENTS_CHAT_MACHINES);
+            if ((on || input?.list_machines === true) && ctx?.visitorsChat?.(chainId)) throw new Error(VISITORS_CHAT_MACHINES);
             if (input?.list_models === true) {
               const narrow = { model: input?.model ?? null, provider: input?.provider ?? null };
               let bound = null;
@@ -11084,7 +11089,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     /**
      * The developer's message, read for the saved agents it names in plain words (the owner's 10-19 list): its session's
      * agent may ask or send them while it is their newest — a message of theirs replaces the names, a note into the
-     * running turn (`add`) adds its own. Their tags.
+     * running turn (`add`) adds its own. Their tags; none in a website visitor's chat, whose words launch no agent its
+     * card does not.
      * @param {string} chainId @param {unknown} text @param {{ add?: boolean }} [o] @returns {string[]}
      */
     heard(chainId, text, { add = false } = {}) {
@@ -11092,7 +11098,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const all = ctx?.cards?.() || [];
       // Every card's name may hold another's: a card of yours called Hunter beside one called "Bug Hunter".
       // A plugin's agent is heard only in a chat where its plugin is on (B3).
-      const tags = cardsNamedIn(text, all.filter((x) => !x.meta && reachable(String(chainId || ""), x)), all.map((x) => x.name));
+      const tags = ctx?.visitorsChat?.(String(chainId || "")) ? [] : cardsNamedIn(text, all.filter((x) => !x.meta && reachable(String(chainId || ""), x)), all.map((x) => x.name));
       c.said = add ? new Set([...c.said, ...tags]) : new Set(tags);
       // Kept on the chat: a turn a restart cut goes on by itself, and its agent may still use whom they named.
       try {

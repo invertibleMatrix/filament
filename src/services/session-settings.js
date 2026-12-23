@@ -1266,6 +1266,16 @@ export function spaceLayerOf(archive, projectId) {
  * added, any other setting would widen it, and stays on the lead's machine (`keepsProblem`).
  */
 export const LEAD_KEEPS = Object.freeze(["loop.rules", "privacy.bashDeny", "loop.secondLook", "loop.tools", "privacy.learn", "privacy.index"]);
+/**
+ * What a chat of a website's visitor (services/embed.js) is kept to, over every layer of its settings: Filament's tools
+ * that reach past the chat into what is the person's here off — their artifacts, their project's Space, its flows, a
+ * chat started of its own, the keys Filament keeps — and, where visitors' chats use no memory, nothing learned of it.
+ * @param {boolean} memory  whether they use memory (`server.embed.memory`)
+ */
+export const visitorKeeps = (memory) => ({
+  loop: { tools: { artifact: false, space: false, flow: false, thread: false, secret: false } },
+  ...(memory ? {} : { privacy: { learn: false } }),
+});
 /** The most rules, and commands refused, a lead keeps its thread to. */
 export const LEAD_KEEPS_MAX = 500;
 /** A rule's verdicts, the strictest first: as `ruleFor` takes the stricter of two lists' verdicts. */
@@ -1644,8 +1654,9 @@ function resolveChainEntry(archive, cfg, chainId) {
  * changes it (a change would stand in every later caller's).
  * Another machine's agents' chat that runs fenced here (`archive.fenced`: their device holds no Full control, read as it
  * stands) takes memory's recall, tools and briefing off over its own layer: their machine keeps their memory, and a
- * briefing built while Full control was on rides no turn of theirs after it goes off. One started as the thread of a
- * chat on their machine is kept to what that chat keeps it to (`leadKeepsOf`), over every layer.
+ * briefing built while Full control was on rides no turn of theirs after it goes off. So does a website's visitor's chat
+ * while visitors' chats use no memory. One started as the thread of a chat on their machine is kept to what that chat
+ * keeps it to, and a visitor's to `visitorKeeps` (`leadKeepsOf`), over every layer.
  * @param {{ chainHead: (id: string) => { id: string, project_id: string | null, model: string | null, native: boolean } | null, projectSettings: (id: string) => any, chainSettings: (id: string) => any, spaceOf?: (projectId: string) => string | null, fenced?: (id: string) => boolean, metaOf?: (id: string, keys: readonly string[]) => Record<string, any> | null }} archive
  * @param {any} cfg @param {string} chainId
  */
@@ -1739,13 +1750,14 @@ export function redactorForChain(archive, cfg, chainId) {
  * What the chat on another machine whose agent started this one as its thread keeps it to (`leadKeeps`,
  * http/admin/sessions.js), flat: kept on another machine's agents' chat alone, so null for any other. A meta that
  * cannot be read keeps nothing here: that chat is taken for another machine's agents' all the same, and fenced
- * (`archive.fenced`, server.js `agentDeviceOf`).
- * @param {{ metaOf?: (id: string, keys: readonly string[]) => Record<string, any> | null }} archive @param {string} chainId
+ * (`archive.fenced`, server.js `agentDeviceOf`). A website's visitor's chat is kept to `visitorKeeps`.
+ * @param {{ metaOf?: (id: string, keys: readonly string[]) => Record<string, any> | null, visitorsMemory?: () => boolean }} archive @param {string} chainId
  * @returns {Record<string, any> | null}
  */
 function leadKeepsOf(archive, chainId) {
   try {
-    const m = archive.metaOf?.(chainId, ["agentDevice", "leadKeeps"]);
+    const m = archive.metaOf?.(chainId, ["agentDevice", "leadKeeps", "visitor"]);
+    if (typeof m?.visitor === "string") return flatten(visitorKeeps(archive.visitorsMemory?.() === true));
     const keeps = typeof m?.agentDevice === "string" ? m?.leadKeeps : null;
     return keeps && typeof keeps === "object" && !Array.isArray(keeps) ? flatten(keeps) : null;
   } catch {

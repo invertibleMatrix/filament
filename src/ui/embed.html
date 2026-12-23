@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en" class="theme-zai-dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chat</title>
+  <link rel="stylesheet" href="/ui/harness/zc.css" />
+  <link rel="stylesheet" href="/ui/harness.css" />
+  <link rel="stylesheet" href="/ui/harness/aqua.css" />
+  <!-- What a website's page frames first (http/embed-door.js): its script, embed.js, takes the website's ticket and goes on to the chat. -->
+  <style>
+    html, body { height: 100%; margin: 0; }
+    html { color-scheme: dark; }
+    body { display: grid; place-items: center; background: var(--aq-paper); color: var(--aq-label-2); font: var(--text-ui-sm)/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+    #embed-said { margin: 0; padding: 0 24px; max-width: 420px; text-align: center; }
+    #embed-said.is-err { color: var(--aq-error-text); }
+  </style>
+</head>
+<body>
+  <p id="embed-said" role="status">Opening the chat…</p>
+  <script type="module" src="/ui/embed.js"></script>
+</body>
+</html>

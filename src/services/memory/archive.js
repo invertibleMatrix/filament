@@ -24,7 +24,7 @@ import { unnoticed } from "../../core/notices.js";
 import { normalizeCwd, projectIdOf, projectNameOf } from "../../core/project-id.js";
 import { chatTagWords } from "../agent-cards.js";
 import { cryptLayer } from "../mcp-servers.js";
-import { KNOBS, MIRRORS, flagsOf, flatten, forkLayer, unflatten } from "../session-settings.js";
+import { KNOBS, MIRRORS, flagsOf, flatten, forkLayer, unflatten, visitorKeeps } from "../session-settings.js";
 import { PACKING, openBytes, openText, sealBytes, sealText } from "./archive-body.js";
 import { hasUnspaced, shortUnspaced, trigramsOf } from "./words.js";
 import { breather } from "../../core/breather.js";
@@ -560,7 +560,7 @@ export class Archive {
   #chainLayer = new Map();
   /** Opened settings layer (`settings_json`) per project id, bounded LRU; cleared on project settings writes and rollback. @type {Map<string, { rev: number, layer: Record<string, any>, empty: boolean }>} */
   #projectLayer = new Map();
-  /** Chain head & fencing/keeps facts per chain id for `settingsSnapshot`, bounded LRU. @type {Map<string, { rev: number, project_id: string | null, model: string | null, native: boolean, worktreeSet: string | null, agentDevice: string | null, leadKeeps: Record<string, any> | null }>} */
+  /** Chain head & fencing/keeps facts per chain id for `settingsSnapshot`, bounded LRU. @type {Map<string, { rev: number, project_id: string | null, model: string | null, native: boolean, worktreeSet: string | null, agentDevice: string | null, leadKeeps: Record<string, any> | null, visited: boolean }>} */
   #chainFacts = new Map();
   /**
    * The archive items each chain's injection log showed it by their `i<n>` refs, as read through its row `through`
@@ -617,6 +617,11 @@ export class Archive {
    * @type {(deviceId: string) => boolean}
    */
   fullControlOf = () => false;
+  /**
+   * Whether the chats of a website's visitors use memory (`server.embed.memory`), read as it stands and relayed the same way.
+   * @type {() => boolean}
+   */
+  visitorsMemory = () => false;
   // `key`: 32-byte Buffer (bodies encrypted) or null (plaintext). `secretKey`: what seals the credentials a settings
   // layer holds (an MCP server's, HarnessV4_Settings_Plan HS-D8) — Filament's secret key, so they are sealed whether
   // or not the bodies are; `key` when not given. `index: false` skips the FTS copy (privacy.searchIndex).
@@ -2825,7 +2830,8 @@ export class Archive {
         CASE WHEN json_valid(meta_json) THEN json_type(meta_json, '$.native') = 'true' ELSE 0 END AS native,
         CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.worktreeSet') END AS worktree_set,
         CASE WHEN json_valid(meta_json) AND json_type(meta_json, '$.agentDevice') = 'text' THEN json_extract(meta_json, '$.agentDevice') END AS agent_device,
-        CASE WHEN json_valid(meta_json) AND json_type(meta_json, '$.agentDevice') = 'text' AND json_type(meta_json, '$.leadKeeps') = 'object' THEN meta_json -> '$.leadKeeps' END AS lead_keeps
+        CASE WHEN json_valid(meta_json) AND json_type(meta_json, '$.agentDevice') = 'text' AND json_type(meta_json, '$.leadKeeps') = 'object' THEN meta_json -> '$.leadKeeps' END AS lead_keeps,
+        CASE WHEN json_valid(meta_json) THEN json_type(meta_json, '$.visitor') = 'text' ELSE 0 END AS visited
       FROM chains WHERE id = ?`,
     ).get(id);
     if (!row) return null;
@@ -2845,6 +2851,7 @@ export class Archive {
         worktreeSet: typeof row.worktree_set === "string" ? row.worktree_set : null,
         agentDevice,
         leadKeeps,
+        visited: !!row.visited,
       },
       512,
     );
@@ -2852,7 +2859,7 @@ export class Archive {
   /**
    * All archive inputs needed by `resolveChainSettings`, read from bounded in-memory caches with revision tracking so
    * hot per-tool resolutions avoid repeated SQLite queries, JSON parsing, and credential opening. Live hooks
-   * (`spaceOf`, `fullControlOf`, or an overridden `fenced`) are always read fresh.
+   * (`spaceOf`, `fullControlOf`, `visitorsMemory`, or an overridden `fenced`) are always read fresh.
    * @param {string} chainId
    */
   settingsSnapshot(chainId) {
@@ -2867,7 +2874,7 @@ export class Archive {
     const fenced =
       this.fenced !== Archive.prototype.fenced
         ? !!this.fenced(id)
-        : facts.agentDevice !== null && this.fullControlOf(facts.agentDevice) !== true;
+        : (facts.agentDevice !== null && this.fullControlOf(facts.agentDevice) !== true) || (facts.visited && this.visitorsMemory() !== true);
     const key = `${facts.rev}:${own.rev}:${proj ? proj.rev : 0}:${sp ? sp.rev : 0}:${fenced ? 1 : 0}`;
     return {
       id,
@@ -2879,7 +2886,7 @@ export class Archive {
       project: proj ? proj.layer : {},
       space: sp ? sp.layer : {},
       fenced,
-      keeps: facts.leadKeeps,
+      keeps: facts.visited ? visitorKeeps(!fenced) : facts.leadKeeps,
       key,
     };
   }
@@ -3651,17 +3658,36 @@ export class Archive {
   /**
    * Whether a chat runs fenced as another machine's agents' (fc-memory): its meta names their device (`agentDevice`,
    * kept on a chat made from theirs too) and that device holds no Full control here (`fullControlOf`), read at each
-   * call. A meta that cannot be read is theirs and fenced, as server.js reads it; a chat of the person's is none.
+   * call. A meta that cannot be read is theirs and fenced, as server.js reads it; a chat of the person's is none. A
+   * website's visitor's chat is fenced while visitors' chats use no memory (`visitorsMemory`).
    * @param {string} chainId @returns {boolean}
    */
   fenced(chainId) {
-    let device;
+    let m;
     try {
-      device = this.metaOf(String(chainId), ["agentDevice"])?.agentDevice;
+      m = this.metaOf(String(chainId), ["agentDevice", "visitor"]);
     } catch {
       return true;
     }
-    return typeof device === "string" && this.fullControlOf(device) !== true;
+    return (typeof m?.agentDevice === "string" && this.fullControlOf(m.agentDevice) !== true) || (typeof m?.visitor === "string" && this.visitorsMemory() !== true);
+  }
+  /**
+   * The chats made for a website's visitors (`meta.visitor`, services/embed.js), newest first, each with whose it is and
+   * the key its website made it by: one visitor's, or the ones named. @param {{ visitor?: string | null, ids?: readonly string[] | null }} [o]
+   * @returns {{ id: string, visitor: string, key: string | null, archived: boolean, lastAt: number }[]}
+   */
+  visitorChats({ visitor = null, ids = null } = {}) {
+    const meta = "c.meta_json IS NOT NULL AND json_valid(c.meta_json)";
+    const theirs = `CASE WHEN ${meta} AND json_type(c.meta_json, '$.visitor') = 'text' THEN json_extract(c.meta_json, '$.visitor') END`;
+    return this.#q(
+      `SELECT c.id, ${theirs} AS visitor, CASE WHEN ${meta} THEN json_extract(c.meta_json, '$.siteKey') END AS site_key,
+        CASE WHEN ${meta} THEN COALESCE(json_extract(c.meta_json, '$.archived'), 0) ELSE 0 END AS archived, c.last_at
+      FROM chains c WHERE ${theirs} IS NOT NULL AND (?1 IS NULL OR ${theirs} = ?1) AND (?2 IS NULL OR c.id IN (SELECT value FROM json_each(?2)))
+      ORDER BY c.last_at DESC`,
+    )
+      .all(visitor, ids ? JSON.stringify([...ids].map(String)) : null)
+      .map(plain)
+      .map((r) => ({ id: String(r.id), visitor: String(r.visitor), key: typeof r.site_key === "string" ? r.site_key : null, archived: !!r.archived, lastAt: Number(r.last_at) || 0 }));
   }
   /**
    * The developer's sessions by the day they began and the turns of each day, from `since` on, by this machine's days
@@ -3874,7 +3900,7 @@ export class Archive {
       ).run(...set.flatMap(([k, t]) => [metaPath(k), t]), ...gone.map(metaPath), ...set.flatMap(([k, t]) => [k, t]), id);
     }
     if (keys.includes("native")) this.#native.delete(id);
-    if (keys.includes("native") || keys.includes("agentDevice") || keys.includes("leadKeeps") || keys.includes("worktreeSet")) this.#chainFacts.delete(id);
+    if (keys.includes("native") || keys.includes("agentDevice") || keys.includes("leadKeeps") || keys.includes("worktreeSet") || keys.includes("visitor")) this.#chainFacts.delete(id);
   }
   // The chains whose task graph is open (HarnessV3-TaskGraph G2-9): as Filament starts, its runner fails what a restart
   // cut in each.

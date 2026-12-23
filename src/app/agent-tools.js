@@ -47,6 +47,7 @@ import { toolCardOff } from "../core/tools-off.js";
 import { CRAFT_OFF, CRAFT_TOOL, craftAtOf, craftCall } from "./agent/craft-tool.js";
 import { dismissAnswer, dismisses, otherThanDismiss, writesLetter } from "./agent/envelopes.js";
 import { browserArgWords } from "../core/browser.js";
+import { visitorOf } from "../services/embed.js";
 import { MCP_DOOR } from "../core/mcp-door.js";
 import { readerNames } from "../core/space.js";
 import { MediaResult } from "../core/media.js";
@@ -308,11 +309,11 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
   };
   /**
    * Whether a call's agent may send work to a machine of this Filament's: a plain chat's, never another machine's
-   * agents' chat — a fact of the chat, never of what is paired now, so a pairing moves no tool (a18b); a call with none
+   * agents' chat, nor a website's visitor's — a fact of the chat, never of what is paired now, so a pairing moves no tool (a18b); a call with none
    * paired is refused in words. Its thread takes `machine` there wherever it has the thread tool (rt2a), as the loop's
    * does; its agent tool and its background_command where it is given the agent tool. @param {AgentToolCtx} ctx
    */
-  const machineKept = (ctx) => !!ctx.chain && !agentsChat(ctx.chain);
+  const machineKept = (ctx) => !!ctx.chain && !agentsChat(ctx.chain) && visitorOf(memory?.archive, ctx.chain) === null;
   /** Whether a call's background_command takes `machine`: where its agent is given the agent tool. @param {AgentToolCtx} ctx */
   const machinesFor = (ctx) => !!ctx.launch && machineKept(ctx);
   /**

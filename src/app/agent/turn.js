@@ -113,6 +113,7 @@ import { steerGate, weighAside } from "./steer-fork.js";
 import { routineActs } from "../../core/routines.js";
 import { AGENTS_CHAT_HEADER, UNREAD_DEVICE, fullControl, heldGrant } from "../../services/devices.js";
 import { copiesRootOf } from "../../services/copies.js";
+import { visitorOf } from "../../services/embed.js";
 import { noteBlocked, unreachedNotice } from "../mcp-reach.js";
 import { secretCall } from "../secret-asks.js";
 import { SECRET } from "./secret-tool.js";
@@ -1208,9 +1209,9 @@ export function createAgentLoopTurn(deps) {
     // The session's own agent tool takes machine wherever it may send work to a machine of this Filament's at all (the
     // remote-agents plan's s-tools): a fact of the session, never of what is paired now, so a pairing moves no tool
     // (a18b) — a call with none paired is refused in words. bash_background takes machine there too (c-tools), on its
-    // own switch, and so does thread (rt2a). Another machine's agents' chat takes none: what this Filament keeps there is
-    // for the person's agents.
-    const keepsMachine = !wordsOnly && !host && !agentsChat && (!off.includes("agent") || !off.includes("bash_background") || !off.includes(THREAD));
+    // own switch, and so does thread (rt2a). Another machine's agents' chat takes none, nor a website's visitor's: what
+    // this Filament keeps there is for the person's agents.
+    const keepsMachine = !wordsOnly && !host && !agentsChat && visitorOf(archiveOf, sessionChain || chainRef) === null && (!off.includes("agent") || !off.includes("bash_background") || !off.includes(THREAD));
     const commandsThere = keepsMachine && !off.includes("bash_background") ? createRemoteCommands({ machines: deps.machines ?? null }) : null;
     const own = offered.tools({ report: !!host?.task, browser: browserOn, craft: !!craftHere, runCheck: runCheckOffered, machines: keepsMachine });
     // Who the agent tool launches now, a section of the main agent's prompt (a18b): the saved agents, Builder's and

@@ -48,6 +48,7 @@ import { keysCopyRoutes } from "./keys-copy.js";
 import { remoteWorkRoutes } from "./remote-work.js";
 import { updateRoutes } from "./update.js";
 import { pressClass } from "./press.js";
+import { answerGuest, guestRequest } from "./embed.js";
 
 /** How long an answer a device's revoke finds not begun yet may still take before it is cut (`createAdminHandler`). */
 export const REVOKED_GRACE_MS = 1000;
@@ -253,6 +254,15 @@ export function createAdminHandler(a) {
       return null;
     };
     try {
+      // A website's visitor (embed.js): the rows its table names, of their own chats alone, each answer cut to what is
+      // theirs; any other is an address that is not there.
+      if (who?.kind === "guest") {
+        const g = await guestRequest({ req, method, path, m, url, json }, { visit: who.visit, version: a.VERSION, archive: a.memory?.archive, runs: a.runs, writers: a.sessionWriters });
+        if ("status" in g) return sendJson(res, g.status, { error: g.error });
+        if ("done" in g) return sendJson(res, 200, g.done);
+        answerGuest(res, g.row, g.at);
+        return await /** @type {NonNullable<typeof m>} */ (m).handler({ req, res, url: g.url, path, method, params: /** @type {NonNullable<typeof m>} */ (m).params, json: g.json, who }, a);
+      }
       // Another machine's agents (remote.js AGENT_ROUTES): /remote/me always, so they can say why they are refused,
       // and the rest only while their grant `agents` is on, by the row that answers — of the chats they started alone. They
       // send a client's own headers (`agentHeaderRefusal`) and the fields each write names (`agentBodyRefusal`). A chat

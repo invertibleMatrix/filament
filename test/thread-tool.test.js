@@ -333,6 +333,7 @@ describe("the thread tool", () => {
     assert.equal((await refusal({ brief: "x", effort: "huge" }))?.[0], 400);
     assert.deepEqual(await refusal({ brief: "x" }, { starter: { id: "s1", kind: "team", title: "Team" } }), [400, "a team's chat starts no thread: its main chat's agent does"]);
     assert.deepEqual(await refusal({ brief: "x" }, { starter: { id: "s1", kind: "interactive", title: "Theirs", device: "d1" } }), [403, "a chat of another machine's agents starts no thread on this machine"]);
+    assert.deepEqual(await refusal({ brief: "x" }, { meta: { visitor: "ana" } }), [403, "a chat of a website's visitor starts no thread"]);
     assert.match(String((await refusal({ brief: "x", folder: "site" }))?.[1]), /folder is a whole path/);
   });
 
@@ -951,6 +952,7 @@ describe("a thread the person starts", () => {
     };
     assert.deepEqual(await refused({ starter: { id: "s1", kind: "team", title: "Team" } }), [400, "a team's chat starts no thread: its main chat does"]);
     assert.deepEqual(await refused({ starter: { id: "s1", kind: "interactive", title: "Theirs", device: "d1" } }), [403, "a chat of another machine's agents starts no thread on this machine"]);
+    assert.deepEqual(await refused({ meta: { visitor: "ana" } }), [403, "a chat of a website's visitor starts no thread"]);
     assert.deepEqual(await refused({ meta: { remoteThread: { machine: { name: "Box" } } } }), [403, "this thread runs on Box: start its threads there"]);
     assert.deepEqual(await refused({ meta: { archived: true } }), [409, "this chat is archived: bring it back first"]);
     const deep = rig({ threadOf: "s0" });

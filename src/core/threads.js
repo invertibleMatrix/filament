@@ -64,8 +64,9 @@ function tiedOf(a, id) {
   if (!c) return "gone";
   if (c.kind === "team") return "a team's chat";
   if (c.native === false) return "a chat Filament keeps but does not run";
-  const m = a.metaOf?.(id, ["agentDevice", "remoteThread", "routine", "flowBox", "beside", "ask", "archived"]) || {};
+  const m = a.metaOf?.(id, ["agentDevice", "remoteThread", "routine", "flowBox", "beside", "ask", "archived", "visitor"]) || {};
   if (typeof m.agentDevice === "string") return "a chat of another machine's agents";
+  if (typeof m.visitor === "string") return "a chat of a website's visitor";
   if (m.remoteThread) return "a thread that runs on another machine";
   if (m.routine) return "a routine's run";
   if (m.flowBox || m.beside || m.ask) return "part of other work in its chat";

@@ -48,6 +48,7 @@ import { goalOf } from "../../services/memory/truth.js";
 import { listVersions } from "../../core/list-since.js";
 import { driverOf } from "./browser.js";
 import { fullControl, grantEnds, machineIdOf } from "../../services/devices.js";
+import { visitorIdOf, visitorOf } from "../../services/embed.js";
 import { cleanName } from "../../services/machine.js";
 import { THREAD_LIMITS, leadNotice, madeNotice } from "../../core/threads.js";
 import { folderKeyOf, inFolder } from "../../services/copies.js";
@@ -575,11 +576,12 @@ export function sessionRoutes(a) {
   /**
    * Whether a turn in the chat `chainId` reads past its own project (`markSessionTurn`'s `reads`): never in another
    * machine's agents' chat that runs fenced (archive.js `fenced`), whoever sends its turn — the person, or Filament's own
-   * wake —; nor for their device itself unless it holds Full control (the fc-review's).
+   * wake —; nor for their device itself unless it holds Full control (the fc-review's); nor in a website's visitor's
+   * chat, whose memory, where it uses any, is its project's.
    * @param {string} chainId @param {import("../guards.js").Caller | null} who
    */
   const turnReads = (chainId, who) =>
-    memory.archive?.fenced?.(String(chainId)) !== true && (!agentsDevice(who) || fullControl(a.devices, /** @type {any} */ (who).device.id));
+    memory.archive?.fenced?.(String(chainId)) !== true && visitorOf(memory.archive, chainId) === null && (!agentsDevice(who) || fullControl(a.devices, /** @type {any} */ (who).device.id));
   /**
    * A thread of another machine's agents archived here: a turn of it that runs stopped as their Stop stops one, then its
    * chat archived (app/thread-archive.js `archive`). → what the stop stopped. @param {string} id
@@ -692,9 +694,15 @@ export function sessionRoutes(a) {
         // keeps their memory, and nothing of this machine's other chats reaches them; its turns are recorded as any
         // chat's. What else they may set is their model, effort and mode, the mode capped by their grants (remote.js
         // AGENT_BODIES).
+        // `visitor`: the website's visitor the chat is for (services/embed.js) — theirs by the door they came in at, or as
+        // the door's own call for the website says —, `siteKey` the website's key for it, kept on it as it is made.
+        if ((b.visitor != null || b.siteKey != null) && !(r.who?.kind === "local" && r.who.owner))
+          return sendJson(r.res, 400, { error: "visitor names whom a website's chat is for: its own door says it, and nobody else" });
+        const visitor = r.who?.kind === "guest" ? r.who.visit.visitor : visitorIdOf(b.visitor);
+        if (b.visitor != null && !visitor) return sendJson(r.res, 400, { error: "visitor is one line, 128 characters at most" });
         const settings = agentsDevice(r.who) ? b.settings ?? null : native().started(b.settings ?? null, b.model ?? null);
         // `agents`: started by another machine's agents' device — the one kind of chat Filament's copies folder is a root for.
-        const args = { cwd: b.cwd, model: b.model ?? null, title: b.title ?? null, autoTitle: b.autoTitle === true, settings, preset: b.preset ?? null, kind: b.kind || "interactive", ...(b.from ? { from: { space: String(b.from.space) } } : {}), ...(agentsDevice(r.who) ? { agents: true } : {}) };
+        const args = { cwd: b.cwd, model: b.model ?? null, title: b.title ?? null, autoTitle: b.autoTitle === true, settings, preset: b.preset ?? null, kind: b.kind || "interactive", ...(b.from ? { from: { space: String(b.from.space) } } : {}), ...(agentsDevice(r.who) ? { agents: true } : {}), ...(visitor ? { visitor, siteKey: b.siteKey ?? null } : {}) };
         // A copy another launch's chat works in is that chat's alone: a second chat there would work under its turns. One
         // whose chat never ran a turn there goes to this one (copies.js `bind`): the launch never heard that chat named.
         const taken = agentsDevice(r.who) && typeof b.cwd === "string" ? a.remoteCopies?.copyAt(r.who.device.id, b.cwd) : null;
@@ -725,6 +733,7 @@ export function sessionRoutes(a) {
         const made = b.worktree && Object.hasOwn(b.worktree, "repositories")
           ? await createInSet(args, b.worktree, r.res)
           : b.worktree != null ? await createInWorktree(args, b.worktree) : native().create(args);
+        if (r.who?.kind === "guest") a.visits?.started(r.who.visit.id, String(made.id));
         if (own) {
           if (!a.remoteCopies.bind(own.id, String(made.id))) {
             // Two starts in it at once, and the other's chat ran a turn first: this one is let go, as the 409 would say.
@@ -1332,6 +1341,9 @@ export function sessionRoutes(a) {
           const [status, error] = noAsk(chainId, askId);
           return sendJson(r.res, status, { error });
         }
+        const guest = r.who?.kind === "guest";
+        if (guest && !r.who.visit.approve && ask.kind !== "question")
+          return sendJson(r.res, 403, { error: "a visitor answers this chat's questions; this one asks for more than an answer" });
         const choice = b.choice == null ? null : ask.options.find((o) => o.id === b.choice) || null;
         if (b.choice != null && !choice) return sendJson(r.res, 400, { error: `choice is the id of one of its options${ask.options.length ? `: ${ask.options.map((o) => o.id).join(", ")}` : ", and it has none: words answer it"}` });
         const words = String(b.words ?? "").trim();
@@ -1354,9 +1366,9 @@ export function sessionRoutes(a) {
           }
           const agents = agentsDevice(r.who);
           markSessionTurn(r.req, { reads: turnReads(r.params.id, r.who) });
-          a.browsers?.drive?.(chainId, driverOf(deviceCaller(r.req, a.devices || null) ?? r.who));
+          if (!guest) a.browsers?.drive?.(chainId, driverOf(deviceCaller(r.req, a.devices || null) ?? r.who));
           const turn = { content, ...(ask.kind === "permission" ? { allow } : {}), stream: b.stream === true, ...(b.runEvents === true ? { runEvents: true } : {}) };
-          await native().turn(chainId, turn, r.req, r.res, { receivedAt, bodyAt: Date.now(), sentAt: null }, { commands: !agents });
+          await native().turn(chainId, turn, r.req, r.res, { receivedAt, bodyAt: Date.now(), sentAt: null }, { commands: !agents && !guest });
           return;
         }
         const done = () => sendJson(r.res, 200, { ok: true, id: ask.id, from: ask.from });
@@ -2033,7 +2045,9 @@ export function sessionRoutes(a) {
         // its turn with its session alone, and the keys never leave this one (the owner's remote Filament of 11-06).
         // Another machine's agents read their own chats alone, and send no Filament chat command (the remote-agents
         // plan's f-fence); under Full control (devices.js `fullControl`) memory's tools reach the person's chats too.
+        // A website's visitor sends none either, nor their website for them (`commands: false`).
         const agents = agentsDevice(r.who);
+        const plain = agents || r.who?.kind === "guest" || b.commands === false;
         // Who begins the turn (core/turn-by.js), read as the service reads it: what follows must know before it does.
         const begun = turnBy(b);
         if ("error" in begun) return sendJson(r.res, 400, { error: begun.error });
@@ -2046,7 +2060,7 @@ export function sessionRoutes(a) {
         markSessionTurn(r.req, { reads: turnReads(r.params.id, r.who) });
         // The chat's browser is in the app of whoever drives it (browser.js `driverOf`): the caller of its newest message of
         // the person's own — none of Filament's, which this computer sends whoever drives.
-        if (who.person) a.browsers?.drive?.(r.params.id, driverOf(deviceCaller(r.req, a.devices || null) ?? r.who));
+        if (who.person && r.who?.kind !== "guest") a.browsers?.drive?.(r.params.id, driverOf(deviceCaller(r.req, a.devices || null) ?? r.who));
         // A program on this computer without the desktop app's key presses nothing (guards.js `pressRefusal`; a turn whose
         // body is a press was refused at the gate): its words answer the call the chat waits on as Deny's do, /allow among them.
         // A question's answer is its words alone, so they answer none (the xd-key hunt's): refused, and the question waits on.
@@ -2054,7 +2068,7 @@ export function sessionRoutes(a) {
         if (unpressed && questionWaits(String(r.params.id))) return sendJson(r.res, 403, { error: unpressed, press: true });
         const input = unpressed ? { ...b, allow: false } : b;
         // The reply itself goes to the socket in `/v1/messages` shape; nothing is sent here after the pipeline ran.
-        await native().turn(r.params.id, input, r.req, r.res, { receivedAt, bodyAt: Date.now(), sentAt: sentAt > 0 ? sentAt : null }, { commands: !agents, unpressed });
+        await native().turn(r.params.id, input, r.req, r.res, { receivedAt, bodyAt: Date.now(), sentAt: sentAt > 0 ? sentAt : null }, { commands: !plain, unpressed });
       })),
     ],
     [

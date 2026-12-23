@@ -1266,6 +1266,21 @@ export const SERVER = group("Listener and access control.", {
     ),
     port: p("number", 20345, "Port of the tailnet's door, on loopback.", "Where tailscale serve hands requests on to Filament, on this machine alone; the artifacts' door is at the port after it. Its own port, never the loopback listener's nor the network listener's."),
   }),
+  embed: group("Show this Filament's chat inside a website, for the website's own visitors: a door of its own, which opens to tickets the website signs.", {
+    enabled: p(
+      "boolean",
+      false,
+      "Open the door a website's visitors come in by.",
+      "On: Filament listens at `host` and `port` over plain http, for the host or proxy that gives it an https address. Nothing that comes in there is this computer: a visitor gets in with a ticket your website signed (one of `keys`), sees the chat page and the chats made for them alone, and reaches no setting, key, file, terminal or other chat. A hosted Filament is given this whole section as JSON in the variable `FILAMENT_EMBED`, which wins over this one and is on by being there.",
+    ),
+    host: p("string", "127.0.0.1", "Address the door listens at.", "127.0.0.1 where a proxy on this machine hands requests on; 0.0.0.0 in a container or a virtual machine whose host publishes the port."),
+    port: p("number", 20347, "Port of the door.", "Its own port, never another of Filament's listeners'. 0 picks a free one."),
+    name: p("string", "", "This Filament's name in your website's tickets.", "Any name you choose, a different one for each Filament: a ticket made out to one (`aud`) opens no other."),
+    keys: p("array", [], "Your website's public keys, which its tickets are checked with.", "Ed25519: each the PEM of the public key, or its 43 characters as a JWK's `x`. The private half stays with your website. Two at once let you change keys with no visitor turned away.", { itemType: "string" }),
+    sites: p("array", [], "The websites that may show this Filament.", "Origins, as `https://app.example.com`. Every other site's page is refused the frame. `http://localhost:3000` works for trying it on this computer.", { itemType: "string" }),
+    full: p("boolean", false, "A ticket may open the whole of Filament.", "On: a ticket whose `view` is `full` lets its visitor use this Filament as you do: every chat, setting, key and a terminal. Only where one Filament runs for one person you would give this computer to."),
+    memory: p("boolean", false, "Visitors' chats use memory.", "Off: a visitor's chat is shown nothing from other chats, and nothing is learned from it. On: they use their project's memory, which every visitor whose chats work in that folder shares."),
+  }),
 });
 
 // Who caused a request. A DISPLAY enum, not a config knob: the classifier that assigns one lives in

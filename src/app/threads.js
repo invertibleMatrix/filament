@@ -25,6 +25,8 @@ import { LETTER_CHARS } from "./letters.js";
 
 /** @param {number} status @param {string} message */
 const refused = (status, message) => Object.assign(new Error(message), { status });
+/** Why a chat of a website's visitor (services/embed.js) starts no thread: the thread would be a chat of the person's here. */
+const VISITORS_THREAD = "a chat of a website's visitor starts no thread";
 
 /** How long a brief's turn is given to be refused before the thread counts as started. */
 const STARTS_MS = 1500;
@@ -606,8 +608,9 @@ export function createThreads(deps) {
     const starter = a?.chainHead?.(id) ?? a?.getChain?.(id);
     if (!starter) throw refused(404, "no such session");
     if (starter.kind === "team") throw refused(400, "a team's chat starts no thread: its main chat's agent does");
-    const theirs = a.metaOf?.(starter.id, ["agentDevice", "routine", "remoteThread"]) || {};
+    const theirs = a.metaOf?.(starter.id, ["agentDevice", "routine", "remoteThread", "visitor"]) || {};
     if (typeof theirs.agentDevice === "string") throw refused(403, "a chat of another machine's agents starts no thread on this machine");
+    if (typeof theirs.visitor === "string") throw refused(403, VISITORS_THREAD);
     // A thread's stand-in for its chat on another machine (app/remote-threads.js): its agent runs there, and starts its
     // threads there.
     if (theirs.remoteThread && typeof theirs.remoteThread === "object")
@@ -979,8 +982,9 @@ export function createThreads(deps) {
       if (!lead) throw refused(404, "no such session");
       if (lead.kind === "team") throw refused(400, "a team's chat starts no thread: its main chat does");
       if (lead.native === false) throw refused(400, "a chat Filament keeps but does not run starts no thread");
-      const theirs = a.metaOf?.(lead.id, ["agentDevice", "remoteThread", "archived"]) || {};
+      const theirs = a.metaOf?.(lead.id, ["agentDevice", "remoteThread", "archived", "visitor"]) || {};
       if (typeof theirs.agentDevice === "string") throw refused(403, "a chat of another machine's agents starts no thread on this machine");
+      if (typeof theirs.visitor === "string") throw refused(403, VISITORS_THREAD);
       if (theirs.remoteThread && typeof theirs.remoteThread === "object")
         throw refused(403, `this thread runs on ${String(theirs.remoteThread.machine?.name || "another machine")}: start its threads there`);
       if (theirs.archived) throw refused(409, "this chat is archived: bring it back first");
