@@ -248,7 +248,7 @@ describe("the website's own calls", () => {
     }
     const claims = { jti: "a-call-once-1" };
     const said = await call("GET", `chats/${id}`, undefined, claims);
-    assert.deepEqual([said.status, said.body.cost.usd, said.body.cost.requests, said.body.cost.by], [200, 0, 0, []]);
+    assert.deepEqual([said.status, said.body.turn, said.body.cost.usd, said.body.cost.requests, said.body.cost.by], [200, 0, 0, 0, []]);
     assert.equal((await call("GET", `chats/${id}`, undefined, claims)).status, 401);
     const none = await fetch(`${h.door}/embed/v1/chats/${id}`);
     assert.equal(none.status, 401);

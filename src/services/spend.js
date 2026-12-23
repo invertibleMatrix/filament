@@ -26,8 +26,8 @@ export function usageOf(chain, teams = null) {
     listUsd: num(s.listUsd),
     listUnpriced: num(s.listUnpricedRequests),
     byModel: s.byModel || {},
-    // of those, each agent's: the chat's own under "", a sub-agent's under its card's tag; from the ledger's first write since
-    byAgent: s.byAgent || {},
+    // the same by who spent it, on which provider (a sub-agent's card's tag, null for the chat's own agent); from the ledger's first write since
+    by: s.by || [],
     ...(s.parts ? { parts: s.parts, splitCalls: num(s.splitCalls) } : {}),
     requests: num(s.requests),
     input: num(s.inputTokens),

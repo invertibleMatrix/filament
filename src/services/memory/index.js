@@ -3021,26 +3021,25 @@ export class MemoryService {
         (prior.ttlMs === 1_800_000 || prior.ttlMs === 43_200_000) && (at || this.now()) < prior.at + prior.ttlMs)
       ttlMs = prior.ttlMs;
     const name = String(model || "") || "(unnamed)";
-    const withCall = (/** @type {Record<string, any>} */ was = {}) => {
-      const m = was[name] || {};
-      return {
-        ...was,
-        [name]: {
-          usd: round6((Number(m.usd) || 0) + (Number(usd) || 0)),
-          listUsd: round6((Number(m.listUsd) || 0) + (Number(listUsd) || 0)),
-          requests: (Number(m.requests) || 0) + 1,
-          inputTokens: (Number(m.inputTokens) || 0) + (Number(inputTokens) || 0),
-          outputTokens: (Number(m.outputTokens) || 0) + (Number(outputTokens) || 0),
-          cacheReadTokens: (Number(m.cacheReadTokens) || 0) + (Number(cacheReadTokens) || 0),
-          cacheWriteTokens: (Number(m.cacheWriteTokens) || 0) + (Number(cacheWriteTokens) || 0),
-          unpricedRequests: (Number(m.unpricedRequests) || 0) + (Number(unpriced) || 0),
-          listUnpricedRequests: (Number(m.listUnpricedRequests) || 0) + (Number(listUnpriced) || 0),
-        },
-      };
-    };
-    const byModel = withCall(cur.byModel);
-    // Each agent's own part, its models in it: the chat's agent under "", a sub-agent under its card's tag.
-    const byAgent = { ...cur.byAgent, [agent || ""]: withCall(cur.byAgent?.[agent || ""]) };
+    const withCall = (/** @type {any} */ m = {}) => ({
+      usd: round6((Number(m.usd) || 0) + (Number(usd) || 0)),
+      listUsd: round6((Number(m.listUsd) || 0) + (Number(listUsd) || 0)),
+      requests: (Number(m.requests) || 0) + 1,
+      inputTokens: (Number(m.inputTokens) || 0) + (Number(inputTokens) || 0),
+      outputTokens: (Number(m.outputTokens) || 0) + (Number(outputTokens) || 0),
+      cacheReadTokens: (Number(m.cacheReadTokens) || 0) + (Number(cacheReadTokens) || 0),
+      cacheWriteTokens: (Number(m.cacheWriteTokens) || 0) + (Number(cacheWriteTokens) || 0),
+      unpricedRequests: (Number(m.unpricedRequests) || 0) + (Number(unpriced) || 0),
+      listUnpricedRequests: (Number(m.listUnpricedRequests) || 0) + (Number(listUnpriced) || 0),
+    });
+    const byModel = { ...(cur.byModel || {}) };
+    byModel[name] = withCall(byModel[name]);
+    // The same told apart by who spent it, on which provider: a sub-agent by its card's tag, the chat's own agent by none.
+    const who = { agent: agent || null, provider: String(upstream || ""), model: name };
+    /** @type {any[]} */
+    const by = [...(cur.by || [])];
+    const row = by.findIndex((r) => r.agent === who.agent && r.provider === who.provider && r.model === who.model);
+    by.splice(row < 0 ? by.length : row, 1, { ...who, ...withCall(by[row]) });
     const agents = cur.agents || { usd: 0, listUsd: 0, requests: 0, before: round6(Number(cur.usd) || 0) };
     const spend = {
       ...(missing ? { missing } : {}),
@@ -3053,7 +3052,7 @@ export class MemoryService {
       listUsd: round6((Number(cur.listUsd) || 0) + (Number(listUsd) || 0)),
       listUnpricedRequests: (Number(cur.listUnpricedRequests) || 0) + (Number(listUnpriced) || 0),
       byModel,
-      byAgent,
+      by,
       inputTokens: (Number(cur.inputTokens) || 0) + (Number(inputTokens) || 0),
       outputTokens: (Number(cur.outputTokens) || 0) + (Number(outputTokens) || 0),
       cacheReadTokens: (Number(cur.cacheReadTokens) || 0) + (Number(cacheReadTokens) || 0),

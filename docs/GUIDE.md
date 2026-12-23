@@ -8394,7 +8394,7 @@ an agent whose card goes without the shell and without files, or a machine of th
 | Call | What it does |
 |---|---|
 | `POST /embed/v1/chats` | `{ visitor, folder, title?, key? }` makes a chat for a visitor. The same `key` again answers the same chat. |
-| `GET /embed/v1/chats/<id>` | Whose it is, its title, whether it is busy or waits for an answer, and its `cost` so far, as the feed says it. |
+| `GET /embed/v1/chats/<id>` | Whose it is, its title, whether it is busy or waits for an answer, the number of its newest `turn`, and its `cost` so far, as the feed says it. |
 | `GET /embed/v1/chats/<id>/turns` | The whole chat, readable: each turn's message, then the agent's words and steps. A turn that failed stays `open`, for the next message to go on from, and says why in `failed`. |
 | `GET /embed/v1/pictures/<ref>` | A picture the feed or a chat's turns name. |
 | `POST /embed/v1/chats/<id>/messages` | `{ id, text }` (or `content` blocks) sends a message as the visitor's; into the running turn where one runs, else as the next turn, as it is where that turn ends without reading it. The same `id` again, among the chat's last 200, is taken once. A 409 took nothing: send it again. |
@@ -8423,8 +8423,9 @@ at most: take bodies up to 2 MB. A feed moved to another website starts there: w
   kind, title, subject, ok, ms }`; `agent` `{ id, name, about, state, ms?, usd?, report? }`; `question` `{ id, text, options?, state }`, one
   never `closed` answered by the person's next message; `made`, a drawing or an artifact.
 - `cost` `{ usd, listUsd, requests, unpriced, agents, models, by }` is the chat's total so far, never a difference: the newest stands.
-  `unpriced` requests ran on a model with no price and are in neither sum. `by` has a row for each agent on each model it used,
-  `{ agent, model, usd, listUsd, requests, unpriced, input, output, cacheRead, cacheWrite }`: its card's tag, `null` for the chat's own.
+  `unpriced` requests ran on a model with no price and are in neither sum. `by` has a row for each agent on each provider and model it used,
+  `{ agent, provider, model, usd, listUsd, requests, unpriced, input, output, cacheRead, cacheWrite }`: its card's tag, `null` for the
+  chat's own, and the provider's id in Settings.
 - Of a step you get what its row in the chat names (`subject`: a file, an address, the start of a command), never the rest of its
   input nor its result. A picture goes by its `ref`: fetch it soon, by the call above.
 - Keys and tokens Filament knows by their form are masked, here and in a chat's turns, and so is what `privacy.redact` names.
