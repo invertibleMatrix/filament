@@ -11,7 +11,7 @@ import { h } from "../lib/dom.js";
 import { fmt } from "../lib/format.js";
 import { FORK_TRANSCRIPT_WORDS } from "../lib/context-words.js";
 import { switchWay } from "../lib/card-picks.js";
-import { api, apiShared, postTurn, newSendId, noteSendId, followRun, setRemotePage, setViewOnlyApi, VIEW_ONLY_REFUSED, whenReadOnly } from "./lib/api.js";
+import { api, apiShared, postTurn, newSendId, noteSendId, followRun, setRemotePage, setViewOnlyApi, VIEW_ONLY_REFUSED, whenReadOnly, whenVisitOver } from "./lib/api.js";
 import { viewOnlyNow } from "../lib/api.js";
 import { sourceNames } from "../lib/providers.js";
 import { browseFolder, pathExample } from "./lib/folder-browse.js";
@@ -19,11 +19,13 @@ import { applyWords } from "./lib/stream.js";
 import { TAB_ID, acting, whenShown, writerClaim } from "./lib/tab.js";
 import { createWaitingQueue, waitingStore, waitingOwes, holderFromView, waitingToast, MOVE_WINDOW } from "./waiting.js";
 import { settingsFollower } from "./live-topic.js";
-import { state, chatOf, putChat, parkedNewChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, letGoOwnNewChatModel, startModel, startPickNow, applySessionView, onSessionView, ledgerOnly, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, holdStartDraft, startFolder, startKept, atWork, configMoved } from "./state.js";
+import { state, chatOf, putChat, parkedNewChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, letGoOwnNewChatModel, startModel, startPickNow, applySessionView, onSessionView, ledgerOnly, draftFor, saveDraft, keepStartWords, draftFilesFor, flushDraft, saveDraftFiles, holdStartDraft, startFolder, startKept, atWork, configMoved } from "./state.js";
 import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, setThemePref, hintTheme, themeHinted } from "./theme.js";
 import { DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
 import { chooseView, openingView, settledView } from "./lib/page-view.js";
+import { createSiteTalk } from "./lib/site-talk.js";
+import { GUEST, NOT_A_VISITORS, SITE_TAB, VISIT, withSent } from "./lib/visit.js";
 import { createDeskGuest } from "./lib/desk-guest.js";
 import { createShell } from "./shell.js";
 import { createTimeline, LIVE_LOST_WORDS } from "./conversation/timeline.js";
@@ -79,6 +81,7 @@ import { watchThread } from "./panes/thread-view.js";
 import { OPEN_ON_NEEDS, broughtWords, holdArchived, threadsChip, threadsLine, threadsMark, threadsUnder } from "./lib/threads-pane.js";
 import { canCycleTerminal, cycleTerminal, refreshTerminal, renderTerminal, setTerminalsViewOnly } from "./panes/terminal.js";
 import { refreshBrowser, renderBrowser, setBrowserViewOnly } from "./panes/browser.js";
+import { SITE_PANE, createSitePane } from "./panes/host-pane.js";
 import { renderRun, refreshRun, showRunPart } from "./panes/run-pane.js";
 import { renderNextRequest, refreshNextRequest, draftMoved } from "./panes/next-request.js";
 import { refreshFiles, renderFiles } from "./panes/files.js";
@@ -238,6 +241,8 @@ const toastEl = /** @type {HTMLElement} */ (must("toast"));
 let toastTimer = null;
 /** @param {string} msg @param {string} [kind] */
 function toast(msg, kind = "") {
+  // What a visitor's page has no way to ask was never offered them: nothing is said of it.
+  if (GUEST && String(msg).includes(NOT_A_VISITORS)) return;
   toastEl.textContent = msg;
   toastEl.className = `toast show ${kind}`;
   clearTimeout(toastTimer);
@@ -245,7 +250,7 @@ function toast(msg, kind = "") {
   toastSaid(msg, kind);
 }
 // What the page tells the person in words is kept with the chat it concerns (the filament-agent plan's Phase 4b).
-keepPageSaid({
+if (!GUEST) keepPageSaid({
   chainNow: () => {
     const id = chatOf(state.currentId)?.chainId;
     return id ? String(id) : null;
@@ -272,6 +277,14 @@ const follows = POPPED ? followSwitch() : null;
  */
 const CHAT_ONLY = !POPPED && chatOnlyOf();
 const fullPage = CHAT_ONLY ? fullPageOf() : null;
+/**
+ * The page is a chat alone — a desk's, or a website's visitor's (lib/visit.js) —, whose list and screens are elsewhere:
+ * it starts nothing of the whole page's by itself.
+ */
+const ALONE = CHAT_ONLY || GUEST;
+if (GUEST) document.documentElement.classList.add("visitor");
+/** Whether the page offers the welcome tour and the first-run tips: they are for whose Filament this is, on its whole page. */
+const tours = () => !POPPED && !ALONE && !VISIT && !viewOnlyPage();
 if (CHAT_ONLY) hintTheme(themeHintOf());
 // Inside an IDE, its colours and fonts, followed as its theme changes (lib/host-look.js); and the words its editor
 // sends — Ask Filament on a selection, Fix with Filament on a problem — below what the box holds, nothing sent, in
@@ -317,7 +330,7 @@ const shell = createShell(must("app"), {
   // tablet: the desktop app and a computer's browser lay out as they always have, at every width.
   narrow: HOST.host !== "" || touchPage(),
   ...(fullPage ? { onFullPage: () => fullPage(location.hash || backTo()) } : {}),
-  view: POPPED ? "full" : openingView(),
+  view: POPPED ? "full" : GUEST ? "chat" : openingView(),
   onSidebarReveal: () => shell.setSidebar(true),
   onHeader: {
     onBack: () => narrowNav?.back(),
@@ -347,7 +360,7 @@ const shell = createShell(must("app"), {
     onArchived: () => sidebar.load(),
     onToast: (msg, kind) => toast(msg, kind),
     // The Help menu's Welcome tour: none on the chat alone, as Ctrl+K offers none there.
-    ...(CHAT_ONLY ? {} : { onWelcome: () => openTour() }),
+    ...(ALONE ? {} : { onWelcome: () => openTour() }),
     // The Open in menu's file manager: named by the system Filament runs on, opened by Filament where the folder is.
     platform: () => state.platform,
     onOpenFolder: (path) => revealFile(path, "The folder did not open"),
@@ -396,6 +409,8 @@ function switchView(v) {
     else toast(VIEW_CHAT_ONLY_WORDS);
     return;
   }
+  // The whole of Filament is another visit, which the website's own ticket opens.
+  if (GUEST) return void (v === "full" && wantTicket("full", "full"));
   chooseView(v);
   showView(v);
 }
@@ -404,7 +419,141 @@ function showView(v) {
   if (v === shell.view()) return;
   if (v === "chat") views.show("chat");
   shell.setView(v);
+  siteTalk?.says("view", { view: v });
+  offerSiteTab();
 }
+
+// The talk with the website that frames this page (lib/site-talk.js), once /api/state names it.
+/** @type {ReturnType<typeof createSiteTalk> | null} */
+let siteTalk = null;
+/** The visit as /api/state says it: its website, until when, and whether one may open the whole of Filament.
+ *  @type {{ site: string, until: number, full: boolean } | null} */
+let visit = null;
+/** How long the website has to answer an ask for a ticket before the page says none came. */
+const TICKET_WAIT_MS = 10_000;
+/** A visit is made longer this long before it ends. */
+const VISIT_ENDS_MS = 5 * 60_000;
+const VISIT_OVER_WORDS = "This visit is over: open the chat from its website again";
+const VISIT_OTHER_WORDS = "Someone else came in by this browser: open the chat from its website again";
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let visitTimer;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let ticketTimer;
+/**
+ * Asks the website for a ticket of a view: to open the whole of Filament (`full`), before the visit ends (`ending`), or
+ * once it is over (`over`). @param {"chat" | "full"} view @param {"full" | "ending" | "over"} why
+ */
+function wantTicket(view, why) {
+  clearTimeout(ticketTimer);
+  if (why === "full") ticketTimer = setTimeout(() => toast("The full view did not open: this website gave no ticket for it", "err"), siteTalk?.framed ? TICKET_WAIT_MS : 0);
+  siteTalk?.tell("ticket-wanted", { view, why });
+}
+/**
+ * The visit is over: the box is shut and says so, and the website is asked for another. Where another visitor came in by
+ * this browser (`other`), it is told that alone: a ticket taken here would end theirs. @param {boolean} [other]
+ */
+function visitOver(other = false) {
+  if (visit?.until === 0) return;
+  visit = { site: "", full: false, ...visit, until: 0 };
+  clearTimeout(visitTimer);
+  composer.setOver(other ? VISIT_OTHER_WORDS : VISIT_OVER_WORDS);
+  if (other) siteTalk?.tell("replaced");
+  else wantTicket(GUEST ? "chat" : "full", "over");
+}
+/**
+ * The website's ticket, taken by the door (http/embed-door.js): the same visit goes on and is longer, or another begins
+ * and the page opens as that one says, on the chat it shows. @param {string} ticket
+ */
+async function takeTicket(ticket) {
+  clearTimeout(ticketTimer);
+  flushDraft();
+  try {
+    const r = await fetch("/embed/enter", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ticket, chat: chatOf(state.currentId)?.chainId || "" }) });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(j?.error || `Filament answered ${r.status}`);
+    if (j.goesOn) return void heardDevice(await api("/state"));
+    const to = withSent(j.to, new URLSearchParams(location.search));
+    const same = new URL(to, location.href).search === location.search;
+    location.replace(to);
+    if (same) location.reload();
+  } catch (e) {
+    siteTalk?.tell("ticket-refused", { error: errText(e) });
+    if (visit?.until) toast(`The website's ticket was not taken: ${errText(e)}`, "err");
+  }
+}
+/** The visit's end as the page's own clock has it: the website asked for a ticket ahead of it, the box shut at it. @param {number} until */
+function visitUntil(until) {
+  clearTimeout(visitTimer);
+  const left = until - Date.now();
+  visitTimer = setTimeout(() => {
+    wantTicket(GUEST ? "chat" : "full", "ending");
+    visitTimer = setTimeout(() => visitOver(), Math.min(left, VISIT_ENDS_MS));
+  }, Math.max(0, left - VISIT_ENDS_MS));
+}
+/** What /api/state says of the visit, its talk with the website begun with the first. @param {any} st */
+function heardVisit(st) {
+  const v = VISIT ? st.guest || st.visit : null;
+  if (!v) return;
+  const until = Number(v.until) || 0;
+  if (until !== visit?.until) visitUntil(until);
+  visit = { site: String(v.site || ""), until, full: v.full === true };
+  composer.setOver("");
+  if (GUEST) document.documentElement.classList.toggle("approves", v.approves === true);
+  if (siteTalk) return;
+  siteTalk = createSiteTalk({
+    site: visit.site,
+    hears: {
+      ticket: (m) => void takeTicket(String(m.ticket || "")),
+      view: (m) => { if (!GUEST && (m.view === "chat" || m.view === "full")) switchView(m.view); },
+      open: (m) => void leaving(() => {
+        if (typeof m.chat === "string" && m.chat) location.hash = routeFor("task", { id: m.chat });
+        else if (m.chat === null) { newChat(); leaveScreen(); }
+      }),
+      // Kept by the website over a load where the browser keeps nothing for a framed page (Safari's).
+      draft: (m) => {
+        const chat = chatOf(state.currentId);
+        if (typeof m.text !== "string" || !m.text || !chat || String(m.chat || "") !== String(chat.chainId || "") || composer.draft()) return;
+        saveDraft(chat, m.text);
+        composer.setDraft(m.text);
+      },
+      // Its tab put before the person, or closed: what a person's press of the tab's button does.
+      tab: (m) => {
+        if (!SITE_TAB || shell.view() !== "full") return;
+        if (m.open === false) rail.close(SITE_PANE);
+        else rail.openTab(SITE_PANE);
+      },
+      look: (m) => window.dispatchEvent(new CustomEvent("filamenthost", { detail: { look: m.look } })),
+      focus: () => composer.focus(),
+    },
+  });
+  siteReady();
+}
+/** Tells the website the page stands, once it does and the website is known; then each thing as it moves. */
+function siteReady() {
+  if (!booted || !siteTalk) return;
+  siteTalk.tell("ready", { visit: VISIT, view: shell.view(), chat: chatOf(state.currentId)?.chainId || null });
+  sitePane?.again();
+  sayToSite();
+}
+/** The chat shown, and whether its turn runs or waits for the person, told as either moves. */
+function sayToSite() {
+  const chat = booted && siteTalk ? chatOf(state.currentId) : null;
+  if (!chat || !siteTalk) return;
+  offerSiteTab();
+  const id = chat.chainId || null;
+  const title = chatTitle(chat);
+  siteTalk.says("chat", { chat: id, title: title === "untitled" ? "" : title });
+  siteTalk.says("turn", { chat: id, running: !!chat.live && !chat.live.turn?.paused, asks: !decisions.el.classList.contains("is-empty") });
+}
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let siteDraftTimer;
+/** The box's words, for the website to keep over a load: told once the typing rests. */
+function draftToSite() {
+  if (!siteTalk?.framed) return;
+  clearTimeout(siteDraftTimer);
+  siteDraftTimer = setTimeout(() => siteTalk?.says("draft", { chat: chatOf(state.currentId)?.chainId || null, text: composer.draft() }), 400);
+}
+whenVisitOver((other) => visitOver(other));
 /** Whether a chat may be watched, as its menu's Watch this chat… says it (header.js). @param {any} chat */
 function watchableOf(chat) {
   const p = projectOfChat(chat);
@@ -575,8 +724,18 @@ const planPanes = new WeakMap();
 const popRoute = (c = chatOf(state.currentId)) => (c?.chainId ? routeFor("task", { id: c.chainId }) : routeFor("home"));
 /** The browser's line over the box (painted with paintBrowserLine): made before the panes, which tell it as they move whether the Browser pane is in sight. */
 const browserLine = createBrowserLine({ onOpen: () => rail.openTab("browser") });
+/** The tab the website fills, on its visit to the whole of Filament where it named one. */
+const sitePane = SITE_TAB ? createSitePane({ say: (slot) => siteTalk?.tell("slot", slot) }) : null;
+/** The person closed the website's tab: it stays closed, in every chat, until it is opened again. */
+const SITE_TAB_CLOSED = "harness.siteTab.closed";
+/** The website's tab stands in each chat's panes, where the window has room, unless the person closed it. */
+function offerSiteTab() {
+  if (!sitePane || !booted || shell.view() !== "full" || rail.holds(SITE_PANE) || store.get(SITE_TAB_CLOSED) === "1") return;
+  rail.openTab(SITE_PANE, { asked: false });
+}
 const rail = createPaneHost(shell.paneHost, {
   panes: [
+    ...(sitePane ? [{ id: SITE_PANE, label: SITE_TAB, icon: "appWindow", tone: "var(--color-sys-purple)", render: (/** @type {HTMLElement} */ body) => sitePane.render(body), refresh: () => sitePane.check() }] : []),
     { id: "changes", label: "Changes", icon: "fileDiff", tone: "var(--color-sys-orange)", render: (body, ctx) => renderChanges(body, changesCtx(ctx)), refresh: (body, ctx) => refreshChanges(body, changesCtx(ctx)) },
     // What the agents wrote that git does not show (HarnessV4_Four_Plan E20): Changes keeps to git's files.
     { id: "outputs", label: "Outputs", icon: "package", tone: "var(--color-sys-teal)", render: (body, ctx) => renderOutputs(body, outputsCtx(ctx)), refresh: (body, ctx) => refreshOutputs(body, outputsCtx(ctx)) },
@@ -605,12 +764,13 @@ const rail = createPaneHost(shell.paneHost, {
     { id: "threads", label: "Threads", icon: "messagesSquare", tone: "var(--color-sys-indigo)", byChat: true, render: (body, ctx) => renderThreadsPane(body, threadsCtx(ctx)), refresh: (body, ctx) => refreshThreadsPane(body, threadsCtx(ctx)) },
     // Inside an IDE that shows the project's files and opens them itself (lib/host-profile.js), its own project view is
     // the Files pane, and a file opens in its editor.
-  ].filter((p) => p.id !== "files" || !HOST.has("files")),
+    // A visitor's page opens an agent's thread beside the chat, and no pane of the person's.
+  ].filter((p) => !GUEST && (p.id !== "files" || !HOST.has("files"))),
   openFile: HOST.has("files") ? (f) => openInHost(wholePathOf(f)) : null,
   room: () => shell.room(),
   paint: (look) => shell.paintPanes(look),
   dragging: (on) => shell.dragging(on),
-  onChange: () => { paneButtons?.paint(); browserLine.inSight(rail.front().includes("browser")); narrowNav?.paint(); },
+  onChange: () => { paneButtons?.paint(); browserLine.inSight(rail.front().includes("browser")); narrowNav?.paint(); sitePane?.check(); },
   // An artifact's tab (HarnessV4_Artifacts_Plan AF-D35): its failure's words, and what its page asks on a click
   // (AF-D8), go into the message box of the chat beside it, selected, never sent; Open full is its full view.
   artifact: { onTell: (text) => composer.add(text), onAsk: (text) => composer.add(text), onFull: (name) => { location.hash = routeFor("artifact", { id: name }); } },
@@ -649,7 +809,11 @@ const rail = createPaneHost(shell.paneHost, {
       return { label: task || name, title: task ? `${name}: ${task}` : `${name}'s thread`, icon: rowIcon(r) };
     },
   },
-  onClosed: (id) => { if (id === "outputs") store.set(OUTPUTS_CLOSED, "1"); },
+  onOpened: (id) => { if (id === SITE_PANE) store.set(SITE_TAB_CLOSED, "0"); },
+  onClosed: (id) => {
+    if (id === "outputs") store.set(OUTPUTS_CLOSED, "1");
+    if (id === SITE_PANE) store.set(SITE_TAB_CLOSED, "1");
+  },
   // Pop out (BS4): a tab in a window of its own; in a popped window, its one tab, its Follow the main window — turned
   // on, it asks the main window's chat at once — and a tab its pane opens, handed to the main window.
   only: POPPED || undefined,
@@ -1906,6 +2070,7 @@ function runMoved() {
   composer.setPlanNotice(noticeOf(spendsAgent()));
   widgets.paint();
   paintRunsLine(chatOf(state.currentId));
+  sayToSite();
 }
 /**
  * The pickers' line while the shown chat's turn runs (interaction.js `switchRunsLine`): when a change picked reaches
@@ -2440,7 +2605,7 @@ function openTour() {
   // Each step writes a setting, and a view-only device's page writes none (p4-view-ui); the chat alone runs none, by
   // any door (its chats are the desk's list's to start). One open is the tour: the tips' replay and the tour's own
   // opening may both ask for it as the page starts.
-  if (viewOnlyPage() || CHAT_ONLY || document.querySelector(".wel-sheet")) return;
+  if (viewOnlyPage() || ALONE || document.querySelector(".wel-sheet")) return;
   openWelcome({
     step: stepAt(prefs.get("welcomeStep")),
     // Where a new chat starts now: Your work and Ready say it.
@@ -3268,6 +3433,7 @@ const transcript = createTimeline(shell.convFrame, {
       keptBack = "";
     },
     viewOnly: () => viewOnlyPage(),
+    visitor: GUEST,
     permission: () => composer.permissionMode?.() || "",
     setPermission: (id) => {
       const chat = chatOf(state.currentId);
@@ -3482,10 +3648,12 @@ const setPath = (path, value) => path.split(".").reduceRight((v, k) => ({ [k]: v
 /** The draft moved: its readers hear it — the Next request bar, and an unborn chat's Start board, which weighs the message too (NT-D5). */
 function draftChanged() {
   draftMoved();
+  draftToSite();
   if (!chatOf(state.currentId)?.chainId) transcript.startChanged();
 }
 
-const composer = createComposer(shell.dock, {
+/** What the message box calls of the page's. @type {Parameters<typeof createComposer>[1]} */
+const boxCalls = {
   getChat: () => chatOf(state.currentId),
   // A pane on top keeps no box under it (the owner's word of 10-24): words or the keys going to the box bring Chat; on a
   // narrow page, what lies over the chat goes too (lib/narrow-nav.js `toBox`).
@@ -3626,7 +3794,16 @@ const composer = createComposer(shell.dock, {
       toast(errText(e), "err");
     }
   },
-});
+};
+/**
+ * The box's calls on a website's visitor's page: what is typed goes as a message, and its one command, where the website
+ * may open the whole of Filament, is the one that asks for it.
+ */
+const visitorCalls = () => {
+  const { getChat, toBox, onSend, onStop, onToast, onLive, onDraft, onRunMoved, onTakeOver, onView } = boxCalls;
+  return { getChat, toBox, onSend, onStop, onToast, onLive, onDraft, onRunMoved, onTakeOver, onView, visitor: { commands: () => (visit?.full ? [{ command: "/full", summary: "Open the whole of Filament" }] : []) } };
+};
+const composer = createComposer(shell.dock, GUEST ? visitorCalls() : boxCalls);
 // The chat's status capsule, first in the strip under the box: in the header it was easy to miss (the owner's word of
 // 10-29).
 composer.status.append(statusCapsule.el);
@@ -4346,6 +4523,7 @@ function paintDock() {
   // A coding agent the chat's model: the loop's question waits for Filament's agent, and nothing answers it here.
   const coder = coderNameOf(chat);
   decisions.paint({ chat, rows: chat?.chainId ? subagentStore.rows() : [], coder });
+  sayToSite();
   // The turn's pointer to the dock says what the dock does, as the chat's model changes.
   transcript.paintPointers();
   // A chat another agent started to read only reads whatever its mode: the mode chip says the mode in force.
@@ -4414,7 +4592,8 @@ async function answerWorker(id, a) {
   const chainId = subagentStore.chainId();
   if (!chainId) return false;
   try {
-    await subagentRoutes(chainId).answer(id, answerWords(a), { allow: a.allow, ask: a.ask, choice: a.choice ?? null });
+    if (GUEST) await api(askPath(chainId, id, a.ask), { method: "POST", body: { ...(a.words ? { words: a.words } : {}), allow: !!a.allow } });
+    else await subagentRoutes(chainId).answer(id, answerWords(a), { allow: a.allow, ask: a.ask, choice: a.choice ?? null });
     await subagentStore.refresh();
     return true;
   } catch (e) {
@@ -4430,6 +4609,9 @@ async function alwaysWorker(id, offer, ask) {
   return !!chat && (await confirmOffer(chat, offer)) && (await answerWorker(id, { allow: true, words: "", ask }));
 }
 
+/** Where a website's visitor answers an ask of their chat's: `of`, the run or the sub-agent that asks. @param {string} chainId @param {string} of @param {any} n */
+const askPath = (chainId, of, n) => `/sessions/${encodeURIComponent(chainId)}/asks/${encodeURIComponent(`${of}.${n}`)}/answer`;
+
 /**
  * A coding agent's question answered on its run (HarnessV3-ACP AC2-4): "" once the run took the answer, else why not —
  * an answer that doesn't fit the question, a question no longer waiting, a tab that only follows the session.
@@ -4439,7 +4621,8 @@ async function answerAgent(chat, ask, a) {
   const runId = String(ask.runId || chat?.live?.runId || "");
   if (!runId) return "This turn's run is gone, so its question can't be answered";
   try {
-    await api(`/runs/${encodeURIComponent(runId)}/answer`, { method: "POST", body: { ask: ask.id, ...a } });
+    if (GUEST) await api(askPath(String(chat?.chainId), runId, ask.id), { method: "POST", body: a });
+    else await api(`/runs/${encodeURIComponent(runId)}/answer`, { method: "POST", body: { ask: ask.id, ...a } });
     return "";
   } catch (e) {
     return errText(e);
@@ -4901,7 +5084,7 @@ const commandCenter = createCommandCenter({
     { id: "pane", label: "Show or hide panes", icon: "panelRight", tone: "var(--color-sys-indigo)", shortcut: "pane", run: () => togglePane() },
     ...paneActions(),
     ...chatActions({
-      current: () => POPPED || CHAT_ONLY || viewOnlyPage() || deskGuest?.showing() || onScreen(location.hash) ? null : chatOf(state.currentId),
+      current: () => POPPED || ALONE || viewOnlyPage() || deskGuest?.showing() || onScreen(location.hash) ? null : chatOf(state.currentId),
       pin: headerModule.togglePinned, canCycle: canCycleTerminal, cycle: cycleTerminal,
       recipes: () => {
         if (!savedFlows.rows()) void savedFlows.load();
@@ -4937,6 +5120,8 @@ const commandCenter = createCommandCenter({
   onInsert: (text) => composer.fill(composer.draft() + text),
 });
 
+/** The shortcuts a website's visitor's page has: those of its chat alone. */
+const GUEST_KEYS = new Set(["find", "view-chat", "focus-next", "focus-prev", "close-context"]);
 /** The shortcuts that open a dialog of their own: the command center, the fork's, the folder's. */
 const OPENS_DIALOG = new Set(["command-center", "command-center-alt", "fork", "open-workspace"]);
 
@@ -4989,7 +5174,7 @@ function onShortcutKey(e, asked = "") {
         return;
       }
       if (rail.closeFocused()) return;
-      if (viewOnlyPage() || CHAT_ONLY) return;
+      if (viewOnlyPage() || ALONE) return;
       pushNextAddress = true;
       newChat();
     },
@@ -5000,7 +5185,7 @@ function onShortcutKey(e, asked = "") {
       if (c && last) forkModal(c, last);
     },
   }[id];
-  if (!run) return;
+  if (!run || (GUEST && !GUEST_KEYS.has(id))) return;
   e?.preventDefault();
   // The chat alone another machine's desk shows hands it the keys of the list beside it — none while a dialog of its own
   // is open, which holds the keys here as it would on the whole page: the desk opens nothing over it.
@@ -5384,12 +5569,12 @@ const sidebar = createSidebar(shell.sidebarHost, {
   viewOnly: () => viewOnlyPage(),
   // The welcome tour's card at the bar's foot (the owner's of 12-05): asked until Don't show again, on a page the tour
   // opens on (`openTour`'s own).
-  tour: { shows: () => !POPPED && !CHAT_ONLY && !viewOnlyPage() && tourCardShows(state.config), open: () => openTour(), letGo: () => tourCardOff() },
+  tour: { shows: () => tours() && tourCardShows(state.config), open: () => openTour(), letGo: () => tourCardOff() },
   // What each update's move moved, said once (lib/moved-notice.js `MOVED_NOTICES`), on a page whose Don't show again
   // writes: a view-only device's page shows none, as it shows no tour card.
   moved: MOVED_NOTICES.map((kind) => ({
     kind,
-    lines: () => (POPPED || CHAT_ONLY || viewOnlyPage() ? [] : movedLines(state.config, kind.key)),
+    lines: () => (tours() ? movedLines(state.config, kind.key) : []),
     open: () => { location.hash = kind.route; },
     letGo: () => movedCardOff(kind.key),
   })),
@@ -5435,7 +5620,7 @@ if (HOST.has("files")) {
 }
 // This computer's page in the desktop app: another machine's chat shows in place over the column beside the bar (the
 // remote desk of 11-22); the bar marks its row, and a key of the bar's pressed in it is run here.
-if (!CHAT_ONLY && !POPPED) {
+if (!ALONE && !POPPED) {
   const machines = /** @type {any} */ (globalThis).filamentMachines;
   deskGuest = createDeskGuest({
     bridge: machines,
@@ -6902,7 +7087,7 @@ function afterFeedGap() {
   }
   if (drawing?.chainId && !drawing.live) followElsewhere(drawing);
   // Filament may have started again: the tips' file is read anew, and replays where it says so.
-  if (!POPPED && !CHAT_ONLY && !viewOnlyPage()) void coach.reload().then(coachRead);
+  if (tours()) void coach.reload().then(coachRead);
 }
 onBus((msg) => {
   if (msg?.type === "hello") {
@@ -7817,7 +8002,7 @@ async function makeSession(chat, model, permissions, effort, title) {
   const body = sessionStartBody(startChoiceOf(chat), chat.cwd, model, title, permissions, effort, composer.heldSettings());
   // Take the settings and hold the draft before waiting for Everything. The draft keeps its original key until
   // the session exists, even if another chat opens or the first send fails.
-  if (!chat.cwd) {
+  if (!chat.cwd && !GUEST) {
     const home = await api("/memory/projects/everything", { method: "POST", body: {} });
     if (!home?.cwd) throw new Error("No folder was returned for No Project");
     body.cwd = home.cwd;
@@ -8608,7 +8793,8 @@ async function readySession(chat, { title = "", opens = false, why = noRefusal()
   // The model before the folder (HarnessV3-Launch LD-D4): a send no model can take is said at once, not after the
   // folder's modal. The folder never changes the model: a new task the header's folder starts keeps the same one.
   const model = composer.modelName() || chat.model || lastModel();
-  if (!model) {
+  // A visitor's chat runs as its website's pack says, which its page is not told.
+  if (!model && !GUEST) {
     // With no model at all, the picker opens on its Connect a model (LD-D4).
     composer.openModel?.();
     return no(state.models.length ? "Choose a model first" : "No model can answer yet: connect one in the console, from the model picker");
@@ -8664,7 +8850,7 @@ async function readySession(chat, { title = "", opens = false, why = noRefusal()
   }
   // A session that names no model (a chat an import brought: the other agent's model is no route of Filament's): its
   // first message here takes the composer's, written as the session's setting like a choice of the picker.
-  if (!chat.model && !(await writeSessionSettings(chat, { patch: { model: { name: model } } }))) return null;
+  if (!GUEST && !chat.model && !(await writeSessionSettings(chat, { patch: { model: { name: model } } }))) return null;
   // The document is the one truth (D6): the controls wrote the model, the effort and the mode at once, so the
   // send carries no settings of its own. A session this send created keeps the model the server gave it (`row.model`:
   // a held orchestrator's backing model, health-checked, where the create named none).
@@ -8683,8 +8869,8 @@ async function readySession(chat, { title = "", opens = false, why = noRefusal()
 function readyAway(chat, why) {
   const refuse = refuserOf(why);
   if (!chat.chainId) return (refuse("this chat has no session yet", false), null);
-  if (!chat.model) return (refuse("this chat has no model. Open the chat and choose one in its message box", false), null);
-  if (!chat.cwd) return (refuse("this chat has no project folder", false), null);
+  if (!chat.model && !GUEST) return (refuse("this chat has no model. Open the chat and choose one in its message box", false), null);
+  if (!chat.cwd && !GUEST) return (refuse("this chat has no project folder", false), null);
   chat.following = true;
   return { chat, model: chat.model };
 }
@@ -8726,11 +8912,13 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   // second's look never brings it back to send twice (`keepQueues`).
   if (queued) keepQueues();
   const typed = text;
+  // A visitor's words go as they are typed: none of them is a command, nor names an agent.
+  const plain = GUEST;
   // `/flow <words>` (HarnessV4_OneAgent_Plan OA3, OA-D6, L22): the words go to the main agent as its message, with
   // Filament's line asking it to design a flow from them. The word alone says what to type after it; a turn waiting for
   // your answer is answered first; while a turn runs it waits in the queue, whole, and
   // goes as a message of its own at the turn's end — never a note into the turn.
-  const flowAsk = flowWordsOf(text);
+  const flowAsk = plain ? null : flowWordsOf(text);
   if (flowAsk != null) {
     // A chat not shown is judged as itself, and its refusal is said in its queue.
     if (!flowAsk) return refuse(FLOW_USAGE, !away, false);
@@ -8746,7 +8934,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   // plan the work whole before any of it starts — the checklist for a short job, the task graph for complex work —; the
   // card after its reply opens the Plan. A turn waiting for your answer is answered first; while a turn runs it waits in
   // the queue, whole, and goes as a message of its own at the turn's end.
-  const planAsk = flowAsk == null ? planWordsOf(text) : null;
+  const planAsk = flowAsk == null && !plain ? planWordsOf(text) : null;
   if (planAsk != null) {
     const at = away || chatOf(state.currentId);
     if (at?.live?.turn?.paused) return refuse("Your agent's turn waits for your answer: answer it first, then type /plan", !away);
@@ -8757,7 +8945,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   }
   // `/goal …` while a turn runs (core/goal-drive.js): `/goal hold` holds the goal at once — never a note into the round
   // it would stop —, and any other waits in the queue for the turn's end, as a command of its own.
-  const goalAsk = flowAsk == null && planAsk == null ? /^\/goal(?:\s+([\s\S]*))?$/i.exec(String(text || "").trim()) : null;
+  const goalAsk = flowAsk == null && planAsk == null && !plain ? /^\/goal(?:\s+([\s\S]*))?$/i.exec(String(text || "").trim()) : null;
   if (goalAsk) {
     const at = away || chatOf(state.currentId);
     const hold = /^(?:hold(?:\s+@([a-f0-9]{24}))?|pause)$/i.exec(String(goalAsk[1] || "").trim());
@@ -8773,7 +8961,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   // `/steer-fork <message>` (the owner's of 11-05): the message goes into the running turn as the ⌄ menu's Weigh aside
   // first sends it — a fork of the turn weighs it before the agent reads it. One a queue sends went in it as its turn
   // ran (Send when it's done, a turn followed with no run yet): that turn has ended, and its words go as the next message.
-  const forkAsk = flowAsk == null && planAsk == null && !goalAsk ? steerForkOf(text) : null;
+  const forkAsk = flowAsk == null && planAsk == null && !goalAsk && !plain ? steerForkOf(text) : null;
   if (forkAsk != null) {
     if (!forkAsk) return refuse(STEER_FORK_USAGE, !away, false);
     text = forkAsk;
@@ -8787,7 +8975,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   // A send goes where the field it was typed under says.
   if (!chat) chat = newChat({ cwd: folderIn.value.trim() });
   // A /flow's names are the flow's: none is for the agent to use now.
-  const useCards = flowAsk ? [] : usesIn(text, agentCards.all());
+  const useCards = flowAsk || plain ? [] : usesIn(text, agentCards.all());
   const useTags = useCards.map((c) => c.tag);
   // Read-only is the chat shown's: a chat not shown that another tab writes refuses its send at the server, in words.
   if (!away && followsStill()) return refuse(readOnlyWords());
@@ -10583,9 +10771,9 @@ function applyRoute(route) {
   }
   // The chat alone shows no screen either: this machine's whole page opens at it where the desk can open one, else it
   // says where one is, and the chat stays as it was. The Context page is the chat's own Overview there, as ever.
-  if (CHAT_ONLY && isScreen(route.kind)) {
+  if (ALONE && isScreen(route.kind)) {
     if (fullPage) fullPage(routeFor(route));
-    else toast(VIEW_CHAT_ONLY_WORDS);
+    else if (!GUEST) toast(VIEW_CHAT_ONLY_WORDS);
     location.replace(backTo());
     return;
   }
@@ -10807,12 +10995,13 @@ chatLinks(document, { reviewMove: sidebar.reviewMove });
  * heard and wherever it changes. @param {any} st
  */
 function heardDevice(st) {
-  setRemotePage(st.viewer === "remote");
+  setRemotePage(st.viewer === "remote" || st.viewer === "guest");
   const was = viewOnlyPage();
   device = st.device || null;
   viewerHost = device?.scope === "view" || device?.scope === "full" ? st.machine?.name || "this machine" : "";
   if (!deviceHeard || viewOnlyPage() !== was) paintViewOnly();
   deviceHeard = true;
+  heardVisit(st);
 }
 /** /api/state has said what this page is. */
 let deviceHeard = false;
@@ -10897,7 +11086,7 @@ async function boot() {
     pickStart();
     letGoOwnNewChatModel();
     packMoved();
-    if (!POPPED && !CHAT_ONLY) showView(settledView(state.config?.ui?.view));
+    if (!POPPED && !ALONE) showView(settledView(state.config?.ui?.view));
     return st;
   };
   /**
@@ -10989,7 +11178,7 @@ async function boot() {
   // General's Auto-archive old chats sweeps from here, at the start and once an hour, Settings open or not (the owner's
   // settings cleanup of 11-09) — not in a pane's own window, nor on a view-only device's page, which may archive nothing,
   // nor on the chat alone another machine's desk shows (this machine's own pages sweep).
-  if (!POPPED && !CHAT_ONLY && !viewOnlyPage()) startHourlySweep({ onToast: toast });
+  if (!POPPED && !ALONE && !viewOnlyPage()) startHourlySweep({ onToast: toast });
   // A chat exists before any route runs, so a settings overlay always has a conversation underneath it. The route is
   // read first: newChat rewrites the address, and a bookmarked task would be lost if it were read after.
   const initial = parseRoute(location.hash);
@@ -11002,13 +11191,14 @@ async function boot() {
   let tourAsked = Promise.resolve();
   applyRoute(initial);
   booted = true;
+  siteReady();
   // Compact, a page opened at a chat's address — reloaded on it, or sent to it — shows that chat, not the chats.
   if (initial.kind === "task") narrowNav?.toChat();
   // The welcome tour opens by itself while nothing can answer — no coding agent connected, no model listed (the owner's
   // of 11-08) — and once on a data folder with no chat yet, archived ones counted, where the chats were read (the
   // owner's FTUE of 11-05): `tourOpensItself`. A pane's own window and a view-only device's page never open it — nor a
   // page whose state never read, which can't tell it is one; nor the chat alone another machine's desk shows.
-  if (!POPPED && !CHAT_ONLY && !viewOnlyPage() && state.config) {
+  if (tours() && state.config) {
     const toured = state.config?.ui?.welcome?.seen !== false;
     const listed = !toured && state.sessionsLoadedAt && !(state.sessions || []).length;
     tourAsked = Promise.all([
@@ -11026,7 +11216,7 @@ async function boot() {
   // The first-run tips: on a full page that may write, never a pane's own window — read once the tour has opened or
   // not, so no tip flashes by before it. A tip waits while the tour, or any sheet, covers its control: the Start
   // board's show as the tour hands over to it.
-  if (!POPPED && !CHAT_ONLY && !viewOnlyPage()) void tourAsked.catch(() => {}).then(() => coach.start()).then(coachRead);
+  if (tours()) void tourAsked.catch(() => {}).then(() => coach.start()).then(coachRead);
   // The resync also corrects the open chat's view where the feed dropped a holder change (`resyncHolder`).
   const resyncHolders = () =>
     sidebar.loadHolders().then((r) => {

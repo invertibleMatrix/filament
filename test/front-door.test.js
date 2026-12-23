@@ -1079,7 +1079,8 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
     // The check is shell glue (it needs a browser: L2's probe drives it), so it is pinned whole, just before the folder's.
     const check = [
       "  const model = composer.modelName() || chat.model || lastModel();",
-      "  if (!model) {",
+      "  // A visitor's chat runs as its website's pack says, which its page is not told.",
+      "  if (!model && !GUEST) {",
       "    // With no model at all, the picker opens on its Connect a model (LD-D4).",
       "    composer.openModel?.();",
       '    return no(state.models.length ? "Choose a model first" : "No model can answer yet: connect one in the console, from the model picker");',

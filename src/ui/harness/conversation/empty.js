@@ -148,7 +148,7 @@ export function knownFolders() {
  *   agents?: () => { cards: readonly import("../lib/agent-cards.js").AgentCard[], asks: readonly string[],
  *     find?: (tag: string) => import("../lib/agent-cards.js").AgentCard | null },
  *   manageAgents?: () => void, manageMcp?: () => void, manageSkills?: () => void,
- *   kept?: () => boolean, clearKept?: () => void, viewOnly?: () => boolean }} StartHooks
+ *   kept?: () => boolean, clearKept?: () => void, viewOnly?: () => boolean, visitor?: boolean }} StartHooks
  *   `kept`: the box holds words typed in this folder before and not sent, as they were put back; `clearKept`: the box
  *   emptied, and what was kept with it; `viewOnly`: the page is a view-only device's (the owner's remote Filament of
  *   11-06, p4-view-ui), which starts no chat — the chooser and the Start give way to words that say so, and nothing is
@@ -219,8 +219,10 @@ export function createEmptyState(cb) {
   const keptLine = h("p", { class: "chooser-kept", hidden: "" },
     h("span", {}, "Kept from before: what you typed here and didn't send. "),
     h("button", { class: "ghost sm chooser-kept-clear", type: "button", onclick: () => { cb.start?.clearKept?.(); paintKept(); } }, "Clear"));
-  /** The page is a view-only device's: it starts no chat. */
-  const viewOnly = () => cb.start?.viewOnly?.() === true;
+  /** The page is a website's visitor's: a chat of theirs starts where their website says, with nothing to choose. */
+  const visitor = cb.start?.visitor === true;
+  /** Nothing of the chat is chosen here: a view-only device's page, which starts none, or a visitor's. */
+  const viewOnly = () => visitor || cb.start?.viewOnly?.() === true;
   const paintKept = () => void (keptLine.hidden = viewOnly() || !cb.start?.kept?.());
   const viewLine = h("p", { class: "chooser-view-only hidden", role: "status" }, VIEW_ONLY_START_WORDS);
   /** The folders being asked where they stand, for the chip: each asked once at a time. */
@@ -254,7 +256,7 @@ export function createEmptyState(cb) {
     // A view-only device's page starts no chat: the chooser goes, and the words say why.
     const ro = viewOnly();
     chooser.classList.toggle("hidden", ro);
-    viewLine.classList.toggle("hidden", !ro);
+    viewLine.classList.toggle("hidden", !ro || visitor);
     if (ro) {
       spaceLine.hidden = true;
       paintKept();

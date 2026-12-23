@@ -7,6 +7,8 @@
 // ends; the server keys every frame by the follow it belongs to. A chat's browser, live, rides it too (`cast`): for a
 // Browser pane with no app of its own, the page's frames, and the person's clicks and keys back.
 
+import { VISIT_QUERY } from "./visit.js";
+
 /**
  * One follow's ears: what the socket hands it, until one of the last three.
  * @typedef {object} RunTap
@@ -33,7 +35,7 @@
 const OPEN = 1; // WebSocket.OPEN
 
 /** The socket's address, on the page's own host. */
-const address = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/runs/socket`;
+const address = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/runs/socket${VISIT_QUERY && `?${VISIT_QUERY}`}`;
 
 /**
  * The page's run socket. `open`: the socket to use (a test's; the page's own by default).

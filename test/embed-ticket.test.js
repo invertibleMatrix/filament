@@ -69,8 +69,12 @@ describe("a ticket", () => {
 describe("what a visit's ticket opens", () => {
   test("its visitor, website, view, chats and folder, the rest left out", () => {
     const got = visitClaims(readTicket(site.visit({ name: "Ana", chats: ["h1", "h2", "h1"], folder: "/work/a", approve: true, more: 1 }), "visit", settings), settings);
-    assert.deepEqual(got, { visitor: "ana", name: "Ana", site: SITE, view: "chat", chats: ["h1", "h2"], folder: "/work/a", approve: true });
-    assert.deepEqual(visitClaims(readTicket(site.visit(), "visit", settings), settings), { visitor: "ana", name: "", site: SITE, view: "chat", chats: null, folder: null, approve: false });
+    assert.deepEqual(got, { visitor: "ana", name: "Ana", site: SITE, view: "chat", opens: "chat", chats: ["h1", "h2"], folder: "/work/a", approve: true });
+    assert.deepEqual(visitClaims(readTicket(site.visit(), "visit", settings), settings), { visitor: "ana", name: "", site: SITE, view: "chat", opens: "chat", chats: null, folder: null, approve: false });
+    const all = { ...settings, full: true };
+    const opens = (/** @type {any} */ claims) => visitClaims(readTicket(site.visit({ view: "full", ...claims }), "visit", all), all).opens;
+    assert.deepEqual([opens({}), opens({ opens: "chat" })], ["full", "chat"], "a visit to the whole may open on its chat");
+    assert.throws(() => opens({ opens: "panes" }), /opens/);
   });
   for (const [what, claims, words, status] of /** @type {[string, any, RegExp, number][]} */ ([
     ["no visitor", { sub: "" }, /no visitor/, 400],
@@ -147,15 +151,14 @@ describe("the visits", () => {
     assert.equal(visits.begin(claims(), first.secret).visit.chats, null, "one that names none opens all of theirs");
   });
 
-  test("another visitor's ticket, or one in another view, takes the visit's place in that browser", () => {
+  test("another view of the same visitor's stands beside the first; another visitor's ticket ends both", () => {
     const visits = createVisits();
     const ana = visits.begin(claims({ chats: ["h1"] }));
     visits.started(ana.visit.id, "h9");
-    const full = visits.begin(claims({ view: "full", chats: ["h2"] }), ana.secret);
-    assert.equal(visits.of(ana.secret), null);
-    assert.deepEqual([full.visit.chats, full.visit.started], [["h2", "h1"], ["h9"]], "the same visitor's chats stay theirs");
-    const bob = visits.begin(claims({ visitor: "bob", chats: ["h3"] }), full.secret);
-    assert.equal(visits.of(full.secret), null);
+    const full = visits.begin(claims({ view: "full" }), null, ana.secret);
+    assert.deepEqual([full.goesOn, full.alone, visits.of(ana.secret)?.started], [false, false, ["h9"]]);
+    const bob = visits.begin(claims({ visitor: "bob", chats: ["h3"] }), ana.secret, full.secret);
+    assert.deepEqual([bob.alone, visits.of(ana.secret), visits.of(full.secret)], [true, null, null]);
     assert.deepEqual([bob.visit.chats, bob.visit.started], [["h3"], []], "nothing of Ana's comes with it");
   });
 

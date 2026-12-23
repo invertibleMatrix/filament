@@ -61,6 +61,8 @@ const VIEW_ONLY_PLACEHOLDER = "View-only — this device reads the chat and send
 /** The box's words in a chat kept to read: a team's own chat, gone with Teams. */
 const KEPT_PLACEHOLDER = "This chat is kept to read: write in the chat it worked for";
 
+/** The box's words on a website's visitor's page (lib/visit.js), which knows neither Filament nor its commands. */
+const VISITOR_HINTS = Object.freeze({ first: "Write a message", next: "Ask for changes", live: "Write to it while it works: it reads this at its next step", after: "Write the next message: it goes when this one is done" });
 /** A tuning that asks for nothing: Auto, the standard speed and window, no thinking. */
 const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "off", window: 0 });
 
@@ -78,7 +80,8 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
  *   onCompactionCard?: (card: { message: string, files: any[] }) => (boolean | void | Promise<boolean | void>),
  *   onCraft?: (craft: { words: string }) => (boolean | void | Promise<boolean | void>),
  *   foldQuestion?: () => boolean, onRewind?: () => void, onWelcome?: () => void,
- *   onView?: (v: import("../lib/page-view.js").View) => void, toBox?: () => void }} cb
+ *   onView?: (v: import("../lib/page-view.js").View) => void, toBox?: () => void,
+ *   visitor?: { commands: () => { command: string, summary: string }[] } }} cb
  *   A draft that starts with saved agents' tags is theirs (HarnessV4_Tasks E15 step 2): `agentCards` are your agents,
  *   `askFacts` what the line over the box says of the session, `onAsk` the send — false puts the draft back, a text
  *   is what is left to ask — `isFile` whether a first `@word` that names no agent names a file of the project, and
@@ -91,6 +94,7 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
  *   message (the owner's words of 10-18) — false puts the draft back. `toBox`: the box is about to take words or the
  *   keys — focused, filled, added to, a message taken back into it, turned to an answer — so the app brings it on
  *   screen where something hides it (a pane on top, the owner's word of 10-24; a narrow page's pane or chats list).
+ *   `visitor`: the page is a website's visitor's, with the only commands they have.
  *   `onRunMoved`: the shown chat's running turn
  *   started, ended or became known: what reads the turn's model and its agent follows it (the owner's of 12-05).
  */
@@ -136,8 +140,15 @@ export function createComposer(host, cb) {
   let thereOn = null;
   /** The chat is kept to read (a team's own chat: Teams became orchestrators): no turn of it runs. */
   let kept = false;
-  /** Whether the box takes no words and sends nothing: a view-only device's page, a stand-in's chat, or one kept to read. */
-  const shut = () => viewOnly || thereOn !== null || kept;
+  /** Why the box is shut for good, on a page whose website's visit is over; "" while it is not. */
+  let visitOver = "";
+  /**
+   * Whether the box takes no words and sends nothing: a view-only device's page, a stand-in's chat, one kept to read, or
+   * a visit that is over.
+   */
+  const shut = () => viewOnly || thereOn !== null || kept || !!visitOver;
+  /** The page is a website's visitor's: the box and its files alone, the model and the rest its website's to choose. */
+  const visitor = cb.visitor || null;
   /** The chat is a thread (core/threads.js): its box says the person's words come before its lead's brief. */
   let thread = false;
   /** The box's own send waits for the turn's end (`waitsForEnd`). */
@@ -517,7 +528,11 @@ export function createComposer(host, cb) {
 
   /** The placeholder follows the model, the live state, who answers and what waits for an answer. */
   const paintPlaceholder = () => {
-    ta.placeholder = viewOnly
+    ta.placeholder = visitOver
+      ? visitOver
+      : visitor
+      ? (live ? (steerable || !runKnown) && !waitsForEnd() && !unfollowed ? VISITOR_HINTS.live : VISITOR_HINTS.after : cb.getChat()?.turns?.length ? VISITOR_HINTS.next : VISITOR_HINTS.first)
+      : viewOnly
       ? VIEW_ONLY_PLACEHOLDER
       : thereOn !== null
         ? `This thread runs on ${thereOn}: write in it there`
@@ -540,7 +555,7 @@ export function createComposer(host, cb) {
   };
 
   // The box itself: read and written as a textarea is, a chat tagged in it drawn as the chat's link (rich-box.js).
-  const ta = createRichBox({ placeholder: "Ask Filament anything, @ to ask an agent or add context, / for commands, $ for skills" });
+  const ta = createRichBox({ placeholder: visitor ? VISITOR_HINTS.first : "Ask Filament anything, @ to ask an agent or add context, / for commands, $ for skills" });
 
   const slash = createSlashPanel({
     onInsert: (text, o) => {
@@ -563,6 +578,7 @@ export function createComposer(host, cb) {
       refresh();
     },
     onToast: cb.onToast,
+    ...(visitor ? { commands: visitor.commands } : {}),
     getChain: () => cb.getChat()?.chainId || "",
     getFolder: () => cb.getChat()?.cwd || "",
     getCards: () => cb.agentCards?.() || [],
@@ -849,7 +865,7 @@ export function createComposer(host, cb) {
       return;
     }
     // `/full` and `/chat`: how much of Filament the window shows (lib/page-view.js); nothing is sent.
-    const view = asWritten || !cb.onView ? null : viewCommandOf(text);
+    const view = asWritten || !cb.onView || (visitor && !visitor.commands().length) ? null : viewCommandOf(text);
     if (view) {
       ta.value = "";
       refresh();
@@ -969,7 +985,9 @@ export function createComposer(host, cb) {
     const at = ta.selectionStart ?? ta.value.length;
     const upTo = ta.value.slice(0, at);
     const token = /(?:^|\s)([/@#$])([^\s]*)$/.exec(upTo);
-    if (token) slash.open(token[1], token[2], atPlace(token[1], upTo.slice(0, token.index)));
+    // A visitor's `/`, at the message's start alone, lists the few commands that are theirs; `@`, `#` and `$` are words.
+    const theirs = !visitor || (token?.[1] === "/" && token.index === 0 && visitor.commands().length > 0);
+    if (token && theirs) slash.open(token[1], token[2], atPlace(token[1], upTo.slice(0, token.index)));
     else slash.close();
   });
   // Paste a screenshot straight from the clipboard: the image becomes an attachment, any text in the same paste
@@ -1006,7 +1024,7 @@ export function createComposer(host, cb) {
       const keys = composerKeys();
       const combo = e.ctrlKey || e.metaKey ? "Ctrl+Enter" : "Enter";
       const how = combo === keys["composer-send"] ? "normal" : combo === keys["composer-veto"] ? "veto" : null;
-      if (how) { e.preventDefault(); send(how, false, true, "key"); }
+      if (how) { e.preventDefault(); send(visitor ? "normal" : how, false, true, "key"); }
     }
     // Esc never stops a live run — the Stop button is the only stop. Esc twice in an empty box: the list of your
     // messages to rewind to, as in Claude Code (the Designer's §1). A view-only device's page rewinds nothing.
@@ -1242,7 +1260,7 @@ export function createComposer(host, cb) {
     // The veto key vetoes the loop's turn, its run known or not yet — what it sends is held for the run (the hunt of
     // 11-09) —, and an agent's whose run says it hears one (k2); another agent's turn takes it as a note, and a turn
     // followed with no run to follow takes nothing.
-    const veto = on && (!agentTurn || agentVetoes) && !unfollowed && keys["composer-veto"] ? ` · ${keys["composer-veto"]} vetoes` : "";
+    const veto = on && !visitor && (!agentTurn || agentVetoes) && !unfollowed && keys["composer-veto"] ? ` · ${keys["composer-veto"]} vetoes` : "";
     const holds = holdsForEnd() && !asking;
     // The row of the ⌄ menu the send key does (the owner's of 11-09), by its name — on the button and in the hint, with
     // the veto key where it vetoes.
@@ -1344,7 +1362,7 @@ export function createComposer(host, cb) {
     readOnlyBar.classList.toggle("hidden", !readOnly || off);
     ta.setAttribute("contenteditable", off ? "false" : "true");
     ta.setAttribute("aria-readonly", off ? "true" : "false");
-    for (const el of [addBtn, mode.el, model.el, effort.el, backChip, paid, sendBtn, modBtn, forceBtn, stopBtn]) el.style.display = off ? "none" : "";
+    for (const el of [addBtn, ...(visitor ? [] : OWNERS), sendBtn, stopBtn]) el.style.display = off ? "none" : "";
     paintPlaceholder();
     paintSendWords();
   };
@@ -1354,6 +1372,16 @@ export function createComposer(host, cb) {
     viewOnly = on;
     viewOnlyBar.classList.toggle("hidden", !on);
     keptBar.classList.toggle("hidden", !kept || on);
+    paintShut();
+  };
+
+  const overBar = h("div", { class: "read-only-bar over-bar hidden", role: "status" }, h("span", { class: "ro-ic", html: ICONS.clock3 }), h("span", { class: "ro-words" }));
+  /** @param {string} words */
+  const setOver = (words) => {
+    if (visitOver === words) return;
+    visitOver = words;
+    /** @type {HTMLElement} */ (overBar.lastElementChild).textContent = words;
+    overBar.classList.toggle("hidden", !words);
     paintShut();
   };
 
@@ -1532,9 +1560,11 @@ export function createComposer(host, cb) {
   shell.addEventListener("drop", (e) => { e.preventDefault(); atts.overlay.classList.add("hidden"); if (!shut() && e.dataTransfer?.files?.length) atts.add(e.dataTransfer.files); });
 
   // `+` Add context (§5.7): the three panels by their trigger, then the file input.
-  const addBtn = h("button", { class: "ghost attach", type: "button", title: "Add context", "aria-label": "Add context", html: ICONS.plus });
+  const addTitle = visitor ? "Attach files" : "Add context";
+  const addBtn = h("button", { class: "ghost attach", type: "button", title: addTitle, "aria-label": addTitle, html: visitor ? ICONS.paperclip : ICONS.plus });
   addBtn.onclick = (e) => {
     e.stopPropagation();
+    if (visitor) return void atts.input.click();
     menu([
       ...(cb.onAsk ? [{ label: "Ask an agent", icon: "atSign", tone: "var(--color-sys-purple)", kbd: "@", desc: "Its tag starts the message: it answers beside the chat, and the main agent hears nothing", onClick: openAsk }] : []),
       ...(cb.onAsk ? [{ type: "separator" }] : []),
@@ -1550,6 +1580,9 @@ export function createComposer(host, cb) {
   // The typing row: Add context and the mode on the left; the window, the model, the effort and the send
   // on the right. Everything about the session rides the strip below the box. Short of room, its pills fold to their
   // glyphs one by one (bar-fit.js).
+  /** What of the row is whose Filament this is alone. */
+  const OWNERS = [mode.el, model.el, effort.el, backChip, paid, modBtn, forceBtn];
+  if (visitor) for (const el of [barSlot, ...OWNERS]) el.style.display = "none";
   const bar = h("div", { class: "composer-bar" },
     addBtn,
     mode.el,
@@ -1566,6 +1599,7 @@ export function createComposer(host, cb) {
   shell.append(
     atts.overlay,
     viewOnlyBar,
+    overBar,
     thereBar,
     keptBar,
     readOnlyBar,
@@ -1586,6 +1620,8 @@ export function createComposer(host, cb) {
     queuePill,
     hintEl,
     metersSlot);
+  // A visitor's page says under the box what it does with their words, and nothing of the session.
+  if (visitor) strip.replaceChildren(h("span", { class: "grow" }), queuePill, hintEl);
   foldToFit(strip, { folds: STRIP_FOLDS });
   // What waits for the developer — the session's pause, a worker's question — stands over the box,
   // in whichever view shows (HarnessV3-Views V3); the app mounts the dock's decisions here.
@@ -1708,6 +1744,8 @@ export function createComposer(host, cb) {
     /** The page is a view-only device's (p4-view-ui): the box says it reads only and sends nothing, and offers nothing
      *  that acts. @param {boolean} on */
     setViewOnly(on) { setViewOnly(!!on); },
+    /** The website's visit this page was opened in is over: its bar says so, and the box takes no words; "" opens it again. @param {string} words */
+    setOver(words) { setOver(words); },
     /**
      * The chat is a thread on another machine's stand-in: its bar says where it runs, with the page's presses for it,
      * and the box takes no words; null for any other chat.

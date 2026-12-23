@@ -612,6 +612,7 @@ export function redactConfig(cfg, { masked = true, unreadable = [] } = {}) {
     }
   }
   if (c.server?.adminToken) c.server.adminToken = "__SECRET__";
+  if (c.server?.embed?.feed?.token) c.server.embed.feed.token = "__SECRET__";
   if (c.agentLoop?.web?.searchApiKey) c.agentLoop.web.searchApiKey = "__SECRET__";
   if (Array.isArray(c.server?.inboundKeys)) {
     if (masked) c.server.inboundKeysMasked = c.server.inboundKeys.map(maskOf);

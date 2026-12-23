@@ -257,7 +257,7 @@ export function createAdminHandler(a) {
       // A website's visitor (embed.js): the rows its table names, of their own chats alone, each answer cut to what is
       // theirs; any other is an address that is not there.
       if (who?.kind === "guest") {
-        const g = await guestRequest({ req, method, path, m, url, json }, { visit: who.visit, version: a.VERSION, archive: a.memory?.archive, runs: a.runs, writers: a.sessionWriters });
+        const g = await guestRequest({ req, method, path, m, url, json }, { visit: who.visit, version: a.VERSION, full: () => a.embed?.().full === true, archive: a.memory?.archive, runs: a.runs, writers: a.sessionWriters });
         if ("status" in g) return sendJson(res, g.status, { error: g.error });
         if ("done" in g) return sendJson(res, 200, g.done);
         answerGuest(res, g.row, g.at);

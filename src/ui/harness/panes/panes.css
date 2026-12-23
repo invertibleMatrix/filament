@@ -94,6 +94,8 @@ html.app-frame .app-shell.pane-window .tile-head :is(button, a, input, select, t
 .tile-tab-x:hover { background: var(--color-hover); color: var(--color-foreground); }
 .tile-tab.on .tile-tab-x, .tile-tab:hover .tile-tab-x { display: grid; }
 .tile-body { flex: 1; min-height: 0; }
+/* A website's tab (host-pane.js): it lays its own page over this. */
+.site-stage { flex: 1; min-height: 0; }
 /* A tab on the move: its glyph and name under the pointer, and where it would land — half a tile at an edge, the
    whole tile to join its tabs. */
 .tile-ghost {

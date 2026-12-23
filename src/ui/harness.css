@@ -1201,7 +1201,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
    and sized nothing (the owner's of 11-08). */
 .panes-edge::after { content: ""; position: absolute; left: 2px; top: 12%; bottom: 12%; width: 2px; border-radius: 2px; background: transparent; transition: background 140ms var(--ease-out); pointer-events: none; }
 .panes-edge:hover::after { background: color-mix(in srgb, var(--color-foreground) 22%, transparent); }
-.app-shell.dragging .side-frame, .app-shell.dragging .pane-frame, .app-shell.dragging .collapsed-rail { transition: none; }
+.app-shell:is(.dragging, .refit) :is(.side-frame, .pane-frame, .collapsed-rail) { transition: none; }
 /* While anything drags, nothing under the pointer is selected as it passes. */
 .app-shell.dragging { user-select: none; }
 /* While anything drags, a page in a frame (an artifact's) never takes the pointer from it. */
@@ -1525,6 +1525,10 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
    never brings one back; a window that follows the chat has them all (its press takes the chat over). A plan's limit
    card's ways on are each a write too; the card's details and Dismiss stay. */
 .view-only [data-writes] { display: none !important; }
+/* A website's visitor's page (lib/visit.js): the presses that are a visitor's carry `data-visitor`, those of one whose
+   website lets them allow an agent's asks "approves", and no other shows. */
+.visitor [data-writes]:not([data-visitor]),
+.visitor:not(.approves) [data-visitor="approves"] { display: none !important; }
 .view-only .ix-limit-ways > :not(.ix-keep, .grow, .ix-limit-taken) { display: none; }
 .assistant-turn { display: flex; flex-direction: column; gap: 14px; width: 100%; }
 .u-atts { display: flex; gap: 6px; flex-wrap: wrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); justify-content: flex-end; }

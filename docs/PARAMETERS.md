@@ -214,6 +214,16 @@ Show this Filament's chat inside a website, for the website's own visitors: a do
 | `server.embed.full` | boolean | `false` | A ticket may open the whole of Filament. | On: a ticket whose `view` is `full` lets its visitor use this Filament as you do: every chat, setting, key and a terminal. Only where one Filament runs for one person you would give this computer to. |
 | `server.embed.memory` | boolean | `false` | Visitors' chats use memory. | Off: a visitor's chat is shown nothing from other chats, and nothing is learned from it. On: they use their project's memory, which every visitor whose chats work in that folder shares. |
 
+### server.embed.feed
+
+Tell your website what its chats say, as they go: each finished message, step, sub-agent, question and cost, numbered and sent again until it is taken.
+
+| parameter | type | default | what it does | effect |
+|---|---|---|---|---|
+| `server.embed.feed.url` | string | `` | Address the feed is posted to. | https, or http://localhost to try it on this computer. Empty: no feed. Each post is JSON, `{ feed, name, items }`; answer it with any 2xx once you have kept the items. |
+| `server.embed.feed.token` | secret | `` | What the feed's posts say to your website as `Authorization: Bearer …`. | Any secret of your own for this Filament alone. An agent here that runs commands can read it, so let it open nothing else. |
+| `server.embed.feed.chats` | enum (`visitors`, `all`) | `visitors` | The chats the feed tells of. | `visitors`: those of your website's visitors. `all`: every chat of this Filament, for one that runs for your website alone. |
+
 ## Observability
 
 What is recorded per request.

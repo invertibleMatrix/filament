@@ -6,6 +6,7 @@
 // renderer's rows are what show, never an empty box.
 import { h, setHtml, standing } from "../../lib/dom.js";
 import { langOf, shikiCore } from "./highlighter.js";
+import { GUEST } from "./visit.js";
 import { whenShown } from "./when-shown.js";
 
 /** @type {Promise<any> | null} */
@@ -130,6 +131,8 @@ async function readChanges(url) {
 /** A read in the queue of `readChanges`: its answer's status and body, an answer that is no JSON read as none.
  *  @param {string} url @returns {Promise<{ ok: boolean, status: number, json: any }>} */
 async function readQueued(url) {
+  // A website's visitor's page reads no run's changes (lib/visit.js).
+  if (GUEST) return { ok: false, status: 404, json: null };
   if (reading >= DIFF_READS_AT_ONCE) await new Promise((r) => waiting.push(() => r(null)));
   else reading++;
   try {

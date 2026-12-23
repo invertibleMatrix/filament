@@ -1041,7 +1041,7 @@ test("an imported chat reads as Filament's own: a command its agent answered is 
     assert.equal(set.status, 200);
     assert.equal((await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/transcript`)).json()).model, "my-model");
     assert.equal(chainOf(shim.app.memory.archive, S1).model, "my-model");
-    assert.match(readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8"), /if \(!chat\.model && !\(await writeSessionSettings\(chat, \{ patch: \{ model: \{ name: model \} \} \}\)\)\) return null;\n\s*\/\/ The document is the one truth/);
+    assert.match(readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8"), /if \(!GUEST && !chat\.model && !\(await writeSessionSettings\(chat, \{ patch: \{ model: \{ name: model \} \} \}\)\)\) return null;\n\s*\/\/ The document is the one truth/);
     // Where it came from is said once, on the title's hover; its row in the sidebar names no agent (IM-59).
     assert.doesNotMatch(readFileSync(new URL("../src/ui/harness/sidebar.js", import.meta.url), "utf8"), /importedFrom/);
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");

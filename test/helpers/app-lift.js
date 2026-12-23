@@ -14,6 +14,8 @@ export const NOOP = new Proxy(function () {}, {
   apply: () => NOOP,
   construct: () => NOOP,
 });
+/** What app.js asks of whose page it is, where a test does not say: the person's own, no website's visit, with no tour. */
+const OWN_PAGE = { GUEST: false, ALONE: false, VISIT: "", SITE_TAB: "", tours: () => false };
 
 /**
  * The text of a top-level function, `const` or `let` of app.js, whole: a function to the lone `}` that closes it, a
@@ -48,7 +50,7 @@ export function lift(wanted, scope) {
   const body = names.map((n) => sourceOf(n)).join("\n");
   const room = new Proxy(scope, {
     has: (t, k) => k in t || !(k in globalThis),
-    get: (t, k) => (k === Symbol.unscopables ? undefined : k in t ? t[/** @type {any} */ (k)] : NOOP),
+    get: (t, k) => (k === Symbol.unscopables ? undefined : k in t ? t[/** @type {any} */ (k)] : k in OWN_PAGE ? /** @type {any} */ (OWN_PAGE)[k] : NOOP),
     set: (t, k, v) => ((t[/** @type {any} */ (k)] = v), true),
   });
   // eslint-disable-next-line no-new-func

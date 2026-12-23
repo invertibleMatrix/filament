@@ -296,6 +296,7 @@ export function secretSlots(c, { idOf = (u) => u.id, odd = undefined } = {}) {
     headerSlots(u, `upstreams.${id}`);
   }
   if (c.server) out.push([c.server, "adminToken", "server.adminToken"]);
+  if (c.server?.embed?.feed && typeof c.server.embed.feed === "object") out.push([c.server.embed.feed, "token", "server.embed.feed.token"]);
   if (c.agentLoop?.web && typeof c.agentLoop.web === "object") out.push([c.agentLoop.web, "searchApiKey", "agentLoop.web.searchApiKey"]);
   out.push(...pairSlots(c.rules?.headers?.set, "rules.headers.set", SECRET_HEADER_RE, odd));
   /** @type {Map<string, number>} */

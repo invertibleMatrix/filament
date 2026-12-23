@@ -202,7 +202,7 @@ describe("where it sits", () => {
       "as a tab, the tab shown, the tile in use and the panes shown or hidden left as they were; with no tile, it waits");
     // (a popped window's Bring back and a popped tab's window come before it: HarnessV4_BrowserSize_Plan BS4)
     assert.match(host, /function closeTabs\(ids\) \{[\s\S]{0,300}?\n {4}let any = false;\n {4}for \(const id of ids\) \{[\s\S]{0,200}?\n {6}cb\.onClosed\?\.\(id\);/, "a tab you close is told");
-    assert.match(app, /onClosed: \(id\) => \{ if \(id === "outputs"\) store\.set\(OUTPUTS_CLOSED, "1"\); \}/);
+    assert.match(app, /onClosed: \(id\) => \{\n    if \(id === "outputs"\) store\.set\(OUTPUTS_CLOSED, "1"\);\n/);
     assert.match(app, /function offerOutputs\(\) \{\n {2}if \(store\.get\(OUTPUTS_CLOSED\) !== "1"\) rail\.addTab\("outputs"\);\n\}/);
     assert.match(app, /function openOutputs\(\) \{\n {2}store\.set\(OUTPUTS_CLOSED, "0"\);\n {2}rail\.openTab\("outputs"\);\n\}/);
     assert.match(app, /onOutputs: \(\) => openOutputs\(\),\n {2}onOutsideSeen: \(\) => offerOutputs\(\),/);

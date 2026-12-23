@@ -28,6 +28,7 @@ import { listOf } from "../../lib/lists.js";
 import { state } from "../state.js";
 import { agoWords } from "../lib/your-space.js";
 import { exactWords } from "../lib/thread-letters.js";
+import { GUEST } from "../lib/visit.js";
 import { madeChip } from "./made-chip.js";
 
 /** The working-timer idiom: mutate textContent on one shared interval, never re-render the row — each element its
@@ -1158,7 +1159,8 @@ export function footerEl(turn, cb, asked = false) {
   const act = (key, title, iconName, onclick, disabled = false, kind = "", writes = false) =>
     h("button", { class: kind ? `a-act ${kind}` : "a-act", type: "button", "data-key": key, ...(writes ? { "data-writes": "" } : {}), title, "aria-label": title, html: ICONS[iconName], onclick, ...(disabled ? { disabled: "" } : {}) });
 
-  const details = segments.length || changes.length || shape || explain || turn.runId
+  // What the turn took and what Filament did are whose Filament this is to read, not a website's visitor's.
+  const details = !GUEST && (segments.length || changes.length || shape || explain || turn.runId)
     ? act("details", "Details — the turn's numbers and what Filament did", "info", (/** @type {any} */ e) => {
         const items = [
           { type: "node", node: detailsCard(segments, shape) },

@@ -467,7 +467,7 @@ describe("in a stand-in page", () => {
     assert.match(pick, /const dirs = h\("div", \{ class: "browse-dirs hidden" \}\);/);
     assert.match(pick, /browse\.addEventListener\("click", \(\) => void browseFolder\(input, dirs, \(m\) => toast\(m, "err"\)\)\);/);
     assert.match(pick, /body: h\("div", \{ class: "flex flex-col gap-2" \}, input, browse, dirs, recent\)/);
-    assert.match(app, /setRemotePage\(st\.viewer === "remote"\);/);
+    assert.match(app, /setRemotePage\(st\.viewer === "remote" \|\| st\.viewer === "guest"\);/);
   });
 });
 

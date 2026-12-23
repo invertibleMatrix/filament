@@ -366,7 +366,7 @@ test("app.js: the desk's guest made on This computer's own page alone, over the 
   const app = readFileSync("src/ui/harness/app.js", "utf8");
   for (const said of [
     'import { createDeskGuest } from "./lib/desk-guest.js";',
-    "if (!CHAT_ONLY && !POPPED) {\n  const machines = /** @type {any} */ (globalThis).filamentMachines;\n  deskGuest = createDeskGuest({\n    bridge: machines,\n    stage: shell.contentCol,",
+    "if (!ALONE && !POPPED) {\n  const machines = /** @type {any} */ (globalThis).filamentMachines;\n  deskGuest = createDeskGuest({\n    bridge: machines,\n    stage: shell.contentCol,",
     "    onMoved: (g) => sidebar.showingThere(g),",
     "    onShown: (s) => shell.setGuest(s),",
     // A key handed over is run, and the keys go back to the chat (`handed`).

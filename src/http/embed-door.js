@@ -12,7 +12,7 @@ import { artifactNameOfHost } from "../core/artifacts.js";
 import { FILAMENT_MARK, lowerHeaders } from "../core/headers.js";
 import { stateWords } from "../core/running-state.js";
 import { grantsOf } from "../services/devices.js";
-import { TicketRefused, UNREAD_VISITOR, VISIT_MS, bodyMark, readTicket, visitClaims, visitorIdOf, visitorOf } from "../services/embed.js";
+import { TicketRefused, UNREAD_VISITOR, VISIT_MS, bodyMark, readTicket, visitClaims, visitorIdOf, visitorMark, visitorOf } from "../services/embed.js";
 import { guestChats } from "./admin/embed.js";
 import { hostNameOf, ownOrigin, readBody, sayVisitor, takeVisitorSocket } from "./guards.js";
 import { serveStatic } from "./static.js";
@@ -22,10 +22,15 @@ import { serveStatic } from "./static.js";
 /** @typedef {import("node:http").IncomingMessage} Req */
 /** @typedef {import("node:http").ServerResponse} Res */
 
-/** A visit's cookie: this address's alone, over https alone, and apart for each website that shows it. */
-export const VISIT_COOKIE = "__Host-filament_visit";
-/** @param {string} value @param {number} seconds */
-const visitCookie = (value, seconds) => `${VISIT_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${seconds}`;
+/** @typedef {import("../services/embed.js").VisitView} VisitView */
+/**
+ * A visit's cookie: this address's alone, over https alone, and apart for each website that shows it. One of each view:
+ * a visitor's chat goes on in one window while another shows the whole of Filament.
+ * @type {Readonly<Record<VisitView, string>>}
+ */
+export const VISIT_COOKIES = Object.freeze({ chat: "__Host-filament_visit", full: "__Host-filament_full" });
+/** @param {VisitView} view @param {string} value @param {number} seconds */
+const visitCookie = (view, value, seconds) => `${VISIT_COOKIES[view]}=${value}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${seconds}`;
 /** Where a browser takes its ticket to, and the chat page a visit opens. */
 export const EMBED_PAGE = "/embed";
 const CHAT_PAGE = "/ui/harness.html";
@@ -35,6 +40,8 @@ const ASSET = /^\/ui\/(?:b\/[0-9a-f]{12}\/)?[A-Za-z0-9_./-]+\.(?:js|mjs|css|svg|
 /** A ticket's request, and a call's answer to a visitor whose visit is over. */
 const ENTER_BYTES = 64 * 1024;
 export const NO_VISIT = "this visit is over: open the chat from its website again";
+/** An answer to a page whose visitor is no longer this browser's. */
+const OTHER_VISIT = "another visitor came in by this browser: open the chat from its website again";
 /** How often the visits past their time are looked for. */
 const SWEEP_MS = 60_000;
 /** How long an answer a visit's end finds not begun yet may still take before it is cut. */
@@ -58,6 +65,18 @@ const urlOf = (req) => {
   }
 };
 
+/**
+ * Whose page an address is of: its view, "" where it does not say, and its visitor's mark; null for an address of no
+ * page of a visit's. A page's own requests name it as where they come from; a socket says it itself.
+ * @param {URL | null} url @returns {{ view: VisitView | "", who: string } | null}
+ */
+const pageAt = (url) => {
+  if (!url) return null;
+  const view = url.searchParams.get("visit");
+  if (url.pathname !== CHAT_PAGE && !CONSOLE_PAGES.includes(url.pathname) && !view) return null;
+  return { view: view === "chat" || view === "full" ? view : "", who: url.searchParams.get("who") || "" };
+};
+
 /** Refused, with the words its caller reads. @param {number} status @param {string} message */
 const refused = (status, message) => new TicketRefused(message, status);
 
@@ -69,13 +88,16 @@ const refused = (status, message) => new TicketRefused(message, status);
  *   archive: () => any, sessions: () => any,
  *   call: (path: string, body: unknown) => Promise<Response>, messages: Pick<import("../app/site-messages.js").SiteMessages, "send">,
  *   work: Pick<import("../app/work-now.js").WorkNow, "look">,
+ *   feed?: Pick<ReturnType<typeof import("../app/outside-feed.js").createOutsideFeed>, "tells" | "waits">, copyOf?: (chat: string) => any[],
+ *   picture?: (ref: string) => { type: string, bytes: Buffer } | null,
  *   machine?: () => { number: number, data: import("../services/safe-copies.js").DataState } | null, begun?: () => boolean,
  *   port: () => number, ready: () => boolean, maxBytes: () => number,
  *   log?: (level: string, msg: string) => void, sweepMs?: number,
- * }} o  `machine`: this machine's number and what its start found of the data, where the data folder moves between machines; `begun`: the start is done, whether or not the archive opened; `front`: the front door, which the admin API is asked through; `call`: a POST to Filament's own admin API as this
+ * }} o  `feed`, `copyOf`: which chats the website is told of beside its visitors', and one's turns readable
+ *   (core/chat-export.js); `picture`: one kept here, by its name; `machine`: this machine's number and what its start found of the data, where the data folder moves between machines; `begun`: the start is done, whether or not the archive opened; `front`: the front door, which the admin API is asked through; `call`: a POST to Filament's own admin API as this
  *   computer (services/loopback.js), which the website's calls are done by
  */
-export function createEmbedDoor({ settings, visits, front, upgrades, archive, sessions, call, messages, work, machine = () => null, port, ready, begun = ready, maxBytes, log = () => {}, sweepMs = SWEEP_MS }) {
+export function createEmbedDoor({ settings, visits, front, upgrades, archive, sessions, call, messages, work, feed = { tells: () => false, waits: () => null }, copyOf = () => [], picture = () => null, machine = () => null, port, ready, begun = ready, maxBytes, log = () => {}, sweepMs = SWEEP_MS }) {
   /** What each visit holds open: its streams, its sockets. @type {Map<string, Set<() => void>>} */
   const held = new Map();
   /** @param {string} id @param {() => void} close @returns {() => void} what lets it go */
@@ -96,14 +118,30 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
 
   /**
    * The request as the rest of Filament may read it: its visit taken from its cookie, and every header but those kept
-   * gone. → its visit's secret, and its own ticket where it is a call of the website's. @param {Req} req
+   * gone. → its browser's visits' secrets, whose page sent it, and its own ticket where it is a call of the website's.
+   * @param {Req} req @param {URL} url
    */
-  const taken = (req) => {
+  const taken = (req, url) => {
     const h = lowerHeaders(req.headers);
-    const secret = String(h.cookie || "").split(/;\s*/).find((c) => c.startsWith(`${VISIT_COOKIE}=`))?.slice(VISIT_COOKIE.length + 1) || "";
+    const cookies = String(h.cookie || "").split(/;\s*/);
+    const secretOf = (/** @type {string} */ name) => cookies.find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1) || "";
+    const secrets = { chat: secretOf(VISIT_COOKIES.chat), full: secretOf(VISIT_COOKIES.full) };
+    const from = pageAt(url) || pageAt(URL.canParse(String(h.referer || "")) ? new URL(String(h.referer)) : null);
     const ticket = /^bearer\s+(\S+)$/i.exec(String(h.authorization || ""))?.[1] || "";
     for (const k of Object.keys(req.headers)) if (!KEPT_HEADERS.has(k) && !k.startsWith("sec-")) delete req.headers[k];
-    return { secret, ticket };
+    return { secrets, from, ticket };
+  };
+  /**
+   * The visit a request is of: the one its page shows, of its page's visitor. A page of the whole Filament's may not say
+   * which it is (a popped-out one), a chat's always does. Null for none.
+   * @param {{ chat: string, full: string }} secrets @param {ReturnType<typeof pageAt>} from @returns {Visit | null}
+   */
+  const visitFor = (secrets, from) => {
+    /** @type {VisitView[]} */
+    const views = from?.view ? [from.view] : from ? ["full", "chat"] : ["chat", "full"];
+    const visit = views.map((view) => visits.of(secrets[view])).find((v) => v) || null;
+    if (visit && from?.who && from.who !== visitorMark(visit)) throw refused(401, OTHER_VISIT);
+    return visit;
   };
   /**
    * Who a visit's request is: its chats' alone, or, where its ticket opened Filament whole, as a paired browser of the
@@ -116,21 +154,31 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
           kind: "device",
           scope: "full",
           visit: v.id,
+          site: v.site,
           device: { id: `visit-${v.id}`, name: v.name || "A website's visitor", scope: "full", kind: "browser", grants: grantsOf(null), createdAt: v.at, lastSeenAt: null, lastSeenFrom: null, revokedAt: null, expiresAt: v.until },
         }
       : { kind: "guest", visit: v };
 
   /** @param {Res} res @param {readonly string[]} framers @param {Req} req @param {string} path */
   const page = (res, framers, req, path) => serveStatic(res, path, port(), { req, framers });
-  /** The page a visit opens on: the first of the chats its ticket names, else its newest. @param {Visit} v @param {readonly unknown[]} named */
+  /**
+   * The page a visit opens on, at the first of the chats named that it opens, else at its newest. The page reads what it
+   * is from its address (ui/harness/lib/visit.js) before it hears who its visitor is.
+   * @param {Visit} v @param {readonly unknown[]} named
+   */
   const openAt = (v, named) => {
     const mine = ready() ? guestChats(v, archive()) : [];
-    const on = named.find((c) => mine.some((m) => m.id === c)) || (mine.find((m) => !m.archived) || mine[0])?.id || "";
-    return `${CHAT_PAGE}${v.view === "chat" ? "?view=chat" : ""}${on ? `#/task/${encodeURIComponent(String(on))}` : ""}`;
+    const opens = (/** @type {unknown} */ c) => typeof c === "string" && !!c && (mine.some((m) => m.id === c) || (v.view === "full" && ready() && !!archive().chainHead(c)));
+    const on = named.find(opens) || (mine.find((m) => !m.archived) || mine[0])?.id || "";
+    return `${CHAT_PAGE}?host=website&visit=${v.view}&who=${visitorMark(v)}${v.view === "full" && v.opens === "chat" ? "&view=chat" : ""}${on ? `#/task/${encodeURIComponent(String(on))}` : ""}`;
   };
 
-  /** A ticket taken for a visit, from this door's own page. @param {Req} req @param {Res} res @param {string} secret */
-  const enter = async (req, res, secret) => {
+  /**
+   * A ticket taken for a visit, from this door's own pages: the first, and the chat's own as its website hands it
+   * another (`chat`: the one it shows).
+   * @param {Req} req @param {Res} res @param {{ chat: string, full: string }} secrets
+   */
+  const enter = async (req, res, secrets) => {
     const h = lowerHeaders(req.headers);
     if (!h.origin || !ownOrigin(h.origin, String(h.host || ""))) throw refused(403, "a ticket is taken by this door's own page");
     if (!String(h["content-type"] || "").toLowerCase().startsWith("application/json")) throw refused(415, "a ticket is sent as JSON: { ticket }");
@@ -139,16 +187,17 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
     const c = readTicket(b.ticket, "visit", at);
     const claims = visitClaims(c, at);
     visits.spend(c);
-    const begun = visits.begin(claims, secret);
+    const beside = claims.view === "full" ? "chat" : "full";
+    const begun = visits.begin(claims, secrets[claims.view], secrets[beside]);
     log("info", `embed: a visit from ${claims.site}${claims.view === "full" ? ", to the whole of Filament" : ""}`);
-    sendJson(res, 200, { to: openAt(begun.visit, [c.chat, ...(claims.chats || [])]) }, { "set-cookie": visitCookie(begun.secret, VISIT_MS / 1000), "cache-control": "no-store" });
+    sendJson(res, 200, { to: openAt(begun.visit, [c.chat, b.chat, ...(claims.chats || [])]), goesOn: begun.goesOn }, { "set-cookie": [visitCookie(claims.view, begun.secret, VISIT_MS / 1000), ...(begun.alone ? [visitCookie(beside, "", 0)] : [])], "cache-control": "no-store" });
   };
   /** @param {Req} req @param {Res} res @param {Visit | null} v */
   const leave = (req, res, v) => {
     const h = lowerHeaders(req.headers);
     if (!h.origin || !ownOrigin(h.origin, String(h.host || ""))) throw refused(403, "a visit is left from its own page");
     if (v) visits.leave(v.id);
-    sendJson(res, 200, { ok: true }, { "set-cookie": visitCookie("", 0), "cache-control": "no-store" });
+    sendJson(res, 200, { ok: true }, { ...(v ? { "set-cookie": visitCookie(v.view, "", 0) } : {}), "cache-control": "no-store" });
   };
 
   /** The calls of the website's going on now, each by what makes it one: asked again meanwhile, it is answered with them. @type {Map<string, Promise<any>>} */
@@ -195,7 +244,7 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
       return visitor === null || visitor === UNREAD_VISITOR ? { ...x, chat: null } : x;
     };
     const here = machine();
-    return { ...now, holds: now.holds.map(named), waits: now.waits.map(named), next: now.next && named(now.next), words: stateWords(now), ...(here ? { machine: here } : {}) };
+    return { ...now, holds: now.holds.map(named), waits: now.waits.map(named), next: now.next && named(now.next), words: stateWords(now), feed: feed.waits(), ...(here ? { machine: here } : {}) };
   };
   /** Stopped where nothing works that the website does not let go: decided by the stop itself, in one step. @param {any} b @param {Res} res */
   const stopIdle = async (b, res) => {
@@ -230,7 +279,14 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
       if (!visitor) throw refused(400, "visitor is whose visits end");
       return sendJson(res, 200, { ok: true, ended: visits.leaveAll(visitor) });
     }
+    if (req.method === "GET" && parts[0] === "pictures" && parts.length === 2) {
+      const p = picture(parts[1]);
+      if (!p) throw refused(404, "no such picture here");
+      res.writeHead(200, { "content-type": p.type, "content-length": p.bytes.length, "cache-control": "no-store" });
+      return void res.end(p.bytes);
+    }
     const chat = parts[0] === "chats" ? parts[1] || "" : "";
+    if (what === "GET chats/:id/turns" && feed.tells(chat)) return sendJson(res, 200, { id: chat, turns: copyOf(chat) });
     const visitor = chat ? visitorOf(archive(), chat) : null;
     if (visitor === null || visitor === UNREAD_VISITOR) throw refused(404, chat ? "no such chat of a visitor's" : `no such call: ${req.method} ${url.pathname}`);
     if (what === "GET chats/:id") {
@@ -238,6 +294,7 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
       const { busy, asking, goesOn, archived, began, last } = s;
       return sendJson(res, 200, { id: chat, visitor, title: archive().chainHead(chat)?.title || null, busy, asking, goesOn, archived, began, last });
     }
+    if (what === "GET chats/:id/turns") return sendJson(res, 200, { id: chat, turns: copyOf(chat) });
     if (what === "POST chats/:id/messages") return sendJson(res, 200, await once(`send\0${chat}\0${b.id}`, () => messages.send(chat, b)));
     if (what === "POST chats/:id/stop") return sendJson(res, 200, { ok: true, stopped: (await asked(`${at(chat)}/stop`, {})).stopped ?? null });
     if (what === "DELETE chats/:id") {
@@ -254,7 +311,7 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
     try {
       const url = urlOf(req);
       if (!url) throw refused(400, "the request's target is no address");
-      const { secret, ticket } = taken(req);
+      const { secrets, from, ticket } = taken(req, url);
       if (artifactNameOfHost(hostNameOf(req)) !== null) throw refused(404, "not found");
       const path = url.pathname;
       const reads = req.method === "GET" || req.method === "HEAD";
@@ -262,8 +319,8 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
       if (reads && path === "/embed/health") return void sendJson(res, 200, { ok: true, ready: ready() }, { "cache-control": "no-store" });
       if (reads && (path === EMBED_PAGE || path === "/")) return void (await page(res, settings().sites, req, "/ui/embed.html"));
       if (reads && ASSET.test(path) && !path.includes("..")) return void (await page(res, settings().sites, req, path));
-      if (req.method === "POST" && path === "/embed/enter") return void (await enter(req, res, secret));
-      const visit = visits.of(secret);
+      if (req.method === "POST" && path === "/embed/enter") return void (await enter(req, res, secrets));
+      const visit = visitFor(secrets, from);
       if (req.method === "POST" && path === "/embed/leave") return leave(req, res, visit);
       if (reads && (path === CHAT_PAGE || CONSOLE_PAGES.includes(path))) {
         if (path !== CHAT_PAGE && visit?.view === "chat") throw refused(404, "not found");
@@ -280,7 +337,7 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
       throw refused(404, "not found");
     } catch (/** @type {any} */ e) {
       if (res.headersSent) return void res.destroy();
-      if (e instanceof TicketRefused) return void sendJson(res, e.status, { error: e.message, ...(e.message === NO_VISIT ? { visit: false } : {}) });
+      if (e instanceof TicketRefused) return void sendJson(res, e.status, { error: e.message, ...(e.message === NO_VISIT ? { visit: false } : e.message === OTHER_VISIT ? { visit: false, other: true } : {}) });
       if (e?.status === 413) return void sendJson(res, 413, { error: "request body too large" });
       log("error", `embed: ${req.method} ${String(req.url || "").split(/[?#]/)[0]}: ${e?.stack || e}`);
       sendJson(res, 500, { error: "Filament could not answer this" });
@@ -296,11 +353,15 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
     };
     const url = urlOf(req);
     if (!url) return no("400 Bad Request", "the request's target is no address");
-    const { secret } = taken(req);
+    const { secrets, from } = taken(req, url);
     const h = lowerHeaders(req.headers);
     if (artifactNameOfHost(hostNameOf(req)) !== null) return no("404 Not Found", "no such websocket");
     if (!h.origin || !ownOrigin(h.origin, String(h.host || ""))) return no("403 Forbidden", "a visitor's socket is opened by their own page");
-    const visit = visits.of(secret);
+    /** @type {Visit | null} */
+    let visit = null;
+    try {
+      visit = visitFor(secrets, from);
+    } catch {}
     if (!visit) return no("401 Unauthorized", NO_VISIT);
     sayVisitor(req, callerOf(visit));
     socket.on("close", hold(visit.id, () => socket.destroy()));

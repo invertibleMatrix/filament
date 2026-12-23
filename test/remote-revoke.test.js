@@ -191,7 +191,7 @@ test("the harness leaves for the pairing page on a refusal that names it, and on
   assert.equal(PAGE_HERE, PAIR_PAGE, "the page's pairing page is the server's");
   // The harness's stream and the console's ask it once a refusal closes them (the console's: the review of 35049d31f).
   const bus = readFileSync("src/ui/harness/lib/bus.js", "utf8");
-  assert.match(bus.slice(bus.indexOf("source.onerror"), bus.indexOf("source.onmessage")), /readyState !== EventSource\.CLOSED[\s\S]*void leaveIfRefused\(\);/);
+  assert.match(bus.slice(bus.indexOf("source.onerror"), bus.indexOf("source.onmessage")), /readyState !== EventSource\.CLOSED[\s\S]*leaveIfRefused\(\)\);/);
   const app = readFileSync("src/ui/app.js", "utf8");
   assert.match(app.slice(app.indexOf("function connectEvents()"), app.indexOf("function connectEvents()") + 6000), /es\.onerror = \(\) => \{[^\n]*void leaveIfRefused\(\);/);
   assert.deepEqual(await run(async () => { throw new Error("down"); }), { left: false, went: [] }, "a server that does not answer");

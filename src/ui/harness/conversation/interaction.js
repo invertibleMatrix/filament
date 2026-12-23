@@ -190,7 +190,7 @@ function changeBlock(mk, c) {
  */
 export function permissionBlock(turn, cb, { h: mk = h, look = secondLookView, writes = false } = {}) {
   const p = turn.paused || {};
-  const answers = writes ? { "data-writes": "" } : {};
+  const answers = writes ? { "data-writes": "", "data-visitor": "approves" } : {};
   // A review rule asks (SG-D13): the rule, and the Reviewer's lines on top; no Always allow.
   const review = typeof p.review === "string" && p.review ? reviewWords(p.review) : null;
   /** @type {Change[]} */
@@ -339,7 +339,7 @@ export function errorBanner(message, cb = {}) {
     kept.going = went instanceof Promise ? went : true;
     follow(went);
   };
-  const retry = cb.onRetry ? h("button", { class: "ghost sm f-retry", type: "button", "data-writes": "", onclick: once(cb.onRetry) }, "Retry") : null;
+  const retry = cb.onRetry ? h("button", { class: "ghost sm f-retry", type: "button", "data-writes": "", "data-visitor": "", onclick: once(cb.onRetry) }, "Retry") : null;
   const signIn = cb.onSignIn ? h("button", { class: "primary sm f-sign-in", type: "button", "data-writes": "", title: "Sign the agent in, then send the turn again", onclick: () => cb.onSignIn?.(once(cb.onRetry)) }, "Sign in") : null;
   for (const b of [retry, signIn]) if (b) senders.push(/** @type {HTMLButtonElement} */ (b));
   // A resend this banner's turn sent already, or still on its way: spent here too.

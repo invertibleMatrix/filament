@@ -196,7 +196,10 @@ test("harness.html wears the desk's look before the first paint, on the chat alo
 
 test("app.js: the chat alone is read once, wears the desk's look, and the shell draws it", () => {
   assert.match(APP, /import \{ DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf \} from "\.\/lib\/chat-only\.js";/);
-  assert.match(APP, /const CHAT_ONLY = !POPPED && chatOnlyOf\(\);\nconst fullPage = CHAT_ONLY \? fullPageOf\(\) : null;\nif \(CHAT_ONLY\) hintTheme\(themeHintOf\(\)\);/);
+  assert.match(APP, /const CHAT_ONLY = !POPPED && chatOnlyOf\(\);\nconst fullPage = CHAT_ONLY \? fullPageOf\(\) : null;\n/);
+  assert.match(APP, /\nif \(CHAT_ONLY\) hintTheme\(themeHintOf\(\)\);\n/);
+  // A website's visitor's page is a chat alone too, whose list and screens are elsewhere (lib/visit.js).
+  assert.match(APP, /\nconst ALONE = CHAT_ONLY \|\| GUEST;\n/);
   // (The narrow layouts' ask between, test/narrow-layout.test.js.)
   assert.match(APP, /const shell = createShell\(must\("app"\), \{\n  chatOnly: CHAT_ONLY,\n(?:  \/\/[^\n]*\n)*  narrow: HOST\.host !== "" \|\| touchPage\(\),\n  \.\.\.\(fullPage \? \{ onFullPage: \(\) => fullPage\(location\.hash \|\| backTo\(\)\) \} : \{\}\),/);
 });
@@ -204,9 +207,9 @@ test("app.js: the chat alone is read once, wears the desk's look, and the shell 
 // (fails before: yes — a screen asked for on the chat alone covered the chat another machine's desk showed; the review of
 // s1i: the address sent was the one the page's start had rewritten, `#/`, and the chat's own Context sheet was refused too)
 test("app.js: a screen asked for on the chat alone opens the whole page at it, else says where; the chat stays", () => {
-  const route = APP.indexOf("if (CHAT_ONLY && isScreen(route.kind)) {");
+  const route = APP.indexOf("if (ALONE && isScreen(route.kind)) {");
   assert.ok(route > 0, "applyRoute refuses screens on the chat alone, the Context page not among them");
-  assert.match(APP.slice(route, route + 300), /\{\n    if \(fullPage\) fullPage\(routeFor\(route\)\);\n    else toast\(VIEW_CHAT_ONLY_WORDS\);\n    location\.replace\(backTo\(\)\);\n    return;\n  \}/);
+  assert.match(APP.slice(route, route + 300), /\{\n    if \(fullPage\) fullPage\(routeFor\(route\)\);\n    else if \(!GUEST\) toast\(VIEW_CHAT_ONLY_WORDS\);\n    location\.replace\(backTo\(\)\);\n    return;\n  \}/);
   assert.match(APP, /const VIEW_CHAT_ONLY_WORDS = "This page shows one chat alone: open Filament's full page for that";/);
   assert.ok(route > APP.indexOf("if (POPPED && (isScreen(route.kind) || route.kind === \"context\")) {"), "after a popped pane's own refusal");
 });
@@ -225,16 +228,17 @@ test("the address the whole page opens at is the route asked for, rebuilt — ev
 // the review of s1i: Ctrl+Shift+] clicked the hidden sidebar's next row, Alt+N opened what needs you next, Ctrl+N left
 // the chat for the Start, all out of the desk's sight)
 test("app.js: no sweep, tour or tips on the chat alone; what goes through the hidden list or leaves the chat is off, in Ctrl+K and by its key", () => {
-  assert.match(APP, /if \(!POPPED && !CHAT_ONLY && !viewOnlyPage\(\)\) startHourlySweep\(/);
-  assert.match(APP, /if \(!POPPED && !CHAT_ONLY && !viewOnlyPage\(\) && state\.config\) \{\n    const toured =/);
-  assert.match(APP, /if \(!POPPED && !CHAT_ONLY && !viewOnlyPage\(\)\) void tourAsked\.catch\(\(\) => \{\}\)\.then\(\(\) => coach\.start\(\)\)/);
-  assert.match(APP, /if \(!POPPED && !CHAT_ONLY && !viewOnlyPage\(\)\) void coach\.reload\(\)/);
+  assert.match(APP, /if \(!POPPED && !ALONE && !viewOnlyPage\(\)\) startHourlySweep\(/);
+  assert.match(APP, /\nconst tours = \(\) => !POPPED && !ALONE && !VISIT && !viewOnlyPage\(\);\n/);
+  assert.match(APP, /if \(tours\(\) && state\.config\) \{\n    const toured =/);
+  assert.match(APP, /if \(tours\(\)\) void tourAsked\.catch\(\(\) => \{\}\)\.then\(\(\) => coach\.start\(\)\)/);
+  assert.match(APP, /if \(tours\(\)\) void coach\.reload\(\)/);
   const off = /const CHAT_ONLY_OFF = new Set\(\[([^\]]*)\]\);/.exec(APP);
   assert.ok(off);
   assert.deepEqual(JSON.parse(`[${off[1]}]`).sort(), ["new", "new-task", "next-needs", "open-workspace", "sidebar", "task-next", "task-prev", "tips", "view-of-all", "view-of-chat", "welcome"]);
   assert.match(APP, / {2}\]\.filter\(\(a\) => !CHAT_ONLY \|\| !CHAT_ONLY_OFF\.has\(a\.id\)\)\n(?: {4}[^\n]*\n)*?(?: {2}\/\/[^\n]*\n)* {2}onOpenTask:/, "Ctrl+K's actions");
-  assert.match(APP, / {2}if \(!run\) return;\n {2}e\?\.preventDefault\(\);\n(?:[^\n]*\n){4} {2}if \(viewOnlyPage\(\) && VIEW_ONLY_KEYS_OFF\.has\(id\)\) return;\n {2}if \(CHAT_ONLY && CHAT_ONLY_OFF\.has\(id\)\) return;/, "the keys — the desk's handed to it first, where the desk shows the chat (desk-in-place.test.js)");
-  assert.match(APP, /if \(rail\.closeFocused\(\)\) return;\n {6}if \(viewOnlyPage\(\) \|\| CHAT_ONLY\) return;\n {6}pushNextAddress = true;\n {6}newChat\(\);/, "Alt+W closes a pane, never the chat");
+  assert.match(APP, / {2}if \(!run \|\| \(GUEST && !GUEST_KEYS\.has\(id\)\)\) return;\n {2}e\?\.preventDefault\(\);\n(?:[^\n]*\n){4} {2}if \(viewOnlyPage\(\) && VIEW_ONLY_KEYS_OFF\.has\(id\)\) return;\n {2}if \(CHAT_ONLY && CHAT_ONLY_OFF\.has\(id\)\) return;/, "the keys — the desk's handed to it first, where the desk shows the chat (desk-in-place.test.js)");
+  assert.match(APP, /if \(rail\.closeFocused\(\)\) return;\n {6}if \(viewOnlyPage\(\) \|\| ALONE\) return;\n {6}pushNextAddress = true;\n {6}newChat\(\);/, "Alt+W closes a pane, never the chat");
   assert.match(APP, /id: "theme", [^\n]*when: \(\) => !themeHinted\(\),/, "no theme's switch while the page wears the desk's look");
   // It is a tab of its own: it claims its chat as any page does (claimWriting's refusal is a popped pane's and a view-only page's alone).
   assert.match(APP, /function claimWriting\(how = "open"\) \{[\s\S]{0,300}?if \(POPPED \|\| viewOnlyPage\(\)\) return;/);
@@ -246,12 +250,12 @@ test("the chat alone runs no welcome tour by any door: openTour refuses, its Hel
   /** @type {any[]} */
   const tours = [];
   const tourOn = (/** @type {boolean} */ chatOnly) =>
-    lift(["openTour"], { CHAT_ONLY: chatOnly, viewOnlyPage: () => false, document: { querySelector: () => null }, openWelcome: (/** @type {any} */ o) => void tours.push(o) }).openTour();
+    lift(["openTour"], { ALONE: chatOnly, viewOnlyPage: () => false, document: { querySelector: () => null }, openWelcome: (/** @type {any} */ o) => void tours.push(o) }).openTour();
   tourOn(true);
   assert.equal(tours.length, 0, "refused on the chat alone");
   tourOn(false);
   assert.equal(tours.length, 1, "the whole page opens it");
-  assert.match(APP, /\n {4}\/\/ The Help menu's Welcome tour: none on the chat alone, as Ctrl\+K offers none there\.\n {4}\.\.\.\(CHAT_ONLY \? \{\} : \{ onWelcome: \(\) => openTour\(\) \}\),\n/, "the header is handed no tour there");
+  assert.match(APP, /\n {4}\/\/ The Help menu's Welcome tour: none on the chat alone, as Ctrl\+K offers none there\.\n {4}\.\.\.\(ALONE \? \{\} : \{ onWelcome: \(\) => openTour\(\) \}\),\n/, "the header is handed no tour there");
   assert.match(APP, /\n {2}onWelcome: \(\) => \(CHAT_ONLY \? toast\(TOUR_CHAT_ONLY_WORDS\) : openTour\(\)\),\n/, "`/welcome` is still taken, never sent: it says where the tour runs");
   const { TOUR_CHAT_ONLY_WORDS } = lift(["TOUR_CHAT_ONLY_WORDS"], {});
   assert.match(TOUR_CHAT_ONLY_WORDS, /whole page/);

@@ -109,6 +109,32 @@ export const covers = (stage, over) =>
   over.some((r) => r.width > 0 && r.height > 0 && r.x < stage.x + stage.width && r.x + r.width > stage.x && r.y < stage.y + stage.height && r.y + r.height > stage.y);
 
 /**
+ * Whether a stage is before the person at all: the window shown, nothing above the stage hidden, and no full-frame
+ * screen over the panes — Library, Settings, a Space leave them laid out beneath, hidden and inert (shell.js
+ * `setScreen`), their rectangle as it was. What is laid over a stage from outside the page — the app's own view, a
+ * website's — is hidden by nothing of the harness's: what the stage does not show, it must not either.
+ * @param {any} stage @param {any} doc
+ */
+export const stageSeen = (stage, doc) => doc.visibilityState !== "hidden" && stage.checkVisibility?.({ visibilityProperty: true }) !== false && !stage.closest("[inert]");
+
+/**
+ * A stage's rectangle, and whether anything of the harness's own lies over it: `over`, the rectangles of what does.
+ * @param {any} stage @param {any} doc @param {string} [selector] @returns {{ rect: Rect, over: Rect[], covered: boolean }}
+ */
+export function stagePlace(stage, doc, selector = COVERS) {
+  /** @param {any} el @returns {Rect} */
+  const rectOf = (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left ?? r.x ?? 0, y: r.top ?? r.y ?? 0, width: r.width || 0, height: r.height || 0 };
+  };
+  const rect = rectOf(stage);
+  const over = Array.from(doc.querySelectorAll(selector)).filter((el) => !stage.contains(el)).map(rectOf).filter((r) => covers(rect, [r]));
+  // A first-run tip's shade darkens the whole window but its hole (coach/coach.js), and the page cannot be darkened: it
+  // parks, and its picture stands in, darkened with the rest.
+  return { rect, over, covered: !!doc.querySelector(".coach-dim") || over.length > 0 };
+}
+
+/**
  * Whether an agent drives the page the pane shows now (BS3): the chat's agent at work, and an agent's browser call
  * working on that tab or run on it within `DRIVE_MS`; never while the developer holds the browser, nor on a tab no
  * agent's call has worked on lately — the developer's own, while an agent works on another.
@@ -592,25 +618,8 @@ export function renderBrowser(body, ctx) {
   let shotAt = 0;
   /** This pane, among the window's placers. */
   const me = {};
-  /**
-   * Whether the stage is before the person at all: the window shown, nothing above the stage hidden, and no full-frame
-   * screen over the panes — Library, Settings, a Space leave them laid out beneath, hidden and inert (shell.js
-   * `setScreen`), their rectangle as it was. The page is the app's own view over the whole window, which nothing of the
-   * harness's hides: what the stage does not show, the page must not either.
-   */
-  const seen = () => doc.visibilityState !== "hidden" && stage.checkVisibility?.({ visibilityProperty: true }) !== false && !stage.closest("[inert]");
-  /** The stage's rectangle, and whether anything of the harness's own lies over it. */
-  const where = () => {
-    const r = stage.getBoundingClientRect();
-    const rect = { x: r.left ?? r.x ?? 0, y: r.top ?? r.y ?? 0, width: r.width || 0, height: r.height || 0 };
-    const over = Array.from(doc.querySelectorAll(COVERS)).filter((el) => !stage.contains(el)).map((el) => {
-      const o = el.getBoundingClientRect();
-      return { x: o.left ?? o.x ?? 0, y: o.top ?? o.y ?? 0, width: o.width || 0, height: o.height || 0 };
-    });
-    // A first-run tip's shade darkens the whole window but its hole (coach/coach.js), and the page cannot be darkened:
-    // it parks, and its picture stands in, darkened with the rest.
-    return { rect, covered: !!doc.querySelector(".coach-dim") || covers(rect, over) };
-  };
+  const seen = () => stageSeen(stage, doc);
+  const where = () => stagePlace(stage, doc);
   /**
    * The page off the stage. A place still on its way to the app counts: the app puts the page there all the same, and
    * the park sent after it reaches the app after it — else a screen opened meanwhile had the page over it until the

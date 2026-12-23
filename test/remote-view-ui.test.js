@@ -115,7 +115,7 @@ describe("the composer", () => {
   // and another tab's claim put Take over here over the view-only bar; the review of p4-view-ui)
   test("on a view-only page its shortcuts' doors write nothing, and another tab's claim offers no Take over here", () => {
     const b = box();
-    const takeOver = () => b.host.querySelectorAll(".read-only-bar").find((/** @type {any} */ x) => !x.classList.contains("view-only-bar") && !x.classList.contains("there-bar") && !x.classList.contains("kept-bar"));
+    const takeOver = () => b.host.querySelectorAll(".read-only-bar").find((/** @type {any} */ x) => !x.classList.contains("view-only-bar") && !x.classList.contains("there-bar") && !x.classList.contains("kept-bar") && !x.classList.contains("over-bar"));
     b.c.setViewOnly(true);
     b.c.cycleMode();
     assert.deepEqual(b.changes, [], "the mode stays as the chat has it");
@@ -145,7 +145,7 @@ describe("the composer", () => {
       getChat: () => ({ chainId: "c1", turns: [] }),
       onTakeOver: () => void takes++,
     });
-    const line = () => host.querySelectorAll(".read-only-bar").find((/** @type {any} */ x) => !x.classList.contains("view-only-bar") && !x.classList.contains("there-bar") && !x.classList.contains("kept-bar"));
+    const line = () => host.querySelectorAll(".read-only-bar").find((/** @type {any} */ x) => !x.classList.contains("view-only-bar") && !x.classList.contains("there-bar") && !x.classList.contains("kept-bar") && !x.classList.contains("over-bar"));
     const ta = host.querySelector(".composer-input");
     c.setReadOnly(true, "Open on MacBook Pro — type here to take it over");
     assert.equal(line().classList.contains("hidden"), false);
@@ -498,7 +498,7 @@ test("a reply's Fork and Retry and a message's Rewind are hidden on a view-only 
 test("the page: /api/state's device makes it view-only — the box, the left bar's New chat, Ctrl+N, the palette, the Start and the terminal follow", () => {
   const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
   assert.match(app, /const viewOnlyPage = \(\) => device\?\.scope === "view";/);
-  assert.match(app, /function heardDevice\(st\) \{\n  setRemotePage\(st\.viewer === "remote"\);\n  const was = viewOnlyPage\(\);\n  device = st\.device \|\| null;\n  viewerHost = device\?\.scope === "view" \|\| device\?\.scope === "full" \? st\.machine\?\.name \|\| "this machine" : "";\n  if \(!deviceHeard \|\| viewOnlyPage\(\) !== was\) paintViewOnly\(\);/);
+  assert.match(app, /function heardDevice\(st\) \{\n  setRemotePage\(st\.viewer === "remote" \|\| st\.viewer === "guest"\);\n  const was = viewOnlyPage\(\);\n  device = st\.device \|\| null;\n  viewerHost = device\?\.scope === "view" \|\| device\?\.scope === "full" \? st\.machine\?\.name \|\| "this machine" : "";\n  if \(!deviceHeard \|\| viewOnlyPage\(\) !== was\) paintViewOnly\(\);/);
   const from = app.indexOf("function paintViewOnly()");
   assert.ok(from > 0, "paintViewOnly");
   const paint = app.slice(from, app.indexOf("\n}\n", from));
@@ -510,8 +510,8 @@ test("the page: /api/state's device makes it view-only — the box, the left bar
   assert.match(paint, /sidebar\.draw\(\);/, "the left bar is drawn again");
   assert.match(paint, /document\.documentElement\.classList\.toggle\("view-only", on\);/, "the page's class, which hides a reply's Fork and Retry");
   // The welcome tour: every step writes a setting — it opens by itself on none, and from nowhere on a view-only page.
-  assert.match(app, /function openTour\(\) \{\n(?:  \/\/[^\n]*\n)+  if \(viewOnlyPage\(\) \|\| CHAT_ONLY \|\| document\.querySelector\("\.wel-sheet"\)\) return;/);
-  assert.match(app, /if \(!POPPED && !CHAT_ONLY && !viewOnlyPage\(\) && state\.config\) \{\n    const toured = state\.config\?\.ui\?\.welcome\?\.seen !== false;/, "and only where the state read, which says whether it is one");
+  assert.match(app, /function openTour\(\) \{\n(?:  \/\/[^\n]*\n)+  if \(viewOnlyPage\(\) \|\| ALONE \|\| document\.querySelector\("\.wel-sheet"\)\) return;/);
+  assert.match(app, /if \(tours\(\) && state\.config\) \{\n    const toured = state\.config\?\.ui\?\.welcome\?\.seen !== false;/, "and only where the state read, which says whether it is one");
   assert.match(app, /\{ id: "welcome", label: "Welcome tour", [^\n]*when: \(\) => !viewOnlyPage\(\), run: \(\) => openTour\(\) \}/);
   // The review of p4-view-ui: the doors the hidden controls still had.
   assert.match(app, /const VIEW_ONLY_KEYS_OFF = new Set\(\["model", "mode", "effort", "fork", "subagent"\]\);/);
@@ -531,7 +531,7 @@ test("the page: /api/state's device makes it view-only — the box, the left bar
   assert.match(menuOf, /if \(c\.viewOnly\) return \[\.\.\.copies, \.\.\.reload\];/, "a view-only page offers copies and reload in the header alone");
   assert.match(header, /if \(editing \|\| !chat\?\.chainId \|\| cb\.viewOnly\?\.\(\)\) return;/, "a double press renames nothing");
   assert.match(app, /onOpenFolder: \(\) => openFolder\(\),\n\s*viewOnly: \(\) => viewOnlyPage\(\),/, "the left bar's hook");
-  assert.match(app, /\n    viewOnly: \(\) => viewOnlyPage\(\),\n    permission: \(\) => composer\.permissionMode/, "the Start's hooks");
+  assert.match(app, /\n    viewOnly: \(\) => viewOnlyPage\(\),\n    visitor: GUEST,\n    permission: \(\) => composer\.permissionMode/, "the Start's hooks");
   // (changed with the review of 12-10: each New chat is `newChatHere`, which leaves a screen for it, asking a page that
   // holds unsaved work first)
   assert.match(app, /\{ id: "new", label: WORDS\.newChat, [^\n]*when: \(\) => !viewOnlyPage\(\), run: \(\) => newChatHere\(\) \}/, "the palette's New chat");
@@ -581,11 +581,11 @@ test("the page's client asks the server no write on a view-only page and says wh
   assert.match(app, /onRetry: \(chat, turn\) => \{\n    if \(viewOnlyPage\(\)\) \{\n      toast\(VIEW_ONLY_WORDS, "err"\);\n      return false;\n    \}/, "a failure's Retry");
   assert.match(app, /const refuse = refuserOf\(why\);\n[^\n]*\n  if \(viewOnlyPage\(\)\) return refuse\(VIEW_ONLY_WORDS, !away\);\n(?:  \/\/[^\n]*\n)*  if \(queued\) keepQueues\(\);\n  const typed = text;/, "a send from any door");
   // On a full-frame screen it closes the screen first (the review of 12-11: a chat started unseen under Settings).
-  assert.match(app, /"close-context": \(\) => \{\n      if \(onScreen\(location\.hash\)\) \{\n        location\.hash = backTo\(\);\n        return;\n      \}\n      if \(rail\.closeFocused\(\)\) return;\n      if \(viewOnlyPage\(\) \|\| CHAT_ONLY\) return;\n      pushNextAddress = true;/, "Alt+W starts no chat");
+  assert.match(app, /"close-context": \(\) => \{\n      if \(onScreen\(location\.hash\)\) \{\n        location\.hash = backTo\(\);\n        return;\n      \}\n      if \(rail\.closeFocused\(\)\) return;\n      if \(viewOnlyPage\(\) \|\| ALONE\) return;\n      pushNextAddress = true;/, "Alt+W starts no chat");
   assert.match(app, /if \(!viewOnlyPage\(\) && \(\(row \? row\.unread : s\.unread\) \|\| state\.unreadChains\.has\(chainId\)\)\) api\(/, "an unread mark is left to a page that may write it");
   // A failure's Retry and Sign in carry the mark the page's rule hides.
   const interaction = readFileSync(new URL("../src/ui/harness/conversation/interaction.js", import.meta.url), "utf8");
-  assert.match(interaction, /h\("button", \{ class: "ghost sm f-retry", type: "button", "data-writes": "", onclick: once\(cb\.onRetry\) \}, "Retry"\)/);
+  assert.match(interaction, /h\("button", \{ class: "ghost sm f-retry", type: "button", "data-writes": "", "data-visitor": "", onclick: once\(cb\.onRetry\) \}, "Retry"\)/);
   assert.match(interaction, /h\("button", \{ class: "primary sm f-sign-in", type: "button", "data-writes": "",/);
   // (fails before: yes — the review of fx-view-ui: a failed first read of /state left the page open for its life; a
   // reset credit asked "can't be taken back" before it was refused, Resume at armed a "continue", the limit card's ways

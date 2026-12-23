@@ -132,7 +132,7 @@ export function answerControls(mk, o) {
   const picks = (choices || []).map((label, i) => btn(label, `Answer: ${label}`, () => void send(() => o.answer(o.id, { allow: false, words: label, choice: String(i + 1), ...ask }))));
   const otherBtn = choices && o.words !== false ? btn("Other…", "Answer in your own words", () => { denying = true; paint(); why.focus(); }) : null;
   // Every one answers the call: a view-only device's page has none, wherever they stand (harness.css `data-writes`).
-  const el = mk("div", { class: choices ? "ask-acts is-question" : "ask-acts", "data-writes": "" });
+  const el = mk("div", { class: choices ? "ask-acts is-question" : "ask-acts", "data-writes": "", "data-visitor": choices ? "" : "approves" });
   function paint() {
     const off = busy || answered;
     for (const b of [denyBtn, alwaysBtn, allowBtn, cancelBtn, sendDeny, why, otherBtn, ...picks]) b?.toggleAttribute("disabled", off);

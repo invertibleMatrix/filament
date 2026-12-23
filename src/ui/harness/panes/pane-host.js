@@ -78,12 +78,13 @@ const FRAME_PAD = 8;
  *   dragging?: (on: boolean) => void, onChange?: () => void,
  *   artifact?: { onTell: (text: string) => void, onAsk: (text: string) => void, onFull: (name: string) => void },
  *   thread?: { render: (body: HTMLElement, id: string, head: HTMLElement) => () => void, label: (id: string) => { label: string, title: string, icon: string } | null },
- *   onClosed?: (id: string) => void, only?: string, pop?: PopOut | null, elsewhere?: (id: string) => void,
+ *   onOpened?: (id: string) => void, onClosed?: (id: string) => void, only?: string, pop?: PopOut | null, elsewhere?: (id: string) => void,
  *   top?: { show: (id: string) => void, moved: () => void }, onInsert?: (text: string) => void,
  *   openFile?: ((f: { path: string, cwd: string }) => Promise<boolean>) | null }} cb
  *   `room`: the split row's width, the window's, and the row's height (the shell's) — `full`: a narrow page's, whose
  *   panes are one page over the whole chat; `paint`: the shell paints the frame;
- *   `onChange`: what shows changed (the header's pane buttons); `onClosed`: you closed a tab yourself. A pane's
+ *   `onChange`: what shows changed (the header's pane buttons); `onOpened`, `onClosed`: a tab was asked for, and you
+ *   closed one yourself. A pane's
  *   `refresh`, where it has one, answers the run's pulse in place of a whole draw: what it holds under the cursor (a
  *   slider mid-drag, a list opened) stays. `artifact`: what an artifact's tab does with its failure's Tell the agent, its
  *   page's ask (AF-D8) and its Open full (HarnessV4_Artifacts_Plan AF-D35). `thread`: an agent's thread drawn into a
@@ -849,6 +850,7 @@ export function createPaneHost(host, cb) {
     measure();
     T.openTab(L, id, key, room, { item: !paneOf(id) });
     persist();
+    if (o.asked !== false) cb.onOpened?.(id);
     if (T.onTop(L, id)) {
       relayout();
       if (o.asked !== false) cb.top?.show(id);

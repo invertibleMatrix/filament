@@ -978,12 +978,12 @@ export function steerEl(s, settled = false, stopped = false, acts = null) {
     acts && canTakeBack(s, settled)
       ? h("div", { class: "steer-foot" },
           h("span", { class: "steer-state" }, w.state),
-          h("button", { class: "ghost sm", type: "button", "data-writes": "", title: "Take it back into the box to change it, then send it again", onclick: () => acts.onBack(true) }, "Edit"),
-          h("button", { class: "ghost sm", type: "button", "data-writes": "", title: "Take it back: it is never sent", onclick: () => acts.onBack(false) }, "Delete"))
+          h("button", { class: "ghost sm", type: "button", "data-writes": "", "data-visitor": "", title: "Take it back into the box to change it, then send it again", onclick: () => acts.onBack(true) }, "Edit"),
+          h("button", { class: "ghost sm", type: "button", "data-writes": "", "data-visitor": "", title: "Take it back: it is never sent", onclick: () => acts.onBack(false) }, "Delete"))
       : acts && !s.from && (s.destination || s.delivery) && w.tone === "unread"
         ? h("div", { class: "steer-foot" },
             h("span", { class: "steer-state" }, w.state),
-            h("button", { class: "ghost sm", type: "button", "data-writes": "", title: "Add this message and its pictures before your draft", onclick: () => acts.onBack("copy") }, "Copy to draft"))
+            h("button", { class: "ghost sm", type: "button", "data-writes": "", "data-visitor": "", title: "Add this message and its pictures before your draft", onclick: () => acts.onBack("copy") }, "Copy to draft"))
         : h("div", { class: "steer-state" }, w.state));
 }
 

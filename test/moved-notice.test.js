@@ -63,8 +63,8 @@ test("the lines are the configuration's: none before it is read, none once let g
 // (fails before: yes — p8e's review: a view-only device's page showed the card, and its Don't show again was refused)
 test("the page shows them where the tour's card shows: not popped out, not a chat alone, not on a view-only device", () => {
   const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
-  assert.match(app, /lines: \(\) => \(POPPED \|\| CHAT_ONLY \|\| viewOnlyPage\(\) \? \[\] : movedLines\(state\.config, kind\.key\)\),/);
-  assert.match(app, /tour: \{ shows: \(\) => !POPPED && !CHAT_ONLY && !viewOnlyPage\(\) && tourCardShows\(state\.config\),/);
+  assert.match(app, /lines: \(\) => \(tours\(\) \? movedLines\(state\.config, kind\.key\) : \[\]\),/);
+  assert.match(app, /tour: \{ shows: \(\) => tours\(\) && tourCardShows\(state\.config\),/);
 });
 
 test("the data folder keeps Don't show again: each kind's lines emptied through the harness's own fields", async () => {
