@@ -35,7 +35,6 @@ import { chatMenuItems } from "./lib/chat-menu.js";
 import { chatCard, chatCardFacts } from "./lib/chat-card.js";
 import { chipTone, createNow } from "./now-list.js";
 import { awayWords, deskGroups, deskLed, deskListKey, deskMarks, deskProjects, deskRoute, deskShows, ownKeysOf, readDesk } from "./lib/desk.js";
-import { createDeskInbox } from "./desk-inbox.js";
 import { createDeskWork } from "./desk-work.js";
 import { holdersWhileSent, thereFact } from "./lib/now.js";
 import { wakeAgainFact, wakeAgainTitle } from "./lib/come-back.js";
@@ -508,11 +507,9 @@ export function createSidebar(host, cb, rail = null) {
     if (since >= NAMED_HOLD_MS) justNamed.delete(String(chain));
     return since < NAMED_MS && n.title === title ? since : null;
   };
-  /** The desk's inbox — another machine's asks answered under its row in Needs you (desk-inbox.js) —, made with the desk below. @type {ReturnType<typeof createDeskInbox> | null} */
-  let inbox = null;
   /**
    * Run on's chats whose changes wait on their machine, and Bring back (desk-work.js): where the app tells this page the
-   * desk, as the inbox is. A mark that moves draws Now's cards, and the rows under the projects where they are listed.
+   * desk. A mark that moves draws Now's cards, and the rows under the projects where they are listed.
    */
   const work = typeof (/** @type {any} */ (globalThis).filamentMachines?.onDesk) === "function"
     ? createDeskWork({
@@ -520,8 +517,7 @@ export function createSidebar(host, cb, rail = null) {
       toast,
       dialog,
       onChange: () => {
-        // What waits to come back keeps a machine left out's chat in the bar (`keptThere`): its asks and its rows move too.
-        syncInbox();
+        // What waits to come back keeps a machine left out's chat in the bar (`keptThere`): its rows move too.
         now.refresh();
         if (deskListed() || deskDrawn) draw();
       },
@@ -616,9 +612,9 @@ export function createSidebar(host, cb, rail = null) {
     more: () => { const g = deskNow(); return g && deskLed(g, desk, hiddenMachines(), keptThere, standIns(), (key) => clearedThere.has(key)); },
     onOpenMore: (r) => { railPop?.close(); openThere(r); },
     onSeenMore: (rows) => { seenThere(rows); now.refresh(); },
-    // Under another machine's row: its waiting asks, and what its Run on chat changed there that waits to come back.
-    askCards: (r, mk, w) => [...(inbox?.cardsOf(r, mk, w) || []), ...(work?.cardsOf(r, mk) || [])],
-    asksKey: () => `${inbox?.key() || ""}|${work?.key() || ""}`,
+    // Under another machine's row: what its Run on chat changed there that waits to come back.
+    backCards: (r, mk) => work?.cardsOf(r, mk) || [],
+    backKey: () => work?.key() || "",
     named: namedSince,
     // A chat's row in Now has the card its row under Projects has (`cardOf`).
     card: (el, r) => hoverCard(el, { build: () => cardOf(sessionOf(r.chain)), beside: cardBeside }),
@@ -654,10 +650,9 @@ export function createSidebar(host, cb, rail = null) {
   };
   /** The machines left out as the bar last drew them: drawn again where the configuration moved them since. */
   let hiddenDrawn = "";
-  /** The inbox, Now and the list drawn with the machines left out as they stand now. */
+  /** Now and the list drawn with the machines left out as they stand now. */
   function hiddenMoved() {
     hiddenDrawn = [...hiddenMachines()].sort().join(" ");
-    syncInbox();
     now.refresh();
     draw();
   }
@@ -711,8 +706,8 @@ export function createSidebar(host, cb, rail = null) {
   }
   /**
    * The threads on another machine whose stand-ins here have a row of their own in Now (lib/now.js `nowRows`' `there`):
-   * at work there; asking there where no row of that machine's says it here — no desk, or that machine left out —, as
-   * the row that does carries its asks to answer here (desk-inbox.js).
+   * at work there; asking there where no row of that machine's says it here — no desk, or that machine left out —, one
+   * row for it.
    * @returns {Map<string, { state: string, machine: { name: string } }>}
    */
   function standInsNow() {
@@ -756,21 +751,11 @@ export function createSidebar(host, cb, rail = null) {
     const bridge = /** @type {any} */ (globalThis).filamentMachines;
     for (const [id, chains] of by) void bridge?.seen?.(id, chains)?.catch?.(() => {});
   }
-  /** The inbox told which of the other machines' chats need you, as the bar shows them. */
-  const syncInbox = () => inbox?.sync(deskNow()?.needs || [], (id) => desk?.machines.find((m) => m.id === id)?.flags || []);
   {
     const bridge = /** @type {any} */ (globalThis).filamentMachines;
     if (typeof bridge?.onDesk === "function") {
-      inbox = createDeskInbox({
-        bridge,
-        onChange: () => now.refresh(),
-        // An answered card's focus goes to its row, as Now draws it.
-        focusIn: () => /** @type {any} */ (document.activeElement)?.closest?.(".desk-ask")?.getAttribute("data-key") || null,
-        focusRow: (r) => /** @type {HTMLElement | null} */ (now.el.querySelector(`:is(.now-row, .now-thread)[data-key="${CSS.escape(r.key)}"], .now-under[data-key="${CSS.escape(`line:${r.key}`)}"]`))?.focus(),
-      });
       bridge.onDesk((/** @type {unknown} */ d) => {
         desk = readDesk(d);
-        syncInbox();
         now.refresh();
         work?.sync(desk);
         // Their chats stand under the projects too: the list drawn again where what it shows of them moved — not at each

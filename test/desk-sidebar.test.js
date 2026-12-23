@@ -265,7 +265,7 @@ describe("lib/desk.js: what the app tells, read", () => {
     /** @type {import("../src/ui/harness/lib/desk.js").DeskStandIns} */
     const standIns = (machine, chain) => machine === "m-studio" && (chain === "s1" || chain === "s2" || chain === "s3");
     assert.deepEqual(deskGroups(d, new Set(), undefined, standIns).works.map((r) => r.key), ["m:m-laptop/chat:l1"], "its row in their Now: under its lead here instead");
-    assert.deepEqual(deskGroups(d, new Set(), undefined, standIns).needs.map((r) => r.key), ["m:m-studio/chat:s1"], "asking there: the one row whose asks are answered here (desk-inbox.js)");
+    assert.deepEqual(deskGroups(d, new Set(), undefined, standIns).needs.map((r) => r.key), ["m:m-studio/chat:s1"], "asking there: the one row that says so");
     const own = new Map([["github.com/o/shop", "own-shop"]]);
     const chains = (/** @type {ReturnType<typeof deskProjects>} */ p) => [...[...p.joined.values()].flat(), ...p.apart.flatMap((g) => g.chats)].map((c) => c.key).sort();
     assert.ok(chains(deskProjects(d, own)).includes("m:m-studio/chat:s3"));
@@ -418,10 +418,7 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
 
   // (fails before: yes — the bar heard no desk)
   test("it hears the desk from the app alone, lists theirs while All machines is on, and leaves out a machine unticked", () => {
-    assert.match(bar, /if \(typeof bridge\?\.onDesk === "function"\) \{\n\s+inbox = createDeskInbox\(\{\n\s+bridge,\n\s+onChange: \(\) => now\.refresh\(\),[\s\S]{0,600}?\}\);\n\s+bridge\.onDesk\(\(\/\*\* @type \{unknown\} \*\/ d\) => \{\n\s+desk = readDesk\(d\);\n\s+syncInbox\(\);\n\s+now\.refresh\(\);/);
-    // Its inbox told which of their chats need you as the desk moves, and as Machines moves (desk-inbox.js).
-    assert.match(bar, /const syncInbox = \(\) => inbox\?\.sync\(deskNow\(\)\?\.needs \|\| \[\], /);
-    assert.equal(bar.match(/syncInbox\(\);\n\s+now\.refresh\(\);/g)?.length, 3, "at the desk's word, the machines left out moved, and what waits to come back moved");
+    assert.match(bar, /if \(typeof bridge\?\.onDesk === "function"\) \{\n\s+bridge\.onDesk\(\(\/\*\* @type \{unknown\} \*\/ d\) => \{\n\s+desk = readDesk\(d\);\n\s+now\.refresh\(\);/);
     // The list drawn again where what it shows of theirs moved alone, Now at every word (the review of s1b).
     assert.match(bar, /if \(deskDrawn !== deskListNow\(\)\) draw\(\);\n\s+\}\);/);
     // (fails before: yes — x98's second read: a machine left out moved the key, and every word of its agents drew the bar)

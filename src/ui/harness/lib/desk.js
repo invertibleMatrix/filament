@@ -243,8 +243,7 @@ const noneKept = () => false;
 /**
  * Every other machine's Now as one, each group newest first — those `hidden` names left out, but for the chats `kept`
  * keeps; the chats a stand-in here shows (`standIns`) at work or done none: its stand-in says them under its lead. One
- * that waits on you there stays under Needs you, its asks answered here under it (desk-inbox.js), the one row of it that
- * does.
+ * that waits on you there stays under Needs you, the one row that says so.
  * @param {Desk | null} desk @param {ReadonlySet<string>} [hidden] @param {DeskKept} [kept] @param {DeskStandIns} [standIns] @returns {DeskGroups}
  */
 export function deskGroups(desk, hidden = new Set(), kept = noneKept, standIns = noneKept) {

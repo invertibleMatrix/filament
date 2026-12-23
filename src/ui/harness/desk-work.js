@@ -400,10 +400,9 @@ export function createDeskWork(io) {
       const words = waitWords(w);
       const busy = bringing.has(w.id);
       return [
-        mk("div", { class: `desk-ask desk-back${busy ? " is-busy" : ""}`, "data-key": `back:${w.id}` },
-          mk("span", { class: "desk-ask-q", title: words.title }, words.label),
-          mk("div", { class: "desk-ask-acts" },
-            mk("button", { class: "desk-ask-btn is-go", type: "button", title: words.title, ...(busy ? { "aria-disabled": "true" } : {}), onclick: (/** @type {Event} */ e) => { e.stopPropagation(); void bringBack(w.id); } }, "Bring back"))),
+        mk("div", { class: `desk-back${busy ? " is-busy" : ""}`, "data-key": `back:${w.id}` },
+          mk("span", { class: "desk-back-q", title: words.title }, words.label),
+          mk("button", { class: "desk-back-btn", type: "button", title: words.title, ...(busy ? { "aria-disabled": "true" } : {}), onclick: (/** @type {Event} */ e) => { e.stopPropagation(); void bringBack(w.id); } }, "Bring back")),
       ];
     },
     /**

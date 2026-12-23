@@ -72,7 +72,7 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   onMenu?: (row: NowRow, anchor: HTMLElement) => void, onDelete?: (row: NowRow) => void,
  *   named?: (chain: string, title: string) => number | null, card?: (el: HTMLElement, row: NowRow) => void,
  *   more?: () => import("./lib/desk.js").DeskGroups | null, onOpenMore?: (row: DeskRow) => void, onSeenMore?: (rows: DeskRow[]) => void,
- *   askCards?: (row: DeskRow, mk: any, w: { away: string, onOpen: () => void }) => any[], asksKey?: () => string,
+ *   backCards?: (row: DeskRow, mk: any) => any[], backKey?: () => string,
  *   hearsProgress?: boolean, finished?: { open: (lead: string) => boolean, fold: (lead: string) => void },
  *   shows?: (row: NowRow) => boolean }} o
  *   `shows`: the rows it lists, every one where it names none (the left bar inside an IDE whose window holds one
@@ -84,8 +84,8 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   Now alone until the page goes;
  *   `more`: the other machines' Now (the remote desk of 11-22, lib/desk.js `deskLed`), drawn among its own rows, each
  *   with its machine's chip and greyed while that machine does not answer — never placed, never this Now's count to the
- *   rail —; `onOpenMore`: one of them pressed; `onSeenMore`: Done's Clear, theirs; `askCards`: the cards of one of
- *   theirs' waiting asks, under its row (desk-inbox.js), and `asksKey` what they would draw, in a word;
+ *   rail —; `onOpenMore`: one of them pressed; `onSeenMore`: Done's Clear, theirs; `backCards`: the Bring back card
+ *   of one of theirs whose changes wait there, under its row (desk-work.js), and `backKey` what they would draw, in a word;
  *   `named`: how far a name the side model just gave a chat has written itself in, in ms — null once it is written
  *   (Settings › Experimental): its row's title writes it in, a draw meanwhile patching it in place; `card`: a chat's
  *   row given its hover card (the left bar's, lib/chat-card.js), which says what its parts' tooltips said — without
@@ -335,7 +335,7 @@ export function createNow(o) {
     const said = headOf();
     // Which leads' finished lines stand open, its own or its host's press (`finishedOpen`).
     const opened = [...view.needs, ...view.works, ...view.done, ...grouped.needs, ...grouped.works, ...grouped.done, ...theirs].filter((r) => r.threads?.length && finishedOpen(r.chain)).map((r) => r.chain).join(",");
-    const k = `${nowKey(view)}\0${nowKey(more)}\0${theirs.map((r) => `${r.machine.status}:${r.machine.name}:${r.machine.color}:${r.machine.icon}`).join(",")}\0${ages}\0${marked() || ""}\0${open}\0${earlier}\0${opened}\0${o.asksKey?.() ?? ""}\0${said.quiet ? `quiet:${quietWords(grouped.done, t)}:${grouped.done.length}` : `needs:${said.needing}`}`;
+    const k = `${nowKey(view)}\0${nowKey(more)}\0${theirs.map((r) => `${r.machine.status}:${r.machine.name}:${r.machine.color}:${r.machine.icon}`).join(",")}\0${ages}\0${marked() || ""}\0${open}\0${earlier}\0${opened}\0${o.backKey?.() ?? ""}\0${said.quiet ? `quiet:${quietWords(grouped.done, t)}:${grouped.done.length}` : `needs:${said.needing}`}`;
     if (k === drawnKey && Date.now() - drawnAt < 60_000) return;
     drawnKey = k;
     draw();
@@ -442,7 +442,7 @@ export function createNow(o) {
   };
   /**
    * A row: its tile, its title, its project and its fact, its age; workers folded under a lead; in the bar's own Now,
-   * another machine's asks' cards under its row (`bar`: the rail's popover is drawn once, and a card's press moves it).
+   * another machine's Bring back card under its row (`bar`: the rail's popover is drawn once, and a card's press moves it).
    * @param {NowRow} r @param {number} now @param {boolean} placing @param {boolean} [bar]
    */
   function rowEl(r, now, placing, bar = false) {
@@ -523,9 +523,9 @@ export function createNow(o) {
         o.onMenu?.(r, /** @type {HTMLElement} */ (e.currentTarget || row));
       });
     }
-    // Another machine's asks under its row in Needs you, answered here (desk-inbox.js), and its Bring back card wherever
-    // it stands (desk-work.js) — in Working too, where a thread of it works on —: the row and its cards one.
-    const cards = there && bar ? cardsUnder(there) : [];
+    // Another machine's Bring back card under its row (desk-work.js), wherever it stands — in Working too, where a thread
+    // of it works on —: the row and its card one. What asks you there shows as here: its row's mark, its chat a press away.
+    const cards = there && bar ? o.backCards?.(there, mk) || [] : [];
     // A lead's threads one step in, joined by a thin line, theirs a second step in, each with its agents one step further
     // (the owner's design of 11-30, screen 8), those finished and seen behind one line; its own agents first, under its
     // row as any chat's.
@@ -533,12 +533,10 @@ export function createNow(o) {
       ? mk("div", { class: "now-threads", "data-key": `threads:${flip}` }, ...threadLines(r, now, bar))
       : null;
     if (!cards.length && !r.under.length && !led) return row;
-    return mk("div", { class: `now-crew${cards.length ? " now-asks" : ""}`, "data-key": `crew:${flip}` }, row, ...cards, ...r.under.map((u) => lineEl(u, r, now)), led);
+    return mk("div", { class: `now-crew${cards.length ? " now-backs" : ""}`, "data-key": `crew:${flip}` }, row, ...cards, ...r.under.map((u) => lineEl(u, r, now)), led);
   }
 
-  /** Another machine's row's cards (`o.askCards`): its waiting asks, and its Bring back. @param {DeskRow} r @returns {any[]} */
-  const cardsUnder = (r) => o.askCards?.(r, mk, { away: awayWords(r.machine), onOpen: () => o.onOpenMore?.(r) }) || [];
-  /** An agent's line under another machine's row as a row of its own, which a press opens and its cards are asked of. @param {import("./lib/now.js").NowLine} u @param {DeskRow} r @returns {DeskRow} */
+  /** An agent's line under another machine's row as a row of its own, which a press opens. @param {import("./lib/now.js").NowLine} u @param {DeskRow} r @returns {DeskRow} */
   const agentThere = (u, r) => ({ ...r, key: u.key, thread: u.thread, title: u.name, under: [], threads: [], there: { chain: r.there.chain, thread: u.thread } });
 
   /**
@@ -632,19 +630,14 @@ export function createNow(o) {
   /**
    * Threads in the order they are drawn (lib/now.js `withThreads`), each at its step: one at the first step with its
    * agents under it, then those at the second step after it — its own, and theirs — in a group of their own, joined by
-   * a thin line from its mark, as the project tree's second step is (sidebar.js `rowsOf`). Another machine's asks' cards
-   * stand under the line that asks, a thread's or an agent's of it, as under its row (`rowEl`).
+   * a thin line from its mark, as the project tree's second step is (sidebar.js `rowsOf`). Another machine's Bring back card
+   * stands under its thread's line, as under its row (`rowEl`).
    * @param {NowRow[]} list @param {number} now @param {boolean} bar  as `rowEl`'s @returns {HTMLElement[]}
    */
   function stepped(list, now, bar) {
-    /** @param {DeskRow | null} r @returns {HTMLElement[]} */
-    const cardsOf = (r) => {
-      const cards = r && bar ? cardsUnder(r) : [];
-      return r && cards.length ? [mk("div", { class: "now-cards", "data-key": `cards:${r.key}` }, ...cards)] : [];
-    };
     const lineOf = (/** @type {NowRow} */ t) => {
-      const there = /** @type {any} */ (t).machine ? /** @type {DeskRow} */ (t) : null;
-      return [threadEl(t, now), ...cardsOf(there), ...t.under.flatMap((u) => [lineEl(u, t, now, true), ...cardsOf(there && u.tone === "asks" ? { ...agentThere(u, there), group: "needs" } : null)])];
+      const cards = bar && /** @type {any} */ (t).machine ? o.backCards?.(/** @type {DeskRow} */ (t), mk) || [] : [];
+      return [threadEl(t, now), ...(cards.length ? [mk("div", { class: "now-cards", "data-key": `cards:${t.key}` }, ...cards)] : []), ...t.under.map((u) => lineEl(u, t, now, true))];
     };
     /** @type {HTMLElement[]} */
     const out = [];

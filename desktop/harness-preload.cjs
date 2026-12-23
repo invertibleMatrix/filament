@@ -17,7 +17,7 @@ ipcRenderer.on("filament:other-desktop", (_event, away) => {
 });
 
 /** The fields a desk operation may carry (desktop/lib/desk.js `OPS`, which checks each again). */
-const DESK_FIELDS = ["op", "machine", "chat", "q", "after", "cwd", "title", "model", "mode", "content", "ask", "allow", "choice", "words"];
+const DESK_FIELDS = ["op", "machine", "chat", "q", "after", "cwd", "title", "model", "mode", "content"];
 /** The fields of a new chat's tuning there (desk.js `create`'s `tune`, which checks each again): Auto's effort is null. */
 const TUNE_FIELDS = ["effort", "fast", "flex", "codexSpeed", "window", "thinking"];
 /** A rectangle as plain numbers. @param {any} r */
@@ -223,8 +223,7 @@ contextBridge.exposeInMainWorld("filamentMachines", {
   seen: (id, chains) => ipcRenderer.invoke("filament:desk-seen", { id: String(id), chains: Array.isArray(chains) ? chains.slice(0, 50).map(String) : [] }),
   /**
    * One of the desk's operations on another machine, made by the app as its sign-in there (desktop/lib/desk.js `OPS`):
-   * `{ op, machine, … }` — its chats, a search, its holders, a chat's asks or live state; a new chat, a turn, an answer,
-   * a stop, a mode. → what came of it (desk.js `DeskAnswer`). Its fields alone go, as plain values; a new chat's
+   * `{ op, machine, … }` — its chats, a search, its holders, a chat's live state; a new chat, a turn, a stop, a mode. → what came of it (desk.js `DeskAnswer`). Its fields alone go, as plain values; a new chat's
    * tuning (`tune`) as plain values of its own fields.
    * @param {any} p @returns {Promise<any>}
    */
@@ -247,15 +246,6 @@ contextBridge.exposeInMainWorld("filamentMachines", {
       q.tune = tune;
     }
     return ipcRenderer.invoke("filament:desk-call", q);
-  },
-  /**
-   * Each frame of the other machines' events streams the desk reads, as it comes (desk.js `DeskFrame`): a stream joined
-   * or lost, a turn's start or end, a chat's writer, an ask. @param {(frame: any) => void} fn @returns {() => void}  stops hearing it
-   */
-  onEvent: (fn) => {
-    const heard = (/** @type {any} */ _e, /** @type {any} */ f) => fn(f);
-    ipcRenderer.on("filament:desk-event", heard);
-    return () => ipcRenderer.removeListener("filament:desk-event", heard);
   },
   /**
    * Another machine's chat shown in place over the page's column beside its list (lib/rail.js `showChat`): `{ machine,

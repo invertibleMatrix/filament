@@ -48,7 +48,7 @@ import { letterNote, startedRowWords } from "./thread-letters.js";
  * @typedef {{ id: string, step: number, parent: string, under?: string }} ThreadAt
  */
 /**
- * The request a thread's card shows, as its ask reads (desk-inbox.js `readAsks`): its id, its head's words, the command
+ * The request a thread's card shows, as its ask reads (read-asks.js): its id, its head's words, the command
  * it would run, whether Allow once and Deny answer it here, and else why it is answered in its chat.
  * @typedef {{ id: string, head: string, command: string, answerable: boolean, apart: string }} CardAsk
  */
@@ -248,14 +248,14 @@ export function nothingToMerge(t, lead) {
 }
 
 /**
- * The request a card shows of a thread's asks (desk-inbox.js `readAsks`, its own turn's first): the first one Allow once
+ * The request a card shows of a thread's asks (read-asks.js, its own turn's first): the first one Allow once
  * and Deny answer here — a permission whose command it shows whole —, else the first; null for none. A permission names
  * the command it would run ("Asks to run"); one with none to show, or a question, says its own words.
- * @param {readonly import("../desk-inbox.js").DeskAsk[]} asks
+ * @param {readonly import("./read-asks.js").AskRead[]} asks
  * @returns {CardAsk | null}
  */
 export function askShown(asks) {
-  /** @param {import("../desk-inbox.js").DeskAsk} a */
+  /** @param {import("./read-asks.js").AskRead} a */
   const here = (a) => a.kind === "permission" && !a.apart && a.options.some((o) => o.id === "allow") && a.options.some((o) => o.id === "deny");
   const a = asks.find(here) || asks[0];
   if (!a) return null;
@@ -295,7 +295,7 @@ export const agentsWords = (n) => (n > 0 ? count(n, "agent") : "");
  * where it rests with a branch, and Archive where it rests with nothing come onto that branch: archiving it archives its
  * chat there too, and leaves its branch.
  * @param {{ at: ThreadAt, now: ChatNow, lead: ChatNow | null, started: { on: import("./makers.js").RanOn | null, effort: string | null, title?: string } | null,
- *   letter: import("./thread-letters.js").LetterRow | null, asks: readonly import("../desk-inbox.js").DeskAsk[], runner: string }} x
+ *   letter: import("./thread-letters.js").LetterRow | null, asks: readonly import("./read-asks.js").AskRead[], runner: string }} x
  *   `started`: its row on its starter's card of the threads it started; `runner`: thread-letters.js `runnerWords`
  * @returns {ThreadCard}
  */

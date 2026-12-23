@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { RETRY_MS, readAsks } from "../src/ui/harness/desk-inbox.js";
+import { RETRY_MS, readAsks } from "../src/ui/harness/lib/read-asks.js";
 import {
   ALLOW_ONCE, DENY, NO_THREADS, OPEN_ON_NEEDS, THREADS_FOOT, THREADS_LINE_OPENS, askShown, broughtWords, holdArchived, lastLetterFrom, mergedOf, nothingToMerge, thereRowWords, thereState, threadCardFacts, threadsLine, threadsMark,
   threadsUnder,

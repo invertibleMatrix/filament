@@ -67,10 +67,8 @@ coding agents checkbox before **Pair**. Model access, browser access and acting 
   project there the same way (its own Start; the first message starts the chat there), and **Open folder…** beside its
   projects makes a new one, listing that machine's folders. `filament chat --machine <name> <message>`
   starts in **No Project** there. Use `--folder <full path there>` to choose a project.
-- **Needs you**: each waiting ask of another machine (its question, a permission, its sub-agents' asks) has a card with
-  one button per answer, a words box and **Open**. A plan, a long command, a secret and changes are answered in the
-  chat (**Open**). An answer from a View-only device, a tailnet login or a tunnel with no device is refused: pair as
-  Full. **Clear** under Done marks those rows seen on their machines too.
+- **Needs you**: a chat of another machine that asks you stands there with the mark a chat here wears. Press it: its chat
+  opens in place, and is answered there. **Clear** under Done marks those rows seen on their machines too.
 - **Ctrl+K** searches chats on each machine that answers, six results each under **On <name>**.
 - The tray has a row per machine with its waiting count; a notification opens that machine at the chat.
 

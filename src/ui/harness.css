@@ -965,28 +965,16 @@ html.app-frame-left .view-bar { padding-left: calc(var(--wco-l) + 10px); }
 .now-under.is-sub { height: 24px; padding-left: 60px; }
 .now-threads.is-step2 > .now-under.is-sub { padding-left: 85px; }
 .now-cards { display: grid; }
-.now-cards > .desk-ask { margin-left: 60px; }
-.now-threads.is-step2 > .now-cards > .desk-ask { margin-left: 85px; }
-/* Another machine's waiting ask, under its row in Needs you, answered here (desk-inbox.js). */
-.desk-ask { display: grid; gap: 6px; min-width: 0; margin: 0 8px 6px 37px; padding: 8px 9px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-card); }
-.desk-ask.is-busy { opacity: .65; }
-.desk-ask-q { font-size: var(--text-ui-sm); color: var(--color-foreground); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-/* Its command whole, wrapped, scrolled where long: a card's Allow never answers a part of it. */
-.desk-ask-cmd { margin: 0; max-height: 9.5em; padding: 3px 6px; border-radius: 5px; font-family: var(--mono); font-size: var(--text-ui-xs); background: var(--color-surface-hover); color: var(--color-foreground); white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
-.desk-ask-cmd:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 60%, transparent); outline-offset: 1px; }
-.desk-ask-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.desk-ask-btn { height: 24px; max-width: 100%; padding: 0 9px; border: 1px solid var(--color-border); border-radius: 6px; background: none; font: inherit; font-size: var(--text-ui-xs); color: var(--color-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-.desk-ask-btn:hover:not(:disabled) { background: var(--color-surface-hover); }
-.desk-ask-btn:focus-visible, .desk-ask-words:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 60%, transparent); outline-offset: 1px; }
-.desk-ask-btn.is-go { border-color: transparent; background: var(--color-sys-blue); color: var(--color-on-accent); }
-.desk-ask-btn.is-go:hover:not(:disabled) { background: color-mix(in oklab, var(--color-sys-blue) 88%, var(--color-foreground)); }
-.desk-ask-btn:disabled, .desk-ask-btn[aria-disabled="true"] { opacity: .5; cursor: default; }
-.desk-ask-open { margin-left: auto; color: var(--color-foreground-subtle); }
-.desk-ask-none { font-size: var(--text-ui-xs); color: var(--color-foreground-subtle); }
-.desk-ask-words { width: 100%; min-width: 0; height: 26px; padding: 0 8px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-input); font: inherit; font-size: var(--text-ui-xs); color: var(--color-foreground); }
-.desk-ask-said { font-size: var(--text-ui-xs); color: var(--color-sys-red-text); overflow-wrap: anywhere; }
+.now-cards > .desk-back { margin-left: 60px; }
+.now-threads.is-step2 > .now-cards > .desk-back { margin-left: 85px; }
 /* Bring back (desk-work.js): a Run on chat's changes that wait on its machine — a card under its row in Now, a pill on its row under its project, and its dialog. */
-.desk-back { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.desk-back { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; min-width: 0; margin: 0 8px 6px 37px; padding: 8px 9px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-card); }
+.desk-back.is-busy { opacity: .65; }
+.desk-back-q { font-size: var(--text-ui-sm); color: var(--color-foreground); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.desk-back-btn { height: 24px; max-width: 100%; padding: 0 9px; border: 1px solid transparent; border-radius: 6px; background: var(--color-sys-blue); font: inherit; font-size: var(--text-ui-xs); color: var(--color-on-accent); white-space: nowrap; cursor: pointer; }
+.desk-back-btn:hover:not([aria-disabled="true"]) { background: color-mix(in oklab, var(--color-sys-blue) 88%, var(--color-foreground)); }
+.desk-back-btn:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 60%, transparent); outline-offset: 1px; }
+.desk-back-btn[aria-disabled="true"] { opacity: .5; cursor: default; }
 .desk-back-pill { flex: none; height: 18px; margin-right: 4px; padding: 0 6px; border: 1px solid color-mix(in oklab, var(--color-sys-blue) 45%, var(--color-border)); border-radius: 9px; background: color-mix(in oklab, var(--color-sys-blue) 10%, transparent); font: inherit; font-size: var(--text-ui-xs); color: var(--color-sys-blue-text); cursor: pointer; white-space: nowrap; }
 .desk-back-pill:hover { background: color-mix(in oklab, var(--color-sys-blue) 18%, transparent); }
 .desk-back-pill:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 60%, transparent); outline-offset: 1px; }

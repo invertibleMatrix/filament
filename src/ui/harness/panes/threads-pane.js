@@ -18,7 +18,7 @@ import { runnerWords } from "../lib/thread-letters.js";
 import { ALLOW_ONCE, DENY, NO_THREADS, OPEN_ON_NEEDS, THREADS_FOOT, broughtWords, lastLetterFrom, threadCardFacts, threadsUnder } from "../lib/threads-pane.js";
 import { archivedWords } from "../lib/thread-archive.js";
 import { archiveAsking } from "../archive-chat.js";
-import { AGAIN_MS, RETRY_MS, readAsks } from "../desk-inbox.js";
+import { AGAIN_MS, RETRY_MS, readAsks } from "../lib/read-asks.js";
 
 /**
  * What the pane is handed beside the host's own: the admin API; what the page knows of a chat now (sidebar.js
@@ -93,7 +93,7 @@ function createPane(body, first) {
    * Each thread's asks while it needs you, by its chat, with the words of Now it was read on (a new request moves
    * them) and when a read failed short of the server's answer (read again `RETRY_MS` on). A refusal is its answer — a
    * view-only device's, a chat gone —: it stands until those words move.
-   * @type {Map<string, { said: string, asks: import("../desk-inbox.js").DeskAsk[], failedAt: number }>}
+   * @type {Map<string, { said: string, asks: import("../lib/read-asks.js").AskRead[], failedAt: number }>}
    */
   const asked = new Map();
   const asksReading = new Set();

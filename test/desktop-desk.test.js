@@ -2,7 +2,7 @@
 // The desk's bridge (the remote desk of 11-22, s1e): This computer's page acts on another machine through the app's main
 // process by a short table of operations (desktop/lib/desk.js) — never a path, never a token —, as the window's sign-in
 // there; and each machine's events stream says what moved there, cut to the frames the desk reads. Against a scripted
-// Filament: the table refuses what is not in it, a press goes as a Full device alone, a write goes as the desk's tab, a
+// Filament: the table refuses what is not in it, a write goes as the desk's tab, a
 // turn's stream is let go once it begins and never sent again, and the events stream is followed, filtered and joined
 // again after a drop.
 import { test } from "node:test";
@@ -174,7 +174,7 @@ test("a sign-in a machine sends again on the desk's and the watch's calls is kep
 test("the table alone: an operation not in it, a path, a name off the prototype, a machine not kept or This computer, a field that does not fit — refused here, nothing sent", async () => {
   const there = scripted();
   const { desk } = deskOver(there, { machines: () => [kept(), { ...kept({ id: "local", name: "This computer" }), local: true }] });
-  assert.deepEqual([...DESK_OPS].sort(), ["answer", "asks", "chats", "create", "holders", "live-state", "me", "mode", "search", "stop", "turn"]);
+  assert.deepEqual([...DESK_OPS].sort(), ["chats", "create", "holders", "live-state", "me", "mode", "search", "stop", "turn"]);
   for (const op of ["fetch", "/sessions", "GET /memory/sessions", "__proto__", "constructor", "toString", "hasOwnProperty", ""]) {
     const a = await desk.call({ op, machine: "m-mac", path: "/remote/devices" });
     assert.equal(a.ok, false, op);
@@ -185,20 +185,13 @@ test("the table alone: an operation not in it, a path, a name off the prototype,
   assert.equal((await desk.call({ op: "chats", machine: "local" })).words, "This window keeps no such machine now.", "This computer's own are its page's");
   /** @type {[any, RegExp][]} */
   const unfit = [
-    [{ op: "asks", chat: "../remote/devices" }, /chat is the id of a chat there/],
-    [{ op: "asks", chat: "c1/../../x" }, /chat is the id/],
-    [{ op: "asks", chat: "c".repeat(101) }, /chat is the id/],
+    [{ op: "live-state", chat: "../remote/devices" }, /chat is the id of a chat there/],
+    [{ op: "live-state", chat: "c1/../../x" }, /chat is the id/],
+    [{ op: "live-state", chat: "c".repeat(101) }, /chat is the id/],
     // An id of dots alone would be a step up its path: /sessions/../settings is PATCH /api/settings, the machine's own.
     [{ op: "mode", chat: "..", mode: "auto" }, /chat is the id/],
     [{ op: "stop", chat: "." }, /chat is the id/],
-    [{ op: "answer", chat: "c1", ask: "..", allow: true }, /ask is the id of an ask/],
-    [{ op: "answer", chat: "c1", ask: ".hidden", allow: true }, /ask is the id of an ask/],
     [{ op: "live-state", chat: "c1", after: ".." }, /after is the id of a run/],
-    // A choice goes in the answer's body, never its path: words its machine names it by, not control characters.
-    [{ op: "answer", chat: "c1", ask: "r1.2", choice: "" }, /choice is the id of one of its options/],
-    [{ op: "answer", chat: "c1", ask: "r1.2", choice: "x".repeat(501) }, /choice is the id of one of its options: words, at most 500 characters/],
-    [{ op: "answer", chat: "c1", ask: "r1.2", choice: "yes\nno" }, /choice is the id/],
-    [{ op: "answer", chat: "c1", ask: "r1.2", choice: 2 }, /choice is the id/],
     [{ op: "live-state", chat: "c1", after: "r 1" }, /after is the id of a run/],
     [{ op: "search", q: "   " }, /q is the search/],
     [{ op: "search", q: "x".repeat(201) }, /q is the search/],
@@ -206,9 +199,6 @@ test("the table alone: an operation not in it, a path, a name off the prototype,
     [{ op: "search", q: "parser \uD83D" }, /q is the search: whole characters, none cut in two/],
     [{ op: "turn", chat: "c1", content: "  " }, /content is the message/],
     [{ op: "turn", chat: "c1", content: { type: "text" } }, /content is the message/],
-    [{ op: "answer", chat: "c1", ask: "a 1", allow: true }, /ask is the id of an ask/],
-    [{ op: "answer", chat: "c1", ask: "r1.2", allow: "yes" }, /allow is true or false/],
-    [{ op: "answer", chat: "c1", ask: "r1.2" }, /an answer is allow, a choice or words/],
     [{ op: "mode", chat: "c1", mode: "yolo" }, /mode is one of read-only, edit, ask, auto/],
     [{ op: "create", cwd: "" }, /cwd is the folder/],
     [{ op: "create", cwd: "\\\\server\\share\\x" }, /on no share/],
@@ -229,8 +219,8 @@ test("a read: made here, as the window's sign-in there, its list cut to what the
     on: (method, path) =>
       path.startsWith("/memory/sessions?")
         ? answer(200, { sessions: [null, 7, { id: "c1", title: "Parser", projectName: "shop", project: "p1", cwd: "/w/shop", lastAt: 5, unread: true, remoteKey: "github.com/o/shop", secret: "x" }, { id: "c0", archived: true }] })
-        : path === "/sessions/c%3A1/asks"
-          ? answer(200, { chainId: "c:1", asks: [{ id: "r1.2", kind: "permission" }] })
+        : path === "/sessions/c%3A1/live-state"
+          ? answer(200, { live: { requestId: "r1" } })
           : null,
   });
   const { desk } = deskOver(there);
@@ -239,14 +229,14 @@ test("a read: made here, as the window's sign-in there, its list cut to what the
   const s = await desk.call({ op: "search", machine: "m-mac", q: " parser & co " });
   assert.equal(s.ok, true);
   assert.equal(there.sent().at(-1)?.path, "/memory/sessions?q=parser%20%26%20co&limit=20&kind=interactive,fork,team");
-  const asks = await desk.call({ op: "asks", machine: "m-mac", chat: "c:1" });
-  assert.deepEqual(asks.json, { chainId: "c:1", asks: [{ id: "r1.2", kind: "permission" }] });
+  const live = await desk.call({ op: "live-state", machine: "m-mac", chat: "c:1" });
+  assert.deepEqual(live.json, { live: { requestId: "r1" } });
   assert.deepEqual(
     there.sent().map((c) => [c.method, c.path]),
     [
       ["GET", "/memory/sessions?limit=200&kind=interactive,fork,team&remotes=1"],
       ["GET", "/memory/sessions?q=parser%20%26%20co&limit=20&kind=interactive,fork,team"],
-      ["GET", "/sessions/c%3A1/asks"],
+      ["GET", "/sessions/c%3A1/live-state"],
     ],
   );
   assert.ok(there.calls.every((c) => c.headers.cookie === COOKIE && c.headers["x-filament-ui"] === "1"), "every call as the window's sign-in there");
@@ -300,7 +290,7 @@ test("a new chat there: its folder, its name or none, its model, its mode, its e
   );
 });
 
-test("through a tunnel or by the tailnet login an answer — always a press — is refused here, pair this machine as Full; a mode goes, for that machine to judge; a read and a turn go", async () => {
+test("through a tunnel or by the tailnet login a mode goes, for that machine to judge, and its refusal says to pair it as Full; a read and a turn go", async () => {
   for (const who of ["local", "tailnet"]) {
     const there = scripted({
       me: { who },
@@ -308,10 +298,6 @@ test("through a tunnel or by the tailnet login an answer — always a press — 
         path === "/sessions/holders" ? answer(200, { holders: [] }) : method === "PATCH" ? answer(403, { error: "this asks less, and needs a press of yours in Filament's app", press: true }) : null,
     });
     const { desk } = deskOver(there);
-    const a = await desk.call({ machine: "m-mac", op: "answer", chat: "c1", ask: "r1.2", allow: true });
-    assert.equal(a.press, true, who);
-    assert.match(String(a.words), new RegExp(`^This app reaches Mac mini ${who === "tailnet" ? "by your tailnet login" : "through a tunnel"}, not as a paired Full device, and this needs one: pair this machine as Full with Add a machine`));
-    assert.deepEqual(there.sent(), [], `${who}: no answer sent`);
     // A mode asks less or more as that machine knows: sent, and its press refused there said as it said it.
     const mode = await desk.call({ machine: "m-mac", op: "mode", chat: "c1", mode: "auto" });
     assert.deepEqual([mode.press, mode.status, there.sent().at(-1)?.method], [true, 403, "PATCH"], who);
@@ -363,42 +349,6 @@ test("a turn: its message as the person's, a sendId of its own, its stream let g
   assert.match(String(lost.sendId), /^[0-9a-f]{32}$/);
   assert.match(String(lost.words), /^Mac mini did not answer: fetch failed\. It may have reached the chat there: look at the chat before you send it again\.$/);
   assert.equal(there.sent().filter((c) => c.path.endsWith("/turns")).length, 2, "each sent once");
-});
-
-test("an answer: always a press, as a Full device; a chat's own ask goes on in its turn as a stream, another's answers at once", async () => {
-  const there = scripted({
-    on: (method, path, init) => {
-      if (path === "/sessions/c1/asks/req_7/answer") {
-        const s = streamed(init.signal);
-        s.push({ type: "message_start" });
-        return s.res;
-      }
-      if (path === "/sessions/c1/asks/sa_1.2/answer") return answer(200, { ok: true, id: "sa_1.2", from: "sa_1" });
-      if (path === "/sessions/c1/asks/gone.1/answer") return answer(409, { error: "it was answered already" });
-      if (path === "/sessions/c1/asks/r3.q1/answer") return answer(200, { ok: true, id: "r3.q1", from: "coding-agent" });
-      return null;
-    },
-  });
-  const { desk } = deskOver(there);
-  const own = await desk.call({ op: "answer", machine: "m-mac", chat: "c1", ask: "req_7", allow: true });
-  assert.deepEqual([own.ok, own.json], [true, { request: null }]);
-  const theirs = await desk.call({ op: "answer", machine: "m-mac", chat: "c1", ask: "sa_1.2", choice: "2", words: "the second" });
-  assert.deepEqual(theirs, { ok: true, status: 200, json: { ok: true, id: "sa_1.2", from: "sa_1" } });
-  const late = await desk.call({ op: "answer", machine: "m-mac", chat: "c1", ask: "gone.1", words: "no" });
-  assert.deepEqual([late.ok, late.status, late.words], [false, 409, "Mac mini answered: it was answered already"]);
-  // A coding agent's question names its answers by their labels: one goes as said, in the body.
-  const labelled = await desk.call({ op: "answer", machine: "m-mac", chat: "c1", ask: "r3.q1", choice: "Use Postgres (v16)" });
-  assert.equal(labelled.ok, true);
-  assert.deepEqual(
-    there.sent().map((c) => c.body),
-    [
-      { allow: true, stream: true, runEvents: true },
-      { choice: "2", words: "the second", stream: true, runEvents: true },
-      { words: "no", stream: true, runEvents: true },
-      { choice: "Use Postgres (v16)", stream: true, runEvents: true },
-    ],
-  );
-  assert.ok(there.sent().every((c) => c.headers["x-filament-take"] === "c1"));
 });
 
 test(`at most ${CALLS_MOST} calls under way on one machine: the next is told so, another machine's go`, async () => {
@@ -718,15 +668,15 @@ test("close during a stream's wait to join again ends it there: no stream asked 
   assert.equal(there.streams.length, 1, "never joined again");
 });
 
-test("main.js: the desk's bridge heard from Filament's own page in the harness window alone; its frames told to that page alone; reach is lib/reach.js's", () => {
+test("main.js: the desk's bridge heard from Filament's own page in the harness window alone; its frames have the machine looked at again; reach is lib/reach.js's", () => {
   const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
   assert.match(main, /ipcMain\.handle\("filament:desk-call", \(e, p\) => \(deskPage\(e\) \? desk\.call\(p\) : null\)\);/, "This computer's page alone, not a popped pane's (the hunt on s1e)");
-  assert.match(main, /if \(w && !w\.isDestroyed\(\) && paneHears\(true, w\.webContents\.getURL\(\), origin\)\) w\.webContents\.send\("filament:desk-event", f\);/);
+  assert.match(main, /if \(f\.type === "turn" \|\| f\.type === "ask" \|\| f\.type === "hello"\) lookSoon\(f\.machine\);/);
   assert.match(main, /machineBrowsers\.sync\(\);\n\s+desk\.sync\(\);/, "its streams follow the machines kept, at each look");
   assert.match(main, /machineBrowsers\.destroy\(\);\n\s+desk\.close\(\);/, "and end as the app does");
   const agents = readFileSync(new URL("../desktop/lib/machine-agents.js", import.meta.url), "utf8");
   assert.match(agents, /const reachThere = createReach\(\{ cookieOf, keepSignIn, pick, fetchOf \}\);/);
   assert.doesNotMatch(agents, /fetchOf\(route\)\(/, "one way to reach a machine");
   const preload = readFileSync(new URL("../desktop/machine-preload.cjs", import.meta.url), "utf8");
-  assert.doesNotMatch(preload, /desk-call|desk-event/, "another machine's page has no desk bridge");
+  assert.doesNotMatch(preload, /desk-call/, "another machine's page has no desk bridge");
 });

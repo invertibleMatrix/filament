@@ -541,15 +541,15 @@ the list and on its button while the list is hidden. A row of a Space there that
 stays on that machine's page; a Space here of the same repository takes its news (*From your other machines*, in the
 Space's part of the harness's section).
 They stand as they do on their own machine: a chat and the threads it started are one group in Now, counted once, its
-threads and their agents at work under it, what a thread asks under that thread's line; a chat you pinned there stands
-under **Pinned** here, whatever its age, its machine's icon and name on its line; and a chat's threads fold under it in
-its project, those finished behind one line, a long list behind **Show older**.
+threads and their agents at work under it; a chat you pinned there stands under **Pinned** here, whatever its age, its
+machine's icon and name on its line; and a chat's threads fold under it in its project, those finished behind one line, a
+long list behind **Show older**.
 Under **Projects**, a chat on another machine stands with the project here of the same repository — its git remote
 names it, on GitHub, GitLab or any host; two folders that are only paths say nothing across machines — and the rest
 stand in projects of their own, a repository on two machines as one. Each machine tells this computer as a turn begins
 or ends there, and as its agents' questions start or stop waiting for you, so its rows move within a few seconds; the
-app's look every ten seconds catches what a dropped connection missed. A press on another machine's chat — its row, its
-card's **Open**, or a chat Ctrl+K found there — shows it in place: that machine's own page of the chat, its header, its
+app's look every ten seconds catches what a dropped connection missed. A press on another machine's chat — its row,
+or a chat Ctrl+K found there — shows it in place: that machine's own page of the chat, its header, its
 box and its panes, beside this computer's left bar, which stays, its row marked. It is that machine's chat as its own
 window shows it: what you send there, you send there. Go to another chat of that machine's from inside it and the bar
 follows; choose one of this computer's and it goes — pressed while Settings, the Library or a Space is up, it leaves
@@ -560,15 +560,9 @@ chat's title steps out of the bar's top row. Its header's **Open full page** —
 asked for there — shows that machine whole in the window, as Ctrl+2 does. A machine whose Filament cannot show a chat
 alone (0.9.85 or older) opens its whole page instead, and says so once, as you come back to this computer. A notification of its chat
 still shows that machine whole, at the chat. Ctrl+K searches every machine's chats the bar lists too, each under
-**On** its name ([A task, a session](#a-task-a-session)), and a machine that gave nothing says why under its name. What one of
-theirs asks you waits under its row in **Needs you**, answered there without the window going to it: its question and
-the command it would run, a button for each of its answers, a box where words answer it, and **Open** for its whole
-card in its chat. What a card could show only a part of — a plan, a form, a link, a secret, an edit's changes, a command
-too long or cut by its machine — it answers with **Open** alone, and so does one you answered that its machine still
-lists two minutes later. An answer goes as that machine's own press, so a machine this window reaches by your tailnet
-login, or through an SSH tunnel with no device of its own there, or as a View device, refuses it, in words that say to
-pair it as Full; its card stays and
-says them. **Clear** under Done marks theirs seen on their machines too — one that does not answer then is told once
+**On** its name ([A task, a session](#a-task-a-session)), and a machine that gave nothing says why under its name. One of theirs
+that asks you stands in **Needs you** with the mark this computer's own wear: press it, and answer in its chat.
+**Clear** under Done marks theirs seen on their machines too — one that does not answer then is told once
 it answers again, while the app runs. A machine that does
 not answer keeps its rows as they last stood, greyed, its words on hover. The filter menu's **Machines** says whose
 chats the bar lists — This computer's alone (every machine the app keeps ticked out; one added after is listed), or

@@ -1,13 +1,13 @@
 // @ts-check
 // The desk's bridge (the remote desk of 11-22): This computer's page acts on the window's other machines through here, in
 // Electron main, by a short table of operations — never a path, never a token. Each operation names what it does (its
-// chats, a search, a turn, an answer…); its request is made here — the machine's admin route, its ids encoded, its body's
+// chats, a search, a turn, a stop…); its request is made here — the machine's admin route, its ids encoded, its body's
 // fields this module's own — and sent as this window's sign-in there (lib/reach.js). A write about a chat goes as the
 // desk's own tab there (`x-filament-tab`, `x-filament-take`), so that machine's one-writer rule holds and its page says
-// the chat is open for writing on this computer. A press — an answer, a mode, a chat started in one — goes as a Full
-// device alone. And one events stream per machine kept and connected (its /api/events, as the desk's tab) says when
+// the chat is open for writing on this computer. A question waiting there is answered in its chat, which the window shows
+// in place. And one events stream per machine kept and connected (its /api/events, as the desk's tab) says when
 // something there moved: its hello, a turn's start or end, a chat's writer, an ask — each frame cut to the fields the desk
-// reads, for main to tell This computer's page and to look again. Plain Node (NA-D13).
+// reads, for main to look again. Plain Node (NA-D13).
 import { randomBytes } from "node:crypto";
 import { pickRoute } from "./machines.js";
 import { deskChats, routeFetch, sameRoute } from "./watch.js";
@@ -17,7 +17,7 @@ import { bodyText } from "../../src/services/machines/client.js";
 
 /** How long a write waits on its answer: a chat made in its folder, a stop, a mode written. */
 const WRITE_MS = 20_000;
-/** How long a turn — or a chat's own ask's answer, which goes on in its turn — waits for its answer's head. */
+/** How long a turn waits for its answer's head. */
 const BEGIN_MS = 20_000;
 /** How long a machine stays reached — its way asked, its /remote/me read — for the calls that follow. */
 const REACHED_MS = 20_000;
@@ -25,9 +25,8 @@ const REACHED_MS = 20_000;
 const FIRST_MS = 3000;
 /** The most calls one machine has under way from the desk at once: a page that asks past them is told so. */
 export const CALLS_MOST = 8;
-/** The longest message a turn carries, in characters, and the longest words an answer carries. */
+/** The longest message a turn carries, in characters. */
 const CONTENT_MAX = 200_000;
-const WORDS_MAX = 20_000;
 /** The longest search, title and model's name; the longest folder, past which none is sent (a folder cut is another). */
 const QUERY_MAX = 200;
 const TITLE_MAX = 200;
@@ -36,19 +35,12 @@ const FOLDER_MAX = 400;
 /** The most of a machine's words a refusal says. */
 const SAID_MAX = 300;
 /**
- * A chat's id, a run's, an option's: as the desk's other ids (main.js `filament:desk-seen`). A letter or a digit first:
+ * A chat's id, a run's: as the desk's other ids (main.js `filament:desk-seen`). A letter or a digit first:
  * an id of dots alone would be a step up the path its request goes to (`/sessions/../settings`).
  */
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/;
 /** An ask's id (http/admin/sessions.js `asksIn`): its request's, or its run's or sub-agent's, a dot and its own. */
 const ASK_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
-/**
- * The longest id of an ask's answer (`choice`). It goes in the answer's body, never its path, so any words but control
- * characters are one: a coding agent's question names its answers by their labels ("Use Postgres").
- */
-export const CHOICE_MAX = 500;
-/** Whether `v` is an answer's id the desk sends. @param {unknown} v */
-export const choiceOk = (v) => typeof v === "string" && v.length > 0 && v.length <= CHOICE_MAX && !/[\u0000-\u001f\u007f]/.test(v);
 /** The permission modes a chat takes (src/ui/harness/composer/mode.js `MODES`). */
 export const DESK_MODES = Object.freeze(["read-only", "edit", "ask", "auto"]);
 /** The kinds of chat the desk lists, as the watch reads them (watch.js `CHATS_PATH`). */
@@ -79,7 +71,7 @@ const HEARD = new Set(["hello", "turn", "writer", "ask"]);
  * it may have been done there; `away`: the machine itself is disconnected or does not answer; `sendId`: a turn's own name,
  * which the turn there keeps — its chat's live state finds it.
  * @typedef {{ ok: boolean, status: number, json?: any, words?: string, press?: true, unsure?: true, away?: "off" | "quiet", sendId?: string }} DeskAnswer
- * A frame of a machine's events stream, as the page hears it: `hello` its stream (re)joined — what moved meanwhile is
+ * A frame of a machine's events stream, as main hears it: `hello` its stream (re)joined — what moved meanwhile is
  * read again —, `down` its stream lost; `turn` a chat's turn began or ended (`busy`); `writer` who writes a chat now —
  * this desk (`mine`), or a page elsewhere (`where`, its machine's name where one names it); `ask` an ask opened or closed
  * in a chat.
@@ -87,10 +79,10 @@ const HEARD = new Set(["hello", "turn", "writer", "ask"]);
  *   | { machine: string, type: "writer", chain: string, mine: boolean, where: string | null }
  *   | { machine: string, type: "ask", chain: string, ask: string, open: boolean }} DeskFrame
  * One operation's request: its method and path under /api, its body; `chat` the chat it writes (the tab's heads),
- * `write` a write's longer wait, `press` a Full device's alone, `stream` a turn's answer, let go once it begins,
+ * `write` a write's longer wait, `stream` a turn's answer, let go once it begins,
  * `shape` its answer cut for the page. Every route here is one a Filament from before the desk answers: what a machine's
  * Filament does for the desk beyond them its /remote/me says (`desk`, reach.js `flags`), and the desk greys what it lacks.
- * @typedef {{ method: string, path: string, body?: any, chat?: string, write?: boolean, press?: boolean, stream?: boolean, shape?: (json: any) => any }} Built
+ * @typedef {{ method: string, path: string, body?: any, chat?: string, write?: boolean, stream?: boolean, shape?: (json: any) => any }} Built
  * @typedef {import("./machines.js").Machine} Machine
  * @typedef {import("./reach.js").Reached} Reached
  */
@@ -149,8 +141,6 @@ const OPS = Object.freeze(
      * alone (Run on, the remote desk's s2c).
      */
     me: () => ({ method: "GET", path: "/remote/me", shape: (/** @type {any} */ j) => ({ who: typeof j?.who === "string" ? said(j.who, 20) : null, device: typeof j?.device?.id === "string" && ID.test(j.device.id) ? j.device.id : null }) }),
-    /** The asks waiting in a chat. @param {any} p */
-    asks: (p) => onChat(p, (chat) => ({ method: "GET", path: `/sessions/${enc(chat)}/asks` })),
     /** A chat's live state: its turn at work, and what came after a run of its (`after`). @param {any} p */
     "live-state": (p) =>
       onChat(p, (chat) => {
@@ -187,21 +177,6 @@ const OPS = Object.freeze(
       onChat(p, (chat) => {
         if (typeof p.content !== "string" || !p.content.trim() || p.content.length > CONTENT_MAX) return bad(`content is the message: words, at most ${CONTENT_MAX} characters`);
         return { method: "POST", path: `/sessions/${enc(chat)}/turns`, body: { content: p.content, stream: true, runEvents: true, sendAsIs: true, sendId: newSendId() }, chat, write: true, stream: true };
-      }),
-    /**
-     * An ask in a chat answered: a permission by its press (`allow`, or its `choice`), a question by its choice or its
-     * words. Always a press there (http/admin/press.js). The chat's own ask goes on in its turn, as a stream. @param {any} p
-     */
-    answer: (p) =>
-      onChat(p, (chat) => {
-        const ask = String(p.ask ?? "");
-        if (!ASK_ID.test(ask)) return bad("ask is the id of an ask waiting in the chat");
-        if (p.allow != null && typeof p.allow !== "boolean") return bad("allow is true or false");
-        if (p.choice != null && !choiceOk(p.choice)) return bad(`choice is the id of one of its options: words, at most ${CHOICE_MAX} characters`);
-        if (p.words != null && (typeof p.words !== "string" || p.words.length > WORDS_MAX)) return bad(`words are the answer's own: at most ${WORDS_MAX} characters`);
-        if (p.allow == null && p.choice == null && !String(p.words ?? "").trim()) return bad("an answer is allow, a choice or words");
-        const body = { ...(p.allow != null ? { allow: p.allow } : {}), ...(p.choice != null ? { choice: p.choice } : {}), ...(p.words != null ? { words: p.words } : {}), stream: true, runEvents: true };
-        return { method: "POST", path: `/sessions/${enc(chat)}/asks/${enc(ask)}/answer`, body, chat, write: true, press: true, stream: true };
       }),
     /** A chat's turn stopped. @param {any} p */
     stop: (p) => onChat(p, (chat) => ({ method: "POST", path: `/sessions/${enc(chat)}/stop`, body: {}, chat, write: true })),
@@ -285,8 +260,8 @@ export function createDesk({ machines, cookieOf, keepSignIn, tell, pick = pickRo
   };
 
   /**
-   * A turn sent there — or a chat's own ask answered, which goes on in its turn —: its answer read until the turn
-   * begins, then let go; the turn goes on there whether it is heard here or not. Never sent again: an answer that never
+   * A turn sent there: its answer read until the turn begins, then let go; the turn goes on there whether it is heard
+   * here or not. Never sent again: an answer that never
    * came may have reached it, and its `sendId` finds the turn. An answer that is no stream is read as any call's. A head
    * that does not come in `BEGIN_MS` — a coding agent's that starts cold writes none till its first words — has the
    * chat's live state asked: a turn at work there is this one begun (as remote-agents.js asks after a drop).
@@ -341,11 +316,6 @@ export function createDesk({ machines, cookieOf, keepSignIn, tell, pick = pickRo
     const r = await reachKept(m);
     // Its words are another machine's in part (its name, what it answered): said as any of its words are.
     if ("words" in r) return no(said(r.words, 2 * SAID_MAX), r.away ? { away: r.away } : {});
-    // Through a tunnel, or by the person's tailnet login, the machine counts no press of this app's: an answer, a press
-    // always (http/admin/press.js), is refused here in words that say what to do. A mode, or a chat started in one, is a
-    // press only where it asks less than before, which that machine alone knows: it is sent, and its refusal said.
-    if (b.press && r.who !== "device")
-      return no(`This app reaches ${m.name} ${r.who === "tailnet" ? "by your tailnet login" : "through a tunnel"}, not as a paired Full device, and this needs one: pair this machine as Full with Add a machine, and it works from here.`, { press: true });
     /** @type {Record<string, string>} */
     const headers = b.chat ? { "x-filament-tab": tab, "x-filament-take": b.chat } : {};
     const init = { method: b.method, ...(b.body !== undefined ? { body: b.body } : {}), headers };
