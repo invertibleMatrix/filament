@@ -17,6 +17,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { killTree } from "../tools/kill-tree.js";
+import { mayWrite } from "../../files/write-fence.js";
 import { LINE_MAX, createLineReader, overFields } from "../../core/lines.js";
 import { durationWords } from "../../core/text.js";
 
@@ -505,6 +506,7 @@ export class MemoryEngine {
       this.pending.set(id, { resolve, reject, op });
       this.#watch();
       try {
+        mayWrite();
         child.stdin.write(JSON.stringify({ id, op, args }) + "\n");
       } catch (e) {
         this.pending.delete(id);

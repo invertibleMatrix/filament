@@ -38,7 +38,8 @@ import { CODEX_SESSION_SWITCHES, CodexBridge } from "./adapters/agents/codex/bri
 import { acpDestination, codexDestination, cursorDestination } from "./adapters/agents/destinations.js";
 import { detectedAgentSeed, upstreamLogin } from "./adapters/agents/acp/detect.js";
 import { createEventBus } from "./services/events.js";
-import { createRunLog, runRetentionDays } from "./services/runs.js";
+import { createRunLog, DRIVE_DISK, runRetentionDays } from "./services/runs.js";
+import { copyStores, createSafeCopies } from "./services/safe-copies.js";
 import { createChangesKept } from "./services/changes-kept.js";
 import { censusOf, postCensus } from "./services/memory-log.js";
 import { staticMemory } from "./http/static.js";
@@ -178,7 +179,7 @@ import { createMcpListings } from "./services/mcp-listings.js";
 import { STORE_FILES } from "./services/store-files.js";
 import { createProviders } from "./app/providers.js";
 import { LEFT_OPEN, TURN_RUNS, keepCutTurns, tellUnreadNotes } from "./app/sessions/cut-turns.js";
-import { heldAtRestart, keepAsksAtStop, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop } from "./app/sessions/resume-cut.js";
+import { DEATHS_MOST, heldAtRestart, keepAsksAtStop, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop } from "./app/sessions/resume-cut.js";
 import { afterStop } from "./app/sessions/turn-stop.js";
 import { createModelCache } from "./app/models.js";
 import { memoryTarget, modelsThatAnswer } from "./app/readiness.js";
@@ -301,6 +302,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const selfPort = () => listening?.port ?? config.get().server.port;
   /** Where Filament reaches itself (`selfAddress`): the address it listens on, once it does; before that, the config's. */
   const selfBase = () => selfAddress(boundAt ?? { host: config.get().server.host, port: selfPort() });
+  /** This machine's claim to a data folder that moves between machines (`filament start --machine-number`); null for any other. @type {import("./services/lease.js").Lease | null} */
+  const lease = overrides.lease ?? null;
+  if (lease)
+    try {
+      copyStores({ dataDir, version: VERSION, left: lease.left });
+    } catch (/** @type {any} */ e) {
+      console.error(`[Filament] the settings files could not be copied aside (${e?.message || e})`);
+    }
   // The live configuration; the first-run seed (which coding agents this machine has) is the bridge's knowledge, handed in here.
   const config = createConfigStore({ dataDir, overrides, agents: detectedAgentSeed });
   const shippedSkills = join(__dirname, "skills");
@@ -450,7 +459,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // The run log: every `run:<id>` topic on the bus, numbered per run and appended to runs/<id>.jsonl (the harness's replay).
   // Its sweep waits for memory's open to settle the runs the last process left open, and keeps those an open has not
   // gone over.
-  const runs = createRunLog({ events, dataDir, config: config.get, log, ops, sweepAfter: openedAtStart, settles: ["subagent", ...TURN_RUNS] });
+  const runs = createRunLog({ events, dataDir, config: config.get, log, ops, sweepAfter: openedAtStart, settles: ["subagent", ...TURN_RUNS], ...(lease ? { disk: DRIVE_DISK } : {}) });
   // A running turn's speed on its run, for the composer's gauge: the figure the tray reads (app/live-speed.js).
   const liveSpeed = createLiveSpeed(runs, events);
   usage.writingSpeed = liveSpeed.of;
@@ -567,7 +576,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Its hooks' addresses (phase 4): a token each, made at its Keep — and forgotten with the app.
   const appHooks = createAppHooks({ dataDir, log });
   // Its own SQLite database (phase 4), run in a process apart at its page's ask — and forgotten with the app.
-  const appSql = createAppSql({ dataDir, log: (line) => log("info", line), removeTree });
+  const appSql = createAppSql({ dataDir, log: (line) => log("info", line), removeTree, drive: lease?.held ?? null });
   const artifactStore = createArtifactStore({
     dataDir,
     log,
@@ -596,6 +605,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     sidecar,
     getConfig: config.get,
     dataDir,
+    drive: lease?.held ?? null,
     log,
     selfBase,
     windowFor: (name) => windowForModel(name),
@@ -663,6 +673,17 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       }
     },
   });
+  const safeCopies = lease
+    ? createSafeCopies({
+        dataDir,
+        folder: () => memory.folderPath(),
+        archive: () => memory.archive,
+        version: VERSION,
+        left: lease.left,
+        log,
+        say: (title, detail) => ops.record("archive", title, { sub: "safe-copy", level: "error", detail }),
+      })
+    : null;
   // The files attached to the Spaces' tasks (the owner's of 11-02): what no Space holds any more goes at the start, then
   // as often as the deleted Spaces are pruned.
   const spaceFiles = createSpaceFiles({ dir: join(dataDir, "space-files"), log });
@@ -3176,6 +3197,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   let noteRead = false;
   /** The chats a stop notes for the next start (`noteAtStop`). @type {Set<string>} */
   const notedAtStop = new Set();
+  /** The ends of the cut turns' runs, not written yet (`keepCutTurns`): a data folder's that moves between machines alone. @type {(() => Promise<boolean>)[]} */
+  const endsLater = [];
+  /** There, the chats whose cut turn has not gone on yet, noted as a stop notes them; a stop's own note is left as it is. */
+  const noteGoing = () => {
+    if (lease && !draining) noteRunningAtStop(dataDir, keptAtStart.map((k) => k.chainId));
+  };
   /**
    * The note a stop leaves the next start (TG2-D85): the chats whose harness turn runs now, the turns memory's open kept
    * and did not send on (`keptAtStart`), and the chats of the last stop's note where memory's open has not read it — a
@@ -3188,7 +3215,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     for (const k of keptAtStart) notedAtStop.add(k.chainId);
     if (!noteRead) {
       noteRead = true;
-      for (const c of takeRunningAtStop(dataDir)?.chains || []) notedAtStop.add(c);
+      for (const c of takeRunningAtStop(dataDir, { keep: !!lease })?.chains || []) notedAtStop.add(c);
     }
     noteRunningAtStop(dataDir, [...notedAtStop]);
     if (memory.archive) keepAsksAtStop(memory.archive, runs, running);
@@ -4198,6 +4225,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   let memoryClosing = false;
   /** How many sub-agent runs, left open with an end that could not be written, a chat keeps that it was told of. */
   const LEFT_OPEN_TOLD = 50;
+  /** How long the programs of a Filament whose data folder another machine took have to end before it does. */
+  const ABANDON_MS = 5000;
   /**
    * Memory opens once Filament listens (`start`), and what the last stop left is settled with it, in this order; the
    * run files are read off the event loop. Each request that reads memory waits for its end at the front door
@@ -4209,12 +4238,26 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    */
   const openMemory = async () => {
     if (draining) return false;
+    if (lease && safeCopies) {
+      const open = await safeCopies.beforeOpen();
+      if (draining || memoryClosing) return false;
+      if (!open) {
+        memory.archiveError = "its database could not be put back where it was after the machine before died; Filament's log says why, and the next start tries again";
+        return false;
+      }
+      safeCopies.start();
+      lease.opens();
+      memory.shut = false;
+    }
     try {
       memory.start();
+      if (safeCopies?.engineAnew()) memory.engineAnew();
       sessions.moveProject.restore(everything);
     } catch (/** @type {any} */ e) {
       log("warn", `memory: could not start: ${e.message}`);
     }
+    // On a drive that goes to a machine started anew, what the last one left is settled by a start whose archive opens.
+    if (lease && !memory.archive) return false;
     // Each chat a team led runs as the orchestrator that team became, once, and the left bar's card says what moved
     // (app/teams-moved.js, `ui.notices.teamsMoved`).
     if (memory.archive)
@@ -4307,7 +4350,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // (HarnessV4_Tasks A2), so the session's next message reads the turn with its work. None is kept once a stop has
     // waited for the open (`memoryClosing`).
     try {
-      const cut = await keepCutTurns({ runs, archive: memory?.archive ?? null, log, onKept: (k) => keptAtStart.push(k), stop: () => memoryClosing });
+      const cut = await keepCutTurns({ runs, archive: memory?.archive ?? null, log, onKept: (k) => keptAtStart.push(k), stop: () => memoryClosing, diedAt: lease?.left && !lease.left.clean ? lease.left.lastAt : null, endsLater: lease ? endsLater : null });
       if (cut.kept) log("info", `sessions: ${cut.kept} turn${cut.kept === 1 ? "" : "s"} the last stop cut off got the work the run log holds of ${cut.kept === 1 ? "it" : "them"}`);
     } catch (/** @type {any} */ e) {
       wentOver = false;
@@ -4320,7 +4363,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     try {
       if (!noteRead) {
         noteRead = true;
-        const noted = takeRunningAtStop(dataDir);
+        const noted = takeRunningAtStop(dataDir, { keep: !!lease });
         if (noted) keptAtStart.push(...stoppedTurns({ archive: memory?.archive ?? null, runs, chains: noted.chains }));
       }
     } catch (/** @type {any} */ e) {
@@ -4872,6 +4915,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       ...copies.all(),
       ...[...memory.jobs.values()].filter((j) => j.status === "running").map((j) => ({ chat: null, since: Date.parse(j.startedAt) })),
       ...Array.from({ length: codingAgents.installsNow() + (agentUpdates?.now() || 0) }, () => ({ chat: null, since: null })),
+      ...[safeCopies?.copying()].flatMap((since) => (since ? [{ chat: null, since }] : [])),
     ],
     signIns: () => logins.signingIn(),
     comeBacks: comeBacksNow,
@@ -4888,6 +4932,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     call: embedCall,
     messages: siteMessages,
     work: workNow,
+    machine: () => (lease && safeCopies ? { number: lease.number, data: { ...safeCopies.state(), ...(opened && !memory.archive ? { state: "unread" } : {}) } } : null),
+    begun: () => opened && !draining,
     port: selfPort,
     ready: embedReady,
     maxBytes: () => config.get().server.maxBodyBytes,
@@ -4974,7 +5020,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       // go on stay among the start's turns, which a stop's note holds (`noteAtStop`), until their resume is answered
       // other than by a stop's drain, or fails other than under a stop: one the drain refused, the stop cut, or not
       // answered yet, goes on at the next start. The others' marks say why they wait.
-      const plan = resumePlan({ archive: memory?.archive ?? null, runs, kept: keptAtStart, on: config.get().sessions?.resumeAfterRestart !== false, notByItself: (chainId) => sessions.notByItself(chainId), flowGoesOn });
+      const plan = resumePlan({ archive: memory?.archive ?? null, runs, kept: keptAtStart, on: config.get().sessions?.resumeAfterRestart !== false, notByItself: (chainId) => sessions.notByItself(chainId), flowGoesOn, ...(lease ? { mostDeaths: DEATHS_MOST } : {}) });
       /** @param {(chainId: string) => boolean} out */
       const letGo = (out) => {
         for (let i = keptAtStart.length - 1; i >= 0; i--) if (out(keptAtStart[i].chainId)) keptAtStart.splice(i, 1);
@@ -4982,6 +5028,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const going = new Set(plan.map((p) => p.chainId));
       for (const k of keptAtStart) if (!going.has(k.chainId)) spaceAsks?.released(k.chainId);
       letGo((chainId) => !going.has(chainId));
+      // Each turn that goes on is noted until it has, before its run is ended: this machine may die in between.
+      if (lease && memory.archive) {
+        noteGoing();
+        for (const end of endsLater.splice(0)) await end().catch((e) => log("warn", `sessions: the run of a cut turn could not be ended (${e?.message || e})`));
+      }
       /** @param {string} chainId */
       const post = async (chainId) => {
         /** @type {{ status: number, body: any } | null} */
@@ -4989,7 +5040,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         try {
           return (r = await postResume(chainId));
         } finally {
-          if (!(r ? r.status === 503 && r.body?.restarting : draining)) letGo((c) => c === chainId);
+          if (!(r ? r.status === 503 && r.body?.restarting : draining)) {
+            letGo((c) => c === chainId);
+            noteGoing();
+          }
         }
       };
       resumedAtStart = resumeCutTurns({ plan, archive: memory?.archive ?? null, post, log });
@@ -5051,6 +5105,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   };
 
   const api = {
+    /** The data folder is another machine's now: every program Filament started is ended, as each may write there; nothing is saved. */
+    abandon: () => {
+      const ends = [() => memory.abandon(), () => appSql.stop(), () => agentLoop.cutAll(), ...agentBridges.map((b) => () => b.shutdown()), () => codingAgents.stopAll(), () => disposeBackgroundShells(), () => terminal.stopAll(), () => scripting.stop(), () => dashboards.stop(), () => copies.stopAll(), () => connectors.close(), () => browsers.stop()];
+      return Promise.race([Promise.allSettled(ends.map(async (end) => end())).then(() => endsCarriedOut(KILL_MS)), new Promise((r) => setTimeout(r, ABANDON_MS))]);
+    },
     // `memory` is exposed for the same reason `usage`, `ops` and `acp` are: tests and scratch rigs need to reach the
     // service to seed or stub it (e.g. `engineLive()`, which reports the engine's in-flight call count and cannot be
     // made non-zero without a real Mnemosyne sidecar running). Nothing in the request path depends on it.
@@ -5331,7 +5390,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // Memory closes once an open under way as the stop came has ended, or after 3 s. An open still going then keeps
           // no turn from here on and settles nothing more (`memoryClosing`, set before the note below, so the note holds
           // every turn the open kept): what it has not settled stays on disk for the next start.
-          await Promise.race([openingNow?.catch(() => {}), new Promise((r) => setTimeout(r, 3000).unref())]);
+          await Promise.race([Promise.all([openingNow?.catch(() => {}), safeCopies?.stop()]), new Promise((r) => setTimeout(r, 3000).unref())]);
           memoryClosing = true;
           // The turns the open kept since the stop noted its chats, and the resumes not taken yet: the next start goes on
           // with them too.

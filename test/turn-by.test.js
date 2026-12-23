@@ -382,6 +382,21 @@ describe("who begins a turn, through a running Filament", () => {
       );
     });
 
+  // On a drive that goes from machine to machine (resume-cut.js `DIES_AGAIN`): any of them would send the same work on.
+  test("where a chat's newest turn died with its machine again and again, none of Filament's own begins one: the person's message does, and they do again after it", async () => {
+    const id = await chat();
+    await say(id, "hello");
+    archive().mergeMeta(id, { diesAgain: archive().getTurns(id).at(-1).id });
+    tellLater({ session: id, agent: null }, { id: "bg_dies", command: "npm test", code: 0, text: "[Filament: background shell bg_dies (npm test) exited with code 0.]" }, { now: false });
+    const own = { wake: { by: "wake" }, watch: { by: "watch", content: [{ type: "text", text: WATCHED }] }, guide: { by: "guide", content: [{ type: "text", text: GUIDED }] } };
+    const refused = Object.fromEntries(await Promise.all(Object.entries(own).map(async ([kind, body]) => [kind, (await post(id, body)).json])));
+    assert.deepEqual([refused.wake.wake, refused.watch.watch, refused.guide.guide], ["archived", "stopped", "stopped"], JSON.stringify(refused));
+    assert.match(app().sessions.notByItself(id), /soon after it went on/, "the start's sweep and its plan hear it too");
+    await say(id, "try it another way");
+    assert.equal(app().sessions.notByItself(id), null);
+    assert.equal((await post(id, own.watch)).status, 200);
+  });
+
   // The turn's row keeps who began it, the transcript says it, and memory quotes none of Filament's own as the person's.
   for (const kind of ["person", "wake", "goal", "resume", "sync", "beside", "flow", "watch", "guide", "thread", "routine", "ask"])
     test(`marks: ${kind}'s turn — meta.by, the transcript's by, memory's personTurns`, async () => {

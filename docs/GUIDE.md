@@ -205,7 +205,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `--machine <name>` · `--url <address>` | Send any command to a machine `connect` connected (`FILAMENT_MACHINE` does the same): `filament status --machine Workstation`. Its token goes only to the machine it was paired with — another answering at that address is refused (exit 3) — and a device revoked there is said so, with how to connect again. `setup` and `pair` run on their own machine, `stop` quits no other machine's app, and `chat` needs no inbound key there — a plain new chat without `--folder` starts in **No Project** on that machine. Give the full path there to choose a folder. `open` says the browser pairs on its own. |
 | `filament machines` · `filament disconnect <machine>` | The machines this command line is connected to, and beside them the agents' devices the desktop app keeps (`agent` in the `as` column); sign out of one there, and forget it. `disconnect`, as `--machine`, names your own device for a machine: the agents' device goes by Revoke on this machine's card in that machine's Settings › Remote access, or, while it does not answer, by **Forget** on the line *What this machine may do on <machine>* in the app's. |
 | `filament devices` · `devices revoke <device>` · `devices rename <device> <name>` | The devices paired with this Filament — this computer's browsers paired by `filament open`, other machines' browsers, apps and command lines, and their agents' devices — with what each may do and when it was last seen; revoke one (its token stops, and what it holds open closes) or rename it. |
-| `filament help <command>` | One command's words in full. `--json` gives a command's answer as JSON. Its exit code: 0 done, 1 failed, 2 typed wrong, 3 no Filament answers, 4 needs you (a terminal, a browser), 5 busy (a turn runs), 6 another Filament of the data folder starts or runs (`filament start`), 130 stopped. |
+| `filament help <command>` | One command's words in full. `--json` gives a command's answer as JSON. Its exit code: 0 done, 1 failed, 2 typed wrong, 3 no Filament answers, 4 needs you (a terminal, a browser), 5 busy (a turn runs), 6 another Filament of the data folder starts or runs (`filament start`), 7 another machine has the data folder (`filament start --machine-number`), 130 stopped. |
 | `filament print-key` | Print the current inbound API key — masked, unless `--reveal` at a terminal. From a checkout, `node bin/filament.js print-key`, as for `where` and `doctor`. |
 | `filament where` | Print the data folder and the config file path; a data folder not there yet is made. |
 | `filament doctor` | Check everything in one go: config, data folder, the running server (whether it took this data folder's owner key, programs here let in with no key, calls that came without it, and the other loopback address taken), every coding agent (command found, handshake, session, models, login), the housekeeping detection, and the settings that bite (permissions with the client bridge, allowlist entries). Add `--turn` for one real one-word turn per agent (costs a little), `--agent <id>` for one agent. Every problem comes with the fix. |
@@ -8327,6 +8327,42 @@ give each visitor you do not know a machine of their own, or an agent whose card
   that waits is ended by the stop, and the agent it works for hears so.
 - Keep the runs' events on disk (`observability.runEvents.persist`, on unless you turned it off): a message sent while a
   turn runs is known to be unread from them, should the machine stop first.
+
+**A drive that goes from machine to machine.** Where each start is a new machine and only a drive stays, put the data folder on
+the drive (`FILAMENT_DATA_DIR`) and give each machine a number higher than the one before:
+
+```bash
+FILAMENT_DATA_DIR=/drive/filament filament start --machine-number 7     # or FILAMENT_MACHINE_NUMBER=7
+```
+
+- **One machine at a time.** The highest number has the folder. A machine whose folder a higher number took stops itself within
+  seconds (exit code 7) and writes nothing more, one that was asleep meanwhile too; the new one opens nothing until then. After a
+  clean stop it waits for nothing; after a machine that died, up to 17 seconds, and not at all once that one has been silent for
+  45. A number is used once: another machine's, or a lower one, is refused. The machines' clocks must agree within half a
+  minute. **The drive itself must serve one machine at a time**, as a cloud's block storage does: a write the system had already
+  begun as a machine froze is out of any program's hands. Start each machine on its own: two woken from one snapshot of a
+  running machine's memory cannot be told apart.
+- `--machine-number next` takes the next number, for a machine nobody numbers. It never takes the folder from a machine that
+  still runs: where the last one neither stopped nor was silent for 45 seconds, it watches that one for up to 17 first.
+- **What was saved is there after a crash.** The chats are written through to the drive, not left in the machine's memory, and
+  so are a turn's start, each finished round as the next one begins, each question, and your answer or note before it is
+  said to be taken. A drive slower than a computer's own disk is felt a little.
+- **A start after a crash looks first.** Each database is read through; a damaged one is set aside (`….damaged-…`, beside it) and
+  the newest whole copy takes its place; the memory engine's own is made anew from what the chats' archive holds. `GET
+  /embed/v1/state` says so: `"machine": { "number": 7, "data": { "state":
+  "restored", "copy": "2026-12-22T09:00:00.000Z" } }`. Else `whole`; `damaged` where no copy reads and the file opened as it
+  was; `unread` where it could not be looked at, or the chats could not be opened: nothing is changed then, and the next start
+  tries again.
+- **Copies by itself**, in the data folder's `safe-copies`: the databases once a day (`filament-memory-…`, the two newest) and
+  the settings files (`stores-…`), and both before another version of Filament opens what the last one wrote. A day's copy is made
+  soon after a start where it is due, and counts as work under way until it is done, so a machine stopped once idle has it. To go back a version, stop
+  Filament, put the files of the `stores-…-<version>` folder back over the data folder's and start the older version; its
+  Memory page restores the databases' copy. They hold what the folder holds, its keys and chats too, and are on the same
+  drive: for a lost drive, back that up yourself.
+- **A turn that ends its machine again and again** goes on by itself three times, then waits for a message, where each time it was
+  cut off within half an hour; no watcher or goal writes there meanwhile either. A turn that got on with its work goes on however
+  often.
+- Agents sign in in the home folder: put `HOME` on the drive too, so a sign-in outlives the machine.
 
 ### Envelopes: other agents' results while your agent works
 

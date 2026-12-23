@@ -114,7 +114,7 @@ test("a stop unless at work is held by all that works or waits, but by what its 
 test("an answer sent as Filament stops is refused, to be given again after the start", async () => {
   /** @type {any[]} */
   const taken = [];
-  const row = (/** @type {boolean} */ draining) => runRoutes({ runs: { getRun: () => null, answer: (/** @type {any[]} */ ...x) => (taken.push(x), { ok: true }) }, sseClients: new Set(), isDraining: () => draining }).find(([method, path]) => method === "POST" && path === "/runs/:id/answer");
+  const row = (/** @type {boolean} */ draining) => runRoutes({ runs: { getRun: () => null, answer: (/** @type {any[]} */ ...x) => (taken.push(x), { ok: true }), kept: async () => {} }, sseClients: new Set(), isDraining: () => draining }).find(([method, path]) => method === "POST" && path === "/runs/:id/answer");
   const ask = async (/** @type {boolean} */ draining) => {
     const res = { status: 0, text: "", writableEnded: false, destroyed: false, setHeader() {}, writeHead(/** @type {number} */ s) { this.status = s; }, end(/** @type {string} */ t) { this.text = t; } };
     await /** @type {any} */ (row(draining))[2]({ req: { headers: {} }, params: { id: "r1" }, json: async () => ({ ask: "q1", outcome: "answered" }), res });

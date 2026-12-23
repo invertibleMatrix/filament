@@ -1362,7 +1362,7 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
       deletedNow.delete(id);
       if (old.file)
         try {
-          renameSync(old.file, `${old.file}-brought`);
+          replaceFileSync(old.file, `${old.file}-brought`);
         } catch (/** @type {any} */ e) {
           log("warn", `spaces: the old board of ${id} stays named as it was (${e?.message || e}); a Space made again brings its tasks back again`);
         }
@@ -1383,7 +1383,7 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
       const at = now();
       if (dir) {
         if (unsaved.has(id)) save(id, doc);
-        renameSync(fileOf(id), `${fileOf(id)}.deleted-${at}`);
+        replaceFileSync(fileOf(id), `${fileOf(id)}.deleted-${at}`);
         filed = null;
       } else bin.set(id, { at, doc });
       docs.delete(id);
@@ -1432,7 +1432,7 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
       if (!b) throw refused(404, "This project has no deleted Space to bring back: one is kept 30 days.");
       const held = bin.get(id);
       if (b.file) {
-        renameSync(b.file, fileOf(id));
+        replaceFileSync(b.file, fileOf(id));
         filed = null;
       } else {
         docs.set(id, /** @type {{ doc: SpaceDoc }} */ (held).doc);
@@ -1449,7 +1449,7 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
       } catch (e) {
         docs.delete(id);
         if (b.file) {
-          renameSync(fileOf(id), b.file);
+          replaceFileSync(fileOf(id), b.file);
           filed = null;
         } else if (held) bin.set(id, held);
         deletedNow.add(id);

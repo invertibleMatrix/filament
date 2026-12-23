@@ -12,6 +12,7 @@
 // into a second copy of your chats — which would matter a lot now that it is written to disk and shown in the UI.
 import { statSync, openSync, readSync, closeSync } from "node:fs";
 import { appendFile, stat, mkdir } from "node:fs/promises";
+import { mayWrite } from "../files/write-fence.js";
 import { dirname } from "node:path";
 import { dataFilePath, dataFileRefusal } from "../core/data-file.js";
 import { EventEmitter } from "node:events";
@@ -230,6 +231,7 @@ export class OpLog extends EventEmitter {
         // next append tries the rotation again.
         if (this.#size !== null && this.#size > MAX_LOG_BYTES && (await rotateLog(path, OP_LOG_GENERATIONS))) this.#size = 0;
         const line = `${JSON.stringify(op)}\n`;
+        mayWrite();
         try {
           await appendFile(path, line);
         } catch (e) {

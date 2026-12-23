@@ -8,6 +8,7 @@
 // `<name>.tmp/` beside it, both forgotten with the app. Its page asks through `filament.sql` on its own address
 // (http/artifacts.js); a still preview's statement runs `readOnly`, held by the authorizer to reading.
 import { removeTree as removeOnce } from "../files/remove-tree.js";
+import { mayWrite } from "../files/write-fence.js";
 import { fork } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -44,13 +45,14 @@ export const sqlEnvOf = (tmp) => {
 
 /**
  * @param {{ dataDir: string, timeoutMs?: number, startMs?: number, maxMb?: number, idleMs?: number, openMs?: number, log?: (line: string) => void,
- *   removeTree?: (path: string, o?: { tries?: number, delayMs?: number }) => Promise<void> }} o
+ *   removeTree?: (path: string, o?: { tries?: number, delayMs?: number }) => Promise<void>, drive?: import("./lease.js").Held | null }} o
  *   `timeoutMs`: one statement's time; `startMs`: the longest an app's process may take to come ready; `maxMb`: each
  *   database's cap; `idleMs`: how long an app's process waits for its next; `openMs`: how long a transaction does; `removeTree`: how a folder is deleted,
- *   tried again while a file in it is held (server.js gives files/remove-tree.js, one try where none is given)
+ *   tried again while a file in it is held (server.js gives files/remove-tree.js, one try where none is given); `drive`: this
+ *   machine's claim to a data folder that moves between machines, which the process asks before it writes by itself
  * @returns {AppSql}
  */
-export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, startMs = SQL_START_MS, maxMb = SQL_DB_MAX_MB, idleMs = 60_000, openMs = SQL_OPEN_MS, log = () => {}, removeTree = (p) => removeOnce(p) }) {
+export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, startMs = SQL_START_MS, maxMb = SQL_DB_MAX_MB, idleMs = 60_000, openMs = SQL_OPEN_MS, log = () => {}, removeTree = (p) => removeOnce(p), drive = null }) {
   const dir = join(dataDir, SQL_DIR);
   /** @type {Map<string, Lane>} */
   const lanes = new Map();
@@ -153,7 +155,14 @@ export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, startMs = SQ
       // Its time counts from when its process is ready to run it, not from the process's start; until then an end of
       // the process answers it.
       l.ready.then(() => {
-        if (!l.waiting.has(id)) return;
+        const answer = l.waiting.get(id);
+        if (!answer) return;
+        try {
+          mayWrite();
+        } catch (/** @type {any} */ e) {
+          l.waiting.delete(id);
+          return answer({ ok: false, error: `Not run: ${e.message}.` });
+        }
         // Judged once what its process wrote before now is read: Node runs a timer come due ahead of the reads that came
         // meanwhile (its timers phase comes before its poll), so a hold-up of Filament's own thread — a busy machine's —
         // would stop a statement whose answer waits in the pipe. The poll that runs ahead of the next immediate reads it.
@@ -195,7 +204,7 @@ export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, startMs = SQ
       // A page that sends without waiting is told so, rather than held in memory behind its own statements.
       if (l.queued >= SQL_WAITING_MAX) return Promise.resolve({ ok: false, error: `Not run: ${SQL_WAITING_MAX} statements wait their turn already. Await each before sending the next.` });
       l.queued++;
-      return inTurn(l, () => ask(l, { file: fileOf(name), sql, params: params ?? null, maxMb, openMs, ...(readOnly ? { readOnly } : {}) })).finally(() => l.queued--);
+      return inTurn(l, () => ask(l, { file: fileOf(name), sql, params: params ?? null, maxMb, openMs, ...(drive ? { drive } : {}), ...(readOnly ? { readOnly } : {}) })).finally(() => l.queued--);
     },
     async drop(name) {
       if (!isArtifactName(name)) return;
@@ -207,7 +216,10 @@ export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, startMs = SQ
         // A process just ended can hold its files a moment longer on Windows: each removal is tried again until they
         // come free (the promise form: rmSync's own maxRetries gives up at once there); the folder's as a whole, never
         // each of its files again inside each try (`removeTree`).
-        for (const end of ["", "-wal", "-shm"]) await rm(`${fileOf(name)}${end}`, { force: true, maxRetries: 10, retryDelay: 100 });
+        for (const end of ["", "-wal", "-shm"]) {
+          mayWrite();
+          await rm(`${fileOf(name)}${end}`, { force: true, maxRetries: 10, retryDelay: 100 });
+        }
         await removeTree(tmpOf(name), { tries: 10, delayMs: 100 });
       });
       if (lanes.get(name) === l) lanes.delete(name);

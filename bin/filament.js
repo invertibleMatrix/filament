@@ -18,7 +18,7 @@ const commandLine = () => args.filter((a, i) => a !== "--data-dir" && args[i - 1
 // an agent's process, a call or a timer still closing, can trip libuv's UV_HANDLE_CLOSING assertion on Windows as Node
 // tears down (nodejs/node#56645), and the command, its words printed, exits 0xC0000409 in place of its code.
 /** The flags of start's and the doctor's that take a value: a value is no command. */
-const VALUED = new Set(["--port", "--host", "--pack", "--agent", "--machine", "--url", "--name", "--code", "--fingerprint"]);
+const VALUED = new Set(["--port", "--host", "--pack", "--machine-number", "--agent", "--machine", "--url", "--name", "--code", "--fingerprint"]);
 const words = commandLine();
 const plain = words.filter((a, i) => !a.startsWith("-") && !VALUED.has(words[i - 1]));
 const first = plain[0];
@@ -45,6 +45,10 @@ Options:
   --host <h>        Listen host (overrides config)
   --pack <folder>   Start with a pack, a team of agents as a folder (filament help pack; env FILAMENT_PACK; none: without
                     the one filament pack use keeps)
+  --machine-number <n>
+                    The data folder is on a drive that moves between machines: this machine's number, higher than that of
+                    each before it (next: Filament takes the next one; env FILAMENT_MACHINE_NUMBER). One machine at a
+                    time has the folder, every write is on the drive at once, and copies are kept in safe-copies
   --machine <name>  Drive a connected machine's Filament (filament connect connects one; --url <address> names it by
                     its address; env FILAMENT_MACHINE)
   --data-dir <p>    Data directory (default: a Filament folder under your user profile, Filament-dev when run from a
@@ -53,7 +57,8 @@ Options:
   -v, --version     Print version
 
 Exit codes: 0 done, 1 failed, 2 typed wrong, 3 no Filament answers, 4 needs you (a terminal, a browser),
-5 busy (a turn runs), 6 another Filament of the data folder starts or runs (filament start), 130 stopped.
+5 busy (a turn runs), 6 another Filament of the data folder starts or runs (filament start), 7 another machine has the
+data folder (filament start --machine-number), 130 stopped.
 `);
 // Update names a release and repositories names a saved set revision with --version.
 } else if ((has("-v") || (has("--version") && first !== "repositories")) && first !== "update") console.log(VERSION);
@@ -87,6 +92,8 @@ async function start(dataDir) {
   // The pack of this start, taken out of the environment, so a Filament one of its programs starts has its own.
   const pack = has("--pack") ? opt("--pack") : process.env.FILAMENT_PACK;
   delete process.env.FILAMENT_PACK;
+  const numbered = has("--machine-number") ? (opt("--machine-number") ?? "") : process.env.FILAMENT_MACHINE_NUMBER || undefined;
+  delete process.env.FILAMENT_MACHINE_NUMBER;
   // Where systemd's unit runs this data folder's Filament (filament service install), it is started through systemctl —
   // not run here beside it, where systemd would not restart it after a crash, nor stop it; on a Windows host or a Mac,
   // through its task's or LaunchAgent's runner. Not where systemd, the runner or the app runs this very start:
@@ -94,7 +101,7 @@ async function start(dataDir) {
   const runner = process.env.FILAMENT_SUPERVISOR && process.env.FILAMENT_SUPERVISOR !== "plugin";
   if ((process.platform === "linux" || process.platform === "win32" || process.platform === "darwin") && !runner) {
     const { startUnit } = await import("../src/cli/service.js");
-    const flags = { ...(has("--port") ? { port: String(opt("--port")) } : {}), ...(has("--host") ? { host: String(opt("--host")) } : {}), ...(pack ? { pack } : {}) };
+    const flags = { ...(has("--port") ? { port: String(opt("--port")) } : {}), ...(has("--host") ? { host: String(opt("--host")) } : {}), ...(pack ? { pack } : {}), ...(numbered ? { "machine-number": numbered } : {}) };
     try {
       if (await startUnit({ dataDir, flags, out: (s) => console.log(s) })) return;
     } catch (/** @type {any} */ e) {
@@ -110,13 +117,38 @@ async function start(dataDir) {
   // One Filament per data folder, from before it opens anything there: a second start while the first still opens memory,
   // before it listens, raced it on the folder's files (the hunt on x46). Its end lets the lock go; one killed leaves a lock
   // whose process is gone, which the next start takes over.
-  const { STARTED_ALREADY, takeStartLock } = await import("../src/cli/listening.js");
-  const lock = await takeStartLock(dataDir);
-  if (!lock.ok) {
-    console.error(`Filament: another Filament of this data folder ${lock.pid ? `(pid ${lock.pid}) ` : ""}is starting or runs, so this one does not start: \`filament status\` says how it stands. Where no Filament runs, delete ${lock.file} and start again.`);
-    process.exit(STARTED_ALREADY);
+  const { holderRuns, ownMade, STARTED_ALREADY, takeStartLock } = await import("../src/cli/listening.js");
+  /** @param {{ machine?: string }} [o] */
+  const lockHere = async (o) => {
+    const lock = await takeStartLock(dataDir, o);
+    if (!lock.ok) {
+      console.error(`Filament: another Filament of this data folder ${lock.pid ? `(pid ${lock.pid}) ` : ""}is starting or runs, so this one does not start: \`filament status\` says how it stands. Where no Filament runs, delete ${lock.file} and start again.`);
+      process.exit(STARTED_ALREADY);
+    }
+    // Another machine has the folder by then, say: its start takes no lock of this one's for its own.
+    process.on("exit", () => { try { lock.release(); } catch {} });
+  };
+  /** @type {ReturnType<typeof createApp> | undefined} */
+  let app;
+  /** @type {import("../src/services/lease.js").Lease | null} */
+  let lease = null;
+  if (numbered === undefined) await lockHere();
+  else {
+    const { ANOTHER_MACHINE, holderWords, machineNumberOf, takeLease, thisMachine } = await import("../src/services/lease.js");
+    const { fenceWrites } = await import("../src/files/write-fence.js");
+    let number;
+    try { number = machineNumberOf(numbered); } catch (/** @type {any} */ e) { console.error(`Filament: ${e.message}`); process.exit(2); }
+    const taken = await takeLease(dataDir, number, { version: VERSION, lock: () => lockHere({ machine: thisMachine() }), made: ownMade(), runs: holderRuns, log: (l) => console.log(`Filament: ${l}`) }).catch((e) => ({ ok: /** @type {const} */ (false), why: `the data folder takes no claim of this machine's (${e?.message || e})` }));
+    if (!taken.ok) { console.error(`Filament: ${taken.why}`); process.exit(ANOTHER_MACHINE); }
+    lease = taken.lease;
+    // Until the process has ended: what a stop still writes last asks too.
+    fenceWrites(lease.guard);
+    lease.onLost((by) => {
+      console.error(`Filament: ${holderWords(by, taken.lease.number)} has this data folder now, so this one ends`);
+      void Promise.resolve(app?.abandon()).finally(() => process.exit(ANOTHER_MACHINE));
+    });
+    process.on("exit", lease.release);
   }
-  process.on("exit", lock.release);
   // A unit an install from before this build wrote gives systemd's stop less than this Filament's may take: brought up
   // as it starts, said in its log, never in its way.
   if (supervisor === "systemd")
@@ -133,10 +165,8 @@ async function start(dataDir) {
   dropElectronVars(process.env);
   // A config that does not read fails here, before anything listens: said in one line, as a start that fails is, so the
   // desktop app's "could not start" shows the cause and not a stack (HarnessV3-Native NA2).
-  /** @type {ReturnType<typeof createApp>} */
-  let app;
   try {
-    app = createApp({ dataDir, overrides: { port, host: opt("--host"), pack }, autoInstall: true, supervisor, telemetry: true });
+    app = createApp({ dataDir, overrides: { port, host: opt("--host"), pack, lease }, autoInstall: true, supervisor, telemetry: true });
   } catch (/** @type {any} */ e) {
     console.error(`Filament failed to start: ${e?.message || e}`);
     process.exit(1);
@@ -157,6 +187,7 @@ async function start(dataDir) {
     console.log(`  openai      : ${url}/v1/chat/completions`);
     console.log(`  inbound key : ${keyWords(app.config.server.inboundKeys[0])}`);
     console.log(`  config      : ${configFile}${created ? " (created with defaults)" : ""}`);
+    if (lease) console.log(`  machine     : number ${lease.number} of this data folder`);
     // Where the start's time went, in no words of the person's: the next slow start says which part was slow.
     const s = (/** @type {number} */ ms) => `${(ms / 1000).toFixed(1)} s`;
     console.log(`  started in  : ${s(took.ready)} — its code loaded at ${s(codeAt)}, listening at ${s(took.listening)}, memory open at ${s(took.memory)}`);

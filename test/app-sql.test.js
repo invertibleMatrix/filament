@@ -4,7 +4,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -121,6 +121,21 @@ describe("an app's database, in its process apart", () => {
   });
 
   // (fails before: yes — the same)
+  test("a statement that reaches its process once another machine has the data folder is not run", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-app-sql-machines-"));
+    const w = world({ drive: { dir, number: 1, by: "this one" } });
+    try {
+      assert.equal((await w.sql.run("notes", "CREATE TABLE n (words TEXT)")).ok, true);
+      writeFileSync(join(dir, "2.json"), "{}");
+      assert.deepEqual(await w.sql.run("notes", "INSERT INTO n VALUES ('late')"), { ok: false, error: "Not run: another machine has the data folder now." });
+      rmSync(join(dir, "2.json"));
+      assert.deepEqual(await w.sql.run("notes", "SELECT * FROM n"), { ok: true, rows: [], columns: ["words"], changes: 0, lastId: null, more: false });
+    } finally {
+      await w.done();
+      await removeDirs(dir);
+    }
+  });
+
   test("what its SQL reaches: one statement, its own file — no ATTACH, no copy elsewhere, no PRAGMA that changes it, no extension; rows past the most said", async () => {
     const w = world();
     const elsewhere = join(w.dataDir, "elsewhere.db");

@@ -603,7 +603,7 @@ describe("the page", () => {
 // heard, so the agent could not write to the chat its person had just tagged)
 test("a chat tagged in a message steered into a running turn is the agent's to write to", async () => {
   const { letters } = lettersOn(CHATS);
-  const runs = { getRun: () => ({ meta: { chain: "a" } }), steer: () => ({ ok: true, message: {}, queued: false }) };
+  const runs = { getRun: () => ({ meta: { chain: "a" } }), steer: () => ({ ok: true, message: {}, queued: false }), kept: async () => {} };
   const route = createRouter(runRoutes(/** @type {any} */ ({ runs, sseClients: new Set(), letters })));
   const m = route("POST", "/runs/run-1/steer");
   assert.ok(m);
@@ -619,7 +619,7 @@ test("a chat tagged in a message steered into a running turn is the agent's to w
 // Filament, a lead, an agent or a watcher relayed into a running turn started the chat's counts again)
 test("a note into a running turn that the person did not type starts none of the chat's counts again; the one they typed does", async () => {
   const { letters } = lettersOn(CHATS);
-  const runs = { getRun: () => ({ meta: { chain: "a" } }), steer: () => ({ ok: true, message: {}, queued: false }) };
+  const runs = { getRun: () => ({ meta: { chain: "a" } }), steer: () => ({ ok: true, message: {}, queued: false }), kept: async () => {} };
   const route = createRouter(runRoutes(/** @type {any} */ ({ runs, sseClients: new Set(), letters })));
   const m = route("POST", "/runs/run-1/steer");
   assert.ok(m);

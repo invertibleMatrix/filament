@@ -10,7 +10,9 @@
 // time in the order they were asked, so an earlier text never lands over a later one. Each text is the whole file: of
 // the texts asked while a write is under way, the next write takes the newest alone, which holds what the others would
 // have.
-import { rename, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
+import { replaceFile } from "../../files/replace-file.js";
+import { mayWrite } from "../../files/write-fence.js";
 
 /**
  * Each file's writes, by its path: `text`, the newest text no write has taken yet; `next`, the write that will take it,
@@ -70,8 +72,9 @@ export function writeWhole(file, text, failed) {
     at.next = null;
     const tmp = `${file}.tmp`;
     try {
+      mayWrite();
       await writeFile(tmp, at.text, { flush: true });
-      await rename(tmp, file);
+      await replaceFile(tmp, file);
     } catch (/** @type {any} */ e) {
       // Its words' failure is theirs: the writes after this one go on all the same.
       try {

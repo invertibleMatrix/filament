@@ -6,12 +6,13 @@
 // long for its turn to write. `state` holds it between two slices (a backup under way) or ends it.
 import { workerData } from "node:worker_threads";
 import { DatabaseSync } from "node:sqlite";
+import { takenOver } from "../lease.js";
 import { PACKING, repacked } from "./archive-body.js";
 
 /** What a slice reads at most: bytes of bodies, and messages. */
 const SLICE_BYTES = 1024 * 1024;
 const SLICE_ROWS = 256;
-const { file, state, delay, ...data } = /** @type {{ file: string, key: Uint8Array | null, state: Int32Array, delay: number }} */ (workerData);
+const { file, state, delay, drive, ...data } = /** @type {{ file: string, key: Uint8Array | null, state: Int32Array, delay: number, drive: import("../lease.js").Held | null }} */ (workerData);
 const key = data.key && Buffer.from(data.key);
 const { GO, STOP, HOLD } = PACKING;
 
@@ -45,7 +46,7 @@ function run(db) {
       read += body.length;
       if (++rows >= SLICE_ROWS || read >= SLICE_BYTES) break;
     }
-    if (!rows) return;
+    if (!rows || (drive && takenOver(drive))) return;
     db.exec("BEGIN IMMEDIATE");
     for (const s of small) put.run(...s);
     mark.run(String(to));

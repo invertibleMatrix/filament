@@ -7,7 +7,9 @@
 // knew (`worthKeeping`). A deleted chat's go with it (`purge`); a store holds `most`, the one read longest ago going
 // first, and none older than `maxAgeDays` where that is said. Every failure is a miss, or nothing written.
 import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, utimes, writeFile } from "node:fs/promises";
+import { removeFile } from "../files/remove-tree.js";
+import { replaceFile } from "../files/replace-file.js";
 import { join } from "node:path";
 
 /** The most answers one store keeps. */
@@ -65,14 +67,14 @@ export function createChangesKept({ dir, most = CHANGES_KEPT_MOST, maxAgeDays = 
       const at = await stat(join(dir, name)).then((s) => s.mtimeMs, () => null);
       if (at === null) continue;
       if (name.endsWith(".tmp")) {
-        if (t - at > LEFT_MS) await rm(join(dir, name), { force: true }).catch(() => {});
+        if (t - at > LEFT_MS) await removeFile(join(dir, name)).catch(() => {});
       } else if (name.endsWith(".json")) {
-        if (days > 0 && t - at > days * 86400_000) await rm(join(dir, name), { force: true }).catch(() => {});
+        if (days > 0 && t - at > days * 86400_000) await removeFile(join(dir, name)).catch(() => {});
         else kept.push({ name, at });
       }
     }
     kept.sort((a, b) => a.at - b.at);
-    for (const { name } of kept.slice(0, Math.max(0, kept.length - most))) await rm(join(dir, name), { force: true }).catch(() => {});
+    for (const { name } of kept.slice(0, Math.max(0, kept.length - most))) await removeFile(join(dir, name)).catch(() => {});
   };
 
   return {
@@ -115,14 +117,14 @@ export function createChangesKept({ dir, most = CHANGES_KEPT_MOST, maxAgeDays = 
         try {
           await mkdir(at, { recursive: true });
           await writeFile(part, JSON.stringify({ format: FORMAT, owner, key, basis, query, answer }), { flush: true });
-          await rename(part, file);
+          await replaceFile(part, file);
         } catch (e) {
           log("warn", `changes kept: ${file} could not be written (${said(e)})`);
-          await rm(part, { force: true }).catch(() => {});
+          await removeFile(part).catch(() => {});
           return;
         }
         // Its owner purged while it was written — before or after the purge read the folder —: it goes.
-        if (purged.has(owner)) return void (await rm(file, { force: true }).catch((e) => log("warn", `changes kept: ${file} could not be removed (${said(e)})`)));
+        if (purged.has(owner)) return void (await removeFile(file).catch((e) => log("warn", `changes kept: ${file} could not be removed (${said(e)})`)));
         await trim().catch((e) => log("warn", `changes kept: ${at} could not be trimmed (${said(e)})`));
       })());
     },
@@ -134,7 +136,7 @@ export function createChangesKept({ dir, most = CHANGES_KEPT_MOST, maxAgeDays = 
       if (!dir) return;
       const start = prefix(owner);
       const names = await readdir(dir).catch(() => /** @type {string[]} */ ([]));
-      for (const name of names) if (name.startsWith(start)) await rm(join(dir, name), { force: true }).catch((e) => log("warn", `changes kept: ${name} could not be removed (${said(e)})`));
+      for (const name of names) if (name.startsWith(start)) await removeFile(join(dir, name)).catch((e) => log("warn", `changes kept: ${name} could not be removed (${said(e)})`));
     },
     /** The store held to its bounds now: at a start, where no answer is written for a while. */
     sweep: () => trim().catch((e) => log("warn", `changes kept: ${dir} could not be trimmed (${said(e)})`)),

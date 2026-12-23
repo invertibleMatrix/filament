@@ -334,7 +334,7 @@ export class MemoryService {
    * @param {{ getConfig: () => any, dataDir: string, log?: (level: string, msg: string) => void, selfBase?: () => string,
    *   windowFor?: (model: string) => number | null, now?: () => number, sidecar?: any, records?: { byId: Map<string, any>, speedOf?: (model: string) => { ttftMs: number } | null } | null,
    *   home?: string, repoState?: ((folder: string) => any) | null, mayAsk?: (folder: string) => boolean,
-   *   learningProblem?: (name: string) => string | null,
+   *   learningProblem?: (name: string) => string | null, drive?: import("../lease.js").Held | null,
    *   agentCards?: { find: (tag: string) => any } | null, modelProblem?: ((model: string) => string | null | undefined) | null }} o
    */
   constructor({
@@ -352,6 +352,7 @@ export class MemoryService {
     agentCards = null,
     modelProblem = null,
     learningProblem,
+    drive = null,
   }) {
     // Where other coding agents keep their chats (the Import section reads under it).
     this.home = home;
@@ -360,6 +361,10 @@ export class MemoryService {
       throw new Error("MemoryService needs the sidecar (client and installer) from the composition root");
     this.getConfig = getConfig;
     this.dataDir = dataDir;
+    /** This machine's claim to a data folder that moves between machines (services/lease.js); null for any other. */
+    this.drive = drive;
+    /** Whether nothing may open yet: there, what the last machine left is looked at first (services/safe-copies.js). */
+    this.shut = !!drive;
     this.log = log;
     // Where Filament reaches itself (services/config/store.js `selfAddress`): memory's own model calls and its engine's
     // come back through it.
@@ -772,6 +777,7 @@ export class MemoryService {
 
   // Open (or reopen after a config change) the archive, the store and the brain.
   start() {
+    if (this.shut) return;
     const m = this.cfg();
     const signature = JSON.stringify({
       enabled: m.enabled,
@@ -819,6 +825,7 @@ export class MemoryService {
           },
           index: m.privacy?.searchIndex !== false,
           blockKeyOf: messageHash,
+          drive: this.drive,
           onShrink: (free) => this.log("info", `memory: giving the archive's free ${gib(free)} back to the disk; Filament starts once it is done, a minute or more for a large archive`),
         });
         const shrunk = this.archive.shrunk;
@@ -1057,6 +1064,10 @@ export class MemoryService {
    */
   observe(event) {
     this.observations?.push(event);
+  }
+  /** The data folder is another machine's now (services/lease.js): the engine ends, nothing is saved. */
+  async abandon() {
+    await this.store?.stop?.();
   }
   // Async, and the server awaits it before flushing the op log — that ordering is load-bearing. MemoryEngine.stop()
   // is async (it asks the sidecar to shut down and waits up to 2 s for the acknowledgement) and it records the
@@ -3147,7 +3158,7 @@ export class MemoryService {
     return this.archiveSpace();
   }
   listBackups() {
-    return this.backups.list();
+    return [...this.backups.list(), ...this.backups.safeCopies()];
   }
   async restore(dir) {
     if (!this.folder) throw new Error(`no archive: ${this.archiveWhy()}`);
@@ -4289,6 +4300,13 @@ export class MemoryService {
     await this.brain.outbox.drain();
     const stored = items.filter((it) => /** @type {Archive} */ (this.archive).items.get(it.id)?.memory_id).length;
     return { considered: items.length, stored, failed: items.length - stored };
+  }
+  /** The engine begins empty (services/safe-copies.js): each item that stands is queued for it again, in the archive, so a stop meanwhile loses none. */
+  engineAnew() {
+    const { archive } = this;
+    archive?.transaction(() => {
+      for (const id of archive.items.forgetCopies()) archive.outbox.add(id, "mirror", { via: "filament-reindex" });
+    });
   }
   mirror(opts = {}) {
     return this.startJob("mirror", (onProgress) => this.mirrorItems({ ...opts, onProgress }));

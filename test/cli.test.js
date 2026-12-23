@@ -300,7 +300,7 @@ describe("a command line, a stream, a refusal", () => {
   test("the exit codes, as --help says them", () => {
     assert.deepEqual(EXIT, { ok: 0, failed: 1, usage: 2, noFilament: 3, needsPerson: 4, busy: 5, startedAlready: 6, interrupted: 130 });
     const bin = readFileSync("bin/filament.js", "utf8");
-    assert.match(bin, /Exit codes: 0 done, 1 failed, 2 typed wrong, 3 no Filament answers, 4 needs you \(a terminal, a browser\),\n5 busy \(a turn runs\), 6 another Filament of the data folder starts or runs \(filament start\), 130 stopped\./);
+    assert.match(bin, /Exit codes: 0 done, 1 failed, 2 typed wrong, 3 no Filament answers, 4 needs you \(a terminal, a browser\),\n5 busy \(a turn runs\), 6 another Filament of the data folder starts or runs \(filament start\), 7 another machine has the\ndata folder \(filament start --machine-number\), 130 stopped\./);
   });
 });
 

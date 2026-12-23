@@ -7,10 +7,11 @@
 // them by that conversation's key alone (a fork's by its own and its parents', sessions/recall.js). Past a
 // conversation's share the oldest go first. At start, and every few hours, folders
 // untouched past their idle time go, then the oldest past the whole share.
-import { removeTree } from "../files/remove-tree.js";
+import { removeFile, removeTree } from "../files/remove-tree.js";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, utimes, writeFile } from "node:fs/promises";
+import { replaceFile } from "../files/replace-file.js";
 import { basename, dirname, join, resolve } from "node:path";
 import { shortHash } from "../core/hash.js";
 import { pointerOf } from "../core/result-fit.js";
@@ -161,7 +162,7 @@ export function createResultStore({ dir, perKey = RESULTS_PER_KEY_BYTES, total =
     for (const f of files) {
       if (bytes <= perKey) break;
       if (f.path === kept) continue;
-      await rm(f.path, { force: true });
+      await removeFile(f.path);
       if (lastRead?.path === f.path) clearLastRead();
       bytes -= f.bytes;
     }
@@ -192,9 +193,9 @@ export function createResultStore({ dir, perKey = RESULTS_PER_KEY_BYTES, total =
       const temp = join(folder, `.${name}.${process.pid}.${++temps}.part`);
       try {
         await writeFile(temp, bytes, { mode: 0o600, flush: true });
-        await rename(temp, path);
+        await replaceFile(temp, path);
       } catch (e) {
-        await rm(temp, { force: true });
+        await removeFile(temp);
         throw e;
       }
       await markNewestAsync(folder, path);
@@ -232,7 +233,7 @@ export function createResultStore({ dir, perKey = RESULTS_PER_KEY_BYTES, total =
     let bytes = all.reduce((n, f) => n + f.bytes, 0);
     for (const f of all.sort((a, b) => a.at - b.at)) {
       if (bytes <= total) break;
-      await rm(f.path, { force: true });
+      await removeFile(f.path);
       if (lastRead?.path === f.path) clearLastRead();
       const prev = folderBytes.get(f.folder);
       if (prev !== undefined) folderBytes.set(f.folder, Math.max(0, prev - f.bytes));

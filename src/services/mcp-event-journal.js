@@ -3,6 +3,7 @@
 // never bus messages or activity on other grants. No database exists until the owner opts in.
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { mayWrite } from "../files/write-fence.js";
 import { DatabaseSync } from "node:sqlite";
 import { same, sha256 } from "../core/hash.js";
 import { eventCallback, eventCatalog, eventFilter, eventOccurrence, eventVisible } from "../core/mcp-events.js";
@@ -105,6 +106,7 @@ export function createEventJournal({ file, audience, projectAllowed, now = Date.
 
   function sweep() {
     if (!db) return;
+    mayWrite();
     const at = now();
     expire(at);
     const rows = db.prepare("SELECT id FROM grants").all();
@@ -140,6 +142,7 @@ export function createEventJournal({ file, audience, projectAllowed, now = Date.
   /** @param {string} id */
   function revoke(id) {
     if (takePending(id)) return true;
+    mayWrite();
     if (!db?.prepare("DELETE FROM grants WHERE id = ?").run(id).changes) return false;
     changed(id, "revoke");
     return true;
@@ -227,6 +230,7 @@ export function createEventJournal({ file, audience, projectAllowed, now = Date.
   /** @param {Grant} grant @param {string} digest */
   function save(grant, digest) {
     const { id, issuedAt: at } = grant;
+    mayWrite();
     db ??= open(file);
     expire(at);
     db.prepare("INSERT INTO grants (id, digest, cursor_key, scope, expires) VALUES (?, ?, ?, ?, ?)")
@@ -318,6 +322,7 @@ export function createEventJournal({ file, audience, projectAllowed, now = Date.
     const who = audience(fact.data.chatId);
     const event = eventOccurrence(fact, at);
     const wake = [];
+    mayWrite();
     db.exec("BEGIN IMMEDIATE");
     try {
       for (const grant of grants) {

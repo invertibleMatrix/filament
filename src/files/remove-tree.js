@@ -2,8 +2,9 @@
 // Some Electron versions descend through Windows junctions during a recursive removal.
 // Inspect the path itself at every level. Only real directories are opened, links go by unlink.
 import { chmodSync, lstatSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
-import { chmod, lstat, readdir, realpath, rmdir, unlink } from "node:fs/promises";
+import { chmod, lstat, readdir, realpath, rm, rmdir, unlink } from "node:fs/promises";
 import { checkParent, plainPath } from "./plain-path.js";
+import { mayWrite } from "./write-fence.js";
 import { RUNTIME } from "../core/runtime.js";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -65,8 +66,14 @@ async function removeOnce(path) {
         checkParent(parent, await physical);
         const st = await lstat(at);
         const mode = writable(st);
-        if (mode) await chmod(at, mode);
-        if (st.isSymbolicLink() || !st.isDirectory()) return await unlink(at);
+        if (mode) {
+          mayWrite();
+          await chmod(at, mode);
+        }
+        if (st.isSymbolicLink() || !st.isDirectory()) {
+          mayWrite();
+          return await unlink(at);
+        }
         const names = await readdir(at);
         checkParent(at, await realpath(at));
         dirs.push(at);
@@ -79,6 +86,7 @@ async function removeOnce(path) {
   for (const dir of dirs.reverse()) {
     try {
       checkParent(dir, await realpath(dir));
+      mayWrite();
       await rmdir(dir);
     } catch (/** @type {any} */ e) { errors.record(e); }
   }
@@ -137,6 +145,7 @@ export function removeTreeSync(path) {
       }
       const st = lstatSync(at);
       const mode = writable(st);
+      mayWrite();
       if (mode) chmodSync(at, mode);
       if (st.isSymbolicLink() || !st.isDirectory()) unlinkSync(at);
       else {
@@ -153,6 +162,7 @@ export function removeTreeSync(path) {
   for (const dir of dirs.reverse()) {
     try {
       checkParent(dir, realpathSync.native(dir));
+      mayWrite();
       rmdirSync(dir);
     } catch (/** @type {any} */ e) { errors.record(e); }
   }
@@ -162,6 +172,7 @@ export function removeTreeSync(path) {
 
 /** Remove a single file or link without Electron's synchronous rm retries. @param {string} path */
 export function removeFileSync(path) {
+  mayWrite();
   try {
     unlinkSync(path);
   } catch (/** @type {any} */ e) {
@@ -169,8 +180,15 @@ export function removeFileSync(path) {
   }
 }
 
+/** The same off the thread. @param {string} path */
+export async function removeFile(path) {
+  mayWrite();
+  await rm(path, { force: true });
+}
+
 /** Fail if a writer has put anything in the folder since the caller checked. @param {string} path */
 export function removeEmptyDirSync(path) {
+  mayWrite();
   rmdirSync(rootOf(path));
 }
 

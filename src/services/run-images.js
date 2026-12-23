@@ -12,7 +12,9 @@
 // that names no picture. One that could not be written is no longer kept, as one past the cap, and the log says why.
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
-import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat, utimes, writeFile } from "node:fs/promises";
+import { removeFile } from "../files/remove-tree.js";
+import { replaceFile } from "../files/replace-file.js";
 import { basename, join } from "node:path";
 import { IMAGE_LABELS, imageTypeOf } from "../core/media.js";
 
@@ -112,7 +114,7 @@ export function createRunImages({ dir, knobs, log = () => {}, now = Date.now }) 
       if (total <= cap) break;
       if (file === spare || isDue(file)) continue;
       try {
-        await rm(file, { force: true });
+        await removeFile(file);
         await changed(file);
         removed++;
       } catch {}
@@ -147,14 +149,14 @@ export function createRunImages({ dir, knobs, log = () => {}, now = Date.now }) 
         // looked at above.
         wrote = true;
         await writeFile(tmp, bytes, { flush: true });
-        await rename(tmp, file);
+        await replaceFile(tmp, file);
       }
       await changed(file);
       if (total > capBytes()) await trim(file);
       return true;
     } catch (/** @type {any} */ e) {
       log("warn", `run log: a picture could not be kept (${e.message}); what names it finds it no longer kept`);
-      if (wrote) for (const f of [tmp, file]) await rm(f, { force: true }).catch(() => {});
+      if (wrote) for (const f of [tmp, file]) await removeFile(f).catch(() => {});
       await changed(file);
       return false;
     }
@@ -299,7 +301,7 @@ export function createRunImages({ dir, knobs, log = () => {}, now = Date.now }) 
           // Used again since it was read, or being used now: it stays.
           if (!((index?.get(file)?.at ?? Infinity) < cutoff) || isDue(file)) continue;
           try {
-            await rm(file, { force: true });
+            await removeFile(file);
             await changed(file);
             removed++;
           } catch {}

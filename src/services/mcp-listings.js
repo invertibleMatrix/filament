@@ -4,7 +4,8 @@
 // IDE tools), one slow to start — is offered as it last listed itself, its calls refused until it answers: whether a
 // chat's prompt names it, and how, never turns on whether it answered when the chat began, so no server coming up
 // later moves what the provider caches. A cache of the servers' own words: one lost or unreadable is listed again.
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import { replaceFile } from "../files/replace-file.js";
 import { dirname } from "node:path";
 import { STORE_FILES, readStoreFile } from "./store-files.js";
 
@@ -55,7 +56,7 @@ export function createMcpListings(file, { now = Date.now, log = () => {} } = {})
     try {
       await mkdir(dirname(file), { recursive: true });
       await writeFile(tmp, JSON.stringify({ version: VERSION, listings: Object.fromEntries(byKey) }), { flush: true });
-      await rename(tmp, file);
+      await replaceFile(tmp, file);
     } catch (/** @type {any} */ e) {
       log("warn", `mcp-listings.json could not be saved (${e?.message || e})`);
     }

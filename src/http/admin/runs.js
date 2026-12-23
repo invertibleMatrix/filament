@@ -94,7 +94,10 @@ export function runRoutes(a) {
     if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
     const sid = decodeURIComponent(r.params.sid);
     const out = edit ? runs.editSteer(id, sid, { text: String((await r.json())?.text ?? "") }) : runs.dropSteer(id, sid);
-    if (out.ok) return sendJson(r.res, 200, { ok: true, ...(out.message ? { message: out.message } : {}) });
+    if (out.ok) {
+      await runs.kept(id);
+      return sendJson(r.res, 200, { ok: true, ...(out.message ? { message: out.message } : {}) });
+    }
     return sendJson(r.res, out.gone ? 409 : 400, { error: out.error });
   };
   /**
@@ -362,6 +365,7 @@ export function runRoutes(a) {
           sessions?.personNoted?.(noted);
         }
         const carried = noted ? subagents?.release?.(noted) || 0 : 0;
+        if (out.ok) await runs.kept(id);
         if (out.ok) return sendJson(r.res, 200, { ok: true, message: out.message, queued: out.queued, ...(overruled ? { overruled } : {}), ...(carried ? { carried } : {}), ...(use.length ? { use: use.map((n) => n.name) } : {}) });
         const status = /no loop is running|has ended/.test(out.error) ? 409 : 400;
         return sendJson(r.res, status, { error: out.error });
@@ -388,7 +392,10 @@ export function runRoutes(a) {
         if (why) return sendJson(r.res, 409, { error: why, readOnly: true });
         if (stopping(r)) return;
         const out = runs.answer(id, String(b?.ask || ""), { outcome: b?.outcome, answers: b?.answers, reason: b?.reason });
-        if (out.ok) return sendJson(r.res, 200, { ok: true });
+        if (out.ok) {
+          await runs.kept(id);
+          return sendJson(r.res, 200, { ok: true });
+        }
         return sendJson(r.res, out.gone || out.busy ? 409 : 400, { error: out.error });
       }),
     ],

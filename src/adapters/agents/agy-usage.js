@@ -19,6 +19,7 @@
 // (`runOf`): its updater may replace it then, as it does when the person runs it.
 
 import { removeTree } from "../../files/remove-tree.js";
+import { replaceFile } from "../../files/replace-file.js";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
 import { copyFile, lstat, mkdir, open, readdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
@@ -156,7 +157,7 @@ export function createAgyUsage({ dir, downloaded = () => null, feed = null, log 
   const keepRecord = async (folder, r) => {
     const tmp = join(folder, `${RECORD}.${randomBytes(4).toString("hex")}.tmp`);
     await writeFile(tmp, JSON.stringify(r), { flush: true });
-    await rename(tmp, join(folder, RECORD));
+    await replaceFile(tmp, join(folder, RECORD));
   };
 
   /** What is in a run's folder but `keep`, taken away; one still running stays for a later read. @param {string} folder @param {string[]} keep */

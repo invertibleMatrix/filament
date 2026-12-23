@@ -15,7 +15,8 @@
 // as their count, and an ended run keeps none once its file holds them all; older events are read from the file a
 // page at a time, found by an index of where its lines start, never by parsing it whole and keeping the parse.
 import { removeFileSync, cleanupWarning, removeTree } from "../files/remove-tree.js";
-import { close as closeFd, closeSync, existsSync, fstat, mkdirSync, open as openFd, openSync, read as readFd, readdirSync, readFileSync, readSync, statSync, write as writeFd } from "node:fs";
+import { mayWrite } from "../files/write-fence.js";
+import { close as closeFd, closeSync, existsSync, fstat, fsync, mkdirSync, open as openFd, openSync, read as readFd, readdirSync, readFileSync, readSync, statSync, write as writeFd } from "node:fs";
 import { mkdir, open, readdir, stat, writeFile } from "node:fs/promises";
 import { fewAtOnce } from "../core/at-once.js";
 import { redactSecrets } from "../core/redact.js";
@@ -230,6 +231,8 @@ import { join } from "node:path";
  * @property {() => Promise<number>} sweep  the run files past their retention removed, then the pictures beside them: how
  *   many run files went
  * @property {() => RunLogMemory} memory  what the log holds in memory now
+ * @property {(runId: string) => Promise<void>} kept  → once what the run said so far is on the drive, where the data folder moves
+ *   between machines; at once elsewhere
  * @property {() => Promise<void>} settled  → once nothing moves the run files: every line, body and picture asked for
  *   written (or failed), those asked meanwhile too, and a sweep that reads and removes them ended — not one that has not
  *   begun, nor one that waits for `sweepAfter`. What a reader of the files themselves waits on (the log's own readers
@@ -526,6 +529,8 @@ const SWEEP_BATCH = 64;
  * @property {(path: string) => Promise<{ size: number, mtimeMs: number }>} stat
  * @property {(path: string) => Promise<unknown>} mkdir  with the folders above it
  * @property {(path: string, text: string) => Promise<void>} writeFile
+ * @property {(fd: number) => Promise<void>} [sync]  what was written on the disk itself: asked after the events a turn is
+ *   gone on with by (`KEPT_AT_ONCE`), where the disk has it
  */
 /** The disk a run log writes through unless it is handed another. @type {RunDisk} */
 export const RUN_DISK = {
@@ -538,6 +543,21 @@ export const RUN_DISK = {
   mkdir: (path) => mkdir(path, { recursive: true }),
   writeFile: (path, text) => writeFile(path, text),
 };
+/** The disk of a data folder on a drive that moves between machines (services/lease.js). @type {RunDisk} */
+export const DRIVE_DISK = {
+  ...RUN_DISK,
+  write: async (fd, buf, at, length) => {
+    mayWrite();
+    return RUN_DISK.write(fd, buf, at, length);
+  },
+  writeFile: async (path, text) => {
+    mayWrite();
+    await writeFile(path, text, { flush: true });
+  },
+  sync: (fd) => new Promise((ok, no) => fsync(fd, (e) => (e ? no(e) : ok()))),
+};
+/** The events the next start goes on by after a machine died: what was asked, each round whole, each question and its answer, the end. */
+const KEPT_AT_ONCE = new Set(["run-start", "run-end", "round-start", "ask", "ask-end", "steer", "steer-read", "steer-edit", "steer-drop"]);
 
 /** The index of the first event numbered past `n`, in a list in number order. @param {RunEvent[]} list @param {number} n */
 const afterNumber = (list, n) => {
@@ -943,7 +963,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
    *   `landed`): its line is written once they are there
    * @property {boolean} landed  its line is on disk, the body it names beside it
    */
-  /** @typedef {FileLine | { letGo: true }} FileJob */
+  /** @typedef {FileLine | { letGo: true } | { reached: () => void }} FileJob  `reached`: told once the jobs before it are done */
   /**
    * @typedef {object} RunWriter  a run file's writer
    * @property {FileJob[]} jobs  what waits for the file, in order, from `head` on
@@ -960,7 +980,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
   /** The bodies waiting to be written beside their run's file, by path: what a read puts back meanwhile. @type {Map<string, string>} */
   const bodiesDue = new Map();
   /** @param {FileJob} job @returns {job is FileLine} */
-  const isLine = (job) => !("letGo" in job);
+  const isLine = (job) => !("letGo" in job) && !("reached" in job);
   /** A line with no body to write before it. @param {FileJob | undefined} job */
   const plainLine = (job) => !!job && isLine(job) && !job.big;
   /** The events a writer has yet to land on its file. @param {RunWriter} w */
@@ -1019,7 +1039,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     while (w.head < w.jobs.length) {
       const head = takeJob(w);
       try {
-        if (!isLine(head)) await letGoNow(id, w);
+        if ("reached" in head) head.reached();
+        else if (!isLine(head)) await letGoNow(id, w);
         else {
           // The line at the head and the plain lines after it go in one write; a line whose body goes first begins its own.
           const lines = [head];
@@ -1094,6 +1115,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       const bufs = lines.map((l, i) => Buffer.from(`${i ? "" : lead}${i || !enveloped ? l.text : JSON.stringify(enveloped)}\n`, "utf8"));
       const buf = bufs.length > 1 ? Buffer.concat(bufs) : bufs[0];
       for (let at = 0; at < buf.length; ) at += await disk.write(fd, buf, at, buf.length - at);
+      if (disk.sync && lines.some((l) => KEPT_AT_ONCE.has(l.evt.type))) await disk.sync(fd);
       // A file the writer holds is written by it alone, in whole lines, so its index takes each line as a fresh read
       // would, where it starts. Any other append is the next read's: the file has grown, and its new lines are indexed
       // then.
@@ -2695,6 +2717,13 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       let waiting = 0;
       for (const w of writers.values()) waiting += unwrittenOf(w);
       return { runs: runs.size, events, chars, waiting, indexes: indexes.size };
+    },
+    // What a person is told was taken is there after the machine died that told them.
+    async kept(runId) {
+      if (!disk.sync || !runs.has(runId)) return;
+      // Whoever waited for an answer says that it came first.
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => toFile(runId, { reached: () => resolve(null) }));
     },
     async settled() {
       // Again until nothing moves: a write asked, or a sweep begun, while the last ones went on is waited for too.

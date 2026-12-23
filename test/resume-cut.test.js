@@ -5,13 +5,13 @@
 // itself (sessions/service.js `resume`), what the page says (labels.js), then a real restart through the app.
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { disposeBackgroundShells, peekShellExits, tellLater, untellShellExits } from "../src/adapters/tools/hands.js";
 import { keepCutTurns } from "../src/app/sessions/cut-turns.js";
-import { ASK_WAITS, CUT_AGAIN, FLOW_WAITS, RESUME_LINE, RUNNING_AT_STOP, TEAM_WAITS, askedAgain, askedNote, isResumeMessage, keepAsksAtStop, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop, heldAtRestart } from "../src/app/sessions/resume-cut.js";
+import { ASK_WAITS, CUT_AGAIN, DEATHS_MOST, DIES_AGAIN, FLOW_WAITS, RESUME_LINE, RUNNING_AT_STOP, TEAM_WAITS, askedAgain, askedNote, isResumeMessage, keepAsksAtStop, noteRunningAtStop, resumePlan, resumeCutTurns, stoppedTurns, takeRunningAtStop, heldAtRestart } from "../src/app/sessions/resume-cut.js";
 import { Archive } from "../src/services/memory/archive.js";
 import { createEventBus } from "../src/services/events.js";
 import { createRunLog } from "../src/services/runs.js";
@@ -83,11 +83,11 @@ const cutTurn = (a, chain, log, bus, id, message, events, { kind = "agent-turn",
   publish(bus, id, events);
   return turnId;
 };
-/** The turns keepCutTurns kept, as the server collects them. @param {any} runs @param {any} a */
-const keptOf = async (runs, a) => {
+/** The turns keepCutTurns kept, as the server collects them. @param {any} runs @param {any} a @param {{ diedAt?: number | null, endsLater?: (() => Promise<boolean>)[] }} [more] */
+const keptOf = async (runs, a, more = {}) => {
   /** @type {any[]} */
   const kept = [];
-  await keepCutTurns({ runs, archive: a, onKept: (k) => kept.push(k) });
+  await keepCutTurns({ runs, archive: a, onKept: (k) => kept.push(k), ...more });
   return kept;
 };
 
@@ -150,6 +150,78 @@ describe("which cut turns go on (resume-cut.js resumePlan)", () => {
     });
     assert.deepEqual(resumePlan({ archive: two.a, kept: await keptOf(two.runs, two.a), on: true }).map((p) => p.turnId), [worked]);
     await two.runs.close();
+  });
+
+  // (fails before: yes — a turn whose work ended its machine each time was sent on for ever, a machine started for each)
+  test("where a machine starts again by itself, a turn that dies soon after it went on three times in a row waits for the person", async () => {
+    /** Each start's word on the turn, after `ranMs` of work each time. @param {{ ranMs?: number[], mostDeaths?: number }} [o] */
+    const starts = async ({ ranMs = [60_000, 60_000, 60_000], mostDeaths = DEATHS_MOST } = {}) => {
+      const home = join(dir, `dies${++seq}`);
+      mkdirSync(home);
+      /** @type {any} */
+      const a = new Archive({ file: join(home, "archive.db") });
+      opened.push(a);
+      const chain = a.chainForKey(`h:dies${seq}`, { cwd: home, client: "harness", model: "m-1" }).id;
+      /** @type {any[]} */
+      const said = [];
+      for (const [i, ms] of [60_000, ...ranMs].entries()) {
+        const bus = createEventBus();
+        const log = createRunLog({ events: bus, dataDir: home, config: knobs });
+        const id = cutTurn(a, chain, log, bus, `r-${i}`, user(i ? RESUME_LINE : "build it"), LOGGED, i ? { by: "resume" } : {});
+        a.mergeTurnMeta(id, { running: Date.now() - ms });
+        await log.close();
+        const runs = createRunLog({ events: createEventBus(), dataDir: home, config: knobs });
+        const plan = resumePlan({ archive: a, kept: await keptOf(runs, a, { diedAt: Date.now() }), on: true, mostDeaths });
+        await runs.close();
+        said.push(plan.length ? "went on" : a.getTurn(id).meta.cut.resume.held);
+      }
+      return said;
+    };
+    assert.deepEqual(await starts(), ["went on", "went on", "went on", DIES_AGAIN], "the person's own turn, then three resumes");
+    assert.deepEqual(await starts({ ranMs: [60_000, 60_000, 3 * 3600_000, 60_000] }), Array(5).fill("went on"), "hours of work between: it got on");
+    assert.deepEqual(await starts({ mostDeaths: Infinity, ranMs: Array(5).fill(1000) }), Array(6).fill("went on"), "on a computer of one's own it goes on, as ever");
+  });
+
+  test("a turn that keeps dying is counted by its runs: each once, and on through the rows its resumes land on", async () => {
+    const home = join(dir, `dies${++seq}`);
+    mkdirSync(home);
+    /** @type {any} */
+    const a = new Archive({ file: join(home, "archive.db") });
+    opened.push(a);
+    const chain = a.chainForKey(`h:dies${seq}`, { cwd: home, client: "harness", model: "m-1" }).id;
+    const kept = async (/** @type {string} */ id, /** @type {any} */ message, /** @type {any} */ more) => {
+      const bus = createEventBus();
+      const log = createRunLog({ events: bus, dataDir: home, config: knobs });
+      const turn = cutTurn(a, chain, log, bus, id, message, LOGGED, more);
+      a.mergeTurnMeta(turn, { running: Date.now() - 60_000 });
+      await log.close();
+      const runs = createRunLog({ events: createEventBus(), dataDir: home, config: knobs });
+      // A start that died before it had written the run's end finds the same run again.
+      await keptOf({ ...runs, closeOnDisk: async () => false }, a, { diedAt: Date.now() });
+      const k = await keptOf(runs, a, { diedAt: Date.now() });
+      await runs.close();
+      return { turn, k, died: a.getTurn(turn).meta.cut.died };
+    };
+    assert.equal((await kept("d-0", user("build it"), {})).died, undefined, "the person's own");
+    assert.equal((await kept("d-1", user(RESUME_LINE), { by: "resume" })).died, 1);
+    const next = await kept("d-2", user(`${RESUME_LINE}\n\nThe person wrote meanwhile: faster`), { by: "resume" });
+    assert.equal(next.died, 2);
+    const plan = resumePlan({ archive: a, kept: next.k, on: true, mostDeaths: 2 });
+    assert.deepEqual([plan, a.getTurn(next.turn).meta.cut.resume.held, a.getChain(chain).meta.diesAgain], [[], DIES_AGAIN, next.turn]);
+  });
+
+  test("the runs' ends are the caller's to write where it says so: until then each is found open again, its work kept once", async () => {
+    let turn = 0;
+    const { a, runs } = await crashed((arch, c, log, bus) => {
+      turn = cutTurn(arch, c, log, bus, "r-later", user("build it"), LOGGED);
+    });
+    const [first, second] = /** @type {(() => Promise<boolean>)[][]} */ ([[], []]);
+    const kept = [await keptOf(runs, a, { endsLater: first }), await keptOf(runs, a, { endsLater: second })];
+    assert.deepEqual(kept.map((k) => k.map((/** @type {any} */ x) => x.turnId)), [[turn], [turn]]);
+    assert.equal(a.getTurn(turn).meta.cut.logged, 4);
+    assert.equal(await second[0](), true);
+    assert.deepEqual(await keptOf(runs, a), []);
+    await runs.close();
   });
 
   test("a resume is known by its row's mark; one begun before the archive kept marks, by its line", async () => {
@@ -656,10 +728,10 @@ describe("through the app: a restart while a turn ran", () => {
    * A chat whose second turn a restart cut off: a real first turn, then what a crash leaves of the second — its
    * archive row still running and its run's log two calls in. → the app started again over the same data.
    * `before(shim, id)`: what the chat is left with as the first app stops.
-   * `more`: events the cut run's log holds after its calls.
-   * @param {any} up @param {string} folder @param {boolean} on @param {(shim: any, id: string) => Promise<void>} [before] @param {any[]} [more]
+   * `more`: events the cut run's log holds after its calls. `overrides`: the second app's.
+   * @param {any} up @param {string} folder @param {boolean} on @param {(shim: any, id: string) => Promise<void>} [before] @param {any[]} [more] @param {Record<string, any>} [overrides]
    */
-  async function restarted(up, folder, on, before, more = []) {
+  async function restarted(up, folder, on, before, more = [], overrides = {}) {
     let shim = await startApp({ memory: true, keep: true, configure: configOf(folder, up, on) });
     const dataDir = shim.dataDir;
     const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1", preset: "plain" } })).json()).id);
@@ -676,7 +748,7 @@ describe("through the app: a restart while a turn ran", () => {
     const logged = [{ ...start, runId: "cut-run" }, ...[...LOGGED.slice(1), ...more].map((e, i) => ({ ...e, n: i + 2, seq: 0, ts: start.ts + i + 1, runId: "cut-run" }))];
     writeFileSync(join(dataDir, "runs", "cut-run.jsonl"), logged.map((e) => JSON.stringify(e)).join("\n") + "\n");
     up.reset();
-    shim = await startApp({ memory: true, keep: true, dataDir, configure: configOf(folder, up, on) });
+    shim = await startApp({ memory: true, keep: true, dataDir, configure: configOf(folder, up, on), overrides });
     return { shim, id, dataDir };
   }
 
@@ -705,6 +777,58 @@ describe("through the app: a restart while a turn ran", () => {
       const again = await startApp({ memory: true, keep: true, dataDir, configure: configOf(folder, up, true) });
       try {
         assert.deepEqual(await again.app.resumedAtStart, []);
+      } finally {
+        await again.stop();
+      }
+    } finally {
+      await shim.stop().catch(() => {});
+      await up.close();
+      await removeDirs(dataDir, folder);
+    }
+  });
+
+  /** A machine's claim to a drive that goes from one to the next (services/lease.js). @param {string} claims */
+  const leaseIn = (claims) => ({ number: 2, left: { version: "1.0.0", clean: true, lastAt: Date.now() }, held: { dir: claims, number: 2, by: "b" }, guard: () => {}, opens: () => {}, onLost: () => {}, release: () => {} });
+
+  test("on a drive that goes from machine to machine a cut turn goes on too, its run ended and no note of it left", async () => {
+    const up = await fakeUpstream(() => anthropicReply("FINISHED THE SHEET", { model: "m-1" }));
+    const folder = mkdtempSync(join(tmpdir(), "filament-resume-cwd-"));
+    const { shim, id, dataDir } = await restarted(up, folder, true, undefined, [], { lease: leaseIn(folder) });
+    try {
+      assert.deepEqual((await shim.app.resumedAtStart).map((/** @type {any} */ o) => [o.chainId, o.went]), [[id, true]]);
+      assert.match(readFileSync(join(dataDir, "runs", "cut-run.jsonl"), "utf8"), /"type":"run-end"/);
+      assert.equal(existsSync(join(dataDir, RUNNING_AT_STOP)), false);
+    } finally {
+      await shim.stop();
+      await up.close();
+      await removeDirs(dataDir, folder);
+    }
+  });
+
+  test("there, a start whose archive does not open settles nothing: the next one finds the cut turn as it was", async () => {
+    const up = await fakeUpstream(() => anthropicReply("FINISHED THE SHEET", { model: "m-1" }));
+    const folder = mkdtempSync(join(tmpdir(), "filament-resume-cwd-"));
+    /** @type {string} */
+    let archive = "";
+    const { shim, id, dataDir } = await restarted(up, folder, true, async (s) => {
+      archive = s.app.memory.archive.file;
+      const stop = s.stop;
+      s.stop = async () => {
+        await stop();
+        renameSync(archive, `${archive}.kept`);
+        writeFileSync(archive, "no database at all, whatever its name says");
+        noteRunningAtStop(s.dataDir, ["another chat"]);
+      };
+    }, [], { lease: leaseIn(folder) });
+    try {
+      assert.deepEqual([await shim.app.resumedAtStart, shim.app.memory.archive], [[], null]);
+      assert.doesNotMatch(readFileSync(join(dataDir, "runs", "cut-run.jsonl"), "utf8"), /"type":"run-end"/);
+      await shim.stop();
+      assert.deepEqual(takeRunningAtStop(dataDir, { keep: true })?.chains, ["another chat"]);
+      renameSync(`${archive}.kept`, archive);
+      const again = await startApp({ memory: true, keep: true, dataDir, configure: configOf(folder, up, true), overrides: { lease: leaseIn(folder) } });
+      try {
+        assert.deepEqual((await again.app.resumedAtStart).map((/** @type {any} */ o) => [o.chainId, o.went]), [[id, true]]);
       } finally {
         await again.stop();
       }
@@ -1105,13 +1229,16 @@ describe("through the app: a restart while a turn ran", () => {
     const after = src.indexOf("const afterListening = ");
     assert.ok(open > 0 && src.indexOf("onKept:") > open && src.indexOf("onKept:") < after, "the kept turns are collected as memory opens");
     assert.ok(src.indexOf("resumeCutTurns(", after) > src.indexOf("await (openingNow = openMemory());", after), "sent once memory has opened");
+    // Where the data folder goes from machine to machine, one that dies at any moment here leaves the run open, or the note.
+    const [noted, ended] = ["noteGoing();", "endsLater.splice(0)"].map((s) => src.indexOf(s, after));
+    assert.ok(noted > src.indexOf("resumePlan({", after) && ended > noted && src.indexOf("resumeCutTurns(", after) > ended, "planned, noted, its run ended, then sent");
     const listen = src.indexOf("listening = { host:");
     assert.ok(listen > 0 && src.indexOf("afterListening(", listen) > listen, "which follows the listen");
     // A clean stop notes its running chats first, before it drains (TG2-D85), with what memory's open has not sent on
     // yet (`noteAtStop`, which writes the note: start-listens-first.test.js holds its behaviour).
     const stop = src.indexOf("stop({ drainMs");
     assert.ok(stop > 0 && src.indexOf("noteAtStop(", stop) > stop && src.indexOf("noteAtStop(", stop) < src.indexOf("draining = true", stop), "noted before the drain");
-    assert.match(src, /const noteAtStop = [\s\S]*?noteRunningAtStop\(dataDir, /, "through the note a clean stop leaves");
+    assert.match(src, /const noteAtStop = [\s\S]*?takeRunningAtStop\(dataDir, \{ keep: !!lease \}\)[\s\S]*?noteRunningAtStop\(dataDir, /, "through the note a clean stop leaves, the last one's kept until then on a drive that moves");
     assert.ok(src.indexOf("takeRunningAtStop(", open) > open && src.indexOf("takeRunningAtStop(", open) < after, "read as memory opens");
   });
 });

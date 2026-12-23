@@ -1396,6 +1396,7 @@ export function sessionRoutes(a) {
           else if (!one && picked && f.kind in FORM_OPTIONS) answer = { outcome: picked, ...(words ? { reason: words } : {}) };
           if (!answer) return sendJson(r.res, 400, { error: one ? (f.judged ? noPress : noAnswer) : `answer this ${f.kind === "plan" || f.kind === "link" ? f.kind : "form"} with ${f.kind in FORM_OPTIONS ? `a choice (${ask.options.map((o) => o.id).join(", ")}) or ` : ""}outcome and answers, as its form says them` });
           const out = runs.answer(head, tail, answer);
+          if (out.ok) await runs.kept(head);
           return out.ok ? done() : sendJson(r.res, out.gone || out.busy ? 409 : 400, { error: out.error });
         }
         // A sub-agent's: its call's press, or its question's answer — numbered, so it settles that ask alone.

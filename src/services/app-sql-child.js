@@ -6,6 +6,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, constants } from "node:sqlite";
+import { takenOver } from "./lease.js";
 import { SQL_ANSWER_MAX_BYTES, SQL_ROWS_MAX, SQL_STILL, SQL_TOO_BIG, aloneIn, sizeOut, sqlFailure, sqlMay, valueOut } from "../core/app-sql.js";
 
 /** @type {Map<string, DatabaseSync>} */
@@ -14,10 +15,11 @@ const open = new Map();
 const leftOpen = new Map();
 /**
  * A transaction a page began and did not end is kept once nothing more comes: every statement after it, of any of the
- * app's pages, runs inside it, was answered as done, and would go with this process.
- * @param {string} file @param {number} ms
+ * app's pages, runs inside it, was answered as done, and would go with this process. `drive`: this machine's claim to a
+ * data folder that moves between machines; another's by then, nothing is kept.
+ * @param {string} file @param {number} ms @param {import("./lease.js").Held} [drive]
  */
-function keepOpen(file, ms) {
+function keepOpen(file, ms, drive) {
   clearTimeout(leftOpen.get(file));
   leftOpen.delete(file);
   const db = /** @type {any} */ (open.get(file));
@@ -28,6 +30,7 @@ function keepOpen(file, ms) {
       leftOpen.delete(file);
       if (!db.isTransaction) return;
       try {
+        if (drive && takenOver(drive)) throw new Error("another machine has the data folder");
         db.exec("COMMIT");
       } catch {
         db.exec("ROLLBACK");
@@ -129,11 +132,11 @@ process.on("message", (/** @type {any} */ m) => {
   /** @type {any} */
   let answer;
   try {
-    answer = run(m);
+    answer = m.drive && takenOver(m.drive) ? { ok: false, error: "Not run: another machine has the data folder now." } : run(m);
   } catch (/** @type {any} */ e) {
     answer = { ok: false, error: m.readOnly === true && /not authorized|authorization denied/i.test(String(e?.message)) ? `${SQL_STILL}.` : sqlFailure(e?.message, m.maxMb) };
   }
-  keepOpen(m.file, m.openMs);
+  keepOpen(m.file, m.openMs, m.drive);
   process.send?.({ id: m.id, ...answer });
 });
 process.on("disconnect", () => process.exit(0));

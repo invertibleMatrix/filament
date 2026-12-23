@@ -10,6 +10,7 @@
 // from a copy while a turn of its chat runs in it. Another machine's agents' own: every other caller is refused
 // (http/admin/transfers.js).
 import { removeTree } from "../files/remove-tree.js";
+import { mayWrite } from "../files/write-fence.js";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, mkdirSync } from "node:fs";
 import { appendFile, open as openFile, readdir, rm, stat } from "node:fs/promises";
@@ -327,6 +328,7 @@ export function createTransfers({ copies, take, haves: havesOf, has = null, chec
         const have = await sizeOf(t.file);
         if (Number(b?.offset) !== have) return { status: 409, error: `this transfer stands at ${have} bytes: send the part from there`, have };
         if (have + buf.length > t.bytes) return { status: 400, error: `the part runs past the ${t.bytes} bytes the transfer was opened for` };
+        mayWrite();
         await appendFile(t.file, buf);
         return { have: have + buf.length };
       });

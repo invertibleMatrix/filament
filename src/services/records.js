@@ -1,7 +1,9 @@
 // @ts-check
 // Per-request records: in-memory ring for the UI, JSONL file on disk, cost estimation, live events.
 import { statSync, openSync, readSync, closeSync, existsSync } from "node:fs";
-import { appendFile, stat, rename, mkdir, unlink } from "node:fs/promises";
+import { appendFile, stat, rename, mkdir } from "node:fs/promises";
+import { removeFile } from "../files/remove-tree.js";
+import { mayWrite } from "../files/write-fence.js";
 import { dirname } from "node:path";
 import { dataFilePath, dataFileRefusal } from "../core/data-file.js";
 import { EventEmitter } from "node:events";
@@ -47,6 +49,11 @@ export function logGenerationFiles(logPath, generations = LOG_GENERATIONS) {
  */
 export async function rotateLog(path, generations = LOG_GENERATIONS) {
   if (!existsSync(path)) return true;
+  /** @param {string} from @param {string} to */
+  const move = async (from, to) => {
+    mayWrite();
+    await rename(from, to);
+  };
   const dropping = `${path}.dropping`;
   /** @type {[string, string][]} */
   const moves = [];
@@ -57,14 +64,14 @@ export async function rotateLog(path, generations = LOG_GENERATIONS) {
   const made = [];
   for (const [from, to] of moves) {
     try {
-      await rename(from, to);
+      await move(from, to);
       made.push([from, to]);
     } catch {
-      for (const [back, at] of made.reverse()) await rename(at, back).catch(() => {});
+      for (const [back, at] of made.reverse()) await move(at, back).catch(() => {});
       return false;
     }
   }
-  await unlink(dropping).catch(() => {});
+  await removeFile(dropping).catch(() => {});
   return true;
 }
 /**
@@ -1182,6 +1189,7 @@ export class UsageStore extends EventEmitter {
             offset = st.size;
           }
         } catch {}
+        mayWrite();
         await appendFile(path, buf);
         if (this.byId.get(rec.id) === rec) offloadRecord(rec, { path, offset, bytes: buf.length });
         if (this.#reach) {

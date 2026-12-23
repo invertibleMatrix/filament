@@ -5,7 +5,8 @@
 // month" always has an answer. Each finished request is counted as it finishes; the file is read as this build
 // writes it (HarnessV3-AtHome AH-C1).
 import { renameSync } from "node:fs";
-import { mkdir, writeFile, rename } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import { replaceFile } from "../files/replace-file.js";
 import { join } from "node:path";
 import { NO_PROJECT_ID } from "../core/project-id.js";
 import { STORE_FILES, readStoreFile } from "./store-files.js";
@@ -381,7 +382,7 @@ export class DailyUsage {
       // longer leaves the file as it was, and the next save tries again.
       for (let tries = 1; ; tries++)
         try {
-          await rename(tmp, /** @type {string} */ (this.path));
+          await replaceFile(tmp, /** @type {string} */ (this.path));
           break;
         } catch (e) {
           if (tries >= RENAME_TRIES) throw e;

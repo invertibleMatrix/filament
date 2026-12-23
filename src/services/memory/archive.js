@@ -5,6 +5,7 @@
 // inputs and final answers (capped) serves session search. Also home to compaction summaries, links between rows,
 // the learned-item index and the injection log. Schema and API: docs/memory-architecture.md §5 and §5.1.
 import { removeFileSync, tryRemoveFileSync } from "../../files/remove-tree.js";
+import { mayWrite } from "../../files/write-fence.js";
 import * as sqlite from "node:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, statfsSync, statSync } from "node:fs";
@@ -627,15 +628,18 @@ export class Archive {
   // layer holds (an MCP server's, HarnessV4_Settings_Plan HS-D8) — Filament's secret key, so they are sealed whether
   // or not the bodies are; `key` when not given. `index: false` skips the FTS copy (privacy.searchIndex).
   // `now` is injectable so tests get deterministic timestamps.
-  /** @param {{ file?: string, key?: Buffer | null, secretKey?: Buffer | null, caps?: Record<string, number>, now?: () => number, index?: boolean, blockKeyOf?: ((message: any) => string) | null, upgrades?: readonly UpgradeStep[], onShrink?: (free: number) => void }} [o] */
+  // `drive`: the file is on a drive that moves between machines (services/lease.js), and this machine's claim to it:
+  // each commit is on the drive as it is made.
+  /** @param {{ file?: string, key?: Buffer | null, secretKey?: Buffer | null, caps?: Record<string, number>, now?: () => number, index?: boolean, blockKeyOf?: ((message: any) => string) | null, upgrades?: readonly UpgradeStep[], onShrink?: (free: number) => void, drive?: import("../lease.js").Held | null }} [o] */
   // `blockKeyOf`: memory's key of a message, which its blocks are kept under (brain.js `messageHash`) — a fork copies
   // the blocks of the messages it copies by it; without it a fork copies none. `upgrades`: the steps an older file
   // takes (UPGRADES; a test's own). `onShrink`: told how many bytes go back to the disk before they do (`#shrink`).
-  constructor({ file, key = null, secretKey = undefined, caps = {}, now = () => Date.now(), index = true, blockKeyOf = null, upgrades = UPGRADES, onShrink = () => {} } = {}) {
+  constructor({ file, key = null, secretKey = undefined, caps = {}, now = () => Date.now(), index = true, blockKeyOf = null, upgrades = UPGRADES, onShrink = () => {}, drive = null } = {}) {
     if (!file) throw new Error("Archive: a database file is required");
     for (const k of [key, secretKey])
       if (k != null && !(Buffer.isBuffer(k) && k.length === 32)) throw new Error("Archive: a key must be a 32-byte Buffer or null");
     this.file = file;
+    this.drive = drive;
     this.key = key;
     this.secretKey = secretKey === undefined ? key : secretKey;
     this.now = now;
@@ -661,8 +665,15 @@ export class Archive {
     this.upgraded = found != null && path ? { from: found, copy: this.#upgrade(file, found, path) } : null;
     // Under WAL, NORMAL syncs at checkpoints rather than at every commit: a crash of the process loses nothing, and
     // only a power loss or the OS's own crash can take back the last commits (SQLite's recommended setting for WAL,
-    // the owner's choice). FULL made every commit wait on the disk, and a turn commits many times.
-    this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;");
+    // the owner's choice). FULL made every commit wait on the disk, and a turn commits many times. A machine a website
+    // starts and ends may die at any moment, and its next one goes on from the drive: there each commit waits.
+    try {
+      this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=${drive ? "FULL" : "NORMAL"}; PRAGMA foreign_keys=ON;`);
+    } catch (e) {
+      // A file that is no database is let go, so a backup can take its place.
+      this.db.close();
+      throw e;
+    }
     // Before `temp_store=MEMORY` below, which would have SQLite build the whole new file in memory.
     /** What giving the file's free room back came to as it opened; null where none was asked. */
     this.shrunk = found == null ? null : this.#shrink(onShrink);
@@ -1012,6 +1023,12 @@ export class Archive {
       /** The claims filed from one turn (M6-1), oldest first. @param {string} chainId @param {number} turnId */
       ofTurn: (chainId, turnId) => this.#q("SELECT * FROM items WHERE chain_id = ? AND turn_id = ? ORDER BY id").all(chainId, turnId).map(plain),
       setMemoryId: (id, m) => this.#itemSet(id, "memory_id", m),
+      /** The engine's copies are gone: no item has one. → the standing ones that had. @returns {number[]} */
+      forgetCopies: () => {
+        const had = this.#q("SELECT id, status FROM items WHERE memory_id IS NOT NULL ORDER BY id").all();
+        this.#q("UPDATE items SET memory_id = NULL WHERE memory_id IS NOT NULL").run();
+        return had.filter((it) => !isRetired(it.status)).map((it) => Number(it.id));
+      },
       /** Who a claim is known from (`ITEM_ORIGINS`): a note the person is since quoted saying is theirs (the memory plan's d1). @param {number} id @param {string} origin */
       setOrigin: (id, origin) => {
         if (!ITEM_ORIGINS.includes(origin)) throw new Error(`Archive: bad item origin ${origin}`);
@@ -1714,6 +1731,7 @@ export class Archive {
     }
   }
   #q(sql) {
+    mayWrite();
     let s = this.#stmts.get(sql);
     if (s) {
       this.#stmts.delete(sql);
@@ -6801,7 +6819,7 @@ export class Archive {
     /** @type {Worker} */
     let worker;
     try {
-      worker = new Worker(new URL("./archive-pack.js", import.meta.url), { workerData: { file: this.file, key: this.key, state, delay }, execArgv: ["--no-warnings"] });
+      worker = new Worker(new URL("./archive-pack.js", import.meta.url), { workerData: { file: this.file, key: this.key, state, delay, drive: this.drive }, execArgv: ["--no-warnings"] });
     } catch {
       return;
     }

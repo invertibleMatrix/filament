@@ -69,12 +69,13 @@ const refused = (status, message) => new TicketRefused(message, status);
  *   archive: () => any, sessions: () => any,
  *   call: (path: string, body: unknown) => Promise<Response>, messages: Pick<import("../app/site-messages.js").SiteMessages, "send">,
  *   work: Pick<import("../app/work-now.js").WorkNow, "look">,
+ *   machine?: () => { number: number, data: import("../services/safe-copies.js").DataState } | null, begun?: () => boolean,
  *   port: () => number, ready: () => boolean, maxBytes: () => number,
  *   log?: (level: string, msg: string) => void, sweepMs?: number,
- * }} o  `front`: the front door, which the admin API is asked through; `call`: a POST to Filament's own admin API as this
+ * }} o  `machine`: this machine's number and what its start found of the data, where the data folder moves between machines; `begun`: the start is done, whether or not the archive opened; `front`: the front door, which the admin API is asked through; `call`: a POST to Filament's own admin API as this
  *   computer (services/loopback.js), which the website's calls are done by
  */
-export function createEmbedDoor({ settings, visits, front, upgrades, archive, sessions, call, messages, work, port, ready, maxBytes, log = () => {}, sweepMs = SWEEP_MS }) {
+export function createEmbedDoor({ settings, visits, front, upgrades, archive, sessions, call, messages, work, machine = () => null, port, ready, begun = ready, maxBytes, log = () => {}, sweepMs = SWEEP_MS }) {
   /** What each visit holds open: its streams, its sockets. @type {Map<string, Set<() => void>>} */
   const held = new Map();
   /** @param {string} id @param {() => void} close @returns {() => void} what lets it go */
@@ -190,10 +191,11 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
   const stateFor = (/** @type {import("../core/running-state.js").RunningState} */ now) => {
     /** @template {{ chat: string | null }} T @param {T} x @returns {T} */
     const named = (x) => {
-      const visitor = visitorOf(archive(), x.chat);
+      const visitor = archive() ? visitorOf(archive(), x.chat) : null;
       return visitor === null || visitor === UNREAD_VISITOR ? { ...x, chat: null } : x;
     };
-    return { ...now, holds: now.holds.map(named), waits: now.waits.map(named), next: now.next && named(now.next), words: stateWords(now) };
+    const here = machine();
+    return { ...now, holds: now.holds.map(named), waits: now.waits.map(named), next: now.next && named(now.next), words: stateWords(now), ...(here ? { machine: here } : {}) };
   };
   /** Stopped where nothing works that the website does not let go: decided by the stop itself, in one step. @param {any} b @param {Res} res */
   const stopIdle = async (b, res) => {
@@ -216,7 +218,8 @@ export function createEmbedDoor({ settings, visits, front, upgrades, archive, se
     if (c.body !== bodyMark(raw)) throw refused(401, "the ticket is for another body: it names this one's SHA-256, base64url, of the empty body too");
     visits.spend(c);
     const b = raw ? jsonIn(raw) : {};
-    if (!ready()) throw refused(503, "Filament is still opening: try again in a moment");
+    // The state is said of a Filament whose archive did not open too: how its data stands is in it.
+    if (!(req.method === "GET" && url.pathname === "/embed/v1/state" ? begun() : ready())) throw refused(503, "Filament is still opening: try again in a moment");
     const parts = url.pathname.split("/").slice(3);
     const what = `${req.method} ${parts.map((p, i) => (parts[0] === "chats" && i === 1 ? ":id" : p)).join("/")}`;
     if (what === "GET state") return sendJson(res, 200, stateFor(work.look()));

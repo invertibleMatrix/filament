@@ -86,7 +86,7 @@ import { compactedShapeOf, conversationProblem, cutOffBefore, modelTurnsOf, pers
 import { mediaWeights, readPdfs } from "../pipeline/dispatch/pdfs.js";
 import { LEAD_WORDS_CHARS, compactionWords, leadNow, newestCompaction, runningWork } from "../../core/run-work.js";
 import { eventsOf } from "./cut-turns.js";
-import { NOTHING_TO_RESUME, RESUME_LINE, askedNote, isResumeMessage } from "./resume-cut.js";
+import { DIES_AGAIN, NOTHING_TO_RESUME, RESUME_LINE, askedNote, isResumeMessage } from "./resume-cut.js";
 import { changesView } from "./changes-view.js";
 import { recall as recallFromArchive, recallTurn } from "./recall.js";
 import { instructionsBlock } from "../agent/instructions.js";
@@ -1043,6 +1043,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const meta = archive().metaOf(String(chainId), ["paused", "lastStop"]);
     return meta && { id: String(chainId), meta };
   };
+  /** Whether the chat's newest turn died with its machine again and again (resume-cut.js `DIES_AGAIN`). @param {any} chain */
+  const diesAgain = (chain) => !!chain.meta?.diesAgain && archive().getTurns(String(chain.id), { last: 1 })[0]?.id === chain.meta.diesAgain;
   /**
    * Why Filament starts no turn by itself in a chat, whenever it is asked, or null (the review of 11-11: the rule stood
    * in the start's sweep alone, so a chat archived while its command or its sub-agent ran still took wakes, goal rounds,
@@ -1050,14 +1052,20 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * they bring it back, with Unarchive or by writing in it (`backFromArchive`). Or they archived its project
    * (r-itself, 11-12: the project's flag hid it from the tree and held nothing, so its chats went on taking wakes,
    * goal rounds and a restart's resume): an archived project runs nothing by itself until they bring it back — its
-   * chats' own marks untouched, and a message of theirs in one taken as in any chat, bringing no project back. The
+   * chats' own marks untouched, and a message of theirs in one taken as in any chat, bringing no project back. Or its
+   * newest turn died with its machine again and again (resume-cut.js `DIES_AGAIN`): a wake would send the same work on. The
    * one rule the wake's gate, the goal round's and the resume's (`turn`), the idle check-in (`idleHeld`), the start's
    * sweep (server.js `liveSkip`) and its plan of the cut turns (resume-cut.js `resumePlan`) all ask. What the chat is
    * owed stays owed, and rides its next turn. The day's cutoff and Go on after a restart are none of it: they weigh
    * what a restart gives back, at the start alone (server.js `startSkip`).
    * @param {any} chain  its meta's `archived` is read, and its project's flag by its `id` (one row, archive.js `projectArchivedOf`)
    */
-  const notByItself = (chain) => (chain?.meta?.archived ? ARCHIVED_CHAT : chain?.id != null && archive().projectArchivedOf(String(chain.id)) ? ARCHIVED_PROJECT : null);
+  const notByItself = (chain) => {
+    if (chain?.meta?.archived) return ARCHIVED_CHAT;
+    if (chain?.id == null) return null;
+    if (archive().projectArchivedOf(String(chain.id))) return ARCHIVED_PROJECT;
+    return diesAgain(chain) ? DIES_AGAIN : null;
+  };
   /**
    * The pause a decision still waits on, as the transcript says it (HarnessV3-Views V6-12): not while the turn that
    * answers it runs — the resume marks it with its request (`answeredBy`), and the request log says whether that
@@ -4850,7 +4858,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (watching && !isWatchWake({ content: input?.content })) throw refusal(400, "a watcher's wake turn carries a watcher's wake");
     if (watching && roomRefused) throw roomRefused;
     if (watching && !held && !own && pausedNow(chain)) throw refusal(409, "a question waits for the person's answer: the watcher's turn goes once the answer's turn ends", { watch: "asking" });
-    if (watching && !held && !own && stoppedSince(chain)) throw refusal(409, "the chat was stopped: the watcher's turn goes after the person's next message", { watch: "stopped" });
+    if (watching && !held && !own && (stoppedSince(chain) || diesAgain(chain))) throw refusal(409, "the chat was stopped: the watcher's turn goes after the person's next message", { watch: "stopped" });
     // A watcher's guidance to the chat it watches, which is at rest (app/watchers/guidance.js): Filament's block and the
     // reviewer's words, never a message of the person's. It starts where a watcher's wake would, and where it does not
     // its sender keeps it and sends it as the chat lets go. It runs in the chat's own mode: what it asks for is the
@@ -4859,7 +4867,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (guiding && !isGuidance({ content: input?.content })) throw refusal(400, "a watcher's guidance turn carries a watcher's guidance");
     if (guiding && roomRefused) throw roomRefused;
     if (guiding && !held && !own && pausedNow(chain)) throw refusal(409, "a question waits for the person's answer: the watcher's guidance goes once the answer's turn ends", { guide: "asking" });
-    if (guiding && !held && !own && stoppedSince(chain)) throw refusal(409, "the chat was stopped: the watcher's guidance goes after the person's next message", { guide: "stopped" });
+    if (guiding && !held && !own && (stoppedSince(chain) || diesAgain(chain))) throw refusal(409, "the chat was stopped: the watcher's guidance goes after the person's next message", { guide: "stopped" });
     // A routine's run and a Space ask's run are Filament's first message to a chat it made for each (app/routines.js,
     // which marks the chat `routine`; app/space-asks.js, `ask`): taken only in such a chat, while it has no turn. Never the person's — nor sent again: the page
     // offers no Retry of one (the transcript's `opening`).
@@ -12035,7 +12043,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return !!meta && stoppedSince({ id: String(chainId), meta });
     },
     /** Why Filament starts no turn by itself in the chat now, or null (`notByItself`): the start's sweep and its plan of the cut turns ask, as the wake's gate does. @param {string} chainId */
-    notByItself: (chainId) => notByItself({ id: String(chainId), meta: archive().metaOf(String(chainId), ["archived"]) }),
+    notByItself: (chainId) => notByItself({ id: String(chainId), meta: archive().metaOf(String(chainId), ["archived", "diesAgain"]) }),
     /**
      * When the person last wrote in the chat, as the start's cutoff measures it (owed-wakes.js `staleWords`): the moment
      * kept as their message came (`personAt`); for a chat that kept none — one from before chats kept it —, when its

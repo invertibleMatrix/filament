@@ -18,16 +18,24 @@ import {
   writeFileSync,
   copyFileSync,
 } from "node:fs";
-import { join, basename, dirname } from "node:path";
+import { join, basename, dirname, isAbsolute, relative } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGzip, createGunzip } from "node:zlib";
 import * as sqlite from "node:sqlite";
 import { toDisk } from "../on-disk.js";
 import { replaceFileSync } from "../../files/replace-file.js";
+import { keepName, mayWrite } from "../../files/write-fence.js";
 
 /** A backup's folder name, before its time. */
 const BACKUP_PREFIX = "filament-memory-";
+/** Where Filament keeps copies by itself of a data folder that moves between machines (services/safe-copies.js), in it. */
+export const SAFE_COPIES_DIR = "safe-copies";
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** A database's files, by how each name ends: SQLite reads a WAL left beside another file into it. */
+export const DB_ENDS = ["", "-wal", "-shm"];
+/** What a restore names the live file it sets aside, and the copy it makes ready beside it. */
+const REPLACED = ".replaced";
+const READY = ".restoring";
 
 const stamp = (t) => new Date(t).toISOString().replace(/[:.]/g, "-").slice(0, 19);
 // A file's SHA-256, read as a stream: a backup's databases may be large, and a whole read held each in memory and
@@ -79,6 +87,58 @@ export async function consistentCopy(srcFile, dest) {
     db.close();
   }
   return statSync(dest).size;
+}
+
+/**
+ * Each database a backup holds, and the live one it is of.
+ * @param {string} dir @param {{ files?: Record<string, unknown> }} manifest @param {string} memoryFolder @returns {[string, string][]}
+ */
+function databasesIn(dir, manifest, memoryFolder) {
+  /** @type {[string, string][]} */
+  const puts = [
+    ["archive.db.gz", join(memoryFolder, "archive.db")],
+    ["mnemosyne.db.gz", join(memoryFolder, "mnemosyne", "mnemosyne.db")],
+  ];
+  for (const f of Object.keys(manifest.files || {})) {
+    const bank = BANK_FILE.exec(f)?.[1];
+    if (bank) puts.push([f, join(memoryFolder, "mnemosyne", "banks", bank, "mnemosyne.db")]);
+  }
+  return puts.filter(([gz]) => manifest.files?.[gz] && existsSync(join(dir, gz)));
+}
+
+/** Whether a backup on the list holds a copy of the live database `file`. @param {{ dir: string, files: string[] }} backup @param {string} memoryFolder @param {string} file */
+export const holdsCopyOf = ({ dir, files }, memoryFolder, file) => databasesIn(dir, { files: Object.fromEntries(files.map((f) => [f, true])) }, memoryFolder).some(([, live]) => live === file);
+
+/** Where memory's folder is, as a safe copy of it says: in the data folder wherever its drive is, or its whole path. @param {string} dataDir @param {string} folder */
+export function placeOf(dataDir, folder) {
+  const at = relative(dataDir, folder);
+  return at.startsWith("..") || isAbsolute(at) ? folder : at.replaceAll("\\", "/");
+}
+
+/** @param {string} from @param {string} to */
+const move = (from, to) => {
+  mayWrite();
+  renameSync(from, to);
+};
+/** Whether a file is there: throws where the disk does not say, which `existsSync` answers as none. @param {string} file */
+const there = (file) => statSync(file, { throwIfNoEntry: false }) !== undefined;
+
+/**
+ * A restore its machine died in, ended before memory opens (`restoreFiles`): with a copy not in its place yet, or none
+ * where a live database was, each one it set aside goes back; with all of them in place, what they replaced goes.
+ * @param {readonly string[]} live  every database memory may have
+ */
+export function endRestore(live) {
+  const ready = live.filter((f) => there(f + READY));
+  for (const f of live) {
+    const back = ready.length > 0 || !there(f);
+    for (const end of [...DB_ENDS].reverse()) {
+      if (!there(f + end + REPLACED)) continue;
+      removeFileSync(f + end + (back ? "" : REPLACED));
+      if (back) move(f + end + REPLACED, f + end);
+    }
+  }
+  for (const f of ready) removeFileSync(f + READY);
 }
 
 export class BackupManager {
@@ -163,12 +223,19 @@ export class BackupManager {
           bytes: m.bytes,
           files: Object.keys(m.files || {}),
           counts: m.counts || null,
+          reason: String(m.reason || ""),
+          place: String(m.place ?? ""),
         });
       } catch {
         out.push({ dir, name, at: null, bytes: 0, files: [], broken: true });
       }
     }
     return out.sort((a, b) => String(b.at || b.name).localeCompare(String(a.at || a.name)));
+  }
+  /** The copies Filament keeps by itself of this memory folder (services/safe-copies.js), the newest first. */
+  safeCopies() {
+    const { dataDir, folder } = this.service || {};
+    return dataDir && folder ? this.list(join(dataDir, SAFE_COPIES_DIR)).filter((c) => c.at && c.place === placeOf(dataDir, folder)) : [];
   }
   /**
    * Since when, in ms, a backup kept here may hold memory as it was — what a restore could bring back, a chat deleted
@@ -179,23 +246,25 @@ export class BackupManager {
    */
   heldSince() {
     const c = this.cfg();
-    const times = this.list().map((b) => Date.parse(String(b.at || ""))).filter(Number.isFinite);
+    const times = [...this.list(), ...this.safeCopies()].map((b) => Date.parse(String(b.at || ""))).filter(Number.isFinite);
     if (c.enabled && c.folder) times.push(this.now() - c.keep * DAY_MS);
     return times.length ? Math.min(...times) : null;
   }
 
-  // One backup now. Returns the manifest.
-  async run({ reason = "manual", folder = this.cfg().folder } = {}) {
+  // One backup now. Returns the manifest. `whole` says why a database's copy does not read, or null: such a copy is no
+  // backup. `more`: what else the manifest says.
+  /** @param {{ reason?: string, folder?: string, whole?: ((file: string) => Promise<string | null>) | null, more?: Record<string, unknown> }} [o] */
+  async run({ reason = "manual", folder = this.cfg().folder, whole = null, more = {} } = {}) {
     if (this.running) return this.running;
     this.running = (async () => {
       const src = this.service?.folder;
       if (!src) throw new Error(`no archive: ${this.service.archiveWhy()}`);
       if (!folder) throw new Error("no backup destination: set memory.backups.folder");
       mkdirSync(folder, { recursive: true });
-      const name = `${BACKUP_PREFIX}${stamp(this.now())}`;
+      const stamped = `${BACKUP_PREFIX}${stamp(this.now())}`;
+      let name = stamped;
+      for (let n = 2; existsSync(join(folder, name)); n++) name = `${stamped}-${n}`;
       const dir = join(folder, name);
-      // A run that fails takes the folder it made with it: one with no manifest stands on the list as a broken backup.
-      const fresh = !existsSync(dir);
       mkdirSync(dir, { recursive: true });
       const tmp = join(dir, ".tmp");
       mkdirSync(tmp, { recursive: true });
@@ -203,6 +272,8 @@ export class BackupManager {
       let bytes = 0;
       let manifest;
       const add = async (label, plain) => {
+        const why = await whole?.(plain);
+        if (why) throw new Error(`${label} does not read whole: ${why}`);
         const gz = join(dir, `${label}.gz`);
         const written = await gzip(plain, gz);
         files[`${label}.gz`] = { bytes: written.bytes, sha256: written.sha256, plainBytes: statSync(plain).size };
@@ -253,12 +324,14 @@ export class BackupManager {
           bytes,
           files,
           counts: this.service.archive?.counts?.() || null,
+          ...more,
         };
         // The backup is whole once its manifest is: put in its place on the disk, never torn (x92).
         writeFileSync(join(dir, "manifest.json.tmp"), JSON.stringify(manifest, null, 2), { flush: true });
         replaceFileSync(join(dir, "manifest.json.tmp"), join(dir, "manifest.json"));
       } catch (e) {
-        if (fresh) await tryRemoveTree(dir);
+        // One with no manifest stands on the list as a broken backup.
+        await tryRemoveTree(dir);
         throw e;
       } finally {
         await tryRemoveTree(tmp, dir);
@@ -285,17 +358,18 @@ export class BackupManager {
 
   // Verify a backup's checksums. Every file a manifest lists is one of the backup's own folder, as a backup writes them:
   // a name that is a path, or a bank named as one, would be read and restored outside the folders it belongs in.
-  async verify(dir) {
+  /** @param {string} dir @param {(name: string) => boolean} [wanted]  the files looked at: all, unless said */
+  async verify(dir, wanted = () => true) {
     const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
     const problems = [];
-    for (const [f, info] of Object.entries(m.files || {})) {
+    for (const [f, info] of Object.entries(m.files || {}).filter(([name]) => wanted(name))) {
       const bank = BANK_FILE.exec(f)?.[1];
       if (!plainName(f) || (bank != null && !plainName(bank))) {
         problems.push(`${f}: names a path, not a file of its own`);
         continue;
       }
       const p = join(dir, f);
-      if (!existsSync(p)) {
+      if (!there(p)) {
         problems.push(`${f}: missing`);
         continue;
       }
@@ -308,37 +382,33 @@ export class BackupManager {
   // memory is replaced whole or not at all: every database is copied in beside the one it replaces first, then the live
   // ones are set aside with their -wal and -shm (SQLite would read a WAL left beside a copy into it), then the copies
   // take their places. A copy that fails (a damaged backup, a full disk), or a database something still holds, stops
-  // the restore with memory as it was.
-  async restoreFiles(dir, memoryFolder) {
-    const v = await this.verify(dir);
+  // the restore with memory as it was. `only`: this one database of it alone, memory.json left as it is, and what it
+  // replaces kept under the name `kept` gives it.
+  /** @param {string} dir @param {string} memoryFolder @param {{ only?: string | null, kept?: ((file: string) => string) | null }} [o] */
+  async restoreFiles(dir, memoryFolder, { only = null, kept = null } = {}) {
+    const replaced = kept ?? ((/** @type {string} */ f) => f + REPLACED);
+    const v = await this.verify(dir, only ? (name) => databasesIn(dir, { files: { [name]: 1 } }, memoryFolder).some(([gz, live]) => gz === name && live === only) : undefined);
     if (!v.ok) throw new Error(`backup failed verification: ${v.problems.join("; ")}`);
     mkdirSync(join(memoryFolder, "mnemosyne"), { recursive: true });
-    /** @type {[string, string][]} each database of the backup, and the live one it replaces */
-    const puts = [
-      ["archive.db.gz", join(memoryFolder, "archive.db")],
-      ["mnemosyne.db.gz", join(memoryFolder, "mnemosyne", "mnemosyne.db")],
-    ];
-    for (const f of Object.keys(v.manifest.files || {})) {
-      const bank = BANK_FILE.exec(f)?.[1];
-      if (bank) puts.push([f, join(memoryFolder, "mnemosyne", "banks", bank, "mnemosyne.db")]);
-    }
-    const todo = puts.filter(([gz]) => existsSync(join(dir, gz)));
+    const todo = databasesIn(dir, v.manifest, memoryFolder).filter(([, live]) => !only || live === only);
+    if (only && !todo.length) throw new Error(`it holds no ${basename(only)}`);
     /** The live files set aside, and the copies in their places: undone if the restore stops. */
     const aside = [];
     const placed = [];
     try {
       for (const [gz, dest] of todo) {
         mkdirSync(dirname(dest), { recursive: true });
-        await gunzip(join(dir, gz), `${dest}.restoring`);
+        await gunzip(join(dir, gz), dest + READY);
       }
       for (const [, dest] of todo)
-        for (const f of [dest, `${dest}-wal`, `${dest}-shm`])
+        for (const f of DB_ENDS.map((end) => dest + end))
           if (existsSync(f)) {
-            renameSync(f, `${f}.replaced`);
+            move(f, replaced(f));
             aside.push(f);
           }
       for (const [, dest] of todo) {
-        renameSync(`${dest}.restoring`, dest);
+        move(dest + READY, dest);
+        keepName(dest);
         placed.push(dest);
       }
     } catch (e) {
@@ -346,22 +416,28 @@ export class BackupManager {
         try {
           removeFileSync(f);
         } catch {}
+      let back = true;
       for (const f of aside)
         try {
-          renameSync(`${f}.replaced`, f);
-        } catch {}
-      for (const [, dest] of todo)
-        try {
-          removeFileSync(`${dest}.restoring`);
-        } catch {}
+          move(replaced(f), f);
+        } catch {
+          back = false;
+        }
+      // While one is not back, the copies stay: by them the next start on such a drive puts it back (`endRestore`).
+      if (back)
+        for (const [, dest] of todo)
+          try {
+            removeFileSync(dest + READY);
+          } catch {}
       throw e;
     }
-    for (const f of aside)
-      try {
-        removeFileSync(`${f}.replaced`);
-      } catch {}
+    if (!kept)
+      for (const f of aside)
+        try {
+          removeFileSync(replaced(f));
+        } catch {}
     const restored = todo.map(([, dest]) => basename(dest));
-    if (existsSync(join(dir, "memory.json"))) {
+    if (!only && existsSync(join(dir, "memory.json"))) {
       try {
         const cur = JSON.parse(readFileSync(join(memoryFolder, "memory.json"), "utf8"));
         const old = JSON.parse(readFileSync(join(dir, "memory.json"), "utf8"));

@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { replaceFileSync } from "../files/replace-file.js";
+import { thisMachine } from "../services/lease.js";
 
 /** The file's name, in the data folder. */
 export const LISTENING_FILE = "listening.json";
@@ -121,6 +122,9 @@ const readLock = (file) => {
   }
 };
 
+/** Whether a lock is another machine's, on a drive that moves between them (`takeStartLock`): its pid says nothing here. @param {LockRow} row */
+const elsewhere = (row) => typeof row.machine === "string" && row.machine !== thisMachine();
+
 /** What the lock says, or null: none, or not (yet) a lock. @param {string} file */
 const lockOf = (file) => readLock(file)?.row ?? null;
 
@@ -205,14 +209,15 @@ export const holderRuns = async (pid, row = {}) => (await holderOf(pid, row)) !=
  */
 export async function startLockHeld(dataDir) {
   const row = lockOf(join(dataDir, START_LOCK));
-  return !!row && (await holderRuns(row.pid, row));
+  return !!row && !elsewhere(row) && (await holderRuns(row.pid, row));
 }
 
 /**
  * Take the data folder's start lock for this process, before anything in the folder is opened: a second Filament on one
  * folder raced the first on its files while the first opened memory, before either listened (`takeLock`).
+ * `machine`: this one's name, where the folder is on a drive that moves between machines (services/lease.js).
  * @param {string} dataDir
- * @param {{ pid?: number, alive?: (pid: number, row: LockRow) => boolean | Promise<boolean>, now?: () => number, pause?: (ms: number) => unknown }} [o]
+ * @param {{ pid?: number, machine?: string, alive?: (pid: number, row: LockRow) => boolean | Promise<boolean>, now?: () => number, pause?: (ms: number) => unknown }} [o]
  */
 export function takeStartLock(dataDir, o = {}) {
   try {
@@ -230,13 +235,16 @@ export function takeStartLock(dataDir, o = {}) {
  * same gone lock never both hold it. A folder that takes no lock file (read-only, say) is `unlocked`: what fails there
  * says itself.
  * @param {string} file
- * @param {{ pid?: number, alive?: (pid: number, row: LockRow) => boolean | Promise<boolean>, now?: () => number, pause?: (ms: number) => unknown, row?: { pid: number } & Record<string, any> }} [o]
+ * @param {{ pid?: number, machine?: string, alive?: (pid: number, row: LockRow) => boolean | Promise<boolean>, now?: () => number, pause?: (ms: number) => unknown, row?: { pid: number } & Record<string, any> }} [o]
  * @returns {Promise<{ ok: true, unlocked?: true, release: () => void } | { ok: false, pid: number, startedAt: number | null, file: string }>}
  */
-export async function takeLock(file, { pid = process.pid, alive = holderRuns, now = Date.now, pause = (ms) => new Promise((r) => setTimeout(r, ms)), row } = {}) {
-  const words = `${JSON.stringify(row || { pid, startedAt: now(), made: pid === process.pid ? ownMade() : undefined })}\n`;
+export async function takeLock(file, { pid = process.pid, machine, alive = holderRuns, now = Date.now, pause = (ms) => new Promise((r) => setTimeout(r, ms)), row } = {}) {
+  const words = `${JSON.stringify(row || { pid, startedAt: now(), made: pid === process.pid ? ownMade() : undefined, machine })}\n`;
+  // Its holder may write its row anew meanwhile (service-task.js), so it is known by its pid; on a drive that moves
+  // between machines, where another machine's process may have the same one, by its very words.
   const release = () => {
-    if (lockOf(file)?.pid === pid) removeFileSync(file);
+    const at = readLock(file);
+    if (machine ? at?.text === words : at?.row?.pid === pid) removeFileSync(file);
   };
   /** What is at `at`, read again a moment later where its words are not yet a lock's; null where nothing is. @param {string} at */
   const look = async (at) => {
@@ -248,7 +256,7 @@ export async function takeLock(file, { pid = process.pid, alive = holderRuns, no
     return seen;
   };
   /** Whether what was seen is another process's that runs. @param {{ row: LockRow | null } | null} seen */
-  const holds = async (seen) => !!seen?.row && seen.row.pid !== pid && (await alive(seen.row.pid, seen.row));
+  const holds = async (seen) => !!seen?.row && seen.row.pid !== pid && !elsewhere(seen.row) && (await alive(seen.row.pid, seen.row));
   /**
    * The gone lock that says `text` removed, where it says it still, under a claim on those words: made only where none
    * is, so of those that found it one at a time removes it. A claim whose process is gone is passed for the next, never

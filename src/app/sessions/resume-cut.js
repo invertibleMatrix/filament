@@ -31,6 +31,11 @@ export const NOTHING_TO_RESUME = "nothing to go on with: the chat's newest turn 
 /** Why a resumed turn cut again before it ran a call stays cut: going on again could loop on what stopped Filament. */
 export const CUT_AGAIN = "it was cut again before it ran anything, and going on again could loop on what stopped Filament";
 
+/** How often in a row a turn Filament went on with may die with its machine before the person is asked (`mostDeaths`). */
+export const DEATHS_MOST = 3;
+/** Why a turn that dies with its machine again and again stays cut, and nothing goes on in its chat by itself until the person writes there. */
+export const DIES_AGAIN = `it was cut off ${DEATHS_MOST} more times, each soon after it went on, so what it does may be what stops Filament here`;
+
 /**
  * Why a team's own chat of an older Filament stays stopped: Teams became orchestrators, and it is kept to read and runs
  * no turn (core/legacy-teams.js `PAST_TEAM_WORDS`). A flow's box that ran in one starts afresh on its card's Go on.
@@ -89,11 +94,11 @@ export function noteRunningAtStop(dataDir, chains, at = Date.now()) {
 }
 
 /**
- * The note the last clean stop left, read once: it is deleted as it is read. Null where there is none, or it does not
- * read as one.
- * @param {string} dataDir @returns {{ at: number, chains: string[] } | null}
+ * The note the last clean stop left, read once: it is deleted as it is read, unless `keep`. Null where there is none, or
+ * it does not read as one.
+ * @param {string} dataDir @param {{ keep?: boolean }} [o] @returns {{ at: number, chains: string[] } | null}
  */
-export function takeRunningAtStop(dataDir) {
+export function takeRunningAtStop(dataDir, { keep = false } = {}) {
   const file = join(dataDir, RUNNING_AT_STOP);
   let text;
   try {
@@ -101,7 +106,7 @@ export function takeRunningAtStop(dataDir) {
   } catch {
     return null;
   }
-  removeFileSync(file);
+  if (!keep) removeFileSync(file);
   try {
     const j = JSON.parse(text);
     return Array.isArray(j?.chains) ? { at: Number(j.at) || 0, chains: j.chains.map(String) } : null;
@@ -247,11 +252,12 @@ function mark(archive, turnId, resume) {
  * which a wake's gate and the start's sweep ask too: the person archived it). Each one's mark says it (`going`, or `held` with why); such a
  * chat's turn a clean stop failed gets a mark of its own, so its card knows a stop cut it. One whose coding agent waited on its
  * question waits for the answer, switch or not (`keepAsk`).
- * @param {{ archive: any, runs?: import("../../services/runs.js").RunLog | null, kept: import("./cut-turns.js").KeptTurn[], on: boolean, notByItself?: (chainId: string) => string | null, flowGoesOn?: (chainId: string, mark: { id: string, box: string }) => boolean, now?: number }} o
- *   `flowGoesOn`: whether a box's flow goes on (`heldAtRestart`)
+ * @param {{ archive: any, runs?: import("../../services/runs.js").RunLog | null, kept: import("./cut-turns.js").KeptTurn[], on: boolean, notByItself?: (chainId: string) => string | null, flowGoesOn?: (chainId: string, mark: { id: string, box: string }) => boolean, mostDeaths?: number, now?: number }} o
+ *   `flowGoesOn`: whether a box's flow goes on (`heldAtRestart`); `mostDeaths`: how many resumes in a row may die soon
+ *   after they began — for a machine a website starts again by itself, with nobody there to see it die
  * @returns {{ chainId: string, turnId: number }[]}
  */
-export function resumePlan({ archive, runs = null, kept, on, notByItself = () => null, flowGoesOn = () => true, now = Date.now() }) {
+export function resumePlan({ archive, runs = null, kept, on, notByItself = () => null, flowGoesOn = () => true, mostDeaths = Infinity, now = Date.now() }) {
   if (!archive) return [];
   /** @type {{ chainId: string, turnId: number }[]} */
   const plan = [];
@@ -285,6 +291,11 @@ export function resumePlan({ archive, runs = null, kept, on, notByItself = () =>
     // (archive `bySince`).
     const since = Number(archive.bySince?.());
     const resumed = byOfTurn(turn || {}, () => (!(Number(turn?.started_at) >= since) && isResumeMessage(message) ? "resume" : null)) === "resume";
+    if (resumed && Number(turn?.meta?.cut?.died) >= mostDeaths) {
+      mark(archive, k.turnId, { held: DIES_AGAIN });
+      archive.mergeMeta(k.chainId, { diesAgain: k.turnId });
+      continue;
+    }
     if (resumed && !(k.tools > 0)) {
       mark(archive, k.turnId, { held: CUT_AGAIN });
       continue;
