@@ -110,6 +110,8 @@ import { threadsWaiting } from "./lib/thread-letters.js";
 import { branchWords, isReceipt, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, sentOnce, canResumeLimit, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, turnRecord } from "./lib/labels.js";
 import { moveSheet } from "./move-sheet.js";
 import { moveOnSheet } from "./move-on-sheet.js";
+import { bringBackSheet } from "./bring-back-sheet.js";
+import { bringCalls, lastBringWords } from "./lib/bring-back.js";
 import { awayHint, awayWords, cameFromWords, moveCalls, moveCardOf } from "./lib/move-on.js";
 import { createMoveCard } from "./conversation/move-card.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
@@ -7989,6 +7991,41 @@ function openMoveOn(chat) {
   });
 }
 
+/** Bring back changes, from a chat that is on another machine now (app/bring-back.js): what the server says of each move's, by its transfer. */
+const bringing = bringCalls({ api, bridge: /** @type {any} */ (globalThis).filamentMachines?.move });
+/** @type {Map<string, { now: any, last: any } | null>} */
+const brings = new Map();
+/** @param {{ of: string, now: any, last: any }} b */
+function bringHeard(b) {
+  brings.set(b.of, b);
+  const chat = chatOf(state.currentId);
+  if (chat?.away?.transfer === b.of) paintStandIn(chat);
+}
+/** Read once for a chat shown, then heard. @param {string} transfer */
+function readBrings(transfer) {
+  if (brings.has(transfer)) return;
+  brings.set(transfer, null);
+  void bringing.get(transfer).then(bringHeard, () => brings.delete(transfer));
+}
+onBus((msg) => {
+  if (msg?.type === "chat-bring") bringHeard(msg.bring);
+  if (msg?.type !== "hello") return;
+  brings.clear();
+  const away = chatOf(state.currentId)?.away;
+  if (away?.standing === "given") readBrings(away.transfer);
+});
+/** @param {any} away @param {string} folder */
+const openBringBack = (away, folder) =>
+  bringBackSheet({ transfer: away.transfer, machine: away.to, since: clockOf(away.at), folder: placeName(folder), calls: bringing, newBring: newSendId, hear: onBus, onDone: (said) => toast(said) });
+/** The last bring gone on with, or taken back. @param {"put" | "undo"} what @param {string} transfer @param {string} bring */
+async function bringAct(what, transfer, bring) {
+  try {
+    bringHeard(await bringing[what](transfer, bring));
+  } catch (e) {
+    toast(errText(e), "err");
+  }
+}
+
 /** Take the chat's newest move back, from its row (HarnessV4_Git_Plan GW-D79). @param {any} chat @param {any} b */
 async function moveBackIn(chat, b) {
   // The move is this page's from the press, by its own mark: the feed's release of it reads nothing beside its own end.
@@ -8390,20 +8427,33 @@ function paintThreadHead(chat) {
 }
 /**
  * A chat that continues on another machine, or is on its way there: its box here takes no words, and its bar says where
- * it is, with Open on <machine> once it is that machine's. @param {any} chat
+ * it is, with Open on <machine> and Bring back changes once it is that machine's, and what the last of those came to.
+ * @param {any} chat
  */
-function paintAway({ away, chainId, title }) {
+function paintAway({ away, chainId, title, cwd }) {
   const open = chipActions.openOnMachine;
-  const words = awayWords(away, clockOf);
-  const shown = JSON.stringify([chainId, words, !!open]);
+  const given = away.standing === "given";
+  if (given) readBrings(away.transfer);
+  const last = given ? lastBringWords(brings.get(away.transfer), clockOf) : null;
+  const words = [awayWords(away, clockOf), last?.words].filter(Boolean).join(" ");
+  const shown = JSON.stringify([chainId, words, !!open, last]);
   if (shown === standInShown) return;
   standInShown = shown;
   const needs = `Open on ${away.to.name} ${OPEN_ON_NEEDS}`;
-  const go = away.standing === "given"
+  const go = given
     ? button({ size: "sm", variant: "outline", label: `Open on ${away.to.name}`, title: open ? `Open the chat on ${away.to.name}, where it continues` : needs, class: open ? "" : "is-off", onClick: () => (open ? open(away.to, String(chainId), String(title || "the chat")) : toast(needs)) })
     : null;
   if (!open) go?.setAttribute("aria-disabled", "true");
-  composer.setThere({ machine: away.to.name, hint: awayHint(away), words, acts: go ? [go] : [] });
+  const press = (/** @type {string} */ label, /** @type {string} */ about, /** @type {() => void} */ onClick) => button({ size: "sm", variant: "outline", label, title: about, writes: true, onClick });
+  composer.setThere({
+    machine: away.to.name, hint: awayHint(away), words,
+    acts: [
+      ...(last?.again ? [press("Go on", "Put the rest of them in place", () => void bringAct("put", away.transfer, last.again))] : []),
+      ...(last?.undo ? [press("Undo", "Take them back: what stood here before stands again", () => void bringAct("undo", away.transfer, last.undo))] : []),
+      ...(given ? [press("Bring back changes", `See what changed in the project on ${away.to.name}, and bring it into the one here`, () => openBringBack(away, String(cwd || "")))] : []),
+      ...(go ? [go] : []),
+    ],
+  });
 }
 /** Bring back on its way from a stand-in's own page, by its chat. @type {Set<string>} */
 const standInBringing = new Set();

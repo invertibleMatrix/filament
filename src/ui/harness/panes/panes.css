@@ -367,6 +367,16 @@ html.app-frame .app-shell.pane-window .tile-head :is(button, a, input, select, t
 .chg-sheet label.check.mo-tick { display: flex; flex-wrap: wrap; margin: 0 2px 4px; }
 .chg-sheet p.mo-note { font-size: var(--text-ui-sm); }
 .chg-sheet p.mo-note.is-err { color: var(--color-sys-red-text); }
+/* Bring back changes: the files both changed, each with its choice at the row's end; the other lists folded. */
+.bb-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 2px 7px; }
+.bb-head .chg-sect { flex: 1 1 auto; margin: 0; }
+.bb-list { max-height: 260px; overflow-y: auto; }
+.bb-list > .zc-btn, .bb-list > .mo-sub { margin: 8px 12px; }
+.mo-line.bb-line { flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.bb-name { display: flex; flex: 1 1 200px; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.bb-pick { width: auto; max-width: 100%; }
+.bb-part .zc-collapsible-trigger { width: 100%; padding: 8px 12px; font-size: var(--text-ui-base); color: var(--aq-label); }
+.bb-part .bb-list { border-top: 1px solid var(--aq-hairline); }
 /* The worktree template's picker (HarnessV4_Four_Plan FO-D35): a filter, what git leaves out biggest first, a path
    typed in. A path copied with a folder above it on the list is dimmed. */
 .wt-pick-filter { width: 100%; margin-bottom: 8px; }

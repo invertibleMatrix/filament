@@ -11,18 +11,21 @@ import { idleOf, memoryOf, modelThere, readPlaces } from "./run-on.js";
 const count = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 /**
- * The calls of a move: each answers the server's JSON, or throws its words with the answer (`body`).
+ * A call that needs a way in on another machine: asked of the app, which opens one by its own sign-in there, else of the
+ * server. It answers the server's JSON, or throws its words with the answer (`body`).
  * @param {{ api: (path: string, init?: any) => Promise<any>, bridge?: (p: any) => Promise<any> }} o  `bridge`: the app's
  *   (harness-preload.cjs `filamentMachines.move`); null from it, this page is none it hears, and the server is asked
  */
+export const asker = ({ api, bridge }) => async (/** @type {any} */ p, /** @type {string} */ path, /** @type {any} */ init = undefined) => {
+  const a = await bridge?.(p);
+  if (!a) return api(path, init);
+  if (a.ok) return a.json;
+  throw Object.assign(new Error(String(a.words || "this could not be asked")), { status: a.status, body: a.json });
+};
+
+/** The calls of a move. @param {Parameters<typeof asker>[0]} o */
 export function moveCalls({ api, bridge }) {
-  /** @param {any} p @param {string} path @param {any} [init] */
-  const by = async (p, path, init) => {
-    const a = await bridge?.(p);
-    if (!a) return api(path, init);
-    if (a.ok) return a.json;
-    throw Object.assign(new Error(String(a.words || "this could not be asked")), { status: a.status, body: a.json });
-  };
+  const by = asker({ api, bridge });
   const post = (/** @type {any} */ body) => ({ method: "POST", body });
   const at = (/** @type {string} */ transfer) => `/moves/${encodeURIComponent(transfer)}`;
   return {
