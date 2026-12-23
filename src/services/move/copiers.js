@@ -39,9 +39,10 @@ const envOf = () => {
 
 /**
  * What a copy is opened with. A source's `what`: its roots, what goes and stays besides the rules (scan.js); a
- * landing's: its roots in the order they are sent, each as it arrives and where it will stand.
- * @typedef {{ role: "source", what: { roots: import("./scan.js").Root[], take?: string[], leave?: import("./scan.js").Left[], works?: string[] } }
- *   | { role: "landing", what: { roots: Record<string, import("./landing.js").LandingRoot> } }} Opened
+ * landing's: its roots in the order they are sent, each as it arrives and where it will stand. Of a project that stands on
+ * both already, what changed `since` alone, put `into` the one here.
+ * @typedef {{ role: "source", what: { roots: import("./scan.js").Root[], take?: string[], leave?: import("./scan.js").Left[], works?: string[], since?: import("./source.js").Since } }
+ *   | { role: "landing", what: { roots: Record<string, import("./landing.js").LandingRoot>, into?: import("./put-in-place.js").Into } }} Opened
  * @typedef {{ onProgress?: (p: import("./pump.js").Progress) => void, onLink?: (up: boolean, why: string) => void, signal?: AbortSignal, passes?: number, paused?: () => boolean }} RunO
  */
 

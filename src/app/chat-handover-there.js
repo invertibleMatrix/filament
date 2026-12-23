@@ -11,6 +11,8 @@
 // each with a number above the last one's: one step at a time, and one that comes late, after a newer, changes nothing.
 import { MOVE_WIRE, copyFailure, underOf } from "../core/move-wire.js";
 import { pathsThere } from "../core/chat-rows.js";
+import { keptFile } from "../services/move/kept-list.js";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 /** How long a step is waited for before it is said to be still at it: every call answers in a request's time, and is asked again. */
@@ -28,7 +30,7 @@ const STAGED = "staged";
  */
 
 /**
- * @param {{ copiers: import("../services/move/copiers.js").Copiers, tickets: import("../services/move/tickets.js").Tickets,
+ * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, tickets: import("../services/move/tickets.js").Tickets,
  *   records: ReturnType<typeof import("../services/move/records.js").createMoveRecords<Coming>>, arrivals: import("./project-arrival.js").Arrivals,
  *   packages: import("./sessions/chat-package.js").ChatPackages, owners: import("../services/chat-owner.js").ChatOwners,
  *   archive: () => import("../services/memory/archive.js").Archive, git: Pick<typeof import("../adapters/git/move-repo.js"), "gitThere" | "putRight" | "stateOf">,
@@ -36,7 +38,7 @@ const STAGED = "staged";
  *   opened?: (chats: string[]) => void, now?: () => number, againMs?: readonly number[], log?: (level: string, line: string) => void }} o
  *   `resolves`: whether a chat could answer here on a model of that name; `opened`: told of the chats that are this machine's now
  */
-export function createHandoverThere({ copiers, tickets, records, arrivals, packages, owners, archive, git, machine, version, system, resolves, opened = () => {}, now = Date.now, againMs = AGAIN_MS, log = () => {} }) {
+export function createHandoverThere({ dataDir, copiers, tickets, records, arrivals, packages, owners, archive, git, machine, version, system, resolves, opened = () => {}, now = Date.now, againMs = AGAIN_MS, log = () => {} }) {
   /** @typedef {{ name: string, n: number, stop: AbortController, over: boolean, out: any, error: any, ended: Promise<void> }} Job */
   /** What is under way for each transfer: one step at a time. @type {Map<string, Job>} */
   const jobs = new Map();
@@ -97,8 +99,20 @@ export function createHandoverThere({ copiers, tickets, records, arrivals, packa
 
   /** Whether the transfer's chats are this machine's, or are becoming so. @param {string} transfer */
   const isOpen = (transfer) => owners.get(transfer)?.standing === "here" || records.read(transfer)?.state === "opening";
+  /** What the project was as it came kept, for what changes here to be told by. @param {string} transfer */
+  const listed = async (transfer) => {
+    const to = keptFile(dataDir, transfer);
+    const roots = (arrivals.of(transfer)?.roots ?? []).filter((r) => r.kind !== "chat");
+    if (existsSync(to) || !roots.length) return;
+    try {
+      const { other } = /** @type {import("../services/chat-owner.js").Owned} */ (owners.get(transfer));
+      await copiers.call(transfer, { op: "keep", to, facts: { roots: Object.fromEntries(roots.map((r) => [r.key, r.final])), other, at: now(), marks: false } });
+    } catch (/** @type {any} */ e) {
+      log("error", `[move] what the project was as it came could not be kept: what changes here cannot be brought back by it (${e?.message || e})`);
+    }
+  };
   /** What was kept of a transfer that is over goes: where a program holds it, as Filament starts again. @param {string} transfer */
-  const settled = (transfer) => arrivals.settled(transfer).catch((/** @type {any} */ e) => log("info", `[move] what was kept of a chat's move goes at the next start (${e?.message || e})`));
+  const settled = (transfer) => listed(transfer).then(() => arrivals.settled(transfer)).catch((/** @type {any} */ e) => log("info", `[move] what was kept of a chat's move goes at the next start (${e?.message || e})`));
   /** @param {string} transfer */
   const notOpen = (transfer) => {
     if (isOpen(transfer)) throw copyFailure("the chat is on this machine already", "OPEN");

@@ -57,9 +57,10 @@ import { createVisits, embedSettings, visitStands, visitorOf } from "./services/
 import { createTransfers } from "./services/transfers.js";
 import { createHandoverThere } from "./app/chat-handover-there.js";
 import { createChatHandover } from "./app/chat-handover.js";
+import { bringSteps, createBringBack } from "./app/bring-back.js";
 import { createArrivals } from "./app/project-arrival.js";
 import { createMovePlaces } from "./app/move-places.js";
-import { differs, gitThere, goingWith, putRight, stateOf } from "./adapters/git/move-repo.js";
+import { commitsSince, differs, fileAt, gitThere, goingWith, putRight, stateOf } from "./adapters/git/move-repo.js";
 import { awayWhy, createChatOwners } from "./services/chat-owner.js";
 import { loadKey } from "./services/config/secrets.js";
 import { createMoves } from "./services/move/index.js";
@@ -111,7 +112,7 @@ import { taskFolders } from "./adapters/git/changes.js";
 import { createSubagentRegistry } from "./app/agent/subagents.js";
 import { createRemoteAgents } from "./app/agent/remote-agents.js";
 import { createRemoteWork } from "./app/remote-work.js";
-import { copiesOf, setCopiesHome, sweepTaskWorktrees, unsavedCopies } from "./adapters/git/worktree.js";
+import { copiesOf, mergeFile, setCopiesHome, sweepTaskWorktrees, unsavedCopies } from "./adapters/git/worktree.js";
 import { sweepVerificationCopies } from "./adapters/git/verification-copy.js";
 import { routineBranches } from "./adapters/git/footprint.js";
 import { createFootprint, deletedChatsWork } from "./app/git-footprint.js";
@@ -433,8 +434,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Which chats are another machine's, or on their way there (Continue on another machine): asked at every door that writes in one.
   const chatOwners = createChatOwners({ dir: join(dataDir, "chat-owners"), log, onChange: (chainIds) => chatsMoved(chainIds) });
   // Projects copied to another paired machine and from it, each copy in a process of its own (services/move).
-  /** What another machine asks of a copy it drives here beside the copy's own calls (app/chat-handover-there.js). @type {Record<string, import("./services/move/index.js").Step>} */
-  const moveSteps = {};
+  /** What another machine asks of a copy it drives here beside the copy's own calls, by the side this machine is: what comes (app/chat-handover-there.js), what changed here since (app/bring-back.js). @type {Record<"landing" | "source", Record<string, import("./services/move/index.js").Step>>} */
+  const moveSteps = { landing: {}, source: {} };
   const moves = createMoves({ dataDir, devices, git: gitElsewhere, steps: moveSteps, busy: () => sessions.running().length > 0, log });
   if (process.env.FILAMENT_COPIES_DIR && remoteCopies.root !== resolve(process.env.FILAMENT_COPIES_DIR.trim()))
     log("warn", `[copies] FILAMENT_COPIES_DIR names a drive's root or a home folder, which a Clear would empty: copies are kept in ${remoteCopies.root}`);
@@ -4661,6 +4662,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     transfers,
     moves,
     chatHandover: () => chatHandover,
+    bringBack: () => bringBack,
     movePlaces,
     remoteWork,
     selfUpdate,
@@ -5072,6 +5074,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // machine it comes from asks for under its ticket.
   const systemName = () => systemOf().name;
   const handoverThere = createHandoverThere({
+    dataDir,
     copiers: moves.copiers,
     tickets: moves.tickets,
     records: createMoveRecords({ dataDir, role: "there", log }),
@@ -5093,8 +5096,21 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     log,
     ...overrides.handoverThere,
   });
-  Object.assign(moveSteps, handoverThere.steps);
+  Object.assign(moveSteps.landing, handoverThere.steps);
+  Object.assign(moveSteps.source, bringSteps({ dataDir, copiers: moves.copiers, machine: () => machine.get(), system: systemName, commitsSince }));
+  const bringBack = createBringBack({
+    dataDir,
+    copiers: moves.copiers,
+    records: createMoveRecords({ dataDir, role: "back", log }),
+    owners: chatOwners,
+    git: { fileAt, mergeFile },
+    ticketAt: movePlaces.ticketAt,
+    key: () => loadKey(dataDir),
+    told: ({ chat, ...bring }) => events.publish("turns", { type: "chat-bring", chainId: chat, bring }),
+    log,
+  });
   const chatHandover = createChatHandover({
+    dataDir,
     copiers: moves.copiers,
     records: createMoveRecords({ dataDir, role: "here", log }),
     packages: chatPackages,
@@ -5224,6 +5240,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // held here meanwhile are said free or given before anything of the start's own is woken.
     if (!draining && memory.archive) {
       chatHandover.start();
+      bringBack.start();
       void handoverThere.start();
     }
     if (!draining) {
@@ -5600,7 +5617,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // A worktree's copy ends where it is, its record saying Filament stopped (HarnessV4_Four_Plan FOC-70).
           await Promise.race([copies.stopAll(), new Promise((r) => setTimeout(r, 3000).unref())]);
           // A chat's move stops where it is, before memory and its copy's process do: the next start goes on from there.
-          await Promise.race([Promise.all([chatHandover.stop(), handoverThere.stop()]), new Promise((r) => setTimeout(r, 3000).unref())]);
+          await Promise.race([Promise.all([chatHandover.stop(), bringBack.stop(), handoverThere.stop()]), new Promise((r) => setTimeout(r, 3000).unref())]);
           disposeSpills();
           // Flush whatever calibration was learned this run (debounced otherwise) — this instance's file only.
           disposeTokenCalib(calibFile);

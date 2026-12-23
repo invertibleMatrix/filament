@@ -94,7 +94,7 @@ const moving = (what) =>
   });
 
 /**
- * @param {any} a  the admin context: `moves` (services/move/index.js), `chatHandover` (app/chat-handover.js),
+ * @param {any} a  the admin context: `moves` (services/move/index.js), `chatHandover` (app/chat-handover.js), `bringBack` (app/bring-back.js),
  *   `movePlaces` (app/move-places.js), `machine`
  * @returns {import("../router.js").RouteRow[]}
  */
@@ -137,5 +137,18 @@ export function moveRoutes(a) {
     ["POST", "/moves/:transfer/again", moving(async (r) => a.chatHandover().again(r.params.transfer, (await r.json()) || {}))],
     // `{ ways?, ticket? }`: taken back, or what came there taken away by a new ticket.
     ["POST", "/moves/:transfer/cancel", moving(async (r) => a.chatHandover().cancel(r.params.transfer, (await r.json()) || {}))],
+    // What changed there in the project since, brought back into the one here (app/bring-back.js): how it stands, and the
+    // last one that was put → `{ of, now, last }`, as every row under it answers.
+    ["GET", "/moves/:transfer/bring", moving(async (r) => a.bringBack().get(r.params.transfer))],
+    // `{ bring, ways?, ticket? }`: read, or read anew, under an id of its own, by a ticket opened there for it.
+    ["POST", "/moves/:transfer/bring", moving(async (r) => a.bringBack().look(r.params.transfer, (await r.json()) || {}))],
+    // `?bring=&of=&after=`: a page of its files. `of`: `open`, those both changed, or `new`, `changed`, `gone` there.
+    ["GET", "/moves/:transfer/bring/files", moving(async (r) => a.bringBack().page(r.params.transfer, { bring: r.url.searchParams.get("bring") || "", of: r.url.searchParams.get("of") || "open", after: r.url.searchParams.get("after") || "" }))],
+    // `{ bring, path?, act }`: which of a file both changed, or of all of them: `take`, `keep`, `merge`, `wait`.
+    ["POST", "/moves/:transfer/bring/choose", moving(async (r) => a.bringBack().choose(r.params.transfer, (await r.json()) || {}))],
+    // `{ bring }`: put in place, taken back again, or closed with nothing changed.
+    ["POST", "/moves/:transfer/bring/put", moving(async (r) => a.bringBack().put(r.params.transfer, (await r.json()) || {}))],
+    ["POST", "/moves/:transfer/bring/undo", moving(async (r) => a.bringBack().undo(r.params.transfer, (await r.json()) || {}))],
+    ["POST", "/moves/:transfer/bring/cancel", moving(async (r) => a.bringBack().cancel(r.params.transfer, (await r.json()) || {}))],
   ];
 }

@@ -11,9 +11,9 @@ import { MOVES_DIR } from "./copiers.js";
 const KEPT = "handover.json";
 
 /**
- * @template {{ role: "here" | "there" }} R
+ * @template {{ role: "here" | "there" | "back" }} R
  * @param {{ dataDir: string, role: R["role"], log?: (level: string, line: string) => void }} o  `role`: `here` where the
- *   chat goes from, `there` where it comes: each side reads its own alone
+ *   chat goes from, `there` where it comes, `back` for changes brought back (app/bring-back.js): each reads its own alone
  */
 export function createMoveRecords({ dataDir, role, log = () => {} }) {
   const root = join(dataDir, MOVES_DIR);

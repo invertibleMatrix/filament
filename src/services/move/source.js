@@ -3,17 +3,23 @@
 // time, the bytes of each unit asked for, and one digest of the whole. The list is a small database of the transfer's
 // own, so a scan again knows what stands as it did, and a restart goes on from it. Nothing here writes in the folders.
 import { createHash } from "node:crypto";
+import { existsSync, statSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { ROWS_CHARS, ROWS_PAGE, UNIT_BYTES, foldedPath, foldsNames, nameTrouble } from "../../core/move-wire.js";
+import { ROWS_CHARS, ROWS_PAGE, UNIT_BYTES, copyFailure, foldedPath, foldsNames, isWirePath, nameTrouble } from "../../core/move-wire.js";
 import { createHands } from "./disk-hands.js";
-import { FILE, FOLDER, LINK, longPath, scanRoots } from "./scan.js";
+import { asItWas, keepList, marksAsWere } from "./kept-list.js";
+import { FILE, FOLDER, GONE, LINK, longPath, scanRoots } from "./scan.js";
 
 /** How many threads read. */
 const READERS = 6;
 /** How many of what stays, and of what cannot go, a summary names. */
 const NAMED_MOST = 500;
+/** How many files a hand hashes in one call. */
+const HANDFUL = 64;
+/** How many rows of a list are looked through at a time. */
+const LOT = 2000;
 
 /**
  * @param {{ file: string, readers?: number }} o  `file`: the list's database
@@ -25,7 +31,10 @@ export function createSource({ file, readers = READERS }) {
     CREATE TABLE IF NOT EXISTS stays(path TEXT PRIMARY KEY, kind TEXT, why TEXT, folder INTEGER, files INTEGER, bytes INTEGER, seen INTEGER) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS troubles(path TEXT PRIMARY KEY, why TEXT, seen INTEGER) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS blocks(path TEXT, i INTEGER, sha BLOB, PRIMARY KEY(path, i)) WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS facts(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;`);
+    CREATE TABLE IF NOT EXISTS facts(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS known(path TEXT PRIMARY KEY, kind INTEGER, size INTEGER, mtime REAL, mode INTEGER, target TEXT, sha BLOB) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS stood(path TEXT PRIMARY KEY, seen INTEGER) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS doubt(path TEXT PRIMARY KEY, size INTEGER, mtime REAL, ctime REAL, same INTEGER, seen INTEGER) WITHOUT ROWID;`);
   const hands = createHands("read", readers);
   const fact = {
     get: (/** @type {string} */ k) => JSON.parse(String(/** @type {any} */ (db.prepare("SELECT v FROM facts WHERE k=?").get(k))?.v ?? "null")),
@@ -56,15 +65,15 @@ export function createSource({ file, readers = READERS }) {
   };
   /**
    * What goes and the other machine cannot hold, each with why: the first of them, and how many more. SQLite does the
-   * sorting, so a million paths are not held here. @param {string} platform @param {boolean} links
+   * sorting, so a million paths are not held here. @param {string} platform @param {boolean} links @param {number} [most]
    */
-  const namesAmiss = (platform, links) => {
+  const namesAmiss = (platform, links, most = NAMED_MOST) => {
     /** @type {{ path: string, why: string }[]} */
     const names = [];
     let more = 0;
-    const say = (/** @type {string} */ path, /** @type {string} */ why) => (names.length < NAMED_MOST ? void names.push({ path, why }) : void more++);
+    const say = (/** @type {string} */ path, /** @type {string} */ why) => (names.length < most ? void names.push({ path, why }) : void more++);
     const last = (/** @type {string} */ path) => path.slice(path.lastIndexOf("/") + 1);
-    for (const { path, kind, mode } of /** @type {Iterable<any>} */ (db.prepare("SELECT path, kind, mode FROM entries ORDER BY path").iterate())) {
+    for (const { path, kind, mode } of /** @type {Iterable<any>} */ (db.prepare("SELECT path, kind, mode FROM entries WHERE kind<>3 ORDER BY path").iterate())) {
       const why = nameTrouble(last(path), platform) || (!links && kind === LINK && mode !== 1 ? "it is a link to a file, which Windows lets this account make only in its Developer Mode" : "");
       if (why) say(path, why);
     }
@@ -72,7 +81,7 @@ export function createSource({ file, readers = READERS }) {
       db.function("folded", { deterministic: true }, (/** @type {any} */ p) => foldedPath(String(p)));
       // Two folders told apart by case alone clash once, not each file they both hold.
       const clash = new Set();
-      for (const { f, first, path } of /** @type {Iterable<any>} */ (db.prepare(`WITH e AS MATERIALIZED (SELECT path, folded(path) f FROM entries), c AS (SELECT f, min(path) first FROM e GROUP BY f HAVING count(*)>1)
+      for (const { f, first, path } of /** @type {Iterable<any>} */ (db.prepare(`WITH e AS MATERIALIZED (SELECT path, folded(path) f FROM entries WHERE kind<>3), c AS (SELECT f, min(path) first FROM e GROUP BY f HAVING count(*)>1)
         SELECT e.f, c.first, e.path FROM e JOIN c ON c.f=e.f WHERE e.path<>c.first ORDER BY e.f, e.path`).iterate())) {
         clash.add(f);
         if (!clash.has(f.slice(0, f.lastIndexOf("/")))) say(path, `that machine takes ${last(path)} and ${last(first)} for one name`);
@@ -83,10 +92,91 @@ export function createSource({ file, readers = READERS }) {
   /** Files without a hash of this reading, one the pack or the block read gives. */
   const setSha = db.prepare("UPDATE entries SET sha=? WHERE path=? AND kind=0 AND size=? AND mtime=?");
 
+  /** The list of what the project was as it came, open beside this one. */
+  let beside = "";
+  /**
+   * What the folders were as this project came to this machine (kept-list.js), with what the other machine knows since
+   * (`known`) over it: a reading by it lists what changed alone. @param {Since} since
+   */
+  const against = (since) => {
+    if (beside !== since.file) {
+      if (beside) db.exec("DETACH was");
+      beside = "";
+      if (!existsSync(since.file)) throw copyFailure("what the project was as it came is not kept there any more", "NO_LIST");
+      db.prepare("ATTACH ? AS was").run(since.file);
+      beside = since.file;
+    }
+    for (const [k, folder] of Object.entries(roots)) if (!statSync(longPath(folder), { throwIfNoEntry: false })?.isDirectory()) throw copyFailure(`the project is not at ${roots[k]} any more`, "NO_ROOT");
+    const known = db.prepare("SELECT kind, size, mtime, mode, target, sha FROM known WHERE path=?");
+    const was = db.prepare("SELECT kind, size, mtime, mode, target, sha FROM was.entries WHERE path=?");
+    const stood = db.prepare("INSERT OR REPLACE INTO stood VALUES(?,?)");
+    const doubt = db.prepare(`INSERT INTO doubt VALUES(?,?,?,?,NULL,?) ON CONFLICT(path) DO UPDATE SET
+      same=CASE WHEN size=excluded.size AND mtime=excluded.mtime AND ctime=excluded.ctime THEN same ELSE NULL END, size=excluded.size, mtime=excluded.mtime, ctime=excluded.ctime, seen=excluded.seen`);
+    const baseOf = (/** @type {string} */ path) => /** @type {any} */ (known.get(path) ?? was.get(path));
+    return {
+      /** Whether an entry stands as it did; one only its time tells from it is looked into after. @param {import("./scan.js").Entry} e @param {number} now */
+      same(e, now) {
+        stood.run(e.path, now);
+        const b = baseOf(e.path);
+        if (b?.kind !== e.kind) return false;
+        if (e.kind !== FILE) return e.kind === FOLDER || b.target === e.target;
+        if (b.size !== e.size || (since.marks && !marksAsWere(b.mode, e.mode))) return false;
+        if (asItWas(b, e)) return true;
+        doubt.run(e.path, e.size, e.mtime, e.ctime, now);
+        return false;
+      },
+      /** The files whose time alone changed, by their bytes; then what stood and stands no more. @param {number} now @param {AbortSignal} signal */
+      async settle(now, signal) {
+        for (const t of ["doubt", "stood"]) db.prepare(`DELETE FROM ${t} WHERE seen<?`).run(now);
+        for (const [k, folder] of Object.entries(roots)) {
+          const span = [`${k}/`, `${k}0`];
+          if (db.prepare("SELECT 1 FROM was.entries WHERE path>? AND path<? LIMIT 1").get(...span) && !db.prepare("SELECT 1 FROM stood WHERE path>? AND path<? LIMIT 1").get(...span)) throw copyFailure(`there is nothing in ${folder} any more`, "EMPTY");
+        }
+        const said = db.prepare("UPDATE doubt SET same=? WHERE path=?");
+        for (let after = "", rows; (rows = /** @type {any[]} */ (db.prepare("SELECT path, size, mtime FROM doubt WHERE same IS NULL AND path>? ORDER BY path LIMIT ?").all(after, HANDFUL * readers))).length; ) {
+          signal.throwIfAborted();
+          after = rows[rows.length - 1].path;
+          const files = rows.map((r) => ({ ...r, at: at(r.path) }));
+          const lots = files.filter((f) => f.size > UNIT_BYTES).map((f) => [f]);
+          const small = files.filter((f) => f.size <= UNIT_BYTES);
+          for (let i = 0; i < small.length; i += HANDFUL) lots.push(small.slice(i, i + HANDFUL));
+          const of = new Map(files.map((f) => [f.path, f]));
+          const keep = gathered();
+          for (const out of await Promise.all(lots.map((lot) => hands.do({ op: "hash", unit: UNIT_BYTES, files: lot })))) {
+            for (const f of out.files) {
+              const b = baseOf(f.path);
+              const { size, mtime } = of.get(f.path);
+              keep.add(() => (said.run(b?.sha && !Buffer.compare(f.sha, b.sha) ? 1 : 0, f.path), setSha.run(f.sha, f.path, size, mtime)));
+            }
+          }
+          keep.end();
+        }
+        db.exec("DELETE FROM entries WHERE path IN (SELECT path FROM doubt WHERE same=1)");
+        const apart = db.prepare("SELECT 1 FROM stays WHERE path=?1 UNION ALL SELECT 1 FROM troubles WHERE path=?1 LIMIT 1");
+        /** Whether it is where nothing was read: under what stays, or what could not be read. @param {string} path */
+        const unread = (path) => {
+          for (let p = path; p.includes("/"); p = p.slice(0, p.lastIndexOf("/"))) if (apart.get(p)) return true;
+          return false;
+        };
+        const gone = db.prepare("INSERT OR REPLACE INTO entries VALUES(?,3,0,0,0,0,NULL,NULL,?)");
+        const lot = db.prepare(`SELECT path FROM (SELECT path FROM known WHERE kind<>3 UNION SELECT path FROM was.entries WHERE path NOT IN (SELECT path FROM known))
+          WHERE path>? AND path NOT IN (SELECT path FROM stood) ORDER BY path LIMIT ?`);
+        for (let after = "", rows; (rows = lot.all(after, LOT)).length; ) {
+          signal.throwIfAborted();
+          const keep = gathered(LOT);
+          for (const { path } of /** @type {any[]} */ (rows)) if (roots[path.slice(0, path.indexOf("/"))] && !unread(path)) keep.add(() => gone.run(path, now));
+          keep.end();
+          after = String(rows[rows.length - 1].path);
+        }
+      },
+    };
+  };
+
   return {
     /**
-     * The folders read anew: what stands as it did keeps its hash, what is gone goes from the list.
-     * @param {{ roots: import("./scan.js").Root[], take?: string[], leave?: import("./scan.js").Left[], works?: string[], git?: import("./scan.js").Git | null, measure?: boolean, signal: AbortSignal, onRead?: () => void }} o
+     * The folders read anew: what stands as it did keeps its hash, what is gone goes from the list. `since`: what changed
+     * alone, with what stood and is gone; what git keeps of its own is in no such list.
+     * @param {{ since?: Since | null, roots: import("./scan.js").Root[], take?: string[], leave?: import("./scan.js").Left[], works?: string[], git?: import("./scan.js").Git | null, measure?: boolean, signal: AbortSignal, onRead?: () => void }} o
      */
     async scan(o) {
       const now = ++pass;
@@ -101,6 +191,7 @@ export function createSource({ file, readers = READERS }) {
       const stay = db.prepare("INSERT INTO stays VALUES(?,?,?,?,NULL,NULL,?) ON CONFLICT(path) DO UPDATE SET kind=excluded.kind, why=excluded.why, folder=excluded.folder, seen=excluded.seen");
       const measure = db.prepare("UPDATE stays SET files=?, bytes=? WHERE path=?");
       const trouble = db.prepare("INSERT OR REPLACE INTO troubles VALUES(?,?,?)");
+      const changed = o.since ? against(o.since) : null;
       const rows = gathered();
       const gone = () => {
         rows.end();
@@ -112,18 +203,24 @@ export function createSource({ file, readers = READERS }) {
       try {
         await scanRoots({
           ...o,
+          gits: !changed,
           onEntry: (e) => {
             if (e.kind === FILE) {
               reading.files++;
               reading.bytes += e.size;
             }
-            rows.add(() => entry.run(e.path, e.kind, e.size, e.mtime, e.ctime, e.mode, e.target, now));
+            rows.add(() => {
+              if (!changed?.same(e, now)) entry.run(e.path, e.kind, e.size, e.mtime, e.ctime, e.mode, e.target, now);
+            });
           },
           onStay: (s) => rows.add(() => stay.run(s.path, s.kind, s.why, s.folder ? 1 : 0, now)),
           onTrouble: (path, why) => rows.add(() => trouble.run(path, why, now)),
           onMeasure: (path, files, bytes) => rows.add(() => measure.run(files, bytes, path)),
-          onRead: gone,
+          onRead: changed ? () => {} : gone,
         });
+        rows.end();
+        await changed?.settle(now, o.signal);
+        if (changed) gone();
       } finally {
         rows.end();
       }
@@ -146,6 +243,7 @@ export function createSource({ file, readers = READERS }) {
         files: Number(all.files),
         bytes: Number(all.bytes),
         folders: Number(one("SELECT count(*) n FROM entries WHERE kind=1").n),
+        gone: Number(one("SELECT count(*) n FROM entries WHERE kind=3").n),
         largest: Number(one("SELECT coalesce(max(size),0) n FROM entries WHERE kind=0").n),
         stays: stays.map((/** @type {any} */ s) => ({ ...s, folder: s.folder === 1 })),
         staysMore: Math.max(0, Number(one("SELECT count(*) n FROM stays").n) - stays.length),
@@ -159,9 +257,16 @@ export function createSource({ file, readers = READERS }) {
     },
     /**
      * What keeps the copy from being whole there: files that could not be read here, and what that machine cannot hold.
+     * Of what changed since, such a file stays there, named with the others that do, and the rest goes.
      * @param {{ platform: string, links: boolean }} o
      */
     amiss({ platform, links }) {
+      if (beside) {
+        const keep = gathered();
+        for (const { path, why } of namesAmiss(platform, links, Infinity).names) keep.add(() => (db.prepare("INSERT OR REPLACE INTO troubles VALUES(?,?,?)").run(path, why, pass), db.prepare("DELETE FROM entries WHERE path=?").run(path)));
+        keep.end();
+        return { files: [], more: 0 };
+      }
       const troubles = db.prepare("SELECT path, why FROM troubles ORDER BY path LIMIT ?").all(NAMED_MOST);
       const names = namesAmiss(platform, links);
       return { files: [...troubles.map((/** @type {any} */ t) => ({ ...t })), ...names.names], more: names.more + Math.max(0, Number(/** @type {any} */ (db.prepare("SELECT count(*) n FROM troubles").get()).n) - troubles.length) };
@@ -245,6 +350,25 @@ export function createSource({ file, readers = READERS }) {
     },
     /** One digest of everything that goes, as this side read it, for the other side's to be compared with. */
     digest: () => digestOf(db),
+    /**
+     * What the other machine has taken from here since the project came, or said no to: how it knows each, said before the
+     * folders are read, for what changed after that alone to be listed. `start`: the first page of them.
+     * @param {{ rows: any[][], start?: boolean }} o  `[path, kind, size, mtime, mode, target, sha]`
+     */
+    known({ rows, start = false }) {
+      if (!Array.isArray(rows) || rows.length > ROWS_PAGE) throw copyFailure("a page of the list is too long", "BAD");
+      const put = db.prepare("INSERT OR REPLACE INTO known VALUES(?,?,?,?,?,?,?)");
+      const keep = gathered(rows.length + 1);
+      if (start) keep.add(() => void db.exec("DELETE FROM known"));
+      for (const [path, kind, size, mtime, mode, target, sha] of rows) {
+        if (!isWirePath(path) || ![FILE, FOLDER, LINK, GONE].includes(kind)) continue;
+        keep.add(() => put.run(path, kind, Number(size) || 0, Number(mtime) || 0, Number(mode) || 0, target == null ? null : String(target), sha ? Buffer.from(String(sha), "hex") : null));
+      }
+      keep.end();
+      return {};
+    },
+    /** What went kept as a list of its own, for what changes after to be told by. @param {Parameters<typeof keepList>[1]} o */
+    keep: (o) => keepList(db, o),
     fact,
     async close() {
       await hands.close();
@@ -253,7 +377,11 @@ export function createSource({ file, readers = READERS }) {
   };
 }
 
-/** @typedef {ReturnType<typeof createSource>} Source */
+/**
+ * @typedef {ReturnType<typeof createSource>} Source
+ * What a reading lists the changes since: the list of what the project was as it came (kept-list.js), and whether a
+ * file's run and write marks say anything between the two systems. @typedef {{ file: string, marks: boolean }} Since
+ */
 
 /**
  * One digest over a list's entries in their order: every file by its path, size and hash, every folder and link by its

@@ -753,6 +753,13 @@ export const PRESS_TABLE = [
   ["POST /moves/:transfer/go", ALWAYS],
   ["POST /moves/:transfer/again", ALWAYS],
   ["POST /moves/:transfer/cancel", NARROWS],
+  ["GET /moves/:transfer/bring", READS],
+  ["GET /moves/:transfer/bring/files", READS],
+  ["POST /moves/:transfer/bring", ALWAYS],
+  ["POST /moves/:transfer/bring/choose", ALWAYS],
+  ["POST /moves/:transfer/bring/put", ALWAYS],
+  ["POST /moves/:transfer/bring/undo", ALWAYS],
+  ["POST /moves/:transfer/bring/cancel", NARROWS],
   // coach.js
   ["GET /coach", READS],
   ["POST /coach/seen", SETTING],

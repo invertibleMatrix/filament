@@ -2227,7 +2227,7 @@ const MARK_LABELS = ["-L", "yours", "-L", "at its start", "-L", "its change"];
  * @param {Buffer} o @param {Buffer} b @param {Buffer} t @param {{ diff3?: boolean, signal?: AbortSignal | null }} [opt]
  * @returns {Promise<{ ok: true, out: Buffer, overlaps: number } | { ok: false, why: string }>}
  */
-async function mergeFile(o, b, t, { diff3 = false, signal = null } = {}) {
+export async function mergeFile(o, b, t, { diff3 = false, signal = null } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), "filament-merge-"));
   try {
     writeFileSync(join(tmp, "yours"), o);

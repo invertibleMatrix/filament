@@ -9,7 +9,7 @@
 // anything that goes wrong, or the person's Cancel, leaves the chats here as they were; from it on they are never this
 // machine's again but by a move back, whatever that machine answers, and it is asked until it says it opened them
 // (`given`). No clock decides either. Every state is on the disk before it is acted on, and a start goes on from it.
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -17,6 +17,7 @@ import { shortHash } from "../core/hash.js";
 import { MOVE_WIRE, copyFailure, isTransfer, noRoom, underOf } from "../core/move-wire.js";
 import { stateWords } from "../core/running-state.js";
 import { farEnd } from "../services/move/far-side.js";
+import { keptFile } from "../services/move/kept-list.js";
 import { open as unseal, seal } from "../services/config/secrets.js";
 import { CHAT_ROOT } from "./chat-handover-there.js";
 import { chatFamily } from "./sessions/chat-family.js";
@@ -48,9 +49,10 @@ const LOCK = Object.freeze({ window: "handover", client: "the move to another ma
  * @typedef {{ code: string, words: string, chat?: string }} Said
  * @typedef {{ role: "here", transfer: string, state: MoveState, at: number, chat: string, to: { id: string, name: string }, ways: Way[], ticket: string, seal: string,
  *   folder: string, take: string[], leave: string[], summary: boolean, n: number, ids: string[], going: Pick<Awaited<ReturnType<typeof import("../adapters/git/move-repo.js").goingWith>>, "roots" | "leave" | "works" | "needs" | "machine"> | null,
- *   sheet: any, print: string, landed?: boolean, digest?: string, error?: { code: string, words: string, files?: any[], more?: number } | null }} Going
+ *   sheet: any, print: string, landed?: boolean, digest?: string, heads?: Record<string, string>, error?: { code: string, words: string, files?: any[], more?: number } | null }} Going
  *   `ticket`, `seal`: sealed with this machine's key; `n`: the number of the last step the other machine was asked, each above the
- *   one before it, from the time the first was: so it knows one come late, whatever became of this record since; `print`: what the person says yes to, in one word
+ *   one before it, from the time the first was: so it knows one come late, whatever became of this record since; `print`: what the person says yes to, in one word;
+ *   `heads`: the commit each repository's folder was on as it went
  * @typedef {{ t: Going, stop: AbortController | null, ended: Promise<void>, pressed: { print: string, answer: Promise<any> } | null, progress: any, link: { up: boolean, why: string } | null, waits: any[], words: string | null, toldAt: number, late: NodeJS.Timeout | null, asks: number }} Move
  *   `stop`: ends what is under way for it, null where nothing is: one thing at a time; `pressed`: the person's yes, being weighed
  */
@@ -67,7 +69,7 @@ const UNDER_WAY = new Set(["copying", "waiting", "handing", "giving", "given"]);
 const GIVEN = new Set(["giving", "given", "done"]);
 
 /**
- * @param {{ copiers: import("../services/move/copiers.js").Copiers, records: ReturnType<typeof import("../services/move/records.js").createMoveRecords<Going>>,
+ * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, records: ReturnType<typeof import("../services/move/records.js").createMoveRecords<Going>>,
  *   packages: import("./sessions/chat-package.js").ChatPackages, owners: import("../services/chat-owner.js").ChatOwners,
  *   archive: () => import("../services/memory/archive.js").Archive, git: Pick<typeof import("../adapters/git/move-repo.js"), "goingWith" | "stateOf" | "differs">,
  *   sessions: { leavingOf: (chat: string) => Promise<any>, summaryToLeave: (chat: string, signal: AbortSignal) => Promise<{ made: boolean, words: string | null }>, forgetAgentsOf: (chat: string) => void },
@@ -83,7 +85,7 @@ const GIVEN = new Set(["giving", "given", "done"]);
  *   Filament keeps (move-places.js); `notYet`: why the moves are not known, before `start`; `told`: a move that went on, as
  *   the page shows it
  */
-export function createChatHandover({ copiers, records, packages, owners, archive, git, sessions, settle, sessionTurns, work, learning, unapplied, flowsOf, modelAway, ticketAt, machine, system, key, notYet = () => "Filament is starting: ask again in a moment", told = () => {}, now = Date.now, restMs = REST_MS, againMs = AGAIN_MS, log = () => {} }) {
+export function createChatHandover({ dataDir, copiers, records, packages, owners, archive, git, sessions, settle, sessionTurns, work, learning, unapplied, flowsOf, modelAway, ticketAt, machine, system, key, notYet = () => "Filament is starting: ask again in a moment", told = () => {}, now = Date.now, restMs = REST_MS, againMs = AGAIN_MS, log = () => {} }) {
   /** @type {Map<string, Move>} */
   const moves = new Map();
   /** Whether what the disk says of the moves is read: till then none is known to be over. */
@@ -356,7 +358,10 @@ export function createChatHandover({ copiers, records, packages, owners, archive
       }, signal);
       if (ready.digest !== packed.digest) throw copyFailure(`${t.to.name} did not take the chat in as it was sent`, "DIFFERS");
       const differ = await compared(t, ready.states, signal);
-      if (!differ) return signal.throwIfAborted();
+      if (!differ) {
+        set(m, t.state, { heads: Object.fromEntries(Object.entries(ready.states).map(([tree, s]) => [tree, /** @type {any} */ (s).commit])) });
+        return signal.throwIfAborted();
+      }
       // A program of the person's may have written here since it was read: once more, and what differs still is no such thing.
       if (changed === differ) throw copyFailure(`git does not read the project on ${t.to.name} as it does here: ${differ}`, "GIT_DIFFERS");
       changed = differ;
@@ -410,8 +415,26 @@ export function createChatHandover({ copiers, records, packages, owners, archive
     set(m, "done");
     await finished(m);
   }
+  /** What the project was as it went kept, for what changes there to be brought back by. @param {Going} t */
+  const listed = async (t) => {
+    const to = keptFile(dataDir, t.transfer);
+    if (existsSync(to) || !t.going?.roots.length) return;
+    try {
+      await copiers.call(t.transfer, {
+        op: "keep", to,
+        facts: {
+          roots: Object.fromEntries(t.going.roots.map((r) => [r.key, r.path])), other: t.to, at: now(), take: t.take, works: t.going.works, heads: t.heads ?? {},
+          // Windows keeps no such marks: between it and another system they say nothing.
+          marks: process.platform !== "win32" && t.sheet?.there?.platform !== "win32",
+        },
+      });
+    } catch (/** @type {any} */ e) {
+      log("error", `[move] what the project was as it went to ${t.to.name} could not be kept: what changes there cannot be brought back by it (${e?.message || e})`);
+    }
+  };
   /** @param {Move} m */
   const finished = async ({ t }) => {
+    await listed(t);
     for (const id of t.ids)
       try {
         sessions.forgetAgentsOf(id);

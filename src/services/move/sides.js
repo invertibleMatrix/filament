@@ -11,7 +11,7 @@ const LOOK_MS = 1000;
 
 /**
  * The side that has the files. @param {import("./source.js").Source} s
- * @param {{ roots: import("./scan.js").Root[], take?: string[], leave?: import("./scan.js").Left[], works?: string[], git?: import("./scan.js").Git | null }} what
+ * @param {{ since?: import("./source.js").Since | null, roots: import("./scan.js").Root[], take?: string[], leave?: import("./scan.js").Left[], works?: string[], git?: import("./scan.js").Git | null }} what
  * @returns {{ calls: Record<string, Call>, stop: () => Promise<void> }}
  */
 export function sourceCalls(s, what) {
@@ -58,14 +58,22 @@ export function sourceCalls(s, what) {
       unit: async (o) => s.unit(o),
       whole: async (o) => s.whole(o),
       digest: async () => s.digest(),
+      known: async (o) => s.known(o),
+      keep: async (o) => (s.keep(o), {}),
     },
   };
 }
 
-/** The side that takes them. @param {import("./landing.js").Landing} l @returns {{ calls: Record<string, Call>, stop: () => Promise<void> }} */
-export const landingCalls = (l) => ({
+/**
+ * The side that takes them. `into`: they are what changed of a project that stands here, and go in it where the person
+ * says so. @param {import("./landing.js").Landing} l @param {import("./put-in-place.js").Into | null} [into]
+ * @returns {{ calls: Record<string, Call>, stop: () => Promise<void> }}
+ */
+export const landingCalls = (l, into = null) => ({
   stop: async () => {},
   calls: {
+    ...(into ? puttingCalls(l.putting(into)) : {}),
+    keep: async (o) => (l.keep(o), {}),
     state: async () => l.state(),
     rows: async (o) => l.rows(o),
     clear: async (o) => l.clear(o),
@@ -78,6 +86,18 @@ export const landingCalls = (l) => ({
     finish: async (o) => l.finish(o),
     digest: async (o) => l.digest(o),
   },
+});
+
+/** What came, put in the project that stands here: this machine's own calls, no other's. @param {import("./put-in-place.js").Putting} p @returns {Record<string, Call>} */
+const puttingCalls = (p) => ({
+  weigh: async (o) => p.weigh(o),
+  plan: async () => p.summary(),
+  page: async (o) => p.page(o),
+  texts: async (o) => p.texts(o),
+  merged: async (o) => p.merged(o),
+  choose: async (o) => p.choose(o),
+  settle: async () => p.put(),
+  undo: async () => p.undo(),
 });
 
 /**

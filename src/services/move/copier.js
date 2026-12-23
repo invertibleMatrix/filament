@@ -40,7 +40,7 @@ const does = {
     } else {
       const l = createLanding({ file });
       l.open(what.roots, anew);
-      const { calls, stop } = landingCalls(l);
+      const { calls, stop } = landingCalls(l, what.into);
       side = { role, end: endOf(calls), stop, close: () => l.close() };
     }
     return { head: {} };

@@ -135,6 +135,8 @@ GET /api/model-routes
 GET /api/models
 GET /api/moves
 GET /api/moves/*
+GET /api/moves/*/bring
+GET /api/moves/*/bring/files
 GET /api/moves/places
 GET /api/moves/places/*
 GET /api/ops
@@ -382,6 +384,11 @@ POST /api/models/caps
 POST /api/models/ping
 POST /api/moves
 POST /api/moves/*/again
+POST /api/moves/*/bring
+POST /api/moves/*/bring/cancel
+POST /api/moves/*/bring/choose
+POST /api/moves/*/bring/put
+POST /api/moves/*/bring/undo
 POST /api/moves/*/cancel
 POST /api/moves/*/go
 POST /api/moves/tickets

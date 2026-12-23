@@ -1,0 +1,98 @@
+// @ts-check
+// What a project was as it went to another machine, kept on both once it stands there
+// (`<dataDir>/moves-kept/<transfer>.sqlite`): every file and link by its path, size, time and hash, every folder by its
+// path. It is what both sides changed from: the machine that has the chat says by it what changed there since
+// (source.js), and this one tells by it a file of the person's own from one that stands as it went (put-in-place.js).
+// What git keeps of its own is in none of it.
+import { existsSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { isTransfer } from "../../core/move-wire.js";
+import { removeFileSync } from "../../files/remove-tree.js";
+import { replaceFileSync } from "../../files/replace-file.js";
+import { modeOf } from "./scan.js";
+
+/** Where the lists are, in the data folder. */
+export const KEPT_DIR = "moves-kept";
+/** Two times that are one: a drive rounds what it is given. */
+const TIME_MS = 2;
+
+/** A transfer's list. @param {string} dataDir @param {string} transfer */
+export const keptFile = (dataDir, transfer) => {
+  if (!isTransfer(transfer)) throw new Error("no such transfer");
+  return join(dataDir, KEPT_DIR, `${transfer}.sqlite`);
+};
+
+/** Whether a path is git's own: its folder, all in it, and the file that names one. @param {string} path */
+export const isGits = (path) => /\/\.git(?:\/|$)/i.test(path);
+
+/**
+ * @typedef {{ kind: number, size: number, mtime: number, mode: number, target: string | null, sha: Uint8Array | null }} Look  how one stands
+ * @typedef {Look & { path: string, brought: number }} Kept
+ *   `brought`: how it stands is known from the other machine, since the project went; of kind GONE, it is gone there
+ * @typedef {{ roots: Record<string, string>, other: { id: string, name: string }, at: number, marks: boolean, take?: string[], works?: string[], heads?: Record<string, string> }} KeptFacts
+ *   `roots`: each folder that went, by its key, where it stands on this machine; `other`: the machine at the other end;
+ *   `marks`: a file's run and write marks say the same on both; `take` and `works`: what the reading of the folders was
+ *   told as they went; `heads`: the commit each repository's folder was on
+ */
+
+/** Whether what stands on the disk has the size and time of a file of the list. @param {{ size: number, mtime: number }} b @param {{ size: number, mtime: number }} st */
+export const asItWas = (b, st) => b.size === st.size && Math.abs(b.mtime - st.mtime) <= TIME_MS;
+/** Whether its marks are the ones the list has, as this system reads them. @param {number} was @param {number} now */
+export const marksAsWere = (was, now) => modeOf(was) === now;
+
+/**
+ * A journal's rows kept as such a list: whole under its name, or not there. @param {DatabaseSync} db  the journal, either
+ * side's @param {{ to: string, facts: KeptFacts }} o
+ */
+export function keepList(db, { to, facts }) {
+  const fresh = `${to}.new`;
+  mkdirSync(dirname(to), { recursive: true });
+  if (existsSync(fresh)) removeFileSync(fresh);
+  db.prepare("ATTACH ? AS list").run(fresh);
+  try {
+    db.exec(`CREATE TABLE list.entries(path TEXT PRIMARY KEY, kind INTEGER, size INTEGER, mtime REAL, mode INTEGER, target TEXT, sha BLOB, brought INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+      CREATE TABLE list.facts(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;`);
+    db.exec("BEGIN");
+    db.function("gits", { deterministic: true }, (/** @type {any} */ p) => (isGits(String(p)) ? 1 : 0));
+    db.prepare(`INSERT INTO list.entries SELECT path, kind, size, mtime, mode, target, sha, 0 FROM main.entries
+      WHERE kind IN (0, 1, 2) AND substr(path, 1, instr(path, '/') - 1) IN (SELECT value FROM json_each(?)) AND NOT gits(path)`).run(JSON.stringify(Object.keys(facts.roots)));
+    db.prepare("INSERT INTO list.facts VALUES('facts', ?)").run(JSON.stringify(facts));
+    db.exec("COMMIT");
+  } catch (e) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw e;
+  } finally {
+    db.exec("DETACH list");
+  }
+  replaceFileSync(fresh, to);
+}
+
+/** A list opened. @param {string} file @param {{ write?: boolean }} [o] */
+export function openKept(file, { write = false } = {}) {
+  if (!existsSync(file)) throw Object.assign(new Error("what the project was as it went is not kept here any more"), { code: "NO_LIST" });
+  const db = new DatabaseSync(file, { readOnly: !write });
+  const one = db.prepare("SELECT path, kind, size, mtime, mode, target, sha, brought FROM entries WHERE path=?");
+  return {
+    /** @returns {KeptFacts} */
+    facts: () => JSON.parse(String(/** @type {any} */ (db.prepare("SELECT v FROM facts WHERE k='facts'").get()).v)),
+    /** @param {string} path @returns {Kept | null} */
+    get: (path) => /** @type {any} */ (one.get(path) ?? null),
+    /** What each is from now on; null takes it off the list. @param {{ path: string, now: Look & { brought: number } | null }[]} rows */
+    set(rows) {
+      const put = db.prepare("INSERT OR REPLACE INTO entries VALUES(?,?,?,?,?,?,?,?)");
+      const drop = db.prepare("DELETE FROM entries WHERE path=?");
+      db.exec("BEGIN");
+      try {
+        for (const { path, now: r } of rows) r ? put.run(path, r.kind, r.size, r.mtime, r.mode, r.target, r.sha, r.brought) : drop.run(path);
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    },
+    /** What is known from the other machine since the project went, a page after a path. @param {string} after @param {number} most @returns {Kept[]} */
+    brought: (after, most) => /** @type {any[]} */ (db.prepare("SELECT path, kind, size, mtime, mode, target, sha, brought FROM entries WHERE brought=1 AND path>? ORDER BY path LIMIT ?").all(after, most)),
+    close: () => db.close(),
+  };
+}

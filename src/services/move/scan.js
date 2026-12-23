@@ -15,6 +15,8 @@ import { secretFileOf } from "../../core/secret-files.js";
 export const FILE = 0;
 export const FOLDER = 1;
 export const LINK = 2;
+/** One that stood as the project went to another machine and stands no more, in a list of what changed since. */
+export const GONE = 3;
 /** How many folders are read at once: more than the system's own readers gains nothing. */
 const AT_ONCE = 16;
 /** How many of one folder's entries are looked at together: a folder of a million is stopped, and held, a lot at a time. */
@@ -28,7 +30,14 @@ export const longPath = (p) => (process.platform === "win32" && !p.startsWith("\
 /** A path as this system tells it from another. */
 const told = foldsNames(process.platform) ? foldedPath : (/** @type {string} */ p) => p;
 /** A file's run and write marks as they travel. Windows has a read-only mark alone. @param {number} mode */
-const modeOf = (mode) => (process.platform === "win32" ? (mode & 0o200 ? 0o644 : 0o444) : mode & 0o777);
+export const modeOf = (mode) => (process.platform === "win32" ? (mode & 0o200 ? 0o644 : 0o444) : mode & 0o777);
+
+/** What a link says, and where that leads from its own folder, as a list has it. @param {string} full @param {string} said */
+export function leadsTo(full, said) {
+  const plain = said.replace(/^\\\\\?\\/, "");
+  const from = isAbsolute(plain) ? relative(dirname(full), plain) : plain;
+  return { plain, target: (process.platform === "win32" ? from.replaceAll("\\", "/") : from).replace(/\/+$/, "") || "." };
+}
 
 /**
  * A root to read: its key in every path, its folder here, and `whole` where nothing of it is weighed — a chat's own
@@ -103,13 +112,13 @@ async function marked(folder) {
  * Read the roots. Every entry, stay and trouble is handed on as it is found; the folders that stay are measured after,
  * so the rest is known first.
  * @param {{ roots: readonly Root[], take?: readonly string[], leave?: readonly Left[], works?: readonly string[], git?: Git | null,
- *   measure?: boolean, signal: AbortSignal, onEntry: (e: Entry) => void, onStay: (s: Stay) => void, onTrouble: (path: string, why: string) => void,
+ *   measure?: boolean, gits?: boolean, signal: AbortSignal, onEntry: (e: Entry) => void, onStay: (s: Stay) => void, onTrouble: (path: string, why: string) => void,
  *   onMeasure: (path: string, files: number, bytes: number) => void, onRead?: () => void }} o
  *   `take`: what stays by a rule and goes all the same; `leave`: what is left behind besides; `works`: the folders the
  *   chats work in, which no rule leaves behind; `git`: the git that says what is tracked; `onRead`: every entry is
- *   read; `measure`: what stays is measured then
+ *   read; `measure`: what stays is measured then; `gits` false: what git keeps of its own is passed over
  */
-export async function scanRoots({ roots, take = [], leave = [], works = [], git = null, measure = false, signal, onEntry, onStay, onTrouble, onMeasure, onRead = () => {} }) {
+export async function scanRoots({ roots, take = [], leave = [], works = [], git = null, measure = false, gits = true, signal, onEntry, onStay, onTrouble, onMeasure, onRead = () => {} }) {
   const taken = new Set(take);
   const left = new Map(leave.map((l) => (typeof l === "string" ? [l, { kind: "left", why: "you left it here" }] : [l.path, { kind: l.kind, why: l.why }])));
   /** @typedef {{ root: Root, rel: string, whole: boolean, repo: ReturnType<typeof repositoryAt>, list?: import("node:fs").Dirent[] }} Todo */
@@ -130,10 +139,7 @@ export async function scanRoots({ roots, take = [], leave = [], works = [], git 
   /** A link, where it leads to a place inside its own root. @param {Root} root @param {string} rel */
   const link = async (root, rel) => {
     const full = at(root, rel);
-    const said = await readlink(longPath(full));
-    const plain = said.replace(/^\\\\\?\\/, "");
-    const from = isAbsolute(plain) ? relative(dirname(full), plain) : plain;
-    const target = (process.platform === "win32" ? from.replaceAll("\\", "/") : from).replace(/\/+$/, "") || ".";
+    const { plain, target } = leadsTo(full, await readlink(longPath(full)));
     if (!linkStays(pathOf(root, rel), target)) return onTrouble(pathOf(root, rel), `it links out of the project, to ${plain}`);
     const st = await lstat(longPath(full));
     const dir = await stat(longPath(full)).then((s) => s.isDirectory(), () => false);
@@ -184,6 +190,7 @@ export async function scanRoots({ roots, take = [], leave = [], works = [], git 
   };
   /** One of a folder's entries: its row, or why it stays. @param {Todo} t  its folder @param {import("node:fs").Dirent} e @param {string} rel @param {ReturnType<typeof staysIn>} byRule */
   const entry = async (t, e, rel, byRule) => {
+    if (!gits && e.name === ".git") return;
     const path = pathOf(t.root, rel);
     try {
       const leaves = taken.has(path) ? undefined : left.get(path);

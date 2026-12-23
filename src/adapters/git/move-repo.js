@@ -21,7 +21,7 @@ import { replaceFileSync } from "../../files/replace-file.js";
 import { NO_LOCKS, withoutCredentials } from "./inspect.js";
 import { listWorktrees } from "./places.js";
 import { firstLine, git, gitAbove, gitElsewhere, repoPlaceOf } from "./snapshot.js";
-import { TASK_HOME } from "./worktree.js";
+import { TASK_HOME, gitBytes } from "./worktree.js";
 
 /** What git keeps in a working folder's own git folder while a piece of work is half done, and how that is said. */
 const UNDER_WAY = Object.freeze({
@@ -600,6 +600,20 @@ export async function stateOf(folder, { without = [], signal } = {}) {
   return { commit: at.out, branch: branch.out, refs, stashes, index, changed, named };
 }
 /** @typedef {{ commit: string, branch: string, refs: string, stashes: string, index: string, changed: string, named: string[] }} State */
+
+const COMMIT = /^[0-9a-f]{40,64}$/;
+/** A file as a commit has it, written as git writes it in this folder; null where it has none. No large file is fetched for it. @param {string} folder @param {string} commit @param {string} path */
+export async function fileAt(folder, commit, path) {
+  if (!COMMIT.test(commit)) return null;
+  const r = await gitBytes(["cat-file", "--filters", `${commit}:./${path}`], { cwd: folder, env: { GIT_LFS_SKIP_SMUDGE: "1" } });
+  return r.code === 0 ? r.out : null;
+}
+/** How many commits a working folder's branch has that a commit has not; none where git cannot say. @param {string} folder @param {string} commit */
+export async function commitsSince(folder, commit) {
+  if (!COMMIT.test(commit)) return 0;
+  const r = await git(["rev-list", "--count", `${commit}..HEAD`], { cwd: folder });
+  return r.code === 0 ? Number(r.out) || 0 : 0;
+}
 
 /** What two states of one working folder differ in, in words; "" where they are the same. @param {State} a @param {State} b */
 export function differs(a, b) {

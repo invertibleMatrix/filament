@@ -11,7 +11,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ROWS_PAGE, UNIT_BYTES, copyFailure, isWirePath, linkStays, nameTrouble } from "../../core/move-wire.js";
 import { createHands } from "./disk-hands.js";
-import { FILE, FOLDER, LINK, longPath } from "./scan.js";
+import { keepList } from "./kept-list.js";
+import { createPutting } from "./put-in-place.js";
+import { FILE, FOLDER, GONE, LINK, longPath } from "./scan.js";
 import { digestOf } from "./source.js";
 
 /** How many threads write. */
@@ -55,6 +57,8 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
   /** @typedef {{ root: string, ended: boolean, error: any, work: Promise<void> }} Borrowing */
   /** What other folders here give, being taken in (`borrow`). @type {Borrowing | null} */
   let borrowing = null;
+  /** @type {import("./put-in-place.js").Putting | null} */
+  let putting = null;
   /** @template T @param {() => Promise<T>} work @returns {Promise<T>} */
   const asWriting = async (work) => {
     writing++;
@@ -165,7 +169,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
           }
           if (more) fact.set("again", { of: "blocks", after: path });
           else {
-            db.exec("UPDATE entries SET have=0, sha=NULL WHERE kind<>0 OR have=0");
+            db.exec("UPDATE entries SET have=0, sha=NULL WHERE kind IN (1, 2) OR have=0");
             db.prepare("DELETE FROM facts WHERE k='again'").run();
             fact.set("booted", bootedAt);
           }
@@ -176,6 +180,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
     /**
      * A page of the other side's list, of pass `pass`. A row as it was is here still, unless the other side has no hash
      * of it (`check`): its bytes are then asked about, by theirs. One whose kind changed is taken away first (`clear`).
+     * One that says a file is gone there has nothing to bring.
      * @param {{ pass: number, rows: any[][] }} o
      */
     async rows({ pass: of, rows }) {
@@ -184,15 +189,15 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
       await quiet();
       for (const [path, kind, size, mtime, mode, target] of rows) {
         const own = isWirePath(path) && roots[path.slice(0, path.indexOf("/"))];
-        if (!own || ![FILE, FOLDER, LINK].includes(kind) || !Number.isSafeInteger(size) || size < 0 || !Number.isFinite(mtime) || !Number.isSafeInteger(mode)) throw copyFailure("a row of the list is none", "BAD");
+        if (!own || ![FILE, FOLDER, LINK, GONE].includes(kind) || !Number.isSafeInteger(size) || size < 0 || !Number.isFinite(mtime) || !Number.isSafeInteger(mode)) throw copyFailure("a row of the list is none", "BAD");
         const why = path.split("/").slice(1).map((n) => nameTrouble(n, process.platform)).find(Boolean);
         if (why) throw copyFailure(`${path}: ${why}`, "NAME");
         if (kind === LINK && !linkStays(path, target)) throw copyFailure(`${path} links out of its folder`, "BAD");
       }
       const other = db.prepare("INSERT OR IGNORE INTO gone SELECT path, kind FROM entries WHERE path=? AND (kind<>? OR (kind=2 AND target IS NOT ?))");
-      const row = db.prepare(`INSERT INTO entries VALUES(?1,?2,?3,?4,?5,?6,NULL,0,?7) ON CONFLICT(path) DO UPDATE SET
+      const row = db.prepare(`INSERT INTO entries VALUES(?1,?2,?3,?4,?5,?6,NULL,?2=3,?7) ON CONFLICT(path) DO UPDATE SET
         sha=CASE WHEN kind=0 AND ?2=0 AND size=?3 THEN sha ELSE NULL END,
-        have=CASE WHEN ?8=0 AND have=1 AND kind=?2 AND target IS ?6 AND (kind<>0 OR (size=?3 AND mtime=?4 AND mode=?5)) THEN 1 ELSE 0 END,
+        have=CASE WHEN ?2=3 THEN 1 WHEN ?8=0 AND have=1 AND kind=?2 AND target IS ?6 AND (kind<>0 OR (size=?3 AND mtime=?4 AND mode=?5)) THEN 1 ELSE 0 END,
         kind=?2, size=?3, mtime=?4, mode=?5, target=?6, want=?7`);
       const cut = db.prepare("DELETE FROM blocks WHERE path=? AND i>=?");
       together(() => {
@@ -440,9 +445,14 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
       }
       return out;
     },
+    /** What came kept as a list of its own, for what changes after to be told by. @param {Parameters<typeof keepList>[1]} o */
+    keep: (o) => keepList(db, o),
+    /** What came put in folders that stand here (put-in-place.js). @param {import("./put-in-place.js").Into} into */
+    putting: (into) => (putting = createPutting({ db, hands, staged: at, sliceMs, into })),
     fact,
     async close() {
       await hands.close();
+      putting?.close();
       db.close();
     },
   };

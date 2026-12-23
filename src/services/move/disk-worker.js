@@ -46,6 +46,16 @@ function bytesOf(fd, n, pos) {
   return b.subarray(0, at);
 }
 
+/** An open file's hash as a copy names it: a small one's bytes, a large one's blocks' hashes. @param {number} fd @param {number} size @param {number} unit */
+function shaOf(fd, size, unit) {
+  const h = createHash("sha256");
+  for (let pos = 0; pos < size; pos += unit) {
+    const b = bytesOf(fd, Math.min(unit, size - pos), pos);
+    h.update(size > unit ? hashOf(b) : b);
+  }
+  return h.digest();
+}
+
 /** Whether an open file is still the one the scan saw. @param {fs.Stats} st @param {{ size: number, mtime: number }} f */
 const same = (st, f) => st.size === f.size && st.mtimeMs === f.mtime;
 
@@ -98,6 +108,26 @@ function read(m) {
   if (c) {
     out.body = c;
     out.z = true;
+  }
+  return out;
+}
+
+/** Files hashed where they stand (`at`): one that is no more the one that was looked at is `moved`. @param {any} m */
+function hashed(m) {
+  /** @type {{ id: number, files: { path: string, sha: Uint8Array }[], moved: string[] }} */
+  const out = { id: m.id, files: [], moved: [] };
+  for (const f of m.files) {
+    let fd;
+    try {
+      fd = fs.openSync(longPath(f.at), "r");
+      const sha = same(fs.fstatSync(fd), f) ? shaOf(fd, f.size, m.unit) : null;
+      if (sha && same(fs.fstatSync(fd), f)) out.files.push({ path: f.path, sha });
+      else out.moved.push(f.path);
+    } catch {
+      out.moved.push(f.path);
+    } finally {
+      if (fd != null) fs.closeSync(fd);
+    }
   }
   return out;
 }
@@ -210,12 +240,7 @@ function write(m) {
       if (!m.deep) return;
       const fd = fs.openSync(at, "r");
       try {
-        const h = createHash("sha256");
-        for (let pos = 0; pos < f.size; pos += m.unit) {
-          const b = bytesOf(fd, Math.min(m.unit, f.size - pos), pos);
-          h.update(f.size > m.unit ? hashOf(b) : b);
-        }
-        if (Buffer.compare(h.digest(), f.sha)) throw new Error("bytes");
+        if (Buffer.compare(shaOf(fd, f.size, m.unit), f.sha)) throw new Error("bytes");
       } finally {
         fs.closeSync(fd);
       }
@@ -312,7 +337,7 @@ parentPort?.on("message", (m) => {
   /** @type {any} */
   let out;
   try {
-    out = workerData.role === "read" ? read(m) : write(m);
+    out = m.op === "hash" ? hashed(m) : workerData.role === "read" ? read(m) : write(m);
   } catch (/** @type {any} */ e) {
     out = { id: m.id, error: String(e?.message || e), code: e?.code || null };
   }

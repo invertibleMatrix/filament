@@ -253,7 +253,7 @@ describe("a chat that goes on on another machine", () => {
 
   test("a cancel while the yes is weighed ends it, and tried again twice at once it is driven once", async () => {
     const { id } = await game();
-    const steps = two.there.app.moveSteps;
+    const steps = two.there.app.moveSteps.landing;
     const { look } = steps;
     const move = moveOver(two, nextId());
     const { print } = await move.look(id, { folder: join(theirs, "twice") });
@@ -329,7 +329,7 @@ describe("a chat that goes on on another machine", () => {
 
   test("nothing stands there under the project's name before it is given, and what is gone by then is sent again", async () => {
     const { id } = await game();
-    const steps = two.there.app.moveSteps;
+    const steps = two.there.app.moveSteps.landing;
     const { open } = steps;
     const move = moveOver(two, nextId());
     const at = join(theirs, "gone");
@@ -360,7 +360,7 @@ describe("a chat that goes on on another machine", () => {
 
   test("a proof that fails leaves nothing under the project's name, and cancelled twice all that came goes", async () => {
     const { id } = await game();
-    const steps = two.there.app.moveSteps;
+    const steps = two.there.app.moveSteps.landing;
     const { ready, cancel } = steps;
     const move = moveOver(two, nextId());
     steps.ready = (ticket, head, body) => ready(ticket, { ...head, roots: head.roots.map((/** @type {any} */ r) => ({ ...r, was: null })) }, body);
@@ -392,7 +392,7 @@ describe("a chat that goes on on another machine", () => {
   });
 
   test("given, a chat is opened by the machine that has it, though a folder that came was lost, or none asks for it any more", async () => {
-    const steps = two.there.app.moveSteps;
+    const steps = two.there.app.moveSteps.landing;
     const { open } = steps;
     const lost = await game();
     const move = moveOver(two, nextId());
@@ -434,7 +434,7 @@ describe("a chat that goes on on another machine", () => {
 
   test("another version of Filament there, and a model that does not answer there, are said before anything goes", async () => {
     const { id } = await game();
-    const steps = two.there.app.moveSteps;
+    const steps = two.there.app.moveSteps.landing;
     const { look } = steps;
     try {
       steps.look = async (...a) => ({ ...(await look(...a)), wire: 99 });
@@ -453,7 +453,7 @@ describe("a chat that goes on on another machine", () => {
   });
 
   test("this machine's access there taken away: before the chat is given it stays here, after it is that machine's, and paired again the same move ends", async () => {
-    const steps = two.there.app.moveSteps;
+    const steps = two.there.app.moveSteps.landing;
     const { ready, open } = steps;
     /** Paired anew, as the person does it. */
     const again = async () => Object.assign(two, await pairMachines(two.here, two.there));
@@ -496,7 +496,7 @@ describe("a chat that goes on on another machine", () => {
 
   test("the answer that it opened lost, the chat stays that machine's, and is opened once", async () => {
     const { id } = await game();
-    const steps = two.there.app.moveSteps;
+    const steps = two.there.app.moveSteps.landing;
     const { open } = steps;
     let times = 0;
     steps.open = async (...a) => {

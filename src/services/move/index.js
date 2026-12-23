@@ -8,15 +8,15 @@ import { createTickets } from "./tickets.js";
 
 /** The calls the copy's own process answers, by the side it holds (sides.js). */
 const COPY_CALLS = Object.freeze({
-  source: new Set(["scan", "summary", "amiss", "rows", "unit", "whole", "digest"]),
+  source: new Set(["scan", "summary", "amiss", "rows", "unit", "whole", "digest", "known"]),
   landing: new Set(["state", "rows", "clear", "borrow", "lacks", "held", "put", "whole", "finish", "digest"]),
 });
 
 /**
  * @typedef {(ticket: import("./tickets.js").Ticket, head: any, body: Uint8Array) => Promise<any>} Step  its answer's head
  * @param {{ dataDir: string, devices: Pick<import("../devices.js").DeviceStore, "get" | "onRevoke" | "onGrant">, git?: (() => Promise<import("./scan.js").Git | null>) | null,
- *   steps?: Record<string, Step>, busy?: () => boolean, idleMs?: number, log?: (level: string, line: string) => void }} o
- *   `busy`: whether a chat works on this machine now
+ *   steps?: { landing?: Record<string, Step>, source?: Record<string, Step> }, busy?: () => boolean, idleMs?: number, log?: (level: string, line: string) => void }} o
+ *   `steps`: the calls of the rest of Filament, by this machine's side of the copy; `busy`: whether a chat works on this machine now
  */
 export function createMoves({ dataDir, devices, git = null, steps = {}, busy = () => false, idleMs, log = () => {} }) {
   const copiers = createCopiers({ dataDir, git, busy, log, ...(idleMs ? { idleMs } : {}) });
@@ -39,7 +39,8 @@ export function createMoves({ dataDir, devices, git = null, steps = {}, busy = (
           // Told in passing: the machine that drives the copy stands back for a chat at work here too.
           return busy() ? { ...out, head: { ...out.head, busy: true } } : out;
         }
-        if (Object.hasOwn(steps, op)) return { head: await steps[op](ticket, head, body) };
+        const own = steps[ticket.role] ?? {};
+        if (Object.hasOwn(own, op)) return { head: await own[op](ticket, head, body) };
         throw copyFailure("this Filament knows no such step of a copy: update it there", "BAD");
       } catch (/** @type {any} */ e) {
         if (e?.code === "ENDED") throw e;

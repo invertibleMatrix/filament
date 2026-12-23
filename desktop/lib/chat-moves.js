@@ -9,8 +9,8 @@ import { FOR, createReach, othersOf } from "./reach.js";
 import { isTransfer } from "../../src/core/move-wire.js";
 import { NO_FACTS, factsOf, moveRefusal } from "../../src/services/machines/facts.js";
 
-/** What the page may ask: the machines, one of them asked now, and a move's sheet, its next try or its end by a new ticket. */
-export const MOVE_OPS = Object.freeze(["places", "place", "look", "again", "cancel"]);
+/** What the page may ask: the machines, one of them asked now, a move's sheet, its next try or its end by a new ticket, and what changed there read. */
+export const MOVE_OPS = Object.freeze(["places", "place", "look", "again", "cancel", "bring"]);
 
 /**
  * @typedef {import("./machines.js").Machine} Machine
@@ -62,16 +62,16 @@ export function createChatMoves({ machines, here, ...io }) {
 
   /**
    * The ticket of a transfer, opened there as this window's device: what this computer's Filament is told of it; else
-   * why there is none. @param {string} id @param {string} transfer
+   * why there is none. `role`: that machine's side of the copy. @param {string} id @param {string} transfer @param {"landing" | "source"} role
    */
-  const ticketAt = async (id, transfer) => {
+  const ticketAt = async (id, transfer, role) => {
     const m = machineOf(id);
     if (!m) return null;
     const r = await reached(m);
     if ("words" in r) return r;
     try {
       const own = (await here("/remote/me")).json?.machine;
-      const a = await r.send("/moves/tickets", { method: "POST", body: { transfer, role: "landing", ...(own ? { from: { id: own.id, name: own.name } } : {}) } });
+      const a = await r.send("/moves/tickets", { method: "POST", body: { transfer, role, ...(own ? { from: { id: own.id, name: own.name } } : {}) } });
       if (a.status !== 200 || typeof a.json?.ticket !== "string") return { words: String(a.json?.error || `${m.name} answered HTTP ${a.status}`), answers: true };
       const way = { url: r.origin, ...(r.route.kind === "lan" ? { fingerprint: String(/** @type {any} */ (r.route).fingerprint) } : {}) };
       return { to: { id: m.id, name: m.name }, ways: [way, ...othersOf(m, r.origin)], ticket: a.json.ticket };
@@ -97,12 +97,16 @@ export function createChatMoves({ machines, here, ...io }) {
       return row ? { ok: true, status: 200, json: row } : { ok: false, status: 404, json: null, words: "no such machine is kept here" };
     }
     if (!isTransfer(p.transfer)) throw new Error("which move?");
-    const got = await ticketAt(p.machine, p.transfer);
+    if (p.op === "bring" && !isTransfer(p.bring)) throw new Error("which changes?");
+    const got = p.op === "bring" ? await ticketAt(p.machine, p.bring, "source") : await ticketAt(p.machine, p.transfer, "landing");
     const way = got && "ticket" in got ? got : null;
     // With no ticket of this window's, this computer's Filament opens one by its own access, where it has any.
-    if (p.op !== "look") return answered(await here(`/moves/${p.transfer}/${p.op}`, { method: "POST", body: way ? { ways: way.ways, ticket: way.ticket } : {} }));
+    const by = way ? { ways: way.ways, ticket: way.ticket } : {};
+    if (p.op === "again" || p.op === "cancel") return answered(await here(`/moves/${p.transfer}/${p.op}`, { method: "POST", body: by }));
     const { chat, folder, take, leave } = p;
-    const a = answered(await here("/moves", { method: "POST", body: { chat, transfer: p.transfer, ...(way ?? { to: { id: p.machine } }), folder, take, leave } }));
+    const a = answered(await (p.op === "bring"
+      ? here(`/moves/${p.transfer}/bring`, { method: "POST", body: { bring: p.bring, ...by } })
+      : here("/moves", { method: "POST", body: { chat, transfer: p.transfer, ...(way ?? { to: { id: p.machine } }), folder, take, leave } })));
     // Neither has access: what stands in this window's way is said, for that is the access the person gives it.
     const code = a.json?.code;
     if (got && "words" in got && (code === "UNPAIRED" || code === "AWAY" || (code === "ACCESS" && got.answers))) return { ...a, words: got.words };

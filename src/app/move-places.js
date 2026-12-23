@@ -59,15 +59,16 @@ export function createMovePlaces({ machines, own }) {
       return { ...at, answers: true, words: null, ...facts };
     },
     /**
-     * A ticket for one transfer, opened there; else an error in words. @param {{ machine: string, transfer: string }} o
+     * A ticket for one transfer, opened there; else an error in words. `role`: that machine's side of the copy.
+     * @param {{ machine: string, transfer: string, role?: "landing" | "source" }} o
      * @returns {Promise<{ to: { id: string, name: string }, ways: { url: string, fingerprint: string | null }[], ticket: string }>}
      */
-    async ticketAt({ machine, transfer }) {
+    async ticketAt({ machine, transfer, role = "landing" }) {
       const devices = kept().get(machine);
       if (!devices) throw unpaired();
       const r = await reached(devices);
       if ("words" in r) throw Object.assign(new Error(r.words), { status: 409, extra: { code: r.answers ? "ACCESS" : "AWAY" } });
-      const { ticket, wire } = await r.client.post("/moves/tickets", { transfer, role: "landing", from: own() }, { timeoutMs: ANSWER_MS });
+      const { ticket, wire } = await r.client.post("/moves/tickets", { transfer, role, from: own() }, { timeoutMs: ANSWER_MS });
       if (wire !== MOVE_WIRE || !ticket) throw Object.assign(new Error(`${r.m.name} opened no way in for the chat`), { status: 409 });
       // The way that answered now is asked first.
       const ways = [{ url: r.m.url, fingerprint: r.m.fingerprint ?? null }, ...(r.m.routes || []).map((w) => ({ url: w.url, fingerprint: w.fingerprint ?? null }))];
