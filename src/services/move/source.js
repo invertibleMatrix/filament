@@ -86,7 +86,7 @@ export function createSource({ file, readers = READERS }) {
   return {
     /**
      * The folders read anew: what stands as it did keeps its hash, what is gone goes from the list.
-     * @param {{ roots: import("./scan.js").Root[], take?: string[], leave?: string[], git?: import("./scan.js").Git | null, measure?: boolean, signal: AbortSignal, onRead?: () => void }} o
+     * @param {{ roots: import("./scan.js").Root[], take?: string[], leave?: import("./scan.js").Left[], works?: string[], git?: import("./scan.js").Git | null, measure?: boolean, signal: AbortSignal, onRead?: () => void }} o
      */
     async scan(o) {
       const now = ++pass;

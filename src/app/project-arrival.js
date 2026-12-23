@@ -27,8 +27,9 @@ const HELD_MS = 20_000;
 const KEPT = "arrival.json";
 
 /**
- * One folder that comes: its key on the wire, its name, and what it is. A chat's own package lands in the data folder.
- * @typedef {{ key: string, name: string, kind: "project" | "worktree" | "chat" }} Coming
+ * One folder that comes: its key on the wire, its name, and what it is. The project's own stands where the person chose,
+ * a worktree of it or another folder the chats work in beside it, a chat's own package in the data folder.
+ * @typedef {{ key: string, name: string, kind: "project" | "worktree" | "folder" | "chat" }} Coming
  * @typedef {{ key: string, at: string, final: string, kind: string, placed?: boolean }} Standing
  * @typedef {{ folder: string, roots: Standing[] }} Arrival
  */
@@ -59,13 +60,15 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
     const s = statfsSync(p);
     return Number(s.bavail) * Number(s.bsize);
   };
-  /** A name free in a folder: this one, else with a number after it. @param {string} parent @param {string} name */
-  const freeName = (parent, name) => {
+  /** A name free in a folder: this one, else with a number after it. @param {string} parent @param {string} name @param {string[]} [given]  not free either */
+  const freeName = (parent, name, given = []) => {
     for (let n = 1; ; n++) {
       const at = join(parent, n > 1 ? `${name} ${n}` : name);
-      if (!lstatSync(at, { throwIfNoEntry: false }) || empty(at)) return at;
+      if (!given.some((g) => same(g) === same(at)) && (!lstatSync(at, { throwIfNoEntry: false }) || empty(at))) return at;
     }
   };
+  /** A folder's name as this machine can hold it. @param {string} name @param {string} [other] */
+  const clean = (name, other = "project") => name.replace(/[<>:"|?*\\/\u0000-\u001f]/g, "-").replace(/[. ]+$/, "") || other;
   /** The folders most of this machine's projects stand in, the one with the most first; the home's `Projects` where none is. */
   const parents = () => {
     /** @type {Map<string, { path: string, n: number }>} */
@@ -95,8 +98,8 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
     const notes = [];
     const places = parents();
     const asked = String(folder || "").trim();
-    const clean = main.name.replace(/[<>:"|?*\\/\u0000-\u001f]/g, "-").replace(/[. ]+$/, "") || "project";
-    let final = asked ? resolve(asked) : freeName(places[0], clean);
+    const name = clean(main.name);
+    let final = asked ? resolve(asked) : freeName(places[0], name);
     /** @type {Standing[]} */
     const at = [];
     let room = 0;
@@ -120,22 +123,15 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
         }
         room = free(s.at);
         if (room - need < SPARE_BYTES) no("ROOM", `the project needs ${gb(need)} and that drive has ${gb(room)} free`);
-        for (const r of roots) {
-          const stands = r.kind === "chat" ? "" : r === main ? final : join(dirname(final), r.name);
-          if (r.kind === "worktree") {
-            const bad = nameTrouble(r.name, process.platform);
-            if (bad || r.name !== basename(stands)) no("NAME", `${r.name}: ${bad || "no folder's name"}`);
-            else if (lstatSync(stands, { throwIfNoEntry: false }) && !empty(stands)) no("TAKEN", `${stands} has files in it already`);
-          }
-          at.push({ key: r.key, kind: r.kind, at: "", final: stands });
-        }
+        // What comes beside the project takes a free name there: the person chose the project's place, not these.
+        for (const r of roots) at.push({ key: r.key, kind: r.kind, at: "", final: r.kind === "chat" ? "" : r === main ? final : freeName(dirname(final), clean(r.name, r.key), [final, ...at.map((a) => a.final)]) });
         if (process.platform === "win32" && longest && final.length + 1 + longest > WINDOWS_PATH) notes.push({ code: "LONG", words: `its longest path would be ${final.length + 1 + longest} characters there; many Windows programs open none past 260` });
       } catch (/** @type {any} */ e) {
         no("FOLDER", e?.code === "FOLDER" ? e.message : `${final} could not be looked at (${e?.code || e?.message || e})`);
       }
     }
     // A folder of the same name among the projects here may hold the same files: it lends what is equal, by its bytes.
-    const lends = projects().filter((p) => [clean, main.name].some((n) => same(basename(resolve(p))) === same(n)) && isDir(p)).slice(0, 2);
+    const lends = projects().filter((p) => [name, main.name].some((n) => same(basename(resolve(p))) === same(n)) && isDir(p)).slice(0, 2);
     return { folder: final, free: room, need, places, lends, blockers, notes, roots: at, ...(blockers.some((b) => b.code === "TAKEN") ? { instead: freeName(dirname(final), basename(final)) } : {}) };
   };
   const fileOf = (/** @type {string} */ transfer) => join(copiers.folderOf(transfer), KEPT);
@@ -224,8 +220,14 @@ export function createArrivals({ copiers, projects, may = () => "", closed, home
 
 /** @typedef {ReturnType<typeof createArrivals>} Arrivals */
 
-/** @param {Arrival} a @param {string[]} lends @returns {Record<string, import("../services/move/landing.js").LandingRoot>} */
-const rootsOf = (a, lends) => Object.fromEntries(a.roots.map((r) => [r.key, { at: r.at, final: r.final, ...(r.kind === "chat" ? {} : { lend: lends }) }]));
+/**
+ * The folders as the copy takes them: the project's own first, which lends the ones beside it what they hold alike.
+ * @param {Arrival} a @param {string[]} lends @returns {Record<string, import("../services/move/landing.js").LandingRoot>}
+ */
+const rootsOf = (a, lends) => {
+  const main = a.roots.filter((r) => r.kind === "project");
+  return Object.fromEntries([...main, ...a.roots.filter((r) => r.kind !== "project")].map((r) => [r.key, { at: r.at, final: r.final, ...(r.kind === "chat" ? {} : { lend: r.kind === "project" ? lends : [...main.map((m) => m.at), ...lends] }) }]));
+};
 
 /** A folder renamed, waiting for a program that holds a file in it. @param {string} from @param {string} to */
 async function moved(from, to) {

@@ -95,11 +95,11 @@ test("each thing in the way is said before anything is sent", (t) => {
     const long = m.arrivals.check({ folder: join(m.work, "Game"), roots: GAME, longest: 250 });
     assert.deepEqual([long.blockers, long.notes.map((n) => n.code)], [[], ["LONG"]]);
   }
-  // A worktree's folder stands beside the project's, and is judged too.
-  const two = [...GAME, { key: "wt-1", name: "Full", kind: /** @type {const} */ ("worktree") }];
-  assert.deepEqual(m.arrivals.check({ folder: join(m.work, "Game"), roots: two }).blockers.map((b) => b.code), ["TAKEN"]);
-  const out = [...GAME, { key: "wt-1", name: "../out", kind: /** @type {const} */ ("worktree") }];
-  assert.deepEqual(m.arrivals.check({ folder: join(m.work, "Game"), roots: out }).blockers.map((b) => b.code), ["NAME"]);
+  // What goes with the project stands beside it, under a name that is free there and is only a name.
+  const beside = [...GAME, ...["Full", "Full", "Game", "../out"].map((name, i) => ({ key: `w-${i}`, name, kind: /** @type {const} */ ("worktree") }))];
+  const c = m.arrivals.check({ folder: join(m.work, "Game"), roots: beside });
+  assert.deepEqual(c.blockers, []);
+  assert.deepEqual(c.roots.map((r) => r.final), ["Game", "Full 2", "Full 3", "Game 2", "..-out"].map((n) => join(m.work, n)));
 });
 
 test("the place offered is where this machine's projects are, under a name that is free", (t) => {

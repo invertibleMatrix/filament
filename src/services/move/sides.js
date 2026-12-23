@@ -11,7 +11,7 @@ const LOOK_MS = 1000;
 
 /**
  * The side that has the files. @param {import("./source.js").Source} s
- * @param {{ roots: import("./scan.js").Root[], take?: string[], leave?: string[], git?: import("./scan.js").Git | null }} what
+ * @param {{ roots: import("./scan.js").Root[], take?: string[], leave?: import("./scan.js").Left[], works?: string[], git?: import("./scan.js").Git | null }} what
  * @returns {{ calls: Record<string, Call>, stop: () => Promise<void> }}
  */
 export function sourceCalls(s, what) {
@@ -71,6 +71,7 @@ export const landingCalls = (l) => ({
     clear: async (o) => l.clear(o),
     borrow: async (o) => l.borrow(o),
     lacks: async (o) => l.lacks(o),
+    repositories: async () => l.repositories(),
     held: async (o) => l.held(o),
     put: async (o, body) => l.put(o, body ?? new Uint8Array(0)),
     whole: async (o) => l.whole(o),

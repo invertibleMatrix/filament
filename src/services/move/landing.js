@@ -52,7 +52,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
   /** @type {(() => void)[]} */
   let still = [];
   const quiet = () => new Promise((/** @type {(v?: any) => void} */ done) => (writing ? still.push(done) : done()));
-  /** @typedef {{ ended: boolean, error: any, work: Promise<void> }} Borrowing */
+  /** @typedef {{ root: string, ended: boolean, error: any, work: Promise<void> }} Borrowing */
   /** What other folders here give, being taken in (`borrow`). @type {Borrowing | null} */
   let borrowing = null;
   /** @template T @param {() => Promise<T>} work @returns {Promise<T>} */
@@ -105,7 +105,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
 
   return {
     /**
-     * The folders it all goes in, by the root's key.
+     * The folders it all goes in, by the root's key, in the order they are sent: a later one may lend from one before.
      * @param {Record<string, LandingRoot>} given
      */
     open(given) {
@@ -160,7 +160,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
           }
         }
       }
-      return { pass, more, platform: process.platform, links: linksHere(Object.values(roots)[0]?.at) };
+      return { pass, more, platform: process.platform, links: linksHere(Object.values(roots)[0]?.at), roots: Object.keys(roots) };
     },
     /**
      * A page of the other side's list, of pass `pass`. A row as it was is here still, unless the other side has no hash
@@ -230,17 +230,19 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
     /**
      * What other folders of this machine hold of the same project, taken in from them: a file of the same path and size,
      * copied here and hashed. The other side says whether it is its own (`lacks` names the hash), so nothing is taken
-     * for equal by its name. @param {{ pass: number }} o
+     * for equal by its name. One root's at a time: what an earlier root brought may lend to it.
+     * @param {{ pass: number, root: string }} o
      */
-    async borrow({ pass: of }) {
+    async borrow({ pass: of, root }) {
       ofPass(of);
-      if (!Object.values(roots).some((r) => r.lend?.length)) return { more: false };
+      if (!roots[root]?.lend?.length) return { more: false };
       if (!borrowing || borrowing.ended) {
         /** @type {Borrowing} */
-        const b = (borrowing = { ended: false, error: null, work: Promise.resolve() });
+        const b = (borrowing = { root, ended: false, error: null, work: Promise.resolve() });
         const lend = async () => {
-          for (let after = "", n = 1; n; ) {
-            const rows = /** @type {any[]} */ (db.prepare("SELECT path, size FROM entries WHERE kind=0 AND have=0 AND sha IS NULL AND size>0 AND path>? AND path NOT IN (SELECT path FROM blocks) ORDER BY path LIMIT ?").all(after, HANDFUL * writers));
+          const [first, last] = span(root);
+          for (let after = first, n = 1; n; ) {
+            const rows = /** @type {any[]} */ (db.prepare("SELECT path, size FROM entries WHERE kind=0 AND have=0 AND sha IS NULL AND size>0 AND path>? AND path<? AND path NOT IN (SELECT path FROM blocks) ORDER BY path LIMIT ?").all(after, last, HANDFUL * writers));
             if (!(n = rows.length)) break;
             after = rows[n - 1].path;
             const files = rows.map((r) => ({ path: r.path, size: r.size, from: (roots[at1(r.path).key].lend || []).map((f) => join(f, at1(r.path).rel)) }));
@@ -266,16 +268,18 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
       await Promise.race([b.work, new Promise((r) => (slow = setTimeout(r, sliceMs)))]);
       clearTimeout(slow);
       if (b.error) throw b.error;
-      return { more: !b.ended };
+      return { more: !b.ended || b.root !== root };
     },
     /**
-     * A page of the files not here yet, `[path, size]`, and with the first how many they are. A small one whose bytes may
-     * be here — another folder lent it, or it was here before its row changed — carries their hash; a large one says how many of its blocks are held (`held` reads their hashes).
-     * @param {{ pass: number, after?: string }} o
+     * A page of a root's files not here yet, `[path, size]`, and with the first how many they are in every root. A small
+     * one whose bytes may be here — another folder lent it, or it was here before its row changed — carries their hash; a
+     * large one says how many of its blocks are held (`held` reads their hashes).
+     * @param {{ pass: number, root: string, after?: string }} o
      */
-    async lacks({ pass: of, after = "" }) {
+    async lacks({ pass: of, root, after = "" }) {
       ofPass(of);
-      const rows = /** @type {any[]} */ (db.prepare("SELECT path, size, sha FROM entries WHERE kind=0 AND have=0 AND path>? ORDER BY path LIMIT ?").all(after, ROWS_PAGE));
+      const [first, last] = span(root);
+      const rows = /** @type {any[]} */ (db.prepare("SELECT path, size, sha FROM entries WHERE kind=0 AND have=0 AND path>? AND path<? ORDER BY path LIMIT ?").all(after || first, last, ROWS_PAGE));
       const held = db.prepare("SELECT count(*) n FROM blocks WHERE path=?");
       const all = after ? null : /** @type {any} */ (db.prepare("SELECT count(*) files, coalesce(sum(size),0) bytes FROM entries WHERE kind=0 AND have=0").get());
       return {
@@ -409,6 +413,22 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
       const lacks = Number(/** @type {any} */ (db.prepare("SELECT count(*) n FROM entries WHERE have=0").get()).n);
       return { ...digestOf(db), lacks };
     },
+    /**
+     * The git folders that came — a project's own, a module's, a bare repository —, and the `.git` files, which name one:
+     * what git keeps of a machine in them is put right once they stand (adapters/git/move-repo.js). A folder of a
+     * project that only looks like one, a test's, is its own.
+     */
+    async repositories() {
+      const folder = db.prepare("SELECT 1 FROM entries WHERE path=? AND kind=1");
+      /** @type {{ dirs: string[], files: string[] }} */
+      const out = { dirs: [], files: [] };
+      for (const { path } of /** @type {Iterable<any>} */ (db.prepare("SELECT path FROM entries WHERE kind=0 AND (path LIKE '%/HEAD' OR path LIKE '%/.git') ORDER BY path").iterate())) {
+        if (path.endsWith("/.git")) out.files.push(path);
+        const dir = path.endsWith("/HEAD") ? path.slice(0, -"/HEAD".length) : "";
+        if (dir && (!dir.includes("/") || dir.endsWith("/.git") || dir.includes("/.git/modules/")) && folder.get(`${dir}/objects`)) out.dirs.push(dir);
+      }
+      return out;
+    },
     fact,
     async close() {
       await hands.close();
@@ -422,6 +442,9 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
  * A root as it lands: its folder while it arrives, where it will stand, and the folders here that may hold the same
  * files already. @typedef {{ at: string, final: string, lend?: string[] }} LandingRoot
  */
+
+/** The paths of a root, between two that are none: "/" and the character after it. @param {string} root */
+const span = (root) => [`${root}/`, `${root}0`];
 
 /**
  * Whether a link to a file can be made in a folder: Windows lets not every account make one. Tried with a link of its

@@ -41,6 +41,8 @@ const modeOf = (mode) => (process.platform === "win32" ? (mode & 0o200 ? 0o644 :
  * @typedef {{ program: string, before: string[], env: Record<string, string> }} Git
  * What stays: a file or a folder, by its project's rule or as a secret.
  * @typedef {{ path: string, kind: string, why: string, folder: boolean }} Stay
+ * What is left behind on purpose: by the person (its path alone), or for a reason of its own (another worktree of the
+ * repository, which none of the chats works in). @typedef {string | { path: string, kind: string, why: string }} Left
  */
 
 /**
@@ -100,15 +102,16 @@ async function marked(folder) {
 /**
  * Read the roots. Every entry, stay and trouble is handed on as it is found; the folders that stay are measured after,
  * so the rest is known first.
- * @param {{ roots: readonly Root[], take?: readonly string[], leave?: readonly string[], git?: Git | null,
+ * @param {{ roots: readonly Root[], take?: readonly string[], leave?: readonly Left[], works?: readonly string[], git?: Git | null,
  *   measure?: boolean, signal: AbortSignal, onEntry: (e: Entry) => void, onStay: (s: Stay) => void, onTrouble: (path: string, why: string) => void,
  *   onMeasure: (path: string, files: number, bytes: number) => void, onRead?: () => void }} o
- *   `take`: what stays by a rule and goes all the same; `leave`: what the person leaves behind besides; `git`: the git
- *   that says what is tracked; `onRead`: every entry is read; `measure`: what stays is measured then
+ *   `take`: what stays by a rule and goes all the same; `leave`: what is left behind besides; `works`: the folders the
+ *   chats work in, which no rule leaves behind; `git`: the git that says what is tracked; `onRead`: every entry is
+ *   read; `measure`: what stays is measured then
  */
-export async function scanRoots({ roots, take = [], leave = [], git = null, measure = false, signal, onEntry, onStay, onTrouble, onMeasure, onRead = () => {} }) {
+export async function scanRoots({ roots, take = [], leave = [], works = [], git = null, measure = false, signal, onEntry, onStay, onTrouble, onMeasure, onRead = () => {} }) {
   const taken = new Set(take);
-  const left = new Set(leave);
+  const left = new Map(leave.map((l) => (typeof l === "string" ? [l, { kind: "left", why: "you left it here" }] : [l.path, { kind: l.kind, why: l.why }])));
   /** @typedef {{ root: Root, rel: string, whole: boolean, repo: ReturnType<typeof repositoryAt>, list?: import("node:fs").Dirent[] }} Todo */
   /** @type {Todo[]} */
   const todo = [];
@@ -183,14 +186,20 @@ export async function scanRoots({ roots, take = [], leave = [], git = null, meas
   const entry = async (t, e, rel, byRule) => {
     const path = pathOf(t.root, rel);
     try {
-      if (left.has(path)) {
-        onStay({ path, kind: "left", why: "you left it here", folder: e.isDirectory() });
+      const leaves = taken.has(path) ? undefined : left.get(path);
+      if (leaves) {
+        onStay({ path, ...leaves, folder: e.isDirectory() });
         if (e.isDirectory()) measured.push({ path, at: at(t.root, rel) });
         else onMeasure(path, 1, (await lstat(longPath(at(t.root, rel)))).size);
         return;
       }
       if (e.name.includes("\ufffd") || !(/** @type {any} */ (e.name).isWellFormed?.() ?? true)) return onTrouble(path, "its name is no text another system could write");
       if (e.isSymbolicLink()) return await link(t.root, rel);
+      if (!e.isDirectory() && !e.isFile()) {
+        // A socket or a pipe holds nothing: the program that made it makes it again.
+        onStay({ path, kind: "live", why: "a running program talks through it, and it holds nothing", folder: false });
+        return onMeasure(path, 1, 0);
+      }
       if (!e.isDirectory()) {
         const secret = t.whole || taken.has(path) ? "" : secretFileOf(rel);
         if (!secret || (await t.repo.tracks(inRepo(t, rel)))) return void (await file(t.root, rel));
@@ -198,9 +207,9 @@ export async function scanRoots({ roots, take = [], leave = [], git = null, meas
         return onMeasure(path, 1, (await lstat(longPath(at(t.root, rel)))).size);
       }
       // git's own folder goes as it is, and so does everything under a folder the person ticked.
-      let whole = t.whole || e.name === ".git" || taken.has(path);
+      const whole = t.whole || e.name === ".git" || taken.has(path);
       let inner;
-      if (!whole) {
+      if (!whole && !works.some((w) => w === path || w.startsWith(`${path}/`))) {
         const rule = byRule.get(e.name);
         if (rule && (!rule.file || (await stat(longPath(join(at(t.root, t.rel), rule.file))).then(() => true, () => false)))) return await stays(t, rel, rule, await t.repo.under(inRepo(t, rel)));
         const held = secretFileOf(`${rel}/-`);

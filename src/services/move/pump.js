@@ -72,13 +72,16 @@ export async function copy({ source, landing, signal, onProgress = () => {}, str
       after = page.next;
     }
     while ((await to({ op: "clear", pass, count })).more) say();
-    while ((await to({ op: "borrow", pass })).more) say();
 
     /** @type {Set<string>} */
     const moving = new Set();
     /** @type {{ path: string, code: string }[]} */
     const failed = [];
-    await sendLacking({ from, to, pass, streams, signal, say, at, moving, failed });
+    // The project's own folder first: a worktree of it borrows there what is equal, and that is sent once.
+    for (const [i, root] of st.roots.entries()) {
+      while ((await to({ op: "borrow", pass, root })).more) say();
+      await sendLacking({ from, to, pass, root, first: i === 0, streams, signal, say, at, moving, failed });
+    }
     sum.files += at.doneFiles;
     sum.bytes += at.doneBytes;
     sum.sentBytes += at.sentBytes;
@@ -115,11 +118,11 @@ export async function copy({ source, landing, signal, onProgress = () => {}, str
 }
 
 /**
- * What the other side lacks, sent: small files in packs, large ones in blocks, several units at once.
- * @param {{ from: (head: any) => Promise<{ head: any, body: Uint8Array | null }>, to: (head: any, body?: Uint8Array | null) => Promise<any>, pass: number, streams: number,
+ * What the other side lacks of a root, sent: small files in packs, large ones in blocks, several units at once.
+ * @param {{ from: (head: any) => Promise<{ head: any, body: Uint8Array | null }>, to: (head: any, body?: Uint8Array | null) => Promise<any>, pass: number, root: string, first: boolean, streams: number,
  *   signal: AbortSignal, say: (p?: Partial<Progress>, now?: boolean) => void, at: Progress, moving: Set<string>, failed: { path: string, code: string }[] }} o
  */
-async function sendLacking({ from, to, pass, streams, signal, say, at, moving, failed }) {
+async function sendLacking({ from, to, pass, root, first: opens, streams, signal, say, at, moving, failed }) {
   /** @typedef {{ path: string, size: number, left: number, wrong: boolean }} Large */
   /** @typedef {{ paths: string[], hashes: Record<string, string> } | { large: Large, i: number, has: string | null }} Unit */
   /** Large files whose every block went, to be said whole. @type {Large[]} */
@@ -132,8 +135,8 @@ async function sendLacking({ from, to, pass, streams, signal, say, at, moving, f
     let bytes = 0;
     let names = 0;
     for (let after = "", first = true; first || after; first = false) {
-      const page = await to({ op: "lacks", pass, after });
-      if (page.all) say({ phase: "send", files: page.all.files, bytes: page.all.bytes }, true);
+      const page = await to({ op: "lacks", pass, root, after });
+      if (page.all && opens) say({ phase: "send", files: page.all.files, bytes: page.all.bytes }, true);
       after = page.next;
       for (const [path, size, held] of page.files) {
         if (size > UNIT_BYTES) {
