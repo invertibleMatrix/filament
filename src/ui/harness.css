@@ -1535,6 +1535,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .composer.no-status .slot-status,
 .composer.no-overview :is(.session-main, .strip-sep),
 .composer.no-place .slot-place,
+.no-place .tree-card,
 .composer.no-speed .widget-speed,
 .composer.no-cache .widget-cache,
 .composer.no-cost .widget-spend { display: none !important; }

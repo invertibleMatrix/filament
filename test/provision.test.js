@@ -645,14 +645,16 @@ describe("a new chat's page", () => {
     /** @type {any[]} */
     const boxes = [];
     const composer = { setPack: (/** @type {any} */ b) => boxes.push(b), lockModel: (/** @type {any} */ w, /** @type {any} */ of) => said.push(["lock", w, ...(w ? [of] : [])]), setMeta: (/** @type {any} */ t) => said.push(["meta", t]), setModel: (/** @type {any} */ m) => said.push(["model", m]), newChatDefaultsRead() {}, heldSettings: () => null };
+    const marks = new Set();
     const state = { pack, models: offered, currentId: chat.id };
     const app = lift(["cardModel", "startOnPack", "packMoved", "startChoiceOf", "activeMetaCard", "metaTagOf", "ensureSession", "makeSession"], {
       state, api, sessionStartBody, chatOf: () => chat, composer,
       agentCards: { find: (/** @type {string} */ t) => (card && t === card.tag ? card : null) },
       offeredId: (/** @type {string[]} */ list, /** @type {string} */ m) => list.includes(m), tagOf: (/** @type {any} */ t) => String(t ?? "").replace(/^@/, ""),
+      shell: { convFrame: { classList: { toggle: (/** @type {string} */ c, /** @type {boolean} */ on) => void (on ? marks.add(c) : marks.delete(c)) } } },
       effortSaid: (/** @type {any} */ c) => c, paintDock() {}, transcript: { startChanged() {} }, newChatModel: () => "two/own",
     });
-    return { app, said, boxes, turnTo: (/** @type {any} */ next) => (state.pack = next) };
+    return { app, said, boxes, marks, turnTo: (/** @type {any} */ next) => (state.pack = next) };
   };
   const body = (/** @type {any} */ app, /** @type {any} */ chat) => sessionStartBody(app.startChoiceOf(chat), "/work", chat.model);
 
@@ -737,11 +739,15 @@ describe("a new chat's page", () => {
   });
 
   test("under the lock the picker keeps to its agent's models, and says which pack keeps it and on whom; the box shows what the pack says", () => {
-    const composer = { hides: ["permissions"], words: "" };
-    const { app, said, boxes } = page({ id: "a", chainId: null, model: "" }, { pack: { name: "Studio team", agent: "lead", lock: true, composer } });
+    const composer = { hides: ["permissions", "place"], words: "" };
+    const { app, said, boxes, marks, turnTo } = page({ id: "a", chainId: null, model: "" }, { pack: { name: "Studio team", agent: "lead", lock: true, composer } });
     app.packMoved();
     assert.deepEqual(said[0], ["lock", "The pack Studio team keeps every chat on Lead", ["one/alpha", "one/beta"]]);
     assert.deepEqual(boxes, [composer]);
+    assert.deepEqual([...marks], ["no-place"], "a turn's card of files goes with the place");
+    turnTo(null);
+    app.packMoved();
+    assert.equal(marks.size, 0);
   });
 });
 

@@ -8238,7 +8238,7 @@ lock and your settings.
 | `limits`, `context` | How much of a subscription is used, where the chat runs on one; how full the context window is. |
 | `ways` | The ⌄ beside Send while a turn runs. Hidden, Enter does what Settings › General says: steer, unless you changed it. |
 | `status`, `overview` | Working and its step; the overview's button. |
-| `place` | The folder, the branch and what it changed. |
+| `place` | The folder, the branch and what it changed. Hidden, a turn's card of the files it changed is too. |
 | `speed`, `cache`, `cost` | Tokens a second, the prompt cache, and what the chat cost. |
 
 **What a start with one does.** Its agents and skills show in the Library marked with the pack, read-only: change them

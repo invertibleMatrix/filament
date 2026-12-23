@@ -3912,11 +3912,12 @@ async function packAgain() {
   agentCards.load();
 }
 
-/** What the pack says painted: what the message box shows, the picker kept to its agent's models under its lock, and the chat on screen on its agent (the pack, the cards or the models were read). */
+/** What the pack says painted: what the message box and the chat show, the picker kept to its agent's models under its lock, and the chat on screen on its agent (the pack, the cards or the models were read). */
 function packMoved() {
   const { pack } = state;
   const kept = pack?.lock && pack.agent ? agentCards.find(pack.agent) : null;
   composer.setPack(pack?.composer || null);
+  shell.convFrame.classList.toggle("no-place", !!pack?.composer?.hides?.includes("place"));
   composer.lockModel(pack?.lock && pack.agent ? `The pack ${pack.name} keeps every chat on ${kept?.name || `@${pack.agent}`}` : null, kept?.models || []);
   const chat = chatOf(state.currentId);
   if (!startOnPack(chat)) return;
