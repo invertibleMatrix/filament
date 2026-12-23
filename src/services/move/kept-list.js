@@ -10,7 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { isTransfer } from "../../core/move-wire.js";
 import { removeFileSync } from "../../files/remove-tree.js";
 import { replaceFileSync } from "../../files/replace-file.js";
-import { modeOf } from "./scan.js";
+import { GONE, modeOf } from "./scan.js";
 
 /** Where the lists are, in the data folder. */
 export const KEPT_DIR = "moves-kept";
@@ -30,10 +30,11 @@ export const isGits = (path) => /\/\.git(?:\/|$)/i.test(path);
  * @typedef {{ kind: number, size: number, mtime: number, mode: number, target: string | null, sha: Uint8Array | null }} Look  how one stands
  * @typedef {Look & { path: string, brought: number }} Kept
  *   `brought`: how it stands is known from the other machine, since the project went; of kind GONE, it is gone there
- * @typedef {{ roots: Record<string, string>, other: { id: string, name: string }, at: number, marks: boolean, take?: string[], works?: string[], heads?: Record<string, string> }} KeptFacts
+ * @typedef {{ roots: Record<string, string>, other: { id: string, name: string }, at: number, marks: boolean, take?: string[], works?: string[], heads?: Record<string, string>, git?: any }} KeptFacts
  *   `roots`: each folder that went, by its key, where it stands on this machine; `other`: the machine at the other end;
  *   `marks`: a file's run and write marks say the same on both; `take` and `works`: what the reading of the folders was
- *   told as they went; `heads`: the commit each repository's folder was on
+ *   told as they went; `heads`: the commit each repository's folder was on; `git`: how the repositories stood, on the
+ *   machine they went from (adapters/git/repo-back.js `gitOf`)
  */
 
 /** Whether what stands on the disk has the size and time of a file of the list. @param {{ size: number, mtime: number }} b @param {{ size: number, mtime: number }} st */
@@ -43,20 +44,29 @@ export const marksAsWere = (was, now) => modeOf(was) === now;
 
 /**
  * A journal's rows kept as such a list: whole under its name, or not there. @param {DatabaseSync} db  the journal, either
- * side's @param {{ to: string, facts: KeptFacts }} o
+ * side's @param {{ to: string, facts: KeptFacts, over?: string }} o  `over`: the list the journal says the changes since
+ *   of: what is kept is that one with them in it, the same on both sides
  */
-export function keepList(db, { to, facts }) {
+export function keepList(db, { to, facts, over = "" }) {
   const fresh = `${to}.new`;
   mkdirSync(dirname(to), { recursive: true });
   if (existsSync(fresh)) removeFileSync(fresh);
   db.prepare("ATTACH ? AS list").run(fresh);
+  if (over) db.prepare("ATTACH ? AS before").run(over);
   try {
     db.exec(`CREATE TABLE list.entries(path TEXT PRIMARY KEY, kind INTEGER, size INTEGER, mtime REAL, mode INTEGER, target TEXT, sha BLOB, brought INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
       CREATE TABLE list.facts(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;`);
     db.exec("BEGIN");
     db.function("gits", { deterministic: true }, (/** @type {any} */ p) => (isGits(String(p)) ? 1 : 0));
-    db.prepare(`INSERT INTO list.entries SELECT path, kind, size, mtime, mode, target, sha, 0 FROM main.entries
-      WHERE kind IN (0, 1, 2) AND substr(path, 1, instr(path, '/') - 1) IN (SELECT value FROM json_each(?)) AND NOT gits(path)`).run(JSON.stringify(Object.keys(facts.roots)));
+    const keys = JSON.stringify(Object.keys(facts.roots));
+    const rows = (/** @type {string} */ from) => db.prepare(`INSERT OR REPLACE INTO list.entries SELECT path, kind, size, mtime, mode, target, sha, 0 FROM ${from}
+      WHERE substr(path, 1, instr(path, '/') - 1) IN (SELECT value FROM json_each(?)) AND NOT gits(path)`).run(keys);
+    if (over) {
+      rows("before.entries");
+      if (db.prepare("SELECT 1 FROM main.sqlite_master WHERE name='known'").get()) rows("main.known");
+    }
+    rows("main.entries");
+    db.exec(`DELETE FROM list.entries WHERE kind=${GONE}`);
     db.prepare("INSERT INTO list.facts VALUES('facts', ?)").run(JSON.stringify(facts));
     db.exec("COMMIT");
   } catch (e) {
@@ -64,6 +74,7 @@ export function keepList(db, { to, facts }) {
     throw e;
   } finally {
     db.exec("DETACH list");
+    if (over) db.exec("DETACH before");
   }
   replaceFileSync(fresh, to);
 }

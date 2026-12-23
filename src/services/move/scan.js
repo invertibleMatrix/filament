@@ -112,13 +112,14 @@ async function marked(folder) {
  * Read the roots. Every entry, stay and trouble is handed on as it is found; the folders that stay are measured after,
  * so the rest is known first.
  * @param {{ roots: readonly Root[], take?: readonly string[], leave?: readonly Left[], works?: readonly string[], git?: Git | null,
- *   measure?: boolean, gits?: boolean, signal: AbortSignal, onEntry: (e: Entry) => void, onStay: (s: Stay) => void, onTrouble: (path: string, why: string) => void,
+ *   measure?: boolean, gits?: boolean, onRepository?: (path: string) => void, signal: AbortSignal, onEntry: (e: Entry) => void, onStay: (s: Stay) => void, onTrouble: (path: string, why: string) => void,
  *   onMeasure: (path: string, files: number, bytes: number) => void, onRead?: () => void }} o
  *   `take`: what stays by a rule and goes all the same; `leave`: what is left behind besides; `works`: the folders the
  *   chats work in, which no rule leaves behind; `git`: the git that says what is tracked; `onRead`: every entry is
- *   read; `measure`: what stays is measured then; `gits` false: what git keeps of its own is passed over
+ *   read; `measure`: what stays is measured then; `gits` false: what git keeps of its own is passed over,
+ *   and `onRepository` told the folder it is in
  */
-export async function scanRoots({ roots, take = [], leave = [], works = [], git = null, measure = false, gits = true, signal, onEntry, onStay, onTrouble, onMeasure, onRead = () => {} }) {
+export async function scanRoots({ roots, take = [], leave = [], works = [], git = null, measure = false, gits = true, onRepository = () => {}, signal, onEntry, onStay, onTrouble, onMeasure, onRead = () => {} }) {
   const taken = new Set(take);
   const left = new Map(leave.map((l) => (typeof l === "string" ? [l, { kind: "left", why: "you left it here" }] : [l.path, { kind: l.kind, why: l.why }])));
   /** @typedef {{ root: Root, rel: string, whole: boolean, repo: ReturnType<typeof repositoryAt>, list?: import("node:fs").Dirent[] }} Todo */
@@ -190,7 +191,7 @@ export async function scanRoots({ roots, take = [], leave = [], works = [], git 
   };
   /** One of a folder's entries: its row, or why it stays. @param {Todo} t  its folder @param {import("node:fs").Dirent} e @param {string} rel @param {ReturnType<typeof staysIn>} byRule */
   const entry = async (t, e, rel, byRule) => {
-    if (!gits && e.name === ".git") return;
+    if (!gits && e.name === ".git") return onRepository(t.rel ? pathOf(t.root, t.rel) : t.root.key);
     const path = pathOf(t.root, rel);
     try {
       const leaves = taken.has(path) ? undefined : left.get(path);

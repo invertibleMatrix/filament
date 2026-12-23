@@ -4,6 +4,9 @@
 // not touch since takes the other's; one both changed waits for the person; one that is the same already is left. The
 // file that stood here is kept in a folder of the transfer's own first, so all of it can be taken back; each step is in
 // the journal before it is made, so one cut short is gone on with.
+//
+// A chat that comes back brings its project with it (`wins`): nobody is asked then. Where both changed a file the chat's
+// is taken, and the one that stood here is kept; a file another program holds is waited for, never left out.
 import * as fs from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -26,6 +29,8 @@ const PAGE = 500;
 const HELD = new Set(["EBUSY", "EPERM", "EACCES", "ETXTBSY"]);
 /** What ends the work whatever file it was on. */
 const STOPS = new Set(["ENOSPC", "EDQUOT", "EROFS", "EIO"]);
+/** Where a file that is nobody's any more waits to go with what came: beside it, for one a program runs can be renamed alone. */
+const OLD = ".filament-old";
 
 /** Where one stands: not begun, begun, put, left as it is here; being taken back, taken back, left as it was put. */
 const OPEN = 0;
@@ -37,9 +42,10 @@ const BACK = 5;
 const BACK_LEFT = 6;
 
 /**
- * @typedef {{ roots: Record<string, string>, kept: string, was: string, marks: boolean }} Into
+ * @typedef {{ roots: Record<string, string>, kept: string, was: string, marks: boolean, wins?: boolean }} Into
  *   `roots`: each root's folder here; `kept`: the list of what the project was as it went; `was`: the folder what stood
- *   here is kept in; `marks`: a file's run and write marks say the same on both machines
+ *   here is kept in; `marks`: a file's run and write marks say the same on both machines; `wins`: the other machine's is
+ *   taken where both changed one, and only what is this machine's own is kept in `was`
  * @typedef {{ kind: number, size: number, mtime: number, ctime: number, mode: number, target: string | null, sha?: Uint8Array | null }} Here  how one stands here
  * @typedef {"take" | "keep" | "merge" | "wait"} Choice  the other machine's, this one's, both made one, not said yet
  * @typedef {{ path: string, why: string, act: string, open: boolean, meta: boolean, merged: boolean, there: { size: number, mtime: number } | null, here: { size: number, mtime: number } | null }} Listed
@@ -53,7 +59,7 @@ const BACK_LEFT = 6;
  */
 export function createPutting({ db, hands, staged, sliceMs, into }) {
   db.exec(`CREATE TABLE IF NOT EXISTS plan(path TEXT PRIMARY KEY, kind INTEGER, why TEXT, act TEXT, open INTEGER NOT NULL DEFAULT 0, pair TEXT, twin TEXT, now TEXT, base TEXT, merged TEXT, phase INTEGER,
-      state INTEGER NOT NULL DEFAULT 0, round INTEGER NOT NULL DEFAULT 0, put TEXT, left TEXT) WITHOUT ROWID;
+      state INTEGER NOT NULL DEFAULT 0, round INTEGER NOT NULL DEFAULT 0, put TEXT, left TEXT, aside TEXT) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS folds(f TEXT, path TEXT, gone INTEGER, PRIMARY KEY(f, path)) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS steps ON plan(state, phase, path);`);
   const kept = openKept(into.kept, { write: true });
@@ -164,7 +170,7 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
         else if (equal(here, t) && !(twin && nameHere(place(path)) !== basename(path))) say("same", "note");
         else if (equal(here, base) || (twin && equal(here, t))) say(why, "take");
         else if (!base && here && folds && nameHere(place(path)) !== basename(path)) say("both", "take", "NAME");
-        else say("both", "wait");
+        else say("both", into.wins ? "take" : "wait");
       }
     });
   };
@@ -179,13 +185,14 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
     const row = /** @type {any} */ (came.get(p.path));
     const gone = row.kind === GONE;
     const stands = passable === "folder" ? look(at) : null;
+    const seen = still(stands, now);
     if (row.kind === FOLDER) {
       if (stands?.kind === FOLDER) {
         if (p.twin) fs.renameSync(place(p.twin), at);
         return "";
       }
-      if (stands && !still(stands, now)) return "MOVED";
-      if (stands) setAside(at, p.path);
+      if (stands && !seen && !into.wins) return "MOVED";
+      if (stands) setAside(p, at, seen);
       fs.mkdirSync(at, { recursive: true });
       return "";
     }
@@ -197,13 +204,14 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
     const from = p.act === "merge" ? longPath(p.merged) : under(staged(), p.path);
     const comes = gone ? null : look(from);
     // Put already, before the journal could say so; else what came is not there any more.
-    if (!gone && !comes) return p.state === BEGUN && stands && !still(stands, now) ? "" : "MOVED";
-    if (!gone && !stands && now && now.kind !== FOLDER && !look(wasAt(p.path))) return "MOVED";
-    if (stands) {
-      if (!still(stands, now)) return "MOVED";
-      if (stands.kind !== FOLDER) setAside(at, p.path);
-      else if (!emptied(at)) return "FOLDER";
+    if (!gone && !comes) {
+      if (p.state === BEGUN && stands && !seen) return "";
+      if (into.wins) throw copyFailure("what came of the project is not here any more", "GONE");
+      return "MOVED";
     }
+    if (!into.wins && (stands ? !seen : !gone && now && now.kind !== FOLDER && !look(wasAt(p.path)))) return "MOVED";
+    const aside = stands && stands.kind !== FOLDER ? setAside(p, at, seen) : "";
+    if (stands?.kind === FOLDER && !emptied(at)) return "FOLDER";
     if (gone) return "";
     try {
       fs.mkdirSync(dirname(at), { recursive: true });
@@ -211,15 +219,24 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
       if (!into.marks && process.platform !== "win32" && now?.kind === FILE && comes?.kind === FILE) fs.chmodSync(from, now.mode);
       moved(from, at);
     } catch (e) {
-      if (stands && stands.kind !== FOLDER) moved(wasAt(p.path), at);
+      if (aside) moved(aside, at);
       throw e;
     }
     return "";
   };
-  /** What stands here kept, out of the way. @param {string} at @param {string} path */
-  const setAside = (at, path) => {
-    fs.mkdirSync(dirname(wasAt(path)), { recursive: true });
-    moved(at, wasAt(path));
+  /** What stands here put out of the way, and kept. @param {any} p @param {string} at @param {boolean} seen  it is what was weighed @returns {string}  where */
+  const setAside = (p, at, seen) => {
+    let to = wasAt(p.path);
+    if (into.wins && seen && p.why !== "both") to = longPath(join(staged()[splits(p.path).key], OLD, splits(p.path).rel));
+    else if (into.wins) {
+      let as = p.path;
+      for (let n = 2; look(wasAt(as)); n++) as = `${p.path} (${n})`;
+      to = wasAt(as);
+      db.prepare("UPDATE plan SET aside=? WHERE path=?").run(as, p.path);
+    }
+    fs.mkdirSync(dirname(to), { recursive: true });
+    moved(at, to);
+    return to;
   };
 
   /** One taken back. @param {any} p @returns {string}  why it is left as it was put */
@@ -275,9 +292,10 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
             try {
               why = work(p);
             } catch (/** @type {any} */ e) {
+              if (e?.code === "GONE") throw e;
               if (STOPS.has(e?.code)) throw copyFailure("the drive is full, or takes nothing: what is not put yet waits", e.code === "ENOSPC" || e.code === "EDQUOT" ? "FULL" : "WRITE");
               why = HELD.has(e?.code) ? "HELD" : String(e?.code || e?.message || e);
-              again = why === "HELD" && round + 1 < ROUNDS;
+              again = why === "HELD" && (into.wins === true || round + 1 < ROUNDS);
             }
             ended.push({ p, why, put: !why && done === DONE ? written(look(place(p.path))) : p.put, again });
           }
@@ -289,6 +307,14 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
       if (db.prepare(`SELECT 1 FROM plan WHERE state=${from} AND round=? LIMIT 1`).get(round + 1)) await sleep(ROUND_MS);
     }
     return false;
+  };
+
+  /** Those a program holds still named, to be tried again when the person closed it. */
+  const waited = () => {
+    const rows = /** @type {any[]} */ (db.prepare(`SELECT path FROM plan WHERE state=${OPEN} AND round>=${ROUNDS} ORDER BY path`).all());
+    if (!rows.length) return;
+    db.exec(`UPDATE plan SET round=0 WHERE state=${OPEN}`);
+    throw heldBy(rows.map((r) => String(r.path)));
   };
 
   /** A file, and Unity's own beside it, taken as made one of both, where each that both changed was. @param {string} path */
@@ -343,6 +369,8 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
         states: counts(`SELECT CASE state WHEN ${OPEN} THEN act WHEN ${BEGUN} THEN 'begun' WHEN ${DONE} THEN 'put' WHEN ${LEFT} THEN 'left' WHEN ${BACK_BEGUN} THEN 'begun' WHEN ${BACK} THEN 'back' ELSE 'stays' END k, count(*) n FROM plan WHERE ${files} AND act<>'keep' GROUP BY k`),
         bytes: one(`SELECT coalesce(sum(e.size), 0) n FROM plan p JOIN entries e ON e.path=p.path WHERE p.act='take' AND p.state=0`),
         left: /** @type {any[]} */ (db.prepare(`SELECT path, left why FROM plan WHERE left IS NOT NULL ORDER BY path LIMIT ${PAGE}`).all()).map((r) => ({ path: r.path, why: r.why })),
+        /** This machine's own that the other's took the place of, where the chat's is taken: by where they are kept. */
+        aside: one("SELECT count(*) n FROM plan WHERE aside IS NOT NULL"),
       };
     },
     /**
@@ -389,6 +417,33 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
       return {};
     },
     /**
+     * Whether what stands here can make way for all the plan takes, a slice at a time: there is room to keep what is
+     * kept, and no program holds one of the files. Nothing is changed. @param {{ after?: string }} [o]
+     */
+    able({ after = "" } = {}) {
+      if (!after) roomFor(db, into);
+      const until = Date.now() + sliceMs;
+      /** @type {string[]} */
+      const held = [];
+      const q = db.prepare(`SELECT path FROM plan WHERE path>? AND state=${OPEN} AND act='take' AND now IS NOT NULL ORDER BY path LIMIT ${PUT}`);
+      for (let rows; (rows = /** @type {any[]} */ (q.all(after))).length; ) {
+        for (const { path } of rows) {
+          const at = place(path);
+          const stands = look(at);
+          if (!stands || stands.kind === FOLDER) continue;
+          try {
+            fs.renameSync(at, at); // changes nothing, and is refused as the real one would be
+          } catch (/** @type {any} */ e) {
+            if (HELD.has(e?.code)) held.push(path);
+          }
+        }
+        after = rows[rows.length - 1].path;
+        if (Date.now() > until && !held.length) return { after };
+      }
+      if (held.length) throw heldBy(held);
+      return { after: null };
+    },
+    /**
      * What the plan takes, put in place a slice at a time: what is gone there first, then the folders left empty by it,
      * then the rest from the top down. What waits for the person's word stays as it is here. @returns {Promise<{ more: boolean }>}
      */
@@ -408,6 +463,7 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
             })),
           });
           if (more) return { more };
+          if (into.wins) waited();
         }
       } finally {
         db.exec("PRAGMA synchronous=NORMAL");
@@ -439,6 +495,9 @@ export function createPutting({ db, hands, staged, sliceMs, into }) {
 }
 
 /** @typedef {ReturnType<typeof createPutting>} Putting */
+
+/** @param {string[]} paths */
+const heldBy = (paths) => copyFailure(`a program holds ${paths.length === 1 ? paths[0] : `${paths.length} files, ${paths[0]} the first`}: close it, and it goes on`, "HELD", paths.map((path) => ({ path, why: "a program holds it" })));
 
 /** A folder taken away where nothing is in it: whether it was. @param {string} at */
 function emptied(at) {
@@ -498,7 +557,7 @@ function roomFor(db, into) {
   let needs = 0;
   for (const [key, folder] of Object.entries(into.roots)) {
     if (fs.statSync(longPath(folder)).dev === drive) continue;
-    needs += Number(/** @type {any} */ (db.prepare(`SELECT coalesce(sum(json_extract(now, '$.size')), 0) n FROM plan WHERE state=${OPEN} AND act IN ('take', 'merge') AND path>? AND path<?`).get(`${key}/`, `${key}0`)).n);
+    needs += Number(/** @type {any} */ (db.prepare(`SELECT coalesce(sum(json_extract(now, '$.size')), 0) n FROM plan WHERE state=${OPEN} AND act IN ('take', 'merge') AND ${into.wins ? "why='both'" : "1"} AND path>? AND path<?`).get(`${key}/`, `${key}0`)).n);
   }
   const free = needs ? fs.statfsSync(into.was) : null;
   if (free && free.bavail * free.bsize < needs * 1.05) throw copyFailure("there is no room to keep the files that stand here now: make room on the drive Filament keeps its data on", "FULL");

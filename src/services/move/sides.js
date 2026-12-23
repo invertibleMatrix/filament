@@ -53,6 +53,7 @@ export function sourceCalls(s, what) {
         return { done: l.done, read: l.read, ...s.reading() };
       },
       summary: async (o) => s.summary(o),
+      repositories: async () => s.repositories(),
       amiss: async (o) => s.amiss(o),
       rows: async (o) => s.rows(o),
       unit: async (o) => s.unit(o),
@@ -91,6 +92,7 @@ export const landingCalls = (l, into = null) => ({
 /** What came, put in the project that stands here: this machine's own calls, no other's. @param {import("./put-in-place.js").Putting} p @returns {Record<string, Call>} */
 const puttingCalls = (p) => ({
   weigh: async (o) => p.weigh(o),
+  able: async (o) => p.able(o),
   plan: async () => p.summary(),
   page: async (o) => p.page(o),
   texts: async (o) => p.texts(o),

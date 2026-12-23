@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { ROWS_PAGE, UNIT_BYTES } from "../src/core/move-wire.js";
 import { removeFileSync, removeTreeSync } from "../src/files/remove-tree.js";
 import { openKept } from "../src/services/move/kept-list.js";
@@ -36,6 +37,7 @@ function put(root, files) {
     writeFileSync(join(root, p), b);
   }
 }
+const hashed = (/** @type {string} */ text) => createHash("sha256").update(text).digest("hex");
 const textOf = (/** @type {string} */ root, /** @type {string} */ p) => readFileSync(join(root, p), "utf8");
 
 /**
@@ -74,8 +76,11 @@ async function gone(t, files) {
     there,
     lists,
     close,
-    /** What changed there fetched beside the project here and weighed: its plan, and the calls to go on with. @param {{ again?: boolean }} [o]  `again`: the one before, opened anew */
-    async bring({ again = false } = {}) {
+    /**
+     * What changed there fetched beside the project here and weighed: its plan, and the calls to go on with.
+     * @param {{ again?: boolean, wins?: boolean }} [o]  `again`: the one before, opened anew; `wins`: its chat comes back with it
+     */
+    async bring({ again = false, wins = false } = {}) {
       await close();
       if (!again) n++;
       const id = join(dir, `bring-${n}`);
@@ -83,7 +88,7 @@ async function gone(t, files) {
       const landing = createLanding({ file: join(id, "journal.sqlite") });
       open = [landing];
       landing.open({ project: { at: join(id, "came"), final: here, lend: [here] } }, !again);
-      const calls = landingCalls(landing, { roots: { project: here }, kept: lists.here, was: join(id, "was"), marks: false }).calls;
+      const calls = landingCalls(landing, { roots: { project: here }, kept: lists.here, was: join(id, "was"), marks: false, wins }).calls;
       const ask = async (/** @type {string} */ op, /** @type {any} */ o = {}) => calls[op](o, null);
       const all = async (/** @type {string} */ op) => {
         while ((await ask(op)).more);
@@ -93,10 +98,12 @@ async function gone(t, files) {
       let sent = null;
       /** @type {any} */
       let look = null;
+      /** @type {any} */
+      let s = null;
       if (!again) {
         const source = createSource({ file: join(id, "source.sqlite") });
         open.push(source);
-        const s = sourceCalls(source, { roots: [{ key: "project", path: there }], since: { file: lists.there, marks: false } }).calls;
+        s = sourceCalls(source, { roots: [{ key: "project", path: there }], since: { file: lists.there, marks: false, every: wins } }).calls;
         const kept = openKept(lists.here);
         for (let after = "", start = true, rows; start || rows?.length; start = false) {
           rows = kept.brought(after, ROWS_PAGE);
@@ -110,7 +117,16 @@ async function gone(t, files) {
         for (let after = ""; after != null; ) after = (await ask("weigh", { after })).after;
       }
       const page = async (/** @type {string} */ of) => (await ask("page", { of })).files.map((/** @type {any} */ f) => f.path.slice("project/".length));
-      return { sent, look, ask, page, plan: await ask("plan"), settle: () => all("settle"), undo: () => all("undo"), was: join(id, "was") };
+      /** The chat is here again: both machines' lists are of how the project stands now. */
+      const listed = async () => {
+        const facts = { other: { id: "d1", name: "Studio" }, at: 2, marks: false };
+        for (const [side, calls_, root] of /** @type {const} */ ([["here", calls, here], ["there", s, there]])) {
+          const to = join(dir, "kept", `${side}-${n}.sqlite`);
+          await calls_.keep({ to, over: lists[side], facts: { ...facts, roots: { project: root } } }, null);
+          lists[side] = to;
+        }
+      };
+      return { sent, look, ask, page, plan: await ask("plan"), settle: () => all("settle"), undo: () => all("undo"), listed, repositories: () => s.repositories(), was: join(id, "was") };
     },
   };
 }
@@ -283,6 +299,67 @@ test("a file another program holds is left and named, the rest is put", { skip: 
   }
   assert.equal(textOf(w.here, "src/main.c"), project()["src/main.c"]);
   assert.deepEqual((await w.bring()).plan.plain, { changed: 1 });
+});
+
+/** Every row of a list, its hash in words. @param {string} file */
+const rowsOf = (file) => {
+  const db = new DatabaseSync(file, { readOnly: true });
+  const rows = db.prepare("SELECT path, kind, size, mtime, hex(sha) sha, brought FROM entries ORDER BY path").all();
+  db.close();
+  return rows;
+};
+
+test("its chat comes back with it: nobody is asked, the chat's is taken where both changed one, and this machine's is kept", async (t) => {
+  const w = await gone(t, project());
+  put(w.there, { "src/main.c": "theirs", "src/other.c": "theirs too", "new.txt": "new there", "lib/.git/HEAD": "ref: refs/heads/main\n", "lib/l.txt": "l" });
+  removeFileSync(join(w.there, "README.md"));
+  put(w.here, { "src/main.c": "mine", "mine.txt": "only here", "new.txt": "new here", "src/deep/er/x.txt": "x, changed here" });
+  const b = await w.bring({ wins: true });
+  assert.deepEqual(await b.repositories(), { trees: ["project/lib"] });
+  assert.deepEqual(b.plan.open, {}, "nothing waits for a word");
+  assert.deepEqual(await b.ask("able"), { after: null });
+  // Written once more after it was weighed: kept like any other.
+  put(w.here, { "src/other.c": "mine, a moment ago" });
+  const out = await b.settle();
+  assert.deepEqual([out.left, out.aside], [[], 3]);
+  assert.deepEqual(["src/main.c", "src/other.c", "new.txt", "mine.txt", "src/deep/er/x.txt"].map((p) => textOf(w.here, p)), ["theirs", "theirs too", "new there", "only here", "x, changed here"]);
+  assert.equal(existsSync(join(w.here, "README.md")), false);
+  assert.deepEqual(treeOf(b.was), { project: "folder", "project/src": "folder", "project/src/main.c": hashed("mine"), "project/src/other.c": hashed("mine, a moment ago"), "project/new.txt": hashed("new here") });
+
+  await b.listed();
+  const [here, there] = [rowsOf(w.lists.here), rowsOf(w.lists.there)];
+  assert.deepEqual(here, there, "both know the project alike from now on");
+  assert.ok(!here.some((r) => String(r.path).includes(".git/") || r.path === "project/README.md") && here.some((r) => r.path === "project/new.txt"));
+  // Told by them, what changes next comes alone.
+  put(w.there, { "src/main.c": "theirs, later" });
+  const next = await w.bring();
+  assert.deepEqual([next.plan.plain, next.plan.open], [{ changed: 1 }, {}]);
+});
+
+test("its chat comes back, and a program holds a file: it is said before anything is touched, and waited for", { skip: process.platform !== "win32" ? "nothing holds a file here" : false }, async (t) => {
+  const w = await gone(t, project());
+  put(w.there, { "src/main.c": "theirs", "src/other.c": "theirs too" });
+  const b = await w.bring({ wins: true });
+  const release = await holdFiles([join(w.here, "src/main.c")]);
+  const held = { code: "HELD", message: "a program holds project/src/main.c: close it, and it goes on" };
+  try {
+    await assert.rejects(b.ask("able"), held);
+    await assert.rejects(b.settle(), held);
+    assert.equal(textOf(w.here, "src/other.c"), "theirs too");
+  } finally {
+    await release();
+  }
+  const out = await (await w.bring({ again: true, wins: true })).settle();
+  assert.deepEqual([out.left, out.aside, textOf(w.here, "src/main.c")], [[], 0, "theirs"]);
+});
+
+test("its chat comes back, and what came of a file is gone: that is said, for it to be sent again", async (t) => {
+  const w = await gone(t, project());
+  put(w.there, { "src/main.c": "theirs" });
+  const b = await w.bring({ wins: true });
+  removeFileSync(join(b.was, "../came/src/main.c"));
+  await assert.rejects(b.settle(), { code: "GONE" });
+  assert.equal(textOf(w.here, "src/main.c"), project()["src/main.c"]);
 });
 
 test("a project emptied or taken away there is said, not brought as everything gone", async (t) => {

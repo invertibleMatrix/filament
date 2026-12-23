@@ -32,6 +32,7 @@ export function createSource({ file, readers = READERS }) {
     CREATE TABLE IF NOT EXISTS troubles(path TEXT PRIMARY KEY, why TEXT, seen INTEGER) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS blocks(path TEXT, i INTEGER, sha BLOB, PRIMARY KEY(path, i)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS facts(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS repositories(path TEXT PRIMARY KEY, seen INTEGER) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS known(path TEXT PRIMARY KEY, kind INTEGER, size INTEGER, mtime REAL, mode INTEGER, target TEXT, sha BLOB) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS stood(path TEXT PRIMARY KEY, seen INTEGER) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS doubt(path TEXT PRIMARY KEY, size INTEGER, mtime REAL, ctime REAL, same INTEGER, seen INTEGER) WITHOUT ROWID;`);
@@ -92,8 +93,9 @@ export function createSource({ file, readers = READERS }) {
   /** Files without a hash of this reading, one the pack or the block read gives. */
   const setSha = db.prepare("UPDATE entries SET sha=? WHERE path=? AND kind=0 AND size=? AND mtime=?");
 
-  /** The list of what the project was as it came, open beside this one. */
+  /** The list of what the project was as it came, open beside this one; and whether all that changed must go. */
   let beside = "";
+  let every = false;
   /**
    * What the folders were as this project came to this machine (kept-list.js), with what the other machine knows since
    * (`known`) over it: a reading by it lists what changed alone. @param {Since} since
@@ -191,11 +193,13 @@ export function createSource({ file, readers = READERS }) {
       const stay = db.prepare("INSERT INTO stays VALUES(?,?,?,?,NULL,NULL,?) ON CONFLICT(path) DO UPDATE SET kind=excluded.kind, why=excluded.why, folder=excluded.folder, seen=excluded.seen");
       const measure = db.prepare("UPDATE stays SET files=?, bytes=? WHERE path=?");
       const trouble = db.prepare("INSERT OR REPLACE INTO troubles VALUES(?,?,?)");
+      const repository = db.prepare("INSERT OR REPLACE INTO repositories VALUES(?,?)");
       const changed = o.since ? against(o.since) : null;
+      every = o.since?.every === true;
       const rows = gathered();
       const gone = () => {
         rows.end();
-        for (const t of ["entries", "stays", "troubles"]) db.prepare(`DELETE FROM ${t} WHERE seen<?`).run(now);
+        for (const t of ["entries", "stays", "troubles", "repositories"]) db.prepare(`DELETE FROM ${t} WHERE seen<?`).run(now);
         db.exec("DELETE FROM blocks WHERE path NOT IN (SELECT path FROM entries WHERE kind=0 AND sha IS NULL)");
         fact.set("scanned", now);
         o.onRead?.();
@@ -215,6 +219,7 @@ export function createSource({ file, readers = READERS }) {
           },
           onStay: (s) => rows.add(() => stay.run(s.path, s.kind, s.why, s.folder ? 1 : 0, now)),
           onTrouble: (path, why) => rows.add(() => trouble.run(path, why, now)),
+          onRepository: (path) => rows.add(() => repository.run(path, now)),
           onMeasure: (path, files, bytes) => rows.add(() => measure.run(files, bytes, path)),
           onRead: changed ? () => {} : gone,
         });
@@ -255,13 +260,16 @@ export function createSource({ file, readers = READERS }) {
         namesMore,
       };
     },
+    /** The folders of the repositories whose own files were passed over, as a reading of what changed does. */
+    repositories: () => ({ trees: db.prepare("SELECT path FROM repositories ORDER BY path").all().map((/** @type {any} */ r) => String(r.path)) }),
     /**
      * What keeps the copy from being whole there: files that could not be read here, and what that machine cannot hold.
-     * Of what changed since, such a file stays there, named with the others that do, and the rest goes.
+     * Of what changed since, such a file stays there, named with the others that do, and the rest goes — but where every
+     * change must.
      * @param {{ platform: string, links: boolean }} o
      */
     amiss({ platform, links }) {
-      if (beside) {
+      if (beside && !every) {
         const keep = gathered();
         for (const { path, why } of namesAmiss(platform, links, Infinity).names) keep.add(() => (db.prepare("INSERT OR REPLACE INTO troubles VALUES(?,?,?)").run(path, why, pass), db.prepare("DELETE FROM entries WHERE path=?").run(path)));
         keep.end();
@@ -380,7 +388,8 @@ export function createSource({ file, readers = READERS }) {
 /**
  * @typedef {ReturnType<typeof createSource>} Source
  * What a reading lists the changes since: the list of what the project was as it came (kept-list.js), and whether a
- * file's run and write marks say anything between the two systems. @typedef {{ file: string, marks: boolean }} Since
+ * file's run and write marks say anything between the two systems; `every`: one that cannot go ends the copy.
+ * @typedef {{ file: string, marks: boolean, every?: boolean }} Since
  */
 
 /**
