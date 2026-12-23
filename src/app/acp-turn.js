@@ -85,7 +85,7 @@ import { sessionWindowFor } from "../core/model-families.js";
 import { REPORT_ASK, idleAtEndLine } from "../core/task-graph.js";
 import { routineActs } from "../core/routines.js";
 import { WATCHER, guideBlock, heardParts } from "../core/watchers.js";
-import { openingPictures, readJudge } from "./agent/attach.js";
+import { earlierPictures, openingPictures, readJudge } from "./agent/attach.js";
 import { createLaunchTurn } from "./agent-launch.js";
 import { BACKGROUND_COMMAND, COMMANDS_HELD_MS, attendCommands, commandsStillRun } from "./agent/commands.js";
 import { createLoopHooks, describeHook, hookContext, hookEvent, hookLabel, hookRefusal, hooksAsk, hooksFor, postToolNote, preToolRefusal, preToolRepatch, preToolRewrite, preToolUncarried, preToolUnpatched, recordHookRuns, startSaidOf, startedMeta, turnEndSaid, withheldWords } from "./agent/hooks.js";
@@ -6022,6 +6022,7 @@ export function createAcpTurn(deps) {
         judge: readJudge({ root: cwd, rules: rulesFrom(mem?.sit?.settings || null), fenced: fenced && mode !== "auto", reads, theirs: fenced || (mode === "auto" && visitorOf(memory?.archive, memChain) !== null) }),
         redact: redactorOf(mem?.sit?.settings?.privacy?.redact),
         pictures: () => [...openingPictures(body), ...heardPictures],
+        earlier: () => earlierPictures(body),
         folders: [...(cwd ? [cwd] : []), ...reads],
       };
     };

@@ -72,7 +72,7 @@ import { readsFreely, reattachBlock, restoredChanges } from "../sessions/reattac
 import { workMapOf } from "./work-map.js";
 import { createStillOpen } from "./still-open.js";
 import { forkLineOf, forkMessages, forkPays, forkTaskAt, forkWeight, opensForkTask } from "./subagents.js";
-import { openingPictures, readJudge } from "./attach.js";
+import { earlierPictures, openingPictures, readJudge } from "./attach.js";
 import { createLoopHooks, describeHook, hookContext, hookRefusal, hooksFor, recordHookRuns, startSaidOf, startedMeta } from "./hooks.js";
 import { newestUserText as newestText } from "../../adapters/agents/client-bridge.js";
 import { stripMemoryBlocks } from "../../services/memory/brain.js";
@@ -3080,7 +3080,8 @@ export function createAgentLoopTurn(deps) {
     // later resume.
     const knowsPictures = !resume || (!!parked && parked.knowsPictures);
     // A park says them as its start numbered them (`opened`); one of a park from before read them off its conversation.
-    const openedWith = !knowsPictures ? [] : resume ? parked?.opened ?? openingPictures({ messages: resume.paused.convo.slice(0, resume.paused.baseLen ?? resume.paused.convo.length) }) : openingPictures(body);
+    const begun = resume ? { messages: resume.paused.convo.slice(0, resume.paused.baseLen ?? resume.paused.convo.length) } : body;
+    const openedWith = !knowsPictures ? [] : resume ? parked?.opened ?? openingPictures(begun) : openingPictures(begun);
     /** @type {import("./attach.js").TurnPicture[]} */
     const heardPictures = [...(parked?.pictures || [])];
     const door =
@@ -3117,7 +3118,7 @@ export function createAgentLoopTurn(deps) {
             // What its agent attaches is read as its own read tool reads (`runHandFn`'s fence, its read rules), at the call.
             attach: () => {
               const reads = [...added.folders, ...worktreeReads, ...linksNow()];
-              return { judge: readJudge({ root, rules, fenced: readsFenced(), reads, theirs: keepsData() }), redact, pictures: () => (knowsPictures ? [...openedWith, ...heardPictures] : null), folders: [...(root ? [root] : []), ...reads] };
+              return { judge: readJudge({ root, rules, fenced: readsFenced(), reads, theirs: keepsData() }), redact, pictures: () => (knowsPictures ? [...openedWith, ...heardPictures] : null), earlier: () => earlierPictures(begun), folders: [...(root ? [root] : []), ...reads] };
             },
           })
         : null;
