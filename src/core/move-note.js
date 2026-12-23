@@ -1,19 +1,81 @@
 // @ts-check
 // What the agent hears of its chat's move to another place (HarnessV4_Git_Plan GW-D72): the first turn after a move
-// carries Filament's word, on its newest message alone — where it works now, what came
+// carries Filament's word, on its newest message alone — where it works now, which machine it runs on, what came
 // with it, what did not. The move is told once that turn ran to its end (GW-D86); a turn that failed or was cut off
 // leaves it for the next.
 
-/** The files a note names at most; the rest are counted. */
+/** The files, or folders, a note names at most; the rest are counted. */
 const NAMED_MAX = 20;
+/** @param {readonly string[]} names */
+const listed = (names) => names.slice(0, NAMED_MAX).join(", ") + (names.length > NAMED_MAX ? `, and ${names.length - NAMED_MAX} more` : "");
+
+/**
+ * A chat's move from one machine to another, kept on it there (`meta.machines`): the transfer's id, when, the chat's
+ * newest turn as it went, each machine by its name and system with the chat's folder on it, where each folder that was
+ * copied stood and stands, and the names of what was left behind. `told`: the turn its agent heard of it with.
+ * @typedef {{ id: string, at: number, turn: number, from: { name: string, system: string, cwd?: string }, to: { name: string, system: string, cwd?: string },
+ *   homes: import("./chat-rows.js").Home[], left: string[], told?: number }} WentTo
+ */
+
+/** @param {{ name?: string, system?: string } | undefined} m */
+const machineWords = (m) => `${m?.name || "another machine"}${m?.system ? ` (${m.system})` : ""}`;
+
+/**
+ * What the agent hears where the person continued its chat on another machine: which one it runs on now, where the paths
+ * of its earlier turns are here, and what the copies left behind. Several it has not heard of are said as one; none
+ * where they brought it back to where its last turn ran.
+ * @param {readonly WentTo[]} went @returns {string | null}
+ */
+function machineNote(went) {
+  if (!went.length) return null;
+  const last = /** @type {WentTo} */ (went.at(-1));
+  const from = went[0].from;
+  if (went.length > 1 && /** @type {const} */ (["name", "system", "cwd"]).every((k) => (from?.[k] ?? "") === (last.to?.[k] ?? ""))) return null;
+  const moved = [...new Set(went.flatMap((w) => w.homes ?? []).filter((h) => h.was !== h.now).map((h) => `${h.was} is ${h.now} here`))];
+  const left = [...new Set(went.flatMap((w) => (Array.isArray(w.left) ? w.left.map(String) : [])))];
+  return [
+    `[Filament: since your last turn the person continued this chat on another machine. It ran on ${machineWords(from)} and runs on ${machineWords(last.to)} now, where its files were copied.`,
+    ...(last.to?.cwd ? [`Work in ${last.to.cwd}.`] : []),
+    moved.length ? `Earlier turns name folders as they stood there: ${listed(moved)}. Read each path in them so.` : "Its folders stand at the same paths here.",
+    ...(left.length ? [`The copy left out what can be made again: ${listed(left)}. Install or build what your work needs before you run it.`] : []),
+    "Go by the system, shell and tools you are given now, not by what earlier turns say of them. No command, server or sub-agent that ran there runs here.]",
+  ].join(" ");
+}
 
 /**
  * The note for the chat's moves its agent has not heard of yet; null when it heard of every one. Several are said as
- * one: from the first one's folder to the last one's.
+ * one: from the first one's folder to the last one's. `to` is what it moved to, for the turn's record.
  * @param {any} meta  the chat's
- * @returns {{ ids: string[], text: string } | null}
+ * @returns {{ ids: string[], text: string, to: "machine" | "folder" } | null}
  */
 export function moveNote(meta) {
+  const went = (Array.isArray(meta?.machines) ? meta.machines : []).filter((/** @type {any} */ w) => w?.id && !w.told);
+  const machine = machineNote(went);
+  const place = placeNote(meta);
+  if (!machine) return place && { ...place, to: "folder" };
+  return { to: "machine", ids: [...went.map((/** @type {WentTo} */ w) => w.id), ...(place?.ids ?? [])], text: [machine, ...(place ? [place.text] : [])].join("\n") };
+}
+
+/**
+ * The machine the chat came from since its turn `n` ended, where it came here from one after that turn; else null: why a
+ * coding agent has no session of the chat here, and a try that failed there is not gone on with.
+ * @param {any} meta @param {number | null | undefined} n @returns {WentTo | null}
+ */
+export function machineSince(meta, n) {
+  const last = Array.isArray(meta?.machines) ? meta.machines.at(-1) : null;
+  return last && Number(last.turn) >= (Number(n) || 0) ? last : null;
+}
+
+/**
+ * A chat's moves between machines as its history stands up to turn `n` alone — a fork made there, a rewind of the turns
+ * after it —: one its agent heard of in a later turn is not heard of. As a part of its meta, none where it made none.
+ * @param {any} meta @param {number} n @returns {{ machines?: WentTo[] }}
+ */
+export const machinesAt = (meta, n) =>
+  Array.isArray(meta?.machines) ? { machines: meta.machines.map((/** @type {WentTo} */ w) => ({ ...w, turn: Math.min(w.turn, n), ...(Number(w.told) > n && { told: undefined }) })) } : {};
+
+/** Its moves to another project, worktree or folder. @param {any} meta @returns {{ ids: string[], text: string } | null} */
+function placeNote(meta) {
   const project = meta?.projectNotice;
   if (project?.id && project.cwd) return {
     ids: [project.id],
@@ -26,25 +88,27 @@ export function moveNote(meta) {
   const from = String(first.from?.cwd || "");
   const to = String(last.to?.cwd || "");
   const files = [...new Set(untold.flatMap((/** @type {any} */ m) => (Array.isArray(m.files) ? m.files : []).map((/** @type {any} */ f) => String(f.path))))];
-  const named = files.slice(0, NAMED_MAX).join(", ") + (files.length > NAMED_MAX ? `, and ${files.length - NAMED_MAX} more` : "");
   // The project's worktree template copied into the worktree the last move made (HarnessV4_Four_Plan FOC-67).
   const copy = Array.isArray(last.copy) ? last.copy.map(String) : [];
-  const copied = copy.slice(0, NAMED_MAX).join(", ") + (copy.length > NAMED_MAX ? `, and ${copy.length - NAMED_MAX} more` : "");
   const lines = [
     `[Filament: since your last turn the person moved this chat from ${from} to ${to}${last.to?.branch ? ` (branch ${last.to.branch})` : ""}.`,
     `Work in ${to} from now on: your commands start there, and the paths in earlier turns that name ${from} are the old folder.`,
-    files.length ? `Your uncommitted changes moved with it, at the same paths: ${named}.` : "No uncommitted change of yours was there to move.",
+    files.length ? `Your uncommitted changes moved with it, at the same paths: ${listed(files)}.` : "No uncommitted change of yours was there to move.",
     copy.length
-      ? `What git ignores (node_modules, .env, build output) stayed in ${from}, but for what Filament copies into the new worktree from the project's list: ${copied}. Install or copy what else your work needs before you run it.]`
+      ? `What git ignores (node_modules, .env, build output) stayed in ${from}, but for what Filament copies into the new worktree from the project's list: ${listed(copy)}. Install or copy what else your work needs before you run it.]`
       : `What git ignores (node_modules, .env, build output) stayed in ${from}: install or copy what your work needs before you run it.]`,
   ];
   return { ids: untold.map((/** @type {any} */ m) => String(m.id)), text: lines.join(" ") };
 }
 
 /**
- * The meta patch that marks the moves a turn told as told.
- * @param {any} meta @param {readonly string[]} ids
+ * The meta patch that marks the moves turn `n` told as told.
+ * @param {any} meta @param {readonly string[]} ids @param {number} n @returns {Record<string, any>}
  */
-export const toldPatch = (meta, ids) => meta?.projectNotice && ids.includes(meta.projectNotice.id) ? { projectNotice: undefined } : ({
-  moves: (Array.isArray(meta?.moves) ? meta.moves : []).map((/** @type {any} */ m) => (ids.includes(String(m?.id)) ? { ...m, told: true } : m)),
-});
+export const toldPatch = (meta, ids, n) => {
+  const told = (/** @type {any[]} */ moves, /** @type {number | true} */ by) => moves.map((m) => (ids.includes(String(m?.id)) ? { ...m, told: by } : m));
+  return {
+    ...(meta?.projectNotice && ids.includes(meta.projectNotice.id) ? { projectNotice: undefined } : { moves: told(Array.isArray(meta?.moves) ? meta.moves : [], true) }),
+    ...(Array.isArray(meta?.machines) && { machines: told(meta.machines, n) }),
+  };
+};

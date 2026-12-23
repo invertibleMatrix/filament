@@ -32,6 +32,7 @@ import { hasUnspaced, shortUnspaced, trigramsOf } from "./words.js";
 import { breather } from "../../core/breather.js";
 import { refusedAfterWork } from "../../core/turn-facts.js";
 import { activeCompactions, compactionHead } from "../../core/compaction-rows.js";
+import { machinesAt } from "../../core/move-note.js";
 
 export const SCHEMA_VERSION = 17;
 /**
@@ -560,6 +561,8 @@ export class Archive {
    * @type {Map<string, boolean>}
    */
   #native = new Map();
+  /** How often each chat came here from another machine since this opened (`timesArrived`). @type {Map<string, number>} */
+  #arrivals = new Map();
   /** Monotonic revision stamped on cached settings layers and chain facts so resolved documents invalidate cleanly. */
   #settingsRev = 0;
   /** Opened settings layer (`settings_json`) per chain id, bounded LRU; cleared on chain settings writes and rollback. @type {Map<string, { rev: number, layer: Record<string, any>, empty: boolean }>} */
@@ -609,7 +612,7 @@ export class Archive {
   #opened = { rounds: 0, at: 0, reachBack: Infinity };
   /** Told after each row the claims feed gets (HarnessV3-Memory M7-D32), inside the writer's transaction: the service relays it, deferred. @type {(() => void) | null} */
   onClaimChange = null;
-  /** Told of the other chats that came from another machine with this one and rest no more, as a turn begins in it (`beginTurn`). @type {((others: string[]) => void) | null} */
+  /** Told of the chats that came from another machine and are to be woken for what they are owed, as a turn begins in one of them (`beginTurn`). @type {((chains: string[]) => void) | null} */
   onArrivedGoOn = null;
   /**
    * The Space of your own that shows a project, or null — the Space whose connectors and plugins its chats get. The
@@ -2147,6 +2150,7 @@ export class Archive {
         openingUpgrade: srcMeta.openingUpgrade ?? (srcMeta.loopPrefix ? false : undefined),
         bySince: srcMeta.bySince,
         fork: { from: src.id, atTurn: at, at: t },
+        ...machinesAt(srcMeta, at),
         tree: tree ? { snapshotRef: tree.snapshotRef, commit: tree.commit, turn: tree.turn } : { snapshotRef: null },
       };
       for (const k of Object.keys(meta)) if (meta[k] === undefined) delete meta[k];
@@ -4023,21 +4027,32 @@ export class Archive {
     const a = this.metaOf(chainId, ["away"])?.away?.[other];
     return a ? { title: String(a.title || ""), on: String(a.on || "") } : null;
   }
+  /** The chats any of these wrote with or is linked to, themselves aside. @param {readonly string[]} ids @returns {string[]} */
+  tiedTo(ids) {
+    const list = listParam([...ids]);
+    const ends = [["letters", "from_chain", "to_chain"], ["links", "src", "dst"]].flatMap(([table, a, b]) => [[table, a, b], [table, b, a]]);
+    const tied = ends.flatMap(([table, mine, theirs]) => this.#q(`SELECT DISTINCT ${theirs} AS id FROM ${table} WHERE ${mine} ${IN_LIST}`).all(list).map((r) => String(r.id)));
+    return [...new Set(tied)].filter((id) => !ids.includes(id));
+  }
   /** The chats a transfer brought here. @param {string} transfer @returns {string[]} */
   cameWith(transfer) {
     return this.#q(`SELECT id FROM chains WHERE ${jsonAt("meta_json", "arrived.transfer")} = ?`).all(transfer).map((r) => String(r.id));
   }
   /**
    * A turn begins in a chat that came from another machine and rests since: it rests no more, nor do those that came
-   * with it (sessions/service.js `notByItself`). → those others; null where it did not rest.
-   * @param {string} chainId @returns {string[] | null}
+   * with it (sessions/service.js `notByItself`). → those owed a wake for what waits: the others, and it too where its
+   * turn is a command's, which carries none of it — but where the person had stopped it, or its newest turn died again
+   * and again, which a command sends on no more than it does in any chat; null where it did not rest.
+   * @param {string} chainId @param {boolean} command @returns {string[] | null}
    */
-  #arrivedGoOn(chainId) {
-    const came = this.metaOf(chainId, ["arrived"])?.arrived;
+  #arrivedGoOn(chainId, command) {
+    const { arrived: came, lastStop, diesAgain } = this.metaOf(chainId, ["arrived", "lastStop", "diesAgain"]) ?? {};
     if (!came?.rest) return null;
     const all = this.cameWith(came.transfer);
+    const [newest] = this.getTurns(chainId, { last: 1 });
+    const halted = !!newest && (Number(lastStop?.turn) >= newest.n || diesAgain === newest.id);
     for (const id of all) this.mergeMeta(id, { arrived: { ...this.metaOf(id, ["arrived"])?.arrived, rest: undefined } });
-    return all.filter((id) => id !== chainId);
+    return command && !halted ? all : all.filter((id) => id !== chainId);
   }
   // The chats a move is owed in (sessions/service.js `keepMove`), for the start to go on with.
   /** @returns {string[]} */
@@ -4073,10 +4088,15 @@ export class Archive {
    */
   chainArrived(chainId) {
     const id = String(chainId);
+    this.#arrivals.set(id, this.timesArrived(id) + 1);
     for (const kept of [this.#native, this.#chainFacts, this.#chainLayer, this.#shown]) kept.delete(id);
     this.#q("INSERT OR REPLACE INTO temp.turn_writes (turn_id) SELECT id FROM main.turns WHERE chain_id = ? ORDER BY n").run(id);
     this.refs.reread(id);
     this.#claimChanged(); // its memories came with it
+  }
+  /** How often a chat came here from another machine while this archive is open: what a reader holds of its machine from before is of another stay. @param {string} chainId */
+  timesArrived(chainId) {
+    return this.#arrivals.get(String(chainId)) ?? 0;
   }
   setParent(chainId, parentId) {
     this.#q("UPDATE chains SET parent_id = ? WHERE id = ?").run(parentId ?? null, chainId);
@@ -4224,7 +4244,7 @@ export class Archive {
     /** @type {string[] | null} */
     let others = null;
     const begun = this.#tx(() => {
-      others = this.#arrivedGoOn(chainId);
+      others = this.#arrivedGoOn(chainId, command);
       const t = this.now();
       const user = this.putMessage("user", userMessage);
       const text = textOfMessage(userMessage);

@@ -11,7 +11,7 @@
  */
 /** A chat's meta: the compaction its opening, its instructions, … were last made under, the turns it goes on from, the memories in its briefing. @type {Rows} */
 const META_ROWS = {
-  compaction: ["agentPrintSent.head", "briefingHead", "goalPinned.*.head", "instructionsLoad.head", "instructionsRead.head", "instructionsTold.head", "loopPrefix.head", "metaParallel.head", "ownMarkUpgrade.row", "prefixSent.head", "takenIn.head"],
+  compaction: ["briefingHead", "goalPinned.*.head", "instructionsLoad.head", "loopPrefix.head", "metaParallel.head", "ownMarkUpgrade.row", "takenIn.head"],
   turn: ["diesAgain", "moves.*.rounds.turnId", "takenIn.turn"],
   memory: ["briefingIds.*", "briefingListed.*", "errata.*.ref", "errata.*.nowRef"],
 };
@@ -27,20 +27,29 @@ const PROMPT_ROWS = { compaction: ["head", "scope.head"], turn: ["scope.turn", "
 
 /**
  * What of a chat's meta stays on its machine: what the person allowed it here, the transfer that brought it here, how far
- * it has read this archive's changes to memory, the copy of a folder made for it here, and what waits on this machine's
- * processes or on a move within it.
+ * it has read this archive's changes to memory, the copy of a folder made for it here, what waits on this machine's
+ * processes or on a move within it, and what its prompt was told of this machine: its system and shell, the instruction
+ * files it has, what its plugins said as the chat started, the tools and servers it was sent. The next turn reads that
+ * anew where it runs, though its folder stands at the same path there.
  */
-export const STAYS = Object.freeze(["alwaysRun", "arrived", "briefingChanges", "briefingCursor", "copy", "copyLeft", "shellsRunning", "pendingProjectMove", "projectMoveOff", "moveOwed"]);
+export const STAYS = Object.freeze(["agentPlugins", "agentPrintSent", "alwaysRun", "arrived", "briefingChanges", "briefingCursor", "copy", "copyLeft", "environment", "hooksSaid", "hooksStarted", "instructionsRead", "instructionsTold",
+  "moveOwed", "pendingProjectMove", "prefixSent", "projectMoveOff", "shellsRunning"]);
+/** A chat's meta without what stays, changed in place. Its kept prompt goes, what it was kept for blank: warm-prefix.js writes one anew for the machine it is on. @param {any} meta */
+export function stripped(meta) {
+  for (const k of STAYS) delete meta[k];
+  if (meta.loopPrefix) meta.loopPrefix.context = null;
+  return meta;
+}
 
 /** A worktree made for a chat, as its threads and a flow's boxes keep it. @param {string} at */
 const treeAt = (at) => ["main", "folder", "place"].map((k) => `${at}.${k}`);
 /**
- * The folders a chat works in, or worked in, as its meta names them. What its prompt was told of a folder is not among
- * them (`environment`, `instructionsRead`): the next turn reads that anew where it works.
+ * The folders a chat works in, or worked in, as its meta names them. Of a move between machines, where each stands now.
  */
 const META_FOLDERS = [
-  "cwd", "places.*", "tree.worktree", ...treeAt("threadTree"), ...treeAt("flowBox.place"), "copies.*.from", "copies.*.to", "paused.root",
+  "cwd", "places.*", "tree.worktree", ...treeAt("threadTree"), ...treeAt("threadStart.tree"), "threadStart.made.dirs.*", ...treeAt("flowBox.place"), "copies.*.from", "copies.*.to", "paused.root",
   "moves.*.from.place", "moves.*.from.cwd", "moves.*.to.place", "moves.*.to.cwd", "moves.*.made.folder", "moves.*.made.main", "moves.*.was.cwd", "moves.*.was.worktree", "moves.*.was.places.*",
+  "projectNotice.cwd", "machines.*.to.cwd", "machines.*.homes.*.now",
   "rewind.earlier~.places.*.place", "rewind.earlier~.spots.*.place", "rewind.earlier~.paused.root",
 ];
 /** Those of them it works in now. */

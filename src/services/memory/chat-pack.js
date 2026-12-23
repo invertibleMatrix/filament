@@ -15,7 +15,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { bulkFolders, bulkRows, flowFolders, metaFolders, metaRows, promptRows, STAYS, turnFolders, turnRows } from "../../core/chat-rows.js";
+import { bulkFolders, bulkRows, flowFolders, metaFolders, metaRows, promptRows, stripped, turnFolders, turnRows } from "../../core/chat-rows.js";
 import { textOfMessage, withoutAskLine } from "../../core/messages.js";
 import { NO_PROJECT_ID } from "../../core/project-id.js";
 import { THREAD_LINK } from "../../core/threads.js";
@@ -108,13 +108,14 @@ function hashesIn(v, on) {
   else if (v && typeof v === "object") for (const x of Object.values(v)) hashesIn(x, on);
 }
 
+/** @typedef {{ name: string, named: Set<string> }} Here  this machine's name, and the chats on it whose names are told there */
 /**
  * A chat's rows in a package's form and order, and the messages they name: its turns' and the others'.
  * @param {Db} db @param {string} id @param {Keys} keys
- * @param {{ among: Set<string>, once: Set<string>, machine?: string }} o  `among`: the package's chats; `once`: the letters
- *   and links between them said already; `machine`: this one's name, where the other chats it wrote with stay
+ * @param {{ among: Set<string>, once: Set<string>, machine?: Here }} o  `among`: the package's chats; `once`: the letters
+ *   and links between them said already; `machine`: this one, where the other chats it wrote with stay
  */
-function rowsOf(db, id, { key, secretKey }, { among, once, machine = "" }) {
+function rowsOf(db, id, { key, secretKey }, { among, once, machine = { name: "", named: new Set() } }) {
   const all = (/** @type {string} */ sql, /** @type {any[]} */ ...args) => /** @type {any[]} */ (db.prepare(sql).all(...args));
   const chain = /** @type {any} */ (db.prepare("SELECT * FROM chains WHERE id = ?").get(id));
   if (!chain) throw refusal("GONE", "this chat is not in the archive");
@@ -122,7 +123,8 @@ function rowsOf(db, id, { key, secretKey }, { among, once, machine = "" }) {
   const stays = meta.alwaysRun?.length ? ["alwaysRun"] : [];
   // When its turns began to be marked with who began each: where it came from, for one that came (archive.js `bySince`).
   const since = meta.bySince ?? read(db.prepare("SELECT value FROM schema_meta WHERE key = 'bySince'").get()?.value);
-  for (const k of [...STAYS, "bySince"]) delete meta[k];
+  stripped(meta);
+  delete meta.bySince;
   const bulk = all("SELECT key, value FROM chain_bulk WHERE chain_id = ? ORDER BY key", id).map((r) => ({ key: String(r.key), value: read(r.value) }));
   // What a worker was let run at its launch is the person's yes on this machine.
   for (const b of bulk)
@@ -169,10 +171,10 @@ function rowsOf(db, id, { key, secretKey }, { among, once, machine = "" }) {
   const letters = all("SELECT * FROM letters WHERE from_chain = ? OR to_chain = ? ORDER BY id", id, id);
   const links = all("SELECT * FROM links WHERE src = ? OR dst = ? ORDER BY src, dst, type", id, id);
   // The chats it is tied to that do not go are known there by their names, and by the machine they are on.
-  const nameOf = db.prepare("SELECT CASE WHEN json_valid(meta_json) AND json_extract(meta_json, '$.namedApart') THEN NULL ELSE COALESCE(NULLIF(title, ''), preview) END AS title FROM chains WHERE id = ?");
+  const nameOf = db.prepare("SELECT COALESCE(NULLIF(title, ''), preview) AS title FROM chains WHERE id = ?");
   for (const other of new Set([...letters.flatMap((r) => [r.from_chain, r.to_chain]), ...links.flatMap((r) => [r.src, r.dst])])) {
     const r = among.has(other) ? null : /** @type {any} */ (nameOf.get(other));
-    if (r) meta.away = { ...meta.away, [other]: { title: r.title ?? "", on: machine } };
+    if (r) meta.away = { ...meta.away, [other]: { title: machine.named.has(other) ? (r.title ?? "") : "", on: machine.name } };
   }
   rows.push(["chat", { ...only(chain, CHAIN), state: read(chain.state_json), settings: away.layer, meta: metaRows(meta, places), marks: named.size, since }]);
   hashesIn(meta, (h) => kept.add(h));
@@ -223,7 +225,7 @@ function rowsOf(db, id, { key, secretKey }, { among, once, machine = "" }) {
   };
 }
 
-/** The chats of a package, read one after another, and the projects they are in. @param {Db} db @param {string[]} ids @param {Keys} keys @param {string} [machine] */
+/** The chats of a package, read one after another, and the projects they are in. @param {Db} db @param {string[]} ids @param {Keys} keys @param {Here} [machine] */
 function chatsOf(db, ids, keys, machine) {
   const among = new Set(ids), once = new Set();
   const chats = ids.map((id) => rowsOf(db, id, keys, { among, once, machine }));
@@ -262,8 +264,8 @@ function filesOf(stores) {
  * held against its hash, so what the digest says was read. No part holds two chats' words or rows: one that goes on
  * changes its own alone.
  * @param {Db} db @param {string[]} ids  the chat, then its threads @param {Keys} keys
- * @param {{ stores?: Store[], put?: (sha: string, part: Buffer) => void, look?: () => void, machine?: string }} [o]
- *   `look` is called all along, here and below: it throws where the work is to stop; `machine`: this one's name
+ * @param {{ stores?: Store[], put?: (sha: string, part: Buffer) => void, look?: () => void, machine?: Here }} [o]
+ *   `look` is called all along, here and below: it throws where the work is to stop
  * @returns {Packed}
  */
 export function readChats(db, ids, keys, { stores = [], put = () => {}, look = () => {}, machine } = {}) {
@@ -421,7 +423,7 @@ function writeWhole(path, bytes) {
 /**
  * Chats packed into a folder, sealed with `seal`: a part there already is left as it is, and one they no longer name
  * goes. @param {Db} db @param {string[]} ids @param {Keys} keys
- * @param {{ out: string, seal: Buffer, stores?: Store[], look?: () => void, machine?: string }} o @returns {Packed}
+ * @param {{ out: string, seal: Buffer, stores?: Store[], look?: () => void, machine?: Here }} o @returns {Packed}
  */
 export function packChats(db, ids, keys, { out, seal, stores, look, machine }) {
   const dir = join(out, PARTS);
@@ -583,12 +585,15 @@ function writeRows(db, rows, { key, secretKey }, { projects, paths = (p) => p, m
     const numbers = { compaction, turn, memory };
     const memoryId = (/** @type {unknown} */ ref) => (/^i[1-9]\d*$/.test(String(ref)) ? ((n) => (n == null ? null : `i${n}`))(memory(Number(String(ref).slice(1)))) : ref);
     let turns = 0;
+    const newest = Math.max(0, ...rows.flatMap(([kind, r]) => (kind === "turn" ? [Number(r.n)] : [])));
+    // What its agent is told of it once (core/move-note.js), and after which of its turns it went.
+    const went = added.machine && { machines: [...(meta.machines ?? []), { ...added.machine, turn: newest, from: { ...added.machine.from, cwd: meta.cwd ?? "" }, to: { ...added.machine.to, cwd: meta.cwd ? paths(meta.cwd) : "" } }] };
 
     // One of an outside session's (`cc:…`) that was taken in here too, as another chat, is known by its own id alone.
     const taken = chain.key != null && !!db.prepare("SELECT 1 FROM chains WHERE key = ?").get(chain.key);
     insert("chains", {
       ...chain, ...(taken && { key: `n:${id}` }), project_id: project, state_json: written(state), settings_json: written(cryptLayer(settings, secretKey, "seal")),
-      meta_json: JSON.stringify({ ...metaFolders(metaRows(meta, numbers), paths), ...(since != null && { bySince: since }), ...added }),
+      meta_json: JSON.stringify({ ...metaFolders(metaRows(meta, numbers), paths), ...(since != null && { bySince: since }), ...added, machine: undefined, ...went }),
     });
     for (const [kind, r] of rows) {
       if (kind === "ref") continue;
@@ -720,7 +725,7 @@ export function settleFiles(staged, stores, paths) {
   // An artifact's record last: what it names is there by then.
   const files = filesOf(STORES.map((name) => ({ name, dir: join(staged, name) }))).sort((a, b) => Number(a.path.endsWith("/artifact.json")) - Number(b.path.endsWith("/artifact.json")));
   for (const f of files) {
-    const store = stores.find((s) => s.name === f.store && (!s.under || f.path.startsWith(`${s.under}/`)));
+    const store = stores.find((s) => s.name === f.store && (!s.under || f.path.startsWith(`${s.under}/`)) && (!s.file || s.file === f.path));
     if (!store) continue;
     const to = join(store.dir, ...f.path.slice(store.under ? store.under.length + 1 : 0).split("/"));
     if (f.store === "artifacts") {

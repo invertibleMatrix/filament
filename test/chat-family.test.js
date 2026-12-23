@@ -58,11 +58,14 @@ test("a lead goes with its threads and theirs, and they stand there as they stoo
     threads.push(await thread(lead, "The tools", { folder: folder("here", "tools"), yes: true }));
     const under = await thread(threads[1], "Under thread 2");
     const left = await thread(lead, "On its own now");
+    const apart = await thread(lead, "A matter kept apart");
+    archive().mergeMeta(apart, { namedApart: true });
     assert.ok(letter(lead, { to: left, subject: "Before", text: "Goodbye." }).ok);
     assert.ok(letter(threads[0], { to: lead, subject: "Found", text: "The leak is in the pool." }).ok);
-    // Each of the two letters wakes the one it went to.
-    for (const id of [lead, left]) await until(() => archive().getTurns(id).length === 2 && archive().getTurns(id).at(-1)?.ended_at, "woken by its letter");
-    await post(`/api/sessions/${left}/detach`);
+    assert.ok(letter(lead, { to: apart, subject: "Before", text: "Goodbye." }).ok);
+    // Each of the letters wakes the one it went to.
+    for (const id of [lead, left, apart]) await until(() => archive().getTurns(id).length === 2 && archive().getTurns(id).at(-1)?.ended_at, "woken by its letter");
+    for (const id of [left, apart]) await post(`/api/sessions/${id}/detach`);
     await post(`/api/sessions/${threads[3]}/archive`, { archived: true });
     const pin = await shim.api(`/api/sessions/${lead}/settings`, { method: "PATCH", body: { patch: { display: { pinned: true } } } });
     assert.equal(pin.status, 200, await pin.text());
@@ -110,6 +113,7 @@ test("a lead goes with its threads and theirs, and they stand there as they stoo
     assert.deepEqual(letter(lead, { to: left, subject: "Hello", text: "Still there?" }), { ok: false, text: `Not sent: ${gone}, and no letter goes there.` });
     const loaded = await callAgentMemoryTool(shim.app.memory, "filament_memory_load", { session: left }, { cwd: folder("there", "game"), upstream: "m", chain: lead, turn: null });
     assert.ok(loaded.includes(JSON.stringify(gone).slice(1, -1)), loaded);
+    assert.deepEqual(archive().stayedThere(lead, apart), { title: "", on: computerName() }, "one whose name is its own alone is not named there");
   } finally {
     await shim.stop();
     await up.close();

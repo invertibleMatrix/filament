@@ -4080,7 +4080,7 @@ export function mergedCell(cells) {
 
 export function rewriteReasons(part = "") {
   return {
-    settings: "Your settings changed the tools or instructions", destination: "The model or connection changed",
+    settings: "Your settings changed the tools or instructions", destination: "The model or connection changed", machine: "The chat continued on another machine",
     "remote access": "Full control changed on the paired machine", agent: "The agent this chat runs as, or its words, changed",
     results: "Earlier tool results were reformatted for this request", view: "Your settings changed how folded turns appear",
     upgrade: "The earlier version kept no record of this chat’s tools and instructions, so Filament wrote them again once",

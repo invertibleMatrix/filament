@@ -769,7 +769,7 @@ export function createAcpTurn(deps) {
     // The chat moved to another place since its last turn (HarnessV4_Git_Plan GW-D72): its agent, in a new session in
     // the new folder, hears where it works now with this prompt, until a turn runs to its end. Its moves alone are read
     // of the chat's meta, at every turn.
-    const moved = !host && !ownCall && !!mem?.sit?.composed && memChain ? moveNote(memory.archive?.metaOf(memChain, ["moves", "projectNotice"])) : null;
+    const moved = !host && !ownCall && !!mem?.sit?.composed && memChain ? moveNote(memory.archive?.metaOf(memChain, ["moves", "machines", "projectNotice"])) : null;
     // The chat's skills for its agent (HarnessV4_Skills_Plan S1-1 to S1-3): a harness chat's folders and plugins on,
     // less those the agent loads from its own folders — the chat's and the one it works in. Read as the turn opens for
     // the words that name them; the skill tool reads them again at each call. Another machine's agents' chat has none: the
@@ -871,7 +871,7 @@ export function createAcpTurn(deps) {
       mem?.sit?.composed && !ownCall && !ownSays.environment && environments && workCwd
         ? await environments.forSession({
             // A client that names no conversation keeps no session: its turn is its own.
-            key: conversationId ?? `turn:${rec.id}`,
+            key: `${conversationId ?? `turn:${rec.id}`}${envChain ? ` ${memory.archive?.timesArrived?.(envChain) ?? 0}` : ""}`,
             // As the loop and the New Task board name it (turn.js `realFolder`), so the chain's capture is one for all.
             root: realFolder(workCwd),
             stored: envChain ? memory.archive?.metaOf?.(envChain, ["environment"])?.environment : null,
@@ -7405,9 +7405,9 @@ export function createAcpTurn(deps) {
     }
     // The move's word reached the agent's session with a turn that ran to its end (GW-D86): marked on the session, in a
     // chat memory leaves out too.
-    if (moved && !movedOmitted && !hungUp && memChain) {
+    if (moved && !movedOmitted && !localReply && !hungUp && memChain) {
       try {
-        memory.archive?.updateMeta(memChain, (meta) => Object.assign(meta, toldPatch(meta, moved.ids)), ["moves", "projectNotice"]);
+        memory.archive?.updateMeta(memChain, (meta) => Object.assign(meta, toldPatch(meta, moved.ids, Number(mem?.prep?.turnN) || 1)), ["moves", "machines", "projectNotice"]);
       } catch (/** @type {any} */ e) {
         log("warn", `${rec.id} the move's word was not kept: ${e.message}`);
       }

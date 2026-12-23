@@ -54,7 +54,7 @@ describe("the agent's word, alone", () => {
     const note = moveNote(meta);
     assert.deepEqual(note?.ids, ["m1", "m2"]);
     assert.match(String(note?.text), /^\[Filament: since your last turn the person moved this chat from \/r to \/r-y \(branch y\)\. Work in \/r-y from now on: your commands start there, and the paths in earlier turns that name \/r are the old folder\. Your uncommitted changes moved with it, at the same paths: a\.txt, b\.txt\. What git ignores \(node_modules, \.env, build output\) stayed in \/r: install or copy what your work needs before you run it\.\]$/);
-    assert.deepEqual(toldPatch(meta, ["m1", "m2"]).moves.map((/** @type {any} */ m) => m.told), [true, true, true]);
+    assert.deepEqual(toldPatch(meta, ["m1", "m2"], 3).moves.map((/** @type {any} */ m) => m.told), [true, true, true]);
     assert.match(String(moveNote({ moves: [{ id: "m", from: { cwd: "/r" }, to: { cwd: "/r-x" }, files: [] }] })?.text), /No uncommitted change of yours was there to move\./);
   });
 

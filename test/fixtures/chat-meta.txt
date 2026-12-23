@@ -2,7 +2,7 @@ chat agent: as it is
 chat agentDevice: as it is
 chat agentFrom: as it is
 chat agentLead: as it is
-chat agentPlugins: as it is
+chat agentPlugins: stays
 chat agentWorker: as it is
 chat alwaysRun: stays
 chat archived: as it is
@@ -31,7 +31,7 @@ chat copyLeft: stays
 chat cwd: names folders
 chat diesAgain: names rows
 chat dossier: as it is
-chat environment: as it is
+chat environment: stays
 chat errata: names rows
 chat fallback: as it is
 chat fallbackReturn: as it is
@@ -48,13 +48,13 @@ chat graph: names folders
 chat heardAgents: as it is
 chat heldTo: as it is
 chat hidden: as it is
-chat hooksSaid: as it is
-chat hooksStarted: as it is
+chat hooksSaid: stays
+chat hooksStarted: stays
 chat ids: as it is
 chat importedThrough: as it is
 chat instructionsLoad: names rows
-chat instructionsRead: names rows
-chat instructionsTold: names rows
+chat instructionsRead: stays
+chat instructionsTold: stays
 chat internal: as it is
 chat lastLearn: as it is
 chat lastStop: as it is
@@ -64,6 +64,7 @@ chat learnedThrough: as it is
 chat leftOpenTold: as it is
 chat letters: as it is
 chat loopPrefix: names rows
+chat machines: names folders
 chat mark: as it is
 chat mcp: as it is
 chat mcpSeen: as it is
@@ -94,7 +95,7 @@ chat places: names folders
 chat projectChange: as it is
 chat projectMoveOff: stays
 chat projectMovedAt: as it is
-chat projectNotice: as it is
+chat projectNotice: names folders
 chat ranOn: as it is
 chat readOnlyMeta: as it is
 chat remoteThread: as it is
@@ -117,7 +118,7 @@ chat syncForks: as it is
 chat syncOf: as it is
 chat taken: as it is
 chat takenIn: names rows
-chat threadStart: as it is
+chat threadStart: names folders
 chat threadTree: names folders
 chat tree: names folders
 chat visitor: as it is

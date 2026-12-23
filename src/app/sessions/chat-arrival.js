@@ -12,8 +12,8 @@ const ON_ITS_WAY = "this chat was on its way to another machine";
 
 /**
  * → `arrived(chainId)`, told of a chat as it is settled here (chat-package.js), and again where its settling is asked
- * again: one that rests no more was taken up already. Each part is taken up by itself; one that fails is logged, and the
- * next start takes it up.
+ * again: what it is owed is taken up once (`arrived.due`), and no turn begins in it before. Each part is taken up by
+ * itself; one that fails is logged, and the next start takes it up.
  * @param {{ archive: () => import("../../services/memory/archive.js").Archive, memory: { chatArrived: (chainId: string) => void },
  *   kept: (chainId: string) => import("./owed-wakes.js").KeptOwed[], graphs: { reconcile: (only: string) => unknown }, flows: () => { reconcile: (only: string) => unknown },
  *   threads: () => { reconcile: (only: string) => unknown } | null,
@@ -32,10 +32,13 @@ export function createChatArrival({ archive, memory, kept, graphs, flows, thread
       }
     };
     part("its memories", () => memory.chatArrived(chainId));
-    if (!archive().metaOf(chainId, ["arrived"])?.arrived?.rest) return;
+    const came = () => archive().metaOf(chainId, ["arrived"])?.arrived;
+    if (!came()?.due) return;
     part("what it is owed", () => restoreOwed(kept(chainId), { ...give, keepComeBack: (id, c) => keepComeBack(id, c, ON_ITS_WAY), log }));
     part("its task graph", () => graphs.reconcile(chainId));
     part("its workflows", () => flows().reconcile(chainId));
     part("the reply it owes", () => threads()?.reconcile(chainId));
+    // Whole here: a turn may begin in it from now on (service.js `turn`).
+    archive().mergeMeta(chainId, { arrived: { ...came(), due: undefined } });
   };
 }

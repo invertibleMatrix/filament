@@ -9,7 +9,7 @@ import { refusedOn } from "../../core/turn-facts.js";
 import { pauseAt } from "../../services/memory/fork-prompt.js";
 import { bindingRefusal, boundThought, restoreOmissions, unbindAt, unbindThinking } from "./bindings.js";
 
-export const REWRITE_EVENTS = Object.freeze(["settings", "fork settings", "update", "upgrade", "destination", "remote access", "agent", "prefix missing", "history missing", "worker",
+export const REWRITE_EVENTS = Object.freeze(["settings", "fork settings", "update", "upgrade", "machine", "destination", "remote access", "agent", "prefix missing", "history missing", "worker",
   "archive gap", "archive restored", "results", "view", "media", "project move", "compaction", "undo compaction", "fork",
   "rewind", "undo rewind", "cleared", "rounds", "declined", "effort", "rules", "thinking off", "window", "unexplained"]);
 
@@ -508,7 +508,7 @@ export function requestHistory({ archive, chain, window = "harness", parent, wor
     });
     // A worker's next request takes its summary generation from this event even without reasoning.
     const summary = beforeSummary != null || (thread && event === "compaction");
-    if (event !== "refusal" && (n || summary || ["archive gap", "archive restored", "upgrade", "prefix missing", "history missing", "update", "settings", "fork settings", "remote access", "agent"].includes(event))) {
+    if (event !== "refusal" && (n || summary || ["archive gap", "archive restored", "upgrade", "prefix missing", "history missing", "update", "settings", "fork settings", "machine", "remote access", "agent"].includes(event))) {
       const row = rewrites.get(event) || { event, removed: 0, from };
       row.from = Math.min(row.from, from);
       row.removed += beforeSummary ?? n;

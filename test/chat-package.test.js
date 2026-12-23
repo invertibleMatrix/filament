@@ -100,7 +100,7 @@ async function fullChat(/** @type {ReturnType<typeof machine>} */ m) {
   const promptHash = a.putMessage("system", { role: "system", content: "the helper's brief" }).hash;
   a.mergeMeta(id, {
     cwd: HOME, places: [HOME, "C:\\elsewhere"], briefingHead: last.id, instructionsRead: { head: fold.id, root: HOME }, goalPinned: { harness: { head: last.id, text: "goal" } },
-    loopPrefix: { head: last.id, hash: sha256("prefix"), build: "b1" }, agentPrintSent: { head: 0 }, goal: { text: "ship it", state: "on" },
+    loopPrefix: { head: last.id, hash: sha256("prefix"), build: "b1", context: "c1" }, environment: { system: "Windows" }, agentPrintSent: { head: 0 }, metaParallel: { head: 0 }, goal: { text: "ship it", state: "on" },
     subagentQueue: [{ hash: a.putMessage("user", user("a report that waits")).hash, wakes: false }],
     alwaysRun: [SECRETS.always], shellsRunning: [{ id: "sh1" }], copy: "a-copy-here",
     tree: { snapshotRef: "refs/filament/x", worktree: HOME }, diesAgain: turns[2], takenIn: { by: "codex", turn: turns[1], head: fold.id }, instructionsTold: { head: last.id, hashes: { "AGENTS.md": "h1" } },
@@ -180,11 +180,11 @@ describe("a chat's package", () => {
       assert.notEqual(last, was.last, "the other archive gives its own numbers");
       assert.equal(chat.project_id, project);
       assert.deepEqual([chat.meta.briefingHead, chat.meta.loopPrefix.head, chat.meta.goalPinned.harness.head, chat.meta.briefingSeat.harness.head], [last, last, last, last]);
-      assert.equal(chat.meta.instructionsRead.head, fold);
-      assert.equal(chat.meta.agentPrintSent.head, 0, "before the first stays before the first");
-      const { takenIn, diesAgain, instructionsTold, moves: [moved] } = chat.meta;
+      assert.equal(chat.meta.metaParallel.head, 0, "before the first stays before the first");
+      const { takenIn, diesAgain, moves: [moved] } = chat.meta;
+      assert.deepEqual([chat.meta.instructionsRead, chat.meta.instructionsTold, chat.meta.environment, chat.meta.agentPrintSent, chat.meta.loopPrefix.context], [undefined, undefined, undefined, undefined, null], "what its prompt was told of that machine is read anew here");
       assert.notDeepEqual(turns.map((t) => t.id), was.turns);
-      assert.deepEqual([takenIn.turn, takenIn.head, instructionsTold.head, diesAgain, moved.rounds.turnId, turns[3].meta.accountRecoveryOf], [turns[1].id, fold, last, turns[2].id, turns[3].id, turns[2].id]);
+      assert.deepEqual([takenIn.turn, takenIn.head, diesAgain, moved.rounds.turnId, turns[3].meta.accountRecoveryOf], [turns[1].id, fold, turns[2].id, turns[3].id, turns[2].id]);
       assert.deepEqual(turns.map((t) => t.meta.compacted?.id), [fold, fold, undefined, undefined]);
       const [undone, stands] = turns[3].meta.composed.compactions.map((/** @type {any} */ c) => c.id);
       assert.equal(stands, last);

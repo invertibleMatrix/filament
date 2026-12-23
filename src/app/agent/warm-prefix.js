@@ -114,7 +114,10 @@ export function warmPrefix({ archive, chain, choice: snapshot = promptChoice(arc
     read = true;
     return held;
   };
-  let event = !prior ? "" : prior.head !== head ? "compaction"
+  // One kept on another machine came with its context blank (core/chat-rows.js `stripped`): it names that machine's system,
+  // shell and folder, so it is written anew here whatever else stands.
+  let event = !prior ? "" : prior.context === null ? "machine"
+    : prior.head !== head ? "compaction"
     : prior.build !== build || relaidBy(prior, prior.hash === hash ? current : heldBody()) ? "update"
     : prior.remoteAccess !== remoteAccess ? "remote access"
     : prior.context !== context ? "destination"
@@ -139,7 +142,7 @@ export function warmPrefix({ archive, chain, choice: snapshot = promptChoice(arc
       if (tell) note = "Filament could not restore the previous tool list and instructions. This request uses their current versions.";
     }
   } else if (told && !event && tell) note = "Filament: the tools and instructions match the descriptions above again.";
-  const noChange = event === "update" && prior.sent === sent;
+  const noChange = (event === "update" || event === "machine") && prior.sent === sent;
   const rewrites = !!event && !noChange;
   const layout = !prior || rewrites ? SYSTEM_LAYOUT : was;
   // Where the request lays the head of the conversation out anew: its first message moves with the rewrite (turn.js).

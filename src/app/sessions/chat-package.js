@@ -15,10 +15,11 @@ const HAND = new URL("../../services/memory/chat-hand.js", import.meta.url);
  * @param {{ archive: () => import("../../services/memory/archive.js").Archive, results: import("../result-store.js").ResultStore | null,
  *   notes: import("../../services/task-notes.js").TaskNotes | null, artifacts: import("../../services/artifacts.js").ArtifactStore | null,
  *   flows?: import("../../services/flow-store.js").FlowStore | null,
- *   machine?: () => string, arrived?: (id: string) => void }} o  `machine`: this one's name, where the chats' other
- *   correspondents stay; `arrived`: told of each chat that is here, asked again too (chat-arrival.js)
+ *   machine?: () => string, apart?: (id: string) => boolean, arrived?: (id: string) => void }} o  `machine`: this one's
+ *   name, where the chats' other correspondents stay; `apart`: whether one's words, its name among them, are its own
+ *   alone; `arrived`: told of each chat that is here, asked again too (chat-arrival.js)
  */
-export function createChatPackages({ archive, results, notes, artifacts, flows = null, machine = () => "", arrived = () => {} }) {
+export function createChatPackages({ archive, results, notes, artifacts, flows = null, machine = () => "", apart = () => false, arrived = () => {} }) {
   /** The folders the chats' files are in, on this machine. @param {readonly string[]} ids @param {string[]} [made]  their artifacts, by name; the whole store without @returns {Store[]} */
   const storesOf = (ids, made) => [
     ...ids.flatMap((id) => {
@@ -67,7 +68,7 @@ export function createChatPackages({ archive, results, notes, artifacts, flows =
      * @param {readonly string[]} ids @param {{ out: string, seal: Buffer, signal?: AbortSignal }} o @returns {Promise<Packed>}
      */
     pack: (ids, { out, seal, signal }) =>
-      hand("pack", { ids, out, seal, machine: machine(), stores: storesOf(ids, [...new Set(ids.flatMap((id) => artifacts?.ofChat(id) ?? []))]) }, signal),
+      hand("pack", { ids, out, seal, machine: machine(), named: archive().tiedTo(ids).filter((id) => !apart(id)), stores: storesOf(ids, [...new Set(ids.flatMap((id) => artifacts?.ofChat(id) ?? []))]) }, signal),
 
     /**
      * A package taken into an archive of its own in the folder `at`, which is made anew, and proven to read as the chats
@@ -79,17 +80,19 @@ export function createChatPackages({ archive, results, notes, artifacts, flows =
      * The staged chats put in this machine's archive and their files in their stores, by the transfer that brought them:
      * asked again, it goes on from where it was, and is done once. → whether they were put there now, and the artifacts
      * of theirs that this machine has otherwise, each left as it is here.
-     * @param {{ at: string, ids: readonly string[], transfer: string, projects: string[], homes: import("../../core/chat-rows.js").Home[], signal?: AbortSignal }} o
+     * @param {{ at: string, ids: readonly string[], transfer: string, projects: string[], homes: import("../../core/chat-rows.js").Home[],
+     *   went?: Omit<import("../../core/move-note.js").WentTo, "id" | "homes" | "turn" | "told">, signal?: AbortSignal }} o
      *   `ids`: the package's chats, and `projects`, what each of its projects is here, both in its order; `homes`: each
-     *   folder the chats worked in, and where that stands here
+     *   folder the chats worked in, and where that stands here; `went`: the machines it went between, and what stayed
+     *   behind, for each chat's agent
      */
-    async settle({ at, ids, transfer, projects, homes, signal }) {
+    async settle({ at, ids, transfer, projects, homes, went, signal }) {
       const a = archive();
       const came = await readdir(join(at, "files", "artifacts")).catch(() => /** @type {string[]} */ ([]));
       /** @type {{ put: boolean, apart: string[] }} */
       let done;
       try {
-        done = (await hand("settle", { at, ids, transfer, projects, homes, stores: storesOf(ids), chars: a.index ? a.caps.inputChars : 0 }, signal));
+        done = (await hand("settle", { at, ids, transfer, projects, homes, went, stores: storesOf(ids), chars: a.index ? a.caps.inputChars : 0 }, signal));
       } finally {
         // Cut short, it may have written some of it: what each knew before is read again however it ended.
         for (const id of ids) {

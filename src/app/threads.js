@@ -759,8 +759,8 @@ export function createThreads(deps) {
      * As Filament starts: the starts a stop left unsettled (`threadStart` on each thread's chat). One whose brief never
      * became a turn is taken back, its worktree and what it made with it, where its call never answered that it
      * started — nobody heard of it —; where it did, its brief is posted now (`briefAgain`). One that owes its first
-     * reply owes it again, sent now where its turn has ended; any other is settled. `only`: those of the chat that came
-     * from another machine, whose reply waits for the person's first message with it; a start is never settled there.
+     * reply owes it again, sent now where its turn has ended; any other is settled. `only`: that of a chat that came from
+     * another machine, as it comes and as it rests no more: while it rests, no brief is posted and no reply sent.
      * @param {string} [only] @returns {{ back: number, owes: number }}  how many it took back, and how many still owe a reply
      */
     reconcile(only) {

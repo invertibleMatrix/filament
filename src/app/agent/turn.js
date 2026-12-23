@@ -269,7 +269,7 @@ const READER_MAX_CHARS = 200_000;
  * The keys of its chat's meta a turn reads as it starts (`chainMeta`), each read alone: the meta grows with the chat
  * (its helpers' threads, its letters). Its task graph is read where the turn has one.
  */
-const TURN_META = Object.freeze(["hooksStarted", "hooksSaid", "mcpSeen", "moves", "projectNotice", "environment", "instructionsRead", "instructionsTold", "metaParallel", "routine", "loopPrefix", "openingUpgrade", "projectChange", "openingOrigin"]);
+const TURN_META = Object.freeze(["hooksStarted", "hooksSaid", "mcpSeen", "moves", "machines", "projectNotice", "environment", "instructionsRead", "instructionsTold", "metaParallel", "routine", "loopPrefix", "openingUpgrade", "projectChange", "openingOrigin"]);
 
 /**
  * @typedef {object} AgentTurnArgs
@@ -1141,7 +1141,7 @@ export function createAgentLoopTurn(deps) {
     // has. A sub-agent runs neither.
     const envChain = !host && sessionChain && archiveOf?.getChain ? sessionChain : null;
     // A patch has no checkout to read: its session's folder stands for it.
-    const envAt = { key: sessionKey, root: host?.workspace && host?.folder ? host.folder : root };
+    const envAt = { key: envChain ? `${sessionKey} ${archiveOf.timesArrived?.(envChain) ?? 0}` : sessionKey, root: host?.workspace && host?.folder ? host.folder : root };
     /** @param {any} stored */
     const environmentFor = (stored) =>
       /** @type {NonNullable<typeof environments>} */ (environments).forSession({
@@ -1463,7 +1463,7 @@ export function createAgentLoopTurn(deps) {
     // The chat moved to another place since its last turn (HarnessV4_Git_Plan GW-D72): its newest message says where it
     // works now, in this request alone, until a turn runs to its end.
     const moved = !host && anew && sessionChain ? moveNote(chainMeta) : null;
-    if (moved) (rec.changes ||= []).push("agent: the chat moved to another folder since its last turn — the newest message carries the note in this request alone");
+    if (moved) (rec.changes ||= []).push(`agent: the chat moved to another ${moved.to} since its last turn — the newest message carries the note in this request alone`);
     // Each tasks call goes through the runner, which keeps the graph with the session and sends it to the pages. While
     // the turn runs, the runner starts the graph's work: the agent's sub-agents.
     /**
@@ -3601,7 +3601,7 @@ export function createAgentLoopTurn(deps) {
           ...(mcpTrack && JSON.stringify(mcpSeen) !== JSON.stringify(mcpNow) && out.status !== "failed" && out.status !== "aborted" ? { mcpSeen: mcpNow } : {}),
         });
         // And for a move's word (GW-D86): marked on the moves as they stand now, so one made while the turn ran is kept.
-        if (moved && out.status !== "failed" && out.status !== "aborted") archiveOf.updateMeta?.(sessionChain, (/** @type {any} */ m) => Object.assign(m, toldPatch(m, moved.ids)), ["moves", "projectNotice"]);
+        if (moved && out.status !== "failed" && out.status !== "aborted") archiveOf.updateMeta?.(sessionChain, (/** @type {any} */ m) => Object.assign(m, toldPatch(m, moved.ids, Number(memState?.prep?.turnN) || 1)), ["moves", "machines", "projectNotice"]);
       } catch (/** @type {any} */ e) {
         log("warn", `${rec.id} pause bookkeeping failed: ${e.message}`);
       }

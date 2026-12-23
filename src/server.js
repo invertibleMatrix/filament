@@ -3581,12 +3581,15 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       .then(async () => {
         if (draining) return;
         for (const chainId of chains) {
+          // The person went on with it, so a start that held it since holds it no more; a brief its start still owes goes.
+          heldAtStart.delete(chainId);
+          threads?.reconcile(chainId);
           threads?.released(chainId);
           routines?.released(chainId);
           guidance?.released(chainId);
         }
         await wakeEachOwed(chains.filter((chainId) => wakeOwed(chainId) || sessions.goalOwed(chainId)), "as a chat it came from another machine with went on");
-        for (const chainId of chains) if (!draining && !heldWhy(chainId)) waitsMoved(chainId);
+        for (const chainId of chains) if (!draining) waitsMoved(chainId);
       })
       .catch((/** @type {any} */ e) => log("warn", `sessions: chats that came from another machine could not all go on (${e?.message || e}): what each is owed rides its next turn`));
   /**
@@ -4270,6 +4273,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     artifacts: artifactStore,
     flows: flowStore,
     machine: () => machine.get().name,
+    apart: (chainId) => memory.keptToItself(chainId) || !!chainKeys(chainId, ["namedApart"])?.meta.namedApart,
     arrived: createChatArrival({
       archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),
       memory,

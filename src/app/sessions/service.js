@@ -112,6 +112,7 @@ import { commandsOf } from "../agent/commands.js";
 import { IDLE_BESIDE_WAKE_LINE, WAKE_HELD, WAKE_ROOM, WAKE_WALL_MS, WORD_ABOUTS, isWakeMessage, letterWakeLine, wakeLineFor } from "./wake.js";
 import { DRIVE_MS, afterTurn, driveOf, goalRoundLine, goalRoundOf, haltLine, wordsOf } from "../../core/goal-drive.js";
 import { TURN_BY, byOfTurn, turnBy } from "../../core/turn-by.js";
+import { machineSince, machinesAt } from "../../core/move-note.js";
 import { cardWaitMs, unansweredLine, unansweredWhy } from "../../core/card-wait.js";
 import { createStretches, goesOn } from "./stretch.js";
 import { heldRuns, stopRuns } from "./turn-stop.js";
@@ -4747,6 +4748,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // So does another agent's report that came for the agent while no turn ran (the owner's of 10-28): it rides ahead of
     // Filament's line, as the queued reports open every turn's message.
     const waking = by === "wake";
+    if (chain.meta?.arrived?.due) throw refusal(409, "this chat is still being put here from the other machine: send it again in a moment", waking ? { wake: "held" } : {});
     // Nor in a chat the person archived, or one of a project they archived (`notByItself`), whatever came, and whether
     // or not a turn holds it now: final for the waker, and what came waits for the chat's next turn.
     // Asked once, for the turns it holds back: a wake here; a goal's round, a resume, Filament's no to a card nobody
@@ -5340,7 +5342,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const newest = all.at(-1);
       const triedOn = newest?.meta?.facts?.upstream ? findUpstream(cfg, String(newest.meta.facts.upstream)) || null : null;
       const goingOn =
-        !waking && !agentUp && !answering && !typedCommand && !resuming && Number.isInteger(input?.continues) && !!newest && newest.n === input.continues && !newest.finished && newest.meta?.failed?.alone === true && newest.workCount > 0 && !newest.meta?.running && viewed.at(-1)?.turnId === newest.turnId &&
+        !waking && !agentUp && !answering && !typedCommand && !resuming && Number.isInteger(input?.continues) && !!newest && newest.n === input.continues && !machineSince(chain.meta, newest.n) && !newest.finished && newest.meta?.failed?.alone === true && newest.workCount > 0 && !newest.meta?.running && viewed.at(-1)?.turnId === newest.turnId &&
         textOfMessage(newest.user).trim().endsWith(textOfMessage({ content }).trim()) && !newest.meta?.answers && !newest.meta?.resumes &&
         !!newest.meta?.engine && typeof newest.meta?.facts?.agentSession !== "boolean" && !(triedOn && isAgentUpstream(triedOn)) && !!newest.model && sameRouteModel(cfg, String(newest.model), model) && adaptForCompose([newest], eff, chain, [], { loop: true })[0] === newest &&
         !conversationProblem([newest.user, ...(newest.work || [])], "user") &&
@@ -6197,7 +6199,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (framed.length) subagents?.overruled?.(chain.id, framed, typed);
       else if (overrules.length && !goingOn) subagents?.overrule?.(chain.id, input?.overrules, typed);
       const exitsTold = exits.length ? tellShellExits(shellOwner, exits.map((x) => x.id)) : null;
-      if (rewound) archive().mergeMeta(chain.id, { rewind: undefined });
+      if (rewound) archive().mergeMeta(chain.id, { rewind: undefined, ...machinesAt(chain.meta, lastSeen) });
       // The person's words halt the goal's drive, and its line is told: no turn after carries it again.
       if (typedHalt) haltGoal(chain.id, { kind: "typed" });
       if (goalNotes.length) haltTold(chain.id);
