@@ -520,6 +520,26 @@ export function forkLayer(layer) {
   for (const path of own) delete flat[path];
   return unflatten(flat);
 }
+/**
+ * A chat's own layer as it goes to another machine: each standing yes stays on the one it was given on — what its rules
+ * allow, the folders its agent may also read, Always accept for sub-agents side by side. What asks for more goes, and so
+ * does its permission mode, for that machine's grants to weigh. The layer itself where it holds no such yes.
+ * @param {any} layer @returns {{ layer: any, stays: string[] }}  `stays`: the knobs that lost one
+ */
+export function layerAway(layer) {
+  const flat = flatten(layer);
+  const rules = Array.isArray(flat["loop.rules"]) ? flat["loop.rules"] : [];
+  const asking = rules.filter((r) => r?.verdict !== "allow");
+  const stays = [
+    ...(asking.length < rules.length ? ["loop.rules"] : []),
+    ...(flat[FOLDERS_KNOB]?.length ? [FOLDERS_KNOB] : []),
+    ...(flat[PARALLEL_KNOB] === true ? [PARALLEL_KNOB] : []),
+  ];
+  if (!stays.length) return { layer, stays };
+  for (const path of stays) delete flat[path];
+  if (asking.length) flat["loop.rules"] = asking;
+  return { layer: unflatten(flat), stays };
+}
 
 // `review` (HarnessV4_Space_Plan SG-D13): asks with a second look first — the Reviewer's five lines — in every mode.
 export const RULE_VERDICTS = Object.freeze(["allow", "ask", "deny", "review"]);

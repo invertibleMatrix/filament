@@ -60,14 +60,14 @@ const work = {
   settle: () =>
     closing(new DatabaseSync(file), (db) => {
       // Checkpointed here, by the thread that fills the WAL, before it grows to where the server's connection would.
-      db.exec("PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA wal_autocheckpoint=500;");
+      db.exec(`PRAGMA busy_timeout=5000; PRAGMA synchronous=${drive ? "FULL" : "NORMAL"}; PRAGMA foreign_keys=ON; PRAGMA wal_autocheckpoint=500;`);
       const staged = join(o.at, "chat.db");
       const there = (/** @type {any} */ meta) => meta?.arrived?.transfer === o.transfer;
       const put = closing(new DatabaseSync(staged, { readOnly: true }), (chat) =>
         settleChat(db, staged, chat, keys, { id, project: o.project, paths: pathsThere(o.homes), meta: { arrived: { transfer: o.transfer } }, there, rest }));
-      const artifacts = settleFiles(join(o.at, "files"), o.stores);
+      settleFiles(join(o.at, "files"), o.stores);
       if (o.chars) indexChat(db, id, keys, { chars: o.chars, rest });
-      return { put, artifacts };
+      return put;
     }),
 };
 

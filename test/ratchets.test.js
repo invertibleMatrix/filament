@@ -15,6 +15,7 @@ import { execFileSync } from "node:child_process";
 import { join, relative, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { saidOf } from "../src/core/chat-rows.js";
 import { NODE, NODE_PROGRAMS } from "./helpers/runtime.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -624,6 +625,56 @@ describe("ratchets: this computer's trust", () => {
       return;
     }
     assert.equal(now, readFileSync(LOCAL_TRUST_FIXTURE, "utf8"), "a site trusting this computer by its address was added or removed");
+  });
+});
+
+// What a chat's meta, and a turn's, is kept under: a chat goes to another machine with it (core/chat-rows.js), where a
+// row's number, a folder and a yes of the person's mean something else. So each key is pinned in fixtures/chat-meta.txt
+// with what that file says of it, and a new one is thought of before it is in.
+const CHAT_META_FIXTURE = join(ROOT, "test", "fixtures", "chat-meta.txt");
+/** The keys a source writes with `mergeMeta` or `mergeTurnMeta`, or asks for with `metaOf`. @param {string} source @returns {["chat" | "turn", string][]} */
+function metaKeysIn(source) {
+  /** @type {["chat" | "turn", string][]} */
+  const out = [];
+  /** @param {"chat" | "turn"} whose @param {ts.Node | undefined} n */
+  const keys = (whose, n) => {
+    if (!n) return;
+    if (ts.isParenthesizedExpression(n)) return keys(whose, n.expression);
+    if (ts.isConditionalExpression(n)) return [n.whenTrue, n.whenFalse].forEach((x) => keys(whose, x));
+    if (ts.isBinaryExpression(n)) return [n.left, n.right].forEach((x) => keys(whose, x));
+    if (!ts.isObjectLiteralExpression(n)) return;
+    for (const p of n.properties)
+      if (ts.isSpreadAssignment(p)) keys(whose, p.expression);
+      else if (p.name && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) out.push([whose, p.name.text]);
+  };
+  const visit = (/** @type {ts.Node} */ n) => {
+    if (ts.isCallExpression(n)) {
+      const callee = n.expression;
+      const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : "";
+      if (name === "mergeMeta") keys("chat", n.arguments[1]);
+      else if (name === "mergeTurnMeta") keys("turn", n.arguments[1]);
+      else if (name === "metaOf" && n.arguments[1] && ts.isArrayLiteralExpression(n.arguments[1]))
+        for (const e of n.arguments[1].elements) if (ts.isStringLiteral(e)) out.push(["chat", e.text]);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(ts.createSourceFile("a.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS));
+  return out;
+}
+describe("ratchets: what a chat keeps, on another machine", () => {
+  test("every key of a chat's meta and a turn's is in fixtures/chat-meta.txt (UPDATE_RATCHETS=1 once core/chat-rows.js says what it is on another machine)", () => {
+    const keys = srcFiles.filter((f) => !f.startsWith("src/ui/")).map(read).filter((s) => /\b(?:mergeMeta|mergeTurnMeta|metaOf)\(/.test(s)).flatMap(metaKeysIn);
+    const now = [...new Set(keys.map(([whose, key]) => `${whose} ${key}: ${saidOf(whose, key)}`))].sort().join("\n") + "\n";
+    if (UPDATE || !existsSync(CHAT_META_FIXTURE)) {
+      writeFileSync(CHAT_META_FIXTURE, now);
+      return;
+    }
+    assert.equal(now, readFileSync(CHAT_META_FIXTURE, "utf8"), "does it name a turn's or a compaction's row, or a folder, or is it this machine's alone? Say so in src/core/chat-rows.js");
+  });
+  test("the guard sees a key written plainly, by a condition, in a spread and in brackets, and one only asked for", () => {
+    const seen = metaKeysIn(`a.mergeMeta(id, { one: 1, two, ...(x ? { three: 3 } : { four: 4 }), ...(y && { five: 5 }), "six": 6 });
+      archive().mergeTurnMeta(t, z ? { seven: { inner: 1 } } : { eight }); a.metaOf(id, ["nine", "ten"])?.nine;`);
+    assert.deepEqual(seen.map(([whose, key]) => `${whose} ${key}`), ["chat one", "chat two", "chat three", "chat four", "chat five", "chat six", "turn seven", "turn eight", "chat nine", "chat ten"]);
   });
 });
 

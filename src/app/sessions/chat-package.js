@@ -2,6 +2,7 @@
 // A chat's package on the server's side (Continue on another machine): which stores hold a chat's files, and the thread
 // that packs, stages or settles it (services/memory/chat-hand.js), so the server answers meanwhile. What a chat's rows
 // are, and what of them stays behind, is services/memory/chat-pack.js's to say.
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 
@@ -73,12 +74,16 @@ export function createChatPackages({ archive, results, notes, artifacts }) {
      */
     async settle({ at, id, transfer, project, homes, signal }) {
       const a = archive();
-      const came = await hand("settle", { at, id, transfer, project, homes, stores: storesOf(id), chars: a.index ? a.caps.inputChars : 0 }, signal);
-      a.chainArrived(id);
-      results?.reread(`chain:${id}`);
-      notes?.reread(id);
-      for (const name of came.artifacts) artifacts?.reread(name);
-      return /** @type {boolean} */ (came.put);
+      const came = await readdir(join(at, "files", "artifacts")).catch(() => /** @type {string[]} */ ([]));
+      try {
+        return /** @type {boolean} */ (await hand("settle", { at, id, transfer, project, homes, stores: storesOf(id), chars: a.index ? a.caps.inputChars : 0 }, signal));
+      } finally {
+        // Cut short, it may have written some of it: what each knew before is read again however it ended.
+        a.chainArrived(id);
+        results?.reread(`chain:${id}`);
+        notes?.reread(id);
+        for (const name of came) artifacts?.reread(name);
+      }
     },
   };
 }

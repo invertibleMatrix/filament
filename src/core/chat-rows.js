@@ -5,23 +5,49 @@
 // named by its place among the chat's own, and takes a number of the other archive's there. Every place such a number is
 // kept stands here: a new one is added here, or a chat that moved compares it with another chat's row.
 
-/** Where a chat's meta names a compaction's row: which one its opening, its instructions, … were last made under. */
-const META_ROWS = ["agentPrintSent.head", "briefingHead", "goalPinned.*.head", "instructionsLoad.head", "instructionsRead.head", "loopPrefix.head", "metaParallel.head", "ownMarkUpgrade.row", "prefixSent.head"];
-/** The same in its bulky keys, each a value of its own. @type {Readonly<Record<string, string[]>>} */
-const BULK_ROWS = { briefingSeat: ["*.head"] };
-/** And in a turn's meta: the marks a compaction left on it, those under them, and what its start said. */
-const TURN_ROWS = ["compacted.under~.id", "composed.compactions.*.id", "said.files.head", "retyped.*.said.files.head", "retyped.*.folded", "retyped.*.summary"];
+/**
+ * Where a value names rows of its chat: a compaction's, and a turn's.
+ * @typedef {{ compaction?: readonly string[], turn?: readonly string[] }} Rows
+ */
+/** A chat's meta: the compaction its opening, its instructions, … were last made under, and the turns it goes on from. @type {Rows} */
+const META_ROWS = {
+  compaction: ["agentPrintSent.head", "briefingHead", "goalPinned.*.head", "instructionsLoad.head", "instructionsRead.head", "instructionsTold.head", "loopPrefix.head", "metaParallel.head", "ownMarkUpgrade.row", "prefixSent.head", "takenIn.head"],
+  turn: ["diesAgain", "moves.*.rounds.turnId", "takenIn.turn"],
+};
+/** Its bulky keys, each a value of its own. @type {Readonly<Record<string, Rows>>} */
+const BULK_ROWS = { briefingSeat: { compaction: ["*.head"] } };
+/** A turn's meta: the marks a compaction left on it, those under them, what its start said, and the turn it goes on for. @type {Rows} */
+const TURN_ROWS = {
+  compaction: ["compacted.under~.id", "composed.compactions.*.id", "said.files.head", "retyped.*.said.files.head", "retyped.*.folded", "retyped.*.summary"],
+  turn: ["accountRecoveryOf"],
+};
+/** A window's last prompt (`last_prompts`); its cuts name a turn each, first in their list. @type {Rows} */
+const PROMPT_ROWS = { compaction: ["head", "scope.head"], turn: ["scope.turn", "answerNotes.*.ask", "answerNotes.*.answer", "cuts.*.0"] };
 
 /**
- * What of a chat's meta stays on its machine: what the person allowed it here, and what waits on this machine's
- * processes or on a move within it.
+ * What of a chat's meta stays on its machine: what the person allowed it here, the copy of a folder made for it here,
+ * and what waits on this machine's processes or on a move within it.
  */
-export const STAYS = Object.freeze(["alwaysRun", "shellsRunning", "pendingProjectMove", "projectMoveOff", "moveOwed"]);
+export const STAYS = Object.freeze(["alwaysRun", "copy", "copyLeft", "shellsRunning", "pendingProjectMove", "projectMoveOff", "moveOwed"]);
 
-/** The folders a chat works in, as its meta names them. */
-const META_FOLDERS = ["cwd", "places.*", "threadTree.main", "threadTree.folder"];
+/** A worktree made for a chat, as its threads and a flow's boxes keep it. @param {string} at */
+const treeAt = (at) => ["main", "folder", "place"].map((k) => `${at}.${k}`);
+/**
+ * The folders a chat works in, or worked in, as its meta names them. What its prompt was told of a folder is not among
+ * them (`environment`, `instructionsRead`): the next turn reads that anew where it works.
+ */
+const META_FOLDERS = [
+  "cwd", "places.*", "tree.worktree", ...treeAt("threadTree"), ...treeAt("flowBox.place"), "copies.*.from", "copies.*.to", "paused.root",
+  "moves.*.from.place", "moves.*.from.cwd", "moves.*.to.place", "moves.*.to.cwd", "moves.*.made.folder", "moves.*.made.main", "moves.*.was.cwd", "moves.*.was.worktree", "moves.*.was.places.*",
+  "rewind.earlier~.places.*.place", "rewind.earlier~.spots.*.place", "rewind.earlier~.paused.root",
+];
 /** @type {Readonly<Record<string, string[]>>} */
-const BULK_FOLDERS = { subagentThreads: ["*.cwd"] };
+const BULK_FOLDERS = {
+  graph: ["tasks.*.base.repo", "tasks.*.base.folder"],
+  subagentThreads: ["*.cwd", "*.work.repo", "*.work.dest", "*.exchanges.*.files.*"],
+};
+/** The files a turn that failed keeps for the one that goes on with it. */
+const TURN_FOLDERS = ["failed.kept.changed.*", "failed.kept.unread.*", "failed.kept.drift.sinceList.*.*"];
 
 /**
  * `fn` over what stands at a place of a value, changed where it stands: a step a key, `*` each of a list or an object,
@@ -44,31 +70,41 @@ const mapped = (value, places, fn) => {
   for (const p of places ?? []) eachAt(value, p.split("."), fn);
   return value;
 };
-/** A row's number mapped; 0 and none, "before the first", are left. @param {(id: number) => number} fn */
-const row = (fn) => (/** @type {any} */ v) => (Number.isSafeInteger(v) && v > 0 ? fn(v) : v);
+/** How a row's number is said in another archive, or in a package. @typedef {{ compaction: (id: number) => number | null, turn: (id: number) => number | null }} Names */
+/** The rows a value names, each said another way; 0 and none, "before the first", are left. @param {any} value @param {Rows | undefined} rows @param {Names} names */
+const named = (value, rows, names) => {
+  for (const kind of /** @type {const} */ (["compaction", "turn"])) mapped(value, rows?.[kind], (v) => (Number.isSafeInteger(v) && v > 0 ? names[kind](v) : v));
+  return value;
+};
+/** A chat's meta with each row it names said another way, changed in place, as each below is. @param {any} meta @param {Names} names */
+export const metaRows = (meta, names) => named(meta, META_ROWS, names);
+/** A bulky key's value. @param {string} key @param {any} value @param {Names} names */
+export const bulkRows = (key, value, names) => named(value, BULK_ROWS[key], names);
+/** A turn's meta. @param {any} meta @param {Names} names */
+export const turnRows = (meta, names) => named(meta, TURN_ROWS, names);
+/** A window's last prompt. @param {any} prompt @param {Names} names */
+export const promptRows = (prompt, names) => named(prompt, PROMPT_ROWS, names);
 
-/** A chat's meta with each compaction it names mapped, changed in place. @param {any} meta @param {(id: number) => number} fn */
-export const metaRows = (meta, fn) => mapped(meta, META_ROWS, row(fn));
-/** A bulky key's value, the same. @param {string} key @param {any} value @param {(id: number) => number} fn */
-export const bulkRows = (key, value, fn) => mapped(value, BULK_ROWS[key], row(fn));
-/** A turn's meta, the same. @param {any} meta @param {(id: number) => number} fn */
-export const turnRows = (meta, fn) => mapped(meta, TURN_ROWS, row(fn));
+/** @param {any} value @param {readonly string[] | undefined} places @param {(path: string) => string} fn */
+const folders = (value, places, fn) => mapped(value, places, (v) => (typeof v === "string" ? fn(v) : v));
+/** A chat's meta with the folders it names mapped, changed in place, as each below is. @param {any} meta @param {(path: string) => string} fn */
+export const metaFolders = (meta, fn) => folders(meta, META_FOLDERS, fn);
+/** A bulky key's value. @param {string} key @param {any} value @param {(path: string) => string} fn */
+export const bulkFolders = (key, value, fn) => folders(value, BULK_FOLDERS[key], fn);
+/** A turn's meta. @param {any} meta @param {(path: string) => string} fn */
+export const turnFolders = (meta, fn) => folders(meta, TURN_FOLDERS, fn);
 
-/**
- * A window's last prompt (`last_prompts`) with the turns and the compaction it names mapped, changed in place.
- * @param {any} p @param {(id: number) => number} turn @param {(id: number) => number} compaction
- */
-export function promptRows(p, turn, compaction) {
-  mapped(p, ["head", "scope.head"], row(compaction));
-  mapped(p, ["scope.turn", "answerNotes.*.ask", "answerNotes.*.answer"], row(turn));
-  if (Array.isArray(p?.cuts)) for (const c of p.cuts) if (Array.isArray(c)) c[0] = row(turn)(c[0]);
-  return p;
+/** What this file says of a key of a chat's meta, or of a turn's: each is thought of (test/ratchets.test.js). @param {"chat" | "turn"} whose @param {string} key */
+export function saidOf(whose, key) {
+  const [rows, folds, stays] = whose === "turn" ? [TURN_ROWS, TURN_FOLDERS, []] : [META_ROWS, META_FOLDERS, STAYS];
+  const names = (/** @type {readonly string[] | undefined} */ places) => !!places?.some((p) => p.split(".")[0] === key);
+  const bulk = whose === "chat" && { rows: BULK_ROWS[key], folders: BULK_FOLDERS[key] };
+  return [
+    ...(stays.includes(key) ? ["stays"] : []),
+    ...(names(rows.compaction) || names(rows.turn) || (bulk && bulk.rows) ? ["names rows"] : []),
+    ...(names(folds) || (bulk && bulk.folders) ? ["names folders"] : []),
+  ].join(", ") || "as it is";
 }
-
-/** A chat's meta with the folders it works in mapped, changed in place. @param {any} meta @param {(path: string) => string} fn */
-export const metaFolders = (meta, fn) => mapped(meta, META_FOLDERS, (v) => (typeof v === "string" ? fn(v) : v));
-/** A bulky key's value, the same. @param {string} key @param {any} value @param {(path: string) => string} fn */
-export const bulkFolders = (key, value, fn) => mapped(value, BULK_FOLDERS[key], (v) => (typeof v === "string" ? fn(v) : v));
 
 /** @typedef {{ was: string, now: string }} Home  a folder a chat worked in, and where its copy stands on the other machine */
 

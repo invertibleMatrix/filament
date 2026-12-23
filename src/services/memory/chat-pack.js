@@ -12,13 +12,15 @@
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, utimesSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { bulkFolders, bulkRows, metaFolders, metaRows, promptRows, STAYS, turnRows } from "../../core/chat-rows.js";
+import { bulkFolders, bulkRows, metaFolders, metaRows, promptRows, STAYS, turnFolders, turnRows } from "../../core/chat-rows.js";
 import { textOfMessage, withoutAskLine } from "../../core/messages.js";
 import { anchorsOf } from "../../core/withheld.js";
 import { removeFileSync } from "../../files/remove-tree.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 import { bareLayer, cryptLayer } from "../mcp-servers.js";
+import { layerAway } from "../session-settings.js";
 import { openBytes, openText, sealBytes, sealText } from "./archive-body.js";
 import { hasUnspaced } from "./words.js";
 
@@ -27,13 +29,22 @@ export const CHAT_FORMAT = 1;
 /** A package's list of its parts, and the folder they are in. */
 const LIST = "chat.bin";
 const PARTS = "parts";
-/** What a part holds before the next begins, in bytes as they are read. */
+/** What a part holds before the next begins, in bytes as they are read; and at most, one long message in it. */
 const PART_BYTES = 4 * 1024 * 1024;
+const PART_MOST = 512 * 1024 * 1024;
 /** What one write to an archive in use puts there at most, and how long the thread rests after, as long as it worked. */
 const SLICE_BYTES = 1024 * 1024;
 const HASH = /^[0-9a-f]{64}$/;
 /** The stores a chat's files are in, beside its archive. */
 const STORES = ["artifacts", "notes", "results"];
+/** What a store writes beside a file before it takes its name, by the path in the store: no file of it yet. @type {Readonly<Record<string, RegExp>>} */
+const UNFINISHED = {
+  artifacts: /^[^/]+\/(?:\.v\d+\.\d+\.[^/]+\.tmp\/|(?:artifact|deleted)\.json\.\d+\.tmp$|data\/[^/]+\.json\.\d+\.tmp$)/,
+  notes: /(?:^|\/)(?:index\.json|notes\/\d+\.md)\.\d+\.tmp$/,
+  results: /(?:^|\/)\.[^/]+\.\d+\.\d+\.part$/,
+};
+/** The finest a drive of any kind keeps when a file was written, in ms: a file has the one time on each. */
+const WRITTEN_MS = 2000;
 /** One step of a file's path in a package: a name on either system, and never a way out of its folder. */
 const STEP = /^(?!\.{1,2}$)[^\\/:*?"<>|\u0000-\u001f]+$/;
 
@@ -41,8 +52,9 @@ const STEP = /^(?!\.{1,2}$)[^\\/:*?"<>|\u0000-\u001f]+$/;
 /**
  * @typedef {{ format: number, id: string, digest: string, parts: { turns: string[], kept: string[], rows: string[], files: string[] },
  *   counts: { turns: number, messages: number, compactions: number, files: number, bytes: number }, unread: number,
- *   servers: string[], project: { id: string | null, cwd: string | null, name: string | null } }} Packed
- *   `unread`: its messages the archive could not open itself; `servers`: those of its settings whose sign-in stays
+ *   servers: string[], stays: string[], project: { id: string | null, cwd: string | null, name: string | null } }} Packed
+ *   `unread`: its messages the archive could not open itself; `servers`: those of its settings whose sign-in stays;
+ *   `stays`: where it held a standing yes of the person's, which stays too — a knob's path, `alwaysRun`, a worker's `grants`
  */
 
 /** An error the callers tell by its code. @param {string} code @param {string} words */
@@ -58,6 +70,14 @@ const read = (text) => {
   }
 };
 const written = (/** @type {any} */ v) => (v == null ? null : JSON.stringify(v));
+/** A line of a package read. @param {string} line */
+const sent = (line) => {
+  try {
+    return JSON.parse(line);
+  } catch {
+    throw refusal("DAMAGED", "a line of the chat's package does not read");
+  }
+};
 /** @param {any} r @param {readonly string[]} names */
 const only = (r, names) => Object.fromEntries(names.map((n) => [n, r[n] ?? null]));
 
@@ -86,10 +106,18 @@ function rowsOf(db, id, { key, secretKey }) {
   const chain = /** @type {any} */ (db.prepare("SELECT * FROM chains WHERE id = ?").get(id));
   if (!chain) throw refusal("GONE", "this chat is not in the archive");
   const meta = read(chain.meta_json) ?? {};
-  for (const k of STAYS) delete meta[k];
+  const stays = meta.alwaysRun?.length ? ["alwaysRun"] : [];
+  // When its turns began to be marked with who began each: where it came from, for one that came (archive.js `bySince`).
+  const since = meta.bySince ?? read(db.prepare("SELECT value FROM schema_meta WHERE key = 'bySince'").get()?.value);
+  for (const k of [...STAYS, "bySince"]) delete meta[k];
   const bulk = all("SELECT key, value FROM chain_bulk WHERE chain_id = ? ORDER BY key", id).map((r) => ({ key: String(r.key), value: read(r.value) }));
   // What a worker was let run at its launch is the person's yes on this machine.
-  for (const b of bulk) if (b.key === "subagentThreads" && Array.isArray(b.value)) for (const t of b.value) delete t?.grants;
+  for (const b of bulk)
+    if (b.key === "subagentThreads" && Array.isArray(b.value))
+      for (const t of b.value) {
+        if (t?.grants && !stays.includes("grants")) stays.push("grants");
+        delete t?.grants;
+      }
   const turns = all("SELECT * FROM turns WHERE chain_id = ? ORDER BY id", id).map((r) => ({ r, meta: read(r.meta_json), work: read(r.work_json) }));
   const compactions = all("SELECT * FROM compactions WHERE chain_id = ? ORDER BY id", id).map((r) => ({ r, detail: read(r.detail_json) }));
   const placeOf = (/** @type {Iterable<number>} */ ids) => new Map([...ids].sort((a, b) => a - b).map((v, i) => [v, i + 1]));
@@ -101,36 +129,38 @@ function rowsOf(db, id, { key, secretKey }) {
     } catch {} // sealed under a key this archive no longer has: no reader here opens it either
     // One that names a turn the chat has not got is left out: with none to compare with, the next request makes it anew.
     let whole = !!prompt;
-    if (prompt) promptRows(prompt, (v) => ((whole &&= turnAt.has(v)), v), (v) => v);
+    if (prompt) promptRows(prompt, { turn: (v) => ((whole &&= turnAt.has(v)), v), compaction: (v) => v });
     return whole ? [{ window: String(r.window), prompt }] : [];
   });
 
   // A compaction undone since may still be named: it has a place among the others, and no row.
   /** @type {Set<number>} */
   const named = new Set(compactions.map((c) => Number(c.r.id)));
-  const see = (/** @type {number} */ v) => (named.add(v), v);
+  const see = { compaction: (/** @type {number} */ v) => (named.add(v), v), turn: (/** @type {number} */ v) => v };
   metaRows(meta, see);
   for (const b of bulk) bulkRows(b.key, b.value, see);
   for (const t of turns) turnRows(t.meta, see);
-  for (const p of prompts) promptRows(p.prompt, (v) => v, see);
+  for (const p of prompts) promptRows(p.prompt, see);
   const compactionAt = placeOf(named);
   const compaction = (/** @type {number} */ v) => /** @type {number} */ (compactionAt.get(v));
+  const places = { compaction, turn: (/** @type {number} */ v) => turnAt.get(v) ?? null };
 
   /** @type {Set<string>} */
   const said = new Set(), kept = new Set();
   /** @type {any[]} */
   const rows = [];
   const settings = bareLayer(cryptLayer(read(chain.settings_json), secretKey, "open"));
-  rows.push(["chat", { ...only(chain, CHAIN), state: read(chain.state_json), settings: settings.layer, meta: metaRows(meta, compaction), marks: named.size }]);
+  const away = layerAway(settings.layer);
+  rows.push(["chat", { ...only(chain, CHAIN), state: read(chain.state_json), settings: away.layer, meta: metaRows(meta, places), marks: named.size, since }]);
   hashesIn(meta, (h) => kept.add(h));
   for (const b of bulk) {
-    rows.push(["bulk", { key: b.key, value: bulkRows(b.key, b.value, compaction) }]);
+    rows.push(["bulk", { key: b.key, value: bulkRows(b.key, b.value, places) }]);
     hashesIn(b.value, (h) => kept.add(h));
   }
   for (const t of turns) {
     for (const h of [t.r.user_hash, ...(Array.isArray(t.work) ? t.work : []), t.r.final_hash]) if (h) said.add(String(h));
     hashesIn(t.meta, (h) => said.add(h));
-    rows.push(["turn", { ...only(t.r, TURN), requests: read(t.r.request_ids_json), work: t.work, meta: turnRows(t.meta, compaction) }]);
+    rows.push(["turn", { ...only(t.r, TURN), requests: read(t.r.request_ids_json), work: t.work, meta: turnRows(t.meta, places) }]);
   }
   for (const c of compactions) {
     rows.push(["compaction", { place: compaction(Number(c.r.id)), ...only(c.r, COMPACTION), detail: c.detail }]);
@@ -138,8 +168,11 @@ function rowsOf(db, id, { key, secretKey }) {
   }
   for (const r of all("SELECT hash, block, nth, kind, created_at FROM blocks WHERE chain_id = ? ORDER BY hash", id)) rows.push(["block", { ...r }]);
   for (const r of all("SELECT hash, kind, created_at FROM local_texts WHERE chain_id = ? ORDER BY hash", id)) rows.push(["words", { ...r }]);
-  for (const r of all("SELECT p.hash, p.body FROM loop_pins l JOIN loop_prefixes p USING (hash) WHERE l.chain_id = ?", id)) rows.push(["prefix", { hash: r.hash, body: openText(r.body, key) }]);
-  for (const p of prompts) rows.push(["prompt", { window: p.window, prompt: promptRows(p.prompt, (v) => /** @type {number} */ (turnAt.get(v)), compaction) }]);
+  for (const r of all("SELECT p.hash, p.body FROM loop_pins l JOIN loop_prefixes p USING (hash) WHERE l.chain_id = ?", id))
+    try {
+      rows.push(["prefix", { hash: r.hash, body: openText(r.body, key) }]);
+    } catch {} // the next request writes it anew, as it would here
+  for (const p of prompts) rows.push(["prompt", { window: p.window, prompt: promptRows(p.prompt, places) }]);
   for (const r of all("SELECT * FROM learning_spans WHERE chain_id = ? ORDER BY through_n", id))
     rows.push(["span", { through_n: r.through_n, learned_n: r.learned_n, own: r.project_id != null && r.project_id === chain.project_id, cwd: r.cwd, model: r.model }]);
   for (const r of all("SELECT * FROM letters WHERE from_chain = ? OR to_chain = ? ORDER BY id", id, id)) {
@@ -157,7 +190,7 @@ function rowsOf(db, id, { key, secretKey }) {
   for (const r of all("SELECT * FROM outcomes WHERE chain_id = ? ORDER BY id", id)) rows.push(["outcome", { turn: turnOf(r.turn_id), ...only(r, OUTCOME) }]);
   for (const r of all("SELECT c.*, w.since AS w_since, w.solo AS w_solo FROM round_changes c LEFT JOIN round_windows w ON w.turn_id = c.turn_id AND w.seq = c.seq WHERE c.chain_id = ? ORDER BY c.turn_id, c.seq", id))
     if (turnAt.has(Number(r.turn_id))) rows.push(["round", { turn: turnOf(r.turn_id), ...only(r, ROUND), window: r.w_since == null ? null : [r.w_since, r.w_solo] }]);
-  return { rows, said, kept, servers: settings.servers, project: /** @type {string | null} */ (chain.project_id), turns: turns.length, compactions: compactions.length };
+  return { rows, said, kept, servers: settings.servers, stays: [...stays, ...away.stays], project: /** @type {string | null} */ (chain.project_id), turns: turns.length, compactions: compactions.length };
 }
 
 /** @typedef {{ name: string, dir: string, under?: string }} Store  a folder of a chat's files: the store's name in a package, and what its paths there begin with */
@@ -174,8 +207,9 @@ function filesOf(stores) {
       throw e;
     }
     for (const e of names)
-      if (e.isDirectory()) walk(store, join(dir, e.name), `${under}${e.name}/`);
-      else if (e.isFile() && !/\.(?:part|tmp)$/.test(e.name)) out.push({ store, path: under + e.name, at: join(dir, e.name) }); // one being written is no file of the store yet
+      if (UNFINISHED[store].test(under + e.name + (e.isDirectory() ? "/" : ""))) continue;
+      else if (e.isDirectory()) walk(store, join(dir, e.name), `${under}${e.name}/`);
+      else if (e.isFile()) out.push({ store, path: under + e.name, at: join(dir, e.name) });
   };
   for (const s of stores) walk(s.name, s.dir, s.under ? `${s.under}/` : "");
   return out.sort((a, b) => (a.store + "/" + a.path < b.store + "/" + b.path ? -1 : 1));
@@ -265,9 +299,16 @@ export function readChat(db, id, keys, { stores = [], put = () => {}, look = () 
     keptParts.end();
     for (const f of filesOf(stores)) {
       look();
-      const bytes = readFileSync(f.at);
+      let bytes, at;
+      try {
+        bytes = readFileSync(f.at);
+        at = Math.floor(statSync(f.at).mtimeMs / WRITTEN_MS) * WRITTEN_MS;
+      } catch (/** @type {any} */ e) {
+        if (e?.code === "ENOENT") continue; // its store let it go meanwhile
+        throw e;
+      }
       const sha = shaOf(bytes);
-      rows.push(["file", { store: f.store, path: f.path, sha, bytes: bytes.length, at: Math.round(statSync(f.at).mtimeMs) }]);
+      rows.push(["file", { store: f.store, path: f.path, sha, bytes: bytes.length, at }]);
       fileParts.push(sha);
       counts.files++;
       counts.bytes += bytes.length;
@@ -279,7 +320,7 @@ export function readChat(db, id, keys, { stores = [], put = () => {}, look = () 
     const from = chat.project == null ? null : /** @type {any} */ (db.prepare("SELECT id, cwd, name FROM projects WHERE id = ?").get(chat.project));
     return {
       format: CHAT_FORMAT, id, digest: shaOf(JSON.stringify([CHAT_FORMAT, id, named])), parts: named, counts, unread,
-      servers: chat.servers, project: from ? { id: from.id, cwd: from.cwd, name: from.name } : { id: null, cwd: null, name: null },
+      servers: chat.servers, stays: chat.stays, project: from ? { id: from.id, cwd: from.cwd, name: from.name } : { id: null, cwd: null, name: null },
     };
   } finally {
     db.exec("ROLLBACK");
@@ -336,11 +377,11 @@ export function packedIn(from, seal) {
   return packed;
 }
 
-/** A part opened, its bytes those its name says. @param {string} from @param {Buffer} seal @param {string} sha */
-function partOf(from, seal, sha) {
+/** A part opened, its bytes those its name says. @param {string} from @param {Buffer} seal @param {string} sha @param {number} [most]  what it may hold */
+function partOf(from, seal, sha, most = PART_MOST) {
   let bytes;
   try {
-    bytes = gunzipSync(openBytes(readFileSync(join(from, PARTS, sha)), seal));
+    bytes = gunzipSync(openBytes(readFileSync(join(from, PARTS, sha)), seal), { maxOutputLength: Math.max(1, most) });
   } catch (/** @type {any} */ e) {
     throw refusal("DAMAGED", `a part of the chat does not read (${e?.code || e?.message || e})`);
   }
@@ -364,21 +405,23 @@ export function takeIn(db, keys, { from, seal, files, now = Date.now(), look = (
     for (const line of lines) {
       look();
       const tab = line.indexOf("\t");
-      const m = JSON.parse(line.slice(0, tab)), text = line.slice(tab + 1);
-      if (shaOf(text) !== (m.own ?? m.hash)) throw refusal("DAMAGED", "a message of the chat is not the one its hash says");
+      const m = sent(line.slice(0, tab)), text = line.slice(tab + 1);
+      // Only one kept cut has another hash than its own: any other said to is not the message its name is of.
+      if (shaOf(text) !== (m.truncated ? (m.own ?? m.hash) : m.hash)) throw refusal("DAMAGED", "a message of the chat is not the one its hash says");
       put.run(m.hash, m.role, m.kind, m.bytes, m.truncated, sealText(text, keys.key), now);
     }
     db.exec("COMMIT");
   }
-  const rows = packed.parts.rows.flatMap((sha) => linesOf(partOf(from, seal, sha)).map((l) => JSON.parse(l)));
+  const rows = packed.parts.rows.flatMap((sha) => linesOf(partOf(from, seal, sha)).map(sent));
   for (const [kind, f] of rows) {
     if (kind !== "file") continue;
     look();
     const steps = String(f.path).split("/");
     if (!STORES.includes(f.store) || !steps.every((s) => STEP.test(s))) throw refusal("DAMAGED", "a file of the chat has no name this machine can give it");
     const at = join(files, f.store, ...steps);
+    if (existsSync(at)) throw refusal("NAMES", `two files of the chat have a name this machine takes for one (${steps.at(-1)})`);
     mkdirSync(dirname(at), { recursive: true });
-    writeWhole(at, partOf(from, seal, f.sha));
+    writeWhole(at, partOf(from, seal, f.sha, f.bytes));
     utimesSync(at, f.at / 1000, f.at / 1000);
   }
   db.exec("BEGIN IMMEDIATE");
@@ -405,7 +448,7 @@ function writeRows(db, rows, { key, secretKey }, { project, paths = (p) => p, me
     made.set(sql, st);
     return Number(st.run(...names.map((n) => r[n])).lastInsertRowid);
   };
-  const { state, settings, meta, marks, ...chain } = rows.find(([kind]) => kind === "chat")?.[1] ?? {};
+  const { state, settings, meta, marks, since, ...chain } = rows.find(([kind]) => kind === "chat")?.[1] ?? {};
   if (!chain.id) throw refusal("DAMAGED", "the chat's package has no chat in it");
   const id = String(chain.id);
   // The numbers after the last one given, an undone row's too (archive.js `#nextCompactionId`).
@@ -413,20 +456,25 @@ function writeRows(db, rows, { key, secretKey }, { project, paths = (p) => p, me
   const first = Math.max(top, Number(read(db.prepare("SELECT value FROM schema_meta WHERE key = 'compactionIdGiven'").get()?.value)) || 0);
   if (marks) db.prepare("INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('compactionIdGiven', ?)").run(JSON.stringify(first + marks));
   const compaction = (/** @type {number} */ place) => first + place;
-  /** The number each turn took, by its place. @type {number[]} */
-  const turnIds = [0];
-  const turn = (/** @type {any} */ place) => /** @type {number} */ (place == null ? null : (turnIds[place] ?? null));
+  // Its turns' too, one after another: what names one is written before the turn is.
+  const before = Number(db.prepare("SELECT MAX(id) AS id FROM turns").get()?.id) || 0;
+  const count = rows.filter(([kind]) => kind === "turn").length;
+  const turn = (/** @type {any} */ place) => (Number.isSafeInteger(place) && place > 0 && place <= count ? before + place : null);
+  const numbers = { compaction, turn };
+  let turns = 0;
 
+  // One of an outside session's (`cc:…`) that was taken in here too, as another chat, is known by its own id alone.
+  const taken = chain.key != null && !!db.prepare("SELECT 1 FROM chains WHERE key = ?").get(chain.key);
   insert("chains", {
-    ...chain, project_id: project, state_json: written(state), settings_json: written(cryptLayer(settings, secretKey, "seal")),
-    meta_json: JSON.stringify({ ...metaFolders(metaRows(meta, compaction), paths), ...added }),
+    ...chain, ...(taken && { key: `n:${id}` }), project_id: project, state_json: written(state), settings_json: written(cryptLayer(settings, secretKey, "seal")),
+    meta_json: JSON.stringify({ ...metaFolders(metaRows(meta, numbers), paths), ...(since != null && { bySince: since }), ...added }),
   });
   for (const [kind, r] of rows) {
     if (kind === "chat" || kind === "file") continue;
-    else if (kind === "bulk") insert("chain_bulk", { chain_id: id, key: r.key, value: JSON.stringify(bulkFolders(r.key, bulkRows(r.key, r.value, compaction), paths)) });
+    else if (kind === "bulk") insert("chain_bulk", { chain_id: id, key: r.key, value: JSON.stringify(bulkFolders(r.key, bulkRows(r.key, r.value, numbers), paths)) });
     else if (kind === "turn") {
       const { requests, work, meta: m, ...rest } = r;
-      turnIds.push(insert("turns", { chain_id: id, ...rest, request_ids_json: written(requests), work_json: written(work), meta_json: written(turnRows(m, compaction)) }));
+      insert("turns", { id: turn(++turns), chain_id: id, ...rest, request_ids_json: written(requests), work_json: written(work), meta_json: written(turnFolders(turnRows(m, numbers), paths)) });
     } else if (kind === "compaction") {
       const { place, detail, ...rest } = r;
       insert("compactions", { id: compaction(place), chain_id: id, ...rest, detail_json: written(detail) });
@@ -435,7 +483,7 @@ function writeRows(db, rows, { key, secretKey }, { project, paths = (p) => p, me
     else if (kind === "prefix") {
       insert("loop_prefixes", { hash: r.hash, body: sealText(r.body, key) }, "OR IGNORE");
       insert("loop_pins", { chain_id: id, hash: r.hash });
-    } else if (kind === "prompt") insert("last_prompts", { chain_id: id, window: r.window, fingerprint: sealText(JSON.stringify(promptRows(r.prompt, turn, compaction)), key) });
+    } else if (kind === "prompt") insert("last_prompts", { chain_id: id, window: r.window, fingerprint: sealText(JSON.stringify(promptRows(r.prompt, numbers)), key) });
     else if (kind === "span") insert("learning_spans", { chain_id: id, through_n: r.through_n, learned_n: r.learned_n, project_id: r.own ? project : null, cwd: r.cwd && paths(r.cwd), model: r.model });
     else if (kind === "letter") insert("letters", { id: r.id, from_chain: r.from, to_chain: r.to, at: r.at, words: r.words == null ? null : sealText(r.words, key), chars: r.chars }, "OR IGNORE");
     else if (kind === "link") insert("links", r, "OR IGNORE");
@@ -500,6 +548,8 @@ export function settleChat(db, staged, chat, keys, { id, project, paths, meta, t
   }
   const { rows } = rowsOf(chat, id, keys);
   for (const r of chat.prepare("SELECT anchor, entry, created_at FROM withheld ORDER BY anchor").all()) rows.push(["withheld", { ...r }]);
+  // On the disk as it is committed, the messages before it with it: the source gives the chat up on this word.
+  db.exec("PRAGMA synchronous=FULL");
   db.exec("BEGIN IMMEDIATE");
   try {
     if (had()) {
@@ -517,19 +567,20 @@ export function settleChat(db, staged, chat, keys, { id, project, paths, meta, t
   return true;
 }
 
-/** How many versions an artifact's folder holds, by its record. @param {string} dir */
-function versionsIn(dir) {
+/** An artifact's versions, as its record in a folder of them says. @param {string} dir @returns {any[]} */
+const versionsIn = (dir) => {
   try {
-    return Number(JSON.parse(readFileSync(join(dir, "artifact.json"), "utf8")).versions?.length) || 0;
+    const { versions } = JSON.parse(readFileSync(join(dir, "artifact.json"), "utf8"));
+    return Array.isArray(versions) ? versions : [];
   } catch {
-    return 0;
+    return [];
   }
-}
+};
 
 /**
  * A staged chat's files put in this machine's stores: one there already stays, and an artifact there goes on from the
- * chat's own where that holds more versions of it. Cut short, it is done again. → the artifacts that came.
- * @param {string} staged @param {Store[]} stores @returns {string[]}
+ * chat's own where that is the same one with more versions. Cut short, it is done again.
+ * @param {string} staged @param {Store[]} stores
  */
 export function settleFiles(staged, stores) {
   /** @type {Map<string, boolean>} */
@@ -542,13 +593,15 @@ export function settleFiles(staged, stores) {
     const to = join(store.dir, ...f.path.split("/"));
     if (f.store === "artifacts") {
       const name = f.path.split("/")[0];
-      if (!newer.has(name)) newer.set(name, versionsIn(join(staged, "artifacts", name)) > versionsIn(join(store.dir, name)));
+      if (!newer.has(name)) {
+        const mine = versionsIn(join(staged, "artifacts", name)), here = versionsIn(join(store.dir, name));
+        newer.set(name, mine.length > here.length && isDeepStrictEqual(mine.slice(0, here.length), here));
+      }
       if (!newer.get(name)) continue;
     } else if (existsSync(to)) continue;
     mkdirSync(dirname(to), { recursive: true });
     replaceFileSync(f.at, to);
   }
-  return [...newer].flatMap(([name, came]) => (came ? [name] : []));
 }
 
 /**
@@ -565,7 +618,10 @@ export function indexChat(db, id, { key }, { chars, rest = () => {} }) {
     if (held.has(Number(t.id))) continue;
     const said = [["user", t.user_hash], ["assistant", t.final_hash]].flatMap(([role, hash]) => {
       const r = hash ? message.get(hash) : null;
-      const m = r ? read(openText(/** @type {Uint8Array} */ (r.body), key)) : null;
+      let m = null;
+      try {
+        m = r && read(openText(/** @type {Uint8Array} */ (r.body), key));
+      } catch {} // one this archive cannot open is not searched, as it is not read
       const words = m ? textOfMessage(withoutAskLine(m)).slice(0, chars) : "";
       return words ? [[id, t.id, role, words]] : [];
     });

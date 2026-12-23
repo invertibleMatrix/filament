@@ -2137,6 +2137,7 @@ export class Archive {
         learnedThrough: learnedThrough || undefined,
         openingOrigin: srcMeta.projectChange ?? srcMeta.openingOrigin,
         openingUpgrade: srcMeta.openingUpgrade ?? (srcMeta.loopPrefix ? false : undefined),
+        bySince: srcMeta.bySince,
         fork: { from: src.id, atTurn: at, at: t },
         tree: tree ? { snapshotRef: tree.snapshotRef, commit: tree.commit, turn: tree.turn } : { snapshotRef: null },
       };
@@ -3157,11 +3158,12 @@ export class Archive {
   }
   /**
    * When this archive began keeping who begins each turn (`meta.by`), in ms: a turn begun since with no mark is the
-   * person's; one begun before is read by its words (sessions/service.js `unmarkedBy`).
-   * @returns {number}
+   * person's; one begun before is read by its words (sessions/service.js `unmarkedBy`). A chat that came from another
+   * archive says when that one began (`meta.bySince`, chat-pack.js), and so do its forks.
+   * @param {string} chainId @returns {number}
    */
-  bySince() {
-    return Number(this.schemaMetaGet("bySince"));
+  bySince(chainId) {
+    return Number(this.metaOf(chainId, ["bySince"])?.bySince ?? this.schemaMetaGet("bySince"));
   }
   /**
    * The snapshot refs a chat here names that may be another chat's: a fork's — its turns, copied from its source with

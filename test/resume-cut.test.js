@@ -229,7 +229,7 @@ describe("which cut turns go on (resume-cut.js resumePlan)", () => {
     const before = await crashed((arch, c, log, bus) => {
       old = cutTurn(arch, c, log, bus, "r-old", user(RESUME_LINE), NOTHING, { startedAt: 1 });
     });
-    assert.ok(Number(before.a.bySince()) > 1, "the archive keeps marks from its first open on");
+    assert.ok(Number(before.a.bySince(before.chain)) > 1, "the archive keeps marks from its first open on");
     assert.deepEqual(resumePlan({ archive: before.a, kept: await keptOf(before.runs, before.a), on: true }), [], "held, as before");
     assert.deepEqual(before.a.getTurn(old).meta.cut.resume, { held: CUT_AGAIN });
     await before.runs.close();

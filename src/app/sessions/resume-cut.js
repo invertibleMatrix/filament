@@ -289,7 +289,7 @@ export function resumePlan({ archive, runs = null, kept, on, notByItself = () =>
     const message = turn?.user_hash ? archive.getMessage(turn.user_hash)?.message : null;
     // Itself a resume (core/turn-by.js): by its row's mark, or by its line where it began before turns were marked
     // (archive `bySince`).
-    const since = Number(archive.bySince?.());
+    const since = Number(archive.bySince?.(k.chainId));
     const resumed = byOfTurn(turn || {}, () => (!(Number(turn?.started_at) >= since) && isResumeMessage(message) ? "resume" : null)) === "resume";
     if (resumed && Number(turn?.meta?.cut?.died) >= mostDeaths) {
       mark(archive, k.turnId, { held: DIES_AGAIN });

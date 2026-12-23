@@ -1088,10 +1088,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   };
   /**
    * When the archive began keeping who begins each turn (archive `bySince`): an unmarked turn begun before is read by its
-   * words (`unmarkedBy`). An archive that says none has every turn read by its words.
+   * words (`unmarkedBy`). An archive that says none has every turn read by its words. @param {string} chainId
    */
-  const bySince = () => {
-    const s = Number(archive().bySince?.());
+  const bySince = (chainId) => {
+    const s = Number(archive().bySince?.(chainId));
     return Number.isFinite(s) ? s : Infinity;
   };
   /** @param {string} id */
@@ -5169,7 +5169,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         const hold = recoveryHold(current);
         if (hold) throw refusal(409, hold);
         if (all.at(-1)?.turnId !== recovering.source || recoveryChanged(recovering, current, cwd, config.get(), settings) ||
-            cfg.experimental?.askHandoff === true || planOfferWaits(all, bySince()))
+            cfg.experimental?.askHandoff === true || planOfferWaits(all, bySince(chain.id)))
           throw refusal(409, "The chat changed or needs your review before continuing.");
       }
       // A resume goes on with the chat's newest turn, which a restart cut off or a clean stop failed (TG2-D85); with
@@ -5187,7 +5187,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       }
       // A turn of Filament's own while the plan its agent offered still waits on its card (the owner's of 11-10): the agent
       // is told so, ahead of Filament's line — which still ends the message, where its readers find it.
-      const planWaits = !who.person && planOfferWaits(all, bySince());
+      const planWaits = !who.person && planOfferWaits(all, bySince(chain.id));
       if (planWaits) content = [{ type: "text", text: PLAN_OFFER_WAITS }, ...content];
       const completed = finishedOf(all);
       // The history the model reads: the finished turns, those that failed after doing work (HarnessV3-FailurePoints
@@ -9536,7 +9536,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       };
     };
     // Who began each turn, as the one reader reads it (`turnByOf`): the marks the page draws by are of it.
-    const marked = bySince();
+    const marked = bySince(chain.id);
     const begunBy = new Map(turns.map((t) => [t, turnByOf(t, marked)]));
     /** What woke the chat at a watcher's turn, as that turn keeps it (`watch`); nothing where it keeps none. @param {any} t */
     const wokeOf = (t) => {
@@ -11434,7 +11434,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const t = turns.find((/** @type {any} */ x) => Number(x.n) === n);
     if (!t) return null;
     if (!own && apartTurn(t)) return { person: null, reply: "", notes: null, apart: true };
-    const since = bySince();
+    const since = bySince(chain.id);
     const theirs = turns.findLast((/** @type {any} */ x) => !x.meta?.command && !x.meta?.rewound && (own || !apartTurn(x)) && (fromThePerson(x, since) || turnByOf(x, since) === "thread"));
     const brief = !!theirs && turnByOf(theirs, since) === "thread";
     const person = theirs ? textOfMessage(withoutAskLine(theirs.user)).trim() : "";
@@ -11452,7 +11452,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   function wakeOf(id, n) {
     const chain = chainOf(id);
     const t = archive().turnBodies(chain.id, { ns: [n] })[0];
-    if (!t || t.finished || turnByOf(t, bySince()) !== "watch") return null;
+    if (!t || t.finished || turnByOf(t, bySince(chain.id)) !== "watch") return null;
     const said = typeof t.user?.content === "string" ? [{ type: "text", text: t.user.content }] : Array.isArray(t.user?.content) ? t.user.content : [];
     const block = said.find((/** @type {any} */ b) => b?.type === "text" && String(b.text).startsWith(WAKE_HEAD));
     return block ? { text: String(block.text), watch: t.meta?.watch ?? null } : null;
@@ -12066,7 +12066,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const id = String(chainId);
       const personAt = Number(archive().metaOf(id, ["personAt"])?.personAt) || 0;
       if (personAt) return { personAt, turnAt: 0 };
-      const since = bySince();
+      const since = bySince(id);
       const turnAt = Number(archive().turnBodies(id, { last: PERSON_LOOK }).findLast((t) => fromThePerson(t, since))?.startedAt) || 0;
       return turnAt ? { personAt: 0, turnAt } : { personAt: 0, turnAt: 0, beganAt: Number(archive().getTurns(id, { from: 1, to: 1 })[0]?.started_at) || 0 };
     },

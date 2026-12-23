@@ -1,0 +1,160 @@
+chat agent: as it is
+chat agentDevice: as it is
+chat agentFrom: as it is
+chat agentLead: as it is
+chat agentPlugins: as it is
+chat agentWorker: as it is
+chat alwaysRun: stays
+chat archived: as it is
+chat archivedWith: as it is
+chat ask: as it is
+chat askedAtStop: as it is
+chat autoNamed: as it is
+chat autoTitle: as it is
+chat beside: as it is
+chat briefingChanges: as it is
+chat briefingCursor: as it is
+chat briefingHead: names rows
+chat briefingIdentity: as it is
+chat briefingIds: as it is
+chat briefingListed: as it is
+chat briefingSeat: names rows
+chat briefingTries: as it is
+chat bySince: as it is
+chat checklistOpen: as it is
+chat compactionFailures: as it is
+chat copies: names folders
+chat copy: stays
+chat copyLeft: stays
+chat cwd: names folders
+chat diesAgain: names rows
+chat dossier: as it is
+chat environment: as it is
+chat errata: as it is
+chat fallback: as it is
+chat flowAsk: as it is
+chat flowBox: names folders
+chat fork: as it is
+chat forkStrategy: as it is
+chat from: as it is
+chat goal: as it is
+chat goalHeld: as it is
+chat goalOwed: as it is
+chat graph: names folders
+chat heardAgents: as it is
+chat heldTo: as it is
+chat hidden: as it is
+chat hooksSaid: as it is
+chat hooksStarted: as it is
+chat importedThrough: as it is
+chat instructionsLoad: names rows
+chat instructionsRead: names rows
+chat instructionsTold: names rows
+chat internal: as it is
+chat lastLearn: as it is
+chat lastStop: as it is
+chat leadKeeps: as it is
+chat learnedAt: as it is
+chat learnedThrough: as it is
+chat leftOpenTold: as it is
+chat letters: as it is
+chat loopPrefix: names rows
+chat mark: as it is
+chat mcp: as it is
+chat mcpSeen: as it is
+chat mcpWeight: as it is
+chat metaParallel: names rows
+chat moveOwed: stays
+chat moves: names rows, names folders
+chat muted: as it is
+chat nameTries: as it is
+chat namedApart: as it is
+chat native: as it is
+chat noIndex: as it is
+chat noLearn: as it is
+chat openDismissed: as it is
+chat openFailed: as it is
+chat openHeard: as it is
+chat openMore: as it is
+chat openUnsaid: as it is
+chat openingUpgrade: as it is
+chat otherModel: as it is
+chat owedWakes: as it is
+chat ownMarkUpgrade: names rows
+chat paused: names folders
+chat pendingProjectMove: stays
+chat personAt: as it is
+chat pinned: as it is
+chat places: names folders
+chat projectChange: as it is
+chat projectMoveOff: stays
+chat projectMovedAt: as it is
+chat projectNotice: as it is
+chat ranOn: as it is
+chat readOnlyMeta: as it is
+chat remoteThread: as it is
+chat replayOf: as it is
+chat reset: as it is
+chat rewind: names folders
+chat routine: as it is
+chat sentAs: as it is
+chat shellsRunning: stays
+chat siteKey: as it is
+chat siteNotes: as it is
+chat siteSends: as it is
+chat skillsBack: as it is
+chat spend: as it is
+chat subagentHeld: as it is
+chat subagentQueue: as it is
+chat subagentQueueRules: as it is
+chat subagentThreads: names folders
+chat syncForks: as it is
+chat syncOf: as it is
+chat taken: as it is
+chat takenIn: names rows
+chat threadStart: as it is
+chat threadTree: names folders
+chat tree: names folders
+chat visitor: as it is
+chat visuals: as it is
+chat windows: as it is
+chat workSince: as it is
+chat worktreeSet: as it is
+chat worktreeSetOwner: as it is
+turn accountChoice: as it is
+turn accountRecovery: as it is
+turn answers: as it is
+turn capped: as it is
+turn card: as it is
+turn command: as it is
+turn commandEnds: as it is
+turn compacted: names rows
+turn cut: as it is
+turn facts: as it is
+turn failed: names folders
+turn fallbackMove: as it is
+turn filamentWork: as it is
+turn flowOffer: as it is
+turn handoverAfter: as it is
+turn handoverOwed: as it is
+turn keptMarks: as it is
+turn moved: as it is
+turn notice: as it is
+turn opening: as it is
+turn ownCompaction: as it is
+turn planOffer: as it is
+turn planReady: as it is
+turn receivedSteers: as it is
+turn resumes: as it is
+turn retyped: names rows
+turn rewound: as it is
+turn running: as it is
+turn steerMove: as it is
+turn stopped: as it is
+turn switchedTo: as it is
+turn takenIn: as it is
+turn treeUnheld: as it is
+turn unanswered: as it is
+turn workAlone: as it is
+turn workAuthors: as it is
+turn worktreeSnapshot: as it is
