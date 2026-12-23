@@ -373,6 +373,7 @@ html.app-frame .app-shell.pane-window .tile-head :is(button, a, input, select, t
 .bb-list { max-height: 260px; overflow-y: auto; }
 .bb-list > .zc-btn, .bb-list > .mo-sub { margin: 8px 12px; }
 .mo-line.bb-line { flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.bb-part .zc-chev { opacity: 1; }
 .bb-name { display: flex; flex: 1 1 200px; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .bb-pick { width: auto; max-width: 100%; }
 .bb-part .zc-collapsible-trigger { width: 100%; padding: 8px 12px; font-size: var(--text-ui-base); color: var(--aq-label); }

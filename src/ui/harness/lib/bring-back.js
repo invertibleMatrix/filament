@@ -66,6 +66,9 @@ export function bothWords(f, there) {
   if (!f.there) return `Deleted on ${there}, changed here`;
   return f.here ? `Changed on ${there} and here` : `Changed on ${there}, deleted here`;
 }
+/** Both of them, how large and since when. @param {any} f @param {string} there @param {(at: number) => string} clock */
+export const sizesOf = (f, there, clock) =>
+  [[there, f.there], ["here", f.here]].flatMap(([where, one]) => (one ? [`${where}: ${sizeWords(one.size)}, ${clock(one.mtime)}`] : [])).join(" · ");
 /** What the person can say of one, the first what stands till they do. @param {any} f @param {string} there @returns {{ act: string, label: string }[]} */
 export const choicesOf = (f, there) => [
   { act: "wait", label: "Decide later" },
@@ -107,11 +110,11 @@ export function bringWords(b) {
   };
 }
 
-/** What a bring came to, in a line. @param {any} b  one that was put, or taken back */
-export function broughtWords(b) {
+/** What a bring came to, in a line. @param {any} b  one that was put, or taken back @param {string} [when]  " at 14:20" */
+export function broughtWords(b, when = "") {
   const { files: n, merged, back = 0, waits, left } = b.outcome;
-  if (b.state === "undone") return `${files(back)} taken back${left.length ? `, ${files(left.length)} left as ${left.length === 1 ? "it is" : "they are"}` : ""}`;
-  return [n ? `Brought back ${files(n)}` : "The files here stay as they are", merged ? `${merged} with both changes` : "", waits ? `${waits} changed on both still ${waits === 1 ? "waits" : "wait"} for you` : "", left.length ? `${files(left.length)} could not be put` : ""].filter(Boolean).join(", ");
+  if (b.state === "undone") return `${files(back)} taken back${when}${left.length ? `, ${files(left.length)} left as ${left.length === 1 ? "it is" : "they are"}` : ""}`;
+  return [n ? `Brought back ${files(n)}${when}` : "The files here stay as they are", merged ? `${merged} with both changes` : "", waits ? `${waits} changed on both still ${waits === 1 ? "waits" : "wait"} for you` : "", left.length ? `${files(left.length)} could not be put` : ""].filter(Boolean).join(", ");
 }
 
 /**
@@ -122,5 +125,5 @@ export function lastBringWords(brings, clock) {
   const b = [brings?.now, brings?.last].find((x) => x && ["putting", "undoing"].includes(x.state)) ?? brings?.last;
   if (!b) return null;
   if (b.state === "putting" || b.state === "undoing") return { words: b.error ? `${b.error.words}.` : bringingWords(b), undo: b.error ? b.bring : "", again: b.error && b.state === "putting" ? b.bring : "" };
-  return { words: `${broughtWords(b)} at ${clock(b.at)}.`, undo: b.state === "done" && b.outcome.files ? b.bring : "", again: "" };
+  return { words: `${broughtWords(b, ` at ${clock(b.at)}`)}.`, undo: b.state === "done" && b.outcome.files ? b.bring : "", again: "" };
 }

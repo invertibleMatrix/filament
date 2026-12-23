@@ -112,6 +112,7 @@ import { moveSheet } from "./move-sheet.js";
 import { moveOnSheet } from "./move-on-sheet.js";
 import { bringBackSheet } from "./bring-back-sheet.js";
 import { bringCalls, lastBringWords } from "./lib/bring-back.js";
+import { clockWords } from "./lib/space-dashboards.js";
 import { awayHint, awayWords, cameFromWords, moveCalls, moveCardOf } from "./lib/move-on.js";
 import { createMoveCard } from "./conversation/move-card.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
@@ -7997,9 +7998,13 @@ const bringing = bringCalls({ api, bridge: /** @type {any} */ (globalThis).filam
 const brings = new Map();
 /** @param {{ of: string, now: any, last: any }} b */
 function bringHeard(b) {
+  const had = brings.get(b.of);
   brings.set(b.of, b);
   const chat = chatOf(state.currentId);
-  if (chat?.away?.transfer === b.of) paintStandIn(chat);
+  if (chat?.away?.transfer !== b.of) return;
+  paintStandIn(chat);
+  // Files came into the project, or left it.
+  if (had && b.last && (b.last.bring !== had.last?.bring || b.last.state !== had.last.state)) headerModule.refreshGit();
 }
 /** Read once for a chat shown, then heard. @param {string} transfer */
 function readBrings(transfer) {
@@ -8014,9 +8019,11 @@ onBus((msg) => {
   const away = chatOf(state.currentId)?.away;
   if (away?.standing === "given") readBrings(away.transfer);
 });
+/** A moment that may be days ago, as a chat's bar says it. @param {number} at */
+const dayClock = (at) => clockWords(at, Date.now());
 /** @param {any} away @param {string} folder */
 const openBringBack = (away, folder) =>
-  bringBackSheet({ transfer: away.transfer, machine: away.to, since: clockOf(away.at), folder: placeName(folder), calls: bringing, newBring: newSendId, hear: onBus, onDone: (said) => toast(said) });
+  bringBackSheet({ transfer: away.transfer, machine: away.to, since: dayClock(away.at), folder: placeName(folder), calls: bringing, newBring: newSendId, clock: dayClock, hear: onBus, onDone: (said) => toast(said) });
 /** The last bring gone on with, or taken back. @param {"put" | "undo"} what @param {string} transfer @param {string} bring */
 async function bringAct(what, transfer, bring) {
   try {
@@ -8434,8 +8441,8 @@ function paintAway({ away, chainId, title, cwd }) {
   const open = chipActions.openOnMachine;
   const given = away.standing === "given";
   if (given) readBrings(away.transfer);
-  const last = given ? lastBringWords(brings.get(away.transfer), clockOf) : null;
-  const words = [awayWords(away, clockOf), last?.words].filter(Boolean).join(" ");
+  const last = given ? lastBringWords(brings.get(away.transfer), dayClock) : null;
+  const words = [awayWords(away, dayClock), last?.words].filter(Boolean).join(" ");
   const shown = JSON.stringify([chainId, words, !!open, last]);
   if (shown === standInShown) return;
   standInShown = shown;

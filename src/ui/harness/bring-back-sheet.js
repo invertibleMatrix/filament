@@ -3,27 +3,25 @@
 // one here as the sheet opens; the files both changed, each with what the person says of it; the others, listed; and one
 // press that puts them in place. Nothing here is changed before it. Closed, what was fetched goes; closed while the files
 // are put, that goes on, and the chat's bar says how it ended.
-import { h } from "../lib/dom.js";
+import { h, morphChildren } from "../lib/dom.js";
 import { icon } from "./lib/icons.js";
-import { keepingFocus } from "./lib/keep-focus.js";
 import { button, collapsible, dialog } from "./lib/ui.js";
 import { sizeWords } from "./lib/labels.js";
-import { bothWords, bringWords, bringingWords, broughtWords, choicesOf, leftWords, nameOf } from "./lib/bring-back.js";
+import { bothWords, bringWords, bringingWords, broughtWords, choicesOf, leftWords, nameOf, sizesOf } from "./lib/bring-back.js";
 
 /**
  * @param {{ transfer: string, machine: { id: string, name: string }, since: string, folder: string, calls: import("./lib/bring-back.js").BringCalls, newBring: () => string,
- *   hear: (fn: (msg: any) => void) => () => void, onDone: (said: string) => void }} o
+ *   clock: (at: number) => string, hear: (fn: (msg: any) => void) => () => void, onDone: (said: string) => void }} o
  *   `since`: when the chat went there, in words; `folder`: the project here; `hear`: the events feed while the sheet is
  *   open (lib/bus.js `onBus`); `onDone`: they are in place, in words
  */
-export function bringBackSheet({ transfer, machine, since, folder, calls, newBring, hear, onDone }) {
+export function bringBackSheet({ transfer, machine, since, folder, calls, newBring, clock, hear, onDone }) {
   let bring = "";
   /** The bring as the server says it. @type {any} */
   let b = null;
-  /** The lists read so far, by which they are. @type {Map<string, { files: any[], next: string }>} */
+  /** The lists read so far, by which they are: `box` stands from draw to draw, so it keeps where it was scrolled to and
+   * whether it is open. @type {Map<string, { files: any[], next: string, read: boolean, box: HTMLElement, el: HTMLElement }>} */
   const lists = new Map();
-  /** Which of them the person opened. @type {Set<string>} */
-  const open = new Set();
   let words = "";
   let pressing = false;
   let gone = false;
@@ -71,45 +69,46 @@ export function bringBackSheet({ transfer, machine, since, folder, calls, newBri
       return;
     }
     if (!read) return say(b ? bringingWords(b) : `Asking ${machine.name}…`, "wait");
-    keepingFocus(what, () => what.replaceChildren(...sheet(read)));
+    morphChildren(what, sheet(read));
     say(read.none ? `Nothing changed in the project on ${machine.name} since it was last brought back or went there.` : read.said);
   }
 
-  /** @param {any} f  one file as a page lists it */
-  const sizes = (f) => [f.there ? `${sizeWords(f.there.size)} there` : "", f.here ? `${sizeWords(f.here.size)} here` : ""].filter(Boolean).join(" · ");
-  /** One of the lists, a page at a time. @param {string} of @param {(f: any) => HTMLElement} row */
-  const listed = (of, row) => {
-    const l = lists.get(of);
-    if (!l) return [h("p", { class: "mo-sub" }, "Reading the list…")];
-    return [...l.files.map(row), ...(l.next ? [button({ label: "Show more", size: "sm", variant: "outline", onClick: () => void more(of) })] : [])];
+  /** One of the lists: made once, its rows drawn as they are read. @param {string} of @param {(box: HTMLElement) => HTMLElement} [around] */
+  const list = (of, around = (box) => box) => {
+    let l = lists.get(of);
+    if (!l) {
+      const box = h("div", { class: "bb-list" });
+      lists.set(of, (l = { files: [], next: "", read: false, box, el: around(box) }));
+    }
+    const more = l.next ? button({ label: "Show more", size: "sm", variant: "outline", onClick: () => void page(of) }) : null;
+    morphChildren(l.box, l.read ? [...l.files.map(of === "open" ? asks : row), more] : [h("p", { class: "mo-sub" }, "Reading the list…")]);
+    return l.el;
+  };
+  /** A file nobody has to say anything of. @param {any} f */
+  const row = (f) => h("div", { class: "mo-line bb-line", "data-key": f.path }, h("b", { class: "bb-name" }, nameOf(f.path)), h("span", {}, sizeWords((f.there ?? f.here).size)));
+  /** A file both changed, and what the person says of it. @param {any} f */
+  const asks = (f) => {
+    const pick = /** @type {HTMLSelectElement} */ (h("select", { class: "zc-input bb-pick", "aria-label": `Which ${nameOf(f.path)} stays`, disabled: pressing ? "" : null, onchange: (/** @type {any} */ e) => void choose({ path: f.path, act: e.currentTarget.value }) },
+      choicesOf(f, machine.name).map((c) => h("option", { value: c.act }, c.label))));
+    pick.value = f.act;
+    const what = [bothWords(f, machine.name), f.meta && f.why === "both" ? "its .meta file with it" : ""].filter(Boolean).join(", ");
+    return h("div", { class: "mo-line bb-line", "data-key": f.path }, h("div", { class: "bb-name" }, h("b", {}, nameOf(f.path)), h("span", {}, what), h("span", {}, sizesOf(f, machine.name, clock))), pick);
   };
 
   /** @param {ReturnType<typeof bringWords>} w @returns {HTMLElement[]} */
   function sheet(w) {
     const all = (/** @type {string} */ label, /** @type {string} */ act) => button({ label, size: "sm", variant: "outline", disabled: pressing, writes: true, onClick: () => void choose({ act }) });
-    /** A file both changed, and what the person says of it. @param {any} f */
-    const asks = (f) => {
-      const pick = /** @type {HTMLSelectElement} */ (h("select", { class: "zc-input bb-pick", "aria-label": `Which ${nameOf(f.path)} stays` },
-        ...choicesOf(f, machine.name).map((c) => h("option", { value: c.act, ...(c.act === f.act ? { selected: "" } : {}) }, c.label))));
-      pick.value = f.act;
-      pick.disabled = pressing;
-      pick.addEventListener("change", () => void choose({ path: f.path, act: pick.value }));
-      return h("div", { class: "mo-line bb-line" }, h("div", { class: "bb-name" }, h("b", {}, nameOf(f.path)), h("span", {}, [bothWords(f, machine.name), sizes(f), f.meta && f.why === "both" ? "its .meta file with it" : ""].filter(Boolean).join(" · "))), pick);
-    };
     return /** @type {HTMLElement[]} */ ([
       w.both
-        ? h("section", {}, h("div", { class: "bb-head" }, h("div", { class: "chg-sect" }, `Changed on both: which one stays?`), all(`Take all ${machine.name}'s`, "take"), all("Keep all here", "keep")),
-            h("div", { class: "chg-block bb-list" }, ...listed("open", asks)))
+        ? h("section", {}, h("div", { class: "bb-head" }, h("div", { class: "chg-sect" }, "Changed on both: which one stays?"), all(`Take all ${machine.name}'s`, "take"), all("Keep all here", "keep")),
+            list("open", (box) => h("div", { class: "chg-block" }, box)))
         : null,
-      ...w.parts.map((p) => {
-        const c = collapsible(h("span", {}, `${p.head} (${p.n.toLocaleString()})`), h("div", { class: "bb-list" }, ...listed(p.of, (f) => h("div", { class: "mo-line bb-line" }, h("div", { class: "bb-name" }, h("b", {}, nameOf(f.path)), h("span", {}, sizes(f)))))), { open: open.has(p.of) });
-        c.el.addEventListener("click", () => {
-          if (!c.open) return void open.delete(p.of);
-          open.add(p.of);
-          if (!lists.has(p.of)) void more(p.of);
-        });
-        return h("div", { class: "chg-block bb-part" }, c.el);
-      }),
+      ...w.parts.map((p) =>
+        list(p.of, (box) => {
+          const c = collapsible(h("span", {}, `${p.head} (${p.n.toLocaleString()})`), box);
+          c.el.addEventListener("click", () => c.open && !lists.get(p.of)?.read && void page(p.of));
+          return h("div", { class: "chg-block bb-part" }, c.el);
+        })),
       ...w.notes.map((n) => h("p", { class: "mo-note" }, n)),
       w.left.length ? h("p", { class: "mo-note is-err" }, "These cannot be put here:") : null,
       ...w.left.map((l) => h("p", { class: "mo-note is-err" }, l)),
@@ -117,13 +116,13 @@ export function bringBackSheet({ transfer, machine, since, folder, calls, newBri
   }
 
   /** The next page of a list. @param {string} of */
-  async function more(of) {
-    const at = bring;
-    const had = lists.get(of);
+  async function page(of) {
+    const l = lists.get(of);
+    if (!l) return;
     try {
-      const page = await calls.files(transfer, { bring, of, after: had?.next ?? "" });
-      if (at !== bring) return;
-      lists.set(of, { files: [...(had?.files ?? []), ...page.files], next: page.next });
+      const { files, next } = await calls.files(transfer, { bring, of, after: l.next });
+      if (lists.get(of) !== l) return;
+      Object.assign(l, { files: l.read ? [...l.files, ...files] : files, next, read: true });
     } catch (e) {
       words = String(/** @type {any} */ (e)?.message || e);
     }
@@ -135,10 +134,7 @@ export function bringBackSheet({ transfer, machine, since, folder, calls, newBri
     draw();
     try {
       heard(await calls.choose(transfer, { bring, ...o }));
-      const l = lists.get("open");
-      // One by one what they said stands where they said it; all at once, the list is read anew: not each can be merged.
-      if (o.path) for (const f of l?.files ?? []) if (f.path === o.path) f.act = o.act;
-      if (!o.path) for (const f of l?.files ?? []) f.act = o.act;
+      for (const f of lists.get("open")?.files ?? []) if (!o.path || f.path === o.path) f.act = o.act;
     } catch (e) {
       words = String(/** @type {any} */ (e)?.message || e);
     }
@@ -160,8 +156,8 @@ export function bringBackSheet({ transfer, machine, since, folder, calls, newBri
       what.replaceChildren(...b.outcome.left.map((/** @type {any} */ f) => h("p", { class: "mo-note is-err" }, leftWords(f))));
       return say(`${broughtWords(b)}. These stay as they are here, and are listed again next time.`);
     }
-    if (b.state === "asked" && was !== "asked" && b.sheet && Object.keys(b.sheet.plan.open).length) void more("open");
     draw();
+    if (b.state === "asked" && was !== "asked") void page("open");
   }
   const read = () => calls.get(transfer).then(heard, () => {});
 

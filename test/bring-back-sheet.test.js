@@ -7,7 +7,7 @@ import { after, afterEach, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { gate, until } from "./helpers/wait.js";
-import { bothWords, bringCalls, bringWords, bringingWords, broughtWords, choicesOf, lastBringWords, leftWords } from "../src/ui/harness/lib/bring-back.js";
+import { bothWords, bringCalls, bringWords, bringingWords, broughtWords, choicesOf, lastBringWords, leftWords, sizesOf } from "../src/ui/harness/lib/bring-back.js";
 import { bringBackSheet } from "../src/ui/harness/bring-back-sheet.js";
 
 const g = /** @type {any} */ (globalThis);
@@ -44,6 +44,7 @@ describe("the words", () => {
   test("a file both changed: what happened to it, and what can be said of it", () => {
     const [both, gone, deleted] = [file("a", { merged: true }), file("b", { there: null }), file("c", { here: null })];
     assert.deepEqual([both, gone, deleted, file("d.meta", { why: "" })].map((f) => bothWords(f, "Studio")), ["Changed on Studio and here", "Deleted on Studio, changed here", "Changed on Studio, deleted here", "Its .meta file changed on Studio and here"]);
+    assert.deepEqual([both, gone].map((f) => sizesOf(f, "Studio", (at) => `14:0${at}`)), ["Studio: 2 KB, 14:02 · here: 1 KB, 14:01", "here: 1 KB, 14:01"]);
     assert.deepEqual(choicesOf(both, "Studio").map((c) => c.label), ["Decide later", "Both changes", "Take Studio's", "Keep this one"]);
     assert.deepEqual(choicesOf(gone, "Studio").map((c) => c.label), ["Decide later", "Delete it here", "Keep this one"]);
     assert.deepEqual(choicesOf(deleted, "Studio").map((c) => c.label), ["Decide later", "Take Studio's", "Leave it deleted"]);
@@ -61,8 +62,8 @@ describe("the words", () => {
     const outcome = { files: 12, merged: 1, waits: 2, left: [] };
     assert.equal(lastBringWords(null, clock), null);
     assert.equal(lastBringWords({ now: bringing("asked"), last: null }, clock), null);
-    assert.deepEqual(lastBringWords({ now: null, last: bringing("done", { outcome }) }, clock), { words: "Brought back 12 files, 1 with both changes, 2 changed on both still wait for you at 14:20.", undo: "b1", again: "" });
-    assert.deepEqual(lastBringWords({ now: null, last: bringing("undone", { outcome: { ...outcome, back: 11, left: [{}] } }) }, clock), { words: "11 files taken back, 1 file left as it is at 14:20.", undo: "", again: "" });
+    assert.deepEqual(lastBringWords({ now: null, last: bringing("done", { outcome }) }, clock), { words: "Brought back 12 files at 14:20, 1 with both changes, 2 changed on both still wait for you.", undo: "b1", again: "" });
+    assert.deepEqual(lastBringWords({ now: null, last: bringing("undone", { outcome: { ...outcome, back: 11, left: [{}] } }) }, clock), { words: "11 files taken back at 14:20, 1 file left as it is.", undo: "", again: "" });
     assert.deepEqual(lastBringWords({ now: bringing("putting", { error: { words: "the disk is full" } }), last: bringing("done", { bring: "b0", outcome }) }, clock), { words: "the disk is full.", undo: "b1", again: "b1" });
     assert.equal(broughtWords(bringing("done", { outcome: { files: 0, merged: 0, waits: 0, left: [] } })), "The files here stay as they are");
   });
@@ -120,7 +121,7 @@ describe("the sheet", () => {
       put: async (/** @type {string} */ t, /** @type {string} */ bring) => (asked.push(["put", bring]), put ? put() : ((now = bringing("putting", { bring, sheet: now.sheet })), says())),
       cancel: async (/** @type {string} */ t, /** @type {string} */ bring) => void asked.push(["cancel", bring]),
     };
-    const d = bringBackSheet({ transfer: "t1", machine: from, since: "14:02", folder: "CrabGame", calls, newBring: () => `b${++n}`, hear: (fn) => ((hears = fn), () => void (hears = () => {})), onDone: (said) => void done.push(said) });
+    const d = bringBackSheet({ transfer: "t1", machine: from, since: "14:02", folder: "CrabGame", calls, newBring: () => `b${++n}`, clock: (at) => `14:0${at}`, hear: (fn) => ((hears = fn), () => void (hears = () => {})), onDone: (said) => void done.push(said) });
     const all = (/** @type {string} */ sel) => /** @type {any[]} */ ([...doc.document.body.querySelectorAll(sel)]);
     return {
       d, asked, done, all,
@@ -155,10 +156,12 @@ describe("the sheet", () => {
     assert.equal(s.all("select")[0].value, "merge");
     click(s.btn("Show more"));
     await until(() => s.all("select").length === 2, "the second page");
+    const list = s.all(".bb-list")[0];
     const [, b] = s.all("select");
     b.value = "keep";
     b.dispatchEvent(new Event("change"));
     await until(() => s.all("select")[1]?.value === "keep" && !s.all("select")[1].disabled, "what was said stands");
+    assert.ok(s.all(".bb-list")[0] === list && s.all("select")[1] === b, "the list and its rows stay where the person is in them");
     click(s.btn("Take all Studio's"));
     await until(() => s.all("select").every((x) => x.value === "take"), "said of all");
     assert.deepEqual(s.asked.slice(1), [["files", "open", ""], ["files", "open", "project/a.txt"], ["choose", "project/b.txt", "keep"], ["choose", undefined, "take"]]);
