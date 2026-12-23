@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 import { captureEnvironment } from "../src/app/agent/environment.js";
-import { machineSince, machinesAt, moveNote, toldPatch } from "../src/core/move-note.js";
+import { machinesAt, moveNote, ranElsewhere, toldPatch } from "../src/core/move-note.js";
 
 /** A message as the model reads it, without where the cache is marked. @param {any} m */
 const said = (m) => ({ role: m.role, content: typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content.map((/** @type {any} */ { cache_control: _, ...b }) => b) });
@@ -217,5 +217,9 @@ test("a chat's moves its agent has not heard of are said as one, each once", () 
   // Heard of in turn 4: a history that ends before it has not heard of it, and one that ends at turn 2 came with turn 2.
   const told = toldPatch({ machines: [a] }, ["a"], 4);
   assert.deepEqual([moveNote(told), moveNote(machinesAt(told, 4)), moveNote(machinesAt(told, 3))?.ids, machinesAt({}, 3)], [null, null, ["a"], {}]);
-  assert.deepEqual([machineSince(told, 3)?.id, machineSince(told, 4), machineSince(machinesAt(told, 2), 3), machineSince({}, 0)], ["a", null, null, null]);
+  // Its turns up to the one it went after ran there, but for that one gone on with here since.
+  const came = { machines: [{ ...a, turn: 3, start: 50 }] };
+  const ran = (/** @type {any} */ meta, /** @type {number} */ n, /** @type {any} */ more = {}) => ranElsewhere(meta, { n, startedAt: 50, ...more });
+  assert.deepEqual([ran(came, 2), ran(came, 3), ran(came, 3, { meta: { lastStart: 60 } }), ran(came, 4), ran({}, 0)], [true, true, false, false, false]);
+  assert.deepEqual([ran(machinesAt(came, 2), 2, { startedAt: 9 }), ran(machinesAt(came, 2), 3)], [true, false], "a history cut before it");
 });

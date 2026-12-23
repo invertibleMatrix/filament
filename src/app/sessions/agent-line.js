@@ -6,6 +6,7 @@
 // way (`context.compaction.agent`): the agent's own compaction (AC5-5), the agent writing Filament's summary (Self), or
 // Filament's methods on its copy (Ours), the suggestion reading the agent's cache. A session whose cache has gone cold
 // asks before it goes on (cache-clock.js).
+import { startOf } from "../../core/turn-facts.js";
 import { flattenMessages, isUserTurn } from "../../core/wire/flatten.js";
 import { ofCopyAlone, usableWindow } from "./compaction.js";
 import { cutOffBefore, refusedTurn } from "./shapes.js";
@@ -148,7 +149,7 @@ export function agentSpent({ turns, tried = turns, compactions, upstream, window
 }
 
 /** The agent a turn ran on, as its record says, or its run log for one a restart cut off; null where neither does. @param {any} t */
-const upstreamOf = (t) => t.meta?.facts?.upstream ?? t.meta?.cut?.held?.upstream ?? null;
+export const upstreamOf = (t) => t.meta?.facts?.upstream ?? t.meta?.cut?.held?.upstream ?? null;
 
 /**
  * Whether a turn is the newest word on what its agent's session holds: one that finished, or one a restart cut off or
@@ -156,13 +157,6 @@ const upstreamOf = (t) => t.meta?.facts?.upstream ?? t.meta?.cut?.held?.upstream
  * @param {any} t
  */
 const counts = (t) => (!t.meta?.cutOff && !t.meta?.failed) || saidBy(t).held > 0;
-
-/**
- * When a turn last started: its first start, or that of a try that went on in its row since (`meta.lastStart`: a failed
- * try's Retry, a restart's resume), as the archive's `lastStartedAt` reads it — what was made between the tries is
- * behind it. @param {any} t
- */
-const startOf = (t) => Math.max(Number(t.startedAt) || 0, Number(t.meta?.lastStart) || 0);
 
 /**
  * The compactions since a turn last started that a session answers to — an agent's, or the loop's next request —: not

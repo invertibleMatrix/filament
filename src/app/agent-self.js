@@ -79,6 +79,15 @@ export function createAgentSelf({ config, destination }) {
       return c?.bridge.forgetByRequest ? !!c.bridge.forgetByRequest({ ...c.where, format: "anthropic", body: { messages: [] } }) : false;
     },
     /**
+     * Have every agent let go of the session it keeps for the chat, on any upstream, one switched off among them: the
+     * chat goes on on another machine or came from one, and no session kept here holds what runs there.
+     * @param {{ chainId: string, cwd: string }} o
+     */
+    forgetAll({ chainId, cwd }) {
+      const ask = { cwdHint: cwd, conversationId: `chain:${chainId}`, format: "anthropic", body: { messages: [] } };
+      for (const upstream of config.get().upstreams || []) destination(upstream)?.agent?.forgetByRequest?.({ ...ask, upstream });
+    },
+    /**
      * Have every agent that holds a session open for the chat, on any upstream, let go of it, the record kept: nothing
      * an agent runs stands in the chat's folder, and its next turn there opens the session again.
      * @param {{ chainId: string, cwd: string }} o

@@ -46,7 +46,7 @@ const closing = (db, fn) => {
 };
 
 const work = {
-  pack: () => closing(new DatabaseSync(file, { readOnly: true }), (db) => packChats(db, o.ids, keys, { out: o.out, seal: Buffer.from(o.seal), stores: o.stores, machine: { name: o.machine, named: new Set(o.named) }, look })),
+  pack: () => closing(new DatabaseSync(file, { readOnly: true }), (db) => packChats(db, o.ids, keys, { out: o.out, seal: Buffer.from(o.seal), stores: o.stores, machine: { name: o.machine, named: new Set(o.named), models: o.models }, look })),
 
   /** The package in an archive of its own, packed again there: what it came to is what was sent, or it is refused. */
   stage() {

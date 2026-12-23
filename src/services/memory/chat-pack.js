@@ -19,6 +19,7 @@ import { bulkFolders, bulkRows, flowFolders, metaFolders, metaRows, promptRows, 
 import { textOfMessage, withoutAskLine } from "../../core/messages.js";
 import { NO_PROJECT_ID } from "../../core/project-id.js";
 import { THREAD_LINK } from "../../core/threads.js";
+import { startOf } from "../../core/turn-facts.js";
 import { anchorsOf } from "../../core/withheld.js";
 import { removeFileSync } from "../../files/remove-tree.js";
 import { replaceFileSync } from "../../files/replace-file.js";
@@ -108,7 +109,17 @@ function hashesIn(v, on) {
   else if (v && typeof v === "object") for (const x of Object.values(v)) hashesIn(x, on);
 }
 
-/** @typedef {{ name: string, named: Set<string> }} Here  this machine's name, and the chats on it whose names are told there */
+/**
+ * A turn's meta there: a chat goes at rest, so one still marked running (`meta.running`, when it began) was cut off here,
+ * before any start of the Filament there (app/sessions/shapes.js `cutOffBefore`), whatever the two clocks say.
+ * @param {any} meta
+ */
+const cutThere = (meta) => (meta?.running != null ? { ...meta, running: 1 } : meta);
+
+/**
+ * @typedef {{ name: string, named: Set<string>, models?: Map<string, string> }} Here  this machine's name, the chats on it
+ *   whose names are told there, and the chats' models, each with its name there
+ */
 /**
  * A chat's rows in a package's form and order, and the messages they name: its turns' and the others'.
  * @param {Db} db @param {string} id @param {Keys} keys
@@ -133,7 +144,7 @@ function rowsOf(db, id, { key, secretKey }, { among, once, machine = { name: "",
         if (t?.grants && !stays.includes("grants")) stays.push("grants");
         delete t?.grants;
       }
-  const turns = all("SELECT * FROM turns WHERE chain_id = ? ORDER BY id", id).map((r) => ({ r, meta: read(r.meta_json), work: read(r.work_json) }));
+  const turns = all("SELECT * FROM turns WHERE chain_id = ? ORDER BY id", id).map((r) => ({ r, meta: cutThere(read(r.meta_json)), work: read(r.work_json) }));
   const compactions = all("SELECT * FROM compactions WHERE chain_id = ? ORDER BY id", id).map((r) => ({ r, detail: read(r.detail_json) }));
   const placeOf = (/** @type {Iterable<number>} */ ids) => new Map([...ids].sort((a, b) => a - b).map((v, i) => [v, i + 1]));
   const turnAt = placeOf(turns.map((t) => Number(t.r.id)));
@@ -168,6 +179,8 @@ function rowsOf(db, id, { key, secretKey }, { among, once, machine = { name: "",
   const rows = [];
   const settings = bareLayer(cryptLayer(read(chain.settings_json), secretKey, "open"));
   const away = layerAway(settings.layer);
+  const modelThere = (/** @type {any} */ name) => machine.models?.get(name) ?? name;
+  if (away.layer?.model?.name) away.layer = { ...away.layer, model: { ...away.layer.model, name: modelThere(away.layer.model.name) } };
   const letters = all("SELECT * FROM letters WHERE from_chain = ? OR to_chain = ? ORDER BY id", id, id);
   const links = all("SELECT * FROM links WHERE src = ? OR dst = ? ORDER BY src, dst, type", id, id);
   // The chats it is tied to that do not go are known there by their names, and by the machine they are on.
@@ -176,7 +189,7 @@ function rowsOf(db, id, { key, secretKey }, { among, once, machine = { name: "",
     const r = among.has(other) ? null : /** @type {any} */ (nameOf.get(other));
     if (r) meta.away = { ...meta.away, [other]: { title: machine.named.has(other) ? (r.title ?? "") : "", on: machine.name } };
   }
-  rows.push(["chat", { ...only(chain, CHAIN), state: read(chain.state_json), settings: away.layer, meta: metaRows(meta, places), marks: named.size, since }]);
+  rows.push(["chat", { ...only(chain, CHAIN), model: modelThere(chain.model), state: read(chain.state_json), settings: away.layer, meta: metaRows(meta, places), marks: named.size, since }]);
   hashesIn(meta, (h) => kept.add(h));
   for (const b of bulk) {
     rows.push(["bulk", { key: b.key, value: bulkRows(b.key, b.value, places) }]);
@@ -585,9 +598,9 @@ function writeRows(db, rows, { key, secretKey }, { projects, paths = (p) => p, m
     const numbers = { compaction, turn, memory };
     const memoryId = (/** @type {unknown} */ ref) => (/^i[1-9]\d*$/.test(String(ref)) ? ((n) => (n == null ? null : `i${n}`))(memory(Number(String(ref).slice(1)))) : ref);
     let turns = 0;
-    const newest = Math.max(0, ...rows.flatMap(([kind, r]) => (kind === "turn" ? [Number(r.n)] : [])));
+    const newest = rows.reduce((/** @type {any} */ last, [kind, r]) => (kind === "turn" && !(last?.n > r.n) ? r : last), null);
     // What its agent is told of it once (core/move-note.js), and after which of its turns it went.
-    const went = added.machine && { machines: [...(meta.machines ?? []), { ...added.machine, turn: newest, from: { ...added.machine.from, cwd: meta.cwd ?? "" }, to: { ...added.machine.to, cwd: meta.cwd ? paths(meta.cwd) : "" } }] };
+    const went = added.machine && { machines: [...(meta.machines ?? []), { ...added.machine, turn: newest?.n ?? 0, start: newest ? startOf({ startedAt: newest.started_at, meta: newest.meta }) : undefined, from: { ...added.machine.from, cwd: meta.cwd ?? "" }, to: { ...added.machine.to, cwd: meta.cwd ? paths(meta.cwd) : "" } }] };
 
     // One of an outside session's (`cc:…`) that was taken in here too, as another chat, is known by its own id alone.
     const taken = chain.key != null && !!db.prepare("SELECT 1 FROM chains WHERE key = ?").get(chain.key);

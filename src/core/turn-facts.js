@@ -54,6 +54,13 @@ export function booksOnSession(rec) {
 }
 
 /**
+ * When a turn last started: its first start, or that of a try that went on in its row since (`meta.lastStart`: a failed
+ * try's Retry, a restart's resume), as the archive's `lastStartedAt` reads it — what was made between the tries is
+ * behind it. @param {any} t
+ */
+export const startOf = (t) => Math.max(Number(t.startedAt) || 0, Number(t.meta?.lastStart) || 0);
+
+/**
  * Whether the model's provider refused a turn: its newest request ended with the stop reason `refusal` (a safety
  * filter's verdict, Claude's `refusal`, OpenAI's `content_filter`), as the turn's facts keep it.
  * @param {any} meta  the turn's

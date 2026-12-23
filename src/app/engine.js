@@ -96,6 +96,15 @@ export function agentTurnModel(
 }
 
 /**
+ * A model's name as a chat takes it to another machine: one that goes on with an agent's own session (`#id`) names one
+ * kept on this machine, so it goes without it. Any other name, as it is. @param {any} cfg @param {string} name
+ */
+export function modelAway(cfg, name) {
+  const own = agentSessionOf(cfg, name) ? agentTurnModel(cfg, name)?.resume : null;
+  return own ? name.replace(`#${own}`, "") : name;
+}
+
+/**
  * The mode a turn on `name` sets its coding agent to (`agentTurnModel`), or null: its route lands first on no coding
  * agent, or renders no mode. A provider's own id may hold an `@` (Vertex's `claude-sonnet@20250514`): no agent reads a
  * mode there. @param {any} cfg @param {string} name

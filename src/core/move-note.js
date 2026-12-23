@@ -3,6 +3,7 @@
 // carries Filament's word, on its newest message alone — where it works now, which machine it runs on, what came
 // with it, what did not. The move is told once that turn ran to its end (GW-D86); a turn that failed or was cut off
 // leaves it for the next.
+import { startOf } from "./turn-facts.js";
 
 /** The files, or folders, a note names at most; the rest are counted. */
 const NAMED_MAX = 20;
@@ -11,9 +12,9 @@ const listed = (names) => names.slice(0, NAMED_MAX).join(", ") + (names.length >
 
 /**
  * A chat's move from one machine to another, kept on it there (`meta.machines`): the transfer's id, when, the chat's
- * newest turn as it went, each machine by its name and system with the chat's folder on it, where each folder that was
+ * newest turn as it went and when that one last started (`startOf`), each machine by its name and system with the chat's folder on it, where each folder that was
  * copied stood and stands, and the names of what was left behind. `told`: the turn its agent heard of it with.
- * @typedef {{ id: string, at: number, turn: number, from: { name: string, system: string, cwd?: string }, to: { name: string, system: string, cwd?: string },
+ * @typedef {{ id: string, at: number, turn: number, start?: number, from: { name: string, system: string, cwd?: string }, to: { name: string, system: string, cwd?: string },
  *   homes: import("./chat-rows.js").Home[], left: string[], told?: number }} WentTo
  */
 
@@ -57,13 +58,12 @@ export function moveNote(meta) {
 }
 
 /**
- * The machine the chat came from since its turn `n` ended, where it came here from one after that turn; else null: why a
- * coding agent has no session of the chat here, and a try that failed there is not gone on with.
- * @param {any} meta @param {number | null | undefined} n @returns {WentTo | null}
+ * Whether a turn ran on another machine, before the chat came here: its newest one there did not where a try has gone on
+ * in its row since. @param {any} meta  the chat's @param {any} t
  */
-export function machineSince(meta, n) {
-  const last = Array.isArray(meta?.machines) ? meta.machines.at(-1) : null;
-  return last && Number(last.turn) >= (Number(n) || 0) ? last : null;
+export function ranElsewhere(meta, t) {
+  const came = Array.isArray(meta?.machines) ? meta.machines.at(-1) : null;
+  return !!came && (t.n < came.turn || (t.n === came.turn && (came.start == null || startOf(t) === came.start)));
 }
 
 /**
@@ -72,7 +72,7 @@ export function machineSince(meta, n) {
  * @param {any} meta @param {number} n @returns {{ machines?: WentTo[] }}
  */
 export const machinesAt = (meta, n) =>
-  Array.isArray(meta?.machines) ? { machines: meta.machines.map((/** @type {WentTo} */ w) => ({ ...w, turn: Math.min(w.turn, n), ...(Number(w.told) > n && { told: undefined }) })) } : {};
+  Array.isArray(meta?.machines) ? { machines: meta.machines.map((/** @type {WentTo} */ w) => ({ ...w, ...(w.turn > n && { turn: n, start: undefined }), ...(Number(w.told) > n && { told: undefined }) })) } : {};
 
 /** Its moves to another project, worktree or folder. @param {any} meta @returns {{ ids: string[], text: string } | null} */
 function placeNote(meta) {
