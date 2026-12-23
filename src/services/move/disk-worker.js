@@ -64,8 +64,10 @@ function read(m) {
         const b = bytesOf(fd, f.size, 0);
         if (b.length !== f.size || !same(fs.fstatSync(fd), f)) out.moved.push({ path: f.path, why: "changed" });
         else {
-          out.files.push({ path: f.path, size: f.size, mtime: f.mtime, mode: process.platform === "win32" && runs(b) ? f.mode | 0o111 : f.mode, sha: hashOf(b).toString("hex") });
-          parts.push(b);
+          const sha = hashOf(b).toString("hex");
+          const same = f.has === sha; // the other side holds these very bytes: its name and hash go, they do not
+          out.files.push({ path: f.path, size: f.size, mtime: f.mtime, mode: process.platform === "win32" && runs(b) ? f.mode | 0o111 : f.mode, sha, ...(same ? { same } : {}) });
+          if (!same) parts.push(b);
         }
       } catch (e) {
         failed(f.path, e);
@@ -229,6 +231,37 @@ function write(m) {
         fs.closeSync(fd);
       }
     });
+  }
+  if (m.op === "lend") {
+    // A folder of this machine's gives its copy of a file: taken in as it is there, and hashed as it is here. One that
+    // is not there, or of another size, lends nothing.
+    /** @type {{ path: string, shas: Uint8Array[] }[]} */
+    const lent = [];
+    for (const f of m.files) {
+      for (const from of f.from) {
+        try {
+          const st = fs.lstatSync(longPath(from));
+          if (!st.isFile() || st.size !== f.size) continue;
+          const to = longPath(placeOf(f.path));
+          if (fs.lstatSync(to, { throwIfNoEntry: false })?.isFile()) fs.chmodSync(to, 0o600);
+          fs.copyFileSync(longPath(from), to, O.COPYFILE_FICLONE);
+          const fd = fs.openSync(to, "r");
+          try {
+            if (fs.fstatSync(fd).size !== f.size) continue;
+            /** @type {Uint8Array[]} */
+            const shas = [];
+            for (let pos = 0; pos < f.size; pos += m.unit) shas.push(hashOf(bytesOf(fd, Math.min(m.unit, f.size - pos), pos)));
+            lent.push({ path: f.path, shas });
+          } finally {
+            fs.closeSync(fd);
+          }
+          break;
+        } catch (/** @type {any} */ e) {
+          if (STOPS.has(e?.code)) throw e;
+        }
+      }
+    }
+    return { id: m.id, lent };
   }
   if (m.op === "whole") {
     return each(m.files, (f) => {

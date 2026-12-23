@@ -72,6 +72,7 @@ export async function copy({ source, landing, signal, onProgress = () => {}, str
       after = page.next;
     }
     while ((await to({ op: "clear", pass, count })).more) say();
+    while ((await to({ op: "borrow", pass })).more) say();
 
     /** @type {Set<string>} */
     const moving = new Set();
@@ -120,14 +121,14 @@ export async function copy({ source, landing, signal, onProgress = () => {}, str
  */
 async function sendLacking({ from, to, pass, streams, signal, say, at, moving, failed }) {
   /** @typedef {{ path: string, size: number, left: number, wrong: boolean }} Large */
-  /** @typedef {{ paths: string[], sizes: Map<string, number> } | { large: Large, i: number, has: string | null }} Unit */
+  /** @typedef {{ paths: string[], hashes: Record<string, string> } | { large: Large, i: number, has: string | null }} Unit */
   /** Large files whose every block went, to be said whole. @type {Large[]} */
   const ready = [];
 
   /** Every unit there is to send, made as they are asked for: the list is read a page at a time. @returns {AsyncGenerator<Unit>} */
   async function* units() {
-    /** @type {{ paths: string[], sizes: Map<string, number> }} */
-    let pack = { paths: [], sizes: new Map() };
+    /** @type {{ paths: string[], hashes: Record<string, string> }} */
+    let pack = { paths: [], hashes: {} };
     let bytes = 0;
     let names = 0;
     for (let after = "", first = true; first || after; first = false) {
@@ -150,11 +151,11 @@ async function sendLacking({ from, to, pass, streams, signal, say, at, moving, f
         }
         if (pack.paths.length && (bytes + size > UNIT_BYTES || pack.paths.length >= PACK_FILES || names + path.length > PACK_NAMES)) {
           yield pack;
-          pack = { paths: [], sizes: new Map() };
+          pack = { paths: [], hashes: {} };
           bytes = names = 0;
         }
         pack.paths.push(path);
-        pack.sizes.set(path, size);
+        if (held) pack.hashes[path] = held;
         bytes += size;
         names += path.length;
       }
@@ -192,7 +193,7 @@ async function sendLacking({ from, to, pass, streams, signal, say, at, moving, f
   /** @param {Unit} u */
   const send = async (u) => {
     if ("paths" in u) {
-      return carry({ kind: "pack", paths: u.paths }, (head) => {
+      return carry({ kind: "pack", paths: u.paths, hashes: u.hashes }, (head) => {
         let bytes = 0;
         for (const f of head.files) bytes += f.size;
         say({ doneFiles: at.doneFiles + head.files.length, doneBytes: at.doneBytes + bytes });

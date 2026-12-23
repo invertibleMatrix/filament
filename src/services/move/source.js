@@ -185,8 +185,9 @@ export function createSource({ file, readers = READERS }) {
     },
     /**
      * One unit's bytes: a pack's files, each whole, or a large file's block — `skip` where the other side has it. What
-     * could not be read as the scan saw it is `moved`. Its hashes are kept, for the digest.
-     * @param {{ paths?: string[], path?: string, i?: number, has?: string | null, press?: boolean }} u
+     * could not be read as the scan saw it is `moved`. Its hashes are kept, for the digest. `hashes`: a pack's files the
+     * other side may hold already, by their hash: those that are the same go by name alone.
+     * @param {{ paths?: string[], hashes?: Record<string, string>, path?: string, i?: number, has?: string | null, press?: boolean }} u
      * @returns {Promise<any>}
      */
     async unit(u) {
@@ -198,7 +199,7 @@ export function createSource({ file, readers = READERS }) {
         const moved = [];
         for (const path of u.paths) {
           const e = /** @type {any} */ (row.get(path));
-          if (e) files.push({ path, at: at(path), size: e.size, mtime: e.mtime, mode: e.mode });
+          if (e) files.push({ path, at: at(path), size: e.size, mtime: e.mtime, mode: e.mode, has: u.hashes?.[path] ?? "" });
           else moved.push({ path, why: "gone" });
         }
         const out = await hands.do({ op: "pack", files, press: u.press === true });

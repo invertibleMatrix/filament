@@ -58,13 +58,13 @@ async function bench(t, o = {}) {
     from,
     to,
     close,
-    /** One copy with both sides opened anew, as after a restart of both. @param {{ wrapLanding?: (end: any) => any, wrapSource?: (end: any) => any, bootedAt?: number, take?: string[], leave?: string[], passes?: number, signal?: AbortSignal, streams?: number, onProgress?: (p: any) => void }} [now] */
+    /** One copy with both sides opened anew, as after a restart of both. @param {{ wrapLanding?: (end: any) => any, wrapSource?: (end: any) => any, bootedAt?: number, take?: string[], leave?: string[], lend?: string[], passes?: number, signal?: AbortSignal, streams?: number, onProgress?: (p: any) => void }} [now] */
     async copy(now = {}) {
       await close();
       const source = createSource({ file: join(dir, "source.sqlite") });
       const landing = createLanding({ file: join(dir, "landing.sqlite"), ...((now.bootedAt ?? o.bootedAt) ? { bootedAt: now.bootedAt ?? o.bootedAt } : {}) });
       open = [source, landing];
-      landing.open({ project: { at: to, final: to } });
+      landing.open({ project: { at: to, final: to, ...(now.lend ? { lend: now.lend } : {}) } });
       const { calls } = sourceCalls(source, { roots: [{ key: "project", path: from }], take: now.take, leave: now.leave });
       /** @type {Record<string, number>} */
       const asked = {};
@@ -270,6 +270,31 @@ test("what a guard takes away as it lands is sent once more, then named", async 
   left = 100;
   put(b.from, { "src/main.c": "int main(void) { return 2; }\n" });
   await assert.rejects(b.copy({ wrapLanding: guard }), (/** @type {any} */ e) => e.code === "LOST" && e.files[0].path === "project/src/main.c");
+});
+
+test("a folder of the same project there lends its equal files, and what differs is sent", async (t) => {
+  const b = await bench(t);
+  const mine = project();
+  put(b.from, mine);
+  const there = join(b.dir, "their-copy");
+  const big = Buffer.from(mine["big.bin"]);
+  big[2 * UNIT_BYTES + 9] ^= 1;
+  put(there, { ...mine, "big.bin": big, "src/main.c": "int main(void) { return 9; }\n", "theirs.txt": "stays theirs" });
+  chmodSync(join(there, "README.md"), 0o444);
+  const before = treeOf(there);
+  const out = await b.copy({ lend: [there, join(b.dir, "no-such-folder")] });
+  assert.equal(out.settled, true);
+  assert.ok(out.sentBytes < 1.1 * UNIT_BYTES, `one block and one small file, not ${out.sentBytes} bytes`);
+  assert.deepEqual(treeOf(b.to), treeOf(b.from));
+  assert.deepEqual(treeOf(there), before, "the folder that lends is left as it was");
+  assert.notEqual(statSync(join(b.to, "README.md")).mode & 0o200, 0, "a lent file takes this one's marks");
+  chmodSync(join(there, "README.md"), 0o644);
+  // Lent, then changed here, then as it was lent again: what is there by then is this side's change, not the lent one.
+  writeFileSync(join(b.from, "Ünïcødé/日本語 ファイル.txt"), "nomes");
+  assert.equal((await b.copy({ lend: [there] })).settled, true);
+  writeFileSync(join(b.from, "Ünïcødé/日本語 ファイル.txt"), "names");
+  assert.equal((await b.copy({ lend: [there] })).settled, true);
+  assert.deepEqual(treeOf(b.to), treeOf(b.from));
 });
 
 test("a full drive stops the copy in words, and the next goes on with what is left", async (t) => {

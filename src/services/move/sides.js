@@ -69,6 +69,7 @@ export const landingCalls = (l) => ({
     state: async () => l.state(),
     rows: async (o) => l.rows(o),
     clear: async (o) => l.clear(o),
+    borrow: async (o) => l.borrow(o),
     lacks: async (o) => l.lacks(o),
     held: async (o) => l.held(o),
     put: async (o, body) => l.put(o, body ?? new Uint8Array(0)),

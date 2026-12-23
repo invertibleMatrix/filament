@@ -35,6 +35,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
     CREATE TABLE IF NOT EXISTS entries(path TEXT PRIMARY KEY, kind INTEGER, size INTEGER, mtime REAL, mode INTEGER, target TEXT, sha BLOB, have INTEGER, want INTEGER) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS blocks(path TEXT, i INTEGER, sha BLOB, PRIMARY KEY(path, i)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS lent(path TEXT PRIMARY KEY, sha BLOB) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS gone(path TEXT PRIMARY KEY, kind INTEGER) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS facts(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS lacking ON entries(path) WHERE have=0;`);
@@ -43,7 +44,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
     get: (/** @type {string} */ k) => JSON.parse(String(/** @type {any} */ (db.prepare("SELECT v FROM facts WHERE k=?").get(k))?.v ?? "null")),
     set: (/** @type {string} */ k, /** @type {any} */ v) => void db.prepare("INSERT OR REPLACE INTO facts VALUES(?,?)").run(k, JSON.stringify(v)),
   };
-  /** Each root's folder as it arrives, and where it will stand, by its key. @type {Record<string, { at: string, final: string }>} */
+  /** @type {Record<string, LandingRoot>} */
   let roots = fact.get("roots") ?? {};
   const at = () => Object.fromEntries(Object.entries(roots).map(([k, r]) => [k, r.at]));
   let pass = Number(fact.get("pass")) || 0;
@@ -52,6 +53,9 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
   /** @type {(() => void)[]} */
   let still = [];
   const quiet = () => new Promise((/** @type {(v?: any) => void} */ done) => (writing ? still.push(done) : done()));
+  /** @typedef {{ ended: boolean, error: any, work: Promise<void> }} Borrowing */
+  /** What other folders here give, being taken in (`borrow`). @type {Borrowing | null} */
+  let borrowing = null;
   /** @template T @param {() => Promise<T>} work @returns {Promise<T>} */
   const asWriting = async (work) => {
     writing++;
@@ -93,14 +97,15 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
       if (Date.now() > until) return after;
     }
   };
+  const at1 = (/** @type {string} */ path) => ({ key: path.slice(0, path.indexOf("/")), rel: path.slice(path.indexOf("/") + 1) });
   const noFile = db.prepare("UPDATE entries SET have=0 WHERE path=?");
   const have = db.prepare("UPDATE entries SET have=1, sha=? WHERE path=? AND kind=0 AND size=? AND mtime=?");
   const rowOf = db.prepare("SELECT kind, size, mtime, mode, have FROM entries WHERE path=?");
 
   return {
     /**
-     * The folders it all goes in: each root as it arrives, and where it will stand.
-     * @param {Record<string, { at: string, final: string }>} given
+     * The folders it all goes in, by the root's key.
+     * @param {Record<string, LandingRoot>} given
      */
     open(given) {
       roots = given;
@@ -148,7 +153,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
           }
           if (more) fact.set("again", { of: "blocks", after: path });
           else {
-            db.exec("UPDATE entries SET have=0 WHERE kind<>0");
+            db.exec("UPDATE entries SET have=0 WHERE kind<>0; DELETE FROM lent");
             db.prepare("DELETE FROM facts WHERE k='again'").run();
             fact.set("booted", bootedAt);
           }
@@ -177,6 +182,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
         have=CASE WHEN ?8=0 AND have=1 AND kind=?2 AND target IS ?6 AND (kind<>0 OR (size=?3 AND mtime=?4 AND mode=?5)) THEN 1 ELSE 0 END,
         kind=?2, size=?3, mtime=?4, mode=?5, target=?6, want=?7`);
       const cut = db.prepare("DELETE FROM blocks WHERE path=? AND i>=?");
+      const notLent = db.prepare("DELETE FROM lent WHERE path=? AND path NOT IN (SELECT path FROM entries WHERE kind=0 AND size=?2)");
       together(() => {
         if (of !== pass) {
           pass = of;
@@ -185,6 +191,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
         for (const [path, kind, size, mtime, mode, target, check] of rows) {
           other.run(path, kind, target ?? null);
           row.run(path, kind, size, mtime, mode & (kind === FILE ? 0o777 : 1), target ?? null, pass, kind === FILE && check ? 1 : 0);
+          if (kind !== FILE || check) notLent.run(path, size);
           if (kind !== FILE || size > UNIT_BYTES) cut.run(path, kind === FILE ? Math.ceil(size / UNIT_BYTES) : 0);
         }
       });
@@ -221,16 +228,64 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
       return { more: false };
     },
     /**
-     * A page of the files not here yet, `[path, size]`, and with the first how many they are. A large one says how
-     * many of its blocks are held (`held` reads their hashes). @param {{ pass: number, after?: string }} o
+     * What other folders of this machine hold of the same project, taken in from them: a file of the same path and size,
+     * copied here and hashed. The other side says whether it is its own (`lacks` names the hash), so nothing is taken
+     * for equal by its name. @param {{ pass: number }} o
+     */
+    async borrow({ pass: of }) {
+      ofPass(of);
+      if (!Object.values(roots).some((r) => r.lend?.length)) return { more: false };
+      if (!borrowing || borrowing.ended) {
+        /** @type {Borrowing} */
+        const b = (borrowing = { ended: false, error: null, work: Promise.resolve() });
+        const lend = async () => {
+          for (let after = "", n = 1; n; ) {
+            const rows = /** @type {any[]} */ (db.prepare("SELECT path, size FROM entries WHERE kind=0 AND have=0 AND size>0 AND path>? AND path NOT IN (SELECT path FROM lent) AND path NOT IN (SELECT path FROM blocks) ORDER BY path LIMIT ?").all(after, HANDFUL * writers));
+            if (!(n = rows.length)) break;
+            after = rows[n - 1].path;
+            const files = rows.map((r) => ({ path: r.path, size: r.size, from: (roots[at1(r.path).key].lend || []).map((f) => join(f, at1(r.path).rel)) }));
+            // A large one by itself, so the small ones beside it do not wait for it in one hand.
+            const lots = [...files.filter((f) => f.size > UNIT_BYTES).map((f) => [f])];
+            const small = files.filter((f) => f.size <= UNIT_BYTES);
+            for (let i = 0; i < small.length; i += HANDFUL) lots.push(small.slice(i, i + HANDFUL));
+            await Promise.all(lots.map(async (lot) => {
+              const { lent } = await hands.do({ op: "lend", unit: UNIT_BYTES, roots: at(), files: lot });
+              together(() => {
+                for (const l of lent) {
+                  const large = l.shas.length > 1;
+                  db.prepare("INSERT OR REPLACE INTO lent VALUES(?,?)").run(l.path, large ? null : l.shas[0]);
+                  if (large) l.shas.forEach((/** @type {Uint8Array} */ s, /** @type {number} */ i) => db.prepare("INSERT OR REPLACE INTO blocks VALUES(?,?,?)").run(l.path, i, s));
+                }
+              });
+            }));
+          }
+        };
+        b.work = asWriting(lend).then(() => void (b.ended = true), (e) => ((b.error = e), void (b.ended = true)));
+      }
+      const b = borrowing;
+      let slow = /** @type {NodeJS.Timeout | undefined} */ (undefined);
+      await Promise.race([b.work, new Promise((r) => (slow = setTimeout(r, sliceMs)))]);
+      clearTimeout(slow);
+      if (b.error) throw b.error;
+      return { more: !b.ended };
+    },
+    /**
+     * A page of the files not here yet, `[path, size]`, and with the first how many they are. A small one another
+     * folder lent carries its hash; a large one says how many of its blocks are held (`held` reads their hashes).
+     * @param {{ pass: number, after?: string }} o
      */
     async lacks({ pass: of, after = "" }) {
       ofPass(of);
       const rows = /** @type {any[]} */ (db.prepare("SELECT path, size FROM entries WHERE kind=0 AND have=0 AND path>? ORDER BY path LIMIT ?").all(after, ROWS_PAGE));
       const held = db.prepare("SELECT count(*) n FROM blocks WHERE path=?");
+      const lent = db.prepare("SELECT sha FROM lent WHERE path=? AND sha IS NOT NULL");
+      const lentSha = (/** @type {string} */ path) => {
+        const l = /** @type {any} */ (lent.get(path));
+        return l ? [Buffer.from(l.sha).toString("hex")] : [];
+      };
       const all = after ? null : /** @type {any} */ (db.prepare("SELECT count(*) files, coalesce(sum(size),0) bytes FROM entries WHERE kind=0 AND have=0").get());
       return {
-        files: rows.map((r) => (r.size > UNIT_BYTES ? [r.path, r.size, Number(/** @type {any} */ (held.get(r.path)).n)] : [r.path, r.size])),
+        files: rows.map((r) => (r.size > UNIT_BYTES ? [r.path, r.size, Number(/** @type {any} */ (held.get(r.path)).n)] : [r.path, r.size, ...lentSha(r.path)])),
         next: rows.length === ROWS_PAGE ? rows[rows.length - 1].path : "",
         ...(all ? { all: { files: Number(all.files), bytes: Number(all.bytes) } } : {}),
       };
@@ -251,19 +306,31 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
           const e = /** @type {any} */ (rowOf.get(String(u.path)));
           if (!e || e.kind !== FILE || e.size !== u.size || e.mtime !== u.mtime || !Number.isSafeInteger(u.i) || u.i < 0 || u.i * UNIT_BYTES >= e.size) return { failed: [{ path: u.path, code: "STALE" }] };
           const raw = Math.min(UNIT_BYTES, e.size - u.i * UNIT_BYTES);
+          // What the journal says of a place goes before its bytes do: a write cut short is then known for none.
+          db.prepare("DELETE FROM blocks WHERE path=? AND i=?").run(u.path, u.i);
           const { failed } = await hands.do({ op: "block", path: u.path, from: u.i * UNIT_BYTES, sha: u.sha, z: u.z === true, raw, body, roots: at() });
           if (!failed.length) db.prepare("INSERT OR REPLACE INTO blocks VALUES(?,?,?)").run(u.path, u.i, Buffer.from(u.sha, "hex"));
           return { failed };
         }
         let raw = 0;
+        const lent = db.prepare("SELECT sha FROM lent WHERE path=?");
         for (const f of u.files) {
           const e = /** @type {any} */ (rowOf.get(String(f.path)));
           if (!e || e.kind !== FILE || e.size !== f.size || e.mtime !== f.mtime || e.size > UNIT_BYTES) return { failed: u.files.map((/** @type {any} */ x) => ({ path: x.path, code: "STALE" })) };
-          raw += e.size;
+          if (!f.same) raw += e.size;
+          else if (Buffer.from(/** @type {any} */ (lent.get(f.path))?.sha ?? "").toString("hex") !== f.sha) throw copyFailure("a file said to be here is not", "BAD");
         }
         if (raw > UNIT_BYTES) throw copyFailure("a pack is too large", "BAD");
-        const files = u.files.map((/** @type {any} */ f) => ({ path: f.path, size: f.size, mtime: f.mtime, mode: Number(f.mode) & 0o777, sha: String(f.sha) }));
-        const { failed } = await hands.do({ op: "pack", files, z: u.z === true, raw, body, roots: at() });
+        const files = u.files.map((/** @type {any} */ f) => ({ path: f.path, size: f.size, mtime: f.mtime, mode: Number(f.mode) & 0o777, sha: String(f.sha), same: f.same === true }));
+        const came = files.filter((/** @type {any} */ f) => !f.same);
+        const here = files.filter((/** @type {any} */ f) => f.same);
+        together(() => {
+          for (const f of came) db.prepare("DELETE FROM lent WHERE path=?").run(f.path);
+        });
+        const failed = [
+          ...(came.length ? (await hands.do({ op: "pack", files: came, z: u.z === true, raw, body, roots: at() })).failed : []),
+          ...(here.length ? (await hands.do({ op: "whole", files: here, roots: at() })).failed : []),
+        ];
         const not = new Set(failed.map((/** @type {any} */ f) => f.path));
         together(() => {
           for (const f of files) if (!not.has(f.path)) have.run(Buffer.from(f.sha, "hex"), f.path, f.size, f.mtime);
@@ -356,7 +423,11 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
   };
 }
 
-/** @typedef {ReturnType<typeof createLanding>} Landing */
+/**
+ * @typedef {ReturnType<typeof createLanding>} Landing
+ * A root as it lands: its folder while it arrives, where it will stand, and the folders here that may hold the same
+ * files already. @typedef {{ at: string, final: string, lend?: string[] }} LandingRoot
+ */
 
 /**
  * Whether a link to a file can be made in a folder: Windows lets not every account make one. Tried with a link of its

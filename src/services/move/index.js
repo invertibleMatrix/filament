@@ -9,7 +9,7 @@ import { createTickets } from "./tickets.js";
 /** The calls the copy's own process answers, by the side it holds (sides.js). */
 const COPY_CALLS = Object.freeze({
   source: new Set(["scan", "summary", "amiss", "rows", "unit", "whole", "digest"]),
-  landing: new Set(["state", "rows", "clear", "lacks", "held", "put", "whole", "finish", "digest"]),
+  landing: new Set(["state", "rows", "clear", "borrow", "lacks", "held", "put", "whole", "finish", "digest"]),
 });
 
 /**
