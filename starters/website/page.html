@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A website with Filament's chat</title>
+<style>
+  body { margin: 0; height: 100vh; display: grid; grid-template: auto 1fr / 260px 1fr; font: 15px system-ui, sans-serif; background: #f6f5f1; color: #23221f; }
+  header { grid-column: 1 / -1; display: flex; gap: 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid #dedbd2; }
+  header b { margin-right: auto; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid #c9c5b9; border-radius: 8px; background: #fff; color: inherit; cursor: pointer; }
+  button:hover { border-color: #8a8577; }
+  button[aria-pressed="true"] { background: #23221f; color: #fff; }
+  nav { padding: 12px; overflow: auto; }
+  nav > button { width: 100%; margin-bottom: 12px; }
+  #chats div { display: flex; gap: 4px; margin-bottom: 8px; }
+  #chats button:first-child { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+  small { display: block; color: #6d695e; }
+  iframe { width: 100%; height: 100%; border: 0; }
+</style>
+<header>
+  <b>A website with Filament's chat</b>
+  <span id="state" role="status">Opening…</span>
+  <button data-person="ada">Ada</button>
+  <button data-person="ben">Ben</button>
+</header>
+<nav aria-label="Chats">
+  <button id="new">New chat</button>
+  <div id="chats"></div>
+</nav>
+<iframe id="chat" title="Chat"></iframe>
+<script type="module">
+  const DOOR = "{{door}}", PERSON = "{{person}}";
+  const frame = document.getElementById("chat"), state = document.getElementById("state");
+  const ask = async (method, path) => {
+    const r = await fetch(path, { method });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    return j;
+  };
+  const newTicket = async () => (await ask("POST", "/ticket")).ticket;
+  const tell = (type, more) => frame.contentWindow.postMessage({ filament: 1, type, ...more }, DOOR);
+
+  // What the chat says: heard from its frame alone, and from Filament's address alone.
+  const hears = {
+    ready: () => (state.textContent = "Ready"),
+    turn: (m) => (state.textContent = m.running ? "Working…" : m.asks ? "Waits for your answer" : "Ready"),
+    "ticket-wanted": async (m) => {
+      if (m.view !== "full") tell("ticket", { ticket: await newTicket() });
+    },
+    "ticket-refused": (m) => (state.textContent = m.error),
+    replaced: () => (state.textContent = "Another visitor came in by this browser"),
+  };
+  addEventListener("message", (e) => {
+    if (e.source !== frame.contentWindow || e.origin !== DOOR || e.data?.filament !== 1) return;
+    if (Object.hasOwn(hears, e.data.type)) hears[e.data.type](e.data);
+  });
+
+  // The chats and what they cost, as the feed told this website's server.
+  const list = document.getElementById("chats");
+  async function show() {
+    const { chats } = await ask("GET", "/chats");
+    list.replaceChildren(...chats.map((c) => {
+      const row = document.createElement("div"), b = document.createElement("button"), about = document.createElement("small"), del = document.createElement("button");
+      about.textContent = `${c.state || "new"} · $${c.usd.toFixed(4)}`;
+      b.append(c.title || "New chat", about);
+      b.onclick = () => tell("open", { chat: c.id });
+      del.textContent = "×";
+      del.ariaLabel = `Delete ${c.title || "this chat"}`;
+      del.onclick = async () => {
+        await ask("DELETE", `/chats/${c.id}`);
+        tell("open", { chat: null });
+      };
+      row.append(b, del);
+      return row;
+    }));
+  }
+  setInterval(() => show().catch(() => {}), 2000);
+
+  document.getElementById("new").onclick = () => tell("open", { chat: null });
+  for (const b of document.querySelectorAll("[data-person]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.person === PERSON));
+    b.onclick = async () => {
+      await ask("POST", `/be/${b.dataset.person}`);
+      location.reload();
+    };
+  }
+
+  // Your colours go beside the ticket, after the #, which no server is sent.
+  const look = { dark: false, colors: { background: "#f6f5f1", panel: "#ffffff", input: "#ffffff", text: "#23221f", accent: "#8a4b2a" } };
+  try {
+    frame.src = `${DOOR}/embed#ticket=${encodeURIComponent(await newTicket())}&look=${encodeURIComponent(JSON.stringify(look))}`;
+    await show();
+  } catch (e) {
+    state.textContent = `The chat could not be opened: ${e.message}`;
+  }
+</script>
+</html>

@@ -388,7 +388,7 @@ describe("what lands while a task runs names it (case 7)", () => {
 
   // (fails before: yes — the first turn after a summary heard where it stood twice: at the head, and with its words)
   test("the loop: a request whose summary's head brought where it stands back says it once", async () => {
-    const graph = { apply: () => ({ ok: false, error: "x" }), check: () => null, open: () => null, begin: () => "[Filament: WHERE]", where: (/** @type {any} */ o) => (o?.back ? "[Filament: WHERE, whole]" : "[Filament: WHERE]"), onTask: () => null };
+    const graph = { apply: () => ({ ok: false, error: "x" }), check: () => null, open: () => "The task graph\n\n[Filament: WHERE, whole]", begin: () => "[Filament: WHERE]", where: () => "[Filament: WHERE]", onTask: () => null };
     // The summary's head as a compaction writes it (compose.js): its lead, what came back after it, the model's line.
     const head = summaryHead(summaryLead(1, 2, "THE SUMMARY"), "<tasks>\nThe task graph\n\n[Filament: WHERE, whole]\n</tasks>");
     const once = await loopTurn({ messages: [...head, { role: "user", content: "after" }], graph, script: () => [{ type: "text", text: "Done." }] });
@@ -426,9 +426,9 @@ describe("what lands while a task runs names it (case 7)", () => {
     const graph = {
       apply: () => ({ ok: false, error: "x" }),
       check: () => null,
-      open: () => null,
+      open: () => (begun ? "The task graph\n\n[Filament: WHERE, whole, t1 has gone quiet]" : "The task graph\n\n[Filament: WHERE, whole]"),
       begin: () => ((begun = true), "[Filament: WHERE, t1 has gone quiet]"),
-      where: (/** @type {any} */ o) => (o?.back ? (begun ? "[Filament: WHERE, whole, t1 has gone quiet]" : "[Filament: WHERE, whole]") : "[Filament: WHERE]"),
+      where: () => "[Filament: WHERE]",
       onTask: () => null,
     };
     const head = summaryHead(summaryLead(1, 2, "THE SUMMARY"), "<tasks>\nThe task graph\n\n[Filament: WHERE, whole]\n</tasks>");

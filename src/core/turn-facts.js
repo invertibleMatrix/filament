@@ -117,19 +117,20 @@ export function ownAgentCall(rec, byId) {
 }
 
 /**
- * Whether a model call is a sub-agent's — a round of a run sent as one (`subagent`), on it or on the run it is a round
- * of (`agentOf`) — and so the chat's sub-agents' share of its spend (the owner's of 11-05). A fork of the conversation
- * names no sub-agent: it is the chat's own, as its agent's turns are.
+ * The sub-agent a model call is of, by its card's tag — a round of a run sent as one (`subagent`), on it or on the run it
+ * is a round of (`agentOf`) — and so the chat's sub-agents' share of its spend (the owner's of 11-05); null for the
+ * chat's own, a fork of the conversation among them, which names no sub-agent.
  * @param {any} rec @param {(id: string) => any} byId  a record by its id, null where the store has none
+ * @returns {string | null}
  */
 export function subagentCall(rec, byId) {
   const seen = new Set();
   for (let cur = rec; cur; cur = cur.agentOf ? byId(String(cur.agentOf)) : null) {
-    if (cur.subagent) return true;
-    if (seen.has(cur.id)) return false;
+    if (cur.subagent) return String(cur.subagentCard || cur.subagent);
+    if (seen.has(cur.id)) return null;
     seen.add(cur.id);
   }
-  return false;
+  return null;
 }
 
 /** When the record started (ms, from its ISO stamp). @param {any} rec */

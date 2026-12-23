@@ -6,11 +6,14 @@
 // session, each turn's run the last process left open gives its turn the work it logged (core/run-work.js) and a `cut`
 // mark, then has its end written, so a later start finds nothing to do. Where its coding agent compacted its own
 // context in it, the copy follows that as at any end of the turn (sessions/agent-copy.js `followOwnCompaction`).
-import { newestCompaction, workOfRun } from "../../core/run-work.js";
+import { rulesKept, rulesThrough } from "../../core/kept-rules.js";
+import { newestCompaction, ownSummariesIn, workOfRun } from "../../core/run-work.js";
 import { byOfTurn } from "../../core/turn-by.js";
 import { typedByDeveloper } from "../../services/runs.js";
 import { tellLater } from "../../adapters/tools/hands.js";
 import { followOwnCompaction } from "./agent-copy.js";
+import { compactionsInForce } from "./compaction.js";
+import { rulesBlock } from "./reattach.js";
 
 /** How a run the last process left open ends: a turn's here, a sub-agent's in server.js. */
 export const LEFT_OPEN = "Filament stopped before it finished (found open at the next start)";
@@ -60,17 +63,17 @@ const DIED_SOON_MS = 30 * 60_000;
  * follows whatever the archive already holds of it: an earlier leg's, or an earlier cut's where the turn was retried
  * and cut again. A turn the archive could not be written for keeps its run open: the next start tries again, and a
  * message it had already written is not written twice (`addWork`).
- * @param {{ runs: import("../../services/runs.js").RunLog, archive: any, log?: (level: string, msg: string) => void, onKept?: ((k: KeptTurn) => void) | null, stop?: () => boolean, diedAt?: number | null, endsLater?: (() => Promise<boolean>)[] | null }} deps
+ * @param {{ runs: import("../../services/runs.js").RunLog, archive: any, log?: (level: string, msg: string) => void, onKept?: ((k: KeptTurn) => void) | null, stop?: () => boolean, diedAt?: number | null, endsLater?: (() => Promise<boolean>)[] | null, redactOf?: ((chainId: string) => ((text: string) => string) | null) | null }} deps
  *   `archive`: null where there is none — the runs are still ended. `onKept` hears each turn given its work: the turns
  *   Filament may go on with once memory has opened (resume-cut.js, HarnessV3-TaskGraph-v2 TG2-D83). `stop`: asked
  *   before each turn, true once no turn may be kept any more (the server's stop closing memory): the turns not kept
  *   stay open on disk, for the next start. `diedAt`: when the machine that ran them died, where the data folder moves
  *   between machines: there, how often a turn dies soon after it went on is counted (resume-cut.js `mostDeaths`).
  *   `endsLater`: takes what writes each run's end, for the caller to do once what the turns go on with is kept: a machine
- *   that dies before that finds the runs open again
+ *   that dies before that finds the runs open again. `redactOf`: a chat's own redaction, for what comes back after a summary
  * @returns {Promise<{ kept: number, closed: number }>}  the turns given their work; the runs whose end was written
  */
-export async function keepCutTurns({ runs, archive, log = () => {}, onKept = null, stop = () => false, diedAt = null, endsLater = null }) {
+export async function keepCutTurns({ runs, archive, log = () => {}, onKept = null, stop = () => false, diedAt = null, endsLater = null, redactOf = null }) {
   let kept = 0;
   let closed = 0;
   for (const kind of TURN_RUNS)
@@ -79,7 +82,7 @@ export async function keepCutTurns({ runs, archive, log = () => {}, onKept = nul
       /** @type {string[] | undefined} */
       let rides;
       try {
-        const k = archive ? keep(runs, archive, o, diedAt) : null;
+        const k = archive ? keep(runs, archive, o, diedAt, redactOf) : null;
         if (k) {
           kept++;
           rides = k.unread?.map((n) => n.id);
@@ -117,9 +120,9 @@ function diedSoon(archive, chain, turn, at) {
 /**
  * One open run's turn, given its work and its mark; null where the run's turn is not one a restart cut off.
  * @param {import("../../services/runs.js").RunLog} runs @param {any} archive @param {import("../../services/runs.js").OpenRun} o @param {number | null} diedAt
- * @returns {KeptTurn | null}
+ * @param {((chainId: string) => ((text: string) => string) | null) | null} redactOf @returns {KeptTurn | null}
  */
-function keep(runs, archive, o, diedAt) {
+function keep(runs, archive, o, diedAt, redactOf) {
   const turnId = archive.turnOfRequest(String(o.meta?.chain ?? ""), o.id);
   const turn = turnId == null ? null : archive.getTurn(turnId);
   const meta = turn?.meta || {};
@@ -136,14 +139,19 @@ function keep(runs, archive, o, diedAt) {
   // whole, else at its cut with a pointer — never for one only inferred from a drop in what the agent held, nor from a
   // session that held less than the chat, nor where the log names no cut (`cutAfter` absent: a compaction still under
   // way, or a log written before compactions kept their cut, which says neither). The block after it is the next turn's
-  // to say: no session is here to read it.
+  // to say: no session is here to read it, but for the person's rules its earlier summaries in the turn wrote.
   const own = newestCompaction(events);
   if (own?.own && own.cutAfter !== undefined && !own.inferred && !own.partial) {
     const whole = !!own.summary && !own.summaryCut;
     const by = own.by || "The agent";
     // Its own id, where the agent named one, keeps it one row when a start that failed after it comes again; the session
     // it was made in, where the log names it, holds what it compacted (a move asks that session for its summary).
-    followOwnCompaction({ archive, chainId: String(o.meta?.chain ?? ""), turnId, by, upstream: o.meta?.upstream ? String(o.meta.upstream) : null, ...(whole ? {} : { pointer: true }), session: own.session ?? null, compacted: { summary: whole ? own.summary : "", cutAfter: own.cutAfter ?? null, ...(own.compactionId ? { compactionId: own.compactionId } : {}) } });
+    const chainId = String(o.meta?.chain ?? "");
+    const blockAfter = () => {
+      const { held, said } = rulesThrough(rulesKept(compactionsInForce(archive, chainId)).held, ownSummariesIn(events));
+      return rulesBlock(whole ? said : held, { redact: redactOf?.(chainId) ?? null, pointer: !whole });
+    };
+    followOwnCompaction({ archive, chainId, turnId, by, blockAfter, upstream: o.meta?.upstream ? String(o.meta.upstream) : null, ...(whole ? {} : { pointer: true }), session: own.session ?? null, compacted: { summary: whole ? own.summary : "", cutAfter: own.cutAfter ?? null, ...(own.compactionId ? { compactionId: own.compactionId } : {}) } });
     if (!whole) archive.mergeTurnMeta(turnId, { ownCompaction: { by, left: "unsaid", cutAfter: own.cutAfter ?? null } });
   }
   // One held for another model, or returned, is the person's to send again (the page says so on it).

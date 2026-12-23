@@ -326,7 +326,7 @@ describe("the task graph, end to end on a native session", () => {
     const [n] = loopCalls();
     const block = textOf(n.body.messages[0].content.slice(1));
     // It ends with where the agent stands (HarnessV4_TaskGraphPlus_Plan E41 P1 case 3).
-    assert.ok(block.startsWith(`[Filament brought these back after the summary: the task graph as it stood, and your reply that ended turn 2, which the person's message after the summary answers. Any of turns 1–2 comes back word for word with filament_recall({ turn: n }), and filament_recall with no arguments lists them, newest first, with how each answer ended.]\n\n<tasks>\n${showText(chainMeta(id).graph, null, { back: true })}\n\n${whereText(chainMeta(id).graph, { room: WHERE_ROOM.back })}\n</tasks>\n\n<last-reply turn="2">\n…`), block.slice(0, 600));
+    assert.ok(block.startsWith(`[Filament brought these back after the summary: the task graph as it stood, and your reply that ended turn 2, which the person's message after the summary answers. Any of turns 1–2 comes back word for word with filament_recall({ turn: n }), and filament_recall with no arguments lists them, newest first, with how each answer ended.]\n\n<tasks>\n${showText(chainMeta(id).graph, null, { back: true })}\n\n${whereText(chainMeta(id).graph, { room: WHERE_ROOM.back, again: true })}\n</tasks>\n\n<last-reply turn="2">\n…`), block.slice(0, 600));
     assert.ok(block.endsWith("The parser's callers, one by one.\n</last-reply>"), "the second turn's reply, its end");
   });
 

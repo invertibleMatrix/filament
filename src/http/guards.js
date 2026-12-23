@@ -202,6 +202,8 @@ export function hostAllowed(req, server) {
 export const DEVICE_COOKIE = "filament_device";
 /** The page a browser no one paired claims a code on (ui/pair.html): the harness and the console send it there. */
 export const PAIR_PAGE = "/ui/pair.html";
+/** Said on the admin gate's refusal of a caller it does not know, before anything is done: a page's socket asks the call again by the sign-in its browser holds now (ui/harness/lib/run-socket.js). */
+export const STRANGER_HEADER = "x-filament-stranger";
 /**
  * Its name over https: a `__Host-` cookie is Secure, Path=/ and no domain's, so no other site under the same name sets
  * or shadows it (the security review of 882809c20). Plain http on the LAN has none such: a browser sends a host's

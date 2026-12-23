@@ -34,6 +34,7 @@ import { isArtifactOrigin } from "../src/core/artifacts.js";
 import { validateConfig } from "../src/services/config/store.js";
 import { defaultConfig } from "../src/config.js";
 import { startApp } from "./helpers/app.js";
+import { pageSocket } from "./helpers/page-socket.js";
 import { NODE } from "./helpers/runtime.js";
 
 const NAME = "desktop-1.tail5e6f7a.ts.net";
@@ -786,6 +787,12 @@ describe("Filament served on the tailnet, end to end", () => {
       assert.equal(state.status, 200);
       assert.equal(state.body.viewer, "remote");
       assert.deepEqual(state.body.artifacts, { page: `https://${NAME}:8443/{name}/`, still: `https://${NAME}:8443/_still/{name}/` });
+      // A page's calls on its socket are its login's as well (fails before: yes — each write was refused, 403, pair).
+      const page = await pageSocket({ port: door, below: m, headers: { ...served, origin: `https://${NAME}` } });
+      const carried = await page.ask("POST", "/api/sessions", { body: { cwd: shim.dataDir } });
+      assert.equal(carried.status, 200, carried.text);
+      assert.equal((await page.ask("GET", "/api/remote/me")).json?.who, "tailnet");
+      page.socket.destroy();
       assert.deepEqual(/** @type {any} */ (await viaTailnet("/api/remote/me")).body?.who, "tailnet");
       // (fails before: yes — x42) A program here at the door's port, with the header and no mark: no one's.
       assert.equal(/** @type {any} */ (await viaTailnet("/api/state", {}, "GET", "")).status, 421, "the tailnet's name without the mark");
@@ -849,6 +856,10 @@ describe("Filament served on the tailnet, end to end", () => {
           });
           r.on("error", reject);
         });
+      // A call its page's socket carries can set none, and leaves the day's to one that can.
+      const page = await pageSocket({ port: door, below: markOf(ts), headers: served });
+      assert.deepEqual([(await page.ask("GET", "/api/remote/me")).status, (await page.ask("GET", "/api/remote/me")).headers["set-cookie"]], [200, undefined]);
+      page.socket.destroy();
       const me = await viaTailnet("/api/remote/me");
       assert.deepEqual([me.status, me.body?.who], [200, "tailnet"], "your login still");
       assert.deepEqual(me.cookie, [`__Host-filament_device=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000; Secure`], "its cookie sent again");

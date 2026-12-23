@@ -298,8 +298,8 @@ describe("the composer", () => {
 });
 
 describe("a new chat's page", () => {
-  /** The empty state as the transcript makes it, its Start hooks the page's, on an unborn chat in /work. @param {boolean} viewOnly */
-  const page = (viewOnly) => {
+  /** The empty state as the transcript makes it, its Start hooks the page's, on an unborn chat in /work. @param {boolean} viewOnly @param {boolean} [placed] */
+  const page = (viewOnly, placed = false) => {
     const chat = { id: "p1", turns: [] };
     /** @type {string[]} */
     const said = [];
@@ -317,12 +317,20 @@ describe("a new chat's page", () => {
         models: () => [],
         mainModel: () => "m-1",
         viewOnly: () => viewOnly,
+        placed: () => placed,
       },
     });
     doc.document.body.append(empty.el);
     const el = /** @type {any} */ (empty.el);
     return { empty, el, said, chooser: el.querySelector(".chooser"), line: el.querySelector(".chooser-view-only"), board: el.querySelector(".nt-host") };
   };
+
+  test("a chat a website placed greets, and asks nothing of where it works", () => {
+    const { empty, el, chooser, line, board } = page(false, true);
+    empty.refresh();
+    assert.deepEqual([chooser, line, board].map((e) => e.classList.contains("hidden")), [true, true, true]);
+    assert.ok(el.querySelector(".greet-text").textContent);
+  });
 
   // (fails before: yes — the Start asked draft-start of the server, which refused it, and showed the refusal's words)
   test("on a view-only page: no chooser and no Start, words that say it starts none, and nothing asked that is refused", async () => {
@@ -531,7 +539,7 @@ test("the page: /api/state's device makes it view-only — the box, the left bar
   assert.match(menuOf, /if \(c\.viewOnly\) return \[\.\.\.copies, \.\.\.reload\];/, "a view-only page offers copies and reload in the header alone");
   assert.match(header, /if \(editing \|\| !chat\?\.chainId \|\| cb\.viewOnly\?\.\(\)\) return;/, "a double press renames nothing");
   assert.match(app, /onOpenFolder: \(\) => openFolder\(\),\n\s*viewOnly: \(\) => viewOnlyPage\(\),/, "the left bar's hook");
-  assert.match(app, /\n    viewOnly: \(\) => viewOnlyPage\(\),\n    visitor: GUEST,\n    permission: \(\) => composer\.permissionMode/, "the Start's hooks");
+  assert.match(app, /\n    viewOnly: \(\) => viewOnlyPage\(\),\n    placed: \(\) => GUEST \|\| \(!!VISIT && !!chatOf\(state\.currentId\)\?\.chainId\),\n    permission: \(\) => composer\.permissionMode/, "the Start's hooks");
   // (changed with the review of 12-10: each New chat is `newChatHere`, which leaves a screen for it, asking a page that
   // holds unsaved work first)
   assert.match(app, /\{ id: "new", label: WORDS\.newChat, [^\n]*when: \(\) => !viewOnlyPage\(\), run: \(\) => newChatHere\(\) \}/, "the palette's New chat");

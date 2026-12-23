@@ -11,6 +11,10 @@ Thumbs.db
 # Python's cache, written beside the memory sidecar each time it runs.
 __pycache__/
 
+# The example website's own key and its visitors' folders, made where it runs.
+/starters/website/website-key.json
+/starters/website/work/
+
 # Agent-session artifacts and scratch scripts: never source.
 *.tmp.mjs
 *.tmp.js

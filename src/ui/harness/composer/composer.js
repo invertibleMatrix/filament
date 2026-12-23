@@ -63,6 +63,8 @@ const KEPT_PLACEHOLDER = "This chat is kept to read: write in the chat it worked
 
 /** The box's words on a website's visitor's page (lib/visit.js), which knows neither Filament nor its commands. */
 const VISITOR_HINTS = Object.freeze({ first: "Write a message", next: "Ask for changes", live: "Write to it while it works: it reads this at its next step", after: "Write the next message: it goes when this one is done" });
+/** The commands of a box whose pack shows no `commands` (core/pack.js): the window's view alone. */
+const VIEW_COMMANDS = Object.freeze([{ command: "/full", summary: "Open the whole of Filament" }, { command: "/chat", summary: "Show the chat alone" }]);
 /** A tuning that asks for nothing: Auto, the standard speed and window, no thinking. */
 const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "off", window: 0 });
 
@@ -151,6 +153,11 @@ export function createComposer(host, cb) {
   const shut = () => viewOnly || thereOn !== null || kept || !!visitOver;
   /** The page is a website's visitor's: the box and its files alone, the model and the rest its website's to choose. */
   const visitor = cb.visitor || null;
+  /** What the pack Filament started with says of the box, null for all of it. @type {{ hides: string[], words: string } | null} */
+  let packBox = null;
+  const shows = (/** @type {string} */ part) => !packBox?.hides.includes(part);
+  /** The only commands of the box; null for all of Filament's, and the `@`, `#` and `$` lists with them. */
+  const onlyCommands = () => (visitor ? visitor.commands() : shows("commands") ? null : VIEW_COMMANDS.slice());
   /** The chat is a thread (core/threads.js): its box says the person's words come before its lead's brief. */
   let thread = false;
   /** The box's own send waits for the turn's end (`waitsForEnd`). */
@@ -532,8 +539,8 @@ export function createComposer(host, cb) {
   const paintPlaceholder = () => {
     ta.placeholder = visitOver
       ? visitOver
-      : visitor
-      ? (live ? (steerable || !runKnown) && !waitsForEnd() && !unfollowed ? VISITOR_HINTS.live : VISITOR_HINTS.after : cb.getChat()?.turns?.length ? VISITOR_HINTS.next : VISITOR_HINTS.first)
+      : visitor || (packBox && !shut())
+      ? (live ? (steerable || !runKnown || (agentTurn && !agentQueues)) && !waitsForEnd() && !unfollowed ? VISITOR_HINTS.live : VISITOR_HINTS.after : cb.getChat()?.turns?.length ? VISITOR_HINTS.next : packBox?.words || VISITOR_HINTS.first)
       : viewOnly
       ? VIEW_ONLY_PLACEHOLDER
       : thereOn !== null
@@ -580,7 +587,7 @@ export function createComposer(host, cb) {
       refresh();
     },
     onToast: cb.onToast,
-    ...(visitor ? { commands: visitor.commands } : {}),
+    commands: onlyCommands,
     getChain: () => cb.getChat()?.chainId || "",
     getFolder: () => cb.getChat()?.cwd || "",
     getCards: () => cb.agentCards?.() || [],
@@ -987,8 +994,9 @@ export function createComposer(host, cb) {
     const at = ta.selectionStart ?? ta.value.length;
     const upTo = ta.value.slice(0, at);
     const token = /(?:^|\s)([/@#$])([^\s]*)$/.exec(upTo);
-    // A visitor's `/`, at the message's start alone, lists the few commands that are theirs; `@`, `#` and `$` are words.
-    const theirs = !visitor || (token?.[1] === "/" && token.index === 0 && visitor.commands().length > 0);
+    // Where the box has a few commands alone, a `/` at the message's start lists them; `@`, `#` and `$` are words.
+    const few = onlyCommands();
+    const theirs = !few || (token?.[1] === "/" && token.index === 0 && few.length > 0);
     if (token && theirs) slash.open(token[1], token[2], atPlace(token[1], upTo.slice(0, token.index)));
     else slash.close();
   });
@@ -1251,7 +1259,7 @@ export function createComposer(host, cb) {
   function paintSendWords() {
     checkRepositories();
     // A view-only device's page sends nothing, nor a stand-in's chat: no words on what Enter does there.
-    if (shut()) {
+    if (shut() || packBox) {
       hintEl.textContent = "";
       return;
     }
@@ -1564,11 +1572,17 @@ export function createComposer(host, cb) {
   shell.addEventListener("drop", (e) => { e.preventDefault(); atts.overlay.classList.add("hidden"); if (!shut() && e.dataTransfer?.files?.length) atts.add(e.dataTransfer.files); });
 
   // `+` Add context (§5.7): the three panels by their trigger, then the file input.
-  const addTitle = visitor ? "Attach files" : "Add context";
-  const addBtn = h("button", { class: "ghost attach", type: "button", title: addTitle, "aria-label": addTitle, html: visitor ? ICONS.paperclip : ICONS.plus });
+  const addBtn = h("button", { class: "ghost attach", type: "button" });
+  const paintAdd = () => {
+    const files = !!onlyCommands();
+    addBtn.title = files ? "Attach files" : "Add context";
+    addBtn.setAttribute("aria-label", addBtn.title);
+    addBtn.replaceChildren(...h("span", { html: files ? ICONS.paperclip : ICONS.plus }).childNodes);
+  };
+  paintAdd();
   addBtn.onclick = (e) => {
     e.stopPropagation();
-    if (visitor) return void atts.input.click();
+    if (onlyCommands()) return void atts.input.click();
     menu([
       ...(cb.onAsk ? [{ label: "Ask an agent", icon: "atSign", tone: "var(--color-sys-purple)", kbd: "@", desc: "Its tag starts the message: it answers beside the chat, and the main agent hears nothing", onClick: openAsk }] : []),
       ...(cb.onAsk ? [{ type: "separator" }] : []),
@@ -1630,7 +1644,8 @@ export function createComposer(host, cb) {
   // What waits for the developer — the session's pause, a worker's question — stands over the box,
   // in whichever view shows (HarnessV3-Views V3); the app mounts the dock's decisions here.
   const asksSlot = h("div", { class: "composer-asks" });
-  host.append(h("div", { class: "composer" }, asksSlot, accountBar, shell, strip));
+  const box = h("div", { class: "composer" }, asksSlot, accountBar, shell, strip);
+  host.append(box);
 
   return {
     setLive,
@@ -1867,8 +1882,17 @@ export function createComposer(host, cb) {
     setCustom(cards) { model.setCustom(cards); },
     /** The active orchestrator tag (`model.meta`), or null for a standard agent. @param {string | null} tag */
     setMeta(tag) { model.setMeta(tag); },
-    /** The model picker shut, with why on its title: the chats stay on a pack's agent; free again with null. @param {string | null} why */
-    lockModel(why) { model.setLocked(why); },
+    /** The model picker kept to `models`, a pack's agent's own, shut where that leaves no choice, with why on its title; free again with null. @param {string | null} why @param {readonly string[]} [models] */
+    lockModel(why, models) { model.setLocked(why, models); },
+    /** What the pack says the box shows; null for all of it. @param {{ hides: string[], words: string } | null} next */
+    setPack(next) {
+      for (const part of packBox?.hides ?? []) box.classList.remove(`no-${part}`);
+      packBox = next;
+      for (const part of packBox?.hides ?? []) box.classList.add(`no-${part}`);
+      paintAdd();
+      paintPlaceholder();
+      paintSendWords();
+    },
     /** The server's model families (the catalogue's `families`): the picker's rows and the tuning's offers. @param {any[]} list */
     setFamilies(list) {
       families = Array.isArray(list) ? list : [];
@@ -1943,13 +1967,13 @@ export function createComposer(host, cb) {
     box: ta,
     // A view-only device's page picks none of them: each writes the chat's settings; nor a stand-in's chat, which runs
     // none of them here.
-    openModel() { if (!shut()) model.open(); },
+    openModel() { if (!shut() && shows("model")) model.open(); },
     openAccounts(agent) {
       if (shut() || readOnly) return cb.onToast?.("Account settings are unavailable in this chat.");
       model.openAccounts(agent, cb.onToast);
     },
-    cycleMode() { if (!shut()) mode.cycle(); },
-    openEffort() { if (!shut()) effort.open(); },
+    cycleMode() { if (!shut() && shows("permissions")) mode.cycle(); },
+    openEffort() { if (!shut() && shows("effort")) effort.open(); },
     /**
      * What Ctrl+K reads of the model and its tuning (the design pass of 10-24, UX7): the families to pick from, the one
      * in force, and the reasoning levels and windows it offers with those in force.

@@ -39,12 +39,12 @@ const SAME_BOOT_MS = 120_000;
  * it runs, by its own clock.
  * @typedef {{ version: string, clean: boolean, lastAt: number }} Left
  * A claim. `by`: the start that made it, as no other is named; `machine`, `bootedAt`: where its holder ran; `beatAt`: when it last said it runs; `opened`: whether it opened
- * the data; `ended`: "clean" where it stopped, "over" where a higher number ended it, null while it runs, or since it
+ * the data; `ended`: "clean" where it stopped, "cut" where it failed, "over" where a higher number ended it, null while it runs, or since it
  * died; `left`: what it found left.
  * @typedef {{ number: number, by: string, machine: string, bootedAt: number, pid: number, made?: string, version: string, startedAt: number, beatAt: number,
- *   opened: boolean, ended: "clean" | "over" | null, left: Left | null }} Claim
+ *   opened: boolean, ended: "clean" | "over" | "cut" | null, left: Left | null }} Claim
  * @typedef {{ dir: string, number: number, by: string }} Held  the claims' folder, and this start's claim in it: `takenOver` asks by them, on a thread and in another process too
- * @typedef {{ number: number, left: Left | null, held: Held, guard: () => void, opens: () => void, onLost: (fn: (number: number) => void) => void, release: () => void }} Lease
+ * @typedef {{ number: number, left: Left | null, held: Held, guard: () => void, opens: () => void, onLost: (fn: (number: number) => void) => void, release: (code?: number) => void }} Lease
  *   `guard` throws where this machine may not write; `opens` says the data is opened from here on, by this version
  */
 
@@ -268,11 +268,12 @@ export async function takeLease(dataDir, asked, { version = "", lock = async () 
     }
     if (over) throw Object.assign(new Error(`${holderWords(over, number)} has this data folder now: nothing more is written here`), { code: "EMACHINE" });
   };
-  const release = () => {
+  /** Let go of as the process ends: `clean` where it ended as asked, by its exit code. @param {number} [code] */
+  const release = (code = 0) => {
     if (gone) return;
     stopBeat();
     gone = true;
-    claim.ended = over ? "over" : "clean";
+    claim.ended = over ? "over" : code === 0 ? "clean" : "cut";
     claim.beatAt = now();
     try {
       // Its number another start's by now, the claim there is that one's.

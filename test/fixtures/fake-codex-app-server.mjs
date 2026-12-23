@@ -50,7 +50,7 @@
 //                    nothing with the approval in its `_meta`; the tool runs on an accept, else fails as Codex says
 //   ~compact         Codex compacts its context; with ~afterwords, after its first words, as between two model calls;
 //                    with ~twice, twice in a row; with ~aftercall, a command before each compaction (`cmd_c1`, `cmd_c2`)
-//                    and one after the last (`cmd_after`)
+//                    and one after the last (`cmd_after`); with ~catfirst:<path>, that file read with `cat` ahead of all
 //   ~rename          Codex names the thread
 //   ~limits          an update of the plan's windows, then words
 //   ~account-change  another account signs in (account/updated); words once Filament has read its windows
@@ -1313,6 +1313,11 @@ async function play(threadId, turnId, text) {
   if (script === "compact") {
     if (/~afterwords\b/.test(text)) await say(threadId, turnId, "Working on it…");
     const calls = /~aftercall\b/.test(text);
+    const read = /~catfirst:(\S+)/.exec(text)?.[1];
+    if (read) {
+      const command = `cat ${read.replace(/\\/g, "/")}`;
+      whole(threadId, turnId, { type: "commandExecution", id: "cmd_cat", command, cwd: ".", status: "completed", commandActions: [{ type: "read", command, name: read, path: read }], aggregatedOutput: readFileSync(read, "utf8"), exitCode: 0, durationMs: 2 });
+    }
     for (const [k, id] of (/~fourtimes\b/.test(text) ? ["cmp_1", "cmp_2", "cmp_3", "cmp_4"] : /~twice\b/.test(text) ? ["cmp_1", "cmp_2"] : ["cmp_1"]).entries()) {
       if (calls) await echoed(threadId, turnId, `cmd_c${k + 1}`, `before ${k + 1}`);
       await hook(threadId, turnId, "PreCompact", { trigger: "auto" });

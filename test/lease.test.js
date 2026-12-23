@@ -17,6 +17,7 @@ import { writeWhole } from "../src/adapters/agents/whole-file.js";
 import { createEventBus } from "../src/services/events.js";
 import { BEAT_MS, GONE_MS, HOLD_MS, machineNumberOf, takeLease, takenOver } from "../src/services/lease.js";
 import { startLockHeld, takeStartLock } from "../src/cli/listening.js";
+import { createOutbox } from "../src/services/outbox.js";
 import { rotateLog } from "../src/services/records.js";
 import { createRunLog, DRIVE_DISK } from "../src/services/runs.js";
 import { scratchDir } from "./helpers/scratch.js";
@@ -323,6 +324,16 @@ test("a claim its machine died writing is waited for as one that runs, never rea
   assert.deepEqual([c.ok, c.lease.number, c.waited >= HOLD_MS], [true, 2, true]);
 });
 
+test("a start that failed is no clean stop: the next one looks through what it left", async () => {
+  const d = drive();
+  for (const [number, code, clean] of /** @type {[number, number | undefined, boolean | undefined][]} */ ([[1, 1, undefined], [2, undefined, false], [3, 0, true]])) {
+    const m = await d.start("a", number);
+    assert.equal(m.lease.left?.clean, clean);
+    m.lease.opens();
+    m.lease.release(code);
+  }
+});
+
 test("every store asks before it writes: refused, in words, once another machine has the folder", async () => {
   const dir = scratchDir("filament-fence-");
   const bus = createEventBus();
@@ -338,6 +349,9 @@ test("every store asks before it writes: refused, in words, once another machine
   const file = join(dir, "runs", "r1.jsonl");
   const had = readFileSync(file, "utf8");
 
+  const box = createOutbox({ file: join(dir, "feed.jsonl"), send: async () => {} });
+  const fed = readFileSync(join(dir, "feed.jsonl"), "utf8");
+
   const open = fenceWrites(() => {
     throw new Error("machine number 2 has this data folder now");
   });
@@ -348,6 +362,8 @@ test("every store asks before it writes: refused, in words, once another machine
     assert.throws(() => replaceFileSync(join(dir, "a.tmp"), join(dir, "a.json")), /machine number 2/);
     await assert.rejects(replaceFile(join(dir, "a.tmp"), join(dir, "a.json")), /machine number 2/);
     assert.equal(readFileSync(join(dir, "a.json"), "utf8"), "old");
+    await assert.rejects(box.put([{ a: 1 }]), /machine number 2/);
+    assert.equal(readFileSync(join(dir, "feed.jsonl"), "utf8"), fed);
     const late = createRunLog({ events: createEventBus(), dataDir: dir, config: () => ({ observability: { runEvents: { persist: true, retentionDays: 7, maxPerRun: 50, keepRuns: 10 } } }), disk: DRIVE_DISK });
     late.startRun({ id: "r1", kind: "agent-turn", meta: {} });
     await late.close();

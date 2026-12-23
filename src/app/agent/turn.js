@@ -67,11 +67,12 @@ import { sendJson, replyLocally } from "../pipeline/respond.js";
 import { readRules, rulesFrom } from "./rules.js";
 import { keptNow } from "./chat-always.js";
 import { sideLineMostNow, sideLineOf, standingHead, summaryHead, summaryLead, usableWindow, summarize as summarizeTranscript, summaryOfReply } from "../sessions/compaction.js";
-import { afterSummaryRefusal, summaryMemory, chooseWriter, sameRouteModel, summaryEstimate, EARLIER_FORK_INSTRUCTION, roundsForkInstruction, summarizeExchanges, FORK_MIN_TOKENS, FORK_SUMMARY_INSTRUCTION, ASSUMED_WINDOW } from "../sessions/compactor.js";
-import { reattachBlock, restoredChanges } from "../sessions/reattach.js";
+import { afterSummaryRefusal, summaryMemory, chooseWriter, sameRouteModel, summaryEstimate, CHAT_FORK_INSTRUCTION, EARLIER_FORK_INSTRUCTION, roundsForkInstruction, summarizeExchanges, FORK_MIN_TOKENS, FORK_SUMMARY_INSTRUCTION, ASSUMED_WINDOW } from "../sessions/compactor.js";
+import { readsFreely, reattachBlock, restoredChanges } from "../sessions/reattach.js";
+import { workMapOf } from "./work-map.js";
 import { createStillOpen } from "./still-open.js";
 import { forkLineOf, forkMessages, forkPays, forkTaskAt, forkWeight, opensForkTask } from "./subagents.js";
-import { openingPictures, readJudge } from "./attach.js";
+import { earlierPictures, openingPictures, readJudge } from "./attach.js";
 import { createLoopHooks, describeHook, hookContext, hookRefusal, hooksFor, recordHookRuns, startSaidOf, startedMeta } from "./hooks.js";
 import { newestUserText as newestText } from "../../adapters/agents/client-bridge.js";
 import { stripMemoryBlocks } from "../../services/memory/brain.js";
@@ -705,7 +706,7 @@ export function createAgentLoopTurn(deps) {
   const inFlight = new Map();
 
   // The preview and the turn must agree on which session switches can actually change a tool.
-  function toolOffer({ cfg, model, al, chain, composed, archive, visuals, remoteAccess, host, resume, webDoc }) {
+  function toolOffer({ cfg, model, al, chain, composed, archive, visuals, remoteAccess, host, held, resume, webDoc }) {
     const sessionOff = disabledTools(al.tools);
     const artifacts = deps.artifacts && chain && artifactsMakeHere({ composed, host });
     const spaceProject = deps.space && chain && !host?.self ? spaceProjectOf(deps.space, chain) : null;
@@ -714,9 +715,10 @@ export function createAgentLoopTurn(deps) {
     const comeBackOffered = !host && composed && !!chain;
     const toolsSaid = host?.fork ? null : modelCapsFor(cfg, model)?.tools || null;
     const wordsOnly = !!toolsSaid && !toolsSaid.available;
-    // Worker cards can remove tools. An orchestrator's switches apply at call time to preserve the prefix.
+    // Worker cards can remove tools. An orchestrator's switches apply at call time to preserve the prefix, but a
+    // website's visitor cannot change the agent: that chat is offered its agent's tools alone.
     const off = wordsOnly ? [...LOOP_TOOL_NAMES] : [...new Set([
-      ...sessionOff, ...(host ? SUBAGENT_OFF : []), ...(host ? cardOffTools(host.card?.toolsOff) : []),
+      ...sessionOff, ...(host ? SUBAGENT_OFF : []), ...cardOffTools(host ? host.card?.toolsOff : held?.visited ? held.toolsOff : null),
       ...(remoteAccess === "fenced" ? AGENTS_CHAT_OFF : []), ...(remoteAccess ? [SECRET] : []),
       ...(visuals ? [] : [SHOW_VISUAL]), ...(artifacts ? [] : [ARTIFACT]), ...(spaceProject ? [] : [SPACE]),
       ...(flowHere ? [] : [FLOW_NAME]), ...(threadHere ? [] : [THREAD]),
@@ -745,17 +747,19 @@ export function createAgentLoopTurn(deps) {
     const id = String(args.rec?.id ?? "");
     /** @type {() => void} */
     let ended = () => {};
-    if (id && args.clientAbort) inFlight.set(id, { cut: args.clientAbort, ended: new Promise((r) => (ended = () => r(undefined))) });
+    /** @type {Promise<void>} */
+    const until = new Promise((r) => (ended = () => r(undefined)));
+    if (id && args.clientAbort) inFlight.set(id, { cut: args.clientAbort, ended: until });
     try {
-      return await runTurn(args);
+      return await runTurn(args, until);
     } finally {
       inFlight.delete(id);
       ended();
     }
   }
 
-  /** @param {AgentTurnArgs} args */
-  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, composed, counts = null, runEvents = false, workerChoices = false, earlier = null, weights = null, handover = null, resumeAhead = null, goesOn = null, by = null, unattended = false, switching = null, fallbackPin = null, warmCache = null, lastEndedOn = null }) {
+  /** @param {AgentTurnArgs} args @param {Promise<void>} until  its end */
+  async function runTurn({ agent, format, body, rec, res, inboundHeaders, clientAbort, memState, composed, counts = null, runEvents = false, workerChoices = false, earlier = null, weights = null, handover = null, resumeAhead = null, goesOn = null, by = null, unattended = false, switching = null, fallbackPin = null, warmCache = null, lastEndedOn = null }, until) {
     /** When this request began: its outcome's time (M7-D48). */
     const startedAt = Date.now();
     /** Why its request was cut: Filament's stop (`cutAll`), else its client's hang-up. */
@@ -984,6 +988,8 @@ export function createAgentLoopTurn(deps) {
     // instruction files. What it may never do stays on `agentsChat`: send work on to a machine of this Filament's, or
     // have a third machine's models answer it.
     const fenced = agentsChat && !fullControl(deps.devices ?? null, agentDevice);
+    /** The chat is a website's visitor's (services/embed.js). */
+    const visitors = visitorOf(archiveOf, sessionChain || chainRef) !== null;
     const remoteAccess = agentsChat ? (fenced ? "fenced" : "full") : undefined;
     // Fenced, it works only where their fence lets a chat start (`deps.agentsFolder`), judged at each turn: one started
     // under Full control in a folder the fence refuses (a home or a credentials folder, around Filament's data folder)
@@ -1011,6 +1017,11 @@ export function createAgentLoopTurn(deps) {
     const readsFenced = () => fenced && readsNow() !== "auto";
     /** Whether a read past the folder keeps out of what fs-fence.js `keptPast` names: unfenced, short of Full access. */
     const readsPast = () => !readsFenced() && readsNow() !== "auto";
+    /**
+     * Whether its file tools keep out of Filament's data folder where nothing else keeps them: another machine's agents'
+     * chat, and in Full access a website's visitor's, which is no owner of this Filament.
+     */
+    const keepsData = () => fenced || (visitors && readsNow() === "auto");
     /** The mode the turn begins under: what its record, its run and the ops line say. */
     const mode = modeNow();
     // A run that only reads for the whole of its turn — its request names read-only, as a Reviewer's does — reads its
@@ -1038,7 +1049,7 @@ export function createAgentLoopTurn(deps) {
       : null;
     const offered = toolOffer({
       cfg, model, al, chain: sessionChain, composed: !!memState?.sit?.composed, archive: archiveOf, visuals: !!visualsHere,
-      remoteAccess, host, resume, webDoc: memState?.sit?.settings?.plugins?.web,
+      remoteAccess, host, held: metaHold, resume, webDoc: memState?.sit?.settings?.plugins?.web,
     });
     const { sessionOff, spaceProject, flowHere, threadHere, comeBackOffered, toolsSaid, wordsOnly,
       off, graphChain, web, readerModel, readerProblem } = offered;
@@ -1102,7 +1113,7 @@ export function createAgentLoopTurn(deps) {
     // A sub-agent whose card goes without them has none of them (SA2), nor has another machine's agents' chat: they are
     // the person's, signed in as them. A started chat's card without them (`metaHold`) is enforced via `notCallable` so
     // switching orchestrators mid-chat never mutates the offered tool array or busts prompt cache.
-    const cardMcp = host ? cardServers(host.card) : null;
+    const cardMcp = host ? cardServers(host.card) : metaHold.visited ? metaHold.servers : null;
     const mcpSpecs = wordsOnly || fenced ? [] : sessionMcp.filter((m) => givesServer(cardMcp, m.name));
     const sessionCwd = host?.workdir ? String(inboundHeaders["x-filament-cwd"] || root) : root;
     const ownMcp = !!host?.workdir && mcpSpecs.length > 0;
@@ -1158,8 +1169,18 @@ export function createAgentLoopTurn(deps) {
     const asked = mcpSpecs.length && !ownMcp ? sessionMcp : mcpSpecs;
     const here = checkouts ? checkouts.servers(asked, mcpSaid) : ownMcp ? asked.map(inWorktree) : asked;
     const blocked = reachNoted && !fenced && !wordsOnly ? noteBlocked(memState?.sit?.settings?.plugins, here, noteReach) : null;
-    const mcpServers = here.length ? (await mcpPool.servers(mcpKey, here, { cwd: mcpRoot, handlers: mcpHandlers })).filter((s) => givesServer(cardMcp, s.name)) : [];
+    const mcpServers = here.length ? (await mcpPool.servers(mcpKey, here, { cwd: mcpRoot, handlers: mcpHandlers, until })).filter((s) => givesServer(cardMcp, s.name)) : [];
     tellRoots(mcpRootsTold, mcpServers, roots);
+    /** A server's connection for a call now: one that ended since the turn began is connected again. @param {(typeof mcpServers)[number]} s */
+    const mcpConn = async (s) => {
+      const is = await s.again();
+      if (!is.conn) throw new McpError(is.problem || `MCP server ${s.name} is not connected`);
+      if (is.fresh) {
+        mcpSaid(`agent: MCP server ${s.name} had ended, and was connected again in ${is.ms} ms`);
+        tellRoots(mcpRootsTold, [is], roots);
+      }
+      return is.conn;
+    };
     if (ownMcp) (rec.changes ||= []).push(`agent: the session's MCP servers run in this worker's own worktree (${root}), started for its run and closed with it`);
     // The chat's language servers (`lsp.servers` and its plugins', then Filament's own): each started in the folder the
     // turn works in at the lsp tool's first ask about a file it serves. A worker in its own worktree has its own there,
@@ -1169,7 +1190,7 @@ export function createAgentLoopTurn(deps) {
     if (host?.workdir) res?.once?.("close", () => void lspLetGo());
     // Every tool of a connected server, whole, under its own name, mcp__<server>__<tool> (s6 g-native): the door finds
     // and loads it so, and a call of it is judged so, by whatever name the model called it.
-    /** @type {Map<string, { conn: import("../../adapters/tools/mcp-client.js").McpConnection, tool: string }>} */
+    /** @type {Map<string, { server: (typeof mcpServers)[number], tool: string }>} */
     const mcpByName = new Map();
     const mcpReadOnly = new Set();
     /** @type {import("../../core/mcp-door.js").DoorTool[]} */
@@ -1178,8 +1199,8 @@ export function createAgentLoopTurn(deps) {
     for (const s of mcpLive)
       for (const t of s.conn?.tools || []) {
         const name = `${MCP_TOOL_PREFIX}${s.name}__${t.tool}`;
-        if (mcpByName.has(name) || !s.conn) continue;
-        mcpByName.set(name, { conn: s.conn, tool: t.tool });
+        if (mcpByName.has(name)) continue;
+        mcpByName.set(name, { server: s, tool: t.tool });
         if (t.readOnly) mcpReadOnly.add(name);
         mcpTools.push({ name, description: t.description, input_schema: t.input_schema, server: s.name, tool: t.tool, ...(t.readOnly ? { readOnly: true } : {}) });
       }
@@ -1194,7 +1215,7 @@ export function createAgentLoopTurn(deps) {
     // What of each the project uses, where its place says (the owner's word of 10-26), rides on its line.
     const notes = new Map(mcpSpecs.map((m) => [m.name, noteOf(m)]));
     // The servers that say they have resources (agent/mcp-resources.js): one tool lists and reads them, after the door.
-    const resourceServers = mcpServers.flatMap((s) => (s.conn?.resources && s.conn.request ? [{ name: s.name, conn: s.conn }] : []));
+    const resourceServers = mcpServers.flatMap((s) => (s.conn?.resources && s.conn.request ? [{ name: s.name, conn: s.conn, server: s }] : []));
     const resourcesOn = resourceServers.length > 0 && !off.includes(MCP_RESOURCES) && !off.includes("mcp");
     // The saved agents this session's agent — or its team's lead — may ask (HarnessV4_Tasks E15 step 3): the list of who
     // its agent tool launches names the session's `subagents.ask` (`meta: false`); orchestrator-specific askable cards
@@ -1213,7 +1234,7 @@ export function createAgentLoopTurn(deps) {
     // (a18b) — a call with none paired is refused in words. bash_background takes machine there too (c-tools), on its
     // own switch, and so does thread (rt2a). Another machine's agents' chat takes none, nor a website's visitor's: what
     // this Filament keeps there is for the person's agents.
-    const keepsMachine = !wordsOnly && !host && !agentsChat && visitorOf(archiveOf, sessionChain || chainRef) === null && (!off.includes("agent") || !off.includes("bash_background") || !off.includes(THREAD));
+    const keepsMachine = !wordsOnly && !host && !agentsChat && !visitors && (!off.includes("agent") || !off.includes("bash_background") || !off.includes(THREAD));
     const commandsThere = keepsMachine && !off.includes("bash_background") ? createRemoteCommands({ machines: deps.machines ?? null }) : null;
     const own = offered.tools({ report: !!host?.task, browser: browserOn, craft: !!craftHere, runCheck: runCheckOffered, machines: keepsMachine });
     // Who the agent tool launches now, a section of the main agent's prompt (a18b): the saved agents, Builder's and
@@ -2254,7 +2275,7 @@ export function createAgentLoopTurn(deps) {
       // Full control they keep to the folder, and the fence keeps a repository's own .git and a credentials folder from
       // them (`theirs`, fs-fence.js `keptFromAgents`).
       const writes = name === "write" || name === "edit";
-      const take = { maxBytes: RESULT_BUDGET_BYTES, redact, fenced: writes ? modeNow() !== "auto" && !outside : readsFenced(), theirs: fenced, past: !writes && readsPast() && !outside };
+      const take = { maxBytes: RESULT_BUDGET_BYTES, redact, fenced: writes ? modeNow() !== "auto" && !outside : readsFenced(), theirs: keepsData(), past: !writes && readsPast() && !outside };
       // A patch moves to a worktree for what needs a checkout, the call past its gate (the owner's plan of 11-09): a
       // command; the language server — after a write, only where one serves the file —; a page of the folder's in the
       // browser.
@@ -2302,7 +2323,7 @@ export function createAgentLoopTurn(deps) {
       // A server's resources, listed or read (agent/mcp-resources.js): its words redacted and cut as a tool's result.
       if (name === MCP_RESOURCES) {
         if (!resourcesOn) throw new Error("no MCP server in this session offers resources");
-        return settled(name, await resourcesAnswer(input, resourceServers.filter((s) => givesServer(metaHold.servers, s.name)), { signal: signal || null, maxBytes: take.maxBytes, redact, idle: callIdle }));
+        return settled(name, await resourcesAnswer(input, await Promise.all(resourceServers.filter((s) => givesServer(metaHold.servers, s.name)).map(async (s) => ({ name: s.name, conn: await mcpConn(s.server).catch(() => s.conn) }))), { signal: signal || null, maxBytes: take.maxBytes, redact, idle: callIdle }));
       }
       // A skill loaded by the model (HarnessV4_SpacesPlugins_Plan B4): its text as the tool's result — one of the
       // Library's off here too, on demand, turning nothing on (the owner's of 11-07).
@@ -2327,11 +2348,12 @@ export function createAgentLoopTurn(deps) {
         const t = mcpByName.get(name) ?? mcpByName.get(String(mcpIndex?.aliases?.get(name)?.name));
         if (!t) throw new Error(`no MCP server offers ${name} in this session`);
         // The chat's model writes for the chat's own servers alone: a worker's own were told no sampling is served.
-        const serve = ask ? callServes(t.conn.name, ask, mcpSaid, ownMcp ? null : mcpSampler) : null;
-        if (!resultsKey) return settled(name, await t.conn.call(t.tool, input, { signal: signal || null, ...take, serve, idle: callIdle }));
+        const serve = ask ? callServes(t.server.name, ask, mcpSaid, ownMcp ? null : mcpSampler) : null;
+        const conn = await mcpConn(t.server);
+        if (!resultsKey) return settled(name, await conn.call(t.tool, input, { signal: signal || null, ...take, serve, idle: callIdle }));
         // Taken whole, redacted, then kept within the budget (s6 g-results): an error's words too, which reach the model so.
         try {
-          return settled(name, await keptWhole(name, await t.conn.call(t.tool, input, { signal: signal || null, ...take, maxBytes: Infinity, serve, idle: callIdle })));
+          return settled(name, await keptWhole(name, await conn.call(t.tool, input, { signal: signal || null, ...take, maxBytes: Infinity, serve, idle: callIdle })));
         } catch (/** @type {any} */ e) {
           if (e instanceof McpError) e.message = String(await keptWhole(name, e.message));
           throw e;
@@ -2365,7 +2387,7 @@ export function createAgentLoopTurn(deps) {
             let text;
             try {
               // The reader takes text: an image is the line that names it (TL-D17). A patch's reads come from its overlay.
-              const o = { redact, fenced: readsFenced(), theirs: fenced, past: readsPast(), reads: [...added.folders, ...worktreeReads, ...linksNow()], fetchLfs: host?.fetchLfs ?? null };
+              const o = { redact, fenced: readsFenced(), theirs: keepsData(), past: readsPast(), reads: [...added.folders, ...worktreeReads, ...linksNow()], fetchLfs: host?.fetchLfs ?? null };
               text = String(patchHands ? await patchHand("read", { path: p }, patchHands, { root: r, ...o }) : await hand("read", { path: p }, r, o));
             } catch (/** @type {any} */ e) {
               text = `(could not read: ${e.message})`;
@@ -2841,14 +2863,15 @@ export function createAgentLoopTurn(deps) {
       // What comes back after a fold's summary (HarnessV3-AtHome AH-D9 b): read from wherever the agent's reads reach —
       // its folder alone in another machine's agents' chat short of Full access —, under the session's rules and
       // redaction, within a tenth of the line — or of the one assumed when none is known — and within the `room` the fold names: half of what it freed.
-      // A side agent's: no files — its own summary says what it read — its plan and graph alone. Last, what is still
+      // A side agent's: no files, nor the places in them — its own summary says what it read — its plan and graph alone. Last, what is still
       // open for this agent: a side agent's own commands; the main agent's every command, and its sub-agents. A team's
       // lead — the session's loop leading its team, never the main agent of a session with none — hears its workers of
       // this turn that ended too, by its door's list of them. The main agent's letters the folded rounds opened that asked
       // no reply, by this turn's number, which recall brings their words back by — none still owed a reply, which the
       // list names. Dismiss is named only to an agent whose envelope takes it (`dismiss` below): a side agent's does not.
       // Render a letter's recall hint as the composer will for the same reader.
-      reattach: (/** @type {{ files: string[], plan: { text: string, status: string }[] | null, graph: string | null, room?: number | null, totalRoom?: number, letters?: { id: string, from: string, subject: string, turn?: number }[], skills?: string[] | null }} */ o) => {
+      workedIn: (/** @type {readonly any[]} */ folded) => (host ? null : workMapOf(folded, root).worked(readsFreely({ root, rules, fenced: readsFenced() }))),
+      reattach: (/** @type {{ files: string[], worked?: import("./work-map.js").Worked[] | null, plan: { text: string, status: string }[] | null, graph: string | null, room?: number | null, totalRoom?: number, letters?: { id: string, from: string, subject: string, turn?: number }[], skills?: string[] | null }} */ o) => {
         const open = openNow();
         const keys = openFor?.keys(shellOwner.session);
         const turnN = Number(memState?.prep?.turnN) || 0;
@@ -2856,6 +2879,7 @@ export function createAgentLoopTurn(deps) {
         const heard = () => openFor?.heard(shellOwner.session, /** @type {any} */ (keys));
         const pack = (files = o.files, room = o.room) => reattachBlock({
           files: host ? [] : files,
+          worked: o.worked,
           plan: o.plan,
           graph: o.graph,
           room,
@@ -2886,7 +2910,7 @@ export function createAgentLoopTurn(deps) {
         const leftMs = snap ? snap.sentAt + snap.ttlMs - Date.now() : 0;
         const model = sentProfile().model;
         const prefix = o.liveUser ? [...o.ahead, o.liveUser] : o.ahead;
-        const instruction = o.liveUser ? EARLIER_FORK_INSTRUCTION : FORK_SUMMARY_INSTRUCTION;
+        const instruction = o.liveUser ? EARLIER_FORK_INSTRUCTION : CHAT_FORK_INSTRUCTION;
         return earlier({
           cache: o.door === "line" && snap?.cached && leftMs > 0 ? { state: "warm", leftMs, tokens: o.held, model } : null,
           write: signal => forkRounds(prefix, instruction, {
@@ -3056,7 +3080,8 @@ export function createAgentLoopTurn(deps) {
     // later resume.
     const knowsPictures = !resume || (!!parked && parked.knowsPictures);
     // A park says them as its start numbered them (`opened`); one of a park from before read them off its conversation.
-    const openedWith = !knowsPictures ? [] : resume ? parked?.opened ?? openingPictures({ messages: resume.paused.convo.slice(0, resume.paused.baseLen ?? resume.paused.convo.length) }) : openingPictures(body);
+    const begun = resume ? { messages: resume.paused.convo.slice(0, resume.paused.baseLen ?? resume.paused.convo.length) } : body;
+    const openedWith = !knowsPictures ? [] : resume ? parked?.opened ?? openingPictures(begun) : openingPictures(begun);
     /** @type {import("./attach.js").TurnPicture[]} */
     const heardPictures = [...(parked?.pictures || [])];
     const door =
@@ -3093,7 +3118,7 @@ export function createAgentLoopTurn(deps) {
             // What its agent attaches is read as its own read tool reads (`runHandFn`'s fence, its read rules), at the call.
             attach: () => {
               const reads = [...added.folders, ...worktreeReads, ...linksNow()];
-              return { judge: readJudge({ root, rules, fenced: readsFenced(), reads, theirs: fenced }), redact, pictures: () => (knowsPictures ? [...openedWith, ...heardPictures] : null), folders: [...(root ? [root] : []), ...reads] };
+              return { judge: readJudge({ root, rules, fenced: readsFenced(), reads, theirs: keepsData() }), redact, pictures: () => (knowsPictures ? [...openedWith, ...heardPictures] : null), earlier: () => earlierPictures(begun), folders: [...(root ? [root] : []), ...reads] };
             },
           })
         : null;
@@ -3724,7 +3749,8 @@ export function createAgentLoopTurn(deps) {
      */
     function failWith(message, recStatus, tokens = null, failure = null) {
       const status = 502;
-      const patch = { status: recStatus, httpStatus: status, error: message, ...(tokens ? { tokens } : {}) };
+      // Its calls are billed on their own records, as a finished turn's are.
+      const patch = { status: recStatus, httpStatus: status, error: message, ...(tokens ? { tokens, cost: 0 } : {}) };
       const parts = failure?.head ? { head: failure.head, more: failure.more || "" } : null;
       if (!res.writableEnded) {
         if (reply.headersSent) reply.endWithError(message, null, parts);
@@ -3742,9 +3768,10 @@ export function createAgentLoopTurn(deps) {
     /** @param {string} chain @param {string} model @param {any} doc @param {string | undefined} remoteAccess */
     previewTools(chain, model, doc, remoteAccess) {
       const cfg = config();
-      const archive = /** @type {any} */ (memory).archive;
+      const archive = /** @type {any} */ (memory).archive, tag = sessionMetaOf(doc);
+      const held = cardHold(holdMetaOf(archive, chain), tag, tag ? deps.agentCards?.find(tag) || null : null);
       return toolOffer({ cfg, model, al: loopConfig(cfg.agentLoop || {}, doc.loop), chain, composed: true, archive,
-        visuals: !!archive?.addTurnVisual, remoteAccess, host: null, resume: null, webDoc: doc.plugins?.web }).tools();
+        visuals: !!archive?.addTurnVisual, remoteAccess, host: null, held, resume: null, webDoc: doc.plugins?.web }).tools();
     },
     /**
      * Filament's stop, its drain over, cuts the loop's turns still running (t-stop-loop): each as its client's hang-up

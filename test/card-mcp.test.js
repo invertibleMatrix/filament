@@ -191,6 +191,22 @@ describe("on Filament's loop", () => {
     assert.deepEqual(offered[0], offered[1]);
   });
 
+  test("a website's visitor's chat is offered its agent's tools alone, the other server's and its switched-off ones left out", async () => {
+    const r = await shim.api("/api/agents", { method: "POST", body: { ...QA, tag: "host", name: "Host", meta: true, servers: ["play"], toolsOff: ["shell"] } });
+    assert.equal(r.status, 200, await r.clone().text());
+    const mcp = [{ ...server("play"), load: "core" }, { ...server("docs"), load: "core" }];
+    const id = await create({ model: { meta: "host" }, plugins: { mcp } });
+    /** @type {any} */ (shim.app.memory.archive).mergeMeta(id, { visitor: "ana" });
+    /** @type {string[]} */ let names = [];
+    brain = (call) => {
+      names = call.body.tools.map((/** @type {any} */ t) => t.name);
+      return said("Hi.");
+    };
+    await turn(id, "hello");
+    assert.ok(names.includes("mcp__play__echo") && names.includes("read"), names.join(" "));
+    assert.deepEqual(names.filter((n) => /^mcp__docs__|^mcp$|^bash/.test(n)), []);
+  });
+
   // (fails before: yes — see above; and a sub-agent it launches there had every tool again)
   test("a chat held to another machine's sub-agent's card is refused what that leaves out, and so is each sub-agent it launches", async () => {
     const id = await create({ subagents: { parallelize: true, workspace: "folder" } });

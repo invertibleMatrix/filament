@@ -1651,7 +1651,9 @@ describe("Automatic in the message box", { skip: chromeSkip }, () => {
       input.dispatchEvent(new Event("change"));
     })()`);
     await visible("document.querySelector('.att-name')?.textContent === 'label.txt'", "file ready");
-    await page(`(() => {
+    await page(`(async () => {
+      // The turn goes by fetch, where this test holds it: the page's socket takes no call.
+      (await import(new URL("lib/run-socket.js", document.getElementById("page-program").src))).runSocket.ask = async () => null;
       const request = window.fetch;
       window.fetch = async (...args) => {
         if (${waiting} && String(args[0]).endsWith("/turns"))

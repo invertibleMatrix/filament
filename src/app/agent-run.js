@@ -24,6 +24,7 @@ import { LAUNCH_TOOL } from "../adapters/agents/context.js";
 import { imageBlock, picturesIn } from "../core/media.js";
 import { createNowIn } from "./now-in.js";
 import { envelopeSummary } from "./agent/envelopes.js";
+import { rulesOnly } from "../core/kept-rules.js";
 import { pressFieldsOf } from "./agent/space-dashboard.js";
 
 /** How often a running command's output goes out, at most (the loop's own pace). */
@@ -447,6 +448,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
    * @type {{ id: string, inferred: boolean, summary: string, cutAfter: string | null, earlier: string[] | null, partial: boolean, manual: boolean, before: number, after: number, bare: boolean, ms: number, next: { held: number, read: number } | null }[]}
    */
   const ownCompactions = [];
+  /** The summaries handed over in the run up to one of those, oldest first, "" where one handed none over; none of a session that held less than the chat. @param {(typeof ownCompactions)[number]} [last] */
+  const summariesTo = (last) => ownCompactions.slice(0, last ? ownCompactions.indexOf(last) + 1 : undefined).filter((c) => !c.partial).map((c) => c.summary);
   /** The messages each of those says it kept whole outside its summary, by its id, as it said them (`kept`). @type {Map<string, string[]>} */
   const keptSaid = new Map();
   /**
@@ -1357,7 +1360,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       ...(Number(ev.tokensAfter) > 0 ? { tokensAfter: Number(ev.tokensAfter) } : {}),
       ...(Number(ev.ms) > 0 ? { ms: Number(ev.ms) } : {}),
       ...(ev.manual ? { manual: true } : {}),
-      ...(ev.summary ? { summary: cut(String(ev.summary), KEPT_SUMMARY_CHARS), ...(String(ev.summary).length > KEPT_SUMMARY_CHARS ? { summaryCut: true } : {}) } : {}),
+      ...(ev.summary ? { summary: cut(String(ev.summary), KEPT_SUMMARY_CHARS), ...(String(ev.summary).length > KEPT_SUMMARY_CHARS ? { summaryCut: true, summaryRules: rulesOnly(ev.summary) } : {}) } : {}),
       ...(ev.state === "failed" ? { result: "failed", ...(ev.error ? { error: cut(String(ev.error), 300) } : {}) } : {}),
       // Where its summary stops in the turn's work, and how it came to be known: what a turn a restart cut off is given
       // from the log (sessions/cut-turns.js `keep`), as the run's own end gives it (`archive`).
@@ -1839,6 +1842,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       const raw = rawResults.get(c.id);
       return { toolName: c.toolName, input: c.input, result: keptResult(raw ? raw.text : c.output || c.result), ok: c.ok, nested: c.nested };
     },
+    /** The summaries the agent wrote of its own context in the run (`summariesTo`). */
+    ownSummaries: () => summariesTo(),
     /** The turn waits between its prompts: a team's lead for its workers (HarnessV3-ACP AC6-4). @param {string} why */
     waiting(why) {
       if (!closing) go("waiting", why);
@@ -2084,7 +2089,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
      * its newest messages in Claude's own conversation (`ends`, `keptMarks`), which place what a compaction after the
      * turn keeps whole of it (sessions/compactor.js `own`).
      * @returns {{ work: any[], final: any[], filamentWork?: number[], workAuthors?: Record<number, AuthorSpans>, workAlone?: Record<number, Spans>, commandEnds?: import("../core/tool-vocab.js").CommandEnd[],
-     *   compacted: { summary: string, cutAfter: string | null, earlier?: string[], manual: boolean, before: number, after: number, ms: number, compactionId?: string, bare?: boolean, next?: { held: number, read: number } } | null,
+     *   compacted: { summary: string, summaries: string[], cutAfter: string | null, earlier?: string[], manual: boolean, before: number, after: number, ms: number, compactionId?: string, bare?: boolean, next?: { held: number, read: number } } | null,
      *   left: "partial" | "unsaid" | null, cut?: { inferred?: boolean, cutAfter: string | null, earlier?: string[], summary?: string, before?: number, after?: number, ms?: number, compactionId?: string, bare?: boolean, next?: { held: number, read: number } },
      *   ends: import("../core/kept-marks.js").KeptMarks }}
      */
@@ -2126,7 +2131,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
         ...(Object.keys(workAlone).length ? { workAlone } : {}),
         ...(commandEnds.length ? { commandEnds: commandEnds.slice() } : {}),
         final: closed ? last.content : [],
-        compacted: own ? { summary: own.summary, cutAfter: own.cutAfter, ...(own.earlier ? { earlier: own.earlier } : {}), manual: own.manual, before: own.before, after: own.after, ms: own.ms, ...heardOf(own) } : null,
+        compacted: own ? { summary: own.summary, summaries: summariesTo(own), cutAfter: own.cutAfter, ...(own.earlier ? { earlier: own.earlier } : {}), manual: own.manual, before: own.before, after: own.after, ms: own.ms, ...heardOf(own) } : null,
         left: /** @type {"partial" | "unsaid" | null} */ (!newest || newest === own ? null : newest.partial ? "partial" : newest.summary ? null : "unsaid"),
         ...(newest && newest !== own ? { cut: {
           cutAfter: newest.cutAfter, ...(newest.inferred ? { inferred: true } : {}), ...(newest.earlier ? { earlier: newest.earlier } : {}), ...(newest.summary ? { summary: newest.summary } : {}),

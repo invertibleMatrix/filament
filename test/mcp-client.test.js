@@ -752,6 +752,32 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
     } finally {
       pool.closeAll();
     }
+    // Idle is counted from the last call, and never while a turn that was given the connection runs.
+    const working = createMcpPool({ connect: /** @type {any} */ (fakeConnect), idleMs: 5000, now: () => clock });
+    try {
+      let end = () => {};
+      const until = new Promise((r) => (end = () => r(undefined)));
+      const [a] = await working.servers("s", [{ name: "a", command: "x" }], { until });
+      clock += 60_000;
+      working.sweep();
+      assert.equal(working.size(), 1, "held by the turn that runs");
+      assert.equal((await a.again()).conn, a.conn);
+      end();
+      await until;
+      clock += 4000;
+      working.sweep();
+      await a.conn?.call("t", {});
+      clock += 4000;
+      working.sweep();
+      assert.equal(working.size(), 1, "called 4 s ago");
+      clock += 6000;
+      working.sweep();
+      assert.equal(working.size(), 0);
+      const back = await a.again();
+      assert.deepEqual([back.fresh, back.conn?.alive(), back.conn === a.conn], [true, true, false], "one that ended is connected again");
+    } finally {
+      working.closeAll();
+    }
     const failing = createMcpPool({ connect: /** @type {any} */ (async () => { throw new McpError("MCP server z exited (code 3)"); }) });
     try {
       const r = await failing.servers("s", [{ name: "z", command: "boom" }]);

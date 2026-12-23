@@ -26,6 +26,7 @@ import { SPACE_USAGE, runSpace } from "./space-tools.js";
 import { chatWorktree, CHECKOUT_WAIT, REPOSITORIES_HELP, REPOSITORIES_USAGE, runRepositories } from "./repositories.js";
 import { THREADS_USAGE, runThreads } from "./thread-tools.js";
 import { DESK_USAGE, runDesk } from "./desk-tools.js";
+import { EMBED_USAGE, runEmbed } from "./embed.js";
 import { PACK_USAGE, runPack } from "./pack.js";
 
 /**
@@ -1619,6 +1620,28 @@ export const COMMANDS = [
       const done = await runPack({ words: r.words, flags: r.flags, dataDir: r.dataDir, ready: () => ready(r) });
       if (!json(r, done.json)) r.out(done.lines.join("\n"));
       return done.code;
+    },
+  },
+  {
+    name: "embed",
+    usage: EMBED_USAGE,
+    summary: "Your own website shows Filament's chat to its visitors: how that door stands, its keys, and an example website",
+    more: [
+      "With no word: whether the door is open, where, for which websites, and where its feed goes.",
+      "keys              makes a key pair: the public half for Filament's settings, the private one for your website's secrets",
+      "example <folder>  writes a small website, two files with nothing to install (Node 20 or newer), that shows the chat to",
+      "                  two visitors; started, it prints the line that starts a Filament for it",
+      "The door is set in the settings file (server.embed), or for one start by the variable FILAMENT_EMBED, as JSON:",
+      "  name    this Filament's name in your website's tickets",
+      "  keys    your website's public keys",
+      "  sites   the websites that may show it, as https://app.example.com",
+      "  host, port (20347), full, memory, feed: see the guide, \"Your website shows the chat\"",
+      "The agent a visitor talks to works on this machine: give a visitor you do not know a machine of their own, or an",
+      "agent whose card goes without the shell and without files (filament help pack).",
+    ].join("\n"),
+    async run(r) {
+      const done = await runEmbed({ words: r.words, flags: r.flags, ready: () => ready(r) });
+      if (!json(r, done.json)) r.out(done.lines.join("\n"));
     },
   },
   {

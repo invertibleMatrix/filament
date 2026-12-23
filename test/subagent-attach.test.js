@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { ATTACH_LIMITS, attachments, fileBlocks, openingPictures, readJudge } from "../src/app/agent/attach.js";
+import { ATTACH_LIMITS, attachments, earlierPictures, fileBlocks, openingPictures, readJudge } from "../src/app/agent/attach.js";
 import { redactorOf } from "../src/core/redact.js";
 import { heldWords } from "../src/app/agent/held-launch.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
@@ -198,6 +198,22 @@ test("picture N: the person's pictures this turn, in order; past the count, refu
   assert.equal(await refusal(["picture 3"], from(root, { pictures })), "attach: picture 3: this turn has 2 pictures from the person: picture 1 to picture 2");
   assert.equal(await refusal(["picture 0"], from(root, { pictures: [pictures[0]] })), "attach: picture 0: this turn has 1 picture from the person: picture 1");
   assert.equal(await refusal(["picture 1"], from(root)), "attach: picture 1: the person sent no picture this turn");
+});
+
+test("picture N in a turn the person sent none in: the one of their newest message that had some, and said so", async () => {
+  const root = folder();
+  const shown = { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "BBBB" } };
+  const body = { messages: [{ role: "user", content: [{ ...shown, source: { ...shown.source, data: "AAAA" } }] }, { role: "assistant", content: "ok" }, { role: "user", content: [{ type: "text", text: "this one" }, shown] }, { role: "assistant", content: "which?" }, { role: "user", content: "the sky" }] };
+  const earlier = () => earlierPictures(body);
+  assert.deepEqual(await attachments(["picture 1"], { ...from(root), earlier }), {
+    images: [{ name: "picture 1", mediaType: "image/jpeg", data: "BBBB" }],
+    files: [],
+    said: "Attached: picture 1 (3 bytes picture, from the person's earlier message).",
+  });
+  assert.equal(await refusal(["picture 2"], { ...from(root), earlier }), "attach: picture 2: the person sent no picture this turn, and 1 with an earlier message");
+  const pictures = [{ mediaType: "image/png", data: "CCCC" }];
+  assert.equal((await attachments(["picture 1"], { ...from(root, { pictures }), earlier }))?.images[0].data, "CCCC", "this turn's own come first");
+  assert.deepEqual([earlierPictures({ messages: body.messages.slice(-1) }), earlierPictures(null)], [[], []]);
 });
 
 // (fails before: yes — Fable 5.2's review of 11-17: a turn taken up from the archive numbered pictures it could not

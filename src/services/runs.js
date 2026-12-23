@@ -378,6 +378,8 @@ const switchedOn = (e) => (e?.type === "switched" && typeof e.model === "string"
 // next step instead of the page refusing until the turn ends.
 const STEER_KINDS = new Set(["note", "veto", "stop", "compact"]);
 const MAX_MAILBOX = 50;
+/** …and the characters they hold, their pictures' with them. */
+const MAILBOX_CHARS = 64 * 1024 * 1024;
 /** The longest secret a card's keeper is handed (`keep`), in characters. */
 const SECRET_CHARS = 16_384;
 
@@ -2283,6 +2285,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       const body = String(text || "").trim();
       if (!body && !pics.images.length && k !== "stop" && k !== "compact") return { ok: false, error: "text is required" };
       if (entry.queue.length >= MAX_MAILBOX) return { ok: false, error: `the mailbox holds ${MAX_MAILBOX} unread messages; wait for the loop to read them` };
+      const charsOf = (/** @type {string} */ words, /** @type {readonly { data: string }[] | undefined} */ sent) => (sent || []).reduce((n, p) => n + p.data.length, words.length);
+      if (entry.queue.reduce((n, m) => n + charsOf(m.text, m.images), charsOf(body, pics.images)) > MAILBOX_CHARS) return { ok: false, error: "the messages waiting hold too much already; wait for the loop to read them" };
       // Whose answers a note overrules, as the caller found them (the admin route asks the sub-agent registry).
       const whose = (k === "note" && Array.isArray(overrules) ? overrules : [])
         .map((/** @type {any} */ o) => ({ agentId: String(o?.agentId || ""), exchange: Number(o?.exchange) || 0, name: String(o?.name || "") }))

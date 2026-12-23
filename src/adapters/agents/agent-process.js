@@ -24,7 +24,8 @@ import { LINE_MAX, createLineReader, overFields } from "../../core/lines.js";
 // `CLAUDECODE` is how Claude Code recognises that it is running inside another Claude Code session: an agent that
 // inherits it (claude-agent-acp wraps Claude Code) behaves as if it were nested. The list is deliberately short — auth keys are NOT removed by default, because some agents are
 // legitimately configured through an inherited key; `acp.envRemove` is where a specific installation adds more.
-export const AGENT_ENV_SCRUB = Object.freeze(["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"]);
+// `FILAMENT_EMBED` holds what a hosted Filament signs in to its website's feed with (services/embed.js).
+export const AGENT_ENV_SCRUB = Object.freeze(["FILAMENT_EMBED", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"]);
 /**
  * The variables an Electron program sets for itself — the desktop app that runs Filament, or the VS Code or Cursor whose
  * terminal started it. `ELECTRON_RUN_AS_NODE` makes any Electron program started under it run as plain Node: no program

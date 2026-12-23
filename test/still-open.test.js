@@ -68,7 +68,7 @@ test("the block: what was open last, said in its lead and outside the room; a pl
   );
   assert.deepEqual(blockPlan(b.text), [{ status: "in_progress", text: "ship it" }]);
   assert.match(reattachBlock({ ...base, files: [], plan: null, open }).text, /^\[Filament brought these back after the summary: what was still open as the summary was written\. /);
-  assert.deepEqual(reattachBlock({ ...base, files: [], plan: null, open: [] }), { text: "", files: [], plan: false, graph: false, open: 0, tokens: 0 });
+  assert.deepEqual(reattachBlock({ ...base, files: [], plan: null, open: [] }), { text: "", files: [], worked: false, plan: false, graph: false, open: 0, tokens: 0 });
   // (fails before: yes — the review of 11-02: the lines skipped the session's redaction, which the files go through)
   const red = reattachBlock({ ...base, redact: (/** @type {string} */ t) => t.replace(/hunter2/g, "[redacted]"), files: [], plan: null, open: ["- background command bg_a: `PASS=hunter2 ./deploy` in /p, running for 1 min"] });
   assert.match(red.text, /PASS=\[redacted\] \.\/deploy/);

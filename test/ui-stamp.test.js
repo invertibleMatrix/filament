@@ -6,7 +6,8 @@
 // a file that changes changes the stamp, so the next page asks for it anew.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync, utimesSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, utimesSync } from "node:fs";
+import vm from "node:vm";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serveStatic, uiStamp } from "../src/http/static.js";
@@ -44,7 +45,7 @@ test("a page names its own files under the stamp of now, and a file asked under 
   assert.equal(page.heads["cache-control"], "no-cache", "the page itself is checked each time: it names the stamp");
   const stamp = await uiStamp();
   assert.match(stamp, /^[0-9a-f]{12}$/);
-  assert.ok(page.body.includes(`<script type="module" src="/ui/b/${stamp}/harness/app.js"></script>`), "its script under the stamp");
+  assert.ok(page.body.includes(`<script id="page-program" type="module" src="/ui/b/${stamp}/harness/app.js"></script>`), "its script under the stamp");
   assert.ok(page.body.includes(`<link rel="stylesheet" href="/ui/b/${stamp}/harness.css" />`), "its styles under the stamp");
   assert.ok(!/(?:src|href)="\/ui\/(?!b\/)/.test(page.body), "nothing of its own named without it");
   const app = await served(`/ui/b/${stamp}/harness/app.js`);
@@ -116,4 +117,28 @@ test("through the front door: the harness and the console name their files under
   } finally {
     await t.stop();
   }
+});
+
+test("a page that lost one of its files on the way loads again, three times at most, each wait longer", () => {
+  const script = readFileSync("src/ui/harness.html", "utf8").match(/<script>\s*(addEventListener\("error"[\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script, "the page's own script is there");
+  /** @type {any} */ let state = null;
+  /** @type {number[]} */ const waits = [];
+  let loads = 0;
+  /** One load of the page, whose element `id` fails. @param {string} id */
+  const open = (id) => {
+    /** @type {(e: any) => void} */ let heard = () => {};
+    vm.runInNewContext(script, {
+      addEventListener: (/** @type {string} */ _, /** @type {any} */ fn, /** @type {any} */ capture) => (assert.equal(capture, true), (heard = fn)),
+      history: { get state() { return state; }, replaceState: (/** @type {any} */ s) => (state = s) },
+      location: { reload: () => loads++ },
+      setTimeout: (/** @type {() => void} */ fn, /** @type {number} */ ms) => (waits.push(ms), fn()),
+    });
+    heard({ target: { id } });
+  };
+  open("another-tag");
+  assert.equal(loads, 0, "another element's error loads nothing");
+  for (let i = 0; i < 5; i++) open("page-program");
+  assert.equal(loads, 3);
+  assert.deepEqual(waits, [500, 1000, 2000]);
 });

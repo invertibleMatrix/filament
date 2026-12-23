@@ -2516,6 +2516,7 @@ export function settingChangeWords(path, to, from) {
     // How another agent's result reaches the agent while it works (HarnessV4_Envelopes_Plan EN5), as its row says it.
     case "subagents.envelopes": return reset ? "Other agents' results: the default" : to === "whole" ? "Other agents' results reach your agent whole" : "Other agents' results reach your agent sealed while it works";
     // The chat's own Parallelize tasks (the owner's of 11-16: its card's Always accept in this chat), by its row's words.
+    case "subagents.stopWithTurn": return reset ? "Sub-agents at a Stop: the default" : to ? "A Stop ends this chat's sub-agents too" : "A Stop leaves this chat's background sub-agents at work";
     case "subagents.parallelize": return reset ? "Sub-agents that change files: as Settings › Experimental says" : to ? "Sub-agents that change files start without asking in this chat" : "Sub-agents that change files ask first in this chat";
     case "context.carry": return reset ? "A fresh agent session carries: the default" : `A fresh agent session carries: ${nameIn(CARRY_WORDS, String(to))}`;
     case "fork.transcript": return reset ? "Forks carry: the default" : `Forks carry: ${nameIn(FORK_TRANSCRIPT_WORDS, String(to))}`;
@@ -2571,6 +2572,7 @@ export function settingChangeWords(path, to, from) {
     case "hooks": return reset ? "Hooks: inherits again" : `Hooks: ${countWords(to, "hook")}`;
     case "plugins.web.fetch": return reset ? "Reading web pages: the default" : to ? "Reads web pages" : "Reads no web pages";
     case "plugins.web.search": return reset ? "Web search: the default" : to ? "Searches the web" : "Searches no web";
+    case "plugins.accounts": return reset ? "Agent account access: the default" : to ? "Brings what your agents' own accounts add" : "Leaves out what your agents' own accounts add";
     case "plugins.browser": return reset ? "The browser: the default" : to ? "Drives a browser" : "Drives no browser";
     default: {
       const name = path.slice(path.indexOf(".") + 1) || path;
@@ -3334,7 +3336,7 @@ export function turnStateWords(e) {
 /**
  * What a turn waits for, in its run's words, where the line under it says them (the owner's of 11-04: "it should be
  * mentioned somewhere above composer or maybe at the end of your transcript why the turn is currently blocked"): "waiting
- * for its sub-agent “Map the code” to report". "" where it waits for nothing it named, or for a model call's retry or
+ * for Reviewer “Map the code” to report". "" where it waits for nothing it named, or for a model call's retry or
  * slot, which their own row says; the developer's own launch, as the fold says it.
  * @param {{ to?: string, why?: string, retry?: any, queue?: any } | null | undefined} e
  */

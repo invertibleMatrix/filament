@@ -56,6 +56,7 @@ for (let i = 0; i < many; i++)
     inputSchema: { type: "object", required: ["owner", "repo"], properties: { owner: { type: "string", description: "The account that owns the repository." }, repo: { type: "string", description: "The repository's name." }, number: { type: "number", description: "The issue's or pull request's number." }, body: { type: "string", description: "The text, in Markdown." } } },
     annotations: { readOnlyHint: true },
   });
+if (args.includes("--quits")) TOOLS.push({ name: "quit", description: "End this server.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } });
 if (args.includes("--ask-back")) TOOLS.push({ name: "ask_back", description: "Ask the client a question, then go.", inputSchema: { type: "object", properties: {} } });
 const perPage = args.includes("--page") ? Number(args[args.indexOf("--page") + 1]) || 0 : 0;
 
@@ -94,6 +95,8 @@ async function handle(msg) {
         if (beat) clearInterval(beat);
         return { content: [{ type: "text", text: "slow done" }] };
       }
+      case "quit":
+        return process.exit(7);
       case "fail":
         return { content: [{ type: "text", text: "it broke" }], isError: true };
       case "rich":

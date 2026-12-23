@@ -368,7 +368,7 @@
  * prompt is the session's, which the provider's cache holds; none where nothing was kept.
  * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null, privacyChain?: string | null, redact?: ((text: string) => string) | null, weighs?: boolean, ownHooks?: boolean, handsOff?: string[], results?: string | null, doorAlone?: boolean,
  *   opened?: ((part: "initialize" | "tools", answer: any) => void) | null, asOpened?: McpOpened | null,
- *   turnId: string | null, graph: boolean, report?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, ask?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, split?: ToolSplit | null, reserve?: number, shape?: string | null, door?: McpDoor | null,
+ *   turnId: string | null, graph: boolean, holdsRules?: boolean, report?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, ask?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, split?: ToolSplit | null, reserve?: number, shape?: string | null, door?: McpDoor | null,
  *   permit?: ((calls: { name: string, input: any }[], what: string, o?: { signal?: AbortSignal | null }) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, modeNow?: AgentToolCtx["modeNow"],
  *   askPerson?: AgentToolCtx["askPerson"], rulesAsk?: AgentToolCtx["rulesAsk"],

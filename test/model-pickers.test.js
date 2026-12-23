@@ -237,6 +237,25 @@ describe("the / panel and the box's picker", () => {
     assert.deepEqual(picked, ["claude-code-team/sonnet"]);
   });
 
+  test("kept to an agent's models it lists those alone, and is shut where one is left", () => {
+    /** @type {string[]} */
+    const picked = [];
+    const sel = createModelSelect({ onChange: (name) => picked.push(name) });
+    sel.setModels(MODELS);
+    sel.set("claude-opus-5-5");
+    const chip = /** @type {any} */ (sel.el.querySelector(".model-chip") || sel.el);
+    sel.setLocked("Kept on Lead", ["claude-opus-5-5"]);
+    assert.deepEqual([chip.hasAttribute("disabled"), chip.title], [true, "Kept on Lead"]);
+    sel.open();
+    assert.equal(all(".mp-row").length, 0);
+    sel.setLocked("Kept on Lead", ["claude-opus-5-5", "glm-5.3"]);
+    assert.equal(chip.hasAttribute("disabled"), false);
+    sel.open("5");
+    assert.deepEqual(all(".mp-row").map((r) => r.getAttribute("data-key").split(":").pop()).sort(), ["claude-opus-5-5", "glm-5.3"]);
+    all(".mp-row").find((r) => /glm/.test(r.getAttribute("data-key"))).dispatch("click");
+    assert.deepEqual(picked, ["glm-5.3"]);
+  });
+
   // (fails before: yes — the picker opened only on the model in force, and had no word for what its search finds)
   test("the picker says whether words find a model, and opens on them, their first match highlighted; closed, the focus goes back", () => {
     /** @type {string[]} */

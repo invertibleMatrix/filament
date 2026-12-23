@@ -25,9 +25,10 @@ export const ATTACH_LIMITS = Object.freeze({ items: 8, pictureBytes: IMAGE_MAX_B
 /** A picture the person sent this turn, in the order the main agent heard them. @typedef {{ mediaType: string, data: string }} TurnPicture */
 /**
  * What the caller hands: where its main agent may read (`readJudge`: the path whole, or throws why not), how its text is
- * redacted, the person's pictures of this turn (null where the turn cannot tell which is which), the folders it reads
+ * redacted, the person's pictures of this turn (null where the turn cannot tell which is which), those of their newest
+ * message before it that has any (`earlier`), which `picture N` names where this turn has none, the folders it reads
  * (its own and those added to it) and Filament's data folder.
- * @typedef {{ judge: (path: string) => string, redact?: ((text: string) => string) | null, pictures?: () => TurnPicture[] | null, folders?: readonly string[], dataDir?: string | null }} AttachFrom
+ * @typedef {{ judge: (path: string) => string, redact?: ((text: string) => string) | null, pictures?: () => TurnPicture[] | null, earlier?: () => TurnPicture[], folders?: readonly string[], dataDir?: string | null }} AttachFrom
  */
 /**
  * What is handed on: the pictures, for the launch's `images` (subagents.js `withPictures`); the text files, each a block
@@ -62,12 +63,28 @@ export const readJudge = ({ root, rules, fenced, reads = [], theirs = false }) =
  * `data:` address —, never a tool's result's. The person's message of a turn, where the turn is a chat's.
  * @param {any} body @returns {TurnPicture[]}
  */
-export function openingPictures(body) {
-  const msgs = Array.isArray(body?.messages) ? body.messages : [];
-  const last = msgs.findLast((/** @type {any} */ m) => m?.role === "user");
+export const openingPictures = (body) => blockPictures(said(body).at(-1));
+
+/**
+ * Those of the newest message before it that has any: a picture is often spoken of in the message after it.
+ * @param {any} body @returns {TurnPicture[]}
+ */
+export function earlierPictures(body) {
+  for (const m of said(body).slice(0, -1).reverse()) {
+    const out = blockPictures(m);
+    if (out.length) return out;
+  }
+  return [];
+}
+
+/** A request's user messages. @param {any} body @returns {any[]} */
+const said = (body) => (Array.isArray(body?.messages) ? body.messages : []).filter((/** @type {any} */ m) => m?.role === "user");
+
+/** @param {any} message @returns {TurnPicture[]} */
+function blockPictures(message) {
   /** @type {TurnPicture[]} */
   const out = [];
-  for (const b of Array.isArray(last?.content) ? last.content : []) {
+  for (const b of Array.isArray(message?.content) ? message.content : []) {
     if (b?.type === "image" && b.source?.type === "base64" && typeof b.source.data === "string" && b.source.data) out.push({ mediaType: String(b.source.media_type || "image/png"), data: b.source.data });
     else if (b?.type === "image_url") {
       const m = /^data:([^;,]+);base64,(.+)$/s.exec(String(b.image_url?.url || ""));
@@ -194,13 +211,15 @@ export async function attachments(items, from) {
   if (!named.length) return null;
   if (named.some((x) => !x)) throw new Error("attach: an empty item — each is a path or picture N");
   if (named.length > ATTACH_LIMITS.items) throw new Error(`attach: ${named.length} items, past the ${ATTACH_LIMITS.items} one call hands on`);
-  const turn = from.pictures ? from.pictures() : [];
+  const own = from.pictures ? from.pictures() : [];
+  const turn = own?.length === 0 ? from.earlier?.() ?? [] : own;
+  const when = own?.length === 0 ? ", from the person's earlier message" : "";
   /** @type {Attached["images"]} */
   const images = [];
   /** @type {Attached["files"]} */
   const files = [];
   /** @type {string[]} */
-  const said = [];
+  const told = [];
   let base64 = 0;
   let chars = 0;
   for (const item of named) {
@@ -209,12 +228,12 @@ export async function attachments(items, from) {
       const n = Number(pic[1]);
       if (!turn) throw new Error(`attach: ${item}: ${UNNUMBERED}`);
       const p = n >= 1 ? turn[n - 1] : undefined;
-      if (!p) throw new Error(`attach: ${item}: ${picturesWords(turn.length)}`);
+      if (!p) throw new Error(`attach: ${item}: ${picturesWords(own?.length ?? 0)}${when && turn.length ? `, and ${turn.length} with an earlier message` : ""}`);
       const bytes = decoded(p.data);
       if (bytes > ATTACH_LIMITS.pictureBytes) throw new Error(`attach: ${item}: a picture of ${sizeWords(bytes)}, past the ${ATTACH_LIMITS.pictureBytes / 1048576} MB a picture may have`);
       images.push({ name: `picture ${n}`, mediaType: p.mediaType, data: p.data });
       base64 += p.data.length;
-      said.push(`picture ${n} (${sizeWords(bytes)} picture)`);
+      told.push(`picture ${n} (${sizeWords(bytes)} picture${when})`);
       continue;
     }
     /** @type {Awaited<ReturnType<typeof readOne>>} */
@@ -227,16 +246,16 @@ export async function attachments(items, from) {
     if ("image" in got) {
       images.push({ name: basename(item), mediaType: got.image.mediaType, data: got.image.data });
       base64 += got.image.data.length;
-      said.push(`${item} (${sizeWords(got.image.bytes)} picture)`);
+      told.push(`${item} (${sizeWords(got.image.bytes)} picture)`);
     } else {
       files.push({ name: item, text: got.text });
       chars += got.text.length;
-      said.push(`${item} (${sizeWords(Buffer.byteLength(got.text, "utf8"))} text)`);
+      told.push(`${item} (${sizeWords(Buffer.byteLength(got.text, "utf8"))} text)`);
     }
   }
   if (base64 > ATTACH_LIMITS.picturesBase64) throw new Error(`attach: the pictures come to ${sizeWords(base64)} as sent, past the ${ATTACH_LIMITS.picturesBase64 / 1048576} MB one call hands on: attach fewer, or smaller copies`);
   if (chars > ATTACH_LIMITS.textChars) throw new Error(`attach: the text comes to ${chars.toLocaleString("en-US")} characters, past the ${ATTACH_LIMITS.textChars.toLocaleString("en-US")} one call hands on: attach fewer files, or name their paths in your prompt for it to read with its own tools`);
-  return { images, files, said: `Attached: ${said.join(", ")}.` };
+  return { images, files, said: `Attached: ${told.join(", ")}.` };
 }
 
 /** Each attached text file as a block after the brief, fenced under its name as the composer attaches one. @param {Attached["files"]} files */

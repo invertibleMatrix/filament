@@ -195,6 +195,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament settings get <path>` · `settings set <path> <value>` | One setting by its path, as Settings' rows name it (`memory.enabled`, `telemetry.enabled`…), and the request rules the console's Rules page sets (`rules.resilience.failover`, `rules.cache.ttl`; a pattern is checked before it is kept). A credential is never set here, nor the headers every request is sent with (`rules.headers.set`). |
 | `filament library agents` · `library agents show\|add\|edit\|remove\|use <tag>` | Library › Agents from the command line: the worker agents, then the orchestrators. `add` makes a saved agent (`--name`, `--good-for`, `--thinks`, `--may read\|copy\|edit`, `--models a,b` first choice first, `--sees none\|folded\|window`, `--tools-off`, `--servers a,b\|none\|all`, `--may-run`, `--from <tag>` to copy one), or with `--orchestrator` an orchestrator (`--models` its backing models, `--workers-models a,b`, `--ask <tags>\|none\|default`, `--only on\|off`, `--parallel on\|off`, `--one-writer on\|off`); `edit` takes the same flags, and a shipped one `--put-back <fields>` or `--reset`; `--json-stdin` hands in the whole card as JSON (each model's effort, an orchestrator's per-worker overrides). `use <tag> on\|off` is the page's *Your agent may use it*, for worker agents. `remove` asks first (`--yes` does not). What the Library's page weighs is weighed here: a card that runs commands unasked, one more agent your agent may use by itself, and an orchestrator given more workers to ask or its file-editing workers started with no card are your press while the desktop app runs. |
 | `filament library connectors` · `library skills` · `library plugins` · `library workflows`, each `list`, `show` and the rest, with `--chat <id>` or `--project <folder, name or id>` (else every chat) | Connectors (MCP servers), skills and plugins at a place, and the saved workflows, from the command line. `connectors add <name> --command <program> --args a,b` (the program alone; its arguments in `--args`, a JSON list where one holds a comma or starts with `--`) or `--url <address>` (`--type sse`, `--note`, `--tools-off a,b`: its tools no agent is given) adds one; its env and headers, which may hold keys, go on stdin alone (`--json-stdin`), and `show` never says their values; `edit` keeps what it does not name (env and headers by name, `null` taking one out; `--note ""` clears the note, `--tools-off ""` gives every tool back); `on`, `off`, `inherit` (the place's switch taken back alone), `test` (connects and lists its tools), `remove` (on one that comes from beneath, all the place says of it: its switch, account, loading and note), `tidy` (takes out of the place's list what its chats cannot read). `where <name>`, for skills and plugins too, says where it stands at every place (all chats, each Space, each project), and why. `skills add --path <folder>`, `--git <repository>` or `--make <name>` (added off, as on the page; `--on` turns it on where it is added), `skills write <name> < SKILL.md`, `on`, `off`, `inherit`, `update`, `remove`. `plugins` says where each is on (at `--chat` or `--project`, there), `plugins on\|off\|inherit <id>`. `workflows draft <key> --chat <id> <goal>` puts a saved workflow in a chat as a draft, whose Start stays yours. Removals ask first (`--yes`). A connector added, changed (but for its note), switched on or tested, and a plugin switched on, are your press while the desktop app runs, as on their pages — so is a removal, a reset or a fix that starts a server there or beneath (one switched off at the place, or one a list the chats could not read held back); sign-ins and installs stay the pages'. |
+| `filament embed` · `embed keys` · `embed example <folder>` | Your website shows the chat ([how](#your-website-shows-the-chat-visitors-by-signed-tickets)): whether the door for its visitors is open, where, for which websites and what keeps it shut; a key pair for its tickets; and a small example website that runs as it is. |
 | `filament pack` · `pack save <folder>` · `pack check <folder>` · `pack use <folder or none>` | A team of agents as a folder ([Packs](#packs-a-team-of-agents-as-a-folder)): saved from your Library (`--agent <tag>` opens chats, `--agents`, `--name`, `--lock on`, `--connectors`, `--settings`), read and judged, and the one this Filament starts with from its next start, your press while the desktop app runs. `save` and `check` need no Filament running. `filament start --pack <folder>` loads one for that start. |
 | `filament set <setting> <value>` · `set <setting> --unset` · `settings show`, each with `--chat <id>`, `--project <folder, name or id>` or `--defaults` | A chat's settings as its own `/set` and `/settings` say them: one chat's, a project's chats', or your defaults for every chat that has not chosen its own, from its next request (`filament set model.effort high --defaults`). The setting is named as `/set` names it, its dotted name or an ending of it alone (an ending of several, or a group's name as `model` is, is said back with each it could mean), and its value typed as `/set` takes it. A project holds only its repository's own settings (`privacy.learn`, `privacy.index`…) and refuses the rest in words. `set model.name <model> --defaults` is the model new chats start on, Settings › General's *New chats start on*. On a chat whose turn runs, a change of `model.name`, `model.effort`, `model.fast`, `model.flex` or `model.window` says the switch that turn may follow; `--now` switches it at its next step (`--carry <form>`: what a move to another engine or account carries), as the card over the box does. `settings show` lists what is not Filament's default there, each with where it comes from; a setting or a prefix after `show` narrows it, `--all` lists every one. A change that lets agents do more unasked is refused here while the desktop app runs: it is your press there, as on the page. |
 | `filament open [console] [--no-open]` · `filament stop [--force]` · `filament restart [--force]` | Open the harness (or the console) in your browser, paired by a one-time link as this computer's own browser: Settings › Remote access lists its pairing, which a later one takes the place of, and Filament answers it as this computer, from here or an SSH tunnel's other end alone. The link opens at 127.0.0.1, and the page moves on to this Filament's own name under localhost (`http://filament-….localhost:<port>`) to pair there, so the browser's cookie goes to no other port of this computer; a browser that cannot open that name (Safari) is told so and pairs nothing. `--no-open` says the link instead, for a browser at a tunnel's other end (open it at the tunnel's own address and port). While the Filament app runs here, its tray's **Open in browser** does it, and `filament open` opens the pairing page, which asks for a code from the app's Settings › Remote access; with `--machine`, that machine's page asks for a code. `filament status` says the harness by `filament open`, and `filament setup` opens it so. Stop Filament once no turn runs (`--force`: now). The Filament app's is quit with the app — which asks where a turn runs —, as the app starts its Filament again whenever it stops by itself. `restart` stops it where something starts it again — the app, systemd, or a Windows host's scheduled task — and refuses one started by hand. Under systemd both go through `systemctl --user`, and under the task through its runner's stop file, so neither starts again what was stopped. |
@@ -1844,9 +1845,9 @@ with its report: Claude Code's Cron and ScheduleWakeup tools, Codex's `sleep`, a
 A sub-agent goes without its own question to the person too — Claude Code's AskUserQuestion, Codex's
 `request_user_input`, Grok Build's `AskQuestion` (1.x's `ask_user_question`), refused at its call with words that send
 what is open to its report — as Filament's own
-sub-agents have no ask. Filament's reviewer on Claude Code also opens without your claude.ai account's skills and
-connectors, about 5,000 tokens it only reads past: your own skills stay, and so do both in your chats and in every other
-sub-agent. A Codex sub-agent is served Filament's tools as one on Claude Code is: its
+sub-agents have no ask. Filament's reviewer always opens without what your claude.ai or ChatGPT account adds, which it
+only reads past, and so does a sub-agent another machine started here; every other sub-agent follows its chat's switch
+(*Agent account access*, under Connectors). A Codex sub-agent is served Filament's tools as one on Claude Code is: its
 `background_command`, and the envelope that writes whoever launched it.
 
 A tool of Filament's you switch off for a chat is named to its agent as off, and Codex's own of the kind goes with it:
@@ -5698,9 +5699,10 @@ of its own:
 - after Filament's summary of the chat — yours, the agent writing it, or the one at the line — at the end of what comes
   back after it (`<open>`), and after Filament's loop folds its own turn;
 - after Claude Code, Codex or Cursor compacts its own context in the middle of a turn: in one block with the rest of
-  what the compaction may have lost — its task graph as it stands (its open work a line each, its done and dropped
-  tasks counted with the last added named, any of them whole with `tasks show`; where it stands on it, or the ask to
-  weigh and close one left open with all done), the skills it had loaded with Filament's skill tool, by name, the orchestrator's words where one
+  what the compaction may have lost — your rules, where it was working in its files (both under *What comes back after a
+  compaction*), its task graph as it stands (its open work a line each, or by id alone where more than eight tasks only
+  wait on others; its done and dropped tasks counted with the last added named, any of them whole with `tasks show`; the
+  checkpoints of what it is on, or the ask to weigh and close one left open with all done), the skills it had loaded with Filament's skill tool, by name, the orchestrator's words where one
   leads the chat, and the envelopes still sealed — at the agent's next tool step in that turn, where it takes words while it works, or with
   the next words Filament sends it in that turn anyway (a report, a note of yours, the reminder of an envelope still
   sealed), whichever comes first; where neither comes, or it takes no words mid-turn, and after the agent compacts its
@@ -6018,6 +6020,16 @@ call to one of them says the server did not answer; one that never answered, or 
 left out until it answers. Editing the server asks it at once. A plugin's servers are rows too, after yours, marked
 *from <plugin>* (see Plugins below). With no connector yet, a list opens on the services most people start with,
 from the same marketplaces as Add a connector, each a press, then the other ways in.
+
+**Agent account access** is the list's last row. A claude.ai account brings its connectors, skills and plugins
+into every Claude Code session by itself, and a ChatGPT account its connectors (OpenAI calls them apps) into Codex's,
+whatever Filament's lists say: a connector you had switched off for a project could still reach its chats that way. The
+row is off until you switch it on, so a chat gets what Filament's lists give it and nothing beside, and each request is
+smaller. It is switched like any connector, for all chats, a Space, a project or one chat (`plugins.accounts`;
+`filament library connectors on agent-accounts --project <folder>`), and a chat's agent follows from its next message,
+its session opened again. Skills and plugins on your computer are your own and stay: only what the account sends goes.
+A Claude adapter too old to be told so may still bring them: the chat's record then says it.
+To use one of the account's connectors in some chats alone, add it to Filament's list, where it has a switch of its own.
 
 *Add connector* — in a project's list, *Add for Work only* — opens **Add a connector**: the connectors the plugin marketplaces on this
 computer list — Claude Code's first, then Codex's and the ones you added under **Get plugins** —, so GitHub, Linear,
@@ -6365,8 +6377,8 @@ those). The skills are read again at each call, so a skill added or switched off
 reaches the next call; a session first given the tool opens again to take it. With Claude Code's client bridge set to
 **native**, its built-in tools stay off but its own **Skill** and **AskUserQuestion** stay on, and a call to either is
 the agent's own, not a leak. Claude Code keeps its own **Skill** beside Filament's `skill` in every chat but another
-machine's agents': besides its folders, it loads the skills built into Claude Code and those of your claude.ai account,
-which Filament cannot read, so holding it back would lose them. Each skill still has one way in, and both tools say
+machine's agents': besides its folders, it loads the skills built into Claude Code and, where *Agent account access*
+is on, those of your claude.ai account, which Filament cannot read, so holding it back would lose them. Each skill still has one way in, and both tools say
 which skills are theirs. Claude Code puts the text of a skill it loaded back after every compaction, and no setting of
 its own stops that. Its `claude-api` skill asks to be read wherever Claude is named, so Filament has it listed by name
 alone: it loads when the work is about the Claude API, or when you type `/claude-api`. Your own word on it stands:
@@ -7050,7 +7062,7 @@ What differs is how an agent takes your words while it works, and what it does n
   - An agent whose reply has ended while its turn waits for Filament's sub-agents makes no tool call until one
     reports: your message wakes it at once instead, as its next prompt in the same turn, and the report wakes it
     again when it comes. A message with pictures waits for the turn's end, to go whole. The line under the turn says
-    what the turn waits for: "waiting for its sub-agent “Map the code” to report".
+    what the turn waits for: "waiting for Reviewer “Map the code” to report".
   - Grok Build / Cursor takes it at its next step: the turn is cancelled once a call ends, and goes on with your message.
     Two sent before that step both go, in their order, and what Filament says with them (which task of its own they
     came during, say) goes in at that step after them, said as Filament's. What Filament itself says to it while it works (a sub-agent's
@@ -8206,10 +8218,26 @@ filament pack use ./studio-team                        # every start from the ne
 
 | In the folder | What it is |
 |---|---|
-| `pack.json` | Its `version` (1) and `name`, the `agent` new chats open on, `lock`, and `settings`: your defaults' own settings by their names (`model.effort`, `plugins.mcp`…) and switches of Settings › Experimental (`experimental.cardPrompt`). |
+| `pack.json` | Its `version` (1) and `name`, the `agent` new chats open on, `lock`, `composer`, and `settings`: your defaults' own settings by their names (`model.effort`, `plugins.mcp`…) and switches of Settings › Experimental (`experimental.cardPrompt`). |
 | `agents.json` | The agents, as your data folder's own file holds them. |
 | `skills/` | A copy of each skill they carry, a folder each. |
 | anything else | Yours: a connector's program, say. In a connector, a language server or a hook, `${FILAMENT_PACK}` is the pack's folder. |
+
+`composer` says what the message box shows, for a page of yours that opens it on the chat alone:
+`"composer": { "shows": ["model", "effort", "context", "limits", "speed", "cache", "cost"], "words": "Tell Studio what to make", "greeting": "What shall we make?" }`.
+A part `shows` leaves out is hidden, one a later Filament adds among them; `words` is what an empty box says in a new
+chat, and `greeting` what stands over it there. Without `composer` the box is whole. It is a look, not a permission: what a chat may do is the agent's card, the
+lock and your settings.
+
+| Part | What it is |
+|---|---|
+| `commands` | The `+` menu and the lists `/`, `@`, `#` and `$` open. Hidden, `+` attaches files, and `/full` and `/chat` alone are left. |
+| `permissions`, `model`, `effort` | Their pickers. |
+| `limits`, `context` | How much of a subscription is used, where the chat runs on one; how full the context window is. |
+| `ways` | The ⌄ beside Send while a turn runs. Hidden, Enter does what Settings › General says: steer, unless you changed it. |
+| `status`, `overview` | Working and its step; the overview's button. |
+| `place` | The folder, the branch and what it changed. Hidden, a turn's card of the files it changed is too. |
+| `speed`, `cache`, `cost` | Tokens a second, the prompt cache, and what the chat cost. |
 
 **What a start with one does.** Its agents and skills show in the Library marked with the pack, read-only: change them
 in the folder and start Filament again, or **Make a copy**. Where one of yours has the same tag or name, the pack's
@@ -8217,7 +8245,7 @@ stands and yours is back once you start without it. Its settings and connectors 
 setting of yours wins and lists add up (your rules are read first); a switch of Settings › Experimental it turns holds
 for that start unless you turn it. A chat you start opens on its agent, and you can take it off, unless the pack is
 locked: `"lock": true` keeps every chat on that agent and the models its card names, in the picker, `/set` and the API
-alike. A chat of yours from before the lock moves onto the agent with its next turn, and stays on it. Threads, workflow
+alike; the picker then lists those models alone, and is shut where the card names one. A chat of yours from before the lock moves onto the agent with its next turn, and stays on it. Threads, workflow
 boxes, routines, sub-agents and another computer's chats run as whoever started them says. Nothing of a pack is saved in
 your data folder, and Filament writes nothing in the pack. A chat keeps its agent's tag: started later without the pack,
 it runs as your agent of that tag, or as none.
@@ -8248,16 +8276,24 @@ Your own website can show Filament's chat in a frame, for its own visitors. They
 (`server.embed`), off until you turn it on, and nothing else of Filament answers there. Your server signs a short
 **ticket** for each visitor; Filament checks it with your public key, which opens nothing by itself.
 
+**Try it on your own computer first.** `filament embed example website` writes a small website into that folder: two files,
+nothing to install beside Node 20 or newer. `node website/website.mjs` starts it at `http://localhost:4000` and prints the line
+that starts a Filament for it. Run that line in another terminal, with any Filament that runs quit first, open the page, and
+write to it as Ada, then as Ben: each sees their own chats alone. Its server is a short file that does what yours will: signs
+tickets, takes the feed, deletes a chat. The agent works in the example's `work` folder, with your own settings for new chats.
+
+For a website of your own:
+
 1. **Start Filament with a pack** ([Packs](#packs-a-team-of-agents-as-a-folder)) whose agent names its models: visitors'
    chats run as that agent.
-2. **Make a key pair** and keep the private half in your website's own secrets:
-   `node -e "const k=require('crypto').generateKeyPairSync('ed25519');console.log(k.publicKey.export({format:'jwk'}).x);console.log(k.privateKey.export({type:'pkcs8',format:'pem'}))"`
-   prints the public key, then the private one.
-3. **Open the door**, in the settings file or, for a hosted Filament, in one variable that wins over it:
+2. **Make a key pair**: `filament embed keys` prints both halves. Keep the private one in your website's own secrets.
+3. **Open the door**, with `filament settings set` ([the four lines](server.md#12-a-website-of-yours-shows-its-chat)) or, for a
+   hosted Filament, in one variable that wins over the settings:
    `FILAMENT_EMBED='{"host":"0.0.0.0","name":"my-app","keys":["<public key>"],"sites":["https://app.example.com"]}'`.
    It listens at port 20347 over plain http, so give it an https address of its own by your host or a proxy: the visit's
    cookie works over https alone (`localhost` aside).
 4. **Sign a ticket on your server and frame the page**: `https://<the door>/embed#ticket=<ticket>`.
+5. **`filament embed`** on that machine says whether the door is open, where, and what keeps it shut.
 
 ```js
 import { createHash, randomUUID, sign } from "node:crypto";
@@ -8272,18 +8308,20 @@ ticket({ use: "visit", sub: user.id, site: "https://app.example.com", folder: "/
 
 A ticket is good for a minute and once; the visit it opens lasts 12 hours in that browser. One visitor may have the chat in one
 window and the whole of Filament in another. A ticket of another visitor's in that browser ends both, and a page left open from
-before is refused, never answered as theirs.
+before is refused, never answered as theirs. A second ticket for the same visitor, with fewer `chats` or no `approve`, opens a
+visit of its own and does not narrow the first: end that one with `visitors/leave`. A visit's end stops no turn. Taking a site or a
+key off the settings, turning `full` off or shutting the door ends the visits it let in at once.
 
 These settings are changed on the machine itself, in the file or its own Filament: never from another device, nor by a visitor
 to the whole of Filament.
 
 | In a visit's ticket | What it says |
 |---|---|
-| `sub` | Whose visit it is, by your own id for them. |
+| `sub` | Whose visit it is, by your own id for them. All of `sites` share these ids: the same `sub` from two of them is one visitor. |
 | `site` | Which of `sites` shows the page. |
 | `chats` | The chats this visit opens; left out, all of that visitor's. `chat` names the one it opens on. |
 | `folder` | Where a chat the visitor starts works; left out, they start none. |
-| `approve` | `true`: they may answer a permission card. Left out, they answer questions alone. |
+| `approve` | `true`: they may answer a permission card. Left out, they answer questions alone. The page that frames the chat can lay something over a card, so give it only on a site you trust as you do yourself. |
 | `view` | `full` opens the whole of Filament, where `server.embed.full` is on: only for somebody you would give the machine to. |
 | `opens` | With `view: "full"`, `chat` opens it on the chat alone; `/full` and `/chat` switch from there without a load. |
 
@@ -8291,8 +8329,13 @@ Two more words may follow the ticket in the frame's address, each URL-encoded: `
 "colors": { "background", "panel", "input", "text", "accent" }, "font": { "family", "size" } }`), and `&tab=` the name of a tab
 of yours in the right bar (below).
 
-**What a visitor sees** is the chat and its message box, in your colours: no bars, no settings, no model. Where
+**What a visitor sees** is the chat and its message box, in your colours: no bars, no settings, no model. A chat opened
+with `view: "full"` and `opens: "chat"` has the owner's message box; a pack's `composer` says which parts of it show. Where
 `server.embed.full` is on, `/full` asks your page for a ticket to the whole of Filament.
+
+Until the page says `ready`, lay something of yours over the frame rather than hiding it: a browser stops drawing a hidden
+frame of another site, so the chat would not finish opening. A page that lost one of its files on the way loads again by
+itself, up to three times.
 
 **The page and your page talk** by `postMessage`, each message `{ filament: 1, type, … }`. Take one only from your frame's window
 and Filament's origin, and send yours to that origin; the page hears your website's origin alone.
@@ -8301,6 +8344,7 @@ and Filament's origin, and send yours to that origin; the page hears your websit
 |---|---|
 | `ready` `{ visit, view, chat }` | It stands: after each load, so what it told you before is void. |
 | `chat` `{ chat, title }` · `turn` `{ chat, running, asks }` | The chat shown; whether its turn runs, and whether it waits for an answer. |
+| `work` `{ chat, agents }` | Who works in the chat now, its own agent first (`main`): each `{ agent, name, tool, on, since }`, the tag of its card, the tool it used last and what on. Nobody works: an empty list. |
 | `draft` `{ chat, text }` | What is typed and not sent. Safari forgets it at a reload: send it back after `ready`. |
 | `view` `{ view }` | `chat` or `full`, as the person switched. |
 | `ticket-wanted` `{ view, why }` | Answer with a `ticket`: `full` was typed, the visit is `ending`, or `over`. |
@@ -8324,12 +8368,23 @@ cut those out of your element (a `clip-path`) and give it `pointer-events: none`
 
 **What a visitor reaches.** Their own chats: what was said and done, live, their messages, their Stop. Never a setting, a
 key, a file, a terminal, your chats, or which model answers and what it costs. Their chats stay inside their agent's
-card (its level, tool switches and connectors), start no chats of their own, send nothing to your other machines, and
+card (its level, tool switches and connectors: what the card goes without, the agent is not offered), start no chats of their own, send nothing to your other machines, and
 use no memory unless `server.embed.memory` is on.
 
-**What the agent reaches is another matter.** It works on the machine Filament runs on, for whoever talks to it: an agent
-with a shell, or one that reads files, can be asked for anything that machine holds, the keys Filament keeps among them. So
-give each visitor you do not know a machine of their own, or an agent whose card goes without those tools.
+A visitor may start 60 chats an hour, and a message may be 32 MB. Past what the door holds at once it answers 429.
+
+**What the agent reaches is another matter.** It works on the machine Filament runs on, for whoever talks to it. In a visitor's
+chat its file tools keep out of Filament's data folder, in Full access too, but nothing can hold a command to that: an agent
+with a shell can be asked for anything that machine holds, the keys Filament keeps among them. So give a visitor you do not know
+an agent whose card goes without the shell and without files, or a machine of their own, set up like this:
+
+- One visitor to a machine, with nobody else's data on it.
+- No provider key on it that opens more than that machine's use: one key per machine with a spending cap at the provider, or a
+  proxy of yours that holds the real key outside the machine. A connector's key opens that visitor's own data alone.
+- `server.loopbackTrust` left on `token`, or a command there can do whatever you can in Filament.
+- The pack where the agent cannot write (a read-only mount), or it can rewrite its own instructions.
+- What a machine's feed says is that machine's own word: believe it about its own visitor and nothing else.
+- Filament sets no limit on what a visitor spends. Follow the feed's `cost`, and stop a chat by the call below.
 
 **Your server's own calls** take a ticket each in `Authorization: Bearer …`, with `use: "call"`, the `method`, the `path` and
 `body`, the SHA-256 of the body sent (base64url; of an empty one too). An answer is JSON; a refusal has `error`.
@@ -8337,8 +8392,8 @@ give each visitor you do not know a machine of their own, or an agent whose card
 | Call | What it does |
 |---|---|
 | `POST /embed/v1/chats` | `{ visitor, folder, title?, key? }` makes a chat for a visitor. The same `key` again answers the same chat. |
-| `GET /embed/v1/chats/<id>` | Whose it is, its title, and whether it is busy or waits for an answer. |
-| `GET /embed/v1/chats/<id>/turns` | The whole chat, readable: each turn's message, then the agent's words and steps. |
+| `GET /embed/v1/chats/<id>` | Whose it is, its title, whether it is busy or waits for an answer, the number of its newest `turn`, and its `cost` so far, as the feed says it. |
+| `GET /embed/v1/chats/<id>/turns` | The whole chat, readable: each turn's message, then the agent's words and steps. A turn that failed stays `open`, for the next message to go on from, and says why in `failed`. |
 | `GET /embed/v1/pictures/<ref>` | A picture the feed or a chat's turns name. |
 | `POST /embed/v1/chats/<id>/messages` | `{ id, text }` (or `content` blocks) sends a message as the visitor's; into the running turn where one runs, else as the next turn, as it is where that turn ends without reading it. The same `id` again, among the chat's last 200, is taken once. A 409 took nothing: send it again. |
 | `POST /embed/v1/chats/<id>/stop` · `DELETE /embed/v1/chats/<id>` | Stops its turn · deletes it. |
@@ -8351,8 +8406,8 @@ give each visitor you do not know a machine of their own, or an agent whose card
 **The feed to your website.** With `"feed": { "url": "https://app.example.com/filament", "token": "…" }` beside the other
 settings, Filament posts what its visitors' chats say to that address as it happens, so your website can show a chat, and count
 what it cost, while the machine sleeps. Each post is `{ feed, name, items }`, with your `token` as its bearer. Keep the items, then
-answer any 2xx; anything else, and the same items come again until you do, in order, after a restart too. A feed moved to
-another website starts there: what waited for the first is let go of.
+answer any 2xx; anything else, and the same items come again until you do, in order, after a restart too. A post is about 1 MB
+at most: take bodies up to 2 MB. A feed moved to another website starts there: what waited for the first is let go of.
 
 - Items are numbered from 1 (`n`) under the post's `feed`, a name each start makes anew: skip those of a `feed` you have already
   taken up to. `at` is when it happened, `chat` whose it is.
@@ -8365,10 +8420,17 @@ another website starts there: what waited for the first is let go of.
   its `run`, and the message that opened the turn (`"0"`) comes with each run of it: keep the newest. `step` `{ id, tool,
   kind, title, subject, ok, ms }`; `agent` `{ id, name, about, state, ms?, usd?, report? }`; `question` `{ id, text, options?, state }`, one
   never `closed` answered by the person's next message; `made`, a drawing or an artifact.
-- `cost` `{ usd, listUsd, requests, unpriced, agents, models }` is the chat's total so far, never a difference: the newest stands.
-  `unpriced` requests ran on a model with no price and are in neither sum.
+- `cost` `{ usd, listUsd, requests, unpriced, agents, models, by }` is the chat's total so far, never a difference: the newest stands.
+  `unpriced` requests ran on a model with no price and are in neither sum. `by` has a row for each agent on each provider and model it used,
+  `{ agent, provider, model, usd, listUsd, requests, unpriced, input, output, cacheRead, cacheWrite }`: its card's tag, `null` for the
+  chat's own, and the provider's id in Settings.
 - Of a step you get what its row in the chat names (`subject`: a file, an address, the start of a command), never the rest of its
   input nor its result. A picture goes by its `ref`: fetch it soon, by the call above.
+- Keys and tokens Filament knows by their form are masked, here and in a chat's turns, and so is what `privacy.redact` names.
+- `cut: true` marks a text past 250,000 characters: the call above has the whole. `left: true` marks an item your address kept
+  refusing by itself (400, 413 or 422, for some four minutes): it comes without its words, so that the rest can follow.
+- Where an older copy of the data folder is put back, the feed goes on from what that copy holds, and turns you have already may
+  come again under the same numbers: keep the newest. A chat the copy lacks is not told as `deleted`.
 - `"chats": "all"` tells of every chat of this Filament, not its visitors' alone.
 
 An agent with a shell can read the token and write what it likes to that address: let it open nothing but this Filament's feed.
@@ -9363,6 +9425,10 @@ they start at once when you approve. **Plan** sends `/plan` with the depth alone
 plans the work it asks for — and the plan goes as above; **Just do it** sends *Just do it — no plan.*, and your agent goes on with the
 work. Small work it just does. The card stands on the chat's newest turn alone.
 
+**A Stop and its sub-agents.** Your Stop ends a chat's turn; a sub-agent launched in the background works on, and its report
+waits for your next message. `/set subagents.stopWithTurn true` ends them with the turn, in that chat; in a pack's
+`settings` or your defaults, in every one.
+
 **Parallelize tasks.** An experimental feature, off until you turn it on in **Settings › Experimental › Parallelize
 tasks**; on, it holds for every chat. One chat can have it alone: the held-launch card's **Always accept in this
 chat** turns it on there (`subagents.parallelize`), and the Agents tab's gear shows it.
@@ -9509,7 +9575,7 @@ older rounds, keeping the newest three or just one. When that alone would leave 
 at the same time by the chat's chosen method. A warm cache lets the same model read both summaries' source material
 from the running turn. The history writer reads through the current request and leaves that request out of
 the summary. When a turn resumes, it includes the work before the pause. The pending call stays with its answer.
-Up to five recent files share the smaller of 25,000 tokens and a tenth of the model's window, subject to the
+Up to five recent files share the smaller of 10,000 tokens and a tenth of the model's window, subject to the
 room left after the summary, required context and reply reserve. When the loop summarizes its own rounds,
 it also limits file contents to half the space those rounds freed. The two summaries share one file budget.
 One file can use all the remaining space.
@@ -9520,6 +9586,24 @@ The agent's read rules and remote folder restrictions still apply. Outside the c
 names files in its data folder, a repository's `.git` or a credentials folder, secret files and private keys.
 A rounds summary needs a tenth of the line in work it can replace. If the attempt fails, Filament waits for
 another tenth before trying again. Past the model's window it tries with any older work available.
+
+*What comes back after a compaction.* A summary is paid for twice: once to write it, and again with every request after
+it. So a chat's summary writes only what Filament does not hold already, and the block after it brings back the rest,
+whichever agent compacted:
+- **Your rules, word for word.** Each summary lists the rules, preferences and corrections you gave since the one before
+  it. Filament reads them out of it, holds them and hands back the earlier ones (`<rules>`, numbered), so no rule is
+  worded again by a model at each compaction. One you take back or change goes when the summary names it, by its number
+  or its whole words. Claude Code and Filament's own summaries are asked for them; Codex keeps your messages itself, and
+  it and any other agent are handed what the chat holds, from whichever agent wrote it.
+- **Where the work was in its files.** Up to 24 files, the newest first, each with its length, whether the agent changed
+  it, and the functions or headings whose lines it read or wrote, by their line numbers now (`<work>`, 1,500 tokens at
+  most): the agent goes back to the place and not through the whole file. Filament finds the places by the lines
+  themselves, so an edit since moves nothing, and names no file the chat's rules keep from the agent. It is kept in
+  memory: a compaction whose turn a restart of Filament cut off comes back without it.
+- **The task graph** as it stands, what is still open and the skills loaded.
+
+A sub-agent goes on from its own summary, which keeps its rules whole: neither the rules nor the files are handed back
+to it.
 
 Filament asks for a full conversation summary in nine sections covering the request, key concepts, files and code,
 errors and fixes, problems solved, your messages and rules, pending tasks, current work and the next step.

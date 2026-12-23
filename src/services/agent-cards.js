@@ -951,7 +951,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
             may: /** @type {typeof CARD_MAY[number]} */ (f.may),
             models: f.models ?? [],
             efforts: f.efforts ?? {},
-            sees: /** @type {CardSees} */ (f.sees),
+            sees: /** @type {CardSees} */ (f.sees ?? { ...APART_SEES }),
             mayRun: f.mayRun ?? [],
             toolsOff: f.toolsOff ?? [],
             servers: f.servers ?? null,

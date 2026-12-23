@@ -77,10 +77,10 @@ function marked(label, q) {
 /**
  * @param {{ onInsert: (text: string, o?: { prefixLine?: string }) => void, onToast?: (msg: string) => void, getChain?: () => string, getFolder?: () => string,
  *   onOpenModel?: (query: string) => void, modelMatches?: (query: string) => boolean, modelKey?: () => string, getAgentRun?: () => string | null, onActive?: (id: string | null) => void,
- *   getCards?: () => import("../lib/agent-cards.js").AgentCard[], memoryTools?: () => boolean, commands?: () => { command: string, summary: string }[] }} cb
+ *   getCards?: () => import("../lib/agent-cards.js").AgentCard[], memoryTools?: () => boolean, commands?: () => { command: string, summary: string }[] | null }} cb
  *   `onActive`: the highlighted row's id (the text field owns the focus and announces it), null when the panel closes;
  *   `getAgentRun`: on a coding agent's chat, a run of the agent's, whose session's commands the panel offers;
- *   `getCards`: your saved agents; `memoryTools`: false where the chat's model has no memory tools to load a tagged chat; `commands`: the only ones a website's visitor has; `onOpenModel`: the box's
+ *   `getCards`: your saved agents; `memoryTools`: false where the chat's model has no memory tools to load a tagged chat; `commands`: the only ones the box has, null for all; `onOpenModel`: the box's
  *   model picker, opened on the words typed (`modelMatches`: whether they find a model there; `modelKey`: its key)
  * @returns {{ el: HTMLElement, open: (kind: string, query: string, o?: { agents?: boolean, use?: boolean }) => void, move: (dir: number) => void, choose: () => boolean, close: () => void, isOpen: () => boolean }}
  */
@@ -423,7 +423,8 @@ export function createSlashPanel(cb) {
         ({ rows: next, said } = await symbols(query.slice(1)));
       } else if (k === "/") {
         // On an agent's chat, the agent's own commands lead: they are what its chat is for.
-        next = cb.commands ? commandRows({ commands: cb.commands() }, q) : [...(await agentCommands(q)), ...commandRows(await api("/commands"), q), ...modelRow(cb, query)];
+        const only = cb.commands?.();
+        next = only ? commandRows({ commands: only }, q) : [...(await agentCommands(q)), ...commandRows(await api("/commands"), q), ...modelRow(cb, query)];
       } else if (k === "@") {
         const agents = withAgents ? cards(q) : withUse ? uses(q) : [];
         // A slow file search must not hold the chats back, or a slow chat search the files.

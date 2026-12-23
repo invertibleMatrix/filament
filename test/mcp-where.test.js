@@ -102,7 +102,7 @@ describe("where a connector stands", () => {
     for (const k of Object.keys(reads)) delete reads[k];
     const again = servers.whereAll();
     assert.deepEqual(reads, { "projectLayers:open": 1 }, "each layer read once for every server");
-    assert.deepEqual(Object.keys(again.states).sort(), ["fs", "slack"], "every server some place's chats get: broken's x is in a list they cannot read");
+    assert.deepEqual(Object.keys(again.states).sort(), ["agent-accounts", "fs", "slack"], "every server some place's chats get, and what the agents' accounts bring: broken's x is in a list they cannot read");
     for (const name of ["slack", "fs"]) {
       const one = servers.where(name).at;
       assert.deepEqual(again.states[name], Object.fromEntries(Object.entries(one).map(([p, s]) => [p, { on: s.on, set: s.set, from: s.from }])), `${name} as where says it`);
@@ -123,7 +123,7 @@ describe("where a connector stands", () => {
       return JSON.parse(out);
     };
     const all = await get("/mcp-servers/where");
-    assert.deepEqual(Object.keys(all.states).sort(), ["fs", "slack"]);
+    assert.deepEqual(Object.keys(all.states).sort(), ["agent-accounts", "fs", "slack"]);
     assert.deepEqual(all.plugins, { "sentry@m": sentry });
     const one = await get("/mcp-servers/where?name=slack");
     assert.equal(one.name, "slack");

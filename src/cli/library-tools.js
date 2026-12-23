@@ -88,7 +88,7 @@ function whereLines(w, what, { cols = [], why = (_s, said) => said, one }) {
 
 /** Where a connector's row comes from, in a few words. @param {any} s */
 const fromOf = (s) =>
-  s.from === "plugin" ? `plugin ${s.pluginTitle || s.plugin}` : s.from === "pack" ? `the pack ${s.packName || ""}`.trim() : s.from === "global" ? "all chats" : s.from === "space" ? `the Space ${s.spaceName || ""}`.trim() : s.from === "project" ? "the project" : s.from === "session" ? "this chat" : String(s.from || "");
+  s.from === "builtin" ? "Filament" : s.from === "plugin" ? `plugin ${s.pluginTitle || s.plugin}` : s.from === "pack" ? `the pack ${s.packName || ""}`.trim() : s.from === "global" ? "all chats" : s.from === "space" ? `the Space ${s.spaceName || ""}`.trim() : s.from === "project" ? "the project" : s.from === "session" ? "this chat" : String(s.from || "");
 
 /** Only this chat's own active request takes precedence over the last test. @param {any} s */
 const recoveryOf = (s) => s.recoverable ? `${s.signIn?.state === "waiting" ? "Finish sign-in" : "Sign in"} as ${s.account} in this chat` : "";
@@ -111,9 +111,12 @@ function readinessOf(s) {
 /** A connector's last test, or its sign-in, in a few words. @param {any} s */
 const stateOf = (s) => recoveryOf(s) || readinessOf(s) || (s.waits?.length ? `waits for ${oneLine(s.waits, 40)}` : s.test ? (s.test.ok ? `answered: ${s.test.words}` : `failed: ${oneLine(s.test.words, 50)}`) : s.signIn?.state ? `sign-in: ${s.signIn.state}` : "");
 
+/** Every row of a list: its connectors, then what the agents' own accounts bring. @param {any} list @returns {any[]} */
+const rowsOf = (list) => [...(list.servers || []), ...(list.accounts ? [list.accounts] : [])];
+
 /** The row a name names at the place, or a usage error naming the list. @param {any} list @param {string} name @param {Place} place */
 function rowIn(list, name, place) {
-  const s = (list.servers || []).find((/** @type {any} */ x) => x.name === name);
+  const s = rowsOf(list).find((x) => x.name === name);
   if (!s) throw new CliError(`no connector named ${name} reaches ${place.words}: filament library connectors${place.flag} lists them`, EXIT.usage);
   return s;
 }
@@ -266,7 +269,7 @@ export async function runConnectors(client, r) {
   const list = await client.get(`/mcp-servers?scope=${enc(place.scope)}`);
   if (sub === "list") {
     const servers = list.servers || [];
-    const rows = servers.map((/** @type {any} */ s) => [s.name, s.kind || "-", selectedHere(s) ? "on" : "off", fromOf(s), stateOf(s)]);
+    const rows = rowsOf(list).map((s) => [s.name, s.kind || "-", selectedHere(s) ? "on" : "off", fromOf(s), stateOf(s)]);
     // A list its chats cannot read is left out whole: tidy, at the place that holds it, takes out what they refuse.
     const unread = (list.unread || []).flatMap((/** @type {any} */ u) => [
       `  ${u.at}'s list is not read: ${(u.errors || []).join("; ")}`,
@@ -275,6 +278,7 @@ export async function runConnectors(client, r) {
     return {
       lines: [
         ...(servers.length ? [`Connectors of ${list.label || place.words}:`, table([["NAME", "KIND", "ON", "FROM", "STATE"], ...rows])] : [`No connector reaches ${place.words}. filament library connectors add <name> --command <program> or --url <address> adds one.`]),
+        ...(list.accounts ? [`${list.accounts.name} is what your claude.ai and ChatGPT accounts add to Claude Code and Codex by themselves: ${list.accounts.on ? "on" : "off"} here.`] : []),
         ...(unread.length ? ["Not read:", ...unread] : []),
       ],
       json: connectorJson(list),
@@ -351,7 +355,7 @@ export async function runConnectors(client, r) {
     if (before.pluginOff && sub === "on") throw new CliError(`${n}'s plugin ${before.plugin} is off. Turn it on first with filament library plugins on ${before.plugin}${place.flag}.`, EXIT.usage);
     /** @type {any} */
     const done = await client.put(`${route}/${enc(n)}`, { enabled: sub === "on", ...(before.plugin ? { owner: before.plugin } : {}) });
-    const s = (done.servers || []).find((/** @type {any} */ x) => x.name === n);
+    const s = rowsOf(done).find((x) => x.name === n);
     return { lines: [`${n} is ${selectedHere(s) ? "on" : "off"} for ${place.words}, from its chats' next turn.`], json: withoutValues(s) || { ok: true } };
   }
   // Its switch here taken back, what else the place says of it kept (an account, how its tools load, a note): the
@@ -362,7 +366,7 @@ export async function runConnectors(client, r) {
     if (!had.switchedHere) return { lines: [`${place.words[0].toUpperCase()}${place.words.slice(1)} has no switch of its own on ${n}: it follows ${fromOf(had)}, ${selectedHere(had) ? "on" : "off"}.`], json: withoutValues(had) };
     /** @type {any} */
     const done = await client.put(`${route}/${enc(n)}`, { enabled: null });
-    const s = (done.servers || []).find((/** @type {any} */ x) => x.name === n);
+    const s = rowsOf(done).find((x) => x.name === n);
     return { lines: [`${n} follows ${s ? fromOf(s) : "the place beneath"} again for ${place.words}: ${selectedHere(s) ? "on" : "off"}, from its chats' next turn.`], json: withoutValues(s) || { ok: true } };
   }
   if (sub === "test") {

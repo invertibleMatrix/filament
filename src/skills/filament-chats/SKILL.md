@@ -132,25 +132,24 @@ Open the desktop app or use `filament open`. Requests use the archive and chat s
 
 ## Copyable drafts
 
-For a paste-ready email, ticket reply or prompt, use a `draft` fence. Put only the text to copy inside,
-including any subject and blank lines. Keep explanations outside. **Copy draft** copies one block.
-**Wrap lines** starts on and changes only the display. Use more backticks on both outer fences than any
-run inside the draft.
+For a paste-ready email, reply or prompt, use a `draft` fence with only the text to copy inside, its
+subject and blanks too. **Copy draft** copies one block. **Wrap lines** starts on and changes only the
+display. Use more backticks on both outer fences than any run inside the draft.
 
 ## Archiving
 
 - Right-click a chat › **Archive**; Settings › General › **Auto-archive old chats** (after 3, 7, 14 or 30 days; only
   finished, unpinned chats with nothing unread); a project's menu › **Archive project**.
-- An archived chat takes no turn Filament starts by itself: a command's end, a report, a letter, a come-back, a
-  check-in and a goal's next round wait for its next turn. An archived project runs no routine or watcher.
+- An archived chat takes no turn Filament starts by itself: a command's end, a report, a letter, a come-back and a
+  goal's next round wait for its next turn. An archived project runs no routine or watcher.
 - **Unarchive**: Settings › **Archived chats**, or the chat's right-click once the left bar's filter has *Show
   archived* on. Writing in an archived chat brings it back too.
-- For a chat with threads, **Archive all** includes its threads. **Only this chat** leaves them under
-  the nearest active chat above it. For worktrees and restoration see **filament-threads**.
+- With threads, **Archive all** takes them too; **Only this chat** leaves them under the nearest active chat
+  above it. Worktrees and restoration: **filament-threads**.
 - From a terminal: `filament chats archive <id>` is Only this chat and says how many threads stay, `--threads` Archive
   all; `filament chats unarchive <id>` names the threads back and each folder git did not make again
   (`foldersNotMade` in `--json`), `filament chats detach <id>` detaches a thread.
-  `filament threads <chat>` lists a chat's threads and its lead (skill **filament-threads**).
+  `filament threads <chat>` lists a chat's threads and its lead.
 
 ## The composer and its commands
 
@@ -161,15 +160,16 @@ run inside the draft.
 - `/goal <text>` proposes a slice. Check **Full goal instructions** (`/goal status`). `/goal accept` authorizes
   only that slice under the original restrictions. `/goal slice <text>` drops the old first step.
   Rounds pause on `[goal: done]`, `[goal: blocked: …]`, Stop, your message, `/goal hold`, 20 rounds or 2 hours.
-  `/goal go` resumes. `/goal done` or `/goal abandon` closes.
+  `/goal go` resumes, `/goal done` or `abandon` closes.
 - `/subagent <task>` (`model=`, `may=`, `start=ask|job|review|catchup`, `as=<tag>`…), `/subagent list|stop|apply <id>`;
-  `/btw <question>` asks a read-only fork of this chat, same model and effort. Its answer: the card, and Agents. CLI: `filament chat --chat <id> "/btw <question>"`.
+  `/btw <question>` asks a read-only fork of this chat, same model and effort: the answer is on its card and in
+  Agents. CLI: `filament chat --chat <id> "/btw …"`.
 - `filament chats changes <id> [turn] --json` lists paths. Commands are inferred. Undo skips uncertain
   (`during`) and newer edits. `filament chats tools <id> [turn] --json` lists outcomes without inputs or output.
   Both default to the latest turn. Check `busy`.
-- Check `filament chats recovery <id> --json` after a limit. Wait if busy. With `agent` set, review
-  `filament agents order <agent>`. Check actual work, receipt or not. On request, send only what
-  remains with `filament chat --chat <id> "<remaining task>"`.
+- After a limit, check `filament chats recovery <id> --json`. Wait if busy. With `agent` set, review
+  `filament agents order <agent>`. Check actual work, receipt or not. On request, send only the rest:
+  `filament chat --chat <id> "<remaining task>"`.
 - `/set <path> <value>`, `/unset <path>`, `/settings [all|prefix]`: this chat's own layer.
 - `/set model.meta <tag>`, `/unset model.meta` (skills **filament-orchestrators**, **filament-agents**); `/graph`,
   `/plan [words]`, `/workflow <words>`.
@@ -179,7 +179,7 @@ run inside the draft.
 - A coding agent's chat: `/sessions`, `/resume <id or words>`, `/new`, `/commands` (the agent's own, which pass
   through), `/autocompact`.
 - Model-name suffixes: `-low` … `-max`, `-fast`, `@plan` / `@ask` (a coding agent's own mode), `#<session id>`.
-  Any other `/…` goes to the model as text.
+  Any other `/…` is text for the model.
 
 ## Where a chat works
 
@@ -193,13 +193,13 @@ run inside the draft.
 - **Changes** groups edits by repo and writer, including other chats' worktrees and builders' copies.
   **Outputs** lists files agents wrote outside Git.
 - With coordinated repositories, **Apply** covers the builder's changes across them. **Files** › **Show changed
-  files only** lists relative paths and missing checkouts. File rewind needs complete snapshots. For inherited
-  turns or missing snapshots, rewind the conversation alone. **Undo** checks for later edits.
-- **Move to a worktree…** moves this chat's uncommitted agent edits out of the old folder. **Move back** works
-  until a turn runs there.
+  files only** lists relative paths and missing checkouts. Without complete snapshots, or for inherited turns,
+  rewind the conversation alone. **Undo** checks for later edits.
+- **Move to a worktree…** takes this chat's uncommitted agent edits along. **Move back** works until a turn runs
+  there.
 - Space or project menu › **Folders and worktrees…** shows **Remove worktree…** when safe, plus Filament's footprint
   and **Clean up…**.
-- Each chat keeps its panes. Open **Changes** and **Terminal** in the header. **⋯** has Outputs, Files, Run
+- Each chat keeps its panes: **Changes** and **Terminal** in the header. **⋯** has Outputs, Files, Run
   (*Rounds*, *Calls*, *For developers*), Next request, **Hide panes** and **Layout** (**Grid as they open**,
   **One column**, **Tabs in one pane**, **Beside**, **Over the chat**, **Auto**). **Open beside** opens an agent's
   thread. A tile's **⋯** moves, closes, **Pop out** or, on desktop, opens **In a window of its own**.
@@ -225,24 +225,26 @@ run inside the draft.
   after an agent's own compaction, the window's turns. `retry` clears refusals. **Same model** excludes side writers.
 - `filament chats cache <id> --json` lists retries. Sum only `round-cache`. Report `unexplained`.
   `upgrade` runs once. `rules` marks operator edits. A loop `compaction` row reads its tools and prompt.
-  `input-check` compares the local projection with a free direct OpenAI or Claude count. It shows why the
-  loop checked, latency and reuse. A missing count can stop a risky send. Only returned usage affects cost.
-  After a summary, up to five authorized files share 25,000 tokens or 10% of the window, whichever is smaller,
-  within the remaining room. A file that fits returns whole. Others are named with a reason.
+  `input-check` compares the local projection with a free direct OpenAI or Claude count: why the loop checked,
+  latency, reuse. A missing count can stop a risky send. Only returned usage affects cost.
+- After a summary up to five authorized files share 10,000 tokens or 10% of the window, the smaller, in the room
+  left. One that fits returns whole; others are named with why.
+- After any agent's compaction a block brings back the person's rules word for word (`<rules>`), where the work was
+  (`<work>`), the task graph, what is open and the skills loaded. A summary writes only rules given since the last
+  (`<new_rules>`) and those taken back (`<old_rules>`).
 - Calls fit the writer's window, slices fit `rules.trim.maxSliceTokens`. Rows explain fallbacks.
 - Settings › Experimental › **Ask before compacting** offers writers and local folds.
 - **Back after a break** (`context.compaction.resumeQuestion`) asks before a full-price cold read.
   *Send as it is* skips compaction.
 - **After an update** (`context.compaction.changeQuestion`) asks *Update the session before this message?*
-  on instruction or tool changes (for Claude Code only a tool gone or its input changed; with no way to make room,
-  *⌁ Fresh … session*). **Just send from now on** stops it.
-  Restart recovery uses Instant fold if possible, else Send as it is.
+  on instruction or tool changes (Claude Code: only a tool gone or its input changed; with no way to make room,
+  *⌁ Fresh … session*). **Just send from now on** stops it. Restart recovery: Instant fold, else Send as it is.
 - Filament reuses agent summaries. Handoffs, recovery and wakes try an allowed local fold, then at most one
-  automatic summary pass, possibly sliced.
+  automatic summary pass.
 - What waited (reports, results, letters) rides the next message oldest first, in half the room under the line;
-  the rest waits, across a restart too, for the turn after. Each goes once.
-- **Compact now…** or `/compaction` opens the card. **Show summary** opens the result. **Undo** until next send.
-  A message sent while it writes waits, then goes on the summary.
+  the rest waits for the turn after, across a restart too.
+- **Compact now…** or `/compaction` opens the card, **Show summary** the result. **Undo** until next send. A message
+  sent while it writes goes on the summary.
 - Sub-agents compact at 85%. Handoff shows what fits. After a limit, **Summary by** can use the last
   model or a side model (`context.compaction.model`, else memory's).
 - In two windows the first writes. Type, send or press a control to take over. View-only devices can't act.

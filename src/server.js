@@ -53,7 +53,7 @@ import { createMachine } from "./services/machine.js";
 import { UNREAD_DEVICE, createDevices, fullControl, heldGrant } from "./services/devices.js";
 import { createOwner } from "./services/owner.js";
 import { copiesRootOf, createCopies } from "./services/copies.js";
-import { createVisits, embedSettings, visitorOf } from "./services/embed.js";
+import { createVisits, embedSettings, visitStands, visitorOf } from "./services/embed.js";
 import { createTransfers } from "./services/transfers.js";
 import { createHandoverThere } from "./app/chat-handover-there.js";
 import { createChatHandover } from "./app/chat-handover.js";
@@ -167,7 +167,7 @@ import { createResponsesFrontDoor } from "./http/responses.js";
 import { LENT_IN_FLIGHT, createFrontDoor, lanDoor, mainDoor } from "./http/front-door.js";
 import { createEmbedDoor, createEmbedListener } from "./http/embed-door.js";
 import { createSiteMessages } from "./app/site-messages.js";
-import { FEED_HOLDS_MS, createOutsideFeed } from "./app/outside-feed.js";
+import { FEED_HOLDS_MS, copyClean, createOutsideFeed } from "./app/outside-feed.js";
 import { chatCopy } from "./core/chat-export.js";
 import { createWorkNow } from "./app/work-now.js";
 import { plainContent } from "./http/admin/embed.js";
@@ -216,7 +216,7 @@ import { createPulls } from "./app/space-pulls.js";
 import { createAppRuns } from "./services/app-runs.js";
 import { createAppSecrets, createCommandSecrets } from "./services/app-secrets.js";
 import { personEnvFresh, sealedFrom, sealedHider } from "./adapters/tools/passed-env.js";
-import { hiddenFrom } from "./core/redact.js";
+import { hiddenFrom, redactorOf } from "./core/redact.js";
 import { createAppSql } from "./services/app-sql.js";
 import { createAppHooks } from "./services/app-hooks.js";
 import { createRoutines } from "./app/routines.js";
@@ -727,8 +727,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   memory.fullControlOf = (id) => fullControl(devices, id);
   // What the door a website's visitors come in by opens with, and their visits (services/embed.js). Their chats use
   // memory only where the settings say so, relayed the same way.
-  let embedNow = embedSettings(config.get().server);
-  const visits = createVisits({ dataDir, log });
+  // A pack that did not load took its lock and its agents with it: the door stays shut until a start with it.
+  const doorNow = (/** @type {any} */ server) => {
+    const now = embedSettings(server);
+    return packProblem && now.settings.enabled && !now.problem ? { ...now, problem: `its pack did not load (${packProblem}): start Filament again once it does, or with server.pack empty` } : now;
+  };
+  let embedNow = doorNow(config.get().server);
+  const visits = createVisits({ dataDir, stands: (v) => visitStands(v, embedNow.settings), log });
   memory.visitorsMemory = () => embedNow.settings.memory;
   memory.awayWhy = (chainId, o) => awayWhy(chatOwners, chainId, o);
   /** @param {string} chainId */
@@ -3376,11 +3381,16 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     log,
     againMs: wakeAgainMs,
   });
+  /** A chat's sub-agents at work stopped with its turn, where `subagents.stopWithTurn` is on. @param {string} chainId @param {string} from */
+  const endAgents = (chainId, from) => {
+    if (effectiveOf(chainId)?.subagents?.stopWithTurn !== true) return;
+    for (const s of subagents.list(chainId)) if (s.status === "running") subagents.stop(s.id, { from });
+  };
   /**
    * What follows every deliberate stop of a chat's turn, at each of its doors (sessions/turn-stop.js), `from` whose it was.
    * @param {string} chainId @param {string} [from]
    */
-  const afterChatStop = (chainId, from = "harness") => afterStop(chainId, from, { memory, sessions, comeBack: cancelComeBack, wakes: { stop: (id) => (waker.letGo(id), goalWaker.letGo(id)) }, waitsMoved });
+  const afterChatStop = (chainId, from = "harness") => afterStop(chainId, from, { memory, sessions, comeBack: cancelComeBack, wakes: { stop: (id) => (waker.letGo(id), goalWaker.letGo(id)) }, endAgents, waitsMoved });
   /**
    * How a coding agent's plan stops a chat's model now (core/agent-limits.js `planStop`), with the agent and the words
    * of what is spent: the model its agent is sent, by the one rule of the plan's windows — its own group's time where
@@ -4467,7 +4477,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // (HarnessV4_Tasks A2), so the session's next message reads the turn with its work. None is kept once a stop has
     // waited for the open (`memoryClosing`).
     try {
-      const cut = await keepCutTurns({ runs, archive: memory?.archive ?? null, log, onKept: (k) => keptAtStart.push(k), stop: () => memoryClosing, diedAt: lease?.left && !lease.left.clean ? lease.left.lastAt : null, endsLater: lease ? endsLater : null });
+      const cut = await keepCutTurns({ runs, archive: memory?.archive ?? null, log, onKept: (k) => keptAtStart.push(k), stop: () => memoryClosing, diedAt: lease?.left && !lease.left.clean ? lease.left.lastAt : null, endsLater: lease ? endsLater : null, redactOf: (id) => redactorOf(effectiveOf(id)?.privacy?.redact) });
       if (cut.kept) log("info", `sessions: ${cut.kept} turn${cut.kept === 1 ? "" : "s"} the last stop cut off got the work the run log holds of ${cut.kept === 1 ? "it" : "them"}`);
     } catch (/** @type {any} */ e) {
       wentOver = false;
@@ -4669,7 +4679,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     copies,
     worktreeSets,
     agentCards,
-    pack: pack ? { name: pack.name, agent: pack.agent, lock: pack.lock } : null,
+    pack: pack ? { name: pack.name, agent: pack.agent, lock: pack.lock, ...(pack.composer ? { composer: pack.composer } : {}) } : null,
     artifacts: artifactStore,
     artifactFeeds,
     spaces: spaceStore,
@@ -4743,6 +4753,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     sessionWriters,
     visits,
     embed: () => embedNow.settings,
+    /** How the door stands, as `filament embed` says it; null while it is off. */
+    embedState: () => {
+      const { settings } = embedNow;
+      const { listening: at, error } = embed.state();
+      return settings.enabled ? { listening: at, error, name: settings.name, sites: settings.sites, feed: settings.feed?.url ?? null, full: settings.full } : null;
+    },
     replayCompare,
     destinationFor,
     environment: deps.environment,
@@ -4931,7 +4947,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       socket.write("HTTP/1.1 400 Bad Request\r\nconnection: close\r\n\r\nthe request's target is no address");
       return void socket.destroy();
     }
-    void (hostUpgrade(req, socket, head) || runsUpgrade(req, socket, head) || termUpgrade(req, socket, head));
+    void (hostUpgrade(req, socket, head) || runsUpgrade(req, socket, head, door) || termUpgrade(req, socket, head));
   };
   for (const s of [server, twin]) {
     s.on("upgrade", upgrade);
@@ -4976,12 +4992,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // behind the network's door (front-door.js `lanDoor`), with the run socket, the terminal's stream and the browser host
   // — there a viewer's app's alone, by its full device's sign-in (b-remote). On and off as server.lan says, once
   // Filament listens.
+  const networkDoor = lanDoor(frontDoor, { devices });
   const lan = createLanListener({
     dataDir,
-    handler: lanDoor(frontDoor, { devices }),
+    handler: networkDoor,
     upgrade: (req, socket, head) => {
       if (!URL.canParse(String(req.url || ""), "http://localhost")) return void socket.destroy();
-      void (hostUpgrade(req, socket, head) || runsUpgrade(req, socket, head) || termUpgrade(req, socket, head));
+      void (hostUpgrade(req, socket, head) || runsUpgrade(req, socket, head, networkDoor) || termUpgrade(req, socket, head));
     },
     name: () => machine.get().name,
     log,
@@ -5002,10 +5019,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // the network's door, and the artifacts' network address to doors of their own on loopback — on and off as
   // server.tailscale says, once Filament listens; its sockets as the network's. Tests answer for Tailscale's command line.
   const tailnet = createTailnetShare({
-    handler: lanDoor(frontDoor, { devices }),
+    handler: networkDoor,
     upgrade: (req, socket, head) => {
       if (!URL.canParse(String(req.url || ""), "http://localhost")) return void socket.destroy();
-      void (hostUpgrade(req, socket, head) || runsUpgrade(req, socket, head) || termUpgrade(req, socket, head));
+      void (hostUpgrade(req, socket, head) || runsUpgrade(req, socket, head, networkDoor) || termUpgrade(req, socket, head));
     },
     artifacts: artifactsDoor({ answer: artifactsAnswer, server: () => config.get().server, devices, log, passes: createPasses({ key: passKeyIn(dataDir) }) }),
     log,
@@ -5017,7 +5034,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const embedCall = (path, body) => loopbackPost(`${selfBase()}/api/${path}`, { headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const embedReady = () => opened && !draining && !!memory.archive;
   const siteMessages = createSiteMessages({ archive: () => memory.archive, sessions: () => deps.sessions, runs, events, call: embedCall, plain: plainContent, ready: embedReady, log });
-  const outsideFeed = createOutsideFeed({ dataDir, name: () => embedNow.settings.name, archive: () => memory.archive, transcript: (chat, o) => /** @type {any} */ (deps.sessions).transcript(chat, o), agent: (chat, id) => (subagents.recall(chat), subagents.get(id)), runs, events, ready: embedReady, log, ...overrides.outsideFeed });
+  const outsideFeed = createOutsideFeed({ dataDir, name: () => embedNow.settings.name, archive: () => memory.archive, transcript: (chat, o) => /** @type {any} */ (deps.sessions).transcript(chat, o), agent: (chat, id) => (subagents.recall(chat), subagents.get(id)), runs, events, ready: embedReady, redactor: (chat) => /** @type {any} */ (deps.sessions).redactorFor(chat), log, ...overrides.outsideFeed });
   /** What waits to be told to the website, while its address may still take it: it holds a stop of an idle Filament. */
   const feedWork = () => {
     const w = outsideFeed.waits();
@@ -5111,7 +5128,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     call: embedCall,
     messages: siteMessages,
     feed: outsideFeed,
-    copyOf: (chat) => chatCopy(/** @type {any} */ (deps.sessions).transcript(chat, { work: true }).turns, (p) => runs.keepImages([p]).images[0]?.ref || null),
+    copyOf: (chat) => copyClean(chatCopy(/** @type {any} */ (deps.sessions).transcript(chat, { work: true }).turns, (p) => runs.keepImages([p]).images[0]?.ref || null), /** @type {any} */ (deps.sessions).redactorFor(chat)),
     picture: (ref) => {
       const type = runs.imageType(ref);
       const bytes = type ? runs.imageBytes(ref) : null;
@@ -5133,7 +5150,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     workNow.start();
   };
   config.onChange((c) => {
-    embedNow = embedSettings(c.server);
+    embedNow = doorNow(c.server);
+    visits.sweep();
     if (!listening) return;
     void embed.apply(embedNow);
     doorsWork();
@@ -5300,7 +5318,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const api = {
     /** The data folder is another machine's now: every program Filament started is ended, as each may write there; nothing is saved. */
     abandon: () => {
-      const ends = [() => memory.abandon(), () => appSql.stop(), () => moves.stop(), () => agentLoop.cutAll(), ...agentBridges.map((b) => () => b.shutdown()), () => codingAgents.stopAll(), () => disposeBackgroundShells(), () => terminal.stopAll(), () => scripting.stop(), () => dashboards.stop(), () => copies.stopAll(), () => connectors.close(), () => browsers.stop()];
+      const ends = [() => memory.abandon(), () => outsideFeed.abandon(), () => appSql.stop(), () => moves.stop(), () => agentLoop.cutAll(), ...agentBridges.map((b) => () => b.shutdown()), () => codingAgents.stopAll(), () => disposeBackgroundShells(), () => terminal.stopAll(), () => scripting.stop(), () => dashboards.stop(), () => copies.stopAll(), () => connectors.close(), () => browsers.stop()];
       return Promise.race([Promise.allSettled(ends.map(async (end) => end())).then(() => endsCarriedOut(KILL_MS)), new Promise((r) => setTimeout(r, ABANDON_MS))]);
     },
     // `memory` is exposed for the same reason `usage`, `ops` and `acp` are: tests and scratch rigs need to reach the

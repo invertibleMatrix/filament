@@ -7,7 +7,7 @@
 // server-locals the areas need.
 import { sendJson } from "../../app/pipeline/respond.js";
 import { BACK_PATH } from "../../app/sessions/mcp-sign-in.js";
-import { agentsDevice, cookieAgain, cookieDevice, countOwnerless, doorRefused, endsWithDevice, isLocalCaller, lapsedDevice, ownerNeeded, whoIs, ownOrigin, pressRefusal, readBody, BodyRefused, OWNER_NEEDED, PAIR_PAGE } from "../guards.js";
+import { agentsDevice, cookieAgain, cookieDevice, countOwnerless, doorRefused, endsWithDevice, isLocalCaller, lapsedDevice, ownerNeeded, whoIs, ownOrigin, pressRefusal, readBody, BodyRefused, OWNER_NEEDED, PAIR_PAGE, STRANGER_HEADER } from "../guards.js";
 import { CLAIM_PATH, SIGN_OUT_PATH, VIEW_FOLDER_ROWS, agentBodyRefusal, agentFileRefusal, agentFolderRefusal, agentHeaderRefusal, agentRefusal, aliasedPath, copiesRefusal, remoteRoutes, viewFolderRefusal, viewReads } from "./remote.js";
 import { LAPSED_WORDS, UNUSED_DAYS, fullControl } from "../../services/devices.js";
 import { lowerHeaders } from "../../core/headers.js";
@@ -25,6 +25,7 @@ import { agentCardRoutes } from "./agents.js";
 import { fileRoutes } from "./files.js";
 import { gitRoutes } from "./git.js";
 import { terminalRoutes } from "./terminal.js";
+import { isCarried } from "../carried-calls.js";
 import { mcpServerRoutes } from "./mcp-servers.js";
 import { threadViewRoutes } from "./thread-views.js";
 import { mcpEventRoutes } from "./mcp-events.js";
@@ -50,7 +51,7 @@ import { keysCopyRoutes } from "./keys-copy.js";
 import { remoteWorkRoutes } from "./remote-work.js";
 import { updateRoutes } from "./update.js";
 import { pressClass } from "./press.js";
-import { answerGuest, guestRequest } from "./embed.js";
+import { GUEST_BODY_BYTES, answerGuest, guestRequest } from "./embed.js";
 
 /** How long an answer a device's revoke finds not begun yet may still take before it is cut (`createAdminHandler`). */
 export const REVOKED_GRACE_MS = 1000;
@@ -138,7 +139,7 @@ export function createAdminHandler(a) {
         ? { error: LAPSED_WORDS, lapsed: true, days: UNUSED_DAYS, pair: PAIR_PAGE }
         : ownerNeeded(req)
           ? { error: OWNER_NEEDED, ownerKey: true, pair: PAIR_PAGE }
-          : { error: "admin API answers this machine, a paired device, or server.adminToken: pair this device from Settings on the machine it reaches", pair: PAIR_PAGE });
+          : { error: "admin API answers this machine, a paired device, or server.adminToken: pair this device from Settings on the machine it reaches", pair: PAIR_PAGE }, { [STRANGER_HEADER]: "1" });
     // A device's request ends as the device does, revoked or signed out — every stream it follows (a run's events, the
     // claims, the events feed, a turn's words) at once, whichever row answers it (the hunt of sec-revoke: a run's
     // events went on following) —, and another machine's agents' as their grant `agents` is switched off. An answer not
@@ -150,10 +151,10 @@ export function createAdminHandler(a) {
     }));
     // A device's cookie is sent again on its calls too, a day apart at the most (guards.js `cookieAgain`), whoever lets it
     // in: the desktop app reaches another machine by calls alone, its pages opened seldom or never. Not on the claim nor
-    // the sign-out, which set their own.
+    // the sign-out, which set their own, nor on a call a page's socket carries, whose answer sets none.
     if (who && !claim && path !== SIGN_OUT_PATH) {
       const named = who.kind === "device" ? who.device : cookieDevice(req, a.devices || null);
-      const again = named ? cookieAgain(req, named.id) : "";
+      const again = named && !isCarried(req) ? cookieAgain(req, named.id) : "";
       if (again) res.setHeader("set-cookie", again);
     }
     const h = lowerHeaders(req.headers);
@@ -199,7 +200,8 @@ export function createAdminHandler(a) {
       (body ??= (async () => {
         let text = "";
         try {
-          text = await readBody(req, a.config.get().server.maxBodyBytes);
+          const most = a.config.get().server.maxBodyBytes;
+          text = await readBody(req, who?.kind === "guest" ? Math.min(GUEST_BODY_BYTES, most) : most);
         } catch (/** @type {any} */ e) {
           if (e?.status === 413) sendJson(res, 413, { error: "request body too large" });
           else sendJson(res, 400, { error: "invalid JSON body" });
@@ -262,7 +264,7 @@ export function createAdminHandler(a) {
       // A website's visitor (embed.js): the rows its table names, of their own chats alone, each answer cut to what is
       // theirs; any other is an address that is not there.
       if (who?.kind === "guest") {
-        const g = await guestRequest({ req, method, path, m, url, json }, { visit: who.visit, version: a.VERSION, full: () => a.embed?.().full === true, archive: a.memory?.archive, runs: a.runs, writers: a.sessionWriters });
+        const g = await guestRequest({ req, method, path, m, url, json }, { visit: who.visit, version: a.VERSION, full: () => a.embed?.().full === true, archive: a.memory?.archive, runs: a.runs, mayStart: () => a.visits?.mayStart(who.visit) !== false, writers: a.sessionWriters });
         if ("status" in g) return sendJson(res, g.status, { error: g.error });
         if ("done" in g) return sendJson(res, 200, g.done);
         answerGuest(res, g.row, g.at);

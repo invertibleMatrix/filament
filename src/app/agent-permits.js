@@ -1111,7 +1111,7 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  *   learned: Learned | null, confine?: string | null, folder?: string | null, onStray?: ((s: Stray) => void) | null,
  *   grants?: import("./agent/grants.js").Grants | null, reads?: readonly string[], browserAllowed?: ((site: string) => boolean) | null,
  *   look?: { start: (about: import("../core/second-look.js").LookAbout) => import("../core/second-look.js").LookRef, stop: (look: import("../core/second-look.js").LookRef) => void } | null,
- *   acts?: ReadonlySet<string> | null, agentsDevice?: boolean, grantsHold?: (() => boolean) | null,
+ *   acts?: ReadonlySet<string> | null, agentsDevice?: boolean, visitors?: boolean, grantsHold?: (() => boolean) | null,
  *   alwaysRun?: (() => import("./agent/chat-always.js").Kept[]) | null, readsAs?: (() => import("./agent/prompt.js").PermissionMode) | null,
  *   launchEnv?: Record<string, string | undefined> | null, ownFiled?: ((path: string) => boolean) | null,
  *   hookAsks?: Map<string, import("./agent/tools.js").HookAsk> | null }} o
@@ -1128,7 +1128,8 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  *   `look`: a review rule's second look (HarnessV4_Space_Plan S3b), the Reviewer in the chat — none, and the card
  *   says there is none; `acts`: the connections' tools a routine's run calls without asking (A2c, core/routines.js
  *   `routineActs`) — none outside a run; `agentsDevice`: the chat is one another machine's agents started, for whom
- *   Filament's own command line is no read (tools/read-only-commands.js `NOT_THEIRS`); `grantsHold`: whether `grants`
+ *   Filament's own command line is no read (tools/read-only-commands.js `NOT_THEIRS`); `visitors`: it is a website's
+ *   visitor's, whose file tools keep out of Filament's data folder in every mode; `grantsHold`: whether `grants`
  *   lift an ask now, read at each judgement — in another machine's agents' chat, while their device may run without
  *   asking here (the xd-grants hunt's: a coding agent's worker's grants ran its commands after the switch went off);
  *   `alwaysRun`: the commands the chat keeps always allowed (d-allow), read from its meta at each request
@@ -1142,7 +1143,7 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
  *   call asks in every mode until they answered (tools.js `askedByHook`)
  * @returns {Permits}
  */
-export function createAgentPermits({ rules, modeNow, learned, confine = null, folder = null, onStray = null, grants = null, reads = [], browserAllowed = null, look = null, acts = null, agentsDevice = false, grantsHold = null, alwaysRun = null, readsAs = null, launchEnv = null, ownFiled = null, hookAsks = null }) {
+export function createAgentPermits({ rules, modeNow, learned, confine = null, folder = null, onStray = null, grants = null, reads = [], browserAllowed = null, look = null, acts = null, agentsDevice = false, visitors = false, grantsHold = null, alwaysRun = null, readsAs = null, launchEnv = null, ownFiled = null, hookAsks = null }) {
   /**
    * A read of exactly a part kept as a file for this chat's conversation (`ownFiled`): the one place in Filament's data
    * folder another machine's agents' chat reads — a file named by its bytes' hash, never a folder, a search or a command,
@@ -1306,6 +1307,8 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       ? keptFor(kept, String(c.input?.command ?? ""), c.name, { at: placeOf(c, root), readsOnly: (part) => reads(part, c.name, c.input, c.shell), cwd: typeof c.input?.cwd === "string" ? c.input.cwd : null })
       : null;
   };
+  /** Whether a call reaches Filament's data folder where the chat may not. @param {LoopCall} c @param {string} root */
+  const intoFilament = (c, root) => (agentsDevice || (visitors && !isCommandHand(c.name))) && !filedRead(c, root) && !!filamentFolderNamed(c, root);
   /** The mode in force now, and the record's line when the switch moved since the last request. @param {string[]} notes */
   const modeHere = (notes) => {
     const m = modeNow();
@@ -1326,7 +1329,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       // Nor does it touch Filament's data folder, in any mode (s0d): its owner key makes a reader this computer's owner.
       // A part of an answer kept as a file for the chat's conversation, read as the words that named it said, is the one
       // place there it reads (`filedRead`).
-      if (agentsDevice && calls.some((c) => !filedRead(c, root) && filamentFolderNamed(c, root))) return { verdict: "refuse", mode, notes, how: `refused: ${FILAMENT_FOLDER_WORDS}`, why: `Filament, as ${FILAMENT_FOLDER_WORDS}` };
+      if (calls.some((c) => intoFilament(c, root))) return { verdict: "refuse", mode, notes, how: `refused: ${FILAMENT_FOLDER_WORDS}`, why: `Filament, as ${FILAMENT_FOLDER_WORDS}` };
       // Another machine's agents' chat without Full control reads where its folder lets it, but under Auto, which runs
       // their work as the person's own once their device may run without asking (`readPast`).
       const past = agentsDevice && mode !== "auto" ? calls.map((c) => (filedRead(c, root) ? "" : readPast(c, root))).find(Boolean) : "";
@@ -1446,7 +1449,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       const out = stray(calls, root, readsOnce(root, true));
       if (out) return strayed(out, mode, notes);
       // Nor another machine's agents' call into Filament's data folder (s0d), but a read of a part kept for its chat.
-      if (agentsDevice && calls.some((c) => !filedRead(c, root) && filamentFolderNamed(c, root))) return { verdict: "refuse", mode, notes, how: `refused: ${FILAMENT_FOLDER_WORDS}`, why: `Filament, as ${FILAMENT_FOLDER_WORDS}` };
+      if (calls.some((c) => intoFilament(c, root))) return { verdict: "refuse", mode, notes, how: `refused: ${FILAMENT_FOLDER_WORDS}`, why: `Filament, as ${FILAMENT_FOLDER_WORDS}` };
       // A yes the rules or the mode overrule now is refused in the loop's words (loop.js `answered`).
       const yes = "Not run: the developer said yes, but";
       // A yes to writes the gate asks about as outside the chat's folder lets each past the fence, that write alone

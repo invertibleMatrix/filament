@@ -30,14 +30,15 @@ import { levelOnOf } from "../agent/profile.js";
 import { sliceRoom, normalizeTrimPolicy, summaryFloor } from "../../core/trim.js";
 import { COMPACTION_AGENT_WAYS, COMPACTION_METHODS, COMPACTION_WRITERS, INSTANT_TOKENS } from "../../services/session-settings.js";
 import { summaryIdleMs } from "../../core/summary-clock.js";
-import { HISTORY_SHAPE } from "../../core/summary.js";
+import { CHAT_SHAPE, HISTORY_SHAPE } from "../../core/summary.js";
 import { SummaryRefusal } from "../../core/failure.js";
 import { POINTER_ACK, SUMMARY_ACK, compactionModelOf, compactionHead, heldStart, isPointer, ownStart, ownStill, pendingRow, pointerLine, summaryGone, summaryStart, copyWindow, earlierOf, earlierSummaries, summarize, summaryOfReply, summaryRequest, readMessages, summaryPieces, transcriptOf, transcriptTokens, transcriptWithin, summaryHead, usableWindow, spanWords, SUMMARY_SHAPE, SUMMARY_ESTIMATE_CEILING } from "./compaction.js";
 import { methodName } from "../../core/context-words.js";
 import { foldMarksOf, marked } from "./shapes.js";
-import { backAfterSummary, fitAttachments } from "./reattach.js";
+import { backAfterSummary, fitAttachments, workedIn } from "./reattach.js";
 import { placeKeptIn } from "../../core/kept-marks.js";
 import { ownCompactionKey } from "../../core/pointer.js";
+import { rulesKept } from "../../core/kept-rules.js";
 import { ownAfter } from "./agent-line.js";
 import { MORE_WAIT_MS } from "../agent/still-open.js";
 import { CHATS_AGENT, createSkillsBack } from "../agent/skills-back.js";
@@ -63,11 +64,14 @@ export const FORK_MIN_TOKENS = 2048;
 /**
  * The instruction a fork of the session's own warm request gets, as its newest user text: the summary's shape, and the
  * room the side it is written for has for it (`budget`, tokens), where that is said.
- * @param {number | null} [budget]
+ * @param {number | null} [budget] @param {string} [shape]
  */
-export const forkSummaryInstruction = (budget = null) =>
-  `[Filament: this conversation has reached its compaction line. Write its compaction summary now: a later model continues the work from your summary alone, in place of everything above — the summary an earlier compaction left at the start included.\n\n${SUMMARY_SHAPE}\n\n${budget ? `Keep it within about ${budget.toLocaleString("en-US")} tokens: the model it is for has room for that much. ` : ""}Do not call tools. Return only the <summary> block.]`;
+export const forkSummaryInstruction = (budget = null, shape = SUMMARY_SHAPE) =>
+  `[Filament: this conversation has reached its compaction line. Write its compaction summary now: a later model continues the work from your summary alone, in place of everything above — the summary an earlier compaction left at the start included.\n\n${shape}\n\n${budget ? `Keep it within about ${budget.toLocaleString("en-US")} tokens: the model it is for has room for that much. ` : ""}Do not call tools. Return only the <summary> block.]`;
+/** A side agent's own summary of its exchanges. */
 export const FORK_SUMMARY_INSTRUCTION = forkSummaryInstruction();
+/** A chat's, whose rules Filament holds. */
+export const CHAT_FORK_INSTRUCTION = forkSummaryInstruction(null, CHAT_SHAPE);
 /**
  * The same where the session's newest message is not answered yet (a move made while its turn ran): that message and
  * the work done on it go on whole after the summary, which leaves them out (`SelfWriter`'s `unanswered`).
@@ -78,7 +82,7 @@ export const unansweredForkInstruction = (budget = null) =>
 export const EARLIER_FORK_INSTRUCTION = `[Filament: summarize only the completed turns, including any previous summary. The user message immediately above this instruction is being worked on now. Exclude it entirely, including from the list of messages and next steps. Use only the history before it.\n\n${HISTORY_SHAPE}\n\nDo not call tools. Return only the <summary> block.]`;
 
 /** What a fork's summary costs beyond the cached conversation: the instruction itself, written once. */
-export const FORK_INSTRUCTION_TOKENS = estimateTokens(FORK_SUMMARY_INSTRUCTION);
+export const FORK_INSTRUCTION_TOKENS = estimateTokens(CHAT_FORK_INSTRUCTION);
 
 /**
  * What a coding agent's own compaction is told to keep (HarnessV3-ACP AC5-5): the person's words (a typed
@@ -568,7 +572,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
     const sliceBudget = Math.max(slice.minSlice, slice.budget);
     const room = { window, sliceBudget, sliceTokens: slice.summaryTokens, minSummaryPercent: policy.minSummaryPercent };
     const factor = calibFactorFor?.(cfg, model) || 1;
-    const prompt = estimateBodyTokens(summaryRequest(""), "conversation", factor);
+    const prompt = estimateBodyTokens(summaryRequest("", true), "conversation", factor);
     /** @param {typeof source.whole} reading */
     const fit = (reading) => {
       const { tokens } = reading;
@@ -576,7 +580,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
       if (Math.round(tokens * factor) > request) return null;
       const weigh = () => {
         const transcript = transcriptOf(reading.pieces);
-        const sent = estimateBodyTokens(summaryRequest(transcript), "conversation", factor);
+        const sent = estimateBodyTokens(summaryRequest(transcript, true), "conversation", factor);
         if (sent > request) return null;
         const maxTokens = fittedMaxTokens({ window, request: sent, cap: ceiling, floor: 1 });
         return maxTokens ? { transcript, maxTokens } : null;
@@ -668,8 +672,11 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
     /** @param {ReturnType<typeof summaryStart>} span @param {number} toTurn @param {string} text @param {import("./reattach.js").RoundCoverage | null} [rounds] @param {boolean} [landing] */
     const backAfter = async (span, toTurn, text, rounds = null, landing = false) => {
       const read = new Map();
+      // Where the work was in its files is read once the summary lands: too small a part for an estimate to read them for.
+      const worked = landing && !rounds?.worked ? workedIn(turns, toTurn, head, root, { doc, fenced: !chain || !!agentsFenced?.(chain.id) }) : null;
+      const rulesHeld = rulesKept(compactions).held;
       const pack = (/** @type {number | null} */ room) =>
-        backAfterSummary({ doc, turns, toTurn, head, root, rounds, room, read, saved: prepared?.candidates, fenced: !chain || !!agentsFenced?.(chain.id), window: win || ASSUMED_WINDOW, graph: chain?.meta?.graph, kept: chain ? graphKept?.(chain.id) ?? null : null, where: chain && graphWhere ? () => graphWhere(chain.id) : null, open: chain ? stillOpen?.lines(chain.id) ?? null : null, owed: Object.keys(chain?.meta?.letters?.asks || {}) });
+        backAfterSummary({ doc, turns, toTurn, head, root, worked, rulesHeld, summaries: [text], rounds, room, read, saved: prepared?.candidates, fenced: !chain || !!agentsFenced?.(chain.id), window: win || ASSUMED_WINDOW, graph: chain?.meta?.graph, kept: chain ? graphKept?.(chain.id) ?? null : null, where: chain && graphWhere ? () => graphWhere(chain.id) : null, open: chain ? stillOpen?.lines(chain.id) ?? null : null, owed: Object.keys(chain?.meta?.letters?.asks || {}) });
       const weighPack = async (/** @type {ReturnType<typeof pack>} */ back) => {
         try {
           return (await measure({ turns, compactions: [...compactions, pendingRow(span, toTurn, text, back.text)] })).sent;
@@ -882,7 +889,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
     } else if (writer.fork && whole && subagents?.forkCall) {
       const last = list[list.length - 1];
       onStep?.({ message: `a fork of the session's own request writes the summary (${writer.model})` });
-      const f = await subagents.forkCall(chain.id, FORK_SUMMARY_INSTRUCTION, {
+      const f = await subagents.forkCall(chain.id, CHAT_FORK_INSTRUCTION, {
         model: writer.model, signal, endsWith: last?.final ? textOfMessage(last.final) : null,
         window: Number(window) || 0, minTokens: FORK_MIN_TOKENS, stream: true, textOnly: true, forkFor: "compaction", retry: !transfer && !forkOnly, job, ...(inTurn ? { idleMs: summaryIdleMs(speedOf?.(writer.model)) } : {}),
       });
@@ -902,7 +909,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
     let short = "";
     if (call) {
       onStep?.({ message: `${writer.model} writes the summary in one call${folds ? ", from the turns with their tool calls folded" : ""}` });
-      const text = await summarize(memory, { ...call, model: writer.model, chainId: chain.id, signal, jobId: job, inTurn });
+      const text = await summarize(memory, { ...call, chat: true, model: writer.model, chainId: chain.id, signal, jobId: job, inTurn });
       const floor = summaryFloor(r.tokens, r.sliceTokens, r.minSummaryPercent);
       if (text && estimateTokens(text) >= floor) return { text, how: "call", model: writer.model, ...as };
       if (signal?.aborted) throw new Error("the summary's call was stopped");
@@ -931,7 +938,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
    * @param {SelfWriter} self @param {AbortSignal | null} signal
    */
   async function selfSummary(self, signal) {
-    const r = await self.write((self.unanswered ? unansweredForkInstruction : forkSummaryInstruction)(self.budget ?? null), signal);
+    const r = await self.write(self.unanswered ? unansweredForkInstruction(self.budget ?? null) : forkSummaryInstruction(self.budget ?? null, CHAT_SHAPE), signal);
     return { text: summaryOfReply(r.text), how: r.how === "fork" ? "agent-fork" : "agent", model: self.model, usage: r.usage };
   }
 
@@ -1176,7 +1183,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
    * its session's next turn counts it in its first request (agent-copy.js `ownCounted`, by `session`; the lead's X14b). The row keeps the agent's own id for it (`compactionId`, with
    * `upstream`): one the chat keeps a row of already is not written again (core/pointer.js `ownCompactionKey`).
    * @param {{ chain: any, turns: any[], compactions: any[], model: string, by?: string | null, upstream?: string | null, share?: number | null, trigger: "line" | "manual" | "idle", words?: string, fork: boolean,
-   *   blockAfter?: ((toTurn: number, cut?: { during?: number, cutAfter?: string | null, pointer?: boolean } | null) => { text: string } | null) | null,
+   *   blockAfter?: ((toTurn: number, cut?: { during?: number, cutAfter?: string | null, pointer?: boolean, summaries?: readonly string[] } | null) => { text: string } | null) | null,
    *   agent: (o: { keep: string, fork: boolean, record: (facts: import("../../core/ports.js").AgentOwnCompaction) => number, signal: AbortSignal | null,
    *     onEvent: ((ev: any) => void) | null }) => Promise<import("../../core/ports.js").AgentOwnCompaction>,
    *   signal?: AbortSignal | null, onEvent?: ((ev: any) => void) | null }} o
@@ -1225,7 +1232,8 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
         return same.id;
       }
       // As one made in the middle of a turn: the block is of the turns before the one the copy keeps from its cut.
-      const back = (facts.summary || pointer) && blockAfter ? blockAfter(kept ? kept.turn - 1 : toTurn, kept ? { during: kept.turn, cutAfter: kept.cutAfter } : pointer ? { pointer: true } : null) : null;
+      const summaries = facts.summary ? [String(facts.summary)] : [];
+      const back = (facts.summary || pointer) && blockAfter ? blockAfter(kept ? kept.turn - 1 : toTurn, kept ? { during: kept.turn, cutAfter: kept.cutAfter, summaries } : pointer ? { pointer: true } : { summaries }) : null;
       const summaryText = facts.summary ? String(facts.summary) : pointer ? pointerLine({ by, from: start.pointed?.from ?? start.fromTurn, to: toTurn }) : null;
       const { id } = archive().addCompaction(chain.id, { fromTurn: start.fromTurn, toTurn, summaryText, kind, window: "harness", method: "own", detail, attached: back?.text ? back : null });
       got.row = { id, from: start.fromTurn, facts, kept: at ? { turn: at.turn, placed: at.placed } : null, after: about?.after ?? 0, about: !!about };

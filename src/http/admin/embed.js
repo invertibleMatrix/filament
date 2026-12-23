@@ -5,6 +5,7 @@
 // until it is named here. An answer is read whole and its named fields sent on (`answerGuest`): one that gains a field
 // hands a visitor nothing new.
 import { StringDecoder } from "node:string_decoder";
+import { modelUnsaid } from "../../adapters/agents/asks.js";
 import { sendJson } from "../../app/pipeline/respond.js";
 import { UNREAD_VISITOR, visitOpens, visitorOf } from "../../services/embed.js";
 import { isFilamentText } from "../../services/memory/brain.js";
@@ -12,6 +13,9 @@ import { READ_ONLY_WORDS, placeOf, tabOf } from "../../services/session-writers.
 import { plainBlock, protoKeyIn } from "./remote.js";
 
 /** @typedef {import("../../services/embed.js").Visit} Visit */
+/** The largest body a visitor's request carries: a message with its pictures and documents. */
+export const GUEST_BODY_BYTES = 32 * 1024 * 1024;
+
 /**
  * What a row's answer is shaped with. `opens`: whether the visit opens a chat; `full`: a ticket may open this Filament whole.
  * @typedef {{ visit: Visit, version: string, full: () => boolean, opens: (chat: unknown) => boolean }} GuestAt
@@ -39,6 +43,9 @@ const OURS = new Set([
   "model", "models", "effort", "provider", "upstream", "upstreamModel", "seat", "context", "tokensIn", "tokensOut", "inputTokens", "outputTokens",
   "spentUsd", "costUsd", "childCostUsd", "spent", "learnedRuns",
 ]);
+/** What a visitor is told of a turn, a call or a sub-agent that failed: what failed, where and why is the owner's, on the Requests page and in the log. */
+export const GUEST_FAILED = "The agent could not finish this. Try again in a moment.";
+const BUSY = "the model is busy: Filament tries again";
 /** @param {any} v */
 const lessOurs = (v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => !OURS.has(k))) : v);
 const text = (/** @type {unknown} */ v) => typeof v === "string";
@@ -62,7 +69,19 @@ const TURN = Object.freeze([
   "woke", "cutOff", "failed", "stopped", "notice", "resumes", "command", "client", "window", "engine",
 ]);
 /** @param {any} t */
-const turnOf = (t) => ({ ...pick(t, TURN), user: said(t?.user), ...(Object.hasOwn(t || {}, "work") ? { work: worked(t.work) } : {}), facts: pick(t?.facts, ["v", "startedAt", "endedAt", "stopReason", "error"]) });
+const turnOf = (t) => ({
+  ...pick(t, TURN),
+  user: said(t?.user),
+  ...(Object.hasOwn(t || {}, "work") ? { work: worked(t.work) } : {}),
+  ...(t?.failed ? { failed: { ...pick(t.failed, ["text"]), cause: GUEST_FAILED, failure: { head: GUEST_FAILED, more: "" } } } : {}),
+  facts: { ...pick(t?.facts, ["v", "startedAt", "endedAt", "stopReason"]), ...(t?.facts?.error ? { error: GUEST_FAILED } : {}) },
+});
+/** An ask as a visitor reads it. @param {any} ask */
+const askOf = (ask) => {
+  if (!ask?.form) return ask;
+  const form = modelUnsaid(ask.form);
+  return { ...ask, form, ...(form !== ask.form && ask.options?.length ? { options: form.questions?.[0]?.choices || [] } : {}) };
+};
 const TRANSCRIPT = Object.freeze([
   "chainId", "title", "kind", "total", "version", "written", "ids", "runs", "subagentSent", "subagentHeld", "visuals", "paused", "live", "commands", "comeBack", "compacting",
 ]);
@@ -81,21 +100,32 @@ const RUN = Object.freeze(["id", "kind", "parentId", "startedAt", "endedAt", "st
 const RUN_META = Object.freeze(["chain", "session", "steerImages", "subagent"]);
 /** A run as its visitor reads it. @param {any} run */
 export const guestRun = (run) => (run ? { ...pick(run, RUN), meta: pick(run.meta, RUN_META) } : run);
+const EVENT = Object.freeze(["type", "n", "ts", "round"]);
+/** The events whose words may name a model, a provider or a folder of ours, by the fields of each that are the visitor's. @type {Readonly<Record<string, readonly string[]>>} */
+const EVENT_FIELDS = Object.freeze({
+  "run-end": ["status"],
+  "turn-state": ["from", "to", "why", "woke"],
+  compacting: ["own", "earlier", "together", "exchanges", "chars"],
+  compaction: ["own", "earlier", "manual", "instant", "fromRound", "toRound", "fromTurn", "toTurn", "method", "result", "together", "ms"],
+  "subagent-end": ["parent", "agentId", "status", "ok", "ms", "rounds", "toolCalls", "report", "reportCut"],
+});
 /** An event of a run as its visitor reads it, null for one that is not theirs. @param {any} e */
 export function guestEvent(e) {
   if (!runEvents.has(e?.type)) return null;
-  const out = lessOurs(e);
+  const fields = Object.hasOwn(EVENT_FIELDS, e.type) ? EVENT_FIELDS[e.type] : null;
+  /** @type {any} */
+  const out = fields ? pick(e, [...EVENT, ...fields]) : lessOurs(e);
   if (e.type === "run-start") {
     delete out.title;
     out.meta = pick(e.meta, RUN_META);
-  } else if (e.type === "run-end") out.summary = lessOurs(e.summary);
-  // What it wrote for the model of the turns before.
-  else if (e.type === "compaction") delete out.summary;
-  else if (e.type === "turn-state" && (e.retry || e.queue)) {
-    delete out.queue;
-    out.why = "the model is busy: Filament tries again";
+  } else if (e.type === "run-end") out.summary = { ...pick(e.summary, ["rounds", "toolCalls", "textBlocks", "forced", "stopReason", "notesRide", "unanswered", "unreadSteer"]), ...(e.summary?.error ? { error: GUEST_FAILED } : {}) };
+  else if (e.type === "turn-state") {
+    if (e.retry || e.queue) out.why = BUSY;
+    else if (e.to === "failed") out.why = GUEST_FAILED;
+    else if (e.to === "sent") out.why = "the agent is working";
     if (e.retry) out.retry = pick(e.retry, ["waitMs", "next", "of"]);
-  }
+  } else if (e.type === "ask") Object.assign(out, askOf(out));
+  else if (e.type === "subagent-end" && e.error) out.error = GUEST_FAILED;
   return out;
 }
 
@@ -103,9 +133,23 @@ const SUBAGENT = Object.freeze([
   "id", "chainId", "origin", "may", "asked", "engine", "team", "card", "task", "review", "list", "waiting", "description", "view", "running", "changes", "start", "background", "pause", "aside",
   "restored", "detached", "work", "status", "questions", "checked", "startedAt", "endedAt", "runId", "opening",
 ]);
+const EXCHANGE = Object.freeze([
+  "unread", "prompt", "promptHead", "reportHead", "description", "by", "runId", "status", "startedAt", "endedAt", "delivery", "pictures", "files", "handed", "caughtUp", "bounce", "drew",
+  "made", "sentIn", "report", "rounds", "toolCalls", "ms",
+]);
+/** How one goes now: a wait for its model says no provider's name. @param {any} p */
+const progressOf = (p) => (p ? { ...lessOurs(p), ...(p.wait ? { wait: BUSY } : {}) } : p);
+/** One of its exchanges, or an agent of a coding agent's own. @param {any} x @param {readonly string[]} [fields] */
+const endedOf = (x, fields) => ({ ...(fields ? pick(x, fields) : lessOurs(x)), ...(x?.error ? { error: GUEST_FAILED } : {}) });
 /** A sub-agent of a chat's as its visitor reads it. @param {any} sa */
 const subagentOf = (sa) =>
-  sa && { ...pick(sa, SUBAGENT), progress: lessOurs(sa.progress), exchanges: (sa.exchanges || []).map((/** @type {any} */ x) => lessOurs(x)) };
+  sa && {
+    ...pick(sa, SUBAGENT),
+    ...(sa.team ? { team: pick(sa.team, ["key", "name", "role", "place"]) } : {}),
+    ...(sa.work ? { work: Object.fromEntries(Object.entries(sa.work).filter(([k]) => k !== "folder" && k !== "error" && k !== "members")) } : {}),
+    progress: progressOf(sa.progress),
+    exchanges: (sa.exchanges || []).map((/** @type {any} */ x) => endedOf(x, EXCHANGE)),
+  };
 
 /** How many chats a list of theirs holds at most: as many as its row reads by their ids. */
 const LIST_MOST = 100;
@@ -128,7 +172,7 @@ export function guestFeed(m, opens) {
     return chainIds.length ? { type: m.type, chainIds } : null;
   }
   if (!opens(m.chainId ?? m.chain)) return null;
-  if (m.type === "subagent-progress") return { ...m, progress: lessOurs(m.progress) };
+  if (m.type === "subagent-progress") return { ...m, progress: progressOf(m.progress) };
   return less.length ? Object.fromEntries(Object.entries(m).filter(([k]) => !less.includes(k))) : m;
 }
 
@@ -144,7 +188,8 @@ export const GUEST_ROUTES = Object.freeze({
       guest: { name: visit.name, site: visit.site, view: visit.view, chats: visit.chats, starts: visit.folder !== null, approves: visit.approve, full: full(), until: visit.until },
     }),
   },
-  "GET /events": { sends: "events", query: ["tab", "only"] },
+  // `visit`, `who`: whose page it is, which the door read.
+  "GET /events": { sends: "events", query: ["tab", "only", "visit", "who"] },
   // Their chats alone, whatever is asked.
   "GET /memory/sessions": {
     query: ["limit", "offset", "archived", "kind", "ids"],
@@ -166,10 +211,10 @@ export const GUEST_ROUTES = Object.freeze({
   "GET /sessions/:id/turns/:n/calls/:call/change": { answer: (a) => a },
   "GET /sessions/:id/turns/:n/visuals/:vid": { answer: (a) => a },
   "GET /sessions/:id/visuals/:vid": { answer: (a) => a },
-  "GET /sessions/:id/subagents": { query: ["heads", "since"], answer: (a) => ({ ...pick(a, ["chainId", "version", "since", "ids", "queued", "envelopes", "limit"]), own: (a?.own || []).map(lessOurs), subagents: (a?.subagents || []).map(subagentOf) }) },
+  "GET /sessions/:id/subagents": { query: ["heads", "since"], answer: (a) => ({ ...pick(a, ["chainId", "version", "since", "ids", "queued", "envelopes", "limit"]), own: (a?.own || []).map((/** @type {any} */ x) => endedOf(x)), subagents: (a?.subagents || []).map(subagentOf) }) },
   "GET /sessions/:id/subagents/:sid": { query: ["card"], answer: (a) => ({ subagent: subagentOf(a?.subagent) }) },
   "GET /sessions/:id/subagents/:sid/calls/:call/change": { answer: (a) => a },
-  "GET /sessions/:id/asks": { answer: (a) => pick(a, ["chainId", "asks"]) },
+  "GET /sessions/:id/asks": { answer: (a) => ({ ...pick(a, ["chainId"]), asks: (a?.asks || []).map(askOf) }) },
   "GET /runs/:id": { answer: (a) => ({ run: guestRun(a?.run) }) },
   "GET /runs/:id/events": {
     query: ["since", "limit", "graphs", "calls"],
@@ -220,10 +265,10 @@ export const guestHears = (visit, archive) => {
  * How a visitor's request goes on: refused, answered here, or handed to its row with the body and the query that row
  * may see.
  * @param {{ req: import("node:http").IncomingMessage, method: string, path: string, m: { pattern: string, params: Record<string, string> } | null, url: URL, json: () => Promise<any> }} r
- * @param {{ visit: Visit, version: string, full?: () => boolean, archive: any, runs: any, writers?: import("../../services/session-writers.js").SessionWriters | null }} o
+ * @param {{ visit: Visit, version: string, full?: () => boolean, archive: any, runs: any, mayStart?: () => boolean, writers?: import("../../services/session-writers.js").SessionWriters | null }} o
  * @returns {Promise<{ status: number, error: string } | { row: GuestRow, at: GuestAt, done: unknown } | { row: GuestRow, at: GuestAt, url: URL, json: () => Promise<any> }>}
  */
-export async function guestRequest({ req, method, path, m, url, json }, { visit, version, full = () => false, archive, runs, writers = null }) {
+export async function guestRequest({ req, method, path, m, url, json }, { visit, version, full = () => false, archive, runs, mayStart = () => true, writers = null }) {
   const key = m ? `${method} ${m.pattern}` : "";
   const row = m && Object.hasOwn(GUEST_ROUTES, key) ? GUEST_ROUTES[key] : null;
   if (!m || !row) return notThere(method, path);
@@ -263,6 +308,7 @@ export async function guestRequest({ req, method, path, m, url, json }, { visit,
   if (protoKeyIn(b)) return { status: 400, error: "a visitor sends fields by their names" };
   const wrong = Object.keys(b).find((k) => !(row.body && Object.hasOwn(row.body, k) && row.body[k](b[k], at)));
   if (wrong !== undefined) return { status: 400, error: `${key} takes no such ${wrong.slice(0, 40)} from a visitor` };
+  if (key === "POST /sessions" && !mayStart()) return { status: 429, error: "that is many new chats in one hour: go on in one of them, or begin another later" };
   const body = row.as ? row.as(b, at) : b;
   return { row, at, url: to, json: async () => body };
 }
@@ -295,9 +341,10 @@ function streamCut() {
   let rest = "";
   /** @param {string} line */
   const lessOf = (line) => {
-    if (!line.startsWith("data:") || !/"(?:model|usage)"/.test(line)) return line;
+    if (!line.startsWith("data:") || !/"(?:model|usage|error)"/.test(line)) return line;
     try {
       const { usage: _usage, ...frame } = JSON.parse(line.slice(5));
+      if (frame.error) return `data: ${JSON.stringify({ type: "error", error: { type: "api_error", message: GUEST_FAILED } })}`;
       if (frame.message) frame.message = pick(frame.message, ["id", "type", "role", "content", "stop_reason", "stop_sequence"]);
       return `data: ${JSON.stringify(frame)}`;
     } catch {
@@ -315,6 +362,17 @@ function streamCut() {
     left: () => lessOf(rest + decoder.end()),
   };
 }
+
+/** An address on this machine: a drive's, a share's, or a path of two names or more. */
+const PLACE = /(?:^|[\s"'`(])(?:[A-Za-z]:[\\/]|\\\\|\/[^\s/]+\/)/;
+/**
+ * A refusal as its visitor reads it: Filament's own words, and none that a model's provider said or that name a folder.
+ * @param {number} status @param {any} j
+ */
+const refusalOf = (status, j) => {
+  const error = typeof j?.error === "string" && (status < 500 || j.restarting) && !PLACE.test(j.error) ? j.error : GUEST_FAILED;
+  return { ...pick(j, REFUSED), error: j?.readOnly ? READ_ONLY_WORDS : error };
+};
 
 /**
  * Holds a row's answer to what `row` says is the visitor's: JSON is read whole and its named fields sent on, a stream
@@ -378,7 +436,7 @@ export function answerGuest(res, row, at) {
     const extra = headers["retry-after"] ? { "retry-after": String(headers["retry-after"]) } : {};
     if (status >= 200 && status < 300 && j && row.answer) sendJson(res, status, row.answer(j, at), extra);
     else if (status >= 200 && status < 300 && j && row.sends === "stream") sendJson(res, status, pick(j, ["id", "type", "role", "content", "stop_reason"]), extra);
-    else if (status >= 400) sendJson(res, status, { error: "refused", ...pick(j, REFUSED), ...(j?.error?.message ? { error: String(j.error.message) } : {}), ...(j?.readOnly ? { error: READ_ONLY_WORDS } : {}) }, extra);
+    else if (status >= 400) sendJson(res, status, refusalOf(status, j), extra);
     else sendJson(res, 502, { error: "this answer is none a visitor is sent" });
     return res;
   };

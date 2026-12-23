@@ -728,7 +728,7 @@ describe("through the app", () => {
     const waiting = await until(async () => (await runEvents(runId)).find((e) => e.type === "turn-state" && e.to === "waiting") || null, "the turn to wait for Filament's sub-agent");
     // (fails before: yes — the owner's of 11-04: the wait was said as "waiting for Filament's sub-agents to report",
     // naming none)
-    assert.equal(waiting.why, "waiting for its sub-agent “Hold it” to report", "what it waits for, by name");
+    assert.equal(waiting.why, "waiting for Builder “Hold it” to report", "what it waits for, by name");
     const [running] = await subagentsOf(id);
     assert.deepEqual([running.status, running.background], ["running", true]);
     gate.resolve();

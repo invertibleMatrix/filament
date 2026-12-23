@@ -53,9 +53,9 @@ test("a loop's model call is announced with its turn and as a tick, from the sta
 });
 
 test("a sub-agent is announced with the turn that launched it, from the start", async () => {
-  const rec = await startedWith({ "x-filament-subagent-of": "turn-2", "x-filament-subagent": "explore" });
+  const rec = await startedWith({ "x-filament-subagent-of": "turn-2", "x-filament-subagent": "explore", "x-filament-subagent-card": "reviewer" });
   assert.equal(rec.subagentOf, "turn-2");
-  assert.equal(rec.subagent, "explore");
+  assert.deepEqual([rec.subagent, rec.subagentCard], ["explore", "reviewer"]);
   assert.equal(rec.source, "subagent");
 });
 

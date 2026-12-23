@@ -223,6 +223,25 @@ describe("on-demand MCP tools through the loop", () => {
     assert.deepEqual(made.map((/** @type {any} */ b) => [b.name, b.input.tool]), [[MCP_DOOR, "echo"], [MCP_DOOR, "write_note"]]);
   });
 
+  test("a server that ends in the middle of a turn is connected again for the turn's next call", async () => {
+    const id = await create({ plugins: { mcp: [{ ...NOTES, args: [FIXTURE, "--quits"], load: "core" }] } });
+    const calls = [["quit", {}], ["echo", { text: "still here" }], ["echo", { text: "and again" }]];
+    /** @type {any[]} */
+    const results = [];
+    let round = 0;
+    brain = (/** @type {any} */ call) => {
+      if (round) results.push(...lastResults(call.body.messages));
+      const next = calls[round++];
+      return next ? reply([toolUse(`c${round}`, `mcp__notes__${next[0]}`, next[1])], "tool_use") : reply([{ type: "text", text: "Done." }]);
+    };
+    const r = await turn(id, "use the notes server");
+    assert.equal(results[0].is_error, true, "the call it ended in");
+    assert.match(JSON.stringify(results[0].content), /MCP server notes exited \(code 7\)/);
+    assert.deepEqual(results.slice(1).map((/** @type {any} */ x) => x.content), ["echo: still here", "echo: and again"]);
+    const said = (await shim.record(r.rid)).changes.filter((/** @type {string} */ c) => /connected again/.test(c));
+    assert.equal(said.length, 1, said.join("\n"));
+  });
+
   test("a rule on the server's tool covers a call through the door; under read-only it is refused in that tool's words; a name that means nothing is said", async () => {
     const id = await create({ plugins: { mcp: [NOTES] }, loop: { rules: [{ tool: "mcp__notes__write_note", pattern: "*", verdict: "allow" }] } });
     let round = 0;

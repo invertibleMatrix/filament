@@ -23,8 +23,10 @@ export const GUEST = VISIT === "chat";
 /** The visitor's mark the door gave the page's address, the same in every visit of theirs; "" for none. @param {string} [search] */
 export const whoOf = (search = String(/** @type {any} */ (globalThis).location?.search || "")) => (/^[\w-]{1,24}$/.exec(new URLSearchParams(search).get("who") || "") || [""])[0];
 export const WHO = VISIT ? whoOf() : "";
-/** What a socket's address says of its page, which every other request says by where it comes from; "" on a page of no visit. */
+/** What the address of a socket, and of the events' stream, says of its page; "" on a page of no visit. */
 export const VISIT_QUERY = VISIT ? `visit=${VISIT}&who=${WHO}` : "";
+/** What every other request says of its page, in a header; none on a page of no visit. @type {Record<string, string>} */
+export const VISIT_HEADERS = VISIT ? { "x-filament-visit": `${VISIT}.${WHO}` } : {};
 
 /**
  * What a visitor's page asks of the admin API, by method and address, with the query names and body fields each takes.
@@ -32,7 +34,7 @@ export const VISIT_QUERY = VISIT ? `visit=${VISIT}&who=${WHO}` : "";
  */
 export const GUEST_ASKS = Object.freeze({
   "GET /state": {},
-  "GET /events": { query: ["tab", "only"] },
+  "GET /events": { query: ["tab", "only", "visit", "who"] },
   "GET /memory/sessions": { query: ["limit", "offset", "archived", "kind", "ids"] },
   "POST /sessions": { body: [] },
   "GET /sessions/:id": { query: ["open"] },

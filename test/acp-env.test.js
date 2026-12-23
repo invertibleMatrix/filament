@@ -28,7 +28,7 @@ const withEnv = (vars, fn) => {
 // (fails before: yes — t-claude-home: with each agent's folder variable taken out, Filament and the fakes read the
 // developer's own ~/.claude and ~/.codex, and a developer whose Claude settings set disableAllHooks failed every hook test)
 test("the tests' own environment holds nothing a coding agent's terminal sets; each agent's own folder is the tests' own, empty", () => {
-  assert.deepEqual(AGENT_SET, ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "GROK_HOME", "GEMINI_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]);
+  assert.deepEqual(AGENT_SET, ["FILAMENT_EMBED", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "GROK_HOME", "GEMINI_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]);
   for (const name of AGENT_SET.filter((n) => !AGENT_HOMES.includes(n))) assert.ok(!(name in process.env), `${name} reached the tests`);
   assert.deepEqual(dropElectronVars({ ...process.env }), [], "nor an Electron program's own, which Filament's start takes out of its own");
   assert.deepEqual(AGENT_HOMES, ["GROK_HOME", "GEMINI_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]);
@@ -83,12 +83,12 @@ test("every test file that starts a coding agent's fake loads the clean environm
   assert.deepEqual(files.filter((f) => !loads(join(dir, f))), []);
 });
 
-test("agentEnv withholds the Claude Code markers and reports exactly what it withheld", () => withEnv({ CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", FILAMENT_KEEP_ME: "yes" }, () => {
+test("agentEnv withholds the Claude Code markers and reports exactly what it withheld", () => withEnv({ CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", FILAMENT_EMBED: '{"feed":{"token":"t0k"}}', FILAMENT_KEEP_ME: "yes" }, () => {
   const { env, removed } = agentEnv();
   assert.ok(!("CLAUDECODE" in env), "the nested-session marker is gone");
   assert.ok(!("CLAUDE_CODE_ENTRYPOINT" in env), "and so is the entrypoint marker");
   assert.equal(env.FILAMENT_KEEP_ME, "yes", "everything else is inherited untouched");
-  assert.deepEqual([...removed].sort(), ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"], "the removed list is the truth the turn record will state");
+  assert.deepEqual([...removed].sort(), ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "FILAMENT_EMBED"], "the removed list is the truth the turn record will state");
   for (const k of AGENT_ENV_SCRUB) assert.ok(!(k in env), `${k} is never handed to an agent`);
 }));
 

@@ -342,6 +342,19 @@ export function fromSampling(asked, { agent = "", model, reads, most }) {
 }
 
 /**
+ * A form as one who is not told which model answers reads it: a sampling card without the model's name and its figures.
+ * @template {any} F @param {F} f @returns {F}
+ */
+export const modelUnsaid = (f) => {
+  const card = /** @type {any} */ (f);
+  if (card?.from !== "mcp-sampling") return f;
+  const choices = (/** @type {any} */ q) => (q.choices || []).map((/** @type {any} */ c) => (c.id === "allow" ? { ...c, label: "Let it be written", description: "What is written goes to the server alone, not into the chat" } : c));
+  return { ...card, title: "May the agent's model write what this MCP server asks?", questions: (card.questions || []).map((/** @type {any} */ q) => ({ ...q, choices: choices(q) })) };
+};
+/** Whether an ask is a question put to the person: its answer lets nothing run and opens nothing. @param {{ kind: string, form?: any }} ask */
+export const onlyAsks = (ask) => ask.kind === "question" && (!ask.form || (ask.form.kind === "question" && ask.form.from !== "mcp-sampling"));
+
+/**
  * Cursor's `cursor/ask_question`: its questions, each with its choices, one or several. Cursor reads back only the
  * choices' ids, so a question takes no words of the person's, and one with nothing to choose isn't asked.
  * @param {any} params @param {{ agent?: string }} [o] @returns {AskForm | string}

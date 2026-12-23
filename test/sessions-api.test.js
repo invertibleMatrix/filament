@@ -677,7 +677,7 @@ describe("native sessions: the service", () => {
   test("the settings answer carries the usage ledger beside the settings", () => {
     const { id } = sessions.create({ cwd: folder, model: "agent/m" });
     const fresh = sessions.settingsOf(id).usage;
-    assert.deepEqual({ ...fresh, last: fresh.last || null }, { usd: 0, agents: { usd: 0, listUsd: 0, requests: 0, before: 0 }, teams: { usd: 0, listUsd: 0, runs: 0 }, listUsd: 0, listUnpriced: 0, byModel: {}, requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, savedUsd: 0, unpriced: 0, turns: fresh.turns, last: null }, "a fresh session reads as zeros, never undefined — the widgets stand on real numbers");
+    assert.deepEqual({ ...fresh, last: fresh.last || null }, { usd: 0, agents: { usd: 0, listUsd: 0, requests: 0, before: 0 }, teams: { usd: 0, listUsd: 0, runs: 0 }, listUsd: 0, listUnpriced: 0, byModel: {}, by: [], requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, savedUsd: 0, unpriced: 0, turns: fresh.turns, last: null }, "a fresh session reads as zeros, never undefined — the widgets stand on real numbers");
     memory.spendAdd(id, { usd: 0.315, inputTokens: 1000, outputTokens: 2000, cacheReadTokens: 1000000, cacheWriteTokens: 0, savedUsd: 2.7, unpriced: 0, model: "agent/m", at: now() });
     const u = sessions.settingsOf(id).usage;
     assert.deepEqual({ usd: u.usd, requests: u.requests, cacheRead: u.cacheRead, savedUsd: u.savedUsd, unpriced: u.unpriced }, { usd: 0.315, requests: 1, cacheRead: 1000000, savedUsd: 2.7, unpriced: 0 });

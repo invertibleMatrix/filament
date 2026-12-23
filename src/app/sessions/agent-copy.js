@@ -115,8 +115,8 @@ export async function takeIn({ archive, at, upstream, ...source }) {
  * its figure is `bare`). `session`: the agent's session it compacted, kept on the row: its next turn alone counts what
  * it held after it (`ownCounted`).
  * @param {{ archive: any, chainId: string, turnId: number, by: string, upstream?: string | null, model?: string | null, pointer?: boolean, share?: number | null, session?: string | null,
- *   compacted: { summary: string, cutAfter: string | null, earlier?: readonly string[], manual?: boolean, before?: number, after?: number, ms?: number, compactionId?: string, bare?: boolean, next?: { held: number, read: number } },
- *   blockAfter?: ((toTurn: number, cut: { during: number, cutAfter: string | null, by: string, pointer?: boolean }) => { text: string, files: readonly { shown: boolean }[], plan: boolean, graph?: boolean, tokens: number } | null) | null }} o
+ *   compacted: { summary: string, summaries?: readonly string[], cutAfter: string | null, earlier?: readonly string[], manual?: boolean, before?: number, after?: number, ms?: number, compactionId?: string, bare?: boolean, next?: { held: number, read: number } },
+ *   blockAfter?: ((toTurn: number, cut: { during: number, cutAfter: string | null, by: string, pointer?: boolean, summaries?: readonly string[] }) => { text: string, files: readonly { shown: boolean }[], plan: boolean, graph?: boolean, tokens: number } | null) | null }} o
  * @returns {{ id: number, kept?: number } | null}
  */
 export function followOwnCompaction({ archive, chainId, turnId, by, upstream = null, model = null, pointer = false, share = null, session = null, compacted, blockAfter = null }) {
@@ -163,7 +163,7 @@ export function ownCompactionRow({ archive, chainId, during, by, upstream = null
   // Of the turns it stands for, as the row: the turn its cut falls in up to the cut; from it on the copy keeps it, and
   // it says its own.
   const cut = kept ? { during: kept.turn, cutAfter: kept.cutAfter } : { during, cutAfter: compacted.cutAfter ?? null };
-  const back = blockAfter ? blockAfter(cut.during - 1, { ...cut, by, ...(summary ? {} : { pointer: true }) }) : null;
+  const back = blockAfter ? blockAfter(cut.during - 1, { ...cut, by, ...(summary ? { summaries: compacted.summaries ?? [summary] } : { pointer: true }) }) : null;
   // The turns its session held: a thread started from the copy after another's pointer holds that one's line alone.
   const start = ownStart(head, 1, upstream, session);
   const text = summary || pointerLine({ by, from: start.pointed?.from ?? start.fromTurn, to: cut.during - 1, during: cut.during, cutKnown: cut.cutAfter != null });

@@ -1018,8 +1018,8 @@ test("the server's sub-agent registry asks the task graphs which sub-agents they
 test("the graph that comes back after a summary is in its planner's words, where it stands after it", () => {
   const r = rig();
   ok(r.runner.apply("c1", ADD));
-  assert.equal(r.runner.open("c1"), tg.openGraphText(r.graph(), null, tg.whereText(r.graph(), { room: tg.WHERE_ROOM.back })));
-  assert.match(String(r.runner.open("c1")), /\n\n\[Filament: where you are — your task graph "Ship the parser": 0 of 4 done\.\n/);
+  assert.equal(r.runner.open("c1"), tg.openGraphText(r.graph(), null, tg.whereText(r.graph(), { room: tg.WHERE_ROOM.back, again: true })));
+  assert.match(String(r.runner.open("c1")), /\n\n\[Filament: where you are:\n- Nothing is running\.\]$/);
 });
 
 // (fails before: yes — the owner's words of 10-26: a task under the session's agent always started from its brief, on a

@@ -14,6 +14,35 @@ export const PACK_LAYER = Symbol("filament.pack.settings");
  * @typedef {{ name: string, agent: string | null, lock: boolean }} PackAgent
  */
 
+/**
+ * The parts of the message box and its row a pack's `composer` may show, as `pack.json` names them: `commands`, the `+`
+ * menu and the lists `/`, `@`, `#` and `$` open; `limits`, a subscription's; `ways`, the ⌄ beside Send while a turn runs;
+ * `status`, Working and its step; `place`, the branch and what it changed.
+ */
+export const COMPOSER_PARTS = Object.freeze(["commands", "permissions", "limits", "context", "model", "effort", "ways", "status", "overview", "place", "speed", "cache", "cost"]);
+
+/**
+ * What a pack says of the message box, as the page reads it: `hides`, each part its `shows` leaves out, so one a later
+ * Filament adds is not shown unasked; `words`, what an empty box says in a new chat, and `greeting`, what stands over it
+ * there, each "" for Filament's own.
+ * @typedef {{ hides: string[], words: string, greeting: string }} PackComposer
+ */
+/** @param {{ shows?: readonly string[], words?: string, greeting?: string }} v @returns {PackComposer} */
+export const composerOf = (v) => ({ hides: v.shows ? COMPOSER_PARTS.filter((p) => !v.shows?.includes(p)) : [], words: v.words?.trim() ?? "", greeting: v.greeting?.trim() ?? "" });
+
+/** What is wrong with a pack's `composer`, in words. @param {unknown} v @returns {string[]} */
+export function composerProblems(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return ["composer is an object: { \"shows\": [parts], \"words\": \"…\", \"greeting\": \"…\" }"];
+  const { shows, words, greeting, ...more } = /** @type {Record<string, any>} */ (v);
+  const strange = Array.isArray(shows) ? shows.filter((p) => !COMPOSER_PARTS.includes(p)) : [];
+  return [
+    ...Object.keys(more).map((k) => `composer has no \`${k}\`: it takes shows, words and greeting`),
+    ...(shows !== undefined && !Array.isArray(shows) ? ["composer's shows is a list of parts"] : []),
+    ...strange.map((p) => `composer shows ${JSON.stringify(p)}, which is no part of the message box: ${COMPOSER_PARTS.join(", ")}`),
+    ...Object.entries({ words, greeting }).filter(([, v]) => v !== undefined && (typeof v !== "string" || v.length > 120 || /[\r\n]/.test(v))).map(([k]) => `composer's ${k} ${k === "words" ? "are" : "is"} one line, up to 120 characters`),
+  ];
+}
+
 /** A tag as compared. @param {unknown} v */
 const bareTag = (v) => String(v ?? "").trim().replace(/^(@|agent\/)/, "").toLowerCase();
 

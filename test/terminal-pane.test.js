@@ -52,10 +52,14 @@ class FakeTerminal {
 }
 const had = { window: g.window, WebSocket: g.WebSocket, getComputedStyle: g.getComputedStyle, ResizeObserver: g.ResizeObserver };
 g.window = { innerWidth: 1440, innerHeight: 900, addEventListener() {}, removeEventListener() {}, Terminal: FakeTerminal, FitAddon: { FitAddon: class { fit() {} } } };
-/** A terminal's stream, which never opens: what it printed is not this test's. */
+/** A terminal's stream, which never opens: what it printed is not this test's. The page's own socket is refused at once. */
 g.WebSocket = class {
   /** @param {string} url */
-  constructor(url) { this.url = url; this.readyState = 0; }
+  constructor(url) {
+    this.url = url;
+    this.readyState = 0;
+    if (url.includes("/api/runs/socket")) queueMicrotask(() => /** @type {any} */ (this).onclose?.());
+  }
   send() {}
   close() {}
 };

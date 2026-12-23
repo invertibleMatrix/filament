@@ -265,7 +265,7 @@ describe("what a checkpoint owes, through the app", () => {
     const owed = prompts("own").at(-1) || "";
     assert.ok(owed.startsWith("three\n\n[Filament: You compacted your context ") && owed.includes(", and its summary may have left out what stands: here is the task graph as it stands.]"), owed);
     assert.ok(owed.includes("<tasks>") && owed.includes(IDLE), owed);
-    assert.equal(owed.split(WHERE).length, 2, "where it stands, once: in the block");
+    assert.deepEqual([owed.split("[Filament: where you are:").length, owed.includes(WHERE)], [2, false], "where it stands, once: in the block");
     assert.deepEqual([task(id).quiet, task(id).idle, task(id).idleTold], [1, undefined, true], "the turn's start was kept as the block went");
     await say(id, "four");
     assert.ok(!(prompts("own").at(-1) || "").includes(IDLE), "said once");
@@ -562,8 +562,7 @@ describe("what a checkpoint owes, across a restart", () => {
     const seeded = prompts("fresh").at(-1) || "";
     assert.ok(seeded.includes("\nKept: one\n") && seeded.includes("Latest user message:\n\nafter"), seeded);
     assert.ok(!seeded.includes("You compacted your context"), seeded);
-    assert.equal(seeded.split("<tasks>").length, 2, seeded);
-    assert.equal(seeded.split(WHERE).length, 2, seeded);
+    assert.deepEqual([seeded.split("<tasks>").length, seeded.includes(WHERE)], [2, false], seeded);
     assert.ok(notes.includes("acp: fresh's new session begins from Filament's copy of the chat, which holds what its compaction left: nothing is said of the compaction beside it"), notes.join("\n"));
     assert.equal(heard(fresh), undefined, "its seed went: nothing is owed its next turn");
     await say(fresh, "again");

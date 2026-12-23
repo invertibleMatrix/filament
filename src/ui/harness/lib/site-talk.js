@@ -4,6 +4,21 @@
 // origin is the one the visit's ticket named, as /api/state says it.
 
 /**
+ * Who works in a chat now, its own agent first, each with the tool it used last and what on.
+ * @param {{ turn: any, tag: string | null, name: string, rows: readonly any[] }} o  `turn`: the chat's running one
+ * @returns {{ agent: string | null, name: string, main?: true, tool: string | null, on: string, since: number | null }[]}
+ */
+export function whoWorks({ turn, tag, name, rows }) {
+  const on = (/** @type {unknown} */ v) => (typeof v === "string" ? v : v ? JSON.stringify(v) : "").split("\n")[0].slice(0, 200);
+  const own = turn && [...(turn.aligned?.byRound?.values() || [])].at(-1);
+  const last = own && own.tools.get(own.order.at(-1));
+  return [
+    ...(turn ? [{ agent: tag, name, main: /** @type {const} */ (true), tool: last?.name || null, on: on(last?.card?.subject ?? last?.args), since: Number(turn.startedAt) || null }] : []),
+    ...rows.filter((r) => r.status === "running").map((r) => ({ agent: r.card?.tag || null, name: r.card?.name || "", tool: r.progress?.tool?.name || null, on: on(r.progress?.tool?.args), since: Number(r.exchanges?.at(-1)?.startedAt || r.startedAt) || null })),
+  ];
+}
+
+/**
  * @param {{ site: string, hears: Record<string, (m: any) => void>, w?: any }} o  `hears`: what each of the website's
  *   messages does, by its type
  */

@@ -6,7 +6,7 @@
 // renderer's rows are what show, never an empty box.
 import { h, setHtml, standing } from "../../lib/dom.js";
 import { langOf, shikiCore } from "./highlighter.js";
-import { GUEST } from "./visit.js";
+import { GUEST, VISIT_HEADERS } from "./visit.js";
 import { whenShown } from "./when-shown.js";
 
 /** @type {Promise<any> | null} */
@@ -136,7 +136,7 @@ async function readQueued(url) {
   if (reading >= DIFF_READS_AT_ONCE) await new Promise((r) => waiting.push(() => r(null)));
   else reading++;
   try {
-    const r = await fetch(url, { headers: { "x-filament-ui": "1" } });
+    const r = await fetch(url, { headers: { "x-filament-ui": "1", ...VISIT_HEADERS } });
     return { ok: r.ok, status: r.status, json: await r.json().catch(() => null) };
   } finally {
     // The slot goes to the next read waiting, else it is free.

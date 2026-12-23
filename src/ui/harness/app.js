@@ -24,7 +24,7 @@ import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, setThemePref, hintTheme, themeHinted } from "./theme.js";
 import { DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
 import { chooseView, openingView, settledView } from "./lib/page-view.js";
-import { createSiteTalk } from "./lib/site-talk.js";
+import { createSiteTalk, whoWorks } from "./lib/site-talk.js";
 import { GUEST, NOT_A_VISITORS, SITE_TAB, VISIT, withSent } from "./lib/visit.js";
 import { createDeskGuest } from "./lib/desk-guest.js";
 import { createShell } from "./shell.js";
@@ -552,6 +552,8 @@ function sayToSite() {
   const title = chatTitle(chat);
   siteTalk.says("chat", { chat: id, title: title === "untitled" ? "" : title });
   siteTalk.says("turn", { chat: id, running: !!chat.live && !chat.live.turn?.paused, asks: !decisions.el.classList.contains("is-empty") });
+  const rows = id && subagentStore.chainId() === String(id) ? subagentStore.rows() : [];
+  siteTalk.says("work", { chat: id, agents: whoWorks({ turn: chat.live?.turn, tag: metaTagOf(chat) || null, name: activeMetaCard(chat)?.name || "", rows }) });
 }
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let siteDraftTimer;
@@ -2832,6 +2834,7 @@ headerModule.statusSlot.append(flowStatus.el);
 // file it writes said): it hears every hearing, and draws where one moved. The rest draw no agent's live line — its
 // round, its call, what it spent —, only where it stands (its ask): a hearing where only live lines moved goes by them.
 subagentStore.onChange((moved) => {
+  sayToSite();
   if (!moved.list) return void paintBand();
   paintStatus(chatOf(state.currentId));
   paintAgents();
@@ -3441,7 +3444,7 @@ const transcript = createTimeline(shell.convFrame, {
       keptBack = "";
     },
     viewOnly: () => viewOnlyPage(),
-    visitor: GUEST,
+    placed: () => GUEST || (!!VISIT && !!chatOf(state.currentId)?.chainId),
     permission: () => composer.permissionMode?.() || "",
     setPermission: (id) => {
       const chat = chatOf(state.currentId);
@@ -3707,6 +3710,7 @@ const boxCalls = {
   onLive: () => {
     widgets.paintLive();
     draftChanged();
+    sayToSite();
   },
   // The draft changed, its estimate as it was: its readers alone, the live figures as they stand.
   onDraft: () => draftChanged(),
@@ -3920,10 +3924,13 @@ async function packAgain() {
   agentCards.load();
 }
 
-/** What the pack says painted: the picker shut under its lock, and the chat on screen on its agent (the pack, the cards or the models were read). */
+/** What the pack says painted: what the message box and the chat show, the picker kept to its agent's models under its lock, and the chat on screen on its agent (the pack, the cards or the models were read). */
 function packMoved() {
   const { pack } = state;
-  composer.lockModel(pack?.lock && pack.agent ? `The pack ${pack.name} keeps every chat on ${agentCards.find(pack.agent)?.name || `@${pack.agent}`}` : null);
+  const kept = pack?.lock && pack.agent ? agentCards.find(pack.agent) : null;
+  composer.setPack(pack?.composer || null);
+  shell.convFrame.classList.toggle("no-place", !!pack?.composer?.hides?.includes("place"));
+  composer.lockModel(pack?.lock && pack.agent ? `The pack ${pack.name} keeps every chat on ${kept?.name || `@${pack.agent}`}` : null, kept?.models || []);
   const chat = chatOf(state.currentId);
   if (!startOnPack(chat)) return;
   composer.setMeta(chat?.meta ?? null);

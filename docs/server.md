@@ -3,7 +3,8 @@
 How to run Filament on a Linux server with no desktop: install it with one command, set it up over SSH, keep it
 running under systemd, reach it from your laptop, and update it. Everything runs as your own user; nothing needs root
 except the few system steps marked `sudo`. A Windows host is set up the same way, by PowerShell
-([section 10](#10-a-windows-host)), and a Mac with Apple silicon under launchd ([section 11](#11-a-mac)).
+([section 10](#10-a-windows-host)), and a Mac with Apple silicon under launchd ([section 11](#11-a-mac)). A server can
+also show its chat inside a website of yours ([section 12](#12-a-website-of-yours-shows-its-chat)).
 
 ## 1. What a server runs
 
@@ -485,3 +486,38 @@ rm -rf ~/.config/filament        # only to forget everything: settings, keys, ch
 
 Where its LaunchDaemon is installed, `service uninstall` says the line that removes it:
 `sudo launchctl bootout system/com.filamentdev.server; sudo rm /Library/LaunchDaemons/com.filamentdev.server.plist`.
+
+## 12. A website of yours shows its chat
+
+Your own website can show this Filament's chat to its visitors, in a frame. They come in by a port of its own, by tickets
+your website signs, and reach nothing of Filament but their own chats. The guide says it whole:
+[Your website shows the chat](GUIDE.md#your-website-shows-the-chat-visitors-by-signed-tickets). On a server:
+
+1. `filament embed keys` prints a key pair. The private half goes to your website's secrets.
+2. Open the door, with the public half and your website's address. It opens at the last line, with no restart:
+
+   ```sh
+   filament settings set server.embed.name my-app
+   filament settings set server.embed.keys '["<public key>"]'
+   filament settings set server.embed.sites '["https://app.example.com"]'
+   filament settings set server.embed.enabled true
+   ```
+
+   In a container, the variable `FILAMENT_EMBED` holds the same as one object: `{"host":"0.0.0.0","name":"my-app","keys":["<public
+   key>"],"sites":["https://app.example.com"]}`.
+3. Give port 20347 an https address of its own by the proxy on the server. With Caddy:
+
+   ```
+   chat.example.com {
+     reverse_proxy 127.0.0.1:20347
+   }
+   ```
+
+   Never forward Filament's own port (20300) this way.
+4. `filament embed` says whether the door is open and what keeps it shut; `https://chat.example.com/embed/health` answers
+   `{ "ok": true, "ready": true }`.
+
+**Who can ask the agent for what.** The agent works on this server as your user. A visitor who may ask it to run commands can
+ask for anything that user can read: your keys, your other chats. So start Filament with a
+[pack](GUIDE.md#packs-a-team-of-agents-as-a-folder) whose agent goes without the shell and without files, or give each visitor
+you do not know a machine of their own, set up as the guide's list says.

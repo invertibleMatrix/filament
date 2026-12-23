@@ -2305,7 +2305,7 @@ async function loopTurn(a, ctl) {
     // The checkpoint of a compaction (checkpoint.js `compose`): what comes back, then the sealed envelopes.
     const backNow = compose("after-compact", checkpointReader, {
       back: compactArg.reattach
-        ? { files: whole ? unshown([...touchedFiles(folded), ...carried], kept) : [], plan: whole && !planIn(kept) ? livePlan(plan) : null, graph: whole && a.graph ? a.graph.open() : null, open: null, letters, ended: null, skills: skills.length ? skills : null }
+        ? { files: whole ? unshown([...touchedFiles(folded), ...carried], kept) : [], worked: whole ? (compactArg.workedIn?.(folded) ?? null) : null, plan: whole && !planIn(kept) ? livePlan(plan) : null, graph: whole && a.graph ? a.graph.open() : null, open: null, letters, ended: null, skills: skills.length ? skills : null }
         : null,
       sealed: sealedNow.length ? sealedListText(sealedNow) : "",
     });
@@ -2327,7 +2327,7 @@ async function loopTurn(a, ctl) {
         totalRoom = Math.max(0, Math.min(freed, Math.floor(limit / Math.max(1, ratio)) - used));
         room = Math.min(pool, Math.floor(freed / 2), totalRoom);
       }
-      back = compactArg.reattach({ files: parts.files, plan: parts.plan, graph: parts.graph, room, totalRoom, letters: parts.letters, skills: parts.skills });
+      back = compactArg.reattach({ files: parts.files, worked: parts.worked, plan: parts.plan, graph: parts.graph, room, totalRoom, letters: parts.letters, skills: parts.skills });
     }
     const comesBack = [back?.text || "", sealed].filter(Boolean).join("\n\n");
     // The summary stands for every round of the work up to `toRound`: an earlier fold's summary is in it.
@@ -2360,6 +2360,7 @@ async function loopTurn(a, ctl) {
         slots: back.files.length,
         fileTokens: back.fileTokens || 0,
         workTokens: Math.ceil(weighConvo([...head, ...kept], compactArg, weights) * Math.max(1, ratio)),
+        worked: !!back.worked,
         plan: !!back.plan || !!planIn(kept) || !!planIn(folded),
         graph: !!back.graph,
         open: !!back.open,
@@ -3942,7 +3943,7 @@ async function loopTurn(a, ctl) {
   // with every turn all the same.
   // Asked for once a turn, here: the turn begun counts on each running task of the agent's own (E41 P2 case 13). What a
   // summary's head says is read before that count, as the summary said it (where-drift: the count moved the words).
-  const whereWas = opening && a.graph?.begin ? a.graph.where?.({ back: true }) || null : null;
+  const whereWas = opening && a.graph?.begin ? a.graph.open?.() || null : null;
   const whereNow = opening && a.graph?.begin ? a.graph.begin() : null;
   const whereBack = whereNow ? whereWas : null;
   /** @param {any} m */

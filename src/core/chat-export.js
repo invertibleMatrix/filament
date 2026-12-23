@@ -81,9 +81,22 @@ export function runItems(e, noteOf) {
   }
 }
 
+/** One model's figures in a spend ledger, as `costOf` says them. @param {any} m */
+const figures = (m) => ({
+  usd: Number(m.usd) || 0,
+  listUsd: Number(m.listUsd) || 0,
+  requests: Number(m.requests) || 0,
+  unpriced: Number(m.listUnpricedRequests) || 0,
+  input: Number(m.inputTokens) || 0,
+  output: Number(m.outputTokens) || 0,
+  cacheRead: Number(m.cacheReadTokens) || 0,
+  cacheWrite: Number(m.cacheWriteTokens) || 0,
+});
+
 /**
  * A chat's cost since it began, as its ledger stands (services/spend.js `usageOf`): what was paid, the same at list
- * price, and how many requests had no price (`unpriced`: their cost is in neither). `agents`: its sub-agents' part.
+ * price, and how many requests had no price (`unpriced`: their cost is in neither). `agents`: its sub-agents' part;
+ * `by`: each agent's on each provider and model, the chat's own with no tag.
  * @param {any} usage
  */
 export const costOf = (usage) => ({
@@ -92,21 +105,8 @@ export const costOf = (usage) => ({
   requests: usage.requests,
   unpriced: usage.listUnpriced,
   agents: { usd: usage.agents?.usd || 0, listUsd: usage.agents?.listUsd || 0, requests: usage.agents?.requests || 0 },
-  models: Object.fromEntries(
-    Object.entries(usage.byModel || {}).map(([model, m]) => [
-      model,
-      {
-        usd: Number(m.usd) || 0,
-        listUsd: Number(m.listUsd) || 0,
-        requests: Number(m.requests) || 0,
-        unpriced: Number(m.listUnpricedRequests) || 0,
-        input: Number(m.inputTokens) || 0,
-        output: Number(m.outputTokens) || 0,
-        cacheRead: Number(m.cacheReadTokens) || 0,
-        cacheWrite: Number(m.cacheWriteTokens) || 0,
-      },
-    ]),
-  ),
+  models: Object.fromEntries(Object.entries(usage.byModel || {}).map(([model, m]) => [model, figures(m)])),
+  by: (usage.by || []).map((/** @type {any} */ r) => ({ agent: r.agent ?? null, provider: r.provider, model: r.model, ...figures(r) })),
 });
 
 /**
@@ -137,6 +137,7 @@ export function chatCopy(turns, keep) {
       at: t.startedAt ?? null,
       endedAt: t.endedAt ?? null,
       open: t.open === true,
+      ...(t.failed ? { failed: String(t.failed.cause || "") || "It failed" } : {}),
       ...(t.rewound ? { undone: true } : {}),
       message: { ...saidIn(t), ...(t.by ? {} : pictures(t.user?.content)) },
       parts,

@@ -137,6 +137,10 @@ describe("a hosted Filament's feed", () => {
     assert.equal(agent[0].id, agent[1].id);
     const cost = all.filter((i) => i.type === "cost").at(-1);
     assert.equal(cost.requests, 6);
+    assert.ok(cost.by.every((/** @type {any} */ r) => r.provider && r.model), "each row names its provider and model");
+    const by = Object.fromEntries(cost.by.map((/** @type {any} */ r) => [r.agent ?? "", r.requests]));
+    assert.deepEqual(Object.keys(by).sort(), ["", "builder"], "each agent's own part, a sub-agent's by its card's tag");
+    assert.deepEqual([by[""] + by.builder, by.builder], [6, cost.agents.requests]);
     assert.equal(cost.unpriced, 6, "a model with no price is said to have none, never to cost nothing");
     assert.deepEqual([web.got[0].auth, web.got[0].name], ["Bearer t0k", "hosted"]);
     const numbers = web.items().map((i) => i.n);
@@ -180,6 +184,15 @@ describe("a hosted Filament's feed", () => {
     await ended(chat, 1);
     assert.deepEqual(of(own), []);
     assert.equal((await h.site.call(h.door, "GET", `/embed/v1/chats/${own}/turns`)).status, 404);
+  });
+
+  test("a key said in a chat is masked in the copy the website asks for too", async () => {
+    const chat = await h.chat(ana);
+    const key = `sk-ant-api03-${"abcdefghij0123456789".repeat(3)}`;
+    await turn(chat, `use ${key}`);
+    const copy = await h.site.call(h.door, "GET", `/embed/v1/chats/${chat}/turns`);
+    assert.match(copy.body.turns[0].message.text, /^use /);
+    assert.ok(!JSON.stringify(copy.body).includes(key.slice(0, 40)));
   });
 
   test("its secret is masked in the settings a page reads", async () => {
@@ -229,13 +242,15 @@ function stoodIn(dataDir = scratchDir("filament-feed-read-")) {
   const logs = new Map();
   /** @type {Set<(p: any, e: any) => void>} */
   const ears = new Set();
-  const s = { away: false, t: 1000, sent: /** @type {any[]} */ ([]), agents: /** @type {Record<string, any>} */ ({}), whys: /** @type {string[]} */ ([]) };
+  const s = { away: false, refuses: "", gone: new Set(), t: 1000, sent: /** @type {any[]} */ ([]), agents: /** @type {Record<string, any>} */ ({}), whys: /** @type {string[]} */ ([]) };
   const headOf = (/** @type {string} */ id) => {
     const c = chats.get(id);
     return c ? { id, kind: "interactive", title: c.title, turns: c.turns.length, last_at: s.t } : null;
   };
   const archive = {
     chainHead: headOf,
+    wasDeleted: (/** @type {string} */ id) => s.gone.has(id),
+    getTurns: (/** @type {string} */ id, /** @type {any} */ { from, to }) => chats.get(id).turns.filter((/** @type {any} */ t) => t.n >= from && t.n <= to).map((/** @type {any} */ t) => ({ id: t.turnId, n: t.n, started_at: t.startedAt })),
     metaOf: (/** @type {string} */ id) => ({ visitor: chats.get(id)?.visitor }),
     turnOutline: (/** @type {string} */ id) => chats.get(id).turns,
     rewoundOf: (/** @type {string} */ id) => chats.get(id).turns.filter((/** @type {any} */ t) => t.meta.rewound),
@@ -266,6 +281,7 @@ function stoodIn(dataDir = scratchDir("filament-feed-read-")) {
       box: { againMs: 2 },
       fetch: /** @type {any} */ (async (/** @type {string} */ url, /** @type {any} */ o) => {
         if (s.away) return new Response(null, { status: 503 });
+        if (s.refuses && o.body.includes(s.refuses)) return new Response(null, { status: 413 });
         s.sent.push(...JSON.parse(o.body).items.map((/** @type {any} */ i) => ({ ...i, to: new URL(url).origin })));
         return new Response(null, { status: 204 });
       }),
@@ -279,10 +295,10 @@ function stoodIn(dataDir = scratchDir("filament-feed-read-")) {
     make,
     chat: (/** @type {string} */ id, /** @type {string | undefined} */ visitor = undefined) => void chats.set(id, { title: id, visitor, turns: [] }),
     /** A turn that ran and ended, its run's log beside it unless `log` is false. */
-    turn(/** @type {string} */ id, /** @type {string} */ text, /** @type {any} */ { events = [], log = true, over = true, meta = {} } = {}) {
+    turn(/** @type {string} */ id, /** @type {string} */ text, /** @type {any} */ { events = [], log = true, over = true, meta = {}, run = "" } = {}) {
       const c = chats.get(id);
       const n = c.turns.length + 1;
-      const run = `${id}-r${n}`;
+      run ||= `${id}-r${n}`;
       c.turns.push({ n, turnId: n, startedAt: ++s.t, endedAt: over ? ++s.t : null, requestIds: [run], meta, user: { content: text }, work: [], tools: [], final: over ? { role: "assistant", content: `answer to ${text}` } : null });
       if (log) logs.set(run, { meta: { kind: "agent-turn", endedAt: over ? s.t : null, status: over ? "done" : "running", meta: { chain: id } }, events: [...events, { type: "round-text", round: 1, text: `answer to ${text}` }, ...(over ? [{ type: "run-end", status: "done" }] : [])].map((e, i) => ({ n: i + 1, ts: s.t, ...e })) });
       return run;
@@ -401,6 +417,66 @@ describe("what the feed reads", () => {
     f.news("c");
     await until(() => f.s.sent.at(-1)?.state === "done", "told");
     assert.deepEqual(f.s.sent.filter((i) => i.turn === 1).map((i) => [i.type, i.by ?? ""]), [["turn", "filament"], ["message", "agent"], ["turn", ""]]);
+    await feed.close();
+  });
+
+  test("where an older copy of the chats is put back, the turns made since are told, and no chat it lacks is said to be deleted", async () => {
+    const f = stoodIn();
+    const first = f.make();
+    await first.apply(feedTo("https://a.example"));
+    for (const id of ["c", "newer", "gone"]) f.chat(id, "ana");
+    for (const words of ["one", "two", "three"]) f.turn("c", words);
+    f.turn("newer", "hello");
+    f.turn("gone", "hello");
+    for (const id of ["c", "newer", "gone"]) f.news(id);
+    await until(() => f.s.sent.filter((i) => i.type === "turn" && i.state === "done").length === 5, "all told");
+    await first.close();
+    f.s.sent.length = 0;
+    f.chats.get("c").turns.splice(1);
+    f.chats.delete("newer");
+    f.chats.delete("gone");
+    f.s.gone.add("gone");
+    for (const words of ["two again", "three again", "four"]) f.turn("c", words, { run: `new-${words}` });
+    const second = f.make();
+    await second.apply(feedTo("https://a.example"));
+    await until(() => f.s.sent.some((i) => i.turn === 4 && i.state === "done"), "the turns made since");
+    assert.deepEqual(f.s.sent.filter((i) => i.by === "person").map((i) => [i.turn, i.text]), [[2, "two again"], [3, "three again"], [4, "four"]]);
+    await until(() => !second.waits(), "the rest");
+    assert.deepEqual(f.s.sent.filter((i) => i.type === "deleted").map((i) => [i.chat, i.visitor]), [["gone", "ana"]]);
+    await second.close();
+  });
+
+  test("an item its address never takes goes without its words, and holds none of the others back", async () => {
+    const f = stoodIn();
+    const feed = f.make({ box: { againMs: 1 } });
+    f.s.refuses = "TOO BIG";
+    await feed.apply(feedTo("https://a.example"));
+    f.chat("c", "ana");
+    f.turn("c", "one");
+    f.turn("c", "this is TOO BIG");
+    f.turn("c", "three");
+    f.news("c");
+    await until(() => f.s.sent.some((i) => i.turn === 3 && i.state === "done"), "the turn after it");
+    const told = f.s.sent.filter((i) => i.turn === 2 && i.type === "message");
+    assert.deepEqual(told.map((i) => [i.by, i.text, i.left]), [["person", undefined, true], ["agent", undefined, true]]);
+    const numbers = f.s.sent.map((i) => i.n);
+    assert.deepEqual(numbers, numbers.map((_, i) => i + 1), "in order, with no gap");
+    await feed.close();
+  });
+
+  test("a key in a chat's words goes out masked, what the chat keeps out left out, and a very long text cut", async () => {
+    const f = stoodIn();
+    const feed = f.make({ redactor: () => (/** @type {string} */ t) => t.replaceAll("Payroll", "…") });
+    await feed.apply(feedTo("https://a.example"));
+    f.chat("c", "ana");
+    const key = `sk-ant-api03-${"abcdefghij0123456789".repeat(3)}`;
+    f.turn("c", `Payroll uses ${key}`);
+    f.turn("c", "x".repeat(300_000));
+    f.news("c");
+    await until(() => f.s.sent.some((i) => i.turn === 2 && i.state === "done"), "both told");
+    assert.ok(!JSON.stringify(f.s.sent).includes(key.slice(0, 40)) && !JSON.stringify(f.s.sent).includes("Payroll"));
+    const long = f.s.sent.find((i) => i.turn === 2 && i.by === "person");
+    assert.deepEqual([long.text.length, long.cut], [250_000, true]);
     await feed.close();
   });
 

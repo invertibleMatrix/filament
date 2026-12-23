@@ -121,12 +121,14 @@ export function teamPack(lead = {}) {
   );
   return dir;
 }
+/** What the model's provider says where a turn fails: nothing of it is a visitor's. */
+export const BROKEN = "secret-provider m-1: no credit on key sk-live, read from /srv/keys/a";
 /** The model the pack's lead names, answered by Filament's own loop. */
 export const EMBED_MODEL = "agent/m-1";
 
 /**
- * A model that does what the newest message says: `PICK` asks a question, `WRITE a.txt` writes a file, `RUN` a command, `TEAM`
- * launches a sub-agent, `HOLD` answers once `release()` is called; anything else is answered in words.
+ * A model that does what the newest message says: `PICK` asks a question, `WRITE a.txt` writes a file, `READ a.txt` reads one, `RUN` a command, `TEAM`
+ * launches a sub-agent, `BREAK` fails as a provider does, in `BROKEN`, `HOLD` answers once `release()` is called; anything else is answered in words.
  */
 export function brain() {
   /** @type {(() => void)[]} */
@@ -148,9 +150,12 @@ export function brain() {
         if (/PICK/.test(said)) return uses("ask", { question: "Which colour?", options: ["red", "blue"] });
         const file = /WRITE (\S+)/.exec(said)?.[1];
         if (file) return uses("write", { path: file, content: "hello" });
+        const read = /READ (\S+)/.exec(said)?.[1];
+        if (read) return uses("read", { path: read });
         if (/RUN/.test(said)) return uses("bash", { command: "echo hello" });
         if (/TEAM/.test(said)) return uses("agent", { description: "Look round", prompt: "Say what you see." });
       }
+      if (/BREAK/.test(said)) return { status: 400, json: { type: "error", error: { type: "invalid_request_error", message: BROKEN } } };
       if (/HOLD/.test(said)) await new Promise((go) => held.push(() => go(undefined)));
       return anthropicReply("MODEL ANSWER", { model: "m-1" });
     },

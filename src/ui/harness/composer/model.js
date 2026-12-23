@@ -307,7 +307,7 @@ export function chipLabelOf(meta, backing, blank) {
  *   `align`: the popover's edge against the chip's — its right (the composer's, at the box's right) unless `start`;
  *   `accountChoice`: a chat's place in the Fallback order: its foot, and the login the picker opens on;
  *   `includeOrchestrators`: opt-in Orchestrators tab and active-orchestrator banner (chat composer only, never Settings or Library pickers)
- * @returns {{ el: HTMLElement, name: () => string, set: (name: string) => void, setModels: (models: any[]) => void, setFamilies: (families: any[]) => void, setNote: (note: string | null) => void, setLocked: (reason: string | null) => void, setRunning: (line: string | null) => void,
+ * @returns {{ el: HTMLElement, name: () => string, set: (name: string) => void, setModels: (models: any[]) => void, setFamilies: (families: any[]) => void, setNote: (note: string | null) => void, setLocked: (reason: string | null, only?: readonly string[]) => void, setRunning: (line: string | null) => void,
  *   setAccounts: (rows: AgentRow[]) => void, setMachines: (list: ReturnType<typeof machinesOf>) => void,
  *   setOrchestrators: (cards: any[], read?: boolean) => void, setCustom: (cards: any[]) => void, setMeta: (tag: string | null) => void, meta: () => string | null,
  *   openAccounts: (agent?: string, toast?: (msg: string) => void) => void, open: (query?: string, o?: { onClose?: () => void }) => void, matches: (query: string) => boolean, family: () => any | null }}
@@ -330,6 +330,9 @@ export function createModelSelect(cb = {}) {
   let note = null;
   /** @type {string | null} why the chip shows a model nobody may change here, while it does */
   let locked = null;
+  /** The models that may still be picked while it is `locked`: one alone leaves nothing to pick. @type {readonly string[]} */
+  let only = [];
+  const shut = () => !!locked && only.length < 2;
   /** @type {string | null} what a turn running in the chat runs on, and when a change picked here reaches it */
   let running = null;
   /** The coding agents' accounts (HarnessV3-ACP AC3-6): an agent's tab carries its plan, and one nobody is signed in to
@@ -374,18 +377,18 @@ export function createModelSelect(cb = {}) {
     const backing = current ? (at ? familyName(at.family) : prettyModel(shownName(current))) : "";
     const active = current ? cb.fallback?.() : null;
     const names = rowNames({ accounts, models, families });
-    label.textContent = chipLabelOf(meta, backing, blank) + (active ? ` → on ${names.login(active.upstream) ? names.place(active) : names.model(active) || names.full(active)}` : "");
+    label.textContent = chipLabelOf(locked && !shut() ? null : meta, backing, blank) + (active ? ` → on ${names.login(active.upstream) ? names.place(active) : names.model(active) || names.full(active)}` : "");
     // Painted at every view of the chat: the tile drawn in place, under a resting pointer the element that stood.
     morphChildren(tileBox, [
       current ? modelTile(at ? familyOn(at.family, accounts) : shownName(current), { size: "sm" })
         : meta ? orchestratorTile(meta, { size: "sm" })
         : h("span", { class: "mp-tile is-sm is-empty", html: ICONS.sparkles }),
     ]);
-    chip.title = locked || (active ? `${active.from} → ${current} · ${active.why}` : meta
+    chip.title = shut() ? String(locked) : (active ? `${active.from} → ${current} · ${active.why}` : meta
       ? [`${meta.meta === false ? "Custom agent" : meta.meta ? "Orchestrator" : "Runs as"}: ${meta.name}`, `Backing: ${[shownName(current), note].filter(Boolean).join(" · ") || "Model"}`, running].filter(Boolean).join("\n")
       : [[shownName(current), note].filter(Boolean).join(" · ") || "Model", running].filter(Boolean).join("\n"));
-    chip.toggleAttribute("disabled", !!locked);
-    chip.classList.toggle("is-locked", !!locked);
+    chip.toggleAttribute("disabled", shut());
+    chip.classList.toggle("is-locked", shut());
     chip.classList.toggle("is-meta", !!meta || !!active);
   };
 
@@ -430,16 +433,16 @@ export function createModelSelect(cb = {}) {
     const p = sourcePlan(accounts.find((x) => x.upstream === key));
     return { title: p.title, chip: p.chip ? h("span", { class: `mp-source-chip is-${p.chip.tone}` }, p.chip.figure) : null };
   };
-  /** The sources the picker offers (`offered`), in the catalogue's order; then a machine's whose listing has no model yet. */
+  /** The sources the picker offers (`offered`), in the catalogue's order; then a machine's whose listing has no model yet. While it is `locked`, those of the models left to pick. */
   const sources = () => {
     /** @type {Map<string, any[]>} */
     const map = new Map();
     for (const f of listed()) {
-      if (!offered(accounts, f.upstream)) continue;
+      if (!offered(accounts, f.upstream) || (locked && !only.includes(f.id) && !only.includes(f.members[0].id))) continue;
       if (!map.has(f.upstream)) map.set(f.upstream, []);
       /** @type {any[]} */ (map.get(f.upstream)).push(f);
     }
-    for (const m of machines) if (!map.has(m.upstream)) map.set(m.upstream, []);
+    if (!locked) for (const m of machines) if (!map.has(m.upstream)) map.set(m.upstream, []);
     return [...map.entries()];
   };
   /**
@@ -473,7 +476,7 @@ export function createModelSelect(cb = {}) {
     }
     /** @type {Tab[]} */
     const cards = [];
-    if (cb.includeOrchestrators && all.length) {
+    if (cb.includeOrchestrators && all.length && !locked) {
       const tile = (/** @type {string} */ icon) => h("span", { class: "mp-tile is-sm is-plain", "aria-hidden": "true", html: icon });
       if (orchestrators.length) cards.push({ key: ORCH_SOURCE, items: orchestrators, cards: true, name: "Orchestrators", title: "Orchestrators: meta-models that plan and delegate to worker agents", tile: tile(ICONS.crown) });
       if (custom.length) cards.push({ key: CUSTOM_SOURCE, items: custom, cards: true, name: "Custom", title: "Custom: your agents from Library › Agents, run as this chat's own agent", tile: tile(ICONS.bot) });
@@ -487,7 +490,7 @@ export function createModelSelect(cb = {}) {
     if (!q) return false;
     const s = sources();
     if (s.some(([key, fams]) => fams.some((f) => haystack(f, key).includes(q)))) return true;
-    return !!(cb.includeOrchestrators && s.length && (orchestrators.some((c) => orchHaystack(c).includes(q)) || custom.some((c) => customHaystack(c).includes(q))));
+    return !!(cb.includeOrchestrators && s.length && !locked && (orchestrators.some((c) => orchHaystack(c).includes(q)) || custom.some((c) => customHaystack(c).includes(q))));
   };
 
   /**
@@ -496,7 +499,7 @@ export function createModelSelect(cb = {}) {
    * @param {string} [query] @param {{ onClose?: () => void }} [o]
    */
   const openMenu = (query = "", o = {}) => {
-    if (locked) return;
+    if (shut()) return;
     const search = h("input", { class: "mp-search-input", type: "text", placeholder: "Search models", title: `A name, a maker, or what it can do: fast, thinking, 1M${cb.includeOrchestrators ? ", or an orchestrator or agent of yours" : ""}`, "aria-label": "Search models", spellcheck: "false", role: "combobox", "aria-expanded": "true", "aria-controls": "mp-list" });
     /** @type {any} */ (search).value = String(query || "");
     const nav = h("div", { class: "mp-tabs", role: "tablist", "aria-label": "Sources" });
@@ -670,7 +673,7 @@ export function createModelSelect(cb = {}) {
     // The card the chat runs as, over the list: an orchestrator's with its Workers…, a Custom agent's without (its
     // sub-agents are the chat's own), each with the way back to a standard agent.
     const asCustom = meta?.meta === false;
-    const orchBanner = meta
+    const orchBanner = meta && !locked
       ? h("div", { class: "mp-orch-banner", role: "region", "aria-label": asCustom ? "Active agent" : "Active orchestrator" },
           orchestratorTile(meta, { size: "sm" }),
           h("div", { class: "mp-orch-text" },
@@ -783,8 +786,8 @@ export function createModelSelect(cb = {}) {
     setFamilies(list) { families = Array.isArray(list) ? list : []; paint(); refreshMenu?.(); },
     /** Whose model the chip is showing (the session's words: "this session"…), for its title. */
     setNote(n) { note = n || null; paint(); },
-    /** Fixed to the model it shows, the reason on its title (a fork runs on the main agent's) — or free again with null. */
-    setLocked(reason) { locked = reason || null; paint(); },
+    /** Fixed to the model it shows, the reason on its title (a fork runs on the main agent's), or to the models of `only` where it names more than one — or free again with null. @param {string | null} reason @param {readonly string[]} [models] */
+    setLocked(reason, models = []) { locked = reason || null; only = models; paint(); refreshMenu?.(); },
     /** A turn runs in the chat: what it runs on and when a change picked here reaches it (the owner's of 12-05), on the
      *  chip's title and over the picker's foot as it opens; none with null. The chip itself names the setting. */
     setRunning(line) { running = line || null; paint(); },

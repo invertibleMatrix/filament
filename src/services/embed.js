@@ -15,8 +15,10 @@ export const TICKET_MS = 60_000;
 export const SKEW_MS = 30_000;
 /** How long a visit lasts: past it, the website signs another ticket. */
 export const VISIT_MS = 12 * 3_600_000;
-/** The most visits kept at once; the oldest goes for a new one. */
+/** The most visits kept at once; the one nearest its end goes for a new one. */
 export const VISITS_MOST = 2000;
+/** The most chats one visitor begins in an hour. */
+const CHATS_AN_HOUR = 60;
 /** The longest ticket read, and the most chats one names. */
 const TICKET_CHARS = 32_768;
 const CHATS_MOST = 500;
@@ -38,8 +40,9 @@ export const UNREAD_VISITOR = "(unread)";
 /**
  * A visitor's stay, as its ticket began it. `chats`: the chats the ticket names, null for every chat of this visitor's;
  * `started`: those begun in this visit; `folder`: where a chat the visitor starts works, null where they start none;
- * `approve`: the visitor may answer a permission's card; `opens`: what the page of a visit to the whole of Filament opens on.
- * @typedef {{ id: string, visitor: string, name: string, site: string, view: VisitView, opens: VisitView, chats: string[] | null, started: string[], folder: string | null, approve: boolean, at: number, until: number }} Visit
+ * `approve`: the visitor may answer a permission's card; `opens`: what the page of a visit to the whole of Filament opens
+ * on; `signer`: which of the website's keys signed its ticket (`keyMark`).
+ * @typedef {{ id: string, visitor: string, name: string, site: string, view: VisitView, opens: VisitView, chats: string[] | null, started: string[], folder: string | null, approve: boolean, signer: string, at: number, until: number }} Visit
  */
 /** @typedef {Visit & { hash: string }} KeptVisit */
 
@@ -63,14 +66,18 @@ export function publicKeyOf(text) {
   if (key.asymmetricKeyType !== "ed25519") throw new Error(`it is a key of another kind (${key.asymmetricKeyType}): tickets are signed with Ed25519`);
   return key;
 }
+/** A public key in one short word. @param {import("node:crypto").KeyObject} key */
+const keyMark = (key) => createHash("sha256").update(key.export({ type: "spki", format: "der" })).digest("base64url").slice(0, 16);
 
 /**
- * A website's origin as a browser says it, "" for none: https, or http on this computer for trying it out.
+ * A website's origin as a browser says it, "" for none: https, or http on this computer for trying it out. One address
+ * each, never a pattern: a ticket names its site whole.
  * @param {unknown} s
  */
 export function siteOf(s) {
   try {
     const u = new URL(String(s ?? "").trim());
+    if (u.hostname.includes("*")) return "";
     const here = u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname.endsWith(".localhost");
     return u.protocol === "https:" || (u.protocol === "http:" && here) ? u.origin : "";
   } catch {
@@ -111,7 +118,7 @@ export function embedSettings(server, env = process.env) {
   for (const s of Array.isArray(raw.sites) ? raw.sites : []) {
     const site = siteOf(s);
     if (site) sites.push(site);
-    else problem ||= `server.embed.sites: ${JSON.stringify(s)} is no website's address: https://…, or http://localhost to try it here`;
+    else problem ||= `server.embed.sites: ${JSON.stringify(s)} is no website's address: https://… whole, with no *, or http://localhost to try it here`;
   }
   const feed = raw.feed?.url ? { url: String(raw.feed.url).trim(), token: String(raw.feed.token || ""), all: raw.feed.chats === "all" } : null;
   if (feed && !siteOf(feed.url)) problem ||= `server.embed.feed.url: ${JSON.stringify(feed.url)} is no address the feed can go to: https://…, or http://localhost to try it here`;
@@ -148,8 +155,8 @@ const jsonOf = (part) => {
 
 /**
  * A ticket's claims, its signature, name and times checked: a JWT signed with Ed25519 (`alg` "EdDSA") by one of the
- * website's keys, made out to this Filament (`aud`), good for TICKET_MS at most, with an id of its own (`jti`), and for
- * `use`. Whether it was used before is the visits' to say (`createVisits` `spend`).
+ * website's keys (`signer`, which), made out to this Filament (`aud`), good for TICKET_MS at most, with an id of its own
+ * (`jti`), and for `use`. Whether it was used before is the visits' to say (`createVisits` `spend`).
  * @param {string} token @param {"visit" | "call"} use @param {EmbedSettings} settings @param {number} [now]
  * @returns {any}
  */
@@ -161,7 +168,8 @@ export function readTicket(token, use, settings, now = Date.now()) {
   if (head?.alg !== "EdDSA" || head.crit !== undefined) throw new TicketRefused('a ticket is a JWT with alg "EdDSA" and no crit');
   const sig = Buffer.from(parts[2], "base64url");
   const signed = Buffer.from(`${parts[0]}.${parts[1]}`);
-  if (sig.length !== 64 || !settings.keys.some((k) => verify(null, signed, k, sig))) throw new TicketRefused("the ticket is not signed by this Filament's website");
+  const key = sig.length === 64 ? settings.keys.find((k) => verify(null, signed, k, sig)) : null;
+  if (!key) throw new TicketRefused("the ticket is not signed by this Filament's website");
   const c = jsonOf(parts[1]);
   if (!c) throw new TicketRefused("the ticket's claims do not read as JSON");
   if (c.aud !== settings.name) throw new TicketRefused("the ticket is made out to another Filament");
@@ -171,7 +179,7 @@ export function readTicket(token, use, settings, now = Date.now()) {
   if (now > exp + SKEW_MS) throw new TicketRefused("the ticket ran out: the website makes another");
   if (now < iat - SKEW_MS) throw new TicketRefused("the ticket is made in the future: the website's clock or this machine's is wrong");
   if (typeof c.jti !== "string" || !TICKET_ID.test(c.jti)) throw new TicketRefused("a ticket has an id of its own (jti): 8 to 128 letters, digits, . _ : and -");
-  return c;
+  return { ...c, signer: keyMark(key) };
 }
 
 /** A line of the website's own words, or null. @param {unknown} v @param {number} most */
@@ -200,8 +208,15 @@ export function visitClaims(c, settings) {
   if (c.chats != null && !(Array.isArray(c.chats) && c.chats.length <= CHATS_MOST && c.chats.every((/** @type {unknown} */ x) => typeof x === "string" && CHAT_ID.test(x))))
     throw new TicketRefused(`the ticket's chats is a list of chats' ids, ${CHATS_MOST} at most`, 400);
   if (c.folder != null && !line(c.folder, 4096)) throw new TicketRefused("the ticket's folder is a full path", 400);
-  return { visitor, name: line(c.name, 80) || "", site, view, opens, chats: c.chats ? [...new Set(/** @type {string[]} */ (c.chats))] : null, folder: line(c.folder, 4096), approve: c.approve === true };
+  return { visitor, name: line(c.name, 80) || "", site, view, opens, chats: c.chats ? [...new Set(/** @type {string[]} */ (c.chats))] : null, folder: line(c.folder, 4096), approve: c.approve === true, signer: String(c.signer || "") };
 }
+
+/**
+ * Whether the settings as they are now still let a visit go on: its website, its view and the key its ticket was signed
+ * with. One they no longer do ends (`createVisits`), what it holds open with it.
+ * @param {Visit} v @param {EmbedSettings} settings
+ */
+export const visitStands = (v, settings) => settings.enabled && settings.sites.includes(v.site) && (v.view !== "full" || settings.full) && settings.keys.some((k) => keyMark(k) === v.signer);
 
 /** The signature of a call's body, as its ticket says it. @param {string | Buffer} raw */
 export const bodyMark = (raw) => createHash("sha256").update(raw).digest("base64url");
@@ -218,10 +233,10 @@ const shown = ({ hash: _hash, ...v }) => v;
 
 /**
  * The visits open now and the tickets spent, kept in `<dataDir>/embed.json` by hashes alone: a restart signs no visitor
- * out, and takes no ticket a second time.
- * @param {{ dataDir?: string | null, now?: () => number, log?: (level: string, msg: string) => void }} [o]
+ * out, and takes no ticket a second time. `stands`: whether a visit may go on (`visitStands`), asked at each use of it.
+ * @param {{ dataDir?: string | null, now?: () => number, stands?: (v: Visit) => boolean, log?: (level: string, msg: string) => void }} [o]
  */
-export function createVisits({ dataDir = null, now = () => Date.now(), log = () => {} } = {}) {
+export function createVisits({ dataDir = null, now = () => Date.now(), stands = () => true, log = () => {} } = {}) {
   const file = dataDir ? join(dataDir, "embed.json") : null;
   /** @type {KeptVisit[]} */
   let visits = [];
@@ -235,6 +250,9 @@ export function createVisits({ dataDir = null, now = () => Date.now(), log = () 
     } catch (/** @type {any} */ e) {
       if (e?.code !== "ENOENT") log("warn", `embed: ${file} could not be read (${e?.message || e}): the website's visitors sign in again`);
     }
+  /** When each visitor began their newest chats, within the hour, by their mark. @type {Map<string, number[]>} */
+  const began = new Map();
+  const lately = (/** @type {number[] | undefined} */ times) => (times || []).filter((at) => now() - at < 3_600_000);
   /** Whether the file is behind what is held here. */
   let behind = false;
   const save = () => {
@@ -272,15 +290,16 @@ export function createVisits({ dataDir = null, now = () => Date.now(), log = () 
   const sweep = () => {
     const t = now();
     for (const [id, until] of spent) if (t > until) spent.delete(id);
-    return end((v) => t >= v.until);
+    for (const [who, times] of began) if (!lately(times).length) began.delete(who);
+    return end((v) => t >= v.until || !stands(v));
   };
-  /** The visit a cookie's secret opens, none past its time. @param {unknown} secret @returns {KeptVisit | null} */
+  /** The visit a cookie's secret opens, none past its time nor one the settings end. @param {unknown} secret @returns {KeptVisit | null} */
   const opened = (secret) => {
     const s = String(secret ?? "");
     if (!s.startsWith(TOKEN_PREFIX)) return null;
     const h = hashOf(s);
     const v = visits.find((x) => same(x.hash, h));
-    return v && now() < v.until ? v : null;
+    return v && now() < v.until && stands(v) ? v : null;
   };
 
   return {
@@ -313,7 +332,7 @@ export function createVisits({ dataDir = null, now = () => Date.now(), log = () 
       if (theirs) {
         if (!claims.chats) theirs.chats = null;
         else theirs.chats?.push(...claims.chats.filter((c) => !theirs.chats?.includes(c)));
-        Object.assign(theirs, { name: claims.name, opens: claims.opens, folder: claims.folder, approve: claims.approve, until: now() + VISIT_MS });
+        Object.assign(theirs, { name: claims.name, opens: claims.opens, folder: claims.folder, approve: claims.approve, signer: claims.signer, until: now() + VISIT_MS });
         saveSoon();
         return { visit: shown(theirs), secret: String(had), goesOn: true, alone };
       }
@@ -321,8 +340,8 @@ export function createVisits({ dataDir = null, now = () => Date.now(), log = () 
       /** @type {KeptVisit} */
       const v = { ...claims, id: randomUUID(), started: [], at: now(), until: now() + VISIT_MS, hash: hashOf(secret) };
       if (before) end((x) => x.id === before.id);
-      const oldest = visits.length >= VISITS_MOST ? visits[0].id : null;
-      if (oldest) end((x) => x.id === oldest);
+      const first = visits.length >= VISITS_MOST ? visits.reduce((a, b) => (b.until < a.until ? b : a)) : null;
+      if (first) end((x) => x === first);
       visits.push(v);
       saveSoon();
       return { visit: shown(v), secret, goesOn: false, alone };
@@ -331,6 +350,14 @@ export function createVisits({ dataDir = null, now = () => Date.now(), log = () 
     of(secret) {
       const v = opened(secret);
       return v ? shown(v) : null;
+    },
+    /** Whether a visitor may begin one more chat now: counted where they may. @param {Visit} visit */
+    mayStart(visit) {
+      const who = visitorMark(visit);
+      const times = lately(began.get(who));
+      if (times.length >= CHATS_AN_HOUR) return false;
+      began.set(who, [...times, now()]);
+      return true;
     },
     /** A chat begun in a visit is that visit's too, whatever its ticket named. @param {string} id @param {string} chat */
     started(id, chat) {
@@ -349,7 +376,7 @@ export function createVisits({ dataDir = null, now = () => Date.now(), log = () 
       if (n) saveSoon();
       return n;
     },
-    /** Ends every visit past its time, what each holds open with it. */
+    /** Ends every visit past its time, and every one the settings no longer let go on, what each holds open with it. */
     sweep() {
       if (sweep() || behind) saveSoon();
     },
