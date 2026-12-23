@@ -421,7 +421,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // The copies of a project another machine sends here for its agents, taken into its mirror in that machine's store.
   const transfers = createTransfers({ copies: remoteCopies, take: importBundle, haves: mirrorHaves, has: mirrorHas, checkout: checkoutCopy, capture: captureCopy, keep: keepCapture, kept: bundleKept, drop: dropKept, log });
   // Projects copied to another paired machine and from it, each copy in a process of its own (services/move).
-  const moves = createMoves({ dataDir, devices, git: gitElsewhere, log });
+  const moves = createMoves({ dataDir, devices, git: gitElsewhere, busy: () => sessions.running().length > 0, log });
   if (process.env.FILAMENT_COPIES_DIR && remoteCopies.root !== resolve(process.env.FILAMENT_COPIES_DIR.trim()))
     log("warn", `[copies] FILAMENT_COPIES_DIR names a drive's root or a home folder, which a Clear would empty: copies are kept in ${remoteCopies.root}`);
   // The machines it is paired with as a device, where its agents send work (services/machines, the remote-agents plan).

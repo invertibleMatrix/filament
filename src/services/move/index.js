@@ -15,10 +15,11 @@ const COPY_CALLS = Object.freeze({
 /**
  * @typedef {(ticket: import("./tickets.js").Ticket, head: any, body: Uint8Array) => Promise<any>} Step  its answer's head
  * @param {{ dataDir: string, devices: Pick<import("../devices.js").DeviceStore, "get" | "onRevoke">, git?: (() => Promise<import("./scan.js").Git | null>) | null,
- *   steps?: Record<string, Step>, idleMs?: number, log?: (level: string, line: string) => void }} o
+ *   steps?: Record<string, Step>, busy?: () => boolean, idleMs?: number, log?: (level: string, line: string) => void }} o
+ *   `busy`: whether a chat works on this machine now
  */
-export function createMoves({ dataDir, devices, git = null, steps = {}, idleMs, log = () => {} }) {
-  const copiers = createCopiers({ dataDir, git, log, ...(idleMs ? { idleMs } : {}) });
+export function createMoves({ dataDir, devices, git = null, steps = {}, busy = () => false, idleMs, log = () => {} }) {
+  const copiers = createCopiers({ dataDir, git, busy, log, ...(idleMs ? { idleMs } : {}) });
   const tickets = createTickets({ dataDir, devices, log });
   return {
     wire: MOVE_WIRE,
@@ -33,7 +34,11 @@ export function createMoves({ dataDir, devices, git = null, steps = {}, idleMs, 
     async answer(ticket, head, body) {
       try {
         const op = String(head.op);
-        if (COPY_CALLS[ticket.role].has(op)) return await copiers.call(ticket.transfer, head, body);
+        if (COPY_CALLS[ticket.role].has(op)) {
+          const out = await copiers.call(ticket.transfer, head, body);
+          // Told in passing: the machine that drives the copy stands back for a chat at work here too.
+          return busy() ? { ...out, head: { ...out.head, busy: true } } : out;
+        }
         if (Object.hasOwn(steps, op)) return { head: await steps[op](ticket, head, body) };
         throw copyFailure("this Filament knows no such step of a copy: update it there", "BAD");
       } catch (/** @type {any} */ e) {

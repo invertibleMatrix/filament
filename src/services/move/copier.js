@@ -7,7 +7,7 @@ import net from "node:net";
 import { copyFailure, failureHead, frameOf, frameReader } from "../../core/move-wire.js";
 import { farEnd } from "./far-side.js";
 import { createLanding } from "./landing.js";
-import { copy } from "./pump.js";
+import { STREAMS, copy } from "./pump.js";
 import { endOf, landingCalls, sourceCalls } from "./sides.js";
 import { createSource } from "./source.js";
 
@@ -21,6 +21,8 @@ pipe.on("close", () => process.exit(0));
 let side = null;
 /** The copy it drives, where this machine asked for it. @type {AbortController | null} */
 let driving = null;
+/** How many units may be under way in it, as Filament last said. */
+let pace = STREAMS;
 
 /** @param {any} head @param {Uint8Array | null} [body] */
 const say = (head, body = null) => void pipe.write(frameOf(head, body));
@@ -48,17 +50,22 @@ const does = {
     return side.end(head, body);
   },
   /** The copy made, from this side or to it: what it came to. */
-  async run({ id, far, passes }) {
+  async run({ id, far, passes, streams = STREAMS }) {
     if (!side) throw copyFailure("this copy is not open", "CLOSED");
     if (driving) throw copyFailure("this copy is under way", "BUSY");
     const stop = (driving = new AbortController());
+    pace = streams;
     try {
       const there = farEnd({ ...far, signal: stop.signal, onLink: (up, why) => say({ id, link: { up, why } }) });
       const [source, landing] = side.role === "source" ? [side.end, there] : [there, side.end];
-      return { head: await copy({ source, landing, signal: stop.signal, onProgress: (p) => say({ id, progress: p }), ...(passes ? { passes } : {}) }) };
+      return { head: await copy({ source, landing, signal: stop.signal, onProgress: (p) => say({ id, progress: p }), pace: () => pace, ...(passes ? { passes } : {}) }) };
     } finally {
       driving = null;
     }
+  },
+  async pace({ streams }) {
+    pace = streams;
+    return { head: {} };
   },
   async halt() {
     driving?.abort(copyFailure("the copy was stopped", "STOPPED"));

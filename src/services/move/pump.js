@@ -4,11 +4,17 @@
 // and fetching are one piece of work. It goes in passes: the folders read, their list sent, what the other side lacks
 // sent, both sides' digests compared; a file that changed as it was read is the next pass's. Every call may be made
 // twice, so a cut anywhere costs the units under way and nothing else.
+import { setTimeout as sleep } from "node:timers/promises";
 import { PACK_FILES, PACK_NAMES, UNIT_BYTES, copyFailure } from "../../core/move-wire.js";
 import { HELD_MOST } from "./landing.js";
 
 /** How many units are under way at once: enough to fill a link whose answers take a tenth of a second. */
-const STREAMS = 8;
+export const STREAMS = 8;
+/** How many while a chat works on either machine: its disk and its link are the chat's first. */
+export const BESIDE_STREAMS = 3;
+/** How long the other machine is taken to be at work after it said so, and how often a stream held back looks again. */
+const BUSY_MS = 3000;
+const LOOK_AGAIN_MS = 250;
 /** How many large files are said whole in one call. */
 const WHOLE_AT_ONCE = 32;
 /** How many times one unit is sent whose bytes came wrong, and how many passes one file may fail in. */
@@ -31,12 +37,20 @@ const MOVING_NAMED = 50;
 
 /**
  * Copy until both sides hold the same, or the files keep changing.
- * @param {{ source: End, landing: End, signal: AbortSignal, onProgress?: (p: Progress) => void, streams?: number, passes?: number }} o
+ * @param {{ source: End, landing: End, signal: AbortSignal, onProgress?: (p: Progress) => void, pace?: () => number, passes?: number }} o
+ *   `pace`: how many units may be under way now, asked as each is taken: none is a pause
  * @returns {Promise<Copied>}
  */
-export async function copy({ source, landing, signal, onProgress = () => {}, streams = STREAMS, passes = PASSES }) {
-  const from = async (/** @type {any} */ head) => (signal.throwIfAborted(), source(head));
-  const to = async (/** @type {any} */ head, /** @type {Uint8Array | null} */ body = null) => (signal.throwIfAborted(), (await landing(head, body)).head);
+export async function copy({ source, landing, signal, onProgress = () => {}, pace = () => STREAMS, passes = PASSES }) {
+  /** When the other machine last said a chat works there. */
+  let busy = -BUSY_MS;
+  const heard = (/** @type {{ head: any, body: Uint8Array | null }} */ { head: { busy: now, ...head }, body }) => {
+    if (now) busy = performance.now();
+    return { head, body };
+  };
+  const from = async (/** @type {any} */ head) => (signal.throwIfAborted(), heard(await source(head)));
+  const to = async (/** @type {any} */ head, /** @type {Uint8Array | null} */ body = null) => (signal.throwIfAborted(), heard(await landing(head, body)).head);
+  const allowed = () => Math.min(pace(), performance.now() - busy < BUSY_MS ? BESIDE_STREAMS : STREAMS);
   /** @type {Progress} */
   const at = { phase: "look", pass: 0, files: 0, bytes: 0, doneFiles: 0, doneBytes: 0, sentBytes: 0 };
   let said = 0;
@@ -80,7 +94,7 @@ export async function copy({ source, landing, signal, onProgress = () => {}, str
     // The project's own folder first: a worktree of it borrows there what is equal, and that is sent once.
     for (const [i, root] of st.roots.entries()) {
       while ((await to({ op: "borrow", pass, root })).more) say();
-      await sendLacking({ from, to, pass, root, first: i === 0, streams, signal, say, at, moving, failed });
+      await sendLacking({ from, to, pass, root, first: i === 0, allowed, signal, say, at, moving, failed });
     }
     sum.files += at.doneFiles;
     sum.bytes += at.doneBytes;
@@ -119,10 +133,10 @@ export async function copy({ source, landing, signal, onProgress = () => {}, str
 
 /**
  * What the other side lacks of a root, sent: small files in packs, large ones in blocks, several units at once.
- * @param {{ from: (head: any) => Promise<{ head: any, body: Uint8Array | null }>, to: (head: any, body?: Uint8Array | null) => Promise<any>, pass: number, root: string, first: boolean, streams: number,
+ * @param {{ from: (head: any) => Promise<{ head: any, body: Uint8Array | null }>, to: (head: any, body?: Uint8Array | null) => Promise<any>, pass: number, root: string, first: boolean, allowed: () => number,
  *   signal: AbortSignal, say: (p?: Partial<Progress>, now?: boolean) => void, at: Progress, moving: Set<string>, failed: { path: string, code: string }[] }} o
  */
-async function sendLacking({ from, to, pass, root, first: opens, streams, signal, say, at, moving, failed }) {
+async function sendLacking({ from, to, pass, root, first: opens, allowed, signal, say, at, moving, failed }) {
   /** @typedef {{ path: string, size: number, left: number, wrong: boolean }} Large */
   /** @typedef {{ paths: string[], hashes: Record<string, string> } | { large: Large, i: number, has: string | null }} Unit */
   /** Large files whose every block went, to be said whole. @type {Large[]} */
@@ -215,10 +229,17 @@ async function sendLacking({ from, to, pass, root, first: opens, streams, signal
   // One failure ends them all, once each has let go of the unit it is on.
   /** @type {any} */
   let ended = null;
+  let over = false;
   await Promise.all(
-    Array.from({ length: streams }, async () => {
+    Array.from({ length: STREAMS }, async (_, i) => {
       try {
-        for (let u; !ended && !(u = await list.next()).done; ) await send(u.value);
+        for (;;) {
+          while (!ended && !over && i >= allowed()) await sleep(LOOK_AGAIN_MS, undefined, { signal }).catch(() => signal.throwIfAborted());
+          const u = ended || over ? null : await list.next();
+          if (!u || u.done) break;
+          await send(u.value);
+        }
+        over = true;
       } catch (e) {
         ended ??= e;
       }

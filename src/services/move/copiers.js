@@ -11,6 +11,7 @@ import { copyFailure, frameOf, frameReader, isTransfer } from "../../core/move-w
 import { RUNTIME } from "../../core/runtime.js";
 import { removeTree } from "../../files/remove-tree.js";
 import { replaceFileSync } from "../../files/replace-file.js";
+import { BESIDE_STREAMS, STREAMS } from "./pump.js";
 
 const CHILD = fileURLToPath(new URL("./copier.js", import.meta.url));
 /** Where a transfer's own files are kept, in the data folder. */
@@ -20,6 +21,8 @@ const OPENED = "copy.json";
 const JOURNAL = "copy.sqlite";
 /** How long a process is kept with nothing asked of it. */
 const IDLE_MS = 2 * 60_000;
+/** How often a copy is told of the pace it may keep. */
+const PACE_MS = 1000;
 /** The most of a process's last words that are kept, to say why it ended. */
 const WORDS_MOST = 2000;
 
@@ -39,14 +42,15 @@ const envOf = () => {
  * landing's: its roots in the order they are sent, each as it arrives and where it will stand.
  * @typedef {{ role: "source", what: { roots: import("./scan.js").Root[], take?: string[], leave?: import("./scan.js").Left[], works?: string[] } }
  *   | { role: "landing", what: { roots: Record<string, import("./landing.js").LandingRoot> } }} Opened
- * @typedef {{ onProgress?: (p: import("./pump.js").Progress) => void, onLink?: (up: boolean, why: string) => void, signal?: AbortSignal, passes?: number }} RunO
+ * @typedef {{ onProgress?: (p: import("./pump.js").Progress) => void, onLink?: (up: boolean, why: string) => void, signal?: AbortSignal, passes?: number, paused?: () => boolean }} RunO
  */
 
 /**
- * @param {{ dataDir: string, git?: (() => Promise<import("./scan.js").Git | null>) | null, idleMs?: number, log?: (level: string, line: string) => void, runtime?: import("../../core/runtime.js").Runtime }} o
- *   `git`: the git that says what a project tracks, asked at each start and never kept: its environment may hold a key
+ * @param {{ dataDir: string, git?: (() => Promise<import("./scan.js").Git | null>) | null, busy?: () => boolean, idleMs?: number, log?: (level: string, line: string) => void, runtime?: import("../../core/runtime.js").Runtime }} o
+ *   `git`: the git that says what a project tracks, asked at each start and never kept: its environment may hold a key;
+ *   `busy`: whether a chat works here now, which a copy then stands back for
  */
-export function createCopiers({ dataDir, git = null, idleMs = IDLE_MS, log = () => {}, runtime = RUNTIME }) {
+export function createCopiers({ dataDir, git = null, busy = () => false, idleMs = IDLE_MS, log = () => {}, runtime = RUNTIME }) {
   const root = join(dataDir, MOVES_DIR);
   /** @typedef {{ child: import("node:child_process").ChildProcess, pipe: import("node:net").Socket, ready: Promise<void>, asks: Map<number, { done: (v: any) => void, fail: (e: any) => void, tell?: (m: any) => void }>, idle: NodeJS.Timeout | null, gone: Promise<void> }} Lane */
   /** @type {Map<string, Lane>} */
@@ -180,18 +184,27 @@ export function createCopiers({ dataDir, git = null, idleMs = IDLE_MS, log = () 
     call: async (transfer, head, body = null) => send(await laneOf(transfer), { op: "call", head }, body),
     /**
      * The copy made with the side on the other machine: until both hold the same, or files keep changing. A stop
-     * leaves what came, for the next run to go on from.
+     * leaves what came, for the next run to go on from. `paused`: asked every second: nothing is sent while it says so.
      * @param {string} transfer @param {{ ways: import("./far-side.js").Way[], ticket: string }} far @param {RunO} [o]
      * @returns {Promise<import("./pump.js").Copied>}
      */
-    async run(transfer, far, { onProgress = () => {}, onLink = () => {}, signal, passes } = {}) {
+    async run(transfer, far, { onProgress = () => {}, onLink = () => {}, signal, passes, paused = () => false } = {}) {
       const lane = await laneOf(transfer);
       const halt = () => void send(lane, { op: "halt" }).catch(() => {});
       signal?.throwIfAborted();
       signal?.addEventListener("abort", halt, { once: true });
+      const now = () => (paused() ? 0 : busy() ? BESIDE_STREAMS : STREAMS);
+      let streams = now();
+      const pacing = setInterval(() => {
+        if (now() === streams) return;
+        streams = now();
+        void send(lane, { op: "pace", streams }).catch(() => {});
+      }, PACE_MS);
+      pacing.unref?.();
       try {
-        return (await send(lane, { op: "run", far: { ...far, transfer }, ...(passes ? { passes } : {}) }, null, (m) => (m.progress ? onProgress(m.progress) : onLink(m.link.up, m.link.why)))).head;
+        return (await send(lane, { op: "run", far: { ...far, transfer }, streams, ...(passes ? { passes } : {}) }, null, (m) => (m.progress ? onProgress(m.progress) : onLink(m.link.up, m.link.why)))).head;
       } finally {
+        clearInterval(pacing);
         signal?.removeEventListener("abort", halt);
       }
     },

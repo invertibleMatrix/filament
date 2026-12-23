@@ -58,7 +58,7 @@ async function bench(t, o = {}) {
     from,
     to,
     close,
-    /** One copy with both sides opened anew, as after a restart of both. @param {{ wrapLanding?: (end: any) => any, wrapSource?: (end: any) => any, bootedAt?: number, take?: string[], leave?: string[], lend?: string[], passes?: number, signal?: AbortSignal, streams?: number, onProgress?: (p: any) => void }} [now] */
+    /** One copy with both sides opened anew, as after a restart of both. @param {{ wrapLanding?: (end: any) => any, wrapSource?: (end: any) => any, bootedAt?: number, take?: string[], leave?: string[], lend?: string[], passes?: number, signal?: AbortSignal, pace?: () => number, onProgress?: (p: any) => void }} [now] */
     async copy(now = {}) {
       await close();
       const source = createSource({ file: join(dir, "source.sqlite") });
@@ -75,7 +75,7 @@ async function bench(t, o = {}) {
         landing: counted((now.wrapLanding ?? o.wrapLanding ?? ((/** @type {any} */ e) => e))(l)),
         signal: now.signal ?? new AbortController().signal,
         ...(now.passes ? { passes: now.passes } : {}),
-        ...(now.streams ? { streams: now.streams } : {}),
+        ...(now.pace ? { pace: now.pace } : {}),
         ...(now.onProgress ? { onProgress: now.onProgress } : {}),
       });
       return { ...out, asked };
@@ -164,7 +164,7 @@ test("a copy cut at any call goes on from what is there", async (t) => {
     let n = 0;
     try {
       const out = await b.copy({
-        streams: 3,
+        pace: () => 3,
         wrapLanding: (end) => async (/** @type {any} */ head, /** @type {any} */ body) => {
           if (++n > after) throw new Error("the link was cut");
           const a = await end(head, body);
@@ -305,7 +305,7 @@ test("a full drive stops the copy in words, and the next goes on with what is le
     if (head.op === "put" && room-- <= 0) throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
     return end(head, body);
   };
-  await assert.rejects(b.copy({ wrapLanding: full, streams: 1 }), (/** @type {any} */ e) => e.code === "FULL" && /make room on it/.test(e.message));
+  await assert.rejects(b.copy({ wrapLanding: full, pace: () => 1 }), (/** @type {any} */ e) => e.code === "FULL" && /make room on it/.test(e.message));
   const out = await b.copy();
   assert.equal(out.settled, true);
   assert.equal(out.asked.put, 9, "three of the twelve were there");
@@ -353,4 +353,42 @@ test("a read-only file arrives read-only, and a newer one takes its place", asyn
   assert.equal((await b.copy()).settled, true);
   assert.equal(readFileSync(join(b.to, "locked.txt"), "utf8"), "two!");
   chmodSync(join(b.to, "locked.txt"), 0o644);
+});
+
+test("a copy steps back for a chat at work on either machine, and stands still while it is paused", async (t) => {
+  const b = await bench(t);
+  put(b.from, Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`f${i}.bin`, randomBytes(700_000)])));
+  let [now, most, sent] = [0, 0, 0];
+  const slow = (/** @type {any} */ end) => async (/** @type {any} */ head, /** @type {any} */ body) => {
+    if (head.op !== "put") return end(head, body);
+    most = Math.max(most, ++now);
+    await new Promise((r) => setTimeout(r, 20));
+    const out = await end(head, body);
+    now--;
+    sent++;
+    return out;
+  };
+  // Paused from the start: the folders are read and the lists compared, and nothing is sent.
+  let paused = true;
+  const under = b.copy({ wrapLanding: slow, pace: () => (paused ? 0 : 8) });
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(sent, 0);
+  paused = false;
+  assert.equal((await under).settled, true);
+  assert.deepEqual(treeOf(b.to), treeOf(b.from));
+  assert.ok(most <= 8);
+  // The other machine is at work, and says so with its answers.
+  put(b.from, Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`g${i}.bin`, randomBytes(700_000)])));
+  const atWork = (/** @type {any} */ end) => async (/** @type {any} */ head, /** @type {any} */ body) => {
+    const out = await slow(end)(head, body);
+    return { ...out, head: { ...out.head, busy: true } };
+  };
+  most = 0;
+  assert.equal((await b.copy({ wrapLanding: atWork })).settled, true);
+  assert.equal(most, 3);
+  // A pause given up ends at once, and in the copy's own words.
+  put(b.from, { "h.bin": randomBytes(700_000) });
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(Object.assign(new Error("the copy was stopped"), { code: "STOPPED" })), 300);
+  await assert.rejects(b.copy({ pace: () => 0, signal: stop.signal }), (/** @type {any} */ e) => e.code === "STOPPED");
 });
