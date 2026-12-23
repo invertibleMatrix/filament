@@ -72,7 +72,7 @@ async function bench(t, o = {}) {
       const [s, l] = [endOf(calls), endOf(landingCalls(landing).calls)];
       const out = await copy({
         source: counted((now.wrapSource ?? o.wrapSource ?? ((/** @type {any} */ e) => e))(s)),
-        landing: (now.wrapLanding ?? o.wrapLanding ?? ((/** @type {any} */ e) => e))(l),
+        landing: counted((now.wrapLanding ?? o.wrapLanding ?? ((/** @type {any} */ e) => e))(l)),
         signal: now.signal ?? new AbortController().signal,
         ...(now.passes ? { passes: now.passes } : {}),
         ...(now.streams ? { streams: now.streams } : {}),
