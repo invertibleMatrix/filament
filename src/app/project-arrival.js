@@ -1,0 +1,243 @@
+// @ts-check
+// Where a project copied from another machine comes to stand here (services/move): a real folder the person chose,
+// absent or empty, judged before a byte is sent — may a chat work there, is there room, is the name free. What arrives
+// is written beside it under a name of its own and takes its place by one rename, once the whole is right; until then
+// it is no project, and a copy given up leaves nothing. A folder that has files in it is never written in: one of the
+// same project only lends its equal files. What stands is the person's: no sweep takes it, and no limit counts it.
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, statfsSync, writeFileSync, lstatSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { copyFailure, nameTrouble } from "../core/move-wire.js";
+import { credentialFolderOf } from "../core/secret-files.js";
+import { removeEmptyDirSync, removeTree } from "../files/remove-tree.js";
+import { replaceFileSync } from "../files/replace-file.js";
+
+/** What a file takes on a drive besides its bytes, at most: its last cluster's rest, its record. */
+const PER_FILE = 4096;
+/** The room left on the drive besides: a machine with none is no use to the person. */
+const SPARE_BYTES = 1024 ** 3;
+/** How many places are offered. */
+const PLACES = 5;
+/** Windows' limit on a path where a program does not ask for more. */
+const WINDOWS_PATH = 259;
+/** How long a rename waits for a program that holds a file of the folder: a scanner looks at what just came. */
+const HELD_MS = 20_000;
+/** Where a transfer's arrival is kept, in its folder in the data folder. */
+const KEPT = "arrival.json";
+
+/**
+ * One folder that comes: its key on the wire, its name, and what it is. A chat's own package lands in the data folder.
+ * @typedef {{ key: string, name: string, kind: "project" | "worktree" | "chat" }} Coming
+ * @typedef {{ key: string, at: string, final: string, kind: string, placed?: boolean }} Standing
+ * @typedef {{ folder: string, roots: Standing[] }} Arrival
+ */
+
+/**
+ * @param {{ copiers: import("../services/move/copiers.js").Copiers, projects: () => string[], may?: (folder: string) => string, closed: () => string[], home?: string }} o
+ *   `projects`: the folders of this machine's projects; `may`: why a chat may not work in a folder that is there, ""
+ *   where it may; `closed`: Filament's own folders, which hold no project
+ */
+export function createArrivals({ copiers, projects, may = () => "", closed, home = homedir() }) {
+  const same = process.platform === "linux" ? (/** @type {string} */ p) => p : (/** @type {string} */ p) => p.toLowerCase();
+  const within = (/** @type {string} */ p, /** @type {string} */ dir) => same(p) === same(dir) || same(p).startsWith(same(dir.endsWith(sep) ? dir : dir + sep));
+  const isDir = (/** @type {string} */ p) => !!statSync(p, { throwIfNoEntry: false })?.isDirectory();
+
+  /** The nearest folder that is there, at or above one, by its real name, and the names under it. @param {string} folder */
+  const standing = (folder) => {
+    /** @type {string[]} */
+    const rest = [];
+    for (let at = folder; ; at = dirname(at)) {
+      if (lstatSync(at, { throwIfNoEntry: false })) return { at: realpathSync.native(at), rest };
+      if (dirname(at) === at) throw copyFailure(`there is no drive for ${folder} on this machine`, "FOLDER");
+      rest.unshift(basename(at));
+    }
+  };
+  /** Whether a folder holds nothing. @param {string} p */
+  const empty = (p) => isDir(p) && readdirSync(p).length === 0;
+  const free = (/** @type {string} */ p) => {
+    const s = statfsSync(p);
+    return Number(s.bavail) * Number(s.bsize);
+  };
+  /** A name free in a folder: this one, else with a number after it. @param {string} parent @param {string} name */
+  const freeName = (parent, name) => {
+    for (let n = 1; ; n++) {
+      const at = join(parent, n > 1 ? `${name} ${n}` : name);
+      if (!lstatSync(at, { throwIfNoEntry: false }) || empty(at)) return at;
+    }
+  };
+  /** The folders most of this machine's projects stand in, the one with the most first; the home's `Projects` where none is. */
+  const parents = () => {
+    /** @type {Map<string, { path: string, n: number }>} */
+    const seen = new Map();
+    for (const p of projects()) {
+      const parent = dirname(resolve(p));
+      if (parent === resolve(p) || !isDir(parent) || closed().some((c) => within(parent, c)) || credentialFolderOf(parent)) continue;
+      const had = seen.get(same(parent));
+      if (had) had.n++;
+      else seen.set(same(parent), { path: parent, n: 1 });
+    }
+    const out = [...seen.values()].sort((a, b) => b.n - a.n).map((s) => s.path);
+    return (out.length ? out : [join(home, "Projects")]).slice(0, PLACES);
+  };
+
+  /**
+   * Whether a project may come to stand in a folder: where each of its folders would be, what is in the way, and what
+   * the person should know. `folder` "": a free name in the first place offered.
+   * @param {{ folder?: string, roots: Coming[], files?: number, bytes?: number, longest?: number }} o
+   */
+  const check = ({ folder = "", roots, files = 0, bytes = 0, longest = 0 }) => {
+    const main = roots.find((r) => r.kind === "project");
+    if (!main || roots.some((r) => !/^[a-z0-9-]{1,40}$/.test(r.key) || typeof r.name !== "string")) throw copyFailure("a project names its folders", "BAD");
+    /** @type {{ code: string, words: string }[]} */
+    const blockers = [];
+    /** @type {{ code: string, words: string }[]} */
+    const notes = [];
+    const places = parents();
+    const asked = String(folder || "").trim();
+    const clean = main.name.replace(/[<>:"|?*\\/\u0000-\u001f]/g, "-").replace(/[. ]+$/, "") || "project";
+    let final = asked ? resolve(asked) : freeName(places[0], clean);
+    /** @type {Standing[]} */
+    const at = [];
+    let room = 0;
+    const need = bytes + files * PER_FILE;
+    const no = (/** @type {string} */ code, /** @type {string} */ words) => void blockers.push({ code, words });
+    if (asked && !isAbsolute(asked)) no("FOLDER", `${asked} is not a whole path on this machine`);
+    else {
+      try {
+        const s = standing(final);
+        final = join(s.at, ...s.rest);
+        const why = s.rest.map((n) => nameTrouble(n, process.platform)).find(Boolean);
+        const own = closed().find((c) => within(final, c) || within(c, final));
+        if (why) no("NAME", `${final}: ${why}`);
+        else if (own) no("FOLDER", `${final} is in or around a folder Filament keeps its own files in`);
+        else if (credentialFolderOf(final)) no("FOLDER", `${final} is in a folder that holds sign-ins`);
+        else if (final.split(sep).some((n) => n.toLowerCase() === ".git")) no("FOLDER", `${final} is inside a repository's own folder`);
+        else if (!s.rest.length && !empty(final)) no("TAKEN", isDir(final) ? `${final} has files in it already` : `${final} is a file`);
+        else {
+          const refused = may(s.at);
+          if (refused) no("FOLDER", refused);
+        }
+        room = free(s.at);
+        if (room - need < SPARE_BYTES) no("ROOM", `the project needs ${gb(need)} and that drive has ${gb(room)} free`);
+        for (const r of roots) {
+          const stands = r.kind === "chat" ? "" : r === main ? final : join(dirname(final), r.name);
+          if (r.kind === "worktree") {
+            const bad = nameTrouble(r.name, process.platform);
+            if (bad || r.name !== basename(stands)) no("NAME", `${r.name}: ${bad || "no folder's name"}`);
+            else if (lstatSync(stands, { throwIfNoEntry: false }) && !empty(stands)) no("TAKEN", `${stands} has files in it already`);
+          }
+          at.push({ key: r.key, kind: r.kind, at: "", final: stands });
+        }
+        if (process.platform === "win32" && longest && final.length + 1 + longest > WINDOWS_PATH) notes.push({ code: "LONG", words: `its longest path would be ${final.length + 1 + longest} characters there; many Windows programs open none past 260` });
+      } catch (/** @type {any} */ e) {
+        no("FOLDER", e?.code === "FOLDER" ? e.message : `${final} could not be looked at (${e?.code || e?.message || e})`);
+      }
+    }
+    // A folder of the same name among the projects here may hold the same files: it lends what is equal, by its bytes.
+    const lends = projects().filter((p) => [clean, main.name].some((n) => same(basename(resolve(p))) === same(n)) && isDir(p)).slice(0, 2);
+    return { folder: final, free: room, need, places, lends, blockers, notes, roots: at, ...(blockers.some((b) => b.code === "TAKEN") ? { instead: freeName(dirname(final), basename(final)) } : {}) };
+  };
+  const fileOf = (/** @type {string} */ transfer) => join(copiers.folderOf(transfer), KEPT);
+  /** @param {string} transfer @returns {Arrival | null} */
+  const read = (transfer) => {
+    try {
+      return JSON.parse(readFileSync(fileOf(transfer), "utf8"));
+    } catch (/** @type {any} */ e) {
+      if (e?.code === "ENOENT") return null;
+      throw e;
+    }
+  };
+  /** @param {string} transfer @param {Arrival} a */
+  const keep = (transfer, a) => {
+    const file = fileOf(transfer);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(`${file}.tmp`, JSON.stringify(a), { flush: true });
+    replaceFileSync(`${file}.tmp`, file);
+  };
+  /** Everything of an arrival taken away again: what came, and what stood already, but never what was there before. @param {string} transfer */
+  const drop = async (transfer) => {
+    const a = read(transfer);
+    for (const r of a?.roots || []) {
+      if (r.kind === "chat") continue;
+      // Set aside first, so a folder half removed never stands under the project's name.
+      if (r.placed && !lstatSync(r.at, { throwIfNoEntry: false }) && lstatSync(r.final, { throwIfNoEntry: false })) await moved(r.final, r.at);
+      if (lstatSync(r.at, { throwIfNoEntry: false })) await removeTree(r.at, { tries: 10, delayMs: 200 });
+    }
+    await copiers.drop(transfer);
+  };
+
+  return {
+    check,
+    /** Where a transfer's folders stand or will. @param {string} transfer */
+    of: read,
+    /**
+     * The folders made ready to take it, beside where they will stand. Asked again it goes on; for another folder, what
+     * came to the first one goes. @param {string} transfer @param {Parameters<typeof check>[0]} o
+     */
+    async land(transfer, o) {
+      const c = check(o);
+      const had = read(transfer);
+      if (had && had.roots.some((r) => r.placed)) throw copyFailure("this project stands there already", "PLACED");
+      if (had && same(had.folder) === same(c.folder)) {
+        // Room and names were judged as it began; what came since takes some of that room itself.
+        const other = c.blockers.filter((b) => b.code !== "ROOM");
+        if (other.length) throw copyFailure(other[0].words, other[0].code);
+        await copiers.open(transfer, { role: "landing", what: { roots: rootsOf(had, c.lends) } });
+        return { folder: had.folder };
+      }
+      if (c.blockers.length) throw copyFailure(c.blockers[0].words, c.blockers[0].code);
+      if (had) await drop(transfer);
+      const id = transfer.slice(0, 8);
+      const a = { folder: c.folder, roots: c.roots.map((r) => (r.kind === "chat" ? { ...r, at: join(copiers.folderOf(transfer), r.key), final: join(copiers.folderOf(transfer), r.key) } : { ...r, at: join(dirname(r.final), `.${basename(r.final)}.filament-arriving-${id}`) })) };
+      // Kept first: what is made after it is known for this transfer's, whenever this Filament stops.
+      keep(transfer, a);
+      await copiers.open(transfer, { role: "landing", what: { roots: rootsOf(a, c.lends) } });
+      return { folder: a.folder };
+    },
+    /** What came, whole, takes its place: one rename for each folder, the project's own last. @param {string} transfer */
+    async place(transfer) {
+      const a = read(transfer);
+      if (!a) throw copyFailure("nothing came for this transfer", "CLOSED");
+      for (const r of [...a.roots].reverse()) {
+        if (r.kind === "chat" || r.placed) continue;
+        // Renamed and then stopped before it could say so: it stands, and what came is no more beside it.
+        const came = !!lstatSync(r.at, { throwIfNoEntry: false });
+        if (!came && !isDir(r.final)) throw copyFailure(`what came for ${r.final} is gone`, "GONE");
+        if (came) {
+          if (lstatSync(r.final, { throwIfNoEntry: false })) {
+            if (!empty(r.final)) throw copyFailure(`${r.final} has files in it now`, "TAKEN");
+            removeEmptyDirSync(r.final);
+          }
+          await moved(r.at, r.final);
+        }
+        r.placed = true;
+        keep(transfer, a);
+      }
+      return { folder: a.folder, roots: a.roots.map((r) => ({ key: r.key, folder: r.final })) };
+    },
+    drop,
+    /** It stands and is the person's: what Filament kept of the transfer goes, never the folder. @param {string} transfer */
+    settled: (transfer) => copiers.drop(transfer),
+  };
+}
+
+/** @typedef {ReturnType<typeof createArrivals>} Arrivals */
+
+/** @param {Arrival} a @param {string[]} lends @returns {Record<string, import("../services/move/landing.js").LandingRoot>} */
+const rootsOf = (a, lends) => Object.fromEntries(a.roots.map((r) => [r.key, { at: r.at, final: r.final, ...(r.kind === "chat" ? {} : { lend: lends }) }]));
+
+/** A folder renamed, waiting for a program that holds a file in it. @param {string} from @param {string} to */
+async function moved(from, to) {
+  for (const until = Date.now() + HELD_MS; ; await sleep(200)) {
+    try {
+      return renameSync(from, to);
+    } catch (/** @type {any} */ e) {
+      if (!["EPERM", "EBUSY", "EACCES"].includes(e?.code)) throw e;
+      if (Date.now() > until) throw copyFailure(`a program holds a file in ${from}: close it, and try again`, "HELD");
+    }
+  }
+}
+
+/** @param {number} n */
+const gb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);

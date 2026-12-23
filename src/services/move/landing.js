@@ -35,7 +35,6 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
     CREATE TABLE IF NOT EXISTS entries(path TEXT PRIMARY KEY, kind INTEGER, size INTEGER, mtime REAL, mode INTEGER, target TEXT, sha BLOB, have INTEGER, want INTEGER) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS blocks(path TEXT, i INTEGER, sha BLOB, PRIMARY KEY(path, i)) WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS lent(path TEXT PRIMARY KEY, sha BLOB) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS gone(path TEXT PRIMARY KEY, kind INTEGER) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS facts(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS lacking ON entries(path) WHERE have=0;`);
@@ -98,9 +97,11 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
     }
   };
   const at1 = (/** @type {string} */ path) => ({ key: path.slice(0, path.indexOf("/")), rel: path.slice(path.indexOf("/") + 1) });
-  const noFile = db.prepare("UPDATE entries SET have=0 WHERE path=?");
+  // A file's hash is kept for as long as its bytes here are those it says, wanted as they are or not (`lacks` offers it).
+  const noFile = db.prepare("UPDATE entries SET have=0, sha=NULL WHERE path=?");
+  const unsaid = db.prepare("UPDATE entries SET sha=NULL WHERE path=?");
   const have = db.prepare("UPDATE entries SET have=1, sha=? WHERE path=? AND kind=0 AND size=? AND mtime=?");
-  const rowOf = db.prepare("SELECT kind, size, mtime, mode, have FROM entries WHERE path=?");
+  const rowOf = db.prepare("SELECT kind, size, mtime, mode, have, sha FROM entries WHERE path=?");
 
   return {
     /**
@@ -153,7 +154,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
           }
           if (more) fact.set("again", { of: "blocks", after: path });
           else {
-            db.exec("UPDATE entries SET have=0 WHERE kind<>0; DELETE FROM lent");
+            db.exec("UPDATE entries SET have=0, sha=NULL WHERE kind<>0 OR have=0");
             db.prepare("DELETE FROM facts WHERE k='again'").run();
             fact.set("booted", bootedAt);
           }
@@ -162,8 +163,8 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
       return { pass, more, platform: process.platform, links: linksHere(Object.values(roots)[0]?.at) };
     },
     /**
-     * A page of the other side's list, of pass `pass`. A row as it was keeps its bytes here, unless the other side has
-     * no hash of it (`check`); one whose kind changed is taken away first (`clear`).
+     * A page of the other side's list, of pass `pass`. A row as it was is here still, unless the other side has no hash
+     * of it (`check`): its bytes are then asked about, by theirs. One whose kind changed is taken away first (`clear`).
      * @param {{ pass: number, rows: any[][] }} o
      */
     async rows({ pass: of, rows }) {
@@ -179,10 +180,10 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
       }
       const other = db.prepare("INSERT OR IGNORE INTO gone SELECT path, kind FROM entries WHERE path=? AND (kind<>? OR (kind=2 AND target IS NOT ?))");
       const row = db.prepare(`INSERT INTO entries VALUES(?1,?2,?3,?4,?5,?6,NULL,0,?7) ON CONFLICT(path) DO UPDATE SET
+        sha=CASE WHEN kind=0 AND ?2=0 AND size=?3 THEN sha ELSE NULL END,
         have=CASE WHEN ?8=0 AND have=1 AND kind=?2 AND target IS ?6 AND (kind<>0 OR (size=?3 AND mtime=?4 AND mode=?5)) THEN 1 ELSE 0 END,
         kind=?2, size=?3, mtime=?4, mode=?5, target=?6, want=?7`);
       const cut = db.prepare("DELETE FROM blocks WHERE path=? AND i>=?");
-      const notLent = db.prepare("DELETE FROM lent WHERE path=? AND path NOT IN (SELECT path FROM entries WHERE kind=0 AND size=?2)");
       together(() => {
         if (of !== pass) {
           pass = of;
@@ -191,7 +192,6 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
         for (const [path, kind, size, mtime, mode, target, check] of rows) {
           other.run(path, kind, target ?? null);
           row.run(path, kind, size, mtime, mode & (kind === FILE ? 0o777 : 1), target ?? null, pass, kind === FILE && check ? 1 : 0);
-          if (kind !== FILE || check) notLent.run(path, size);
           if (kind !== FILE || size > UNIT_BYTES) cut.run(path, kind === FILE ? Math.ceil(size / UNIT_BYTES) : 0);
         }
       });
@@ -240,7 +240,7 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
         const b = (borrowing = { ended: false, error: null, work: Promise.resolve() });
         const lend = async () => {
           for (let after = "", n = 1; n; ) {
-            const rows = /** @type {any[]} */ (db.prepare("SELECT path, size FROM entries WHERE kind=0 AND have=0 AND size>0 AND path>? AND path NOT IN (SELECT path FROM lent) AND path NOT IN (SELECT path FROM blocks) ORDER BY path LIMIT ?").all(after, HANDFUL * writers));
+            const rows = /** @type {any[]} */ (db.prepare("SELECT path, size FROM entries WHERE kind=0 AND have=0 AND sha IS NULL AND size>0 AND path>? AND path NOT IN (SELECT path FROM blocks) ORDER BY path LIMIT ?").all(after, HANDFUL * writers));
             if (!(n = rows.length)) break;
             after = rows[n - 1].path;
             const files = rows.map((r) => ({ path: r.path, size: r.size, from: (roots[at1(r.path).key].lend || []).map((f) => join(f, at1(r.path).rel)) }));
@@ -252,9 +252,8 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
               const { lent } = await hands.do({ op: "lend", unit: UNIT_BYTES, roots: at(), files: lot });
               together(() => {
                 for (const l of lent) {
-                  const large = l.shas.length > 1;
-                  db.prepare("INSERT OR REPLACE INTO lent VALUES(?,?)").run(l.path, large ? null : l.shas[0]);
-                  if (large) l.shas.forEach((/** @type {Uint8Array} */ s, /** @type {number} */ i) => db.prepare("INSERT OR REPLACE INTO blocks VALUES(?,?,?)").run(l.path, i, s));
+                  if (l.shas.length === 1) db.prepare("UPDATE entries SET sha=? WHERE path=? AND kind=0").run(l.shas[0], l.path);
+                  else l.shas.forEach((/** @type {Uint8Array} */ s, /** @type {number} */ i) => db.prepare("INSERT OR REPLACE INTO blocks VALUES(?,?,?)").run(l.path, i, s));
                 }
               });
             }));
@@ -270,22 +269,17 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
       return { more: !b.ended };
     },
     /**
-     * A page of the files not here yet, `[path, size]`, and with the first how many they are. A small one another
-     * folder lent carries its hash; a large one says how many of its blocks are held (`held` reads their hashes).
+     * A page of the files not here yet, `[path, size]`, and with the first how many they are. A small one whose bytes may
+     * be here — another folder lent it, or it was here before its row changed — carries their hash; a large one says how many of its blocks are held (`held` reads their hashes).
      * @param {{ pass: number, after?: string }} o
      */
     async lacks({ pass: of, after = "" }) {
       ofPass(of);
-      const rows = /** @type {any[]} */ (db.prepare("SELECT path, size FROM entries WHERE kind=0 AND have=0 AND path>? ORDER BY path LIMIT ?").all(after, ROWS_PAGE));
+      const rows = /** @type {any[]} */ (db.prepare("SELECT path, size, sha FROM entries WHERE kind=0 AND have=0 AND path>? ORDER BY path LIMIT ?").all(after, ROWS_PAGE));
       const held = db.prepare("SELECT count(*) n FROM blocks WHERE path=?");
-      const lent = db.prepare("SELECT sha FROM lent WHERE path=? AND sha IS NOT NULL");
-      const lentSha = (/** @type {string} */ path) => {
-        const l = /** @type {any} */ (lent.get(path));
-        return l ? [Buffer.from(l.sha).toString("hex")] : [];
-      };
       const all = after ? null : /** @type {any} */ (db.prepare("SELECT count(*) files, coalesce(sum(size),0) bytes FROM entries WHERE kind=0 AND have=0").get());
       return {
-        files: rows.map((r) => (r.size > UNIT_BYTES ? [r.path, r.size, Number(/** @type {any} */ (held.get(r.path)).n)] : [r.path, r.size, ...lentSha(r.path)])),
+        files: rows.map((r) => (r.size > UNIT_BYTES ? [r.path, r.size, Number(/** @type {any} */ (held.get(r.path)).n)] : r.sha ? [r.path, r.size, Buffer.from(r.sha).toString("hex")] : [r.path, r.size])),
         next: rows.length === ROWS_PAGE ? rows[rows.length - 1].path : "",
         ...(all ? { all: { files: Number(all.files), bytes: Number(all.bytes) } } : {}),
       };
@@ -307,25 +301,25 @@ export function createLanding({ file, writers = WRITERS, bootedAt = Date.now() -
           if (!e || e.kind !== FILE || e.size !== u.size || e.mtime !== u.mtime || !Number.isSafeInteger(u.i) || u.i < 0 || u.i * UNIT_BYTES >= e.size) return { failed: [{ path: u.path, code: "STALE" }] };
           const raw = Math.min(UNIT_BYTES, e.size - u.i * UNIT_BYTES);
           // What the journal says of a place goes before its bytes do: a write cut short is then known for none.
+          unsaid.run(u.path);
           db.prepare("DELETE FROM blocks WHERE path=? AND i=?").run(u.path, u.i);
           const { failed } = await hands.do({ op: "block", path: u.path, from: u.i * UNIT_BYTES, sha: u.sha, z: u.z === true, raw, body, roots: at() });
           if (!failed.length) db.prepare("INSERT OR REPLACE INTO blocks VALUES(?,?,?)").run(u.path, u.i, Buffer.from(u.sha, "hex"));
           return { failed };
         }
         let raw = 0;
-        const lent = db.prepare("SELECT sha FROM lent WHERE path=?");
         for (const f of u.files) {
           const e = /** @type {any} */ (rowOf.get(String(f.path)));
           if (!e || e.kind !== FILE || e.size !== f.size || e.mtime !== f.mtime || e.size > UNIT_BYTES) return { failed: u.files.map((/** @type {any} */ x) => ({ path: x.path, code: "STALE" })) };
           if (!f.same) raw += e.size;
-          else if (Buffer.from(/** @type {any} */ (lent.get(f.path))?.sha ?? "").toString("hex") !== f.sha) throw copyFailure("a file said to be here is not", "BAD");
+          else if (Buffer.from(e.sha ?? "").toString("hex") !== f.sha) throw copyFailure("a file said to be here is not", "BAD");
         }
         if (raw > UNIT_BYTES) throw copyFailure("a pack is too large", "BAD");
         const files = u.files.map((/** @type {any} */ f) => ({ path: f.path, size: f.size, mtime: f.mtime, mode: Number(f.mode) & 0o777, sha: String(f.sha), same: f.same === true }));
         const came = files.filter((/** @type {any} */ f) => !f.same);
         const here = files.filter((/** @type {any} */ f) => f.same);
         together(() => {
-          for (const f of came) db.prepare("DELETE FROM lent WHERE path=?").run(f.path);
+          for (const f of came) unsaid.run(f.path);
         });
         const failed = [
           ...(came.length ? (await hands.do({ op: "pack", files: came, z: u.z === true, raw, body, roots: at() })).failed : []),

@@ -1,0 +1,194 @@
+// Where a copied project comes to stand (app/project-arrival.js): in a real folder, judged before anything is sent,
+// whole or not at all, and never over what is there.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { createArrivals } from "../src/app/project-arrival.js";
+import { endOf, sourceCalls } from "../src/services/move/sides.js";
+import { copy } from "../src/services/move/pump.js";
+import { createSource } from "../src/services/move/source.js";
+import { createCopiers } from "../src/services/move/copiers.js";
+import { scratchDir } from "./helpers/scratch.js";
+
+const id = () => randomBytes(16).toString("hex");
+/** @param {string} root @param {Record<string, string>} files */
+function put(root, files) {
+  for (const [p, b] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, p)), { recursive: true });
+    writeFileSync(join(root, p), b);
+  }
+}
+const GAME = [{ key: "project", name: "Game", kind: /** @type {const} */ ("project") }];
+
+/** A machine's arrivals over real copies' processes, its projects as named. @param {import("node:test").TestContext} t @param {any} [o] */
+function machine(t, o = {}) {
+  const dir = realpathSync.native(scratchDir("place"));
+  const dataDir = join(dir, "filament-data");
+  mkdirSync(dataDir);
+  mkdirSync(join(dir, "Work"));
+  /** @type {string[]} */
+  const projects = [];
+  const start = () => {
+    const copiers = createCopiers({ dataDir });
+    t.after(() => copiers.stop());
+    return { copiers, arrivals: createArrivals({ copiers, projects: () => projects, closed: () => [dataDir], home: dir, ...o }) };
+  };
+  return { dir, work: join(dir, "Work"), dataDir, projects, start, ...start() };
+}
+/** A folder sent into a transfer's landing, as the other machine sends it. @param {import("node:test").TestContext} t @param {ReturnType<typeof createCopiers>} copiers @param {string} transfer @param {Record<string, string>} from */
+async function send(t, copiers, transfer, from) {
+  const s = createSource({ file: join(scratchDir("place-src"), "copy.sqlite") });
+  t.after(() => s.close());
+  const { calls } = sourceCalls(s, { roots: Object.entries(from).map(([key, path]) => ({ key, path })) });
+  return copy({ source: endOf(calls), landing: (h, b) => copiers.call(transfer, h, b ?? null), signal: new AbortController().signal });
+}
+
+test("a project comes whole into a folder of its own, by one rename, and is nothing before", async (t) => {
+  const m = machine(t);
+  const from = scratchDir("place-from");
+  put(from, { "Assets/a.txt": "a", "b.txt": "b" });
+  const transfer = id();
+  const c = m.arrivals.check({ folder: join(m.work, "Game"), roots: GAME, files: 2, bytes: 2 });
+  assert.deepEqual(c.blockers, []);
+  assert.equal(c.folder, join(m.work, "Game"));
+  assert.ok(c.free > 0);
+  assert.deepEqual(readdirSync(m.work), [], "a look makes nothing");
+  await m.arrivals.land(transfer, { folder: c.folder, roots: GAME });
+  assert.equal((await send(t, m.copiers, transfer, { project: from })).settled, true);
+  assert.ok(!existsSync(c.folder), "it stands only once it is whole");
+  assert.deepEqual(readdirSync(m.work), [`.Game.filament-arriving-${transfer.slice(0, 8)}`]);
+  const placed = await m.arrivals.place(transfer);
+  assert.equal(placed.folder, c.folder);
+  assert.deepEqual(readdirSync(m.work), ["Game"]);
+  assert.equal(readFileSync(join(c.folder, "Assets/a.txt"), "utf8"), "a");
+  // Asked again, it stands; let go, only what Filament kept of the copy goes.
+  await m.arrivals.place(transfer);
+  await m.arrivals.settled(transfer);
+  assert.equal(m.arrivals.of(transfer), null);
+  assert.ok(existsSync(join(c.folder, "b.txt")));
+});
+
+test("each thing in the way is said before anything is sent", (t) => {
+  const m = machine(t, { may: (/** @type {string} */ p) => (basename(p) === "Closed" ? "no chat may work there" : "") });
+  put(m.work, { "Full/x.txt": "x", "file.txt": "x" });
+  mkdirSync(join(m.work, "Closed"));
+  mkdirSync(join(m.work, "Empty"));
+  const why = (/** @type {string} */ folder, /** @type {any} */ o = {}) => m.arrivals.check({ folder, roots: GAME, ...o }).blockers.map((b) => b.code);
+  assert.deepEqual(why(join(m.work, "Empty")), []);
+  assert.deepEqual(why(join(m.work, "new/deeper/Game")), []);
+  assert.deepEqual(why(join(m.work, "Full")), ["TAKEN"]);
+  assert.deepEqual(why(join(m.work, "file.txt")), ["TAKEN"]);
+  assert.deepEqual(why(join(m.work, "Closed/Game")), ["FOLDER"]);
+  assert.deepEqual(why("Game"), ["FOLDER"]);
+  assert.deepEqual(why(join(m.dataDir, "Game")), ["FOLDER"]);
+  assert.deepEqual(why(m.dir), ["FOLDER"]);
+  assert.deepEqual(why(join(m.dir, ".ssh/Game")), ["FOLDER"]);
+  assert.deepEqual(why(join(m.work, "repo/.git/Game")), ["FOLDER"]);
+  const room = m.arrivals.check({ folder: join(m.work, "Game"), roots: GAME, files: 10, bytes: 1e15 }).blockers;
+  assert.deepEqual(room.map((b) => b.code), ["ROOM"]);
+  assert.match(room[0].words, /needs 1000000\.0 GB and that drive has [\d.]+ [GM]B free/);
+  assert.equal(m.arrivals.check({ folder: join(m.work, "Full"), roots: GAME }).instead, join(m.work, "Full 2"));
+  if (process.platform === "win32") {
+    assert.deepEqual(why(join(m.work, "aux")), ["NAME"]);
+    const long = m.arrivals.check({ folder: join(m.work, "Game"), roots: GAME, longest: 250 });
+    assert.deepEqual([long.blockers, long.notes.map((n) => n.code)], [[], ["LONG"]]);
+  }
+  // A worktree's folder stands beside the project's, and is judged too.
+  const two = [...GAME, { key: "wt-1", name: "Full", kind: /** @type {const} */ ("worktree") }];
+  assert.deepEqual(m.arrivals.check({ folder: join(m.work, "Game"), roots: two }).blockers.map((b) => b.code), ["TAKEN"]);
+  const out = [...GAME, { key: "wt-1", name: "../out", kind: /** @type {const} */ ("worktree") }];
+  assert.deepEqual(m.arrivals.check({ folder: join(m.work, "Game"), roots: out }).blockers.map((b) => b.code), ["NAME"]);
+});
+
+test("the place offered is where this machine's projects are, under a name that is free", (t) => {
+  const m = machine(t);
+  assert.equal(m.arrivals.check({ roots: GAME }).folder, join(m.dir, "Projects", "Game"));
+  put(m.dir, { "Work/One/x": "x", "Work/Two/x": "x", "Else/Three/x": "x", "Work/Game/x": "x" });
+  m.projects.push(join(m.dir, "Else/Three"), join(m.work, "One"), join(m.work, "Two"), join(m.dataDir, "inner"));
+  const c = m.arrivals.check({ roots: GAME });
+  assert.deepEqual(c.places, [m.work, join(m.dir, "Else")]);
+  assert.equal(c.folder, join(m.work, "Game 2"));
+  assert.deepEqual(m.arrivals.check({ roots: [{ ...GAME[0], name: "What? A: game" }] }).folder, join(m.work, "What- A- game"));
+});
+
+test("a link on the way is read as the folder it leads to", (t) => {
+  const m = machine(t);
+  symlinkSync(m.work, join(m.dir, "shortcut"), "junction");
+  assert.equal(m.arrivals.check({ folder: join(m.dir, "shortcut/Game"), roots: GAME }).folder, join(m.work, "Game"));
+  symlinkSync(m.dataDir, join(m.dir, "sneaky"), "junction");
+  assert.deepEqual(m.arrivals.check({ folder: join(m.dir, "sneaky/Game"), roots: GAME }).blockers.map((b) => b.code), ["FOLDER"]);
+});
+
+test("a folder of the project there already is not written in, and lends what is equal", async (t) => {
+  const m = machine(t);
+  const from = scratchDir("place-from");
+  const big = randomBytes(300_000).toString("base64");
+  put(from, { "big.txt": big, "new.txt": "new" });
+  put(m.work, { "Game/big.txt": big, "Game/theirs.txt": "mine" });
+  m.projects.push(join(m.work, "Game"));
+  const transfer = id();
+  const c = m.arrivals.check({ roots: GAME });
+  assert.deepEqual([c.folder, c.lends], [join(m.work, "Game 2"), [join(m.work, "Game")]]);
+  await m.arrivals.land(transfer, { folder: c.folder, roots: GAME });
+  const out = await send(t, m.copiers, transfer, { project: from });
+  assert.ok(out.sentBytes < 1000, `${out.sentBytes} bytes went`);
+  await m.arrivals.place(transfer);
+  assert.deepEqual(readdirSync(join(m.work, "Game 2")).sort(), ["big.txt", "new.txt"]);
+  assert.deepEqual(readdirSync(join(m.work, "Game")).sort(), ["big.txt", "theirs.txt"]);
+});
+
+test("a stop at any point leaves it whole or nothing, and the next start goes on", async (t) => {
+  const m = machine(t);
+  const from = scratchDir("place-from");
+  const wt = scratchDir("place-wt");
+  put(from, { "a.txt": "a" });
+  put(wt, { "w.txt": "w" });
+  const roots = [...GAME, { key: "wt-1", name: "Game-side", kind: /** @type {const} */ ("worktree") }, { key: "chat", name: "chat", kind: /** @type {const} */ ("chat") }];
+  const chat = scratchDir("place-chat");
+  put(chat, { "chat.sqlite": "chat" });
+  const transfer = id();
+  const folder = join(m.work, "Game");
+  await m.arrivals.land(transfer, { folder, roots });
+  await send(t, m.copiers, transfer, { project: from, "wt-1": wt, chat });
+  assert.equal(readFileSync(join(m.copiers.folderOf(transfer), "chat/chat.sqlite"), "utf8"), "chat");
+  // Filament stopped, and started again: asked for the same folder, it goes on with what is there.
+  await m.copiers.stop();
+  const again = m.start();
+  await again.arrivals.land(transfer, { folder, roots });
+  assert.equal((await send(t, again.copiers, transfer, { project: from, "wt-1": wt, chat })).sentBytes, 0, "what is there goes by its hash alone, whoever asks");
+  // Stopped right after one rename, before it was written down.
+  const arrival = /** @type {any} */ (again.arrivals.of(transfer));
+  renameSync(arrival.roots[1].at, arrival.roots[1].final);
+  const placed = await again.arrivals.place(transfer);
+  assert.deepEqual(placed.roots.slice(0, 2).map((r) => r.folder), [folder, join(m.work, "Game-side")]);
+  assert.deepEqual(readdirSync(m.work).sort(), ["Game", "Game-side"]);
+  // Given up, all of it goes again, and what was there before stays.
+  put(m.work, { "Other/x.txt": "x" });
+  await again.arrivals.drop(transfer);
+  assert.deepEqual(readdirSync(m.work), ["Other"]);
+  assert.ok(!existsSync(again.copiers.folderOf(transfer)));
+});
+
+test("a folder made there meanwhile is never written over", async (t) => {
+  const m = machine(t);
+  const from = scratchDir("place-from");
+  put(from, { "a.txt": "a" });
+  const transfer = id();
+  const folder = join(m.work, "Game");
+  await m.arrivals.land(transfer, { folder, roots: GAME });
+  await send(t, m.copiers, transfer, { project: from });
+  put(folder, { "theirs.txt": "x" });
+  await assert.rejects(m.arrivals.place(transfer), (/** @type {any} */ e) => e.code === "TAKEN");
+  assert.deepEqual(readdirSync(folder), ["theirs.txt"]);
+  await m.arrivals.drop(transfer);
+  assert.deepEqual(readdirSync(m.work), ["Game"]);
+  assert.deepEqual(readdirSync(folder), ["theirs.txt"]);
+  // Another folder chosen: what came to the first goes.
+  const other = id();
+  await m.arrivals.land(other, { folder: join(m.work, "One"), roots: GAME });
+  await m.arrivals.land(other, { folder: join(m.work, "Two"), roots: GAME });
+  assert.deepEqual(readdirSync(m.work).filter((n) => n.startsWith(".")), [`.Two.filament-arriving-${other.slice(0, 8)}`]);
+  assert.ok(lstatSync(m.work).isDirectory());
+});
