@@ -87,7 +87,7 @@ import { PATCH_HANDS, instructionsOver, patchHand } from "../../adapters/tools/p
 import { serverFor } from "../../adapters/lsp/servers.js";
 import { fileURLToPath } from "node:url";
 import { LOOP_TOOL_NAMES, mcpServerProblem, requestDocument, resolveChainSettings, resultCapOf, sessionMetaOf } from "../../services/session-settings.js";
-import { metaContextText, metaHeardIn, parallelWriters, personaOf } from "../../core/meta-words.js";
+import { HOLD_META, cardHold, metaContextText, metaHeardIn, parallelWriters, personaOf } from "../../core/meta-words.js";
 import { cardSkillsText, libraryFinder, readCardSkills } from "./card-skills.js";
 import { createMcpPool, isMcpTool, reachKey, specKey, spaceNames, McpError, MCP_FAILED_WAIT_MS, MCP_TOOL_PREFIX } from "../../adapters/tools/mcp-client.js";
 import { fitAnswer } from "../../core/result-fit.js";
@@ -812,15 +812,13 @@ export function createAgentLoopTurn(deps) {
     // a server with no clock of its own once the server falls silent long enough (core/call-clock.js `unwatchedClock`).
     const callIdle = unwatchedClock({ by, unattended, sub: !!host }, deps.unwatchedCallMs);
     // The card the chat runs as (`model.meta`): an orchestrator preset, or a worker card as a Custom agent (the owner's of
-    // 12-11), on a plain chat turn (never a sub-agent's). Fail closed to read-only if the referenced card is missing
-    // (deleted) or the chat was started as a shared-folder read-only orchestrator (`meta.readOnlyMeta`); a read-only
-    // orchestrator holds its turns to reading, while a Custom agent's level is no limit: the chat's mode decides.
+    // 12-11), on a plain chat turn (never a sub-agent's). The chat's mode decides what it may change; its card's level and
+    // tool switches hold a chat another agent or a workflow started as it alone (`cardHold`).
     const metaTag = !host ? sessionMetaOf(memState?.sit?.settings) : null;
-    const metaCard = metaTag ? deps.agentCards?.find(metaTag) || null : null;
-    const activeMeta = metaCard;
-    const pinnedReadOnly = !!(sessionChain && /** @type {any} */ (memory).archive?.metaOf?.(sessionChain, ["readOnlyMeta"])?.readOnlyMeta);
-    if (metaTag && !activeMeta) (rec.changes ||= []).push(`agent: the agent "${metaTag}" the chat runs as was not found: holding this turn to reading`);
-    const metaReadOnly = (activeMeta?.meta === true && activeMeta.may === "read") || (!!metaTag && !activeMeta) || pinnedReadOnly;
+    const activeMeta = metaTag ? deps.agentCards?.find(metaTag) || null : null;
+    const metaHold = cardHold(sessionChain ? /** @type {any} */ (memory).archive?.metaOf?.(sessionChain, HOLD_META) : null, metaTag, activeMeta);
+    const metaReadOnly = metaHold.reads;
+    if (metaTag && !activeMeta) (rec.changes ||= []).push(`agent: the agent "${metaTag}" the chat runs as was not found${metaReadOnly ? ": holding this turn to reading" : ""}`);
     // The backing model must be a plain model with a route: the loop behind the loop, or a coding agent (which runs
     // its own tools), would recurse or double up. The reader behind delegate_read is held to the
     // same rule; failing it, the tool is left out rather than the turn refused.
@@ -991,10 +989,10 @@ export function createAgentLoopTurn(deps) {
     // The folders it adds for reading are held to that fence too (the swarm's review of 11-10): a project's or the
     // defaults' added folder is the person's, and one their fence refuses — a home, a credentials folder — is left out.
     if (fenced) added.folders = fencedAdded(added.folders, (f) => deps.agentsFolder?.(f, agentDevice) ?? null, rec);
-    // The permission mode in force, asked at each call (HarnessV3-AtHome AH-F1). An orchestrator that changes no file
-    // (`may: "read"`: Bug Hunter) holds each turn it leads to reading: its own tools, and the workers and the graph its
-    // turn opens, whatever the chat's own mode says. A sub-agent that may only read reads where the mode it reads under
-    // lets a read land (`readsNow`): its launching turn's, else the chat's. So does such an orchestrator (`metaReads`):
+    // The permission mode in force, asked at each call (HarnessV3-AtHome AH-F1). A chat held to reading by the agent it
+    // was started as (`metaReadOnly`: a Bug Hunter thread) reads in each turn: its own tools, and the workers and the
+    // graph its turn opens, whatever the chat's own mode says. A sub-agent that may only read reads where the mode it reads under
+    // lets a read land (`readsNow`): its launching turn's, else the chat's. So does such a chat (`metaReads`):
     // its own reads, and those of each launch of its turn that may only read, under the mode the turn's request names,
     // else the chat's — a Reviewer's reach, changing nothing more. Fenced, it reads inside its folder alone.
     const metaReads = !fenced && metaReadOnly ? sessionMode({ config, archive: null, chain: null, sit: null, header: inboundHeaders["x-filament-permissions"] }).fixed : undefined;
@@ -1098,7 +1096,7 @@ export function createAgentLoopTurn(deps) {
     // (`mcpLetGo`), before its copy is given back.
     const sessionMcp = (Array.isArray(memState?.sit?.settings?.plugins?.mcp) ? memState.sit.settings.plugins.mcp : []).filter((m) => m && !mcpServerProblem(m));
     // A sub-agent whose card goes without them has none of them (SA2), nor has another machine's agents' chat: they are
-    // the person's, signed in as them. An active orchestrator's `toolsOff: ["mcp"]` is enforced via `notCallable` so
+    // the person's, signed in as them. A started chat's card without them (`metaHold`) is enforced via `notCallable` so
     // switching orchestrators mid-chat never mutates the offered tool array or busts prompt cache.
     const mcpSpecs = wordsOnly || host?.card?.toolsOff?.includes("mcp") || fenced ? [] : sessionMcp;
     const sessionCwd = host?.workdir ? String(inboundHeaders["x-filament-cwd"] || root) : root;
@@ -1118,7 +1116,7 @@ export function createAgentLoopTurn(deps) {
     // A worker's servers of its own, in its worktree, say no question or sampling is served: nobody answers its cards yet.
     const roots = checkouts?.roots || mcpRoot;
     const mcpHandlers = turnHandlers(roots, mcpSaid, { asks: !ownMcp });
-    const reachNoted = !host && sessionChain && !activeMeta?.toolsOff?.includes("mcp") ? deps.mcpReach || null : null;
+    const reachNoted = !host && sessionChain && !metaHold.toolsOff.includes("mcp") ? deps.mcpReach || null : null;
     /** @type {{ say?: () => void, owed: Set<string> }} */
     const unreached = { owed: new Set() };
     /** @param {import("../../core/ports.js").McpReach} r */
@@ -1593,14 +1591,14 @@ export function createAgentLoopTurn(deps) {
     // in the conversation: a flip of `experimental.cardPrompt` since is the next message's.
     const heardHere = resume || goingOn ? metaHeardIn(messages) : null;
     const wordsLead = heardHere && heardHere !== "gone" ? false : cfg.experimental?.cardPrompt === true || (!!(resume || goingOn) && !!chainMeta.loopPrefix?.persona);
-    const persona = personaOf({ experimental: { cardPrompt: wordsLead } }, activeMeta, metaSkills);
+    const persona = personaOf({ experimental: { cardPrompt: wordsLead } }, activeMeta, metaSkills, metaHold);
     const personaKept = personaPrint(persona);
     // Freeze whether the active orchestrator turned parallel workers on for this compaction span so Turn 1 of an
     // orchestrator chat gets `parallelOn` in its system prompt while mid-chat orchestrator switches never mutate the
     // system prompt bytes (keeping the prompt cache warm). Where the agent's words lead the prompt, a switch writes it
     // anew, and this with it.
     const keptMetaParallel = instrChain && Number(chainMeta.metaParallel?.head) === compactionHead && chainMeta.metaParallel?.persona === personaKept.persona && typeof chainMeta.metaParallel?.on === "boolean" ? chainMeta.metaParallel.on : null;
-    const metaParallel = host || forked ? false : keptMetaParallel !== null ? keptMetaParallel : parallelWriters(activeMeta);
+    const metaParallel = host || forked ? false : keptMetaParallel !== null ? keptMetaParallel : parallelWriters(activeMeta, metaHold);
     if (instrChain && keptMetaParallel === null) archiveOf.mergeMeta(instrChain, { metaParallel: { head: compactionHead, on: metaParallel, ...personaKept } });
     // What the prompt is written from, kept: a switch to another model the turn takes writes it again for that model.
     const sysInput = { cfg, doc: forked ? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, requestSystem: sysText, environment: envSaid, model: promptModel, window: loopWindow, graph: graphOn, asks: asks.length > 0, launches, noTools: wordsOnly, added: wordsOnly ? [] : added.folders, browser: browserOn, skillSet: forked ? null : skillsBase, hooksSaid: startSaid, instructionsKept, metaParallel, persona };
@@ -2562,7 +2560,7 @@ export function createAgentLoopTurn(deps) {
     const renewPrefix = () => {
       const head = headNow();
       const base = readModelName(config(), profile.model).base;
-      const parallel = parallelWriters(activeMeta);
+      const parallel = parallelWriters(activeMeta, metaHold);
       const current = loopSystem({ ...sysInput, model: base, window: profile.window, instructionsKept: null, metaParallel: parallel });
       read = current.instr?.read ?? null;
       archiveOf.mergeMeta(instrChain, { metaParallel: { head, on: parallel, ...personaKept }, ...(read && { instructionsRead: { head, root, remoteAccess, texts: read }, instructionsTold: null }) });
@@ -3183,7 +3181,7 @@ export function createAgentLoopTurn(deps) {
         weights,
         compact,
         modeNow,
-        metaContext: activeMeta && !persona ? metaContextText(activeMeta, metaSkills) : "",
+        metaContext: activeMeta && !persona ? metaContextText(activeMeta, metaSkills, metaHold) : "",
         metaInPrompt: !!persona,
         // A stretch of the main agent's steps with no words to the person is said to it (core/quiet.js, n2); a sub-agent
         // reports when it ends.
@@ -3359,13 +3357,13 @@ export function createAgentLoopTurn(deps) {
         // vets the commands as the call is read, by its session's rules and folder.
         checkedVet: host?.task && registry && chainRef ? (c) => registry.checkedProblem(chainRef, c) : null,
         // A fork keeps the main agent's tools as they were sent: what its card goes without is refused in words (SA2).
-        // An active orchestrator's `toolsOff` is refused the same way so mid-chat orchestrator switches keep the tool
+        // What a started chat's card goes without is refused the same way so mid-chat orchestrator switches keep the tool
         // array byte-identical (zero cache bust): its MCP servers stay connected, so a tool of theirs that loads on demand,
         // which a door call names, is refused by its own name too (the loop unwraps the call before it is admitted).
         notCallable: forked
           ? { ...forkGone, ...FORK_REFUSALS, ...cardRefusals(host?.card, forked.tools), ...(host?.task ? {} : { report: REPORT_NOT_YOURS.fork }), ...(host?.weighs ? WEIGH_REFUSALS : {}) }
-          : carriesReport || (!host && activeMeta?.toolsOff?.length)
-            ? { ...(!host && activeMeta?.toolsOff?.length ? cardRefusals(activeMeta, [...tools, ...(mcpIndex?.tools || [])]) : {}), ...(carriesReport ? { report: REPORT_NOT_YOURS.main } : {}) }
+          : carriesReport || metaHold.toolsOff.length
+            ? { ...(metaHold.toolsOff.length ? cardRefusals(activeMeta, [...tools, ...(mcpIndex?.tools || [])]) : {}), ...(carriesReport ? { report: REPORT_NOT_YOURS.main } : {}) }
             : null,
         steerPictures: door ? (pictures) => void heardPictures.push(...pictures) : null,
         mailbox,

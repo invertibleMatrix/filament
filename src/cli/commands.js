@@ -1570,10 +1570,10 @@ export const COMMANDS = [
       "  draft opens an editable copy in the chat. Only Start runs it. The alias library flows still works.",
       "--json-stdin hands in the route's JSON body from stdin, under the flags typed (efforts, sees.running, workers.byCard…).",
       "remove asks first: --yes where no one is at a terminal. A card that runs commands unasked, an orchestrator given more",
-      "workers to ask or its file-changing workers side by side, a read-only orchestrator let change files or made a worker (or one",
-      "made again under a read-only orchestrator's deleted tag), one more agent your agent may use by itself, a connector added, changed,",
-      "switched on or tested, and a plugin switched on are refused here while the desktop app runs: they are the person's press on the",
-      "page. filament models lists the models' names.",
+      "workers to ask or its file-changing workers side by side, one more agent your agent may use by itself, a connector added,",
+      "changed, switched on or tested, and a plugin switched on are refused here while the desktop app runs: they are the person's press",
+      "on the page. A card's --may and --tools-off are for where another agent uses it: a chat you give it (--set model.meta=<tag>) keeps",
+      "its own permission mode and every tool. filament models lists the models' names.",
     ].join("\n"),
     async run(r) {
       const [area, ...words] = r.words;

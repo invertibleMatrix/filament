@@ -226,7 +226,7 @@ export function mayWidget(ctx) {
   /** While something holds the chat to reading, whatever the row says: the fact, in a few words, as the mode chip says it. */
   const held = () => {
     const r = ctx.reading?.();
-    return !r ? "" : r.kind === "pinned" ? "only reads: it started read-only in a folder it shares" : `only reads while it runs as ${r.name}`;
+    return r ? `only reads while it runs as ${r.name}, which it was started as` : "";
   };
   return {
     id: "may",

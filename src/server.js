@@ -15,7 +15,7 @@ import { createSelfUpdate } from "./cli/update.js";
 import { contextWindowForModel, findUpstream, aggregateModels, autoWireApi, wireApiKey } from "./core/routing.js";
 import { wireOwnVersion } from "./core/headers.js";
 import { priceCard } from "./core/pricing.js";
-import { parallelWriters } from "./core/meta-words.js";
+import { HOLD_META, cardHold, parallelWriters } from "./core/meta-words.js";
 import { DRAIN_MS } from "./core/stop-limits.js";
 import { placeOfName } from "./core/model-caps.js";
 import { poolName } from "./core/pool.js";
@@ -1001,6 +1001,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     const resolved = resolveChainSettings(memory.archive, config.get(), chainId);
     return resolved ? withMetaBacking(resolved, { agentCards, modelProblem: subagentModelProblem, cfg: config.get() }).effective : null;
   };
+  /** What a chat's agent holds it to (core/meta-words.js `cardHold`). @param {string | null | undefined} chainId @param {string | null} tag @param {any} card */
+  const holdOf = (chainId, tag, card) => cardHold(chainId ? memory.archive?.metaOf?.(String(chainId), HOLD_META) : null, tag, card);
   /**
    * Parallelize tasks for a chat (the owner's of 11-09 and 11-16): the chat's own switch where it has one (its card's
    * Always accept in this chat, `subagents.parallelize`), else Settings › Experimental's for every chat. Read at each call.
@@ -1017,7 +1019,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // Another machine's agents' chat never gains parallel-writer auto-consent through `model.meta`: only the person's
     // own local pick of an orchestrator enables `workers.parallelize`.
     if (tag && (!chainId || agentDeviceOf(String(chainId)) === null)) {
-      if (parallelWriters(agentCards.find(tag))) return true;
+      const card = agentCards.find(tag);
+      if (parallelWriters(card, holdOf(chainId, tag, card))) return true;
     }
     return config.get().experimental?.parallelizeTasks === true;
   };
@@ -1123,8 +1126,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const tag = sessionMetaOf(eff);
       if (!tag) return null;
       const card = agentCards.find(tag);
-      // An orchestrator's, or a Custom agent's: either card's tools switched off stay off for the chat it leads.
-      return card?.toolsOff?.length ? { name: card.name, toolsOff: card.toolsOff } : null;
+      const { toolsOff } = holdOf(chainId, tag, card);
+      return card && toolsOff.length ? { name: card.name, toolsOff } : null;
     },
   });
   bridge.agentTools = agentTools;
@@ -2890,7 +2893,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     settings: effectiveOf,
     // Where a chat's setting comes from: an agent's launch keeps to the list the person set (the owner's of 11-19).
     settingFrom: (chainId, path) => (memory.archive ? (resolveChainSettings(memory.archive, config.get(), chainId)?.sources?.[path] ?? null) : null),
-    readOnlyMeta: (chainId) => !!(memory.archive?.metaOf?.(chainId, ["readOnlyMeta"])?.readOnlyMeta),
+    readsOnly: (chainId) => {
+      const tag = sessionMetaOf(effectiveOf(chainId));
+      return !!tag && holdOf(chainId, tag, agentCards.find(tag)).reads;
+    },
     // A card's skills, read from your Library where its sub-agent starts (agent/card-skills.js).
     cardSkills: (skills) => readCardSkills(skills, libraryFinder(skillStore)),
     session: (chainId) => (memory?.archive ? sessions.launchInfo(chainId) : null),

@@ -616,10 +616,10 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
       if (!created) await letGo();
     };
     try {
-      // Its mark: the flow's box it is, which a restart holds for the person's Go on (resume-cut.js `heldAtRestart`) —
-      // and `readOnlyMeta` on a read-only orchestrator's box that shares the starter's folder, so it fails closed even if
-      // its card is later deleted or edited to `may: "edit"`. A chat whose mark could not be kept does not start.
-      archive().mergeMeta(chat.id, { flowBox: { id: flow.id, box: box.id, ...(place ? { place } : {}) }, ...(!isWriter ? { readOnlyMeta: true } : {}) });
+      // Its mark: the flow's box it is, which a restart holds for the person's Go on (resume-cut.js `heldAtRestart`), and
+      // the agent it was started as, whose card holds the chat while it runs as it (core/meta-words.js `cardHold`): one
+      // that only reads stays so if its card is deleted or changed. A chat whose mark could not be kept does not start.
+      archive().mergeMeta(chat.id, { flowBox: { id: flow.id, box: box.id, ...(place ? { place } : {}) }, sentAs: settings.model.meta, ...(!isWriter ? { readOnlyMeta: true } : {}) });
     } catch (/** @type {any} */ e) {
       await undo(`its ${box.name} box's mark could not be kept`);
       throw refused(500, `${box.name} could not start: its chat's mark could not be kept (${e?.message || e})`);

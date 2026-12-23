@@ -103,7 +103,7 @@ tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestra
    **Runs without asking** grants one command per line (`npm test`) only in a copy. Never grant an install,
    irreversible step or bare program name.
 6. **Its tools** lists Shell, The browser, Web, Your connectors, Visuals and artifacts, The Space. Each starts on.
-   Switches only remove access. May do controls edits. Filament refuses disabled shell and web calls when coding
+   Switches only remove access, where another agent uses it. May do controls edits. Filament refuses disabled shell and web calls when coding
    agents ask, leaving their session unchanged. Codex hosted search and Cursor SDK web tools skip that check and
    receive the card's instructions only.
 7. **Model**: up to six, *first* then each *then*, each at an effort (*The main agent's* until one is picked). None:
@@ -157,7 +157,7 @@ plugin's). Picked, from the start or mid-chat, the chat's own agent runs as it (
 **Standard agent** leaves). Its words, then its skills, ride the turn's top, never the system prompt, and come again
 after a compaction. With `experimental.cardPrompt` on they are the system prompt itself, in place of Filament's own role
 and manners (a coding agent keeps its maker's prompt, with them added). It runs on the card's models, else the chat's. The chat's mode alone decides what it may change
-(**May do** is a sub-agent's); its tool switches hold. `/set model.meta reviewer`, or `filament set model.meta
+and it has every tool (**May do** and **Its tools** are for where another agent uses it), any sub-agent of its own too. `/set model.meta reviewer`, or `filament set model.meta
 reviewer --chat <id>`. A thread runs as one too: `as`, in its starter's mode.
 
 ## The Agents tab

@@ -98,7 +98,7 @@ const onNames = (eff) => (Array.isArray(eff?.skills?.on) ? eff.skills.on : []).m
 import { draftEngine, startAnatomy } from "./draft-start.js";
 import { storedEnvironment } from "../agent/environment.js";
 import { KNOBS, withoutRetired, BUILT_PHASE, RESULTS_BY_FORM, CARRY_FORMS, COMPACTION_METHODS, COMPACTION_WRITERS, RULE_VERDICTS, resolveChainSettings, withMetaBacking, redactorForChain, resolveSettings, spaceLayerOf, globalLayer, harnessGlobalLayer, ownDefaults, applyPatch, flatten, scopeOf, sessionMetaOf, unmarkedRules, chainBeneath } from "../../services/session-settings.js";
-import { metaPatchProblem, parallelWriters, personaOf } from "../../core/meta-words.js";
+import { cardHold, metaPatchProblem, parallelWriters, personaOf } from "../../core/meta-words.js";
 import { chatCommandOf } from "../commands/recognize.js";
 import { setAsksLess } from "../commands/settings.js";
 import { memAsksLess } from "../commands/mem.js";
@@ -636,7 +636,6 @@ export function settingsChangeOfLine(line) {
  *     usedSince?: (chainId: string, since: number) => Set<string>,
  *     carried: (chainId: string, turn: number, carried: readonly { agentId: string, exchange: number, kind: string }[]) => void,
  *     forkCall: (chainId: string, instruction: string, o?: any) => Promise<any>, cacheOf: (chainId: string) => any,
- *     runningWriters?: (chainId: string) => { id: string, name: string, tag: string }[],
  *     atWork?: () => string[], writingIn?: (chainId: string) => { id: string, description: string, folder: string }[] } | null,
  *   records?: { detail: (id: string) => any, byId?: Map<string, any>, on?: (ev: "event", fn: (e: any) => void) => any,
  *     speedOf?: (model: string) => { ttftMs: number, tps: number, calls: number } | null,
@@ -2891,6 +2890,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     return card?.meta ? card : null;
   }
 
+  /** What the agent a chat runs as holds it to (core/meta-words.js `cardHold`). @param {{ meta?: any }} chain @param {any} eff */
+  const holdIn = (chain, eff) => cardHold(chain.meta, eff ? sessionMetaOf(eff) : null, activeCardOf(eff));
+
   /**
    * Apply the active orchestrator's backing model priority list and per-model effort via the shared resolver
    * (`services/session-settings.js` `withMetaBacking`), keeping the live turn's backing model sticky while a turn runs
@@ -3174,9 +3176,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       cache: cacheSettingOf(chain, resolved.effective),
       engine: engineOf(chain, resolved.effective),
       rulesInForce: rulesInForceOf(chain, resolved),
-      // Started read-only in a folder it shares (a read-only orchestrator's thread or flow box, `meta.readOnlyMeta`):
-      // it changes no file whatever its orchestrator or mode, as turn.js and subagents.js hold it.
-      readOnlyPinned: !!chain.meta?.readOnlyMeta,
+      // Held to reading, whatever its mode, by the agent another agent or a workflow started it as (`holdIn`).
+      readOnlyPinned: holdIn(chain, resolved.effective).reads,
       // The coding agent whose logins its turns walk on the Fallback order (account-priority.js `orderOf`), as the turn
       // reads it from the model's route: null where it runs on its route alone.
       orderAgent: orderFor(config.get(), resolved.layers.session, modelNameOf(resolved.effective, chain.model))?.agent ?? null,
@@ -3524,7 +3525,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const relaid = !!pin && pin.head === newest && relaidOf(archive(), chain.id, pin);
     // The agent the chat runs as leads its prompt in its own words, or no more, or in others: written again.
     const card = pin && cfg.experimental?.cardPrompt === true ? agentCards?.find(sessionMetaOf(eff) || "") : null;
-    const persona = personaPrint(personaOf(cfg, card, card && remoteAccess !== "fenced" ? cardSkills?.(card, !!now.skillTool) : ""));
+    const persona = personaPrint(personaOf(cfg, card, card && remoteAccess !== "fenced" ? cardSkills?.(card, !!now.skillTool) : "", holdIn(chain, eff)));
     const held = pin && pin.persona === persona.persona && pin.remoteAccess === remoteAccess && pin.head === newest && pin.build === now.build && was?.build === now.build && !relaid &&
       !promptEdit(pin, promptChoice(settings.layers.session), lists);
     const changes = !held && (agent || Number(was?.head ?? 0) === newest) ? printChanges(was, now, { updated: relaid, agent: !!pin && pin.head === newest && pin.persona !== persona.persona }) : [];
@@ -3661,12 +3662,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const curResolved = resolveChainSettings(archive(), config.get(), chain.id);
     const metaErr = metaPatchProblem({
       findCard: agentCards ? (t) => agentCards.find(t) : null,
-      runningWriters: subagents?.runningWriters ? () => subagents.runningWriters?.(chain.id) || [] : null,
       wasMeta: sessionMetaOf(curResolved?.effective),
       patch,
       unset: unsetList,
     });
-    if (metaErr) throw refusal(metaErr.status, metaErr.message, metaErr.runningWriters ? { runningWriters: metaErr.runningWriters } : undefined);
+    if (metaErr) throw refusal(metaErr.status, metaErr.message);
     // The synchronous settings event cannot tell which knobs this CLI write changed. Bind notes only
     // after applying its next-turn choice, so an intermediate automatic step never claims them.
     const running = liveTurns.get(chain.id)?.switching || null;
@@ -5589,7 +5589,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // the owner's of 11-16): the person's consent — the agent starts what can run at once itself, and no card asks
       // them. None where the agent has no task graph.
       const ownParallel = eff?.subagents?.parallelize ?? null;
-      const metaParallel = parallelWriters(activeMetaOf(eff));
+      const metaParallel = parallelWriters(activeMetaOf(eff), holdIn(chain, eff));
       const parallelOn = !graphOff && parallelSetting(ownParallel, cfg, metaParallel);
       // `/plan [words]` (the owner's of 11-05): the developer asks the main agent to plan the work whole before any of it
       // starts — the checklist for a short job, the graph for complex work, the plan's summary kept behind it — and to end

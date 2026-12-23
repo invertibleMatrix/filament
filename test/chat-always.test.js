@@ -617,8 +617,9 @@ describe("Always allow in this chat, through a Filament", () => {
   });
 
   // (fails before: yes — under Ask and under a team that writes the kept command paused the turn; its orchestrators
-  // since Teams went, p8)
-  test("the loop's seat under each mode and an orchestrator in charge: read-only and an orchestrator that changes no file still refuse; Ask and an orchestrator that writes run it unasked; Full access asks nothing", async () => {
+  // since Teams went, p8; changed with the owner's of 12-23: an orchestrator the person picks goes by the chat's mode,
+  // and one that changes no file holds a chat another agent started as it)
+  test("the loop's seat under each mode and an orchestrator in charge: read-only and a chat started as an orchestrator that changes no file still refuse; Ask and an orchestrator that writes run it unasked; Full access asks nothing", async () => {
     assert.equal((await always(loopChat, { keeps: loopKeeps })).status, 200);
     await settle(loopChat, { patch: { loop: { permissions: "read-only" } } });
     const ro = await say(loopChat, run([adds("a")]));
@@ -633,7 +634,9 @@ describe("Always allow in this chat, through a Filament", () => {
     assert.equal((await changes(auto.runId)).some((c) => c.includes("always-allow")), false, "Full access asks nothing: nothing was lifted");
     assert.equal(ran(), "aaaabaa");
     await settle(loopChat, { patch: { loop: { permissions: "edit" } } });
-    // An orchestrator that changes no file, in charge: each turn it leads only reads.
+    // Started by another agent as an orchestrator that changes no file: each turn it leads only reads.
+    const chain = /** @type {any} */ (shim.app.memory.archive);
+    chain.mergeMeta(loopChat, { sentAs: "bughunter", readOnlyMeta: true });
     await settle(loopChat, { patch: { model: { meta: "bughunter" } } });
     assert.equal((await say(loopChat, run([adds("a")]))).words, "DONE: refused");
     assert.equal(ran(), "aaaabaa");
@@ -644,6 +647,7 @@ describe("Always allow in this chat, through a Filament", () => {
     assert.ok((await changes(led.runId)).includes(`agent: bash ran on this chat's always-allow \`${adds("a")}\``), (await changes(led.runId)).join("\n"));
     assert.equal(ran(), "aaaabaaa");
     await settle(loopChat, { unset: ["model.meta"] });
+    chain.mergeMeta(loopChat, { sentAs: null, readOnlyMeta: null });
   });
 
   // (fails before: no — guards: a sub-agent rides its chat's chain, a fork copies the meta it lists, and neither may

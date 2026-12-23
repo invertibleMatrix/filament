@@ -1221,7 +1221,15 @@ describe("threads as Orchestrators (as / meta:<tag>)", () => {
     assert.equal(ownCalls.length, 0);
     assert.equal(r.made[0].settings.loop.permissions, "auto", "keeps starter permissions so Full-access read scope (readsAs) stays intact");
     assert.equal(r.made[0].settings.model.meta, "bughunter");
-    assert.equal(r.archive.meta.get(t.id)?.readOnlyMeta, true, "pins readOnlyMeta on shared-folder read-only orchestrator thread");
+    assert.deepEqual([r.archive.meta.get(t.id)?.sentAs, r.archive.meta.get(t.id)?.readOnlyMeta], ["bughunter", true], "kept on the chat: the agent that holds it, and that it only reads");
+  });
+
+  // (fails before: yes — the pin that could not be kept was logged, and the thread went on free of it)
+  test("a thread whose agent cannot be kept on its chat does not start, and is taken back", async () => {
+    const r = rig({ agentCards });
+    r.archive.mergeMeta = () => { throw new Error("disk full"); };
+    await assert.rejects(r.threads.start("s1", { title: "Audit", brief: "Find bugs.", model: "meta:bughunter" }), /the thread could not start: the agent it runs as could not be kept on it \(disk full\)/);
+    assert.deepEqual(r.removed, ["t1"]);
   });
 
   test("agent-started orchestrator thread inherits parallelize off when starter chat lacks parallelize consent, and remote-only orchestrators pass through to remote.start", async () => {
@@ -1267,7 +1275,7 @@ describe("threads as Orchestrators (as / meta:<tag>)", () => {
     assert.equal(r.made[0].settings.loop.permissions, "edit", "the starter's mode decides");
     assert.equal(ownCalls.length, 1, "a worktree of its own is asked for, as any thread that may change files");
     assert.equal(t.shares, "no worktree in this rig", "not the reader's shared folder");
-    assert.equal(r.archive.meta.get(t.id)?.readOnlyMeta, undefined, "its card's level pins nothing");
+    assert.deepEqual([r.archive.meta.get(t.id)?.sentAs, r.archive.meta.get(t.id)?.readOnlyMeta], ["reviewer", undefined], "its card's level pins nothing");
     const viaModel = await r.threads.start("s1", { title: "Review 2", brief: "Again.", model: "meta:reviewer" });
     assert.deepEqual(viaModel.meta, { tag: "reviewer", name: "Reviewer" });
     // A model named alone stays a model's name, a worker card's or not.

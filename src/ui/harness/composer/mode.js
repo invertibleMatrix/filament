@@ -13,9 +13,9 @@
 // chat (d-allow), what Always allow remembered for the project and the
 // rules written for the session or its project, one line each in words, each with its own Forget. Nobody writes a
 // rule by hand here; a rule is shown where it was born, where you choose what the agent may do.
-// While a read-only orchestrator runs the chat, or the chat was started read-only in a folder it shares, each turn only
-// reads whatever the chat's mode says: the chip is read-only's, its tip and a line at its menu's head say why, and the
-// menu still sets the chat's own mode — the one in force again once neither holds.
+// In a chat another agent or a workflow started to read only, each turn only reads whatever the chat's mode says: the
+// chip is read-only's, its tip and a line at its menu's head say why, and the menu still sets the chat's own mode — the
+// one in force once another agent is picked there.
 import { h, morphChildren } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
@@ -31,20 +31,16 @@ export const MODES = [
 /** Read-only's row: the chip's face while the chat only reads (`setReading`). */
 const READ_ONLY = MODES.find((x) => x.id === "read-only") || MODES[0];
 /**
- * Why a chat only reads: a read-only orchestrator runs it (`orchestrator`), or it started read-only in a folder it shares
- * (`pinned`), by the name its words say.
- * @typedef {{ name: string, kind: "orchestrator" | "pinned" }} Reading
+ * Why a chat only reads whatever its mode: another agent or a workflow started it as an agent that only reads, by name.
+ * @typedef {{ name: string }} Reading
  */
 
 /**
- * Why the chat only reads now, naming the chat's own mode by its label: the chip's tip and the menu's first line, the
- * Start board's note under its mode and Ctrl+K's rows for one. @param {Reading} by @param {string} label
+ * Why the chat only reads now, naming the chat's own mode by its label: the chip's tip and the menu's first line, and
+ * Ctrl+K's rows for one. @param {Reading} by @param {string} label
  */
-export function readingWords(by, label) {
-  // Started read-only in a folder it shares (a read-only orchestrator's thread or flow box): no switch lifts it.
-  if (by.kind === "pinned") return `${by.name} started read-only in a folder it shares: it changes no files, keeping ${label}'s read scope, whatever its orchestrator or mode.`;
-  return `${by.name} is read-only: it changes no files, keeping ${label}'s read scope. Your chat's own mode (${label}) applies again once you switch to Standard agent or an editing orchestrator.`;
-}
+export const readingWords = (by, label) =>
+  `Another agent or a workflow started this chat as ${by.name} to read only: it changes no files, keeping ${label}'s read scope. Pick another agent here, or Standard agent, and the chat's own mode (${label}) applies.`;
 
 /** Where a rule in force comes from, as its row says it. */
 const RULE_FROM = { chat: "From Always allow in this chat", learned: "From Always allow in this project", session: "Set for this session", project: "Set for this project" };
@@ -204,8 +200,8 @@ export function createModeSwitch(cb = {}, { h: mk = h, menu: openMenu = menu, dr
 
   /** Why the chat only reads, or null. @param {Reading | null} by */
   const setReading = (by) => {
-    const next = by?.name ? { name: String(by.name), kind: by.kind } : null;
-    if (next?.name === reading?.name && next?.kind === reading?.kind) return;
+    const next = by?.name ? { name: String(by.name) } : null;
+    if (next?.name === reading?.name) return;
     reading = next;
     paint();
   };

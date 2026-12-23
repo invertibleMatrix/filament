@@ -1944,7 +1944,7 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
   and its record says so; `@plan` and `@ask` are taken as named. A thread is refused a model that names any. A route's own model counts as the name
   does: a plain name whose route sends it on as `…@bypassPermissions` sets that mode, and is weighed, held and
   refused as one named so. A turn held to reading — a `/plan`'s, a watcher's wake that reads, a turn of Filament's own
-  while a plan waits, a read-only orchestrator's — takes no mode from its model's name in which its agent asks
+  while a plan waits, a read-only orchestrator's thread or workflow box — takes no mode from its model's name in which its agent asks
   nobody: its agent asks, so the hold hears every call, and its record says so.
 - Effort and the other model options: for Cursor, the words in the name (`-xhigh`, `-fast`, `-thinking`, a context
   size) are applied as Cursor's own model parameters through its session options, one call per parameter, because
@@ -5846,8 +5846,9 @@ junction too, and the check is case-insensitive on Windows; such a yes is never 
 write outside the folder asks nothing. Another machine's agents' chat short of Full control reads inside its folder and
 the folders added for reading (`loop.addedFolders`) alone, and a worker in its worktree never reads your folder,
 whose files differ from its copy — by its path, nor by a search from a folder that holds it. A sub-agent that only reads because its card or its launch says so — the
-Reviewer, one launched with *May* lowered to reading — changes nothing in any mode, and neither does an orchestrator
-that changes no file (Bug Hunter) leading a chat, nor any worker it launches. `bash` is different by
+Reviewer, one launched with *May* lowered to reading — changes nothing in any mode, and neither does a thread or a
+workflow box started as an orchestrator that changes no file (Bug Hunter), nor any worker it launches. A chat you give
+such an agent yourself goes by its own mode. `bash` is different by
 nature: it runs a real shell with *your* user rights, starting in the folder, so a command can `cd ..` and reach anything you could reach. It does not inherit your environment whole (next
 paragraph). A long output keeps its tail, where errors live, and the whole of it goes to a temp file that is deleted
 after 30 minutes; every cut says how to read on.
@@ -6508,13 +6509,12 @@ but its screenshots are files in the temp folder, outside the project, which the
   starts in the mode the Start holds for it, else the one **Settings › Permissions › New chats start in** says, and until you
   pick one the chip says which ("from Settings › Permissions until you change it"). A pick is that chat's alone: the
   next new chat starts where your settings say again. Under *auto* (Full access) the chip's shield is red, and the whole
-  chip — and Overview's Permission row — turns red only while a turn runs, when the agent acts without asking. While a
-  read-only orchestrator leads the chat (Bug Hunter), the chip reads *Read-only* whatever the chat's mode, as every
-  turn it answers only reads: its tip names the orchestrator and the chat's own mode, its menu says the same in a line
-  at its head and still sets the chat's own mode — the one the chat has again after **Standard agent** or an
-  orchestrator that edits —, and Overview's *What it may do* says *only reads while Bug Hunter is its orchestrator*
-  under its title. A chat started read-only in a folder it shares (a read-only orchestrator's thread or workflow box) reads
-  so whatever its orchestrator or mode. In every
+  chip — and Overview's Permission row — turns red only while a turn runs, when the agent acts without asking. The mode is
+  the chat's whichever agent you pick in the model picker: Reviewer or Bug Hunter picked under Full access has Full
+  access, with every tool, as a plain model has. A thread or a workflow box another agent started as an orchestrator that
+  only reads (Bug Hunter) is the one exception: its chip reads *Read-only* whatever its mode, its tip and a line at its
+  menu's head say who started it so, and Overview's *What it may do* says it under its title. The menu still sets that
+  chat's own mode, which it has once you pick another agent there, or **Standard agent**. In every
   mode a command that only reads runs without asking, such as `ls`, `grep`, `wc` or `diff` on the project's files, after a `cd` into
   one of its folders too, piped through `cut`, `sort`, `uniq` or `tr` as well (never `sort -o`, nor `uniq` with a second
   file or an option after its file, either of which it writes), and with a glob in an option's value
@@ -7558,7 +7558,9 @@ copy*: where it can, it starts your app in its copy, goes through it in the brow
 - **Its tools.** Every agent's editor, yours and the shipped ones', has **Its tools**: Shell (commands and shells in
   the background), The browser, Web (fetch and search), Your connectors, Visuals and artifacts, and The Space, each on
   until you switch it off. A switch only takes a tool away: where a chat switches one off it stays off there, and
-  writing files is the level's (**May do**). One that reads only keeps a shell that runs only the commands that read,
+  writing files is the level's (**May do**). Both are for where another agent uses it, as a sub-agent or in a thread or
+  workflow it is started in: in a chat you give the agent yourself, from the model picker, it has every tool and that
+  chat's own permission mode. One that reads only keeps a shell that runs only the commands that read,
   and a browser that looks but never clicks or types. Switched off, a tool is left out of the agent's launch; an
   agent that forks your agent's context is told it goes without it instead. On a coding agent (Claude Code, Codex,
   Cursor, Antigravity and the rest) the switches reach the tools Filament hands it, and its own shell and web tools
@@ -7586,7 +7588,7 @@ copy*: where it can, it starts your app in its copy, goes through it in the brow
 
 They are the same agents whether the main agent is Filament's own or a coding agent (Claude Code, Codex, Cursor).
 
-- **What a card may do** has three levels. *Read only* allows inspection and safe read commands. A Reviewer can run
+- **What a card may do** as a sub-agent has three levels. *Read only* allows inspection and safe read commands. A Reviewer can run
   its assigned task's check in a separate copy when the chat permits it. For other tests or builds, choose
   *Runs in its own copy, nothing kept* or use `filament library agents edit reviewer --may copy`.
   Outside Git or before a first commit, both kinds of verification use a temporary folder with current files.
@@ -8024,8 +8026,8 @@ and checks what they bring before it applies it. Two ship:
 - **Orchestrator** plans on the task graph, gives each worker a whole brief, runs independent work in parallel, and
   reads each worker's diff and real command output before it takes the change. It may change files, through its
   workers, and its file-editing workers run side by side.
-- **Bug Hunter** reads only: it splits a range into slices, sends read-only workers through them, and checks each claim
-  against the code as it stands. It fixes nothing.
+- **Bug Hunter** splits a range into slices, sends read-only workers through them, and checks each claim against the
+  code as it stands. It fixes nothing by itself; in a chat you give it, it may where you ask it to.
 
 **Pick one.** The model picker (the chip under the message box) has an **Orchestrators** tab beside the providers' own;
 a search finds one by its name, or by the models it or its workers run on. Picked, the chip reads
@@ -8035,8 +8037,7 @@ From the box, `/set model.meta bughunter` does the same, and `/unset model.meta`
 `filament set model.meta orchestrator --chat <id>`, with `--unset` to leave (while the desktop app runs, either is your
 press).
 
-**Switch it, mid-chat or mid-turn.** While one leads, the picker's banner shows its name (a **Read-only** pill on one
-that only reads) and says *Picking a model below switches only the backing model*: a model whose limits ran out is
+**Switch it, mid-chat or mid-turn.** While one leads, the picker's banner shows its name and says *Picking a model below switches only the backing model*: a model whose limits ran out is
 swapped for another and the orchestrator stays. **Workers…** opens this chat's worker models, and **Standard agent**
 leaves the orchestrator, the chat going on as its own agent on the same backing model. A model or effort picked while
 a turn runs switches as any switch does: on the same engine at the turn's next step, else the turn ends there and its
@@ -8050,12 +8051,13 @@ unless the chat set its own. Picked in the model picker, one whose **Backing mod
 onto that list (the chat's own model and, where the card names efforts, its effort let go); a plain model picked after
 it is the chat's own again.
 
-**Reads only.** Bug Hunter, or any orchestrator whose **Permissions** say it reads only: Filament holds its own tools
-and every worker it launches to reading (they need no worktree), and it neither applies nor follows up a writer
-launched before it led. Picking a read-only orchestrator while a worker that changes files still runs in the chat is
-refused until that worker ends or is stopped. A card changed or deleted while a turn runs keeps that turn reading; a
-chat whose orchestrator was deleted reads *<tag> (not in Library)* and only reads, until it picks another or
-**Standard agent**.
+**What it may do.** Picked by you, it is the chat's agent as any model is: the chat's permission mode alone decides what
+it may change, it has every one of Filament's tools, and it may launch any worker, whatever its card's **Permissions**
+and **Its tools** say. Those two are for where another agent starts it: in a thread its `as` names it for, or a
+workflow's box. There, one that reads only (Bug Hunter, or any whose **Permissions** say so) is held to reading with
+every worker it launches (they need no worktree), it neither applies nor follows up a writer, and a tool switched off is
+off, until you pick another agent in that chat. Should its card be deleted, such a chat only reads; one you picked it
+for reads *<tag> (not in Library)* and goes on in its own mode.
 
 **Parallel workers.** With **Run parallel file-editing workers** on (Orchestrator ships with it on), its editing
 workers start without the card that asks before a builder starts (Parallelize tasks). A chat's own choice, its
@@ -8085,24 +8087,20 @@ nothing):
 2. **How it thinks**: how it leads, up to 32,000 characters.
 3. **Skills**: the Library's skills it leads with, each **In full** or **On demand**, as a worker card's (**Its
    skills**, above). Its workers carry their own cards' skills, not its.
-4. **Permissions**: it may change files, or it reads only.
+4. **Permissions**: it may change files, or it reads only, where another agent starts it.
 5. **Backing model**: the models it runs on, first choice first, each at an effort. None: the chat's current model.
 6. **Default worker models**: first choice first, each at an effort, for a worker with no override.
 7. **Per-worker model overrides**: a worker agent pinned to its own model and effort, or *Same as backing model*.
 8. **Worker agents it may use**: the saved worker agents it may launch by itself, the chat's default list or the ones
    named.
 9. **Run parallel file-editing workers**: a chat can override it.
-10. **Its tools**: as a worker card's, each on until switched off.
+10. **Its tools**: as a worker card's, each on until switched off, where another agent starts it.
 11. **Save**.
 
 **Edit** changes one later. A shipped one is changed in place, all but its tag; each part changed shows **Put back**,
 and **Put back all** (its **As it ships** row) puts all back. **Make a copy** opens the editor on one of your own; **Delete** takes one of yours
 away after a sheet asks. Widening what it may ask by itself, or turning its parallel workers on, is your press while
-the desktop app runs. One that only reads runs no parallel workers, whatever its switch says (Bug Hunter ships it on, for
-when you let it change files): letting such a one change files with its switch on is that press too. So is anything
-that ends the hold of one that only reads, whose chats only read: letting it change files, making it a worker agent,
-or, once it is deleted (its chats only read meanwhile, as they do while any card they run as is gone), making another
-card under its tag that does not only read.
+the desktop app runs. A thread or workflow box held to reading runs no parallel workers, whatever the switch says.
 
 From a shell, `filament library agents` lists the worker agents, then the orchestrators: what each may do, what it and
 its workers run on, whether its workers run side by side. `library agents show orchestrator` gives one whole;
@@ -8136,7 +8134,7 @@ leave it. You pick it from a new chat's start or mid-chat, as an orchestrator is
 a chat at a time (the same `model.meta`).
 
 Its words go at the top of the turn, never in the system prompt, so picking, switching or leaving one keeps the
-provider's cache: that it runs as that agent and what it is **Good for**, its tools switched off, **How it thinks**,
+provider's cache: that it runs as that agent and what it is **Good for**, **How it thinks**,
 then its **Skills**, each **In full** whole and each **On demand** named, to load when the work needs it. They are
 said from the chat's first turn, or the turn after a switch, and again right after a compaction that takes them.
 Leaving it tells the agent it no longer runs as one.
@@ -8154,10 +8152,12 @@ changed tool list. The switch itself moved while a turn waits for your answer co
 with no words of its own, a chat with no agent, and every sub-agent keep their prompts.
 
 It runs on the card's **Model** list where it names models, the first that can run now (a model you pick after it is
-the chat's own); else the chat's model. Your permission mode alone decides what it may change: a card's **May do**
-holds where it runs as a sub-agent, not here, so Reviewer leading a chat in Edit automatically may edit. Its tool
-switches hold. The sub-agents it launches are the chat's own, as they are a standard agent's. A thread runs as one
-too — the thread tool's `as`, or `filament threads start <chat> --as reviewer` —, in its starter's mode, on a branch
+the chat's own); else the chat's model. Your permission mode alone decides what it may change, and it has every one of
+Filament's tools: a card's **May do** and **Its tools** hold where it runs as a sub-agent, not here, so Reviewer leading a
+chat in Edit automatically may edit. The sub-agents it launches are the chat's own, as they are a standard agent's:
+Reviewer may launch a Reviewer. A thread runs as one
+too — the thread tool's `as`, or `filament threads start <chat> --as reviewer` —, in its starter's mode, with its card's
+tool switches, on a branch
 of its own like any thread that may change files; on another machine, as that machine's agent of the same tag, where
 its Filament is new enough. A workflow's box runs your agents as workers. From the box, `/set model.meta reviewer` and
 `/unset model.meta`; from a shell,

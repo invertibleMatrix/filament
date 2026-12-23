@@ -21,7 +21,7 @@ import { namesMore } from "../../services/session-settings.js";
 import { pressRefused } from "../guards.js";
 import { lendsWords, poolProblem } from "../../core/pool.js";
 import { AGENTS_PAGE } from "../../core/folded-cards.js";
-import { holdsToReading, parallelWriters } from "../../core/meta-words.js";
+import { parallelWriters } from "../../core/meta-words.js";
 
 /** What a new agent's body is, or a copy's. */
 const NEW_BODY = "a JSON object is required: { tag, name, goodFor, thinks?, may? (read | copy | edit), models? [first choice first], sees?, mayRun? [commands], toolsOff? [tools it goes without], skills? [{ name, load: full | demand }], meta?, workers? }, or { from, tag, … } to copy an agent";
@@ -235,8 +235,8 @@ export function agentCardRoutes(a) {
         const b = await objectBody(r);
         if (!b) return sendJson(r.res, 400, { error: NEW_BODY });
         // Creating or copying an agent that grants unasked commands (`mayRun`), names worker agents to ask
-        // (`workers.ask`), or runs parallel file-editing workers (core/meta-words.js `parallelWriters`: one that only
-        // reads runs none, its switch on or not) is a press. The card weighed is the one the save would make.
+        // (`workers.ask`), or runs parallel file-editing workers (core/meta-words.js `parallelWriters`) is a press. The
+        // card weighed is the one the save would make.
         const hasRuns = (/** @type {unknown} */ v) => Array.isArray(v) && v.some((c) => String(c ?? "").trim());
         const source = b.from !== undefined ? cards.find(b.from) : null;
         const next = cards.create(b, { dry: true });
@@ -244,10 +244,7 @@ export function agentCardRoutes(a) {
           hasRuns(b.mayRun) ||
           (b.mayRun === undefined && hasRuns(source?.mayRun)) ||
           (next.meta && next.workers?.ask != null && namesMore(next.workers.ask, [])) ||
-          parallelWriters(next) ||
-          // Made again under the tag of a read-only orchestrator gone, whose chats only read meanwhile: a card that does
-          // not hold to reading lifts that (agent-cards.js `liftsHold`).
-          (cards.liftsHold(next.tag) && !holdsToReading(next));
+          parallelWriters(next);
         const unpressed = needsPress ? pressRefused(r.req) : null;
         if (unpressed) return sendJson(r.res, 403, { error: unpressed, press: true });
         const card = cards.create(b);
@@ -276,12 +273,8 @@ export function agentCardRoutes(a) {
           (nextAsk != null && namesMore(nextAsk, cur?.workers?.ask ?? [])) ||
           // Back to the chat's own list from a list of its own: what it may use by itself may grow with it.
           (next.meta && nextAsk === null && cur?.meta === true && Array.isArray(cur?.workers?.ask)) ||
-          // Its parallel file-editing workers on, by their switch or by a card that only read being let change files.
-          (parallelWriters(next) && !parallelWriters(cur)) ||
-          // The hold to reading of the chats that run as it lifts (core/meta-words.js `holdsToReading`): let change files,
-          // or made a worker card, which runs in the chat's own mode. A delete lifts none: they only read while it is
-          // gone, and a card made again under its tag is the press (POST above).
-          (holdsToReading(cur) && !holdsToReading(next));
+          // Its parallel file-editing workers on.
+          (parallelWriters(next) && !parallelWriters(cur));
         const unpressed = needsPress ? pressRefused(r.req) : null;
         if (unpressed) return sendJson(r.res, 403, { error: unpressed, press: true });
         const card = cards.update(tag, b);

@@ -12,7 +12,7 @@ import { h } from "../../lib/dom.js";
 import { WORDS } from "../lib/words.js";
 import { menu } from "../lib/ui.js";
 import { head, hero, group, row, section, note, link, segmented, slider, switchRow, stackBar, tok, kids, icon } from "../widgets/kit.js";
-import { MODES, readingWords } from "../composer/mode.js";
+import { MODES } from "../composer/mode.js";
 import { createModelSelect } from "../composer/model.js";
 import { MEMORY_SWITCHES } from "../widgets/memory.js";
 import { MAY_ASK_SUB, mayAskRow } from "../widgets/may-ask.js";
@@ -648,9 +648,7 @@ export function createStartBoard(io, o = {}) {
       ariaLabel: "Permission mode",
     });
     const mode = MODES.find((x) => x.id === perm);
-    // A read-only orchestrator holds the chat to reading whatever its mode, as the composer's chip says (app.js `readingOf`).
-    const reads = metaCard()?.may === "read" ? metaCard() : null;
-    const permission = section(mk, "Permission mode", mk("div", { class: "nt-perm" }, seg.el), reads ? note(mk, readingWords({ name: String(reads.name), kind: "orchestrator" }, mode?.label || perm)) : mode ? note(mk, mode.desc) : null);
+    const permission = section(mk, "Permission mode", mk("div", { class: "nt-perm" }, seg.el), mode ? note(mk, mode.desc) : null);
     const toolTokens = (d?.parts || []).find((/** @type {any} */ p) => p.id === "tools")?.tokens || 0;
     // `loop.tools` now, and as the start gives it before this chat's change (the answer's `base`).
     const nowTools = flat("loop.tools");

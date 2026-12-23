@@ -1236,6 +1236,7 @@ test("a flow counts and brings both members' uncommitted files to one coordinate
     assert.equal(row?.meta.cwd, flow.place.cwd);
     assert.equal(row?.meta.worktreeSet, flow.place.setId);
     assert.equal(!!row?.meta.readOnlyMeta, index === 1);
+    assert.equal(row?.meta.sentAs, step.boxes[0].agent);
   }
 });
 

@@ -260,11 +260,13 @@ describe("on-demand MCP tools through the loop", () => {
 
   // (fails before: yes — the review of p8: an orchestrator that goes without MCP keeps the chat's servers connected, so
   // the tools stay the bytes the provider caches, and a door call of one of their on-demand tools was unwrapped to that
-  // tool's own name, which no refusal named: it ran)
-  test("under an orchestrator that goes without MCP, a door call of an on-demand tool is refused in words, its tools unchanged", async () => {
+  // tool's own name, which no refusal named: it ran; changed with the owner's of 12-23: its tool switches hold a chat
+  // another agent started as it, not one the person picks it for)
+  test("in a chat started as an orchestrator that goes without MCP, a door call of an on-demand tool is refused in words, its tools unchanged", async () => {
     const card = await shim.api("/api/agents", { method: "POST", body: { tag: "nomcp", name: "No MCP", goodFor: "leads without connectors", meta: true, may: "edit", toolsOff: ["mcp"] } });
     assert.equal(card.status, 200, await card.clone().text());
     const id = await create({ plugins: { mcp: [NOTES] }, model: { meta: "nomcp" } });
+    /** @type {any} */ (shim.app.memory.archive).mergeMeta(id, { sentAs: "nomcp" });
     let round = 0;
     /** @type {any[]} */
     let results = [];

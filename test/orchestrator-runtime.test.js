@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAKE_ACP_AGENT, copyFakeAcp, startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
-import { CUSTOM_GONE_TEXT, CUSTOM_GONE_WORDS, META_BLOCK, META_GONE_TEXT, META_GONE_WORDS, metaContextText, metaHeardIn, metaPatchProblem, metaToSay, parallelWriters } from "../src/core/meta-words.js";
+import { CUSTOM_GONE_TEXT, CUSTOM_GONE_WORDS, META_BLOCK, META_GONE_TEXT, META_GONE_WORDS, cardHold, metaContextText, metaHeardIn, metaPatchProblem, metaToSay, parallelWriters } from "../src/core/meta-words.js";
 import { parallelWriters as pageParallelWriters } from "../src/ui/harness/lib/agent-cards.js";
 import { cardOffTools } from "../src/app/agent/tools.js";
 import { callsCardOff, cardOffWords, handCardOff, toolCardOff } from "../src/core/tools-off.js";
@@ -48,13 +48,10 @@ const programNamed = (root, name) => {
 };
 
 describe("core/meta-words and 6-step worker-model precedence", () => {
-  // (fails before: yes — the review of 12-07: a read-only orchestrator with its parallel workers' switch on, as Bug
-  // Hunter ships, counted as running parallel editing workers everywhere but its standing words)
-  test("only an orchestrator that may change files runs parallel writers, and the page reads it as the server does", () => {
+  test("an orchestrator with its switch on runs parallel writers, but in a chat it is held to reading in, and the page reads it as the server does", () => {
     assert.equal(parallelWriters(SHIPPED_CARDS.orchestrator), true);
-    assert.equal(SHIPPED_CARDS.bughunter.workers?.parallelize, true, "Bug Hunter ships its switch on");
-    assert.equal(parallelWriters(SHIPPED_CARDS.bughunter), false, "it only reads: it runs none");
-    assert.equal(parallelWriters({ ...SHIPPED_CARDS.bughunter, may: "edit" }), true, "let change files, its switch counts");
+    assert.equal(parallelWriters(SHIPPED_CARDS.bughunter), true, "in a chat the person gives it, its switch counts");
+    assert.equal(parallelWriters(SHIPPED_CARDS.bughunter, { reads: true }), false, "held to reading: it runs none");
     assert.equal(parallelWriters(SHIPPED_CARDS.builder), false);
     for (const meta of [true, false, undefined])
       for (const may of ["read", "copy", "edit", undefined])
@@ -63,6 +60,25 @@ describe("core/meta-words and 6-step worker-model precedence", () => {
           assert.equal(pageParallelWriters(card), parallelWriters(card), JSON.stringify(card));
         }
     assert.equal(pageParallelWriters(null), parallelWriters(null));
+  });
+
+  // (fails before: yes — a read-only orchestrator, a card's switched-off tools and a card gone held every chat that ran
+  // as them: one the person had picked it for ran read-only under Full access)
+  test("a card holds a chat another agent started as it, never one the person picked it for", () => {
+    const hunter = { ...SHIPPED_CARDS.bughunter, toolsOff: ["web"] };
+    const reviewer = { ...SHIPPED_CARDS.reviewer, meta: false, toolsOff: ["shell"] };
+    const free = { reads: false, toolsOff: [] };
+    for (const meta of [null, {}, { sentAs: "orchestrator" }, { sentAs: "orchestrator", readOnlyMeta: true }])
+      for (const [tag, card] of /** @type {const} */ ([["bughunter", hunter], ["reviewer", reviewer], ["gone", null], [null, null]]))
+        assert.deepEqual(cardHold(meta, tag, card), free, `${JSON.stringify(meta)} ${tag}`);
+    assert.deepEqual(cardHold({ sentAs: "bughunter" }, "bughunter", hunter), { reads: true, toolsOff: ["web"] });
+    assert.deepEqual(cardHold({ agentDevice: "dev_1" }, "bughunter", hunter), { reads: true, toolsOff: ["web"] }, "another machine's agents started it");
+    assert.deepEqual(cardHold({ sentAs: "reviewer" }, "reviewer", reviewer), { reads: false, toolsOff: ["shell"] }, "a worker card leads in the chat's mode");
+    assert.deepEqual(cardHold({ sentAs: "gone" }, "gone", null), { reads: true, toolsOff: [] }, "its card gone: it only reads");
+    assert.deepEqual(cardHold({ sentAs: "bughunter", readOnlyMeta: true }, "bughunter", { ...hunter, may: "edit" }), { reads: true, toolsOff: ["web"] }, "started to read: a change of its card since lifts nothing");
+    // Pinned by a Filament that kept no `sentAs`.
+    assert.equal(cardHold({ readOnlyMeta: true }, "bughunter", hunter).reads, true);
+    assert.equal(cardHold({ readOnlyMeta: true }, "reviewer", reviewer).reads, false, "another agent picked there since");
   });
 
   test("metaContextText formats static orchestrator instructions with no em dashes or double hyphens", () => {
@@ -74,9 +90,12 @@ describe("core/meta-words and 6-step worker-model precedence", () => {
     assert.equal(orch.includes("—"), false, "no em dashes in coding-agent instructions");
     assert.equal(orch.includes("--"), false, "no double hyphens in coding-agent instructions");
 
-    const hunter = metaContextText(SHIPPED_CARDS.bughunter);
+    const hunter = metaContextText(SHIPPED_CARDS.bughunter, "", { reads: true, toolsOff: [] });
     assert.ok(hunter.includes("This orchestrator only reads"), hunter);
-    assert.equal(hunter.includes("Parallel workers are enabled"), false, "read-only orchestrator omits parallel-editing note");
+    assert.equal(hunter.includes("Parallel workers are enabled"), false, "held to reading, it omits the parallel-editing note");
+    const picked = metaContextText(SHIPPED_CARDS.bughunter);
+    assert.ok(picked.includes("This chat's permission mode alone decides what you may change"), picked);
+    assert.equal(picked.includes("This orchestrator only reads"), false);
     assert.equal(hunter.includes("—"), false, "Bug Hunter instructions contain zero em dashes");
     assert.equal(hunter.includes("--"), false, "Bug Hunter instructions contain zero double hyphens");
     // A worker card the chat runs as is a Custom agent (the owner's of 12-11): its own block, never an orchestrator's.
@@ -87,7 +106,7 @@ describe("core/meta-words and 6-step worker-model precedence", () => {
     assert.ok(asBuilder.includes("This chat's permission mode alone decides what you may change"), asBuilder);
     assert.equal(metaContextText(null), "");
 
-    const custom = metaContextText({
+    const strict = {
       meta: true,
       name: "Strict Orch",
       goodFor: "Checks tools",
@@ -95,7 +114,9 @@ describe("core/meta-words and 6-step worker-model precedence", () => {
       toolsOff: ["web", "browser"],
       workers: { ask: ["auditor"], parallelize: false },
       thinks: "Stay focused.",
-    });
+    };
+    assert.equal(metaContextText(strict).includes("Disabled tool groups"), false, "a chat the person gives it has every tool");
+    const custom = metaContextText(strict, "", { reads: false, toolsOff: strict.toolsOff });
     assert.ok(custom.includes("Disabled tool groups for this orchestrator: web, browser."), custom);
     assert.ok(custom.includes("Saved worker agents this orchestrator may ask on its own via saved_agent on the agent tool: auditor."), custom);
     assert.equal(custom.includes("—"), false, "custom orchestrator block contains zero em dashes");
@@ -180,7 +201,7 @@ describe("core/meta-words and 6-step worker-model precedence", () => {
     assert.deepEqual(toGpt.derived, []);
   });
 
-  test("asksLess guards both setting and unsetting model.meta, and metaPatchProblem validates cards and running writers", () => {
+  test("asksLess guards both setting and unsetting model.meta, and metaPatchProblem validates cards", () => {
     assert.equal(asksLess({ patch: { model: { meta: "orchestrator" } } }), true);
     assert.equal(asksLess({ unset: ["model.meta"] }), true, "unsetting model.meta may lift read-only orchestrator hold");
     assert.equal(asksLess({ patch: { model: { meta: null } } }), true, "clearing model.meta to null requires press");
@@ -192,15 +213,7 @@ describe("core/meta-words and 6-step worker-model precedence", () => {
     ]);
     assert.equal(metaPatchProblem({ findCard: (t) => cards.get(t), patch: { "model.meta": "missing" } })?.status, 400);
     assert.equal(metaPatchProblem({ findCard: (t) => cards.get(t), patch: { "model.meta": "builder" } }), null, "a worker card is taken as a Custom agent");
-    // A Custom agent's own level holds nothing (the chat's mode decides), so writers running never stop a switch to one.
-    assert.equal(metaPatchProblem({ findCard: (t) => cards.get(t), runningWriters: () => [{ id: "sa_1", name: "Builder", tag: "builder" }], patch: { "model.meta": "reviewer" } }), null);
-    const conflict = metaPatchProblem({
-      findCard: (t) => cards.get(t),
-      runningWriters: () => [{ id: "sa_1", name: "Builder", tag: "builder" }],
-      patch: { "model.meta": "bughunter" },
-    });
-    assert.equal(conflict?.status, 409);
-    assert.equal(conflict?.runningWriters?.length, 1);
+    for (const tag of ["reviewer", "bughunter"]) assert.equal(metaPatchProblem({ findCard: (t) => cards.get(t), patch: { "model.meta": tag } }), null, tag);
   });
 
   test("metaHeardIn + metaToSay emit on entry, stay silent when unchanged, emit on switch/exit, and re-emit after compaction", () => {
@@ -283,6 +296,8 @@ describe("Orchestrator runtime end-to-end on Filament's native loop", () => {
   const createSession = (body) => shim.api("/api/sessions", { method: "POST", body: { cwd: root, preset: "plain", ...body } });
   /** @param {string} id @param {any} patch @param {string[]} [unset] */
   const patchSession = (id, patch, unset = []) => shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch, ...(unset.length ? { unset } : {}) } });
+  /** What a thread an agent starts as `tag` keeps of it on its chat (threads.js). @param {string} id @param {string} tag @param {boolean} [reads] */
+  const startedAs = (id, tag, reads = false) => /** @type {any} */ (shim.app.memory.archive).mergeMeta(id, { sentAs: tag, ...(reads ? { readOnlyMeta: true } : {}) });
   /** @param {string} id @param {string} content */
   const runTurn = async (id, content) => {
     const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: false } });
@@ -346,7 +361,62 @@ describe("Orchestrator runtime end-to-end on Filament's native loop", () => {
     assert.equal((await worker.json()).effective.model.name, "brain-b", "a card without its own list keeps the model");
   });
 
-  test("cache-safe persona lifecycle on native loop: Turn 1 injects once, Turn 2 silent, switch to Bug Hunter enforces read-only + clamps sub-agents, exit sends cleared block", async () => {
+  // (fails before: yes — Bug Hunter held a chat the person had picked it for to reading, its workers with it, and a card's
+  // switched-off tools were refused there)
+  test("an agent the person picks takes the chat's permission mode and every tool; what it launches keeps its own card's level", async () => {
+    const mk = await shim.api("/api/agents", { method: "POST", body: { meta: true, tag: "no-shell", name: "No Shell", goodFor: "Reads", thinks: "You change nothing.", may: "read", toolsOff: ["shell", "web"] } });
+    assert.equal(mk.status, 200, await mk.clone().text());
+    for (const tag of ["bughunter", "no-shell", "reviewer"]) {
+      const made = await createSession({ model: "agent/brain-a", settings: { model: { meta: tag }, loop: { permissions: "auto" } } });
+      assert.equal(made.status, 200, await made.clone().text());
+      const { id } = await made.json();
+      assert.equal((await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`)).json()).readOnlyPinned, false, "the composer shows the chat's own mode");
+      let step = 0;
+      let subStep = 0;
+      /** @type {string[]} */
+      const subSaid = [];
+      /** @type {any[]} */
+      let results = [];
+      brain = (call) => {
+        if (isSubCall(call)) {
+          if (++subStep === 1) return reply([toolUse("sw", "write", { path: `sub-${tag}.txt`, content: "no" })], "tool_use");
+          subSaid.push(JSON.stringify(call.body.messages.at(-1)));
+          return said("Reviewed.");
+        }
+        if (++step === 1)
+          return reply([
+            toolUse("w", "write", { path: `picked-${tag}.txt`, content: "yes" }),
+            toolUse("b", "bash", { command: `echo ran > ran-${tag}.txt` }),
+            toolUse("r", "agent", { subagent_type: "reviewer", description: "look over", prompt: "Look over note.txt" }),
+          ], "tool_use");
+        results = call.body.messages.at(-1).content.filter((/** @type {any} */ b) => b?.type === "tool_result");
+        return said("Done.");
+      };
+      const { rec } = await runTurn(id, "Go");
+      assert.deepEqual([existsSync(join(root, `picked-${tag}.txt`)), existsSync(join(root, `ran-${tag}.txt`)), existsSync(join(root, `sub-${tag}.txt`))], [true, true, false], `${tag}: ${JSON.stringify(results)}`);
+      assert.match(subSaid.join(), /read-only/i, `${tag}: the Reviewer it launches only reads`);
+      assert.ok((rec?.changes || []).some((/** @type {string} */ c) => c.endsWith("(model.meta): follows the chat's permission mode")), JSON.stringify(rec?.changes));
+    }
+  });
+
+  // (fails before: yes — a chat started read-only stayed so whatever the person picked in it)
+  test("a chat another agent started as one that only reads reads until the person picks another agent there", async () => {
+    const made = await createSession({ model: "agent/brain-a", settings: { model: { meta: "bughunter" }, loop: { permissions: "auto" } } });
+    const { id } = await made.json();
+    startedAs(id, "bughunter", true);
+    const reads = async () => (await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`)).json()).readOnlyPinned;
+    const tryWrite = async (/** @type {string} */ name) => {
+      let step = 0;
+      brain = () => (++step === 1 ? reply([toolUse("w", "write", { path: name, content: "x" })], "tool_use") : said("Done."));
+      await runTurn(id, "Write it");
+      return existsSync(join(root, name));
+    };
+    assert.deepEqual([await reads(), await tryWrite("held.txt")], [true, false]);
+    assert.equal((await patchSession(id, { model: { meta: "orchestrator" } })).status, 200);
+    assert.deepEqual([await reads(), await tryWrite("freed.txt")], [false, true]);
+  });
+
+  test("cache-safe persona lifecycle on native loop: Turn 1 injects once, Turn 2 silent, a chat started as Bug Hunter is read-only and clamps its sub-agents, exit sends cleared block", async () => {
     const made = await createSession({ model: "agent/brain-a", settings: { model: { meta: "orchestrator" }, loop: { permissions: "auto" } } });
     assert.equal(made.status, 200, await made.clone().text());
     const { id } = await made.json();
@@ -369,9 +439,10 @@ describe("Orchestrator runtime end-to-end on Filament's native loop", () => {
     const t2Texts = msgTexts(up.received[1].body.messages.at(-1));
     assert.equal(t2Texts.some((t) => t.includes(`<filament-context kind="${META_BLOCK}">`)), false, "Turn 2 does not re-emit unchanged orchestrator block");
 
-    // Switch to Bug Hunter (read-only orchestrator): system prompt still byte-identical; writes refused; Builder sub-agent clamped to read-only (no worktree, no writer hold)
+    // To Bug Hunter, as a thread an agent started as it: system prompt still byte-identical; writes refused; Builder sub-agent clamped to read-only (no worktree, no writer hold)
     const p1 = await patchSession(id, { model: { meta: "bughunter" } });
     assert.equal(p1.status, 200, await p1.clone().text());
+    startedAs(id, "bughunter", true);
     let bhStep = 0;
     let subStep = 0;
     /** @type {any[]} */
@@ -474,10 +545,11 @@ describe("Orchestrator runtime end-to-end on Filament's native loop", () => {
     assert.equal(msgTexts(up.received[exit + 1].body.messages.at(-1)).includes(CUSTOM_GONE_TEXT), false, "said once");
   });
 
-  test("orchestrator toolsOff stays cache-safe via call-time refusal, workers.parallelize defaults on, /set model.meta validates & enforces 409, and mid-turn switches work after persona switch", async () => {
+  test("a started chat's toolsOff stays cache-safe via call-time refusal, workers.parallelize defaults on, /set model.meta validates, and mid-turn switches work after persona switch", async () => {
     const made = await createSession({ model: "agent/brain-a", settings: { model: { meta: "architect" }, loop: { permissions: "auto" }, plugins: { web: { search: true, fetch: true } } } });
     assert.equal(made.status, 200, await made.clone().text());
     const { id } = await made.json();
+    startedAs(id, "architect");
 
     // First verify toolsOff: ["web"] keeps tools byte-identical (cache-safe) while refusing calls to web_search at call time
     /** @type {string[]} */
@@ -502,8 +574,8 @@ describe("Orchestrator runtime end-to-end on Filament's native loop", () => {
     const badSet = await runTurn(id, "/set model.meta no-such-card");
     assert.match(badSet.text, /unknown agent "no-such-card"/i);
 
-    // Now verify workers.parallelize: true lets a writing builder start without a hold card, 409 blocks read-only switch,
-    // and mid-turn persona + subsequent backing model switches both behave cleanly.
+    // Now verify workers.parallelize: true lets a writing builder start without a hold card, and mid-turn persona +
+    // subsequent backing model switches both behave cleanly.
     const gate = { release: () => {} };
     const subStarted = new Promise((r) => {
       let mainCalls = 0;
@@ -526,11 +598,9 @@ describe("Orchestrator runtime end-to-end on Filament's native loop", () => {
     // Architect's workers.byCard.builder pinned builder to brain-wcard!
     assert.equal(subCall.body.model, "brain-wcard", "builder used architect workers.byCard model");
 
-    // While the writing builder is running, switching to read-only bughunter is refused with 409!
-    const blocked = await patchSession(id, { model: { meta: "bughunter" } });
-    assert.equal(blocked.status, 409, await blocked.clone().text());
-    const errBody = await blocked.json();
-    assert.match(errBody.error, /cannot switch to read-only orchestrator Bug Hunter while writing worker/i);
+    // A pick of Bug Hunter holds nothing, so a writing builder at work stops no switch to it.
+    const toHunter = await patchSession(id, { model: { meta: "bughunter" } });
+    assert.equal(toHunter.status, 200, await toHunter.clone().text());
 
     // Mid-turn persona switch with unchanged backing model produces no spurious mid-turn switch card
     const metaSw = await patchSession(id, { model: { meta: "orchestrator" } });
@@ -549,10 +619,10 @@ describe("Orchestrator runtime end-to-end on Filament's native loop", () => {
     const done = await turnPromise;
     assert.ok(done.text.includes("Main done."), done.text);
 
-    // Now that no writing workers run, switching to read-only bughunter succeeds, AND read-only Bug Hunter refuses
-    // apply_changes / mark_applied / follow-up on the earlier writing builder!
+    // A chat held to reading refuses apply_changes / mark_applied / follow-up on the earlier writing builder!
     const okBh = await patchSession(id, { model: { meta: "bughunter" } });
     assert.equal(okBh.status, 200, await okBh.clone().text());
+    startedAs(id, "bughunter", true);
     const subsRes = await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents`)).json();
     const builderId = subsRes.subagents?.[0]?.id;
     assert.ok(builderId, "earlier builder sub-agent recorded");
@@ -583,7 +653,7 @@ describe("Orchestrator runtime end-to-end on Filament's native loop", () => {
 
   // (fails before: yes — the review of 12-07: a Reviewer launched before the switch, which reads only but whose mode is
   // its turn's, was taken for a writer by the follow-up's guard under Bug Hunter, and refused)
-  test("a reviewer launched before a switch to an orchestrator that only reads is no writer: the switch goes, and a follow-up to it does", async () => {
+  test("a reviewer launched before its chat was held to reading is no writer: a follow-up to it goes", async () => {
     const made = await createSession({ model: "agent/brain-a", settings: { loop: { permissions: "auto" } } });
     assert.equal(made.status, 200, await made.clone().text());
     const { id } = await made.json();
@@ -607,6 +677,7 @@ describe("Orchestrator runtime end-to-end on Filament's native loop", () => {
     await subStarted;
     const sw = await patchSession(id, { model: { meta: "bughunter" } });
     assert.equal(sw.status, 200, await sw.clone().text());
+    startedAs(id, "bughunter", true);
     const subsRes = await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents`)).json();
     const reviewerId = subsRes.subagents?.[0]?.id;
     assert.ok(reviewerId, "the reviewer recorded");
@@ -810,12 +881,20 @@ describe("Orchestrator runtime end-to-end on ACP coding agent", () => {
   const turn = async (id, content) => {
     const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: false } });
     assert.equal(r.status, 200, await r.clone().text());
-    return await r.json();
+    return { ...(await r.json()), rec: await shim.record(r.headers.get("x-filament-request-id")) };
+  };
+  /** What a thread an agent starts as `tag` keeps of it on its chat (threads.js). @param {string} id @param {string} tag @param {boolean} [reads] */
+  const startedAs = (id, tag, reads = false) => /** @type {any} */ (shim.app.memory.archive).mergeMeta(id, { sentAs: tag, ...(reads ? { readOnlyMeta: true } : {}) });
+  /** The answers of the hook before each call of `words`, one turn each. @param {string} id @param {string[]} words */
+  const hooked = async (id, words) => {
+    const at = calls().filter((c) => c.method === "hook").length;
+    for (const w of words) await turn(id, w);
+    return calls().filter((c) => c.method === "hook").slice(at).filter((h) => h.event === "PreToolUse").map((h) => String(h.answer));
   };
 
   test("ROLE_BLOCK delivers orchestrator on Turn 1, stays silent on Turn 2, updates on switch, sends META_GONE_WORDS on exit — all in one live ACP session", async () => {
     // Create a second editing orchestrator so we test both an in-session switch (no mode change -> prompt update)
-    // and a read-only switch (Bug Hunter -> session stays on sid with updated systemPrompt or prompt update).
+    // and one to Bug Hunter (the session stays on sid with updated systemPrompt or prompt update).
     const mk = await shim.api("/api/agents", {
       method: "POST",
       body: { meta: true, tag: "alt-lead", name: "Alt Lead", goodFor: "Alternative lead", thinks: "Lead differently.", may: "edit", models: [], workers: { models: [], efforts: {}, byCard: {}, ask: null, parallelize: false } },
@@ -862,17 +941,22 @@ describe("Orchestrator runtime end-to-end on ACP coding agent", () => {
     assert.equal(p4[3].sessionId, sid, "ACP session stays alive when exiting orchestrator");
     assert.ok(p4[3].prompt.includes(META_GONE_WORDS), p4[3].prompt);
 
-    // Turn 5: switch to read-only Bug Hunter -> same sessionId, Bug Hunter context arrives (via session/resume systemPrompt or prompt update)
+    // Turn 5: switch to Bug Hunter -> same sessionId, Bug Hunter context arrives (via session/resume systemPrompt or prompt update)
     const swBh = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { model: { meta: "bughunter" } } } });
     assert.equal(swBh.status, 200, await swBh.clone().text());
     const callsBeforeBh = calls().length;
     await turn(id, "Hunt Turn 5");
     const p5 = sent();
     assert.equal(p5.length, 5);
-    assert.equal(p5[4].sessionId, sid, "ACP sessionId preserved on read-only orchestrator switch");
+    assert.equal(p5[4].sessionId, sid, "ACP sessionId preserved on the switch");
     const bhNewCalls = calls().slice(callsBeforeBh);
     const bhContext = `${bhNewCalls.map((c) => c.system || "").join("\n")}\n${p5[4].prompt}`;
-    assert.ok(bhContext.includes("Bug Hunter orchestrator") && bhContext.includes("only reads"), bhContext);
+    assert.ok(bhContext.includes("Bug Hunter orchestrator") && bhContext.includes("This chat's permission mode alone decides what you may change"), bhContext);
+
+    // Started as it by another agent: held to reading, in its words and in its turns.
+    startedAs(id, "bughunter", true);
+    const held = await turn(id, "Hunt Turn 6");
+    assert.ok((held.rec?.priorChanges || []).includes("acp: orchestrator Bug Hunter (model.meta): read-only, holding its own tools and sub-agents to reading"), JSON.stringify(held.rec?.priorChanges));
   });
 
   // (fails before: yes — a worker card was refused as model.meta, and the role's end was an orchestrator's)
@@ -908,63 +992,63 @@ describe("Orchestrator runtime end-to-end on ACP coding agent", () => {
   // (fails before: yes — the review of 12-07: the hook before a call refused every mcp__ tool but Filament's and the
   // servers the agent's own config routed through the door, so a server Claude Code loads itself, or a coding agent's
   // built-in one, was refused as the chat's)
-  test("an orchestrator that goes without MCP refuses the chat's servers before a call, never the agent's own", async () => {
+  test("a chat started as an orchestrator that goes without MCP refuses the chat's servers before a call, never the agent's own; one the person gives it has them", async () => {
     const mk = await shim.api("/api/agents", { method: "POST", body: { meta: true, tag: "quiet-acp", name: "Quiet", goodFor: "leads with no MCP", thinks: "Lead.", may: "edit", toolsOff: ["mcp"] } });
     assert.equal(mk.status, 200, await mk.clone().text());
     const files = { name: "files", command: NODE, args: [join(import.meta.dirname, "fixtures", "mcp-server.mjs")] };
     const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "cc/sonnet", preset: "plain", settings: { model: { meta: "quiet-acp" }, plugins: { mcp: [files] } } } });
     assert.equal(made.status, 200, await made.clone().text());
     const { id } = await made.json();
-    const before = calls().filter((c) => c.method === "hook").length;
-    await turn(id, "~hooked mcp__ide__getDiagnostics");
-    await turn(id, "~hooked mcp__files__echo");
-    const pre = calls().filter((c) => c.method === "hook").slice(before).filter((h) => h.event === "PreToolUse");
+    const [free] = await hooked(id, ["~hooked mcp__files__echo"]);
+    assert.ok(free && !/Not run: Quiet/.test(free), `the person's own pick has the chat's servers: ${free}`);
+    startedAs(id, "quiet-acp");
+    const pre = await hooked(id, ["~hooked mcp__ide__getDiagnostics", "~hooked mcp__files__echo"]);
     assert.equal(pre.length, 2, JSON.stringify(pre));
-    assert.ok(!/Not run: Quiet/.test(String(pre[0].answer)), `the agent's own server's call runs: ${pre[0].answer}`);
-    assert.match(String(pre[1].answer), /Not run: Quiet goes without this tool; the developer switched it off on its card\. Carry on without it\./, "the chat's server's call is refused in its words");
+    assert.ok(!/Not run: Quiet/.test(pre[0]), `the agent's own server's call runs: ${pre[0]}`);
+    assert.match(pre[1], /Not run: Quiet goes without this tool; the developer switched it off on its card\. Carry on without it\./, "the chat's server's call is refused in its words");
     // (fails before: yes — the review of 12-07: a chat server named as the agent's upstream took the agent's own tools,
     // which Filament names by its upstream, for its own; the door refuses that server's calls itself)
     const twin = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "cc/sonnet", preset: "plain", settings: { model: { meta: "quiet-acp" }, plugins: { mcp: [{ ...files, name: "cc" }] } } } });
     assert.equal(twin.status, 200, await twin.clone().text());
-    const at = calls().filter((c) => c.method === "hook").length;
-    await turn((await twin.json()).id, "~hooked mcp__cc__Read");
-    const own = calls().filter((c) => c.method === "hook").slice(at).find((h) => h.event === "PreToolUse");
-    assert.ok(own && !/Not run: Quiet/.test(String(own.answer)), `the agent's own tool runs: ${own?.answer}`);
+    const twinId = (await twin.json()).id;
+    startedAs(twinId, "quiet-acp");
+    const [own] = await hooked(twinId, ["~hooked mcp__cc__Read"]);
+    assert.ok(own && !/Not run: Quiet/.test(own), `the agent's own tool runs: ${own}`);
   });
 
   // (fails before: yes — the review of 12-07: an orchestrator's shell and web switches reached Filament's own tools alone,
   // and a coding agent's own Bash, PowerShell or WebFetch under them ran, the card's words its only hold)
-  test("an orchestrator that goes without the shell and the web refuses the agent's own shell and web calls before them, and lets its other tools run", async () => {
+  test("a chat started as an orchestrator that goes without the shell and the web refuses the agent's own shell and web calls before them, and lets its other tools run", async () => {
     const mk = await shim.api("/api/agents", { method: "POST", body: { meta: true, tag: "dry-acp", name: "Dry", goodFor: "leads with no shell or web", thinks: "Lead.", may: "edit", toolsOff: ["shell", "web"] } });
     assert.equal(mk.status, 200, await mk.clone().text());
     const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "cc/sonnet", preset: "plain", settings: { model: { meta: "dry-acp" } } } });
     assert.equal(made.status, 200, await made.clone().text());
     const { id } = await made.json();
-    const before = calls().filter((c) => c.method === "hook").length;
-    for (const words of ["~hooked", "~hooked PowerShell", "~hooked WebFetch", "~hooked WebSearch", "~hooked mcp__ide__getDiagnostics"]) await turn(id, words);
-    const pre = calls().filter((c) => c.method === "hook").slice(before).filter((h) => h.event === "PreToolUse");
+    startedAs(id, "dry-acp");
+    const pre = await hooked(id, ["~hooked", "~hooked PowerShell", "~hooked WebFetch", "~hooked WebSearch", "~hooked mcp__ide__getDiagnostics"]);
     assert.equal(pre.length, 5, JSON.stringify(pre));
     const refused = /Not run: Dry goes without this tool; the developer switched it off on its card\. Carry on without it\./;
-    for (const [i, tool] of ["Bash", "PowerShell", "WebFetch", "WebSearch"].entries()) assert.match(String(pre[i].answer), refused, `${tool} is refused in the card's words`);
-    assert.ok(!refused.test(String(pre[4].answer)), `a tool of no switch the card turned off runs: ${pre[4].answer}`);
+    for (const [i, tool] of ["Bash", "PowerShell", "WebFetch", "WebSearch"].entries()) assert.match(pre[i], refused, `${tool} is refused in the card's words`);
+    assert.ok(!refused.test(pre[4]), `a tool of no switch the card turned off runs: ${pre[4]}`);
   });
 
   // (fails before: yes — the review of the Custom tab: the call-time check read an orchestrator's switches alone, so a
   // Custom agent's own shell and web calls on a coding agent ran)
-  test("a Custom agent that goes without the shell and the web refuses the agent's own shell and web calls before them", async () => {
+  test("a chat started as a Custom agent that goes without the shell and the web refuses the agent's own shell and web calls before them; one the person gives it runs them", async () => {
     const mk = await shim.api("/api/agents", { method: "POST", body: { tag: "dry-custom", name: "Dry Custom", goodFor: "works with no shell or web", thinks: "Work.", may: "read", toolsOff: ["shell", "web"] } });
     assert.equal(mk.status, 200, await mk.clone().text());
     const made = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "cc/sonnet", preset: "plain", settings: { model: { meta: "dry-custom" } } } });
     assert.equal(made.status, 200, await made.clone().text());
     const { id } = await made.json();
-    const before = calls().filter((c) => c.method === "hook").length;
-    for (const words of ["~hooked", "~hooked WebFetch", "~hooked mcp__ide__getDiagnostics"]) await turn(id, words);
-    const pre = calls().filter((c) => c.method === "hook").slice(before).filter((h) => h.event === "PreToolUse");
+    const free = await hooked(id, ["~hooked", "~hooked WebFetch"]);
+    assert.deepEqual([free.length, free.some((a) => /Not run: Dry Custom/.test(a))], [2, false], JSON.stringify(free));
+    startedAs(id, "dry-custom");
+    const pre = await hooked(id, ["~hooked", "~hooked WebFetch", "~hooked mcp__ide__getDiagnostics"]);
     assert.equal(pre.length, 3, JSON.stringify(pre));
     const refused = /Not run: Dry Custom goes without this tool; the developer switched it off on its card\. Carry on without it\./;
-    assert.match(String(pre[0].answer), refused, "Bash is refused in the card's words");
-    assert.match(String(pre[1].answer), refused, "WebFetch is refused in the card's words");
-    assert.ok(!refused.test(String(pre[2].answer)), `a tool of no switch the card turned off runs: ${pre[2].answer}`);
+    assert.match(pre[0], refused, "Bash is refused in the card's words");
+    assert.match(pre[1], refused, "WebFetch is refused in the card's words");
+    assert.ok(!refused.test(pre[2]), `a tool of no switch the card turned off runs: ${pre[2]}`);
   });
 
   // (fails before: yes — the review of 12-07: Filament's own hands, as a coding agent's session is given them, went by the

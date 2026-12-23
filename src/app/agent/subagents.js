@@ -395,8 +395,8 @@ const sinceBlock = (v, r, w) =>
  * @property {(chainId: string, path: string) => string | null} [settingFrom]  where a setting of the session's comes
  *   from — "session", "project", "global" or "default" (services/session-settings.js `resolveSettings`' sources); left
  *   out, or null, not known
- * @property {(chainId: string) => boolean} [readOnlyMeta]  whether the chat was pinned read-only at start (a read-only
- *   orchestrator thread or flow box sharing its starter's folder)
+ * @property {(chainId: string) => boolean} [readsOnly]  whether the agent the chat was started as holds it to reading
+ *   (core/meta-words.js `cardHold`): a read-only orchestrator's thread or workflow box, never a chat the person gives one
  * @property {(chainId: string) => { cwd: string, model: string, projectId: string | null, client?: string | null, kind?: string | null, worktreeSet?: string | null } | null} session
  * @property {() => ReturnType<typeof import("../worktree-sets.js").createWorktreeSets>} [worktreeSets]
  * @property {(chainId: string, form: string | null, o?: { running?: boolean | { run: string | null, event: number } | null, after?: number }) => Promise<SessionView | null>} view
@@ -6077,23 +6077,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const c = ctx?.card?.(tag);
     return c?.meta ? c : null;
   };
-  /**
-   * Whether the chat is held read-only by the card it runs as (a read-only orchestrator, a deleted or unresolved
-   * `model.meta` fail-closed, or pinned `readOnlyMeta`): a Custom agent's level holds nothing, the chat's mode decides.
-   * @param {string} chainId
-   */
-  const readOnlyMetaOf = (chainId) => {
-    if (ctx?.readOnlyMeta?.(chainId)) return true;
-    const tag = sessionMetaOf(settingsOf(chainId).doc);
-    if (!tag) return false;
-    const c = ctx?.card?.(tag);
-    return !c || (c.meta === true && c.may === "read");
-  };
+  /** Whether the agent the chat was started as holds it to reading. @param {string} chainId */
+  const heldToReading = (chainId) => ctx?.readsOnly?.(chainId) === true;
   /**
    * Whether a sub-agent changes no file, whatever it is asked: its level reads (`may`), which every exchange of it here
    * runs read-only under (`fixed` in its run), and its chat there too (`remote.fixed`); or the mode its runs are fixed to,
-   * here or there, reads. A follow-up of one under a chat held to reading, and a switch into an orchestrator that only
-   * reads, go by it (the review of 12-07: one launched before the switch, or there, read only but was taken for a writer).
+   * here or there, reads. A follow-up of one under a chat held to reading goes by it (the review of 12-07: one launched
+   * there read only but was taken for a writer).
    * @param {Subagent} sa
    */
   const readsOnly = (sa) => sa.may === "read" || (sa.remote ? sa.remote.fixed === "read-only" : sa.mode === "read-only");
@@ -6964,7 +6954,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // Resolve access before choosing the model so a history choice shows the same permissions as the launch.
     // Only the developer can give a disposable worker their own folder, where edits are kept (AG-85).
     const inFolder = may === "copy" && developer && spec.worktree === false;
-    const metaReadOnly = (spec.origin === "agent" || !!task) && readOnlyMetaOf(chainId);
+    const metaReadOnly = (spec.origin === "agent" || !!task) && heldToReading(chainId);
     const effectiveMode = metaReadOnly ? "read-only" : spec.mode;
     const level = (!developer && effectiveMode === "read-only") || metaReadOnly ? "read" : inFolder ? "edit" : may;
     // What it sees is its launch's choice, else its card's: nothing of the session unless one asks. A graph task
@@ -7382,10 +7372,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (!prompt) return { ok: false, error: "a sub-agent needs a task — the whole of it, since it sees nothing of your conversation" };
     const card = cardOf(spec.worker);
     if (!card) return { ok: false, error: `there is no worker \`${spec.worker}\` — ${AGENTS_PAGE} lists them` };
-    // It reads only where its kind reads, its turn was held to reading, or the chat's orchestrator reads only as it
-    // starts (`readOnlyMetaOf`, as `launch` clamps one here): a switch to Bug Hunter, its card changed or gone since
-    // the turn opened, or a held card accepted after the switch, holds it to reading there too (the review of 12-07).
-    const may = card.may === "read" || spec.mode === "read-only" || readOnlyMetaOf(chainId) ? "read" : card.may;
+    // It reads only where its kind reads, its turn was held to reading, or its chat is as it starts (`heldToReading`, as
+    // `launch` clamps one here).
+    const may = card.may === "read" || spec.mode === "read-only" || heldToReading(chainId) ? "read" : card.may;
     const handed = changeSource(spec.changes);
     if (!handed.ok) return { ok: false, error: handed.error };
     const effort = spec.effort ? String(spec.effort).trim().toLowerCase() : null;
@@ -9336,8 +9325,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   async function mergeTask(id, chainId, { reason = null, stands = false, signal } = {}) {
     const key = String(id || "").trim().toLowerCase();
     const chain = String(chainId || "");
-    if (readOnlyMetaOf(chain)) {
-      return { ok: false, error: "this chat runs as a read-only orchestrator, or as an agent gone from Library, so task changes cannot be merged into the folder" };
+    if (heldToReading(chain)) {
+      return { ok: false, error: "this chat was started as an agent that only reads, or as one gone from Library, so task changes cannot be merged into the folder" };
     }
     const slot = `${chain}\n${key}`;
     try {
@@ -9984,7 +9973,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             if (overlap && !OVERLAPS.includes(/** @type {Overlap} */ (overlap))) throw new Error(`overlap is "markers", "mine" or "send_back", not ${JSON.stringify(overlap)}`);
             const reason = String(input?.reason ?? "").trim() || null;
             if (reason && input?.apply_changes !== true) throw new Error("reason goes with apply_changes: why a change whose check Filament saw fail goes in anyway");
-            const readOnlyNow = mode === "read-only" || readOnlyMetaOf(chainId);
+            const readOnlyNow = mode === "read-only" || heldToReading(chainId);
             if (input?.apply_changes === true || input?.mark_applied === true) {
               if (readOnlyNow) {
                 throw new Error(input?.apply_changes === true
@@ -11027,11 +11016,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     overrule,
     usesOf,
     usedSince,
-    /** Running writing sub-agents (`readsOnly` not) on `chainId`: guards switching a chat into a read-only orchestrator. @param {string} chainId */
-    runningWriters: (chainId) =>
-      [...subs.values()]
-        .filter((s) => s.chainId === String(chainId || "") && s.status === "running" && !readsOnly(s))
-        .map((s) => ({ id: s.id, name: s.card?.name || s.card?.tag || s.id, tag: s.card?.tag || "" })),
     /** The models whose provider refused a request that carried pictures, each with what it said (AG-20). */
     refusedPictures: () => [...pictureRefusals].map(([model, said]) => ({ model, said })),
     /**

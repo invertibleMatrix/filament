@@ -338,6 +338,19 @@ export function createThreads(deps) {
   /** Why a post was refused, in its own words. @param {{ status: number, body: any }} r */
   const refusalOf = (r) => String(r.body?.error || `HTTP ${r.status}`);
   /**
+   * The chat of a thread that does not start, taken back with its worktree and what its start made; a chat that cannot go
+   * keeps them. @param {string} id @param {any} tree @param {ThreadMade | null} made
+   */
+  const takeBackChat = async (id, tree, made) => {
+    const gone = await deps.remove(id).then(
+      () => true,
+      (/** @type {any} */ e) => (log("warn", `threads: ${id}, a thread that did not start, stays (${e?.message || e})`), false),
+    );
+    if (!gone) return;
+    await takeBackTree(tree);
+    await takeBackMade(made);
+  };
+  /**
    * A thread whose call answered that it started, and whose brief was then refused — past the start's wait, or posted
    * again as Filament started —: taken back, its worktree and what its start made with it, and its starter told by
    * Filament's letter (letters.js `notice`), as it was told the thread started. @param {string} id @param {{ starter: string, title: string }} o
@@ -349,13 +362,7 @@ export function createThreads(deps) {
     const sent = deps.letters.notice(id, { to: o.starter, subject: `${o.title}: it did not start`, text });
     if (!sent.ok) log("warn", `threads: ${id}'s starter was not told it did not start (${sent.text})`);
     if (tree) await Promise.resolve(deps.places?.untemplate?.(id, "its thread did not start")).catch(() => {});
-    const gone = await deps.remove(id).then(
-      () => true,
-      (/** @type {any} */ e) => (log("warn", `threads: ${id}, a thread whose brief was refused, stays (${e?.message || e})`), false),
-    );
-    if (!gone) return;
-    await takeBackTree(tree);
-    await takeBackMade(made);
+    await takeBackChat(id, tree, made);
   };
   /**
    * As Filament starts: a thread whose call answered that it started, and whose brief's turn had not begun as Filament
@@ -821,7 +828,7 @@ export function createThreads(deps) {
       // An agent-started orchestrator thread never grants itself parallel writing sub-agents when its starter chat
       // does not have parallelize consent (`parallelFor(starter.id)` false).
       const starterParallel = deps.parallelFor ? deps.parallelFor(starter.id) : (deps.sessions.settingsOf(starter.id)?.effective?.subagents?.parallelize === true);
-      const holdParallel = parallelWriters(metaCard) && !starterParallel;
+      const holdParallel = parallelWriters(metaCard, { reads: holdsToReading(metaCard) }) && !starterParallel;
       const modelSettings = { ...(lead.effort ? { effort: lead.effort } : {}), ...(metaCard ? { meta: metaCard.tag } : {}) };
       const settings = { ...asking, loop, ...(holdParallel ? { subagents: { parallelize: false } } : {}), ...(Object.keys(modelSettings).length ? { model: modelSettings } : {}) };
       // Its own branch (the owner's design of 11-30: two threads editing the same files is the real risk): one its
@@ -883,13 +890,14 @@ export function createThreads(deps) {
         } catch (/** @type {any} */ e) {
           log("warn", `threads: ${chat.id}'s worktree could not be kept on its chat, so archiving it leaves its folder (${e?.message || e})`);
         }
-      // Pin read-only protection on a shared-folder read-only orchestrator thread so it stays fail-closed even if the
-      // custom orchestrator card is later deleted or edited to `may: "edit"`.
-      if (holdsToReading(metaCard))
+      // The agent it was started as, whose card holds the chat while it runs as it (core/meta-words.js `cardHold`): one
+      // that only reads stays so if its card is deleted or changed. A thread whose hold cannot be kept does not start.
+      if (metaCard)
         try {
-          deps.archive().mergeMeta(chat.id, { readOnlyMeta: true });
+          deps.archive().mergeMeta(chat.id, { sentAs: metaCard.tag, ...(holdsToReading(metaCard) ? { readOnlyMeta: true } : {}) });
         } catch (/** @type {any} */ e) {
-          log("warn", `threads: ${chat.id}'s readOnlyMeta pin could not be kept (${e?.message || e})`);
+          await takeBackChat(chat.id, tree, ours.dirs.length || ours.project ? ours : null);
+          throw refused(500, `the thread could not start: the agent it runs as could not be kept on it (${e?.message || e})`);
         }
       // Kept before the brief is posted, the reply owed before its turn can end: a turn that ends within the post's
       // wait, and a restart, find both.
@@ -914,14 +922,7 @@ export function createThreads(deps) {
         owed.delete(chat.id);
         // Its template still copying in ends first: the worktree is taken back from under no copy.
         if (tree) await Promise.resolve(deps.places?.untemplate?.(chat.id, "its thread could not start")).catch(() => {});
-        const gone = await deps.remove(chat.id).then(
-          () => true,
-          (/** @type {any} */ e) => (log("warn", `threads: a thread that could not start stays (${e?.message || e})`), false),
-        );
-        if (gone) {
-          await takeBackTree(tree);
-          await takeBackMade(madeKept);
-        }
+        await takeBackChat(chat.id, tree, madeKept);
         throw refused(early.status >= 400 && early.status < 500 ? early.status : 502, `the thread could not start: ${String(early.body?.error || `HTTP ${early.status}`)}`);
       }
       // Its call answers that it started: from here a restart that finds no turn of it posts its brief again.

@@ -28,8 +28,8 @@ export const viewSettingsOf = (doc) => ({
   derived: Array.isArray(doc.derived) ? doc.derived : [],
   // The rules in force (HarnessV3-AtHome AH-D7): the permission switch lists them, each with its Forget.
   rulesInForce: Array.isArray(doc.rulesInForce) ? doc.rulesInForce : [],
-  // Started read-only in a folder it shares (a read-only orchestrator's thread or flow box): the mode chip says it reads,
-  // whatever its orchestrator or mode now.
+  // Started by another agent or a workflow to read only (core/meta-words.js `cardHold`): the mode chip says it reads,
+  // whatever its mode.
   readOnlyPinned: doc.readOnlyPinned === true,
   // The coding agent whose logins its turns walk on the Fallback order, as the server reads its model's route: the
   // model chip's Automatic, whether or not this page's catalogue lists the model.

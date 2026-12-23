@@ -22,21 +22,52 @@ export const META_GONE_WORDS = "This chat no longer runs as an orchestrator pres
 export const CUSTOM_GONE_WORDS = "This chat no longer runs as a Custom agent: carry on as a regular chat assistant.";
 
 /**
- * Whether a card runs file-editing workers side by side with no card to accept: an orchestrator that may change files,
- * its parallel workers on. One that only reads runs none, whatever its `workers.parallelize` says (the review of 12-07):
- * the switch stays for when it may change files again, which then takes the person's press, as turning it on does
- * (http/admin/agents.js). The page's copy is ui/harness/lib/agent-cards.js `parallelWriters`, which
- * test/orchestrator-runtime.test.js holds equal.
- * @param {{ meta?: boolean, may?: string, workers?: { parallelize?: boolean } | null } | null | undefined} card
+ * An agent's card as its words read it.
+ * @typedef {{ meta?: boolean, name?: string, goodFor?: string, may?: string, thinks?: string, toolsOff?: readonly string[], workers?: { parallelize?: boolean, ask?: readonly string[] | null } | null }} WordsCard
  */
-export const parallelWriters = (card) => card?.meta === true && card.may !== "read" && card.workers?.parallelize === true;
+/**
+ * What holds a chat to the card it runs as (`cardHold`).
+ * @typedef {{ reads: boolean, toolsOff: readonly string[] }} CardHold
+ */
+/** @type {CardHold} */
+const NO_HOLD = Object.freeze({ reads: false, toolsOff: Object.freeze([]) });
 
 /**
- * Whether a chat or a thread that runs as this card is held to reading: a read-only orchestrator's (agent/turn.js
- * `metaReadOnly`). A worker card run as a Custom agent holds nothing: the chat's permission mode decides (the owner's
- * of 12-11). @param {{ meta?: boolean, may?: string } | null | undefined} card
+ * Whether a card runs file-editing workers side by side with no card to accept: an orchestrator with its parallel workers
+ * on, in a chat it is not held to reading in. The page's copy is ui/harness/lib/agent-cards.js `parallelWriters`, which
+ * test/orchestrator-runtime.test.js holds equal.
+ * @param {WordsCard | null | undefined} card @param {{ reads?: boolean } | null} [hold]
+ */
+export const parallelWriters = (card, hold = null) => card?.meta === true && card.workers?.parallelize === true && !hold?.reads;
+
+/**
+ * Whether a chat another agent or a workflow starts as this card only reads: a read-only orchestrator's. A worker card
+ * leads a chat in the chat's own mode, whoever starts it.
+ * @param {WordsCard | null | undefined} card
  */
 export const holdsToReading = (card) => card?.meta === true && card.may === "read";
+
+/** What of a chat's meta `cardHold` reads. */
+export const HOLD_META = Object.freeze(["sentAs", "readOnlyMeta", "agentDevice"]);
+
+/**
+ * What the card a chat runs as holds it to. A card's level and its tool switches are for where another agent uses it: as
+ * a sub-agent, or leading a chat an agent or a workflow started as it (`sentAs`, its tag, on the chat's meta; every chat
+ * another machine's agents started). In a chat the person picks the agent for, their permission mode alone decides and
+ * it has every tool, so picking another agent in a started chat ends its hold. Fail closed: a started chat whose card is
+ * gone only reads, and one started read-only (`readOnlyMeta`) reads whatever its card says since.
+ * @param {{ sentAs?: unknown, readOnlyMeta?: unknown, agentDevice?: unknown } | null | undefined} meta  the chat's, `HOLD_META` of it
+ * @param {string | null | undefined} tag  the agent it runs as now (`model.meta`)
+ * @param {WordsCard | null | undefined} card  that agent's card, if any
+ * @returns {CardHold}
+ */
+export function cardHold(meta, tag, card) {
+  if (!tag) return NO_HOLD;
+  const reading = !card || holdsToReading(card);
+  if (meta?.sentAs === tag || typeof meta?.agentDevice === "string") return { reads: !!meta.readOnlyMeta || reading, toolsOff: card?.toolsOff || [] };
+  // Pinned before `sentAs` was kept: held while the agent it runs as only reads.
+  return meta?.readOnlyMeta && meta.sentAs === undefined && reading ? { ...NO_HOLD, reads: true } : NO_HOLD;
+}
 
 /** @param {string} words @param {string} [kind] */
 const asContext = (words, kind = META_BLOCK) => `<filament-context kind="${kind}">\n${words}\n</filament-context>`;
@@ -68,20 +99,20 @@ export const metaGoneWords = (card) => (card?.meta ? META_GONE_WORDS : CUSTOM_GO
  * Contains no em dashes or double hyphens so coding agents read clean instructions on every engine. `skills`: the skills
  * its card carries, in the words app/agent/card-skills.js says them, after its own words: read where the chat's turn
  * starts, so a change of one is said again as any change of the card is. With none, not a byte more.
- * @param {{ meta?: boolean, name?: string, goodFor?: string, may?: string, thinks?: string, toolsOff?: readonly string[], workers?: { parallelize?: boolean, ask?: readonly string[] | null } | null } | null | undefined} card
- * @param {string} [skills]
+ * @param {WordsCard | null | undefined} card
+ * @param {string} [skills] @param {CardHold | null} [hold]  what the card holds the chat to, where another agent started it
  * @returns {string}
  */
-export function metaContextText(card, skills = "") {
+export function metaContextText(card, skills = "", hold = null) {
   if (!card) return "";
-  if (!card.meta) return customContextText(card, skills);
+  if (!card.meta) return customContextText(card, skills, hold);
   const name = String(card.name || "Orchestrator").trim();
   const goodFor = String(card.goodFor || "").trim();
   const lines = [
     "These are Filament's instructions for this session, not background.",
     // A switch from a Custom agent leaves its words in the history with no end of their own: the newest block says so.
     `You are running as the ${name} orchestrator${goodFor ? ` (${goodFor})` : ""}, in place of any agent or orchestrator Filament named before.`,
-    ...holdsOf(card),
+    ...holdsOf(card, "below", hold),
   ];
   const thinks = String(card.thinks || "").trim();
   if (thinks) lines.push("", thinks);
@@ -92,13 +123,13 @@ export function metaContextText(card, skills = "") {
 
 /**
  * What Filament holds the chat to as this card, a line each: what an orchestrator's may change, start and ask, or where a
- * Custom agent works (its card's words are written for a sub-agent), and the tools its card has off.
- * @param {{ meta?: boolean, may?: string, toolsOff?: readonly string[], workers?: { parallelize?: boolean, ask?: readonly string[] | null } | null }} card
- * @param {"below" | "above"} [words]  where the card's own words stand
+ * Custom agent works (its card's words are written for a sub-agent), and the tools it is held from.
+ * @param {WordsCard} card
+ * @param {"below" | "above"} words  where the card's own words stand @param {CardHold | null} hold
  * @returns {string[]}
  */
-function holdsOf(card, words = "below") {
-  const off = Array.isArray(card.toolsOff) ? card.toolsOff.map((g) => String(g || "").trim()).filter(Boolean) : [];
+function holdsOf(card, words, hold) {
+  const off = (hold?.toolsOff || []).map((g) => String(g || "").trim()).filter(Boolean);
   const offLine = off.length ? [`Disabled tool groups for this ${card.meta ? "orchestrator" : "agent"}: ${off.join(", ")}. Do not call tools in those groups.`] : [];
   if (!card.meta) {
     return [
@@ -108,8 +139,10 @@ function holdsOf(card, words = "below") {
   }
   const ask = Array.isArray(card.workers?.ask) ? card.workers.ask.map((t) => String(t || "").trim()).filter(Boolean) : [];
   return [
-    ...(card.may === "read" ? ["This orchestrator only reads: Filament holds your tools and sub-agents to reading, so change no file and end by reporting your findings."] : []),
-    ...(parallelWriters(card) ? ["Parallel workers are enabled for this orchestrator: you may launch independent file-editing sub-agents side by side without waiting for a confirmation card (unless this chat turns parallel workers off)."] : []),
+    ...(hold?.reads
+      ? ["This orchestrator only reads: Filament holds your tools and sub-agents to reading, so change no file and end by reporting your findings."]
+      : card.may === "read" ? [`This chat's permission mode alone decides what you may change: where the words ${words} say you change nothing, change files when this chat's messages ask you to.`] : []),
+    ...(parallelWriters(card, hold) ? ["Parallel workers are enabled for this orchestrator: you may launch independent file-editing sub-agents side by side without waiting for a confirmation card (unless this chat turns parallel workers off)."] : []),
     ...offLine,
     ...(ask.length ? [`Saved worker agents this orchestrator may ask on its own via saved_agent on the agent tool: ${ask.join(", ")}.`] : []),
   ];
@@ -120,12 +153,13 @@ function holdsOf(card, words = "below") {
  * what Filament holds it to and its skills. "" with the switch off, for no card, or for one with no words of its own, which
  * keeps the default prompt and its block.
  * @param {{ experimental?: { cardPrompt?: boolean } } | null | undefined} cfg
- * @param {Parameters<typeof holdsOf>[0] & { name?: string, thinks?: string } | null | undefined} card @param {string} [skills]
+ * @param {WordsCard | null | undefined} card @param {string} [skills]
+ * @param {CardHold | null} [hold]
  */
-export function personaOf(cfg, card, skills = "") {
+export function personaOf(cfg, card, skills = "", hold = null) {
   const thinks = cfg?.experimental?.cardPrompt === true ? String(card?.thinks || "").trim() : "";
   if (!card || !thinks) return "";
-  const holds = [`Filament runs this chat as the ${String(card.name || "Custom").trim()} ${card.meta ? "orchestrator" : "agent"}.`, ...holdsOf(card, "above")];
+  const holds = [`Filament runs this chat as the ${String(card.name || "Custom").trim()} ${card.meta ? "orchestrator" : "agent"}.`, ...holdsOf(card, "above", hold)];
   return [thinks, holds.join("\n"), String(skills || "").trim()].filter(Boolean).join("\n\n");
 }
 
@@ -133,17 +167,16 @@ export function personaOf(cfg, card, skills = "") {
  * A Custom agent's block (`metaContextText` for a worker card): the chat runs as it, in its words and with its skills,
  * said where the chat's turn starts as an orchestrator's are. What it may change is the chat's permission mode's to say,
  * never its card's level (the owner's of 12-11): no line says that level. A card's words are written for a sub-agent,
- * with a brief and a copy of its own, so one line says where it works as the chat's agent. Its card's tools switched off
- * stay off, Filament refusing them at each call.
- * @param {{ name?: string, goodFor?: string, thinks?: string, toolsOff?: readonly string[] }} card @param {string} skills
+ * with a brief and a copy of its own, so one line says where it works as the chat's agent.
+ * @param {WordsCard} card @param {string} skills @param {CardHold | null} hold
  */
-function customContextText(card, skills) {
+function customContextText(card, skills, hold) {
   const name = String(card.name || "Custom").trim();
   const goodFor = String(card.goodFor || "").trim();
   const lines = [
     "These are Filament's instructions for this session, not background.",
     `You are running as the ${name} agent${goodFor ? ` (${goodFor})` : ""}, in place of any agent or orchestrator Filament named before.`,
-    ...holdsOf(card),
+    ...holdsOf(card, "below", hold),
   ];
   const thinks = String(card.thinks || "").trim();
   if (thinks) lines.push("", thinks);
@@ -154,34 +187,19 @@ function customContextText(card, skills) {
 
 /**
  * Validate a settings change targeting `model.meta` across all entry points (HTTP PATCH /sessions/:id/settings and
- * chat `/set` / `/unset`). Checks that a newly chosen tag names an agent card the chat can run as — an orchestrator, or
- * a worker card as a Custom agent (the owner's of 12-11) — and refuses switching into a read-only orchestrator
- * (`card.meta && card.may === "read"`) while writing workers are still running; a Custom agent's level is no limit of
- * the chat's, whose permission mode decides. Pure: callers supply `findCard` and `runningWriters`.
- * @param {{ findCard?: ((tag: string) => { tag: string, name: string, meta?: boolean, may?: string } | null | undefined) | null, runningWriters?: (() => readonly { id: string, name: string, tag: string }[]) | null, wasMeta?: string | null, patch?: any, unset?: readonly unknown[] }} o
- * @returns {{ status: 400 | 409, message: string, runningWriters?: readonly { id: string, name: string, tag: string }[] } | null}
+ * chat `/set` / `/unset`): a newly chosen tag names an agent card the chat can run as, an orchestrator or a worker card
+ * as a Custom agent (the owner's of 12-11). Pure: callers supply `findCard`.
+ * @param {{ findCard?: ((tag: string) => unknown) | null, wasMeta?: string | null, patch?: any, unset?: readonly unknown[] }} o
+ * @returns {{ status: 400, message: string } | null}
  */
-export function metaPatchProblem({ findCard = null, runningWriters = null, wasMeta = null, patch = null, unset = [] }) {
+export function metaPatchProblem({ findCard = null, wasMeta = null, patch = null, unset = [] }) {
   if (!findCard) return null;
   const unsetList = Array.isArray(unset) ? unset.map(String) : [];
   const patchHasMeta = !!patch && typeof patch === "object" && (Object.hasOwn(patch, "model.meta") || (patch.model && typeof patch.model === "object" && Object.hasOwn(patch.model, "meta")));
   const rawNextMeta = unsetList.includes("model.meta") ? null : patchHasMeta ? (Object.hasOwn(patch, "model.meta") ? patch["model.meta"] : patch.model.meta) : wasMeta;
   const nextMeta = typeof rawNextMeta === "string" ? rawNextMeta.trim().replace(/^@/, "").toLowerCase() || null : rawNextMeta === null ? null : wasMeta;
   if (nextMeta === null || nextMeta === wasMeta || !/^[a-z][a-z0-9-]{1,23}$/.test(nextMeta)) return null;
-  const card = findCard(nextMeta);
-  if (!card) return { status: 400, message: `unknown agent "${nextMeta}": no orchestrator or agent card has that tag` };
-  if (card.meta && card.may === "read") {
-    const writers = runningWriters?.() || [];
-    if (writers.length) {
-      const who = writers.length === 1 ? `writing worker ${writers[0].name} (${writers[0].id}) is` : `${writers.length} writing workers (${writers.map((w) => `${w.name} (${w.id})`).join(", ")}) are`;
-      return {
-        status: 409,
-        message: `cannot switch to read-only orchestrator ${card.name} while ${who} running: wait for ${writers.length === 1 ? "it" : "them"} to finish or stop ${writers.length === 1 ? "it" : "them"} first`,
-        runningWriters: writers,
-      };
-    }
-  }
-  return null;
+  return findCard(nextMeta) ? null : { status: 400, message: `unknown agent "${nextMeta}": no orchestrator or agent card has that tag` };
 }
 
 /**

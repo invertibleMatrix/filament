@@ -65,12 +65,11 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
   before(() => { doc = stubDocument(); });
   after(() => { doc.restore(); });
 
-  test("orchestratorFacts summarizes backing priority list, effort, read-only, parallel workers, and worker models", () => {
+  test("orchestratorFacts summarizes backing priority list, effort, parallel workers, and worker models, never its card's level", () => {
     const f1 = orchestratorFacts(ORCHESTRATORS[0]);
     assert.deepEqual(f1.map((x) => x.text), ["Claude Opus 4.6 · High +1", "Parallel workers", "Workers: Claude Sonnet 4.6"]);
     const f2 = orchestratorFacts(ORCHESTRATORS[1]);
-    // One that only reads runs no parallel editing workers, its switch on or not (the review of 12-07).
-    assert.deepEqual(f2.map((x) => x.text), ["Current model", "Read-only"]);
+    assert.deepEqual(f2.map((x) => x.text), ["Current model", "Parallel workers"]);
   });
 
   test("chipLabelOf formats <Orchestrator> · <Backing> when active, else backing alone", () => {
@@ -128,7 +127,7 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
 
     assert.equal(sel.el.querySelector(".model-name")?.textContent, "Bug Hunter · Claude Opus 4.6");
     assert.equal(sel.el.classList.contains("is-meta"), true);
-    assert.match(sel.el.title, /Orchestrator: Bug Hunter \(Read-only\)/);
+    assert.match(sel.el.title, /^Orchestrator: Bug Hunter$/m);
     assert.match(sel.el.title, /Backing: claude-opus-4-6/);
     assert.equal(sel.matches("bug hunter"), true);
     assert.equal(sel.matches("orchestrator"), true);
@@ -140,11 +139,10 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
     const tabs = pop.querySelectorAll(".mp-source").map((/** @type {any} */ t) => [t.getAttribute("data-key"), t.querySelector(".mp-source-name")?.textContent]);
     assert.deepEqual(tabs, [["__providers__", "Providers"], ["anthropic", "Anthropic"], ["meta", "Meta"], [ORCH_SOURCE, "Orchestrators"]]);
 
-    // Active-orchestrator banner shows Read-only pill + Workers… + Standard agent buttons.
+    // Active-orchestrator banner shows its name + Workers… + Standard agent buttons.
     const banner = pop.querySelector(".mp-orch-banner");
     assert.ok(banner, "active orchestrator banner shown");
     assert.equal(banner.querySelector(".mp-orch-name")?.textContent, "Bug Hunter");
-    assert.equal(banner.querySelector(".mp-orch-pill")?.textContent, "Read-only");
     assert.match(banner.querySelector(".mp-orch-sub")?.textContent || "", /switches only the backing model/);
 
     // Picking a plain model while an orchestrator is active calls onPick and does NOT clear the orchestrator.
@@ -220,16 +218,15 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
     assert.deepEqual(currentBacking.settings, { model: { meta: "bughunter" } });
   });
 
-  test("mode switch shows read-only indicator for read-only orchestrators while preserving chat mode", () => {
+  test("mode switch shows read-only while the agent the chat was started as holds it, preserving the chat's mode", () => {
     const sw = createModeSwitch({}, { h: /** @type {any} */ (fakeH), drawIn: (p, kids) => p.replaceChildren(...kids) });
     const el = /** @type {any} */ (sw.el);
     sw.set("auto");
     assert.equal(el.attrs["data-mode"], "auto");
-    sw.setReading({ name: "Bug Hunter", kind: "orchestrator" });
+    sw.setReading({ name: "Bug Hunter" });
     assert.equal(el.attrs["data-mode"], "read-only");
     assert.equal(textOf(el), "Read-only");
-    assert.match(el.title, /Bug Hunter is read-only/);
-    assert.match(el.title, /Full access/);
+    assert.equal(el.title, "Another agent or a workflow started this chat as Bug Hunter to read only: it changes no files, keeping Full access's read scope. Pick another agent here, or Standard agent, and the chat's own mode (Full access) applies.");
     assert.equal(sw.mode(), "auto", "underlying chat permission mode is preserved");
     sw.setReading(null);
     assert.equal(el.attrs["data-mode"], "auto");
@@ -288,7 +285,7 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
     clearPopovers();
   });
 
-  test("a tag written another way names the same orchestrator, and one gone from Library reads only", () => {
+  test("a tag written another way names the same orchestrator, and one gone from Library says so", () => {
     assert.equal(tagOf(" @BugHunter "), "bughunter");
     const sel = createModelSelect({ includeOrchestrators: true });
     sel.setModels(MODELS);
@@ -297,11 +294,10 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
     sel.setMeta("@BugHunter");
     assert.equal(sel.meta(), "bughunter");
     assert.equal(sel.el.querySelector(".model-name")?.textContent, "Bug Hunter · Claude Opus 4.6");
-    assert.match(sel.el.title, /Read-only/);
     sel.setMeta("gone");
-    assert.match(sel.el.title, /gone \(not in Library\) \(Read-only\)/, "a tag no card holds, the list read: read-only, as the server holds it");
+    assert.match(sel.el.title, /^Runs as: gone \(not in Library\)$/m);
     sel.setOrchestrators([], false);
-    assert.doesNotMatch(sel.el.title, /Read-only/, "the list not read yet: the tag alone, nothing said of it");
+    assert.match(sel.el.title, /^Runs as: gone$/m, "the list not read yet: the tag alone, nothing said of it");
   });
 
   // (fails before: yes — the picker had no Custom tab, and a worker card the chat ran as read as an orchestrator)
@@ -327,7 +323,6 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
     assert.deepEqual(tabs, [["__providers__", "Providers"], ["anthropic", "Anthropic"], ["meta", "Meta"], [ORCH_SOURCE, "Orchestrators"], [CUSTOM_SOURCE, "Custom"]]);
     const banner = pop.querySelector(".mp-orch-banner");
     assert.equal(banner.getAttribute("aria-label"), "Active agent");
-    assert.equal(banner.querySelector(".mp-orch-pill"), null);
     assert.deepEqual(banner.querySelectorAll(".mp-orch-btn").map((/** @type {any} */ b) => b.textContent), ["Standard agent"], "its sub-agents are the chat's own: no Workers…");
     pop.querySelector(`[data-key="${CUSTOM_SOURCE}"]`).click();
     assert.deepEqual(pop.querySelectorAll(".mp-row.is-orch").map((/** @type {any} */ r) => r.getAttribute("data-key")), ["orch:product", "orch:reviewer"], "an orchestrator handed in is never Custom");
@@ -395,22 +390,15 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
     assert.notEqual(whose([{ model: "" }]), "chatPool", "bare, nothing lower: everyone else's, the main agent's model");
   });
 
-  test("a chat pinned read-only says so in its mode chip whatever its orchestrator, and the view keeps the pin", () => {
+  test("the view keeps whether the chat is held to reading", () => {
     assert.equal(viewSettingsOf({ readOnlyPinned: true }).readOnlyPinned, true);
     assert.equal(viewSettingsOf({}).readOnlyPinned, false);
-    const sw = createModeSwitch({}, { h: /** @type {any} */ (fakeH), drawIn: (p, kids) => p.replaceChildren(...kids) });
-    const el = /** @type {any} */ (sw.el);
-    sw.set("edit");
-    sw.setReading({ name: "This chat", kind: "pinned" });
-    assert.equal(el.attrs["data-mode"], "read-only");
-    assert.match(el.title, /started read-only in a folder it shares/);
-    assert.doesNotMatch(el.title, /applies again/, "no switch lifts it");
   });
 
   // (fails before: yes — Teams went with the fact Overview said of a team that changes no file, and nothing said it of a
   // read-only orchestrator or a pinned chat: the tile read "Edit automatically" while the chat only read)
   test("Overview's What it may do says what holds the chat to reading as the mode chip does: under its title, and in what its press is called", () => {
-    /** @param {{ name: string, kind: "orchestrator" | "pinned" } | null} reading */
+    /** @param {{ name: string } | null} reading */
     const tileOf = (reading) => {
       const view = { settings: { effective: { loop: { permissions: "edit" }, model: { name: "m-1" } }, flat: { "loop.permissions": "edit", "model.name": "m-1" }, sources: { "loop.permissions": "session" } } };
       /** @type {any} */
@@ -419,12 +407,8 @@ describe("Orchestrator model picker, chip, and mid-chat helpers", () => {
       const tile = /** @type {any} */ (featureTile(spec, { h: /** @type {any} */ (fakeH), drawIn: fakeDrawIn }, { size: "M" }).el);
       return { state: spec.state(), sub: textOf(tile.querySelector(".ov-tile-sub")), press: tile.querySelector(".ov-tile-open").attrs["aria-label"] };
     };
-    assert.deepEqual(tileOf({ name: "Bug Hunter", kind: "orchestrator" }), {
-      state: "Edit automatically · only reads while it runs as Bug Hunter",
-      sub: "only reads while it runs as Bug Hunter",
-      press: "What it may do: Edit automatically · only reads while it runs as Bug Hunter — change it",
-    });
-    assert.equal(tileOf({ name: "This chat", kind: "pinned" }).state, "Edit automatically · only reads: it started read-only in a folder it shares");
+    const held = "only reads while it runs as Bug Hunter, which it was started as";
+    assert.deepEqual(tileOf({ name: "Bug Hunter" }), { state: `Edit automatically · ${held}`, sub: held, press: `What it may do: Edit automatically · ${held} — change it` });
     assert.deepEqual(tileOf(null), { state: "Edit automatically", sub: "", press: "What it may do: Edit automatically — change it" }, "nothing holds it: the chat's mode alone");
     // One rule on the page: the chip and the tile read the same `readingOf`.
     const app = readFileSync("src/ui/harness/app.js", "utf8");
@@ -446,10 +430,10 @@ describe("the session's settings answer says a chat pinned read-only", () => {
     await removeDirs(dir);
   });
 
-  test("a read-only orchestrator's thread or flow box (meta.readOnlyMeta) is said in the answer and in a write's", () => {
-    const chat = sessions.create({ cwd: folder, model: "cheap" });
+  test("a read-only orchestrator's thread or flow box is said in the answer and in a write's", () => {
+    const chat = sessions.create({ cwd: folder, model: "cheap", settings: { model: { meta: "bughunter" } } });
     assert.equal(sessions.settingsOf(chat.id).readOnlyPinned, false);
-    /** @type {any} */ (memory.archive).mergeMeta(chat.id, { readOnlyMeta: true });
+    /** @type {any} */ (memory.archive).mergeMeta(chat.id, { sentAs: "bughunter", readOnlyMeta: true });
     assert.equal(sessions.settingsOf(chat.id).readOnlyPinned, true);
     const wrote = sessions.patchSettings(chat.id, { patch: { model: { effort: "low" } } });
     assert.equal(wrote.readOnlyPinned, true, "a write's answer carries it, as viewSettingsOf reads every answer");

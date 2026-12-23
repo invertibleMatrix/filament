@@ -171,16 +171,16 @@ function cardLines(c, all) {
   return [
     `@${c.tag} — ${c.name} (${whose})`,
     `  good for: ${c.goodFor || ""}`,
-    `  may: ${c.may}`,
+    `  may, as a sub-agent: ${c.may}`,
     `  models: ${modelsWords(c)}${problem ? ` — cannot run an agent now: ${problem}` : ""}`,
     `  sees: ${c.sees?.view || "none"}${c.sees?.running ? ", the turn running now" : ""}${c.sees?.changes ? `, the code changes (${c.sees.changes})` : ""}`,
     ...(c.may === "read"
       ? [(c.toolsOff || []).includes("shell") ? "  Shell is off." : "  Read-only commands include Git history and diffs. Choose copy for tests and builds."]
       : [`  runs without asking: ${(c.mayRun || []).length ? c.mayRun.join(" · ") : "nothing"}`]),
-    `  goes without: ${(c.toolsOff || []).length ? c.toolsOff.join(", ") : "nothing"}`,
+    `  goes without, as a sub-agent: ${(c.toolsOff || []).length ? c.toolsOff.join(", ") : "nothing"}`,
     `  skills: ${skillsWords(c)}`,
     `  your agent may use it: ${use}`,
-    ...(c.plugin ? [] : [`  a chat runs as it (a Custom agent, in the chat's mode): ${CUSTOM_WORDS.replace("<tag>", c.tag)}`]),
+    ...(c.plugin ? [] : [`  a chat runs as it (a Custom agent, in the chat's mode, with every tool): ${CUSTOM_WORDS.replace("<tag>", c.tag)}`]),
     ...(c.thinks ? ["  how it thinks:", ...String(c.thinks).split("\n").map((l) => `    ${l}`)] : []),
   ];
 }
@@ -201,13 +201,13 @@ function orchestratorLines(c, all) {
     `@${c.tag} — ${c.name} (${c.shipped ? "ships with Filament" : c.plugin ? `from the plugin ${c.plugin}` : "yours"}), an orchestrator`,
     `  ${PICK_WORDS.replace("<tag>", c.tag)}`,
     `  good for: ${c.goodFor || ""}`,
-    `  may: ${c.may}`,
+    `  may, in a thread or workflow another agent starts: ${c.may} (a chat you give it keeps its own mode and every tool)`,
     `  runs on: ${c.models?.length ? withEfforts(c.models, c.efforts) : "the chat's own model"}${problem ? ` — cannot run now: ${problem}` : ""}`,
     `  workers run on: ${workersWords(c)}${workersProblem ? ` — cannot run now: ${workersProblem}` : ""}`,
     ...(byCard.length ? [`  each worker: ${byCard.join("; ")}`] : []),
     `  workers it may ask: ${ask}`,
-    `  workers that change files run side by side: ${parallelWriters(c) ? "yes, with no card to accept" : c.may === "read" ? "none: it only reads" : "each on the chat's card first"}`,
-    `  goes without: ${(c.toolsOff || []).length ? c.toolsOff.join(", ") : "nothing"}`,
+    `  workers that change files run side by side: ${parallelWriters(c) ? "yes, with no card to accept" : "each on the chat's card first"}`,
+    `  goes without, in one another agent starts: ${(c.toolsOff || []).length ? c.toolsOff.join(", ") : "nothing"}`,
     `  skills: ${skillsWords(c)}`,
     ...(c.thinks ? ["  how it leads:", ...String(c.thinks).split("\n").map((l) => `    ${l}`)] : []),
   ];

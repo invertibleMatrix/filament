@@ -48,12 +48,11 @@ const CARD_ICONS = Object.freeze({
  */
 export const cardIcon = (c) => CARD_ICONS[String(c?.tag || "")] || CARD_ICONS[String(c?.from || "")] || (c?.meta ? "crown" : "bot");
 /**
- * Whether a card runs file-editing workers side by side with no card to accept: an orchestrator that may change files,
- * its parallel workers on; one that only reads runs none, whatever its switch says. The page's copy of
- * core/meta-words.js `parallelWriters`, which test/orchestrator-runtime.test.js holds equal.
+ * Whether a card runs file-editing workers side by side with no card to accept: an orchestrator with its parallel workers
+ * on. The page's copy of core/meta-words.js `parallelWriters`, which test/orchestrator-runtime.test.js holds equal.
  * @param {{ meta?: boolean, may?: string, workers?: { parallelize?: boolean } | null } | null | undefined} card
  */
-export const parallelWriters = (card) => card?.meta === true && card.may !== "read" && card.workers?.parallelize === true;
+export const parallelWriters = (card) => card?.meta === true && card.workers?.parallelize === true;
 /** Each shipped agent's tile tone in the Library, a system colour's name (proposal_ux mock-library). @type {Readonly<Record<string, string>>} */
 const CARD_TONES = Object.freeze({
   builder: "orange", reviewer: "indigo",
@@ -81,11 +80,14 @@ export const MAY_WORDS = Object.freeze({
   copy: "Runs in its own copy, nothing kept",
   edit: "Edits in its own copy, you apply",
 });
-/** What an orchestrator's permission ceiling says on its card and editor. @type {Readonly<Record<string, string>>} */
+/** What an orchestrator another agent or a workflow starts may do, on its card and editor. @type {Readonly<Record<string, string>>} */
 export const ORCHESTRATOR_MAY_WORDS = Object.freeze({
-  read: "Read only: changes nothing (keeps Full-access read scope)",
-  edit: "Follows the chat's permission mode",
+  read: "Read only: it changes nothing",
+  edit: "Follows the permission mode of the chat that starts it",
 });
+/** Where a card's level and its tool switches hold (core/meta-words.js `cardHold`), under each. */
+export const LEVEL_WHERE = "In a chat you give it yourself, the chat's own permission mode decides instead.";
+export const TOOLS_WHERE = "In a chat you give it yourself, it has every tool.";
 /** What a copy holds, under the editor's "May do": in a git worktree with none of its own, its main checkout's are the ones linked (f3's of 11-10). */
 export const COPY_HOLDS = "Copies include uncommitted work. Writes to shared node_modules and virtual environments affect your project. Without a Git commit, verification requires Git and skips ignored files, links and known secrets.";
 /** What a card's commands are (AG-267), under "Runs without asking" in its editor. */

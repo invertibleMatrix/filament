@@ -377,7 +377,7 @@ export function systemRoutes(a) {
           orchestrators: {
             cards: (a.agentCards?.list() || Object.keys(SHIPPED_CARDS).map(shippedCard))
               .filter((c) => c?.meta)
-              .map((c) => ({ tag: c.tag, name: c.name, may: c.may, ...wordsOf(c) })),
+              .map((c) => ({ tag: c.tag, name: c.name, ...wordsOf(c) })),
             gone: META_GONE_TEXT,
           },
           // The Custom agents (the owner's of 12-11): a worker card a chat runs as its own agent, from the model picker's

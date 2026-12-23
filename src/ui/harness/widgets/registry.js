@@ -58,8 +58,8 @@ import { changesWidget, forkWidget, howKeptWidget, mayWidget, rulesWidget, toldW
  * @property {() => void} dryRun  the request the composer would send for the draft, message by message
  * @property {WidgetSubagents} subagents  the open session's agents on the side
  * @property {WidgetMemory} memory  the owner's word on what memory did for the turn
- * @property {() => ({ name: string, kind: "orchestrator" | "pinned" } | null)} [reading]  what holds the chat to reading
- *   whatever its mode (app.js `readingOf`): a read-only orchestrator, or a chat started read-only in a folder it shares
+ * @property {() => ({ name: string } | null)} [reading]  the agent the chat was started as, where that holds it to
+ *   reading whatever its mode (app.js `readingOf`)
  * @property {WidgetAccounts} accounts  the coding agents' accounts: the chosen agent's, Check now, a reset credit
  *
  * Overview's doors (proposal_ux §4.6) — each opens something, none starts or spends but Stop:

@@ -81,7 +81,7 @@ Open the desktop app or use `filament open`. Requests use the archive and chat s
   told which was picked.
 - Settings › Permissions › **New chats start in** writes your defaults' `loop.permissions`, over the config's
   `agentLoop.permissions`. While the desktop app runs, Full access from a shell is refused: it needs the person's press.
-- A read-only orchestrator leading the chat (Bug Hunter) only reads, whatever the mode; the chip says Read-only.
+- The mode decides whichever agent the person picks; only a thread or box started as Bug Hunter reads regardless.
 - Picking a mode while a question waits judges it again under the new mode; **Allow** after the chat went Read-only
   is refused.
 - The shield chip's **Remembered rules** lists commands always allowed in this chat, then the project's, each with

@@ -55,7 +55,7 @@ import { worktreeFolders } from "./worktree-folders.js";
 import { answerAgentCommand, noteForeignCommand, parseAgentCommand } from "./commands/acp.js";
 import { ENVELOPES_BLOCK, HOOKS_SAID_BLOCK, MOVED_BLOCK, PROMPT_HOOKS_BLOCK, WHERE_BLOCK, agentContext, envelopesBlock, hooksSaidBlock, instructionsBlocks, nudgesBlock, startBlocks, wakesNamed, whereBlock } from "./agent-context.js";
 import { mcpServerProblem, sessionMetaOf } from "../services/session-settings.js";
-import { metaContextText, metaGoneWords, personaOf } from "../core/meta-words.js";
+import { HOLD_META, cardHold, metaContextText, metaGoneWords, personaOf } from "../core/meta-words.js";
 import { cardSkillsText, libraryFinder, readCardSkills } from "./agent/card-skills.js";
 import { browserOffered } from "./agent/browser-tool.js";
 import { BROWSER } from "../core/browser.js";
@@ -713,22 +713,21 @@ export function createAcpTurn(deps) {
     const keptOut = !!leftOut || mem?.sit?.settings?.memory?.tools === false;
     const graphOn = !host && !ownCall && !!mem?.sit?.composed && !!memChain && !!graphs;
     // The card the chat runs as (`model.meta`): an orchestrator preset, or a worker card as a Custom agent (the owner's of
-    // 12-11), on a plain harness chat turn (never a sub-agent or an own call). Fail closed to read-only if the referenced
-    // card is missing (deleted) or the chat was started as a shared-folder read-only orchestrator (`meta.readOnlyMeta`);
-    // a read-only orchestrator holds its turns to reading, while a Custom agent's level is no limit: the chat's mode decides.
+    // 12-11), on a plain harness chat turn (never a sub-agent or an own call). The chat's mode decides what it may change;
+    // its card's level and tool switches hold a chat another agent or a workflow started as it alone (`cardHold`).
     const metaTag = !host && !ownCall ? sessionMetaOf(mem?.sit?.settings) : null;
-    const metaCard = metaTag ? deps.agentCards?.find(metaTag) || null : null;
-    const activeMeta = metaCard;
-    const pinnedReadOnly = !!(memChain && memory.archive?.metaOf?.(memChain, ["readOnlyMeta"])?.readOnlyMeta);
-    if (metaTag && !activeMeta) (rec.priorChanges ||= []).push(`acp: the agent "${metaTag}" the chat runs as was not found: holding this turn to reading`);
-    const metaReadOnly = (activeMeta?.meta === true && activeMeta.may === "read") || (!!metaTag && !activeMeta) || pinnedReadOnly;
+    const activeMeta = metaTag ? deps.agentCards?.find(metaTag) || null : null;
+    const holdMeta = memChain && !host && !ownCall ? memory.archive?.metaOf?.(memChain, HOLD_META) : null;
+    const metaHold = cardHold(holdMeta, metaTag, activeMeta);
+    const metaReadOnly = metaHold.reads;
+    if (metaTag && !activeMeta) (rec.priorChanges ||= []).push(`acp: the agent "${metaTag}" the chat runs as was not found${metaReadOnly ? ": holding this turn to reading" : ""}`);
     if (activeMeta) (rec.priorChanges ||= []).push(`acp: ${activeMeta.meta ? "orchestrator" : "Custom agent"} ${activeMeta.name} (model.meta): ${metaReadOnly ? "read-only, holding its own tools and sub-agents to reading" : "follows the chat's permission mode"}`);
-    // An orchestrator that changes no file (`may: "read"`) holds each turn it leads to reading: its own requests, and the
-    // workers and the graph its turn opens, whatever the chat's own mode says. Any other turn's mode is the one its
+    // A chat held to reading by the agent it was started as reads in each turn: its own requests, and the workers and the
+    // graph its turn opens, whatever the chat's own mode says. Any other turn's mode is the one its
     // request names, else the session's at each call.
     const modeAsked = metaReadOnly ? "read-only" : inboundHeaders["x-filament-permissions"];
     // A sub-agent that may only read reads where the mode it reads under lets a read land: its launching turn's, else
-    // the chat's (turn.js `sessionMode`'s `readsAs`). So does a read-only orchestrator (`metaReads`): its own commands
+    // the chat's (turn.js `sessionMode`'s `readsAs`). So does a chat so held (`metaReads`): its own commands
     // that only read, and each launch of its turn that may only read, under the mode the turn's request names, else the
     // chat's — changing nothing more. Fenced, it reads inside its folder alone.
     const metaReads = !fenced && metaReadOnly ? sessionMode({ config, archive: null, chain: null, sit: null, header: inboundHeaders["x-filament-permissions"] }).fixed : undefined;
@@ -910,15 +909,15 @@ export function createAcpTurn(deps) {
       own: ownReading,
       // An orchestrator's with the skills its card carries, read from the Library at the turn's start (agent/card-skills.js)
       // — none for another machine's agents' chat, which is given none of the person's Library.
-      role: host ? workerWords(host, { skillTool: skillToolReaches }) : activeMeta ? metaContextText(activeMeta, fenced ? "" : cardSkillsText(readCardSkills(activeMeta.skills, libraryFinder(deps.skills)), { name: activeMeta.name, tool: skillToolReaches, coder: true })) : null,
+      role: host ? workerWords(host, { skillTool: skillToolReaches }) : activeMeta ? metaContextText(activeMeta, fenced ? "" : cardSkillsText(readCardSkills(activeMeta.skills, libraryFinder(deps.skills)), { name: activeMeta.name, tool: skillToolReaches, coder: true }), metaHold) : null,
       roleGone: activeMeta ? metaGoneWords(activeMeta) : null,
       launch: launchOffer,
       // Parallelize tasks on for the chat (the owner's of 11-09 and 11-16): the person's consent, its block beside the graph's.
       parallel: deps.parallelFor ? deps.parallelFor(memChain) : config().experimental?.parallelizeTasks === true,
       moved: moved?.text ?? null,
       // What of its services the chat's place uses, said beside the servers it is given (the owner's word of 10-26).
-      // An active orchestrator's `toolsOff` does not drop MCP servers here so switching orchestrators keeps the session
-      // warm without reopening; `metaContextText` instructs the agent and Filament tool calls enforce `toolsOff`.
+      // What a started chat's card goes without drops no MCP server here, so switching orchestrators keeps the session
+      // warm without reopening: `metaContextText` tells the agent, and each call is refused.
       servers: mem?.sit?.composed && !ownCall && !fenced && !(host?.card?.toolsOff || []).includes("mcp") && Array.isArray(mem?.sit?.settings?.plugins?.mcp) ? mem.sit.settings.plugins.mcp : null,
       skills: agentSkills,
       briefing: mem?.prep?.briefingInForce ?? null,
@@ -1157,7 +1156,7 @@ export function createAcpTurn(deps) {
     // or prepare failed) — while the session's switch (loop.tools.show_visual) is on.
     // A sub-agent goes without what its card switched off (HarnessV4_ShippedAgents_Plan SA2): Filament's tools it is
     // handed, and the chat's MCP servers; its own shell and web calls are refused as it asks to make them (`cardOffNow`,
-    // read at each call). An active orchestrator's `toolsOff` is enforced at each call the same way, never by the tools
+    // read at each call). What a started chat's card goes without is enforced at each call the same way, never by the tools
     // its session lists, so a switch of orchestrator mid-chat never reopens the session.
     const cardOff = new Set(host?.card?.toolsOff || []);
     const visuals = !!mem?.sit?.composed && !ownCall && (!!toolsTurn || (!!memChain && (!!host || !!mem?.rowless))) && mem?.sit?.settings?.loop?.tools?.show_visual !== false && !cardOff.has("visuals");
@@ -1223,13 +1222,13 @@ export function createAcpTurn(deps) {
     const ownServers = door && !fenced ? upstreamServersOf(acp).filter((s) => !listed.some((/** @type {any} */ l) => l?.name === s.name)) : [];
     const ownNames = new Set(ownServers.map((s) => s.name));
     /**
-     * The words that refuse a call of the chat's MCP servers while the card the chat runs as goes without MCP (its
-     * `toolsOff`), else null: Filament's own server and the agent's own stay.
+     * The words that refuse a call of the chat's MCP servers while the card the chat was started as goes without MCP
+     * (`metaHold`), else null: Filament's own server and the agent's own stay.
      */
-    const mcpOffWords = !host && activeMeta?.toolsOff?.includes("mcp") ? cardOffWords(activeMeta.name) : null;
+    const mcpOffWords = metaHold.toolsOff.includes("mcp") ? cardOffWords(String(activeMeta?.name || "")) : null;
     /**
      * What the card in force goes without of the loop's tools at each call, its shell and its web among them: a
-     * sub-agent's own card (`toolsOff`), else the card the chat runs as now (an orchestrator, or a Custom agent), as agent-tools.js reads it
+     * sub-agent's own card (`toolsOff`), else the card the chat was started as while it runs as it, as agent-tools.js reads it
      * (server.js `metaToolsOff`): a switch of orchestrator mid-turn holds from the next call on every path. The agent's
      * own calls that do one's work (`filamentCalls`: Bash and PowerShell the shell, WebFetch and WebSearch the web) are
      * refused at its ask before them (`preCallOwn`), and Filament's hands and tools at their call (`toolsAt.cardOff`): its
@@ -1239,9 +1238,8 @@ export function createAcpTurn(deps) {
      */
     const cardOffNow = () => {
       const tag = host || ownCall ? null : sessionMetaOf(sessionMode({ config, archive: /** @type {any} */ (memory)?.archive || null, chain: memChain, sit: mem?.sit, header: null }).docNow());
-      const meta = tag ? deps.agentCards?.find(tag) || null : null;
-      const card = host ? host.card : meta;
-      const tools = cardOffTools(card?.toolsOff);
+      const card = host ? host.card : tag ? deps.agentCards?.find(tag) || null : null;
+      const tools = cardOffTools(host ? card?.toolsOff : cardHold(holdMeta, tag, card).toolsOff);
       return tools.length ? { tools, words: cardOffWords(String(card?.name || "")) } : null;
     };
     /**

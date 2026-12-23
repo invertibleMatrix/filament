@@ -85,7 +85,7 @@ describe("filament library, against a running Filament", () => {
     assert.deepEqual([card.name, card.may, card.models, card.sees.view, card.thinks], ["QA", "read", ["brain-a", "brain-b"], "folded", "You check."]);
     const show = await run(["library", "agents", "show", "qa"]);
     assert.match(show.out.join("\n"), /Git history and diffs/);
-    assert.match(show.out.join("\n"), /^@qa — QA \(yours\)\n {2}good for: checks a change against its tests\n {2}may: read\n {2}models: brain-a, brain-b\n {2}sees: folded\n/);
+    assert.match(show.out.join("\n"), /^@qa — QA \(yours\)\n {2}good for: checks a change against its tests\n {2}may, as a sub-agent: read\n {2}models: brain-a, brain-b\n {2}sees: folded\n/);
     const edit = await run(["library", "agents", "edit", "qa", "--models", "brain-c", "--tools-off", "browser,web", "--json"]);
     assert.equal(edit.code, EXIT.ok, edit.text);
     assert.deepEqual(JSON.parse(edit.out.join("\n")).models, ["brain-c"]);
@@ -147,7 +147,7 @@ describe("filament library, against a running Filament", () => {
     let card = (await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "lead");
     assert.deepEqual([card.meta, card.models, card.workers.models, card.workers.ask, card.workers.parallelize], [true, ["brain-a"], ["brain-b", "brain-c"], [], false]);
     const show = await run(["library", "agents", "show", "lead"]);
-    assert.match(show.out.join("\n"), /^@lead — Lead \(yours\), an orchestrator\n {2}pick it in the model picker's Orchestrators tab, or: filament set model\.meta lead --chat <id>\n {2}good for: plans and checks a build\n {2}may: edit\n {2}runs on: brain-a\n {2}workers run on: brain-b, brain-c\n {2}workers it may ask: none\n {2}workers that change files run side by side: each on the chat's card first\n/);
+    assert.match(show.out.join("\n"), /^@lead — Lead \(yours\), an orchestrator\n {2}pick it in the model picker's Orchestrators tab, or: filament set model\.meta lead --chat <id>\n {2}good for: plans and checks a build\n {2}may, in a thread or workflow another agent starts: edit \(a chat you give it keeps its own mode and every tool\)\n {2}runs on: brain-a\n {2}workers run on: brain-b, brain-c\n {2}workers it may ask: none\n {2}workers that change files run side by side: each on the chat's card first\n/);
     const edit = await run(["library", "agents", "edit", "lead", "--parallel", "on", "--ask", "reviewer,builder"]);
     assert.equal(edit.code, EXIT.ok, edit.text);
     card = (await read("/agents")).saved.find((/** @type {any} */ c) => c.tag === "lead");

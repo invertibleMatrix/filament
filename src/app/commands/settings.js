@@ -45,10 +45,9 @@ const reachWords = (path) =>
  * where it came from.
  * @param {any} memory @param {string | null} chainId  the session the command acts on (answer.js `commandChain`)
  * @param {{ verb: "set" | "unset", name: string, valueText: string, raw: string }} cmd
- * @param {{ agentCards?: { find: (tag: string) => any } | null, subagents?: { runningWriters?: (chainId: string) => readonly { id: string, name: string, tag: string }[] } | null }} [o]
- *   `agentCards`/`subagents`: validate `model.meta` and guard switching to read-only while writers run
+ * @param {{ agentCards?: { find: (tag: string) => any } | null }} [o]  `agentCards`: what `model.meta` may name
  */
-export function settingsSetReply(memory, chainId, cmd, { agentCards = null, subagents = null } = {}) {
+export function settingsSetReply(memory, chainId, cmd, { agentCards = null } = {}) {
   if (!chainId) return { text: `No archive, so this chat has no session to set anything on. ${memory.archiveWhy()}`, chainId: null };
   if (!String(cmd.name || "").trim() && cmd.verb === "set")
     return { text: "Usage: /set <setting> <value> — /settings lists what is in force.", chainId };
@@ -74,7 +73,6 @@ export function settingsSetReply(memory, chainId, cmd, { agentCards = null, suba
     const metaErr = path === "model.meta"
       ? metaPatchProblem({
           findCard: agentCards ? (t) => agentCards.find(t) : null,
-          runningWriters: subagents?.runningWriters ? () => subagents.runningWriters?.(chainId) || [] : null,
           wasMeta: sessionMetaOf(doc.effective),
           patch: { [path]: parsed.value },
         })
@@ -267,7 +265,7 @@ export function answerSettingsCommand(ctx, deps, cmd) {
   const r =
     cmd.verb === "settings"
       ? settingsListReply(deps.memory, chainId, { arg: cmd.arg })
-      : settingsSetReply(deps.memory, chainId, /** @type {any} */ (cmd), { agentCards: deps.agentCards || null, subagents: deps.subagents || null });
+      : settingsSetReply(deps.memory, chainId, /** @type {any} */ (cmd), { agentCards: deps.agentCards || null });
   // The record names its session before it is written, so the log's line and the live feed carry it.
   if (r.chainId) rec.memory = { ...(rec.memory || {}), chain: r.chainId };
   answerWith(ctx, deps, rec, r.text, {

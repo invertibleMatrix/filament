@@ -1931,8 +1931,11 @@ describe("a sub-agent on another machine", () => {
   });
 
   // (fails before: yes — the review of 12-07: a launch there took the turn's opening mode and its kind's own level, so a
-  // builder launched after the chat switched to an orchestrator that only reads ran in that turn's mode there)
-  test("a builder launched there after the chat switched to an orchestrator that only reads runs read-only there, as here", async () => {
+  // builder launched after the chat switched to an orchestrator that only reads ran in that turn's mode there; changed
+  // with the owner's of 12-23: such an orchestrator holds a chat another agent started as it)
+  test("a builder launched there from a chat started as an orchestrator that only reads runs read-only there, as here", async () => {
+    const startedAs = (/** @type {any} */ meta) => /** @type {any} */ (two.here.app.memory.archive).mergeMeta(chainId, meta);
+    startedAs({ sentAs: "bughunter", readOnlyMeta: true });
     const patch = (/** @type {any} */ body) => two.here.api(`/api/sessions/${encodeURIComponent(chainId)}/settings`, { method: "PATCH", body });
     const sw = await patch({ patch: { model: { meta: "bughunter" } } });
     assert.equal(sw.status, 200, await sw.clone().text());
@@ -1944,6 +1947,7 @@ describe("a sub-agent on another machine", () => {
       const its = await (await two.there.api(`/api/sessions/${encodeURIComponent(String(sa?.remote?.chat))}/settings`)).json();
       assert.equal(its.effective?.loop?.permissions, "read-only");
     } finally {
+      startedAs({ sentAs: null, readOnlyMeta: null });
       const back = await patch({ unset: ["model.meta"] });
       assert.equal(back.status, 200, await back.clone().text());
     }

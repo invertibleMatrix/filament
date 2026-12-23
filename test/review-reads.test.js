@@ -253,13 +253,16 @@ describe("through the app: a Reviewer reads where its chat reads (the owner's of
     assert.ok(judged.includes(`permission: claudeish asked to run \`${command}\` — ran without asking: it only reads`), judged.join("\n"));
   });
 
-  // An orchestrator that changes no file (Bug Hunter) in charge of a chat reads as a Reviewer does: its own reads, and
-  // those of the worker it launches, under the chat's mode, while its turn stays held to reading for what it changes.
-  /** A chat run as the Bug Hunter, in a mode. @param {string} model @param {string} mode @param {any} [more] */
+  // A chat another agent started as an orchestrator that changes no file (Bug Hunter) reads as a Reviewer does: its own
+  // reads, and those of the worker it launches, under the chat's mode, while its turn stays held to reading for what it
+  // changes (the owner's of 12-23: one the person picks it for goes by its own mode).
+  /** A chat started as the Bug Hunter, in a mode. @param {string} model @param {string} mode @param {any} [more] */
   const ledChat = async (model, mode, more = {}) => {
     const res = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model, preset: "plain", settings: { loop: { permissions: mode }, model: { meta: "bughunter" }, ...more } } });
     assert.equal(res.status, 200, await res.clone().text());
-    return String((await res.json()).id);
+    const id = String((await res.json()).id);
+    /** @type {any} */ (shim.app.memory.archive).mergeMeta(id, { sentAs: "bughunter", readOnlyMeta: true });
+    return id;
   };
   /** A harness turn, answered whole: its run's id. @param {string} id @param {string} content @param {string} [permissions] */
   const ledTurn = async (id, content, permissions) => {
@@ -289,7 +292,7 @@ describe("through the app: a Reviewer reads where its chat reads (the owner's of
   // the Hunter it launched carried read-only as the mode it reads under: each one's read was refused "outside the
   // allowed task folder" and its cat "is outside the working folder", in a chat whose agent reads anywhere; the
   // orchestrator that took its place is held to the same)
-  test("a chat in Full access run as an orchestrator that changes no file: it and the worker it launches each read and cat a file outside the folder; neither writes, and nothing is made", async () => {
+  test("a chat in Full access started as an orchestrator that changes no file: it and the worker it launches each read and cat a file outside the folder; neither writes, and nothing is made", async () => {
     const id = await ledChat("agent/brain-model", "auto");
     plans.set("MARK-LEADALL", [...reach(), toolUse("ag", "agent", hunt("MARK-HUNTALL"))]);
     plans.set("MARK-HUNTALL", reach());

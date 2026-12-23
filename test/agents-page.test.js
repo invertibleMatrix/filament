@@ -126,7 +126,7 @@ describe("Library › Agents", () => {
       ["Reads only", "Sees what it is asked"],
       ["Runs in its own copy", "Sees what it is asked"],
     ]);
-    assert.deepEqual(every(faceOf(p.body, "reviewer"), "lib-chip").map((c) => c.attrs.title), ["Read only: it changes nothing", "Your question alone"]);
+    assert.deepEqual(every(faceOf(p.body, "reviewer"), "lib-chip").map((c) => c.attrs.title), ["Read only: it changes nothing. In a chat you give it yourself, the chat's own permission mode decides instead.", "Your question alone"]);
     // Builder and Reviewer: your agent can always use them — in grey, nothing to tick.
     assert.deepEqual(["builder", "reviewer", "product"].map((t) => textOf(footOf(p.body, t))), ["Your agent can always use it|Edit", "Your agent can always use it|Edit", "Your agent may use it|Edit"]);
     // (fails before: yes — the owner's word of 11-05: On their own held Explainer and Watcher, which started by
@@ -205,7 +205,7 @@ describe("Library › Agents", () => {
     assert.ok(pm.classList.contains("is-open"), "it spans its row");
     const facts = every(one(pm, "tset-detail"), "aset-fact").map((f) => textOf(f));
     assert.ok(facts[0].startsWith("Thinks|You think as the product's owner and its designer."), facts[0]);
-    assert.equal(facts[1], "May do|Edits in its own copy, you apply| — one ask may lower it, never raise it");
+    assert.equal(facts[1], "May do|Edits in its own copy, you apply| — one ask may lower it, never raise it. In a chat you give it yourself, the chat's own permission mode decides instead.");
     assert.equal(facts[2], `Model|${NO_MODEL}`);
     // (fails before: yes — the owner's words of 10-19: a lead that saw the session gave the main agent's view back)
     assert.equal(facts[3], "Sees|Your question alone");
@@ -216,14 +216,14 @@ describe("Library › Agents", () => {
     // does and who uses it — three starts.
     assert.deepEqual(factsOf(p.body, "reviewer"), [
       `Thinks|${SHIPPED_CARDS.reviewer.thinks}`,
-      "May do|Read only: it changes nothing| — one ask may lower it, never raise it",
+      "May do|Read only: it changes nothing| — one ask may lower it, never raise it. In a chat you give it yourself, the chat's own permission mode decides instead.",
       `Model|${NO_MODEL}| — a different model family from your agent's gives a more independent view`,
       "Sees|Your question alone",
       `Asked|${ASKED_READ}`,
       "Used by|/subagent start=ask · /subagent start=review · /subagent start=catchup",
     ]);
     const builder = factsOf(p.body, "builder");
-    assert.deepEqual([builder[0], builder[1], builder.at(-1)], [`Thinks|${SHIPPED_CARDS.builder.thinks}`, "May do|Edits in its own copy, you apply| — one ask may lower it, never raise it", "Used by|/subagent start=job"]);
+    assert.deepEqual([builder[0], builder[1], builder.at(-1)], [`Thinks|${SHIPPED_CARDS.builder.thinks}`, "May do|Edits in its own copy, you apply| — one ask may lower it, never raise it. In a chat you give it yourself, the chat's own permission mode decides instead.", "Used by|/subagent start=job"]);
     // Yours: the model it names, what it sees, and what it was copied from.
     const mine = factsOf(p.body, "security");
     assert.equal(mine[2], "Model|Grok 4.6", "named as the model picker names it");
@@ -429,14 +429,11 @@ describe("Library › Agents", () => {
     /** @type {any} */ (btn(openCard(no.body, "security"), "Delete")).dispatch("click");
     await settle();
     assert.equal(no.sheets[0].title, "Delete Security (@security)?");
-    // (fails before: yes — the Custom tab of 12-11: a chat that runs as a worker card only reads once it is gone, unsaid)
-    assert.equal(no.sheets[0].description, "Answers it already gave stay in their chats under its name; a chat that runs as it (Custom) only reads from its next turn, until it picks another. This cannot be undone.");
-    // (fails before: yes — the review of p8: it said chats fall back to their backing model; a chat whose orchestrator is
-    // gone only reads until it picks another, as the server holds it)
+    assert.equal(no.sheets[0].description, "Answers it already gave stay in their chats under its name. A chat you gave it (Custom) goes on as a standard agent, in its own permission mode. This cannot be undone.");
     const lead = await open({ saved: [{ ...SECURITY, tag: "lead", name: "Lead", meta: true }], confirm: false });
     /** @type {any} */ (btn(openCard(lead.body, "lead"), "Delete")).dispatch("click");
     await settle();
-    assert.equal(lead.sheets[0].description, "Chats already using it keep their history and only read from their next turn, until each picks another orchestrator, a Custom agent or Standard agent. This cannot be undone.");
+    assert.equal(lead.sheets[0].description, "Chats you gave it keep their history and go on as a standard agent, in their own permission mode. A thread or workflow box another agent started as it only reads until you pick another there. This cannot be undone.");
     assert.equal(no.sheets[0].destructive, true);
     assert.deepEqual(no.writes(), []);
     assert.ok(cardOf(no.body, "security"));
@@ -512,7 +509,7 @@ describe("Library › Agents", () => {
     assert.ok(!("hidden" in levels.attrs));
     assert.deepEqual(every(levels, "aset-check").map(textOf), ["Read only: it changes nothing", "Runs in its own copy, nothing kept", "Edits in its own copy, you apply"]);
     assert.deepEqual(levelsOf(ed).map((r) => [r.attrs.value, r.checked]), [["read", true], ["copy", false], ["edit", false]]);
-    assert.ok(every(ed, "ed-part-foot").some((x) => textOf(x) === "Whoever asks it. One ask may lower it, never raise it."));
+    assert.ok(every(ed, "ed-part-foot").some((x) => textOf(x) === "For when it works as a sub-agent, whoever asks it: one ask may lower it, never raise it. In a chat you give it yourself, the chat's own permission mode decides instead."));
     type(field(ed, "Tag"), "translator");
     type(field(ed, "Name"), "Translator");
     type(field(ed, "Good for"), "Puts strings into German");
@@ -544,7 +541,7 @@ describe("Library › Agents", () => {
     await tick(p.body, "translator", true);
     assert.deepEqual(p.toasts.at(-1), ["Your agent may use Translator, in every chat that chose no list of its own", undefined]);
     const facts = factsOf(p.body, "translator");
-    assert.deepEqual([facts[0], facts[1], facts[4], facts.length], ["Thinks|No words of its own: it works as the main agent would, on the one task it is given", "May do|Runs in its own copy, nothing kept| — one ask may lower it, never raise it", `Asked|${ASKED("or does the work in its own copy of the project, and nothing it changes there is kept")}`, 5], "nobody uses it yet");
+    assert.deepEqual([facts[0], facts[1], facts[4], facts.length], ["Thinks|No words of its own: it works as the main agent would, on the one task it is given", "May do|Runs in its own copy, nothing kept| — one ask may lower it, never raise it. In a chat you give it yourself, the chat's own permission mode decides instead.", `Asked|${ASKED("or does the work in its own copy of the project, and nothing it changes there is kept")}`, 5], "nobody uses it yet");
     // Edited, it opens on its level; nothing changed, nothing is sent.
     /** @type {any} */ (btn(cardOf(p.body, "translator"), "Edit")).dispatch("click");
     const again = p.editor();
@@ -728,7 +725,7 @@ describe("Library › Agents", () => {
     assert.equal(chipsOf(p.body, "reviewer")[0], "Runs in its own copy");
     const facts = factsOf(p.body, "reviewer");
     assert.ok(facts[0].endsWith("| — changed by you"), facts[0]);
-    assert.equal(facts[1], "May do|Runs in its own copy, nothing kept| — one ask may lower it, never raise it| — changed by you");
+    assert.equal(facts[1], "May do|Runs in its own copy, nothing kept| — one ask may lower it, never raise it. In a chat you give it yourself, the chat's own permission mode decides instead.| — changed by you");
     assert.ok(!facts.some((f) => f.startsWith("Sees|") && f.includes("changed by you")), "what it sees is as it ships");
     assert.deepEqual(buttonsOf(one(cardOf(p.body, "reviewer"), "lib-card-more")).map(textOf), ["Make a copy", "Put back as it ships"], "no Delete: Put back is the way back");
     // (case 9) One part put back in the editor: its mark goes; Save sends it as put back.
@@ -764,7 +761,7 @@ describe("Library › Agents", () => {
     const tools = all(ed, (x) => x.tag === "section" && x.attrs?.["aria-label"] === "Its tools")[0];
     const lines = () => every(tools, "ed-row-sub").map(textOf).slice(0, 2);
     assert.deepEqual(lines(), [TOOL_WORDS.shell.read, TOOL_WORDS.browser.read], "it only reads: its shell runs only the commands that read (SA-D10)");
-    assert.equal(textOf(one(tools, "ed-part-foot")), "A switch takes a tool away, never gives one: where a chat switches one off, it is off there too. Writing files is its level's — May do. On a coding agent these reach the tools Filament hands it, and its own shell and web calls it asks before making.");
+    assert.equal(textOf(one(tools, "ed-part-foot")), "For when another agent uses it, as a sub-agent or to lead a thread. In a chat you give it yourself, it has every tool. A switch takes a tool away, never gives one: where a chat switches one off, it is off there too. Writing files is its level's — May do. On a coding agent these reach the tools Filament hands it, and its own shell and web calls it asks before making.");
     press(levelsOf(ed)[2], true);
     assert.deepEqual(lines(), [TOOL_WORDS.shell.line, TOOL_WORDS.browser.line]);
     press(levelsOf(ed)[0], true);
@@ -773,7 +770,7 @@ describe("Library › Agents", () => {
     await settle();
     assert.deepEqual(p.writes()[0], ["PUT", "/agents/security", { toolsOff: ["web"] }]);
     assert.deepEqual(chipsOf(p.body, "security"), ["Reads only", "Sees what it is asked", "Web off"]);
-    assert.ok(factsOf(p.body, "security").includes("Goes without|Web| — switched off on its card"), factsOf(p.body, "security").join("\n"));
+    assert.ok(factsOf(p.body, "security").includes("Goes without|Web| — switched off on its card. In a chat you give it yourself, it has every tool."), factsOf(p.body, "security").join("\n"));
     // Two more off: sent in the server's order, and the chip counts them.
     /** @type {any} */ (btn(cardOf(p.body, "security"), "Edit")).dispatch("click");
     const again = p.editor();
@@ -1189,12 +1186,11 @@ describe("Library › Agents: Orchestrators", () => {
     assert.deepEqual(tagsIn(orchs), ["orchestrator", "bughunter"]);
     assert.deepEqual([cardIcon({ tag: "orchestrator", meta: true }), cardTone({ tag: "orchestrator", meta: true }), cardIcon({ tag: "bughunter", meta: true }), cardTone({ tag: "bughunter", meta: true }), cardIcon({ tag: "custom-lead", meta: true }), cardTone({ tag: "custom-lead", meta: true })], ["crown", "purple", "bug", "teal", "crown", "purple"]);
     assert.deepEqual(chipsOf(orchs, "orchestrator"), ["Follows chat mode", "Chat's model", "Parallel workers"]);
-    // One that only reads runs no parallel editing workers, its switch on or not (the review of 12-07).
-    assert.deepEqual(chipsOf(orchs, "bughunter"), ["Reads only", "Chat's model"]);
+    assert.deepEqual(chipsOf(orchs, "bughunter"), ["Reads only in threads", "Chat's model", "Parallel workers"], "in a chat the person gives it, the chat's mode decides");
     assert.equal(textOf(footOf(orchs, "orchestrator")), "In model picker|Edit");
     assert.equal(all(footOf(orchs, "orchestrator"), (x) => x.tag === "input" && x.attrs?.type === "checkbox").length, 0, "no ask checkbox on orchestrators");
     const facts = factsOf(p.body, "orchestrator");
-    assert.ok(facts.some((f) => f.startsWith("Permissions|Follows the chat's permission mode")), facts.join("\n"));
+    assert.ok(facts.some((f) => f.startsWith("Permissions|Follows the permission mode of the chat that starts it| — where another agent starts it. In a chat you give it yourself, ")), facts.join("\n"));
     assert.ok(facts.some((f) => f.startsWith("Backing model|Use the chat's current model")), facts.join("\n"));
     assert.ok(facts.some((f) => f.startsWith("Workers|Each worker's card, else the chat's list · uses chat's worker list · parallel edits on")), facts.join("\n"));
     assert.ok(facts.some((f) => f.startsWith("Used in|Model picker › Orchestrators")), facts.join("\n"));

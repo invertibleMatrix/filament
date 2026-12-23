@@ -10,8 +10,8 @@ description: Load it when the person asks about orchestrators or teams, wants on
 1. An **orchestrator** is a card with words of its own (how it leads) that runs on a real model or coding agent, its
    **backing model**. It plans, hands work to **workers** (sub-agents it launches with the `agent` tool), and checks
    what they bring before it applies it.
-2. Two ship: **Orchestrator** (changes files through its workers, parallel workers on) and **Bug Hunter** (reads only:
-   finds bugs and checks claims, fixes nothing).
+2. Two ship: **Orchestrator** (changes files through its workers, parallel workers on) and **Bug Hunter** (finds bugs
+   and checks claims, fixes nothing by itself; reads only where another agent starts it).
 3. A chat picks one in the model picker's **Orchestrators** tab; the chip then reads *Orchestrator · Backing*. The
    setting is `model.meta`.
 4. Picking a plain model while one leads switches only its backing model; **Standard agent** in the picker leaves it.
@@ -30,7 +30,7 @@ description: Load it when the person asks about orchestrators or teams, wants on
   search finds one by its name, or by its backing or worker models. The model pickers of Settings and the Library
   never list them. Its **Custom** tab, beside it, runs the chat as a worker agent instead, in the chat's mode (skill
   **filament-agents**); the same `model.meta` holds either, one at a time.
-- **While one leads**, the picker's banner shows its name (a **Read-only** pill on one that only reads) and says
+- **While one leads**, the picker's banner shows its name and says
   *Picking a model below switches only the backing model*; **Workers…** opens this chat's worker models (the Agents
   tab's gear, **Who runs on what**), and **Standard agent** leaves the orchestrator on the same backing model.
 - **Its backing model**: the chat's own model where the chat picked one; else the first of the orchestrator's
@@ -42,15 +42,13 @@ description: Load it when the person asks about orchestrators or teams, wants on
 - **From the box**: `/set model.meta bughunter`, `/unset model.meta`. **From a shell**: `filament set model.meta
   orchestrator --chat <id>`, and `--unset` for its own agent again; while the desktop app runs, either is the person's
   press.
-- **Refused**: a tag no card holds (a worker card's tag runs the chat as a Custom agent), and a read-only orchestrator
-  while a worker that changes files is still running in the chat (stop it, or let it finish, first).
-- A chat whose orchestrator was deleted reads *<tag> (not in Library)* and only reads, until it picks another or
-  **Standard agent**.
+- **Refused**: a tag no card holds (a worker card's tag runs the chat as a Custom agent).
+- A chat whose orchestrator was deleted reads *<tag> (not in Library)*, until it picks another or **Standard agent**.
 
 ## What it does in a turn
 
-- Its block says its name and **Good for**, that it only reads (a read-only one), that it may run file-editing workers
-  side by side (parallel on), its tools switched off, the worker agents it may ask by itself, then **How it thinks**,
+- Its block says its name and **Good for**, what holds it (only where another agent started it), that it may run
+  file-editing workers side by side (parallel on), the worker agents it may ask by itself, then **How it thinks**,
   then its **Skills**: each **In full** whole, each **On demand** named, to load with the skill tool when the work
   needs it. The block goes at the turn's top, never in the system prompt, so picking or switching an orchestrator on
   the same model keeps the chat's prompt cache. A compaction that takes the block says it again right after, in the
@@ -59,12 +57,13 @@ description: Load it when the person asks about orchestrators or teams, wants on
   brief, run independent work in parallel, read each diff and real command output before `apply_changes`.
 - **Skills are each card's own**: the orchestrator's go with it; each worker it launches carries its own card's skills,
   not the orchestrator's (attach those on the worker's card).
-- **Reads only** (Bug Hunter, or **Permissions** set to read): Filament holds its own tools and every worker it
-  launches to reading (they need no worktree); it neither applies nor follows up a writer launched before. A card
-  changed or deleted mid-turn keeps that turn reading.
+- **What it may do**: in a chat the person gives it, the chat's permission mode alone decides and it has every tool.
+  Its card's **Permissions** and **Its tools** hold where another agent starts it (a thread's `as`, a workflow's box):
+  there one that reads only (Bug Hunter) is held to reading with every worker it launches, neither applies nor follows
+  up a writer, and has no tool switched off on its card, until the person picks another agent in that chat.
 - **Run parallel file-editing workers** on: its editing workers start without the card that asks (Parallelize tasks);
-  a chat's own `subagents.parallelize` (the Agents tab, the card's **Always accept in this chat**) is over it. One that
-  only reads runs none, whatever the switch says: the switch rests until it may change files.
+  a chat's own `subagents.parallelize` (the Agents tab, the card's **Always accept in this chat**) is over it. One held
+  to reading runs none, whatever the switch says.
 - **Worker agents it may use**: the saved worker agents it may launch by itself with `saved_agent`: the chat's list
   (**Your agent may use**), none, or the ones named.
 - **Worker checks**: `check` on the `agent` tool, one to five commands run in a worker's copy as it reports; a red one
@@ -92,21 +91,19 @@ Library › **Agents** › **New orchestrator…** (beside **New agent…**; sav
 2. **How it thinks**: how it leads, up to 32,000 characters.
 3. **Skills**: the Library's skills it leads with, as many as the person wants, each **In full** or **On demand**
    (as a worker card's: skill **filament-agents**).
-4. **Permissions**: it may change files, or reads only.
+4. **Permissions**: it may change files, or reads only, where another agent starts it.
 5. **Backing model**: the models it runs on, first choice first, each at an effort. None: the chat's current model.
 6. **Default worker models**: first choice first, each at an effort, for a worker with no override.
 7. **Per-worker model overrides**: a worker agent pinned to its own model and effort, or *Same as backing model*.
 8. **Worker agents it may use**: the chat's default list, or specific ones.
 9. **Run parallel file-editing workers**: a chat can override it.
-10. **Its tools**: as a worker card's, each on until switched off.
+10. **Its tools**: as a worker card's, each on until switched off, where another agent starts it.
 11. **Save**.
 
 **Change one**: its **Edit**. A shipped one is changed in place, all but its tag; each part changed shows **Put
 back**, and **Put back all** (its **As it ships** row) puts all back. **Make a copy** opens the editor on one of your own; **Delete** takes one of
 yours away after a sheet asks. Widening what it may ask by itself, or turning its parallel workers on, is the person's
-press while the desktop app runs; so is ending the hold of one that only reads (its chats only read): letting it change
-files, making it a worker agent, or, once it is deleted (its chats only read meanwhile), making another card under its
-tag that does not only read.
+press while the desktop app runs.
 
 **From a shell**: `filament library agents` lists the worker agents, then the orchestrators (what each may do, what it
 and its workers run on, whether its workers run side by side); `library agents show orchestrator` gives one whole.
@@ -144,5 +141,6 @@ the same flags, and a shipped one `--put-back workers` or `--reset`. `--json-std
   orchestrator stays.
 - **"Why can't I ask @orchestrator?"**: an orchestrator leads a chat or a thread; it is never asked or launched as a
   worker.
-- **"Why did its workers change nothing?"**: it reads only (Bug Hunter, or **Permissions** set to read).
+- **"Why did its workers change nothing?"**: the chat is in Read-only, or it is a thread or workflow box another agent
+  started as one that reads only (Bug Hunter, or **Permissions** set to read).
 - **"Where did my team go?"**: Library › **Agents** › **Orchestrators**, under its key.

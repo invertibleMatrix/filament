@@ -181,7 +181,7 @@ export function settingRows(query, f) {
       const list = i.id ? MODES.filter((x) => x.id === i.id) : MODES.filter((x) => x.id !== now?.id);
       for (const x of list) {
         if (x.id === now?.id) { why.push(`Permission is ${x.label} already`); continue; }
-        // Held to reading (a read-only orchestrator): the mode is the chat's own, in force once it leaves the orchestrator.
+        // Held to reading (`readingWords`): the mode is the chat's own, in force once another agent is picked.
         rows.push({ id: `permission-${x.id}`, icon: x.icon, tone: x.tone, label: `Permission → ${x.label}`, now: `now ${now?.label || ""}`, effect: f.reading ? readingWords(f.reading, x.label) : x.desc, change: { write: { patch: { loop: { permissions: x.id } } } } });
       }
     } else if (i.kind === "effort") {

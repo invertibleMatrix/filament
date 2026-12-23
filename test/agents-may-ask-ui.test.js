@@ -735,16 +735,14 @@ describe("the Start board's row", () => {
     assert.deepEqual([textOf(none.row().querySelector(".may-ask-names")), textOf(none.row().querySelector(".inst-row-sub"))], ["PM", "as in Library"], "one that names none: the chat's list as it stands");
   });
 
-  // (fails before: yes — the review of p8: under a read-only orchestrator the board said its mode's own effect, which
-  // does not hold while it leads)
-  test("under a read-only orchestrator the permission's note says the chat only reads, and that its mode applies once it leaves", () => {
+  // (fails before: yes — the owner's of 12-23: "if i pick a custom agent from model picker it gets everything set the the
+  // permission level from composer"; the board said the chat only reads)
+  test("under an orchestrator whose card only reads, the permission's note is the chat's mode's own", () => {
     const hunter = { tag: "hunter", name: "Hunter", meta: true, may: "read", workers: { ask: null } };
     const p = board({ "model.meta": "hunter" }, (t) => (t === "hunter" ? hunter : null));
     p.b.paint(answer());
-    assert.ok(textOf(p.b.el).includes("Hunter is read-only: it changes no files, keeping Edit automatically's read scope. Your chat's own mode (Edit automatically) applies again once you switch to Standard agent or an editing orchestrator."));
-    const plain = board();
-    plain.b.paint(answer());
-    assert.ok(!textOf(plain.b.el).includes("is read-only"), "no orchestrator: the mode's own words");
+    assert.ok(!textOf(p.b.el).includes("read-only"), textOf(p.b.el));
+    assert.ok(textOf(p.b.el).includes("Edits files in its folder and runs commands that only read on its own."));
   });
 
   test("with the agent tool off the row says nobody is asked; a team's lead has the row, a model answering as plain chat none", () => {

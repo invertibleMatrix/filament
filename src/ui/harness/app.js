@@ -3706,7 +3706,7 @@ function metaTagOf(chat) {
  * - On an unborn chat: holds `model.meta`; its backing models, where it names any, resolve on the server at the first
  *   send (`withMetaBacking`) unless the person picks a backing model over them.
  * - On a live session: writes `model.meta`, the backing model handed to its list or kept (lib/meta-switch.js
- *   `pickChange`). A 409 running-writers refusal leaves the picker as it was and shows the server's message.
+ *   `pickChange`).
  * @param {any} card
  */
 async function pickOrchestrator(card) {
@@ -4281,20 +4281,11 @@ chipActions.cardClosed = {
 const loopSwitchAnswer = (chat, mode) => (chat.live || coderNameOf(chat) ? null : switchAnswer(newestOnRecord(chat.turns), mode));
 
 /**
- * What holds the chat to reading whatever its mode, or null: a chat started read-only in a folder it shares, or a
- * read-only orchestrator. A tag Library no longer holds as a card reads too, as the server holds it
- * (subagents.js `readOnlyMetaOf`, fail-closed), once the list was read and cannot be merely unread. The mode chip and
- * Overview's What it may do say it alike.
- * @param {any} chat @returns {{ name: string, kind: "orchestrator" | "pinned" } | null}
+ * The agent another agent or a workflow started the chat as, where that holds it to reading whatever its mode, as the
+ * server says it (core/meta-words.js `cardHold`), or null. The mode chip and Overview's What it may do say it alike.
+ * @param {any} chat @returns {{ name: string } | null}
  */
-function readingOf(chat) {
-  if (chat?.view?.settings?.readOnlyPinned) return { name: "This chat", kind: "pinned" };
-  const metaTag = metaTagOf(chat);
-  const metaCard = activeMetaCard(chat);
-  if (metaCard?.meta && metaCard.may === "read") return { name: metaCard.name, kind: "orchestrator" };
-  if (metaTag && !metaCard && agentCards.read()) return { name: `${metaTag} (not in Library)`, kind: "orchestrator" };
-  return null;
-}
+const readingOf = (chat) => (chat?.view?.settings?.readOnlyPinned ? { name: activeMetaCard(chat)?.name || metaTagOf(chat) } : null);
 
 /** The dock painted for the chat on screen, and the composer's mode chip for what holds the chat to reading. */
 function paintDock() {
@@ -4304,7 +4295,7 @@ function paintDock() {
   decisions.paint({ chat, rows: chat?.chainId ? subagentStore.rows() : [], coder });
   // The turn's pointer to the dock says what the dock does, as the chat's model changes.
   transcript.paintPointers();
-  // A read-only orchestrator holds the chat to reading, whatever its mode: the mode chip says the mode in force.
+  // A chat another agent started to read only reads whatever its mode: the mode chip says the mode in force.
   composer.setReading(readingOf(chat));
 }
 

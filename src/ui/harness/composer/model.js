@@ -242,8 +242,8 @@ export function orchestratorTile(card, o = {}, mk = h) {
 
 /**
  * The quiet line on an orchestrator's or a Custom agent's row in the model picker: resolved backing model (or "Current
- * model"), an orchestrator's read-only badge when `may === "read"` (a Custom agent's level holds nothing: the chat's
- * mode decides), parallel workers indicator, and default worker models if pinned.
+ * model"), parallel workers indicator, and default worker models if pinned. Never its card's level: in a chat you give
+ * it, the chat's mode decides.
  * @param {any} card @param {readonly any[]} [families]
  * @returns {{ text: string, title?: string }[]}
  */
@@ -263,9 +263,6 @@ export function orchestratorFacts(card, families = []) {
     });
   } else {
     out.push({ text: "Current model", title: "Runs on the chat's current backing model" });
-  }
-  if (card?.meta && card.may === "read") {
-    out.push({ text: "Read-only", title: "Changes no files; keeps your permission mode's read scope" });
   }
   if (parallelWriters(card)) {
     out.push({ text: "Parallel workers", title: "Runs parallel workers automatically" });
@@ -362,16 +359,13 @@ export function createModelSelect(cb = {}) {
   };
   /**
    * The card the chat runs as — an orchestrator, or a Custom agent —, else a stand-in for its tag: while the cards are
-   * unread, the tag alone; once they are read, a tag none holds is gone from Library, and the chat only reads as the
-   * server holds it (subagents.js `readOnlyMetaOf`).
+   * unread, the tag alone; once they are read, a tag none holds is gone from Library.
    */
   const activeMeta = () => {
     if (!cb.includeOrchestrators || !metaTag) return null;
     const card = orchestrators.find((c) => c.tag === metaTag) || custom.find((c) => c.tag === metaTag);
     if (card) return card;
-    return orchRead
-      ? { tag: metaTag, name: `${metaTag} (not in Library)`, may: "read", models: [], workers: null }
-      : { tag: metaTag, name: metaTag, models: [], workers: null };
+    return { tag: metaTag, name: orchRead ? `${metaTag} (not in Library)` : metaTag, models: [], workers: null };
   };
   const paint = () => {
     const at = located();
@@ -387,7 +381,7 @@ export function createModelSelect(cb = {}) {
         : h("span", { class: "mp-tile is-sm is-empty", html: ICONS.sparkles }),
     ]);
     chip.title = locked || (active ? `${active.from} → ${current} · ${active.why}` : meta
-      ? [`${meta.meta === false ? "Custom agent" : meta.meta ? "Orchestrator" : "Runs as"}: ${meta.name}${meta.meta !== false && meta.may === "read" ? " (Read-only)" : ""}`, `Backing: ${[shownName(current), note].filter(Boolean).join(" · ") || "Model"}`, running].filter(Boolean).join("\n")
+      ? [`${meta.meta === false ? "Custom agent" : meta.meta ? "Orchestrator" : "Runs as"}: ${meta.name}`, `Backing: ${[shownName(current), note].filter(Boolean).join(" · ") || "Model"}`, running].filter(Boolean).join("\n")
       : [[shownName(current), note].filter(Boolean).join(" · ") || "Model", running].filter(Boolean).join("\n"));
     chip.toggleAttribute("disabled", !!locked);
     chip.classList.toggle("is-locked", !!locked);
@@ -421,7 +415,6 @@ export function createModelSelect(cb = {}) {
   /** What a search query matches on an orchestrator card (never "meta", avoiding Llama clashes). @param {any} c */
   const orchHaystack = (c) => [
     c.tag, c.name, c.goodFor || "", "orchestrator", "orchestrators",
-    c.may === "read" ? "read-only read only" : "",
     parallelWriters(c) ? "parallel" : "",
     ...(Array.isArray(c.models) ? c.models.map((/** @type {string} */ m) => `${m} ${prettyModel(shownName(m))}`) : []),
     ...(Array.isArray(c.workers?.models) ? c.workers.models.map((/** @type {string} */ m) => `${m} ${prettyModel(shownName(m))}`) : []),
@@ -680,9 +673,7 @@ export function createModelSelect(cb = {}) {
       ? h("div", { class: "mp-orch-banner", role: "region", "aria-label": asCustom ? "Active agent" : "Active orchestrator" },
           orchestratorTile(meta, { size: "sm" }),
           h("div", { class: "mp-orch-text" },
-            h("div", { class: "mp-orch-head" },
-              h("span", { class: "mp-orch-name" }, meta.name),
-              !asCustom && meta.may === "read" ? h("span", { class: "mp-orch-pill" }, "Read-only") : null),
+            h("div", { class: "mp-orch-head" }, h("span", { class: "mp-orch-name" }, meta.name)),
             h("span", { class: "mp-orch-sub" }, "Picking a model below switches only the backing model")),
           h("div", { class: "mp-orch-acts" },
             cb.onOpenWorkers && !asCustom ? h("button", { class: "mp-orch-btn", type: "button", title: "Configure worker models for this chat", onclick: () => { d?.close(); cb.onOpenWorkers?.(); } }, "Workers…") : null,

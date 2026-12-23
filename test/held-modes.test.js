@@ -156,9 +156,11 @@ describe("a turn held to reading, and a mode set by a route, on one Filament", (
   });
 
   // (fails before: yes — BugHunters' lead, held to reading by its team, was set to bypassPermissions by its chat's name;
-  // the orchestrator that took its place is held to the same)
-  test("an orchestrator that changes no file runs its turn with no mode in which its agent asks nobody, whatever its chat's name sets", async () => {
+  // the orchestrator that took its place is held to the same; changed with the owner's of 12-23: in a chat another
+  // agent started as it)
+  test("a chat started as an orchestrator that changes no file runs its turn with no mode in which its agent asks nobody, whatever its chat's name sets", async () => {
     const id = await chat("claudeish/default@bypassPermissions", { model: { meta: "bughunter" }, subagents: { pool: [{ model: "m-1", seats: 4 }] } });
+    /** @type {any} */ (shim.app.memory.archive).mergeMeta(id, { sentAs: "bughunter", readOnlyMeta: true });
     const from = modesSet().length;
     const rec = await turned(id, { content: "hello" });
     assert.ok(!modesSet().slice(from).includes("bypassPermissions"), modesSet().slice(from).join(", "));

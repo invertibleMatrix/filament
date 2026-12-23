@@ -409,7 +409,7 @@ export function prompts() {
      * The orchestrators (the plan's p4): none has a prompt of its own, so the block shows the instructions each rides
      * Filament's context with, as a chat on it is given them, and what a chat that leaves one hears. `leads`: the words
      * are the system prompt itself (`experimental.cardPrompt`).
-     * @param {{ cards?: { tag: string, name: string, may: string, text: string, leads?: boolean }[], gone?: string }} o
+     * @param {{ cards?: { tag: string, name: string, text: string, leads?: boolean }[], gone?: string }} o
      */
     function orchestratorBlock(o) {
       const pre = (/** @type {unknown} */ text) => h("pre", { class: "prompt-pre" }, String(text || ""));
@@ -419,7 +419,7 @@ export function prompts() {
           h("p", { class: "small" },
             "An orchestrator (the model picker's Orchestrators tab) runs on the model or coding agent behind it" + pickedWords(o.cards, ", on that one's own system prompt: none of ①, ② or ③ changes. Its instructions ride Filament's context as a block of their own, at the turn's start on Filament's own loop and in the standing context of a coding agent's session, so picking one, leaving one or switching the model behind it never rewrites the cached prompt; a change is heard from the next turn. ") + "Its workers are sub-agents, with the sub-agents' prompts above, each on the model its launch names, else this chat's rows for that agent, else this chat's list, else the orchestrator's row for that agent, else the orchestrator's list, else the agent's own models, else the model behind the orchestrator. Orchestrators are made and changed in the harness: ",
             h("a", { href: "/ui/harness.html#/library/agents" }, "Library › Agents"), "."),
-          ...(o.cards || []).map((c) => sub(`${c.name} (@${c.tag}), ${c.may === "read" ? "read-only" : "it may edit"}${ledBy(c)}`, pre(c.text))),
+          ...(o.cards || []).map((c) => sub(`${c.name} (@${c.tag})${ledBy(c)}`, pre(c.text))),
           sub("what a chat that leaves its orchestrator hears", pre(o.gone))));
     }
 

@@ -269,36 +269,13 @@ describe("/api/agents", () => {
         assert.equal((await pressCall("PUT", "/agents/p-part", { workers: null }, false)).status, 403, "its workers put back: back to the chat's list");
         assert.equal((await pressCall("PUT", "/agents/p-part", { meta: false, workers: null }, false)).status, 200, "a worker agent again");
         assert.equal((await pressCall("DELETE", "/agents/p-part", undefined, false)).status, 200);
-        // (fails before: yes — the review of 12-07: Bug Hunter, which only reads and ships its parallel workers' switch
-        // on, was let change files unpressed, its editing workers then starting with no card; and a copy of it, which
-        // runs none, asked a press)
-        assert.equal((await pressCall("PUT", "/agents/bughunter", { may: "edit" }, false)).status, 403, "let change files with its parallel workers on");
-        // (fails before: yes — the review of 8bc04e149 and the Custom gaps of 12-11: a read-only orchestrator let change
-        // files, made a worker card, or deleted and made again, lifted the hold to reading of the chats that run as it,
-        // unpressed — its parallel workers off said nothing of that hold)
-        assert.equal((await pressCall("PUT", "/agents/bughunter", { may: "edit", workers: { parallelize: false } }, false)).status, 403, "its chats' hold to reading lifts");
-        assert.equal((await pressCall("PUT", "/agents/bughunter", { may: "edit", workers: { parallelize: false } }, true)).status, 200);
-        assert.equal((await pressCall("PUT", "/agents/bughunter", { reset: true }, false)).status, 200, "back to reading: no press");
-        assert.equal((await pressCall("POST", "/agents", { tag: "p-reads", name: "P Reads", goodFor: "Hold check", meta: true, may: "read" }, false)).status, 200, "one made to read asks none");
-        assert.equal((await pressCall("PUT", "/agents/p-reads", { meta: false }, false)).status, 403, "a worker card runs in the chat's own mode");
-        assert.equal((await pressCall("PUT", "/agents/p-reads", { may: "copy" }, false)).status, 403);
-        assert.equal((await pressCall("PUT", "/agents/p-reads", { goodFor: "Still reads" }, false)).status, 200, "an edit that keeps it reading asks none");
-        // Deleted, its chats only read while it is gone: a card made again under its tag that does not hold them lifts that.
-        const P_READS = { tag: "p-reads", name: "P Reads", goodFor: "Hold check" };
-        assert.equal((await pressCall("DELETE", "/agents/p-reads", undefined, false)).status, 200, "a delete lifts nothing");
-        assert.equal((await pressCall("POST", "/agents", { ...P_READS, meta: false }, false)).status, 403, "made again as a worker card");
-        assert.equal((await pressCall("POST", "/agents", { ...P_READS, meta: true, may: "edit" }, false)).status, 403, "made again to change files");
-        assert.equal((await pressCall("POST", "/agents", { ...P_READS, meta: true, may: "read" }, false)).status, 200, "made again to read: it holds them as before");
-        assert.equal((await pressCall("DELETE", "/agents/p-reads", undefined, false)).status, 200);
-        assert.equal((await pressCall("POST", "/agents", { ...P_READS, meta: false }, true)).status, 200, "pressed");
-        assert.equal((await pressCall("DELETE", "/agents/p-reads", undefined, false)).status, 200, "a worker card's delete marks nothing");
-        assert.equal((await pressCall("POST", "/agents", { ...P_READS, meta: false }, false)).status, 200);
-        assert.equal((await pressCall("DELETE", "/agents/p-reads", undefined, false)).status, 200);
+        // A level moves with no press: a chat an agent started to read keeps reading whatever its card says since, and one
+        // the person gives an agent runs in its own mode.
+        for (const may of ["edit", "read"]) assert.equal((await pressCall("PUT", "/agents/bughunter", { may }, false)).status, 200, may);
         const shipped = await pressCall("DELETE", "/agents/bughunter", undefined, false);
         assert.deepEqual([shipped.status, shipped.json.press, /shipped agent/.test(shipped.json.error)], [403, undefined, true], "a shipped card is never deleted, and asks no press for it");
-        assert.equal((await pressCall("POST", "/agents", { tag: "p-hunt", name: "P Hunt", from: "bughunter" }, false)).status, 200, "a copy that only reads runs no parallel writers");
-        assert.equal((await pressCall("PUT", "/agents/p-hunt", { may: "edit" }, false)).status, 403);
-        assert.equal((await pressCall("PUT", "/agents/p-hunt", { may: "edit" }, true)).status, 200);
+        assert.equal((await pressCall("POST", "/agents", { tag: "p-hunt", name: "P Hunt", from: "bughunter" }, false)).status, 403, "its copy runs parallel workers in a chat the person gives it");
+        assert.equal((await pressCall("POST", "/agents", { tag: "p-hunt", name: "P Hunt", from: "bughunter", workers: { parallelize: false } }, false)).status, 200);
         assert.equal((await pressCall("DELETE", "/agents/p-hunt", undefined, false)).status, 200);
       } finally {
         setPressKey(null);

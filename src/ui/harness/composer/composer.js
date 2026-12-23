@@ -1727,9 +1727,9 @@ export function createComposer(host, cb) {
       paintPlaceholder();
     },
     /**
-     * A read-only orchestrator in charge, or a chat pinned to read: the chat only reads while it is, whatever its mode,
-     * and the mode chip says so — null while neither is.
-     * @param {{ name: string, kind: "orchestrator" | "pinned" } | null} by
+     * The agent another agent or a workflow started the chat as to read only: it reads whatever its mode, and the mode
+     * chip says so. Null while none does.
+     * @param {{ name: string } | null} by
      */
     setReading(by) { mode.setReading(by); },
     /** Offer Force stop (or take the offer back): the stop sent a while ago has not ended the turn. @param {boolean} on */

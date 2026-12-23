@@ -99,10 +99,10 @@ describe("Ctrl+K reads a setting in what is typed", () => {
     assert.deepEqual(labels("permission auto"), ["Permission → Full access"]);
     assert.deepEqual(labels("permission"), ["Permission → Read-only", "Permission → Ask before changes", "Permission → Full access"]);
     assert.deepEqual(why("edit"), ["Permission is Edit automatically already"]);
-    // (fails before: yes — the review of p8: under a read-only orchestrator a row said its mode's own effect, which does
-    // not hold while the orchestrator leads)
-    const held = settingRows("permission auto", facts({ reading: { name: "Bug Hunter", kind: "orchestrator" } })).rows;
-    assert.deepEqual(held.map((r) => [r.label, r.effect]), [["Permission → Full access", "Bug Hunter is read-only: it changes no files, keeping Full access's read scope. Your chat's own mode (Full access) applies again once you switch to Standard agent or an editing orchestrator."]]);
+    // (fails before: yes — the review of p8: a chat held to reading said its mode's own effect in a row, which does not
+    // hold there)
+    const held = settingRows("permission auto", facts({ reading: { name: "Bug Hunter" } })).rows;
+    assert.deepEqual(held.map((r) => [r.label, r.effect]), [["Permission → Full access", "Another agent or a workflow started this chat as Bug Hunter to read only: it changes no files, keeping Full access's read scope. Pick another agent here, or Standard agent, and the chat's own mode (Full access) applies."]]);
     assert.deepEqual(held[0].change, { write: { patch: { loop: { permissions: "auto" } } } }, "it still sets the chat's own mode");
 
     const max = settingRows("max", facts()).rows;

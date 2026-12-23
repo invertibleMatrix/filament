@@ -401,7 +401,7 @@ describe("the Environment through real loop turns", () => {
       const said = await (await shim.api("/api/prompts")).json();
       assert.equal(said.teams, undefined, "no team's prompts: Teams are gone");
       const { cards, gone } = said.orchestrators;
-      assert.deepEqual(cards.map((/** @type {any} */ c) => [c.tag, c.name, c.may]), [["orchestrator", "Orchestrator", "edit"], ["bughunter", "Bug Hunter", "read"]]);
+      assert.deepEqual(cards.map((/** @type {any} */ c) => [c.tag, c.name]), [["orchestrator", "Orchestrator"], ["bughunter", "Bug Hunter"]]);
       for (const c of cards) {
         assert.equal(c.text, metaContextText(/** @type {any} */ (SHIPPED_CARDS)[c.tag]), `${c.tag}: the block a chat on it is given`);
         assert.ok(c.text.startsWith('<filament-context kind="orchestrator">\n') && !c.text.includes("—"), c.text);
@@ -511,8 +511,8 @@ describe("the Environment through real loop turns", () => {
       assert.deepEqual(
         blocks(meta.el).slice(1).map((d) => [d.summary, textOf(d.el.kids.find((/** @type {any} */ k) => k?.tag === "pre"))]),
         [
-          ["Orchestrator (@orchestrator), it may edit", payload.orchestrators.cards[0].text],
-          ["Bug Hunter (@bughunter), read-only", payload.orchestrators.cards[1].text],
+          ["Orchestrator (@orchestrator)", payload.orchestrators.cards[0].text],
+          ["Bug Hunter (@bughunter)", payload.orchestrators.cards[1].text],
           ["what a chat that leaves its orchestrator hears", payload.orchestrators.gone],
         ],
       );
