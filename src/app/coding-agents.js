@@ -83,6 +83,8 @@ import { changeConfig, failure } from "./config-change.js";
 const registryOf = (a) => a.registry || a.mark || null;
 /** A registry program's name on the PATH: its command's file, without its folder or its extension. @param {string} cmd */
 const programOf = (cmd) => cmd.split(/[\\/]/).pop()?.replace(/\.(exe|cmd|bat)$/i, "") || cmd;
+/** How long after a read the section asked for itself it asks for another, so one that fails is not asked again by the redraw its end brings. */
+export const REREAD_MS = 60_000;
 /** @param {any} u */
 const isOn = (u) => u.enabled !== false;
 /** No updates of Filament's own: where nothing updates the agents' programs. */
@@ -817,10 +819,12 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     await registry.refresh();
     publish("registry");
   };
+  let rereadAt = 0;
   /** The registry read again when the section opens on a copy older than a day (or none) — Google's feed for Antigravity on one older than an hour. */
   const refreshIfStale = () => {
-    if (registry.stale() && !registry.view().asking)
-      void registry.refresh({ staleOnly: true }).then(() => publish("registry"));
+    if (!registry.stale() || registry.view().asking || Date.now() < rereadAt) return;
+    rereadAt = Date.now() + REREAD_MS;
+    void registry.refresh({ staleOnly: true }).then(() => publish("registry"));
   };
 
   /** The server's stop: every install under way stops, and its end is not followed. */

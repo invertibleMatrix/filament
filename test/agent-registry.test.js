@@ -30,12 +30,13 @@ import {
 import { createInstalls, linkOut, npmCommandName, throughLink } from "../src/adapters/agents/installs.js";
 import { readTested } from "../src/adapters/agents/tested.js";
 import { AGY_FEED_URL } from "../src/adapters/agents/agy-feed.js";
-import { createCodingAgents } from "../src/app/coding-agents.js";
+import { createCodingAgents, REREAD_MS } from "../src/app/coding-agents.js";
 import { commandExists } from "../src/adapters/agents/agent-process.js";
 import { findSdkDir } from "../src/adapters/agents/cursor-sdk.js";
 import { AGENT_CATALOGUE, RETIRED_AGENTS, catalogueUpstream, commandLine, entryOf, installCommand } from "../src/core/catalogues.js";
 import { normalizeConfig, withoutRetiredAgents } from "../src/services/config/store.js";
 import { startApp, FAKE_ACP_AGENT, FIXTURES } from "./helpers/app.js";
+import { mockTimers } from "./helpers/clock.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { webStandIn } from "./helpers/web-stand-in.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
@@ -1358,9 +1359,9 @@ describe("Settings → Coding agents one step at a time, over stand-ins (app/cod
    * (`terminals`); a turn runs on the accounts in `running`; processes let go of, models asked for and sign-ins stopped
    * are kept (`letGo`, `asked`, `cancelled`), as is each agent whose other versions' folders were deleted (`dropped`);
    * `discovery` says how an account's last ask for its models went.
-   * @param {{ upstreams?: any[], routes?: any[], agents?: any[] }} [o]
+   * @param {{ upstreams?: any[], routes?: any[], agents?: any[], registry?: any, publish?: (id: string) => void }} [o]
    */
-  const stand = ({ upstreams = [], routes = [], agents = [] } = {}) => {
+  const stand = ({ upstreams = [], routes = [], agents = [], registry = null, publish = () => {} } = {}) => {
     const root = mkdtempSync(join(tmpdir(), "filament-agents-step-"));
     roots.push(root);
     /** @type {any} */
@@ -1429,7 +1430,7 @@ describe("Settings → Coding agents one step at a time, over stand-ins (app/cod
         },
         kill: () => true,
       },
-      registry: /** @type {any} */ ({ view: () => ({ agents, at: 1, asking: false, error: null }), iconOf: () => null, refresh: async () => {}, stale: () => false }),
+      registry: registry ?? /** @type {any} */ ({ view: () => ({ agents, at: 1, asking: false, error: null }), iconOf: () => null, refresh: async () => {}, stale: () => false }),
       installs: /** @type {any} */ ({
         all: () => [...s.receipts.values()],
         plan,
@@ -1461,7 +1462,7 @@ describe("Settings → Coding agents one step at a time, over stand-ins (app/cod
         },
       },
       profileOf: (/** @type {string} */ id) => s.profiles.get(id) || null,
-      publish: () => {},
+      publish,
       log: () => {},
     });
     return { section, s };
@@ -1539,6 +1540,23 @@ describe("Settings → Coding agents one step at a time, over stand-ins (app/cod
 
   // (fails before: no — a guard the mutation pass asked for: no installed agent was installed again, or lost its
   // program)
+  // (fails before: yes — offline, an open Settings › Coding agents read the registry and Google's feed again about ten
+  // times a second: each failed read's end drew the page again, whose read of the list asked for another)
+  test("a read the section asked for itself that fails is asked again only a minute later, however often the page reads the list; Refresh asks at once", async (t) => {
+    mockTimers(t.mock.timers, { apis: ["Date"], now: 1_000_000 });
+    let reads = 0;
+    const registry = { view: () => ({ agents: [], at: null, asking: false, error: "offline" }), iconOf: () => null, refresh: async () => void reads++, stale: () => true };
+    const { section } = stand({ registry, publish: () => section.refreshIfStale() });
+    section.refreshIfStale();
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(reads, 1, "its end drew the page, which asked nothing");
+    await section.refreshRegistry();
+    assert.equal(reads, 2, "the person's Refresh");
+    t.mock.timers.tick(REREAD_MS);
+    section.refreshIfStale();
+    assert.equal(reads, 3);
+  });
+
   test("an agent installed at the registry's version installs again only once its program is gone", async () => {
     const { section, s } = stand({ upstreams: [npxUpstream()], agents: [npx("1.0.0")] });
     s.receipts.set("npx-agent", receipt("1.0.0"));
