@@ -117,8 +117,10 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
   const notOpen = (transfer) => {
     if (isOpen(transfer)) throw copyFailure("the chat is on this machine already", "OPEN");
   };
+  /** Whether a chat left this machine for another: what stands here of it is a copy to read. @param {string} id */
+  const wentFrom = (id) => owners.awayOf(id)?.standing === "given";
   /** The chats of a move that are here already, each in words. @param {readonly string[]} ids */
-  const hereAlready = (ids) => ids.filter((id) => archive().hasChain(id)).map((id) => ({ code: "THERE", words: `${machine().name} has this chat already (${archive().chainHead(id)?.title || id})` }));
+  const hereAlready = (ids) => ids.filter((id) => archive().hasChain(id) && !wentFrom(id)).map((id) => ({ code: "THERE", words: `${machine().name} has this chat already (${archive().chainHead(id)?.title || id})` }));
 
   /** @param {any} head */
   const asking = ({ folder, roots, files, bytes }) => ({ folder: String(folder || ""), roots: [...(Array.isArray(roots) ? roots : []), { key: CHAT_ROOT, name: CHAT_ROOT, kind: /** @type {const} */ ("chat") }], files: Number(files) || 0, bytes: Number(bytes) || 0 });
@@ -228,7 +230,7 @@ export function createHandoverThere({ dataDir, copiers, tickets, records, arriva
       throw e;
     }
     const projects = (r.projects || []).map((p) => String(a.ensureProject(p.folder, { name: p.name }).id));
-    const { apart } = await packages.settle({ at: join(copiers.folderOf(transfer), STAGED), ids, transfer, projects, homes: r.homes || [], went: r.went });
+    const { apart } = await packages.settle({ at: join(copiers.folderOf(transfer), STAGED), ids, transfer, projects, homes: r.homes || [], went: r.went, back: ids.some(wentFrom) });
     if (apart.length) log("info", `[move] ${apart.length} artifacts of a chat that came are on this machine in another version: each was left as it is here (${apart.slice(0, 5).join(", ")})`);
     owners.take({ transfer, epoch: Number(r.epoch), chats: ids, from: r.from });
     await settled(transfer);

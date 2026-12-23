@@ -20,7 +20,7 @@ import { CHAT_FORMAT, settleChats, settleFiles } from "../src/services/memory/ch
 import { createFlowStore } from "../src/services/flow-store.js";
 import { createTaskNotes } from "../src/services/task-notes.js";
 import { removeDirs } from "./helpers/wait.js";
-import { layerAway } from "../src/services/session-settings.js";
+import { layerAway, layerBack } from "../src/services/session-settings.js";
 
 const root = mkdtempSync(join(tmpdir(), "filament-chat-package-"));
 /** @type {any[]} */
@@ -243,6 +243,49 @@ describe("a chat's package", () => {
     const again = await there.chats.pack([id], { out: `${pack}-back`, seal });
     assert.deepEqual(rowsIn(`${pack}-back`, again), rowsIn(pack, packed));
     assert.equal(again.digest, packed.digest);
+  });
+
+  test("a chat that comes back takes the place of the copy it left: its turns keep their numbers, and what the person allowed it here holds again", async () => {
+    const here = machine("back", { others: 2 }), there = machine("back-there", { others: 5 });
+    const was = await fullChat(here), { id } = was, a = here.archive;
+    const { pack, at } = steps("back");
+    const left = { chat: a.getChain(id), indexed: a.db.prepare("SELECT turn_id, role, text FROM fts_text WHERE chain_id = ? ORDER BY turn_id, role").all(id) };
+    run(a, "UPDATE items SET turn_id = ? WHERE id = ?", was.turns[1], was.known);
+    await here.chats.pack([id], { out: pack, seal });
+    await there.chats.stage({ from: pack, seal, at });
+    const homes = [{ was: HOME, now: THERE }];
+    await there.chats.settle({ at, ids: [id], transfer: "t1", projects: [there.archive.ensureProject(THERE).id], homes });
+
+    // It goes on there: a turn more, its last one said anew, and a note written over.
+    const b = there.archive, [, , , fourth] = b.getTurns(id);
+    run(b, "UPDATE turns SET final_hash = ? WHERE id = ?", b.putMessage("assistant", says("another answer to four")).hash, fourth.id);
+    turn(b, id, "five, said there", []);
+    there.notes.keepNote(id, 5, "t1", { title: "Why", text: "for another reason", by: "agent" });
+    there.flows.put(id, /** @type {any} */ ({ ...there.flows.list(id)[0], state: "done" }));
+    assert.equal(b.getChain(id).meta.alwaysRun, undefined);
+    const packed = await there.chats.pack([id], { out: `${pack}-2`, seal });
+    await here.chats.stage({ from: `${pack}-2`, seal, at: `${at}-2` });
+    const o = { at: `${at}-2`, ids: [id], transfer: "t2", projects: [String(left.chat.project_id)], homes: [{ was: THERE, now: HOME }] };
+    const before = everything(a);
+    await assert.rejects(here.chats.settle(o), { code: "THERE" }, "only where the caller knows that it left");
+    assert.deepEqual(everything(a), before);
+    assert.deepEqual(await here.chats.settle({ ...o, back: true }), { put: true, apart: [] });
+
+    const chat = a.getChain(id), turns = a.getTurns(id);
+    assert.deepEqual(turns.slice(0, 4).map((t) => t.id), was.turns);
+    assert.ok(turns.length === 5 && turns[4].id > was.turns[3]);
+    assert.equal(one(a, "SELECT turn_id AS t FROM items WHERE id = ?", was.known).t, was.turns[1], "a memory names the turn it named");
+    assert.deepEqual([chat.settings, chat.meta.alwaysRun, chat.meta.subagentThreads[0].grants], [left.chat.settings, left.chat.meta.alwaysRun, { check: [SECRETS.granted] }]);
+    assert.deepEqual([chat.meta.cwd, chat.meta.subagentThreads[0].cwd], [HOME, `${HOME}\\sub`]);
+    const indexed = a.db.prepare("SELECT turn_id, role, text FROM fts_text WHERE chain_id = ? ORDER BY turn_id, role").all(id);
+    assert.deepEqual(indexed.slice(0, 6), left.indexed.slice(0, 6), "each turn is in the index once");
+    assert.deepEqual(indexed.slice(6).map((r) => r.text), ["another answer to four", "four", "answer to five, said there", "five, said there"]);
+    assert.equal(here.notes.note(id, 5, "t1", "Why")?.text, "for another reason");
+    assert.deepEqual(here.flows.list(id).map((f) => f.state), ["done"]);
+    for (const table of ["compactions", "injections", "outcomes", "round_changes", "blocks", "local_texts", "learning_spans"]) assert.equal(one(a, `SELECT COUNT(*) AS n FROM ${table} WHERE chain_id = ?`, id).n, one(b, `SELECT COUNT(*) AS n FROM ${table} WHERE chain_id = ?`, id).n, table);
+    const again = await here.chats.pack([id], { out: `${pack}-3`, seal });
+    assert.deepEqual([again.counts.turns, again.counts.memories], [packed.counts.turns, packed.counts.memories]);
+    assert.deepEqual(await here.chats.settle({ ...o, back: true }), { put: false, apart: [] }, "done once");
   });
 
   test("a turn with no mark of who began it is read as it was where the chat came from, in its forks too", async () => {
@@ -547,6 +590,14 @@ test("a path stands in the copy of the folder it was in, joined as it is there",
 
 // (fails before: yes — a thread starts with its lead's list of folders, empty where the lead has none: said on the sheet
 // as a yes that stays, and dropped, it read what that machine's own settings add)
+test("a layer that comes back holds what was allowed here again, but where the person said otherwise since", () => {
+  const allow = { tool: "bash", pattern: "npm *", verdict: "allow" }, deny = { tool: "bash", pattern: "rm *", verdict: "deny" }, ask = { tool: "bash", pattern: "npm publish*", verdict: "ask" };
+  const left = { loop: { rules: [allow, deny], addedFolders: ["D:\\art"] }, subagents: { parallelize: true }, plugins: { on: [{ id: "a@b", hooks: true }] } };
+  assert.deepEqual(layerBack(layerAway(left).layer, left), left);
+  const came = { loop: { rules: [ask, deny] }, subagents: { parallelize: false }, plugins: { on: [{ id: "a@b" }, { id: "c@d" }] } };
+  assert.deepEqual(layerBack(came, left), { loop: { rules: [ask, deny, allow], addedFolders: ["D:\\art"] }, subagents: { parallelize: false }, plugins: { on: [{ id: "a@b", hooks: true }, { id: "c@d" }] } });
+  assert.deepEqual(layerBack({ model: { name: "m" } }, { model: { name: "n" } }), { model: { name: "m" } });
+});
 test("a list that gives nothing is no standing yes: it goes with the chat as it is", () => {
   const none = { loop: { addedFolders: [], rules: [] }, hooks: {} };
   assert.deepEqual(layerAway(none), { layer: none, stays: [] });

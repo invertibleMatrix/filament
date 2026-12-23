@@ -13,6 +13,7 @@
 // the placeholder back keeps the stored value, and at rest they are sealed (config.json, the archive's layers). A
 // language server's (`lsp.servers`) are kept the same way: what its options and settings hold under a credential's
 // name, at any depth (secrets.js `lspSecretSlots`).
+import { isDeepStrictEqual } from "node:util";
 import { flagOf, holdsCredential, isSealed, keptAt, keptSlots, lspSecretSlots, open, seal, serverSlots, shownCredential } from "./config/secrets.js";
 import { accountOf } from "../core/oauth.js";
 
@@ -518,6 +519,22 @@ export function bareLayer(layer) {
     return next.some((e, i) => e !== list[i]) ? next : list;
   });
   return { layer: bare, servers: [...servers] };
+}
+
+/**
+ * An opened layer that comes back from another machine to the one that has the layer it left with: a server that stands
+ * as it left, without its credentials (`bareLayer`), has them again. @param {any} layer @param {any} left
+ */
+export function signedLayer(layer, left) {
+  if (!isObject(layer) || !isObject(left)) return layer;
+  const listsOf = (/** @type {any} */ l) => {
+    /** @type {Record<string, any[]>} */
+    const lists = {};
+    withServerLists(l, (list, knob) => (lists[knob] = list));
+    return lists;
+  };
+  const whole = listsOf(left), bare = listsOf(bareLayer(left).layer);
+  return withServerLists(layer, (list, knob) => list.map((e) => whole[knob]?.[bare[knob].findIndex((b) => isDeepStrictEqual(b, e))] ?? e));
 }
 
 /**

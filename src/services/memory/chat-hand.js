@@ -72,8 +72,8 @@ const work = {
       const staged = join(o.at, "chat.db"), paths = pathsThere(o.homes);
       const there = (/** @type {any} */ meta) => meta?.arrived?.transfer === o.transfer;
       const put = closing(new DatabaseSync(staged, { readOnly: true }), (chat) =>
-        settleChats(db, staged, chat, keys, { ids: o.ids, projects: o.projects, paths, meta: { arrived: { transfer: o.transfer, rest: true, due: true }, ...(o.went && { machine: { id: o.transfer, homes: o.homes, ...o.went } }) }, there, rest }));
-      const apart = settleFiles(join(o.at, "files"), o.stores, paths);
+        settleChats(db, staged, chat, keys, { ids: o.ids, projects: o.projects, paths, meta: { arrived: { transfer: o.transfer, rest: true, due: true }, ...(o.went && { machine: { id: o.transfer, homes: o.homes, ...o.went } }) }, there, back: o.back, rest }));
+      const apart = settleFiles(join(o.at, "files"), o.stores, paths, { back: o.back });
       if (o.chars) for (const id of o.ids) indexChat(db, id, keys, { chars: o.chars, rest });
       return { put, apart };
     }),

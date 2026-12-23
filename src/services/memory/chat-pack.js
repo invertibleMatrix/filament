@@ -23,10 +23,10 @@ import { startOf } from "../../core/turn-facts.js";
 import { anchorsOf } from "../../core/withheld.js";
 import { removeFileSync } from "../../files/remove-tree.js";
 import { replaceFileSync } from "../../files/replace-file.js";
-import { bareLayer, cryptLayer } from "../mcp-servers.js";
+import { bareLayer, cryptLayer, signedLayer } from "../mcp-servers.js";
 import { memoriesWhole, memoryRows, writeMemories } from "./chat-memories.js";
 import { numbersIn, shownIn } from "./chat-refs.js";
-import { layerAway } from "../session-settings.js";
+import { layerAway, layerBack } from "../session-settings.js";
 import { openBytes, openText, sealBytes, sealText } from "./archive-body.js";
 import { hasUnspaced } from "./words.js";
 
@@ -531,14 +531,40 @@ export function takeIn(db, keys, { from, seal, files, now = Date.now(), look = (
   return packed;
 }
 
+/** What tells one turn of a chat from another on every machine it is on. @param {any} r */
+const sameTurn = (r) => `${r.n} ${r.started_at}`;
+/**
+ * What this machine kept with the copy a chat left here, for the chat that comes back: its turns by `sameTurn`, whose
+ * numbers the memories and the search index here name, and what the person allowed it here, which stayed.
+ * @param {Db} db @param {string} id @param {Buffer | null} secretKey
+ */
+function leftHere(db, id, secretKey) {
+  const chain = db.prepare("SELECT settings_json, meta_json FROM chains WHERE id = ?").get(id);
+  if (!chain) return null;
+  const workers = read(db.prepare("SELECT value FROM chain_bulk WHERE chain_id = ? AND key = 'subagentThreads'").get(id)?.value);
+  return {
+    turns: new Map(/** @type {any[]} */ (db.prepare("SELECT id, n, started_at, user_hash, final_hash FROM turns WHERE chain_id = ?").all(id)).map((r) => [sameTurn(r), r])),
+    allowed: read(chain.meta_json)?.alwaysRun, layer: cryptLayer(read(chain.settings_json), secretKey, "open"),
+    grants: new Map((Array.isArray(workers) ? workers : []).flatMap((t) => (t?.grants ? [[t.id, t.grants]] : []))),
+  };
+}
+/** The copy a chat left here gone, but for the memories; `indexed`: its turns the search index still has right. @param {Db} db @param {string} id @param {number[]} indexed */
+function dropCopy(db, id, indexed) {
+  db.prepare("DELETE FROM injection_ids WHERE injection_id IN (SELECT id FROM injections WHERE chain_id = ?)").run(id);
+  db.prepare("DELETE FROM round_windows WHERE turn_id IN (SELECT id FROM turns WHERE chain_id = ?)").run(id);
+  for (const table of ["fts_text", "fts_tri"]) db.prepare(`DELETE FROM ${table} WHERE chain_id = ? AND turn_id NOT IN (SELECT value FROM json_each(?))`).run(id, JSON.stringify(indexed));
+  for (const table of ["turns", "compactions", "blocks", "injections", "local_texts", "outcomes", "round_changes"]) db.prepare(`DELETE FROM ${table} WHERE chain_id = ?`).run(id);
+  db.prepare("DELETE FROM chains WHERE id = ?").run(id);
+}
+
 /**
  * A package's rows written, each number this archive's own, within the caller's transaction.
  * @param {Db} db @param {any[]} rows @param {Keys} keys
- * @param {{ projects: string[], paths?: (path: string, other?: any) => string, meta?: Record<string, any>, whole?: boolean }} o  `projects`:
+ * @param {{ projects: string[], paths?: (path: string, other?: any) => string, meta?: Record<string, any>, whole?: boolean, back?: boolean }} o  `projects`:
  *   what each of the package's is here; `paths`: where a folder of the chats' stands here; `meta`: what is added to each
- *   one's own; `whole`: the archive is the package's own
+ *   one's own; `whole`: the archive is the package's own; `back`: a chat whose copy is here takes that copy's place
  */
-function writeRows(db, rows, { key, secretKey }, { projects, paths = (p) => p, meta: added = {}, whole = false }) {
+function writeRows(db, rows, { key, secretKey }, { projects, paths = (p) => p, meta: added = {}, whole = false, back = false }) {
   /** @type {Map<string, import("node:sqlite").StatementSync>} */
   const made = new Map();
   /** @param {string} table @param {Record<string, any>} r */
@@ -555,33 +581,40 @@ function writeRows(db, rows, { key, secretKey }, { projects, paths = (p) => p, m
   let first = Math.max(top, Number(read(db.prepare("SELECT value FROM schema_meta WHERE key = 'compactionIdGiven'").get()?.value)) || 0);
   let before = Number(db.prepare("SELECT MAX(id) AS id FROM turns").get()?.id) || 0;
   const given = first;
-  /** Each chat, its rows after its own (`chat`), and the number each of its places begins at. @type {Map<string, { chat: any, rows: any[], first: number, before: number, turns: number }>} */
+  /** @typedef {{ chat: any, rows: any[], first: number, turns: number[], left: ReturnType<typeof leftHere>, indexed: number[] }} Coming */
+  /** Each chat: its rows after its own (`chat`), the number its compactions begin at, its turns' numbers, and what of it was `left` here. @type {Map<string, Coming>} */
   const chats = new Map();
   /** @type {any[]} */
   const memories = [], shared = [];
-  /** @type {{ chat: any, rows: any[], first: number, before: number, turns: number } | null} */
+  /** @type {Coming | null} */
   let at = null;
   for (const row of rows) {
     const [kind, r] = row;
     if (kind === "chat") {
-      if (at) [first, before] = [at.first + at.chat.marks, at.before + at.turns];
-      chats.set(String(r.id), (at = { chat: r, rows: [], first, before, turns: 0 }));
+      if (at) first = at.first + at.chat.marks;
+      chats.set(String(r.id), (at = { chat: r, rows: [], first, turns: [], left: back ? leftHere(db, String(r.id), secretKey) : null, indexed: [] }));
     } else if (kind === "memory") memories.push(r);
     else if (kind === "withheld" || kind === "file") shared.push(row);
     else if (!at) throw refusal("DAMAGED", "the chat's package has no chat in it");
     else {
       at.rows.push(row);
-      if (kind === "turn") at.turns++;
+      if (kind !== "turn") continue;
+      const had = at.left?.turns.get(sameTurn(r));
+      at.left?.turns.delete(sameTurn(r));
+      at.turns.push(had ? Number(had.id) : ++before);
+      if (had && had.user_hash === r.user_hash && had.final_hash === r.final_hash) at.indexed.push(Number(had.id));
     }
   }
   if (!at) throw refusal("DAMAGED", "the chat's package has no chat in it");
   if (at.first + at.chat.marks > given) db.prepare("INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('compactionIdGiven', ?)").run(JSON.stringify(at.first + at.chat.marks));
   const turnIn = (/** @type {any} */ chain, /** @type {any} */ place) => {
-    const c = chats.get(chain);
-    return c && Number.isSafeInteger(place) && place > 0 && place <= c.turns ? c.before + place : null;
+    return (Number.isSafeInteger(place) && chats.get(chain)?.turns[place - 1]) || null;
   };
   const refs = new Map([...chats].map(([id, c]) => [id, c.rows.flatMap(([kind, r]) => (kind === "ref" ? [r] : []))]));
   const { at: memory, moved, stale } = writeMemories(db, memories, refs, { projects, turn: turnIn, paths, now: Date.now(), whole });
+  for (const [id, c] of chats) if (c.left) dropCopy(db, id, c.indexed);
+  // Between themselves they are tied as they came: a thread made a chat of its own there is no thread of theirs here.
+  if (back) db.prepare("DELETE FROM links WHERE src IN (SELECT value FROM json_each(?1)) AND dst IN (SELECT value FROM json_each(?1))").run(JSON.stringify([...chats.keys()]));
   for (const [id, c] of chats) {
     // Said to the chats here, once, and to each that came (brain.js `chatArrived`).
     const told = { ...(moved.length && c === chats.values().next().value && { moved }), ...(stale.length && { stale }) };
@@ -589,14 +622,16 @@ function writeRows(db, rows, { key, secretKey }, { projects, paths = (p) => p, m
   }
   for (const [kind, r] of shared) if (kind === "withheld") insert("withheld", r, "OR IGNORE");
 
-  /** @param {string} id @param {{ chat: any, rows: any[], first: number }} c @param {Record<string, any>} added */
-  function writeChat(id, { chat, rows, first }, added) {
+  /** @param {string} id @param {Coming} c @param {Record<string, any>} added */
+  function writeChat(id, { chat, rows, first, left }, added) {
     const { state, settings, meta, marks: _marks, since, project: of, ...chain } = chat;
     const project = projects[of];
     const compaction = (/** @type {number} */ place) => first + place;
     const turn = (/** @type {any} */ place) => turnIn(id, place);
     const numbers = { compaction, turn, memory };
     const memoryId = (/** @type {unknown} */ ref) => (/^i[1-9]\d*$/.test(String(ref)) ? ((n) => (n == null ? null : `i${n}`))(memory(Number(String(ref).slice(1)))) : ref);
+    /** A worker let run something here may again. @param {string} key @param {any} value */
+    const granted = (key, value) => (key === "subagentThreads" && left?.grants.size && Array.isArray(value) ? value.map((t) => (left.grants.has(t?.id) ? { ...t, grants: left.grants.get(t.id) } : t)) : value);
     let turns = 0;
     const newest = rows.reduce((/** @type {any} */ last, [kind, r]) => (kind === "turn" && !(last?.n > r.n) ? r : last), null);
     // What its agent is told of it once (core/move-note.js), and after which of its turns it went.
@@ -605,12 +640,13 @@ function writeRows(db, rows, { key, secretKey }, { projects, paths = (p) => p, m
     // One of an outside session's (`cc:…`) that was taken in here too, as another chat, is known by its own id alone.
     const taken = chain.key != null && !!db.prepare("SELECT 1 FROM chains WHERE key = ?").get(chain.key);
     insert("chains", {
-      ...chain, ...(taken && { key: `n:${id}` }), project_id: project, state_json: written(state), settings_json: written(cryptLayer(settings, secretKey, "seal")),
-      meta_json: JSON.stringify({ ...metaFolders(metaRows(meta, numbers), paths), ...(since != null && { bySince: since }), ...added, machine: undefined, ...went }),
+      ...chain, ...(taken && { key: `n:${id}` }), project_id: project, state_json: written(state),
+      settings_json: written(cryptLayer(left ? layerBack(signedLayer(settings, left.layer), left.layer) : settings, secretKey, "seal")),
+      meta_json: JSON.stringify({ ...metaFolders(metaRows(meta, numbers), paths), ...(since != null && { bySince: since }), ...(left?.allowed && { alwaysRun: left.allowed }), ...added, machine: undefined, ...went }),
     });
     for (const [kind, r] of rows) {
       if (kind === "ref") continue;
-      else if (kind === "bulk") insert("chain_bulk", { chain_id: id, key: r.key, value: JSON.stringify(bulkFolders(r.key, bulkRows(r.key, r.value, numbers), paths)) });
+      else if (kind === "bulk") insert("chain_bulk", { chain_id: id, key: r.key, value: JSON.stringify(granted(r.key, bulkFolders(r.key, bulkRows(r.key, r.value, numbers), paths))) });
       else if (kind === "turn") {
         const { requests, work, meta: m, ...rest } = r;
         insert("turns", { id: turn(++turns), chain_id: id, ...rest, request_ids_json: written(requests), work_json: written(work), meta_json: written(turnFolders(turnRows(m, numbers), paths)) });
@@ -648,21 +684,23 @@ function writeRows(db, rows, { key, secretKey }, { projects, paths = (p) => p, m
 
 /**
  * Staged chats put into the machine's own archive, which goes on being used: their messages a slice at a time, then
- * everything else in one transaction. Those there already as this same move put them are left as they are.
+ * everything else in one transaction. Those there already as this same move put them are left as they are; those `back` on
+ * the machine they left take the place of the copy kept there since.
  * @param {Db} db  the machine's archive, on a connection of the caller's own @param {string} staged  the staged archive's file
  * @param {Db} chat  the same, opened to read @param {Keys} keys
  * @param {{ ids: string[], projects: string[], paths?: (path: string) => string, meta?: Record<string, any>, there?: (meta: any) => boolean,
- *   rest?: (ms: number) => void }} o  `projects`: what each of the package's is here; `there`: whether a chat of one's id
+ *   back?: boolean, rest?: (ms: number) => void }} o  `projects`: what each of the package's is here; `there`: whether a chat of one's id
  *   was put here by this move; `rest` is told how long each write held the archive, and throws where the work is to stop
  * @returns {boolean}  whether they were put there now
  */
-export function settleChats(db, staged, chat, keys, { ids, projects, paths, meta, there = () => false, rest = () => {} }) {
+export function settleChats(db, staged, chat, keys, { ids, projects, paths, meta, there = () => false, back = false, rest = () => {} }) {
   const one = db.prepare("SELECT meta_json FROM chains WHERE id = ?");
   // Its first is there where this move put them there: a thread of it the person deleted since is not put back.
   const had = () => {
     const here = ids.map((id) => one.get(id)).filter((r) => r != null);
     if (!here.length) return false;
     if (here.every((r) => there(read(r.meta_json)))) return true;
+    if (back) return false;
     throw refusal("THERE", "this machine has a chat of that id already");
   };
   if (had()) return false;
@@ -702,7 +740,7 @@ export function settleChats(db, staged, chat, keys, { ids, projects, paths, meta
       db.exec("ROLLBACK");
       return false;
     }
-    writeRows(db, rows, keys, { projects, paths, meta });
+    writeRows(db, rows, keys, { projects, paths, meta, back });
     db.exec("COMMIT");
   } catch (e) {
     try {
@@ -727,10 +765,11 @@ const versionsIn = (dir) => {
  * Staged chats' files put in this machine's stores: one there already stays, and an artifact there goes on from the
  * chats' own where that is the same one with more versions. Cut short, it is done again.
  * @param {string} staged @param {Store[]} stores @param {(path: string) => string} paths  where a folder of the chat's stands here
+ * @param {{ back?: boolean }} [o]  `back`: its flows and notes are as they came to be there, whatever stands here of them
  * @returns {string[]}  the artifacts that stayed as they are here, though the
  *   chats' own went another way: another of that name, or the same one changed on both machines
  */
-export function settleFiles(staged, stores, paths) {
+export function settleFiles(staged, stores, paths, { back = false } = {}) {
   /** @type {Map<string, boolean>} */
   const newer = new Map();
   /** @type {string[]} */
@@ -751,7 +790,7 @@ export function settleFiles(staged, stores, paths) {
         if (!same) apart.push(name);
       }
       if (!newer.get(name)) continue;
-    } else if (existsSync(to)) continue;
+    } else if (existsSync(to) && !(back && ["flows", "notes"].includes(f.store))) continue;
     mkdirSync(dirname(to), { recursive: true });
     // Its flows name the folders they work in. A file that does not read stays as it is: their store sets it aside.
     const flows = f.store === "flows" ? read(readFileSync(f.at, "utf8")) : null;

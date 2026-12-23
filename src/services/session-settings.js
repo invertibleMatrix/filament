@@ -1087,6 +1087,24 @@ export function layerAway(layer) {
 }
 
 /**
+ * A chat's own layer as it comes back to a machine that has the one it left with: a standing yes given here holds here
+ * again, but where the person has set that knob otherwise since. @param {any} layer @param {any} left
+ */
+export function layerBack(layer, left) {
+  const { stays } = layerAway(left);
+  if (!stays.length) return layer;
+  const flat = flatten(layer), mine = flatten(left);
+  for (const path of stays) {
+    const came = flat[path], had = mine[path], went = STANDING_YES[path](had);
+    if (came == null || JSON.stringify(came) === JSON.stringify(went)) flat[path] = had;
+    else if (path === PLUGINS_ON) flat[path] = came.map((/** @type {any} */ e) => (had.some((/** @type {any} */ x) => x?.id === e?.id && x?.hooks === true) ? { ...e, hooks: true } : e));
+    // Of rules the first that matches holds: what was said there comes before what is allowed here.
+    else if (Array.isArray(came) && Array.isArray(had)) flat[path] = [...came, ...had.filter((e) => !(went ?? []).includes(e))];
+  }
+  return unflatten(flat);
+}
+
+/**
  * A config's coding agents by id, each the entry a turn finds for it: the first of its id, the id compared as it is
  * (routing.js `findUpstream`). A later entry of the same id, or one whose id only reads like it (`["claude-code"]`),
  * stands in for none (the second read of 11-12: keyed by `String(u.id)`, such an entry holding the old values hid the
