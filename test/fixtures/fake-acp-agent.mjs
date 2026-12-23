@@ -297,6 +297,9 @@ const compacting = (sessionId, name, raw, manual) => {
     },
     // `{ pre, post, ms, summary, kept? }` for one that completed, `{ error }` for one that failed.
     end(how) {
+      // FAKE_ACP_SUMMARY: a file whose words, while it is there, are the summary of each compaction.
+      const said = process.env.FAKE_ACP_SUMMARY;
+      if (!how.error && said && existsSync(said)) how = { ...how, summary: readFileSync(said, "utf8") };
       if (how.error) {
         raw({ type: "system", subtype: "status", status: null, compact_result: "failed", compact_error: how.error, uuid: `${id}_r` });
         if (form === "update") return notify(sessionId, { sessionUpdate: "compaction_update", ...named, status: "failed", error: how.error });
@@ -1571,15 +1574,19 @@ async function handle(m) {
     // Another agent: the same work, unnamed, no sub-agent.
     // Its own compaction in the middle of a turn's work (HarnessV4_Tasks C28): a read before it, a command after, the
     // closing words.
-    if (/~midcompact\b/i.test(text)) {
-      const file = `${s.cwd}/README.md`;
+    // With `~midcompact:<file>`, that file of the folder is read, as Claude's Read numbers it.
+    const midRead = /~midcompact(?::(\S+))?/i.exec(text);
+    if (midRead) {
+      const file = `${s.cwd}/${midRead[1] || "README.md"}`;
+      const readBack = midRead[1] ? readFileSync(file, "utf8").split("\n").map((l, i) => `${i + 1}\t${l}`).join("\n") : "hello agent";
       say(sessionId, "agent_message_chunk", "Reading the readme.", "m1");
       asst("m1", [{ type: "text", text: "Reading the readme." }]);
       notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "mc_r1", title: "Read File", kind: "read", status: "pending", rawInput: {}, ...named("Read") });
       asst("m1", [{ type: "tool_use", id: "mc_r1", name: "Read", input: { file_path: file } }]);
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "mc_r1", title: `Read ${file}`, rawInput: { file_path: file }, locations: [{ path: file }], ...named("Read") });
-      res("mc_r1", "hello agent");
-      notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "mc_r1", status: "completed", content: [{ type: "content", content: { type: "text", text: "hello agent" } }], ...named("Read") });
+      res("mc_r1", readBack);
+      notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "mc_r1", status: "completed", content: [{ type: "content", content: { type: "text", text: readBack } }], ...named("Read") });
+      if (claude && midRead[1]) await preCompactHook(s, sessionId, "auto");
       const mid = compacting(sessionId, "u_mc", raw, false);
       mid.start();
       mid.end({ pre: 180000, post: 31000, ms: 42000, summary: "Kept: the readme says hello agent." });
@@ -1589,6 +1596,7 @@ async function handle(m) {
       asst("m2", [{ type: "tool_use", id: "mc_b1", name: "Bash", input: { command: "git status --short", description: "See what changed" } }]);
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "mc_b1", title: "git status --short", rawInput: { command: "git status --short" }, ...named("Bash") });
       res("mc_b1", "clean");
+      if (claude && midRead[1]) await afterHook(s, sessionId, "PostToolUse", { tool_name: "Bash", tool_input: { command: "git status --short" }, tool_response: { stdout: "clean" }, tool_use_id: "mc_b1" });
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "mc_b1", status: "completed", content: [{ type: "content", content: { type: "text", text: "clean" } }], ...named("Bash") });
       say(sessionId, "agent_message_chunk", "All clean.", "m3");
       asst("m3", [{ type: "text", text: "All clean." }]);

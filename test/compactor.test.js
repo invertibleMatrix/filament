@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SummaryRefusal } from "../src/core/failure.js";
 import { sameModel, sideAfterRefusal, summaryCallRoom, summaryMemory } from "../src/app/sessions/compactor.js";
-import { createCompactor, chooseWriter, cheaperOf, pricedOf, compactionSettingsOf, summaryEstimate, filler, SUMMARY_ESTIMATE_PAST, writerWindow, roundsForkInstruction, ASSUMED_WINDOW, FORK_SUMMARY_INSTRUCTION, FORK_MIN_TOKENS, FORK_INSTRUCTION_TOKENS } from "../src/app/sessions/compactor.js";
+import { createCompactor, chooseWriter, cheaperOf, pricedOf, compactionSettingsOf, summaryEstimate, filler, SUMMARY_ESTIMATE_PAST, writerWindow, roundsForkInstruction, ASSUMED_WINDOW, CHAT_FORK_INSTRUCTION, FORK_MIN_TOKENS, FORK_INSTRUCTION_TOKENS } from "../src/app/sessions/compactor.js";
 import { compose } from "../src/app/sessions/compose.js";
 import { DEFAULT_OUTPUT_TOKENS, fittedMaxTokens, messageDigest, replyHeadroom } from "../src/core/tokens.js";
 import { shapePlan, compactedShapeOf } from "../src/app/sessions/shapes.js";
@@ -182,7 +182,7 @@ test("the writer's calibrated request fits at the edge with room for its full re
   const window = 128_000, policy = { sliceBudgetFraction: 0.95 }, factor = 1.25;
   const edge = summaryCallRoom({ window, policy, ceiling: DEFAULT_OUTPUT_TOKENS }).request;
   const turns = turnsOf(1, { big: 0 });
-  const request = () => estimateBodyTokens(summaryRequest(transcriptOf(summaryPieces(null, turns))), "conversation", factor);
+  const request = () => estimateBodyTokens(summaryRequest(transcriptOf(summaryPieces(null, turns)), true), "conversation", factor);
   turns[0].final.content[0].text += " w".repeat(Math.floor((edge - request()) / factor));
   const sent = request();
   assert.ok(sent <= edge && sent >= edge - 2, String(sent - edge));
@@ -647,21 +647,21 @@ test("the agent's own compaction that kept the newest turn's end outside its sum
     return { detail: r.rows[0].detail, toTurn: r.rows[0].toTurn, asked, note: /** @type {any} */ (out).note };
   };
   const placed = await compacted({ kept: ["ans3"] });
-  assert.deepEqual([placed.toTurn, placed.detail.kept, placed.asked], [3, { turn: 3, cutAfter: "t3" }, [[2, { during: 3, cutAfter: "t3" }]]]);
+  assert.deepEqual([placed.toTurn, placed.detail.kept, placed.asked], [3, { turn: 3, cutAfter: "t3" }, [[2, { during: 3, cutAfter: "t3", summaries: ["MINE"] }]]]);
   assert.match(placed.note, /; Filament's copy of the chat starts from its summary, then what it kept whole of turn 3$/);
   assert.deepEqual((await compacted({ kept: ["w3", "ans3"] })).detail.kept, { turn: 3, cutAfter: null }, "kept from the turn's first model call on");
   for (const [more, held] of [[{ kept: ["x9"] }, marks], [{ kept: ["ans3"] }, null]]) {
     const unplaced = await compacted(more, held);
-    assert.deepEqual([unplaced.detail.kept, unplaced.asked], [{ turn: 3, cutAfter: null, placed: false }, [[2, { during: 3, cutAfter: null }]]], "none of the turn's, or a turn whose record keeps no marks: the turn whole");
+    assert.deepEqual([unplaced.detail.kept, unplaced.asked], [{ turn: 3, cutAfter: null, placed: false }, [[2, { during: 3, cutAfter: null, summaries: ["MINE"] }]]], "none of the turn's, or a turn whose record keeps no marks: the turn whole");
     assert.match(unplaced.note, /then what it kept whole of turn 3 \(all of that turn: what it kept could not be placed in it\)$/);
   }
   // (fails before: yes — what it kept was looked for in the newest turn alone: kept from the turn before's answer on,
   // the summary stood for all of that turn, and its answer was in neither)
   const back = await compacted({ kept: ["ans2", "p3", "w3", "ans3"] }, marks, { keptMarks: [{ after: null, uuids: ["p2"] }, { after: "t2", uuids: ["ans2"] }] });
-  assert.deepEqual([back.detail.kept, back.asked], [{ turn: 2, cutAfter: "t2" }, [[1, { during: 2, cutAfter: "t2" }]]], "from the turn before's answer on: the turn whose record holds it");
+  assert.deepEqual([back.detail.kept, back.asked], [{ turn: 2, cutAfter: "t2" }, [[1, { during: 2, cutAfter: "t2", summaries: ["MINE"] }]]], "from the turn before's answer on: the turn whose record holds it");
   assert.match(back.note, /then what it kept whole from turn 2 on$/);
   const none = await compacted({});
-  assert.deepEqual([none.detail.kept, none.asked], [undefined, [[3, null]]], "it kept none: the summary stands for all of turn 3");
+  assert.deepEqual([none.detail.kept, none.asked], [undefined, [[3, { summaries: ["MINE"] }]]], "it kept none: the summary stands for all of turn 3");
   const unsaid = await compacted({ summary: undefined, kept: ["ans3"] });
   // (fails before: yes — the lead's X12 A2: the copy kept every turn where the agent handed no summary over)
   assert.deepEqual([unsaid.detail.kept, unsaid.detail.pointer, unsaid.asked], [undefined, true, [[3, { pointer: true }]]], "no summary handed over: a pointer after the turns it compacted, the block after them with it; nothing kept of a summary");
@@ -777,7 +777,7 @@ test("the fork writer: a warm cache on the session's model writes the summary fr
   assert.equal(out.how, "fork");
   assert.equal(r.calls.length, 0, "no transcript call");
   assert.equal(forks.length, 1);
-  assert.equal(forks[0].instruction, FORK_SUMMARY_INSTRUCTION);
+  assert.equal(forks[0].instruction, CHAT_FORK_INSTRUCTION);
   assert.equal(forks[0].model, "m");
   assert.equal(forks[0].endsWith, "Turn 3 done: f3.txt read.", "the fork must hold the conversation through the newest turn");
   // (fails before: yes — the fork was tried once: a busy provider sent the summary to the transcript path; AH-F4)
@@ -981,7 +981,7 @@ test("the agent writes the summary of its own session (HarnessV3-ACP AC5-4): the
   assert.deepEqual([out.method, out.fromTurn, out.toTurn, out.how, out.model], ["summary", 1, 3, "agent-fork", "claude/sonnet"]);
   assert.deepEqual(steps, ["claude/sonnet writes the summary of its own session"], "its step, for the compaction's progress (HarnessV3-FailurePoints §5.1 item 3)");
   assert.equal(r.calls.length, 0);
-  assert.deepEqual(asked, [FORK_SUMMARY_INSTRUCTION]);
+  assert.deepEqual(asked, [CHAT_FORK_INSTRUCTION]);
   assert.equal(r.rows[0].summaryText, "THE AGENT'S", "its analysis dropped");
   assert.equal(/** @type {any} */ (out).note, "compaction: turns 1–3 summarized at the compaction line by claude/sonnet, the agent itself, in a fork of its session");
   const d = r.recorded.at(-1)[2].detail;

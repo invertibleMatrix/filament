@@ -16,7 +16,8 @@ import { peekShellExits, wakeDue } from "../src/adapters/tools/hands.js";
 import { alignEvents, steerWords } from "../src/ui/harness/lib/labels.js";
 import { CUT_OFF_LINE, modelTurnsOf, renderTurn, trajectoryProblem } from "../src/app/sessions/shapes.js";
 import { agentHeld } from "../src/app/sessions/agent-line.js";
-import { compactionBases } from "../src/app/sessions/compaction.js";
+import { compactionBases, compactionsInForce } from "../src/app/sessions/compaction.js";
+import { rulesKept } from "../src/core/kept-rules.js";
 import { standsOn } from "../src/adapters/agents/compactions.js";
 import { Archive } from "../src/services/memory/archive.js";
 import { createEventBus } from "../src/services/events.js";
@@ -314,18 +315,19 @@ describe("at start: the turns the last process left running (app/sessions/cut-tu
       ev("round-start", { round: 2 }, 150),
       ev("tool-start", { round: 2, id: "c2", name: "Bash", args: "npm test" }, 160),
     ];
-    /** What the start makes of it: the chat's rows and the turn's mark. @param {Record<string, any>} facts */
-    const kept = async (facts) => {
+    /** What the start makes of it: the chat's rows and the turn's mark. @param {Record<string, any>} facts @param {((id: string) => (text: string) => string) | null} [redactOf] */
+    const kept = async (facts, redactOf = null) => {
       const { a, chain, runs } = await crashed((arch, c, log, bus) => {
         running(arch, c, "r-own", "turn 2: go on");
         log.startRun({ id: "r-own", kind: "coding-agent", meta: { engine: "codex", upstream: "cx", model: "gpt-6-astra", chain: c } });
         publish(bus, "r-own", logged(facts));
       });
-      assert.deepEqual(await keepCutTurns({ runs, archive: a }), { kept: 1, closed: 1 });
+      assert.deepEqual(await keepCutTurns({ runs, archive: a, redactOf }), { kept: 1, closed: 1 });
       await runs.close();
+      const rules = rulesKept(compactionsInForce(a, chain)).said;
       const rows = a.getCompactions(chain).map((/** @type {any} */ r) => [r.method, r.from_turn, r.to_turn, r.detail.during, r.detail.cutAfter, r.detail.pointer ?? false, r.detail.by, r.summary_hash ? textOfMessage(a.getMessage(r.summary_hash).message) : null]);
       const { base, rows: on } = compactionBases(a.getCompactions(chain), modelTurnsOf(a.turnBodies(chain), Date.now()));
-      return { rows, mark: a.turnBodies(chain).at(-1)?.meta.ownCompaction, upstream: a.getCompactions(chain)[0]?.detail.upstream, session: a.getCompactions(chain)[0]?.detail.session, cx: standsOn(base, on, "cx") };
+      return { rows, rules, mark: a.turnBodies(chain).at(-1)?.meta.ownCompaction, upstream: a.getCompactions(chain)[0]?.detail.upstream, session: a.getCompactions(chain)[0]?.detail.session, cx: standsOn(base, on, "cx") };
     };
     const pointed = await kept({ cutAfter: "c1" });
     const line = "[Codex compacted its own context during turn 2 and handed Filament no summary: turn 1 and the work of turn 2 up to then are not in this copy. Carry on from where the conversation stands.]";
@@ -341,6 +343,11 @@ describe("at start: the turns the last process left running (app/sessions/cut-tu
     const summarized = await kept({ cutAfter: "c1", summary: "Kept: the listing." });
     assert.deepEqual([summarized.rows, summarized.mark], [[["own", 1, 1, 2, "c1", false, "Codex", "Kept: the listing."]], undefined]);
     assert.deepEqual((await kept({ cutAfter: "c1", summary: "Kept: the start of it", summaryCut: true })).rows.map((r) => r[5]), [true], "a summary the log cut short is no summary to start from");
+    // (fails before: yes — the review of this work: the rules a long summary listed went with it, and those handed back
+    // skipped the chat's redaction)
+    const cut = { cutAfter: "c1", summary: "Kept: the start of it", summaryCut: true, summaryRules: "<new_rules>\n- Never print abc123.\n</new_rules>" };
+    assert.deepEqual((await kept(cut)).rules, ["Never print abc123."]);
+    assert.deepEqual((await kept(cut, () => (t) => t.replace("abc123", "[redacted]"))).rules, ["Never print [redacted]."]);
     for (const facts of [{}, { cutAfter: "c1", inferred: true }, { cutAfter: "c1", partial: true }]) {
       const none = await kept(facts);
       assert.deepEqual([none.rows, none.mark], [[], undefined], JSON.stringify(facts));

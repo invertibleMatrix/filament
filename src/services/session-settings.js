@@ -19,7 +19,7 @@ import { modelKeepsThinking, modelThinksUnasked } from "../core/routing.js";
 import { sessionWindowFor, windowOptionsFor } from "../core/model-families.js";
 import { redactorOf } from "../core/redact.js";
 import { COPY_MAX, copyPathProblem } from "../core/worktree-copy.js";
-import { LOADS, LSP_KNOB, MCP_KNOB, NOTE_MAX, TOOLS_OFF_MAX, holdsCredentials, isPick, isSwitch, maskKnob, mergeServers, restoreList, restoreLspList, serversOn, startsServer } from "./mcp-servers.js";
+import { ACCOUNTS_KNOB, LOADS, LSP_KNOB, MCP_KNOB, NOTE_MAX, TOOLS_OFF_MAX, holdsCredentials, isPick, isSwitch, maskKnob, mergeServers, restoreList, restoreLspList, serversOn, startsServer } from "./mcp-servers.js";
 import { keysSentTo } from "./config/secrets.js";
 import { loopbackHost } from "./config/store.js";
 import { ACCOUNT_RE, MAIN_ACCOUNT } from "../core/oauth.js";
@@ -326,6 +326,7 @@ export const KNOBS = {
   "skills.on": K("list", SKILLS_ON_SHIPPED, 5, "Your skills (Library › Skills) that are on here: [{ name, enabled? }], each by its name there. Filament turns filament-skill on beneath them all. The lists of your defaults, a Space of your own that shows the project, the project and the chat add up by name: a narrower one turns a skill on, or off with { name, enabled: false }. A skill on is named in every agent's instructions — Filament's own and a coding agent's, which loads it with Filament's skill tool (one in the agent's own skill folders it loads with its own) —, rides whole on a turn whose message names one of its triggers or types /<name>, and its folder's files are read with the same tool.", { prompt: true, scope: "repo", reach: "filament" }),
   "hooks": K("list", [], 5, "Commands run in the project folder at pre-tool (before a hand runs; may block or rewrite its input), post-tool (after; may annotate or block the result), turn-end (may send the turn back for one more round), session-start (the first turn, again after a block; may refuse it), prompt-submit (your message, before the model reads it; may refuse it, and a note rides it), pre-compact (before a compaction folds the turn's work; told, never a block) and subagent-end (a sub-agent about to finish; may send it back): [{ on, tool?, command, timeoutMs? }]. The hook reads the event as JSON on stdin and answers { verdict: allow|block, args?, note? } on stdout; no JSON = allow, a non-zero exit = block with the output as the note. A pre-tool hook runs before the call is judged: a rewrite is the call loop.rules, the mode and your answer judge, and asked about where it asks. Every run is audited and shown as a card.", { scope: "repo", reach: "filament" }),
   "plugins.mcp": K("list", [], 5, "Your MCP servers, for whichever engine answers: [{ name, command, args?, env?, cwd? }] over stdio or [{ name, url, headers? }] over streamable HTTP. The lists of your defaults, the project and the chat add up by name: a narrower one adds a server, replaces one of its name, switches one on or off with { name, enabled }, or picks the account a remote one signs in with by { name, account } (main is the first; a server may say account itself), or how its tools reach the loop by { name, load }; a server may say enabled: false to be kept off. An env value or header whose name looks like a credential is never shown again: it reads __SECRET__, and __SECRET__ written back keeps it. The loop offers their tools as mcp__<name>__<tool>: a server whose load is core every tool in full with every request; any other (load on-demand, the default) each tool by its name in the prompt, which the agent loads and calls through its mcp tool, so a server costs its names until it is used. A server that does not answer is left out with a note; loop.rules can name its tools. A coding agent in a harness chat is given them as its session opens, beside its upstream's own mcpServers (on one name this list's wins): over ACP without a cwd, which ACP cannot carry, and an HTTP one only where the agent takes MCP over HTTP; Codex and Cursor's SDK way take them whole. A change reaches the agent at the next turn. `filament` is Filament's own server's name.", { prompt: true, scope: "repo", reach: "filament" }),
+  "plugins.accounts": K("bool", false, 5, "Whether a coding agent brings what its own account holds, beside the connectors of Library › Plugins & Connectors: Claude Code its claude.ai account's connectors, skills and plugins, Codex its ChatGPT account's apps. Off, a chat gets the connectors, skills and plugins Filament's lists give it and no others, which keeps thousands of tokens out of every request. The connector lists show it as agent-accounts, last, with the same switch for all chats, a Space, a project or one chat.", { scope: "repo", reach: "filament", later: true }),
   "plugins.web.fetch": K("bool", true, 5, "The web_fetch hand: GET a public http(s) URL, the page as text (HTML stripped, at most 24,000 bytes of it per call, 20 s). On by default, as every tool is in a new chat. It runs in every mode, read-only included — a URL can carry words out of the session, so a loop.rules entry web_fetch(*) ask asks first.", { prompt: true, scope: "mode", reach: "filament" }),
   "plugins.web.search": K("bool", true, 5, "The web_search hand: one query or several at once (merged, duplicates removed) to the search service with your key (web.searchProvider and web.searchApiKey in the config: Brave, Tavily or Serper) or to the search endpoint (web.searchEndpoint; DuckDuckGo's HTML page by default), the first results as title, URL and snippet. On by default, as every tool is in a new chat. Runs in every mode; the query leaves the session — web_search(*) ask in loop.rules asks first.", { prompt: true, scope: "mode", reach: "filament" }),
   "plugins.browser": K("bool", true, 5, "The browser tool (HarnessV4_Browser_Plan): the agent drives a browser in the Browser pane beside the chat — Chromium in the Filament desktop app, one profile for every chat with its sign-ins kept, or where no app is connected, headless Chrome on Filament's own machine, whose sign-ins last until Filament stops — which you watch and can take over. On by default, as every tool is in a new chat. Every agent of the chat has it — its sub-agents, each in tabs of its own the pane names, and a coding agent through Filament's MCP server (HarnessV4_AgentTools_Plan AT-D2, AT-D7); taking it over holds them all. Looking (going to a page, reading it, a screenshot) runs in every mode; acting on a page (click, type, press a key, choose, run a script) is refused in read-only, asks once per site in Edit — the yes holds for the chat — and runs in Full access. With neither the app connected nor Chrome on Filament's machine, its calls say so.", { prompt: true, scope: "mode", reach: "filament" }),
@@ -971,6 +972,7 @@ const STARTING_KNOBS = Object.freeze({
   hooks: (v) => !Array.isArray(v) || v.length > 0,
   "loop.verify.afterEdits": (v) => v !== "",
   [MCP_KNOB]: (v) => !Array.isArray(v) || v.some(startsServer),
+  [ACCOUNTS_KNOB]: (v) => v !== false,
   [PLUGINS_ON]: (v) => !Array.isArray(v) || v.some((e) => !(e && e.enabled === false && e.hooks !== true)),
   [LSP_KNOB]: (v) => !Array.isArray(v) || v.some((e) => !(e && e.command == null && e.enabled === false)),
 });
@@ -1025,7 +1027,8 @@ export const namesMore = (now, was) => {
  * (`namesMode`); what Filament starts by itself, named or switched on (`STARTING_KNOBS`) — one of those taken back or
  * switched off is none; or whom the main agent may start by itself, named (`WHOM_KNOBS`) — a list emptied or taken
  * back names nobody; or the chat's own Parallelize tasks switched on, or taken back (`PARALLEL_KNOB`) — taken back, Settings
- * › Experimental's switch says it, which may be on where the chat's said off (the review of fe6b8d579); off asks again.
+ * › Experimental's switch says it, which may be on where the chat's said off (the review of fe6b8d579); off asks again. What the agents' accounts bring
+ * (`ACCOUNTS_KNOB`), taken back, is the layer's below too.
  * @param {{ patch?: any, unset?: any } | null} change
  */
 export function asksLess(change) {
@@ -1036,7 +1039,7 @@ export function asksLess(change) {
   const gone = [...(Array.isArray(change?.unset) ? change.unset.map(String) : []), ...Object.keys(set).filter((p) => set[p] === null)];
   const under = (/** @type {string} */ p, /** @type {string} */ k) => p === k || k.startsWith(`${p}.`);
   // A reset can select a new-chat model with a permission mode of its own.
-  if (gone.some((p) => under(p, PARALLEL_KNOB) || under(p, "model.meta") || under(p, "model.name")) ||
+  if (gone.some((p) => under(p, PARALLEL_KNOB) || under(p, ACCOUNTS_KNOB) || under(p, "model.meta") || under(p, "model.name")) ||
       (typeof set["model.name"] === "string" && !set["model.name"].trim())) return true;
   return ASKING_KNOBS.some(
     (k) => gone.some((p) => under(p, k)) || Object.keys(set).some((p) => (p === k ? !asksMore(k, set[p]) : under(k, p) || under(p, k))),
@@ -1245,7 +1248,7 @@ export const sliceConfigOf = (cfg) => ({ ...TRIM_DEFAULTS, ...(cfg?.rules?.trim 
  * What a Space of your own passes to the projects it shows (the owner's word of 10-26: "for my work i need linear,
  * slack and stuff like that"): its connectors, its plugins and its skills. Its other settings stay its own chats'.
  */
-export const SPACE_KNOBS = Object.freeze([MCP_KNOB, PLUGINS_ON, SKILLS_ON]);
+export const SPACE_KNOBS = Object.freeze([MCP_KNOB, ACCOUNTS_KNOB, PLUGINS_ON, SKILLS_ON]);
 
 /**
  * The settings layer of the Space of your own that shows a project, for what it passes down (`SPACE_KNOBS`); `{}`

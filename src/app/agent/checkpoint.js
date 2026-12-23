@@ -31,7 +31,7 @@
  */
 /**
  * The parts of the block that comes back after a compaction (sessions/reattach.js `reattachBlock` renders them).
- * @typedef {{ files: readonly string[], plan: any, graph: string | null, open: readonly string[] | null, letters: readonly any[] | null, ended: readonly string[] | null, skills: readonly any[] | null }} BackParts
+ * @typedef {{ files: readonly string[], theirRules?: readonly string[] | null, worked?: readonly import("./work-map.js").Worked[] | null, plan: any, graph: string | null, open: readonly string[] | null, letters: readonly any[] | null, ended: readonly string[] | null, skills: readonly any[] | null }} BackParts
  */
 /**
  * What stands at the moment, gathered by the caller — each a block's text, or what a block is made of; one left out is
@@ -80,7 +80,7 @@ export const READERS = Object.freeze({
  * from its source, and holds every difference between what a loop and a coding agent hear to an entry here.
  */
 export const DIVERGENCE = Object.freeze([
-  { id: "recent-files", moments: ["after-compact"], block: "back", part: "files", only: "loop", via: null, why: "the files the folded rounds used come back whole to the loop; a coding agent's own compaction keeps what it needs, and its tools read the rest again" },
+  { id: "recent-files", moments: ["after-compact"], block: "back", part: "files", only: "loop", via: null, why: "the files the folded rounds used come back whole to the loop; a coding agent's own compaction keeps what it needs, and it hears where it was working in them, as the loop does, to read the rest again there" },
   { id: "live-plan", moments: ["after-compact"], block: "back", part: "plan", only: "loop", via: null, why: "the loop's checklist comes back while it is live, unless a kept round shows it; a coding agent's own to-do list is its client's to keep, and Filament's checklist for it is on its task graph, which comes back" },
   { id: "folded-letters", moments: ["after-compact"], block: "back", part: "letters", only: "loop", via: null, why: "the loop knows which letters the rounds it folded opened, and names them; a coding agent's own compaction says nothing of what it folded — the envelopes still sealed are listed after it all the same" },
   { id: "shell-exits-start", moments: ["turn-start", "switch"], block: "shell-exits", part: null, only: "loop", via: null, why: "a harness chat's background commands that ended while no turn ran are told with the message that begins the next, before either kind of agent runs (sessions/service.js), and a coding agent's that end while its turn runs go into it (agent/commands.js) — a sub-agent's into its own run; the loop's start takes what is left unseen: an outside client's shells, a sub-agent's own" },

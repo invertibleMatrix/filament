@@ -13,7 +13,7 @@ import { launcherName } from "../../adapters/tools/plugin-launch.js";
 import { connectMcp, reachKey, specKey, stdioProblem } from "../../adapters/tools/mcp-client.js";
 import { ACCOUNT_RE, MAIN_ACCOUNT, accountOf, accountWords, addressOf } from "../../core/oauth.js";
 import { flatten, mergePluginsOn, PLUGINS_ON, mcpEntryProblem, mcpServerProblem, validateLayer, MCP_CLOCKS_MOST } from "../../services/session-settings.js";
-import { LOADS, MCP_KNOB, NOTE_MAX, isPick, isSwitch, loadOf, maskEntry, mergeServers, noteOf, restoreList, serversOn, specOf, withAccount, withNote } from "../../services/mcp-servers.js";
+import { ACCOUNTS, ACCOUNTS_KNOB, LOADS, MCP_KNOB, NOTE_MAX, accountsRow, isPick, isSwitch, loadOf, maskEntry, mergeServers, noteOf, restoreList, serversOn, specOf, withAccount, withNote } from "../../services/mcp-servers.js";
 import { foundIn, foundSources, nameFrom, sameKey } from "./mcp-found.js";
 import { pluginSearchEnv } from "../agent-plugins.js";
 import { everyPlace } from "../plugin-places.js";
@@ -37,6 +37,9 @@ const listIn = (layer, strict = false) => {
   if (strict && v !== undefined && !Array.isArray(v)) throw refusal(503, "Cannot read the connector list for this place.");
   return Array.isArray(v) ? v : [];
 };
+
+/** A layer's own word on what an agent's account brings (`ACCOUNTS_KNOB`); undefined where it says none. @param {any} layer */
+const accountsIn = (layer) => flatten(layer && typeof layer === "object" ? layer : {})[ACCOUNTS_KNOB];
 
 /**
  * A failed test in words (HC-7 to HC-10): what the person can act on, from the client's own error.
@@ -134,20 +137,37 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    * @param {Pick<Place, "projectId" | "chainId">} p @param {boolean} [strict]
    */
   function storedOf(p, strict = false) {
-    const cfg = config.get();
-    /** @type {{ at: Layer, list: any[], unread: string[] }[]} */
-    const out = [];
-    const put = (/** @type {"global" | "space" | "project" | "session"} */ at, /** @type {any} */ layer) => void out.push(layerAt(at, listIn(layer, strict)));
-    put("global", cfg?.sessions?.defaults);
-    const project = p.projectId && archive().getProject(p.projectId) ? p.projectId : null;
-    // The Space of your own that shows the project: its connectors reach the project's chats (the owner's word of 10-26).
-    const space = spaceAbove(p);
-    if (space) put("space", archive().projectSettings(space));
-    if (project) put("project", archive().projectSettings(project));
-    if (p.chainId) put("session", archive().chainSettings(p.chainId));
+    const out = keptAt(p).map(({ at, layer }) => layerAt(at, listIn(layer, strict)));
     if (strict && out.some((l) => l.unread.length)) throw refusal(503, "Cannot read the connector switches for this place.");
     return out;
   }
+
+  /** The settings each layer of a place keeps, broadest first. @param {Pick<Place, "projectId" | "chainId">} p */
+  function keptAt(p) {
+    /** @type {{ at: "global" | "space" | "project" | "session", layer: any }[]} */
+    const out = [{ at: "global", layer: config.get()?.sessions?.defaults }];
+    const project = p.projectId && archive().getProject(p.projectId) ? p.projectId : null;
+    // The Space of your own that shows the project: its connectors reach the project's chats (the owner's word of 10-26).
+    const space = spaceAbove(p);
+    if (space) out.push({ at: "space", layer: archive().projectSettings(space) });
+    if (project) out.push({ at: "project", layer: archive().projectSettings(project) });
+    if (p.chainId) out.push({ at: "session", layer: archive().chainSettings(p.chainId) });
+    return out;
+  }
+
+  /** Where `ACCOUNTS` stands at a place; `own`: the word to read as the place's. @param {Place} p @param {boolean | null} [own] */
+  const accountsAt = (p, own) => accountsRow([packAccounts, ...keptAt(p).map(({ at, layer }) => ({ at, value: own !== undefined && at === p.at ? own : accountsIn(layer) }))]);
+  /**
+   * The word a place would keep on `ACCOUNTS` after a switch: null where the layers beneath already say it.
+   * @param {Place} p @param {any} entry
+   */
+  function accountsAsked(p, entry) {
+    const on = entry && typeof entry === "object" && Object.keys(entry).every((k) => k === "enabled" || k === "name" || k === "owner") ? entry.enabled : undefined;
+    if (typeof on !== "boolean" && on !== null) throw refusal(400, `${ACCOUNTS} is only switched on or off: { enabled }`);
+    return on === null || accountsAt(p, null).on === on ? null : on;
+  }
+  /** @param {Place} p @param {boolean | null} own */
+  const keepAccounts = (p, own) => void patchAt(p, own === null ? { unset: [ACCOUNTS_KNOB] } : { patch: { [ACCOUNTS_KNOB]: own } });
 
   /**
    * A kept layer as the chats read it: its list, and what the resolver refuses in it — a list refused adds nothing.
@@ -221,6 +241,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
 
   /** The pack's connectors, a layer between the plugins' and your defaults. @type {{ at: Layer, list: any[], unread: string[] }[]} */
   const packLayer = pack ? [{ at: "pack", list: pack.settings[MCP_KNOB] || [], unread: [] }] : [];
+  const packAccounts = { at: /** @type {const} */ ("pack"), value: pack?.settings[ACCOUNTS_KNOB] };
   /** A spec as its server is reached, a pack's with its variables filled, and the ones not set, which keep it off. @param {Record<string, any>} spec */
   const startOf = (spec) => pack?.start(spec) ?? { spec, unset: [] };
   /**
@@ -367,13 +388,15 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
       // The Space of your own whose connectors this project's chats get: a row from it says its name.
       ...(space ? { space: { id: space, name: ownName(space) || "its Space" } } : {}),
       servers: [...rows, ...waiting, ...off],
+      // What the agents' own accounts bring, no server of Filament's: apart, for its row alone.
+      accounts: { ...rowOf(accountsAt(p), p), kind: "accounts", ...named },
       // Where a sign-in's page sends the browser back to, shown before any sign-in for an app made by hand on a service's
       // site (Product's redesign of 12-10, 16).
       ...(signIns ? { signInBack: signIns.backAt() } : {}),
       // A layer the chats do not read, why, and the place that holds it (`scope`): there the page offers to take out
       // what the chats cannot read (`tidy`), and the rest of its list is read again.
       unread: layers.filter((l) => l.unread.length).map((l) => ({ at: l.at, errors: l.unread, scope: holderOf(p, l.at) })),
-      held: ownList(p).length > 0,
+      held: ownList(p).length > 0 || accountsAt(p).switchedAt === p.at,
     };
   }
 
@@ -383,7 +406,11 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    * @param {Place} p @param {any[]} next
    */
   function write(p, next) {
-    const change = next.length ? { patch: { [MCP_KNOB]: next } } : { unset: [MCP_KNOB] };
+    patchAt(p, next.length ? { patch: { [MCP_KNOB]: next } } : { unset: [MCP_KNOB] });
+  }
+
+  /** @param {Place} p @param {{ patch?: Record<string, any>, unset?: string[] }} change */
+  function patchAt(p, change) {
     if (p.at === "global") sessions.patchDefaults(change);
     else if (p.at === "project") sessions.patchProjectSettings(p.projectId, change);
     else sessions.patchSettings(p.chainId, change, { via: "MCP servers" });
@@ -577,6 +604,10 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    */
   function put(scope, name, entry) {
     const p = placeOf(scope);
+    if (name === ACCOUNTS) {
+      keepAccounts(p, accountsAsked(p, entry));
+      return list(p.scope);
+    }
     const next = planned(p, String(name || ""), entry);
     if (next) write(p, next);
     return list(p.scope);
@@ -618,6 +649,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
       }
     } else {
       const newName = typeof entry.name === "string" && entry.name ? entry.name : key;
+      if (newName === ACCOUNTS) throw refusal(409, `${ACCOUNTS} names what your agents' own accounts bring: give the server another name`);
       if (!mine && beneath(p, newName)?.from === "pack") throw refusal(403, `${newName} comes with the pack ${pack?.name}: switch it on or off here, or give a server of your own another name`);
       if (newName !== key && cur.some((e) => e && e.name === newName)) throw refusal(409, `${p.label} already has a server named ${newName}`);
       // The credentials kept for the server by its name before any rename: this place's own, then the nearest beneath.
@@ -644,6 +676,10 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     const p = placeOf(scope);
     const cur = ownList(p);
     const key = String(name || "");
+    if (key === ACCOUNTS && accountsAt(p).switchedAt === p.at) {
+      keepAccounts(p, null);
+      return list(p.scope);
+    }
     const gone = cur.find((e) => e && e.name === key);
     if (!gone) throw refusal(404, `${p.label} holds no server named ${key}: switch it off here, or remove it where it comes from`);
     write(p, cur.filter((e) => !(e && e.name === key)));
@@ -816,6 +852,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
   function reset(scope) {
     const p = placeOf(scope);
     if (ownList(p).length) write(p, []);
+    if (accountsAt(p).switchedAt === p.at) keepAccounts(p, null);
     return list(p.scope);
   }
 
@@ -829,6 +866,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    */
   function startsWithout(scope, name = null) {
     const p = placeOf(scope);
+    if ((name === null || name === ACCOUNTS) && !accountsAt(p).on && accountsAt(p, null).on) return true;
     return startsAt(p, name === null ? [] : ownList(p).filter((e) => !(e && e.name === name)));
   }
 
@@ -840,6 +878,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
    */
   function startsWith(scope, name, entry) {
     const p = placeOf(scope);
+    if (name === ACCOUNTS) return !accountsAt(p).on && accountsAt(p, accountsAsked(p, entry)).on;
     const next = planned(p, String(name || ""), entry);
     return !!next && startsAt(p, next);
   }
@@ -924,6 +963,11 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     const read = placesRead();
     const at = Object.fromEntries(read.map((r) => [r.place.place, standing(r, key)]));
     const chats = { on: 0, off: 0 };
+    if (key === ACCOUNTS)
+      for (const c of memory?.archive?.chainLayers?.({ has: "accounts" }) || []) {
+        const own = accountsIn(c.settings);
+        if (typeof own === "boolean") chats[own ? "on" : "off"]++;
+      }
     for (const c of memory?.archive?.chainLayers?.({ has: "mcp" }) || [])
       for (const e of listIn(c.settings))
         if (e?.name === key && !mcpEntryProblem(e)) {
@@ -949,7 +993,8 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
         ? mergePluginsOn([pack?.settings[PLUGINS_ON], ...r.chain.map(({ settings }) => settings?.plugins?.on ?? settings?.[PLUGINS_ON])]).flatMap(({ id }) => defaults.get(id) || [])
         : pluginLayerAt(r.place.place);
       layers.unshift({ at: "plugin", place: null, list, unread: [] }, ...packLayer.map((l) => ({ ...l, place: "pack" })));
-      return { place: r.place, layers, merged: mergeServers(layers.filter((l) => !l.unread.length)) };
+      const accounts = accountsRow([packAccounts, ...r.chain.map((l) => ({ at: /** @type {Layer} */ (l.at), value: accountsIn(l.settings) }))]);
+      return { place: r.place, layers, merged: [...mergeServers(layers.filter((l) => !l.unread.length)), accounts] };
     });
   }
 

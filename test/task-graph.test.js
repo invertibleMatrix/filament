@@ -417,7 +417,7 @@ test("the view a page draws: each task's layer by its needs, ready and critical,
 // (fails before: yes — the same: nothing brought a graph back after a summary)
 test("what comes back after a summary", () => {
   const g = base();
-  assert.equal(openGraphText(g), showText(g), "an open graph comes back whole");
+  assert.equal(openGraphText(g), showText(g).split("\n").filter((l) => !/^(Waiting on others|Critical path)/.test(l)).join("\n"), "an open graph comes back, a line a task: what each needs is on its line");
   assert.equal(openGraphText(null), null);
   const allDone = walk(g, [{ action: "start", id: "t1" }, ...["t1", "t2", "t3", "t4"].map((id) => ({ action: "done", id, summary: "ok", ...(id === "t3" ? { evidence: "npm test: 40 passed" } : {}) }))]);
   assert.equal(openGraphText(allDone), null, "nothing open, nothing to carry");

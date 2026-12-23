@@ -84,6 +84,9 @@ const joined = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(",
 export const FOOT_WORDS = "For chats in the harness. Apps you connect to Filament (Claude Code, an SDK) bring their own servers.";
 /** Library › Plugins & Connectors' connectors with none yet (the Designer's of 10-26). */
 export const EMPTY_WORDS = "No connectors yet. Add connector finds services like GitHub and Linear, or sets one up by hand.";
+/** The row for what the coding agents' own accounts bring (services/mcp-servers.js `ACCOUNTS`), last in every list. */
+export const ACCOUNTS_TITLE = "Agent account access";
+export const ACCOUNTS_WORDS = "The connectors, skills and plugins your claude.ai and ChatGPT accounts add to Claude Code and Codex by themselves. Off, a chat gets only what Filament's lists give it, and every request is smaller.";
 /** The sheet's word on Test, by the way the server is reached (HS-D9). */
 export const TEST_SAYS = Object.freeze({
   stdio: "Test starts this program on your computer, as a chat would, then stops it.",
@@ -960,7 +963,7 @@ export function createMcpList(o, io = {}) {
   async function setOn(row, on, guard = false) {
     try {
       took(await call(path(`/${encodeURIComponent(row.name)}`), { method: "PUT", body: { enabled: on, ...(guard ? { owner: row.plugin || null } : {}) } }));
-      toast(`${row.name} ${on ? "on" : "off"} for ${label()}; from the next message`);
+      toast(`${row.title || row.name} ${on ? "on" : "off"} for ${label()}; from the next message`);
     } catch (e) {
       refused(e);
       paint();
@@ -1366,6 +1369,24 @@ export function createMcpList(o, io = {}) {
       m("span", { class: "mcps-ctl", "data-key": "ctl" }, ...signBtns, why, on, more));
   }
 
+  /** What the agents' own accounts bring: its switch and what it does, nothing to test, edit or remove. @param {any} row */
+  function accountsEl(row) {
+    const set = row.switchedHere ? row.on : null;
+    const others = Object.entries(where?.states?.[row.name] || {})
+      .filter(([p, s]) => p !== "all" && s.set != null)
+      .map(([p, s]) => ({ label: String((where?.places || []).find((/** @type {any} */ x) => x.place === p)?.label || p), on: !!s.on }));
+    const item = { ...connectorItem(row.name, { call }), name: ACCOUNTS_TITLE, held: () => null };
+    const on = o.whereButtons
+      ? whereButton(item, whereButtonWords("connector", { on: row.on, set, others: wantsWhere() ? others : [] }, o.scope), { shown: o.scope, onChange: () => void refresh(), onToast: toast, key: "where" }, { h: m, ...(io.popover ? { popover: io.popover } : {}) })
+      : m("button", { class: `set-switch${row.on ? " on" : ""}`, type: "button", role: "switch", "data-key": "switch", "data-writes": "", "aria-checked": row.on ? "true" : "false", "aria-label": ACCOUNTS_TITLE, onclick: () => void setOn({ ...row, title: ACCOUNTS_TITLE }, !row.on) });
+    return m("div", { class: `mcps-row${row.on ? "" : " is-off"}`, "data-name": row.name, "data-key": row.name },
+      m("span", { class: "mcps-letter", "aria-hidden": "true", html: ICONS.bot }),
+      m("div", { class: "mcps-text" },
+        m("div", { class: "mcps-label" }, m("span", { class: "mcps-name" }, ACCOUNTS_TITLE)),
+        m("div", { class: "mcps-meta is-note" }, ACCOUNTS_WORDS)),
+      m("span", { class: "mcps-ctl", "data-key": "ctl" }, on));
+  }
+
   function paint() {
     if (failed && !data) {
       drawIn(el, [m("p", { class: "mcps-failed", "data-key": "failed" }, failed), btn(m, "Try again", "outline", () => refresh(), { key: "again" })]);
@@ -1394,6 +1415,7 @@ export function createMcpList(o, io = {}) {
       // A switch left for a server removed beneath stands apart, under the rows.
       live.length ? m("div", { class: "mcps-rows", "data-key": "rows" }, ...live.map(rowEl)) : firstVisit || m("p", { class: "mcps-empty", "data-key": "empty" }, none),
       ...rows.filter((/** @type {any} */ r) => r.orphan).map(rowEl),
+      data.accounts && !o.more ? m("div", { class: "mcps-rows", "data-key": "accounts" }, accountsEl(data.accounts)) : null,
       ...(o.addAbove
         ? []
         : [m("div", { class: "mcps-acts", "data-key": "acts" },

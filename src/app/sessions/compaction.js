@@ -10,7 +10,8 @@ import { cutWeights, estimateTokens, joinedTokens, replyHeadroom, textWeight, TH
 import { SIDE_LINE_LEAST, SIDE_LINE_MOST } from "../../core/schema.js";
 import { pointedLine, pointerLeadOf, pointerLine } from "../../core/pointer.js";
 import { rawMessages, renderTurn } from "./shapes.js";
-import { SUMMARY_SHAPE, summaryOfReply } from "../../core/summary.js";
+import { CHAT_SHAPE, SUMMARY_SHAPE, summaryOfReply } from "../../core/summary.js";
+import { rulesInBlock, rulesPart } from "../../core/kept-rules.js";
 import { activeCompactions, compactionHead, madeDuring } from "../../core/compaction-rows.js";
 import { AGENT_HEAD, LEAD_HEAD, STEERING_HEAD } from "../../core/relay-words.js";
 import { isGuideBlock } from "../../core/watchers.js";
@@ -20,7 +21,7 @@ export { activeCompactions, compactionHead, madeDuring };
 
 // The pointer's words are core's (core/pointer.js): an import of an agent's files writes them too.
 export { pointedLine, pointerLine };
-export { SUMMARY_KEEPS } from "../../core/summary.js";
+export { SUMMARY_KEEPS, SUMMARY_KEEPS_CHAT } from "../../core/summary.js";
 export { SUMMARY_SHAPE, summaryOfReply };
 
 /**
@@ -36,14 +37,14 @@ export const COMPACTION_SYSTEM =
 /**
  * The prompt the compaction model receives over a transcript (HarnessV2 §6.8 step 2): the conversation in its own
  * tags, then the shape, so the instructions come after what they are about.
- * @param {string} transcript
+ * @param {string} transcript @param {boolean} [chat]  a chat's own turns, whose rules Filament holds (`CHAT_SHAPE`)
  */
-export function compactionPrompt(transcript) {
-  return `Summarize the conversation below so that work can continue from your summary alone.\n\n<conversation>\n${transcript}\n</conversation>\n\n${SUMMARY_SHAPE}`;
+export function compactionPrompt(transcript, chat = false) {
+  return `Summarize the conversation below so that work can continue from your summary alone.\n\n<conversation>\n${transcript}\n</conversation>\n\n${chat ? CHAT_SHAPE : SUMMARY_SHAPE}`;
 }
 
 /** The request `summarize` sends over a transcript, as a body to weigh. @param {string} transcript */
-export const summaryRequest = (transcript) => ({ system: COMPACTION_SYSTEM, messages: [{ role: "user", content: compactionPrompt(transcript) }] });
+export const summaryRequest = (transcript, chat = false) => ({ system: COMPACTION_SYSTEM, messages: [{ role: "user", content: compactionPrompt(transcript, chat) }] });
 
 /**
  * Which model writes this session's compaction summaries (D2): the document's `context.compaction.model` when it
@@ -143,12 +144,12 @@ export function sideLineOf(window, most) {
  * `jobId` names the compaction the call is part of, for its progress (HarnessV3-FailurePoints §5.1 item 3).
  * `maxTokens`: the reply's room as the caller weighed the call (`summaryRequest`), on the scale it weighed the
  * transcript by, so the call and its room are one measure; else memory's own (`callRoom`).
- * @param {{ transcript: string, model?: string | null, chainId?: string | null, signal?: AbortSignal | null, jobId?: string | null, maxTokens?: number | null, inTurn?: boolean }} o
+ * @param {{ transcript: string, model?: string | null, chainId?: string | null, signal?: AbortSignal | null, jobId?: string | null, maxTokens?: number | null, inTurn?: boolean, chat?: boolean }} o
  */
-export async function summarize(memory, { transcript, model = null, chainId = null, signal = null, jobId = null, maxTokens = null, inTurn = false }) {
+export async function summarize(memory, { transcript, chat = false, model = null, chainId = null, signal = null, jobId = null, maxTokens = null, inTurn = false }) {
   const text = await memory.callModel({
     system: COMPACTION_SYSTEM,
-    user: compactionPrompt(transcript),
+    user: compactionPrompt(transcript, chat),
     ...(model ? { model } : {}),
     purpose: "compact",
     ...(inTurn ? { inTurn } : {}),
@@ -1054,14 +1055,18 @@ export const earlierRounds = (text) => `Summary of earlier rounds:\n${text}`;
 export const earlierSummary = (fromTurn, toTurn, text) => `[The summary an earlier compaction wrote of ${spanWords(fromTurn, toTurn)}]\n${String(text || "").trim()}`;
 
 /**
- * The same of a head, by who wrote it (`leadOf`): a coding agent's own summary is said for whose it is.
- * @param {{ from_turn?: any, to_turn?: any, text?: string | null, method?: string | null, detail?: any }} head
+ * The same of a head, by who wrote it (`leadOf`): a coding agent's own summary is said for whose it is. The person's
+ * rules the block after it holds stand under it, for the writer to leave out or take back.
+ * @param {{ from_turn?: any, to_turn?: any, text?: string | null, attached?: string | null, method?: string | null, detail?: any }} head
  */
 export function earlierOf(head) {
-  if (isPointer(head)) return leadOf(head);
-  const who = ownWriter(head);
-  if (!who) return earlierSummary(Number(head.from_turn) || 1, Number(head.to_turn), pointedText(head));
-  return earlierOwnSummary(who, standsFor(head), pointedText(head));
+  const who = ownWriter(head), rules = rulesInBlock(head.attached);
+  const words = isPointer(head)
+    ? leadOf(head)
+    : who
+    ? earlierOwnSummary(who, standsFor(head), pointedText(head))
+    : earlierSummary(Number(head.from_turn) || 1, Number(head.to_turn), pointedText(head));
+  return rules.length ? `${words}\n\n${rulesPart(rules)}` : words;
 }
 
 /**

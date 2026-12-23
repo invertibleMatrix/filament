@@ -1846,9 +1846,9 @@ with its report: Claude Code's Cron and ScheduleWakeup tools, Codex's `sleep`, a
 A sub-agent goes without its own question to the person too — Claude Code's AskUserQuestion, Codex's
 `request_user_input`, Grok Build's `AskQuestion` (1.x's `ask_user_question`), refused at its call with words that send
 what is open to its report — as Filament's own
-sub-agents have no ask. Filament's reviewer on Claude Code also opens without your claude.ai account's skills and
-connectors, about 5,000 tokens it only reads past: your own skills stay, and so do both in your chats and in every other
-sub-agent. A Codex sub-agent is served Filament's tools as one on Claude Code is: its
+sub-agents have no ask. Filament's reviewer always opens without what your claude.ai or ChatGPT account adds, which it
+only reads past, and so does a sub-agent another machine started here; every other sub-agent follows its chat's switch
+(*Agent account access*, under Connectors). A Codex sub-agent is served Filament's tools as one on Claude Code is: its
 `background_command`, and the envelope that writes whoever launched it.
 
 A tool of Filament's you switch off for a chat is named to its agent as off, and Codex's own of the kind goes with it:
@@ -5700,9 +5700,10 @@ of its own:
 - after Filament's summary of the chat — yours, the agent writing it, or the one at the line — at the end of what comes
   back after it (`<open>`), and after Filament's loop folds its own turn;
 - after Claude Code, Codex or Cursor compacts its own context in the middle of a turn: in one block with the rest of
-  what the compaction may have lost — its task graph as it stands (its open work a line each, its done and dropped
-  tasks counted with the last added named, any of them whole with `tasks show`; where it stands on it, or the ask to
-  weigh and close one left open with all done), the skills it had loaded with Filament's skill tool, by name, the orchestrator's words where one
+  what the compaction may have lost — your rules, where it was working in its files (both under *What comes back after a
+  compaction*), its task graph as it stands (its open work a line each, or by id alone where more than eight tasks only
+  wait on others; its done and dropped tasks counted with the last added named, any of them whole with `tasks show`; the
+  checkpoints of what it is on, or the ask to weigh and close one left open with all done), the skills it had loaded with Filament's skill tool, by name, the orchestrator's words where one
   leads the chat, and the envelopes still sealed — at the agent's next tool step in that turn, where it takes words while it works, or with
   the next words Filament sends it in that turn anyway (a report, a note of yours, the reminder of an envelope still
   sealed), whichever comes first; where neither comes, or it takes no words mid-turn, and after the agent compacts its
@@ -6020,6 +6021,16 @@ call to one of them says the server did not answer; one that never answered, or 
 left out until it answers. Editing the server asks it at once. A plugin's servers are rows too, after yours, marked
 *from <plugin>* (see Plugins below). With no connector yet, a list opens on the services most people start with,
 from the same marketplaces as Add a connector, each a press, then the other ways in.
+
+**Agent account access** is the list's last row. A claude.ai account brings its connectors, skills and plugins
+into every Claude Code session by itself, and a ChatGPT account its connectors (OpenAI calls them apps) into Codex's,
+whatever Filament's lists say: a connector you had switched off for a project could still reach its chats that way. The
+row is off until you switch it on, so a chat gets what Filament's lists give it and nothing beside, and each request is
+smaller. It is switched like any connector, for all chats, a Space, a project or one chat (`plugins.accounts`;
+`filament library connectors on agent-accounts --project <folder>`), and a chat's agent follows from its next message,
+its session opened again. Skills and plugins on your computer are your own and stay: only what the account sends goes.
+A Claude adapter too old to be told so may still bring them: the chat's record then says it.
+To use one of the account's connectors in some chats alone, add it to Filament's list, where it has a switch of its own.
 
 *Add connector* — in a project's list, *Add for Work only* — opens **Add a connector**: the connectors the plugin marketplaces on this
 computer list — Claude Code's first, then Codex's and the ones you added under **Get plugins** —, so GitHub, Linear,
@@ -6367,8 +6378,8 @@ those). The skills are read again at each call, so a skill added or switched off
 reaches the next call; a session first given the tool opens again to take it. With Claude Code's client bridge set to
 **native**, its built-in tools stay off but its own **Skill** and **AskUserQuestion** stay on, and a call to either is
 the agent's own, not a leak. Claude Code keeps its own **Skill** beside Filament's `skill` in every chat but another
-machine's agents': besides its folders, it loads the skills built into Claude Code and those of your claude.ai account,
-which Filament cannot read, so holding it back would lose them. Each skill still has one way in, and both tools say
+machine's agents': besides its folders, it loads the skills built into Claude Code and, where *Agent account access*
+is on, those of your claude.ai account, which Filament cannot read, so holding it back would lose them. Each skill still has one way in, and both tools say
 which skills are theirs. Claude Code puts the text of a skill it loaded back after every compaction, and no setting of
 its own stops that. Its `claude-api` skill asks to be read wherever Claude is named, so Filament has it listed by name
 alone: it loads when the work is about the Claude API, or when you type `/claude-api`. Your own word on it stands:
@@ -9511,7 +9522,7 @@ older rounds, keeping the newest three or just one. When that alone would leave 
 at the same time by the chat's chosen method. A warm cache lets the same model read both summaries' source material
 from the running turn. The history writer reads through the current request and leaves that request out of
 the summary. When a turn resumes, it includes the work before the pause. The pending call stays with its answer.
-Up to five recent files share the smaller of 25,000 tokens and a tenth of the model's window, subject to the
+Up to five recent files share the smaller of 10,000 tokens and a tenth of the model's window, subject to the
 room left after the summary, required context and reply reserve. When the loop summarizes its own rounds,
 it also limits file contents to half the space those rounds freed. The two summaries share one file budget.
 One file can use all the remaining space.
@@ -9522,6 +9533,24 @@ The agent's read rules and remote folder restrictions still apply. Outside the c
 names files in its data folder, a repository's `.git` or a credentials folder, secret files and private keys.
 A rounds summary needs a tenth of the line in work it can replace. If the attempt fails, Filament waits for
 another tenth before trying again. Past the model's window it tries with any older work available.
+
+*What comes back after a compaction.* A summary is paid for twice: once to write it, and again with every request after
+it. So a chat's summary writes only what Filament does not hold already, and the block after it brings back the rest,
+whichever agent compacted:
+- **Your rules, word for word.** Each summary lists the rules, preferences and corrections you gave since the one before
+  it. Filament reads them out of it, holds them and hands back the earlier ones (`<rules>`, numbered), so no rule is
+  worded again by a model at each compaction. One you take back or change goes when the summary names it, by its number
+  or its whole words. Claude Code and Filament's own summaries are asked for them; Codex keeps your messages itself, and
+  it and any other agent are handed what the chat holds, from whichever agent wrote it.
+- **Where the work was in its files.** Up to 24 files, the newest first, each with its length, whether the agent changed
+  it, and the functions or headings whose lines it read or wrote, by their line numbers now (`<work>`, 1,500 tokens at
+  most): the agent goes back to the place and not through the whole file. Filament finds the places by the lines
+  themselves, so an edit since moves nothing, and names no file the chat's rules keep from the agent. It is kept in
+  memory: a compaction whose turn a restart of Filament cut off comes back without it.
+- **The task graph** as it stands, what is still open and the skills loaded.
+
+A sub-agent goes on from its own summary, which keeps its rules whole: neither the rules nor the files are handed back
+to it.
 
 Filament asks for a full conversation summary in nine sections covering the request, key concepts, files and code,
 errors and fixes, problems solved, your messages and rules, pending tasks, current work and the next step.

@@ -270,7 +270,7 @@ const readOnlyMode = (c) => READ_ONLY_MODES.find((m) => c.availableModes?.includ
  * Where Filament's own tools stand while a turn runs, with what app/acp-turn.js gives beyond the turn bridge's `ToolsAt`.
  * @typedef {import("../turn-bridge.js").ToolsAt & { run?: string, launch?: string, thread?: boolean, flow?: boolean,
  *   browser?: boolean, skills?: boolean, ask?: boolean, agentsChat?: boolean, accountToolsOff?: boolean, instructionsOff?: boolean, instructionsOffNext?: boolean, trailer?: boolean, off?: string[],
- *   ownPlugins?: import("../../../core/plugins.js").OwnPlugins, commandEnv?: Record<string, string>, pasted?: boolean, tell?: (text: string) => void }} ToolsAtGiven
+ *   ownPlugins?: import("../../../core/plugins.js").OwnPlugins, commandEnv?: Record<string, string>, pasted?: boolean, holdsRules?: boolean, tell?: (text: string) => void }} ToolsAtGiven
  */
 /**
  * A turn as the bridge holds it: its record's notes kept on it (`#runTurn`), and its `toolsAt` as given.
@@ -5037,6 +5037,7 @@ export class AcpBridge extends TurnBridge {
       redact: live?.toolsAt?.redact ?? null,
       turnId: live?.toolsAt?.turn ?? null,
       graph: c.toolsGraph === true || this.pendingMcp.get(token)?.graph === true,
+      holdsRules: c.holdsRules === true,
       report: c.toolsReport === true || this.pendingMcp.get(token)?.report === true,
       launch: !!c.toolsLaunch || this.pendingMcp.get(token)?.launch === true,
       // Its agent's own sub-agent tool held back beside Filament's (`#ownHeld`), so the words say so plainly (the owner's
@@ -6639,7 +6640,8 @@ export class AcpBridge extends TurnBridge {
       hooksRefused: claudeHooksRefused({ cwd, env: launchEnv }),
       // The variables of Filament's lifts the person's own settings set, read where its process reads them: theirs stand.
       ...(agentKey(upstream) === "claude-code" ? { prior, ...claudeSessionDefaults({ cwd, env: launchEnv, user: turn.toolsAt?.agentsChat !== true }) } : {}),
-      ...(agentKey(upstream) === "claude-code" && turn.toolsAt?.accountToolsOff ? { accountToolsOff: claudeAccountToolsOff({ env: launchEnv, prior }) } : {}),
+      // By what the adapter can do, not its program's name: one run by node or npx takes a session's settings all the same.
+      ...(can.rawMessages && turn.toolsAt?.accountToolsOff ? { accountToolsOff: claudeAccountToolsOff({ env: launchEnv, prior: prior?.procKey === proc.key ? prior : null }) } : {}),
     });
     /**
      * Filament's switches as the plan `p` gives them, on the session's record (`switches`), whose address serves its tools
@@ -7015,6 +7017,7 @@ export class AcpBridge extends TurnBridge {
     // An idle session can still call its address after both the opening plan and the turn have expired.
     if (turn.toolsAt?.chain) {
       conv.toolsChain = String(turn.toolsAt.chain);
+      conv.holdsRules = turn.toolsAt.holdsRules === true;
       conv.toolsBy = turn.toolsAt.by ?? null;
       conv.toolsNoSpace = turn.toolsAt.space === false;
       conv.toolsLeftOut = turn.toolsAt.leftOut === true;

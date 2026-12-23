@@ -677,7 +677,7 @@ describe("through the app", () => {
     const back = mine().filter((w) => w.includes("compacted your context"));
     assert.equal(back.length, 1, back.join("\n----\n"));
     assert.ok(back[0].startsWith(`[Filament: ${JUST_NOW}, and its summary may have left out what stands: here are the task graph as it stands, and what is still open. What is open is as it stands now: `), back[0]);
-    assert.match(back[0], /\n\n<tasks>\n[^]*Ship the parser[^]*\[Filament: where you are — [^]*\n<\/tasks>\n\n<open>\n- background command /);
+    assert.match(back[0], /\n\n<tasks>\n[^]*Ship the parser[^]*\n<\/tasks>\n\n<open>\n- background command /);
     assert.ok(back[0].endsWith(`</open>\n${RECALL_AFTER}`), back[0]);
     assert.ok(!mine().some((w) => w.startsWith("[Filament: where you are")), "where it stands said once, in the block");
     assert.ok(notes.includes("acp: what comes back after own's compaction went with its next hook, its task graph with it"), notes.join("\n"));
@@ -688,7 +688,7 @@ describe("through the app", () => {
     const two = await say(id, "two");
     const first = String(prompts().at(-1)?.text);
     assert.ok(first.startsWith("two\n\n[Filament: You compacted your context before this message, and its summary may have left out what stands: here are the task graph as it stands, and what is still open."), first);
-    assert.equal(first.split("[Filament: where you are — ").length, 2, "where it stands, once");
+    assert.deepEqual([first.split("The task graph — ").length, first.includes("[Filament: where you are — ")], [2, false], first);
     assert.ok(two.notes.includes("acp: what is still open, listed with own's first prompt of the turn — it compacted its context since it was last told"), two.notes.join("\n"));
     await stopShell(run.id, { session: id, agent: null });
   });
@@ -1212,12 +1212,12 @@ describe("through the app", () => {
     const toLoop = await moveTo("two", "m-1");
     const asked = JSON.stringify(sent().at(-1)?.messages?.at(-1));
     assert.ok(asked.includes("[Filament handed these over as this chat moved to you from own:") && asked.includes("Ship the scanner"), asked.slice(-1500));
-    assert.equal(asked.split("[Filament: where you are — ").length, 2, asked.slice(-1500));
+    assert.deepEqual([asked.split("The task graph — ").length, asked.includes("[Filament: where you are — ")], [2, false], asked.slice(-1500));
     assert.ok(!toLoop.includes("agent: where the agent stands on its task graph, with the turn's first request"), toLoop.join("\n"));
     await moveTo("three", "own/fake-a");
     const first = String(prompts().at(-1)?.prompt);
     assert.ok(first.includes("[Filament handed these over as this chat moved to you from m-1:") && first.includes("Ship the scanner"), first.slice(-1500));
-    assert.equal(first.split("[Filament: where you are — ").length, 2, first.slice(-1500));
+    assert.deepEqual([first.split("The task graph — ").length, first.includes("[Filament: where you are — ")], [2, false], first.slice(-1500));
   });
 
   // (fails before: yes — the hunt of 11-10 on switch-once, sw-quiet: the handover's where was read before the turn's start
@@ -1243,7 +1243,7 @@ describe("through the app", () => {
     const first = String(prompts().at(-1)?.prompt);
     assert.ok(first.includes("[Filament handed these over as this chat moved to you from m-1:"), first.slice(-1500));
     assert.match(first, /t1 has run 4 turns with no checkpoint/, first.slice(-1500));
-    assert.equal(first.split("[Filament: where you are — ").length, 2, first.slice(-1500));
+    assert.deepEqual([first.split("[Filament: where you are:").length, first.includes("[Filament: where you are — ")], [2, false], first.slice(-1500));
     await say(id, "six");
     assert.match(String(prompts().at(-1)?.prompt), /t1 has run 5 turns with no checkpoint/, "the switch turn's count was kept");
   });
@@ -1622,7 +1622,7 @@ describe("through the app", () => {
     const { notes } = await say(id, "three");
     const seeded = String(prompts().at(-1)?.text);
     assert.ok(seeded.includes(SUMMARY) && seeded.includes("Ship the tokenizer"), seeded);
-    assert.equal(seeded.split("[Filament: where you are — ").length, 2, seeded);
+    assert.deepEqual([seeded.split("The task graph — ").length, seeded.includes("[Filament: where you are — ")], [2, false], seeded);
     assert.ok(notes.includes("acp: what the where block says came with the session's seed — not said again with its prompt"), notes.join("\n"));
     // The turn after it, on the session the seed began: where it stands goes with its first prompt as at any start.
     await say(id, "four");
@@ -1644,7 +1644,7 @@ describe("through the app", () => {
     const { notes } = await say(id, "four");
     const seeded = String(prompts().at(-1)?.text);
     assert.ok(seeded.includes(SUMMARY) && seeded.includes("Ship the lexer"), seeded);
-    assert.equal(seeded.split("[Filament: where you are — ").length, 2, seeded);
+    assert.deepEqual([seeded.split("The task graph — ").length, seeded.includes("[Filament: where you are — ")], [2, false], seeded);
     assert.match(seeded, /t1 has run 3 turns with no checkpoint — keep one/, "what asks something of this turn is said beside the seed's where");
     assert.ok(notes.includes("acp: what the where block says came with the session's seed — not said again with its prompt"), notes.join("\n"));
     // The count was kept: the next turn's start says it again, a turn on.

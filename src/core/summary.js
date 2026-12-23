@@ -7,6 +7,21 @@ const REQUEST_KEPT = "with that request quoted word for word so the work does no
 /** Claude Code supplies its own format. Its PreCompact hook adds only these requests. */
 export const SUMMARY_KEEPS = `Whatever else the summary holds, it keeps ${RULES_KEPT} Where the user's newest request calls for a next step, the summary names it ${REQUEST_KEPT}.`;
 
+/**
+ * What a chat's summary leaves to Filament, which gives it back word for word after it (kept-rules.js, and the block of
+ * app/sessions/reattach.js): said wherever the chat has a record of Filament's, never to a side agent, whose summary is
+ * all it goes on from.
+ */
+export const CHAT_KEEPS = [
+  'Write those rules between the lines <new_rules> and </new_rules>, each on a line that starts with "- ", and nowhere else in the summary.',
+  "Filament holds the rules listed under <rules>, and those an earlier summary lists under <new_rules>, and gives them back word for word after this summary: leave them out.",
+  "Of one the user took back or changed since, write its number under <rules>, or all its words where it has none, on such a line between the lines <old_rules> and </old_rules>.",
+  "Filament keeps every message the user wrote too: list only those after the earlier summary, if there is one.",
+  "The task graph, what is still open and where the work was in its files come back after the summary by themselves: name them where you need to, and do not list them.",
+].join(" ");
+/** Claude Code's added requests in a chat of Filament's. */
+export const SUMMARY_KEEPS_CHAT = `${SUMMARY_KEEPS} ${CHAT_KEEPS}`;
+
 /** Filament's full summaries return just the record a later model needs. */
 const sections = [
   "Review the conversation in order. Check the user's requests, decisions, changes, errors and remaining work against the record.",
@@ -26,12 +41,16 @@ export const SUMMARY_SHAPE = [
   `9. Next step: the step that follows directly from the current work, if the user's newest request calls for one, ${REQUEST_KEPT}. With nothing left to do, say so.`,
   ending,
 ].join("\n");
+/** The same for a chat's own summary, whose rules Filament holds. */
+export const CHAT_SHAPE = `${SUMMARY_SHAPE}\n${CHAT_KEEPS}`;
 
+/** A chat's summary while its newest message is still being worked on. */
 export const HISTORY_SHAPE = [
   ...sections,
   "8. Current work: where the completed turns stopped, including the last files and changes.",
   "9. Next step: only what those completed turns left to do. Exclude the request in progress.",
   ending,
+  CHAT_KEEPS,
 ].join("\n");
 
 /**

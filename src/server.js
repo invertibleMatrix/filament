@@ -205,7 +205,7 @@ import { createPulls } from "./app/space-pulls.js";
 import { createAppRuns } from "./services/app-runs.js";
 import { createAppSecrets, createCommandSecrets } from "./services/app-secrets.js";
 import { personEnvFresh, sealedFrom, sealedHider } from "./adapters/tools/passed-env.js";
-import { hiddenFrom } from "./core/redact.js";
+import { hiddenFrom, redactorOf } from "./core/redact.js";
 import { createAppSql } from "./services/app-sql.js";
 import { createAppHooks } from "./services/app-hooks.js";
 import { createRoutines } from "./app/routines.js";
@@ -4352,7 +4352,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // (HarnessV4_Tasks A2), so the session's next message reads the turn with its work. None is kept once a stop has
     // waited for the open (`memoryClosing`).
     try {
-      const cut = await keepCutTurns({ runs, archive: memory?.archive ?? null, log, onKept: (k) => keptAtStart.push(k), stop: () => memoryClosing, diedAt: lease?.left && !lease.left.clean ? lease.left.lastAt : null, endsLater: lease ? endsLater : null });
+      const cut = await keepCutTurns({ runs, archive: memory?.archive ?? null, log, onKept: (k) => keptAtStart.push(k), stop: () => memoryClosing, diedAt: lease?.left && !lease.left.clean ? lease.left.lastAt : null, endsLater: lease ? endsLater : null, redactOf: (id) => redactorOf(effectiveOf(id)?.privacy?.redact) });
       if (cut.kept) log("info", `sessions: ${cut.kept} turn${cut.kept === 1 ? "" : "s"} the last stop cut off got the work the run log holds of ${cut.kept === 1 ? "it" : "them"}`);
     } catch (/** @type {any} */ e) {
       wentOver = false;

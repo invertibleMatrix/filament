@@ -146,7 +146,7 @@ describe("the call, checked as every tasks call is", () => {
     assert.equal(showText(g), showText(g, {}), "nothing kept: the words as they were");
     const one = /** @type {any} */ (applyTasks(g, { action: "show", id: "t1" }, { at: T0, kept })).text;
     assert.ok(one.startsWith('t1 "Read the reviews" — ready · keeps 2 notes, 1 file\nKept behind it: 2 notes, 1 file — tasks read with id t1 lists them'), one);
-    assert.equal(openGraphText(g, kept), shown, "after a summary too (case 9)");
+    assert.equal(openGraphText(g, kept), shown.split("\n").filter((l) => !/^(Waiting on others|Critical path)/.test(l)).join("\n"), "after a summary too (case 9)");
     const view = /** @type {any} */ (graphView(g, kept));
     assert.deepEqual([view.kept, view.tasks[0].kept, "kept" in view.tasks[1]], [{ notes: 1, files: 0 }, { notes: 2, files: 1 }, false]);
     assert.equal("kept" in /** @type {any} */ (graphView(g)), false);

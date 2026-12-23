@@ -268,7 +268,10 @@ describe("the agent's own compaction, on the run (AC2-1)", () => {
     long.run.take({ type: "text", text: "Going on.", messageId: "m2" });
     const [mark] = long.of("compaction");
     // Said cut short: what a restart reads off the log is no summary to start the copy from (sessions/cut-turns.js).
-    assert.deepEqual([mark.summary.length, mark.summary.endsWith("…"), mark.summaryCut], [40_000, true, true]);
+    assert.deepEqual([mark.summary.length, mark.summary.endsWith("…"), mark.summaryCut, mark.summaryRules], [40_000, true, true, ""]);
+    long.run.take({ type: "compaction", id: "c2", state: "completed", summary: `${"x".repeat(50_000)}\n<new_rules>\n- Use tabs.\n</new_rules>` });
+    long.run.take({ type: "text", text: "On.", messageId: "m3" });
+    assert.equal(long.of("compaction").at(-1).summaryRules, "<new_rules>\n- Use tabs.\n</new_rules>", "the rules it lists, kept beside what is cut");
   });
 
   // (fails before: yes — the mark kept neither where the turn's work stops for it nor how that was known, so a turn a

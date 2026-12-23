@@ -78,7 +78,8 @@ import { pointedFold, recoverFold } from "./recover-fold.js";
 import { LINE_MAX, LINE_MIN, SUMMARY_ESTIMATE_CEILING, afterOwnCompaction, compactionBases, compactionHead, compactionsInForce, copyTurns, copyWindow, earlierOf, heldIn, isPointer, linePercentOf, madeDuring, messagesTranscript, ofCopyAlone, ownStill, ownWriter, pendingRow, pointedOf, pointedUnder, sessionsWentOn, summaryGone, summaryStart, summaryTranscript, usableWindow, windowFrom } from "./compaction.js";
 import { adoptOwnMark, markUnkept, ownCompactionRow, readThread } from "./agent-copy.js";
 import { ASSUMED_WINDOW, FORK_MIN_TOKENS, createCompactor, measureOf, summaryEstimate, learningWords, learningDetail, compactionSettingsOf, foldedTurnsWeight, sameRouteModel } from "./compactor.js";
-import { afterSummaryCandidates, backAfterSummary, fitAttachments, handoverFor } from "./reattach.js";
+import { rulesKept, rulesThrough } from "../../core/kept-rules.js";
+import { afterSummaryCandidates, backAfterSummary, fitAttachments, handoverFor, rulesBlock, workedIn } from "./reattach.js";
 import { contextRatio, createBlockWeights, estimateBodyTokens, estimateTokens, keepNamed, replyHeadroom, tailWithinTokens, THINKING_MIN } from "../../core/tokens.js";
 import { cacheSaid } from "../../core/cache-facts.js";
 import { teamsSpendOf, usageOf } from "../../services/spend.js";
@@ -10202,7 +10203,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * cannot be read: the row is written without it. `read`: the chat's turns the model reads, where a turn that still
    * runs is counted as finished (`runningAsFinished`); the archive's, else.
    * `cut.pointer`: the agent handed no summary over (compaction.js `isPointer`): the block says so (reattach.js).
-   * @param {string} id @param {number} toTurn @param {{ during?: number, cutAfter?: string | null, by?: string, pointer?: boolean } | null} [cut]
+   * @param {string} id @param {number} toTurn @param {{ during?: number, cutAfter?: string | null, by?: string, pointer?: boolean, summaries?: readonly string[] } | null} [cut]
    * @param {any[] | null} [read]
    */
   function blockAfterOwn(id, toTurn, cut = null, read = null) {
@@ -10220,10 +10221,24 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const split = !!rest && rest !== fell;
       const turns = adaptForCompose(split ? [...raw, { ...rest, n: Number(cut?.during) + 1 }] : raw, eff, chain, compactions);
       const window = (inner && sessionWindowFor(config.get(), inner, eff.model?.window).tokens) || ASSUMED_WINDOW;
-      return backAfterSummary({ doc: eff, turns, toTurn: split ? Number(cut?.during) : toTurn, head: compactionHead(compactions), root: loopRootOf(chain), fenced: !!agentsFenced?.(chain.id), window, graph: chain.meta?.graph, kept: graphKept?.(chain.id) ?? null, where: graphWhere ? () => graphWhere(chain.id) : null, open: stillOpen?.lines(chain.id) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}), pointer: cut?.pointer === true });
+      const to = split ? Number(cut?.during) : toTurn, head = compactionHead(compactions), root = loopRootOf(chain);
+      return backAfterSummary({ doc: eff, turns, toTurn: to, head, root, worked: workedIn(turns, to, head, root, { doc: eff, fenced: !!agentsFenced?.(chain.id) }), rulesHeld: rulesKept(compactions).held, summaries: cut?.summaries, fenced: !!agentsFenced?.(chain.id), window, graph: chain.meta?.graph, kept: graphKept?.(chain.id) ?? null, where: graphWhere ? () => graphWhere(chain.id) : null, open: stillOpen?.lines(chain.id) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}), pointer: cut?.pointer === true });
     } catch (/** @type {any} */ e) {
       log("warn", `sessions: session ${id}: the block after the agent's own summary was not read (${e?.message || e})`);
       return null;
+    }
+  }
+
+  /**
+   * The person's rules a chat holds, and those its newest compaction left to the block after it (core/kept-rules.js).
+   * @param {string} id @returns {ReturnType<typeof rulesKept>}
+   */
+  function rulesOf(id) {
+    try {
+      return rulesKept(compactionsOf(chainOf(id).id));
+    } catch (/** @type {any} */ e) {
+      log("warn", `sessions: session ${id}: the person's rules its summaries hold were not read (${e?.message || e})`);
+      return { held: [], said: [] };
     }
   }
 
@@ -10982,8 +10997,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     };
     /** What comes back after the summary of the turns up to `to` (HarnessV3-AtHome AH-D9 b), read from the loop's folder. */
     const backAfter = (/** @type {number} */ to, /** @type {string} */ text) => {
-      const read = new Map();
-      return fitAttachments(room => backAfterSummary({ room, read, doc: eff, turns: [...byN.values()], toTurn: to, head: headRow, root: loopRootOf(chain), fenced: !!agentsFenced?.(chain.id), window: windowTokens, graph: chain.meta?.graph, kept: graphKept?.(chain.id) ?? null, where: graphWhere ? () => graphWhere(chain.id) : null, open: stillOpen?.lines(chain.id) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}) }),
+      const read = new Map(), root = loopRootOf(chain), worked = workedIn([...byN.values()], to, headRow, root, { doc: eff, fenced: !!agentsFenced?.(chain.id) }), rulesHeld = rulesKept(compactionsOf(chain.id)).held;
+      return fitAttachments(room => backAfterSummary({ room, read, worked, rulesHeld, summaries: [text], doc: eff, turns: [...byN.values()], toTurn: to, head: headRow, root, fenced: !!agentsFenced?.(chain.id), window: windowTokens, graph: chain.meta?.graph, kept: graphKept?.(chain.id) ?? null, where: graphWhere ? () => graphWhere(chain.id) : null, open: stillOpen?.lines(chain.id) ?? null, owed: Object.keys(chain.meta?.letters?.asks || {}) }),
         back => weigh(to, text, back), Math.min(target, windowTokens - THINKING_MIN));
     };
     // What the folder holds, read while the summary is written: the block after it says it.
@@ -11723,15 +11738,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         throw refusal(409, `${head.detail?.by || "The agent"} compacted its own context and handed Filament no summary, and no turn came since: the copy holds nothing to brief the fork from: fork it As it was, or Folded`);
       if (head && !inWindow.length && summaryGone(head))
         throw refusal(409, "the summary the copy starts from could not be read from the archive, and no turn came since: the copy holds nothing to brief the fork from: fork it As it was, or Folded");
-      const start = summaryStart(head, 1);
-      if (head && !inWindow.length) brief = { text: String(head.text), model: head.detail?.model || null, how: "kept", start };
+      const start = summaryStart(head, 1), rules = rulesKept(before);
+      if (head && !inWindow.length) brief = { text: String(head.text), model: head.detail?.model || null, how: "kept", start, rules: rules.said };
       else {
         const lead = head ? earlierOf(head) : null;
         const folded = !!agentSessionOf(config.get(), inner);
         const writer = summaryWriter(chain.id, eff, inner, [summaryTranscript(lead, inWindow, folded)]);
         const { text, how } = await compactor.writeSummary({ chain, sessionModel: inner, list: inWindow, lead, pointer: isPointer(head), whole: false, writer, folded });
         if (!text) throw refusal(502, "the summary model returned nothing; the fork was not made");
-        brief = { text, model: writer.model, how, start };
+        brief = { text, model: writer.model, how, start, rules: rulesThrough(rules.held, [text]).said };
       }
     }
     // The fork is the harness's own chat, keyed as `create` keys one.
@@ -11786,7 +11801,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (transcriptMode === "brief" && brief) {
         const toTurn = inherited.length ? inherited[inherited.length - 1].n : n;
         const { fromTurn, pointed } = brief.start;
-        mark = a.addCompaction(forkId, { fromTurn, toTurn, summaryText: brief.text, kind: "brief", window: "harness", method: "summary", detail: { model: brief.model, how: brief.how, ...(pointed ? { pointed } : {}) } });
+        mark = a.addCompaction(forkId, { fromTurn, toTurn, summaryText: brief.text, kind: "brief", window: "harness", method: "summary", detail: { model: brief.model, how: brief.how, ...(pointed ? { pointed } : {}) }, attached: rulesBlock(brief.rules, { redact: redactorOf(eff.privacy?.redact) }) });
         applied.brief = { chars: brief.text.length };
       }
       if (mark) {
@@ -12001,6 +12016,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     reset,
     blockAfterOwn,
     skillsLoaded,
+    rulesOf,
     stopCompaction,
     stopSendRoom,
     orderHold,

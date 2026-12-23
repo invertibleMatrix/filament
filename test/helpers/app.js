@@ -11,6 +11,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApp } from "../../src/server.js";
 import { CURSOR_MOVED_FILE } from "../../src/app/cursor-moved.js";
+import { createDevices } from "../../src/services/devices.js";
 import { houseAuth } from "../../src/services/house.js";
 import { scratchDir } from "./scratch.js";
 import { removeDirs } from "./wait.js";
@@ -448,6 +449,18 @@ export const TEST_ENVIRONMENT = async (root) => ({
 const noGitHub = async () => {
   throw new Error("a test's Filament reaches no GitHub");
 };
+
+/**
+ * The device of another machine's agents, let in to this one's coding agents (`meta.agentDevice` of a chat its sub-agent
+ * works in): kept in `dataDir` before its Filament starts, from `configure`. → its id. @param {string} dataDir
+ */
+export function pairedAgents(dataDir) {
+  const devices = createDevices({ dataDir });
+  const full = /** @type {any} */ (devices.claim(devices.startPairing({ scope: "full" }).code, { name: "Laptop" }));
+  const { id } = /** @type {any} */ (devices.mintAgents(full.device.id, { from: "Laptop" })).device;
+  devices.grant(id, { agents: true, codingAgents: true });
+  return String(id);
+}
 
 /**
  * A running Filament in a temp data dir. `configure(cfg, { dataDir })` edits the default config before it is written;

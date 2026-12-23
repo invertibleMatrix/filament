@@ -348,7 +348,7 @@ describe("AH-D9 step 3: the block", () => {
 
   test("summaries written together share their five files and one budget", () => {
     const turns = [turnOf(1, ["f1.js", "f2.js", "mid.txt"].map(path => use(path, "read", { path })))];
-    const rounds = { files: [], slots: 3, fileTokens: 19900, plan: false, graph: false, open: false, skills: [], letters: [] };
+    const rounds = { files: [], slots: 3, fileTokens: 9900, plan: false, graph: false, open: false, skills: [], letters: [] };
     const back = backAfterSummary({ doc: {}, turns, toTurn: 1, root, window: 200000, rounds });
     assert.deepEqual(back.files.map(f => [f.path, f.shown]), [["mid.txt", false], ["f2.js", true]]);
   });
@@ -418,14 +418,14 @@ describe("AH-D9 step 3: the block", () => {
   });
 
   // (fails before: yes — there was no reattach module)
-  test("the session's redaction applies; at most five files; the budget is a tenth of the window, and a file past it is named", () => {
+  test("the session's redaction applies; at most five files; the budget is a tenth of the window, 10,000 tokens at most, and a file past it is named", () => {
     const redact = (/** @type {string} */ t) => t.replace(/abc123/g, "[redacted]");
     const shown = reattachBlock({ files: ["secret.env"], plan: null, root, rules: [], redact, window: 200_000 });
     assert.ok(shown.text.includes("TOKEN=[redacted]") && !shown.text.includes("abc123"), shown.text);
     const many = reattachBlock({ files: ["f1.js", "f2.js", "f3.js", "f4.js", "f5.js", "f6.js"], plan: null, root, rules: [], redact: null, window: 200_000 });
     assert.equal(many.files.length, REATTACH_FILES, "five at most: the sixth is neither shown nor named");
-    assert.equal(reattachBudget(200_000), 20_000);
-    assert.equal(reattachBudget(1_000_000), 25_000, "and never past 25,000 tokens");
+    assert.equal(reattachBudget(50_000), 5000);
+    assert.equal(reattachBudget(1_000_000), 10_000, "and never past 10,000 tokens");
     // A window whose tenth holds one small file: the next is named for want of room.
     const tiny = reattachBlock({ files: ["src/a.js", "mid.txt"], plan: null, root, rules: [], redact: null, window: 400 });
     assert.deepEqual(tiny.files.map((f) => f.why ?? "shown"), ["shown", "no room left after the files above"]);
@@ -549,7 +549,7 @@ describe("TaskGraph: the graph comes back after a summary", () => {
     const on = resolveSettings({}).effective;
     const back = (/** @type {any} */ doc, /** @type {any} */ graph) => backAfterSummary({ doc, turns: [{ n: 1, work: [] }], toTurn: 1, root: "", window: 200_000, graph }).text;
     // The turn it stands for, which filament_recall brings back, the composer says (`withRecall`; the owner's of 11-09, D6).
-    assert.equal(back(on, open), `[Filament brought these back after the summary: the task graph as it stood.]\n\n<tasks>\n${showText(open)}\n</tasks>`);
+    assert.equal(back(on, open), `[Filament brought these back after the summary: the task graph as it stood.]\n\n<tasks>\n${openGraphText(open)}\n</tasks>`);
     assert.equal(back(on, closed), "", "a closed graph has nothing left to carry");
     assert.equal(back(on, null), "");
   });

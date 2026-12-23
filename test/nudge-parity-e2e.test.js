@@ -160,7 +160,7 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
     assert.ok(at >= 0, `${who}: ${words}`);
     const back = words.slice(at);
     assert.ok(back.startsWith(`[Filament: ${JUST_NOW}, and its summary may have left out what stands: here are the task graph as it stands, and what is still open.`), `${who}: ${back}`);
-    assert.match(back, /\n\n<tasks>\n[^]*Ship the lexer[^]*\[Filament: where you are — [^]*\n<\/tasks>\n\n<open>\n- background command /, who);
+    assert.match(back, /\n\n<tasks>\n[^]*Ship the lexer[^]*\n<\/tasks>\n\n<open>\n- background command /, who);
     assert.ok(back.includes(`- background command ${run}: \``) && back.includes(`</open>\n${RECALL_AFTER}`), `${who}: ${back}`);
     assert.equal(back.split(JUST_NOW).length, 2, `${who}: one block`);
   };

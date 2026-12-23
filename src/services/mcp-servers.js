@@ -17,6 +17,10 @@ import { flagOf, holdsCredential, isSealed, keptAt, keptSlots, lspSecretSlots, o
 import { accountOf } from "../core/oauth.js";
 
 export const MCP_KNOB = "plugins.mcp";
+/** Whether a coding agent brings what its own account holds: its claude.ai or ChatGPT connectors, skills and plugins. */
+export const ACCOUNTS_KNOB = "plugins.accounts";
+/** That setting's name among the connectors, whose lists switch it like one of theirs. */
+export const ACCOUNTS = "agent-accounts";
 /** The setting whose language servers add up by name across the layers (the owner's LSP of 11-04). */
 export const LSP_KNOB = "lsp.servers";
 /** What a page sees in place of a credential, and sends back to keep it: the config's own placeholder. */
@@ -26,8 +30,8 @@ export const SECRET_MARK = "__SECRET__";
  * Where a server's entry is kept: your defaults, the Space of your own that shows the project (between your defaults
  * and the project's: its connectors reach the projects it shows, the owner's word of 10-26), a project's, a chat's —
  * or, broadest of all, a plugin on there (the Connectors list's, E50), whose servers the others may switch, pick an
- * account for and load, never edit.
- * @typedef {"plugin" | "pack" | "global" | "space" | "project" | "session"} Layer
+ * account for and load, never edit. `builtin`: Filament's own default for `ACCOUNTS`.
+ * @typedef {"builtin" | "plugin" | "pack" | "global" | "space" | "project" | "session"} Layer
  */
 /**
  * One server as the merged list holds it: its spec (the entry without its switch, the account, the load and the note
@@ -534,6 +538,16 @@ export function mergeServers(layers) {
   }
   return [...byName.values()];
 }
+
+/**
+ * Where `ACCOUNTS` stands across the layers' settings, as a row of the merged list. `value`: a layer's own word on it.
+ * @param {{ at: Layer, value: unknown }[]} layers  broadest first @returns {MergedServer}
+ */
+export const accountsRow = (layers) =>
+  mergeServers([
+    { at: "builtin", list: [{ name: ACCOUNTS, enabled: false, accounts: true }] },
+    ...layers.filter((l) => typeof l.value === "boolean").map((l) => ({ at: l.at, list: [{ name: ACCOUNTS, enabled: l.value }] })),
+  ])[0];
 
 /** The servers a chat runs: the merged list's specs that are on. @param {MergedServer[]} merged */
 export const serversOn = (merged) => merged.filter((s) => s.on && !s.orphan && s.spec).map((s) => /** @type {Record<string, any>} */ (s.spec));

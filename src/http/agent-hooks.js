@@ -32,7 +32,7 @@
 // its at a door of its own (`/mcp/ask/<token>`, a conversation's token there), a token that names no conversation among
 // them — never carrying on, which would run the call judged by nobody.
 import { sendJson } from "../app/pipeline/respond.js";
-import { SUMMARY_KEEPS } from "../app/sessions/compaction.js";
+import { SUMMARY_KEEPS, SUMMARY_KEEPS_CHAT } from "../app/sessions/compaction.js";
 import { HOOK_EVENTS, HOOK_TIMEOUT_S, hookTimeoutS } from "../adapters/agents/turn-bridge.js";
 import { redactedValue } from "../core/redact.js";
 import { readBody } from "./guards.js";
@@ -45,9 +45,11 @@ import { readBody } from "./guards.js";
  * gives none of. An answer of `{}` would reach the summary as the words "{}".
  */
 export const PRE_COMPACT_ANSWER = Object.freeze({ reason: SUMMARY_KEEPS });
+/** The same where Filament holds the chat's rules and hands them back after it (core/kept-rules.js). */
+export const PRE_COMPACT_CHAT = Object.freeze({ reason: SUMMARY_KEEPS_CHAT });
 
-/** What carrying on answers an event: nothing to say, but the summary's asks before a compaction. @param {string} event */
-export const carryOn = (event) => (event === "PreCompact" ? PRE_COMPACT_ANSWER : {});
+/** What carrying on answers an event: nothing to say, but the summary's asks before a compaction. @param {string} event @param {boolean} [holdsRules] */
+export const carryOn = (event, holdsRules = false) => (event !== "PreCompact" ? {} : holdsRules ? PRE_COMPACT_CHAT : PRE_COMPACT_ANSWER);
 
 /**
  * A call's result with the text a chat hides from its model taken out, as Claude Code takes it from the hook after the
@@ -155,7 +157,7 @@ export function createAgentHookDoor({ contextFor, server, redactOf = null, log =
     const rewrite = event === "PostToolUse" ? owedRewrite(ctx, payload) : null;
     const { answer: said, own } = await answerOf(ctx, event, payload, signal, sent, !!rewrite);
     const s = /** @type {any} */ (said);
-    return { body: { ...carryOn(event), ...s, ...(rewrite ? { hookSpecificOutput: { ...s.hookSpecificOutput, ...rewrite } } : {}) }, own };
+    return { body: { ...carryOn(event, ctx?.holdsRules === true), ...s, ...(rewrite ? { hookSpecificOutput: { ...s.hookSpecificOutput, ...rewrite } } : {}) }, own };
   };
   return Object.assign(agentHookDoor, { answer });
 

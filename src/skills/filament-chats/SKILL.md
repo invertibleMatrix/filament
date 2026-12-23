@@ -227,8 +227,11 @@ run inside the draft.
   `upgrade` runs once. `rules` marks operator edits. A loop `compaction` row reads its tools and prompt.
   `input-check` compares the local projection with a free direct OpenAI or Claude count. It shows why the
   loop checked, latency and reuse. A missing count can stop a risky send. Only returned usage affects cost.
-  After a summary, up to five authorized files share 25,000 tokens or 10% of the window, whichever is smaller,
+  After a summary, up to five authorized files share 10,000 tokens or 10% of the window, whichever is smaller,
   within the remaining room. A file that fits returns whole. Others are named with a reason.
+- After any agent's compaction a block brings back the person's rules word for word (`<rules>`), where the work was in
+  its files (`<work>`), the task graph, what is open and the skills loaded. A chat's summary writes only the rules given
+  since the last (`<new_rules>`) and those taken back (`<old_rules>`).
 - Calls fit the writer's window, slices fit `rules.trim.maxSliceTokens`. Rows explain fallbacks.
 - Settings › Experimental › **Ask before compacting** offers writers and local folds.
 - **Back after a break** (`context.compaction.resumeQuestion`) asks before a full-price cold read.

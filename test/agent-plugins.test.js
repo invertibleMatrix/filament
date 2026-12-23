@@ -379,8 +379,11 @@ test("Filament's reviewer opens its Claude session without the claude.ai account
   };
   const launch = (/** @type {string} */ worker) => given(() => shim.api(`/api/sessions/${id}/subagents`, { method: "POST", body: { prompt: "look aside", description: "Aside", worker, model: "coder-1", deliver: false } }));
   // Every session's: a skill of Claude Code's own listed by its name (toolset.js `CLAUDE_BY_NAME`).
-  const own = { "claude-api": "name-only" };
-  assert.deepEqual(await given(() => shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "hello", stream: false } })), [undefined, own], "the chat");
-  assert.deepEqual(await launch("reviewer"), [true, { ...own, "anthropic-skills:pdf": "off" }], "the reviewer: the account's skill by its name, not the person's own");
-  assert.deepEqual(await launch("builder"), [undefined, own], "a builder");
+  const own = { "claude-api": "name-only" }, off = { ...own, "anthropic-skills:pdf": "off" };
+  assert.deepEqual(await given(() => shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "hello", stream: false } })), [true, off], "the chat: what the account brings is off until switched on");
+  assert.deepEqual(await launch("builder"), [true, off], "a builder, as its chat");
+  const on = await shim.api(`/api/mcp-servers/${encodeURIComponent(`chat:${id}`)}/agent-accounts`, { method: "PUT", body: { enabled: true } });
+  assert.equal(on.status, 200, await on.clone().text());
+  assert.deepEqual(await launch("reviewer"), [true, off], "the reviewer without them all the same: the account's skill by its name, not the person's own");
+  assert.deepEqual(await launch("builder"), [undefined, own], "a builder with them, once its chat has them on");
 });

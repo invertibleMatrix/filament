@@ -37,6 +37,10 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
   file or connection provided by Codex Desktop. Correct the cause on the machine running the chat. **Test** or
   **Test again** checks a runnable connector once. **Disable for** the named place switches off that connector.
   An unconfirmed launcher may still work. Check the plugin's instructions before testing it.
+- **Agent account access**, the last row (`plugins.accounts`, off until switched on): what a claude.ai account adds
+  to Claude Code (connectors, skills, plugins) and a ChatGPT account to Codex (its connectors), whatever the other rows
+  say. When the person misses one of those in a chat, switch the row on where they want it, or add that connector to the
+  list, where it has its own switch. In the CLI it is `agent-accounts`: `on`, `off`, `inherit`, `where`, `show`.
 - **Import from other apps…** (Claude Desktop's, Cursor's and Codex's) and **Add connector** stand by the title.
 - **Add a connector** searches what the marketplaces on this computer list, those Claude Code installed first; with
   none, one press fetches Anthropic's. **Add** installs its plugin and turns it on for the place its head names

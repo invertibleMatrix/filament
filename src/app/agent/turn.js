@@ -67,8 +67,9 @@ import { sendJson, replyLocally } from "../pipeline/respond.js";
 import { readRules, rulesFrom } from "./rules.js";
 import { keptNow } from "./chat-always.js";
 import { sideLineMostNow, sideLineOf, standingHead, summaryHead, summaryLead, usableWindow, summarize as summarizeTranscript, summaryOfReply } from "../sessions/compaction.js";
-import { afterSummaryRefusal, summaryMemory, chooseWriter, sameRouteModel, summaryEstimate, EARLIER_FORK_INSTRUCTION, roundsForkInstruction, summarizeExchanges, FORK_MIN_TOKENS, FORK_SUMMARY_INSTRUCTION, ASSUMED_WINDOW } from "../sessions/compactor.js";
-import { reattachBlock, restoredChanges } from "../sessions/reattach.js";
+import { afterSummaryRefusal, summaryMemory, chooseWriter, sameRouteModel, summaryEstimate, CHAT_FORK_INSTRUCTION, EARLIER_FORK_INSTRUCTION, roundsForkInstruction, summarizeExchanges, FORK_MIN_TOKENS, FORK_SUMMARY_INSTRUCTION, ASSUMED_WINDOW } from "../sessions/compactor.js";
+import { readsFreely, reattachBlock, restoredChanges } from "../sessions/reattach.js";
+import { workMapOf } from "./work-map.js";
 import { createStillOpen } from "./still-open.js";
 import { forkLineOf, forkMessages, forkPays, forkTaskAt, forkWeight, opensForkTask } from "./subagents.js";
 import { openingPictures, readJudge } from "./attach.js";
@@ -2841,14 +2842,15 @@ export function createAgentLoopTurn(deps) {
       // What comes back after a fold's summary (HarnessV3-AtHome AH-D9 b): read from wherever the agent's reads reach —
       // its folder alone in another machine's agents' chat short of Full access —, under the session's rules and
       // redaction, within a tenth of the line — or of the one assumed when none is known — and within the `room` the fold names: half of what it freed.
-      // A side agent's: no files — its own summary says what it read — its plan and graph alone. Last, what is still
+      // A side agent's: no files, nor the places in them — its own summary says what it read — its plan and graph alone. Last, what is still
       // open for this agent: a side agent's own commands; the main agent's every command, and its sub-agents. A team's
       // lead — the session's loop leading its team, never the main agent of a session with none — hears its workers of
       // this turn that ended too, by its door's list of them. The main agent's letters the folded rounds opened that asked
       // no reply, by this turn's number, which recall brings their words back by — none still owed a reply, which the
       // list names. Dismiss is named only to an agent whose envelope takes it (`dismiss` below): a side agent's does not.
       // Render a letter's recall hint as the composer will for the same reader.
-      reattach: (/** @type {{ files: string[], plan: { text: string, status: string }[] | null, graph: string | null, room?: number | null, totalRoom?: number, letters?: { id: string, from: string, subject: string, turn?: number }[], skills?: string[] | null }} */ o) => {
+      workedIn: (/** @type {readonly any[]} */ folded) => (host ? null : workMapOf(folded, root).worked(readsFreely({ root, rules, fenced: readsFenced() }))),
+      reattach: (/** @type {{ files: string[], worked?: import("./work-map.js").Worked[] | null, plan: { text: string, status: string }[] | null, graph: string | null, room?: number | null, totalRoom?: number, letters?: { id: string, from: string, subject: string, turn?: number }[], skills?: string[] | null }} */ o) => {
         const open = openNow();
         const keys = openFor?.keys(shellOwner.session);
         const turnN = Number(memState?.prep?.turnN) || 0;
@@ -2856,6 +2858,7 @@ export function createAgentLoopTurn(deps) {
         const heard = () => openFor?.heard(shellOwner.session, /** @type {any} */ (keys));
         const pack = (files = o.files, room = o.room) => reattachBlock({
           files: host ? [] : files,
+          worked: o.worked,
           plan: o.plan,
           graph: o.graph,
           room,
@@ -2886,7 +2889,7 @@ export function createAgentLoopTurn(deps) {
         const leftMs = snap ? snap.sentAt + snap.ttlMs - Date.now() : 0;
         const model = sentProfile().model;
         const prefix = o.liveUser ? [...o.ahead, o.liveUser] : o.ahead;
-        const instruction = o.liveUser ? EARLIER_FORK_INSTRUCTION : FORK_SUMMARY_INSTRUCTION;
+        const instruction = o.liveUser ? EARLIER_FORK_INSTRUCTION : CHAT_FORK_INSTRUCTION;
         return earlier({
           cache: o.door === "line" && snap?.cached && leftMs > 0 ? { state: "warm", leftMs, tokens: o.held, model } : null,
           write: signal => forkRounds(prefix, instruction, {

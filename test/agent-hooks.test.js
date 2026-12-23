@@ -315,7 +315,7 @@ describe("the session's options", () => {
     assert.equal("skillOverrides" in plan("0.117.1").settings, false);
   });
 
-  test("the claude.ai account's skills, by name, and its connectors are off in the session's settings; a session that goes on keeps what it opened with", () => {
+  test("the claude.ai account's skills, by name, and its connectors are off in the session's settings; a session that goes on keeps the ones it opened with off, and one opened with them opens again without", () => {
     const folders = (/** @type {Record<string, string[]>} */ at) => (/** @type {string} */ dir) => at[dir.replaceAll("\\", "/")] || [];
     const env = { CLAUDE_CONFIG_DIR: "/home/me/.claude" };
     const list = folders({ "/home/me/.claude/skills/synced": ["acc1", "acc2"], "/home/me/.claude/skills/synced/acc1": ["pdf", "docx"], "/home/me/.claude/skills/synced/acc2": ["pdf"] });
@@ -326,7 +326,7 @@ describe("the session's options", () => {
     assert.deepEqual([settings.disableClaudeAiConnectors, settings.skillOverrides], [true, off.skillOverrides]);
     assert.ok(settings.attribution && settings.hooks, "beside the rest of its settings");
     assert.deepEqual(claudeAccountToolsOff({ env, list: () => ["later"], prior: { opened: { sessionMeta: p.sessionMeta } } }), off, "a skill synced since does not move its prompt");
-    assert.deepEqual(claudeAccountToolsOff({ env, list, prior: { opened: { sessionMeta: plan("0.117.1").p.sessionMeta } } }), {}, "one opened with them keeps them");
+    assert.deepEqual(claudeAccountToolsOff({ env, list, prior: { opened: { sessionMeta: plan("0.117.1").p.sessionMeta } } }), off, "one opened with them");
   });
 
   test("a Claude session offered Filament's server carries a hook at each event under its MCP address; without the server, or on an adapter before the one read, none", () => {

@@ -145,7 +145,7 @@ test("the hash changes with a live knob, not with display; identical documents h
   assert.equal(settingsHash(withoutLoad), base.hash, "a knob added later moves no hash at its default");
   assert.equal(resolveSettings({ session: { context: { results: "status" }, instructions: { load: true } } }).hash, base.hash, "switched back on, as it was");
   assert.notEqual(resolveSettings({ session: { context: { results: "status" }, instructions: { load: false } } }).hash, base.hash, "off moves it");
-  assert.deepEqual(Object.keys(KNOBS).filter((p) => KNOBS[p].later).sort(), ["instructions.load", "model.codexSpeed"]);
+  assert.deepEqual(Object.keys(KNOBS).filter((p) => KNOBS[p].later).sort(), ["instructions.load", "model.codexSpeed", "plugins.accounts"]);
   assert.notEqual(resolveSettings({ session: { context: { results: "status" }, model: { meta: "orchestrator" } } }).hash, base.hash, "model.meta set moves the hash");
   assert.equal(sessionMetaOf({ model: { meta: "@Orchestrator" } }), "orchestrator");
   assert.equal(sessionMetaOf({ model: { meta: null } }), null);

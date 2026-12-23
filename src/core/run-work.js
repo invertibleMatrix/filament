@@ -550,6 +550,10 @@ export function newestCompaction(events) {
   return out;
 }
 
+/** The summaries a coding agent wrote of its own context through a run's log, oldest first: its rules alone for one the log keeps cut, "" for one it keeps none of. @param {readonly any[]} events */
+export const ownSummariesIn = (events) =>
+  (events || []).filter((e) => e?.type === "compaction" && e.own === true && !e.partial && !e.why && !e.error && (e.result == null || e.result === "compacted")).map((e) => String((e.summaryCut ? e.summaryRules : e.summary) || ""));
+
 /**
  * A compaction in the turn running now, as a reader beside the turn reads it in place of what it took: who made room,
  * and the summary that stands for what went — or that the log kept none.

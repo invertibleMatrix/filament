@@ -2561,6 +2561,7 @@ export function settingChangeWords(path, to, from) {
     case "hooks": return reset ? "Hooks: inherits again" : `Hooks: ${countWords(to, "hook")}`;
     case "plugins.web.fetch": return reset ? "Reading web pages: the default" : to ? "Reads web pages" : "Reads no web pages";
     case "plugins.web.search": return reset ? "Web search: the default" : to ? "Searches the web" : "Searches no web";
+    case "plugins.accounts": return reset ? "Agent account access: the default" : to ? "Brings what your agents' own accounts add" : "Leaves out what your agents' own accounts add";
     case "plugins.browser": return reset ? "The browser: the default" : to ? "Drives a browser" : "Drives no browser";
     default: {
       const name = path.slice(path.indexOf(".") + 1) || path;

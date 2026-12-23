@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { SUMMARY_KEEPS, SUMMARY_SHAPE, COMPACTION_SYSTEM, compactionPrompt, summarize, summaryOfReply, summaryLead, summaryLeadOf, roundsLead, roundsSummaryOf, earlierSummary, earlierOf, leadOf, ownLeadOf, messagesTranscript, summaryReading, transcriptWithin, SUMMARY_ACK, ROUNDS_LINE } from "../src/app/sessions/compaction.js";
 import { FORK_NOTE, forkMessages, forkTaskAt, opensForkTask } from "../src/app/agent/subagents.js";
 import { PRE_COMPACT_ANSWER } from "../src/http/agent-hooks.js";
-import { HISTORY_SHAPE } from "../src/core/summary.js";
-import { EARLIER_FORK_INSTRUCTION, summaryCallRoom } from "../src/app/sessions/compactor.js";
+import { CHAT_SHAPE, HISTORY_SHAPE } from "../src/core/summary.js";
+import { CHAT_FORK_INSTRUCTION, EARLIER_FORK_INSTRUCTION, summaryCallRoom } from "../src/app/sessions/compactor.js";
 import { chooseWriter, roundsForkInstruction, FORK_SUMMARY_INSTRUCTION, FORK_INSTRUCTION_TOKENS } from "../src/app/sessions/compactor.js";
 import { cutWeights, estimateTokens, textWeight } from "../src/core/tokens.js";
 import { SummaryRefusal } from "../src/core/failure.js";
@@ -191,13 +191,13 @@ describe("AH-D9 step 1: the summary's shape", () => {
   // instruction was weighed at a flat 300 tokens)
   test("the fork's and the rounds fork's instructions carry the shape; the fork's instruction weighs what it is", () => {
     const tail = "Do not call tools. Return only the <summary> block.]";
-    for (const ins of [FORK_SUMMARY_INSTRUCTION, EARLIER_FORK_INSTRUCTION, roundsForkInstruction(2), roundsForkInstruction(1, "manual")]) {
-      assert.ok(ins.includes(ins === EARLIER_FORK_INSTRUCTION ? HISTORY_SHAPE : SUMMARY_SHAPE), ins.slice(0, 80));
+    for (const ins of [FORK_SUMMARY_INSTRUCTION, CHAT_FORK_INSTRUCTION, EARLIER_FORK_INSTRUCTION, roundsForkInstruction(2), roundsForkInstruction(1, "manual")]) {
+      assert.ok(ins.includes(ins === EARLIER_FORK_INSTRUCTION ? HISTORY_SHAPE : ins === CHAT_FORK_INSTRUCTION ? CHAT_SHAPE : SUMMARY_SHAPE), ins.slice(0, 80));
       assert.ok(ins.endsWith(tail), ins.slice(-120));
     }
     assert.match(EARLIER_FORK_INSTRUCTION, /immediately above.*Exclude it entirely/);
     assert.doesNotMatch(EARLIER_FORK_INSTRUCTION, /first \d+ messages|newest request/);
-    assert.equal(FORK_INSTRUCTION_TOKENS, estimateTokens(FORK_SUMMARY_INSTRUCTION));
+    assert.equal(FORK_INSTRUCTION_TOKENS, estimateTokens(CHAT_FORK_INSTRUCTION));
   });
 
   // (fails before: no — a guard: an instruction Filament writes that read as a client's compaction request would have

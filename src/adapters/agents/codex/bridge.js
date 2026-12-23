@@ -155,6 +155,8 @@ export const CODEX_HOLDS = Object.freeze({
   wakes: Object.freeze({ "features.sleep_tool": false }),
   ask: Object.freeze({ "tools.experimental_request_user_input.enabled": false }),
 });
+/** Codex without its ChatGPT account's apps, where a chat leaves out what its agent's account brings (`plugins.accounts`). */
+const CODEX_APPS_OFF = Object.freeze({ "features.apps": false });
 /**
  * Codex's own tools by the loop's switch that stands for them (k13, the parity contract's SS-28), as Claude Code's are
  * (acp/toolset.js `CLAUDE_HELD_FOR`): a chat whose person switched one off has its thread opened without them, and its
@@ -2806,7 +2808,7 @@ export class CodexBridge extends TurnBridge {
     // the door known by Filament's places, a turn given no address of Filament's too, else by the turn's own.
     const doorAsk = addsNothingAt(upstream, filamentsDoor(this.ownPlaces, mcpBase));
     const docsOff = turn.toolsAt?.instructionsOffNext === true;
-    const own = { ...codexServers(chat.servers), ...(fenced ? theirsOff(upstream, !!mcpToken) : {}), ...(turn.toolsAt?.pasted === false ? pastedOff(upstream) : {}), ...folderTrusted(upstream, cwd), ...(sideLine ? { model_auto_compact_token_limit: sideLine } : {}), ...(context ? CODEX_BESIDE_GOES : {}), ...(docsOff ? CODEX_DOCS_OFF : {}), ...holdConfig, ...doorAsk.asks };
+    const own = { ...codexServers(chat.servers), ...(fenced ? theirsOff(upstream, !!mcpToken) : {}), ...(turn.toolsAt?.pasted === false ? pastedOff(upstream) : {}), ...folderTrusted(upstream, cwd), ...(sideLine ? { model_auto_compact_token_limit: sideLine } : {}), ...(context ? CODEX_BESIDE_GOES : {}), ...(docsOff ? CODEX_DOCS_OFF : {}), ...(turn.toolsAt?.accountToolsOff ? CODEX_APPS_OFF : {}), ...holdConfig, ...doorAsk.asks };
     const openWith = () => {
       if (!mcpToken) return Object.keys(own).length ? { ...settings, config: own } : settings;
       this.pendingMcp.set(mcpToken, { cwd, upstream: { id: upstream.id, name: upstream.name || upstream.id, acp }, chain: turn.toolsAt?.chain ?? null, results: turn.toolsAt?.door ? String(turn.toolsAt.door) : null, graph: graphWanted, report: reportWanted, launch: !!launchWanted, held: ownHeld, visuals: visualsWanted, artifacts: artifactsWanted, thread: threadWanted, flow: flowWanted, browser: browserWanted, skills: skillsWanted, ...(turn.toolsAt?.leftOut ? { leftOut: true } : {}), confined: turn.toolsAt?.confined === true, ...(turn.toolsAt?.by ? { by: turn.toolsAt.by } : {}), ...(turn.toolsAt?.space === false ? { space: false } : {}), shape, door, at: Date.now() });
@@ -2903,6 +2905,8 @@ export class CodexBridge extends TurnBridge {
     // The chat's instruction files switched since the thread opened: Codex keeps a loaded thread's config as it opened,
     // and would put the project's AGENTS.md back as it next compacts (`CODEX_DOCS_OFF`).
     const docsMoved = !!conv && proc.opened.has(conv.sessionId) && (proc.opened.get(conv.sessionId)?.config?.project_doc_max_bytes === 0) !== docsOff;
+    const appsOff = turn.toolsAt?.accountToolsOff === true;
+    const appsMoved = !!conv && proc.opened.has(conv.sessionId) && (proc.opened.get(conv.sessionId)?.config?.["features.apps"] === false) !== appsOff;
     // Another machine's agents' chat whose Full control was switched since the thread opened (app/acp-turn.js `fenced`):
     // Codex keeps a loaded thread's MCP servers as they were, the person's own config's on or off with them.
     const fenceMoved = !!conv && (conv.fenced === true) !== fenced;
@@ -2913,7 +2917,7 @@ export class CodexBridge extends TurnBridge {
     // What steers it changed since its newest open named it: Codex rebuilds a thread's instructions from that open's as
     // it compacts, and Filament would say the change again in the middle of each turn that did.
     const steerMoved = !!conv && steeringOf(conv.instructed) !== steeringOf(naming);
-    if (conv && proc.loaded.has(conv.sessionId) && (toolsMoved || chatMoved || lineMoved || fenceMoved || ownMoved || steerMoved || docsMoved)) {
+    if (conv && proc.loaded.has(conv.sessionId) && (toolsMoved || chatMoved || lineMoved || fenceMoved || ownMoved || steerMoved || docsMoved || appsMoved)) {
       proc.loaded.delete(conv.sessionId);
       proc.opened.delete(conv.sessionId);
       await proc.request("thread/unsubscribe", { threadId: conv.sessionId }, 0, signal).catch((e) => this.log("debug", `[codex] thread/unsubscribe ${short(conv?.sessionId)}: ${e.message}`));
@@ -2923,6 +2927,7 @@ export class CodexBridge extends TurnBridge {
       if (lineMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: it opened with ${lineHeld ? `a compaction line of ${Number(lineHeld).toLocaleString()} tokens` : "no compaction line"}, and Codex keeps a loaded thread's auto-compact limit as it opened`);
       if (ownMoved && !toolsMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: it opened holding back Codex's own ${heldSaid(heldWas || {})}, and holds back its ${heldSaid(holdConfig)} now`);
       if (docsMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: the chat's instruction files are ${docsOff ? "off" : "on"} now, and Codex keeps a loaded thread's project docs as it opened: its next compaction goes ${docsOff ? "without" : "with"} the project's AGENTS.md`);
+      if (appsMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: its ChatGPT account's apps are ${appsOff ? "off" : "on"} in this chat now`);
       if (steerMoved) notes.push(`codex: thread ${short(conv.sessionId)} opened again: what steers it changed (its role, the chat's goal or mode), and Codex rebuilds a thread's instructions from its newest open's as it compacts`);
     }
     if (opts.refreshAccount) await opts.refreshAccount();

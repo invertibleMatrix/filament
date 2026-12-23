@@ -2139,7 +2139,8 @@ function byWords(t) {
  * (E33), marked. `back`: it comes back after a compaction (11-09) — what is kept is named by title, and each task's line
  * says the turns it was added and changed in, for the recall tool to bring their words back; the open work a line each,
  * and the done and dropped tasks counted, the last added named (zg: a graph of 280 with 264 done came back in 264
- * lines with their summaries, every compaction, and filled what it was carried in). `shared`: the caller's live
+ * lines with their summaries, every compaction, and filled what it was carried in); past `BACK_WAITS`, the tasks that
+ * only wait on others by their ids. `shared`: the caller's live
  * word on where the session's sub-agents work, else the graph's own (`sharingOf`).
  * @param {Graph} graph @param {Kept | null} [kept] @param {{ back?: boolean, shared?: boolean }} [o]
  */
@@ -2163,8 +2164,10 @@ export function showText(graph, kept = null, { back = false, shared } = {}) {
   for (const t of graph.tasks) if (t.under && byId.has(t.under)) under.set(t.under, (under.get(t.under) || []).concat(t));
   /** @type {{ done: string[], dropped: string[] }} */
   const left = { done: [], dropped: [] };
+  const waits = back && !graph.closed ? blocked(graph).map((x) => x.id) : [];
+  const unnamed = new Set(waits.length > BACK_WAITS ? waits.filter((id) => !(under.get(id) || []).some((k) => isOpen(k) && !waits.includes(k.id))) : []);
   for (const t of graph.tasks) {
-    if (t.under && byId.has(t.under)) continue;
+    if ((t.under && byId.has(t.under)) || unnamed.has(t.id)) continue;
     if (back && (t.state === "done" || t.state === "dropped")) {
       left[t.state].push(t.id);
       continue;
@@ -2174,17 +2177,18 @@ export function showText(graph, kept = null, { back = false, shared } = {}) {
     const done = ks.filter((k) => k.state === "done").map((k) => k.id);
     const dropped = ks.filter((k) => k.state === "dropped").map((k) => k.id);
     if (done.length) lines.push(`  - done: ${fewIds(done)}`);
-    for (const k of ks) if (k.state !== "done" && k.state !== "dropped") lines.push(`  - ${taskLine(k, byId, kept, null, back)}`);
+    for (const k of ks) if (k.state !== "done" && k.state !== "dropped" && !unnamed.has(k.id)) lines.push(`  - ${taskLine(k, byId, kept, null, back)}`);
     if (dropped.length) lines.push(`  - dropped: ${fewIds(dropped)}`);
   }
   const counted = [left.done.length ? `${left.done.length} done — ${lastAdded(left.done, ", ")}` : "", left.dropped.length ? `${left.dropped.length} dropped — ${lastAdded(left.dropped, ", ")}` : ""];
   if (counted.some(Boolean)) lines.push(`Left out here: ${counted.filter(Boolean).join("; ")}.`);
   const keeps = kept ? [...left.done, ...left.dropped].filter((id) => kept[id]).map((id) => `${id} ${keptTitles(kept[id])}`) : [];
   if (keeps.length) lines.push(`Kept behind tasks left out here: ${lastAdded(keeps, "; ")}.`);
+  if (unnamed.size) lines.push(`Waiting on others: ${[...unnamed].join(", ")}. tasks show says on what.`);
   if (!graph.closed) {
-    const b = blocked(graph);
+    const b = back ? [] : blocked(graph);
     if (b.length) lines.push(`Waiting on others: ${b.map((x) => `${x.id} on ${x.on.map((o) => `${o.id} (${o.state})`).join(", ")}`).join("; ")}.`);
-    const path = criticalPath(graph);
+    const path = back ? [] : criticalPath(graph);
     if (path.length > 1) lines.push(`Critical path still to go: ${path.join(" → ")}.`);
     // Where tasks meet over their files (g1): a show says it whenever it holds.
     const meets = meetsWords(meetings(graph, { shared }));
@@ -7019,6 +7023,8 @@ export function checklistOpen(graph) {
 export const WHERE_ROOM = Object.freeze({ turn: 1200, back: 4000 });
 /** The most ready tasks and waiting ones "Where you are" names, the rest counted. */
 const WHERE_LIST = 5;
+/** The most tasks that only wait on others a compaction gives a line each; past it, their ids alone. */
+const BACK_WAITS = 8;
 
 /**
  * Where the planner stands (HarnessV4_TaskGraphPlus_Plan E41 P1, cases 1–4): the graph's goal and how far it is; each
@@ -7033,6 +7039,7 @@ const WHERE_LIST = 5;
  * (FabeleHelper's of 11-10). Null while nothing is open, or that was said.
  * @param {Graph | null | undefined} graph
  * @param {{ checkpoints?: Readonly<Record<string, string>> | null, room?: number, parallel?: boolean | "one", shared?: boolean, helping?: HelperAtWork, personAt?: number | null, again?: boolean }} [o]
+ * `again` goes beside the graph itself (`openGraphText`), so it leaves out what the graph's lines say.
  * @returns {string | null}
  */
 export function whereText(graph, { checkpoints = null, room = WHERE_ROOM.turn, parallel = false, shared = false, helping = helpersWork, personAt = null, again = false } = {}) {
@@ -7044,7 +7051,7 @@ export function whereText(graph, { checkpoints = null, room = WHERE_ROOM.turn, p
   const steps = kidsOf(graph);
   const live = graph.tasks.filter((t) => t.state !== "dropped" && !steps.has(t.id));
   const done = live.filter((t) => t.state === "done").length;
-  const lines = [`[Filament: where you are — your task graph${graph.goal ? ` "${cut(graph.goal, 200)}"` : ""}: ${done} of ${live.length} done.`];
+  const lines = [again ? "[Filament: where you are:" : `[Filament: where you are — your task graph${graph.goal ? ` "${cut(graph.goal, 200)}"` : ""}: ${done} of ${live.length} done.`];
   // Carried over from another chat (piece E), or copied from the chat this one forked from: said until the new chat's
   // first turn has heard it (`fromHeard`).
   if (graph.from && !graph.from.heard)
@@ -7072,7 +7079,11 @@ export function whereText(graph, { checkpoints = null, room = WHERE_ROOM.turn, p
     const s = t.under ? byId.get(t.under) : undefined;
     return s && ks ? ` · part of ${s.id} "${cut(s.name, 80)}" (${ks.filter((k) => k.state === "done").length} of ${ks.length} done)` : "";
   };
-  for (const t of at) lines.push(`- On it: ${t.id} "${t.name}" — ${standing(t, byId)}${t.state === "running" && t.startedAt ? `, since ${clockOf(t.startedAt)}` : ""}${found(t)}${part(t)}`, ...checkpoint(t), ...quiet(t), ...idle(t));
+  for (const t of at) {
+    const more = [...checkpoint(t), ...quiet(t), ...idle(t)];
+    if (again && !more.length) continue;
+    lines.push(`- On it: ${t.id}${again ? "" : ` "${t.name}" — ${standing(t, byId)}${t.state === "running" && t.startedAt ? `, since ${clockOf(t.startedAt)}` : ""}${found(t)}${part(t)}`}`, ...more);
+  }
   for (const t of graph.tasks.filter((x) => x.state === "paused")) {
     const waits = needsOf(t, byId).filter((n) => !needMet(/** @type {Task} */ (byId.get(n)), t));
     lines.push(`- Paused: ${t.id} "${t.name}"${t.checkpoint ? ` — ${checkpointWords(t.checkpoint)}` : ""}${waits.length ? `; it waits on ${waits.join(", ")}` : ""}${found(t)}${part(t)}`, ...checkpoint(t));
@@ -7081,16 +7092,17 @@ export function whereText(graph, { checkpoints = null, room = WHERE_ROOM.turn, p
   /** Tasks in a line, the first few by name, the rest counted. @param {Task[]} ts */
   const few = (ts) => `${ts.slice(0, WHERE_LIST).map((t) => `${t.id} "${t.name}"${t.foundBy ? ` (${foundSaid(t.foundBy)})` : ""}`).join(", ")}${ts.length > WHERE_LIST ? `, and ${ts.length - WHERE_LIST} more` : ""}`;
   const r = ready(graph);
-  if (r.length) lines.push(`- Ready next: ${few(r)}`);
+  if (r.length && !again) lines.push(`- Ready next: ${few(r)}`);
   // Those of its own that can run at once (E41 P3 case 17): said whenever it holds, as the block says how things stand.
   const side = parallel === "one" ? [] : sideBySide(graph, ignoredOf(graph, parallel), { shared }, helping);
   if (side.length) lines.push(`- Side by side now: ${side.join(", ")}`);
   const b = blocked(graph);
-  if (b.length) lines.push(`- Waiting: ${b.slice(0, WHERE_LIST).map((x) => `${x.id} on ${x.on.map((o) => o.id).join(", ")}`).join("; ")}${b.length > WHERE_LIST ? `; and ${b.length - WHERE_LIST} more` : ""}`);
+  if (b.length && !again) lines.push(`- Waiting: ${b.slice(0, WHERE_LIST).map((x) => `${x.id} on ${x.on.map((o) => o.id).join(", ")}`).join("; ")}${b.length > WHERE_LIST ? `; and ${b.length - WHERE_LIST} more` : ""}`);
   // Only the planner's own task is started by its planner: a worker's, a sub-agent's or a command task Filament starts
   // once its needs are done and a slot is free.
   if (graph.planning) lines.push(`- ${PLAN_WAITS}`);
   else if (!at.length && !graph.tasks.some((t) => t.state === "paused")) lines.push(`- Nothing is running${r.some((t) => t.by === "you") ? ": start what is ready, or re-plan" : ""}.`);
+  if (again) return lines.length > 1 ? `${lines.join("\n")}]` : null;
   lines.push("tasks show reads the whole graph.]");
   return lines.join("\n");
 }

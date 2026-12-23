@@ -40,8 +40,9 @@ const windowFor = (line) => line + CLAUDE_COMPACT_RESERVE;
  */
 const withoutAttribution = (settings, want = CLAUDE_FILAMENT_ATTRIBUTION, mcpUrl = null) => {
   if (!settings) return null;
-  const { attribution, hooks, ...rest } = settings;
+  const { attribution, hooks, disableClaudeAiConnectors: accountsOff, ...rest } = settings;
   assert.deepEqual(attribution, want, "every session's attribution, Filament's or hidden, never Claude's");
+  assert.equal(accountsOff, want === CLAUDE_FILAMENT_ATTRIBUTION ? true : undefined, "a chat's session opens without what the claude.ai account adds; one the bridge opens by itself is told nothing of it");
   if (hooks !== undefined) assert.deepEqual(hooks, mcpUrl ? claudeHooks(mcpUrl) : null, "Filament's hooks, at the session's own address");
   return Object.keys(rest).length ? rest : null;
 };

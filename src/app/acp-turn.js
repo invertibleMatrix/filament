@@ -99,8 +99,10 @@ import { OPEN_BLOCK, RECALL_AFTER, WAITS_AGAIN, bodyWithDismiss, withDismiss } f
 import { READERS, compose, textOf, viaOf } from "./agent/checkpoint.js";
 import { createToolTails, cutWords, tailOf } from "./agent/tool-tail.js";
 import { CHATS_AGENT, createSkillsBack } from "./agent/skills-back.js";
+import { callFiles, createWorkMaps } from "./agent/work-map.js";
+import { rulesThrough } from "../core/kept-rules.js";
 import { sealedListText } from "./agent/envelopes.js";
-import { livePlan, planIn, reattachBlock, skillLoadOf } from "./sessions/reattach.js";
+import { livePlan, planIn, readsFreely, reattachBlock, skillLoadOf } from "./sessions/reattach.js";
 import { fileKey } from "../adapters/tools/fs-fence.js";
 import { SIGHTING_AGENTS_LIMIT, attendShells, comeBackOf, createSightingsKeeper, newsWords, onUntoldChange, peekShellExits, peekSightings, runningShellsOf, sightFile, sightingKey, sightingsTaken, tellShellExits, untellShellExits, wakeDue } from "../adapters/tools/hands.js";
 import { staleNames } from "./agent/stale.js";
@@ -400,6 +402,8 @@ export function createAcpTurn(deps) {
    * restart keeps them as it keeps that the compaction is still unsaid, and a sub-agent's run has its own.
    */
   const skillsBack = createSkillsBack({ archive: () => memory.archive });
+  /** Where each chat's coding agent worked in its files since it last compacted. */
+  const workMaps = createWorkMaps();
   /**
    * The environment of each session whose agent's own program says less of it (SS-16), captured on its first turn and
    * then the same bytes every turn, as the loop's (agent/turn.js): a chat's agent's kept on its chain, shared with the
@@ -991,6 +995,20 @@ export function createAcpTurn(deps) {
      * no session of the chat's.
      */
     const skillsOf = memChain && !ownCall ? { chain: memChain, who: host ? String(host.id) : CHATS_AGENT } : null;
+    /** The chat's own agent, whose person's rules Filament holds through its compactions (core/kept-rules.js); a sub-agent's summary keeps its own, one another machine started here too. */
+    const holdsRules = !!skillsOf && !host && !remoteWorker;
+    /** Where that agent works in its files (work-map.js); a sub-agent's summary says where it did. */
+    const workMap = holdsRules ? workMaps.of(skillsOf.chain) : null;
+    /** The rules the chat held as the turn began, read at the first compaction in it. @type {readonly string[] | null} */
+    let rulesAtStart = null;
+    /** The rules the agent's newest compaction left to the block after it: one in this turn (`now`), else the chat's newest. @param {"now" | "since"} when @returns {readonly string[]} */
+    const rulesBack = (when) => {
+      const of = holdsRules ? /** @type {any} */ (deps.sessions)?.rulesOf : null;
+      if (!of) return [];
+      if (when === "since") return of(memChain).said;
+      rulesAtStart ??= of(memChain).held;
+      return rulesThrough(/** @type {readonly string[]} */ (rulesAtStart), run.agent?.ownSummaries() ?? []).said;
+    };
     /**
      * A skill the agent loaded (c-skills): this turn's, and no longer one its last compaction brings back — its text is in
      * its context again. @param {string} name
@@ -1035,11 +1053,11 @@ export function createAcpTurn(deps) {
     /**
      * What comes back after the agent's own compaction (checkpoint.js `compose`, "after-compact"), as it stands as it is
      * said: its task graph as a compaction hands it back — where it stands, a graph left open with all done too —, what is
-     * still open (`lines` where the caller read them), the skills it had loaded (`skillsBack`), and the envelopes still sealed (`sealed`: not where the turn's first prompt lists them
+     * still open (`lines` where the caller read them), where it was working in its files (`workMaps`), the skills it had loaded (`skillsBack`), and the envelopes still sealed (`sealed`: not where the turn's first prompt lists them
      * itself) — one block, in words of that compaction (`when`: "now" in the turn, "since" at its next turn's start, where
      * its graph comes back as that start says where it stands), and
      * recall's list of the turns where its session has Filament's tools (`recall`). A coding agent's own compaction keeps
-     * what files it needs: none come back (checkpoint.js DIVERGENCE recent-files). `steer`: how words reach its running
+     * what files it needs: none come back whole (checkpoint.js DIVERGENCE recent-files). `steer`: how words reach its running
      * turn; `session`: the agent's session, whose own tasks are named as its; `opens`: whether it has the envelope tool.
      * `keys`: what is open as it says it; `envelopes`: the ones it lists; `graph`: the graph's words where it carries the
      * graph, else null; "" where nothing comes back.
@@ -1055,9 +1073,12 @@ export function createAcpTurn(deps) {
       // The skills it had loaded as it compacted, but one a call of its loads now: that call's answer carries its text.
       const loading = new Set([...skillCalls.values()].map((n) => n.toLowerCase()));
       const skills = skillsOf ? skillsBack.of(skillsOf.chain, skillsOf.who).filter((k) => !loading.has(k.name.toLowerCase())) : [];
-      const c = compose("after-compact", readerOf(steer, opens), { back: graph || open?.length || skills.length ? { files: [], plan: null, graph, open: open?.length ? open : null, letters: null, ended: null, skills: skills.length ? skills : null } : null, standing: when === "now" ? standing : "", sealed: list.length ? sealedListText(list) : "" });
+      const readRules = rulesFrom(mem?.sit?.settings || null);
+      const worked = workMap?.worked(readsFreely({ root: workCwd, rules: readRules, fenced })) ?? [];
+      const theirRules = rulesBack(when);
+      const c = compose("after-compact", readerOf(steer, opens), { back: graph || open?.length || skills.length || worked.length || theirRules.length ? { files: [], theirRules, worked, plan: null, graph, open: open?.length ? open : null, letters: null, ended: null, skills: skills.length ? skills : null } : null, standing: when === "now" ? standing : "", sealed: list.length ? sealedListText(list) : "" });
       const parts = c.blocks.find((b) => b.id === "back")?.back;
-      const back = parts ? reattachBlock({ files: [], plan: null, graph: parts?.graph ?? null, root: "", rules: [], redact: redactorOf(mem?.sit?.settings?.privacy?.redact), window: null, open: parts?.open ?? null, skills: parts?.skills ?? null, own: when, dismiss: recall && !!launchOffer, recall }).text : "";
+      const back = parts ? reattachBlock({ files: [], theirRules: parts.theirRules, worked: parts.worked, plan: null, graph: parts?.graph ?? null, root: workCwd, rules: readRules, fenced, redact: redactorOf(mem?.sit?.settings?.privacy?.redact), window: null, open: parts?.open ?? null, skills: parts?.skills ?? null, own: when, dismiss: recall && !!launchOffer, recall }).text : "";
       const text = [back, textOf(c.blocks.filter((b) => b.id !== "back"))].filter(Boolean).join("\n\n");
       // Whether it says what is open, or the envelopes still sealed — not the steering words alone, after which the
       // compaction's own line (still-open.js `openWords`) is still to say, recall's list with it.
@@ -1109,7 +1130,7 @@ export function createAcpTurn(deps) {
         });
     // Where it stands, as a summary's block brings it back: a fresh session's seed that holds it, or this, says it
     // already, and the bridge leaves the block out (context.js `notHeldIn`), as the loop's turn start does (`whereHeld`).
-    const whereBack = whereAtStart && memChain && graphs?.where ? graphs.where(memChain, { back: true }) : null;
+    const whereBack = whereAtStart && memChain && graphs?.open ? graphs.open(memChain) : null;
     // The task graph a move hands over may stand word for word in the seed or the catch-up the prompt goes with (the
     // owner's of 12-17): said there, the handover says the rest of what stands (`kept`), or nothing (reattach.js `held`).
     const handedHeld = switched && handedOver?.held?.part ? handedOver.held : null;
@@ -1987,6 +2008,7 @@ export function createAcpTurn(deps) {
       // The turn's run, which every turn has, memory's row or not: a secret's Not now holds for it (secret-asks.js).
       run: rec.id,
       graph: graphOn,
+      holdsRules,
       report: !!host?.task,
       // A turn for a caller that reaches its own project's sessions alone: memory's tools keep to them (port.js), memory
       // situating the request or not.
@@ -2032,9 +2054,9 @@ export function createAcpTurn(deps) {
       // keeps it (the bridge's `pluginsHeld`, plug-twice).
       ...(ownPlugins ? { ownPlugins } : {}),
       ...(host ? { by: { id: host.id, exchange: host.brief.exchange, name: host.card.name } } : {}),
-      // Filament's reviewer reads and reports: its Claude Code opens without the account's skills and connectors
-      // (acp/toolset.js `claudeAccountToolsOff`).
-      ...(host?.card.tag === "reviewer" ? { accountToolsOff: true } : {}),
+      // What the agent's own account brings stays out unless the chat's connectors have it on (`plugins.accounts`), and
+      // out of Filament's reviewer always: it reads and reports. Nor does a sub-agent another machine started have them.
+      ...(host?.card.tag === "reviewer" || remoteWorker || mem?.sit?.settings?.plugins?.accounts !== true ? { accountToolsOff: true } : {}),
       // A worker in its own worktree: the commands Filament starts for it are given that worktree and the developer's
       // folder (agent-permits.js `worktreeEnv`) — a terminal served it, Filament's Bash, its background_command.
       ...(worktreeEnv(host) ? { commandEnv: worktreeEnv(host) } : {}),
@@ -3435,6 +3457,8 @@ export function createAcpTurn(deps) {
      * ends it naming none (the review of 11-11). @type {Map<string, string[]>}
      */
     const callPaths = new Map();
+    /** The lines each call under way wrote, by its id, as its events' diffs said them. @type {Map<string, string[]>} */
+    const callDiffs = new Map();
     /** What each call of the agent's own is, as it starts or as an update says it, by its call's id: Codex's end says only how it went (the review of 11-11). @type {Map<string, string>} */
     const callKinds = new Map();
     /** Whether the turn wrote — an edit, a command that ran, its own or a sub-agent's of its own —, as the loop's `wroteThisTurn`. */
@@ -4064,12 +4088,20 @@ export function createAcpTurn(deps) {
       const reads = Array.isArray(ev.reads) ? ev.reads.filter((/** @type {any} */ p) => typeof p === "string" && p) : [];
       const sighted = kind === "execute" ? reads : [...paths, ...reads];
       if (sighted.length) callPaths.set(id, [...new Set([...(callPaths.get(id) || []), ...sighted])]);
+      const diffs = [ev.diffText, ...(Array.isArray(ev.content) ? ev.content.map((/** @type {any} */ b) => (b?.type === "diff" ? b.newText : null)) : [])].filter((d) => typeof d === "string" && d);
+      if (id && diffs.length) callDiffs.set(id, diffs);
       const touched = ended ? callPaths.get(id) || [] : [];
       if (ended) {
         // Its next call begins another step (`quietSteps`).
         quietSteps.end();
         callPaths.delete(id);
         callKinds.delete(id);
+        const did = workMap && ev.status === "completed" && !ev.notRun ? run.agent?.endedCall(id) : null;
+        if (did && !did.nested) {
+          const { paths: named, wrote } = callFiles(did.toolName, did.input);
+          workMap?.saw({ paths: [...touched, ...named], input: did.input, output: [did.result, ...(callDiffs.get(id) || [])].join("\n"), wrote: wrote || kind === "edit", cwd: workCwd });
+        }
+        callDiffs.delete(id);
         inputSaid.delete(id);
         const seen = memChain && !ownCycle && !host ? agentSightings(memChain) : null;
         if (seen && ev.status === "completed" && (kind === "read" || kind === "edit" || kind === "delete" || kind === "move" || kind === "execute")) {
@@ -5373,6 +5405,7 @@ export function createAcpTurn(deps) {
           const stale = of !== compactedTimes;
           if (!stale) again?.mark();
           if (!stale && skillsOf) skillsBack.heard(skillsOf.chain, skillsOf.who);
+          if (!stale) workMap?.clear();
           if (!stale && openFor && chain && b.told) {
             openFor.heard(chain, b.keys);
             compactedUnsaid = false;
@@ -5416,7 +5449,10 @@ export function createAcpTurn(deps) {
       const told = openInPrompt && promptReached;
       // The block owed since its compaction went — or the seed of a new session, which holds what it left —, the skills
       // it had loaded in it (c-skills): none is owed any more, unless it compacted again.
-      if (told && owes && !compactedUnsaid && skillsOf) skillsBack.heard(skillsOf.chain, skillsOf.who);
+      if (told && owes && !compactedUnsaid) {
+        if (skillsOf) skillsBack.heard(skillsOf.chain, skillsOf.who);
+        workMap?.clear();
+      }
       // The switch's first prompt went as the agent's own command, which carries nothing of Filament's: the turn keeps
       // where the chat moved from, and the agent's next prompt is handed what stands (the hunt of 11-08: it never was) —
       // where its session went on, what came after its newest turn there alone (`handoverAfter`, the bug hunt of 11-09).
