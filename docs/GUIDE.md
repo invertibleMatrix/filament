@@ -8318,6 +8318,10 @@ of yours in the right bar (below).
 **What a visitor sees** is the chat and its message box, in your colours: no bars, no settings, no model. Where
 `server.embed.full` is on, `/full` asks your page for a ticket to the whole of Filament.
 
+Until the page says `ready`, lay something of yours over the frame rather than hiding it: a browser stops drawing a hidden
+frame of another site, so the chat would not finish opening. A page that lost one of its files on the way loads again by
+itself, up to three times.
+
 **The page and your page talk** by `postMessage`, each message `{ filament: 1, type, … }`. Take one only from your frame's window
 and Filament's origin, and send yours to that origin; the page hears your website's origin alone.
 

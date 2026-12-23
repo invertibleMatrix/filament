@@ -18,6 +18,17 @@
       document.documentElement.classList.toggle("theme-zai-light", !dark);
     })();
   </script>
+  <!-- One of the page's many files lost on the way leaves nothing to draw with: loaded again up to three times, each
+       wait longer than the last. The files that came are kept, so only the lost ones are asked for again. -->
+  <script>
+    addEventListener("error", function (e) {
+      if (!e.target || e.target.id !== "page-program") return;
+      var tries = 3;
+      try { tries = (history.state && history.state.lostFiles) || 0; } catch (x) {}
+      if (tries >= 3) return;
+      setTimeout(function () { history.replaceState({ lostFiles: tries + 1 }, ""); location.reload(); }, 500 << tries);
+    }, true);
+  </script>
   <title>Filament harness</title>
   <link rel="icon" type="image/png" href="/ui/filament-icon.png" />
   <link rel="stylesheet" href="/ui/harness/zc.css" />
@@ -49,6 +60,6 @@
 <body class="harness">
   <div id="app"></div>
   <div id="toast" class="toast"></div>
-  <script type="module" src="/ui/harness/app.js"></script>
+  <script id="page-program" type="module" src="/ui/harness/app.js"></script>
 </body>
 </html>
