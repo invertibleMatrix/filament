@@ -337,6 +337,9 @@ describe("a thread from another machine, on the machine it runs on", () => {
     // Remote agent-device accepts settings.model.meta for valid tags and refuses bad ones.
     const okMeta = await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, title: "Orch", settings: { model: { meta: "bughunter" } }, lead: { ...LEAD, notify: false } } });
     assert.equal(okMeta.status, 200, await okMeta.clone().text());
+    // (fails before: yes — the review of 12-23: one that only reads was held by its card alone, so a change of the card
+    // let their thread write)
+    assert.deepEqual(metaOf((await okMeta.json()).id, ["agentDevice", "readOnlyMeta"]), { agentDevice: deviceId, readOnlyMeta: true });
     await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, title: "Bad", settings: { model: { meta: "BAD TAG!" } }, lead: { ...LEAD, notify: false } } }), 400, /model\.meta/);
   });
 

@@ -3647,7 +3647,10 @@ agentCards.onChange(() => {
   composer.meter();
   paintDock();
   views.side.paint();
-  if (!chatOf(state.currentId)?.chainId) transcript.startChanged();
+  const chat = chatOf(state.currentId);
+  if (!chat?.chainId) transcript.startChanged();
+  // What its agent's card holds it to is said with its settings.
+  else if (metaTagOf(chat)) void refreshSessionDoc(chat);
 });
 agentCards.load();
 

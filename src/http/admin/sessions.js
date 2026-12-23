@@ -52,6 +52,7 @@ import { cleanName } from "../../services/machine.js";
 import { THREAD_LIMITS, leadNotice, madeNotice } from "../../core/threads.js";
 import { folderKeyOf, inFolder } from "../../services/copies.js";
 import { AGENTS_PAGE } from "../../core/folded-cards.js";
+import { holdsToReading } from "../../core/meta-words.js";
 import { heldRuns, stopRuns } from "../../app/sessions/turn-stop.js";
 
 /** The area's one way to answer: the body with every MCP server's credentials masked. @type {typeof send} */
@@ -757,7 +758,10 @@ export function sessionRoutes(a) {
           // The start's key, where their machine sent one: what it made is archived by it where they never heard its
           // answer (`startArchive`).
           const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: cleanName(b.lead.title, THREAD_LIMITS.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(leadMachine ? { machine: leadMachine } : {}), ...(typeof b.lead.start === "string" ? { start: b.lead.start } : {}) }, ...(b.lead.keeps ? { leadKeeps: b.lead.keeps } : {}) } : {};
-          memory.archive?.mergeMeta(String(made.id), { agentDevice: r.who.device.id, ...(b.worker === true ? { agentWorker: true } : {}), ...(from ? { agentFrom: String(from) } : {}), ...bound, ...lead });
+          // The agent it runs as holds it as a thread's of this machine's does (core/meta-words.js `cardHold`): one that
+          // only reads keeps it reading if its card changes.
+          const leads = holdsToReading(a.agentCards?.find(String(b.settings?.model?.meta || ""))) ? { readOnlyMeta: true } : {};
+          memory.archive?.mergeMeta(String(made.id), { agentDevice: r.who.device.id, ...leads, ...(b.worker === true ? { agentWorker: true } : {}), ...(from ? { agentFrom: String(from) } : {}), ...bound, ...lead });
           // Two starts in one copy at once both passed the 409 above, and the other's chat ran a turn first: this one is
           // let go, as the 409 would have said (the swarm's review of 11-10). A chat never bound there would work in it unheld.
           if (copy && !bound.copy) {

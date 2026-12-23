@@ -2090,7 +2090,7 @@ export class Archive {
       // message, which name the fork where no title is given (`namedApart`). A fork of another machine's agents' chat is
       // theirs too (`agentDevice`, the remote-agents plan's f-fence2): its folders are none of the person's (`chatFolders`),
       // and what its lead on their machine keeps it to holds on the fork (session-settings.js `keptTo`), which is never
-      // that lead's thread itself.
+      // that lead's thread itself. So does what the agent it was started as holds it to (core/meta-words.js `cardHold`).
       const firstApart = !title && !src.title && apartTurn({ meta: parseJson(turns[0]?.meta_json, null) });
       const theirs = typeof srcMeta.agentDevice === "string";
       const meta = {
@@ -2099,6 +2099,8 @@ export class Archive {
         agentDevice: theirs ? srcMeta.agentDevice : undefined,
         agentFrom: theirs && typeof srcMeta.agentFrom === "string" ? srcMeta.agentFrom : undefined,
         leadKeeps: theirs && srcMeta.leadKeeps && typeof srcMeta.leadKeeps === "object" ? srcMeta.leadKeeps : undefined,
+        sentAs: srcMeta.sentAs,
+        readOnlyMeta: srcMeta.readOnlyMeta,
         noIndex: srcMeta.noIndex,
         noLearn: srcMeta.noLearn,
         namedApart: srcMeta.namedApart || firstApart || undefined,

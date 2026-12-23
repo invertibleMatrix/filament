@@ -636,8 +636,8 @@ describe("Always allow in this chat, through a Filament", () => {
     await settle(loopChat, { patch: { loop: { permissions: "edit" } } });
     // Started by another agent as an orchestrator that changes no file: each turn it leads only reads.
     const chain = /** @type {any} */ (shim.app.memory.archive);
-    chain.mergeMeta(loopChat, { sentAs: "bughunter", readOnlyMeta: true });
     await settle(loopChat, { patch: { model: { meta: "bughunter" } } });
+    chain.mergeMeta(loopChat, { sentAs: "bughunter", readOnlyMeta: true });
     assert.equal((await say(loopChat, run([adds("a")]))).words, "DONE: refused");
     assert.equal(ran(), "aaaabaa");
     // An orchestrator that writes: it is in the chat's own seat.
@@ -647,7 +647,6 @@ describe("Always allow in this chat, through a Filament", () => {
     assert.ok((await changes(led.runId)).includes(`agent: bash ran on this chat's always-allow \`${adds("a")}\``), (await changes(led.runId)).join("\n"));
     assert.equal(ran(), "aaaabaaa");
     await settle(loopChat, { unset: ["model.meta"] });
-    chain.mergeMeta(loopChat, { sentAs: null, readOnlyMeta: null });
   });
 
   // (fails before: no — guards: a sub-agent rides its chat's chain, a fork copies the meta it lists, and neither may

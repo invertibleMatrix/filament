@@ -248,6 +248,15 @@ describe("archive fork", () => {
     assert.deepEqual(a.blocksFor(f.id), {});
   });
 
+  // (fails before: yes — the review of 12-23: a fork of a thread held to reading kept its agent and lost what held it)
+  test("a fork of a chat another agent started keeps what the agent it was started as holds it to", () => {
+    const a = open();
+    const { chain: src } = source(a);
+    a.mergeMeta(src.id, { sentAs: "bughunter", readOnlyMeta: true });
+    const f = a.forkChain(src.id, { atTurn: 2, key: "h:held-fork" });
+    assert.deepEqual(a.metaOf(f.id, ["sentAs", "readOnlyMeta"]), { sentAs: "bughunter", readOnlyMeta: true });
+  });
+
   test("meta: the settings layer comes along, the meta keeps its facts, and tree.snapshotRef is reserved", () => {
     const a = open();
     const { chain: src } = source(a);

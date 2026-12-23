@@ -1879,7 +1879,7 @@ async function handle(m) {
     // event's payload as Claude Code posts it — the prompt's, before and after one Bash call, the turn's end — and
     // FAKE_ACP_CALLS records each answer (`hook`: its event, status and body; `url: null` where the settings give none).
     // `~hooked mcp__<server>__<tool>` (or `WebFetch`, `WebSearch`, `PowerShell`) names that tool in the hooks before and
-    // after the call in place of Bash.
+    // after the call in place of Bash; `~until <file>` waits for that file before the call.
     if (/~hooked\b/i.test(text) && claude) {
       const hookedTool = /~hooked\s+(mcp__\S+|WebFetch|WebSearch|PowerShell)/i.exec(text)?.[1] || "Bash";
       /** @param {string} event @param {any} payload */
@@ -1894,6 +1894,7 @@ async function handle(m) {
         }
       };
       await hook("UserPromptSubmit", { prompt: text });
+      await gateOpen(/~until (\S+)/.exec(text)?.[1]);
       await hook("PreToolUse", { tool_name: hookedTool, tool_input: { command: "echo hi" }, tool_use_id: "hk_b1" });
       notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "hk_b1", title: "`echo hi`", kind: "execute", status: "pending", rawInput: { command: "echo hi" }, ...named("Bash") });
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "hk_b1", status: "completed", ...named("Bash") });

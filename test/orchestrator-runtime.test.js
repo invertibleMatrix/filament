@@ -76,9 +76,10 @@ describe("core/meta-words and 6-step worker-model precedence", () => {
     assert.deepEqual(cardHold({ sentAs: "reviewer" }, "reviewer", reviewer), { reads: false, toolsOff: ["shell"] }, "a worker card leads in the chat's mode");
     assert.deepEqual(cardHold({ sentAs: "gone" }, "gone", null), { reads: true, toolsOff: [] }, "its card gone: it only reads");
     assert.deepEqual(cardHold({ sentAs: "bughunter", readOnlyMeta: true }, "bughunter", { ...hunter, may: "edit" }), { reads: true, toolsOff: ["web"] }, "started to read: a change of its card since lifts nothing");
-    // Pinned by a Filament that kept no `sentAs`.
-    assert.equal(cardHold({ readOnlyMeta: true }, "bughunter", hunter).reads, true);
-    assert.equal(cardHold({ readOnlyMeta: true }, "reviewer", reviewer).reads, false, "another agent picked there since");
+    // Pinned by a Filament that kept no `sentAs`: an orchestrator started it.
+    for (const card of [hunter, { ...hunter, may: "edit" }]) assert.deepEqual(cardHold({ readOnlyMeta: true }, "bughunter", /** @type {any} */ (card)), { reads: true, toolsOff: ["web"] }, card.may);
+    assert.deepEqual(cardHold({ readOnlyMeta: true }, "gone", null), { reads: true, toolsOff: [] });
+    assert.deepEqual(cardHold({ readOnlyMeta: true }, "reviewer", reviewer), free, "another agent picked there since");
   });
 
   test("metaContextText formats static orchestrator instructions with no em dashes or double hyphens", () => {
@@ -414,6 +415,9 @@ describe("Orchestrator runtime end-to-end on Filament's native loop", () => {
     assert.deepEqual([await reads(), await tryWrite("held.txt")], [true, false]);
     assert.equal((await patchSession(id, { model: { meta: "orchestrator" } })).status, 200);
     assert.deepEqual([await reads(), await tryWrite("freed.txt")], [false, true]);
+    // Picked again, by the person this time.
+    assert.equal((await patchSession(id, { model: { meta: "bughunter" } })).status, 200);
+    assert.deepEqual([await reads(), await tryWrite("picked.txt")], [false, true]);
   });
 
   test("cache-safe persona lifecycle on native loop: Turn 1 injects once, Turn 2 silent, a chat started as Bug Hunter is read-only and clamps its sub-agents, exit sends cleared block", async () => {
@@ -1030,6 +1034,24 @@ describe("Orchestrator runtime end-to-end on ACP coding agent", () => {
     const refused = /Not run: Dry goes without this tool; the developer switched it off on its card\. Carry on without it\./;
     for (const [i, tool] of ["Bash", "PowerShell", "WebFetch", "WebSearch"].entries()) assert.match(pre[i], refused, `${tool} is refused in the card's words`);
     assert.ok(!refused.test(pre[4]), `a tool of no switch the card turned off runs: ${pre[4]}`);
+  });
+
+  // (fails before: yes — the review of 12-23: a card deleted while a coding agent's turn ran gave back the tools it
+  // goes without, for the rest of that turn)
+  test("a started chat's card deleted while its turn runs: the turn goes without its tools to its end", async () => {
+    const mk = await shim.api("/api/agents", { method: "POST", body: { tag: "dry-gone", name: "Dry Gone", goodFor: "works with no shell", thinks: "Work.", may: "edit", toolsOff: ["shell"] } });
+    assert.equal(mk.status, 200, await mk.clone().text());
+    const { id } = await (await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "cc/sonnet", preset: "plain", settings: { model: { meta: "dry-gone" } } } })).json();
+    startedAs(id, "dry-gone");
+    const gate = join(projDir, "dry-gone.go");
+    const from = calls().length;
+    const hooks = () => calls().slice(from).filter((c) => c.method === "hook");
+    const running = turn(id, `~hooked ~until ${gate.replaceAll("\\", "/")}`);
+    await until(() => hooks().some((h) => h.event === "UserPromptSubmit"), "the turn under way");
+    assert.equal((await shim.api("/api/agents/dry-gone", { method: "DELETE" })).status, 200);
+    writeFileSync(gate, "");
+    await running;
+    assert.match(String(hooks().find((h) => h.event === "PreToolUse")?.answer), /Not run: Dry Gone goes without this tool/);
   });
 
   // (fails before: yes — the review of the Custom tab: the call-time check read an orchestrator's switches alone, so a

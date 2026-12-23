@@ -1919,6 +1919,8 @@ export class MemoryService {
       const base = (name) => readModelName(this.getConfig(), String(name || "").replace(/^agent\//, "")).base;
       return base(c.from) !== base(c.to);
     })) this.archive?.updateMeta(chainId, (meta) => { delete meta.fallback; delete meta.fallbackReturn; }, ["fallback", "fallbackReturn"]);
+    // Another agent picked, or none: what the agent the chat was started as held it to ends (core/meta-words.js `cardHold`).
+    if (r.changes.some((c) => c.path === "model.meta")) this.archive?.updateMeta(chainId, (meta) => { delete meta.sentAs; delete meta.readOnlyMeta; }, ["sentAs", "readOnlyMeta"]);
     this.#mirrorSession(chainId, r.changes);
     if (before) r.card = settingsChangeCard(before, this.#cardState(chainId), { changes: r.changes });
     if (audit) {

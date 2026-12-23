@@ -1238,7 +1238,8 @@ export function createAcpTurn(deps) {
      */
     const cardOffNow = () => {
       const tag = host || ownCall ? null : sessionMetaOf(sessionMode({ config, archive: /** @type {any} */ (memory)?.archive || null, chain: memChain, sit: mem?.sit, header: null }).docNow());
-      const card = host ? host.card : tag ? deps.agentCards?.find(tag) || null : null;
+      // Its card deleted while the turn runs: the one it opened with holds it to its end.
+      const card = host ? host.card : tag ? deps.agentCards?.find(tag) || (tag === metaTag ? activeMeta : null) : null;
       const tools = cardOffTools(host ? card?.toolsOff : cardHold(holdMeta, tag, card).toolsOff);
       return tools.length ? { tools, words: cardOffWords(String(card?.name || "")) } : null;
     };

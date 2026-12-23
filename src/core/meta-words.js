@@ -54,8 +54,9 @@ export const HOLD_META = Object.freeze(["sentAs", "readOnlyMeta", "agentDevice"]
  * What the card a chat runs as holds it to. A card's level and its tool switches are for where another agent uses it: as
  * a sub-agent, or leading a chat an agent or a workflow started as it (`sentAs`, its tag, on the chat's meta; every chat
  * another machine's agents started). In a chat the person picks the agent for, their permission mode alone decides and
- * it has every tool, so picking another agent in a started chat ends its hold. Fail closed: a started chat whose card is
- * gone only reads, and one started read-only (`readOnlyMeta`) reads whatever its card says since.
+ * it has every tool: picking another agent in a started chat takes both marks off it (services/memory/index.js
+ * `patchSessionSettings`). Fail closed: a started chat whose card is gone only reads, and one started read-only
+ * (`readOnlyMeta`) reads whatever its card says since.
  * @param {{ sentAs?: unknown, readOnlyMeta?: unknown, agentDevice?: unknown } | null | undefined} meta  the chat's, `HOLD_META` of it
  * @param {string | null | undefined} tag  the agent it runs as now (`model.meta`)
  * @param {WordsCard | null | undefined} card  that agent's card, if any
@@ -63,10 +64,10 @@ export const HOLD_META = Object.freeze(["sentAs", "readOnlyMeta", "agentDevice"]
  */
 export function cardHold(meta, tag, card) {
   if (!tag) return NO_HOLD;
-  const reading = !card || holdsToReading(card);
-  if (meta?.sentAs === tag || typeof meta?.agentDevice === "string") return { reads: !!meta.readOnlyMeta || reading, toolsOff: card?.toolsOff || [] };
-  // Pinned before `sentAs` was kept: held while the agent it runs as only reads.
-  return meta?.readOnlyMeta && meta.sentAs === undefined && reading ? { ...NO_HOLD, reads: true } : NO_HOLD;
+  // Pinned before `sentAs` was kept: an orchestrator started it, so a worker card there was picked since.
+  const started = meta?.sentAs ? meta.sentAs === tag : !!meta?.readOnlyMeta && (!card || card.meta === true);
+  if (!started && typeof meta?.agentDevice !== "string") return NO_HOLD;
+  return { reads: !!meta?.readOnlyMeta || !card || holdsToReading(card), toolsOff: card?.toolsOff || [] };
 }
 
 /** @param {string} words @param {string} [kind] */
