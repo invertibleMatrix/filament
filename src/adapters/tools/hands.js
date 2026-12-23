@@ -2503,12 +2503,12 @@ const armComeBack = (session, { id, at, setAt, note }) => {
 /**
  * A come-back's time came: its note told to the chat's main agent, by its id — so one told again is told once. One that
  * came while Filament was not running says so, and how late (`down`: `keepComeBack`, the nudge map of 11-10).
- * @param {string} session @param {{ id: string, at: number, setAt: number, note: string }} c @param {{ down?: boolean }} [o]
- *   `down`: told as Filament starts — it wakes nothing now: the start's sweep wakes its chat
+ * @param {string} session @param {{ id: string, at: number, setAt: number, note: string }} c @param {{ down?: string }} [o]
+ *   `down`: what kept it from its time, told as Filament starts — it wakes nothing now: the start's sweep wakes its chat
  */
-const comeBackCame = (session, { id, at, setAt, note }, { down = false } = {}) => {
+const comeBackCame = (session, { id, at, setAt, note }, { down = "" } = {}) => {
   const now = wakeClock.now();
-  const was = down ? ` It was due ${minutesAgo(now - at)} ago, while Filament was not running, so it comes late.` : "";
+  const was = down ? ` It was due ${minutesAgo(now - at)} ago, while ${down}, so it comes late.` : "";
   tellLater({ session, agent: null }, { id, command: "", code: null, kind: "wake", text: `[Filament: the time you set has come — ${minutesAgo(now - setAt)} ago you asked to come back to this chat.${was} Your note: ${note}]` }, { now: !down });
 };
 /** A stretch in words, a minute at least: "10 min", "1 h", "24 h", "2 h 5 min". @param {number} ms */
@@ -2532,13 +2532,13 @@ export const comeBackKept = (session) => {
  * @param {string} session @param {{ id: string, at: number, setAt: number, note: string }} c
  * @returns {"armed" | "due" | null}
  */
-export const keepComeBack = (session, c) => {
+export const keepComeBack = (session, c, down = "Filament was not running") => {
   if (!session || !c?.id || comeBacks.has(session) || stillUntold({ session, agent: null }, c.id)) return null;
   if (c.at > wakeClock.now()) {
     armComeBack(session, c);
     return "armed";
   }
-  comeBackCame(session, c, { down: true });
+  comeBackCame(session, c, { down });
   return "due";
 };
 /**

@@ -12,7 +12,7 @@ import { removeTreeSync } from "../../files/remove-tree.js";
 import { fenceWrites, mayWrite } from "../../files/write-fence.js";
 import { takenOver } from "../lease.js";
 import { Archive } from "./archive.js";
-import { indexChat, packChat, readChat, settleChat, settleFiles, takeIn } from "./chat-pack.js";
+import { STORES, indexChat, packChat, readChat, settleChat, settleFiles, takeIn } from "./chat-pack.js";
 
 const { op, id, file, drive, state, ...o } = /** @type {any} */ (workerData);
 const buffer = (/** @type {Uint8Array | null} */ k) => k && Buffer.from(k);
@@ -34,7 +34,7 @@ const rest = (ms) => {
   mayWrite();
 };
 /** The stores' files as a staged chat keeps them. @param {string} dir */
-const storesIn = (dir) => ["artifacts", "notes", "results"].map((name) => ({ name, dir: join(dir, name) }));
+const storesIn = (dir) => STORES.map((name) => ({ name, dir: join(dir, name) }));
 /** @template T @param {DatabaseSync} db @param {(db: DatabaseSync) => T} fn */
 const closing = (db, fn) => {
   try {
@@ -68,11 +68,11 @@ const work = {
     closing(new DatabaseSync(file), (db) => {
       // Checkpointed here, by the thread that fills the WAL, before it grows to where the server's connection would.
       db.exec(`PRAGMA busy_timeout=5000; PRAGMA synchronous=${drive ? "FULL" : "NORMAL"}; PRAGMA foreign_keys=ON; PRAGMA wal_autocheckpoint=500;`);
-      const staged = join(o.at, "chat.db");
+      const staged = join(o.at, "chat.db"), paths = pathsThere(o.homes);
       const there = (/** @type {any} */ meta) => meta?.arrived?.transfer === o.transfer;
       const put = closing(new DatabaseSync(staged, { readOnly: true }), (chat) =>
-        settleChat(db, staged, chat, keys, { id, project: o.project, paths: pathsThere(o.homes), meta: { arrived: { transfer: o.transfer } }, there, rest }));
-      const apart = settleFiles(join(o.at, "files"), o.stores);
+        settleChat(db, staged, chat, keys, { id, project: o.project, paths, meta: { arrived: { transfer: o.transfer, rest: true } }, there, rest }));
+      const apart = settleFiles(join(o.at, "files"), o.stores, paths);
       if (o.chars) indexChat(db, id, keys, { chars: o.chars, rest });
       return { put, apart };
     }),

@@ -5,6 +5,7 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
+import { flowsFile } from "../../services/flow-store.js";
 
 const HAND = new URL("../../services/memory/chat-hand.js", import.meta.url);
 
@@ -13,15 +14,17 @@ const HAND = new URL("../../services/memory/chat-hand.js", import.meta.url);
 /**
  * @param {{ archive: () => import("../../services/memory/archive.js").Archive, results: import("../result-store.js").ResultStore | null,
  *   notes: import("../../services/task-notes.js").TaskNotes | null, artifacts: import("../../services/artifacts.js").ArtifactStore | null,
- *   arrived?: (id: string) => void }} o  `arrived`: told of a chat that is here, asked again too (memory's brain.js `chatArrived`)
+ *   flows?: import("../../services/flow-store.js").FlowStore | null,
+ *   arrived?: (id: string) => void }} o  `arrived`: told of a chat that is here, asked again too (chat-arrival.js)
  */
-export function createChatPackages({ archive, results, notes, artifacts, arrived = () => {} }) {
+export function createChatPackages({ archive, results, notes, artifacts, flows = null, arrived = () => {} }) {
   /** The folders a chat's files are in, on this machine. @param {string} id @param {string[]} [made]  its artifacts, by name; the whole store without @returns {Store[]} */
   const storesOf = (id, made) => {
     const kept = notes?.folder(id);
     return [
       ...(results ? [{ name: "results", dir: results.folder(`chain:${id}`) }] : []),
       ...(kept ? [{ name: "notes", dir: kept }] : []),
+      ...(flows?.dir ? [{ name: "flows", dir: flows.dir, file: flowsFile(id) }] : []),
       ...(!artifacts ? [] : made ? made.map((name) => ({ name: "artifacts", dir: join(artifacts.dir, name), under: name })) : [{ name: "artifacts", dir: artifacts.dir }]),
     ];
   };
@@ -86,6 +89,7 @@ export function createChatPackages({ archive, results, notes, artifacts, arrived
         a.chainArrived(id);
         results?.reread(`chain:${id}`);
         notes?.reread(id);
+        flows?.reread(id);
         for (const name of came) artifacts?.reread(name);
       }
       arrived(id);

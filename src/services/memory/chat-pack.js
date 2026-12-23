@@ -14,7 +14,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { bulkFolders, bulkRows, metaFolders, metaRows, promptRows, STAYS, turnFolders, turnRows } from "../../core/chat-rows.js";
+import { bulkFolders, bulkRows, flowFolders, metaFolders, metaRows, promptRows, STAYS, turnFolders, turnRows } from "../../core/chat-rows.js";
 import { textOfMessage, withoutAskLine } from "../../core/messages.js";
 import { anchorsOf } from "../../core/withheld.js";
 import { removeFileSync } from "../../files/remove-tree.js";
@@ -38,10 +38,11 @@ const PART_MOST = 512 * 1024 * 1024;
 const SLICE_BYTES = 1024 * 1024;
 const HASH = /^[0-9a-f]{64}$/;
 /** The stores a chat's files are in, beside its archive. */
-const STORES = ["artifacts", "notes", "results"];
+export const STORES = Object.freeze(["artifacts", "flows", "notes", "results"]);
 /** What a store writes beside a file before it takes its name, by the path in the store: no file of it yet. @type {Readonly<Record<string, RegExp>>} */
 const UNFINISHED = {
   artifacts: /^[^/]+\/(?:\.v\d+\.\d+\.[^/]+\.tmp\/|(?:artifact|deleted)\.json\.\d+\.tmp$|data\/[^/]+\.json\.\d+\.tmp$)/,
+  flows: /\.tmp$/,
   notes: /(?:^|\/)(?:index\.json|notes\/\d+\.md)\.\d+\.tmp$/,
   results: /(?:^|\/)\.[^/]+\.\d+\.\d+\.part$/,
 };
@@ -201,12 +202,12 @@ function rowsOf(db, id, { key, secretKey }) {
   return { rows, said, kept, memories, servers: settings.servers, stays: [...stays, ...away.stays], project: /** @type {string | null} */ (chain.project_id), turns: turns.length, compactions: compactions.length };
 }
 
-/** @typedef {{ name: string, dir: string, under?: string }} Store  a folder of a chat's files: the store's name in a package, and what its paths there begin with */
+/** @typedef {{ name: string, dir: string, under?: string, file?: string }} Store  a folder of a chat's files: the store's name in a package, and what its paths there begin with; `file`: its one file there, in a folder all chats share */
 /** The files of a chat's stores, by their path in each, in one order. @param {Store[]} stores */
 function filesOf(stores) {
   /** @type {{ store: string, path: string, at: string }[]} */
   const out = [];
-  const walk = (/** @type {string} */ store, /** @type {string} */ dir, /** @type {string} */ under) => {
+  const walk = (/** @type {string} */ store, /** @type {string} */ dir, /** @type {string} */ under, file = "") => {
     let names;
     try {
       names = readdirSync(dir, { withFileTypes: true });
@@ -215,11 +216,11 @@ function filesOf(stores) {
       throw e;
     }
     for (const e of names)
-      if (UNFINISHED[store].test(under + e.name + (e.isDirectory() ? "/" : ""))) continue;
+      if ((file && e.name !== file) || UNFINISHED[store].test(under + e.name + (e.isDirectory() ? "/" : ""))) continue;
       else if (e.isDirectory()) walk(store, join(dir, e.name), `${under}${e.name}/`);
       else if (e.isFile()) out.push({ store, path: under + e.name, at: join(dir, e.name) });
   };
-  for (const s of stores) walk(s.name, s.dir, s.under ? `${s.under}/` : "");
+  for (const s of stores) walk(s.name, s.dir, s.under ? `${s.under}/` : "", s.file);
   return out.sort((a, b) => (a.store + "/" + a.path < b.store + "/" + b.path ? -1 : 1));
 }
 
@@ -611,10 +612,11 @@ const versionsIn = (dir) => {
 /**
  * A staged chat's files put in this machine's stores: one there already stays, and an artifact there goes on from the
  * chat's own where that is the same one with more versions. Cut short, it is done again.
- * @param {string} staged @param {Store[]} stores @returns {string[]}  the artifacts that stayed as they are here, though the
+ * @param {string} staged @param {Store[]} stores @param {(path: string) => string} paths  where a folder of the chat's stands here
+ * @returns {string[]}  the artifacts that stayed as they are here, though the
  *   chat's own went another way: another of that name, or the same one changed on both machines
  */
-export function settleFiles(staged, stores) {
+export function settleFiles(staged, stores, paths) {
   /** @type {Map<string, boolean>} */
   const newer = new Map();
   /** @type {string[]} */
@@ -637,7 +639,13 @@ export function settleFiles(staged, stores) {
       if (!newer.get(name)) continue;
     } else if (existsSync(to)) continue;
     mkdirSync(dirname(to), { recursive: true });
-    replaceFileSync(f.at, to);
+    // Its flows name the folders they work in. A file that does not read stays as it is: their store sets it aside.
+    const flows = f.store === "flows" ? read(readFileSync(f.at, "utf8")) : null;
+    if (flows) {
+      const { atimeMs, mtimeMs } = statSync(f.at);
+      writeWhole(to, Buffer.from(JSON.stringify(flowFolders(flows, paths))));
+      utimesSync(to, atimeMs / 1000, mtimeMs / 1000);
+    } else replaceFileSync(f.at, to);
   }
   return apart;
 }

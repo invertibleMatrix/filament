@@ -12,7 +12,7 @@ import { boxFromTeam } from "../core/legacy-teams.js";
 import { replaceFileSync } from "../files/replace-file.js";
 
 /** A chat's id as a file's name: nothing but letters, digits, dashes and underscores. @param {string} chainId */
-const fileName = (chainId) => `${String(chainId).replace(/[^A-Za-z0-9_-]/g, "_")}.json`;
+export const flowsFile = (chainId) => `${String(chainId).replace(/[^A-Za-z0-9_-]/g, "_")}.json`;
 /** Whether a flow is closed: it runs no more, and is let go past the newest kept. @param {any} f */
 const closed = (f) => f?.state === "done" || f?.state === "stopped";
 
@@ -34,7 +34,7 @@ export function createFlowStore({ dir, log = () => {}, movedTeams = () => null }
     let flows = [];
     if (dir)
       try {
-        const j = JSON.parse(readFileSync(join(dir, fileName(id)), "utf8"));
+        const j = JSON.parse(readFileSync(join(dir, flowsFile(id)), "utf8"));
         flows = Array.isArray(j?.flows)
           ? j.flows
             .filter((/** @type {any} */ f) => f && typeof f.id === "string" && Array.isArray(f.steps))
@@ -49,7 +49,7 @@ export function createFlowStore({ dir, log = () => {}, movedTeams = () => null }
         if (e?.code !== "ENOENT") {
           log("warn", `flows: ${id}'s flows could not be read (${e?.message || e}); it starts with none, and the file is kept beside it as .broken`);
           try {
-            renameSync(join(dir, fileName(id)), join(dir, `${fileName(id)}.broken`));
+            renameSync(join(dir, flowsFile(id)), join(dir, `${flowsFile(id)}.broken`));
           } catch {}
         }
       }
@@ -63,7 +63,7 @@ export function createFlowStore({ dir, log = () => {}, movedTeams = () => null }
     if (!dir) return;
     try {
       mkdirSync(dir, { recursive: true });
-      const file = join(dir, fileName(chainId));
+      const file = join(dir, flowsFile(chainId));
       if (!flows.length) return removeFileSync(file);
       // Whole or not at all: a stop mid-write leaves the last good file.
       writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, flows }), { flush: true });
@@ -106,6 +106,10 @@ export function createFlowStore({ dir, log = () => {}, movedTeams = () => null }
       held.set(String(chainId || ""), []);
       write(String(chainId || ""));
     },
+    /** Read again: a chat's came from another machine. @param {string} chainId */
+    reread: (chainId) => void held.delete(String(chainId)),
+    /** The folder every chat's file is in, or null. */
+    dir,
     /** The chats that keep a flow on disk: a start looks at each. @returns {string[]} */
     chats() {
       if (!dir) return [...held.keys()].filter((k) => held.get(k)?.length);

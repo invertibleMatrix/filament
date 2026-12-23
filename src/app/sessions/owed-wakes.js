@@ -189,11 +189,11 @@ export function createOwedKeeper({ archive, log = () => {} }) {
         log("warn", `sessions: session ${chainId}: what it is owed a wake for could not be kept for a restart (${e?.message || e})`);
       }
     },
-    /** Every chat's as Filament last stopped, read back as it starts. @returns {KeptOwed[]} */
-    kept() {
+    /** Every chat's as Filament last stopped, read back as it starts; or `only` one's, which came from another machine. @param {string} [only] @returns {KeptOwed[]} */
+    kept(only) {
       const a = archive();
       if (!a?.owedWakes) return [];
-      const all = a.owedWakes();
+      const all = a.owedWakes(only);
       const rows = all.map((/** @type {any} */ r) => {
         // A chat that kept something is kept again whatever the start gives back, so what it no longer holds goes.
         written.set(r.id, r.owed ? "\0read" : "");

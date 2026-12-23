@@ -2460,6 +2460,11 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
       }
       return n;
     },
+    /** A chat came here from another machine with its graph: a card that stood waits for the person alone. @param {string} chainId */
+    arrived(chainId) {
+      const g = get(chainId);
+      if (g) letCardWait(chainId, g);
+    },
     /**
      * What works for the sessions' graphs outside every turn and sub-agent: the commands of their tasks and checks, the
      * merges, the reviews about to start and what is tried again in a moment; and what a card starts by itself, within

@@ -193,6 +193,8 @@ import { makeHelperSoon, procTreeReports } from "./adapters/tools/proc-tree.js";
 import { cancelComeBack, comeBackKept, comeBackOf, comeBacksNow, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onShellWindow, onUntoldChange, onUntoldLost, runningShellCount, runningShells, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
 import { SYSTEM_WAKE_CLOCK } from "./adapters/tools/wake-clock.js";
 import { WAKE_AGAIN_MS, createWaker } from "./app/sessions/wake.js";
+import { createChatArrival } from "./app/sessions/chat-arrival.js";
+import { createChatPackages } from "./app/sessions/chat-package.js";
 import { createIdleWaker } from "./app/sessions/idle-wake.js";
 import { OWED_HOLD_MAX_MS, OWED_STAGGER_MS, createOwedKeeper, restoreOwed, staleWords, wakeOwedAtStart } from "./app/sessions/owed-wakes.js";
 import { createSpaceSync } from "./app/space-sync.js";
@@ -4232,6 +4234,31 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const LEFT_OPEN_TOLD = 50;
   /** How long the programs of a Filament whose data folder another machine took have to end before it does. */
   const ABANDON_MS = 5000;
+  /** What gives a chat back what it is owed (sessions/owed-wakes.js `restoreOwed`): as Filament starts, and as one comes from another machine. */
+  const givesBack = {
+    keepUntold,
+    restoreIdle: (/** @type {string} */ chainId, /** @type {import("./app/sessions/idle-wake.js").KeptIdleWake} */ k) => idleWake.restore(chainId, k),
+    oweGoal: (/** @type {string} */ chainId) => sessions.oweGoal(chainId),
+    kept: keepOwed,
+  };
+  // A chat's package, for one that goes on on another machine or came from one, which is taken up here as it is settled.
+  const chatPackages = createChatPackages({
+    archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),
+    results,
+    notes: taskNotes,
+    artifacts: artifactStore,
+    flows: flowStore,
+    arrived: createChatArrival({
+      archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),
+      memory,
+      kept: (chainId) => owedKeeper.kept(chainId),
+      graphs,
+      threads: () => threads,
+      keepComeBack,
+      give: givesBack,
+      log,
+    }),
+  });
   /**
    * Memory opens once Filament listens (`start`), and what the last stop left is settled with it, in this order; the
    * run files are read off the event loop. Each request that reads memory waits for its end at the front door
@@ -4387,7 +4414,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           if (r.owed.comeBack) comeBackAtStart.set(r.chainId, r.owed.comeBack.at);
           if (r.held) goalsHeldAtStart.add(r.chainId);
         }
-        const owed = restoreOwed(rows, { keepUntold, keepComeBack, restoreIdle: (chainId, k) => idleWake.restore(chainId, k), oweGoal: (chainId) => sessions.oweGoal(chainId), kept: keepOwed, log });
+        const owed = restoreOwed(rows, { ...givesBack, keepComeBack, log });
         for (const chainId of owed) wakeSoon(chainId);
       } catch (/** @type {any} */ e) {
         log("warn", `sessions: what the chats were owed a wake for as Filament last stopped could not be read (${e?.message || e}); their next turns carry what came`);
@@ -5177,6 +5204,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     remoteCopies,
     // The copies of projects between machines, for the same reason: a test opens one as a chat's going on there does.
     moves,
+    // The chats' packages, for the same reason: a test moves a chat as that does.
+    chatPackages,
     // The providers' health, for the same reason: a test teaches a model a ceiling as a 429 does, the only cap a call
     // holds to.
     health,

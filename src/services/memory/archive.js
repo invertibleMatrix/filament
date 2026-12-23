@@ -3985,13 +3985,13 @@ export class Archive {
   }
   // The chains Filament may owe a wake as it starts again (sessions/owed-wakes.js, the nudge map of 11-10): what waited
   // for their agent and their timers (`owedWakes`), a driving goal's round (`goalOwed`) or one its threads held
-  // (`goalHeld`), or a report or letter in their queue that wakes them (`subagentQueue`'s `wakes`).
-  /** @returns {{ id: string, owed: any, goal: boolean, held: boolean, queued: boolean }[]} */
-  owedWakes() {
+  // (`goalHeld`), or a report or letter in their queue that wakes them (`subagentQueue`'s `wakes`). `only`: that chat's.
+  /** @param {string | null} [only] @returns {{ id: string, owed: any, goal: boolean, held: boolean, queued: boolean }[]} */
+  owedWakes(only = null) {
     return this.#q(
-      "SELECT id, owed, goal, held, queue FROM (SELECT id, CASE WHEN json_valid(meta_json) THEN meta_json -> '$.owedWakes' END AS owed, CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.goalOwed') END AS goal, CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.goalHeld') END AS held, CASE WHEN json_valid(meta_json) THEN meta_json -> '$.subagentQueue' END AS queue FROM chains) WHERE owed IS NOT NULL OR goal IS NOT NULL OR held IS NOT NULL OR queue IS NOT NULL",
+      "SELECT id, owed, goal, held, queue FROM (SELECT id, CASE WHEN json_valid(meta_json) THEN meta_json -> '$.owedWakes' END AS owed, CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.goalOwed') END AS goal, CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.goalHeld') END AS held, CASE WHEN json_valid(meta_json) THEN meta_json -> '$.subagentQueue' END AS queue FROM chains WHERE ?1 IS NULL OR id = ?1) WHERE owed IS NOT NULL OR goal IS NOT NULL OR held IS NOT NULL OR queue IS NOT NULL",
     )
-      .all()
+      .all(only)
       .map((r) => {
         const queue = r.queue == null ? [] : [JSON.parse(String(r.queue))].flat();
         return { id: String(r.id), owed: r.owed == null ? null : JSON.parse(String(r.owed)), goal: Number(r.goal) === 1, held: Number(r.held) === 1, queued: queue.some((e) => e?.wakes === true) };
@@ -4011,6 +4011,11 @@ export class Archive {
     return this.#q(`SELECT id FROM chains WHERE ${jsonAt("meta_json", "paused.kind")} IS NOT NULL`)
       .all()
       .map((r) => String(r.id));
+  }
+  /** The chats a transfer brought here rest no more: a turn began in one of them (sessions/service.js `notByItself`). @param {string} transfer */
+  arrivedGoOn(transfer) {
+    for (const { id } of this.#q(`SELECT id FROM chains WHERE ${jsonAt("meta_json", "arrived.transfer")} = ?`).all(transfer))
+      this.mergeMeta(String(id), { arrived: { ...this.metaOf(String(id), ["arrived"])?.arrived, rest: undefined } });
   }
   // The chats a move is owed in (sessions/service.js `keepMove`), for the start to go on with.
   /** @returns {string[]} */

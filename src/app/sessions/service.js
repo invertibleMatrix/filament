@@ -193,11 +193,15 @@ const COPY_RENEW_MS = 60 * 60_000;
  */
 export const ARCHIVED_CHAT = "the person archived it";
 export const ARCHIVED_PROJECT = "its project is archived";
+/** …or it came here from another machine (Continue on another machine), and nothing goes on in it until they go on with it here. */
+export const CAME_HERE = "it came from another machine, and the person has not gone on with it here yet";
+/** What `notByItself` reads of a chat's meta. */
+const ALONE_META = Object.freeze(["archived", "diesAgain", "arrived"]);
 /**
  * What is archived, as a refusal of a turn of Filament's own begins — and as a flow's end says why it reached no turn of
  * the main agent's (app/result-delivery.js). @param {string | null} why  `notByItself`'s
  */
-export const archivedSaid = (why) => (why === ARCHIVED_PROJECT ? "the chat's project is archived" : "the chat is archived");
+export const archivedSaid = (why) => (why === CAME_HERE ? "the chat came from another machine, and waits for the person's first message here" : why === ARCHIVED_PROJECT ? "the chat's project is archived" : "the chat is archived");
 export const PLAN_OFFER_WAITS = "[Filament: the plan you offered still waits on its card for the person — Plan first, or Just do it. Change nothing of that work until they choose: answer what came, and end your turn.]";
 /** The characters of one line of what the page said that are kept. */
 const PAGE_LINE_CHARS = 1000;
@@ -1053,15 +1057,17 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * (r-itself, 11-12: the project's flag hid it from the tree and held nothing, so its chats went on taking wakes,
    * goal rounds and a restart's resume): an archived project runs nothing by itself until they bring it back — its
    * chats' own marks untouched, and a message of theirs in one taken as in any chat, bringing no project back. Or its
-   * newest turn died with its machine again and again (resume-cut.js `DIES_AGAIN`): a wake would send the same work on. The
-   * one rule the wake's gate, the goal round's and the resume's (`turn`), the idle check-in (`idleHeld`), the start's
+   * newest turn died with its machine again and again (resume-cut.js `DIES_AGAIN`): a wake would send the same work on.
+   * Or it came from another machine: to move a chat is not to send a message in it, so it rests with all it is owed until
+   * a turn begins in it, or in a chat that came with it (`arrived.rest`, archive.js `arrivedGoOn`). The one rule the wake's gate, the goal round's and the resume's (`turn`), the idle check-in (`idleHeld`), the start's
    * sweep (server.js `liveSkip`) and its plan of the cut turns (resume-cut.js `resumePlan`) all ask. What the chat is
    * owed stays owed, and rides its next turn. The day's cutoff and Go on after a restart are none of it: they weigh
    * what a restart gives back, at the start alone (server.js `startSkip`).
-   * @param {any} chain  its meta's `archived` is read, and its project's flag by its `id` (one row, archive.js `projectArchivedOf`)
+   * @param {any} chain  its meta's `ALONE_META` are read, and its project's flag by its `id` (one row, archive.js `projectArchivedOf`)
    */
   const notByItself = (chain) => {
     if (chain?.meta?.archived) return ARCHIVED_CHAT;
+    if (chain?.meta?.arrived?.rest) return CAME_HERE;
     if (chain?.id == null) return null;
     if (archive().projectArchivedOf(String(chain.id))) return ARCHIVED_PROJECT;
     return diesAgain(chain) ? DIES_AGAIN : null;
@@ -5078,6 +5084,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // …and a chat they archived is in use again (`backFromArchive`). No turn of Filament's own brings one back; nor
     // does their message bring back a project they archived, whose flag is the left bar's to set.
     if (personWrote && chain.meta?.archived) backFromArchive(chain);
+    // …and one that came from another machine goes on here, with those that came with it (`notByItself`).
+    if (chain.meta?.arrived?.rest) archive().arrivedGoOn(chain.meta.arrived.transfer);
     // `cancel` is the turn's own stop (cancelTurn): it reaches the turn from here to the end — while it composes and
     // while it waits for the model's first byte, when no request id exists yet to cancel by.
     const { live, gaveBack } = liveTurnFor(res);
@@ -7612,7 +7620,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     try {
       const a = archive();
       const head = a.chainHead(chainId);
-      const meta = head ? a.metaOf(head.id, ["paused", "lastStop", "archived", "goalHeld"]) || {} : {};
+      const meta = head ? a.metaOf(head.id, ["paused", "lastStop", "goalHeld", ...ALONE_META]) || {} : {};
       if (!head || meta.goalHeld !== true) return;
       const chain = { ...head, meta };
       if (liveOf(chain) || waitingNow(chain) || notByItself(chain)) return;
@@ -9314,7 +9322,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (!started.length) return [];
     const head = a.chainHead(String(chainId));
     if (!head) return [];
-    const chain = { ...head, meta: a.metaOf(head.id, ["paused", "lastStop", "archived"]) || {} };
+    const chain = { ...head, meta: a.metaOf(head.id, ["paused", "lastStop", ...ALONE_META]) || {} };
     if ((!across && liveOf(chain)) || waitingNow(chain) || stoppedSince(chain) || notByItself(chain)) return [];
     const down = [...above, String(chainId)];
     return started.filter((/** @type {string} */ id) => {
@@ -11606,7 +11614,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   function besideFacts(id) {
     const a = archive();
     const head = headOf(id);
-    const chain = { ...head, meta: a.metaOf(head.id, ["paused", "lastStop", "archived"]) };
+    const chain = { ...head, meta: a.metaOf(head.id, ["paused", "lastStop", ...ALONE_META]) };
     const busy = !!sessionTurns?.holder(chain.key) || liveTurns.has(chain.id);
     const last = a.turnBodies(chain.id, { last: 1 })[0] || null;
     const final = last?.final ? textOfMessage(last.final).trim() : "";
@@ -12054,7 +12062,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return !!meta && stoppedSince({ id: String(chainId), meta });
     },
     /** Why Filament starts no turn by itself in the chat now, or null (`notByItself`): the start's sweep and its plan of the cut turns ask, as the wake's gate does. @param {string} chainId */
-    notByItself: (chainId) => notByItself({ id: String(chainId), meta: archive().metaOf(String(chainId), ["archived", "diesAgain"]) }),
+    notByItself: (chainId) => notByItself({ id: String(chainId), meta: archive().metaOf(String(chainId), ALONE_META) }),
     /**
      * When the person last wrote in the chat, as the start's cutoff measures it (owed-wakes.js `staleWords`): the moment
      * kept as their message came (`personAt`); for a chat that kept none — one from before chats kept it —, when its
@@ -12082,7 +12090,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     /** The chats whose turn paused and waits for the person, each with that turn's run, its kind and since when: a run read off the disk says nothing of it. None in a chat the person archived. */
     waitingRuns: () => archive().pausedChats().flatMap((id) => {
       const head = archive().chainHead(id);
-      const chain = head && { ...head, meta: archive().metaOf(id, ["paused", "archived"]) };
+      const chain = head && { ...head, meta: archive().metaOf(id, ["paused", ...ALONE_META]) };
       if (!chain || notByItself(chain)) return [];
       const p = waitingNow(chain);
       return p?.requestId ? [{ chat: id, run: String(p.requestId), kind: p.cut ? "coding-agent" : "agent-turn", at: Number(p.at) || 0 }] : [];

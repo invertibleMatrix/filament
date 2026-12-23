@@ -1298,6 +1298,10 @@ export class MemoryService {
       return ref ? this.chatLeftOut(String(ref)) : unread;
     }
   }
+  /** A chat is here from another machine: its memories are said and copied as those made here (brain.js `chatArrived`). @param {string} chainId */
+  chatArrived(chainId) {
+    this.brain?.chatArrived(chainId);
+  }
   /**
    * Why Memory settings leave a chat out, in their words (brain.js `chatLeftOut`: its client, its model, its folder, and
    * a team's chat with the chat it runs beside) — or null: none of them does, or memory has not started. One whose

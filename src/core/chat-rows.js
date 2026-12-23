@@ -48,6 +48,8 @@ const BULK_FOLDERS = {
   graph: ["tasks.*.base.repo", "tasks.*.base.folder"],
   subagentThreads: ["*.cwd", "*.work.repo", "*.work.dest", "*.exchanges.*.files.*"],
 };
+/** Where a chat's flows work, each and by box (core/flow.js `BoxPlace`), as their own file keeps them. */
+const FLOW_FOLDERS = ["flows.*.place", "flows.*.steps.*.boxes.*.place"].flatMap((at) => [`${at}.folder`, `${at}.cwd`]);
 /** The files a turn that failed keeps for the one that goes on with it. */
 const TURN_FOLDERS = ["failed.kept.changed.*", "failed.kept.unread.*", "failed.kept.drift.sinceList.*.*"];
 
@@ -100,6 +102,8 @@ export const metaFolders = (meta, fn) => folders(meta, META_FOLDERS, fn);
 export const bulkFolders = (key, value, fn) => folders(value, BULK_FOLDERS[key], fn);
 /** A turn's meta. @param {any} meta @param {(path: string) => string} fn */
 export const turnFolders = (meta, fn) => folders(meta, TURN_FOLDERS, fn);
+/** What a chat's flows are kept as (services/flow-store.js). @param {any} kept @param {(path: string) => string} fn */
+export const flowFolders = (kept, fn) => folders(kept, FLOW_FOLDERS, fn);
 
 /** What this file says of a key of a chat's meta, or of a turn's: each is thought of (test/ratchets.test.js). @param {"chat" | "turn"} whose @param {string} key */
 export function saidOf(whose, key) {

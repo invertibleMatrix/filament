@@ -17,6 +17,7 @@ import { createArtifactStore } from "../src/services/artifacts.js";
 import { Archive } from "../src/services/memory/archive.js";
 import { openBytes, openText, sealBytes, sealText } from "../src/services/memory/archive-body.js";
 import { CHAT_FORMAT, settleChat, settleFiles } from "../src/services/memory/chat-pack.js";
+import { createFlowStore } from "../src/services/flow-store.js";
 import { createTaskNotes } from "../src/services/task-notes.js";
 import { removeDirs } from "./helpers/wait.js";
 
@@ -45,7 +46,8 @@ function machine(/** @type {string} */ name, { others = 0, key = /** @type {Buff
   const results = createResultStore({ dir: join(dir, "results"), sweepEveryMs: null });
   const notes = createTaskNotes({ dir: join(dir, "task-notes") });
   const artifacts = createArtifactStore({ dataDir: dir, four: () => "k7m2" });
-  const m = { dir, archive, results, notes, artifacts, chats: createChatPackages({ archive: () => archive, results, notes, artifacts }) };
+  const flows = createFlowStore({ dir: join(dir, "flows") });
+  const m = { dir, archive, results, notes, artifacts, flows, chats: createChatPackages({ archive: () => archive, results, notes, artifacts, flows }) };
   machines.push(m);
   for (let i = 0; i < others; i++) {
     const c = archive.chainForKey(`h:other-${i}`, { cwd: join(dir, `other${i}`), client: "test", model: "m" });
@@ -128,6 +130,8 @@ async function fullChat(/** @type {ReturnType<typeof machine>} */ m) {
   const ref = await m.results.put(`chain:${id}`, "a tool's whole answer");
   m.notes.keepNote(id, 5, "t1", { title: "Why", text: "because", by: "agent" });
   m.notes.keepFile(id, 5, "t1", { name: "build.tmp", data: Buffer.from("kept under that name"), by: "agent" });
+  const tree = { kind: "worktree", name: "ship", branch: "flow/ship", folder: `${HOME}\\.trees\\ship`, cwd: `${HOME}\\.trees\\ship\\src` };
+  for (const chat of [id, other.id]) m.flows.put(chat, /** @type {any} */ ({ id: "fl_1", title: "Ship it", state: "holds", place: tree, steps: [{ boxes: [{ id: "plan", state: "done", place: tree, result: { text: "a plan", at: 7 } }] }] }));
   const made = m.artifacts.publish({ title: "Board", files: [{ path: "index.html", data: Buffer.from("<p>v1</p>") }], by: { chain: id, model: "m", folder: HOME, helper: null, call: null }, who: id });
   assert.ok("artifact" in made);
   return { id, turns, known, last: last.id, gone: gone.id, fold: fold.id, ref, artifact: made.artifact.name, big };
@@ -217,6 +221,10 @@ describe("a chat's package", () => {
       const [file] = there.notes.list(was.id, 5, "t1").files;
       assert.equal(readFileSync(join(/** @type {string} */ (there.notes.folder(was.id)), "5", "t1", "files", file.name), "utf8"), "kept under that name", "a file named as a half-written one is may be a real one");
       assert.equal(there.results.get(`chain:${was.id}`, was.ref), "a tool's whole answer");
+
+      const [flow] = there.flows.list(was.id);
+      for (const place of [flow.place, flow.steps[0].boxes[0].place]) assert.deepEqual(place, { kind: "worktree", name: "ship", branch: "flow/ship", folder: `${THERE}/.trees/ship`, cwd: `${THERE}/.trees/ship/src` });
+      assert.deepEqual([flow.state, flow.steps[0].boxes[0].result, there.flows.chats()], ["holds", { text: "a plan", at: 7 }, [was.id]], "its flows, and no other chat's");
 
       // Asked again by the same transfer it changes nothing.
       const now = everything(a);

@@ -755,15 +755,18 @@ export function createThreads(deps) {
      * As Filament starts: the starts a stop left unsettled (`threadStart` on each thread's chat). One whose brief never
      * became a turn is taken back, its worktree and what it made with it, where its call never answered that it
      * started — nobody heard of it —; where it did, its brief is posted now (`briefAgain`). One that owes its first
-     * reply owes it again, sent now where its turn has ended; any other is settled.
-     * @returns {{ back: number, owes: number }}  how many it took back, and how many still owe a reply
+     * reply owes it again, sent now where its turn has ended; any other is settled. `only`: those of the chat that came
+     * from another machine, whose reply waits for the person's first message with it; a start is never settled there.
+     * @param {string} [only] @returns {{ back: number, owes: number }}  how many it took back, and how many still owe a reply
      */
-    reconcile() {
+    reconcile(only) {
       const a = deps.archive();
       let back = 0;
       for (const { id, start } of a.threadStarts()) {
+        if (only && id !== only) continue;
         const theirs = typeof start?.starter === "string" && a.threadsOf(id).from === start.starter;
         if (!(Number(a.newestTurnN(id)) > 0)) {
+          if (a.metaOf(id, ["arrived"])?.arrived?.rest) continue;
           const content = Array.isArray(start?.content) && start.content.length ? start.content : null;
           if (start?.answered === true && content && theirs) {
             briefAgain(id, start, content);
@@ -785,7 +788,7 @@ export function createThreads(deps) {
         } else keepStart(id, undefined);
       }
       // A thread of a chat on another machine whose first reply a stop left owed: sent now where its turn has ended.
-      const there = (a.leadsOwed?.() || []).filter((id) => sendOwedThere(id)).length;
+      const there = only ? 0 : (a.leadsOwed?.() || []).filter((id) => sendOwedThere(id)).length;
       return { back, owes: owed.size + there };
     },
     /**
