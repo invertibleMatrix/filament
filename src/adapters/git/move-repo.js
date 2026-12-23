@@ -406,7 +406,7 @@ async function pointed(file, { places, wasIn, says }) {
   const text = await read(file);
   const named = text.startsWith(says) ? text.slice(says.length).trim() : "";
   if (!named) return null;
-  // It names what came with it, as it always did or by a run before this one.
+  // It names what came with it already: by a path of its own from here, or put right by a run before this one.
   const as = resolve(dirname(file), named);
   if (places.here(as) && existsSync(as)) return as;
   const to = places.to(places.whole(named) ? named : places.path.join(wasIn, named));

@@ -298,12 +298,15 @@ export class Sink {
     return c;
   }
   /**
-   * Whether the person went on with a chat here (IM-60): it has a turn after the newest one the agent's copy holds
-   * (`importedThrough`, kept with each turn written). A chat with no such number was never written so.
+   * Whether the person went on with a chat (IM-60): on another machine (archive.js `awayWhy`), or here, where it has a
+   * turn after the newest one the agent's copy holds (`importedThrough`, kept with each turn written). A chat with no
+   * such number was never written so.
    * @param {any} chain
    */
   #held(chain) {
-    if (chain?.dry || chain?.meta?.importedThrough == null) return false;
+    if (chain?.dry) return false;
+    if (this.a.awayWhy(chain?.id)) return true;
+    if (chain?.meta?.importedThrough == null) return false;
     const through = Number(chain.meta.importedThrough) || 0;
     return this.a.getTurns(chain.id, { from: through + 1, to: through + 1 }).length > 0;
   }

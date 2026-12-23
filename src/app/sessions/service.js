@@ -106,6 +106,7 @@ import { setAsksLess } from "../commands/settings.js";
 import { memAsksLess } from "../commands/mem.js";
 import { parseStatusCommand } from "../commands/status.js";
 import { parseAgentCommand, slashWordOf } from "../commands/acp.js";
+import { awayRefusal } from "../../services/chat-owner.js";
 import { renewOnWrite } from "../../services/session-turns.js";
 import { cancelComeBack, comeBackOf, dropIdleNotes, peekShellExits, runningShellsOf, tellShellExits, untellShellExits, wakeDue, wakeKindOf } from "../../adapters/tools/hands.js";
 import { commandsOf } from "../agent/commands.js";
@@ -196,13 +197,16 @@ export const ARCHIVED_CHAT = "the person archived it";
 export const ARCHIVED_PROJECT = "its project is archived";
 /** …or it came here from another machine (Continue on another machine), and nothing goes on in it until they go on with it here. */
 export const CAME_HERE = "it came from another machine, and the person has not gone on with it here yet";
+/** …or it is another machine's (services/chat-owner.js): on its way there, or gone. */
+export const ON_ITS_WAY = "it is on its way to another machine";
+export const GONE_THERE = "it continues on another machine";
 /** What `notByItself` reads of a chat's meta. */
 const ALONE_META = Object.freeze(["archived", "diesAgain", "arrived"]);
 /**
  * What is archived, as a refusal of a turn of Filament's own begins — and as a flow's end says why it reached no turn of
  * the main agent's (app/result-delivery.js). @param {string | null} why  `notByItself`'s
  */
-export const archivedSaid = (why) => (why === CAME_HERE ? "the chat came from another machine, and waits for the person's first message here" : why === ARCHIVED_PROJECT ? "the chat's project is archived" : "the chat is archived");
+export const archivedSaid = (why) => (why === ON_ITS_WAY || why === GONE_THERE ? why.replace("it", "the chat") : why === CAME_HERE ? "the chat came from another machine, and waits for the person's first message here" : why === ARCHIVED_PROJECT ? "the chat's project is archived" : "the chat is archived");
 export const PLAN_OFFER_WAITS = "[Filament: the plan you offered still waits on its card for the person — Plan first, or Just do it. Change nothing of that work until they choose: answer what came, and end your turn.]";
 /** The characters of one line of what the page said that are kept. */
 const PAGE_LINE_CHARS = 1000;
@@ -669,6 +673,7 @@ export function settingsChangeOfLine(line) {
  *   chatWatchers?: ((chainId: string) => import("../../core/routines.js").ChatWatcher[]) | null,
  *   chatWatching?: Pick<ReturnType<typeof import("../chat-watchers.js").createChatWatchers>, "reviews" | "guide" | "woke"> | null,
  *   copies?: import("./copies.js").WorktreeCopies | null,
+ *   owners?: Pick<import("../../services/chat-owner.js").ChatOwners, "awayOf"> | null,
  *   copyLease?: { start: (copy: string, chat: string, person?: boolean) => string, end: (copy: string, until: number, chat?: string) => void, own?: (chat: string) => string,
  *     adopt?: (copy: string, chat: string, from: string, folder: string) => boolean, leave?: (copy: string, chat: string) => boolean, rejoin?: (copy: string, chat: string, folder: string) => boolean } | null,
  *   agentTakesMcp?: ((upstreamId: string) => boolean) | null,
@@ -791,7 +796,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, previewTools, providerCounts, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, agentsPaired = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, cardSkills = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, pack = null, wakeEnded = null, graphChecks = null, goalRound = null, roundWaits = null, roundOver = null, roomMade = null, cardUnanswered = null, switchTurn = null, recoveryTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, wakeClock = undefined, letters = null, turnEnded = null, threadReady = null, worktreeSets = null, agentHold = null, accountRoute = null, fallback = null, fallbackPins = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, previewTools, providerCounts, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, agentsPaired = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, owners = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, cardSkills = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, pack = null, wakeEnded = null, graphChecks = null, goalRound = null, roundWaits = null, roundOver = null, roomMade = null, cardUnanswered = null, switchTurn = null, recoveryTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, wakeClock = undefined, letters = null, turnEnded = null, threadReady = null, worktreeSets = null, agentHold = null, accountRoute = null, fallback = null, fallbackPins = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -830,10 +835,23 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    *  through the head watcher (`watchHead`: a renew with the id). `own`: a turn a coding agent began by itself
    *  (HarnessV3-ACP AC3-9), which the holder says. No silence gives it back (HarnessV4_Tasks A1): the turn is the
    *  server's, and only its end below gives the session back. */
-  const takeLock = (/** @type {string} */ chainKey, /** @type {{ own?: { agent: string } | null }} */ { own = null } = {}) => {
+  const takeLock = (/** @type {{ id: string, key: string }} */ { id, key }, /** @type {{ own?: { agent: string } | null }} */ { own = null } = {}) => {
     if (!sessionTurns) return null;
-    const got = sessionTurns.acquire(chainKey, { window: "harness", client: "harness", own });
-    return got.ok ? got.token : null;
+    const got = sessionTurns.acquire(key, { window: "harness", client: "harness", own });
+    if (!got.ok) return null;
+    // Held for another machine while this turn got ready: the hold is written under this lock (chat-owner.js `hold`).
+    if (owners?.awayOf(id)) {
+      sessionTurns.release(key, got.token ?? null);
+      writtenHere(id);
+    }
+    return got.token;
+  };
+  /** Refuses a write to a chat that is another machine's, or on its way there (services/chat-owner.js). @param {string} chainId */
+  const writtenHere = (chainId) => {
+    const away = owners?.awayOf(chainId);
+    if (!away) return;
+    const { status, error, away: said } = awayRefusal(away);
+    throw refusal(status, error, { away: said });
   };
   /** The 409s a harness send gets while the chat is held (D12/D14): each names the holder. The harness's own turn keeps
    *  today's words and steer info, and the page that sent into it — one that had lost its own turn — follows that turn
@@ -1060,13 +1078,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * chats' own marks untouched, and a message of theirs in one taken as in any chat, bringing no project back. Or its
    * newest turn died with its machine again and again (resume-cut.js `DIES_AGAIN`): a wake would send the same work on.
    * Or it came from another machine: to move a chat is not to send a message in it, so it rests with all it is owed until
-   * a turn begins in it, or in a chat that came with it (`arrived.rest`, archive.js `beginTurn`). The one rule the wake's gate, the goal round's and the resume's (`turn`), the idle check-in (`idleHeld`), the start's
+   * a turn begins in it, or in a chat that came with it (`arrived.rest`, archive.js `beginTurn`). Or it is another
+   * machine's now, or on its way there (services/chat-owner.js). The one rule the wake's gate, the goal round's and the resume's (`turn`), the idle check-in (`idleHeld`), the start's
    * sweep (server.js `liveSkip`) and its plan of the cut turns (resume-cut.js `resumePlan`) all ask. What the chat is
    * owed stays owed, and rides its next turn. The day's cutoff and Go on after a restart are none of it: they weigh
    * what a restart gives back, at the start alone (server.js `startSkip`).
    * @param {any} chain  its meta's `ALONE_META` are read, and its project's flag by its `id` (one row, archive.js `projectArchivedOf`)
    */
   const notByItself = (chain) => {
+    const away = chain?.id != null ? owners?.awayOf(String(chain.id)) : null;
+    if (away) return away.standing === "held" ? ON_ITS_WAY : GONE_THERE;
     if (chain?.meta?.archived) return ARCHIVED_CHAT;
     if (chain?.id != null) {
       if (archive().projectArchivedOf(String(chain.id))) return ARCHIVED_PROJECT;
@@ -4350,6 +4371,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   function ownChat(id, why) {
     const chain = chainOf(id);
     if (!chain.meta?.native) throw clientSessionRefusal(chain, why);
+    writtenHere(chain.id);
     return chain;
   }
 
@@ -4790,7 +4812,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // or not a turn holds it now: final for the waker, and what came waits for the chat's next turn.
     // Asked once, for the turns it holds back: a wake here; a goal's round, a resume, Filament's no to a card nobody
     // answered and the turn that goes on where the chat moved below.
-    const alone = by === "wake" || by === "goal" || by === "resume" || by === "unanswered" || by === "switch" ? notByItself(chain) : null;
+    const byItself = by === "wake" || by === "goal" || by === "resume" || by === "unanswered" || by === "switch";
+    const alone = byItself ? notByItself(chain) : null;
+    if (!byItself) writtenHere(chain.id);
     if (waking && alone) throw refusal(409, `${archivedSaid(alone)}, and Filament starts no turn in it by itself: its next turn carries what came`, { wake: "archived" });
     if (waking && (held || own)) throw refusal(409, WAKE_HELD, { wake: "held" });
     /**
@@ -5110,7 +5134,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // (only its release frees it: a refused turn leaking it would hold the session until Filament restarts). Lost the
     // race? The answer is the same 409 family as above, not a free run.
     checkSend();
-    const lock = takeLock(chain.key);
+    const lock = takeLock(chain);
     clock.mark("lock");
     if (sessionTurns && !lock) {
       const again = sessionTurns.holder(chain.key);
@@ -8632,6 +8656,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (!upstream || !sessionId || !model) throw refusal(400, "upstream, sessionId and model are required");
     const up = findUpstream(config.get(), upstream);
     if (!up) throw refusal(404, `no upstream "${upstream}"`);
+    writtenHere(chain.id);
     const busy = () => refusal(409, "a turn runs in this session", { busy: true });
     // …or is owed: the turn that goes on where the person moved the chat goes first (`moveOn`).
     if (sessionTurns?.holder(chain.key) || liveTurns.has(chain.id) || movesOwed.has(chain.id)) throw busy();
@@ -8640,7 +8665,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (watchLapse(chain.id)) throw refusal(409, "a question waits for the person's answer: the agent's own turn goes once the question ends", { busy: true, asking: true });
     const agent = agentTitle(up);
     const tasks = ownTasksOf(input?.tasks);
-    const lock = takeLock(chain.key, { own: { agent } });
+    const lock = takeLock(chain, { own: { agent } });
     if (sessionTurns && !lock) throw busy();
     const { live, gaveBack } = liveTurnFor(res);
     liveTurns.set(chain.id, live);
@@ -10931,6 +10956,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * @param {any} chain @param {{ sending?: boolean }} [o]
    */
   const claimCompaction = (chain, { sending = false } = {}) => {
+    writtenHere(chain.id);
     if (compacting.has(chain.id)) throw refusal(409, "a compaction is already being written for this session; wait for it");
     /** @type {() => void} */
     let ended = () => {};

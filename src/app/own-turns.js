@@ -22,12 +22,13 @@ import { loopbackPost } from "../services/loopback.js";
  * @param {{ base: () => string, log: (level: string, msg: string) => void,
  *   sessionTurns: import("../services/session-turns.js").SessionTurns,
  *   chainKeyOf: (chainId: string) => string | null,
- *   questionOver: (chainId: string, fn: () => void) => () => void }} o  `base`: where Filament reaches itself (AppDeps
- *   `selfBase`); `chainKeyOf`: the session's lock key, null for a session gone; `questionOver`: heard each time the
- *   question a turn of the chat paused on ends with no answer's turn (the sessions service's `question-over`), and the
- *   way to stop hearing it
+ *   questionOver: (chainId: string, fn: () => void) => () => void, moveOver?: (chainId: string) => Promise<void> }} o
+ *   `base`: where Filament reaches itself (AppDeps `selfBase`); `chainKeyOf`: the session's lock key, null for a session
+ *   gone; `questionOver`: heard each time the question a turn of the chat paused on ends with no answer's turn (the
+ *   sessions service's `question-over`), and the way to stop hearing it; `moveOver`: settled once the chat is on its way
+ *   to another machine no more (services/chat-owner.js)
  */
-export function wireOwnTurns(bridge, { base, log, sessionTurns, chainKeyOf, questionOver }) {
+export function wireOwnTurns(bridge, { base, log, sessionTurns, chainKeyOf, questionOver, moveOver = async () => {} }) {
   /** Until nobody runs a turn in the session. @param {string} key */
   const free = (key) =>
     new Promise((resolve) => {
@@ -72,8 +73,9 @@ export function wireOwnTurns(bridge, { base, log, sessionTurns, chainKeyOf, ques
       const key = chainKeyOf(cycle.chain);
       if (!key) return bridge.declineOwn(cycle.sessionId, "its chat is gone");
       const asking = said?.asking === true;
-      log("debug", `[acp] ${cycle.sessionId.slice(0, 8)}: the agent's own turn waits for ${asking ? "the end of the question its chat's turn asked" : "the turn running in its chat"}`);
-      await (asking ? answered(key, cycle.chain) : free(key));
+      const leaves = !!said?.away;
+      log("debug", `[acp] ${cycle.sessionId.slice(0, 8)}: the agent's own turn waits for ${leaves ? "the end of its chat's move to another machine" : asking ? "the end of the question its chat's turn asked" : "the turn running in its chat"}`);
+      await (leaves ? moveOver(cycle.chain) : asking ? answered(key, cycle.chain) : free(key));
       return bridge.ownAgain(cycle.sessionId);
     }
     if (!r.ok) {

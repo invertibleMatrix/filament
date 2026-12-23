@@ -2247,6 +2247,7 @@ export function skipWaitWords(phase) {
 const HELD_YOURS = new Map([
   ["the person archived it", "you archived this chat"],
   ["its project is archived", "this chat's project is archived"],
+  ["it came from another machine, and the person has not gone on with it here yet", "this chat came from another machine, and waits for your first message here"],
 ]);
 
 /** The mark of a cut turn whose coding agent waited on its question (sessions/resume-cut.js `ASK_WAITS`), and what the page says there. */

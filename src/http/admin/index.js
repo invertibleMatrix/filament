@@ -39,6 +39,7 @@ import { skillRoutes } from "./skills.js";
 import { lspRoutes } from "./lsp.js";
 import { execRoutes } from "./exec.js";
 import { transferRoutes } from "./transfers.js";
+import { awayNo } from "./away.js";
 import { WIRE_PATH, answerWire, moveRoutes } from "./move.js";
 import { coachRoutes } from "./coach.js";
 import { telemetryRoutes } from "./telemetry.js";
@@ -320,6 +321,9 @@ export function createAdminHandler(a) {
       // holds one: no code is made and no grant set (the door's rows, guards.js `doorRefused`).
       const doorNo = doorRefused(req);
       if (doorNo && cls?.press === "door" && (!cls.when || cls.when(await json()))) return sendJson(res, 403, { error: doorNo, press: true });
+      // A chat that is another machine's, or on its way there, is read here and written there (away.js).
+      const away = m ? await awayNo(a.chatOwners, method, m, json) : null;
+      if (away) return sendJson(res, away.status, { error: away.error, away: away.away });
       if (m) return await m.handler({ req, res, url, path, method, params: m.params, json, who }, a);
     } catch (e) {
       if (e instanceof BodyRefused) return;

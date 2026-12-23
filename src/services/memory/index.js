@@ -408,6 +408,8 @@ export class MemoryService {
     this.fullControlOf = () => false;
     /** Whether the chats of a website's visitors use memory (services/embed.js), relayed the same way. @type {() => boolean} */
     this.visitorsMemory = () => false;
+    /** Why a chat is not written here (archive.js `awayWhy`), relayed to the archive as it opens. @type {(chainId: string, o?: { held?: boolean }) => string | null} */
+    this.awayWhy = () => null;
     /**
      * What Filament kept whole of the chats' tool answers (app/result-store.js, s6 g-results): the server sets it, and a
      * scope's recall reads a result's pointer there before the chat's record. None of memory's own.
@@ -855,6 +857,7 @@ export class MemoryService {
     // Whether another machine's agents' device holds Full control here, relayed the same way (archive.js `fenced`).
     archive.fullControlOf = (id) => this.fullControlOf(id);
     archive.visitorsMemory = () => this.visitorsMemory();
+    archive.awayWhy = (chainId, o) => this.awayWhy(chainId, o);
     this.#followFeed();
     this.#prune();
     archive.packMessages({ delay: PACK_AFTER_MS });

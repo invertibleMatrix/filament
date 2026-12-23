@@ -67,6 +67,7 @@ describe("a coding agent's own tools from Filament in a chat Memory settings lea
       throw new Error("memory was asked");
     },
     archive: {
+      awayWhy: () => null,
       addTurnVisual: () => ({ ok: true, bytes: 1, n: 1 }),
       addChainVisual: (/** @type {string} */ chain, /** @type {any} */ v) => (kept.push([chain, v.id, v.by ?? null]), { ok: true, bytes: Buffer.byteLength(v.code) }),
     },
@@ -100,7 +101,7 @@ describe("a coding agent's own tools from Filament in a chat Memory settings lea
       ],
       final: { role: "assistant", content: [{ type: "text", text: "Mapped." }] },
     };
-    const archive = { turnBodies: (/** @type {string} */ chain, /** @type {any} */ at) => (reads.push([chain, at.from]), chain === "c1" && at.from === 2 ? [turn] : []) };
+    const archive = { awayWhy: () => null, turnBodies: (/** @type {string} */ chain, /** @type {any} */ at) => (reads.push([chain, at.from]), chain === "c1" && at.from === 2 ? [turn] : []) };
     const own = createAgentTools({ memory: { ...memory, archive }, memoryToolsOn: () => true, graphs: () => null, turns: { get: () => null }, subagents: () => null });
     const recalls = (/** @type {any} */ c) => own.list(c).some((t) => t.name === "filament_recall");
     assert.deepEqual([recalls(ctx), recalls({ ...ctx, leftOut: true }), recalls({ ...ctx, chain: null })], [true, true, false]);

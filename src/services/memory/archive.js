@@ -633,6 +633,20 @@ export class Archive {
    * @type {() => boolean}
    */
   visitorsMemory = () => false;
+  /**
+   * Why a chat is not written here, in words, or null: it is another machine's now, or on its way there
+   * (services/chat-owner.js, never this file's to say: a backup put back would give it back). `held`: only while it is
+   * on its way. Relayed the same way.
+   * @type {(chainId: string, o?: { held?: boolean }) => string | null}
+   */
+  awayWhy = () => null;
+  /** Refuses to delete a chat on its way to another machine: what is being read of it would go. @param {string[]} chains */
+  #notOnItsWay(chains) {
+    for (const id of chains) {
+      const why = this.awayWhy(id, { held: true });
+      if (why) throw Object.assign(new Error(why), { status: 409 });
+    }
+  }
   // `key`: 32-byte Buffer (bodies encrypted) or null (plaintext). `secretKey`: what seals the credentials a settings
   // layer holds (an MCP server's, HarnessV4_Settings_Plan HS-D8) — Filament's secret key, so they are sealed whether
   // or not the bodies are; `key` when not given. `index: false` skips the FTS copy (privacy.searchIndex).
@@ -1838,6 +1852,7 @@ export class Archive {
     return this.#tx(() => {
       const ch = this.#q("SELECT * FROM chains WHERE id = ?").get(String(chainId));
       if (!ch) return null;
+      this.#notOnItsWay([ch.id]);
       const memoryIds = this.#q("SELECT memory_id FROM items WHERE chain_id = ? AND memory_id IS NOT NULL")
         .all(ch.id)
         .map((r) => r.memory_id);
@@ -1878,6 +1893,7 @@ export class Archive {
       if (!p) return null;
       const rows = this.#q("SELECT id, key FROM chains WHERE project_id = ?").all(p.id);
       const chains = rows.map((r) => r.id);
+      this.#notOnItsWay(chains);
       const memoryIds = this.#q("SELECT memory_id FROM items WHERE project_id = ? AND memory_id IS NOT NULL")
         .all(p.id)
         .map((r) => r.memory_id);
@@ -4241,6 +4257,8 @@ export class Archive {
    */
   beginTurn(chainId, { requestId = null, model = null, upstream = null, client = null, window = null, format = null, engine = null, userMessage, command = false, startedAt = null, own = null, running = false, alongside = false, joinsRunning = false, send = null, apart = null, brief = false, by = null, switchFrom = null, personBlocks = null, ahead = null }) {
     if (userMessage === undefined) throw new Error("Archive: beginTurn needs a userMessage");
+    const away = this.awayWhy(chainId);
+    if (away) throw new Error(`Archive: ${away}`);
     /** @type {string[] | null} */
     let others = null;
     const begun = this.#tx(() => {

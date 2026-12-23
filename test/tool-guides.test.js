@@ -57,7 +57,7 @@ test("a guide cannot turn on a disabled tool, and speaks of machines only where 
     memory, memoryToolsOn: () => false, turns: createAgentTurns(), graphs: () => null,
     subagents: () => ({ offer: () => ({ asks: [] }) }), thread: { starts: () => true, on: () => true },
   }));
-  const theirs = of({ archive: { metaOf: () => ({ agentDevice: "dev-1" }) } });
+  const theirs = of({ archive: { awayWhy: () => null, metaOf: () => ({ agentDevice: "dev-1" }) } });
   for (const name of ["agent", "thread"]) {
     const plain = await of(null).call(name, { action: "guide" }, ctx);
     assert.ok(!plain.isError, plain.text);

@@ -55,6 +55,7 @@ import { createOwner } from "./services/owner.js";
 import { copiesRootOf, createCopies } from "./services/copies.js";
 import { createVisits, embedSettings, visitorOf } from "./services/embed.js";
 import { createTransfers } from "./services/transfers.js";
+import { awayWhy, createChatOwners } from "./services/chat-owner.js";
 import { createMoves } from "./services/move/index.js";
 import { bundleKept, captureCopy, checkoutCopy, dropKept, importBundle, keepCapture, mirrorHas, mirrorHaves } from "./adapters/git/send.js";
 import { createMachines } from "./services/machines/index.js";
@@ -422,6 +423,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const remoteCopies = createCopies({ dataDir, root: copiesRootOf(), devices, log, removeFolder: (f) => removeTree(f, { tries: 5, delayMs: 200 }) });
   // The copies of a project another machine sends here for its agents, taken into its mirror in that machine's store.
   const transfers = createTransfers({ copies: remoteCopies, take: importBundle, haves: mirrorHaves, has: mirrorHas, checkout: checkoutCopy, capture: captureCopy, keep: keepCapture, kept: bundleKept, drop: dropKept, log });
+  // Which chats are another machine's, or on their way there (Continue on another machine): asked at every door that writes in one.
+  const chatOwners = createChatOwners({ dir: join(dataDir, "chat-owners"), log, onChange: (chainIds) => chatsMoved(chainIds) });
   // Projects copied to another paired machine and from it, each copy in a process of its own (services/move).
   const moves = createMoves({ dataDir, devices, git: gitElsewhere, busy: () => sessions.running().length > 0, log });
   if (process.env.FILAMENT_COPIES_DIR && remoteCopies.root !== resolve(process.env.FILAMENT_COPIES_DIR.trim()))
@@ -715,6 +718,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   let embedNow = embedSettings(config.get().server);
   const visits = createVisits({ dataDir, log });
   memory.visitorsMemory = () => embedNow.settings.memory;
+  memory.awayWhy = (chainId, o) => awayWhy(chatOwners, chainId, o);
   /** @param {string} chainId */
   const chainRow = (chainId) => {
     try {
@@ -1729,6 +1733,16 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     sessionTurns,
     chainKeyOf: (id) => memory.archive?.chainHead(id)?.key || null,
     questionOver: (chainId, fn) => events.subscribe("compactions", (e) => void (e?.type === "question-over" && e.chainId === chainId && fn())),
+    moveOver: (chainId) =>
+      new Promise((over) => {
+        const look = () => {
+          if (chatOwners.awayOf(chainId)?.standing === "held") return;
+          off();
+          over();
+        };
+        const off = events.subscribe("turns", (e) => void (e?.type === "chat-owner" && look()));
+        look();
+      }),
   });
   // Claude's tasks while they run (HarnessV3-FailurePoints §5.1 item 2): they ride the events feed at most once each
   // TASKS_FEED_MS, the newest list always (`tasksOnFeed`) — `turns`, with the chat's id, as its commands do: the harness
@@ -2705,6 +2719,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     agentsPaired: () => agentsMachines(machines),
     // A coding agent's session makes room with the agent writing Filament's summary of it (HarnessV3-ACP AC5-4).
     agentSelf,
+    owners: chatOwners,
     agentTasks: (chainId) => agentTasks.get(chainId) || [],
     agentTaskStop: (chainId, taskId) => bridge.stopTask(chainId, taskId),
     // The board and the fit weigh the space tool where the turn offers it: a project whose Space the person made.
@@ -3026,8 +3041,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       return modelListOf(ask, { ...book, problem: (name) => book.problem(name) || workerProblem(name) }, { seats });
     },
     mark: (chainId, m) => (memory?.archive?.hasChain(chainId) ? sessions.subagentMark(chainId, m) : null),
-    // A team's own chat of an older Filament is kept to read: no work starts there, nor a report goes into it.
-    keptToRead: (chainId) => (chainRow(chainId)?.kind === "team" ? PAST_TEAM_WORDS : null),
+    // A team's own chat of an older Filament is kept to read, and one that is another machine's is read here: no work
+    // starts there, nor a report goes into it.
+    keptToRead: (chainId) => (chainRow(chainId)?.kind === "team" ? PAST_TEAM_WORDS : awayWhy(chatOwners, chainId)),
     // Parallelize tasks off: a sub-agent the chat's agent launches that may change files waits on a card for the person's
     // yes (held-launch.js, the owner's of 11-14).
     holdsWriters: holdsWritersNow,
@@ -3592,6 +3608,32 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         for (const chainId of chains) if (!draining) waitsMoved(chainId);
       })
       .catch((/** @type {any} */ e) => log("warn", `sessions: chats that came from another machine could not all go on (${e?.message || e}): what each is owed rides its next turn`));
+  /** Chats another machine's as Filament started, given back nothing they were owed here. @type {Set<string>} */
+  const awayAtStart = new Set();
+  /**
+   * Chats that are another machine's now, or this one's again (services/chat-owner.js). One given away waits for nothing
+   * here: its come-back and its idle check-in went with it. One that is written here again goes on with what it is owed,
+   * whose wakes were refused meanwhile: a move that was cancelled is nothing its agent or its threads can tell.
+   * @param {string[]} chains
+   */
+  const chatsMoved = (chains) => {
+    events.publish("turns", { type: "chat-owner", chainIds: chains });
+    for (const chainId of chains)
+      if (chatOwners.awayOf(chainId)?.standing === "given") {
+        idleWake.cancel(chainId);
+        cancelComeBack(chainId);
+      }
+    const here = chains.filter((chainId) => !chatOwners.awayOf(chainId));
+    if (!here.length) return;
+    void new Promise((r) => setImmediate(r))
+      .then(async () => {
+        if (draining) return;
+        for (const chainId of here) if (awayAtStart.delete(chainId)) restoreOwed(owedKeeper.kept(chainId), { ...givesBack, keepComeBack, log });
+        await wakeEachOwed(here.filter((chainId) => wakeOwed(chainId) || sessions.goalOwed(chainId)), "as it is written on this machine again");
+        for (const chainId of here) if (!draining) waitsMoved(chainId);
+      })
+      .catch((/** @type {any} */ e) => log("warn", `sessions: chats written on this machine again could not all go on (${e?.message || e}): what each is owed rides its next turn`));
+  };
   /**
    * The chats Filament owes a wake as it starts (`wakeSoon`), woken one after another once the cut turns went on —
    * those a stop, the archive or a quota holds back skipped, said in the log (sessions/owed-wakes.js). Every chat the
@@ -3924,6 +3966,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     const row = chainRow(chain);
     const meta = row?.meta;
     return meta?.archived ? "it is archived"
+      : chatOwners.awayOf(chain) ? "it is another machine's, or on its way there"
       : row?.kind === "team" ? "it is a team's own chat, kept to read since Teams became orchestrators"
       : meta && !meta.native ? "it is another client's own session, where Filament starts no turn"
       : null;
@@ -4436,7 +4479,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // its commands is told below: that word is kept with the chat over what it kept, and wakes nothing.
     if (memory.archive)
       try {
-        const rows = owedKeeper.kept();
+        const rows = owedKeeper.kept().filter((r) => chatOwners.awayOf(r.chainId)?.standing !== "given" || !awayAtStart.add(r.chainId));
         for (const r of rows) {
           // Each by the id it is told under: an idle check-in's is its timer's (idle-wake.js `fire`).
           restoredAtStart.set(r.chainId, new Set([...r.owed.untold.map((x) => x.id), ...(r.owed.comeBack ? [r.owed.comeBack.id] : []), ...(r.owed.idle ? [`idle-${r.owed.idle.id}`] : [])]));
@@ -4631,6 +4674,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     results: handOn,
     letters,
     threadArchive,
+    chatOwners,
     // A chat's threads as `filament threads` reads and starts them (http/admin/sessions.js): the thread tool's own way
     // in, and what each follower knows of a thread on another machine.
     threadTool: thread,
@@ -5233,8 +5277,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     remoteCopies,
     // The copies of projects between machines, for the same reason: a test opens one as a chat's going on there does.
     moves,
-    // The chats' packages, for the same reason: a test moves a chat as that does.
+    // The chats' packages, and which chats are another machine's, for the same reason: a test moves a chat as that does.
     chatPackages,
+    chatOwners,
     // The providers' health, for the same reason: a test teaches a model a ceiling as a 429 does, the only cap a call
     // holds to.
     health,

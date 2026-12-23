@@ -25,7 +25,7 @@ import { removeTreeSync } from "../src/files/remove-tree.js";
 // (fails before: yes — a coding agent had no come_back: its only way back was its own timer)
 test("a harness chat's own coding agent is offered come_back; its call sets the chat's come-back while the chat's switch is on", async () => {
   let on = true;
-  const memory = /** @type {any} */ ({ archive: { metaOf: (/** @type {string} */ chain) => (chain === "c-theirs" ? { agentDevice: "d1" } : {}) } });
+  const memory = /** @type {any} */ ({ archive: { awayWhy: () => null, metaOf: (/** @type {string} */ chain) => (chain === "c-theirs" ? { agentDevice: "d1" } : {}) } });
   const tools = createAgentTools({ memory, memoryToolsOn: () => false, graphs: () => null, turns: { get: () => null }, subagents: () => null, comeBackOn: () => on });
   const ctx = (/** @type {any} */ extra) => /** @type {any} */ ({ cwd: "/w", upstream: "u", turn: null, graph: false, chain: "c-mine", launch: true, ...extra });
   const at = (/** @type {any} */ extra) => tools.list(ctx(extra)).find((t) => t.name === COME_BACK) || null;

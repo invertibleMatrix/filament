@@ -71,7 +71,7 @@ describe("the namer", () => {
    * A memory whose archive holds one chat, `c1`, its first exchange answered — or the turns `turns` names, their messages
    * in `messages`. `kept`: Memory settings leave it out; `learn`: its privacy's `learn`; `doc`: its settings document whole.
    * @param {{ meta?: Record<string, any>, side?: string, answer?: () => Promise<string>, turns?: any[], messages?: Record<string, any>,
-   *   kept?: boolean, learn?: boolean, learnFrom?: string, metaThrows?: boolean, doc?: any }} [o]
+   *   kept?: boolean, learn?: boolean, learnFrom?: string, metaThrows?: boolean, doc?: any, away?: () => string | null }} [o]
    */
   const memoryOf = (o = {}) => {
     /** @type {Record<string, any>} */
@@ -88,6 +88,7 @@ describe("the namer", () => {
         return id === "c1" ? Object.fromEntries(keys.filter((k) => k in meta).map((k) => [k, meta[k]])) : null;
       },
       getTurns: (/** @type {string} */ _id, /** @type {any} */ b) => turns.filter((t) => b?.to == null || t.n <= b.to),
+      awayWhy: () => o.away?.() ?? null,
       newestTurnN: () => Math.max(0, ...turns.map((t) => t.n)),
       getMessage: (/** @type {string} */ h) => (messages[h] ? { message: messages[h] } : null),
       setTitle: (/** @type {string} */ id, /** @type {string} */ t) => void titles.push([id, t]),
@@ -220,6 +221,20 @@ describe("the namer", () => {
     namerOf(learnsNothing).namer.turnFinished({ chainId: "c1" });
     await settle();
     assert.deepEqual(learnsNothing.titles, [["c1", "Fixing the login bug"]], "all chats' value is memory's learning switch: the person's switch here stands beside it");
+  });
+
+  test("a chat that is another machine's is not named here, nor one whose move began while the side model wrote; its mark stays", async () => {
+    const there = "this chat is on its way to Studio";
+    const m = memoryOf({ away: () => there });
+    namerOf(m).namer.turnFinished({ chainId: "c1" });
+    await settle();
+    assert.deepEqual([m.calls.length, m.titles, m.meta.autoNamed], [0, [], true]);
+    /** @type {string | null} */
+    let away = null;
+    const w = memoryOf({ away: () => away, answer: async () => ((away = there), "Fixing the login bug") });
+    namerOf(w).namer.turnFinished({ chainId: "c1" });
+    await settle();
+    assert.deepEqual([w.calls.length, w.titles, w.meta.autoNamed], [1, [], true]);
   });
 
   // (fails before: yes — a lead on another machine keeping its thread's privacy.learn off held it over every layer

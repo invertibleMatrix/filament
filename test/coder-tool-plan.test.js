@@ -34,7 +34,7 @@ const everyDef = () => [...buildAgentTools(), coderAgentToolFor({ asks: [] }), c
 
 /** What a session's tools from Filament are made with, every switch the list reads on. */
 const TOOLS_DEPS = {
-  memory: { enabled: () => true, isOpen: () => true, archive: {} },
+  memory: { enabled: () => true, isOpen: () => true, archive: { awayWhy: () => null } },
   memoryToolsOn: () => true,
   graphs: () => null,
   turns: { get: () => null },

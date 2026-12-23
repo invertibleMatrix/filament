@@ -122,7 +122,7 @@ export function createChatNamer(o) {
       const a = memory?.archive;
       if (!a || !memory.modelFor?.({ chainId })?.model) return;
       const mark = a.metaOf(chainId, ["autoNamed", "nameTries"]);
-      if (mark?.autoNamed !== true) return;
+      if (mark?.autoNamed !== true || a.awayWhy(chainId)) return;
       /** The mark taken off: the chat keeps the name it has. */
       const keep = () => a.mergeMeta(chainId, { autoNamed: undefined, nameTries: undefined });
       // Kept from memory: nothing of it goes to another model, memory's provider maybe another than its own.
@@ -141,7 +141,7 @@ export function createChatNamer(o) {
         why = String(e?.message || e);
       }
       // Renamed meanwhile, named already, or the switch turned off while it wrote: the chat's name stands.
-      if (!on() || a.metaOf(chainId, ["autoNamed"])?.autoNamed !== true) return;
+      if (!on() || a.metaOf(chainId, ["autoNamed"])?.autoNamed !== true || a.awayWhy(chainId)) return;
       if (!title) {
         const tries = (Number(mark.nameTries) || 0) + 1;
         if (tries >= NAME_TRIES) keep();

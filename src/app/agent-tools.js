@@ -423,6 +423,9 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
     has: (name) =>
       isMemoryTool(name) || name === TASKS_DEF.name || name === CHECKLIST_DEF.name || name === REPORT_DEF.name || name === ASK_OWN_DEF.name || name === VISUAL_GUIDE_DEF.name || name === SHOW_VISUAL_DEF.name || name === ARTIFACT_DEF.name || name === SPACE_DEF.name || name === THREAD_DEF.name || name === FLOW_DEF.name || name === BROWSER_DEF.name || name === BACKGROUND_DEF.name || name === RUN_CHECK_DEF.name || name === COME_BACK_DEF.name || name === SECRET_DEF.name || name === SKILL_DEF.name || name === CRAFT_DEF.name || name === LSP_DEF.name || TURN_NAMES.has(name),
     async call(name, args, ctx) {
+      // A program of the agent's still up in a chat that is another machine's works in it no more.
+      const away = ctx.chain ? memory?.archive?.awayWhy(ctx.chain) : null;
+      if (away) return { text: `Not run: ${away}.`, isError: true };
       // Cache-safe call-time enforcement of an active orchestrator's `toolsOff` for coding-agent chats: tools stay
       // listed on the session so switching orchestrators never reopens the session, and calls in disabled groups are
       // refused in words here.

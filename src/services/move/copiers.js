@@ -173,7 +173,7 @@ export function createCopiers({ dataDir, git = null, busy = () => false, idleMs 
       const dir = folderOf(transfer);
       mkdirSync(dir, { recursive: true });
       const file = join(dir, OPENED);
-      writeFileSync(`${file}.tmp`, JSON.stringify(opened));
+      writeFileSync(`${file}.tmp`, JSON.stringify(opened), { flush: true });
       replaceFileSync(`${file}.tmp`, file);
       const lane = lanes.get(transfer);
       if (!lane) return void (await laneOf(transfer));

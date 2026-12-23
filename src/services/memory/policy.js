@@ -81,6 +81,9 @@ export class SessionPolicies {
       }
       r = applyPatch(layer, { patch: set, unset: gone }, { at: "session", beneath });
     }
+    // A chat that is another machine's has its settings there; how its row is shown here stays this machine's once it is gone.
+    const away = r.errors.length || !r.changes.length ? null : this.archive().awayWhy(ch.id, { held: r.changes.every((c) => c.path.startsWith("display.")) });
+    if (away) return { layer, changes: [], errors: [away] };
     if (!r.errors.length && r.changes.length)
       writePromptSettings(this.archive(), this.config(), ch.id, r.layer && Object.keys(flatten(r.layer)).length ? r.layer : null);
     return r;

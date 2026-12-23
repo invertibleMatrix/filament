@@ -806,7 +806,13 @@ export function memoryRoutes(a) {
       guard(async (r) => {
         // Every session under it takes what was kept behind its task graphs with it (HarnessV4_TaskNotes_Plan E33).
         const chains = a.taskNotes ? (memory.archive?.chainsForProject?.(r.params.id, { limit: 1_000_000 }) || []).map((/** @type {any} */ c) => String(c.id)) : [];
-        const out = await memory.deleteProject(r.params.id);
+        let out;
+        try {
+          out = await memory.deleteProject(r.params.id);
+        } catch (/** @type {any} */ e) {
+          if (Number.isInteger(e?.status)) return sendJson(r.res, e.status, { error: e.message });
+          throw e;
+        }
         for (const id of chains) a.taskNotes?.drop(id);
         // Its Space goes with it, as the dialog said (HarnessV4_SpacesPlugins_Plan A5, SP-D6): nothing of it runs any
         // more — its routines and its dashboards' watches are read from it —, and the routines' timer is set again.

@@ -383,7 +383,8 @@ export class MemoryLearner {
         this.#waitingForModel.delete(id);
         continue;
       }
-      if (lastAt <= cutoff && !this.running.has(id)) {
+      // One that is another machine's is read there: it waits here, for a move that is cancelled.
+      if (lastAt <= cutoff && !this.running.has(id) && !this.archive.awayWhy(id)) {
         const waiting = this.#waitingForModel.get(id);
         if (waiting && !waiting.some((span) => this.model?.(id, span))) continue;
         if ((this.#retries.get(id)?.at ?? 0) > this.now()) continue;
@@ -416,6 +417,10 @@ export class MemoryLearner {
     return true;
   }
 
+  /** Why nothing is learned from a chat here: it is another machine's (archive.js `awayWhy`), or its turns are its own alone. @param {string} chainId */
+  #leftOut(chainId) {
+    return this.archive.awayWhy(chainId) ?? this.brain.turnsAsideWhy(chainId);
+  }
   /** @param {string} chainId @param {LearningSpan} source */
   #canRead(chainId, source) {
     return !!source.project && !this.brain.turnsAsideWhy(chainId, source.cwd) && this.allowSource(source.project);
@@ -435,7 +440,7 @@ export class MemoryLearner {
       const meta = this.archive.metaOf(ch.id, ["noLearn", "muted", "projectChange"]);
       if (!meta) throw new LearningPaused("no chain");
       if (reason !== "manual" && !this.cfg().learn) throw new LearningPaused("learning is off (memory.capture.learn)");
-      const why = learningOptOut(meta, this.brain.turnsAsideWhy(ch.id));
+      const why = learningOptOut(meta, this.#leftOut(ch.id));
       if (why) throw new LearningPaused(why);
       const ranges = !source && meta.projectChange === ch.meta?.projectChange ? spans : this.archive.learningSpans(ch.id);
       const past = n == null ? undefined : ranges.find((s) => n <= s.through);
@@ -553,7 +558,7 @@ export class MemoryLearner {
         ...(run.long ? { long: run.long } : {}),
       });
       try {
-        if (this.archive.getChain(chainId))
+        if (this.archive.getChain(chainId) && !this.archive.awayWhy(chainId))
           this.archive.mergeMeta(chainId, {
             lastLearn: {
               at: row.at,
@@ -593,7 +598,7 @@ export class MemoryLearner {
       if (!ch) return done({ skipped: "no chain" });
       // The session said no, memory is off for it, or Memory settings leave it out: not even a forced run reads it — the
       // flag is the developer's word, the force is the operator's.
-      const optedOut = learningOptOut(ch.meta || {}, this.brain.turnsAsideWhy(chainId));
+      const optedOut = learningOptOut(ch.meta || {}, this.#leftOut(chainId));
       if (optedOut) return done({ skipped: optedOut });
       run.cursor = run.through = Number(ch.meta?.learnedThrough) || 0;
       const spans = this.archive.learningSpans(chainId);
@@ -867,7 +872,7 @@ export class MemoryLearner {
       const ch = chainId ? this.archive?.getChain(chainId) : null;
       if (!ch) return end({ skipped: "no chain" });
       if (!this.cfg().learn) return end({ skipped: "learning is off (memory.capture.learn)" });
-      const optedOut = learningOptOut(ch.meta, this.brain.turnsAsideWhy(chainId));
+      const optedOut = learningOptOut(ch.meta, this.#leftOut(chainId));
       if (optedOut) return end({ skipped: optedOut });
       const turn = e.turn == null ? null : this.archive.getTurn(e.turn);
       if (e.turn != null && (!turn || turn.chain_id !== chainId || apartTurn(turn) || turn.meta?.rewound)) return end({ skipped: "no source turn" });

@@ -108,6 +108,8 @@ export function attachProblem(a, id, lead) {
   for (const [x, which] of /** @type {const} */ ([[id, "it"], [lead, "its new lead"]])) {
     const tied = tiedOf(a, x);
     if (tied) return `${which} is ${tied}`;
+    const away = a.awayWhy?.(x);
+    if (away) return away.replace(/^this chat/, which);
   }
   const fromOf = (/** @type {string} */ x) => a.threadsOf(x).from;
   const passed = new Set();

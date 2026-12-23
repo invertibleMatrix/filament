@@ -35,7 +35,7 @@ export function createTickets({ dataDir, devices, now = Date.now, log = () => {}
   }
   const save = () => {
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, tickets: [...tickets.values()] }), { mode: 0o600 });
+    writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, tickets: [...tickets.values()] }), { mode: 0o600, flush: true });
     replaceFileSync(`${file}.tmp`, file);
   };
   const sweep = () => {

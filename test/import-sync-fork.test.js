@@ -172,6 +172,16 @@ test("Sync on a chat the person went on with, the agent's copy grown: a fork of 
   assert.deepEqual(states.map((s) => [s.state, s.chain]), [["imported", chat.id]]);
 });
 
+test("a chat that goes on on another machine takes nothing more of the agent's: its newer turns go to a fork here", () => {
+  const a = openArchive();
+  read(a, agentCopy(2));
+  const chat = byKey(a, KEY);
+  a.awayWhy = (id) => (id === chat.id ? "this chat continues on Studio now: here it is kept to read" : null);
+  read(a, agentCopy(3), { title: "Fix the parser, renamed" });
+  assert.deepEqual([wordsOf(a, chat), byKey(a, KEY).title], [["agent 1", "agent 2"], "Fix the parser"]);
+  assert.deepEqual(wordsOf(a, byKey(a, `${KEY}~2`)), ["agent 1", "agent 2", "agent 3"]);
+});
+
 test("later Syncs write into the same fork; a fork the person went on with gets a fork of its own (cases 125, 126)", () => {
   const a = openArchive();
   read(a, agentCopy(2));

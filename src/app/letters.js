@@ -188,10 +188,10 @@ export function createLetters(deps) {
       },
       ["letters"],
     );
-  /** A chat by its id: its name, and whether it is kept to read (`keptWords`). @param {string} id @returns {{ title: string, kept: boolean } | null} */
+  /** A chat by its id: its name, and whether it is kept to read, or why it is not written here (`keptWords`). @param {string} id @returns {{ title: string, kept: boolean, away: string | null } | null} */
   const chainOf = (id) => {
     const c = deps.archive()?.getChain?.(id);
-    return c ? { title: nameOf(c), kept: c.kind === "team" } : null;
+    return c ? { title: nameOf(c), kept: c.kind === "team", away: deps.archive().awayWhy?.(id) ?? null } : null;
   };
   /** Where a chat no longer here is, for one that came from the machine it stayed on, or null. @param {string} from @param {string} to */
   const missing = (from, to) => {
@@ -199,11 +199,12 @@ export function createLetters(deps) {
     return stayed ? `${stayedWords(to, stayed)}, and no letter goes there` : null;
   };
   /**
-   * Why a letter to a chat reaches no agent, or null: a team's own chat of an older Filament is kept to read and runs no
-   * turn (core/legacy-teams.js `PAST_TEAM_WORDS`), so nothing would wake it with the letter.
-   * @param {string} to @param {{ title: string, kept: boolean }} target
+   * Why a letter to a chat reaches no agent, or null: it is another machine's now, or on its way there
+   * (services/chat-owner.js); or a team's own chat of an older Filament, which is kept to read and runs no turn
+   * (core/legacy-teams.js `PAST_TEAM_WORDS`), so nothing would wake it with the letter.
+   * @param {string} to @param {{ title: string, kept: boolean, away: string | null }} target
    */
-  const keptWords = (to, target) => (target.kept ? `Not sent: ${chatWords(to, target.title)} was a team's own chat, kept to read since Teams became orchestrators: it runs no turn, so no letter reaches an agent there.` : null);
+  const keptWords = (to, target) => (target.away ? `Not sent: ${target.away.replace(/^this chat/, chatWords(to, target.title))}.` : target.kept ? `Not sent: ${chatWords(to, target.title)} was a team's own chat, kept to read since Teams became orchestrators: it runs no turn, so no letter reaches an agent there.` : null);
   /** A letter that waits for a reply, kept on its chat's record: the newest KEPT. @param {LetterRecord} r @param {string} id @param {Ask} a */
   const keepAsk = (r, id, a) => {
     r.asks[id] = a;
