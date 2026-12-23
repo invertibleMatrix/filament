@@ -2750,7 +2750,7 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   assert.equal(await named.bridge.filamentMachines.openOn("I".repeat(80), { toString: () => "#/task/lead0001" }), true);
   assert.deepEqual(JSON.parse(JSON.stringify(named.invoked)), [["filament:machines-open-on", { id: "I".repeat(64), route: "#/task/lead0001" }]]);
   const h = loadPreload("harness-preload.cjs");
-  assert.deepEqual(Object.keys(h.bridge.filamentMachines).sort(), ["call", "hideChat", "onDesk", "onEvent", "onGuest", "onKey", "onOtherDesktop", "onState", "open", "placeChat", "seen", "showChat"], "This computer's controls wear its colours through its own bridge");
+  assert.deepEqual(Object.keys(h.bridge.filamentMachines).sort(), ["call", "hideChat", "onDesk", "onGuest", "onKey", "onOtherDesktop", "onState", "open", "placeChat", "seen", "showChat"], "This computer's controls wear its colours through its own bridge");
   h.bridge.filamentMachines.open({ x: 1, y: 2, width: 3, height: 4 });
   h.bridge.filamentApp.frameArea({ left: "78", right: 0, top: 9 });
   assert.deepEqual(JSON.parse(JSON.stringify(h.sent)), [
@@ -2776,10 +2776,10 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   const asked = d.invoked.find((x) => x[0] === "filament:desk-seen");
   assert.deepEqual([asked?.[1].id, asked?.[1].chains.length, asked?.[1].chains.slice(0, 2)], ["m-box", 50, ["c1", "7"]]);
   // (fails before: yes — s1e) The desk's operations through main (desktop/lib/desk.js): its fields alone, as plain
-  // values — no path, no headers, nothing that is not a word, a number or a yes —; and its machines' frames as they come.
-  assert.ok(!("call" in m.bridge.filamentMachines) && !("onEvent" in m.bridge.filamentMachines), "another machine's page has no desk bridge");
-  await d.bridge.filamentMachines.call({ op: "answer", machine: "m-box", chat: "c1", ask: "r1.2", allow: false, choice: 2, words: "no", path: "/remote/devices", headers: { cookie: "x" }, content: { evil: true }, url: "https://elsewhere", mode: null });
-  assert.deepEqual(JSON.parse(JSON.stringify(d.invoked.find((x) => x[0] === "filament:desk-call")?.[1])), { op: "answer", machine: "m-box", chat: "c1", ask: "r1.2", allow: false, choice: "2", words: "no" });
+  // values — no path, no headers, nothing that is not a word, a number or a yes.
+  assert.ok(!("call" in m.bridge.filamentMachines), "another machine's page has no desk bridge");
+  await d.bridge.filamentMachines.call({ op: "turn", machine: "m-box", chat: "c1", title: 2, q: false, path: "/remote/devices", headers: { cookie: "x" }, content: { evil: true }, url: "https://elsewhere", mode: null, ask: "r1.2", allow: true });
+  assert.deepEqual(JSON.parse(JSON.stringify(d.invoked.find((x) => x[0] === "filament:desk-call")?.[1])), { op: "turn", machine: "m-box", chat: "c1", q: false, title: "2" });
   // (fails before: yes — the bridge kept plain top-level values alone, so a Run on chat's tuning never reached its
   // machine) A new chat's tuning goes as plain values of its own fields, Auto's null and the numbers as they are.
   await d.bridge.filamentMachines.call({ op: "create", machine: "m-box", cwd: "/w", tune: { effort: null, fast: true, codexSpeed: "inherit", window: 200_000, thinking: 4096, flex: { on: true }, more: "dropped" } });
@@ -2789,13 +2789,6 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
     { op: "create", machine: "m-box", cwd: "/w", tune: { effort: null, fast: true, codexSpeed: "inherit", window: 200_000, thinking: 4096 } },
     { op: "create", machine: "m-box", cwd: "/w" },
   ]);
-  /** @type {any[]} */
-  const frames = [];
-  const stopFrames = d.bridge.filamentMachines.onEvent((/** @type {any} */ f) => frames.push(f));
-  d.heard.get("filament:desk-event")?.({}, { machine: "m-box", type: "hello" });
-  stopFrames();
-  assert.equal(d.heard.has("filament:desk-event"), false, "stopped");
-  assert.deepEqual(frames, [{ machine: "m-box", type: "hello" }]);
   // main.js hears each from a harness page of the window alone, as its machine.
   const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
   // The desk told to Filament's own page in the harness window alone, and asked for by that page alone — not a popped

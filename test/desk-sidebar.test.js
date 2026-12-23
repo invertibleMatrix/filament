@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
 import { createNow } from "../src/ui/harness/now-list.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
-import { MACHINE_COLORS, MACHINE_ICONS, awayWords, deskGroups, deskListKey, deskMarks, deskProjects, deskRoute, deskShows, mergeKey, ownKeysOf, readDesk } from "../src/ui/harness/lib/desk.js";
+import { MACHINE_COLORS, MACHINE_ICONS, awayWords, deskGroups, deskLed, deskListKey, deskMarks, deskProjects, deskRoute, deskRowsIn, deskShows, mergeKey, ownKeysOf, readDesk } from "../src/ui/harness/lib/desk.js";
 
 const mk = /** @type {any} */ (fakeH);
 /** Every node under `el` that carries the class, in order. @param {any} el @param {string} c @returns {any[]} */
@@ -127,15 +127,89 @@ describe("lib/desk.js: what the app tells, read", () => {
   });
 
   // (fails before: yes — the review of s1b: every chat with a row in their Now stood nowhere while Now hid it, and a
-  // thread or a side team's chat stood as a project's own)
-  test("deskProjects: what Now shows stands there alone; the rest here; a thread or a side team's none", () => {
+  // side team's chat stood as a project's own; and, the owner's of 12-22, a thread stood nowhere, where its own machine's
+  // bar draws it under its lead)
+  test("deskProjects: what Now shows stands there alone; the rest here, a thread with its project's chats, its lead's key on it; a side team's none", () => {
     const raw = told();
     raw.machines[0].recent.push(chat({ chain: "s5", title: "Its thread", threadOf: "s3", remoteKey: "github.com/o/shop" }), chat({ chain: "s6", title: "Side team", kind: "team", remoteKey: "github.com/o/shop" }));
     const d = readDesk(raw);
     const keys = (/** @type {ReturnType<typeof deskProjects>} */ p) => [...(p.joined.get("own") || []), ...p.apart.flatMap((g) => g.chats)].map((c) => c.there.chain).sort();
     const own = new Map([["github.com/o/shop", "own"]]);
-    assert.deepEqual(keys(deskProjects(d, own)), ["l3", "l4", "l5", "s1", "s3", "s4"], "Now folded: every one of theirs here");
-    assert.deepEqual(keys(deskProjects(d, own, new Set(), { inNow: new Set(["m:m-studio/chat:s1"]) })), ["l3", "l4", "l5", "s3", "s4"], "one Now shows: there alone");
+    assert.deepEqual(keys(deskProjects(d, own)), ["l3", "l4", "l5", "s1", "s3", "s4", "s5"], "Now folded: every one of theirs here");
+    assert.equal(d?.machines[0].recent.find((c) => c.there.chain === "s5")?.threadOf, "m:m-studio/chat:s3", "never a chat of this computer's");
+    assert.deepEqual(keys(deskProjects(d, own, new Set(), { inNow: new Set(["m:m-studio/chat:s1"]) })), ["l3", "l4", "l5", "s3", "s4", "s5"], "one Now shows: there alone");
+  });
+
+  // (fails before: yes — the owner's of 12-22: a chat pinned on its machine stood here as a plain chat of its project)
+  test("deskProjects: a chat pinned on its machine stands under Pinned with its threads, whatever their project, and in no project; by machine too", () => {
+    const raw = told();
+    raw.machines[0].recent.push(
+      chat({ chain: "p1", title: "Pinned", pinned: true, remoteKey: "github.com/o/shop", when: T - 20_000 }),
+      chat({ chain: "p2", title: "Its thread", threadOf: "p1", project: "infra", projectId: "p9", when: T - 1000 }),
+      chat({ chain: "p3", title: "That one's, its starter archived", threadOf: "gone", threadUnder: "p2", threadOfName: "Old lead", when: T - 30_000 }),
+    );
+    const d = readDesk(raw);
+    const own = new Map([["github.com/o/shop", "own"]]);
+    const of = (/** @type {ReturnType<typeof deskProjects>} */ p) => [p.pinned.map((c) => c.there.chain), [...(p.joined.get("own") || []), ...p.apart.flatMap((g) => g.chats)].map((c) => c.there.chain).filter((c) => c.startsWith("p"))];
+    assert.deepEqual(of(deskProjects(d, own)), [["p2", "p1", "p3"], []]);
+    assert.deepEqual(of(deskProjects(d, new Map(), new Set(["m-laptop"]), { merge: false })), [["p2", "p1", "p3"], []]);
+    assert.deepEqual(of(deskProjects(d, own, new Set(["m-studio"]))), [[], []], "its machine left out: none of them");
+    assert.deepEqual(of(deskProjects(d, own, new Set(), { inNow: new Set(["m:m-studio/chat:p1", "m:m-studio/chat:p2", "m:m-studio/chat:p3"]) })), [[], []], "in Now: there alone");
+    const moved = readDesk(raw);
+    if (!moved) throw new Error("no desk");
+    const base = deskListKey(d, new Set(), new Map());
+    moved.machines[0].recent[3].pinned = false;
+    assert.notEqual(deskListKey(moved, new Set(), new Map()), base, "unpinned there: the list drawn again");
+  });
+
+  // (fails before: yes — the owner's of 12-22: a lead and its threads were rows of their own, or none)
+  test("deskLed: a lead and its threads are one group under the highest of them, once; a machine left out brings none, nor a stand-in here", () => {
+    const raw = told();
+    raw.machines[0].recent.push(chat({ chain: "t1", title: "Failed and seen", threadOf: "s3", last: { fact: "failed: out of memory", failed: true, at: T - 6000 } }), chat({ chain: "s2", title: "At work", threadOf: "s3" }));
+    /** @type {any} */ (raw.machines[0].rows.works[0]).under = [{ key: "thread:sa_1", thread: "sa_1", name: "Builder\u0007", at: T, ranOn: { model: "opus" }, onclick: "x" }, { thread: "bad id!" }];
+    const d = readDesk(raw);
+    const flat = deskGroups(d);
+    const g = deskLed(flat, d);
+    assert.deepEqual(g.works.map((r) => [r.key, r.fact, (r.threads || []).map((t) => [t.key, t.tone, t.fact])]), [
+      ["m:m-laptop/chat:l1", "working", []],
+      ["m:m-studio/chat:s3", "2 threads", [["m:m-studio/chat:s2", "", "working"], ["m:m-studio/chat:t1", "error", "failed: out of memory"]]],
+    ]);
+    const lead = /** @type {import("../src/ui/harness/lib/desk.js").DeskRow} */ (g.works[1]);
+    assert.deepEqual([lead.machine.name, lead.there], ["Studio", { chain: "s3", thread: null }], "a lead with no row of its own is one made for it, opened on its machine");
+    assert.deepEqual(lead.threads?.[0].under, [{ key: "m:m-studio/thread:sa_1", thread: "sa_1", name: "Builder ", at: T, ranOn: { model: "opus" } }], "a thread's agent at work under it, its fields checked");
+    assert.deepEqual(deskRowsIn(g.works).map((r) => r.there.chain), ["l1", "s3", "s2", "t1"]);
+    // Its machine left out: the row of a chat kept for its Bring back stands alone, with none of the rest.
+    const out = new Set(["m-studio"]);
+    /** @type {import("../src/ui/harness/lib/desk.js").DeskKept} */
+    const kept = (_, chain) => chain === "s2";
+    assert.deepEqual(deskLed(deskGroups(d, out, kept), d, out, kept).works.map((r) => [r.there.chain, r.threads?.length || 0]), [["l1", 0], ["s2", 0]]);
+    // The lead a stand-in here shows: its thread at work there stands by itself.
+    /** @type {import("../src/ui/harness/lib/desk.js").DeskStandIns} */
+    const standIns = (_, chain) => chain === "s3";
+    assert.deepEqual(deskLed(deskGroups(d, new Set(), undefined, standIns), d, new Set(), undefined, standIns).works.map((r) => [r.there.chain, r.threads?.length || 0]), [["l1", 0], ["s2", 0]]);
+  });
+
+  // (fails before: yes — the review of 12-23: past the fifty Done rows read of a machine, a thread finished since you
+  // looked went behind its lead's finished line as one seen; and a chat of a project archived there stood under Pinned)
+  test("a thread finished since you looked whose row was not told is a line of its lead's group, never behind its finished line; a chat of a project archived there stands in Now alone", () => {
+    const raw = told();
+    raw.machines[0].recent.push(
+      chat({ chain: "t1", title: "New to you", threadOf: "s3", unread: true }), chat({ chain: "t2", title: "Seen", threadOf: "s3" }),
+      chat({ chain: "p1", title: "Shelved", pinned: true, project: "attic", projectId: "p7", shelved: true }), chat({ chain: "p2", title: "Its thread", threadOf: "p1", project: "attic", projectId: "p7", shelved: true }),
+    );
+    raw.machines[0].rows.works.push(nowRow({ chain: "s3" }), nowRow({ chain: "p2" }));
+    const d = readDesk(raw);
+    const works = deskLed(deskGroups(d), d).works;
+    const seen = deskLed(deskGroups(d), d, new Set(), undefined, undefined, (key) => key === "m:m-studio/chat:t1").works.find((r) => r.there.chain === "s3");
+    assert.deepEqual(seen?.threads?.map((t) => !!t.behind), [true, true], "opened here, its machine's list a moment behind: seen");
+    const of = (/** @type {string} */ chain) => (works.find((r) => r.there.chain === chain)?.threads || []).map((t) => [/** @type {any} */ (t).there.chain, !!t.behind]);
+    assert.deepEqual(of("s3"), [["t1", false], ["t2", true]]);
+    assert.deepEqual(of("p1"), [["p2", false]], "one at work: in its lead's group");
+    const p = deskProjects(d, new Map());
+    assert.deepEqual([p.pinned, p.apart.flatMap((g) => g.chats)].flat().filter((c) => c.projectId === "p7"), []);
+    // But one whose changes wait to come back here, whose Bring back its row carries.
+    const waits = deskProjects(d, new Map(), new Set(), { kept: (_, chain) => chain === "p2" });
+    assert.deepEqual(waits.apart.flatMap((g) => g.chats).filter((c) => c.projectId === "p7").map((c) => c.there.chain), ["p2"]);
   });
 
   test("ownKeysOf: each project here by its repository, a key two share the first's; mergeKey's rule", () => {
@@ -191,7 +265,7 @@ describe("lib/desk.js: what the app tells, read", () => {
     /** @type {import("../src/ui/harness/lib/desk.js").DeskStandIns} */
     const standIns = (machine, chain) => machine === "m-studio" && (chain === "s1" || chain === "s2" || chain === "s3");
     assert.deepEqual(deskGroups(d, new Set(), undefined, standIns).works.map((r) => r.key), ["m:m-laptop/chat:l1"], "its row in their Now: under its lead here instead");
-    assert.deepEqual(deskGroups(d, new Set(), undefined, standIns).needs.map((r) => r.key), ["m:m-studio/chat:s1"], "asking there: the one row whose asks are answered here (desk-inbox.js)");
+    assert.deepEqual(deskGroups(d, new Set(), undefined, standIns).needs.map((r) => r.key), ["m:m-studio/chat:s1"], "asking there: the one row that says so");
     const own = new Map([["github.com/o/shop", "own-shop"]]);
     const chains = (/** @type {ReturnType<typeof deskProjects>} */ p) => [...[...p.joined.values()].flat(), ...p.apart.flatMap((g) => g.chats)].map((c) => c.key).sort();
     assert.ok(chains(deskProjects(d, own)).includes("m:m-studio/chat:s3"));
@@ -344,10 +418,7 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
 
   // (fails before: yes — the bar heard no desk)
   test("it hears the desk from the app alone, lists theirs while All machines is on, and leaves out a machine unticked", () => {
-    assert.match(bar, /if \(typeof bridge\?\.onDesk === "function"\) \{\n\s+inbox = createDeskInbox\(\{\n\s+bridge,\n\s+onChange: \(\) => now\.refresh\(\),[\s\S]{0,400}?\}\);\n\s+bridge\.onDesk\(\(\/\*\* @type \{unknown\} \*\/ d\) => \{\n\s+desk = readDesk\(d\);\n\s+syncInbox\(\);\n\s+now\.refresh\(\);/);
-    // Its inbox told which of their chats need you as the desk moves, and as Machines moves (desk-inbox.js).
-    assert.match(bar, /const syncInbox = \(\) => inbox\?\.sync\(deskNow\(\)\?\.needs \|\| \[\], /);
-    assert.equal(bar.match(/syncInbox\(\);\n\s+now\.refresh\(\);/g)?.length, 3, "at the desk's word, the machines left out moved, and what waits to come back moved");
+    assert.match(bar, /if \(typeof bridge\?\.onDesk === "function"\) \{\n\s+bridge\.onDesk\(\(\/\*\* @type \{unknown\} \*\/ d\) => \{\n\s+desk = readDesk\(d\);\n\s+now\.refresh\(\);/);
     // The list drawn again where what it shows of theirs moved alone, Now at every word (the review of s1b).
     assert.match(bar, /if \(deskDrawn !== deskListNow\(\)\) draw\(\);\n\s+\}\);/);
     // (fails before: yes — x98's second read: a machine left out moved the key, and every word of its agents drew the bar)
@@ -411,7 +482,7 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
     assert.match(bar, /if \(!deskShows\(m, hidden, keptThere\)\) continue;/);
     assert.match(bar, /"\/memory\/projects\?remotes=1" : "\/memory\/projects"/, "the projects asked with their remotes in the app");
     // Their rows: no menu, no pin, no Delete — nothing of this computer's acts on them.
-    const row = bar.slice(bar.indexOf("function deskChatRow(c)"), bar.indexOf("function deskChatRow(c)") + 1800);
+    const row = bar.slice(bar.indexOf("function deskChatRow(c)"), bar.indexOf("\n  }\n", bar.indexOf("function deskChatRow(c)")));
     assert.doesNotMatch(row, /chatMenu|deleteChat|markSeen|pinned/);
     assert.match(row, /h\("span", \{ class: "sess-title" \}, c\.title\)/, "its words as text");
   });

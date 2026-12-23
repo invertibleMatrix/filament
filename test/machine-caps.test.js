@@ -20,7 +20,7 @@ import { asV116Tools, asV119Tools, asV122Tools } from "./helpers/words-then.js";
 import { removeDirs } from "./helpers/wait.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { RUN_EVERYWHERE_LINE, createRemoteAgents } from "../src/app/agent/remote-agents.js";
-import { GPU_KEPT_MS, GPU_TIMEOUT_MS, NVIDIA_ARGS, SAMPLE_MS, createMachineCaps, nvidiaGpus } from "../src/services/machine-caps.js";
+import { GPU_KEPT_MS, GPU_TIMEOUT_MS, NVIDIA_ARGS, SAMPLE_MS, VM_STAT, createMachineCaps, macAvailable, nvidiaGpus } from "../src/services/machine-caps.js";
 import { systemRoutes } from "../src/http/admin/system.js";
 import { AGENT_ROUTES } from "../src/http/admin/remote.js";
 import { PROMPT_VERSION, TOOL_TEXT } from "../src/app/agent/prompt.js";
@@ -64,6 +64,25 @@ const system = (o = {}) => ({
 });
 /** nvidia-smi's answer to NVIDIA_ARGS, two GPUs, the second saying nothing of its use. */
 const SMI = "NVIDIA GeForce RTX 4090, 24564, 1210, 7\r\nNVIDIA A100-SXM4-80GB, 81920, [N/A], [Not Supported]\n\n";
+/** vm_stat's answer on a Mac of 18 GB with 7.3 GB to take, 2.3 of them unused (2026-12-23). */
+const VM = [
+  "Mach Virtual Memory Statistics: (page size of 16384 bytes)",
+  "Pages free:                                   151060.",
+  "Pages active:                                 395751.",
+  "Pages inactive:                               389933.",
+  "Pages speculative:                             12272.",
+  "Pages throttled:                                   0.",
+  "Pages wired down:                             145289.",
+  "Pages purgeable:                               41990.",
+  "\"Translation faults\":                     1039501885.",
+  "Pages copy-on-write:                        22654194.",
+  "Pages purged:                               14724211.",
+  "File-backed pages:                            282753.",
+  "Anonymous pages:                              515203.",
+  "Pages stored in compressor:                    91240.",
+  "Pages occupied by compressor:                  33157.",
+  "",
+].join("\n");
 /** A port nothing listens at. */
 const deadPort = () =>
   new Promise((resolve) => {
@@ -133,6 +152,25 @@ describe("this machine's caps (services/machine-caps.js)", () => {
     ).read();
     assert.deepEqual(win.cpu, { count: 1, model: "Intel(R) Core(TM) i9", load1: null, busyPercent: 75 });
     assert.deepEqual(waited, [SAMPLE_MS]);
+  });
+
+  // (fails before: yes — a Mac said 0.1 of 18 GB free, the pages nothing had used yet, with 7.5 GB there to take)
+  test("a Mac's memory free is what a program can still take, as vm_stat counts it: the files kept read with the unused, never programs' own pages not used lately", async () => {
+    assert.equal(macAvailable(VM), (151060 + 282753 + 41990) * 16384);
+    /** @type {any[]} */
+    const calls = [];
+    const mac = { platform: "darwin", arch: "arm64", free: () => 151060 * 16384, total: () => 18 * GIB };
+    const run = async (/** @type {string} */ file) => (calls.push(file), file === VM_STAT ? VM : null);
+    assert.deepEqual((await createMachineCaps(system({ ...mac, run })).read()).memory, { freeBytes: 475_803 * 16384, totalBytes: 18 * GIB });
+    assert.ok(calls.includes(VM_STAT));
+    // It does not answer, or not in words read here: Node's figure, as before.
+    for (const out of [null, "", "Pages free: 12.", VM.replace("File-backed pages", "Files' pages")])
+      assert.equal((await createMachineCaps(system({ ...mac, run: async () => out })).read()).memory.freeBytes, 151060 * 16384, JSON.stringify(out));
+    // Never more than the machine has; and no other system is asked by it.
+    assert.equal((await createMachineCaps(system({ ...mac, total: () => GIB, run })).read()).memory.freeBytes, GIB);
+    calls.length = 0;
+    for (const platform of ["linux", "win32"]) assert.equal((await createMachineCaps(system({ platform, run })).read()).memory.freeBytes, 8 * GIB);
+    assert.ok(!calls.includes(VM_STAT));
   });
 });
 

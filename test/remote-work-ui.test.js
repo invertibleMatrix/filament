@@ -65,8 +65,8 @@ test("the left bar: made where the app tells the page the desk, told each time, 
   const { readFileSync } = await import("node:fs");
   const bar = readFileSync("src/ui/harness/sidebar.js", "utf8");
   assert.match(bar, /const work = typeof \(\/\*\* @type \{any\} \*\/ \(globalThis\)\.filamentMachines\?\.onDesk\) === "function"\s+\? createDeskWork\(\{/);
-  assert.match(bar, /bridge\.onDesk\(\(\/\*\* @type \{unknown\} \*\/ d\) => \{\s+desk = readDesk\(d\);\s+syncInbox\(\);\s+now\.refresh\(\);\s+work\?\.sync\(desk\);/);
-  assert.match(bar, /askCards: \(r, mk, w\) => \[\.\.\.\(inbox\?\.cardsOf\(r, mk, w\) \|\| \[\]\), \.\.\.\(work\?\.cardsOf\(r, mk\) \|\| \[\]\)\],\s+asksKey: \(\) => `\$\{inbox\?\.key\(\) \|\| ""\}\|\$\{work\?\.key\(\) \|\| ""\}`,/);
+  assert.match(bar, /bridge\.onDesk\(\(\/\*\* @type \{unknown\} \*\/ d\) => \{\s+desk = readDesk\(d\);\s+now\.refresh\(\);\s+work\?\.sync\(desk\);/);
+  assert.match(bar, /backCards: \(r, mk\) => work\?\.cardsOf\(r, mk\) \|\| \[\],\s+backKey: \(\) => work\?\.key\(\) \|\| "",/);
   const row = bar.slice(bar.indexOf("function deskChatRow("), bar.indexOf("function spaceRows("));
   assert.ok(row.includes("work?.pill(c.machine.id, c.there.chain) ?? null,"), "its pill on its row under its project");
 });
@@ -152,7 +152,7 @@ describe("the desk's rows and Bring back, in a stand-in page", () => {
     assert.equal(desk.pill("m-studio", "c-there")?.textContent, "↩ 3");
     assert.equal(desk.cardsOf({ ...row, there: { chain: "other", thread: null } }, h).length, 0);
     // Bring back: looked at again, what would come shown, brought in on the press.
-    /** @type {any} */ (card.querySelector(".desk-ask-btn")).dispatch("click");
+    /** @type {any} */ (card.querySelector(".desk-back-btn")).dispatch("click");
     await until(() => d.shown.length === 1, "what would come, asked");
     assert.equal(d.shown[0].title, "Bring back 3 files from Studio?");
     assert.match(String(d.shown[0].body.textContent), /src\/a\.js.*src\/b\.js.*src\/c\.js/);

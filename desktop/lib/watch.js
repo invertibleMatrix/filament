@@ -10,7 +10,8 @@
 // rows and its chats too, which the desk — this computer's page — lists every machine's from (the remote desk of
 // 11-22). Nothing here answers, starts or sends but a chat's unread mark on another machine. Plain Node (NA-D13);
 // main.js asks it every 10 s.
-import { FOLD_TAIL, blankFold, chainsWithThreads, foldEvents, nowRows, runsToFold } from "../../src/ui/harness/lib/now.js";
+import { FOLD_TAIL, blankFold, chainsWithThreads, foldEvents, nowRows, runsToFold, stayRow } from "../../src/ui/harness/lib/now.js";
+import { pinnedRows, threadParent } from "../../src/ui/harness/lib/labels.js";
 import { readAgents } from "../../src/ui/harness/lib/agents-since.js";
 import { pinnedFetch } from "../../src/cli/pinned.js";
 import { machineWatch, pickRoute, rankOf } from "./machines.js";
@@ -32,8 +33,15 @@ export const CHATS_MS = 60_000;
 const THREADS_QUIET_MS = 30_000;
 /** Your Space's rows are read this often (S5b): a dashboard's watch looks minutes apart, a source stops after three. */
 export const SPACE_MS = 30_000;
+/** The chats one read of the list asks for, and the most reads of it: a machine's chats are read whole, as its own left bar reads them. */
+const CHATS_PAGE = 200;
+const PAGES_MOST = 10;
 /** Each with its repository's remote's key (`remotes=1`), by which the desk lists a repository's on every machine as one; a Filament from before leaves it out. */
-const CHATS_PATH = "/memory/sessions?limit=200&kind=interactive,fork,team&remotes=1";
+const CHATS_PATH = `/memory/sessions?limit=${CHATS_PAGE}&kind=interactive,fork,team&remotes=1`;
+/** The most chats one read of rows by their ids names, as the list's route takes them. */
+const IDS_MOST = 100;
+/** The newest chats the desk lists of a machine; with them, whatever their age, those a pin or a thread stands by (`deskRecent`). */
+const RECENT_MOST = 500;
 /** The most desk flags a machine's answer is read for. */
 const FLAGS_MOST = 32;
 /** Your Space's rows, without At a glance: the tray reads no dashboard's source. */
@@ -46,12 +54,15 @@ const SPACE_PATH = "/your-space?glance=0";
  * @typedef {import("../../src/ui/harness/lib/now.js").NowRow} NowRow
  * @typedef {{ project: string, count: number }} SpaceNew  how many rows came to Your Space since the last read, of one
  *   project, by its name
- * @typedef {{ chain: string, title: string, project: string, projectId: string, cwd: string, when: number, unread: boolean, pinned: boolean, threadOf: string | null, from: string, remoteKey: string | null, ranOn: object | null, kind: "interactive" | "fork" | "team" }} DeskChat
+ * @typedef {{ chain: string, title: string, project: string, projectId: string, cwd: string, when: number, unread: boolean, pinned: boolean, threadOf: string | null, from: string, remoteKey: string | null, ranOn: object | null, kind: "interactive" | "fork" | "team", threadUnder?: string, threadOfName?: string, shelved?: true, last?: { fact: string, failed: boolean, at: number } }} DeskChat
  *   a chat of the machine's as the desk lists it (the remote desk of 11-22): its title, its project's name and id, its
  *   folder, its newest moment (ms), its marks, the chat a thread of it is under, whose agents started it (another
  *   machine's, by name), its repository's remote's key (null: none, or not known yet), what its newest turn ran on as
  *   its list says it (the page reads each part, src/ui/harness/lib/desk.js), and its kind (`team`: a team's
- *   on a chat's side)
+ *   on a chat's side). Where it has them: of a thread whose lead is archived there, the chat it stands under
+ *   (`threadUnder`) and its lead's name (`threadOfName`); of one whose project is archived there, that (`shelved`); of
+ *   one whose newest turn did not finish, how it ended (`last`, lib/now.js `stayRow`'s words), while its runs list still
+ *   says it
  * @typedef {{ needs: NowRow[], works: NowRow[], done: NowRow[] }} NowGroups  Now's three groups, as the harness's left bar has them
  * @typedef {{ needs: number, works: number, needsNew: NowRow[], ended: Ended[], spaceNew: SpaceNew[], rows: NowGroups, recent: DeskChat[], flags: string[] }} Look
  *   `rows`: its Now, Done's chats among them (the unread marks its list says); `recent`: its chats, the newest first;
@@ -98,9 +109,10 @@ const ranOnSaid = (s) => (s.ranOn && typeof s.ranOn === "object" && !Array.isArr
 
 /**
  * The chats as the desk lists them, the newest first: what a row of the sidebar names, nothing more — another
- * machine's Filament, of another version, answers what it likes. @param {Iterable<any>} sessions @returns {DeskChat[]}
+ * machine's Filament, of another version, answers what it likes. `shelved`: its archived projects, by id.
+ * @param {Iterable<any>} sessions @param {ReadonlySet<string>} [shelved] @returns {DeskChat[]}
  */
-export const deskChats = (sessions) =>
+export const deskChats = (sessions, shelved = new Set()) =>
   [...sessions]
     .filter((s) => typeof s.id === "string" && s.id && !s.archived)
     .map((s) => ({
@@ -113,6 +125,9 @@ export const deskChats = (sessions) =>
       unread: !!s.unread,
       pinned: !!s.pinned,
       threadOf: typeof s.threadOf === "string" && s.threadOf ? s.threadOf : null,
+      ...(typeof s.threadUnder === "string" && s.threadUnder ? { threadUnder: s.threadUnder } : {}),
+      ...(typeof s.threadOfName === "string" && s.threadOfName ? { threadOfName: s.threadOfName } : {}),
+      ...(shelved.has(String(s.project || "")) ? { shelved: /** @type {const} */ (true) } : {}),
       from: typeof s.fromAgents?.name === "string" ? s.fromAgents.name : "",
       remoteKey: typeof s.remoteKey === "string" && s.remoteKey ? s.remoteKey : null,
       ranOn: ranOnSaid(s),
@@ -120,6 +135,23 @@ export const deskChats = (sessions) =>
       kind: s.kind === "team" || s.kind === "fork" ? s.kind : "interactive",
     }))
     .sort((a, b) => b.when - a.when);
+
+/**
+ * The chats of a machine's whole list the desk is told of, the newest first: its newest (`RECENT_MOST`), and, whatever
+ * their age, those that stand with them or by a pin as its own left bar has them — each pinned chat and its threads, and
+ * the chats above any of these, by whose titles a thread says whose it is.
+ * @param {readonly DeskChat[]} list  `deskChats`'s @returns {DeskChat[]}
+ */
+export function deskRecent(list) {
+  if (list.length <= RECENT_MOST) return [...list];
+  const rows = new Map(list.map((c) => [c.chain, { ...c, id: c.chain }]));
+  const holds = (/** @type {string} */ id) => rows.has(id);
+  /** @type {Set<string>} */
+  const told = new Set();
+  for (const id of [...list.slice(0, RECENT_MOST).map((c) => c.chain), ...pinnedRows([...rows.values()]).apart])
+    for (let at = /** @type {string | null} */ (id); at && !told.has(at); at = threadParent(rows.get(at), holds)) told.add(at);
+  return list.filter((c) => told.has(c.chain));
+}
 
 /**
  * What a machine's Filament does for the desk, by name (its GET /remote/me `desk`, the server's `DESK`): names alone —
@@ -144,7 +176,13 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
   /** @type {Map<string, any>} */
   let chats = new Map();
   let chatsAt = -Infinity;
-  /** The chats as the desk lists them, made anew as the list is read again (`deskChats`). @type {DeskChat[]} */
+  /** The chats whose rows are read again at the next look: a turn of theirs ended, or a mark of theirs changed there. @type {Set<string>} */
+  const moved = new Set();
+  /** Those asked for by their ids since the whole read and not listed: archived, or not a chat its list has. @type {Set<string>} */
+  const unlisted = new Set();
+  /** Its archived projects, by id, whose chats its own left bar lists nowhere. @type {Set<string>} */
+  let shelved = new Set();
+  /** The chats as the desk lists them, made anew as the list is read again (`deskRecent`). @type {DeskChat[]} */
   let recent = [];
   /** chain → its newest turn as the last look saw it. @type {Map<string, { id: string, status: string }>} */
   const turns = new Map();
@@ -219,6 +257,80 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
     if (r) threads.set(chain, rowsOf(r.subagents));
   }
 
+  /** Its chats read whole, a page at a time, by id; null where the first did not come. @returns {Promise<Map<string, any> | null>} */
+  async function readWhole() {
+    const read = new Map();
+    for (let page = 0; page < PAGES_MOST; page++) {
+      const c = await call(page ? `${CHATS_PATH}&offset=${page * CHATS_PAGE}` : CHATS_PATH).catch(() => null);
+      if (!c && !page) return null;
+      if (!c) {
+        // The rest as last read: a page a slow way lost takes no chat off the desk.
+        for (const [id, s] of chats) if (!read.has(id)) read.set(id, s);
+        break;
+      }
+      const got = rowsOf(c.sessions);
+      const had = read.size;
+      // One that moved to the top meanwhile comes twice, and is kept once.
+      for (const s of got) if (!read.has(String(s.id))) read.set(String(s.id), s);
+      // Its end; or a Filament that reads no page past the first, and answers that one again.
+      if (got.length < CHATS_PAGE || read.size === had) break;
+    }
+    return read;
+  }
+
+  /**
+   * The rows of these chats read again: one its list has no more — archived, or gone — taken off. A Filament from before
+   * 0.9.86 reads no ids and answers its newest chats: those rows are taken, and none taken off. False where none came.
+   * @param {string[]} ids
+   */
+  async function readSome(ids) {
+    const c = await call(`${CHATS_PATH}&ids=${ids.map(encodeURIComponent).join(",")}`).catch(() => null);
+    if (!c) return false;
+    const got = rowsOf(c.sessions);
+    if (got.every((s) => ids.includes(String(s.id)))) for (const id of ids) chats.delete(id);
+    for (const s of got) chats.set(String(s.id), s);
+    for (const id of ids) if (!chats.has(id)) unlisted.add(id);
+    return true;
+  }
+
+  /**
+   * Its chats at their pace: all of them each `CHATS_MS`, and between, at each look, the rows of those that moved or that
+   * a run names and the list does not hold — one that runs may be listed at any moment, one that ended is asked for once.
+   * @param {any[]} runs @param {number} t
+   */
+  async function readChats(runs, t) {
+    const again = [...moved];
+    moved.clear();
+    if (t - chatsAt >= CHATS_MS) {
+      const [read, projects] = await Promise.all([readWhole(), call("/memory/projects").catch(() => null)]);
+      if (projects) shelved = new Set(rowsOf(projects.projects).filter((p) => p.archived).map((p) => String(p.id)));
+      if (!read) return;
+      [chats, chatsAt] = [read, t];
+      unlisted.clear();
+    } else {
+      const named = runs.filter((r) => isTurn(r) && r.meta?.chain && !chats.has(String(r.meta.chain)) && (r.endedAt == null || !unlisted.has(String(r.meta.chain)))).map((r) => String(r.meta.chain));
+      const ids = [...new Set([...again, ...named])].slice(0, IDS_MOST);
+      if (!ids.length) return;
+      if (!(await readSome(ids))) {
+        for (const id of again) moved.add(id);
+        return;
+      }
+    }
+    recent = deskRecent(deskChats(chats.values(), shelved));
+  }
+
+  /**
+   * The chats told with how each one's newest turn ended, where it failed or was stopped and the runs list still says so.
+   * @param {any[]} runs
+   */
+  function withLast(runs) {
+    const ran = new Set(runs.filter(isTurn).map((r) => String(r.meta?.chain || "")));
+    return recent.map((c) => {
+      const r = ran.has(c.chain) ? stayRow(c.chain, 0, { runs, chats: facts }) : null;
+      return r && r.group === "done" && r.fact !== "finished" ? { ...c, last: { fact: r.fact, failed: r.tone === "error", at: r.at } } : c;
+    });
+  }
+
   /** One look; null where Filament did not answer. @returns {Promise<Look | null>} */
   async function look() {
     const asked = now();
@@ -231,20 +343,12 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
     const t = now();
     // The first look, and the first after an outage, learn what is there and tell none of it.
     const quiet = !primed || asked - seenAt > outageMs;
-    const unknown = runs.some((/** @type {any} */ r) => isTurn(r) && r.meta?.chain && !chats.has(String(r.meta.chain)));
-    if (t - chatsAt >= CHATS_MS || unknown) {
-      const c = await call(CHATS_PATH).catch(() => null);
-      if (c) {
-        [chats, chatsAt] = [new Map(rowsOf(c.sessions).map((s) => [String(s.id), s])), t];
-        recent = deskChats(chats.values());
-      }
-    }
     const follow = runsToFold(runs);
     for (const id of [...folds.keys()]) if (!follow.some((r) => r.id === id)) folds.delete(id);
     const crews = chainsWithThreads(runs);
     for (const c of [...threads.keys()]) if (!crews.includes(c)) [threads.delete(c), threadsAt.delete(c)];
     const due = (/** @type {string} */ chain) => !threads.has(chain) || runs.some((/** @type {any} */ r) => r.kind === "subagent" && r.endedAt == null && String(r.meta?.chain || "") === chain) || t - (threadsAt.get(chain) || 0) >= THREADS_QUIET_MS;
-    const [spaceNew] = await Promise.all([readSpace(t), readFlags(t), ...follow.map(readFold), ...crews.filter(due).map(readThreads)]);
+    const [spaceNew] = await Promise.all([readSpace(t), readFlags(t), readChats(runs, t), ...follow.map(readFold), ...crews.filter(due).map(readThreads)]);
     // Done's chats as the list marks them unread, as the harness's own Now has them: the desk draws every group.
     const unread = new Set([...chats].filter(([, s]) => s.unread).map(([chain]) => chain));
     const g = nowRows({ runs, folds, threads, chats: facts, unread, holders: new Map(), now: t });
@@ -260,7 +364,6 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
     /** @type {Ended[]} */
     const ended = [];
     const seen = new Set();
-    let marked = false;
     for (const r of runs) {
       const chain = String(r.meta?.chain || "");
       if (!isTurn(r) || !chain || seen.has(chain)) continue;
@@ -269,26 +372,25 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
       turns.set(chain, { id: r.id, status: String(r.status) });
       if (!primed || !before || before.id !== r.id || before.status !== "running") continue;
       if (r.status === "running" || r.status === "paused") continue;
-      // Its end marks it unread there in a moment — its page, or this app's `markUnread` —: the chats are read again at
-      // the next look, so the desk's Done has it then, not at the list's next minute (the review of s1a).
-      marked = true;
+      // Its end marks it unread there in a moment — its page, or this app's `markUnread` —: its row is read again at the
+      // next look, so the desk's Done has it then, not at the list's next minute (the review of s1a).
+      moved.add(chain);
       if (r.status === "stopped" || r.status === "aborted") continue;
       const failed = r.status === "error" || r.status === "failed";
       const ms = Math.max(0, (Number(r.endedAt) || t) - (Number(r.startedAt) || t));
       const f = facts(chain);
       ended.push({ chain, title: f?.title || "a chat", project: f?.project || "", failed, ms, told: !quiet && (failed || ms >= LONG_MS) });
     }
-    if (marked) chatsAt = -Infinity;
     primed = true;
     seenAt = now();
     activity = Array.isArray(listed.runs) ? { at: t, needs: asks.length, works: g.works.length } : null;
-    return { needs: asks.length, works: g.works.length, needsNew, ended, spaceNew: quiet ? [] : /** @type {SpaceNew[]} */ (spaceNew), rows: g, recent, flags };
+    return { needs: asks.length, works: g.works.length, needsNew, ended, spaceNew: quiet ? [] : /** @type {SpaceNew[]} */ (spaceNew), rows: g, recent: withLast(runs), flags };
   }
   return {
     look,
     activity: () => activity,
-    /** Its chats read again at the next look: a mark changed there that the desk lists them by. */
-    reread: () => void (chatsAt = -Infinity),
+    /** A chat's row read again at the next look: a mark changed there that the desk lists it by. @param {string} chain */
+    reread: (chain) => void moved.add(chain),
   };
 }
 
@@ -574,7 +676,7 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
   /**
    * A chat's mark sent there: → whether it is settled — taken, or refused there (a view-only device's), which is all —,
    * and let go of where no newer one was asked meanwhile; false where its call got no answer, owed still. A mark taken
-   * off has the chats read again at the next look. @param {Kept} k @param {string} chain @param {boolean} unread
+   * off has the chat's row read again at the next look. @param {Kept} k @param {string} chain @param {boolean} unread
    * @returns {Promise<boolean>}
    */
   const markThere = (k, chain, unread) => {
@@ -583,7 +685,7 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
       return true;
     };
     return send(k, `/sessions/${encodeURIComponent(chain)}/settings`, { method: "PATCH", body: JSON.stringify({ patch: { display: { unread } } }) }).then(
-      () => (unread || k.watch.reread(), settled()),
+      () => (unread || k.watch.reread(chain), settled()),
       (/** @type {any} */ e) => (e?.status ? settled() : false),
     );
   };

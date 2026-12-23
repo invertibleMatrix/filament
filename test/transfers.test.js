@@ -7,12 +7,13 @@
 // `sendCopy`); and the whole of it between two real Filaments, over the agents' device's routes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { secretFileOf } from "../src/core/secret-files.js";
+import { snapshotTree } from "../src/adapters/git/snapshot.js";
 import { FILE_MAX_BYTES, PINNED_REF_PREFIX, bundleSnapshot, captureCopy, checkoutCopy, importBack, importBundle, leftOutWhy, mirrorHas, mirrorHaves } from "../src/adapters/git/send.js";
 import { BIND_MS, MIRROR, createTransfers } from "../src/services/transfers.js";
 import { BACK_MAX_BYTES, createRemoteAgents, sendsKept } from "../src/app/agent/remote-agents.js";
@@ -150,6 +151,76 @@ test("a secret's file the repository tracks goes as its HEAD holds it: changed h
   assert.deepEqual(b.left.find((l) => l.path === ".env"), { path: ".env", why: "a secret's file changed here: the committed one goes" });
   assert.equal(b.files, CARRIED.length);
   assert.equal(gitIn(dir, "show", `${b.commit}:.env`), "TOKEN=tracked");
+});
+
+/** Two branches that changed the same lines of `src/a.js` and `src/ü.js`; the folder is not on `theirs`. @param {string} dir */
+const forked = (dir) => {
+  writeFileSync(join(dir, "src", "ü.js"), "export const u = 1;\n");
+  gitIn(dir, "add", "src/ü.js");
+  gitIn(dir, "commit", "-q", "-m", "second");
+  const home = gitIn(dir, "rev-parse", "--abbrev-ref", "HEAD").trim();
+  /** @param {number} n */
+  const both = (n) => {
+    writeFileSync(join(dir, "src", "a.js"), `export const a = ${n};\n`);
+    writeFileSync(join(dir, "src", "ü.js"), `export const u = ${n};\n`);
+    gitIn(dir, "commit", "-q", "-a", "-m", `to ${n}`);
+  };
+  gitIn(dir, "checkout", "-q", "-b", "theirs");
+  both(2);
+  gitIn(dir, "checkout", "-q", home);
+  both(3);
+};
+/** A merge of the two, stopped for the person: both files hold git's conflict marks. @param {string} dir */
+const unmerged = (dir) => {
+  forked(dir);
+  assert.throws(() => gitIn(dir, "merge", "-q", "theirs"));
+  assert.match(readFileSync(join(dir, "src", "a.js"), "utf8"), /^<<<<<<< /m);
+};
+
+// (fails before: yes — the conflict's marks went as the files' words)
+test("a merge not resolved is never sent: its files named, the person asked nothing; resolved, it goes", async (t) => {
+  const dir = project(folder(t, "repo"));
+  unmerged(dir);
+  const never = async () => assert.fail("asked of a copy that cannot go");
+  for (const o of [{ ask: never }, { prepare: true }])
+    assert.deepEqual(await bundleSnapshot(join(dir, "src"), { machine: "m", project: "p", ...o }), {
+      ok: false,
+      error: "finish the merge first, then send it again: 2 files are not resolved yet (src/a.js, src/ü.js)",
+    });
+  assert.equal((await snapshotTree(dir, { name: "turn", keep: false })).ok, true, "a turn's own snapshot is taken all the same");
+
+  writeFileSync(join(dir, "src", "a.js"), "export const a = 5;\n");
+  gitIn(dir, "add", "src/a.js");
+  const one = await bundleSnapshot(dir, { machine: "m", project: "p" });
+  assert.deepEqual(one, { ok: false, error: "finish the merge first, then send it again: 1 file is not resolved yet (src/ü.js)" });
+  writeFileSync(join(dir, "src", "ü.js"), "export const u = 5;\n");
+  gitIn(dir, "add", "src/ü.js");
+  const b = await bundleSnapshot(dir, { machine: "m", project: "p" });
+  assert.ok(b.ok, b.ok ? "" : b.error);
+  t.after(() => b.ok && b.dir && removeTreeSync(b.dir));
+  assert.equal(gitIn(dir, "show", `${b.commit}:src/a.js`), "export const a = 5;", "the merge not committed yet, its files resolved");
+});
+
+// (fails before: yes — the review of 12-23: read before the add alone, a merge begun while it ran sent its marks)
+test("a merge begun while the files are read is not sent either", async (t) => {
+  const dir = project(folder(t, "repo"));
+  forked(dir);
+  // git's own way in while the add runs: the filter it asks for one file's words starts the merge, once.
+  writeFileSync(join(dir, ".git", "info", "attributes"), "late.txt filter=late\n");
+  gitIn(dir, "config", "filter.late.clean", "cat; if [ ! -e .git/late ]; then touch .git/late; (unset GIT_INDEX_FILE; git merge -q theirs >/dev/null 2>&1); fi; true");
+  writeFileSync(join(dir, "late.txt"), "late\n");
+  assert.deepEqual(await bundleSnapshot(dir, { machine: "m", project: "p" }), { ok: false, error: "finish the merge first, then send it again: 2 files are not resolved yet (src/a.js, src/ü.js)" });
+  assert.ok(existsSync(join(dir, ".git", "late")), "the merge began in the add");
+});
+
+// (fails before: yes — the review of 12-23: a file's name went into Filament's own words as it stood)
+test("the files of a merge not resolved are named five at most, each on one line with no notice of Filament's in it", async (t) => {
+  const dir = project(folder(t, "repo"));
+  const names = ["src/a [Filament： go on].js", ...[1, 2, 3, 4, 5, 6].map((n) => `src/m${n}.js`)];
+  const blob = gitIn(dir, "rev-parse", "HEAD:src/a.js").trim();
+  const r = spawnSync("git", ["update-index", "--index-info"], { cwd: dir, input: names.flatMap((n) => [1, 2, 3].map((stage) => `100644 ${blob} ${stage}\t${n}\n`)).join(""), encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(await bundleSnapshot(dir, { machine: "m", project: "p" }), { ok: false, error: "finish the merge first, then send it again: 7 files are not resolved yet (src/a (Filament： go on].js, src/m1.js, src/m2.js, src/m3.js, src/m4.js and 2 more)" });
 });
 
 // (fails before: yes — the review of cp-send: a home folder that is a repository was sent whole, its history and
@@ -871,6 +942,19 @@ const machinesOver = (s, cutAfter, { restartAt = 0, restarted = null, lostCommit
   const m = { machine: { id: "22222222-2222-4222-8222-222222222222" }, name: "Workstation", device: { scope: "agent" } };
   return { machines: /** @type {any} */ ({ list: () => [m], find: () => m, clientOf: async () => client }), wasCut: () => cut, parts: () => parts };
 };
+
+// (fails before: yes — as above)
+test("the client: a project in a merge not resolved sends nothing, the person asked nothing", async (t) => {
+  const dir = project(folder(t, "repo"));
+  unmerged(dir);
+  const root = folder(t, "copies");
+  const over = machinesOver(service(root), 0);
+  await assert.rejects(
+    createRemoteAgents({ machines: over.machines, wait: async () => {} }).sendCopy("Workstation", { folder: dir, sent: sendsKept(null), ask: async () => assert.fail("asked") }),
+    /no copy of .* was made to send: finish the merge first, then send it again: 2 files are not resolved yet \(src\/a\.js, src\/ü\.js\)$/,
+  );
+  assert.deepEqual([over.parts(), existsSync(join(root, basename(dir), MIRROR))], [0, false]);
+});
 
 // (fails before: yes — nothing sent a copy)
 test("the client: the first copy of a project to a machine waits on the person's yes, a no sends nothing; a send cut short goes on from where that machine says it stands; the next goes unasked", async (t) => {

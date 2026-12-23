@@ -9,7 +9,9 @@
 // remote that is a folder says nothing across machines. Nothing here asks a machine anything.
 
 import { ICONS } from "./icons.js";
+import { pinnedRows, threadOfWords, threadParent, threadsByLead } from "./labels.js";
 import { onKey } from "./makers.js";
+import { stayRow, withThreads } from "./now.js";
 
 /** The colours a machine wears (desktop/lib/machines.js MACHINE_COLORS). */
 export const MACHINE_COLORS = Object.freeze(["blue", "orange", "green", "purple", "teal", "pink", "indigo", "yellow"]);
@@ -17,9 +19,9 @@ export const MACHINE_COLORS = Object.freeze(["blue", "orange", "green", "purple"
 export const MACHINE_ICONS = Object.freeze(["monitor", "laptop", "server", "cloud", "house", "terminal"]);
 /** A machine's states as the app says them (machines.js MachineStatus): `disconnected` is kept off in this window. */
 const STATUSES = ["online", "reconnecting", "offline", "disconnected"];
-/** The most rows of a group, and chats, read from one machine: what a list shows and more. */
+/** The most rows of a group, and chats, read from one machine: what a list shows and more, its older pinned chats and their threads among them. */
 const ROWS_MOST = 50;
-const RECENT_MOST = 200;
+const RECENT_MOST = 800;
 /** The most machines read: more than anyone keeps. */
 const MACHINES_MOST = 32;
 /** The longest words kept: a title, a fact, a name. */
@@ -35,17 +37,22 @@ const NAME_MOST = 80;
  */
 /**
  * A row of Now from another machine: Now's row (lib/now.js `NowRow`), its `key` and `chain` that machine's
- * (`m:<id>/…`) — never a chat of this computer's —, its machine, and its chat there (`there`). It has no lines under it.
+ * (`m:<id>/…`) — never a chat of this computer's —, its machine, and its chat there (`there`). Its agents at work are
+ * lines under it, and a lead and its threads one group (`deskLed`), as this computer's own.
  * @typedef {import("./now.js").NowRow & { machine: DeskMachine, there: There }} DeskRow
  */
 /**
  * A chat of another machine's, as the desk lists it: its title, its project's name and its id there, its folder, its
  * newest moment, its marks, whose agents started it, its repository's remote's key and the key it stands with others by
- * (`mergeKey`); keyed by its machine as a row is. `aside`: a thread of another chat, or a team's on a chat's side —
- * its machine's own bar draws it under that chat, so the desk's projects list it not at all.
- * `ranOn`: what its newest turn ran on, whose maker's mark leads its row (lib/makers.js).
- * @typedef {{ key: string, chain: string, title: string, project: string, projectId: string, cwd: string, when: number,
- *   unread: boolean, pinned: boolean, from: string, remoteKey: string | null, merge: string | null, aside: boolean,
+ * (`mergeKey`); keyed by its machine as a row is (`id`, its key again, by which lib/labels.js nests a list's chats).
+ * `threadOf`, `threadUnder`, `threadOfName`: a thread's lead by its key, the chat it stands under while that one is
+ * archived, and its lead's name then. `aside`: a team's on a chat's side — its machine's own bar draws it under that
+ * chat, so the desk's projects list it not at all; `shelved`: its project is archived there, so they list it neither.
+ * `ranOn`: what its newest turn ran on, whose maker's mark leads its row (lib/makers.js). `last`: how that turn ended,
+ * where it failed or was stopped.
+ * @typedef {{ id: string, key: string, chain: string, title: string, project: string, projectId: string, cwd: string, when: number,
+ *   unread: boolean, pinned: boolean, from: string, remoteKey: string | null, merge: string | null, aside: boolean, shelved: boolean,
+ *   threadOf: string | null, threadUnder: string | null, threadOfName: string, last: { fact: string, failed: boolean, at: number } | null,
  *   ranOn: import("./makers.js").RanOn | null, machine: DeskMachine, there: There }} DeskChat
  */
 /**
@@ -105,6 +112,21 @@ function machineOf(m) {
   };
 }
 
+/** A chat's key here: its machine's and its own there. @param {DeskMachine} m @param {string} chain */
+const chatKey = (m, chain) => `m:${m.id}/chat:${chain}`;
+/** An agent's key here. @param {DeskMachine} m @param {string} thread */
+const agentKey = (m, thread) => `m:${m.id}/thread:${thread}`;
+
+/** The agents at work for a row's chat, as lines under it (lib/now.js `NowLine`): each one's words and marks checked. @param {any} list @param {DeskMachine} m */
+const linesOf = (list, m) =>
+  (Array.isArray(list) ? list.slice(0, ROWS_MOST) : []).flatMap((u) => {
+    const thread = idOf(u?.thread);
+    if (!thread) return [];
+    // One whose model its machine does not know says so by an empty one, and wears the mark that says it.
+    const ranOn = u.ranOn && typeof u.ranOn === "object" ? ranOnOf(u.ranOn) || {} : null;
+    return [{ key: agentKey(m, thread), thread, name: words(u.name) || "an agent", at: moment(u.at), ...(u.yours === true ? { yours: true } : {}), ...(ranOn ? { ranOn } : {}) }];
+  });
+
 /**
  * A row of that machine's Now, as this page draws it: its words and marks checked, its tile's glyph one this page has,
  * keyed by its machine; null where it names no chat (a Space's button running there opens nothing here).
@@ -114,12 +136,11 @@ function rowOf(r, m, group) {
   const chain = idOf(r?.chain);
   if (!chain || r.space) return null;
   const thread = idOf(r.thread) || null;
-  const key = `m:${m.id}/${thread ? `thread:${thread}` : `chat:${chain}`}`;
   /** @type {DeskRow} */
   const row = {
-    key,
-    chain: key,
-    thread: null,
+    key: thread ? agentKey(m, thread) : chatKey(m, chain),
+    chain: chatKey(m, chain),
+    thread,
     group,
     title: words(r.title) || "untitled",
     project: words(r.project, NAME_MOST),
@@ -129,7 +150,8 @@ function rowOf(r, m, group) {
     tile: oneOf(r.tile, /** @type {const} */ (["needs", "model", "agent", "done"]), group === "needs" ? "needs" : group === "done" ? "done" : "agent"),
     model: words(r.model, NAME_MOST),
     at: moment(r.at),
-    under: [],
+    under: linesOf(r.under, m),
+    ...(typeof r.agent === "string" && r.agent ? { agent: words(r.agent) } : {}),
     ...(typeof r.from === "string" && r.from ? { from: words(r.from, NAME_MOST) } : {}),
     ranOn: ranOnOf(r.ranOn),
     machine: m,
@@ -143,9 +165,13 @@ function chatOf(c, m) {
   const chain = idOf(c?.chain);
   if (!chain) return null;
   const remoteKey = typeof c.remoteKey === "string" && c.remoteKey ? words(c.remoteKey) : null;
+  const key = chatKey(m, chain);
+  const [threadOf, threadUnder] = [idOf(c.threadOf), idOf(c.threadUnder)];
+  const last = c.last && typeof c.last === "object" ? words(c.last.fact) : "";
   return {
-    key: `m:${m.id}/chat:${chain}`,
-    chain: `m:${m.id}/chat:${chain}`,
+    id: key,
+    key,
+    chain: key,
     title: words(c.title) || "untitled",
     project: words(c.project, NAME_MOST),
     projectId: words(c.projectId, NAME_MOST),
@@ -156,7 +182,12 @@ function chatOf(c, m) {
     from: words(c.from, NAME_MOST),
     remoteKey,
     merge: mergeKey(remoteKey),
-    aside: !!idOf(c.threadOf) || c.kind === "team",
+    aside: c.kind === "team",
+    shelved: c.shelved === true,
+    threadOf: threadOf ? chatKey(m, threadOf) : null,
+    threadUnder: threadUnder ? chatKey(m, threadUnder) : null,
+    threadOfName: words(c.threadOfName),
+    last: last ? { fact: last, failed: c.last.failed === true, at: moment(c.last.at) } : null,
     ranOn: ranOnOf(c.ranOn),
     machine: m,
     there: { chain, thread: null },
@@ -212,8 +243,7 @@ const noneKept = () => false;
 /**
  * Every other machine's Now as one, each group newest first — those `hidden` names left out, but for the chats `kept`
  * keeps; the chats a stand-in here shows (`standIns`) at work or done none: its stand-in says them under its lead. One
- * that waits on you there stays under Needs you, its asks answered here under it (desk-inbox.js), the one row of it that
- * does.
+ * that waits on you there stays under Needs you, the one row that says so.
  * @param {Desk | null} desk @param {ReadonlySet<string>} [hidden] @param {DeskKept} [kept] @param {DeskStandIns} [standIns] @returns {DeskGroups}
  */
 export function deskGroups(desk, hidden = new Set(), kept = noneKept, standIns = noneKept) {
@@ -223,6 +253,58 @@ export function deskGroups(desk, hidden = new Set(), kept = noneKept, standIns =
   const all = (g) => (desk?.machines || []).flatMap((m) => rowsOf(m, g)).sort((a, b) => b.at - a.at);
   return { needs: all("needs"), works: all("works"), done: all("done") };
 }
+
+/**
+ * Which of a machine's chats stand in the bar: every one of a machine listed, those `kept` keeps of one left out, and none
+ * a stand-in here shows. @param {ReadonlySet<string>} hidden @param {DeskKept} kept @param {DeskStandIns} standIns
+ */
+const standing = (hidden, kept, standIns) => (/** @type {DeskMachine} */ m, /** @type {DeskChat} */ c) =>
+  !standIns(m.id, c.there.chain) && (!hidden.has(m.id) || kept(m.id, c.there.chain));
+
+/**
+ * Their Now (`deskGroups`) with each lead and its threads one group, as this computer's own are (lib/now.js
+ * `withThreads`): by the leads their chats' list says, a lead or a thread with no row of its own a row made for it, how
+ * its newest turn ended its fact. A chat that does not stand here (`standing`) and has no row brings none. `seen`:
+ * whether a chat, by its key, was opened or cleared here while its machine's list still says it unread.
+ * @param {DeskGroups} g @param {Desk | null} desk @param {ReadonlySet<string>} [hidden] @param {DeskKept} [kept] @param {DeskStandIns} [standIns]
+ * @param {(key: string) => boolean} [seen] @returns {DeskGroups}
+ */
+export function deskLed(g, desk, hidden = new Set(), kept = noneKept, standIns = noneKept, seen = () => false) {
+  const stands = standing(hidden, kept, standIns);
+  const rowed = new Set([...g.needs, ...g.works, ...g.done].map((r) => r.chain));
+  /** @type {Map<string, DeskChat>} */
+  const held = new Map();
+  for (const m of desk?.machines || []) for (const c of m.recent) if (!c.aside && (rowed.has(c.key) || stands(m, c))) held.set(c.key, c);
+  const threads = threadsByLead(held);
+  /** @param {string} key @returns {import("./now.js").ChatFacts | null} */
+  const chats = (key) => {
+    const c = held.get(key);
+    if (!c) return null;
+    const up = threadParent(c, (id) => held.has(id));
+    return {
+      title: c.title, project: c.project, when: c.when, unread: c.unread, ranOn: c.ranOn, threads: threads.get(key) || [],
+      ...(up ? { threadOf: up, startedBy: String(c.threadOf), ofWords: threadOfWords(c, held) } : {}),
+    };
+  };
+  /** @param {string} key @returns {DeskRow} */
+  const made = (key) => {
+    const c = /** @type {DeskChat} */ (held.get(key));
+    return {
+      ...stayRow(key, c.last?.at || 0, { runs: [], chats }),
+      key,
+      // Finished since you looked, though its machine's Done told more rows than are read: never behind a finished line.
+      ...(c.unread && !seen(key) ? { stay: false } : {}),
+      ...(c.last ? { fact: c.last.fact } : {}),
+      ...(c.last?.failed ? { tone: /** @type {const} */ ("error"), icon: "circleAlert" } : {}),
+      machine: c.machine,
+      there: c.there,
+    };
+  };
+  return /** @type {DeskGroups} */ (withThreads(g, { chats, made }));
+}
+
+/** Every row of Now a list of groups draws: each group's own, and its threads'. @param {readonly DeskRow[]} rows @returns {DeskRow[]} */
+export const deskRowsIn = (rows) => rows.flatMap((r) => [r, .../** @type {DeskRow[]} */ (r.threads || [])]);
 
 /**
  * Whether a machine stands in the left bar: listed, or left out with a chat `kept` keeps among its rows or its chats.
@@ -245,21 +327,25 @@ export function awayWords(m) {
  * one repository's on every machine as one, else one machine's project — newest first. `hidden`'s machines left out,
  * but for the chats `kept` keeps; `merge` false keeps each machine's projects apart (the list grouped by machine);
  * `inNow`: the rows Now shows, by key, which stand there alone (one chat, one place) — one Now does not show (folded,
- * past Done's newest three) stands here (the review of s1b). A thread, or a team's on a chat's side (`aside`), stands in
- * none, nor a chat a stand-in here shows (`standIns`).
+ * past Done's newest three) stands here (the review of s1b). A chat pinned on its machine stands in none of them but in
+ * `pinned`, its threads with it, newest first, as its own bar has it (lib/labels.js `pinnedRows`). A thread stands with
+ * its project's chats, which the bar draws under its lead; a team's on a chat's side (`aside`) in none, nor a chat of a
+ * project archived there (`shelved`) but one `kept` keeps, nor one a stand-in here shows (`standIns`).
  * @param {Desk | null} desk @param {ReadonlyMap<string, string>} ownKeys @param {ReadonlySet<string>} [hidden]
  * @param {{ merge?: boolean, inNow?: ReadonlySet<string>, kept?: DeskKept, standIns?: DeskStandIns }} [o]
- * @returns {{ joined: Map<string, DeskChat[]>, apart: { key: string, name: string, merge: string | null, machines: DeskMachine[], chats: DeskChat[] }[] }}
+ * @returns {{ pinned: DeskChat[], joined: Map<string, DeskChat[]>, apart: { key: string, name: string, merge: string | null, machines: DeskMachine[], chats: DeskChat[] }[] }}
  */
 export function deskProjects(desk, ownKeys, hidden = new Set(), { merge = true, inNow = new Set(), kept = noneKept, standIns = noneKept } = {}) {
   /** @type {Map<string, DeskChat[]>} */
   const joined = new Map();
   /** @type {Map<string, { key: string, name: string, merge: string | null, machines: DeskMachine[], chats: DeskChat[] }>} */
   const apart = new Map();
-  for (const m of desk?.machines || []) {
-    const out = hidden.has(m.id);
-    for (const c of m.recent) {
-      if (c.aside || inNow.has(c.key) || standIns(m.id, c.there.chain) || (out && !kept(m.id, c.there.chain))) continue;
+  const stands = standing(hidden, kept, standIns);
+  const home = (desk?.machines || []).map((m) => ({ m, chats: m.recent.filter((c) => !c.aside && (!c.shelved || kept(m.id, c.there.chain)) && !inNow.has(c.key) && stands(m, c)) }));
+  const { pinned, apart: pins } = pinnedRows(home.flatMap((x) => x.chats));
+  for (const { m, chats } of home) {
+    for (const c of chats) {
+      if (pins.has(c.id)) continue;
       const own = merge && c.merge ? ownKeys.get(c.merge) : undefined;
       if (own) {
         joined.set(own, [...(joined.get(own) || []), c]);
@@ -277,7 +363,7 @@ export function deskProjects(desk, ownKeys, hidden = new Set(), { merge = true, 
   const groups = [...apart.values()];
   for (const g of groups) g.chats.sort(newest);
   groups.sort((a, b) => (b.chats[0]?.when || 0) - (a.chats[0]?.when || 0));
-  return { joined, apart: groups };
+  return { pinned: pinned.sort(newest), joined, apart: groups };
 }
 
 /**
@@ -305,10 +391,11 @@ export function ownKeysOf(projects) {
  * @param {ReadonlySet<string>} [hidden] @param {DeskKept} [kept] @param {DeskStandIns} [standIns]
  */
 export function deskListKey(desk, inNow, marks, hidden = new Set(), kept = noneKept, standIns = noneKept) {
+  const stands = standing(hidden, kept, standIns);
   return JSON.stringify([
     (desk?.machines || [])
       .filter((m) => deskShows(m, hidden, kept))
-      .map((m) => [m.id, m.name, m.color, m.icon, m.status, m.recent.filter((c) => (!hidden.has(m.id) || kept(m.id, c.there.chain)) && !standIns(m.id, c.there.chain)).map((c) => [c.key, c.title, c.project, c.projectId, c.when, c.unread, c.merge, c.aside, c.from, onKey(c.ranOn)])]),
+      .map((m) => [m.id, m.name, m.color, m.icon, m.status, m.recent.filter((c) => stands(m, c)).map((c) => [c.key, c.title, c.project, c.projectId, c.when, c.unread, c.pinned, c.merge, c.aside, c.shelved, c.from, c.threadOf, c.threadUnder, c.threadOfName, !!c.last?.failed, onKey(c.ranOn)])]),
     [...inNow].sort(),
     [...marks].sort(),
   ]);

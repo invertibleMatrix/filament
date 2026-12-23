@@ -463,23 +463,16 @@ async function driveDesk() {
     `open: ${over34 ? `Ctrl+K ${over34.cc ? "up" : "not up"}, view ${over34.inert ? "still in sight" : "out of sight"}` : "?"}; closed: ${back34 ? `view ${back34.inert ? "in sight" : `out of sight${back34.covers ? ` (over it: ${back34.covers})` : ""}`}` : "?"}`,
   );
 
-  // Its ask answered from Needs you: the question and the command on the card, Allow runs it there, the window stays.
-  const askSel = `.desk-ask[data-key^="ask:${kept}/${askS}/"]`;
-  const card34 = /** @type {any} */ (await until(
-    () => inD(`(() => { ${nowOpen}; const c = document.querySelector(${JSON.stringify(askSel)}); return c ? { q: c.querySelector(".desk-ask-q")?.textContent || "", cmd: c.querySelector(".desk-ask-cmd")?.textContent || "", go: c.querySelector(".desk-ask-btn.is-go")?.textContent || "" } : null })()`),
-    30000,
-    "Studio's ask in Needs you",
-  ).catch(() => null));
+  // The one that asks: its row alone in Needs you, nothing to answer in the bar; pressed, its chat is in place.
+  const bare34 = /** @type {any} */ (await inD(`(() => { ${nowOpen}; const r = document.querySelector(${JSON.stringify(nowSel(askS))}); if (!r) return null; const under = r.closest(".now-crew"); return { fields: (under || r).querySelectorAll("input, textarea, button").length } })()`));
   await picture(harnessD, "35-ask");
-  await inD(`(document.querySelector(${JSON.stringify(`${askSel} .desk-ask-btn.is-go`)})?.click(), true)`);
-  const asksOf = async () => /** @type {any} */ (await (await call(portS, `/api/sessions/${encodeURIComponent(askS)}/asks`)).json().catch(() => null));
-  const ran34 = await until(async () => ((await asksOf())?.asks?.length === 0 && existsSync(join(own, "desk-ask.txt")) ? true : null), 30000, "the command run on Studio").catch(() => false);
-  const refused34 = String((await inD(`document.querySelector(${JSON.stringify(`${askSel} .desk-ask-said`)})?.textContent || ""`)) ?? "");
-  const stayed34 = !!(await inPlaceOf());
+  await inD(`(document.querySelector(${JSON.stringify(nowSel(askS))})?.click(), true)`);
+  const askHash = `#/task/${encodeURIComponent(askS)}`;
+  const inPlaceAsk34 = await until(async () => (await pagesOf(debugD)).find((p) => p.url.startsWith(`${atS}/ui/harness.html?only=chat`) && p.url.endsWith(askHash)) ?? null, 20000, "Studio's asking chat in place").catch(() => null);
   check(
-    "35. Studio's ask answered from Needs you: its question and command on the card, Allow runs it there, the chat in place stays",
-    /^May I run this command\?/.test(String(card34?.q)) && /echo desk > desk-ask\.txt/.test(card34.cmd) && ran34 === true && !refused34 && stayed34,
-    `${card34 ? `"${card34.q.slice(0, 40)}…" ${card34.cmd.trim()} [${card34.go}]` : "no card"}; ${ran34 === true ? "run there" : refused34 || "not run there"}; ${stayed34 ? "the view where it was" : "the view moved"}`,
+    "35. Studio's chat that asks: its row alone in Needs you, and a press shows its chat in place, where it is answered",
+    bare34?.fields === 0 && !!inPlaceAsk34,
+    `${bare34 ? `${bare34.fields} fields or buttons under its row` : "no row"}; ${inPlaceAsk34 ? "in place" : "no view of it"}`,
   );
 
   // Run on: a project here (a repository with no remote, so Studio has no clone and a copy goes), this Filament's
@@ -529,8 +522,8 @@ async function driveDesk() {
 
   // Bring back: the card (or the project's pill) says what changed there; its dialog lists the file; it comes in as an
   // uncommitted edit, HEAD and the index as they were.
-  const backSel = `.desk-back .desk-ask-btn.is-go, .desk-back-pill`;
-  const offer34 = await until(() => inD(`(() => { ${nowOpen}; const b = document.querySelector(${JSON.stringify(backSel)}); return b ? (b.closest(".desk-back")?.querySelector(".desk-ask-q")?.textContent || b.getAttribute("aria-label") || b.textContent) : null })()`), 150000, "Bring back offered").catch(() => null);
+  const backSel = `.desk-back .desk-back-btn, .desk-back-pill`;
+  const offer34 = await until(() => inD(`(() => { ${nowOpen}; const b = document.querySelector(${JSON.stringify(backSel)}); return b ? (b.closest(".desk-back")?.querySelector(".desk-back-q")?.textContent || b.getAttribute("aria-label") || b.textContent) : null })()`), 150000, "Bring back offered").catch(() => null);
   await picture(harnessD, "35-bring-back-offered");
   await inD(`(document.querySelector(${JSON.stringify(backSel)})?.click(), true)`);
   const backDialog = `.zc-dialog[aria-label="Bring back 1 file from Studio?"]`;

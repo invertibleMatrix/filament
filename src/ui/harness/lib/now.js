@@ -752,6 +752,9 @@ export function threadsLed(lead, chats) {
   return out;
 }
 
+/** Whether a row is a chat's own, not an agent's or a flow's of it: keyed by its chat, another machine's (lib/desk.js) by its chain itself. @param {NowRow} r @param {string} chain */
+const ownRow = (r, chain) => r.key === `chat:${chain}` || r.key === chain;
+
 /** An agent's row of a thread's (`thread`) as a line under the thread in its lead's group, in its row's words. @param {NowRow} r @returns {NowLine} */
 const agentLine = (r) => ({ key: r.key, thread: String(r.thread), name: r.agent || r.title, at: r.at, ...(r.ranOn ? { ranOn: r.ranOn } : {}), fact: r.fact, tone: r.tone });
 
@@ -826,7 +829,7 @@ export function withThreads(g, o) {
     return l;
   };
   /** Whether a row is its group's: a thread's any, a lead's its chat's own. @param {NowRow} r @param {string} l */
-  const ofGroup = (r, l) => r.chain !== l || r.key === `chat:${l}`;
+  const ofGroup = (r, l) => r.chain !== l || ownRow(r, l);
   // The groups Now holds: a thread's row brings its lead's, a lead's own row its threads.
   /** @type {Map<string, Set<string>>} */
   const groups = new Map();
@@ -860,7 +863,7 @@ export function withThreads(g, o) {
     /** @type {Map<string, ThreadNode>} */
     const nodes = new Map([...members].map((chain) => {
       const mine = rowsOf.get(chain) || [];
-      const line = mine.filter((r) => !r.thread).sort((a, b) => rankOf(a) - rankOf(b) || Number(b.key === `chat:${chain}`) - Number(a.key === `chat:${chain}`))[0] || null;
+      const line = mine.filter((r) => !r.thread).sort((a, b) => rankOf(a) - rankOf(b) || Number(ownRow(b, chain)) - Number(ownRow(a, chain)))[0] || null;
       const asks = mine.filter((r) => !!r.thread);
       const made = line || o.made(chain);
       const row = { ...made, under: [...made.under, ...asks.map(agentLine)] };

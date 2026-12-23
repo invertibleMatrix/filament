@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BLUR_CLICK_MS, CARD_ACTS, CARD_SIZE, cardHears, cardPlace, downPage, downWords, harnessRoute, trayClick } from "../desktop/lib/card.js";
 import { alertNote, backNote, balloonOf, endedNote, FAILOVER_QUIET_MS, needsNote, noteLine, restartingNote, spaceNote, tickNote } from "../desktop/lib/notes.js";
-import { chatRoute, createFleet, createWatch, LONG_MS, OUTAGE_MS, REPICK_MS, SPACE_MS, WATCH_MS, shownAt } from "../desktop/lib/watch.js";
+import { CHATS_MS, chatRoute, createFleet, createWatch, LONG_MS, OUTAGE_MS, REPICK_MS, SPACE_MS, WATCH_MS, shownAt } from "../desktop/lib/watch.js";
 import { machineRowsOf, swatchBitmap, trayRows, trayTip } from "../desktop/lib/tray.js";
 import { railRows, railState } from "../desktop/lib/rail.js";
 import { RECONNECT_MS } from "../desktop/lib/machines.js";
@@ -273,7 +273,8 @@ describe("the harness, watched", () => {
       f.asked.push(p);
       if (f.down) throw new Error("ECONNREFUSED");
       if (p === "/runs?limit=50") return { runs: f.runs };
-      if (p.startsWith("/memory/sessions")) return { sessions: f.chats };
+      const ids = new URLSearchParams(p.split("?")[1]).get("ids")?.split(",");
+      if (p.startsWith("/memory/sessions")) return { sessions: ids ? f.chats.filter((c) => ids.includes(c.id)) : f.chats };
       if (p === "/remote/me") return f.me;
       const m = /^\/runs\/([^/]+)\/events/.exec(p);
       if (m) return { events: f.events[m[1]] || [] };
@@ -362,8 +363,103 @@ describe("the harness, watched", () => {
     assert.deepEqual(later.rows.done.map((/** @type {any} */ r) => [r.chain, r.at]), [["c2", t - WATCH_MS - 1000]]);
   });
 
+  // (fails before: yes — the owner's of 12-22: a pinned chat behind the newest 200 came to no other machine's left bar)
+  test("its chats are read whole, a page at a time: the newest 500 told, and those they stand under, each pinned chat and its threads, whatever their age; how a turn ended that did not finish", async () => {
+    const t = 50_000_000;
+    const { f, call } = fake();
+    const row = (/** @type {string} */ id, /** @type {number} */ age, o = {}) => ({ id, title: id, lastAt: t - age, ...o });
+    f.chats = /** @type {any} */ ([
+      ...Array.from({ length: 500 }, (_, i) => row(`n${i}`, i, i === 7 ? { threadOf: "gone", threadUnder: "lead", threadOfName: "Archived" } : {})),
+      row("lead", 1000, { threadOf: "top" }), row("top", 1001), row("plain", 1002),
+      row("pin", 5000, { pinned: true }), row("kid", 6000, { threadOf: "pin" }), row("last", 7000),
+    ]);
+    f.runs = [turn({ id: "r1", chain: "n3", status: "error", startedAt: t - 9000, endedAt: t - 8000, summary: { error: "no more memory" } }), turn({ id: "r2", chain: "n4", status: "stopped", startedAt: t - 9000, endedAt: t - 8000 })];
+    const pages = (/** @type {number} */ size) => async (/** @type {string} */ path) => {
+      if (!path.startsWith("/memory/sessions?")) return call(path);
+      f.asked.push(path);
+      const from = size * Math.floor((Number(new URLSearchParams(path.split("?")[1]).get("offset")) || 0) / 200);
+      return { sessions: /** @type {any[]} */ (f.chats).slice(from, from + 200) };
+    };
+    const l = /** @type {any} */ (await createWatch({ call: pages(200), now: () => t }).look());
+    assert.deepEqual(l.recent.slice(500).map((/** @type {any} */ c) => c.chain), ["lead", "top", "pin", "kid"], "none of the rest");
+    assert.deepEqual([l.recent[7].threadOf, l.recent[7].threadUnder, l.recent[7].threadOfName], ["gone", "lead", "Archived"]);
+    assert.deepEqual(l.recent.filter((/** @type {any} */ c) => c.last).map((/** @type {any} */ c) => [c.chain, c.last]), [["n3", { fact: "failed: no more memory", failed: true, at: t - 8000 }], ["n4", { fact: "stopped", failed: false, at: t - 8000 }]]);
+    assert.deepEqual(f.asked.filter((/** @type {string} */ p) => p.startsWith("/memory/sessions?")).map((/** @type {string} */ p) => /offset=\d+/.exec(p)?.[0] ?? ""), ["", "offset=200", "offset=400"]);
+    // A Filament that reads no page past the first answers that one again: asked once more, not ten times.
+    f.asked.length = 0;
+    const old = /** @type {any} */ (await createWatch({ call: pages(0), now: () => t }).look());
+    assert.equal(old.recent.length, 200);
+    assert.equal(f.asked.filter((/** @type {string} */ p) => p.startsWith("/memory/sessions?")).length, 2);
+  });
+
+  // (fails before: yes — the review of 12-23: a page that did not come threw away those that had, and a first look on a
+  // slow way listed no chat)
+  test("a page of its chats that does not come leaves the others told, and the rest as last read", async () => {
+    let t = 70_000_000;
+    const { f, call } = fake();
+    f.chats = /** @type {any} */ (Array.from({ length: 450 }, (_, i) => ({ id: `n${i}`, title: `n${i}`, lastAt: t - i })));
+    let lost = 200;
+    const w = createWatch({
+      now: () => t,
+      call: async (path) => {
+        if (!path.startsWith("/memory/sessions?")) return call(path);
+        const from = Number(new URLSearchParams(path.split("?")[1]).get("offset")) || 0;
+        if (from === lost) throw new Error("no answer in 5 s");
+        return { sessions: f.chats.slice(from, from + 200) };
+      },
+    });
+    const told = async () => (/** @type {any} */ (await w.look())).recent.map((/** @type {any} */ c) => c.title);
+    assert.deepEqual((await told()).length, 200, "its first page");
+    lost = -1;
+    t += CHATS_MS;
+    assert.equal((await told()).length, 450);
+    f.chats[0].title = "renamed";
+    lost = 400;
+    t += CHATS_MS;
+    const names = await told();
+    assert.deepEqual([names.length, names[0], names[449]], [450, "renamed", "n449"], "the last page's as they were");
+    lost = 0;
+    t += CHATS_MS;
+    assert.equal((await told()).length, 450, "none came: all as they were");
+  });
+
+  // (fails before: yes — the review of 12-23: a chat asked for by its id, older than the newest such a Filament answers
+  // with, was taken off the desk)
+  test("a Filament from before 0.9.86 answers its newest chats to a read by ids: they are taken, and none taken off", async () => {
+    let t = 80_000_000;
+    const { f, call } = fake();
+    const w = createWatch({ call: (path) => call(path.replace(/&ids=.*$/, "")), now: () => t });
+    await w.look();
+    const older = f.chats.pop();
+    f.chats = [{ ...f.chats[0], title: "Renamed there" }];
+    w.reread(String(older?.id));
+    t += WATCH_MS;
+    assert.deepEqual((/** @type {any} */ (await w.look())).recent.map((/** @type {any} */ c) => c.title).sort(), ["Release notes", "Renamed there"]);
+  });
+
+  // (fails before: yes — the review of 12-23: a pin stood from the start, and nothing walked up from it)
+  test("the chats above an old pinned thread are told too, whose titles say whose thread it is; a chat of a project archived there says so", async () => {
+    const t = 90_000_000;
+    const { f, call } = fake();
+    f.chats = /** @type {any} */ ([
+      ...Array.from({ length: 500 }, (_, i) => ({ id: `n${i}`, title: `n${i}`, lastAt: t - i, ...(i === 9 ? { project: "attic" } : {}) })),
+      { id: "top", title: "Top", lastAt: t - 7000 }, { id: "lead", title: "Lead", lastAt: t - 8000, threadOf: "top" },
+      { id: "pin", title: "Pin", lastAt: t - 9000, threadOf: "lead", pinned: true }, { id: "rest", title: "Rest", lastAt: t - 9500 },
+    ]);
+    const l = /** @type {any} */ (await createWatch({
+      now: () => t,
+      call: async (path) => {
+        const from = Number(new URLSearchParams(path.split("?")[1]).get("offset")) || 0;
+        if (path === "/memory/projects") return { projects: [{ id: "attic", archived: true }, { id: "shop" }] };
+        return path.startsWith("/memory/sessions?") ? { sessions: f.chats.slice(from, from + 200) } : call(path);
+      },
+    }).look());
+    assert.deepEqual(l.recent.slice(500).map((/** @type {any} */ c) => c.chain), ["top", "lead", "pin"]);
+    assert.deepEqual(l.recent.filter((/** @type {any} */ c) => c.shelved).map((/** @type {any} */ c) => c.chain), ["n9"]);
+  });
+
   // (fails before: yes — the review of s1a: its unread mark reached the desk's Done at the list's next minute)
-  test("a turn that ends has its chats read again at the next look, its unread mark with them; else once a minute", async () => {
+  test("a turn that ends has its chat's row read again at the next look, its unread mark with it; else once a minute", async () => {
     let t = 60_000_000;
     const { f, call } = fake();
     const w = createWatch({ call, now: () => t });
@@ -380,7 +476,8 @@ describe("the harness, watched", () => {
     f.chats = /** @type {any} */ ([{ id: "c1", title: "Parser refactor", cwd: "H:\\work\\shop-api", unread: true, lastAt: t }, f.chats[1]]);
     t += WATCH_MS;
     const l = /** @type {any} */ (await w.look());
-    assert.equal(reads(), 2, "the next one reads the chats again");
+    assert.equal(reads(), 2, "the next one reads it again");
+    assert.match(f.asked.findLast((p) => p.startsWith("/memory/sessions")) || "", /&ids=c1$/, "that chat's row alone");
     assert.deepEqual(l.rows.done.map((/** @type {any} */ r) => r.chain), ["c1"], "its unread mark: under Done");
     t += WATCH_MS;
     await w.look();
@@ -402,6 +499,20 @@ describe("the harness, watched", () => {
     t += WATCH_MS;
     await w.look();
     assert.equal(reads(), 2, "a chat it did not know");
+    // (fails before: yes — the review of 12-23: an archived chat's run, which the runs list keeps, had every look read
+    // the whole list again)
+    for (let i = 0; i < 3; i++) {
+      t += 1000;
+      await w.look();
+    }
+    assert.equal(reads(), 2, "ended, and not listed: archived, asked for once");
+    f.runs = [turn({ id: "c", chain: "c8", status: "running" }), ...f.runs];
+    t += 1000;
+    await w.look();
+    f.chats.push({ id: "c8", title: "New here", cwd: "H:\\work\\shop-api" });
+    t += 1000;
+    assert.equal((/** @type {any} */ (await w.look())).rows.works[0].title, "New here", "one that runs is asked for until its list has it");
+    assert.deepEqual(f.asked.filter((p) => p.startsWith("/memory/sessions")).slice(1).map((p) => p.split("&ids=")[1]), ["c9", "c8", "c8"], "each by its id, the list whole once");
     f.down = true;
     assert.equal(await w.look(), null);
   });

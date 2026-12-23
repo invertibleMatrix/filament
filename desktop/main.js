@@ -1982,8 +1982,6 @@ async function run() {
     keepSignIn,
     learn: learner.learn,
     tell: (f) => {
-      const w = windows.get("harness");
-      if (w && !w.isDestroyed() && paneHears(true, w.webContents.getURL(), origin)) w.webContents.send("filament:desk-event", f);
       if (f.type === "turn" || f.type === "ask" || f.type === "hello") lookSoon(f.machine);
     },
   });

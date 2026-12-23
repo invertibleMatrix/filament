@@ -7,6 +7,7 @@
 // A folder with no git, or no git on the machine, is answered in words — never thrown. The temporary index starts as
 // a copy of the repository's own where that is plain (HarnessV4_Worktrees_Plan W2), so git re-reads only the files
 // whose size or time moved: seconds, not minutes, on a big repository.
+import { pathWords } from "../../core/notices.js";
 import { removeTree } from "../../files/remove-tree.js";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -722,6 +723,18 @@ async function stoppersOf(repo, env, run, signal) {
   return found.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
+/** How many files of a merge not resolved are named. */
+const UNMERGED_NAMED = 5;
+/**
+ * Why a tree with these files of a merge not resolved is not taken (`settled`): what to do first, as a reader may cut the
+ * rest. `atLeast`: git's list was cut, and holds more. @param {string[]} paths @param {boolean} atLeast
+ */
+const unmergedWords = (paths, atLeast) => {
+  const more = paths.length - UNMERGED_NAMED;
+  const names = `${paths.slice(0, UNMERGED_NAMED).map(pathWords).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+  return `finish the merge first, then send it again: ${atLeast ? "at least " : ""}${paths.length === 1 ? "1 file is" : `${paths.length} files are`} not resolved yet (${names})`;
+};
+
 /**
  * Snapshot the working tree of the repository `folder` belongs to onto `refs/filament/snapshots/<name>`.
  * `previous` (a commit) is what the tree is compared with and the new commit's parent; a `previous` this
@@ -732,12 +745,14 @@ async function stoppersOf(repo, env, run, signal) {
  * `keep: false` writes the commit with no ref at all (`ref` null): a turn's starting point, kept by the snapshots that
  * follow it, and pruned by git with nothing else when none does. `keepIndex`: the temporary index stays where it was
  * written, named in `index` — its folder the caller's to remove —: a clone's index (cow.js), each file's stat as git read it.
- * A folder git's add fails whole on (`stoppersOf`) is left out of the tree, and named in `left`.
+ * A folder git's add fails whole on (`stoppersOf`) is left out of the tree, and named in `left`. `settled`: the tree is
+ * for another machine to work on, so one whose index holds a merge not resolved is refused, its files named: the add
+ * would take their conflict marks for their words. A turn's own snapshot takes them as they stand.
  * @param {string} folder
- * @param {{ name: string, previous?: string | null, message?: string, timeoutMs?: number, signal?: AbortSignal | null, ref?: string | null, keep?: boolean, keepIndex?: boolean }} opts
+ * @param {{ name: string, previous?: string | null, message?: string, timeoutMs?: number, signal?: AbortSignal | null, ref?: string | null, keep?: boolean, keepIndex?: boolean, settled?: boolean }} opts
  * @returns {Promise<SnapshotResult>}
  */
-export async function snapshotTree(folder, { name, previous = null, message = "", timeoutMs = GIT_TIMEOUT_MS, signal = null, ref: fullRef = null, keep = true, keepIndex = false }) {
+export async function snapshotTree(folder, { name, previous = null, message = "", timeoutMs = GIT_TIMEOUT_MS, signal = null, ref: fullRef = null, keep = true, keepIndex = false, settled = false }) {
   /** @param {string} error @param {boolean} [timedOut] @returns {SnapshotResult} */
   const none = (error, timedOut = false) => ({ ok: false, changed: false, ref: null, commit: null, tree: null, repo: null, error, ...(timedOut ? { timedOut } : {}) });
   const found = await locate(folder, { index: true });
@@ -751,9 +766,21 @@ export async function snapshotTree(folder, { name, previous = null, message = ""
   let left = [];
   /** The kept index (`keepIndex`) and what was left out, named on an answer that holds the tree. */
   const kept = () => ({ head, ...(keepIndex ? ((indexKept = true), { index: env.GIT_INDEX_FILE }) : {}), ...(left.length ? { left } : {}) });
+  /** Why the tree cannot go to another machine (`settled`): the files of a merge not resolved the index of `at` holds; null for none. @param {Record<string, string>} at @returns {Promise<SnapshotResult | null>} */
+  const unsettled = async (at) => {
+    const um = await run(["ls-files", "-u", "-z"], at);
+    if (um.code !== 0 && !um.cut) return none(`git ls-files failed: ${firstLine(um.timedOut ? um.error : um.err || um.out || um.error)}`, um.timedOut);
+    const rows = um.out.split("\0");
+    if (um.cut) rows.pop();
+    const paths = [...new Set(rows.filter(Boolean).map((row) => row.slice(row.indexOf("\t") + 1)))];
+    return paths.length ? none(unmergedWords(paths, !!um.cut)) : null;
+  };
   try {
     const seeded = await seedIndex(run, found, env.GIT_INDEX_FILE);
     if (seeded && !Array.isArray(seeded)) return none(seeded.error, seeded.timedOut);
+    // Of the copy the add works on, or the folder's own index where none was made.
+    const before = settled ? await unsettled(seeded ? env : {}) : null;
+    if (before) return before;
     // Every git that writes the temporary index writes it whole: never a split index, whose shared part would land in
     // the repository's git folder.
     const unsplit = ["-c", "core.splitIndex=false"];
@@ -791,6 +818,9 @@ export async function snapshotTree(folder, { name, previous = null, message = ""
       }
     }
     if (add.code !== 0) return none(`git add failed: ${firstLine(add.timedOut ? add.error : add.err || add.out || add.error)}`, add.timedOut);
+    // And of the folder's own once the add has read the files: a merge begun meanwhile left its marks in them.
+    const since = settled ? await unsettled({}) : null;
+    if (since) return since;
     const wt = await run([...unsplit, "write-tree"], env);
     if (wt.code !== 0 || !wt.out) return none(`git write-tree failed: ${firstLine(wt.timedOut ? wt.error : wt.err || wt.out || wt.error)}`, wt.timedOut);
     const tree = wt.out;
